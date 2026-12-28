@@ -97,6 +97,18 @@ const listedTypeSymbols = deployments
 const fixtureFetches = [...(await readFile(resolve(root, "app.mjs"), "utf8").catch(() => ""))
   .matchAll(/fetch\("\.(\/[^"]+)"\)/gu)].map(match => match[1]);
 const engines = { chromium, firefox, webkit };
+// A browser or a server that never ends would hold the job until its own limit, with nothing said about which one.
+async function ends(what, ending) {
+  let timer;
+  const late = new Promise((_, reject) => {
+    timer = setTimeout(() => reject(new Error(`${what} did not end within 60 s`)), 60_000);
+  });
+  try {
+    await Promise.race([ending, late]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
 // Failed requests and worker output say which file a "Failed to load resource" error means and what a worker
 // reported when a page stops waiting for it.
 const results = Object.keys(engines).map(browser => ({ browser, passed: false, pageErrors: [], consoleErrors: [],
@@ -232,15 +244,28 @@ async function run(name, engine, entry) {
       }
       throw error;
     } finally {
-      await browser.close();
-      // In one step, as the browsers finish in any order.
-      writeFileSync(output, JSON.stringify({ kind, results, passed: results.every(x => x.passed) }, null, 2));
+      try {
+        await ends(`${kind}/${name}: the browser`, browser.close());
+      } catch (error) {
+        entry.passed = false;
+        entry.closeError = String(error);
+        throw error;
+      } finally {
+        // In one step, as the browsers finish in any order.
+        writeFileSync(output, JSON.stringify({ kind, results, passed: results.every(x => x.passed) }, null, 2));
+      }
     }
   } finally {
-    await new Promise(resolve => server.close(resolve));
+    // The browser is gone, so what is still connected waits for nobody.
+    const closed = new Promise(resolve => server.close(resolve));
+    server.closeAllConnections();
+    await ends(`${kind}/${name}: the server`, closed);
   }
 }
 const runs = await Promise.allSettled(results.map(entry => run(entry.browser, engines[entry.browser], entry)));
 const failures = runs.filter(({ status }) => status === "rejected").map(({ reason }) => reason);
-if (failures.length === 1) throw failures[0];
-if (failures.length > 1) throw new AggregateError(failures, `${kind} failed in ${failures.length} browsers`);
+// Said and left at once: a browser that did not end keeps the process alive.
+if (failures.length > 0) {
+  for (const failure of failures) console.error(failure);
+  process.exit(1);
+}
