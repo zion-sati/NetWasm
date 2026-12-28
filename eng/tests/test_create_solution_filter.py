@@ -14,6 +14,7 @@ ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = ROOT / "eng" / "create-solution-filter.py"
 SOLUTION = ROOT / "NetWasm.slnx"
 COMPILER_TESTS = "tests/NetWasm.Compiler.Tests/NetWasm.Compiler.Tests.csproj"
+RUNTIME_PACK_TESTS = "tests/NetWasm.Runtime.Pack.Tests/NetWasm.Runtime.Pack.Tests.csproj"
 PROJECT = r"tests/[\w./]+\.csproj"
 
 
@@ -52,18 +53,24 @@ class SolutionFilterTests(unittest.TestCase):
 
 
 class WorkflowTests(unittest.TestCase):
-    """A project the remaining projects' job leaves out has to be tested by a compiler job, or CI tests it nowhere."""
+    """A project the remaining projects' job leaves out has to be tested by another job, or CI tests it nowhere."""
 
     def setUp(self) -> None:
         self.ci = (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
 
-    def test_the_compiler_jobs_test_every_project_that_is_left_out(self):
+    def test_another_job_tests_every_project_that_is_left_out(self):
         left_out = re.search(r"create-solution-filter\.py .*?--without((?:\s+\\\n\s+tests/\S+)+)", self.ci)
         companions = re.search(rf"^      companions: >-\n((?:        {PROJECT}\n)+)", self.ci, re.M)
         self.assertIsNotNone(left_out)
         self.assertIsNotNone(companions)
         self.assertEqual(sorted(re.findall(PROJECT, left_out.group(1))),
-                         sorted([COMPILER_TESTS, *re.findall(PROJECT, companions.group(1))]))
+                         sorted([COMPILER_TESTS, RUNTIME_PACK_TESTS, *re.findall(PROJECT, companions.group(1))]))
+
+    def test_the_runtime_pack_lane_builds_and_tests_its_project(self):
+        lane = self.ci[self.ci.index('== runtime-pack ]]; then'):self.ci.index("create-solution-filter.py")]
+        self.assertIn(f"project={RUNTIME_PACK_TESTS}", lane)
+        self.assertIn('dotnet build "$project"', lane)
+        self.assertIn('dotnet test "$project"', lane)
 
     def test_the_companions_job_builds_and_tests_what_it_is_given(self):
         workflow = (ROOT / ".github" / "workflows" / "compiler-tests.yml").read_text(encoding="utf-8")

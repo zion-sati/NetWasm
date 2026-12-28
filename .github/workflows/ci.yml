@@ -157,7 +157,7 @@ jobs:
         include:
           - lane: remaining projects
             project-lane: remaining
-          # Its tests take about ten minutes; a lane spends fifteen building before it runs them.
+          # Its tests take about sixteen minutes, and it builds only what they use.
           - lane: runtime pack
             project-lane: runtime-pack
     steps:
@@ -259,19 +259,11 @@ jobs:
           if [[ "${{ matrix.project-lane }}" == remaining ]]; then
             dotnet format whitespace NetWasm.slnx --no-restore --verify-no-changes --verbosity minimal
           fi
-          # The compiler jobs build and test these.
-          projects="$RUNNER_TEMP/remaining.slnf"
-          python3 eng/create-solution-filter.py NetWasm.slnx "$projects" --without \
-            tests/NetWasm.Compiler.Tests/NetWasm.Compiler.Tests.csproj \
-            tests/NetWasm.Compiler.Cli.Tests/NetWasm.Compiler.Cli.Tests.csproj \
-            tests/NetWasm.Compiler.Metadata.Tests/NetWasm.Compiler.Metadata.Tests.csproj
-          dotnet build "$projects" -c Release --no-restore --disable-build-servers --nologo
-          NETWASM_TIMEZONE_ASSET_PATH="$(
-            bash eng/prepare-timezone-test-asset.sh "$RUNNER_TEMP/timezone-assets"
-          )"
-          export NETWASM_TIMEZONE_ASSET_PATH
           if [[ "${{ matrix.project-lane }}" == runtime-pack ]]; then
             project=tests/NetWasm.Runtime.Pack.Tests/NetWasm.Runtime.Pack.Tests.csproj
+            dotnet build "$project" -c Release --no-restore --disable-build-servers --nologo
+            # The framework's facades, which fixtures compile against where a build has made them.
+            dotnet build src/NetWasm.App.Ref/NetWasm.App.Ref.csproj -c Release --no-restore --disable-build-servers --nologo
             listing="$RUNNER_TEMP/runtime-pack-tests.list"
             dotnet test "$project" -c Release --no-build --no-restore \
               --disable-build-servers --nologo --list-tests --filter 'Category!=Performance' > "$listing"
@@ -289,9 +281,21 @@ jobs:
             python3 eng/check-compiler-test-shard.py "$plan" \
               "$RUNNER_TEMP/runtime-pack-test-results/runtime-pack.trx"
           else
+            # The compiler jobs and the runtime pack lane build and test these.
+            projects="$RUNNER_TEMP/remaining.slnf"
+            python3 eng/create-solution-filter.py NetWasm.slnx "$projects" --without \
+              tests/NetWasm.Compiler.Tests/NetWasm.Compiler.Tests.csproj \
+              tests/NetWasm.Compiler.Cli.Tests/NetWasm.Compiler.Cli.Tests.csproj \
+              tests/NetWasm.Compiler.Metadata.Tests/NetWasm.Compiler.Metadata.Tests.csproj \
+              tests/NetWasm.Runtime.Pack.Tests/NetWasm.Runtime.Pack.Tests.csproj
+            dotnet build "$projects" -c Release --no-restore --disable-build-servers --nologo
+            NETWASM_TIMEZONE_ASSET_PATH="$(
+              bash eng/prepare-timezone-test-asset.sh "$RUNNER_TEMP/timezone-assets"
+            )"
+            export NETWASM_TIMEZONE_ASSET_PATH
             dotnet test "$projects" -c Release --no-build --no-restore \
               --disable-build-servers --nologo \
-              --filter 'FullyQualifiedName!~NetWasm.Runtime.Pack.Tests.&Category!=Performance'
+              --filter 'Category!=Performance'
             # The relaxed SIMD build option, with and without it at each compiler mode, on an engine that has the instructions.
             NETWASM_RELAXED_SIMD_ARTIFACT_DIR="$RUNNER_TEMP/relaxed-simd" bash tests/end-to-end/relaxed-simd/run.sh node
           fi
