@@ -18,6 +18,9 @@ internal sealed record PlacedModule(WasmModuleEmissionResult Emission)
     // What a program that runs takes of the edit; none where it must start again.
     public PatchContent? Content { get; init; }
 
+    // The static constructors that edits gave classes of the running program; none where it starts again.
+    public ImmutableArray<GivenStaticConstructor> StaticConstructors { get; init; } = [];
+
     // What differs from the base with the edit; none where the module is a base.
     public BaseModuleChanges? BaseChanges { get; init; }
 

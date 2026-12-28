@@ -30,15 +30,16 @@ internal sealed class LoopEntryCopier(IControlFlowGraphBuilder graphs, ILoopEntr
         return copies.Count == 0 ? body : InstructionSpans.Splice(body, copies) with { MaxStack = body.MaxStack };
     }
 
-    private static InstructionSpan Copy(ControlFlowGraph graph, LoopEntry entry, CilInstruction branch, Dictionary<int, int> indices)
+    private static InstructionSpan Copy(ControlFlowGraph graph, LoopEntry entry, CilInstruction last, Dictionary<int, int> indices)
     {
-        var place = indices[branch.Offset];
+        var place = indices[last.Offset];
         return new(place, place,
         [
+            .. last.Operation == CilOperation.Branch ? [] : (CilInstruction[])[last],
             .. graph.Blocks[entry.Header].Instructions
                 .Where(static instruction => instruction.Operation is not (CilOperation.Nop or CilOperation.Branch))
-                .Select(instruction => instruction with { Offset = branch.Offset, OriginalOffset = instruction.SourceOffset }),
-            InstructionSpans.Synthetic(branch, CilOperation.Branch, new CilOperand.BranchTarget(graph.Blocks[entry.Inner].StartOffset)),
+                .Select(instruction => instruction with { Offset = last.Offset, OriginalOffset = instruction.SourceOffset }),
+            InstructionSpans.Synthetic(last, CilOperation.Branch, new CilOperand.BranchTarget(graph.Blocks[entry.Inner].StartOffset)),
         ]);
     }
 }

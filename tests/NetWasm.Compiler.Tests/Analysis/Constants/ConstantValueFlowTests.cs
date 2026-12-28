@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
+using NetWasm.Compiler.Analysis;
 using NetWasm.Compiler.Analysis.Constants;
 using NetWasm.Compiler.ControlFlow;
 using NetWasm.Compiler.Core;
@@ -264,7 +265,8 @@ public sealed class ConstantValueFlowTests
     [Fact]
     public void RejectsMissingResolverAndGraph()
     {
-        Assert.Throws<ArgumentNullException>(() => new ConstantValueFlow(null!));
+        Assert.Throws<ArgumentNullException>(() => new ConstantValueFlow(null!, UnreadStaticArrayLengths.Instance));
+        Assert.Throws<ArgumentNullException>(() => new ConstantValueFlow(new StackEffectResolver(OperandCalledMethodResolver.Instance), null!));
         Assert.Throws<ArgumentNullException>(() => Flow().Solve(null!));
     }
 

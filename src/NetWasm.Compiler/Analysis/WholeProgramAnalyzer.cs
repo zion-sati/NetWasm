@@ -103,7 +103,7 @@ internal sealed class ReachabilityClosureBuilder(
     private void Check(ReachableProgram program, ImmutableArray<CliTypeIdentity> folded)
     {
         var producible = _typeSwitchCheck.Producible(program);
-        var made = folded.Where(type => producible is null || producible.Contains(type.CanonicalName))
+        var made = folded.Where(type => producible is null || producible.Contains(type))
             .Select(static type => type.CanonicalName).ToArray();
         if (made.Length > 0)
         {

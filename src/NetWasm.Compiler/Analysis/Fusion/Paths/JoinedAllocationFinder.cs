@@ -10,9 +10,9 @@ using NetWasm.Compiler.Core;
 
 namespace NetWasm.Compiler.Analysis.Fusion.Paths;
 
-internal sealed class JoinedAllocationFinder(IReplaceableConstructionReader constructions) : IJoinedAllocationFinder
+internal sealed class JoinedAllocationFinder(IReplaceableObjectTypeReader objects) : IJoinedAllocationFinder
 {
-    private readonly IReplaceableConstructionReader _constructions = constructions ?? throw new ArgumentNullException(nameof(constructions));
+    private readonly IReplaceableObjectTypeReader _objects = objects ?? throw new ArgumentNullException(nameof(objects));
 
     public ImmutableArray<JoinedAllocation> Find(ValidatedControlFlowGraph validated)
     {
@@ -40,7 +40,7 @@ internal sealed class JoinedAllocationFinder(IReplaceableConstructionReader cons
         var values = block.Instructions.Where(static instruction => instruction.Operation is not (CilOperation.Nop or CilOperation.Branch)).ToArray();
         return values is [.., var stored, { Operation: CilOperation.StoreLocal, Operand: CilOperand.Index target },
         { Operation: CilOperation.LoadLocal, Operand: CilOperand.Index source }]
-            ? target == source && _constructions.Read(stored) is not null
-            : values is [.., var made] && _constructions.Read(made) is not null;
+            ? target == source && _objects.Read(stored) is not null
+            : values is [.., var made] && _objects.Read(made) is not null;
     }
 }

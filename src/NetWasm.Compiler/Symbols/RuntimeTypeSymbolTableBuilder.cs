@@ -22,7 +22,8 @@ public interface IRuntimeTypeSymbolTableBuilder
         ITypeDefinitionResolver definitions,
         ImmutableArray<AssemblyIdentity> assemblies,
         IAssemblyIdentityFormatter assemblyNames,
-        IRuntimeTypeAssemblyResolver assemblyOf);
+        IRuntimeTypeAssemblyResolver assemblyOf,
+        int? typeCapacity);
 }
 
 // Names every type the program gives a runtime type ID: class, constructed, value and metadata (generic
@@ -39,7 +40,8 @@ public sealed class RuntimeTypeSymbolTableBuilder(IRuntimeTypeNameFormatter name
         ITypeDefinitionResolver definitions,
         ImmutableArray<AssemblyIdentity> assemblies,
         IAssemblyIdentityFormatter assemblyNames,
-        IRuntimeTypeAssemblyResolver assemblyOf)
+        IRuntimeTypeAssemblyResolver assemblyOf,
+        int? typeCapacity)
     {
         ArgumentNullException.ThrowIfNull(descriptors);
         ArgumentNullException.ThrowIfNull(identities);
@@ -84,7 +86,8 @@ public sealed class RuntimeTypeSymbolTableBuilder(IRuntimeTypeNameFormatter name
                 genericParameterNames[descriptor.Type] = name;
         }
 
-        var capacity = types.Keys.DefaultIfEmpty().Max() + 1;
+        // The runtime counts an assembly's ID from the type table's end, which lies behind the IDs left for the types of edits.
+        var capacity = typeCapacity ?? types.Keys.DefaultIfEmpty().Max() + 1;
         var symbols = types
             .Select(pair => _names.Format(pair.Key, pair.Value, definitions, genericParameterNames,
                 argument => assemblyNames.Format(assemblyOf.Resolve(argument))))

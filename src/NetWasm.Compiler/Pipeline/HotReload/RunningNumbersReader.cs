@@ -39,7 +39,10 @@ internal sealed class RunningNumbersReader(ISymbolSidecarReader sidecars, IManag
             // Nothing but this literal is ever placed under its name, so what follows it bounds its size.
             StaticData = numbers.StaticData.SetItems(ledger.Strings.Select(text => KeyValuePair.Create(
                 new StaticDataKey(StaticDataKind.StringLiteral, new string(ImmutableCollectionsMarshal.AsArray(text.CodeUnits)!.Select(static unit => (char)unit).ToArray())),
-                new StaticDataPlacement(text.Address, ledger.NextAddress - text.Address)))),
+                new StaticDataPlacement(text.Address, ledger.NextAddress - text.Address))))
+                .SetItems(ledger.StaticFields.Select(static field => KeyValuePair.Create(
+                    new StaticDataKey(StaticDataKind.StaticField, field.Field.ToString()), new StaticDataPlacement(field.Address, field.Size)))),
+            StaticRoots = [.. numbers.StaticRoots, .. ledger.StaticFields.SelectMany(static field => field.Roots)],
             NextFunction = ledger.NextFunction,
             Functions = numbers.Functions
                 .SetItems(ledger.Functions.Where(function => defined.ContainsKey(function.Method.Definition)).Select(function => KeyValuePair.Create(

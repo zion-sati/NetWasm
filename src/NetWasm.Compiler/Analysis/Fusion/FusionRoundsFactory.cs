@@ -4,6 +4,7 @@
 using System.Linq;
 using NetWasm.Compiler.Analysis.AddressTakenValues;
 using NetWasm.Compiler.Analysis.Allocations;
+using NetWasm.Compiler.Analysis.Allocations.BoxedLocals;
 using NetWasm.Compiler.Analysis.Allocations.ObjectReplacement;
 using NetWasm.Compiler.Analysis.BlockLayout;
 using NetWasm.Compiler.Analysis.Constants;
@@ -12,6 +13,7 @@ using NetWasm.Compiler.Analysis.Fusion.Paths;
 using NetWasm.Compiler.Analysis.Inlining;
 using NetWasm.Compiler.Analysis.Loops;
 using NetWasm.Compiler.Analysis.Loops.FieldLocals;
+using NetWasm.Compiler.Analysis.TypeFacts;
 using NetWasm.Compiler.ControlFlow;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Metadata;
@@ -47,6 +49,7 @@ internal static class FusionRoundsFactory
         // Sets of rules for a method whose objects are replaced, the preferred one first (FusedBodyRulesFactory).
         IMethodRewriteRule[][] fusedBodies,
         ILocalAddressDereferenceFolder addressFolder,
+        INonNullBodyFlow nonNull,
         int budget,
         int trialBudget)
     {
@@ -73,7 +76,6 @@ internal static class FusionRoundsFactory
                 new NullOrObjectLocalReader(entries, uses, constructions), graphs, dominance, new StoreReachDecider(), new ReachingStores(StoredSlots.LocalsAndTheirStart))),
         ];
         var classifier = new ObjectConsumerClassifier(calledMethods, dispatchTargets, fields, addresses);
-        var nonNull = new NonNullBodyFlow(graphs, stacks, NonNullValueFlowFactory.Create(calledMethods, new StackEffectResolver(calledMethods)));
         var nullTests = new ConstantCallFoldingRule(
             new NonNullTestRewriter(nonNull),
             new MethodSpecializer([ConstantBranchFoldingFactory.Create(graphs)]));
@@ -91,7 +93,8 @@ internal static class FusionRoundsFactory
             droppedTypes,
             .. heldValues,
         ]);
-        var counter = new ReplaceableObjectCounter(constructions);
+        var objectTypes = new ReplaceableObjectTypeReader(constructions, new BoxedStructReader(new NullableTypeResolver()));
+        var counter = new ReplaceableObjectCounter(objectTypes);
         var gains = new FusionGainDecider(counter);
         var exposing = new ObjectExposingRounds(rounds, exposer, graphs, stacks);
         var settling = new SettlingRounds(rounds, exposing, graphs, stacks);
@@ -130,7 +133,7 @@ internal static class FusionRoundsFactory
                 .. rules,
             ])), new FusionSizeDecider(budget)));
         var fusions = new FusionRounds(rounds, step, budget, trialBudget);
-        var joins = new JoinedAllocationFinder(constructions);
+        var joins = new JoinedAllocationFinder(objectTypes);
         var splits = new PathSplitFusions(
             new FusionRounds(rounds, step, budget, budget),
             exposing,
@@ -155,6 +158,6 @@ internal static class FusionRoundsFactory
             stacks,
             new FactoryGainDecider(objects, counter),
             new SplitPathFusions(fusions, splits, graphs, stacks));
-        return new JoinedObjectRounds(factories, graphs, stacks, joins, splits, gains);
+        return new KnownClassRounds(new KnownClassArgumentRewriter(new CopyArgumentTypeReader(), new MethodSpecializer(heldValues)), exposing, new JoinedObjectRounds(factories, graphs, stacks, joins, splits, gains), graphs, stacks);
     }
 }

@@ -36,10 +36,13 @@ internal interface IManagedMethodOptimizerFactory
         ImmutableHashSet<EntityKey>? inliningExcludedCallers = null,
         // The calls a whole-program reduction chose to inline (FewCallSiteInliningProgramReducer), if any.
         IMembership<(string Caller, string Callee)>? programInlining = null,
-        // What a fused method does with the delegates it holds (HeldDelegateRulesFactory); needed where objects fuse.
-        IMethodRewriteRule[]? heldDelegates = null,
+        // What a fused method does with the delegates (HeldDelegateRulesFactory) and other objects it holds; needed where objects fuse.
+        IMethodRewriteRule[]? heldValues = null,
         // Whether a counted loop that only adds up becomes the values it leaves.
         bool computesLoopFinalValues = false,
         // Tells a delegate's constructor, so that a delegate nothing uses is not made.
-        IDelegateMethodClassifier? delegateMethods = null);
+        IDelegateMethodClassifier? delegateMethods = null,
+        Constants.INonNullBodyFlow? nonNull = null,
+        // Drops the caching of a delegate nothing uses (UnusedCachedDelegateRuleFactory).
+        IMethodRewriteRule? unusedCachedDelegates = null);
 }

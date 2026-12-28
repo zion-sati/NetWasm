@@ -117,6 +117,12 @@ public sealed class DecliningEarlyCutoffEmitterTests
             new DecliningEarlyCutoffEmitter(new Throwing(new UnitReplayMissException("no layout"), null)).Emit(Request).Account);
 
     [Fact]
+    public void WhatItDeclinesIsToldWithoutTheCompilersWords() => Assert.Equal(
+        ["it needs something that the last build did not keep", "the files of the last build are damaged"],
+        new Exception[] { new UnitReplayMissException("no layout"), new InvalidDataException("A unit record is corrupt.") }
+            .Select(static exception => new DecliningEarlyCutoffEmitter(new Throwing(exception, null)).Emit(Request).WholeCompileReason));
+
+    [Fact]
     public void DamagedKeptDataDeclines()
     {
         var declined = new DecliningEarlyCutoffEmitter(new Throwing(new InvalidDataException("A unit record is corrupt."), null))

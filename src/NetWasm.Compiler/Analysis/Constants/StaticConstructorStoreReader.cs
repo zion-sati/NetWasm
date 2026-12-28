@@ -6,6 +6,7 @@ using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Linq;
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Core.Types;
 using NetWasm.Compiler.Metadata;
 
 namespace NetWasm.Compiler.Analysis.Constants;
@@ -16,12 +17,13 @@ namespace NetWasm.Compiler.Analysis.Constants;
 // and a return are all it does, with no handler. A constructor that cannot be decoded stores nothing this can know
 // of and is not complete. Each type is read once.
 internal sealed class StaticConstructorStoreReader(
-    IFieldRepository fields,
+    IOwnStaticFieldClassifier ownStatics,
     IMethodRepository methods,
     ICalleeMethodBodyReader methodBodies,
     IBranchTargetFinder branchTargets,
     IStoredValueFinder storedValues) : IStaticConstructorStoreReader
 {
+    private readonly IOwnStaticFieldClassifier _ownStatics = ownStatics ?? throw new ArgumentNullException(nameof(ownStatics));
     private readonly IBranchTargetFinder _branchTargets = branchTargets ?? throw new ArgumentNullException(nameof(branchTargets));
     private readonly IStoredValueFinder _storedValues = storedValues ?? throw new ArgumentNullException(nameof(storedValues));
 
@@ -89,9 +91,8 @@ internal sealed class StaticConstructorStoreReader(
                     pending = new(CliValueKind.ManagedReference, 0, 0, literal.Value);
                     return true;
                 case { Operation: CilOperation.StoreStaticField } when pending is { } value &&
-                    fields.GetField(CilOperands.FieldKey(operation.Operand)) is var target &&
-                    target.DeclaringType == owner.Key:
-                    stored[target.Key] = value;
+                    _ownStatics.Classify(constructor, instantiation: null, operation):
+                    stored[CilOperands.FieldKey(operation.Operand)] = value;
                     pending = null;
                     return true;
                 default:

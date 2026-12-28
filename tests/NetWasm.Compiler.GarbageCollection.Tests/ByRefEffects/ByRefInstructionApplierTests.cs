@@ -79,6 +79,15 @@ public sealed class ByRefInstructionApplierTests
     [InlineData(CilOperation.StoreRectangularArrayElement)]
     public void AStoreElsewhereKeepsTheValue(CilOperation operation) => AssertApplies(operation, [[1], [2]], escaped: [2]);
 
+    // Argument 1 is pointed at what the top of the stack may alias.
+    [Theory]
+    [InlineData(new[] { 2 }, new[] { 2 })]
+    [InlineData(new[] { 1 }, new int[0])]
+    [InlineData(new[] { 1, 2, 3 }, new[] { 2, 3 })]
+    [InlineData(new int[0], new int[0])]
+    public void AnArgumentPointedAtAnotherMayWriteAndKeepIt(int[] top, int[] unknown) =>
+        AssertApplies(CilOperation.StoreArgument, [[4], [.. top]], written: unknown, escaped: unknown, operand: ByRefFixtures.Index(1));
+
     [Fact]
     public void AReturnedAddressIsReturnedAndAnotherValueIsNot()
     {

@@ -2,6 +2,9 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using System.Collections.Immutable;
+using System.Text.Json.Serialization;
+using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Wasm.Units;
 
 namespace NetWasm.Compiler.Pipeline.HotReload;
 
@@ -9,22 +12,44 @@ namespace NetWasm.Compiler.Pipeline.HotReload;
 /// What the edits since a hot-reload build's last full compile added to it, and the static data left for more: the next
 /// free address and the end of the room (PatchReserve), what a string object's header holds, and the function indices free
 /// for more, whose slots the running program's table has. An edit reads what earlier ones added, since the running program
-/// keeps it.
+/// keeps it. A ledger that lacks an entry, as an older compiler's may, is not read: it does not say that there is none.
 /// </summary>
-internal sealed record PatchLedger(int NextAddress, int EndAddress, int StringTypeId, int NextFunction, int EndFunction)
+internal sealed record PatchLedger(
+    [property: JsonRequired] int NextAddress,
+    [property: JsonRequired] int EndAddress,
+    [property: JsonRequired] int StringTypeId,
+    [property: JsonRequired] int NextFunction,
+    [property: JsonRequired] int EndFunction)
 {
+    [JsonRequired]
     public ImmutableArray<AppendedString> Strings { get; init; } = [];
 
     // The catch clause tables of the exception groups edits added.
+    [JsonRequired]
     public ImmutableArray<AppendedClauseTable> ClauseTables { get; init; } = [];
 
+    // The static fields edits were the first to name.
+    [JsonRequired]
+    public ImmutableArray<AppendedStaticField> StaticFields { get; init; } = [];
+
+    // The methods edits were the first to make a delegate of.
+    [JsonRequired]
+    public ImmutableArray<UnitMethodInstance> DelegateTargets { get; init; } = [];
+
     // The functions edits added, in index order.
+    [JsonRequired]
     public ImmutableArray<AppendedFunction> Functions { get; init; } = [];
 
     // The shared dispatch functions edits added, each in the same range.
+    [JsonRequired]
     public ImmutableArray<AppendedDispatch> Dispatches { get; init; } = [];
 
+    // The static constructors that edits gave classes the program had.
+    [JsonRequired]
+    public ImmutableArray<GivenStaticConstructor> StaticConstructors { get; init; } = [];
+
     // The stack-trace symbols of the methods edits wrote; none before the first edit of a build with stack traces.
+    [JsonRequired]
     public PatchSymbolLedger? Symbols { get; init; }
 }
 
@@ -33,3 +58,6 @@ internal sealed record AppendedString(ImmutableArray<ushort> CodeUnits, int Addr
 
 /// <summary>What the clauses of an exception group an edit added catch, in order, and where the table of their type IDs is.</summary>
 internal sealed record AppendedClauseTable(ImmutableArray<int> TypeIds, int Address);
+
+/// <summary>A static field an edit gave storage, and the addresses of the references in it, which the collector reads.</summary>
+internal sealed record AppendedStaticField(EntityKey Field, int Address, int Size, ImmutableArray<int> Roots);

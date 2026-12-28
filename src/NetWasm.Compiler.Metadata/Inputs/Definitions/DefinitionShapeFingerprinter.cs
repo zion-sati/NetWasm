@@ -45,11 +45,13 @@ internal sealed class DefinitionShapeFingerprinter : IDefinitionShapeFingerprint
         hash.Int(layout.PackingSize);
         hash.Int(layout.Size);
         // Every method table holds the virtual methods, in order. Code that uses the type was compiled with or without a call
-        // of its static constructor. The fields its objects hold are ObjectFieldFingerprinter's.
+        // of its static constructor, except of one that only an access to a static field runs. The module's own type has none until
+        // the first module initializer. The fields its objects hold are ObjectFieldFingerprinter's.
+        var runsAnywhere = (type.Attributes & TypeAttributes.BeforeFieldInit) == 0;
         foreach (var handle in type.GetMethods())
         {
             var method = reader.GetMethodDefinition(handle);
-            if ((method.Attributes & MethodAttributes.Virtual) != 0 || reader.StringComparer.Equals(method.Name, ".cctor")) hash.Token(handle);
+            if ((method.Attributes & MethodAttributes.Virtual) != 0 || runsAnywhere && reader.StringComparer.Equals(method.Name, ".cctor")) hash.Token(handle);
         }
         hash.Tag(0);
         foreach (var handle in type.GetInterfaceImplementations())

@@ -1,0 +1,12 @@
+// Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
+// SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
+
+using System.Collections.Immutable;
+using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Pipeline.HotReload;
+
+namespace NetWasm.Compiler.Pipeline.EarlyCutoffs;
+
+// The static fields of the edited methods that the last full compile laid out nowhere: where each is, the entries this
+// edit adds to the table of those the collector reads, and the ledger with them.
+internal sealed record EditedStaticFields(ImmutableDictionary<EntityKey, StaticFieldLayout> Layouts, ImmutableArray<DataSegment> Added, PatchLedger Ledger);

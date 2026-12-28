@@ -11,6 +11,7 @@ using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Tasks.ComponentModel;
 using NetWasm.Compiler.Tasks.Compilation;
 using NetWasm.Compiler.Tasks.Composition;
+using NetWasm.Hosting.Build.MsBuild;
 
 namespace NetWasm.Compiler.Tasks.MsBuild;
 
@@ -235,12 +236,12 @@ public sealed class NetWasmComponentizeTask : Microsoft.Build.Utilities.Task
 
     private TaskItem CreateComponentItem(ComponentManifest manifest)
     {
-        var item = new TaskItem(Path.GetFullPath(OutputPath));
-        item.SetMetadata("Kind", PlainCoreModule ? "CoreModule" : "Component");
-        item.SetMetadata("MediaType", "application/wasm");
-        item.SetMetadata("WasmTarget", manifest.Target);
-        item.SetMetadata("WasiVersion", manifest.WasiVersion);
-        item.SetMetadata("World", manifest.World);
+        var item = LiteralItem.Of(Path.GetFullPath(OutputPath));
+        item.SetText("Kind", PlainCoreModule ? "CoreModule" : "Component");
+        item.SetText("MediaType", "application/wasm");
+        item.SetText("WasmTarget", manifest.Target);
+        item.SetText("WasiVersion", manifest.WasiVersion);
+        item.SetText("World", manifest.World);
         return item;
     }
 

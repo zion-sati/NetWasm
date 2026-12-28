@@ -15,7 +15,7 @@ internal sealed class CoreLibraryMethods : ICoreLibraryMethods
 {
     private static readonly CliTypeIdentity ObjectType = CliTypeIdentity.FromStackKind(CliValueKind.ManagedReference);
 
-    private readonly Lazy<EntityKey> _objectEquals;
+    private readonly Lazy<EntityKey> _objectEqualsByFirst;
     private readonly Lazy<EntityKey> _objectGetValueHashCode;
     private readonly Lazy<EntityKey> _enumFormat;
 
@@ -24,9 +24,10 @@ internal sealed class CoreLibraryMethods : ICoreLibraryMethods
         ArgumentNullException.ThrowIfNull(types);
         ArgumentNullException.ThrowIfNull(methods);
         var objectType = new Lazy<TypeDefinitionModel>(() => types.ResolveTypeIdentity(ObjectType));
-        _objectEquals = new(() => Find(objectType.Value, methods,
-            static method => method.Name == "Equals" && method.IsStatic && method.Signature.ParameterTypes.Length == 2,
-            "Equals", "as a static method of 2 parameter(s)"));
+        _objectEqualsByFirst = new(() => Find(objectType.Value, methods,
+            static method => method.Name == "EqualsByFirst" && method.IsStatic &&
+                method.Signature.ParameterTypes.Length == 2,
+            "EqualsByFirst", "as a static method of 2 parameter(s)"));
         _objectGetValueHashCode = new(() => Find(objectType.Value, methods,
             static method => method.Name == "GetValueHashCode" && method.IsStatic &&
                 method.Signature.ParameterTypes.Length == 1,
@@ -42,7 +43,7 @@ internal sealed class CoreLibraryMethods : ICoreLibraryMethods
             "Format", "as a static method of 3 parameter(s) taking a native int first"));
     }
 
-    public EntityKey ObjectEquals => _objectEquals.Value;
+    public EntityKey ObjectEqualsByFirst => _objectEqualsByFirst.Value;
 
     public EntityKey ObjectGetValueHashCode => _objectGetValueHashCode.Value;
 

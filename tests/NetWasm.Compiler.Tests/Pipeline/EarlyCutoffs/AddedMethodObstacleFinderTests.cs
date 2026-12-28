@@ -44,11 +44,12 @@ public sealed class AddedMethodObstacleFinderTests
     [Fact]
     public void NeedsItsInputs()
     {
-        var finder = new AddedMethodObstacleFinder(new Lookups(null));
+        var finder = new AddedMethodObstacleFinder(new AddedDefinitionReader(), new Lookups(null));
 
         Assert.Throws<ArgumentNullException>("request", () => finder.Find(null!, EditedMethodFixtures.Metadata()));
         Assert.Throws<ArgumentNullException>("metadata", () => finder.Find(new(EmissionFixtures.Options, null!, null!, StageFixtures.Inputs), null!));
-        Assert.Throws<ArgumentNullException>("lookups", () => new AddedMethodObstacleFinder(null!));
+        Assert.Throws<ArgumentNullException>("definitions", () => new AddedMethodObstacleFinder(null!, new Lookups(null)));
+        Assert.Throws<ArgumentNullException>("lookups", () => new AddedMethodObstacleFinder(new AddedDefinitionReader(), null!));
     }
 
     private static string? Find(Func<MethodDefinitionModel, MethodDefinitionModel> change, string? asking = null, int[]? added = null)
@@ -60,7 +61,7 @@ public sealed class AddedMethodObstacleFinderTests
         var changes = new CompilationInputChanges([new("App", AssemblyInputChange.Extended, []) { Added = [.. added ?? [Added]] },
             new("System.Private.CoreLib", AssemblyInputChange.Unchanged, [])], 0);
         var method = EditedMethodFixtures.Method(Added).Definition with { Name = "New" };
-        return new AddedMethodObstacleFinder(new Lookups(asking)).Find(
+        return new AddedMethodObstacleFinder(new AddedDefinitionReader(), new Lookups(asking)).Find(
             new(EmissionFixtures.Options with { HotReloadAssemblies = ["App"] }, lease.Snapshot, null!,
                 StageFixtures.Inputs with { Changes = changes }),
             EditedMethodFixtures.Metadata(methods: new Methods(change(method))));
@@ -72,13 +73,14 @@ public sealed class AddedMethodObstacleFinderTests
     }
 
     // Every edit but one that adds nothing asks for its method's name in the program's assemblies.
-    private sealed class Lookups(string? asking) : INamedMethodLookupFinder
+    private sealed class Lookups(string? asking) : INamedMemberLookupFinder
     {
-        public AssemblyIdentity? Find(IReadOnlyCollection<ManagedAssembly> assemblies, IReadOnlySet<string> names)
+        public AssemblyIdentity? Find(IReadOnlyCollection<ManagedAssembly> assemblies, MemberLookup lookup)
         {
             Assert.Equal(2, assemblies.Count);
             Assert.Contains("App", assemblies.Select(static assembly => assembly.Identity.Name));
-            Assert.Equal(["New"], names);
+            Assert.Equal(MemberLookup.Method, lookup.Operation);
+            Assert.Equal(["New"], lookup.Names);
             return asking is null ? null : new(asking);
         }
     }

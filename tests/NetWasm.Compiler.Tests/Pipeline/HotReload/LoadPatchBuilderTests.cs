@@ -28,9 +28,8 @@ public sealed class LoadPatchBuilderTests
         Assert.Same(_module.ApplicationModule, request.Module);
         Assert.Equal([5, 7, 4], request.Functions);
         Assert.Equal([(2, "2,3,4"), (9, "9")], request.Data.Select(static segment => (segment.Address, string.Join(',', segment.Data))));
-        var start = Assert.Single(request.StartCalls);
-        Assert.Equal(4, start.Function);
-        Assert.Empty(start.Arguments);
+        // The program's first entry runs the initializer, once the host has the program's memory.
+        Assert.Empty(request.StartCalls);
         Assert.Empty(request.StartData);
     }
 

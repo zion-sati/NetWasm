@@ -352,15 +352,29 @@ of C# replaces the changed code in the pages that are open. Their state stays: s
 user typed. An edit may change method bodies and add methods, lambdas, classes,
 enums, fields and properties, or be the first to use a library.
 
-Three things differ from an app that starts with the edited code:
+Four things differ from an app that starts with the edited code:
 
 - A field added to a class has its default value in the objects that already
-  exist, and `MemberwiseClone` does not copy it. A static field added to a type
-  that is already initialized has its default value too.
+  exist, and `MemberwiseClone` does not copy it.
+- An added static field with an initial value has that value, also in a class that
+  is in use already, where .NET's own hot reload shows the default. In a class
+  whose static constructor has run it has its default value, as in .NET. Only
+  what the initial value calls itself counts as code of the app: a lambda that a
+  library runs at once, or a `ToString` that it calls, runs without a restart.
+  So does a library's method that changes an object the app has, as in
+  `static bool added = Names.Add("x");`.
 - A delegate made before its lambda was changed to capture another variable, or
   taken away, goes on running the lambda's old code.
 - An `async` method or iterator that waits while you edit it may run its old
   code to its end.
+
+Most edits take a moment. For some, NetWasm compiles the whole application again,
+which takes longer in a large one. The page still keeps its state, and the
+terminal says why:
+
+```text
+NetWasm: Compiling the whole application for this edit: the edit of App.Page.Show needs something that the running app was built without.
+```
 
 Some edits start the app again, and the terminal says why:
 
@@ -370,9 +384,10 @@ NetWasm: Hot reload starts the app again: App changed a type or member it had, a
 
 These are a base type, interface or virtual method added to or removed from a
 type, a field added to a struct, a field taken away or given another type, the
-first static constructor or static field with an initial value of a class, a
-changed constant, a class, or an iterator or anonymous type in use, taken
-away, an `await` or `yield` that is removed, moved or added before another
+first static constructor you write for a class, the first initial value of a
+static field in a class if it calls code of the app, changes an object or array
+the app has, or the field was there before, a changed constant, a class, or an iterator or anonymous type in use,
+taken away, an `await` or `yield` that is removed, moved or added before another
 one, another form of `Main`, a first module initializer, a `JSHost.ImportAsync`
 of a module the app did not name when it started, and the first use of files,
 sockets, standard input, local time or another type of multi-dimensional array.
@@ -381,7 +396,9 @@ reloads the page. So does every edit in a project with a
 [custom host](configuration.md).
 
 In a very large application, of a hundred thousand methods or more, an edit
-takes much longer than in a small one.
+takes much longer than in a small one. An edit that adds a type, or is
+the first to use a generic type such as `List<T>` with another type argument,
+takes longer too. It keeps the state, but the app is compiled whole for it.
 
 `dotnet watch` itself can miss a save made while it builds, as it can for any
 .NET app. If the page does not show your last edit, save the file again.

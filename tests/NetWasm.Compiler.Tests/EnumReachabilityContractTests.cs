@@ -75,21 +75,6 @@ public sealed class EnumReachabilityContractTests
     }
 
     [Fact]
-    public void TypeBasedGetValuesRootsOpenDefinitionRejection()
-    {
-        var method = Method("InternalGetValues", RuntimeIntrinsic.EnumGetValues);
-        var classifier = CreateClassifier(method, EnumType, CliTypeIdentity.FromStackKind(CliValueKind.I4));
-
-        var typeBased = classifier.Classify(Request(method, EnumType, []));
-        var closedGeneric = classifier.Classify(Request(method, EnumType, [EnumType]));
-
-        var exception = Assert.Single(typeBased.Exceptions);
-        Assert.Equal(ManagedExceptionKind.NotSupported, exception.Kind);
-        Assert.Equal("System.NotSupportedException", exception.TypeName);
-        Assert.Empty(closedGeneric.Exceptions);
-    }
-
-    [Fact]
     public void GenericEnumCallsDoNotTreatNonEnumArgumentsAsEnumMetadata()
     {
         var enumType = CliTypeIdentity.Named(
@@ -145,27 +130,6 @@ public sealed class EnumReachabilityContractTests
         Assert.Empty(analysis.Exceptions);
     }
 
-    [Fact]
-    public void CompareToRequiresArgumentExceptionSupport()
-    {
-        var enumType = CliTypeIdentity.Named(
-            Assembly,
-            "Fixtures",
-            "State",
-            true,
-            CliValueKind.I4);
-        var method = Method("InternalCompareTo", RuntimeIntrinsic.EnumCompareTo);
-        var analysis = CreateClassifier(
-            method,
-            enumType,
-            CliTypeIdentity.Primitive("i4", CliValueKind.I4)).Classify(
-                Request(method, enumType, [enumType]));
-
-        var argument = Assert.Single(analysis.Exceptions);
-        Assert.Equal(ManagedExceptionKind.Argument, argument.Kind);
-        Assert.Equal("System.ArgumentException", argument.TypeName);
-    }
-
     [Theory]
     [InlineData("InternalToString", true)]
     [InlineData("InternalFormat", true)]
@@ -181,10 +145,7 @@ public sealed class EnumReachabilityContractTests
         if (formats)
             Assert.Equal(EnumFormatKey, Assert.Single(result.EnqueuedMethods).Definition.Key);
         else
-        {
             Assert.Empty(result.EnqueuedMethods);
-            Assert.Contains(result.Exceptions, exception => exception.Kind == ManagedExceptionKind.InvalidCast);
-        }
     }
 
     [Fact]

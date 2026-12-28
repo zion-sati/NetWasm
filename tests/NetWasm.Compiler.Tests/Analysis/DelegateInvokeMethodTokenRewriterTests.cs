@@ -95,7 +95,7 @@ public sealed class DelegateInvokeMethodTokenRewriterTests
     private static DelegateInvokeMethodTokenRewriter Rewriter(DeclaredTypeFixture metadata, DeclaredTypeFixture type)
     {
         var program = new Program(metadata, type);
-        return new(metadata, program, program, program, metadata);
+        return new(metadata, program, program, program, metadata, new NetWasm.Compiler.Analysis.Delegates.DelegateInvokeResolver(program, program, program, metadata));
     }
 
     // The metadata class and the type argument's type, each with its own methods.

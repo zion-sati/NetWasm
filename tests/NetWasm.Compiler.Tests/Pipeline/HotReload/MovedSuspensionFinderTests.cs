@@ -32,7 +32,7 @@ public sealed class MovedSuspensionFinderTests
         _parts.Kept = true;
         Assert.Null(Finder().Find(new(running, Running, program)));
         _parts.Kept = false;
-        Assert.Equal($"the edit changes where {methods[1..].Select(method => $"name of {method.Method.CanonicalName}").Min(StringComparer.Ordinal)} waits, " +
+        Assert.Equal($"the edit changes where {methods[1..].Select(method => $"name of {method.Method.DeclaringType.CanonicalName}.{method.Method.Definition.Name}").Min(StringComparer.Ordinal)} waits, " +
             "and a call of it may be waiting there", Finder().Find(new(running, Running, program)));
         Assert.Null(Finder().Find(new(CompilationInputs.Empty, Running, program)));
     }
@@ -73,6 +73,6 @@ public sealed class MovedSuspensionFinderTests
             return Kept;
         }
 
-        public string Name(MethodInstanceModel method) => $"name of {method.CanonicalName}";
+        public string Name(string type, string method) => $"name of {type}.{method}";
     }
 }

@@ -38,9 +38,9 @@ public sealed class NetWasmResolveSiteFilesTask : Microsoft.Build.Utilities.Task
             .. PublishFiles.Where((_, index) => !publication.Replaced.Contains(index)),
             .. publication.Added.Select(file =>
             {
-                var item = new TaskItem(SiteFiles[file.Index]);
-                item.SetMetadata("RelativePath", file.SitePath);
-                item.SetMetadata("CopyToPublishDirectory", "PreserveNewest");
+                var item = LiteralItem.Copy(SiteFiles[file.Index]);
+                item.SetText("RelativePath", file.SitePath);
+                item.SetText("CopyToPublishDirectory", "PreserveNewest");
                 return (ITaskItem)item;
             }),
         ];

@@ -842,8 +842,7 @@ internal sealed class ReachabilityLedgerFlowView(
 
     public IEnumerable<MethodInstanceModel> Callables => _ledger.CallableMethods.Values;
 
-    public IEnumerable<CliTypeIdentity> MarshalledStructures =>
-        _ledger.StructMarshallingTypes.OrderBy(static type => type.CanonicalName, StringComparer.Ordinal);
+    public IEnumerable<CliTypeIdentity> MarshalledStructures => _ledger.StructMarshallingTypes;
 
     public ReceiverFlowGuards Guards { get; } = new(ledger.TypeSwitches);
 

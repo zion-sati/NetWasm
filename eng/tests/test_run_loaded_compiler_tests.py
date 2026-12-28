@@ -4,7 +4,9 @@
 from __future__ import annotations
 
 import importlib.util
+import json
 from pathlib import Path
+import re
 import sys
 import tempfile
 import unittest
@@ -56,6 +58,28 @@ class ResultTests(unittest.TestCase):
             self.check({"LoadedCompilerProcessTests"}, ("LoadedCompilerProcessTests.One", "Passed"),
                        ("LoadedCompilerProcessTests.WritesWhatANewNwcWrites(platform: &quot;wasm32&quot;)", "NotExecuted"))
 
+    def test_every_test_for_one_system_is_listed(self) -> None:
+        lists = {
+            "SkipUnless(OperatingSystem.IsWindows()": MODULE.ONLY_FOR_WINDOWS,
+            "SkipUnless(OperatingSystem.IsLinux()": MODULE.ONLY_FOR_LINUX,
+            "SkipWhen(OperatingSystem.IsWindows()": MODULE.NOT_FOR_WINDOWS,
+        }
+        # Each piece is one method, from its name on.
+        methods = re.compile(r"^    public .*?(\w+)\(", re.MULTILINE)
+        found = 0
+        for suite in {suite for part in MODULE.PARTS.values() for suite in part}:
+            for folder in suite.folders:
+                for file in (MODULE.ROOT / "tests" / suite.project / folder).glob("*Tests.cs"):
+                    pieces = methods.split(file.read_text(encoding="utf-8"))[1:]
+                    for name, body in zip(pieces[::2], pieces[1::2]):
+                        for condition, listed in lists.items():
+                            if f"{condition}, " in body:
+                                found += 1
+                                # A constructor skips every test of its class.
+                                for test in [name] if name != file.stem else set(pieces[::2]) - {name, "Dispose"}:
+                                    self.assertIn(f"{file.stem}.{test}", listed)
+        self.assertGreater(found, 20)
+
     def test_no_test_is_expected_to_be_skipped_everywhere(self) -> None:
         linux, macos, windows = (MODULE.nothing_to_test(system).keys() for system in ("linux", "darwin", "win32"))
         self.assertFalse(linux & windows)
@@ -78,6 +102,19 @@ class SuiteTests(unittest.TestCase):
             (folder / "OneTests.cs").touch()
             (folder / "Helper.cs").touch()
             self.assertEqual({"OneTests"}, suite.classes(Path(directory)))
+
+    def test_a_coverage_report_names_files_from_the_root(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            report = Path(directory) / "coverage.json"
+            with self.assertRaisesRegex(MODULE.TestsFailed, "Cannot read Coverlet report"):
+                MODULE.name_from_root(report)
+            report.write_text(json.dumps({"nwc.dll": {str(MODULE.ROOT / "src" / "A.cs"): {}}}), encoding="utf-8")
+            MODULE.name_from_root(report)
+            self.assertEqual({"nwc.dll": {"src/A.cs": {}}}, json.loads(report.read_text(encoding="utf-8")))
+            for empty in ({}, {"nwc.dll": {}}, {"nwc.dll": {"/elsewhere/A.cs": {}}}):
+                report.write_text(json.dumps(empty), encoding="utf-8")
+                with self.assertRaisesRegex(MODULE.TestsFailed, "has no source file of this tree"):
+                    MODULE.name_from_root(report)
 
     def test_the_filter_names_every_folder(self) -> None:
         self.assertEqual("FullyQualifiedName~Some.Tests.A.|FullyQualifiedName~Some.Tests.B.",

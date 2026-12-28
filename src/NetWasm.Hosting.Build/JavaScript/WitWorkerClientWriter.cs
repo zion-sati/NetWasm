@@ -47,10 +47,10 @@ public sealed class WitWorkerClientWriter(
             throw new InvalidTaskInputException("Resource-bearing application exports are unsupported by Web Workers");
         var js = new StringBuilder();
         var ts = new StringBuilder();
-        var module = new Uri(Path.Combine(request.HostingJavaScriptRoot, "worker-session-client.mjs")).AbsoluteUri;
+        var module = FileAddress.Of(Path.Combine(request.HostingJavaScriptRoot, "worker-session-client.mjs"));
         js.AppendLine(CultureInfo.InvariantCulture, $"import {{ createWorkerSessionClient }} from {Json(module)};");
         js.AppendLine(CultureInfo.InvariantCulture,
-            $"import {{ createWorkerFileMounts }} from {Json(new Uri(Path.Combine(request.HostingJavaScriptRoot, "worker-file-mounts.mjs")).AbsoluteUri)};");
+            $"import {{ createWorkerFileMounts }} from {Json(FileAddress.Of(Path.Combine(request.HostingJavaScriptRoot, "worker-file-mounts.mjs")))};");
         WorkerClientFileMounts.AppendModuleScope(js);
         js.AppendLine(CultureInfo.InvariantCulture, $"export const workerContractFingerprint = {Json(Convert.ToHexStringLower(SHA256.HashData(request.ContractJson.Span)))};");
         ts.AppendLine("export declare const workerContractFingerprint: string;");

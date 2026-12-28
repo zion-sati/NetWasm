@@ -16,7 +16,7 @@ public sealed class FusedArrayQueryCorpusTests(CorrectnessTestRunner runner)
     [InlineData(FinalWasmOptimization.O3)]
     [InlineData(FinalWasmOptimization.Oz)]
     public void FusedQueriesOverArraysMatchDesktop(FinalWasmOptimization optimization) =>
-        runner.Run(new("FusedArrayQueries", "NetWasm.Correctness.FusedArrayQueries", Source, [.. Enumerable.Range(0, 31)])
+        runner.Run(new("FusedArrayQueries", "NetWasm.Correctness.FusedArrayQueries", Source, [.. Enumerable.Range(0, 42)])
         {
             Optimization = optimization,
             ExecuteOptimizedWasm = true,
@@ -79,7 +79,19 @@ public sealed class FusedArrayQueryCorpusTests(CorrectnessTestRunner runner)
                         27 => FilledByAnOverride(Numbers(4), new Doubler()) + FilledByAnOverride(Numbers(4), new Tripler()),
                         28 => FillThrows([4, 2, 0, 1]) + FillThrows([4, 2]) + s_log + NoSelector([1], null) + NoSelector([1], static number => number),
                         29 => TakenBeforeTheLoop(Numbers(12)) + TakenBeforeTheLoop([]) + TakenBeforeTheLoop([3, 8]),
-                        _ => InAHandler(Numbers(12)) + InAHandler([6, 9]),
+                        30 => InAHandler(Numbers(12)) + InAHandler([6, 9]),
+                        31 => EveryLength(),
+                        32 => PastTheEnd(Numbers(9)) + PastTheEnd(Numbers(40)) + PastTheEnd([]),
+                        34 => CheckedCondition(Numbers(40)) + Caught(static () => CheckedCondition(With(Numbers(40), 33, int.MaxValue / 2))) + CheckedCondition([]),
+                        35 => CheckedValue(Numbers(40), 5) + Caught(static () => CheckedValue(With(Numbers(40), 33, int.MaxValue / 2), 5)) +
+                            Caught(static () => CheckedValue(With(Numbers(40), 34, int.MaxValue / 3), 5)) + CheckedValue(With(Numbers(40), 34, int.MaxValue / 3), -9),
+                        36 => CheckedCount(Numbers(40), 0) + Caught(static () => CheckedCount(Numbers(40), int.MaxValue - 11)) + CheckedCount([], int.MaxValue),
+                        37 => EachSecond(static (source, other) => AgainstAnArray(source, other)),
+                        38 => EachSecond(static (source, other) => AgainstMemory(source, other)),
+                        39 => EachSecond(static (source, other) => ThroughATable(source, other)),
+                        40 => EachSecond(static (source, other) => IndexedAgainstAnArray(source, other)),
+                        41 => EachSecond(static (source, other) => IndexedAgainstASpan(source, other)),
+                        _ => CountedPastTheLargest(int.MaxValue - 20, 41) + CountedPastTheLargest(-3, 30) + CountedPastTheLargest(5, 0),
                     };
                 }
                 catch (Exception exception)
@@ -384,6 +396,194 @@ public sealed class FusedArrayQueryCorpusTests(CorrectnessTestRunner runner)
                     s_log += exception.Message;
                 }
                 return total.ToString() + s_log;
+            }
+
+            // Loops too short for a vector, whole vectors, and what is left over, whatever is at the ends.
+            private static string EveryLength()
+            {
+                var text = "";
+                for (var length = 0; length < 41; length++)
+                {
+                    var source = Numbers(length);
+                    text += Added(source).ToString() + ":" + LastOf(source).ToString() + ",";
+                    if (length > 0) source[0] = source[length - 1] = int.MaxValue;
+                    text += Added(source).ToString() + ";";
+                }
+                try { text += Added(null).ToString(); }
+                catch (ArgumentNullException) { text += "none"; }
+                return text;
+            }
+
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            private static long Added(int[] source)
+            {
+                var total = 0L;
+                foreach (var number in source.Where(static number => (number & 1) != 0)) total += number;
+                return total;
+            }
+
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            private static int LastOf(int[] source)
+            {
+                var last = -100;
+                foreach (var number in source.Where(static number => number > 3)) last = number;
+                return last;
+            }
+
+            private static int[] With(int[] source, int index, int value)
+            {
+                source[index] = value;
+                return source;
+            }
+
+            // The condition reads a second source, which is as long, longer, too short by one, much too short, empty or missing.
+            private static string EachSecond(Func<int[], int[], int> query)
+            {
+                var text = "";
+                foreach (var length in (int[])[40, 47, 39, 5, 0, -1])
+                {
+                    try { text += query(Numbers(40), length < 0 ? null : Numbers(length)) + ";"; }
+                    catch (IndexOutOfRangeException) { text += "past;"; }
+                    catch (NullReferenceException) { text += "null;"; }
+                }
+                return text;
+            }
+
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            private static int AgainstAnArray(int[] source, int[] other)
+            {
+                var total = 0;
+                foreach (var number in source.Where((number, at) => other[at] + 3 > number)) total += number;
+                return total;
+            }
+
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            private static int AgainstMemory(int[] source, ReadOnlyMemory<int> other)
+            {
+                var total = 0;
+                foreach (var number in source.Where((number, at) => other.Span[at] + 3 > number)) total += number;
+                return total;
+            }
+
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            private static int ThroughATable(int[] source, int[] table)
+            {
+                var total = 0;
+                foreach (var number in source.Where(number => table[number + 2] > 0)) total += number;
+                return total;
+            }
+
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            private static int IndexedAgainstAnArray(int[] source, int[] other)
+            {
+                var total = 0;
+                for (var at = 0; at < source.Length; at++)
+                {
+                    if (other[at] + 3 > source[at]) total += source[at];
+                }
+                return total;
+            }
+
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            private static int IndexedAgainstASpan(int[] source, ReadOnlySpan<int> other)
+            {
+                var total = 0;
+                for (var at = 0; at < source.Length; at++)
+                {
+                    if (other[at] + 3 > source[at]) total += source[at];
+                }
+                return total;
+            }
+
+            // An overflow in the condition, in a value the loop keeps, and in a second counter. The handler is the caller's: a
+            // loop in a method with one keeps its locals, and then no vectors run.
+            private static string Caught(Func<string> query)
+            {
+                try { return query(); }
+                catch (OverflowException) { return "over;"; }
+            }
+
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            private static string CheckedCondition(int[] source)
+            {
+                var total = 0;
+                foreach (var number in source.Where(static number => checked(number * 3) > 5)) total += number;
+                return total + ";";
+            }
+
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            private static string CheckedValue(int[] source, int added)
+            {
+                var (total, mixed) = (0, 0);
+                foreach (var number in source.Where(static number => number > 1))
+                {
+                    var kept = checked(added + number * 3);
+                    total += kept;
+                    mixed ^= kept;
+                }
+                return total + " " + mixed + ";";
+            }
+
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            private static string CheckedCount(int[] source, int count)
+            {
+                var total = 0;
+                foreach (var number in source.Where(static number => number > 1))
+                {
+                    total += number;
+                    count = checked(count + 1);
+                }
+                return total + " " + count + ";";
+            }
+
+            // An iterator that steps out of the array: what was added up before counts.
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            private static string PastTheEnd(int[] source)
+            {
+                var (total, count) = (0L, 0);
+                try
+                {
+                    foreach (var number in Endless(source))
+                    {
+                        total += number;
+                        count++;
+                    }
+                }
+                catch (IndexOutOfRangeException)
+                {
+                    return total + " of " + count + ";";
+                }
+                return "ended;";
+            }
+
+            private static IEnumerable<int> Endless(int[] source)
+            {
+                for (var index = 0; ; index++)
+                {
+                    if (source[index] > 0) yield return source[index];
+                }
+            }
+
+            // Two counters that stay as far apart while one of them wraps.
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            private static string CountedPastTheLargest(int first, int count)
+            {
+                var (total, last) = (0L, 0);
+                foreach (var number in From(first, count))
+                {
+                    total += number;
+                    last = number;
+                }
+                return total + " to " + last + ";";
+            }
+
+            private static IEnumerable<int> From(int first, int count)
+            {
+                for (var index = first; index != unchecked(first + count); index++)
+                {
+                    var next = unchecked(index + 1);
+                    if ((next & 3) != 0) yield return unchecked(next - 1);
+                }
             }
 
             // Another enumerator of the query is open while the loop runs, in a try block that starts where the query is used.

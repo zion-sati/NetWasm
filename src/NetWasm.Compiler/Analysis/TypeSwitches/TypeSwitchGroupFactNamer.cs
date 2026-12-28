@@ -37,6 +37,7 @@ internal sealed class TypeSwitchGroupFactNamer : ITypeSwitchGroupFactNamer
         {
             if (region.CatchType is { } catchType) names.Add("h:" + catchType);
         }
+        foreach (var definition in facts.LookedUpDefinitions) names.Add("u:" + definition.CanonicalName);
         foreach (var type in group.RequiredTypes) names.Add("q:" + type.CanonicalName);
         names.Add("flags:" + ((facts.RequiresTypeFacts ? 1 : 0) |
             (facts.RequiresGenericArguments ? 4 : 0) | (facts.RequiresMemberNames ? 8 : 0) |
@@ -44,7 +45,8 @@ internal sealed class TypeSwitchGroupFactNamer : ITypeSwitchGroupFactNamer
             (facts.RequiresAssemblies ? 64 : 0) | (facts.RequiresElementTypes ? 128 : 0) |
             (facts.RequiresTypeAttributes ? 256 : 0) | (facts.RequiresInterfaces ? 512 : 0) |
             (facts.RequiresManifestResources ? 1024 : 0) | (facts.RequiresAssemblyNames ? 2048 : 0) |
-            (facts.RequiresAssemblyEnumeration ? 4096 : 0) | (facts.RequiresNullableUnderlyingTypes ? 8192 : 0))
+            (facts.RequiresAssemblyEnumeration ? 4096 : 0) | (facts.RequiresNullableUnderlyingTypes ? 8192 : 0) |
+            (facts.LooksUpUnknownDefinition ? 16384 : 0))
             .ToString(CultureInfo.InvariantCulture));
         return names;
     }

@@ -41,6 +41,8 @@
   </ItemGroup>
   <ItemGroup>
     <Compile Include="../NetWasm.Hosting.Build/Digests/*.cs" Link="Digests/%(Filename)%(Extension)" />
+    <Compile Include="../NetWasm.Hosting.Build/JavaScript/FileAddress.cs" Link="Shared/FileAddress.cs" />
+    <Compile Include="../NetWasm.Hosting.Build/MsBuild/Literal*.cs" Link="Shared/%(Filename)%(Extension)" />
   </ItemGroup>
 
   <ItemGroup>

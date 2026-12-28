@@ -8,6 +8,7 @@ using NetWasm.Compiler.ComponentModel.Catalogs;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Tasks.ComponentModel;
 using NetWasm.Compiler.Tasks.Composition;
+using NetWasm.Hosting.Build.MsBuild;
 
 namespace NetWasm.Compiler.Tasks.MsBuild;
 
@@ -79,7 +80,7 @@ public sealed class NetWasmProjectWitFunctionsTask : Microsoft.Build.Utilities.T
             }
             RequiredImports = [.. result.Imports.Select(CreateFunctionItem)];
             RequiredImportModules = [.. result.ImportModules.Select(module =>
-                new TaskItem(module))];
+                LiteralItem.Of(module))];
             Exports = [.. result.Exports.Select(CreateFunctionItem)];
             return true;
         }
@@ -97,13 +98,13 @@ public sealed class NetWasmProjectWitFunctionsTask : Microsoft.Build.Utilities.T
 
     private static TaskItem CreateFunctionItem(WitInterfaceFunction function)
     {
-        var item = new TaskItem($"{function.Interface}/{function.Name}");
-        item.SetMetadata("Interface", function.Interface);
-        item.SetMetadata("Name", function.Name);
-        item.SetMetadata("Parameters", JsonSerializer.Serialize(
+        var item = LiteralItem.Of($"{function.Interface}/{function.Name}");
+        item.SetText("Interface", function.Interface);
+        item.SetText("Name", function.Name);
+        item.SetText("Parameters", JsonSerializer.Serialize(
             function.Parameters,
             TaskJsonContext.Metadata.ImmutableArrayString));
-        item.SetMetadata("Results", JsonSerializer.Serialize(
+        item.SetText("Results", JsonSerializer.Serialize(
             function.Results,
             TaskJsonContext.Metadata.ImmutableArrayString));
         return item;
@@ -111,8 +112,8 @@ public sealed class NetWasmProjectWitFunctionsTask : Microsoft.Build.Utilities.T
 
     private static TaskItem CreateWorkerFunctionItem(WitWorkerExport function)
     {
-        var item = new TaskItem(function.Operation);
-        item.SetMetadata("Name", function.Operation);
+        var item = LiteralItem.Of(function.Operation);
+        item.SetText("Name", function.Operation);
         return item;
     }
 

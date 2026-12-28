@@ -6,7 +6,8 @@ using NetWasm.Compiler.ComponentModel;
 namespace NetWasm.Compiler.Tests.Correctness;
 
 // Methods with a reference to a struct whose memory changes some other way while they run, against desktop .NET: through
-// another reference, the object, array or static that holds it, a call, a delegate or a static constructor.
+// another reference, the object, array or static that holds it, a call, a delegate or a static constructor. And methods that
+// point one `ref` parameter at another's variable, then write, keep or return it.
 public sealed class ByReferenceAliasCorpusTests(CorrectnessTestRunner runner)
 {
     [Theory]
@@ -15,7 +16,7 @@ public sealed class ByReferenceAliasCorpusTests(CorrectnessTestRunner runner)
     [InlineData(FinalWasmOptimization.O3)]
     [InlineData(FinalWasmOptimization.Oz)]
     public void AReferenceSeesWhatIsStoredElsewhere(FinalWasmOptimization optimization) =>
-        runner.Run(new("ByReferenceAliases", "NetWasm.Correctness.ByReferenceAliases", Source, [.. Enumerable.Range(0, 34)])
+        runner.Run(new("ByReferenceAliases", "NetWasm.Correctness.ByReferenceAliases", Source, [.. Enumerable.Range(0, 43)])
         {
             Optimization = optimization,
             AllowUnsafe = true,
@@ -115,6 +116,15 @@ public sealed class ByReferenceAliasCorpusTests(CorrectnessTestRunner runner)
                     case 30: { s_pair = Two(); var sum = 0; foreach (var part in Parts()) { sum = sum * 10 + part; s_pair.A += 3; } return sum; }
                     case 31: { s_pair = Two(); var task = Await(); return task.GetAwaiter().GetResult(); }
                     case 32: { var p = Two(); return InLoop(ref p, ref p, 5); }
+                    case 33: return PointedStruct(1);
+                    case 34: return PointedWhole(1);
+                    case 35: return PointedInt(1);
+                    case 36: return PointedReturned(1);
+                    case 37: return PointedKept(1);
+                    case 38: return PointedInLoop(1);
+                    case 39: return PointedText(5, 3);
+                    case 40: return PointedCopy(new Pair { A = 1, B = 2 }, 1);
+                    case 41: return PointedAtItself(1);
                     default: { Pair[,] grid = { { Two() } }; return GridField(ref grid[0, 0], grid); }
                 }
             }
@@ -270,6 +280,74 @@ public sealed class ByReferenceAliasCorpusTests(CorrectnessTestRunner runner)
                 for (var i = 0; i < count; i++) { sum = sum * 2 + p.A + p.B; other.A = i; other.B += p.A; }
                 return sum * 100 + p.A + p.B;
             }
+
+            private struct Named { public string Text; public object Other; }
+            private ref struct Held { public ref Pair P; public Held(ref Pair p) { P = ref p; } }
+
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            private static void PointAndWrite(ref Pair a, ref Pair b, bool other) { if (other) a = ref b; a.A = 9; a.B = 8; }
+
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            private static void PointAndReplace(ref Pair a, ref Pair b, bool other) { if (other) a = ref b; a = new Pair { A = 9, B = 8 }; }
+
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            private static void PointAndWriteInt(ref int a, ref int b, bool other) { if (other) a = ref b; a = 9; }
+
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            private static ref Pair PointAndReturn(ref Pair a, ref Pair b, bool other) { if (other) a = ref b; return ref a; }
+
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            private static Held PointAndKeep(ref Pair a, ref Pair b, bool other) { if (other) a = ref b; return new Held(ref a); }
+
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            private static void PointAndName(ref Named a, ref Named b, bool other, int length) { if (other) a = ref b; a.Text = new string('n', length); a.Other = a.Text; }
+
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            private static int PointAtNext(ref Pair a, bool other) { if (other) a = ref Unsafe.Add(ref a, 0); return a.A * 10 + a.B; }
+
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            private static int PointedStruct(int v) { Pair x, y; x.A = v; x.B = 2; y.A = 3; y.B = 4; PointAndWrite(ref x, ref y, v > 0); return x.A * 1000 + x.B * 100 + y.A * 10 + y.B; }
+
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            private static int PointedWhole(int v) { Pair x, y; x.A = v; x.B = 2; y.A = 3; y.B = 4; PointAndReplace(ref x, ref y, v > 0); return x.A * 1000 + x.B * 100 + y.A * 10 + y.B; }
+
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            private static int PointedInt(int v) { int x = v, y = 2; PointAndWriteInt(ref x, ref y, v > 0); return x * 10 + y; }
+
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            private static int PointedReturned(int v) { Pair x, y; x.A = v; x.B = 2; y.A = 3; y.B = 4; ref var r = ref PointAndReturn(ref x, ref y, v > 0); r.A = 7; r.B = 6; return x.A * 1000 + x.B * 100 + y.A * 10 + y.B; }
+
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            private static int PointedKept(int v) { Pair x, y; x.A = v; x.B = 2; y.A = 3; y.B = 4; var held = PointAndKeep(ref x, ref y, v > 0); held.P.A = 7; held.P.B = 6; return x.A * 1000 + x.B * 100 + y.A * 10 + y.B; }
+
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            private static int PointedInLoop(int v)
+            {
+                var x = new Pair { A = v, B = 2 };
+                var y = new Pair { A = 3, B = 4 };
+                PointAndWrite(ref x, ref y, v > 0);
+                var sum = 0;
+                for (var i = 0; i < 5; i++) sum = sum * 3 + y.A + y.B * i;
+                return sum;
+            }
+
+            // The new objects are only in y's fields, which the loop reads, while others are allocated.
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            private static int PointedText(int length, int count)
+            {
+                var x = new Named { Text = "x" };
+                var y = new Named { Text = new string('y', 2), Other = "o" };
+                PointAndName(ref x, ref y, count > 0, length);
+                var sum = 0;
+                for (var i = 0; i < count; i++) { GC.KeepAlive(new string('z', length)); sum = sum * 100 + y.Text.Length * 10 + (y.Text[0] - 'm') + ((string)y.Other).Length; }
+                return sum;
+            }
+
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            private static int PointedCopy(Pair own, int v) { var x = new Pair { A = 5, B = 6 }; PointAndWrite(ref x, ref own, v > 0); return x.A * 1000 + x.B * 100 + own.A * 10 + own.B; }
+
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            private static int PointedAtItself(int v) { var x = new Pair { A = v, B = 2 }; return PointAtNext(ref x, v > 0) * 100 + x.A * 10 + x.B; }
 
             [MethodImpl(MethodImplOptions.NoInlining)]
             private static int GridField(ref Pair p, Pair[,] grid) { var before = p.A + p.B; grid[0, 0] = new Pair { A = 6, B = 7 }; return before * 100 + p.A * 10 + p.B; }

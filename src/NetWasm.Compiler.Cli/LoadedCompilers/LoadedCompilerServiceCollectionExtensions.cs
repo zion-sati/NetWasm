@@ -125,6 +125,9 @@ internal static class LoadedCompilerServiceCollectionExtensions
     {
         var userFolder = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
         services.AddSingleton<IProjectFolderChecker, ProjectPathChecker>();
+        services.AddSingleton<IWindowsUserRightsReader, WindowsUserRightsReader>();
+        services.AddSingleton<IWindowsClientRightsReader, WindowsClientRightsReader>();
+        services.AddSingleton<IClientRightsChecker, WindowsClientRightsChecker>();
         services.AddSingleton<IWindowsProcessOpener, WindowsProcessOpener>();
         services.AddSingleton<IRunningProcessReader, WindowsRunningProcessReader>();
         services.AddSingleton<IProcessExitWaiter, ProcessHandleExitWaiter>();
@@ -153,6 +156,7 @@ internal static class LoadedCompilerServiceCollectionExtensions
     private static void AddUnixLoadedCompilers(this IServiceCollection services)
     {
         services.AddSingleton<IProjectFolderChecker>(static _ => new ProjectFolderChecker(static () => Environment.CurrentDirectory));
+        services.AddSingleton<IClientRightsChecker, SameUserRightsChecker>();
         if (OperatingSystem.IsLinux()) services.AddSingleton<IProgramPathReader, LinuxProgramPathReader>();
         else services.AddSingleton<IProgramPathReader, ModuleProgramPathReader>();
         services.AddSingleton<IProcessStartReader, ProcessStartReader>();

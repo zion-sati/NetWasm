@@ -10,7 +10,7 @@ namespace NetWasm.Compiler.Tests.Analysis.Loops.Conditional.TopTested;
 // foreach over a list whose enumerator was inlined, line by line as the pipeline hands it over. A line starting with a colon
 // names the next instruction; the operands of the others are locals, arguments, constants, fields or such names.
 // Arguments: the list, the first index, the version it was read at, and the limit. Locals: the index, the list, its copy, the
-// element, a sum and a 0.
+// element, a sum, a 0 and an array.
 internal static class ListBodies
 {
     public const string Entry = "ldarg 0; stloc 1; ldarg 1; stloc 0; br start; ";
@@ -36,7 +36,7 @@ internal static class ListBodies
         CilInstruction[] code = [.. lines.Where(static line => line[0] != ':').Select(line => Instruction(line.Split(' '), labels))];
         var assembly = new AssemblyIdentity("fixture");
         var list = CliTypeIdentity.Named(assembly, "Fixture", "NumberList", isValueType: false);
-        CliTypeIdentity[] locals = [I4, list, list, I4, I4, I4];
+        CliTypeIdentity[] locals = [I4, list, list, I4, I4, I4, CliTypeIdentity.SzArray(I4)];
         return new(new MethodDefinitionModel(new(assembly, 0x06000001), new(assembly, 0x02000001), "Run", true, MethodSignatureModel.Create(CliValueKind.I4), 1),
             8, [.. locals.Select(static local => local.StackKind)],
             [.. code.Select(static (instruction, index) => instruction with { Offset = index, NextOffset = index + 1 })])
@@ -59,6 +59,7 @@ internal static class ListBodies
             "add" => CilOperation.Add,
             "mul" => CilOperation.Multiply,
             "ldlen" => CilOperation.LoadArrayLength,
+            "conv.i4" => CilOperation.ConvertInt32,
             _ => CilOperation.Return,
         }),
         [var branch, var label] => To(branch switch

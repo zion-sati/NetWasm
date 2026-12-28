@@ -4,6 +4,7 @@
 using Microsoft.Build.Framework;
 using NetWasm.Compiler.Tasks.Composition;
 using NetWasm.Compiler.Tasks.JavaScriptHosts;
+using NetWasm.Hosting.Build.JavaScript;
 using NetWasm.Hosting.Generation;
 
 namespace NetWasm.Compiler.Tasks.MsBuild;
@@ -54,7 +55,7 @@ public sealed class NetWasmWriteHostProgramTask : Microsoft.Build.Utilities.Task
                 InteropManifestPath,
                 Target,
                 ModulePath,
-                new Uri(Path.GetFullPath(HostingJavaScriptRoot)).AbsoluteUri.TrimEnd('/'),
+                FileAddress.Of(HostingJavaScriptRoot).TrimEnd('/'),
                 output,
                 _grants.Read(Clocks.Select(item => item.ItemSpec), Randomness, Network))
             {
@@ -62,7 +63,7 @@ public sealed class NetWasmWriteHostProgramTask : Microsoft.Build.Utilities.Task
                 UsesAdapter = UsesAdapter,
                 ServedInterfaces = [.. ServedInterfaces.Select(item => new ServedWasiInterface(
                     item.ItemSpec,
-                    item.GetMetadata("Path") is { Length: > 0 } path ? new Uri(Path.GetFullPath(path)).AbsoluteUri : null))],
+                    item.GetMetadata("Path") is { Length: > 0 } path ? FileAddress.Of(path) : null))],
             });
             if (written.Unsupported is { } unsupported)
             {

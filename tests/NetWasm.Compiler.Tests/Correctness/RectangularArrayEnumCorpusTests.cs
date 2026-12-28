@@ -1,9 +1,12 @@
 // Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
+using NetWasm.Compiler.Core;
+using NetWasm.TestInfrastructure;
+
 namespace NetWasm.Compiler.Tests.Correctness;
 
-// Rectangular arrays of enums that another assembly declares, over each width, against desktop .NET: the program's
+// Rectangular arrays of enums that another assembly declares, against desktop .NET: the program's
 // metadata names such an enum without saying that it is one. Each member of the array type stacks an element: an
 // initializer's Set, Get, Address (an assignment through it, and a ref), and the same in generic code. Beside them stand its
 // other types: structs and classes, nested and generic ones, and arrays of arrays with an enum innermost.
@@ -11,11 +14,71 @@ public sealed class RectangularArrayEnumCorpusTests(CorrectnessTestRunner runner
 {
     [Fact]
     public void ElementsMatchDesktop() => runner.Run(new(
-        "RectangularArrayEnums", "NetWasm.Correctness.RectangularArrayEnums", Source, [.. Enumerable.Range(0, 20)])
+        "RectangularArrayEnums", "NetWasm.Correctness.RectangularArrayEnums", Source, [.. Enumerable.Range(0, 21)])
     {
         ExposesLegacyTrace = false,
         ReportAllMismatches = true,
     });
+
+    // The size and the sign of each width: a value that a wider or an unsigned load would change, between two others.
+    [Theory]
+    [InlineData(WasmTarget.Wasm32)]
+    [InlineData(WasmTarget.Wasm64)]
+    public void ElementsOfEveryWidthKeepTheirSizeAndSign(WasmTarget target)
+    {
+        using var assets = TestAssets.Create();
+        var library = assets.CompileSource("RectangularEnums.Library", Widths);
+        ICompilationScenarioExecutor executor = new CompilationScenarioExecutor(assets);
+
+        Assert.Equal(0, executor.Execute(new CompilationScenario(
+            "RectangularEnums.Application", WidthsProgram, "RectangularEnums.Application.EntryPoint", true, target, 0, [library])));
+    }
+
+    private const string Widths = """
+        namespace RectangularEnums.Library;
+
+        public enum I1 : sbyte { Value = -8 }
+        public enum U1 : byte { Value = 248 }
+        public enum I2 : short { Value = -30000 }
+        public enum U2 : ushort { Value = 60000 }
+        public enum I4 : int { Value = -2000000000 }
+        public enum U4 : uint { Value = 4000000000 }
+        public enum I8 : long { Value = -8000000000000000000 }
+        public enum U8 : ulong { Value = 16000000000000000000 }
+        """;
+
+    private const string WidthsProgram = """
+        using RectangularEnums.Library;
+
+        namespace RectangularEnums.Application;
+
+        public static class EntryPoint
+        {
+            public static int Run(int input)
+            {
+                var i1 = new I1[1, 3]; i1[0, 1] = I1.Value + (sbyte)input;
+                var u1 = new U1[1, 3]; u1[0, 1] = U1.Value + (byte)input;
+                var i2 = new I2[1, 3]; i2[0, 1] = I2.Value + (short)input;
+                var u2 = new U2[1, 3]; u2[0, 1] = U2.Value + (ushort)input;
+                var i4 = new I4[1, 3]; i4[0, 1] = I4.Value + input;
+                var u4 = new U4[1, 3]; u4[0, 1] = U4.Value + (uint)input;
+                var i8 = new I8[1, 3]; i8[0, 1] = I8.Value + input;
+                var u8 = new U8[1, 3]; u8[0, 1] = U8.Value + (ulong)input;
+
+                var failures = (long)i1[0, 1] == -8 && i1[0, 0] == 0 && i1[0, 2] == 0 ? 0 : 1;
+                failures |= (long)u1[0, 1] == 248 && u1[0, 0] == 0 && u1[0, 2] == 0 ? 0 : 2;
+                failures |= (long)i2[0, 1] == -30000 && i2[0, 0] == 0 && i2[0, 2] == 0 ? 0 : 4;
+                failures |= (long)u2[0, 1] == 60000 && u2[0, 0] == 0 && u2[0, 2] == 0 ? 0 : 8;
+                failures |= (long)i4[0, 1] == -2000000000 && i4[0, 0] == 0 && i4[0, 2] == 0 ? 0 : 16;
+                failures |= (long)u4[0, 1] == 4000000000 && u4[0, 0] == 0 && u4[0, 2] == 0 ? 0 : 32;
+                failures |= (long)i8[0, 1] == -8000000000000000000 && i8[0, 0] == 0 && i8[0, 2] == 0 ? 0 : 64;
+                failures |= (ulong)u8[0, 1] == 16000000000000000000 && u8[0, 0] == 0 && u8[0, 2] == 0 ? 0 : 128;
+                ref var at = ref i1[0, 1];
+                at--;
+                return failures | ((long)i1[0, 1] == -9 ? 0 : 256);
+            }
+        }
+        """;
 
     private const string Source = """
         using System;
@@ -128,6 +191,10 @@ public sealed class RectangularArrayEnumCorpusTests(CorrectnessTestRunner runner
                         nested[0, 0] = holder.Days;
                         nested[0, 0][0, 1] = DayOfWeek.Saturday;
                         return (int)holder.Days[0, 1];
+                    case 19:
+                        // The array is one of the enum, though its elements are stacked as integers.
+                        object made = new DayOfWeek[1, 1];
+                        return (made is DayOfWeek[,] ? 1 : 0) + (made is int[,] ? 2 : 0) + (made.GetType() == typeof(DayOfWeek[,]) ? 4 : 0);
                     default:
                         object[,] covariant = new string[1, 1];
                         try

@@ -313,7 +313,7 @@ public sealed class EditedProgramStepTests
 
     private static bool IsQuestion(MethodInstanceModel method) => (method.DeclaringType.FullName, method.Definition.Name) is
         ("System.Threading.Monitor", "OwnershipObserved") or
-        ("System.Runtime.CompilerServices.RuntimeMemberExecution", "MembersMayChangeStructs") or
+        ("System.Runtime.CompilerServices.RuntimeMemberExecution", "MembersMayChangeStructs" or "MembersMayChangeNullables") or
         ("System.ComponentModel.DataAnnotations.ValidatedPropertyTable", "Of");
 
     private static bool Calls(ManagedMethodBody body, Func<MethodInstanceModel, bool> chosen) => body.Body.Instructions.Any(instruction =>

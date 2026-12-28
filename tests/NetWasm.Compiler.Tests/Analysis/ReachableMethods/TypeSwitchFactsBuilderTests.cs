@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using System.Collections.Immutable;
+using System.Linq;
 using NetWasm.Compiler.Analysis;
 using NetWasm.Compiler.Analysis.ReachableMethods;
 using NetWasm.Compiler.Analysis.TypeSwitches;
@@ -52,6 +53,17 @@ public sealed class TypeSwitchFactsBuilderTests
         var facts = _builder.Build(Straight(2), null, Facts(), Grouped(0), new([B], guarded));
 
         Assert.Equal([B, E, D], facts.RequiredTypes);
+    }
+
+    [Fact]
+    public void WhatOnlyGuardedCodeConstructedIsRequiredByTheComparedTypesName()
+    {
+        var types = Enumerable.Range(0, 20).Select(index => Type($"Compared{index:D2}")).ToArray();
+        var guarded = types.ToImmutableDictionary(static type => type, static type => ImmutableArray.Create(type));
+
+        var facts = _builder.Build(Straight(2), null, Facts(), Grouped(0), new([], guarded));
+
+        Assert.Equal(types, facts.RequiredTypes);
     }
 
     [Fact]

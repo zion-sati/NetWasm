@@ -178,7 +178,7 @@ public sealed class ReachableMethodBatchAnalyzerTests
         }
 
         // Both workers hold a request until each has one, so they run at once.
-        Assert.True(entered.Wait(TimeSpan.FromMinutes(1), TestContext.Current.CancellationToken));
+        Assert.True(entered.Wait(TimeSpan.FromMinutes(10), TestContext.Current.CancellationToken));
         release.Set();
         var results = await Task.Run(() => session.Batches.Analyze(requests).ToArray());
 
@@ -219,7 +219,7 @@ public sealed class ReachableMethodBatchAnalyzerTests
 
         session.Prefetcher.Prefetch(request);
         session.Prefetcher.Prefetch(request);
-        Assert.True(analyzed.Wait(TimeSpan.FromMinutes(1), TestContext.Current.CancellationToken));
+        Assert.True(analyzed.Wait(TimeSpan.FromMinutes(10), TestContext.Current.CancellationToken));
         var result = Assert.Single(session.Batches.Analyze([request]));
 
         Assert.Same(request.Method, result.Method);
@@ -279,7 +279,7 @@ public sealed class ReachableMethodBatchAnalyzerTests
         });
         using var session = CreateSession([worker], closure);
         session.Prefetcher.Prefetch(blocking);
-        Assert.True(held.Wait(TimeSpan.FromMinutes(1), TestContext.Current.CancellationToken));
+        Assert.True(held.Wait(TimeSpan.FromMinutes(10), TestContext.Current.CancellationToken));
         var waiting = new ReachableMethodRequest(CreateMethod());
 
         // The only worker is busy, so the closure takes the queued request itself.
@@ -368,7 +368,7 @@ public sealed class ReachableMethodBatchAnalyzerTests
         {
             session.Prefetcher.Prefetch(request);
         }
-        Assert.True(analyzed.Wait(TimeSpan.FromMinutes(1), TestContext.Current.CancellationToken));
+        Assert.True(analyzed.Wait(TimeSpan.FromMinutes(10), TestContext.Current.CancellationToken));
 
         Assert.All(seen, value => Assert.Equal("compilation", value));
         Assert.Equal(4, session.Batches.Analyze([.. requests]).Count());

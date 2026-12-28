@@ -11,5 +11,5 @@ internal sealed class FixedLimit(long? limit) : IIterationLimitReaderFactory, II
 {
     public IIterationLimitReader Create(CilMethodBody body) => this;
 
-    public long? Read(int test) => limit;
+    public long? Read(int jump, int test) => limit;
 }

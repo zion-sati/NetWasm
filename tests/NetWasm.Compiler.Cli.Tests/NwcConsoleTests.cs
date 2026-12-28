@@ -13,6 +13,7 @@ public sealed class NwcConsoleTests
     [InlineData(NwcConsoleLoggerProvider.ProgressCategory, LogLevel.Information, true)]
     [InlineData(NwcConsoleLoggerProvider.OptimizationCategory, LogLevel.Information, true)]
     [InlineData(NwcConsoleLoggerProvider.OptimizationCategory, LogLevel.Debug, false)]
+    [InlineData("NetWasm.Compiler.Pipeline.WholeCompileReporter", LogLevel.Information, true)]
     [InlineData("NetWasm.Compiler.Cli.CompilerCli", LogLevel.Error, true)]
     [InlineData("NetWasm.Compiler.Cli.CompilerCli", LogLevel.Debug, false)]
     [InlineData("NetWasm.Compiler.Diagnostics.CompilerDiagnosticFileLogger", LogLevel.Information, false)]

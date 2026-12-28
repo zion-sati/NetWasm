@@ -141,6 +141,7 @@ internal sealed class WholeProgramAnalyzerFactory(
         var baseTypes = parts.BaseTypes;
         var typeFactsClosure = new RuntimeTypeFactsClosurePlanner(
             baseTypes, typeDefinitions, typeIdentities, implementedInterfaces, nullableTypes);
+        var constructionFacts = new TypeSwitches.ConstructionFactsReader(baseTypes, implementedInterfaces, typeDefinitions, typeIdentities);
         var relationships = parts.Relationships;
         var relationshipKeys = parts.RelationshipKeys;
         var delegateTypeRecognizer = parts.DelegateTypeRecognizer;
@@ -213,7 +214,7 @@ internal sealed class WholeProgramAnalyzerFactory(
             var nonNullValues = new RememberingNonNullValueFlow(NonNullValueFlowFactory.Create(calls, effects), referenceCalls,
                 verifiesRoundReuse);
             reducers.Add(ConstantArgumentProgramReducerFactory.Create(
-                new RememberingCallArgumentConstantCollector(new CallArgumentConstantCollector(calls, nonNullValues, new ConstantValueFlow(effects), effects,
+                new RememberingCallArgumentConstantCollector(new CallArgumentConstantCollector(calls, nonNullValues, new ConstantValueFlow(effects, UnreadStaticArrayLengths.Instance), effects,
                     new SpanAddressReadDecider(new SpanPropertyReadReader(calls), new SpanFieldReadReader()),
                     new SpanLengthSourceReaders(
                     [
@@ -320,7 +321,7 @@ internal sealed class WholeProgramAnalyzerFactory(
             {
                 reducers.Add(new ConstantReturnProgramReducer(
                     new ConstantReturnFinder(graphBuilders.Create(),
-                        new ConstantValueFlow(new StackEffectResolver(OperandCalledMethodResolver.Instance)),
+                        new ConstantValueFlow(new StackEffectResolver(OperandCalledMethodResolver.Instance), UnreadStaticArrayLengths.Instance),
                         new RunningBodyClassifier(intrinsics, factQueries, suspendPaths),
                         new ReachedInstructionFinder()),
                     new MethodSpecializer(
@@ -382,12 +383,21 @@ internal sealed class WholeProgramAnalyzerFactory(
                 new ProgramQueryAnswerer(contextQuery, FoldedAnswers())));
             // Whether a member an expression tree names may change the struct it runs on, which decides whether the
             // interpreter stores a changed struct back.
+            var structChanges = new MemberExecution.StructChangeClassifier(new NullableTypeResolver());
             var structQuery = new ProgramQueryCallClassifier(typeFinder, methodRepository,
                 "System.Runtime.CompilerServices.RuntimeMemberExecution", "MembersMayChangeStructs", "an expression tree's member");
             reducers.Add(new MemberExecution.StructChangeFactProgramReducer(
                 new ProgramQueryCallFinder(structQuery),
                 new ProgramQueryAnswerer(structQuery, FoldedAnswers()),
-                new MemberExecution.StructChangeClassifier(new NullableTypeResolver()),
+                structChanges,
+                contradictions));
+            // And the struct in a nullable, for the copies and the stores that only a nullable needs.
+            var nullableQuery = new ProgramQueryCallClassifier(typeFinder, methodRepository,
+                "System.Runtime.CompilerServices.RuntimeMemberExecution", "MembersMayChangeNullables", "an expression tree's member");
+            reducers.Add(new MemberExecution.StructChangeFactProgramReducer(
+                new ProgramQueryCallFinder(nullableQuery),
+                new ProgramQueryAnswerer(nullableQuery, FoldedAnswers()),
+                new MemberExecution.NullableStructChangeClassifier(structChanges),
                 contradictions));
             // In the speed mode, a callee only a few calls in the whole program make, each outside its caller's loops,
             // inlines at all of them, as Binaryen inlines a function with one caller. It settles before the cut of code no
@@ -544,7 +554,7 @@ internal sealed class WholeProgramAnalyzerFactory(
                 reachabilityClosureObserver,
                 reachabilityProgressObserver,
                 closureOrderSeed is { } seed ? new SeededClosureWorkOrder(seed) : QueuedClosureWorkOrder.Instance,
-                new TypeSwitches.TypeSwitchOpenings(typeFactsClosure),
+                new TypeSwitches.TypeSwitchOpenings(typeFactsClosure, constructionFacts),
                 new TypeSwitches.TypeSwitchGroupApplier(instructionApplier, new ReachableCatchTypeApplier())),
             new ReachabilityDerivedRootExpander(
                 RuntimeReachabilityExpanderFactory.Create(
@@ -622,7 +632,9 @@ internal sealed class WholeProgramAnalyzerFactory(
                     new TypeSwitches.TypeComparisonRewriter(new TypeSwitches.TypeComparisonBranchDecider()),
                     new TypeSwitches.BodyProofCarrier(), new UnreachableCodeEraser(new UnreachableInstructionEraser())),
                 typeSwitchFolds),
-            new TypeSwitches.TypeObjectProducibilityAnalyzer(typeFactsClosure));
+            new TypeSwitches.TypeObjectProducibilityAnalyzer(typeFactsClosure,
+                new TypeSwitches.TypeTableScanReader(calls, new TypeSwitches.ConstructedTypeLookupReader(new NonFallthroughEntryFinder())),
+                constructionFacts));
         ValueSets.IValueFlowRunner ValueFlows(int variableAllowance) =>
             ValueSets.ValueFlowRunnerFactory.Create(receiverFlowServices, calls, types, typeDefinitions, typeIdentities, typeRepository,
                 fieldRepository, baseTypes, dispatchSiteKeys, delegateTypeRecognizer, intrinsics, factQueries,

@@ -13,7 +13,8 @@ namespace NetWasm.Compiler.Pipeline.HotReload;
 
 // A patch replaces the methods of the assemblies the build names, as edited; the functions the compiler writes for the whole
 // program's delegates and shared virtual calls, which gain the patch's own methods; the methods whose own code lists the
-// program's types (IEditDependentMethodFinder); and the methods whose bodies hold only while the program does no more than it does (it
+// program's types (IEditDependentMethodFinder); the function that readies the runtime, which a load patch replaces before the
+// program starts; and the methods whose bodies hold only while the program does no more than it does (it
 // writes a field for the first time, say), which an edit may end.
 internal sealed class SlottedFunctionSelector(IEnumerable<IEditDependentMethodFinder> editDependent) : ISlottedFunctionSelector
 {
@@ -50,7 +51,8 @@ internal sealed class SlottedFunctionSelector(IEnumerable<IEditDependentMethodFi
             }
         }
         indices.UnionWith(functions.DelegateInvokeHelpers.Values.Concat(functions.DelegateMulticastHelpers.Values)
-            .Concat(functions.SharedVirtualDispatches.Values).Select(static index => index.Value).Concat(parts.RuntimeDispatchers));
+            .Concat(functions.SharedVirtualDispatches.Values).Select(static index => index.Value).Concat(parts.RuntimeDispatchers)
+            .Concat(parts.StartFunctions));
         return [.. indices];
     }
 }

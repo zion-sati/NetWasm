@@ -1,8 +1,9 @@
 // Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
-using NetWasm.Extensions.Logging;
 using System;
+using NetWasm.Compiler.Pipeline;
+using NetWasm.Extensions.Logging;
 
 namespace NetWasm.Compiler.Cli;
 
@@ -21,11 +22,14 @@ internal sealed class NwcConsoleLoggerProvider(IConsole console) : ILoggerProvid
     // Code splitting's NW1022 warnings: a LazyModule.LoadAsync call the build cannot split.
     private const string SplittingCategoryPrefix = "NetWasm.Compiler.Splitting.";
 
+    // Why an edit under dotnet watch takes longer than the others.
+    private static readonly string WholeCompileCategory = typeof(WholeCompileReporter).FullName!;
+
     private readonly IConsole _console = console ?? throw new ArgumentNullException(nameof(console));
 
     public static bool Shows(string? category, LogLevel level) =>
         level >= LogLevel.Information && category is not null &&
-        (category is ProgressCategory or OptimizationCategory ||
+        (category is ProgressCategory or OptimizationCategory || category == WholeCompileCategory ||
             category.StartsWith(NwcCategoryPrefix, StringComparison.Ordinal) ||
             level >= LogLevel.Warning && (category.StartsWith(PipelineCategoryPrefix, StringComparison.Ordinal) ||
                 category.StartsWith(SplittingCategoryPrefix, StringComparison.Ordinal)));

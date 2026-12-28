@@ -5,6 +5,7 @@ using System.Text.Json;
 using Microsoft.Build.Framework;
 using Microsoft.Build.Utilities;
 using MsBuildTask = Microsoft.Build.Utilities.Task;
+using NetWasm.Hosting.Build.MsBuild;
 
 namespace NetWasm.Sdk.Pack.Restore;
 
@@ -110,22 +111,22 @@ public sealed class ResolveStandardFallbackAssetsTask : MsBuildTask
     private static TaskItem Item(string directory, string asset, string id, string version, bool runtime)
     {
         var full = Path.GetFullPath(Path.Combine(directory, asset));
-        var item = new TaskItem(full);
-        item.SetMetadata("NuGetPackageId", id);
-        item.SetMetadata("NuGetPackageVersion", version);
-        item.SetMetadata("PathInPackage", asset);
+        var item = LiteralItem.Of(full);
+        item.SetText("NuGetPackageId", id);
+        item.SetText("NuGetPackageVersion", version);
+        item.SetText("PathInPackage", asset);
         if (runtime)
         {
-            item.SetMetadata("AssetType", "runtime");
-            item.SetMetadata("CopyLocal", "true");
-            item.SetMetadata("DestinationSubPath", Path.GetFileName(asset));
+            item.SetText("AssetType", "runtime");
+            item.SetText("CopyLocal", "true");
+            item.SetText("DestinationSubPath", Path.GetFileName(asset));
         }
         else
         {
-            item.SetMetadata("HintPath", full);
-            item.SetMetadata("Private", "false");
-            item.SetMetadata("ExternallyResolved", "true");
-            item.SetMetadata("NuGetSourceType", "Package");
+            item.SetText("HintPath", full);
+            item.SetText("Private", "false");
+            item.SetText("ExternallyResolved", "true");
+            item.SetText("NuGetSourceType", "Package");
         }
         return item;
     }

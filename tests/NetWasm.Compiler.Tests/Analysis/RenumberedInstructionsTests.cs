@@ -48,4 +48,33 @@ public sealed class RenumberedInstructionsTests
 
         Assert.Equal([9, 7, 7, 0], spliced.Instructions.Select(instruction => instruction.CallSite));
     }
+
+    // A leave may not enter a protected block. Where the code between its target and one goes, as a copy nothing reads does,
+    // a nop stays for it to go to; a place no branch goes to needs none, nor does code ahead of anything else.
+    [Theory]
+    [InlineData("gone", 1)]
+    [InlineData("rest", 1)]
+    [InlineData("before", 0)]
+    public void ABranchToCodeThatWentStaysOutsideTheProtectedBlockAfterIt(string target, int nops)
+    {
+        var code = new IntegerCode().Arg(0).Go(CilOperation.BranchIfTrue, target)
+            .Label("before").Ld(3).Store(0)
+            .Label("gone").Load(0).Label("rest").Store(1)
+            .Label("try").Ld(9).Arg(0).Op(CilOperation.Divide).Store(2).Go(CilOperation.Leave, "after")
+            .Label("handler").Op(CilOperation.EndFinally)
+            .Label("after").Load(0).Store(1).Load(2).Op(CilOperation.Return);
+        var body = code.Body([CliValueKind.I4, CliValueKind.I4, CliValueKind.I4], static code =>
+            [new(CilExceptionRegionKind.Finally, code["try"], code["handler"] - code["try"], code["handler"], code["after"] - code["handler"], null, null)]);
+        int[] dropped = [code["gone"], code["rest"], code["after"], code["after"] + 1];
+        List<CilInstruction>[] replacements = [.. body.Instructions.Select((instruction, index) =>
+            dropped.Contains(index) ? new List<CilInstruction>() : [instruction])];
+
+        var spliced = RenumberedInstructions.Splice(body, replacements);
+
+        Assert.Equal(nops, spliced.Instructions.Count(static instruction => instruction.Operation == CilOperation.Nop));
+        Assert.Equal(body.Instructions.Length - 4 + nops, spliced.Instructions.Length);
+        Assert.Empty(replacements[code["rest"]]);
+        IntegerCode.Validate(spliced);
+        Assert.Equal(3, IntegerCode.Run(spliced, 3, 0, 0));
+    }
 }

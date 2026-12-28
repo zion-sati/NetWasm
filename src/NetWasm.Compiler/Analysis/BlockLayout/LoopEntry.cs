@@ -5,6 +5,6 @@ using System.Collections.Immutable;
 
 namespace NetWasm.Compiler.Analysis.BlockLayout;
 
-// A loop whose header only leads into a loop inside it: the header, the inner loop's header, and the blocks that branch back
+// A loop whose header only leads into a loop inside it: the header, the inner loop's header, and the blocks that go back
 // to the outer one.
 internal sealed record LoopEntry(int Header, int Inner, ImmutableArray<int> Latches);

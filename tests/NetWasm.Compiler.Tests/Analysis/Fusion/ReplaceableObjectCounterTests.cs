@@ -32,12 +32,12 @@ public sealed class ReplaceableObjectCounterTests
         Assert.Throws<ArgumentNullException>(() => new ReplaceableObjectCounter(new Constructions()).Count(null!));
     }
 
-    private sealed class Constructions : IReplaceableConstructionReader
+    private sealed class Constructions : IReplaceableObjectTypeReader
     {
-        public ReplaceableConstruction? Read(CilInstruction instruction) =>
+        public CliTypeIdentity? Read(CilInstruction instruction) =>
             instruction is { Operation: CilOperation.NewObject, Operand: CilOperand.MethodInstance { Value: var constructor } } &&
             constructor.Definition.Key != Constructor(3).Definition.Key
-                ? new(constructor.DeclaringType, constructor, [])
+                ? constructor.DeclaringType
                 : null;
     }
 }

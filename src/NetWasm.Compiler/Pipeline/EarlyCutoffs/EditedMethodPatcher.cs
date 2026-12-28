@@ -12,21 +12,23 @@ namespace NetWasm.Compiler.Pipeline.EarlyCutoffs;
 
 internal sealed class EditedMethodPatcher(
     IEditedMethodFactsDeriver facts,
-    IEditedStringPlanner strings,
+    IEditedStaticDataPlanner data,
     IEditedAnswerPlanner answers,
     IEditedMethodStructurer structurer,
     IEditedExceptionGroupPlanner exceptionGroups,
     IFunctionIndexResolverFactory functionIndexResolvers,
     IEditedRootMapPlanner rootMaps,
+    IEditedDelegateTargetReader delegateTargets,
     IEditedFunctionEmitter functions) : IEditedMethodPatcher
 {
     private readonly IEditedMethodFactsDeriver _facts = facts ?? throw new ArgumentNullException(nameof(facts));
-    private readonly IEditedStringPlanner _strings = strings ?? throw new ArgumentNullException(nameof(strings));
+    private readonly IEditedStaticDataPlanner _data = data ?? throw new ArgumentNullException(nameof(data));
     private readonly IEditedAnswerPlanner _answers = answers ?? throw new ArgumentNullException(nameof(answers));
     private readonly IEditedMethodStructurer _structurer = structurer ?? throw new ArgumentNullException(nameof(structurer));
     private readonly IEditedExceptionGroupPlanner _exceptionGroups = exceptionGroups ?? throw new ArgumentNullException(nameof(exceptionGroups));
     private readonly IFunctionIndexResolverFactory _functionIndexResolvers = functionIndexResolvers ?? throw new ArgumentNullException(nameof(functionIndexResolvers));
     private readonly IEditedRootMapPlanner _rootMaps = rootMaps ?? throw new ArgumentNullException(nameof(rootMaps));
+    private readonly IEditedDelegateTargetReader _delegateTargets = delegateTargets ?? throw new ArgumentNullException(nameof(delegateTargets));
     private readonly IEditedFunctionEmitter _functions = functions ?? throw new ArgumentNullException(nameof(functions));
 
     public CutoffFinding<EditedMethodPatch> Patch(EarlyCutoffRequest request, KeptCompilation kept, EarlyCutoffStackTraces? stackTraces,
@@ -42,22 +44,26 @@ internal sealed class EditedMethodPatcher(
         var analyzed = facts.Analyzed;
 
         var last = kept.Units.Answers;
-        if (!_strings.Plan(analyzed, kept.Facts.PatchLedger, last, request.Options.Target).Holds(out var literals, out var full)) return Blocked(full);
-        if (!_answers.Plan(facts, plans.Program, metadata.Methods, stackTraces, literals, last).Holds(out var own, out var unanswered)) return Blocked(unanswered);
+        if (!_data.Plan(analyzed, kept.Facts.PatchLedger, plans, last, metadata, request.Options.Target).Holds(out var data, out var full)) return Blocked(full);
+        if (!_answers.Plan(facts, plans.Program, metadata.Methods, stackTraces, data, last).Holds(out var own, out var unanswered)) return Blocked(unanswered);
         var answers = last.Overlaid(own.ByQuery,
             analyzed.Methods.Select(method => method.Method.CanonicalName).ToHashSet(StringComparer.Ordinal));
 
         var lowering = _structurer.Structure(analyzed, request.Preparation, metadata.Symbols);
         var replay = new UnitReplay(answers, plans,
             _functionIndexResolvers.Create(metadata.Methods, metadata.Symbols, plans.Target.FunctionIndices));
-        if (!_exceptionGroups.Plan(written, lowering, kept.Units.Store, replay.Types, literals.Ledger).Holds(out var groups, out var regrouped))
+        if (!_exceptionGroups.Plan(written, lowering, kept.Units.Store, replay.Types, data.Ledger).Holds(out var groups, out var regrouped))
             return Blocked(regrouped);
         foreach (var (group, clauses) in groups.Groups)
             own.ByQuery[(UnitQueryKind.ExceptionMetadata, UnitTargetKeys.ExceptionGroup(group))] = new UnitLookup<ExceptionGroupMetadata>(true, clauses);
         var rootMaps = _rootMaps.Plan(analyzed, lowering, replay.Values, answers, own, metadata);
         return _functions.Emit(written, lowering, rootMaps, replay, kept, metadata, request.Options.Target)
             .Holds(out var patch, out var unemitted)
-            ? patch with { Content = patch.Content with { Data = [.. literals.Added, .. groups.Added] }, Ledger = groups.Ledger }
+            ? patch with
+            {
+                Content = patch.Content with { Data = [.. data.Added, .. groups.Added] },
+                Ledger = groups.Ledger is { } ledger ? ledger with { DelegateTargets = _delegateTargets.Read(analyzed, ledger, plans.Program) } : null,
+            }
             : Blocked(unemitted);
     }
 

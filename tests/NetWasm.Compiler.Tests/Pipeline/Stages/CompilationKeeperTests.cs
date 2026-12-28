@@ -107,7 +107,7 @@ public sealed class CompilationKeeperTests
         {
             null => null,
             true => new EarlyCutoffEmission([1], 1, "served"),
-            false => EarlyCutoffEmission.Declined("the edit adds a type"),
+            false => EarlyCutoffEmission.Declined("the edit adds a type", "it changes more than the code of methods"),
         }, null);
 
         Assert.Equal(declined, Assert.IsType<CompilationInputObservation>(Assert.Single(_recorded)[0]).IsDeclined);

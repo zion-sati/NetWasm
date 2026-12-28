@@ -51,7 +51,9 @@ internal sealed class ArgumentTypeTestFinder(
         {
             if (_kinds.Contains(use.Kind))
             {
-                tests[use.Tested!.CanonicalName] = use.Tested;
+                // A call on the argument names no type to test it for: the method's own stands for it.
+                var type = use.Tested ?? use.Callee!.DeclaringType;
+                tests[type.CanonicalName] = type;
             }
             else if (use.Kind == KnownArgumentUseKind.PassedOn && _copies.Copies(use.Callee!))
             {

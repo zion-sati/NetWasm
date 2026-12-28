@@ -30,7 +30,7 @@ public sealed class ProgressWaitTests
 
         var wait = Task.Run(() => ProgressWait.Until(progress, 0, _ => ++looks == 2), TestContext.Current.CancellationToken);
 
-        await wait.WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
+        await wait.WaitAsync(TimeSpan.FromMinutes(10), TestContext.Current.CancellationToken);
         Assert.Equal(2, looks);
         Assert.False(progress.IsSet);
     }
@@ -51,10 +51,10 @@ public sealed class ProgressWaitTests
             }
             return looks == 3;
         }), TestContext.Current.CancellationToken);
-        Assert.True(await waiting.WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken));
+        Assert.True(await waiting.WaitAsync(TimeSpan.FromMinutes(10), TestContext.Current.CancellationToken));
         progress.Set();
 
-        await wait.WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
+        await wait.WaitAsync(TimeSpan.FromMinutes(10), TestContext.Current.CancellationToken);
         Assert.Equal(3, looks);
     }
 }

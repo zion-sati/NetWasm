@@ -98,7 +98,7 @@ namespace System.Linq.Expressions
         // NetWasm strings for its expression-construction boundaries.
         internal static string PlatformNotSupported_AddMethodDiscovery => global::System.SR.UsingResourceKeys() ? "PlatformNotSupported_AddMethodDiscovery" : "NetWasm cannot discover a collection's Add method; pass the Add MethodInfo or ElementInit initializers instead.";
         internal static string PlatformNotSupported_PropertyLookup => global::System.SR.UsingResourceKeys() ? "PlatformNotSupported_PropertyLookup" : "NetWasm cannot look up a property by name; pass the PropertyInfo instead.";
-        internal static string PlatformNotSupported_BooleanOperatorLookup => global::System.SR.UsingResourceKeys() ? "PlatformNotSupported_BooleanOperatorLookup" : "NetWasm cannot look up a type's true and false operators, so user-defined conditional logical operators are unavailable.";
+        internal static string PlatformNotSupported_BooleanOperatorLookup => global::System.SR.UsingResourceKeys() ? "PlatformNotSupported_BooleanOperatorLookup" : "NetWasm cannot look up a type's true and false operators by name; it has those of the types whose && or || a C# expression tree of the program uses.";
         // Used by System.Linq's Queryable types; CoreLib keeps no internal types in System.Linq,
         // which the System.Linq and System.Linq.AsyncEnumerable friend assemblies declare their own in.
         internal static string ArgumentNotValid => global::System.SR.UsingResourceKeys() ? "ArgumentNotValid" : "Argument {0} is not valid";

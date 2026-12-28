@@ -11,16 +11,16 @@ namespace NetWasm.Compiler.Analysis.Fusion;
 
 // By class, as a body inlined brings the objects it makes: its callers made those before by calling it, so the number of
 // all objects says nothing of what a fusion removed.
-internal sealed class ReplaceableObjectCounter(IReplaceableConstructionReader constructions) : IReplaceableObjectCounter
+internal sealed class ReplaceableObjectCounter(IReplaceableObjectTypeReader types) : IReplaceableObjectCounter
 {
-    private readonly IReplaceableConstructionReader _constructions = constructions ?? throw new ArgumentNullException(nameof(constructions));
+    private readonly IReplaceableObjectTypeReader _types = types ?? throw new ArgumentNullException(nameof(types));
 
     public IReadOnlyDictionary<string, int> Count(CilMethodBody body)
     {
         ArgumentNullException.ThrowIfNull(body);
         return body.Instructions
-            .Select(_constructions.Read).OfType<ReplaceableConstruction>()
-            .GroupBy(static construction => construction.Type.CanonicalName, StringComparer.Ordinal)
+            .Select(_types.Read).OfType<CliTypeIdentity>()
+            .GroupBy(static type => type.CanonicalName, StringComparer.Ordinal)
             .ToDictionary(static made => made.Key, static made => made.Count(), StringComparer.Ordinal);
     }
 }

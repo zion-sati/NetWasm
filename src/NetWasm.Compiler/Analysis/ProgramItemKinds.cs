@@ -10,8 +10,11 @@ internal static class ProgramItemKinds
     public const int ConstructedTypes = 2;
     public const int CalledMethods = 6;
     public const int NamedEntities = 7;
+    public const int Fields = 8;
     public const int Dispatches = 9;
+    public const int CallableMethods = 10;
     public const int CallSites = 14;
     public const int RuntimeExceptions = 15;
+    public const int FieldWrites = 19;
     public const int TypeObjects = 23;
 }

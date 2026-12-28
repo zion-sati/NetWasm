@@ -27,8 +27,9 @@ internal sealed class ReceiverFlowGraph(
     // More objects than this make a node top, bounded by its declared type.
     internal const int MaximumObjects = 64;
 
-    // More bounds than this make a node top without a bound.
-    internal const int MaximumBounds = 8;
+    // More bounds than this are kept as one, of the types all of them require. The bound then depends on the order they
+    // came in, so past it an edit's module may differ from a clean build's: both are right, and one may be larger.
+    internal const int MaximumBounds = 64;
 
     private readonly ITypeRelationshipClassifier _relationships =
         relationships ?? throw new ArgumentNullException(nameof(relationships));
@@ -191,7 +192,7 @@ internal sealed class ReceiverFlowGraph(
             // one of them requires (a value assignable to all of one bound's types is assignable to the types they
             // share). It includes each of them, which go.
             bound = new FlowBound([.. bound.Types.Where(type => tops.All(existing => existing.Types.Contains(type)))],
-                "more than eight bounds")
+                $"more than {MaximumBounds} bounds")
             {
                 Followed = bound.Followed && tops.All(static existing => existing.Followed),
             };

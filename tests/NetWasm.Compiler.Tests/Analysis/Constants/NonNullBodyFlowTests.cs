@@ -39,6 +39,37 @@ public sealed class NonNullBodyFlowTests
         Assert.Empty(BodyFlow.Solve(body, method).ProvenTests);
     }
 
+    // The graph and the stacks are kept by body, so a rule that changes nothing leaves them for the next.
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    public void ABodyThatSaysAllThatIsKnownIsReadAsItIs(bool says, bool known)
+    {
+        var graphs = new AskedGraphBuilder(Graphs);
+        var method = Method(1, returns: Void, parameters: [Object]);
+        if (known) method = method with { KnownArguments = KnownArgumentSet.Of([new(0, new KnownExactObject(Owner))]) };
+        var body = Body(method, [Arg(0), Branch(CilOperation.BranchIfTrue, 2), Ret()], nonNullArguments: says ? [0] : []).Body;
+
+        Assert.Equal(says || known ? 1 : 0, new NonNullBodyFlow(graphs, Stacks, Flow()).Solve(body, method).ProvenTests.Length);
+
+        var asked = Assert.Single(graphs.Asked);
+        Assert.Equal(says || !known, ReferenceEquals(body, asked));
+        Assert.Equal(says || known ? [0] : [], asked.NonNullArguments);
+    }
+
+    private sealed class AskedGraphBuilder(IControlFlowGraphBuilder graphs) : IControlFlowGraphBuilder
+    {
+        public List<CilMethodBody> Asked { get; } = [];
+
+        public ControlFlowGraph Build(CilMethodBody methodBody)
+        {
+            Asked.Add(methodBody);
+            return graphs.Build(methodBody);
+        }
+    }
+
     [Fact]
     public void EveryArgumentIsRequired()
     {

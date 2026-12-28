@@ -9,7 +9,6 @@ namespace NetWasm.Compiler.Analysis.KnownArguments;
 
 internal interface IExactArgumentTypeSelector
 {
-    // The class any object passed as the argument has exactly, where the callee, or one it passes it on to, compares the
-    // argument's class with that one.
+    // The class any object passed as the argument has exactly, where the callee, or one it passes it on to, can use it.
     CliTypeIdentity? Select(Lazy<TypeFactBody> body, int call, MethodInstanceModel callee, int argument);
 }

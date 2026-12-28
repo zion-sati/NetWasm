@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
+using NetWasm.Compiler.Analysis.Fusion;
 using NetWasm.Compiler.Analysis.Allocations.ObjectReplacement;
 using NetWasm.Compiler.Analysis.Fusion.Paths;
 using NetWasm.Compiler.Core;
@@ -73,11 +74,11 @@ public sealed class JoinedAllocationFinderTests
         Assert.Throws<ArgumentNullException>(() => new JoinedAllocationFinder(_constructions).Find(null!));
     }
 
-    private sealed class Constructions : IReplaceableConstructionReader
+    private sealed class Constructions : IReplaceableObjectTypeReader
     {
         public bool Replaceable { get; set; } = true;
 
-        public ReplaceableConstruction? Read(CilInstruction instruction) =>
-            Replaceable && instruction.Operation == CilOperation.NewObject ? new(Pair, Constructor(1), []) : null;
+        public CliTypeIdentity? Read(CilInstruction instruction) =>
+            Replaceable && instruction.Operation == CilOperation.NewObject ? Pair : null;
     }
 }

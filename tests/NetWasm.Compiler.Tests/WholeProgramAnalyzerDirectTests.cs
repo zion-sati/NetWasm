@@ -1153,7 +1153,8 @@ public sealed class WholeProgramAnalyzerDirectTests
                 typeFinder,
                 typeIdentities,
                 typeRepository,
-                new TypeInitializerResolver(methods, new EffectFreeTypeInitializerClassifier(new NoCalleeBodies(), fieldRepository)),
+                new TypeInitializerResolver(methods, new EffectFreeTypeInitializerClassifier(new NoCalleeBodies(), fieldRepository,
+                    new OwnStaticFieldClassifier(new StaticFieldOwnerReader(fieldRepository)))),
                 false);
             var typeFacts = TypeFactsPlanner ?? new RuntimeTypeFactsClosurePlanner(baseTypes, typeDefinitions,
                 typeIdentities, new NoImplementedInterfaces(), new NullableTypeResolver());
@@ -1167,7 +1168,8 @@ public sealed class WholeProgramAnalyzerDirectTests
                     new ReachableCatchTypeApplier()),
                     new ManagedCallSiteLedgerWriter(), paths),
                 Make<PendingDispatchResolver>(batches, _dispatchTargets, structComparisons),
-                Make<TypeSwitchReleaser>(Make<NetWasm.Compiler.Analysis.TypeSwitches.TypeSwitchOpenings>(typeFacts),
+                Make<TypeSwitchReleaser>(Make<NetWasm.Compiler.Analysis.TypeSwitches.TypeSwitchOpenings>(typeFacts,
+                    new NetWasm.Compiler.Analysis.TypeSwitches.ConstructionFactsReader(baseTypes, new NoImplementedInterfaces(), typeDefinitions, typeIdentities)),
                     Make<NetWasm.Compiler.Analysis.TypeSwitches.TypeSwitchGroupApplier>(bodyReach, new ReachableCatchTypeApplier()), new ManagedCallSiteLedgerWriter(), paths),
                 new RecordingReachabilityClosureObserver(),
                 new IgnoredReachabilityProgress());
@@ -1207,7 +1209,7 @@ public sealed class WholeProgramAnalyzerDirectTests
                 NetWasm.Extensions.Logging.Abstractions.NullLogger<NetWasm.Compiler.Diagnostics.CollectingCompilerMemoryReleaser>.Instance),
                 new TypeDispatchReceiverFlows(),
                 FoldedTypes is { } folded ? new FixedTypeSwitchFolds(folded) : new NoTypeSwitchFolds(),
-                TypeSwitchCheck ?? new NetWasm.Compiler.Analysis.TypeSwitches.TypeObjectProducibilityAnalyzer(typeFacts));
+                TypeSwitchCheck ?? new FixedProducibleTypes([]));
 
             MethodInstanceModel Descriptor(
                 int token,
@@ -1594,10 +1596,10 @@ public sealed class WholeProgramAnalyzerDirectTests
     {
         internal int Calls { get; private set; }
 
-        public ImmutableHashSet<string>? Producible(ReachableProgram program)
+        public NetWasm.Compiler.Analysis.TypeSwitches.ProducibleTypeObjects? Producible(ReachableProgram program)
         {
             Calls++;
-            return producible;
+            return producible is null ? null : new(producible, []);
         }
     }
 

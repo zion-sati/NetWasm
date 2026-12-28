@@ -82,9 +82,10 @@ internal sealed class UnsafeIntrinsicBodyBuilder : IUnsafeIntrinsicBodyBuilder
     // ILEmitter's EmitUnaligned: a byte alignment.
     private static (CilOperation, CilOperand) Unaligned() => (CilOperation.Unaligned, new CilOperand.Index(1));
 
-    // The intrinsic's first type parameter, which every typed intrinsic names.
+    // The intrinsic's first type argument, which every typed intrinsic names; its definition, which has none, names the
+    // parameter itself, as the IL of any other generic method does.
     private static (CilOperation, CilOperand) Typed(CilOperation operation, MethodInstanceModel method) =>
-        (operation, new CilOperand.TypeIdentity(method.MethodArguments[0]));
+        (operation, new CilOperand.TypeIdentity(method.MethodArguments is [var type, ..] ? type : CliTypeIdentity.GenericParameter(method: true, 0)));
 
     // The instructions, then ret; a stack no deeper than the arguments it loads.
     private static CilMethodBody Body(MethodInstanceModel method, params ReadOnlySpan<(CilOperation Operation, CilOperand Operand)> code)

@@ -195,6 +195,61 @@ public sealed class ObjectFusionCompilationTests
             .Select(static called => called.CanonicalName));
     }
 
+    // An iterator over an array counts twice, its state and the index it works out of it. In the method that runs it one
+    // counter and one test of the array's length are left, so the loop takes vectors as the loop over the array itself does.
+    [Theory]
+    [InlineData(FinalWasmOptimization.O3)]
+    [InlineData(FinalWasmOptimization.Oz)]
+    public void AFilterOverAnArrayRunsAsVectors(FinalWasmOptimization optimization)
+    {
+        using var assets = TestAssets.Create();
+        var assembly = assets.CompileOptimizedSource("Fixture", """
+            using System;
+            using System.Collections.Generic;
+            using System.Linq;
+            using System.Runtime.CompilerServices;
+
+            public static class EntryPoint
+            {
+                public static int Print(int argument)
+                {
+                    var source = new int[argument];
+                    Console.WriteLine(ByHand(source) + Query(source));
+                    return 0;
+                }
+
+                [MethodImpl(MethodImplOptions.NoInlining)]
+                private static long ByHand(int[] source)
+                {
+                    var total = 0L;
+                    foreach (var number in source) if ((number & 1) != 0) total += number;
+                    return total;
+                }
+
+                [MethodImpl(MethodImplOptions.NoInlining)]
+                private static long Query(int[] source)
+                {
+                    var total = 0L;
+                    foreach (var number in source.Where(static number => (number & 1) != 0)) total += number;
+                    return total;
+                }
+            }
+            """);
+        var options = CompilerTestSupport.CreateReactorOptions(assets, assembly, "EntryPoint", "Print", WasmTarget.Wasm32) with
+        {
+            Optimization = optimization,
+            FeatureSwitches = ImmutableDictionary<string, bool>.Empty.Add("System.Linq.Enumerable.IsSizeOptimized", false),
+        };
+
+        var program = NetWasmCompiler.Compile(options).Program;
+
+        Assert.All(["ByHand", "Query"], name => Assert.Contains(Bodies(program, name).SelectMany(static body => body.Body.Instructions),
+            static instruction => instruction.Operand is CilOperand.MethodInstance
+            {
+                Value: { DeclaringType.FullName: "System.Runtime.Intrinsics.Vector128", Definition.Name: "LoadUnsafe" },
+            }));
+    }
+
     // Two yields in a loop and three in a row: the loop over each calls neither its MoveNext nor makes its iterator.
     [Theory]
     [InlineData(FinalWasmOptimization.O0, false)]

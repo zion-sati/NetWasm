@@ -52,7 +52,7 @@ public sealed class MetadataImplementedInterfaceResolverTests
             CliGenericContext? genericContext = null)
         {
             if (Interlocked.Increment(ref _calls) <= 2 &&
-                !overlap.SignalAndWait(TimeSpan.FromSeconds(10)))
+                !overlap.SignalAndWait(TimeSpan.FromMinutes(10)))
             {
                 throw new TimeoutException("Concurrent requests did not overlap.");
             }

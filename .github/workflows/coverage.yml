@@ -42,10 +42,80 @@ jobs:
       artifact-prefix: full-suite-timings
       coverage: true
 
+  # Some code of the compiler that stays loaded runs on Windows only. Its tests leave their coverage there, and the merged
+  # report adds it to the full suite's.
+  windows:
+    name: Windows coverage
+    runs-on: windows-2025
+    timeout-minutes: 45
+    steps:
+      - name: Check out the tested source
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+      - name: Read toolchain pins
+        id: toolchain
+        shell: bash
+        run: |
+          python3 - <<'PY' >> "$GITHUB_OUTPUT"
+          import json
+          from pathlib import Path
+          print(f"sdk10={json.loads(Path('eng/csharp15-toolchain.json').read_text())['sdk10MinimumVersion']}")
+          tool = json.loads(Path('eng/toolchain.json').read_text())['hostArtifacts']['hosts']['win-x64']['wasmTools']
+          print(f"wasm_tools_url={tool['url']}")
+          print(f"wasm_tools_sha={tool['sha256']}")
+          PY
+      - name: Install .NET SDKs
+        uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6
+        with:
+          global-json-file: global.json
+          dotnet-version: ${{ steps.toolchain.outputs.sdk10 }}
+      - name: Install pinned wasm-tools
+        shell: bash
+        env:
+          WASM_TOOLS_URL: ${{ steps.toolchain.outputs.wasm_tools_url }}
+          WASM_TOOLS_SHA256: ${{ steps.toolchain.outputs.wasm_tools_sha }}
+        run: |
+          curl --fail --silent --show-error --location --retry 3 --retry-all-errors --max-time 300 \
+            --output "$RUNNER_TEMP/${WASM_TOOLS_URL##*/}" "$WASM_TOOLS_URL"
+          python3 - <<'PY'
+          import hashlib, os, shutil
+          from pathlib import Path
+
+          archive = Path(os.environ['RUNNER_TEMP'], os.environ['WASM_TOOLS_URL'].rsplit('/', 1)[1])
+          if hashlib.sha256(archive.read_bytes()).hexdigest() != os.environ['WASM_TOOLS_SHA256']:
+              raise SystemExit('The wasm-tools archive does not match its pin.')
+          shutil.unpack_archive(archive, archive.parent / 'wasm-tools')
+          [folder] = (archive.parent / 'wasm-tools').iterdir()
+          with open(os.environ['GITHUB_PATH'], 'a', encoding='utf-8') as path:
+              path.write(f'{folder}\n')
+          PY
+      - name: Run the test classes with coverage
+        shell: bash
+        run: python3 -B eng/run-loaded-compiler-tests.py --coverage classes "$RUNNER_TEMP/loaded-compiler"
+      - name: Upload the coverage
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: full-suite-timings-coverage-windows
+          path: ${{ runner.temp }}/loaded-compiler/*/coverage.json
+          if-no-files-found: error
+          retention-days: 14
+      - name: Upload the whole output
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: windows-coverage-output
+          path: |
+            ${{ runner.temp }}/loaded-compiler/*.txt
+            ${{ runner.temp }}/loaded-compiler/*.trx
+          if-no-files-found: ignore
+          retention-days: 14
+
   # The full suite's merged coverage must meet eng/coverage-baseline.json. The
   # badge it writes is attached to a release for the README.
   coverage:
-    needs: full-suite
+    needs: [full-suite, windows]
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -63,7 +133,7 @@ jobs:
         run: |
           mapfile -t reports < <(find "$RUNNER_TEMP/shard-coverage" -name coverage.json | sort)
           mkdir -p "$RUNNER_TEMP/coverage"
-          python3 eng/merge-coverlet-reports.py --output "$RUNNER_TEMP/coverage.json" "${reports[@]}"
+          python3 eng/merge-coverlet-reports.py --source-root "$GITHUB_WORKSPACE" --output "$RUNNER_TEMP/coverage.json" "${reports[@]}"
           node eng/check-coverage.mjs "$RUNNER_TEMP/coverage.json" eng/coverage-baseline.json \
             "$RUNNER_TEMP/coverage/coverage-report.json"
           node eng/write-coverage-badge.mjs "$RUNNER_TEMP/coverage/coverage-report.json" \
@@ -81,7 +151,7 @@ jobs:
   # from it changes nothing this run tests) reuses this run: eng/ci-qualification.py find-run, in release.yml.
   qualification:
     name: Run receipt
-    needs: [full-suite, coverage]
+    needs: [full-suite, windows, coverage]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:

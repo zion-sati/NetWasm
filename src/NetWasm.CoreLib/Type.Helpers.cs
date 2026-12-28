@@ -183,28 +183,30 @@ public partial class Type
         {
             throw new InvalidOperationException(this + " is not a GenericTypeDefinition. MakeGenericType may only be called on a type for which Type.IsGenericTypeDefinition is true.");
         }
-        int[] arguments = new int[typeArguments.Length];
-        for (int index = 0; index < arguments.Length; index++)
+        for (int index = 0; index < typeArguments.Length; index++)
         {
-            arguments[index] = (typeArguments[index] ?? throw new ArgumentNullException(nameof(typeArguments))).SemanticTypeId;
+            ArgumentNullException.ThrowIfNull(typeArguments[index], nameof(typeArguments));
         }
-        if (arguments.Length != GetGenericArguments().Length)
+        if (typeArguments.Length != GetGenericArguments().Length)
         {
             throw new ArgumentException("The number of generic arguments provided doesn't equal the arity of the generic type definition.", "instantiation");
         }
-        return FindConstructedType(SemanticTypeId, arguments) ?? throw NotInProgram();
+        return FindConstructedType(typeArguments, this) ?? throw NotInProgram();
     }
 
     // The instantiation of a generic definition the program uses with these type arguments, or null: the type table
     // holds only the instantiations a program names. Non-virtual, so a caller that needs only this (Nullable<T> for
     // an expression's lifting) reaches nothing of MakeGenericType's validation and messages.
-    internal static Type? FindConstructedType(int definition, int[] arguments)
+    // The definition comes last: a call that gives it as typeof(G<>) can make only G's instantiations (the compiler's
+    // ConstructedTypeLookupReader), where any other can make every type's Type object.
+    internal static Type? FindConstructedType(Type[] arguments, Type definition)
     {
+        int definitionId = definition.SemanticTypeId;
         for (int id = 1; id < RuntimeTypeTable.Capacity(); id++)
         {
             if ((RuntimeTypeTable.Flags(id) & (RuntimeTypeFactsFlags.GenericType | RuntimeTypeFactsFlags.GenericTypeDefinition)) ==
                     RuntimeTypeFactsFlags.GenericType &&
-                RuntimeTypeTable.GenericDefinition(id) == definition &&
+                RuntimeTypeTable.GenericDefinition(id) == definitionId &&
                 SameIds(RuntimeTypeTable.GenericArguments(id), arguments))
             {
                 return GetTypeFromSemanticId(id);
@@ -213,12 +215,12 @@ public partial class Type
         return null;
     }
 
-    private static bool SameIds(int[]? left, int[] right)
+    private static bool SameIds(int[]? left, Type[] right)
     {
         if (left is null || left.Length != right.Length) return false;
         for (int index = 0; index < left.Length; index++)
         {
-            if (left[index] != right[index]) return false;
+            if (left[index] != right[index].SemanticTypeId) return false;
         }
         return true;
     }

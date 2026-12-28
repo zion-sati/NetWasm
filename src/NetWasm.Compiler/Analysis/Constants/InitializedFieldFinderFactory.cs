@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Core.Types;
 
 namespace NetWasm.Compiler.Analysis.Constants;
 
@@ -21,7 +22,8 @@ internal static class InitializedFieldFinderFactory
         return new InitializedFieldFinder(
             new InstanceConstructorFieldStores(instanceFlow),
             new ConstructorObjectKeeping(instanceFlow),
-            new ClassConstructorFieldStores(walk, new ClassConstructorStep(fields, accesses, escapes, constructorCalls)),
+            new ClassConstructorFieldStores(walk, new ClassConstructorStep(
+                new OwnStaticFieldClassifier(new StaticFieldOwnerReader(fields)), accesses, escapes, constructorCalls)),
             chains);
     }
 }

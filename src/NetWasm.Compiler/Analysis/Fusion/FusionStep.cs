@@ -65,11 +65,13 @@ internal sealed class FusionStep(
             var settled = _settling.Inline(Validated(method, replaced));
             var finished = _finisher.Finish(settled, broughtIn, unfused);
             if (gained) return new(finished, broughtIn);
-            var next = _passed.Inline(method, _settling.Inline(Validated(method, finished ?? settled)), maximumInstructions, MaximumDepth - depth);
+            var left = finished ?? settled;
+            var next = _passed.Inline(method, _settling.Inline(Validated(method, left)), maximumInstructions, MaximumDepth - depth);
             broughtIn = Math.Max(broughtIn, next.BroughtIn);
-            if (next.Depth == 0 || next.Body is null) return new(null, broughtIn);
+            // Without a call left to plan, what the rules showed now can be enough, as it can at the start.
+            if (next.Body is null || next.Depth == 0 && ReferenceEquals(next.Body, left)) return new(null, broughtIn);
             fused = next.Body;
-            depth += next.Depth;
+            depth += Math.Max(1, next.Depth);
         }
     }
 

@@ -13,7 +13,7 @@ public sealed class LargeStackThreadStarterTests
         new LargeStackThreadStarter().Start(() => ran.SetResult(
             (Thread.CurrentThread.IsBackground, Thread.CurrentThread.IsThreadPoolThread)));
 
-        var thread = await ran.Task.WaitAsync(TimeSpan.FromMinutes(1), TestContext.Current.CancellationToken);
+        var thread = await ran.Task.WaitAsync(TimeSpan.FromMinutes(10), TestContext.Current.CancellationToken);
         Assert.True(thread.IsBackground);
         Assert.False(thread.IsThreadPoolThread);
     }

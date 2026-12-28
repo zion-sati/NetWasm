@@ -202,7 +202,7 @@ public sealed class ReachabilityImportClassifierTests
     }
 
     [Theory]
-    [InlineData(RuntimeIntrinsic.ValueTypeEquals, "Equals")]
+    [InlineData(RuntimeIntrinsic.ValueTypeEquals, "EqualsByFirst")]
     [InlineData(RuntimeIntrinsic.ValueTypeGetHashCode, "GetValueHashCode")]
     public void ClassifierRetainsManagedHelperForValueTypeIntrinsic(
         RuntimeIntrinsic intrinsic,
@@ -214,7 +214,7 @@ public sealed class ReachabilityImportClassifierTests
         var equals = new MethodDefinitionModel(
             new EntityKey(assembly, 32),
             objectKey,
-            "Equals",
+            "EqualsByFirst",
             true,
             MethodSignatureModel.Create(
                 CliValueKind.I4,

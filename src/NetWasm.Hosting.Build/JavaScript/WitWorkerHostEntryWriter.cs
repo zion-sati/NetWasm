@@ -104,7 +104,7 @@ public sealed class WitWorkerHostEntryWriter : IWitWorkerHostEntryWriter
     }
 
     private static string ModuleSpecifier(string path) =>
-        Json(new Uri(Path.GetFullPath(path)).AbsoluteUri);
+        Json(FileAddress.Of(path));
 
     private static string Json(string value) => JsonSerializer.Serialize(value, HostingBuildJsonContext.Default.String);
 

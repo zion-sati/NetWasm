@@ -189,7 +189,7 @@ internal static class BrowserHostSource
     }
 
     public static string ModuleSpecifier(string path) =>
-        Json(new Uri(Path.GetFullPath(path)).AbsoluteUri);
+        Json(FileAddress.Of(path));
 
     private static void AppendLines(StringBuilder source, string indent, IEnumerable<string> lines)
     {

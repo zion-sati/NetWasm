@@ -27,8 +27,16 @@ namespace System
         [Intrinsic]
         [Runtime.CompilerServices.MethodImpl(Runtime.CompilerServices.MethodImplOptions.InternalCall)]
         protected extern object MemberwiseClone();
-        public static bool Equals(object? objA, object? objB) =>
-            objA == null ? objB == null : objA.Equals(objB);
+        public static bool Equals(object? objA, object? objB)
+        {
+            if (objA == objB) return true;
+            if (objA == null || objB == null) return false;
+            return objA.Equals(objB);
+        }
+        // The first value's own Equals alone answers, for a null and for the same object too, where Equals above answers
+        // itself. So ValueType.Equals compares a struct's reference fields, for which the compiler calls it by its name.
+        internal static bool EqualsByFirst(object? first, object? second) =>
+            first == null ? second == null : first.Equals(second);
         internal static int GetValueHashCode(object? value) =>
             value?.GetHashCode() ?? 0;
         public static bool ReferenceEquals(object? objA, object? objB) => objA == objB;

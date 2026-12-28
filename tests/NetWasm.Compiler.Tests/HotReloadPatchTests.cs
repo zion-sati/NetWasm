@@ -563,6 +563,115 @@ public sealed class HotReloadPatchTests(HotReloadProgramRunner programs)
     public void WhatAnOrdinaryEditAddsOutlivesCollections(WasmTarget target) =>
         ReloadsUnderGcStress(target, Ordinary, OrdinarySource, "Edit(int value)", fromLastCompile: false);
 
+    // Static fields without a value, each served from the last compile: numbers and references, of the class edited and of one
+    // that has no static constructor, a struct of the program that holds a reference, one an earlier edit added and one it took away, a
+    // constant, one of a thread, and one written through a reference.
+    private static readonly string[] StaticFields =
+    [
+        " => value + Plain.Read();" + PlainClass(""),
+        " { s_added = value; Plain.Total = 40; return Plain.Total + s_added + Limit; }\n    private static int s_added;\n    private const int Limit = 100;" + PlainClass("public static int Total;"),
+        " { s_names = Names(value); Plain.Kept = Names(5); Names(9); return s_names[1].Length * 10 + Plain.Kept[2].Length + Plain.Read() + 200; }\n    private static string[] s_names;" +
+            "\n    private static int s_added;\n    private const int Limit = 100;" + PlainClass("public static int Total; public static string[] Kept;"),
+        " { s_added = value; Plain.Pair = (Names(value)[2], 7L); Names(8); return Plain.Pair.Text.Length + (int)Plain.Pair.Size + s_added + 300; }\n    private static int s_added;" +
+            PlainClass("public static (string Text, long Size) Pair;") ,
+        " { s_names = Names(6); Names(7); Write(ref Plain.Text); return s_names[2].Length * 10 + Plain.Text.Length + 400; }\n    private static string[] s_names;" +
+            PlainClass("[ThreadStatic] public static string Text;"),
+        " => value + Plain.Read() + 500;" + PlainClass("[ThreadStatic] public static string Text;"),
+    ];
+
+    private static string PlainClass(string fields) => $"\n    private static class Plain {{ {fields} public static int Read() {{ var pair = (Text: \"a\", Size: 1L); return pair.Text.Length * (int)pair.Size; }} }}" +
+        "\n    private static string[] Names(int value) => [value.ToString(), value + \"ab\", value + \"abc\"];" +
+        "\n    private static void Write(ref string text) { text = Names(4)[1]; Names(3); }";
+
+    private static readonly string StaticFieldSource = OrdinarySource.Replace("Edit(int value) => value;", "Edit(int value)" + StaticFields[0], StringComparison.Ordinal);
+
+    [Theory]
+    [InlineData(WasmTarget.Wasm32)]
+    [InlineData(WasmTarget.Wasm64)]
+    public void TheLastCompileServesAnEditThatAddsAStaticField(WasmTarget target) => Reloads(target, StaticFields, StaticFieldSource, "Edit(int value)");
+
+    [Theory]
+    [InlineData(WasmTarget.Wasm32)]
+    [InlineData(WasmTarget.Wasm64)]
+    public void WhatStaticFieldsAnEditAddsHoldOutlivesCollections(WasmTarget target) =>
+        ReloadsUnderGcStress(target, StaticFields, StaticFieldSource, "Edit(int value)");
+
+    // Lambdas that capture nothing, in a class that has one already, each served from the last compile: beside the ones the class
+    // has, one whose delegate the program keeps and calls after the edit that takes the lambda away, one that takes a struct with
+    // a reference, a method of the program's own made a delegate of for the first time, and several in one delegate.
+    private static readonly string[] Lambdas =
+    [
+        " { Func<int, int> add = x => x + 1; Func<string, (int, string), string> join = (x, y) => x + y.Item2; add += x => x + 2;" +
+            " return add(value) + join(\"a\", (1, \"bc\")).Length; }" + Scale(7),
+        " { Func<int, int> add = x => x + 1, twice = x => x * 2; s_delegate = twice; return add(value) * 10 + twice(value) + 100; }" + Scale(7),
+        " { Func<int, int> thrice = x => Names(x)[1].Length * 3; return (s_delegate == null ? value * 2 : s_delegate(value)) * 10 + thrice(value) + 200; }" + Scale(7),
+        " { Func<string, (int, string), string> pair = (x, y) => { var names = Names(y.Item1); Names(7); return string.Concat(x, names[2], y.Item2); };" +
+            " return pair(value.ToString(), (value, \"text\")).Length + 300; }" + Scale(7),
+        " { s_delegate = s_scale.By; Func<int, int> all = x => x + 1; all += s_scale.By; all += x => Names(x)[2].Length; return all(value) * 10 + s_delegate(value) + 400; }" + Scale(7),
+        " => (s_delegate == null ? value * 7 : s_delegate(value)) + 500;" + Scale(7),
+    ];
+
+    private static string Scale(int factor) => "\n    private sealed class Scale { public int By(int value) => value * " + factor + "; }";
+
+    private static readonly string LambdaSource = OrdinarySource.Replace("Edit(int value) => value;", "Edit(int value)" + Lambdas[0] + """
+
+            private static readonly Scale s_scale = new();
+            private static Func<int, int> s_delegate;
+            private static string[] Names(int value) => [value.ToString(), value + "ab", value + "abc"];
+        """, StringComparison.Ordinal).Replace("Edit(value) * 10", "(Edit(value) + (value < 0 ? s_scale.By(1) + Names(1).Length : 0)) * 10", StringComparison.Ordinal);
+
+    [Theory]
+    [InlineData(WasmTarget.Wasm32)]
+    [InlineData(WasmTarget.Wasm64)]
+    public void TheLastCompileServesAnEditThatAddsALambda(WasmTarget target) => Reloads(target, Lambdas, LambdaSource, "Edit(int value)");
+
+    [Theory]
+    [InlineData(WasmTarget.Wasm32)]
+    [InlineData(WasmTarget.Wasm64)]
+    public void WhatLambdasAnEditAddsMakeOutlivesCollections(WasmTarget target) =>
+        ReloadsUnderGcStress(target, Lambdas, LambdaSource, "Edit(int value)");
+
+    // Only a delegate an earlier edit made still reaches the method the last one changes, which adds a type, so that an ordinary
+    // compile serves it.
+    private static readonly string[] KeptTargets =
+    [
+        Lambdas[0],
+        " { s_delegate = s_scale.By; return s_delegate(value) + 100; }" + Scale(7),
+        " => (s_delegate == null ? value * 9 : s_delegate(value)) + new Added().Number;" + Scale(9) + "\n    private sealed class Added { public int Number = 200; }",
+    ];
+
+    [Theory]
+    [InlineData(WasmTarget.Wasm32)]
+    [InlineData(WasmTarget.Wasm64)]
+    public void AMethodAnEarlierEditMadeADelegateOfIsEdited(WasmTarget target) => Reloads(target, KeptTargets,
+        LambdaSource.Replace("s_scale.By(1) + ", "", StringComparison.Ordinal), "Edit(int value)", fromLastCompile: false);
+
+    // One edit adds a lambda and the next takes it away, while the program still has its delegate. The type makes that a whole compile.
+    private static readonly string[] LostLambda =
+    [
+        Lambdas[0],
+        " { s_delegate = x => x * 9; return s_delegate(value) + 100; }" + Scale(7),
+        " => (s_delegate == null ? value * 9 : s_delegate(value)) + new Added().Number;" + Scale(7) + "\n    private sealed class Added { public int Number = 200; }",
+    ];
+
+    [Theory]
+    [InlineData(WasmTarget.Wasm32)]
+    [InlineData(WasmTarget.Wasm64)]
+    public void ALambdaAnEarlierEditAddedMayGo(WasmTarget target) => Reloads(target, LostLambda, LambdaSource, "Edit(int value)", fromLastCompile: false);
+
+    private static readonly string[] ReturningLambda =
+    [
+        Lambdas[0],
+        " { s_delegate = x => x * 9; return s_delegate(value) + 100; }" + Scale(7),
+        " => (s_delegate == null ? value * 9 : s_delegate(value)) + 200;" + Scale(7),
+        " { s_delegate = x => x * 11; return s_delegate(value) + 300; }" + Scale(7),
+    ];
+
+    [Theory]
+    [InlineData(WasmTarget.Wasm32)]
+    [InlineData(WasmTarget.Wasm64)]
+    public void ALambdaThatAnEditTookAwayMayComeBack(WasmTarget target) => Reloads(target, ReturningLambda, LambdaSource, "Edit(int value)");
+
     // Expressions of delegate types the program did not have. A compiled expression's delegate holds the table slot of the method
     // it calls, and the running program has that method in another place than a build of the edited source alone.
     private static readonly string[] Expressions =
@@ -815,6 +924,21 @@ public sealed class HotReloadPatchTests(HotReloadProgramRunner programs)
                 foreach (var item in items) hash = unchecked(hash * 31 + item);
                 return hash;
             }
+        }
+        """;
+
+    // The runtime reads the environment as it is readied, for native code that may ask for it.
+    private const string EnvironmentSource = """
+        using System.Runtime.InteropServices;
+
+        public static class EntryPoint
+        {
+            [DllImport("libc", EntryPoint = "getenv", CallingConvention = CallingConvention.Cdecl)]
+            private static extern nint Variable([MarshalAs(UnmanagedType.LPUTF8Str)] string name);
+
+            private static int Edit(int value) => value;
+
+            public static int Run(int value) => Edit(value) * 10 + (Variable("NETWASM_NEVER_SET") == 0 ? 1 : 0);
         }
         """;
 
@@ -1101,6 +1225,28 @@ public sealed class HotReloadPatchTests(HotReloadProgramRunner programs)
 
         Assert.Equal([5, 105], programs.Run(assets.Directory, target, compiles[0], [compiles[1].Patch!], 3));
         Assert.Equal(47, Execute(assets, target, compiles[1]));
+    }
+
+    [Theory]
+    [InlineData(WasmTarget.Wasm32)]
+    [InlineData(WasmTarget.Wasm64)]
+    public void AProgramThatStartsFromALoadPatchCallsItsHostOnlyOnceTheHostHasItsMemory(WasmTarget target)
+    {
+        using var assets = TestAssets.Create();
+        var memory = new UnitStoreMemory();
+        var whole = CompileProgram(assets.CompileSourceWithCompilerAndPdb(Program, EnvironmentSource, allowUnsafe: true), assets, memory, target).Module;
+        var edited = CompileProgram(assets.CompileSourceWithCompilerAndPdb(Program,
+            EnvironmentSource.Replace("=> value;", "=> value + 4;", StringComparison.Ordinal), allowUnsafe: true), assets, memory, target,
+            wholeModule: whole.HotReloadBuild!.Id).Module;
+        // A type that an edit adds is registered as the program starts. So its load patch has an initializer of its own, and its
+        // patch comes to a program that has run the one before.
+        var added = CompileProgram(assets.CompileSourceWithCompilerAndPdb(Program,
+            EnvironmentSource.Replace("=> value;", "=> new Added(value).Total;\n    private sealed class Added(int value) { public int Total => value + 5; }", StringComparison.Ordinal), allowUnsafe: true),
+            assets, memory, target, wholeModule: whole.HotReloadBuild!.Id).Module;
+
+        Assert.Equal(31, Assert.Single(programs.Run(assets.Directory, target, whole, [], 3)));
+        Assert.Equal([71, 81], programs.Run(assets.Directory, target, whole, [added.Patch!], 3, newer: edited));
+        Assert.Equal(81, Assert.Single(programs.Run(assets.Directory, target, whole, [], 3, newer: added)));
     }
 
     // Only a linked program has native code, so a new start is one too.

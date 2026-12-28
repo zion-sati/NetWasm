@@ -88,7 +88,7 @@ internal static class ComparedValues
         public const uint EqualsFunction = 30;
         public const uint HashFunction = 31;
 
-        public EntityKey ObjectEquals => EmitterTestSupport.EntryKey;
+        public EntityKey ObjectEqualsByFirst => EmitterTestSupport.EntryKey;
         public EntityKey ObjectGetValueHashCode => EmitterTestSupport.ConstructorKey;
         public EntityKey EnumFormat => throw new NotSupportedException();
     }

@@ -66,8 +66,12 @@ At every level but `None` and `O0`, a query over an array or a `List<T>` that a
 method makes and uses up itself runs as a loop in that method, without
 allocating the query's iterators, such as a `foreach` over `orders.Where(...)`
 and `orders.Where(...).Select(...).Sum()`. So does a `foreach` over a method of
-your own with `yield return`. A query the compiler leaves alone runs LINQ's
-ordinary code and gives the same result.
+your own with `yield return`, and a query over a `HashSet<T>`, a
+`Dictionary<TKey, TValue>` or its `Values`, where the method that makes the query
+knows which of them it is. At `O1` to `O3`, a method that takes a lambda, such as
+`Sum` or `Max`, called on a `List<T>` or one of these three itself is a loop too. The
+lambdas may capture variables, also where the query is itself inside a loop. A query
+the compiler leaves alone runs LINQ's ordinary code and gives the same result.
 
 This is a preview feature: more queries become loops in later releases. These do
 not yet, or only in part:
@@ -75,6 +79,8 @@ not yet, or only in part:
 | Query | Levels | What happens |
 | --- | --- | --- |
 | `Take(count)`, unless `count` is a constant and the level is `O1` to `O3` | All | Allocates its iterators and calls them for each element |
+| `Sum`, `Max` or `Min` with a lambda, called on an array itself | All | Allocates an enumerator and calls it for each element |
+| The same, called on a collection itself | `Os`, `Oz` | The same |
 | A longer iterator method, one that would add more than about 100 IL instructions to the method that uses it, as one with a `lock` or a `foreach` over a `List<T>` does | `Os`, `Oz` | Allocates its iterator and calls it for each element |
 | An iterator method with a `yield return` inside a `using`, a `lock` or a `try` | All | Runs without its iterator, but still goes through the iterator's states for each element, with about five to ten times the instructions of a loop written by hand |
 
@@ -222,7 +228,7 @@ listed after the table.
 | Property | What it does | On at |
 | --- | --- | --- |
 | `NetWasmManagedAddressTakenValuePromotion` | Keeps a value-type local whose address is taken in Wasm locals when the address does not escape, structs with reference fields included. | `O1`, `O2`, `O3`, `Os`, `Oz` |
-| `NetWasmManagedAllocationElimination` | Removes allocations, and computed values, that nothing reads. | `O1`, `O2`, `O3`, `Os`, `Oz` |
+| `NetWasmManagedAllocationElimination` | Removes allocations, and computed values, that nothing reads, and the cached delegate of a lambda that runs in line. | `O1`, `O2`, `O3`, `Os`, `Oz` |
 | `NetWasmManagedAllocationScalarReplacement` | Replaces an object that never escapes its method with a local per field. | `O1`, `O2`, `O3`, `Os`, `Oz` |
 | `NetWasmManagedArrayBoundsCheckElimination` | Leaves out array bounds checks a loop's range proves unnecessary. | `O1`, `O2`, `O3`, `Os`, `Oz` |
 | `NetWasmManagedArrayLoopIdioms` | Turns loops that fill or copy arrays into bulk memory operations. | `O1`, `O2`, `O3` |
@@ -233,7 +239,7 @@ listed after the table.
 | `NetWasmManagedConditionalSelects` | Turns a branch whose arms only compute a number into a `select`. | `O1`, `O2`, `O3`, `Os`, `Oz` |
 | `NetWasmManagedConditionalStoreMerging` | Stores once to a field that both arms of an `if` store to. | `O1`, `O2`, `O3`, `Os`, `Oz` |
 | `NetWasmManagedConstantArgumentPropagation` | Specializes a method for constant arguments every caller passes. | `O1`, `O2`, `O3`, `Os`, `Oz` |
-| `NetWasmManagedConstantCallFolding` | Folds string and UTF-8 comparisons of constants at compile time. | `O1`, `O2`, `O3`, `Os`, `Oz` |
+| `NetWasmManagedConstantCallFolding` | Folds string and UTF-8 comparisons of constants at compile time, and the length of an array made with a constant one, such as `Array.Empty<T>()`. | `O1`, `O2`, `O3`, `Os`, `Oz` |
 | `NetWasmManagedConstantMathFolding` | Computes `MathF.Sin`, `MathF.Cos` and `MathF.Tan` of a constant while compiling, bit for bit as the runtime's C library computes them, for any constant below 2^28·π/2 (about 4.2e8) in magnitude. A rotation of a constant (`Matrix4x4.CreateRotationX`, `Quaternion` and the others) folds too where `MathF.SinCos` is inlined into it. | `O1`, `O2`, `O3`, `Os`, `Oz` |
 | `NetWasmManagedDeadLoopDeletion` | Removes a loop that always finishes and whose work nothing reads: one that cannot throw, writes only its method's locals, calls only methods without effects, and leaves no value used after it. A loop that might run forever, throw or start a type's static constructor stays. A loop that ends only once its counter wraps around, as `for (long i = 0; i != n; i++) { }` does for a negative `n`, ends in a known number of iterations and goes, as it does under LLVM's loop deletion; see [When levels behave differently](#when-levels-behave-differently). | `O1`, `O2`, `O3`, `Os`, `Oz` |
 | `NetWasmManagedDeadValueElimination` | Removes a value nothing reads, and a store to a local that no later code reads, when computing the value cannot throw or have another effect: arithmetic that cannot overflow or divide by zero, pure `Math` calls, and reads of locals, arguments and constants. A division that may throw, checked arithmetic, an array element or field read, a static field read (which may run a static constructor) and a call with effects stay; such a call's unread result is dropped. A call whose result nothing reads goes when its method only computes and returns: it cannot throw, writes only its own locals, starts no static constructor, has no `try` block, holds no lock, ends every loop it runs and calls only such methods. Such a method counts only when it is static and takes only numbers, `NoInlining` or not: a call that passes `this`, an object, a reference or a struct stays, as desktop .NET keeps such an argument alive until the call. A method with a `try` block is left as written. | `O1`, `O2`, `O3`, `Os`, `Oz` |

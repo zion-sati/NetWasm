@@ -4,6 +4,7 @@
 using NetWasm.Compiler.Analysis.Allocations;
 using NetWasm.Compiler.Analysis.BlockLayout;
 using NetWasm.Compiler.Analysis.Constants;
+using NetWasm.Compiler.Analysis.LocalValues;
 using NetWasm.Compiler.Analysis.Loops;
 using NetWasm.Compiler.Analysis.Ranges;
 using NetWasm.Compiler.Analysis.StateThreading;
@@ -33,6 +34,11 @@ internal static class FusedBodyRulesFactory
         var settled = new RangeBranchRewriter(graphs, stacks,
             IntegerRangeAnalysisFactory.Create(new StackEffectResolver(calledMethods), NoDeclaredValueRanges.Instance, new SlotSumReader()),
             new BranchDecider(new BranchNarrower()), orderings: none, threading: none, ConstantBranchFoldingFactory.Create(graphs), enabled: true);
+        IMethodRewriteRule[] unreadCode =
+        [
+            new UnreachedStoreRewriter(graphs, new ReachingStores(StoredSlots.Locals), new AddressTakenVariableFinder()),
+            unusedValues,
+        ];
         IMethodRewriteRule[] Rules(params IMethodRewriteRule[] threading) =>
         [
             unusedValues,
@@ -43,8 +49,8 @@ internal static class FusedBodyRulesFactory
             new LoopEntryCopier(graphs, new LoopEntryFinder(dominance, new LoopNestForestBuilder())),
             BlockLayoutRewriterFactory.Create(graphs, dominance),
             new CopiedLocalRewriter(new CopiedLocalFinder(new NonFallthroughEntryFinder(), new LocalUseReader())),
-            new UnreachedStoreRewriter(graphs, new ReachingStores(StoredSlots.Locals), new AddressTakenVariableFinder()),
-            unusedValues,
+            .. LocalValueRulesFactory.Create(graphs, unreadCode),
+            .. unreadCode,
         ];
         return
         [

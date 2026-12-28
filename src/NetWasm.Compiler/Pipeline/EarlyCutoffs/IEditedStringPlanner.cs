@@ -9,6 +9,6 @@ namespace NetWasm.Compiler.Pipeline.EarlyCutoffs;
 
 internal interface IEditedStringPlanner
 {
-    // Lays out the edited methods' literals that the last compile has no answer for. Without a ledger, none is.
-    CutoffFinding<EditedStrings> Plan(EditedMethods analyzed, PatchLedger? ledger, UnitAnswers last, WasmTarget target);
+    // Lays out the edited methods' literals that the last compile has no answer for.
+    CutoffFinding<EditedStrings> Plan(EditedMethods analyzed, PatchLedger ledger, UnitAnswers last, WasmTarget target);
 }

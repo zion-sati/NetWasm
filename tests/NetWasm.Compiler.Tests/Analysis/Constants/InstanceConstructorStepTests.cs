@@ -175,7 +175,7 @@ public sealed class InstanceConstructorStepTests
     internal static (ConstructorBlockState Reading, bool[] Failures) Reading(ConstructorValue[]? stack = null)
     {
         var failures = new bool[2];
-        return (new(OwnType, new Dictionary<EntityKey, int> { [Own.Key] = 0, [Inherited.Key] = 1 }, new bool[2], [.. stack ?? []],
+        return (new(Method(1, returns: Void, isStatic: false, name: ".ctor"), new Dictionary<EntityKey, int> { [Own.Key] = 0, [Inherited.Key] = 1 }, new bool[2], [.. stack ?? []],
             new ConstructorValue[2], failures), failures);
     }
 

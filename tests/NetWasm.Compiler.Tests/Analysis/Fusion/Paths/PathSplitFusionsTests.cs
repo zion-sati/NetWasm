@@ -41,7 +41,7 @@ public sealed class PathSplitFusionsTests
         _paths.Splits = 2;
 
         Assert.Equal(2, Attempt().Count());
-        Assert.Equal(["expose", "split", "fuse", "expose", "split", "fuse", "expose", "split"], _steps);
+        Assert.Equal(["expose", "split", "expose", "fuse", "expose", "split", "expose", "fuse", "expose", "split"], _steps);
     }
 
     [Fact]
@@ -50,7 +50,7 @@ public sealed class PathSplitFusionsTests
         _paths.Splits = 2;
 
         Assert.NotNull(Attempt().First());
-        Assert.Equal(["expose", "split", "fuse"], _steps);
+        Assert.Equal(["expose", "split", "expose", "fuse"], _steps);
     }
 
     [Fact]

@@ -38,7 +38,8 @@ internal sealed class CompilationPipelineExecutor(
     ICompilationFailureReporter failures,
     ICompilationStageStarter stages,
     ICompilationRunCounter counter,
-    IFullCompileAdmitter fullCompiles) : ICompilationPipelineExecutor
+    IFullCompileAdmitter fullCompiles,
+    IWholeCompileReporter wholeCompiles) : ICompilationPipelineExecutor
 {
     private readonly ICompilationMetricsRequestFactory _metricsRequests =
         metricsRequests ?? throw new ArgumentNullException(nameof(metricsRequests));
@@ -74,6 +75,7 @@ internal sealed class CompilationPipelineExecutor(
     private readonly ICompilationStageStarter _stages = stages ?? throw new ArgumentNullException(nameof(stages));
     private readonly ICompilationRunCounter _counter = counter ?? throw new ArgumentNullException(nameof(counter));
     private readonly IFullCompileAdmitter _fullCompiles = fullCompiles ?? throw new ArgumentNullException(nameof(fullCompiles));
+    private readonly IWholeCompileReporter _wholeCompiles = wholeCompiles ?? throw new ArgumentNullException(nameof(wholeCompiles));
 
     public CompilationOutcome Execute(CompilerOptions options, bool serveFromLastCompile = false)
     {
@@ -118,7 +120,9 @@ internal sealed class CompilationPipelineExecutor(
                         return new CompilationOutcome(null, module);
                     }
                     declined = served;
+                    // A loaded compiler ends here, and the nwc that asked it tells why.
                     _fullCompiles.Admit();
+                    _wholeCompiles.Report(options, changed.Previous, served);
                     // Then an ordinary compile whose program takes the running one's place.
                     if (assigned is not null) (outcome, declined) = CompileInPlace(run, metadata, new(options, metadata.Snapshot, prepared, changed), served);
                 }

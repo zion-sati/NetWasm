@@ -32,6 +32,9 @@ internal sealed record RunningProgram(byte[] Module, string Id, ProgramNumbers N
     // The modules the app was given for JSHost.ImportAsync.
     public ImmutableArray<HostInteropModuleImport> ModuleImports { get; init; } = [];
 
+    // The static constructors that edits gave its classes, with those of this one.
+    public ImmutableArray<GivenStaticConstructor> StaticConstructors { get; init; } = [];
+
     // The methods its delegates may call.
     public ImmutableArray<MethodInstanceModel> CallableMethods { get; init; } = [];
 }

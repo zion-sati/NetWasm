@@ -26,8 +26,12 @@ internal sealed class ReachabilityInstructionAnalyzer(
     INativeCallbackDeclarationValidator nativeCallbacks,
     IDispatchReceiverBoundResolver receiverBounds,
     IRuntimeIntrinsicRegistry intrinsics,
-    IOperandTypeObjectClassifier typeObjects) : IReachabilityInstructionAnalyzer
+    IOperandTypeObjectClassifier typeObjects,
+    TypeSwitches.IConstructedTypeLookupReader constructedTypeLookups) : IReachabilityInstructionAnalyzer
 {
+    private readonly TypeSwitches.IConstructedTypeLookupReader _constructedTypeLookups = constructedTypeLookups ??
+        throw new ArgumentNullException(nameof(constructedTypeLookups));
+
     private readonly IOperandTypeObjectClassifier _typeObjects = typeObjects ??
         throw new ArgumentNullException(nameof(typeObjects));
 
@@ -63,6 +67,13 @@ internal sealed class ReachabilityInstructionAnalyzer(
                 facts.RequiresManifestResources |= ReachabilityMarkers.RequiresManifestResources(calledMethod);
                 facts.RequiresAssemblyNames |= ReachabilityMarkers.RequiresAssemblyNames(calledMethod);
                 facts.RequiresAssemblyEnumeration |= ReachabilityMarkers.RequiresAssemblyEnumeration(calledMethod);
+                if (ReachabilityMarkers.FindsConstructedType(calledMethod))
+                {
+                    if (_constructedTypeLookups.Read(request.Body, instructionIndex) is { } definition)
+                        facts.LookedUpDefinitions.Add(definition);
+                    else
+                        facts.LooksUpUnknownDefinition = true;
+                }
                 facts.CallSites.Add(managedCallSites.Create(
                     request.Method,
                     request.Body,
@@ -391,6 +402,8 @@ internal sealed class ReachabilityInstructionAnalyzer(
         internal ImmutableArray<MethodInstanceModel>.Builder NativeCallbacks { get; } =
             ImmutableArray.CreateBuilder<MethodInstanceModel>();
         internal ImmutableArray<ManagedCallSite>.Builder CallSites { get; } = ImmutableArray.CreateBuilder<ManagedCallSite>();
+        internal ImmutableArray<CliTypeIdentity>.Builder LookedUpDefinitions { get; } = ImmutableArray.CreateBuilder<CliTypeIdentity>();
+        internal bool LooksUpUnknownDefinition { get; set; }
         internal bool RequiresTypeFacts { get; set; }
         internal bool RequiresGenericArguments { get; set; }
         internal bool RequiresDeclaringTypes { get; set; }
@@ -428,6 +441,8 @@ internal sealed class ReachabilityInstructionAnalyzer(
             RequiresAssemblies = RequiresAssemblies,
             RequiresElementTypes = RequiresElementTypes,
             RequiresNullableUnderlyingTypes = RequiresNullableUnderlyingTypes,
+            LookedUpDefinitions = LookedUpDefinitions.ToImmutable(),
+            LooksUpUnknownDefinition = LooksUpUnknownDefinition,
             RequiresTypeAttributes = RequiresTypeAttributes,
             RequiresInterfaces = RequiresInterfaces,
             RequiresMemberNames = RequiresMemberNames,

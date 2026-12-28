@@ -2,23 +2,26 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using System;
-using System.Collections.Generic;
 using System.Collections.Immutable;
+using System.Linq;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Core.Types;
 using NetWasm.Compiler.Metadata;
 
 namespace NetWasm.Compiler.Analysis.TypeFacts;
 
-// Beside the types another classifier counts, a class no type of the program extends, whatever the instantiation: every
-// type an object can have is one the program declares. The declared types are read once, when first asked.
+// Beside the types another classifier counts, a class no type of the program extends: every type an object can have is one
+// the program declares, or an instantiation of one. A type extends only the instantiation its base names, as a class of
+// orders does List<Order>, and every one its own type parameters could make of it. Whether anything makes an object of the
+// type isn't asked, as code not analyzed yet may, or reflection. A reference Unsafe.As passes off as another class is of
+// that class no more than on desktop .NET. The declared types are read once, when first asked.
 internal sealed class UnextendedClassClassifier : ISoleRuntimeTypeClassifier
 {
     private readonly ISoleRuntimeTypeClassifier _sole;
     private readonly ITypeDefinitionResolver _typeDefinitions;
     private readonly ITypeIdentityResolver _identities;
     private readonly IBaseTypeIdentityResolver _bases;
-    private readonly Lazy<HashSet<EntityKey>> _extended;
+    private readonly Lazy<ILookup<EntityKey, CliTypeIdentity>> _extended;
 
     public UnextendedClassClassifier(
         ISoleRuntimeTypeClassifier sole,
@@ -38,25 +41,24 @@ internal sealed class UnextendedClassClassifier : ISoleRuntimeTypeClassifier
         _sole.IsSole(type) ||
         type is { IsValueType: false, Shape: CliTypeShape.Named or CliTypeShape.GenericInstantiation } &&
         _typeDefinitions.ResolveTypeIdentity(type) is { IsInterface: false, IsAbstract: false, IsSealed: false, IsValueType: false } definition &&
-        !_extended.Value.Contains(definition.Key);
+        !_extended.Value[definition.Key].Any(extended => MayBe(extended, type));
 
-    private HashSet<EntityKey> Extended(ImmutableArray<TypeDefinitionModel> declared)
-    {
-        var extended = new HashSet<EntityKey>();
-        foreach (var type in declared)
-        {
-            if (Base(type) is { } extends) extended.Add(extends);
-        }
-        return extended;
-    }
+    private ILookup<EntityKey, CliTypeIdentity> Extended(ImmutableArray<TypeDefinitionModel> declared) =>
+        declared.Select(Base).OfType<(EntityKey Key, CliTypeIdentity Type)>().ToLookup(static extended => extended.Key, static extended => extended.Type);
+
+    // An argument the extending type has yet to be given could make any type.
+    private static bool MayBe(CliTypeIdentity extended, CliTypeIdentity type) =>
+        extended.TypeArguments.Length != type.TypeArguments.Length ||
+        extended.TypeArguments.Zip(type.TypeArguments).All(static pair =>
+            pair.First.ContainsGenericParameters || pair.First.Unmodified().Equals(pair.Second.Unmodified()));
 
     // A class whose base is in an assembly the program does not have cannot be loaded, so no object is one.
-    private EntityKey? Base(TypeDefinitionModel type)
+    private (EntityKey Key, CliTypeIdentity Type)? Base(TypeDefinitionModel type)
     {
         try
         {
             return _bases.GetBaseTypeIdentity(_identities.GetTypeIdentity(type.Key)) is { } extends
-                ? _typeDefinitions.ResolveTypeIdentity(extends).Key
+                ? (_typeDefinitions.ResolveTypeIdentity(extends).Key, extends)
                 : null;
         }
         catch (CompilerException)

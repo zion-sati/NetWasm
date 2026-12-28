@@ -15,6 +15,7 @@ internal sealed class KeptProgramAnalyzer(
     IKeptCompilationReader keptCompilations,
     IKeptProgramOpener programs,
     IEditedMethodCollector editedMethods,
+    IUnkeptFieldFinder fields,
     IKeptStringRestorer strings,
     IEditedMethodFactsDeriver facts,
     IKeptProgramEditor editor) : IKeptProgramAnalyzer
@@ -25,6 +26,7 @@ internal sealed class KeptProgramAnalyzer(
     private readonly IKeptCompilationReader _keptCompilations = keptCompilations ?? throw new ArgumentNullException(nameof(keptCompilations));
     private readonly IKeptProgramOpener _programs = programs ?? throw new ArgumentNullException(nameof(programs));
     private readonly IEditedMethodCollector _editedMethods = editedMethods ?? throw new ArgumentNullException(nameof(editedMethods));
+    private readonly IUnkeptFieldFinder _fields = fields ?? throw new ArgumentNullException(nameof(fields));
     private readonly IKeptStringRestorer _strings = strings ?? throw new ArgumentNullException(nameof(strings));
     private readonly IEditedMethodFactsDeriver _facts = facts ?? throw new ArgumentNullException(nameof(facts));
     private readonly IKeptProgramEditor _editor = editor ?? throw new ArgumentNullException(nameof(editor));
@@ -44,6 +46,7 @@ internal sealed class KeptProgramAnalyzer(
         if (!_editedMethods.Collect(request, kept, edited, metadata).Holds(out var written, out var uncollected)) return Blocked(uncollected);
         if (!written.Appended.IsEmpty) return Blocked($"{written.Appended.Keys.Min(StringComparer.Ordinal)} is new");
         if (_programs.Open(request, kept, metadata) is not { } program) return Blocked("the last compile kept no program");
+        if (_fields.Find(program, written.Analyzed) is { } field) return Blocked($"{field} is new");
         // Other strings are the one thing an edit may add: a full compile lays them out, as it does the program's.
         var asKept = written with { Analyzed = _strings.Restore(request, written.Analyzed, program) };
         if (!_facts.Derive(request, kept, asKept, metadata).Holds(out var derived, out var underived)) return Blocked(underived);

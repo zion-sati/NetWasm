@@ -15,10 +15,16 @@ internal static class GuardedElementAccessFinderFactory
         var stores = new StoredSlotReader(new SlotAccessReader());
         var slots = new HeldSlotsReader(new StackValueOriginAnalysis(), stores, new AddressTakenVariableFinder());
         var held = new HeldSlotResolver();
+        var stackEffects = new StackEffectResolver(calledMethods);
         return new GuardedElementAccessFinder(slots, new SlotElementAccessReader(held), new ArrayIndexBoundsAnalysis(
-            new SignedLengthGuardFinder(
-                new SignedLengthGuardReader(slots, held, new ArrayLengthLocalFinder(held), new LengthBoundReader(held), dominance),
-                IntegerRangeAnalysisFactory.Create(new StackEffectResolver(calledMethods), ArrayLengthRanges.Instance)),
+            new ArrayIndexGuardFinders([
+                new SignedLengthGuardFinder(
+                    new SignedLengthGuardReader(slots, held, new ArrayLengthLocalFinder(held), new LengthBoundReader(held), dominance),
+                    IntegerRangeAnalysisFactory.Create(stackEffects, ArrayLengthRanges.Instance)),
+                new ArrayIndexGuardFinder(
+                    new Int32GuardReader(new ArrayIndexGuardReader(new ArrayStackValueReader(stackEffects, new SlotAccessReader()))),
+                    new AddressTakenVariableFinder()),
+            ]),
             new ArrayIndexBoundSolver(stores),
             new ArrayIndexBoundProjector(stores)));
     }

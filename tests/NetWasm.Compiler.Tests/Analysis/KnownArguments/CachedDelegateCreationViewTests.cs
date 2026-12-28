@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
+using System.Collections.Immutable;
 using NetWasm.Compiler.Analysis;
 using NetWasm.Compiler.Analysis.KnownArguments;
 using NetWasm.Compiler.Core;
@@ -25,7 +26,7 @@ public sealed class CachedDelegateCreationViewTests
         var body = Cached();
         var fields = new Fields(true);
 
-        var created = new CachedDelegateCreationView(fields, Resolver.Instance, new NonFallthroughEntryFinder()).AsCreated(body);
+        var created = new CachedDelegateCreationView(new CachedDelegateWindowFinder(), fields, new Closures(), Resolver.Instance, new NonFallthroughEntryFinder()).AsCreated(body);
 
         Assert.All([0, 1, 2, 3], index => Assert.Equal(CilOperation.Nop, created.Instructions[index].Operation));
         Assert.Equal(body.Instructions.Skip(4), created.Instructions.Skip(4));
@@ -47,7 +48,7 @@ public sealed class CachedDelegateCreationViewTests
             Row(CilOperation.Duplicate, 1), Store(Cache, 2),
             Calls(CilOperation.Call, Invokes, 1), Row(CilOperation.Return, 0));
 
-        var created = new CachedDelegateCreationView(new Fields(true), Resolver.Instance, new NonFallthroughEntryFinder()).AsCreated(body);
+        var created = new CachedDelegateCreationView(new CachedDelegateWindowFinder(), new Fields(true), new Closures(), Resolver.Instance, new NonFallthroughEntryFinder()).AsCreated(body);
 
         Assert.All([0, 2, 3, 4], index => Assert.Equal(CilOperation.Nop, created.Instructions[index].Operation));
         Assert.Equal(target, created.Instructions[5].Operation);
@@ -78,7 +79,43 @@ public sealed class CachedDelegateCreationViewTests
             _ => Cached(),
         };
 
-        Assert.Same(body, new CachedDelegateCreationView(new Fields(fact != "FieldHoldsOthers"), Resolver.Instance, new NonFallthroughEntryFinder()).AsCreated(body));
+        Assert.Same(body, new CachedDelegateCreationView(new CachedDelegateWindowFinder(), new Fields(fact != "FieldHoldsOthers"), new Closures(), Resolver.Instance, new NonFallthroughEntryFinder()).AsCreated(body));
+    }
+
+    // Each instantiation of a generic type has a field of its own.
+    [Theory]
+    [InlineData("i4", true)]
+    [InlineData("i8", false)]
+    public void TheWindowStoresTheFieldOfTheInstantiationItLoads(string stored, bool isCache)
+    {
+        var body = Cached();
+        body = body with
+        {
+            Instructions = body.Instructions
+                .SetItem(0, body.Instructions[0] with { Operand = Of("i4") })
+                .SetItem(8, body.Instructions[8] with { Operand = Of(stored) }),
+        };
+
+        var created = new CachedDelegateCreationView(new CachedDelegateWindowFinder(), new Fields(true), new Closures(), Resolver.Instance, new NonFallthroughEntryFinder()).AsCreated(body);
+
+        Assert.Equal(isCache, !ReferenceEquals(created, body));
+
+        static CilOperand.FieldInstance Of(string argument) => new(new FieldInstanceModel(
+            new FieldDefinitionModel(Cache, new(Assembly, 0x02000021), "F", CliValueKind.ManagedReference, IsStatic: true),
+            CliTypeIdentity.GenericInstantiation(CliTypeIdentity.Named(Assembly, "Fixture", "Cache`1", false), [CliTypeIdentity.Primitive(argument, argument == "i4" ? CliValueKind.I4 : CliValueKind.I8)]),
+            Object));
+    }
+
+    // What a closure keeps reads as made afresh too: the code before its creation goes.
+    [Fact]
+    public void ADelegateAClosureKeepsReadsAsMadeAfresh()
+    {
+        var body = Cached();
+
+        var created = new CachedDelegateCreationView(new CachedDelegateWindowFinder(), new Fields(false), new Closures(new(1, 2, 4, 9), new(9, 9, 10, 11)), Resolver.Instance, new NonFallthroughEntryFinder()).AsCreated(body);
+
+        Assert.Equal([1, 2, 3, 9], Enumerable.Range(0, 11).Where(index => created.Instructions[index] != body.Instructions[index]));
+        Assert.All([1, 2, 3, 9], index => Assert.Equal((CilOperation.Nop, new CilOperand.None()), (created.Instructions[index].Operation, created.Instructions[index].Operand)));
     }
 
     // Through the view, the call specializer reads the cached delegate and calls a copy over it; without the field's
@@ -89,11 +126,11 @@ public sealed class CachedDelegateCreationViewTests
     public void TheCallSpecializerReadsACachedDelegateThroughTheView(bool holds)
     {
         var body = Cached();
-        var specializer = new KnownArgumentCallSpecializer(Analyzer(), Resolver.Instance, new Heighted(new CachedDelegateCreationView(new Fields(holds), Resolver.Instance, new NonFallthroughEntryFinder())), new Constants(), new NoTypes(), new NoTests(),
+        var specializer = new KnownArgumentCallSpecializer(Analyzer(), Resolver.Instance, new Heighted(new CachedDelegateCreationView(new CachedDelegateWindowFinder(), new Fields(holds), new Closures(), Resolver.Instance, new NonFallthroughEntryFinder())), new Constants(), new NoTypes(), new NoTests(),
             new FixedArgumentValueSelector(Values(), Classifier(new Bodies(Body(Invokes,
                     Argument(0, 0), Row(CilOperation.LoadNull, 1), Row(CilOperation.LoadNull, 2), Calls(CilOperation.CallVirtual, Invoke, 3),
                     Row(CilOperation.Pop, 1), Row(CilOperation.Return, 0))),
-                delegateCalls: new DelegateCalls((Target, null))), new NoTests(), new NoTests()));
+                delegateCalls: new DelegateCalls((Target, null))), new NoTests(), new NoTests()), new NoTests());
 
         var rewritten = specializer.Rewrite(body);
 
@@ -106,10 +143,12 @@ public sealed class CachedDelegateCreationViewTests
     [Fact]
     public void RejectsMissingDependenciesAndInputs()
     {
-        Assert.Throws<ArgumentNullException>(() => new CachedDelegateCreationView(null!, Resolver.Instance, new NonFallthroughEntryFinder()));
-        Assert.Throws<ArgumentNullException>(() => new CachedDelegateCreationView(new Fields(true), null!, new NonFallthroughEntryFinder()));
-        Assert.Throws<ArgumentNullException>(() => new CachedDelegateCreationView(new Fields(true), Resolver.Instance, null!));
-        Assert.Throws<ArgumentNullException>(() => new CachedDelegateCreationView(new Fields(true), Resolver.Instance, new NonFallthroughEntryFinder()).AsCreated(null!));
+        Assert.Throws<ArgumentNullException>(() => new CachedDelegateCreationView(null!, new Fields(true), new Closures(), Resolver.Instance, new NonFallthroughEntryFinder()));
+        Assert.Throws<ArgumentNullException>(() => new CachedDelegateCreationView(new CachedDelegateWindowFinder(), null!, new Closures(), Resolver.Instance, new NonFallthroughEntryFinder()));
+        Assert.Throws<ArgumentNullException>(() => new CachedDelegateCreationView(new CachedDelegateWindowFinder(), new Fields(true), null!, Resolver.Instance, new NonFallthroughEntryFinder()));
+        Assert.Throws<ArgumentNullException>(() => new CachedDelegateCreationView(new CachedDelegateWindowFinder(), new Fields(true), new Closures(), null!, new NonFallthroughEntryFinder()));
+        Assert.Throws<ArgumentNullException>(() => new CachedDelegateCreationView(new CachedDelegateWindowFinder(), new Fields(true), new Closures(), Resolver.Instance, null!));
+        Assert.Throws<ArgumentNullException>(() => new CachedDelegateCreationView(new CachedDelegateWindowFinder(), new Fields(true), new Closures(), Resolver.Instance, new NonFallthroughEntryFinder()).AsCreated(null!));
     }
 
     private static CilMethodBody Cached(
@@ -146,14 +185,19 @@ public sealed class CachedDelegateCreationViewTests
         }
     }
 
+    private sealed class Closures(params ClosureDelegateCache[] caches) : IClosureDelegateCacheFinder
+    {
+        public ImmutableArray<ClosureDelegateCache> Find(CilMethodBody body) => [.. caches];
+    }
+
     // Answers every question the same way, and records what it was asked.
     private sealed class Fields(bool holds) : ICachedDelegateFieldClassifier
     {
         internal List<(EntityKey, string, string)> Asked { get; } = [];
 
-        public bool HoldsOnly(EntityKey field, MethodInstanceModel constructor, MethodInstanceModel method)
+        public bool HoldsOnly(CilOperand field, MethodInstanceModel constructor, MethodInstanceModel method)
         {
-            Asked.Add((field, constructor.CanonicalName, method.CanonicalName));
+            Asked.Add((CilOperands.FieldKey(field), constructor.CanonicalName, method.CanonicalName));
             return holds;
         }
     }

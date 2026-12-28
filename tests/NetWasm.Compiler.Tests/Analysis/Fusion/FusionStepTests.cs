@@ -1,9 +1,10 @@
 // Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
+using NetWasm.Compiler.Analysis.Allocations;
+using NetWasm.Compiler.Core.Types;
 using System.Collections.Immutable;
 using NetWasm.Compiler.Analysis;
-using NetWasm.Compiler.Analysis.Allocations;
 using NetWasm.Compiler.Analysis.Allocations.ObjectReplacement;
 using NetWasm.Compiler.Analysis.Fusion;
 using NetWasm.Compiler.Analysis.Inlining;
@@ -33,7 +34,7 @@ public sealed class FusionStepTests
         var settling = new SettlingRounds(_parts, _folding, graphs, _parts);
         _passed = new(_parts, _parts, _parts, settling, graphs, _parts);
         _step = new(_folding, settling, _parts, _passed, graphs, _parts, _parts,
-            new FusionGainDecider(new ReplaceableObjectCounter(_parts)), new FusedBodyFinisher([new MethodSpecializer([new Leftovers(_parts)])], _parts));
+            new FusionGainDecider(new ReplaceableObjectCounter(new ReplaceableObjectTypeReader(_parts, new BoxedStructReader(new NullableTypeResolver())))), new FusedBodyFinisher([new MethodSpecializer([new Leftovers(_parts)])], _parts));
     }
 
     private static CilMethodBody Code(int objects) => Code(Enumerable.Repeat(Constructor(1), objects));
@@ -117,6 +118,45 @@ public sealed class FusionStepTests
             "fold", "plan", "write", "inline 1", "rounds", "fold", "plan", "replace", "replace", "rounds", "fold", "leftovers", "fits",
             "rounds", "fold", "plan", "write", "inline 0", "rounds", "fold", "plan", "replace", "rounds", "fold", "leftovers", "fits",
         ], _parts.Steps);
+    }
+
+    // With the first object gone, folding a test takes out the second without a call left to plan.
+    [Fact]
+    public void WhatAReplacedObjectHidCanGoByTheRulesAlone()
+    {
+        HideTheSecondObject();
+        _folding.FoldsAt = 4;
+        _parts.BroughtIn.Enqueue(70);
+
+        var attempt = _step.Fuse(Root, Code(3), Limit);
+
+        Assert.Equal(0, Objects(Assert.IsType<CilMethodBody>(attempt.Fused)));
+        Assert.Equal(70, attempt.BroughtIn);
+        Assert.Single(_parts.Steps, static step => step == "write");
+        Assert.Equal([(70, 2), (70, 0)], _parts.Decided.Select(static decided => (decided.BroughtIn, Objects(decided.Fused))));
+    }
+
+    // The rounds that leave the body as it is are the last: a fusion that fails isn't tried to its full depth.
+    [Fact]
+    public void RoundsThatChangeNothingEndTheFusion()
+    {
+        HideTheSecondObject();
+
+        Assert.Null(Fuse(Code(3)));
+        Assert.Single(_parts.Decided);
+        Assert.Equal(3, _parts.Steps.Count(static step => step == "rounds"));
+    }
+
+    // Rules that go on changing the body and take nothing out stop with the depth.
+    [Fact]
+    public void RulesThatOnlyChangeWhatIsLeftEndWithTheDepth()
+    {
+        HideTheSecondObject();
+        _folding.Changes = true;
+        _parts.RewritesOnly = true;
+
+        Assert.Null(Fuse(Code(2)));
+        Assert.Equal(FusionStep.MaximumDepth - 1, _parts.Decided.Count);
     }
 
     // The size of what is planned again does not count: only that of the fusion at its end.
@@ -246,7 +286,7 @@ public sealed class FusionStepTests
     public void EveryArgumentIsRequired()
     {
         var graphs = new ControlFlowGraphBuilderFactory().Create();
-        var gains = new FusionGainDecider(new ReplaceableObjectCounter(_parts));
+        var gains = new FusionGainDecider(new ReplaceableObjectCounter(new ReplaceableObjectTypeReader(_parts, new BoxedStructReader(new NullableTypeResolver()))));
         var finisher = new FusedBodyFinisher([], _parts);
         var settling = new SettlingRounds(_parts, _folding, graphs, _parts);
 
@@ -338,6 +378,9 @@ public sealed class FusionStepTests
     {
         public bool Folds { get; set; }
 
+        // Which time it is asked it folds, counted from 1; 0 for none.
+        public int FoldsAt { get; set; }
+
         // Whether it rewrites a body and leaves its objects.
         public bool Changes { get; set; }
 
@@ -345,6 +388,7 @@ public sealed class FusionStepTests
         {
             parts.Steps.Add("fold");
             if (Changes) return method.Body with { };
+            if (--FoldsAt == 0) Folds = true;
             if (!Folds) return method.Body;
             Folds = false;
             return method.Body with { Instructions = Code(Objects(method.Body) - 1).Instructions };
@@ -381,6 +425,9 @@ public sealed class FusionStepTests
         public bool Replaces { get; set; } = true;
 
         public bool ReplacesAlone { get; set; }
+
+        // Whether it gives another body with the same objects.
+        public bool RewritesOnly { get; set; }
 
         public ReplaceableConstruction? Read(CilInstruction instruction) =>
             instruction is { Operation: CilOperation.NewObject, Operand: CilOperand.MethodInstance { Value: var constructor } }
@@ -432,6 +479,7 @@ public sealed class FusionStepTests
         public CilMethodBody Rewrite(CilMethodBody body)
         {
             Steps.Add("replace");
+            if (RewritesOnly) return body with { };
             return (ReplacesAlone || Replaces && body.MaxStack > 8) && Objects(body) > 0
                 ? body with { Instructions = Code(Constructors(body).Skip(1)).Instructions, MaxStack = 8 }
                 : body;

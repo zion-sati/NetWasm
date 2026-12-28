@@ -26,6 +26,8 @@ public sealed class RunningModulePlacerTests
     private static readonly PatchContent Taken = new([3, 10], []);
     private static readonly BaseModuleChanges Earlier = new("base", [], [], null), Later = new("base", [3, 10], [], null);
 
+    private static readonly ImmutableArray<GivenStaticConstructor> Given = [new(new(EmissionFixtures.App, 0x06000001), [])];
+
     // Functions a, gone and c, called through the table but for a, and room for 20.
     private static readonly RunningProgram Running = new([1], "running", new()
     {
@@ -35,7 +37,7 @@ public sealed class RunningModulePlacerTests
         EndAddress = 100,
         TypeCapacity = 5,
     }, UnitKeptLayouts.None, [1, 3])
-    { WholeModule = "whole", BaseChanges = Earlier };
+    { WholeModule = "whole", BaseChanges = Earlier, StaticConstructors = Given };
 
     private string? _differs;
     private CutoffFinding<PatchContent> _patch = Taken;
@@ -58,6 +60,7 @@ public sealed class RunningModulePlacerTests
         Assert.Equal([9, 9], placed.Emission.Module);
         Assert.Equal(14, placed.Emission.FunctionCount);
         Assert.Same(Taken, placed.Content);
+        Assert.Equal(Given, placed.StaticConstructors);
         Assert.Equal("running program: takes 2 functions of an ordinary compile\n", placed.Account);
         // Those of the running program, and every one edits added.
         Assert.Equal([1, 3, 10, 11, 12, 13], placed.SlottedFunctions);
@@ -83,6 +86,8 @@ public sealed class RunningModulePlacerTests
 
         Assert.Null(placed.Content);
         Assert.Null(placed.BaseChanges);
+        // In a program that starts anew nothing was stored before a static constructor could run.
+        Assert.Empty(placed.StaticConstructors);
         Assert.Equal("why", placed.RestartReason);
         Assert.Equal("running program: starts again (why)\n", placed.Account);
         Assert.Equal([1, 3], placed.SlottedFunctions);

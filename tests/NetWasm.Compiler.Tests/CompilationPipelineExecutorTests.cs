@@ -259,7 +259,29 @@ public sealed class CompilationPipelineExecutorTests
 
         Assert.Throws<FullCompileNeededException>(() => fixture.Executor.Execute(HotReload(fixture), serveFromLastCompile: true));
 
-        Assert.DoesNotContain(fixture.Calls, static call => call.Capability is "analysis" or "emission" or "emission-artifact" or "success-artifact" or "kept-drop");
+        Assert.DoesNotContain(fixture.Calls, static call => call.Capability is "whole-compile" or "analysis" or "emission" or "emission-artifact" or "success-artifact" or "kept-drop");
+    }
+
+    // Whatever the fast path gave, an edit it does not serve is told of before the work starts: one it declined, one the running program
+    // starts again for, and a module that nothing can keep.
+    [Theory]
+    [InlineData("declined")]
+    [InlineData("starts again")]
+    [InlineData("not kept")]
+    public void NoEditIsCompiledWholeInSilence(string way)
+    {
+        var cutoff = way == "not kept" ? Served(new Fixture(WasmTarget.Wasm32), null) : Declined;
+        var fixture = new Fixture(WasmTarget.Wasm32, Observation(), cutoff, unread: way == "starts again" ? "a class is gone" : null);
+
+        var options = HotReload(fixture);
+
+        fixture.Executor.Execute(options, serveFromLastCompile: true);
+
+        var told = Assert.Single(fixture.Calls, static call => call.Capability == "whole-compile");
+        Assert.Same(options, told.Arguments[0]);
+        Assert.False(((NetWasm.Compiler.Metadata.Inputs.CompilationInputs)told.Arguments[1]!).Assemblies.IsEmpty);
+        Assert.Same(cutoff, told.Arguments[2]);
+        Assert.True(fixture.Calls.IndexOf(told) < fixture.Calls.FindIndex(static call => call.Capability == "analysis"));
     }
 
     [Fact]
@@ -268,6 +290,7 @@ public sealed class CompilationPipelineExecutorTests
         var fixture = new Fixture(WasmTarget.Wasm32, Observation(), Served(new Fixture(WasmTarget.Wasm32), [7]), fullCompiles: new RefusingFullCompileAdmitter());
 
         Assert.Equal([9, 9], fixture.Executor.Execute(fixture.Options(false, 0), serveFromLastCompile: true).Module.ApplicationModule);
+        Assert.DoesNotContain(fixture.Calls, static call => call.Capability == "whole-compile");
     }
 
     // Nothing runs yet, so nothing starts again.
@@ -585,7 +608,8 @@ public sealed class CompilationPipelineExecutorTests
                     progress),
                 new CompilationStageStarter(),
                 new CompilationRunCounter(),
-                fullCompiles ?? new FullCompileAdmitter());
+                fullCompiles ?? new FullCompileAdmitter(),
+                Capability<IWholeCompileReporter>("whole-compile"));
         }
 
         public CompilationPipelineExecutor Executor { get; }

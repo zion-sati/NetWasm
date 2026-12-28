@@ -6,7 +6,8 @@ using NetWasm.Compiler.Core;
 
 namespace NetWasm.Compiler.Analysis.Loops.Conditional.TopTested;
 
-// The fields of objects a loop does not change, each loaded once into a local of its own.
+// The fields of objects a loop does not change, each loaded once into a local of its own. The objects, and the arrays whose
+// lengths it reads, are tested for null once.
 internal interface IInvariantFieldLoads
 {
     // The code with each load of a field of an object in a local replaced by its local; null when it is not a standalone

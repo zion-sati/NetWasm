@@ -21,6 +21,7 @@ internal static class KeptProgramServiceCollectionExtensions
         services.AddSingleton<IKeptProgramRecorder, KeptProgramRecorder>();
         services.AddSingleton<IKeptMethodAnalyzerFactory, KeptMethodAnalyzerFactory>();
         services.AddSingleton<IKeptProgramOpener, KeptProgramOpener>();
+        services.AddSingleton<IUnkeptFieldFinder, UnkeptFieldFinder>();
         services.AddSingleton<IKeptStringPlanner, KeptStringPlanner>();
         services.AddSingleton<IKeptStringRestorer, KeptStringRestorer>();
         services.AddSingleton<IKeptProgramEditor, KeptProgramEditor>();

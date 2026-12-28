@@ -10,7 +10,8 @@ using System.Reflection;
 namespace System.Linq.Expressions.Interpreter
 {
     // Equals, GetHashCode, ToString or GetType, as Object declares it, of the nullable on the stack: the call on its value's
-    // box, or what a nullable without a value answers. GetType throws for that one, as on any null.
+    // box, or what a nullable without a value answers. GetType throws for that one, as on any null. The nullable itself
+    // compares with null: a value's own Equals never sees one.
     internal sealed class NullableObjectCallInstruction(MethodInfo method, CallInstruction call) : Instruction
     {
         internal override int ConsumedStack => call.ConsumedStack;
@@ -21,15 +22,18 @@ namespace System.Linq.Expressions.Interpreter
         {
             // Told apart by their result, as naming a method keeps every method's name in the program.
             var result = method.ReturnType;
-            if (frame.Data[frame.StackIndex - call.ConsumedStack] is not null || result == typeof(Type))
+            var hasValue = frame.Data[frame.StackIndex - call.ConsumedStack] is not null;
+            var comparesWithNull = result == typeof(bool) && frame.Data[frame.StackIndex - 1] is null;
+            if (hasValue && !comparesWithNull || result == typeof(Type))
             {
                 return call.Run(frame);
             }
             object? answer = "";
             if (result == typeof(bool))
             {
-                // Equals: a null equals a null.
-                answer = frame.Pop() is null;
+                // Equals: only a null equals a null.
+                frame.Pop();
+                answer = !hasValue && comparesWithNull;
             }
             else if (result == typeof(int))
             {

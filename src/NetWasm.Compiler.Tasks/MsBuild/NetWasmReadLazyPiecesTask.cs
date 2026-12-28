@@ -3,6 +3,7 @@
 
 using Microsoft.Build.Framework;
 using Microsoft.Build.Utilities;
+using NetWasm.Hosting.Build.MsBuild;
 
 namespace NetWasm.Compiler.Tasks.MsBuild;
 
@@ -61,8 +62,8 @@ public sealed class NetWasmReadLazyPiecesTask : Microsoft.Build.Utilities.Task
 
     private TaskItem CreateItem(LazyPiece piece)
     {
-        var item = new TaskItem(Path.GetFullPath(piece.OutputPath));
-        item.SetMetadata("RelativePath", AssemblyName + "." + piece.Name + LazyPieceFiles.Suffix);
+        var item = LiteralItem.Of(Path.GetFullPath(piece.OutputPath));
+        item.SetText("RelativePath", AssemblyName + "." + piece.Name + LazyPieceFiles.Suffix);
         return item;
     }
 }

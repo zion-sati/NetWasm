@@ -22,7 +22,8 @@ namespace System
             // As native AOT's, the object behind a delegate over a native function is not its target.
             get => _invocationList is null
                 ? Runtime.InteropServices.NativeFunctionPointerWrapper.CanExist() &&
-                    _target is Runtime.InteropServices.NativeFunctionPointerWrapper ? null : _target
+                    _target is Runtime.InteropServices.NativeFunctionPointerWrapper ? null :
+                    _target is Linq.Expressions.MethodGroupTarget group ? group.Target : _target
                 : _invocationList[_invocationCount - 1]!.Target;
         }
 
@@ -247,7 +248,9 @@ namespace System
             {
                 return other._invocationList is null &&
                     MethodId == other.MethodId &&
-                    ReferenceEquals(_target, other._target);
+                    (ReferenceEquals(_target, other._target) ||
+                        // Only a program whose expression trees make delegates of method groups has such a target.
+                        _target is Linq.Expressions.MethodGroupTarget group && group.Equals(other._target));
             }
             if (other._invocationList is null ||
                 _invocationCount != other._invocationCount)
@@ -269,7 +272,9 @@ namespace System
             if (_invocationList is null)
             {
                 return MethodId * 13 +
-                    Runtime.CompilerServices.RuntimeHelpers.GetHashCode(_target) * 17;
+                    (_target is Linq.Expressions.MethodGroupTarget group
+                        ? group.GetHashCode()
+                        : Runtime.CompilerServices.RuntimeHelpers.GetHashCode(_target)) * 17;
             }
 
             var hash = 0;

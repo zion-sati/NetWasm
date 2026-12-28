@@ -31,13 +31,19 @@ internal sealed class TypeSwitchFactsBuilder : ITypeSwitchFactsBuilder
             partition is null ? ImmutableDictionary<int, int>.Empty : Offsets(body, partition));
     }
 
-    // The required types with those of guarded code whose type no comparison of the optimized body names.
+    // The required types with those of guarded code whose type no comparison of the optimized body names, by that type's
+    // name: the closure takes them in this order, and the dictionary's differs between two runs of the compiler.
     private static ImmutableArray<CliTypeIdentity> Unplaced(ImmutableArray<CliTypeIdentity> required,
         ImmutableDictionary<CliTypeIdentity, ImmutableArray<CliTypeIdentity>> guarded, TypeSwitchPartition? partition)
     {
         if (guarded.IsEmpty) return required;
         var compared = partition?.Groups.Select(group => group.Site.Type).ToHashSet() ?? [];
-        return [.. required.Concat(guarded.Where(pair => !compared.Contains(pair.Key)).SelectMany(pair => pair.Value)).Distinct()];
+        return
+        [
+            .. required.Concat(guarded.Where(pair => !compared.Contains(pair.Key))
+                .OrderBy(static pair => pair.Key.CanonicalName, StringComparer.Ordinal)
+                .SelectMany(static pair => pair.Value)).Distinct(),
+        ];
     }
 
     // Each comparison's group with its facts. A type only a comparison's guarded code constructed before optimization

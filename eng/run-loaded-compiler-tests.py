@@ -4,35 +4,47 @@
 
 """Runs every test class of the compiler that stays loaded, and of the copies of nwc it runs from on Windows.
 
-usage: run-loaded-compiler-tests.py <processes|classes> <output directory>
+usage: run-loaded-compiler-tests.py [--coverage] <processes|classes> <output directory>
 
 `processes` is the class whose tests build beside running loaded compilers, one after another and as long as all others
 together; `classes` is every other one. The classes are those of the source folders below. A class without a test that
 passed fails, and so does a test that is skipped, unless it is one of those listed here that have nothing to test on this
 system: the tests of a running loaded compiler skip themselves where they cannot start one. Every skipped test is named.
-wasm-tools has to be on the PATH, and the .NET 10 and .NET 11 SDKs installed."""
+wasm-tools has to be on the PATH, and the .NET 10 and .NET 11 SDKs installed.
+
+With --coverage each test project also leaves a Coverlet report, <output directory>/<project>/coverage.json, whose files go by
+their path in the source tree, so eng/merge-coverlet-reports.py can add it to those of another system. The tests then run with
+the nwc of their own framework, as the other reports' do: a branch is known by its place in the compiled code, which is another
+in the nwc that ships."""
 
 from __future__ import annotations
 
 import argparse
 from dataclasses import dataclass
 import importlib.util
+import json
 import os
 from pathlib import Path
 import shutil
 import subprocess
 import sys
 import time
+from types import ModuleType
 import xml.etree.ElementTree as ElementTree
 
 
-_PROCESSES_PATH = Path(__file__).with_name("host-processes.py")
-_PROCESSES_SPEC = importlib.util.spec_from_file_location("netwasm_host_processes", _PROCESSES_PATH)
-if _PROCESSES_SPEC is None or _PROCESSES_SPEC.loader is None:
-    raise RuntimeError("cannot load what starts and ends processes")
-processes = importlib.util.module_from_spec(_PROCESSES_SPEC)
-sys.modules[_PROCESSES_SPEC.name] = processes
-_PROCESSES_SPEC.loader.exec_module(processes)
+def _load(file: str, name: str) -> ModuleType:
+    spec = importlib.util.spec_from_file_location(name, Path(__file__).with_name(file))
+    if spec is None or spec.loader is None:
+        raise RuntimeError(f"cannot load {file}")
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+processes = _load("host-processes.py", "netwasm_host_processes")
+reports = _load("merge-coverlet-reports.py", "netwasm_coverlet_reports")
 
 ROOT = Path(__file__).resolve().parents[1]
 CLI_TESTS = "NetWasm.Compiler.Cli.Tests"
@@ -62,10 +74,12 @@ NOT_FOR_WINDOWS = {
 }
 ONLY_FOR_WINDOWS = {
     "CheckedCopierTests.NobodyChangesACopyThatIsHeld": "only Windows refuses it to everybody",
+    "ClientRightsTests.WindowsNamesAClientThatHasSaidSomething": "elsewhere the pipe decides who gets in",
     "PipeFinderTests.FindsAPipeOfWindows": "elsewhere a pipe is no file of that folder",
     "RequestServerTests.APipeThatIsOpenToEverybodyIsNotJoined": "only a pipe of Windows has an access list",
     "RunningProcessTests.OneThatWindowsRefusesToOpenRuns": "elsewhere a process is not opened",
     "RunningProcessTests.NothingOfAProcessIsInUseOnceItIsWaitedFor": "elsewhere a file in use can be deleted",
+    "RunningProcessTests.WindowsRefusesNoProcessThatIsNotThere": "elsewhere a process is not opened",
     "UnusedCopyRemoverTests.ACopyThatRunsStays": "elsewhere the file of a program that runs can be deleted",
     "WindowsClosedFolderTests.AFolderThatEverybodyMayReadIsNotClosed": "only Windows has such lists",
     "WindowsClosedFolderTests.AFolderThatTakesOverTheListAboveIsNotClosed": "only Windows has such lists",
@@ -180,7 +194,9 @@ class Runner:
     def build(self, name: str, project: str, *more: str) -> None:
         self.run(name, BUILD_MINUTES, "dotnet", "build", project, "-c", "Release", "-nologo", "-v:minimal", "-nodeReuse:false", *more)
 
-    def test(self, suite: Suite) -> str:
+    def test(self, suite: Suite, coverage: bool) -> str:
+        report = self._output / suite.project / "coverage.json"
+        collected = ("/p:CollectCoverage=true", "/p:CoverletOutputFormat=json", f"/p:CoverletOutput={report.as_posix()}") if coverage else ()
         results = self._output / f"{suite.project}.trx"
         classes = suite.classes(ROOT / "tests")
         failure: TestsFailed | None = None
@@ -189,7 +205,9 @@ class Runner:
             self.run(
                 suite.project, TEST_MINUTES, "dotnet", "test", f"tests/{suite.project}", "-c", "Release", "--no-build",
                 "--filter", suite.filter(), "--logger", f"trx;LogFileName={results}", "--logger", "console;verbosity=normal",
-                "--blame-hang-timeout", f"{HANGING_TEST_MINUTES}m", "--blame-hang-dump-type", "none", DOTNET_ROLL_FORWARD="LatestMajor")
+                "--blame-hang-timeout", f"{HANGING_TEST_MINUTES}m", "--blame-hang-dump-type", "none", *collected,
+                # Coverlet writes the hits as the test host exits, and vstest gives it only 100 ms for that by itself.
+                DOTNET_ROLL_FORWARD="LatestMajor", VSTEST_TESTHOST_SHUTDOWN_TIMEOUT="60000")
         except TestsFailed as error:
             failure = error
         if failure is not None and not results.exists():
@@ -197,7 +215,21 @@ class Runner:
         counts = check_results(results, classes, nothing_to_test(sys.platform))
         if failure is not None:
             raise failure
+        if coverage:
+            name_from_root(report)
         return counts
+
+
+def name_from_root(report: Path) -> None:
+    """Names the files of a Coverlet report by their path in the source tree, which is in another folder on every system.
+    Coverlet leaves out every module whose sources it does not find, and calls that a success."""
+    try:
+        reports.merge_coverlet_reports([report], report, str(ROOT))
+    except ValueError as error:
+        raise TestsFailed(str(error)) from error
+    modules = json.loads(report.read_text(encoding="utf-8"))
+    if not any(name.startswith("src/") for files in modules.values() for name in files):
+        raise TestsFailed(f"the coverage report {report} has no source file of this tree")
 
 
 def use_shipped_nwc() -> None:
@@ -212,7 +244,7 @@ def use_shipped_nwc() -> None:
             shutil.copy(file, beside[0])
 
 
-def run_suites(suites: tuple[Suite, ...], output: Path) -> bool:
+def run_suites(suites: tuple[Suite, ...], output: Path, coverage: bool) -> bool:
     output.mkdir(parents=True)
     runner = Runner(output)
     try:
@@ -220,15 +252,16 @@ def run_suites(suites: tuple[Suite, ...], output: Path) -> bool:
             suite.classes(ROOT / "tests")
         for suite in suites:
             runner.build(f"build {suite.project}", f"tests/{suite.project}")
-        runner.build("build nwc", "src/NetWasm.Compiler.Cli", "-f", SHIPPED_FRAMEWORK)
-        use_shipped_nwc()
+        if not coverage:
+            runner.build("build nwc", "src/NetWasm.Compiler.Cli", "-f", SHIPPED_FRAMEWORK)
+            use_shipped_nwc()
     except TestsFailed as failure:
         print(f"FAILED: {failure}", flush=True)
         return False
     passed = True
     for suite in suites:
         try:
-            print(f"{suite.project}: {runner.test(suite)}", flush=True)
+            print(f"{suite.project}: {runner.test(suite, coverage)}", flush=True)
         except TestsFailed as failure:
             print(f"FAILED: {suite.project}\n{failure}", flush=True)
             passed = False
@@ -239,8 +272,9 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("part", choices=PARTS)
     parser.add_argument("output", type=Path, help="a directory that does not exist yet")
+    parser.add_argument("--coverage", action="store_true", help="leave a Coverlet report of each test project too")
     arguments = parser.parse_args()
-    return 0 if run_suites(PARTS[arguments.part], arguments.output.resolve()) else 1
+    return 0 if run_suites(PARTS[arguments.part], arguments.output.resolve(), arguments.coverage) else 1
 
 
 if __name__ == "__main__":

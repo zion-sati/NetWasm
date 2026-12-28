@@ -47,7 +47,8 @@ internal sealed class ReachabilityInstructionAnalyzerFactory(
             nativeCallbacks,
             new DispatchReceiverBoundResolver(typeOperands, nullableTypes),
             intrinsics,
-            new OperandTypeObjectClassifier());
+            new OperandTypeObjectClassifier(),
+            new TypeSwitches.ConstructedTypeLookupReader(new NonFallthroughEntryFinder()));
         return new IntrinsicSelfCallDecorator(
             failedChecksTrap ? instructions : new StaticInitializationDependencyDecorator(instructions, typeFinder),
             calledMethods,

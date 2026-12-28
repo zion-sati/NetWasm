@@ -5,6 +5,7 @@ using System;
 using NetWasm.Compiler.Analysis.Arrays;
 using NetWasm.Compiler.Analysis.Loops.Conditional.TopTested;
 using NetWasm.Compiler.Analysis.Loops.Elementwise;
+using NetWasm.Compiler.Analysis.Loops.SpanLengths;
 
 namespace NetWasm.Compiler.Analysis.Loops.Conditional;
 
@@ -24,6 +25,7 @@ internal static class ConditionalLoopVectorizerFactory
         var additions = new AdditionMarker();
         var parser = new ElementwiseBodyParser(calledMethods, pureCalls);
         var lanes = new LaneFoldSelector(new ElementwiseLaneSupportDecider());
+        var reads = new UncertainReadFinder();
         var steps = new IntCounterStepReader();
         var counts = new FixedIterationCountReader();
         return new ConditionalLoopVectorizer(
@@ -33,9 +35,11 @@ internal static class ConditionalLoopVectorizerFactory
             ],
             new GuardedBodyReaders(
             [
-                new GuardedBodyReader(new LoopGuardFinder(), new GuardComparisonReader(), additions, parser, lanes),
-                new UnguardedBodyReader(additions, parser, lanes),
+                new GuardedBodyReader(new LoopGuardFinder(), new GuardComparisonReader(), additions, parser, reads, lanes),
+                new UnguardedBodyReader(additions, parser, reads, lanes),
             ]),
+            new SpanLengthsFactory(new SpanStoreReader(calledMethods), new BranchTargetFinder(), new AddressTakenVariableFinder()),
+            new UncertainReadChecker(),
             new GuardedLoopPrefixEmitter(
                 methods,
                 new GuardedLoopEntryEmitter(),

@@ -33,21 +33,28 @@ public sealed class EarlyCutoffEmitterTests
     };
 
     [Theory]
-    [InlineData("precondition")]
-    [InlineData("kept")]
-    [InlineData("collected")]
-    [InlineData("placed")]
-    [InlineData("named")]
-    [InlineData("patched")]
-    [InlineData("served")]
-    public void AStepThatCannotGoOnSaysWhy(string step) =>
-        Assert.Equal($"early cutoff: declined ({step})\n", new Steps { Blocked = step }.Emit().Account);
+    [InlineData("precondition", "it changes more than the code of methods")]
+    [InlineData("kept", "the last build left nothing that an edit can start from")]
+    [InlineData("collected", "the edit of Show needs something that the running app was built without")]
+    [InlineData("placed", "the running app has no room left for more edits")]
+    [InlineData("named", "the edit of Show moves lines that stack traces show")]
+    [InlineData("patched", "the edit of Show may change what other code of the app relies on")]
+    [InlineData("served", "the running app has no room left for more edits")]
+    public void AStepThatCannotGoOnSaysWhy(string step, string told)
+    {
+        var emission = new Steps { Blocked = step }.Emit();
+
+        Assert.Equal((null, $"early cutoff: declined ({step})\n", told), (emission.Module, emission.Account, emission.WholeCompileReason));
+    }
 
     [Fact]
     public void WhatTheModuleCannotTakeIsAFullCompile()
     {
-        Assert.Equal("early cutoff: declined (the last compile's module cannot be patched)\n", new Steps { Module = null }.Emit().Account);
-        Assert.Equal("early cutoff: declined (the last compile's build ID is not in its module once)\n", new Steps { Identified = null }.Emit().Account);
+        var (unwritten, unidentified) = (new Steps { Module = null }.Emit(), new Steps { Identified = null }.Emit());
+
+        Assert.Equal("early cutoff: declined (the last compile's module cannot be patched)\n", unwritten.Account);
+        Assert.Equal("early cutoff: declined (the last compile's build ID is not in its module once)\n", unidentified.Account);
+        Assert.All([unwritten, unidentified], static emission => Assert.Equal("the last build cannot be changed in place", emission.WholeCompileReason));
     }
 
     [Fact]
@@ -136,6 +143,11 @@ public sealed class EarlyCutoffEmitterTests
             {
                 Assert.Equal(42, arguments[2]);
                 return Identified;
+            }),
+            Fake<IEditedMethodDescriber>(arguments =>
+            {
+                Assert.Equal([Edit.Definition.Key], (IReadOnlyCollection<EntityKey>)arguments[0]!);
+                return "the edit of Show";
             }));
 
         private CutoffFinding<T> Found<T>(string step, T value) where T : class => Blocked == step ? CutoffFinding<T>.Blocked(step) : value;

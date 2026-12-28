@@ -8,6 +8,7 @@ using System.Reflection;
 using System.Reflection.Emit;
 using System.Text;
 using System.Text.Json;
+using NetWasm.Compiler.Analysis.ReceiverFlow;
 using NetWasm.Compiler.ComponentModel;
 using NetWasm.Compiler.Core;
 using NetWasm.TestInfrastructure;
@@ -137,7 +138,7 @@ public sealed class ReceiverFlowReportCompilationTests
     [Fact]
     public void ACallPastTheBoundCapDispatchesOverAnyType()
     {
-        var interfaces = Enumerable.Range(0, 9).Select(static index => $"I{index}").ToArray();
+        var interfaces = Enumerable.Range(0, ReceiverFlowGraph.MaximumBounds + 1).Select(static index => $"I{index}").ToArray();
         var source = $$"""
             using System.Runtime.CompilerServices;
 
@@ -159,7 +160,7 @@ public sealed class ReceiverFlowReportCompilationTests
                     object any = input switch
                     {
                         {{string.Join("\n            ", interfaces.Select(static (name, index) => $"{index} => fields.F{name},"))}}
-                        _ => fields.FI8,
+                        _ => fields.FI1,
                     };
                     return any.GetHashCode();
                 }
@@ -174,7 +175,7 @@ public sealed class ReceiverFlowReportCompilationTests
             .Where(static site => site.GetProperty("site").GetString()!.Contains("ReceiverFlowBoundCapFixture",
                 System.StringComparison.Ordinal))
             .SelectMany(static site => site.GetProperty("bounds").EnumerateArray().Select(static bound => bound.GetString()!));
-        Assert.Contains("any type: more than eight bounds", bounds);
+        Assert.Contains($"any type: more than {ReceiverFlowGraph.MaximumBounds} bounds", bounds);
     }
 
     // Unsafe.As<T> of values the flow does not follow (array elements object and an interface bound) is trusted to

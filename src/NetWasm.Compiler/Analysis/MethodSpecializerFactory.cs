@@ -70,6 +70,10 @@ internal sealed class MethodSpecializerFactory(
         var featureSwitches = new FeatureSwitchGetterValueSelector(world.FeatureSwitches,
             new FeatureSwitchStubValueSelector(world.FeatureSwitches));
         var nullableTypes = new NullableTypeResolver();
+        var treeMethods = new ExpressionTrees.TreeMethodReader(calledMethods, symbols);
+        var delegateInvokes = new Delegates.DelegateInvokeResolver(typeDefinitions, methods, methodInstances, symbols);
+        var booleanOperators = new ExpressionTrees.BooleanOperatorResolver(typeDefinitions, methods, methodInstances, symbols);
+        var typedTreeMethods = new ExpressionTrees.TypedTreeMethodResolver(types, methods, methodInstances, symbols);
         var defaultComparers = new DefaultComparerSelector(typeDefinitions, types, symbols, relationships, nullableTypes);
         var knownArgumentUses = new KnownArguments.ComparedTypeUseFinder(
             new KnownArguments.KnownArgumentUseFinder(calledMethods, new BranchOperandCounter(), new LoweredSwitchTestReader(),
@@ -90,6 +94,14 @@ internal sealed class MethodSpecializerFactory(
         var calleeArgumentUses = new KnownArguments.CalleeArgumentUseReader(calleeBodies, KnownValueBodies(), knownArgumentUses);
         KnownArguments.ArgumentTypeTestFinder ArgumentTypeTests(params KnownArguments.KnownArgumentUseKind[] kinds) =>
             new(calleeArgumentUses, knownArgumentCopies, kinds);
+        KnownArguments.CachedDelegateCreationView CachedDelegates()
+        {
+            var entries = new NonFallthroughEntryFinder();
+            var windows = new KnownArguments.CachedDelegateWindowFinder();
+            var cachedFields = new KnownArguments.CachedDelegateFieldClassifier(new KnownArguments.CachedDelegateNestReader(
+                fields, typeRepository, methods, nestedTypes, accessorFields, calleeBodies, calledMethods, entries, windows));
+            return new(windows, cachedFields, new KnownArguments.ClosureDelegateCacheFinder(fields, cachedFields, calledMethods, entries), calledMethods, entries);
+        }
         IMethodRewriteRule[] beforeOrderTests =
         [
             // Before every other rule: a method ILLink.Substitutions.xml stubs has the stub's body instead of its own.
@@ -175,11 +187,24 @@ internal sealed class MethodSpecializerFactory(
             new RectangularArrayCallRewriter(),
             new DelegateMethodRewriter(_graphBuilders.Create(), calledMethods, symbols),
             new ParameterlessNewExpressionRewriter(calledMethods, typeDefinitions, methods, methodInstances, symbols, types),
+            new ExpressionTrees.ConditionalLogicCallRewriter(calledMethods, treeMethods, booleanOperators, typedTreeMethods, symbols),
+            new ExpressionTrees.BooleanOperatorTokenRewriter(calledMethods, booleanOperators, symbols),
+            new ExpressionTrees.RectangularArrayBoundsCallRewriter(_graphBuilders.Create(), _stackValidators.Create(typeRepository, fields, methods),
+                new StackSlotOriginAnalyzer(new PushedValueCounter(calledMethods)), calledMethods, typedTreeMethods, symbols),
+            new ExpressionTrees.RectangularArrayCreationRewriter(calledMethods, symbols),
+            new ExpressionTrees.DelegateInvokeTokenRewriter(treeMethods, delegateMethods, typedTreeMethods, new ExpressionTrees.TreeMethodTokenWriter()),
+            new ExpressionTrees.MethodGroupTokenRewriter(treeMethods, delegateInvokes, typedTreeMethods, new ExpressionTrees.TreeMethodTokenWriter(), symbols),
+            new ExpressionTrees.DelegateInvocationCallRewriter(_graphBuilders.Create(), _stackValidators.Create(typeRepository, fields, methods),
+                new StackSlotOriginAnalyzer(new PushedValueCounter(calledMethods)), new TypeFacts.SoleStoreFinder(), calledMethods,
+                new ExpressionTrees.TreeNodeTypeReader(calledMethods, treeMethods, delegateInvokes, symbols), delegateInvokes, typedTreeMethods, symbols),
+            new ExpressionTrees.DelegateInvocationBodyRewriter(calledMethods, delegateInvokes,
+                new MemberExecution.SupportedParameterChecker(new MemberExecution.SupportedStructChecker(nullableTypes, typeDefinitions), nullableTypes),
+                typedTreeMethods, symbols),
             new ResourceManagerTypeSourceRewriter(calledMethods, typeDefinitions, methods, methodInstances, symbols,
                 new Symbols.RuntimeTypeNameReader()),
             new IntrinsicCallRewriter(calledMethods, symbols, nullableTypes, new ConstrainedCallBoxer()),
             new TypeEqualityOperatorRewriter(calledMethods, symbols),
-            new DelegateInvokeMethodTokenRewriter(calledMethods, typeDefinitions, methods, methodInstances, symbols),
+            new DelegateInvokeMethodTokenRewriter(calledMethods, typeDefinitions, methods, methodInstances, symbols, delegateInvokes),
             new DelegateDynamicInvokeCallRewriter(calledMethods, typeDefinitions, methods, methodInstances, symbols,
                 _graphBuilders.Create(), _stackValidators.Create(typeRepository, fields, methods),
                 new StaticReferenceTypeAnalyzer(calledMethods, fields, slotTypes, new PushedValueCounter(calledMethods))),
@@ -316,10 +341,7 @@ internal sealed class MethodSpecializerFactory(
                         new ControlFlowDominanceAnalyzer(new DominatorTreeBuilder()),
                         new KnownArguments.NullTestedArgumentReader()),
                     new KnownArguments.KnownArgumentCallSpecializer(KnownValueBodies(), calledMethods,
-                        new KnownArguments.CachedDelegateCreationView(
-                            new KnownArguments.CachedDelegateFieldClassifier(fields, typeRepository, methods, nestedTypes,
-                                accessorFields, calleeBodies, calledMethods, new NonFallthroughEntryFinder()),
-                            calledMethods, new NonFallthroughEntryFinder()),
+                        CachedDelegates(),
                         knownConstants,
                         TypeFacts.TypeFactRuleFactory.Analyzer(_graphBuilders.Create(),
                             _stackValidators.Create(typeRepository, fields, methods), calledMethods, fields),
@@ -332,7 +354,14 @@ internal sealed class MethodSpecializerFactory(
                                 TypeFacts.TypeFactRuleFactory.Reader(calledMethods, unextendedClasses)),
                             new KnownArguments.KnownTypeAnswerReader(
                                 ArgumentTypeTests(KnownArguments.KnownArgumentUseKind.TypeTest),
-                                TypeFacts.TypeFactRuleFactory.Reader(calledMethods, typeDefinitions), typeTests))),
+                                TypeFacts.TypeFactRuleFactory.Reader(calledMethods, typeDefinitions), typeTests)),
+                        // The size modes leave a fusion no room for the methods of a collection and its enumerator, and calling them
+                        // directly gains nothing by itself.
+                        optimizationSettings.Mode == ManagedOptimizationMode.Speed
+                            ? new KnownArguments.CalledArgumentTypeSelector(
+                                ArgumentTypeTests(KnownArguments.KnownArgumentUseKind.Receiver),
+                                TypeFacts.TypeFactRuleFactory.Reader(calledMethods, unextendedClasses))
+                            : KnownArguments.UnselectedArgumentTypes.Instance),
                 ]
                 : Array.Empty<IMethodRewriteRule>(),
             // After folding, so a branch a constant decides is gone rather than turned into a select; a check that

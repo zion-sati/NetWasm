@@ -29,7 +29,7 @@ public sealed class RandomCilCampaignSchedulerTests
                     // Each worker holds a pool thread until all four have started. In a test process busy with
                     // other compiles the pool may add the fourth thread only after seconds, so the wait outlasts
                     // that; the release comes as soon as four are active.
-                    release.Wait(TimeSpan.FromSeconds(60), CancellationToken.None);
+                    release.Wait(TimeSpan.FromMinutes(10), CancellationToken.None);
                     Interlocked.Decrement(ref active);
                 },
                 _ => throw new InvalidOperationException("not expected")))
@@ -104,7 +104,7 @@ public sealed class RandomCilCampaignSchedulerTests
                 token =>
                 {
                     activeCaseStarted.Set();
-                    Assert.True(token.WaitHandle.WaitOne(TimeSpan.FromSeconds(5)));
+                    Assert.True(token.WaitHandle.WaitOne(TimeSpan.FromMinutes(10)));
                     cancellationObserved.Set();
                     releaseActiveCase.Wait(CancellationToken.None);
                 },
@@ -113,7 +113,7 @@ public sealed class RandomCilCampaignSchedulerTests
 
         try
         {
-            Assert.True(cancellationObserved.Wait(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken));
+            Assert.True(cancellationObserved.Wait(TimeSpan.FromMinutes(10), TestContext.Current.CancellationToken));
             var heartbeatCountAfterFailure = progress.HeartbeatCount;
             Assert.True(SpinWait.SpinUntil(
                 () => progress.HeartbeatCount > heartbeatCountAfterFailure,

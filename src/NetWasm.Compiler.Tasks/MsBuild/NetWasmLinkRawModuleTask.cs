@@ -11,6 +11,7 @@ using NetWasm.Compiler.ComponentModel.Raw;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Tasks.ComponentModel;
 using NetWasm.Compiler.Tasks.Composition;
+using NetWasm.Hosting.Build.MsBuild;
 
 namespace NetWasm.Compiler.Tasks.MsBuild;
 
@@ -183,11 +184,11 @@ public sealed class NetWasmLinkRawModuleTask : Microsoft.Build.Utilities.Task
 
     private TaskItem CreateModuleItem()
     {
-        var item = new TaskItem(Path.GetFullPath(OutputPath));
-        item.SetMetadata("Kind", "RawModule");
-        item.SetMetadata("MediaType", "application/wasm");
-        item.SetMetadata("WasmTarget", Target);
-        item.SetMetadata("WasiVersion", "0.2");
+        var item = LiteralItem.Of(Path.GetFullPath(OutputPath));
+        item.SetText("Kind", "RawModule");
+        item.SetText("MediaType", "application/wasm");
+        item.SetText("WasmTarget", Target);
+        item.SetText("WasiVersion", "0.2");
         return item;
     }
 

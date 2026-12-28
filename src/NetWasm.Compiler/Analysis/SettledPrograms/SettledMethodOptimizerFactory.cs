@@ -33,7 +33,9 @@ internal sealed class SettledMethodOptimizerFactory : IManagedMethodOptimizerFac
         int nativeIntegerSize,
         ImmutableHashSet<EntityKey>? inliningExcludedCallers = null,
         IMembership<(string Caller, string Callee)>? programInlining = null,
-        IMethodRewriteRule[]? heldDelegates = null,
+        IMethodRewriteRule[]? heldValues = null,
         bool computesLoopFinalValues = false,
-        IDelegateMethodClassifier? delegateMethods = null) => new SettledMethodOptimizer();
+        IDelegateMethodClassifier? delegateMethods = null,
+        Constants.INonNullBodyFlow? nonNull = null,
+        IMethodRewriteRule? unusedCachedDelegates = null) => new SettledMethodOptimizer();
 }

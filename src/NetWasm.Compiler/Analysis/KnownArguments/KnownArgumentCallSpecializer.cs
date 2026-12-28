@@ -22,7 +22,8 @@ internal sealed class KnownArgumentCallSpecializer(
     IKnownConstantDomain constants,
     ITypeFactBodyAnalyzer types,
     IArgumentTypeTestFinder tests,
-    IFixedArgumentValueSelector fixedValues) : IMethodRewriteRule
+    IFixedArgumentValueSelector fixedValues,
+    IExactArgumentTypeSelector calledTypes) : IMethodRewriteRule
 {
     private readonly IKnownValueBodyAnalyzer _analyzer = analyzer ?? throw new ArgumentNullException(nameof(analyzer));
     private readonly ICalledMethodResolver _calledMethods = calledMethods ?? throw new ArgumentNullException(nameof(calledMethods));
@@ -33,6 +34,7 @@ internal sealed class KnownArgumentCallSpecializer(
     private readonly IArgumentTypeTestFinder _tests = tests ?? throw new ArgumentNullException(nameof(tests));
     private readonly IFixedArgumentValueSelector _fixedValues =
         fixedValues ?? throw new ArgumentNullException(nameof(fixedValues));
+    private readonly IExactArgumentTypeSelector _calledTypes = calledTypes ?? throw new ArgumentNullException(nameof(calledTypes));
 
     public CilMethodBody Rewrite(CilMethodBody body)
     {
@@ -74,6 +76,7 @@ internal sealed class KnownArgumentCallSpecializer(
             {
                 continue;
             }
+            if (known.Any(static fixedArgument => fixedArgument.Value is KnownDelegateObject)) AddCalledTypes(types, index, callee, known);
             rewritten ??= [.. body.Instructions];
             rewritten[index] = call with
             {
@@ -81,6 +84,20 @@ internal sealed class KnownArgumentCallSpecializer(
             };
         }
         return rewritten is null ? body : body with { Instructions = [.. rewritten] };
+    }
+
+    // A lambda seldom goes to a second call, so its copy is this call's own, and what it knows of the other arguments makes no
+    // more copies. A class says all that the answers of type tests do.
+    private void AddCalledTypes(Lazy<TypeFactBody> types, int call, MethodInstanceModel callee, List<KnownArgument> known)
+    {
+        for (var argument = 0; argument < callee.ArgumentCount; argument++)
+        {
+            var place = known.FindIndex(value => value.Index == argument);
+            if (place >= 0 && known[place].Value is not KnownTypeAnswers ||
+                _calledTypes.Select(types, call, callee, argument) is not { } type) continue;
+            if (place >= 0) known.RemoveAt(place);
+            known.Add(new(argument, new KnownObjectOrNull(type)));
+        }
     }
 
     // Whether the body has a direct call to a method that tests the type of an argument.

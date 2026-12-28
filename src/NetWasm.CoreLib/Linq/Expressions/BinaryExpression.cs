@@ -571,8 +571,12 @@ namespace System.Linq.Expressions
             {
                 throw Error.LogicalOperatorMustHaveBooleanOperators(nodeType, method);
             }
-            // NetWasm: upstream finds op_True and op_False by name through reflection.
-            throw new PlatformNotSupportedException(SR.PlatformNotSupported_BooleanOperatorLookup);
+            // NetWasm: upstream finds op_True and op_False by name through reflection, and checks that they are of the
+            // type, which C# has done for those known here.
+            if (ConditionalLogicOperators.Find(declaringType, isTrue: true) is null)
+            {
+                throw new PlatformNotSupportedException(SR.PlatformNotSupported_BooleanOperatorLookup);
+            }
         }
 
         private static bool IsValidLiftedConditionalLogicalOperator(Type left, Type right, ParameterInfo[] pms)

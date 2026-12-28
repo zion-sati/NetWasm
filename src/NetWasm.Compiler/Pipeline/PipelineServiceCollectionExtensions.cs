@@ -154,11 +154,26 @@ internal static class PipelineServiceCollectionExtensions
         services.AddSingleton<ICalledMethodReader>(static provider =>
         {
             var hasher = provider.GetRequiredService<IProgramItemHasher>();
-            return new EveryCalledMethodReader(new DirectlyCalledMethodReader(hasher), new DispatchedMethodReader(hasher));
+            return new EveryCalledMethodReader(new DirectlyCalledMethodReader(hasher), new DispatchedMethodReader(hasher),
+                new DelegateTargetMethodReader(hasher));
         });
+        services.AddSingleton<IEditedDelegateTargetReader, EditedDelegateTargetReader>();
         services.AddSingleton<IAppendableMethodClassifier, AppendableMethodClassifier>();
         services.AddSingleton<IMissingMethodFinder, MissingMethodFinder>();
-        services.AddSingleton<IAddedMethodObstacleFinder>(static _ => new AddedMethodObstacleFinder(NamedMethodLookupFinderFactory.Create()));
+        services.AddSingleton<IAddedDefinitionReader, AddedDefinitionReader>();
+        services.AddSingleton(static _ => NamedMemberLookupFinderFactory.Create());
+        services.AddSingleton<IAddedDefinitionObstacleFinder, AddedMethodObstacleFinder>();
+        services.AddSingleton<IAddedDefinitionObstacleFinder, AddedFieldObstacleFinder>();
+        services.AddSingleton<IAddedDefinitionObstacleFinder, LostStaticConstructorObstacleFinder>();
+        services.AddSingleton<IFirstStaticConstructorReader, FirstStaticConstructorReader>();
+        services.AddSingleton<IInitialValueEffectFinder, AppCallEffectFinder>();
+        services.AddSingleton<IInitialValueEffectFinder, AppFieldEffectFinder>();
+        services.AddSingleton<IInitialValueEffectFinder, LiveObjectEffectFinder>();
+        services.AddSingleton<ILiveObjectFinder, LiveObjectFinder>();
+        services.AddSingleton<IInitialValueCodeReaderFactory, InitialValueCodeReaderFactory>();
+        services.AddSingleton<IGivenStaticConstructorReader, GivenStaticConstructorReader>();
+        services.AddSingleton<IInitialValueObstacleFinder, InitialValueObstacleFinder>();
+        services.AddSingleton<IStaticConstructorObstacleFinder, StaticConstructorObstacleFinder>();
         services.AddSingleton<NetWasm.Compiler.Wasm.Emission.Instructions.Calls.ISharedVirtualDispatchPolicyFactory,
             NetWasm.Compiler.Wasm.Emission.Instructions.Calls.SharedVirtualDispatchPolicyFactory>();
         services.AddSingleton<IWrittenDispatchPlanner, WrittenDispatchPlanner>();
@@ -193,6 +208,7 @@ internal static class PipelineServiceCollectionExtensions
         services.AddSingleton<IHeldItemReader, InlinedCallItemReader>();
         services.AddSingleton<IHeldItemReader, AllocatedTypeItemReader>();
         services.AddSingleton<IHeldItemReader, RuntimeExceptionItemReader>();
+        services.AddSingleton<IHeldItemReader, AppendableStaticFieldItemReader>();
         services.AddSingleton<IContributionObstacleFinder, ContributionObstacleFinder>();
         services.AddSingleton<NetWasm.Compiler.Analysis.Constants.IFoldedFieldReadFinderFactory,
             NetWasm.Compiler.Analysis.Constants.FoldedFieldReadFinderFactory>();
@@ -205,6 +221,10 @@ internal static class PipelineServiceCollectionExtensions
         services.AddSingleton<IEditedMethodFactsDeriver, EditedMethodFactsDeriver>();
         services.AddSingleton<NetWasm.Compiler.Layout.IStringObjectEncoder, NetWasm.Compiler.Layout.StringObjectEncoder>();
         services.AddSingleton<IEditedStringPlanner, EditedStringPlanner>();
+        services.AddSingleton<IAppendableStaticFieldClassifier, AppendableStaticFieldClassifier>();
+        services.AddSingleton<IAppendableStaticFieldReader, AppendableStaticFieldReader>();
+        services.AddSingleton<IEditedStaticFieldPlanner, EditedStaticFieldPlanner>();
+        services.AddSingleton<IEditedStaticDataPlanner, EditedStaticDataPlanner>();
         services.AddSingleton<IEditedAnswerPlanner, EditedAnswerPlanner>();
         services.AddSingleton<IEditedMethodStructurer, EditedMethodStructurer>();
         services.AddSingleton<IEditedExceptionGroupPlanner, EditedExceptionGroupPlanner>();
@@ -213,6 +233,8 @@ internal static class PipelineServiceCollectionExtensions
         services.AddSingleton<IEditedRootMapPlanner, EditedRootMapPlanner>();
         services.AddSingleton<IEditedFunctionEmitter, EditedFunctionEmitter>();
         services.AddSingleton<IEditedMethodPatcher, EditedMethodPatcher>();
+        services.AddSingleton<IEditedMethodDescriber, EditedMethodDescriber>();
+        services.AddSingleton<IWholeCompileReporter, WholeCompileReporter>();
         // A last compile that cannot answer declines the cutoff.
         services.AddSingleton<EarlyCutoffEmitter>();
         services.AddSingleton<IEarlyCutoffEmitter>(provider =>

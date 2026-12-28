@@ -20,4 +20,8 @@ internal sealed record GuardedBody(
     List<Check> Checks,
     CliValueKind Kind,
     int ReadTo,
-    Dictionary<int, ElementwiseNode> Values);
+    Dictionary<int, ElementwiseNode> Values)
+{
+    // The elements read through a reference that a vector reads though the loop may not: the entry must know they are there.
+    public IReadOnlyList<Element> Uncertain { get; init; } = [];
+}

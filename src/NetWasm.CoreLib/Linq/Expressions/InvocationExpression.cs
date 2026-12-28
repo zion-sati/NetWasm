@@ -99,9 +99,9 @@ namespace System.Linq.Expressions
                     "The invoked expression must have a concrete delegate type.",
                     nameof(expression));
             }
-            // A lambda names its delegate type when compiling; another expression's delegate type
-            // is known only at run time, without Invoke metadata.
-            MethodInfo invoke = lambda?.InvokeMethod ??
+            // A lambda names its delegate type when compiling; another expression's Invoke is known where the compiler
+            // has seen a tree invoke a value of its type.
+            MethodInfo invoke = lambda?.InvokeMethod ?? InvokedDelegates.Find(delegateType) ??
                 throw System.Runtime.CompilerServices.DelegateMetadata.UnknownDelegateType();
             Expression[] argumentArray = ExpressionValidation.CopyExpressions(
                 arguments,

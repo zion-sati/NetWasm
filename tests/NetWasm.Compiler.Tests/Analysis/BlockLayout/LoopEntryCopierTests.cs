@@ -58,6 +58,28 @@ public sealed class LoopEntryCopierTests
         Assert.EndsWith("StoreLocal:1 LoadLocal:0 LoadInt32 Add StoreLocal:0 Branch->4 LoadLocal:1 Return", Show(copied));
     }
 
+    // The block that goes back is laid out just before the loop's start and runs into it.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ABlockThatRunsIntoTheStartGetsTheCodeToo(bool afterATest)
+    {
+        var code = new IntegerCode().Go(CilOperation.Branch, "outer")
+            .Label("given").Load(1).Load(0).Op(CilOperation.Add).Store(1);
+        if (afterATest) code.Load(1).Ld(30).Go(CilOperation.BranchIfGreaterThanSigned, "out");
+        var body = Body(code
+            .Label("outer").Load(0).Ld(1).Op(CilOperation.Add).Store(0)
+            .Label("inner").Load(0).Arg(0).Go(CilOperation.BranchIfGreaterThanOrEqualSigned, "out")
+            .Load(0).Ld(1).Op(CilOperation.BitwiseAnd).Go(CilOperation.BranchIfTrue, "given")
+            .Load(0).Ld(1).Op(CilOperation.Add).Store(0).Go(CilOperation.Branch, "inner")
+            .Label("out").Load(1).Op(CilOperation.Return));
+
+        var copied = Copied(body);
+
+        Assert.Equal((2, 1), (Loops(body), Loops(copied)));
+        Assert.Equal(body.Instructions.Length + 5, copied.Instructions.Length);
+    }
+
     // Code nothing reaches gets no copy, and a copy has none of the header's nops.
     [Fact]
     public void ADeadBranchBackStaysAndNopsAreNotCopied()
@@ -96,6 +118,28 @@ public sealed class LoopEntryCopierTests
             static code => [new(CilExceptionRegionKind.Finally, code["try"], code["finally"] - code["try"], code["finally"], code["end"] - code["finally"], null, null)]);
 
         Assert.Equal((2, 1), (Loops(body), Loops(Copied(body))));
+    }
+
+    // A copy runs where the branch back is, so the head's code must have the same handlers there. It always has: a branch from
+    // outside a protected block to its first instruction, which could start such a head, is no valid code.
+    [Fact]
+    public void NothingGoesBackIntoAProtectedBlockFromOutsideIt()
+    {
+        var body = Body(new IntegerCode()
+            .Label("outer").Ld(100).Arg(0).Op(CilOperation.Divide).Store(0)
+            .Label("inner").Load(1).Load(0).Op(CilOperation.Add).Store(1).Load(0).Ld(7).Op(CilOperation.Subtract).Store(0)
+            .Load(0).Ld(0).Go(CilOperation.BranchIfGreaterThanSigned, "inner").Go(CilOperation.Leave, "after")
+            .Label("catch").Op(CilOperation.Pop).Go(CilOperation.Leave, "out")
+            .Label("after").Arg(0).Ld(1).Op(CilOperation.Subtract).Op(CilOperation.StoreArgument, 0).Go(CilOperation.Branch, "outer")
+            .Label("out").Load(1).Op(CilOperation.Return),
+            static code => [new(CilExceptionRegionKind.Catch, 0, code["catch"], code["catch"], code["after"] - code["catch"], null, null)
+            {
+                CatchTypeIdentity = CliTypeIdentity.Primitive("object", CliValueKind.ManagedReference, isValueType: false),
+            }]);
+
+        var refused = Assert.Throws<CompilerException>(() => Copier.Rewrite(body));
+
+        Assert.Contains("branch crosses an exception-region boundary", refused.Message);
     }
 
     public static TheoryData<string> Kept => ["one loop", "tests first", "conditional back", "leaves back", "enters a protected block", "bounds proof", "check proof", "irreducible"];

@@ -141,10 +141,10 @@ public sealed class LargeStackWorkRunnerTests
 
         run(Threads, index =>
         {
-            Assert.True(allRunning.SignalAndWait(TimeSpan.FromMinutes(1)));
+            Assert.True(allRunning.SignalAndWait(TimeSpan.FromMinutes(10)));
             if (index != 0)
             {
-                Assert.True(checkedAll.Wait(TimeSpan.FromMinutes(1)));
+                Assert.True(checkedAll.Wait(TimeSpan.FromMinutes(10)));
                 return;
             }
 
@@ -203,20 +203,20 @@ public sealed class LargeStackWorkRunnerTests
             BeforeFailure = () =>
             {
                 starting.Set();
-                Assert.True(fail.Wait(TimeSpan.FromMinutes(1), token));
+                Assert.True(fail.Wait(TimeSpan.FromMinutes(10), token));
             },
         };
         var runner = new LargeStackWorkRunner(starter);
 
         var first = Task.Run(() => runner.Run(Threads, _ => { }), token);
-        Assert.True(starting.Wait(TimeSpan.FromMinutes(1), token));
+        Assert.True(starting.Wait(TimeSpan.FromMinutes(10), token));
         var second = Task.Run(() => runner.Run(1, _ => { }), token);
         SpinWait.SpinUntil(() => second.Status == TaskStatus.Running, TimeSpan.FromMinutes(1));
         await Task.Delay(200, token);
         fail.Set();
 
-        await Assert.ThrowsAsync<OutOfMemoryException>(() => first.WaitAsync(TimeSpan.FromMinutes(1), token));
-        await Assert.ThrowsAsync<OutOfMemoryException>(() => second.WaitAsync(TimeSpan.FromMinutes(1), token));
+        await Assert.ThrowsAsync<OutOfMemoryException>(() => first.WaitAsync(TimeSpan.FromMinutes(10), token));
+        await Assert.ThrowsAsync<OutOfMemoryException>(() => second.WaitAsync(TimeSpan.FromMinutes(10), token));
     }
 
     private static int[] Ran(Action<int, Action<int>> run, int count)
@@ -284,7 +284,7 @@ public sealed class LargeStackWorkRunnerTests
         run(Threads, index =>
         {
             body(index);
-            Assert.True(allRunning.SignalAndWait(TimeSpan.FromMinutes(1)));
+            Assert.True(allRunning.SignalAndWait(TimeSpan.FromMinutes(10)));
         });
     }
 

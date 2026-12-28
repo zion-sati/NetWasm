@@ -70,6 +70,7 @@ internal sealed class RunningModulePlacer(
             {
                 SlottedFunctions = slotted,
                 Content = content,
+                StaticConstructors = _running.StaticConstructors,
                 BaseChanges = _baseChanges.Collect(_running.WholeModule, _running.BaseChanges, content),
                 Account = string.Create(CultureInfo.InvariantCulture, $"running program: takes {content.Functions.Length} functions of an ordinary compile\n"),
             }

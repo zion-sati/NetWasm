@@ -76,8 +76,14 @@ namespace System.Linq.Expressions
 
             return NodeType == ExpressionType.NewArrayInit
                 ? NewArrayInit(Type.GetElementType()!, expressions)
-                : NewArrayBounds(Type.GetElementType()!, expressions);
+                : WithBounds(NewArrayBounds(Type.GetElementType()!, expressions));
         }
+
+        // NetWasm: this node with the updated node's bounds, where it knows more than the type and the bounds.
+        internal virtual NewArrayExpression WithBounds(NewArrayExpression updated) => updated;
+
+        // NetWasm: what creates an array of several dimensions, or null where the node doesn't know its type.
+        internal virtual Interpreter.Instruction? CreateInstruction() => null;
     }
 
     [RequiresDynamicCode(Expression.NewArrayRequiresDynamicCode)]
@@ -97,7 +103,7 @@ namespace System.Linq.Expressions
     }
 
     [RequiresDynamicCode(Expression.NewArrayRequiresDynamicCode)]
-    internal sealed class NewArrayBoundsExpression : NewArrayExpression
+    internal class NewArrayBoundsExpression : NewArrayExpression
     {
         internal NewArrayBoundsExpression(Type type, ReadOnlyCollection<Expression> expressions)
             : base(type, expressions)

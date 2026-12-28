@@ -39,6 +39,19 @@ public sealed class ExpressionNullableShapesCorpusTests(CorrectnessTestRunner ru
             public static object GetHashCodeInt() => Both<int, int>(v => v.GetHashCode(), 5);
             public static object EqualsSame() => Both<int, bool>(v => v.Equals(5), 5);
             public static object EqualsNull() => Both<int, bool>(v => v.Equals(null), 5);
+            // Its Equals answers true for a null, which it is never asked.
+            public struct Yes { public override bool Equals(object other) => other is null or Yes; public override int GetHashCode() => 1; }
+            public struct HoldsYes { public Yes? Inner; }
+            public class YesHolder { public Yes? Field = new Yes(); public Yes? Property => Field; public HoldsYes Outer = new() { Inner = new Yes() }; }
+            public static object EqualsNullOfAnEqualityOfItsOwn() => Both<Yes, bool>(v => v.Equals(null), new Yes());
+            public static object EqualsValueOfAnEqualityOfItsOwn() => Both<Yes, bool>(v => v.Equals(new Yes()), new Yes());
+            public static object EqualsNullOfMembers()
+            {
+                Expression<Func<YesHolder, Yes?[], bool[]>> tree = (holder, array) => new[]
+                    { holder.Field.Equals(null), holder.Property.Equals(null), holder.Outer.Inner.Equals(null), array[0].Equals(null), array[1].Equals(null) };
+                var answers = tree.Compile()(new YesHolder(), new Yes?[] { new Yes(), null });
+                return Array.ConvertAll(answers, answer => (object)answer);
+            }
             public static object ToStringInt() => Both<int, string>(v => v.ToString(), 5);
             public static object ToStringStruct() => Both<Point, string>(v => v.ToString(), new Point(3));
             public static object GetHashCodeEnum() => Both<Color, bool>(v => v.GetHashCode() == 1, Color.Green);

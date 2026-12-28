@@ -71,6 +71,38 @@ public sealed class TopTestedLoopReaderTests
         }
     }
 
+    // foreach over an array in an iterator, which reads its length at every element.
+    [Theory]
+    [InlineData(SearchBody)]
+    [InlineData(SumBody)]
+    public void ArraysReadAsTheyDid(string body)
+    {
+        var (original, rewritten) = Compile(OverAnArray(body));
+        for (var size = 0; size <= 11; size++)
+        {
+            for (var at = 0; at < size; at++)
+            {
+                var items = new int[size];
+                items[at] = 50 + at;
+                items[size - 1] = 90;
+                Same(new() { Items = items }, 0, size >= 4);
+                Same(new() { Items = items }, 1, size >= 5);
+            }
+        }
+
+        // No array, and an index before the first.
+        Same(new(), 0, vectors: false);
+        Same(new() { Items = new int[9] }, -1, vectors: false);
+
+        void Same(NumberList list, int start, bool vectors)
+        {
+            var expected = Outcome(original, list, start, 0);
+            DesktopCilRunner.Loads = 0;
+            Assert.Equal(expected, Outcome(rewritten, list, start, 0));
+            Assert.Equal(vectors, DesktopCilRunner.Loads > 0);
+        }
+    }
+
     private static string Source(string name) => name switch
     {
         "search" => Entry + SearchBody + Copy + VersionTest + SizeTest + Element + Next + Exits,
@@ -118,6 +150,8 @@ public sealed class TopTestedLoopReaderTests
     [InlineData("a condition before the size", Entry + ":start; ldloc 1; ldfld Items; ldloc 0; ldelem; ldarg 3; ble start; " + SizeTest + "br start; " + Exits)]
     [InlineData("two steps", Entry + SearchBody + Copy + SizeTest + Element + "ldloc 0; ldc 1; add; stloc 0; " + Next + Exits)]
     [InlineData("no step", Entry + SearchBody + Copy + SizeTest + Element + "br body; " + Exits)]
+    [InlineData("a step only a match runs", Entry + ":body; ldloc 3; ldarg 3; ble start; ldloc 0; ldc 1; add; stloc 0; ldloc 4; ldloc 3; add; stloc 4; br start; " + Copy + SizeTest + Element + "br body; " + Exits)]
+    [InlineData("a step only a match runs, in a loop that goes back on the index", Entry + ":body; " + ElementOfTheList + "ldloc 3; ldarg 3; ble start; ldloc 0; ldc 1; add; stloc 0; ldloc 4; ldloc 3; add; stloc 4; " + BackOnTheIndex)]
     [InlineData("a step of 2", Entry + SearchBody + Copy + SizeTest + Element + "ldloc 0; ldc 2; add; stloc 0; br body; " + Exits)]
     [InlineData("the index read after the step", Entry + ":body; ldloc 3; ldloc 0; ble start; br found; " + Copy + SizeTest + Element + Next + Exits)]
     [InlineData("more after the exit", Entry + ":body; ldloc 3; ldarg 3; ble on; br found; :on; ldloc 3; stloc 4; br start; " + Copy + SizeTest + Element + Next + Exits)]
@@ -148,6 +182,29 @@ public sealed class TopTestedLoopReaderTests
 
         Assert.Equal(vectorized, !ReferenceEquals(loop, Vectorizer(new DesktopCilRunner()).Rewrite(loop)));
     }
+
+    // The exception then comes from the line it came from.
+    [Fact]
+    public void ANullArrayIsLeftToTheLoopAsItWasWritten()
+    {
+        var code = Vectorizer(new DesktopCilRunner()).Rewrite(Assemble(OverAnArray(SumBody))).Instructions;
+
+        var length = code.Select(static instruction => instruction.Operation).ToList().IndexOf(CilOperation.LoadArrayLength);
+        Assert.Contains(Enumerable.Range(1, length - 1), index => code[index].Operation == CilOperation.BranchIfFalse &&
+            code[index - 1] is { Operation: CilOperation.LoadLocal, Operand: CilOperand.Index { Value: 6 } });
+    }
+
+    // It never gets past an element that does not match.
+    [Fact]
+    public void ALoopOverAnArrayThatStepsOnlyOnAMatchStaysAsItWas()
+    {
+        var loop = Assemble(OverAnArray(":body; ldloc 3; ldarg 3; ble start; ldloc 0; ldc 1; add; stloc 0; ldloc 4; ldloc 3; add; stloc 4; br start; ", "br body; "));
+
+        Assert.Same(loop, Vectorizer(new DesktopCilRunner()).Rewrite(loop));
+    }
+
+    private static string OverAnArray(string body, string next = Next) => "ldarg 0; ldfld Items; stloc 6; ldarg 1; stloc 0; br start; " + body +
+        ":start; ldloc 0; ldloc 6; ldlen; conv.i4; bge.un end; ldloc 6; ldloc 0; ldelem; stloc 3; " + next + Exits;
 
     private static object Outcome(Run run, NumberList? list, int start, int version)
     {

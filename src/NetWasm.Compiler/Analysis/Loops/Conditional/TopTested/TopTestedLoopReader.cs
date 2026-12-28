@@ -130,9 +130,9 @@ internal sealed class TopTestedLoopReader(ILoopPathTracer paths, IInvariantField
     };
 
     // The rest of the path as a bottom-tested loop's body: the step comes out, and the condition branches to where it was or,
-    // when its match is what the branch takes out of the loop, past it. Null when the step is not i = i + 1, once, with the
-    // counter read only before it. A body with more after an exit is one the guard finder takes for no search, and the body
-    // reader for no fold.
+    // when its match is what the branch takes out of the loop, past it. Null when the step is not i = i + 1, once in every
+    // iteration, with the counter read only before it. A body with more after an exit is one the guard finder takes for no
+    // search, and the body reader for no fold.
     private CilInstruction[]? Body(IReadOnlyList<LoopStep> steps, int first, int counter, ImmutableArray<CliTypeIdentity> types,
         Dictionary<int, CilInstruction> copies, Func<ImmutableArray<CilInstruction>, ImmutableArray<CilInstruction>?> load)
     {
@@ -153,6 +153,8 @@ internal sealed class TopTestedLoopReader(ILoopPathTracer paths, IInvariantField
             if (reads && stepped) return null;
             if (steps[position].Tests)
             {
+                // Its other way goes back without the step, to the same element for good.
+                if (!stepped && !steps[position].Exits) return null;
                 // The offsets are given below; a match that leaves on the branch not taken returns.
                 var outside = steps[position] is { Exits: true, Taken: true };
                 body.Add(Instruction(instruction.Operation, new CilOperand.BranchTarget(outside ? int.MaxValue : -1)));

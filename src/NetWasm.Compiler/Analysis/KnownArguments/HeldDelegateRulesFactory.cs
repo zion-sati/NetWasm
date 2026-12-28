@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using NetWasm.Compiler.Analysis.Constants;
+using NetWasm.Compiler.Analysis.Devirtualization.ExactReceivers;
 using NetWasm.Compiler.Analysis.TypeFacts;
 using NetWasm.Compiler.ControlFlow;
 using NetWasm.Compiler.Core;
@@ -24,34 +25,34 @@ internal static class HeldDelegateRulesFactory
         ITypeTestDecider typeTests,
         ITypeDefinitionResolver typeDefinitions,
         ITypeFinder types,
-        ITypeRepository typeRepository,
         IFieldRepository fields,
-        IMethodRepository methods,
-        INestedTypeResolver nestedTypes,
-        IUnsafeAccessorFieldExposure accessorFields,
+        ICachedDelegateWindowFinder windows,
+        ICachedDelegateFieldClassifier cachedFields,
         ICalleeMethodBodyReader methodBodies,
         IRuntimeIntrinsicRegistry intrinsics,
         ISymbolFormatter symbols,
+        INonNullBodyFlow nonNull,
         bool copiesCallees)
     {
         var nullables = new NullableTypeResolver();
         var entries = new NonFallthroughEntryFinder();
-        var effects = new StackEffectResolver(calledMethods);
         var handledCalls = new CompilerHandledCallClassifier(intrinsics);
         var delegateCalls = new KnownDelegateCallResolver(delegateMethods,
             new Delegates.DelegateBindingPlanner(relationships, new ManagedMethodIdentityFactory()), handledCalls, nullables,
             new FirstArgumentReadDetector(methodBodies), types, fields);
-        var cachedDelegates = new CachedDelegateCreationView(
-            new CachedDelegateFieldClassifier(fields, typeRepository, methods, nestedTypes, accessorFields, methodBodies, calledMethods, entries),
-            calledMethods, entries);
+        var closureCaches = new ClosureDelegateCacheFinder(fields, cachedFields, calledMethods, entries);
+        var cachedDelegates = new CachedDelegateCreationView(windows, cachedFields, closureCaches, calledMethods, entries);
         var values = new KnownArgumentValueReader(calledMethods, delegateMethods,
             new DefaultComparerSelector(typeDefinitions, types, symbols, relationships, nullables));
         KnownValueBodyAnalyzer Values(StoredSlots slots) => new(graphs, stacks, new StackSlotOriginAnalyzer(new PushedValueCounter(calledMethods)),
             new ReachingStores(slots), slots);
         var calls = new HeldDelegateCallRewriter(new HeldDelegateCallFinder(
-            new InvokeCallFinder(calledMethods, delegateMethods), cachedDelegates, Values(StoredSlots.Locals), values, delegateCalls,
-            new NonNullBodyFlow(graphs, stacks, NonNullValueFlowFactory.Create(calledMethods, effects))));
-        if (!copiesCallees) return [calls];
+            new InvokeCallFinder(calledMethods, delegateMethods), cachedDelegates, Values(StoredSlots.Locals), values, delegateCalls, nonNull));
+        var targets = new HeldDelegateTargetRewriter(new HeldDelegateTargetFinder(calledMethods, delegateMethods, fields, closureCaches, graphs,
+            new ControlFlowDominanceAnalyzer(new DominatorTreeBuilder()), entries, new LocalUseReader(), new StoreReachDecider()));
+        var stores = new ClosureDelegateStoreRewriter(calledMethods, delegateMethods, fields, entries);
+        var unread = new UnreadClosureDelegateRewriter(closureCaches);
+        if (!copiesCallees) return [calls, targets, stores, unread];
         var copies = new KnownArgumentCopyClassifier(handledCalls);
         var uses = new ComparedTypeUseFinder(
             new KnownArgumentUseFinder(calledMethods, new BranchOperandCounter(), new LoweredSwitchTestReader(), new TypeTestReader()),
@@ -59,6 +60,9 @@ internal static class HeldDelegateRulesFactory
         return
         [
             calls,
+            targets,
+            stores,
+            unread,
             new HeldDelegateArgumentRewriter(calledMethods, cachedDelegates, Values(StoredSlots.LocalsAndTheirStart), values,
                 new KnownArgumentProfitClassifier(new CalleeArgumentUseReader(methodBodies, Values(StoredSlots.Arguments), uses), dispatchTargets,
                     copies, delegateCalls, new KnownConstantDomain(typeDefinitions), typeTests)),

@@ -13,6 +13,8 @@ namespace NetWasm.Compiler.Pipeline.HotReload;
 internal sealed class RunningProgramReader(
     IProgramMetadataServicesFactory metadataServices,
     IKeptCompilationReader keptCompilations,
+    IGivenStaticConstructorReader givenConstructors,
+    IStaticConstructorObstacleFinder staticConstructors,
     ITypeIdentityResolverFactory identities,
     IRunningTypeReader types,
     IRunningCallableReader callables,
@@ -21,6 +23,8 @@ internal sealed class RunningProgramReader(
 {
     private readonly IProgramMetadataServicesFactory _metadataServices = metadataServices ?? throw new ArgumentNullException(nameof(metadataServices));
     private readonly IKeptCompilationReader _keptCompilations = keptCompilations ?? throw new ArgumentNullException(nameof(keptCompilations));
+    private readonly IGivenStaticConstructorReader _givenConstructors = givenConstructors ?? throw new ArgumentNullException(nameof(givenConstructors));
+    private readonly IStaticConstructorObstacleFinder _staticConstructors = staticConstructors ?? throw new ArgumentNullException(nameof(staticConstructors));
     private readonly ITypeIdentityResolverFactory _identities = identities ?? throw new ArgumentNullException(nameof(identities));
     private readonly IRunningTypeReader _types = types ?? throw new ArgumentNullException(nameof(types));
     private readonly IRunningCallableReader _callables = callables ?? throw new ArgumentNullException(nameof(callables));
@@ -40,14 +44,16 @@ internal sealed class RunningProgramReader(
         var metadata = _metadataServices.Create(request.Metadata, request.Preparation.OptimizationSettings.RelaxedSimd);
         if (!_keptCompilations.Read(request, metadata.Methods, metadata.Fields).Holds(out var kept, out var unread)) return Blocked(unread);
         using var units = kept.Units;
-        if (kept.Facts.PatchLedger is null) return Blocked("the last compile left no room for edits");
+        if (kept.Facts.PatchLedger is not { } ledger) return Blocked("the last compile left no room for edits");
+        var given = _givenConstructors.Read(request.Inputs, ledger.StaticConstructors, metadata);
+        if (_staticConstructors.Find(request, given, metadata) is { } initialized) return Blocked(initialized);
         var program = kept.Plans.Program;
         if (!_types.Read(program, request).Holds(out var allocated, out var gone) ||
             !_types.Read(program with { AllocatedTypes = program.RuntimeTypes }, request).Holds(out var named, out gone))
         {
             return Blocked(gone);
         }
-        if (!_callables.Read(program, request, metadata).Holds(out var callables, out var uncallable)) return Blocked(uncallable);
+        if (!_callables.Read(program with { CallableMethods = [.. program.CallableMethods, .. ledger.DelegateTargets] }, request, metadata).Holds(out var callables, out var uncallable)) return Blocked(uncallable);
         return new RunningProgram(kept.Compile.Module, kept.Facts.IdOf(kept.Compile.Module), _numbers.Read(kept, request.Metadata, _identities.Create(request.Metadata)), kept.Plans.Layouts, kept.Facts.SlottedFunctions)
         {
             RuntimeFeatures = kept.Facts.RuntimeFeatures,
@@ -57,6 +63,7 @@ internal sealed class RunningProgramReader(
             AllocatedTypes = [.. allocated],
             RuntimeTypes = [.. named],
             CallableMethods = [.. callables],
+            StaticConstructors = given,
             NamedTypes = _typeNames.Read(kept.Facts.TypeSymbols),
         };
     }

@@ -11,11 +11,12 @@ namespace NetWasm.Compiler.Tests.Correctness;
 // over lists of lists, whose types grow the same way without any recursion, against desktop .NET.
 public sealed class GrowingRecursionCorpusTests(CorrectnessTestRunner runner)
 {
-    private const int Shapes = 12;
+    private const int Shapes = 14;
     private const string EntryPoint = "NetWasm.Correctness.GrowingRecursion.EntryPoint";
 
     [Theory]
     [InlineData(FinalWasmOptimization.O0)]
+    [InlineData(FinalWasmOptimization.O1)]
     [InlineData(FinalWasmOptimization.O3)]
     [InlineData(FinalWasmOptimization.Oz)]
     public void GrowingTypesMatchDesktop(FinalWasmOptimization optimization) =>
@@ -64,6 +65,7 @@ public sealed class GrowingRecursionCorpusTests(CorrectnessTestRunner runner)
         using System.Collections.Generic;
         using System.Linq;
         using System.Runtime.CompilerServices;
+        using System.Runtime.InteropServices;
 
         namespace NetWasm.Correctness.GrowingRecursion;
 
@@ -102,6 +104,15 @@ public sealed class GrowingRecursionCorpusTests(CorrectnessTestRunner runner)
             private static int Static<T>(int remaining) =>
                 remaining <= 0 ? typeof(T).GetGenericArguments().Length : 1 + Static<Left<T>>(remaining - 1) * 2 + Static<Right<T>>(remaining - 2) * 3;
 
+            // The compiler provides the code of Unsafe's methods, for the definition as for each instance.
+            private static int Moved<T>(T[] items, int remaining)
+            {
+                ref var last = ref Unsafe.Add(ref MemoryMarshal.GetArrayDataReference(items), items.Length - 1);
+                (last, Unsafe.Subtract(ref last, 1)) = (Unsafe.Subtract(ref last, 1), last);
+                var moved = (items[0] is null ? 1 : 2) + (items[^1] is null ? 4 : 8);
+                return remaining <= 0 ? moved : moved + 16 * Moved<List<T>>([[last], null], remaining - 1);
+            }
+
             [MethodImpl(MethodImplOptions.NoInlining)]
             private static int Objects(int input) => new Node<int>().Depth(input % 4);
 
@@ -139,7 +150,9 @@ public sealed class GrowingRecursionCorpusTests(CorrectnessTestRunner runner)
                 8 => Wheres(Lists(14)),
                 9 => Nested([Lists(8), Lists(2), Lists(11)]),
                 10 => Flat([]) + Counts([]) + Nested([[], [[]]]),
-                _ => Helped(7),
+                11 => Helped(7),
+                12 => Moved<string>(["a", null], 3),
+                _ => Moved<int>([1, 2, 3], 4),
             };
         }
         """;

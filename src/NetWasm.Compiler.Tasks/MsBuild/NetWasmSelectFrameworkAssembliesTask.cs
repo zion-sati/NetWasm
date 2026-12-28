@@ -5,6 +5,7 @@ using Microsoft.Build.Framework;
 using Microsoft.Build.Utilities;
 using NetWasm.Compiler.Tasks.Framework;
 using MsBuildTask = Microsoft.Build.Utilities.Task;
+using NetWasm.Hosting.Build.MsBuild;
 
 namespace NetWasm.Compiler.Tasks.MsBuild;
 
@@ -53,8 +54,8 @@ public sealed class NetWasmSelectFrameworkAssembliesTask : MsBuildTask
                 .ToDictionary(item => item.GetMetadata("FullPath"), StringComparer.Ordinal);
             var selection = _selector.Select([.. program.Keys], [.. framework.Keys],
                 [.. Facades.Select(item => item.GetMetadata("FullPath")).Distinct(StringComparer.Ordinal)], KeptAssemblies);
-            SelectedAssemblies = [.. selection.Framework.Select(path => (ITaskItem)new TaskItem(framework[path]))];
-            DisplacedAssemblies = [.. selection.Displaced.Select(path => (ITaskItem)new TaskItem(program[path]))];
+            SelectedAssemblies = [.. selection.Framework.Select(path => (ITaskItem)LiteralItem.Copy(framework[path]))];
+            DisplacedAssemblies = [.. selection.Displaced.Select(path => (ITaskItem)LiteralItem.Copy(program[path]))];
             return true;
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or

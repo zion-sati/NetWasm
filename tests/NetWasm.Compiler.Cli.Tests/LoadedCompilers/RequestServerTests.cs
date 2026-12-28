@@ -88,6 +88,17 @@ public sealed class RequestServerTests
         Assert.Equal(["{\"Kind\":0,\"Lines\":[]}", $"{{\"Kind\":3,\"Lines\":[{why}]}}"], _world.Did);
     }
 
+    [Fact]
+    public void EndsForAClientWithOtherRights()
+    {
+        _world.Message = Request;
+        _world.HasOtherRights = true;
+
+        Assert.False(Serve());
+
+        Assert.Equal(["{\"Kind\":0,\"Lines\":[]}", "{\"Kind\":3,\"Lines\":[\"other rights\"]}"], _world.Did);
+    }
+
     [Theory]
     [InlineData(null)]
     [InlineData("{")]
@@ -120,7 +131,7 @@ public sealed class RequestServerTests
         using var listener = new PipeListenerFactory(new UserPipeCreator(new PipeFileLocator())).Create(name);
         await using var silent = new NamedPipeClientStream(".", name, PipeDirection.InOut, PipeOptions.CurrentUserOnly);
         await silent.ConnectAsync(TestContext.Current.CancellationToken);
-        var server = new RequestServer(new RequestReader(new MessageReader()), new MessageWriter(), _world, _world, _world);
+        var server = new RequestServer(new RequestReader(new MessageReader()), new MessageWriter(), _world, _world, _world, _world);
 
         await using var client = listener.Accept(TimeSpan.FromSeconds(30))!;
         var served = Task.Run(() => server.Serve(client, Start, Versions), TestContext.Current.CancellationToken);
@@ -232,20 +243,21 @@ public sealed class RequestServerTests
         Assert.Throws<ArgumentNullException>("pipes", () => new PipeListenerFactory(null!));
         Assert.Throws<ArgumentException>("name", () => new UserPipeCreator(new PipeFileLocator()).Create("", first: true));
         var reader = new RequestReader(_world);
-        var server = new RequestServer(reader, _world, _world, _world, _world);
+        var server = new RequestServer(reader, _world, _world, _world, _world, _world);
         Assert.Throws<ArgumentNullException>("messages", () => new RequestReader(null!));
         Assert.Throws<ArgumentNullException>("client", () => reader.Read(null!, default));
-        Assert.Throws<ArgumentNullException>("requests", () => new RequestServer(null!, _world, _world, _world, _world));
-        Assert.Throws<ArgumentNullException>("writer", () => new RequestServer(reader, null!, _world, _world, _world));
-        Assert.Throws<ArgumentNullException>("compiles", () => new RequestServer(reader, _world, null!, _world, _world));
-        Assert.Throws<ArgumentNullException>("guards", () => new RequestServer(reader, _world, _world, null!, _world));
-        Assert.Throws<ArgumentNullException>("edits", () => new RequestServer(reader, _world, _world, _world, null!));
+        Assert.Throws<ArgumentNullException>("requests", () => new RequestServer(null!, _world, _world, _world, _world, _world));
+        Assert.Throws<ArgumentNullException>("writer", () => new RequestServer(reader, null!, _world, _world, _world, _world));
+        Assert.Throws<ArgumentNullException>("rights", () => new RequestServer(reader, _world, null!, _world, _world, _world));
+        Assert.Throws<ArgumentNullException>("compiles", () => new RequestServer(reader, _world, _world, null!, _world, _world));
+        Assert.Throws<ArgumentNullException>("guards", () => new RequestServer(reader, _world, _world, _world, null!, _world));
+        Assert.Throws<ArgumentNullException>("edits", () => new RequestServer(reader, _world, _world, _world, _world, null!));
         Assert.Throws<ArgumentNullException>("client", () => server.Serve(null!, Start, Versions));
         Assert.Throws<ArgumentNullException>("start", () => server.Serve(Stream.Null, null!, Versions));
         Assert.Throws<ArgumentNullException>("versions", () => server.Serve(Stream.Null, Start, null!));
     }
 
-    private bool Serve() => new RequestServer(new RequestReader(_world), _world, _world, _world, _world).Serve(Stream.Null, Start, Versions);
+    private bool Serve() => new RequestServer(new RequestReader(_world), _world, _world, _world, _world, _world).Serve(Stream.Null, Start, Versions);
 
     private sealed class KeepingPipes : IPipeCreator
     {
@@ -254,7 +266,7 @@ public sealed class RequestServerTests
         public NamedPipeServerStream Create(string name, bool first) => Last = new UserPipeCreator(new PipeFileLocator()).Create(name, first);
     }
 
-    private sealed class World : IMessageReader, IMessageWriter, IServedCompileRunner, IProjectFilesGuardFactory, IProjectFilesGuard, IEditDropper
+    private sealed class World : IMessageReader, IMessageWriter, IClientRightsChecker, IServedCompileRunner, IProjectFilesGuardFactory, IProjectFilesGuard, IEditDropper
     {
         public string? Message { get; set; }
         public string? Verdict { get; set; }
@@ -268,6 +280,14 @@ public sealed class RequestServerTests
         {
             Limits.Add(limit);
             return (Limits.Count == 1 ? Message : Verdict) is { } message ? Encoding.UTF8.GetBytes(message) : null;
+        }
+
+        public bool HasOtherRights { get; set; }
+
+        public bool Check(Stream client)
+        {
+            Assert.True(Limits.Count > 0, "Windows says who a client is only once it was read from.");
+            return !HasOtherRights;
         }
 
         public void Drop() => Did.Add("drop");

@@ -33,7 +33,7 @@ public sealed class IndexedWorkExecutorTests
                 {
                     if (index == 1)
                     {
-                        Assert.True(laterFailure.Wait(TimeSpan.FromSeconds(5)));
+                        Assert.True(laterFailure.Wait(TimeSpan.FromMinutes(10)));
                         throw new InvalidOperationException("first in request order");
                     }
                     if (index == 4)

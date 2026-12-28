@@ -108,7 +108,7 @@ internal sealed class ElementwiseLoopVectorizer(
                 !indices.TryGetValue(test, out var condition) || condition <= jump + 4 ||
                 _loops.Match(body, jump, condition) is not { } loop ||
                 !values.Hold(loop.Values, condition) ||
-                limits.Read(condition) < ElementwiseCil.Lanes(loop.Kind))
+                limits.Read(jump, condition) < ElementwiseCil.Lanes(loop.Kind))
             {
                 continue;
             }

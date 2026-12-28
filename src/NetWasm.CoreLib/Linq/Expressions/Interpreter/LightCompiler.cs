@@ -288,12 +288,13 @@ namespace System.Linq.Expressions.Interpreter
         }
 
         // NetWasm: a variable, a default or an unwrapped nullable is in a box only the interpreter holds, because a
-        // conversion to or from an object copies. So only a member the tree runs can change it.
+        // conversion to or from an object copies. So only a member the tree runs can change it. A nullable is in its value's
+        // box, which ToString, Equals and GetHashCode run on.
         private void EmitCopyHeldValue(Type valueType)
         {
             if (RuntimeMemberExecution.MembersMayChangeStructs())
             {
-                EmitCopyValueType(valueType);
+                EmitCopyValueType(ChangedInPlace(valueType));
             }
         }
 
@@ -302,9 +303,13 @@ namespace System.Linq.Expressions.Interpreter
         private void EmitCopyBoxedValue(Type typeFrom, Type typeTo) =>
             EmitCopyValueType((typeTo.IsValueType ? typeTo : typeFrom).GetNonNullableType());
 
-        // NetWasm: a decimal and a date are known not to change either, and nothing changes a nullable's value in place.
+        // NetWasm: a decimal and a date are known not to change either, and a nullable's own members don't change it.
         private static bool MaybeMutableValueType(Type type) =>
             type.IsValueType && !type.IsNullable && !type.IsEnum && Type.GetTypeCode(type) == TypeCode.Object;
+
+        // NetWasm: the type of what a member may change where a value of the type is held: a nullable's struct.
+        private static Type ChangedInPlace(Type type) =>
+            RuntimeMemberExecution.MembersMayChangeNullables() ? type.GetNonNullableType() : type;
 
         // The object a member is read, assigned or called on. A struct variable's own box stands for its address, so
         // the member changes the variable.
@@ -397,7 +402,7 @@ namespace System.Linq.Expressions.Interpreter
         // the field's object or the array and its indexes, each evaluated once, and the box.
         private StructChange? CompileChangedReceiver(Expression receiver)
         {
-            if (!RuntimeMemberExecution.MembersMayChangeStructs() || !MaybeMutableValueType(receiver.Type))
+            if (!RuntimeMemberExecution.MembersMayChangeStructs() || !MaybeMutableValueType(ChangedInPlace(receiver.Type)))
             {
                 CompileReceiver(receiver);
                 return null;
@@ -424,9 +429,25 @@ namespace System.Linq.Expressions.Interpreter
                 case BinaryExpression { NodeType: ExpressionType.ArrayIndex } element:
                     return CompileChangedElement(element.Left, [element.Right]);
                 default:
+                    if (ArrayGetMethod.IsUsed && receiver is MethodCallExpression { Method: ArrayGetMethod } read)
+                    {
+                        return CompileChangedElement(read.Object!, read.Arguments);
+                    }
                     CompileReceiver(receiver);
                     return null;
             }
+        }
+
+        // What a method or a getter is called on. A nullable's own members change nothing, and an argument may give the field
+        // it is in another value; Object's methods run on the struct in it.
+        private StructChange? CompileCalledReceiver(Expression receiver, MethodInfo method)
+        {
+            if (RuntimeMemberExecution.MembersMayChangeNullables() && receiver.Type.IsNullable && method.DeclaringType != typeof(object))
+            {
+                CompileReceiver(receiver);
+                return null;
+            }
+            return CompileChangedReceiver(receiver);
         }
 
         private StructChange CompileChangedElement(
@@ -494,7 +515,8 @@ namespace System.Linq.Expressions.Interpreter
             _instructions.EmitLoad(expression.Value);
             // NetWasm: code outside the tree may hold the constant's box and change the struct in it. The question comes first: the
             // compiler answers it, and the test of the type goes with it where no such box reaches a constant.
-            if (RuntimeMemberExecution.IsChangeableStruct(expression.Value) && MaybeMutableValueType(expression.Type))
+            if (RuntimeMemberExecution.IsChangeableStruct(expression.Value) &&
+                MaybeMutableValueType(expression.Type.GetNonNullableType()))
             {
                 _instructions.Emit(new ValueTypeCopyInstruction());
             }
@@ -536,11 +558,9 @@ namespace System.Linq.Expressions.Interpreter
                         getter.GetParameters().Length == 0 &&
                         getter.IsExpressionExecutable)
                     {
-                        if (receiver is not null)
-                        {
-                            CompileReceiver(receiver);
-                        }
+                        var change = receiver is null ? null : CompileCalledReceiver(receiver, getter);
                         _instructions.EmitCall(getter, argumentCount: 0);
+                        EmitStoreChange(change);
                         return;
                     }
                     break;
@@ -583,7 +603,7 @@ namespace System.Linq.Expressions.Interpreter
             StructChange? change = null;
             if (expression.Object is not null)
             {
-                change = CompileChangedReceiver(expression.Object);
+                change = CompileCalledReceiver(expression.Object, method);
             }
             foreach (var argument in expression.Arguments)
             {
@@ -593,9 +613,11 @@ namespace System.Linq.Expressions.Interpreter
             {
                 _instructions.Emit(new NullableObjectCallInstruction(
                     method, new CallInstruction(method, parameters.Length, producesValue: true)));
-                return;
             }
-            _instructions.EmitCall(method, parameters.Length, producesValue: !returnsVoid);
+            else
+            {
+                _instructions.EmitCall(method, parameters.Length, producesValue: !returnsVoid);
+            }
             EmitStoreChange(change);
         }
 
@@ -688,12 +710,16 @@ namespace System.Linq.Expressions.Interpreter
 
         private void CompileLogical(BinaryExpression expression)
         {
-            if (expression.Method is not null || !expression.Left.Type.IsBool() ||
-                expression.Left.Type != expression.Right.Type)
+            var isAndAlso = expression.NodeType == ExpressionType.AndAlso;
+            if (expression.Method is { } method)
+            {
+                CompileOperatorLogical(expression, method, isAndAlso);
+                return;
+            }
+            if (!expression.Left.Type.IsBool() || expression.Left.Type != expression.Right.Type)
             {
                 throw Unsupported();
             }
-            var isAndAlso = expression.NodeType == ExpressionType.AndAlso;
             if (expression.Left.Type.IsNullable)
             {
                 CompileLiftedLogical(expression, isAndAlso);
@@ -722,6 +748,55 @@ namespace System.Linq.Expressions.Interpreter
             {
                 _instructions.EmitBranchTrue(label);
             }
+        }
+
+        // && and || of a type with its own true and false operators: the left operand is the result when AndAlso finds it
+        // false or OrElse true, and otherwise the type's & or | of both. Lifted, a null operand is the result.
+        private void CompileOperatorLogical(BinaryExpression expression, MethodInfo method, bool isAndAlso)
+        {
+            var decides = ConditionalLogicOperators.Find(method.DeclaringType!, isTrue: !isAndAlso) ?? throw Unsupported();
+            if (!decides.IsExpressionExecutable || !method.IsExpressionExecutable)
+            {
+                throw Unsupported();
+            }
+            var isLifted = expression.IsLifted;
+            var returnLeft = _instructions.MakeLabel();
+            var returnRight = _instructions.MakeLabel();
+            var end = _instructions.MakeLabel();
+            var left = _locals.Define(Expression.Variable(expression.Left.Type));
+            Compile(expression.Left, asVoid: false);
+            _instructions.EmitStoreLocal(left.Index);
+            if (isLifted)
+            {
+                _instructions.EmitLoadLocal(left.Index);
+                _instructions.EmitBranchNull(returnLeft);
+            }
+            _instructions.EmitLoadLocal(left.Index);
+            _instructions.EmitCall(decides, argumentCount: 1);
+            _instructions.EmitBranchTrue(returnLeft);
+
+            var right = _locals.Define(Expression.Variable(expression.Right.Type));
+            Compile(expression.Right, asVoid: false);
+            _instructions.EmitStoreLocal(right.Index);
+            if (isLifted)
+            {
+                _instructions.EmitLoadLocal(right.Index);
+                _instructions.EmitBranchNull(returnRight);
+            }
+            _instructions.EmitLoadLocal(left.Index);
+            _instructions.EmitLoadLocal(right.Index);
+            _instructions.EmitCall(method, argumentCount: 2);
+            _instructions.EmitBranch(end, preservesValue: true);
+
+            _instructions.MarkLabel(returnRight);
+            _instructions.EmitLoadLocal(right.Index);
+            _instructions.EmitBranch(end, preservesValue: true);
+
+            _instructions.MarkLabel(returnLeft);
+            _instructions.EmitLoadLocal(left.Index);
+            _instructions.MarkLabel(end);
+            _locals.Undefine(right);
+            _locals.Undefine(left);
         }
 
         // The three-valued logic of bool?: an operand that decides the result alone (false for AndAlso, true for OrElse)
@@ -1413,21 +1488,22 @@ namespace System.Linq.Expressions.Interpreter
             _instructions.Emit(new ArrayGetInstruction(expression.Arguments.Count));
         }
 
-        // NewArrayBounds creates one-dimensional arrays only (see ArrayInstructions).
+        // An array of several dimensions is created by its node, which knows the type when the compiler does.
         private void CompileNewArray(NewArrayExpression expression)
         {
+            Instruction? rectangular = null;
             if (expression.NodeType == ExpressionType.NewArrayBounds && expression.Expressions.Count != 1)
             {
-                throw Unsupported();
+                rectangular = expression.CreateInstruction() ?? throw Unsupported();
             }
             var elementType = expression.Type.GetElementType()!;
             foreach (var item in expression.Expressions)
             {
                 Compile(item, asVoid: false);
             }
-            _instructions.Emit(expression.NodeType == ExpressionType.NewArrayInit
+            _instructions.Emit(rectangular ?? (expression.NodeType == ExpressionType.NewArrayInit
                 ? new NewArrayInitInstruction(elementType, expression.Expressions.Count)
-                : new NewArrayBoundsInstruction(elementType));
+                : new NewArrayBoundsInstruction(elementType)));
         }
 
         // A decimal operator the factories describe, which the interpreter runs itself, lifted as the node is.
@@ -1824,12 +1900,31 @@ namespace System.Linq.Expressions.Interpreter
         // outside the lambda is out of reach, as it is from a lambda compiled on its own.
         private void CompileInvoke(InvocationExpression invocation, bool asVoid)
         {
-            var lambda = ClosureVariableFinder.InlinedLambda(invocation) ?? throw Unsupported();
+            var lambda = ClosureVariableFinder.InlinedLambda(invocation);
+            if (lambda is null)
+            {
+                CompileDelegateInvoke(invocation, asVoid);
+                return;
+            }
             foreach (var argument in invocation.Arguments)
             {
                 Compile(argument, asVoid: false);
             }
             CompileInlinedLambda(lambda, asVoid);
+        }
+
+        // Invokes the delegate a node gives, by its type's Invoke.
+        private void CompileDelegateInvoke(InvocationExpression invocation, bool asVoid)
+        {
+            if (InvokedDelegates.Find(invocation.Expression.Type) is not { } invoke)
+            {
+                throw Unsupported();
+            }
+            CompileMethodCall(Expression.Call(invocation.Expression, invoke, invocation.Arguments));
+            if (asVoid && invocation.Type != typeof(void))
+            {
+                _instructions.EmitPop();
+            }
         }
 
         // Runs a lambda's body in place, its arguments being on the stack.

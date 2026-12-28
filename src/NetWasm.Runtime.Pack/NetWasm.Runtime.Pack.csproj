@@ -22,6 +22,10 @@
                       ExcludeAssets="runtime" />
   </ItemGroup>
 
+  <ItemGroup>
+    <Compile Include="../NetWasm.Hosting.Build/MsBuild/Literal*.cs" Link="Shared/%(Filename)%(Extension)" />
+  </ItemGroup>
+
   <!-- The compiler's reader of module instructions, for the calls this task redirects after the native link. -->
   <ItemGroup>
     <Compile Include="../NetWasm.Compiler.ComponentModel/Merging/WasmExpressionRemapper.cs" Link="Materialization/Shared/WasmExpressionRemapper.cs" />

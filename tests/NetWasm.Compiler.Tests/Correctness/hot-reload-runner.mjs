@@ -17,15 +17,25 @@ const [target, modulePath, manifestPath, symbolsPath, namesPath, loadPatchPath, 
 const names = namesPath === "" ? null : { fileName: basename(namesPath), bytes: await host.readBinary(namesPath) };
 const module = await host.compileModule(await host.readBinary(modulePath));
 let program;
+// The runtime reads the environment each time it is readied. That happens once in a program, whichever patches it takes.
+let starts = 0;
+const counted = imports => {
+  const environment = Object.keys(imports).find(name => name.includes("wasi:cli/environment@"));
+  const read = imports[environment]["get-environment"];
+  return { ...imports, [environment]: { ...imports[environment], "get-environment": (...values) => { starts++; return read(...values); } } };
+};
+// A host learns of the program's memory once the program and its load patch are in place: neither may run anything that calls it.
+let memory = () => { throw new Error("the program's code ran before its host had the memory"); };
 program = await host.instantiate({
   module,
   manifest: JSON.parse(await host.readText(manifestPath)),
-  runtimeModules: addUnprovidedWasiImports(host.listImports(module), host.createRuntimeImports(
-    target, () => program.instance.exports.memory, () => program.instance.exports, names), "the hot reload host"),
+  runtimeModules: counted(addUnprovidedWasiImports(host.listImports(module), host.createRuntimeImports(
+    target, () => memory(), () => program.instance.exports, names), "the hot reload host")),
   reportImmediate: event => { throw new Error(`the program failed: ${JSON.stringify(event)}`); },
 });
 const apply = async path => WebAssembly.instantiate(await host.readBinary(path), { "netwasm.hotreload": program.instance.exports });
 if (loadPatchPath !== "") await apply(loadPatchPath);
+memory = () => program.instance.exports.memory;
 // The program has no event loop to read its symbols by itself.
 if (symbolsPath !== "")
   registerStackTraceSymbols(program.instance.exports, program.instance.exports.memory, parseStackTraceSymbols(await host.readBinary(symbolsPath)), { target });
@@ -35,4 +45,5 @@ for (const patch of patches) {
   program.instance.exports["netwasm.hotreload.updated"]?.();
   values.push(program.instance.exports.run(Number(input)));
 }
+if (starts !== 1) throw new Error(`the program readied its runtime ${starts} times`);
 process.stdout.write(values.join(","));

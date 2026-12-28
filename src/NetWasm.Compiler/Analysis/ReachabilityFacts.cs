@@ -73,6 +73,12 @@ internal sealed record ReachabilityInstructionAnalysis(
     public bool RequiresAssemblyNames { get; init; }
     public bool RequiresAssemblyEnumeration { get; init; }
 
+    // The generic definitions the instructions look an instantiation of up (Type.FindConstructedType), and whether they look
+    // one up whose definition they do not name.
+    public ImmutableArray<CliTypeIdentity> LookedUpDefinitions { get; init; } = [];
+
+    public bool LooksUpUnknownDefinition { get; init; }
+
     // The facts of each group a partitioned request named, in group order (ReachabilityInstructionRequest.Groups); these
     // facts are the part outside every group.
     public ImmutableArray<ReachabilityInstructionAnalysis> Guarded { get; init; } = [];

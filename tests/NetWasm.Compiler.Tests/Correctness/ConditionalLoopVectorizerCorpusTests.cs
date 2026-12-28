@@ -84,6 +84,8 @@ public sealed class ConditionalLoopVectorizerCorpusTests(CorrectnessTestRunner r
                             33 => StepsFirstPastTheEnd(Mixed(size, at)),
                             34 => ListQueries(size, at),
                             35 => ListQueriesThatThrow(size, at),
+                            36 => StepsOnAMatch(Matches(size, at)),
+                            37 => size == Longest && at < 1 ? PastWhatThereIs(Matches(size, at)) : 0,
                             _ => 0,
                         });
                     }
@@ -857,6 +859,207 @@ public sealed class ConditionalLoopVectorizerCorpusTests(CorrectnessTestRunner r
                 return sum;
             }
 
+            // The counter would go far past the elements, and past the memory: only a condition, or leaving early, keeps the loops from
+            // reading there.
+            private static int PastWhatThereIs(int[] values)
+            {
+                const int Far = 40_000_000;
+                ref var first = ref MemoryMarshal.GetArrayDataReference(values);
+                var hash = Mix(SumBehind(ref first, values.Length, Far), SumWithinSpan(values, Far));
+                int[] few = [int.MaxValue - 3, 1, 2, 5, 0, 7, 7, 7];
+                ref var start = ref MemoryMarshal.GetArrayDataReference(few);
+                try { hash = Mix(hash, CheckedBehind(ref start, Far)); }
+                catch (OverflowException) { hash = Mix(hash, 101); }
+                try { hash = Mix(hash, CheckedMatchesBehind(ref start, 0, Far)); }
+                catch (OverflowException) { hash = Mix(hash, 107); }
+                try { hash = Mix(hash, QuotientsBehind(ref start, Far)); }
+                catch (DivideByZeroException) { hash = Mix(hash, 102); }
+                try { hash = Mix(hash, RemaindersBehind(ref start, Far)); }
+                catch (DivideByZeroException) { hash = Mix(hash, 103); }
+                try { ThrowAt(ref start, Far, 5); }
+                catch (InvalidOperationException) { hash = Mix(hash, 104); }
+                hash = Mix(hash, Mix(FindInt(ref start, Far, 7), FindInt(ref start, few.Length, 8)));
+                long[] longs = [1L << 40, 2, 3, 4, 5];
+                double[] doubles = [0.5, double.NaN, 2.5, 4.5, 5.5];
+                hash = Mix(hash, Mix(FindLong(ref longs[0], Far, 5), FindDouble(ref doubles[0], Far, 5.5)));
+                hash = Mix(hash, Mix(SumFlagged(few, values), CheckedInSpan(values.AsSpan(1))));
+                try { hash = Mix(hash, SumFlagged(values, few.AsSpan(0, 3))); }
+                catch (IndexOutOfRangeException) { hash = Mix(hash, 105); }
+                try { hash = Mix(hash, CheckedInSpan(few)); }
+                catch (OverflowException) { hash = Mix(hash, 106); }
+                return hash;
+            }
+
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            private static int CheckedBehind(ref int first, int end)
+            {
+                var sum = 0;
+                for (var i = 0; i < end; i++) sum = checked(sum + Unsafe.Add(ref first, i));
+                return sum;
+            }
+
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            private static int CheckedMatchesBehind(ref int first, int limit, int end)
+            {
+                var sum = 0;
+                for (var i = 0; i < end; i++) if (Unsafe.Add(ref first, i) > limit) sum = checked(sum + Unsafe.Add(ref first, i));
+                return sum;
+            }
+
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            private static int QuotientsBehind(ref int first, int end)
+            {
+                var sum = 0;
+                for (var i = 0; i < end; i++) sum += 1000 / Unsafe.Add(ref first, i);
+                return sum;
+            }
+
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            private static int RemaindersBehind(ref int first, int end)
+            {
+                var sum = 0;
+                for (var i = 0; i < end; i++) sum += 1000 % Unsafe.Add(ref first, i);
+                return sum;
+            }
+
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            private static void ThrowAt(ref int first, int end, int value)
+            {
+                for (var i = 0; i < end; i++) if (Unsafe.Add(ref first, i) == value) throw new InvalidOperationException();
+            }
+
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            private static int FindInt(ref int first, int end, int value)
+            {
+                for (var i = 0; i < end; i++) if (Unsafe.Add(ref first, i) == value) return i;
+                return -1;
+            }
+
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            private static int FindLong(ref long first, int end, long value)
+            {
+                for (var i = 0; i < end; i++) if (Unsafe.Add(ref first, i) == value) return i;
+                return -1;
+            }
+
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            private static int FindDouble(ref double first, int end, double value)
+            {
+                for (var i = 0; i < end; i++) if (Unsafe.Add(ref first, i) == value) return i;
+                return -1;
+            }
+
+            // The lengths of these spans are known, so both may run in vectors: the first where the flags are at least as many.
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            private static int SumFlagged(ReadOnlySpan<int> flags, ReadOnlySpan<int> values)
+            {
+                var sum = 0;
+                for (var i = 0; i < flags.Length; i++) if (flags[i] > 1) sum += values[i];
+                return sum;
+            }
+
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            private static int CheckedInSpan(ReadOnlySpan<int> values)
+            {
+                var sum = 0;
+                for (var i = 0; i < values.Length; i++) sum = checked(sum + values[i]);
+                return sum;
+            }
+
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            private static int SumBehind(ref int first, int length, int end)
+            {
+                var sum = 0;
+                for (var i = 0; i < end; i++) if (i < length) sum += Unsafe.Add(ref first, i);
+                return sum;
+            }
+
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            private static int SumWithinSpan(ReadOnlySpan<int> values, int end)
+            {
+                var sum = 0;
+                for (var i = 0; i < end; i++) if ((uint)i < (uint)values.Length) sum += values[i];
+                return sum;
+            }
+
+            // An element that does not match is read again for good, so a vector loop, which ends, is none of these. Here all match.
+            private static int StepsOnAMatch(int[] values) => Mix(Mix(SumPastSkippedStepsToItsLength(values, int.MinValue), Mix(Mix(
+                SumPastSkippedSteps(values, int.MinValue, values.Length), SumWithStepsOnOneSide(values, int.MinValue, values.Length)),
+                CountPastSkippedSteps(values, int.MinValue, values.Length))),
+                SumPastSkippedStepsByReference(ref MemoryMarshal.GetArrayDataReference(values), int.MinValue, values.Length));
+
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            private static int SumPastSkippedSteps(int[] values, int limit, int end)
+            {
+                int i = 0, sum = 0;
+                while (i < end)
+                {
+                    var value = values[i];
+                    if (value <= limit) continue;
+                    i++;
+                    sum = unchecked(sum + value);
+                }
+                return sum;
+            }
+
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            private static int SumPastSkippedStepsToItsLength(int[] values, int limit)
+            {
+                int i = 0, sum = 0;
+                while (i < values.Length)
+                {
+                    var value = values[i];
+                    if (value <= limit) continue;
+                    i++;
+                    sum = unchecked(sum + value);
+                }
+                return sum;
+            }
+
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            private static int SumWithStepsOnOneSide(int[] values, int limit, int end)
+            {
+                int i = 0, sum = 0;
+                while (i < end)
+                {
+                    var value = values[i];
+                    if (value > limit)
+                    {
+                        sum = unchecked(sum + value);
+                        i++;
+                    }
+                }
+                return sum;
+            }
+
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            private static int CountPastSkippedSteps(int[] values, int limit, int end)
+            {
+                var count = 0;
+                for (var i = 0; i < end;)
+                {
+                    if (values[i] <= limit) continue;
+                    i++;
+                    count++;
+                }
+                return count;
+            }
+
+            // Nothing checks this one's index: a vector loop would read what lies behind an element the loop never gets past.
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            private static int SumPastSkippedStepsByReference(ref int values, int limit, int end)
+            {
+                int i = 0, sum = 0;
+                while (i < end)
+                {
+                    var value = Unsafe.Add(ref values, i);
+                    if (value <= limit) continue;
+                    i++;
+                    sum = unchecked(sum + value);
+                }
+                return sum;
+            }
+
             // Ends past the array's, and an index before its first: what ran until then stays.
             private static int StepsFirstPastTheEnd(int[] values)
             {
@@ -954,7 +1157,7 @@ public sealed class ConditionalLoopVectorizerCorpusTests(CorrectnessTestRunner r
             "ConditionalLoopVectorizerCorpus" + optimization,
             "NetWasm.Correctness.ConditionalLoops",
             Source,
-            [.. Enumerable.Range(0, 36)])
+            [.. Enumerable.Range(0, 38)])
         {
             Optimization = optimization,
             ExecuteWasm64 = true,
@@ -975,22 +1178,33 @@ public sealed class ConditionalLoopVectorizerCorpusTests(CorrectnessTestRunner r
         // Not the four Wrapped loops, whose offsets are past the ones a vector loop takes, nor IndexWithin, which only reads null,
         // nor SumPastSpan, whose index check only a match makes, nor Cleared, which stores,
         // nor OverSum, SumOfSums and CheckedOverSum, which read a sum they make, nor FirstThree and FirstEight, whose few
-        // iterations run without a loop, nor SumSteppingFirst, SumSteppingInTheIndex and CountSteppingFirst, which step before the
-        // condition and end at an array's or a span's own length, nor CountOfMatches, whose loop is LINQ's own over the list's span.
+        // iterations run without a loop, nor SumSteppingInTheIndex, which steps between reading the index and the element, nor
+        // CountSteppingFirst, which steps before the condition and ends at a span's own length, nor CountOfMatches, whose loop is
+        // LINQ's own over the list's span, nor the five that step only on a match and so may never end, nor those that read through
+        // a reference of unknown length behind a condition or in a loop that may end early: NestedIndex, SumBehind,
+        // CheckedMatchesBehind, ThrowAt and the three Finds. SumWithinSpan is one: its span's length is known, so the entry leaves
+        // an end past it to the loop as it was.
         string[] loops =
         [
             "AmountOver", "AnyInList", "AnyInSpan", "AnyOver", "AssignedInCondition", "AtLeast", "BeforeTheStart", "CheckedSum", "Comparisons", "CountBetween",
             "CountFrom", "CountOverUnsigned", "Counters", "Counts", "Different", "FirstInList", "FirstNine", "FromTwoToTen", "IndexInSpan", "IndexOver",
-            "IndexOverDouble", "IndexOverFloat", "IndexOverLong", "IndexOverULong", "IndexOverUnsigned", "IndexSteppingFirst", "LabelInSpan", "LabelOver", "Less", "NestedIndex", "NotAtLeast", "NotLess",
-            "PastTheEnd", "Same", "SumBehindInSpan", "SumInSpan", "SumOfMatches", "SumOverSpan", "SumToSteppingFirst", "Sums", "TripledFrom", "ValueOver",
+            "IndexOverDouble", "IndexOverFloat", "IndexOverLong", "IndexOverULong", "IndexOverUnsigned", "IndexSteppingFirst", "LabelInSpan", "LabelOver", "Less", "NotAtLeast", "NotLess",
+            "PastTheEnd", "Same", "SumBehindInSpan", "SumFlagged", "SumInSpan", "SumOfMatches", "SumOverSpan", "SumSteppingFirst", "SumToSteppingFirst", "SumWithinSpan", "Sums", "TripledFrom", "ValueOver",
         ];
         var compiled = Compile(assets, assembly, target, optimization, null);
-        var missing = loops.Append("SumOfSelected").Except(Bodies(compiled).Select(static body => body.Method.Definition.Name));
+        var missing = loops.Concat(["SumOfSelected", "SumPastSkippedSteps", "SumPastSkippedStepsToItsLength", "SumWithStepsOnOneSide", "CountPastSkippedSteps", "SumPastSkippedStepsByReference",
+            "NestedIndex", "SumBehind", "CheckedBehind", "CheckedMatchesBehind", "QuotientsBehind", "RemaindersBehind", "CheckedInSpan", "ThrowAt", "FindInt", "FindLong", "FindDouble"]).Except(Bodies(compiled).Select(static body => body.Method.Definition.Name));
         Assert.True(!missing.Any(), "not in the program: " + string.Join(", ", missing));
         var actual = string.Join(", ", Vectorized(compiled));
         Assert.True(string.Join(", ", loops) == actual, "vectorized: " + actual);
         // The list's own loop compares its version once, and the sum has no condition.
-        Assert.Contains("SumOfSelected", Computing(compiled));
+        var computing = Computing(compiled);
+        Assert.Contains("SumOfSelected", computing);
+        // A checked sum without a condition compares nothing, so the list above has neither the one whose span's length is known
+        // nor those that must not be vector loops.
+        Assert.Contains("CheckedInSpan", computing);
+        string[] scalar = ["CheckedBehind", "QuotientsBehind", "RemaindersBehind"];
+        Assert.Empty(scalar.Intersect(computing));
         // The vectors hold numbers, so the program needs no exception for other element types.
         Assert.DoesNotContain(ManagedExceptionKind.NotSupported, compiled.Program.ImplicitExceptions);
         Assert.Empty(Vectorized(Compile(assets, assembly, target, optimization,

@@ -24,11 +24,11 @@ internal sealed class DecliningEarlyCutoffEmitter(IEarlyCutoffEmitter inner) : I
         }
         catch (UnitReplayMissException miss)
         {
-            return EarlyCutoffEmission.Declined($"the last compile does not answer: {miss.Message}");
+            return EarlyCutoffEmission.Declined($"the last compile does not answer: {miss.Message}", "it needs something that the last build did not keep");
         }
         catch (InvalidDataException damaged)
         {
-            return EarlyCutoffEmission.Declined($"the kept compile is damaged: {damaged}");
+            return EarlyCutoffEmission.Declined($"the kept compile is damaged: {damaged}", "the files of the last build are damaged");
         }
     }
 }

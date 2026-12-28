@@ -29,6 +29,10 @@ namespace System.Runtime.CompilerServices
         [MethodImpl(MethodImplOptions.NoInlining)]
         internal static bool MembersMayChangeStructs() => true;
 
+        // Whether such a member may change the struct in a nullable, as Object's methods may: answered the same way.
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        internal static bool MembersMayChangeNullables() => true;
+
         // Whether the object may be a box of a struct that may change: not a number, an enum, a decimal or a date
         // (ChangeableStructClassifier). True as written, so the caller tests the type as well; the compiler folds it to
         // false where none of the objects the program asks about is such a box (StructBoxQueryReducer). A call for the

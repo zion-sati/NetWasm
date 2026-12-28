@@ -33,7 +33,7 @@ public sealed class CallArgumentNonNullFlowTests
         var nonNull = new NonNullCalls(factoryReturnsNoNull ? ImmutableHashSet.Create(factory.CanonicalName) : ImmutableHashSet<string>.Empty,
             ImmutableDictionary<string, DispatchCallSiteModel>.Empty);
 
-        var call = Assert.Single(new CallArgumentConstantCollector(new Calls(), flow, new ConstantValueFlow(new StackEffectResolver(new Calls())), new StackEffectResolver(new Calls()), new SpanAddressReadDecider(new SpanPropertyReadReader(new Calls()), new SpanFieldReadReader()), new DefaultSpanReader(), new NewObjectTypes()).Collect(body, nonNull),
+        var call = Assert.Single(new CallArgumentConstantCollector(new Calls(), flow, new ConstantValueFlow(new StackEffectResolver(new Calls()), UnreadStaticArrayLengths.Instance), new StackEffectResolver(new Calls()), new SpanAddressReadDecider(new SpanPropertyReadReader(new Calls()), new SpanFieldReadReader()), new DefaultSpanReader(), new NewObjectTypes()).Collect(body, nonNull),
             call => call.Method == consume);
 
         Assert.Equal([factoryReturnsNoNull ? new ScalarConstant.NonNull() : null, new ScalarConstant.NonNull()], call.Arguments);
@@ -52,7 +52,7 @@ public sealed class CallArgumentNonNullFlowTests
             locals: [Object]);
         var calls = new Calls();
         var effects = new StackEffectResolver(calls);
-        var collector = new CallArgumentConstantCollector(calls, new CountingFlow(), new ConstantValueFlow(effects), effects,
+        var collector = new CallArgumentConstantCollector(calls, new CountingFlow(), new ConstantValueFlow(effects, UnreadStaticArrayLengths.Instance), effects,
             new SpanAddressReadDecider(new SpanPropertyReadReader(calls), new SpanFieldReadReader()), new DefaultSpanReader(), new NewObjectTypes());
 
         var call = Assert.Single(collector.Collect(body, new(ImmutableHashSet.Create(factory.CanonicalName),
@@ -69,7 +69,7 @@ public sealed class CallArgumentNonNullFlowTests
         var body = Body(caller, [New(Owner), Call(consume), Ret()]);
         var flow = new CountingFlow();
 
-        var call = Assert.Single(new CallArgumentConstantCollector(new Calls(), flow, new ConstantValueFlow(new StackEffectResolver(new Calls())), new StackEffectResolver(new Calls()), new SpanAddressReadDecider(new SpanPropertyReadReader(new Calls()), new SpanFieldReadReader()), new DefaultSpanReader(), new NewObjectTypes()).Collect(body, NonNullCalls.None),
+        var call = Assert.Single(new CallArgumentConstantCollector(new Calls(), flow, new ConstantValueFlow(new StackEffectResolver(new Calls()), UnreadStaticArrayLengths.Instance), new StackEffectResolver(new Calls()), new SpanAddressReadDecider(new SpanPropertyReadReader(new Calls()), new SpanFieldReadReader()), new DefaultSpanReader(), new NewObjectTypes()).Collect(body, NonNullCalls.None),
             call => call.Method == consume);
 
         Assert.IsType<ScalarConstant.NonNull>(Assert.Single(call.Arguments));
@@ -89,7 +89,7 @@ public sealed class CallArgumentNonNullFlowTests
             locals: [Object, Object]);
         var flow = new CountingFlow();
 
-        var call = Assert.Single(new CallArgumentConstantCollector(new Calls(), flow, new ConstantValueFlow(new StackEffectResolver(new Calls())), new StackEffectResolver(new Calls()), new SpanAddressReadDecider(new SpanPropertyReadReader(new Calls()), new SpanFieldReadReader()), new DefaultSpanReader(), new NewObjectTypes()).Collect(body, NonNullCalls.None),
+        var call = Assert.Single(new CallArgumentConstantCollector(new Calls(), flow, new ConstantValueFlow(new StackEffectResolver(new Calls()), UnreadStaticArrayLengths.Instance), new StackEffectResolver(new Calls()), new SpanAddressReadDecider(new SpanPropertyReadReader(new Calls()), new SpanFieldReadReader()), new DefaultSpanReader(), new NewObjectTypes()).Collect(body, NonNullCalls.None),
             call => call.Method == consume);
 
         Assert.Equal([new ScalarConstant.NonNull(), new ScalarConstant.NonNull()], call.Arguments);
@@ -110,7 +110,7 @@ public sealed class CallArgumentNonNullFlowTests
                 Arg(0), Branch(CilOperation.BranchIfTrue, 11), LoadLocal(0), LoadLocal(1), LoadLocal(2), LoadLocal(3), Call(consume), Ret()],
             locals: [Object, Int32, Object, Object]);
 
-        var call = Assert.Single(new CallArgumentConstantCollector(new Calls(), Flow(), new ConstantValueFlow(new StackEffectResolver(new Calls())), new StackEffectResolver(new Calls()), new SpanAddressReadDecider(new SpanPropertyReadReader(new Calls()), new SpanFieldReadReader()), new DefaultSpanReader(), new NewObjectTypes())
+        var call = Assert.Single(new CallArgumentConstantCollector(new Calls(), Flow(), new ConstantValueFlow(new StackEffectResolver(new Calls()), UnreadStaticArrayLengths.Instance), new StackEffectResolver(new Calls()), new SpanAddressReadDecider(new SpanPropertyReadReader(new Calls()), new SpanFieldReadReader()), new DefaultSpanReader(), new NewObjectTypes())
             .Collect(body, NonNullCalls.None), call => call.Method == consume);
 
         Assert.Equal([new ScalarConstant.Null(), new ScalarConstant.Int32(7), new ScalarConstant.NonNull(), new ScalarConstant.NonNull()],
@@ -129,7 +129,7 @@ public sealed class CallArgumentNonNullFlowTests
             locals: [Int32]);
         var flow = new CountingFlow();
 
-        var call = Assert.Single(new CallArgumentConstantCollector(new Calls(), flow, new ConstantValueFlow(new StackEffectResolver(new Calls())), new StackEffectResolver(new Calls()), new SpanAddressReadDecider(new SpanPropertyReadReader(new Calls()), new SpanFieldReadReader()), new DefaultSpanReader(), new NewObjectTypes()).Collect(body, NonNullCalls.None),
+        var call = Assert.Single(new CallArgumentConstantCollector(new Calls(), flow, new ConstantValueFlow(new StackEffectResolver(new Calls()), UnreadStaticArrayLengths.Instance), new StackEffectResolver(new Calls()), new SpanAddressReadDecider(new SpanPropertyReadReader(new Calls()), new SpanFieldReadReader()), new DefaultSpanReader(), new NewObjectTypes()).Collect(body, NonNullCalls.None),
             call => call.Method == consume);
 
         Assert.Equal([null, null, new ScalarConstant.NonNull()], call.Arguments);
@@ -140,9 +140,9 @@ public sealed class CallArgumentNonNullFlowTests
     [Fact]
     public void RejectsAMissingFlow()
     {
-        Assert.Throws<ArgumentNullException>(() => new CallArgumentConstantCollector(new Calls(), null!, new ConstantValueFlow(new StackEffectResolver(new Calls())), new StackEffectResolver(new Calls()), new SpanAddressReadDecider(new SpanPropertyReadReader(new Calls()), new SpanFieldReadReader()), new DefaultSpanReader(), new NewObjectTypes()));
+        Assert.Throws<ArgumentNullException>(() => new CallArgumentConstantCollector(new Calls(), null!, new ConstantValueFlow(new StackEffectResolver(new Calls()), UnreadStaticArrayLengths.Instance), new StackEffectResolver(new Calls()), new SpanAddressReadDecider(new SpanPropertyReadReader(new Calls()), new SpanFieldReadReader()), new DefaultSpanReader(), new NewObjectTypes()));
         Assert.Throws<ArgumentNullException>(() => new CallArgumentConstantCollector(new Calls(), NonNullValueFlowFactory.Create(new Calls(), new StackEffectResolver(new Calls())), null!, new StackEffectResolver(new Calls()), new SpanAddressReadDecider(new SpanPropertyReadReader(new Calls()), new SpanFieldReadReader()), new DefaultSpanReader(), new NewObjectTypes()));
-        Assert.Throws<ArgumentNullException>(() => new CallArgumentConstantCollector(new Calls(), NonNullValueFlowFactory.Create(new Calls(), new StackEffectResolver(new Calls())), new ConstantValueFlow(new StackEffectResolver(new Calls())), new StackEffectResolver(new Calls()), null!, new DefaultSpanReader(), new NewObjectTypes()));
+        Assert.Throws<ArgumentNullException>(() => new CallArgumentConstantCollector(new Calls(), NonNullValueFlowFactory.Create(new Calls(), new StackEffectResolver(new Calls())), new ConstantValueFlow(new StackEffectResolver(new Calls()), UnreadStaticArrayLengths.Instance), new StackEffectResolver(new Calls()), null!, new DefaultSpanReader(), new NewObjectTypes()));
     }
 
     private sealed class CountingFlow : INonNullValueFlow

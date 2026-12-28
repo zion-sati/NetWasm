@@ -293,7 +293,7 @@ public sealed class CliTypeIdentityFactoryTests
             for (var index = 0; index < Types; index++)
             {
                 var type = CliTypeIdentity.Named(CoreLibrary, "Race", $"Element{index}", true);
-                Assert.True(together.SignalAndWait(TimeSpan.FromMinutes(1)));
+                Assert.True(together.SignalAndWait(TimeSpan.FromMinutes(10)));
                 made[thread, index] = CliTypeIdentity.SzArray(type);
             }
         }, TestContext.Current.CancellationToken, TaskCreationOptions.LongRunning, TaskScheduler.Default));

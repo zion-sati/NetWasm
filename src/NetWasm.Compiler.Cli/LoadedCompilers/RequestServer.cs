@@ -9,7 +9,8 @@ using NetWasm.Compiler.LoadedCompilers;
 
 namespace NetWasm.Compiler.Cli.LoadedCompilers;
 
-internal sealed class RequestServer(IRequestReader requests, IMessageWriter writer, IServedCompileRunner compiles, IProjectFilesGuardFactory guards, IEditDropper edits) : IRequestServer
+internal sealed class RequestServer(IRequestReader requests, IMessageWriter writer, IClientRightsChecker rights, IServedCompileRunner compiles,
+    IProjectFilesGuardFactory guards, IEditDropper edits) : IRequestServer
 {
     // A client says what it wants at once, and takes the answer as it comes.
     private static readonly TimeSpan Silence = TimeSpan.FromSeconds(5);
@@ -18,6 +19,7 @@ internal sealed class RequestServer(IRequestReader requests, IMessageWriter writ
 
     private readonly IRequestReader _requests = requests ?? throw new ArgumentNullException(nameof(requests));
     private readonly IMessageWriter _writer = writer ?? throw new ArgumentNullException(nameof(writer));
+    private readonly IClientRightsChecker _rights = rights ?? throw new ArgumentNullException(nameof(rights));
     private readonly IServedCompileRunner _compiles = compiles ?? throw new ArgumentNullException(nameof(compiles));
     private readonly IProjectFilesGuardFactory _guards = guards ?? throw new ArgumentNullException(nameof(guards));
     private readonly IEditDropper _edits = edits ?? throw new ArgumentNullException(nameof(edits));
@@ -30,7 +32,7 @@ internal sealed class RequestServer(IRequestReader requests, IMessageWriter writ
         if (_requests.Read(client, Silence) is not { } request) return true;
         // A client that is gone has nothing compiled for it.
         if (!Answer(client, new(LoadedCompilerAnswerKind.Accepted))) return true;
-        if (WhyItEnds(request, versions) is { IsEmpty: false } reasons)
+        if (WhyItEnds(client, request, versions) is { IsEmpty: false } reasons)
         {
             Answer(client, new(LoadedCompilerAnswerKind.Ending) { Lines = reasons });
             return false;
@@ -47,12 +49,13 @@ internal sealed class RequestServer(IRequestReader requests, IMessageWriter writ
     }
 
     // Empty for a request that it may serve.
-    private static ImmutableArray<string> WhyItEnds(LoadedCompilerRequest request, LoadedCompilerVersions versions)
+    private ImmutableArray<string> WhyItEnds(Stream client, LoadedCompilerRequest request, LoadedCompilerVersions versions)
     {
         if (request.Protocol != LoadedCompilerRequest.CurrentProtocol) return ["another protocol"];
         if (request.Kind != LoadedCompilerRequestKind.Compile) return ["asked to"];
         return
         [
+            .. _rights.Check(client) ? [] : new[] { "other rights" },
             .. request.Versions?.Compiler == versions.Compiler ? [] : new[] { "another compiler or project folder" },
             .. request.Versions?.CommandLine == versions.CommandLine ? [] : new[] { "another command line" },
             .. request.Versions?.Environment == versions.Environment ? [] : new[] { "another environment" },

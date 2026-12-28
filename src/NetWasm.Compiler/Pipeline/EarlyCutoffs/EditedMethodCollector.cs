@@ -16,14 +16,16 @@ internal sealed class EditedMethodCollector(
     IRunningTypeReader types,
     IEditedMethodAnalyzerFactory analyzers,
     IMissingMethodFinder missing,
-    IAddedMethodObstacleFinder added,
+    IEnumerable<IAddedDefinitionObstacleFinder> added,
+    IStaticConstructorObstacleFinder staticConstructors,
     IWrittenDispatchPlanner dispatches) : IEditedMethodCollector
 {
     private readonly IRunningMethodFinder _running = running ?? throw new ArgumentNullException(nameof(running));
     private readonly IRunningTypeReader _types = types ?? throw new ArgumentNullException(nameof(types));
     private readonly IEditedMethodAnalyzerFactory _analyzers = analyzers ?? throw new ArgumentNullException(nameof(analyzers));
     private readonly IMissingMethodFinder _missing = missing ?? throw new ArgumentNullException(nameof(missing));
-    private readonly IAddedMethodObstacleFinder _added = added ?? throw new ArgumentNullException(nameof(added));
+    private readonly IAddedDefinitionObstacleFinder[] _added = [.. added ?? throw new ArgumentNullException(nameof(added))];
+    private readonly IStaticConstructorObstacleFinder _staticConstructors = staticConstructors ?? throw new ArgumentNullException(nameof(staticConstructors));
     private readonly IWrittenDispatchPlanner _dispatches = dispatches ?? throw new ArgumentNullException(nameof(dispatches));
 
     public CutoffFinding<WrittenMethods> Collect(EarlyCutoffRequest request, KeptCompilation kept, IReadOnlyCollection<EntityKey> edited,
@@ -33,7 +35,8 @@ internal sealed class EditedMethodCollector(
         ArgumentNullException.ThrowIfNull(kept);
         ArgumentNullException.ThrowIfNull(edited);
         ArgumentNullException.ThrowIfNull(metadata);
-        if (_added.Find(request, metadata) is { } obstacle) return CutoffFinding<WrittenMethods>.Blocked(obstacle);
+        if ((_added.Select(finder => finder.Find(request, metadata)).FirstOrDefault(static found => found is not null) ??
+            _staticConstructors.Find(request, kept.Facts.PatchLedger?.StaticConstructors ?? [], metadata)) is { } obstacle) return CutoffFinding<WrittenMethods>.Blocked(obstacle);
         var program = kept.Plans.Program;
         var previous = request.Inputs.Previous;
         if (!_running.Find(edited, kept, previous, metadata).Holds(out var running, out var absent)) return CutoffFinding<WrittenMethods>.Blocked(absent);

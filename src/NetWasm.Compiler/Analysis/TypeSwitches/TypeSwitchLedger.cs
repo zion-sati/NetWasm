@@ -59,8 +59,26 @@ internal sealed class TypeSwitchLedger
         foreach (var type in Waiting.Keys.OrderBy(type => type.CanonicalName, StringComparer.Ordinal)) Opening.Enqueue(type);
     }
 
-    // Whether a group can open, or a seed waits to be planned for a group that waits.
-    internal bool HasWork(RuntimeTypeFactReads reads) => Opening.Count != 0 || Waiting.Count != 0 && _made.HasUnplanned(reads);
+    // Whether the program looks up an instantiation of a definition its bodies name.
+    internal bool LooksUp => _made.LooksUp;
+
+    // The program looks up an instantiation of the generic definition in the type table.
+    internal void LookUp(CliTypeIdentity definition) => _made.AddLookup(definition);
+
+    // The definitions looked up since the last call, whose instantiations' facts are to be read (ConstructionFactsReader).
+    internal ImmutableArray<CliTypeIdentity> TakeLookedUp() => _made.TakeLookedUp();
+
+    // The program can make the Type object of any instantiation of the definition: the groups that wait for one can open,
+    // in the order of its name.
+    internal void OpenConstructions(CliTypeIdentity definition)
+    {
+        if (!_made.AddDefinition(definition)) return;
+        foreach (var type in Waiting.Keys.Where(CanMake).OrderBy(type => type.CanonicalName, StringComparer.Ordinal)) Opening.Enqueue(type);
+    }
+
+    // Whether a group can open, a lookup's facts wait to be read, or a seed waits to be planned for a group that waits.
+    internal bool HasWork(RuntimeTypeFactReads reads) =>
+        Opening.Count != 0 || _made.HasLookedUp || Waiting.Count != 0 && _made.HasUnplanned(reads);
 
     // The types seen whose type facts are not yet planned under the reads; none while no group waits.
     internal UnplannedTypeFacts? TakeUnplanned(RuntimeTypeFactReads reads) =>

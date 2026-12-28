@@ -62,20 +62,26 @@ public sealed class EditedAnswerPlannerTests
     }
 
     [Fact]
-    public void AnAddedLiteralAnswersForItsLayout()
+    public void AddedStaticDataAnswersForItsLayout()
     {
-        var strings = EditedStrings.None(null) with { Layouts = ImmutableDictionary<string, StringLayout>.Empty.Add("new", new(64, 3, 8)) };
+        var field = new EntityKey(EditedMethodFixtures.App, 0x04000007);
+        var data = EditedStaticData.None with
+        {
+            Strings = ImmutableDictionary<string, StringLayout>.Empty.Add("new", new(64, 3, 8)),
+            Fields = ImmutableDictionary<EntityKey, StaticFieldLayout>.Empty.Add(field, new(80)),
+        };
 
-        Assert.True(Planner().Plan(new(EditedMethodFixtures.Edited(), new([]), Effects()), Program, NoMethods, null, strings, EditedMethodFixtures.Last())
+        Assert.True(Planner().Plan(new(EditedMethodFixtures.Edited(), new([]), Effects()), Program, NoMethods, null, data, EditedMethodFixtures.Last())
             .Holds(out var answers, out _));
 
         Assert.Equal(new StringLayout(64, 3, 8), answers.ByQuery[(UnitQueryKind.StringLayout, "new")]);
+        Assert.Equal(new StaticFieldLayout(80), answers.ByQuery[(UnitQueryKind.StaticFieldOfDefinition, UnitQueryKeys.Of(field))]);
     }
 
     [Fact]
     public void ACallTheLastCompileDoesNotHaveIsNamed()
     {
-        Assert.False(Planner().Plan(Facts(), Program, NoMethods, null, EditedStrings.None(null), EditedMethodFixtures.Last(
+        Assert.False(Planner().Plan(Facts(), Program, NoMethods, null, EditedStaticData.None, EditedMethodFixtures.Last(
             (UnitQueryKind.DispatchCallSite, KeptKey, default(UnitLookup<DispatchCallSiteModel>)))).Holds(out _, out var obstacle));
         Assert.Equal($"the last compile has no call at {KeptKey}", obstacle);
     }
@@ -159,22 +165,22 @@ public sealed class EditedAnswerPlannerTests
     public void NeedsWhatItReads()
     {
         var facts = new EditedMethodFacts(EditedMethodFixtures.Edited(), new([]), Effects());
-        var strings = EditedStrings.None(null);
+        var data = EditedStaticData.None;
         var last = EditedMethodFixtures.Last();
 
         Assert.Throws<ArgumentNullException>("calls", () => new EditedAnswerPlanner(null!));
-        Assert.Throws<ArgumentNullException>("facts", () => Planner().Plan(null!, Program, NoMethods, null, strings, last));
-        Assert.Throws<ArgumentNullException>("program", () => Planner().Plan(facts, null!, NoMethods, null, strings, last));
-        Assert.Throws<ArgumentNullException>("methods", () => Planner().Plan(facts, Program, null!, null, strings, last));
-        Assert.Throws<ArgumentNullException>("strings", () => Planner().Plan(facts, Program, NoMethods, null, null!, last));
-        Assert.Throws<ArgumentNullException>("last", () => Planner().Plan(facts, Program, NoMethods, null, strings, null!));
+        Assert.Throws<ArgumentNullException>("facts", () => Planner().Plan(null!, Program, NoMethods, null, data, last));
+        Assert.Throws<ArgumentNullException>("program", () => Planner().Plan(facts, null!, NoMethods, null, data, last));
+        Assert.Throws<ArgumentNullException>("methods", () => Planner().Plan(facts, Program, null!, null, data, last));
+        Assert.Throws<ArgumentNullException>("data", () => Planner().Plan(facts, Program, NoMethods, null, null!, last));
+        Assert.Throws<ArgumentNullException>("last", () => Planner().Plan(facts, Program, NoMethods, null, data, null!));
     }
 
     private static Dictionary<(UnitQueryKind Kind, string Key), object> CallAnswers(ReachableMethodAnalysis caller, UnitProgramFacts program,
         MethodInstanceModel[] callees, IEnumerable<(UnitQueryKind Kind, string Key, object Answer)> last)
     {
         Assert.True(Planner(callees).Plan(new(EditedMethodFixtures.Edited(caller), new([]), Effects() with { ByMethod = ImmutableDictionary<string, ManagedByRefMethodEffects>.Empty }),
-            program, NoMethods, null, EditedStrings.None(null), EditedMethodFixtures.Last([.. last])).Holds(out var answers, out _));
+            program, NoMethods, null, EditedStaticData.None, EditedMethodFixtures.Last([.. last])).Holds(out var answers, out _));
         // A program without stack traces shows no method.
         Assert.True(answers.ByQuery.Remove((UnitQueryKind.StackTraceDirectMethodId, UnitQueryKeys.Of(Caller.Definition.Key)), out var shown));
         Assert.Equal(new UnitLookup<int>(false, 0), shown);
@@ -192,7 +198,7 @@ public sealed class EditedAnswerPlannerTests
     private static Dictionary<(UnitQueryKind Kind, string Key), object> Plan(EditedMethodFacts facts, EarlyCutoffStackTraces? stackTraces,
         params (UnitQueryKind Kind, string Key, object Answer)[] last)
     {
-        Assert.True(Planner().Plan(facts, Program, NoMethods, stackTraces, EditedStrings.None(null), EditedMethodFixtures.Last(last))
+        Assert.True(Planner().Plan(facts, Program, NoMethods, stackTraces, EditedStaticData.None, EditedMethodFixtures.Last(last))
             .Holds(out var answers, out _));
         return answers.ByQuery;
     }

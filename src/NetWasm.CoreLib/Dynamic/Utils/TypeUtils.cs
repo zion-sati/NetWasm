@@ -51,7 +51,8 @@ namespace System.Dynamic.Utils
             {
                 return type;
             }
-            switch (Type.GetTypeCode(type))
+            // NetWasm: an enum has its underlying type's code, and a nullable type of its own.
+            switch (type.IsEnum ? TypeCode.Object : Type.GetTypeCode(type))
             {
                 case TypeCode.Boolean:
                     return typeof(bool?);
@@ -92,7 +93,7 @@ namespace System.Dynamic.Utils
                     }
                     // Upstream's MakeGenericType: the type table holds Nullable<T> for each T the program names
                     // nullable, as a lifted operator's tree does.
-                    return Type.FindConstructedType(typeof(Nullable<>).SemanticTypeId, [type.SemanticTypeId]) ??
+                    return Type.FindConstructedType([type], typeof(Nullable<>)) ??
                         throw new NotSupportedException(
                             "Lifting needs the nullable form of a value type the program does not use, and NetWasm " +
                             "cannot create types at run time.");
@@ -574,12 +575,11 @@ namespace System.Dynamic.Utils
             return true;
         }
 
-        [UnconditionalSuppressMessage("ReflectionAnalysis", "IL2070:UnrecognizedReflectionPattern",
-            Justification = "The Array 'Get' method is dynamically constructed and is not included in IL. It is not subject to trimming.")]
+        // NetWasm: no method is found by name, so the array's Get is described here.
         public static MethodInfo GetArrayGetMethod(Type arrayType)
         {
             Debug.Assert(arrayType.IsArray);
-            return arrayType.GetMethod("Get", BindingFlags.Public | BindingFlags.Instance)!;
+            return new ArrayGetMethod(arrayType);
         }
     }
 }

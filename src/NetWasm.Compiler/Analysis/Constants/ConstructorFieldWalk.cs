@@ -60,7 +60,6 @@ internal sealed class ConstructorFieldWalk(
         var escaped = false;
         var graph = method.ControlFlow.Graph;
         var stacks = method.ControlFlow.InstructionEntryStacks;
-        var owner = method.Method.Definition.DeclaringType;
         var indexes = new Dictionary<EntityKey, int>(fields.Count);
         foreach (var field in fields) indexes.TryAdd(field, indexes.Count);
         var count = indexes.Count;
@@ -139,7 +138,7 @@ internal sealed class ConstructorFieldWalk(
         State? Read(int index, bool[]? failures)
         {
             var entered = entries[index]!;
-            var state = new ConstructorBlockState(owner, indexes, (bool[])entered.Stored.Clone(), [.. entered.Stack],
+            var state = new ConstructorBlockState(method.Method, indexes, (bool[])entered.Stored.Clone(), [.. entered.Stack],
                 (ConstructorValue[])entered.Locals.Clone(), failures);
             var stack = state.Stack;
             var instructions = graph.Blocks[index].Instructions;

@@ -41,6 +41,8 @@ internal sealed class ReachabilityInstructionApplier(
         session.State.RequiresManifestResources |= analysis.RequiresManifestResources;
         session.State.RequiresAssemblyNames |= analysis.RequiresAssemblyNames;
         session.State.RequiresAssemblyEnumeration |= analysis.RequiresAssemblyEnumeration;
+        if (analysis.LooksUpUnknownDefinition) session.State.TypeSwitches.Scan();
+        foreach (var definition in analysis.LookedUpDefinitions) session.State.TypeSwitches.LookUp(definition);
         foreach (var type in analysis.RuntimeTypes)
         {
             session.AddRuntimeType(type);

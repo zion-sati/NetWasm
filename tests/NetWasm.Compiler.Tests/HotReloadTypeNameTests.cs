@@ -71,6 +71,23 @@ public sealed class HotReloadTypeNameTests(HotReloadProgramRunner programs)
         Assert.Equal(shown[3..], Run(assets, target, builds[3], [builds[4].Patch!]));
     }
 
+    // The file names the program's assemblies too, past the numbers the types of edits get.
+    [Theory]
+    [InlineData(WasmTarget.Wasm32)]
+    [InlineData(WasmTarget.Wasm64)]
+    public void NoAddedTypeHasTheNameOfAnAssembly(WasmTarget target)
+    {
+        using var assets = TestAssets.Create();
+        var memory = new UnitStoreMemory();
+        const string Assembly = "(typeof(Known).Assembly == typeof(object).Assembly ? \"?\" : \"\")";
+        var running = Compile(assets, memory, target, Source("", Assembly));
+        var edit = Compile(assets, memory, target, Source("public class First { } public class Second { } public class Third { } public class Fourth { }",
+            Assembly + " + new First() + new Second() + new Third() + new Fourth()"));
+
+        Assert.Null(edit.RestartReason);
+        Assert.Equal([Hash("Known"), Hash("KnownFirstSecondThirdFourth")], Run(assets, target, running, [edit.Patch!]));
+    }
+
     // The program reads its file at its first name, here after the edit. The file is of the build it started from, and so is
     // what the program knows of its files.
     [Theory]

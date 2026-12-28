@@ -555,8 +555,10 @@ internal sealed class ValueFrameLayoutPlanner(
                 .Distinct().Select(_values.GetValueLayout)];
 
         // Other struct results go to a box the intrinsic allocates before the call. The scratch is reused across dispatcher
-        // cases, and the collector does not read it: a receiver's references are also in the box it came from, which stays
-        // rooted, and a result with references gets a slot of its own.
+        // cases, and the collector does not read it. A result with references gets a slot of its own. A receiver's references
+        // are also in the box it came from, which stays rooted, and nothing changes them there while the scratch is used:
+        // HasValue, Value and GetValueOrDefault run no user code, a finalizer doesn't run inside an allocation, and
+        // ToString, Equals and GetHashCode run on the box itself (the interpreter's NullableObjectCallInstruction).
         void ReserveMemberStorage(CilInstruction instruction, IEnumerable<CliTypeIdentity> resultTypes, IEnumerable<CliTypeIdentity> receiverTypes)
         {
             var results = NullableLayouts(resultTypes).ToLookup(layout => layout.ContainsReferences);

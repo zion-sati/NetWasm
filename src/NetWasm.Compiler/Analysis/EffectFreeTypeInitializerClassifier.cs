@@ -4,13 +4,15 @@
 using System;
 using System.Linq;
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Core.Types;
 using NetWasm.Compiler.Metadata;
 
 namespace NetWasm.Compiler.Analysis;
 
 // Whether a type initializer changes nothing: it only stores default values (zero, null, a default struct) into its own
-// type's static fields, which start as default, and returns. Roslyn emits such an initializer for `= default` and
-// `= null` field initializers; running it, or checking that it ran, is observably the same as not having it.
+// type's static fields, which start as default, and returns. Another instantiation's fields may hold more by then. Roslyn
+// emits such an initializer for `= default` and `= null` field initializers; running it, or checking that it ran, is
+// observably the same as not having it.
 internal interface IEffectFreeTypeInitializerClassifier
 {
     bool Classify(MethodDefinitionModel initializer);
@@ -18,10 +20,12 @@ internal interface IEffectFreeTypeInitializerClassifier
 
 internal sealed class EffectFreeTypeInitializerClassifier(
     ICalleeMethodBodyReader bodies,
-    IFieldRepository fields) : IEffectFreeTypeInitializerClassifier
+    IFieldRepository fields,
+    IOwnStaticFieldClassifier ownStatics) : IEffectFreeTypeInitializerClassifier
 {
     private readonly ICalleeMethodBodyReader _bodies = bodies ?? throw new ArgumentNullException(nameof(bodies));
     private readonly IFieldRepository _fields = fields ?? throw new ArgumentNullException(nameof(fields));
+    private readonly IOwnStaticFieldClassifier _ownStatics = ownStatics ?? throw new ArgumentNullException(nameof(ownStatics));
 
     public bool Classify(MethodDefinitionModel initializer)
     {
@@ -85,10 +89,7 @@ internal sealed class EffectFreeTypeInitializerClassifier(
         CilOperation.ConvertInt64Unsigned or CilOperation.ConvertNativeInt or CilOperation.ConvertNativeUInt or
         CilOperation.ConvertFloat32 or CilOperation.ConvertFloat64 or CilOperation.ConvertNumeric;
 
-    // A static field the initializer's own type declares (the instruction is a static field access).
-    private bool OwnStatic(CilInstruction instruction, MethodDefinitionModel initializer)
-    {
-        var field = _fields.GetField(CilOperands.FieldKey(instruction.Operand));
-        return field.IsStatic && field.DeclaringType == initializer.DeclaringType;
-    }
+    private bool OwnStatic(CilInstruction instruction, MethodDefinitionModel initializer) =>
+        _fields.GetField(CilOperands.FieldKey(instruction.Operand)).IsStatic &&
+        _ownStatics.Classify(initializer, instantiation: null, instruction);
 }

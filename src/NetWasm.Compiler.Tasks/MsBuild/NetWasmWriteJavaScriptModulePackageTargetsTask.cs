@@ -6,6 +6,7 @@ using System.Text;
 using System.Xml;
 using Microsoft.Build.Framework;
 using Microsoft.Build.Utilities;
+using NetWasm.Hosting.Build.MsBuild;
 
 namespace NetWasm.Compiler.Tasks.MsBuild;
 
@@ -48,8 +49,8 @@ public sealed class NetWasmWriteJavaScriptModulePackageTargetsTask : Microsoft.B
                 ordinal++;
                 var source = module.GetMetadata("FullPath");
                 var packagePath = $"netwasm/modules/{ordinal.ToString("D2", CultureInfo.InvariantCulture)}/{Path.GetFileName(source)}";
-                var file = new TaskItem(source);
-                file.SetMetadata("PackagePath", packagePath);
+                var file = LiteralItem.Of(source);
+                file.SetText("PackagePath", packagePath);
                 files.Add(file);
                 writer.WriteStartElement("NetWasmJavaScriptModule");
                 writer.WriteAttributeString("Include", $"$(MSBuildThisFileDirectory)../{Escape(packagePath)}");
@@ -68,8 +69,8 @@ public sealed class NetWasmWriteJavaScriptModulePackageTargetsTask : Microsoft.B
         {
             File.WriteAllText(TargetsPath, contents);
         }
-        var targets = new TaskItem(Path.GetFullPath(TargetsPath));
-        targets.SetMetadata("PackagePath", $"buildTransitive/{PackageId}.targets");
+        var targets = LiteralItem.Of(Path.GetFullPath(TargetsPath));
+        targets.SetText("PackagePath", $"buildTransitive/{PackageId}.targets");
         files.Add(targets);
         PackageFiles = [.. files];
         return true;

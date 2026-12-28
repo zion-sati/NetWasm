@@ -54,7 +54,10 @@ public sealed class KeptProgramAnalyzerTests
     [Fact]
     public void WhatTheKeptProgramDoesNotTellIsAnObstacle()
     {
+        var field = UnkeptFieldFinderTests.Field(1);
+
         Assert.Equal("the last compile kept no program", new Steps { Program = null }.Obstacle());
+        Assert.Equal($"{field} is new", new Steps { UnkeptField = field }.Obstacle());
         Assert.Equal($"{Other.CanonicalName} is new", new Steps { Written = EditedMethodFixtures.Written(EditedMethodFixtures.Edited(Analyzed(Other)), Other) }.Obstacle());
     }
 
@@ -66,6 +69,7 @@ public sealed class KeptProgramAnalyzerTests
         public string? Blocked { get; init; }
         public WrittenMethods Written { get; init; } = EditedMethodFixtures.Written(EditedMethodFixtures.Edited(Analyzed(Edited, "new")));
         public ReachableProgram? Program { get; init; } = Before;
+        public EntityKey? UnkeptField { get; init; }
         public EntityKey[] EditedSince { get; init; } = [];
         public IReadOnlyCollection<EntityKey> Collected { get; private set; } = [];
 
@@ -86,6 +90,7 @@ public sealed class KeptProgramAnalyzerTests
                 Collected = (IReadOnlyCollection<EntityKey>)arguments[2]!;
                 return Found("collected", Written);
             }),
+            Fake<IUnkeptFieldFinder>(_ => UnkeptField),
             Fake<IKeptStringRestorer>(arguments =>
             {
                 Assert.Same(Written.Analyzed, arguments[1]);

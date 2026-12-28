@@ -77,6 +77,11 @@ internal static class ReachabilityMarkers
         _ => false,
     };
 
+    // Of the scans, the lookup of one definition's instantiation. A body that gives it the definition as a typeof can make
+    // only that definition's (TypeSwitches.ConstructedTypeLookupReader).
+    public static bool FindsConstructedType(MethodInstanceModel method) =>
+        method.DeclaringType.FullName == "System.Type" && method.Definition.Name == "FindConstructedType";
+
     public static bool IsMarker(MethodInstanceModel method) =>
         RequiresGenericArguments(method) ||
         RequiresDeclaringTypes(method) ||

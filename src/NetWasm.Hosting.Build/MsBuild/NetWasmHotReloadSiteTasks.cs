@@ -38,12 +38,8 @@ public sealed class NetWasmWriteHotReloadSiteTask : Microsoft.Build.Utilities.Ta
             var site = _writer.Write(new([.. Files.Select(Read)], ModuleSitePath, ModuleSourcePath, OutputDirectory));
             SiteFiles =
             [
-                .. Files.Select((item, index) => site.Replaced.TryGetValue(index, out var source) ? new TaskItem(item) { ItemSpec = source } : item),
-                .. site.Added.Select(static file => new TaskItem(file.SourcePath, new Dictionary<string, string>
-                {
-                    ["RelativePath"] = file.SitePath,
-                    ["CopyToPublishDirectory"] = "PreserveNewest",
-                })),
+                .. Files.Select((item, index) => site.Replaced.TryGetValue(index, out var source) ? LiteralItem.Copy(item, source) : item),
+                .. site.Added.Select(Added),
             ];
             RecordPath = site.Record.SourcePath;
             return true;
@@ -53,6 +49,14 @@ public sealed class NetWasmWriteHotReloadSiteTask : Microsoft.Build.Utilities.Ta
             Log.LogError($"NWSDK136: the site's hot reload files could not be written: {exception.Message}");
             return false;
         }
+    }
+
+    private static ITaskItem Added(HotReloadSiteFile file)
+    {
+        var item = LiteralItem.Of(file.SourcePath);
+        item.SetText("RelativePath", file.SitePath);
+        item.SetText("CopyToPublishDirectory", "PreserveNewest");
+        return item;
     }
 
     private static HotReloadSiteFile Read(ITaskItem item) => new(

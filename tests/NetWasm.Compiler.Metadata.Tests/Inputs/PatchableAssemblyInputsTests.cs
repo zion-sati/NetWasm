@@ -36,8 +36,7 @@ public sealed class PatchableAssemblyInputsTests
     {
         using var program = Edited();
         var last = program.Inputs.Assemblies.Single();
-        using var anew = ManagedAssemblyTestFactory.Parse("memory/fixture.dll", program.Current.Image.ToArray(), AssemblyIdentityAliases.Empty,
-            new ValueTypeDefinitionStackKindResolver(), NativeImportReaders.Create());
+        using var anew = StartAnew(program);
 
         var read = Read(anew, program.Inputs);
 
@@ -45,6 +44,25 @@ public sealed class PatchableAssemblyInputsTests
         // Before() came later, so it had the last number there and has the first one here.
         Assert.NotEqual(last.Detail!.Bodies.OrderBy(static body => body.Key), read.Detail!.Bodies.OrderBy(static body => body.Key));
     }
+
+    // The program that ran keeps a method that an edit removed. The other numbers are the same.
+    [Fact]
+    public void ACompileThatStartsAnewHasNoRemovedMethod()
+    {
+        using var program = new EditedAssembly("public static class Texts { static int Last(string text) => text.Length + 7; static int After() => 5; }");
+        program.Edit(First);
+        var last = program.Inputs.Assemblies.Single();
+        using var anew = StartAnew(program);
+
+        var read = Read(anew, program.Inputs);
+
+        Assert.Equal(last.Content, read.Content);
+        Assert.Equal(last.Detail!.Definitions.Count - 1, read.Detail!.Definitions.Count);
+        Assert.All(read.Detail.Definitions, definition => Assert.Equal(last.Detail.Definitions[definition.Key], definition.Value));
+    }
+
+    private static ManagedAssembly StartAnew(EditedAssembly program) => ManagedAssemblyTestFactory.Parse("memory/fixture.dll",
+        program.Current.Image.ToArray(), AssemblyIdentityAliases.Empty, new ValueTypeDefinitionStackKindResolver(), NativeImportReaders.Create());
 
     private static EditedAssembly Edited()
     {

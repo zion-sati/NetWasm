@@ -1,7 +1,12 @@
 // Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
+using System.Linq;
+using System.Reflection;
+using System.Text;
+using System.Text.Json.Nodes;
 using NetWasm.Compiler.Pipeline;
+using NetWasm.Compiler.Pipeline.HotReload;
 using NetWasm.Compiler.Pipeline.Warnings;
 using NetWasm.Compiler.Wasm;
 
@@ -32,6 +37,24 @@ public sealed class KeptCompilationFactsTests
         Assert.Equal([4, 7], read.SlottedFunctions);
         Assert.Empty(KeptCompilationFacts.Of("options", result).SlottedFunctions);
         Assert.Equal(64, KeptCompilationFacts.Of("options", result).StaticDataEnd);
+    }
+
+    // What edits added is all there or not read at all: a ledger that an older compiler wrote does not have everything that
+    // this one looks at, and an entry that is missing must not pass for an empty one.
+    [Fact]
+    public void ALedgerThatLacksAnEntryIsNotRead()
+    {
+        var kept = KeptCompilationFacts.Of("options", new ModuleCompilationResult([], null!, 64) { PatchLedger = new(1, 2, 3, 4, 5) }).In(new([], [], [], []));
+        var entries = typeof(PatchLedger).GetProperties(BindingFlags.Public | BindingFlags.Instance).Where(static entry => entry.CanWrite).Select(static entry => entry.Name).ToArray();
+
+        Assert.NotNull(KeptCompilationFacts.Read(kept)!.PatchLedger);
+        Assert.Contains(nameof(PatchLedger.StaticConstructors), entries);
+        Assert.All(entries, entry =>
+        {
+            var facts = JsonNode.Parse(kept.Facts)!;
+            Assert.True(facts[nameof(KeptCompilationFacts.PatchLedger)]!.AsObject().Remove(entry), entry);
+            Assert.True(KeptCompilationFacts.Read(kept with { Facts = Encoding.UTF8.GetBytes(facts.ToJsonString()) }) is null, entry);
+        });
     }
 
     // A compile served from the facts tells its build what this one told.

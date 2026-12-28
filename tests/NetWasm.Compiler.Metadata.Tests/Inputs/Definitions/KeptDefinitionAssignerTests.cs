@@ -131,6 +131,7 @@ public sealed class KeptDefinitionAssignerTests
     [InlineData("private static int s_count;", "private static int s_count; public virtual void More() { }")]
     [InlineData("private static int s_count;", "private static int s_count; public override string ToString() => \"\";")]
     [InlineData("private static int s_count;", "private static int s_count; static Program() { }")]
+    [InlineData("private static int s_count;", "private static int s_count; [System.Runtime.CompilerServices.ModuleInitializer] internal static void Start() { }")]
     [InlineData("class Program : IShape", "abstract class Program : IShape")]
     [InlineData("private static void Log", "public static void Log")]
     [InlineData("public int Size => 4;", "[Obsolete] public int Size => 4;")]
@@ -170,6 +171,7 @@ public sealed class KeptDefinitionAssignerTests
     [Theory]
     [InlineData("public int Size => 4;", "public int Size => 4; public int Other => 5;", 2)]
     [InlineData("public int Size => 4;", "public int Size => 4; private static int s_other;", 1)]
+    [InlineData("public int Size => 4;", "public int Size => 4; private static int s_other = 5;", 2)]
     [InlineData("public int Size => 4;", "public int Size => 4; public class Other { }", 2)]
     [InlineData("public int Size => 4;", "public int Size => 4; public int Other<U>(U value) => 5;", 1)]
     public void AnAddedDefinitionChangesNoOther(string from, string to, int added)

@@ -227,6 +227,34 @@ public sealed class MemberReachabilityExpanderTests
         Assert.Empty(_closure.Ledger.AllocatedTypes);
     }
 
+    // The closure reaches methods in the order they are added, and what a call admits can depend on which arrived
+    // first, so two runs of the compiler must add a plan's members in the same order.
+    [Fact]
+    public void ReachesTheExecutedMethodsByName()
+    {
+        var methods = Enumerable.Range(0, 20).Select(index => Instance($"Run{index:D2}", Owner, 0x06000100 + index)).ToArray();
+        _planner.Execution = MemberExecutionPlan.Empty with
+        {
+            Methods = methods.ToImmutableDictionary(static method => method.CanonicalName,
+                static method => new MemberMethodExecutionPlan(method, method, false, []), StringComparer.Ordinal),
+        };
+
+        Expand();
+
+        Assert.Equal(methods, _closure.Ledger.Pending);
+    }
+
+    [Fact]
+    public void ReachesTheTypesTheDescriptorsRequireByName()
+    {
+        var types = Enumerable.Range(0, 20).Select(index => _closure.World.Define($"Test.Required{index:D2}").Identity).ToArray();
+        _planner.Descriptors = _planner.Descriptors with { RequiredTypes = [.. types] };
+
+        Expand();
+
+        Assert.Equal(types, _closure.Ledger.TypeObjects);
+    }
+
     [Fact]
     public void RequiresASession() => Assert.Throws<ArgumentNullException>(() => Expander().Expand(null!));
 

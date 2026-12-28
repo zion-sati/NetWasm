@@ -95,7 +95,7 @@ public sealed class EditedMethodCollectorTests
     [Fact]
     public void AnAddedMethodThatRunsUncalledIsAnObstacle()
     {
-        Assert.False(new EditedMethodCollector(new Running(), new Types(), new Analyzers(), new Missing([]), new Added("runs"), new Dispatches()).Collect(Request(), Kept(), [], EditedMethodFixtures.Metadata())
+        Assert.False(new EditedMethodCollector(new Running(), new Types(), new Analyzers(), new Missing([]), [new Added(null), new Added("runs")], Judge(null), new Dispatches()).Collect(Request(), Kept(), [], EditedMethodFixtures.Metadata())
             .Holds(out _, out var obstacle));
         Assert.Equal("runs", obstacle);
     }
@@ -103,7 +103,7 @@ public sealed class EditedMethodCollectorTests
     [Fact]
     public void AMethodTheProgramDoesNotHaveIsReported()
     {
-        Assert.False(new EditedMethodCollector(new Running("absent"), new Types(), new Analyzers(), new Missing([]), new Added(null), new Dispatches())
+        Assert.False(new EditedMethodCollector(new Running("absent"), new Types(), new Analyzers(), new Missing([]), [new Added(null)], Judge(null), new Dispatches())
             .Collect(Request(), Kept(), [Reached.Definition.Key], EditedMethodFixtures.Metadata()).Holds(out _, out var obstacle));
         Assert.Equal("absent", obstacle);
     }
@@ -111,7 +111,7 @@ public sealed class EditedMethodCollectorTests
     [Fact]
     public void ATypeTheProgramMayHaveInstancesOfMustBeThere()
     {
-        Assert.False(new EditedMethodCollector(new Running(), new Types("gone"), new Analyzers(), new Missing([]), new Added(null), new Dispatches())
+        Assert.False(new EditedMethodCollector(new Running(), new Types("gone"), new Analyzers(), new Missing([]), [new Added(null)], Judge(null), new Dispatches())
             .Collect(Request(), Kept(), [Reached.Definition.Key], EditedMethodFixtures.Metadata()).Holds(out _, out var obstacle));
         Assert.Equal("gone", obstacle);
     }
@@ -119,18 +119,19 @@ public sealed class EditedMethodCollectorTests
     [Fact]
     public void NeedsItsInputs()
     {
-        var collector = new EditedMethodCollector(new Running(), new Types(), new Analyzers(), new Missing([]), new Added(null), new Dispatches());
+        var collector = new EditedMethodCollector(new Running(), new Types(), new Analyzers(), new Missing([]), [new Added(null)], Judge(null), new Dispatches());
 
         Assert.Throws<ArgumentNullException>("request", () => collector.Collect(null!, Kept(), [], EditedMethodFixtures.Metadata()));
         Assert.Throws<ArgumentNullException>("kept", () => collector.Collect(Request(), null!, [], EditedMethodFixtures.Metadata()));
         Assert.Throws<ArgumentNullException>("edited", () => collector.Collect(Request(), Kept(), null!, EditedMethodFixtures.Metadata()));
         Assert.Throws<ArgumentNullException>("metadata", () => collector.Collect(Request(), Kept(), [], null!));
-        Assert.Throws<ArgumentNullException>("running", () => new EditedMethodCollector(null!, new Types(), new Analyzers(), new Missing([]), new Added(null), new Dispatches()));
-        Assert.Throws<ArgumentNullException>("types", () => new EditedMethodCollector(new Running(), null!, new Analyzers(), new Missing([]), new Added(null), new Dispatches()));
-        Assert.Throws<ArgumentNullException>("analyzers", () => new EditedMethodCollector(new Running(), new Types(), null!, new Missing([]), new Added(null), new Dispatches()));
-        Assert.Throws<ArgumentNullException>("missing", () => new EditedMethodCollector(new Running(), new Types(), new Analyzers(), null!, new Added(null), new Dispatches()));
-        Assert.Throws<ArgumentNullException>("added", () => new EditedMethodCollector(new Running(), new Types(), new Analyzers(), new Missing([]), null!, new Dispatches()));
-        Assert.Throws<ArgumentNullException>("dispatches", () => new EditedMethodCollector(new Running(), new Types(), new Analyzers(), new Missing([]), new Added(null), null!));
+        Assert.Throws<ArgumentNullException>("running", () => new EditedMethodCollector(null!, new Types(), new Analyzers(), new Missing([]), [new Added(null)], Judge(null), new Dispatches()));
+        Assert.Throws<ArgumentNullException>("types", () => new EditedMethodCollector(new Running(), null!, new Analyzers(), new Missing([]), [new Added(null)], Judge(null), new Dispatches()));
+        Assert.Throws<ArgumentNullException>("analyzers", () => new EditedMethodCollector(new Running(), new Types(), null!, new Missing([]), [new Added(null)], Judge(null), new Dispatches()));
+        Assert.Throws<ArgumentNullException>("missing", () => new EditedMethodCollector(new Running(), new Types(), new Analyzers(), null!, [new Added(null)], Judge(null), new Dispatches()));
+        Assert.Throws<ArgumentNullException>("added", () => new EditedMethodCollector(new Running(), new Types(), new Analyzers(), new Missing([]), null!, Judge(null), new Dispatches()));
+        Assert.Throws<ArgumentNullException>("staticConstructors", () => new EditedMethodCollector(new Running(), new Types(), new Analyzers(), new Missing([]), [new Added(null)], null!, new Dispatches()));
+        Assert.Throws<ArgumentNullException>("dispatches", () => new EditedMethodCollector(new Running(), new Types(), new Analyzers(), new Missing([]), [new Added(null)], Judge(null), null!));
     }
 
     private static WrittenMethods Collect(MethodInstanceModel[] edited, Dictionary<MethodInstanceModel, MethodInstanceModel[]> needs,
@@ -139,7 +140,7 @@ public sealed class EditedMethodCollectorTests
     private static WrittenMethods Collect(MethodInstanceModel[] edited, Dictionary<MethodInstanceModel, MethodInstanceModel[]> needs,
         Analyzers analyzers, params MethodInstanceModel[] earlier)
     {
-        Assert.True(new EditedMethodCollector(new Running(), new Types(), analyzers, new Missing(needs), new Added(null), new Dispatches()).Collect(Request(), Kept(earlier),
+        Assert.True(new EditedMethodCollector(new Running(), new Types(), analyzers, new Missing(needs), [new Added(null)], Judge(null), new Dispatches()).Collect(Request(), Kept(earlier),
             [.. edited.Select(static method => method.Definition.Key)], EditedMethodFixtures.Metadata()).Holds(out var written, out _));
         return written!;
     }
@@ -201,7 +202,31 @@ public sealed class EditedMethodCollectorTests
                 .Where(functions.Has).Select(static method => new SharedVirtualDispatchPlan(method, []))];
     }
 
-    private sealed class Added(string? obstacle) : IAddedMethodObstacleFinder
+    // The constructors that earlier edits gave classes are looked at here too: an edit of one's code alone may never reach a whole compile.
+    [Fact]
+    public void AnEditThatMakesAGivenStaticConstructorDoMoreIsCompiledWhole()
+    {
+        ImmutableArray<GivenStaticConstructor> given = [new(Reached.Definition.Key, [])];
+        var asked = new List<ImmutableArray<GivenStaticConstructor>>();
+
+        var kept = Kept();
+        Assert.False(Collector("stores").Collect(Request(), kept with { Facts = kept.Facts with { PatchLedger = new(100, 200, 1, 10, 20) { StaticConstructors = given } } },
+            [Reached.Definition.Key], EditedMethodFixtures.Metadata()).Holds(out _, out var obstacle));
+        Assert.Equal("stores", obstacle);
+        Assert.True(Collector(null).Collect(Request(), kept with { Facts = kept.Facts with { PatchLedger = null } }, [], EditedMethodFixtures.Metadata()).Holds(out _, out _));
+        Assert.Equal([given, []], asked);
+
+        EditedMethodCollector Collector(string? found) => new(new Running(), new Types(), new Analyzers(), new Missing([]), [new Added(null)], Judge(found, asked), new Dispatches());
+    }
+
+    private static IStaticConstructorObstacleFinder Judge(string? obstacle, List<ImmutableArray<GivenStaticConstructor>>? asked = null) =>
+        EmissionFixtures.Fake<IStaticConstructorObstacleFinder>((_, arguments) =>
+        {
+            asked?.Add((ImmutableArray<GivenStaticConstructor>)arguments[1]!);
+            return obstacle;
+        });
+
+    private sealed class Added(string? obstacle) : IAddedDefinitionObstacleFinder
     {
         public string? Find(EarlyCutoffRequest request, ProgramMetadataServices metadata) => obstacle;
     }

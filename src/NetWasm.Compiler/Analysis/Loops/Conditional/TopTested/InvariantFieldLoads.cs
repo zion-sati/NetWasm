@@ -34,16 +34,17 @@ internal sealed class InvariantFieldLoads(ImmutableArray<CliValueKind> methodLoc
                         local = nextLocal + _fields.Count;
                         _fields.Add((source, code[index].Operand), local);
                         locals.Add(field.FieldType);
-                        if (_objects.Add(source))
-                        {
-                            loads.Add(Copy(instruction));
-                            loads.Add(Instruction(CilOperation.BranchIfFalse, LoopPreparation.Failure));
-                        }
+                        Require(instruction, source);
                         loads.Add(Copy(instruction));
                         loads.Add(Copy(code[index]));
                         loads.Add(Instruction(CilOperation.StoreLocal, new CilOperand.Index(local)));
                     }
                     replaced.Add(Instruction(CilOperation.LoadLocal, new CilOperand.Index(local)));
+                    break;
+                case CilOperation.LoadLocal when index + 1 < code.Length && code[index + 1].Operation == CilOperation.LoadArrayLength:
+                    Require(instruction, ((CilOperand.Index)instruction.Operand).Value);
+                    replaced.Add(instruction);
+                    replaced.Add(code[++index]);
                     break;
                 case CilOperation.LoadLocal or CilOperation.LoadArgument or CilOperation.LoadInt32 or CilOperation.LoadInt64 or
                     CilOperation.ConvertInt32 or CilOperation.Add or CilOperation.Subtract:
@@ -54,5 +55,13 @@ internal sealed class InvariantFieldLoads(ImmutableArray<CliValueKind> methodLoc
             }
         }
         return new FieldLoadReplacement(replaced.ToImmutable(), loads.ToImmutable(), locals.ToImmutable());
+
+        // The loop itself runs, and throws, where a local it reads through is null.
+        void Require(CilInstruction load, int source)
+        {
+            if (!_objects.Add(source)) return;
+            loads.Add(Copy(load));
+            loads.Add(Instruction(CilOperation.BranchIfFalse, LoopPreparation.Failure));
+        }
     }
 }

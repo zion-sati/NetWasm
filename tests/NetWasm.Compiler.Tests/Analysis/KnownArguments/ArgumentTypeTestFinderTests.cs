@@ -80,6 +80,22 @@ public sealed class ArgumentTypeTestFinderTests
             new ArgumentTypeTestFinder(CalleeUses(bodies), Copies(), kinds).Find(First, 0);
     }
 
+    // First calls a virtual method of Square on its argument and passes it to Second, which calls one of IShape.
+    [Fact]
+    public void ACallOnTheArgumentCountsAsTheTypeOfItsMethod()
+    {
+        var finder = new ArgumentTypeTestFinder(CalleeUses(new Bodies(Calling(First, Square, Argument(0, 0), Calls(CilOperation.Call, Second, 1)), Calling(Second, Shape))),
+            Copies(), KnownArgumentUseKind.Receiver);
+
+        Assert.Equal([Shape, Square], finder.Find(First, 0));
+        Assert.Equal([Shape], finder.Find(Second, 0));
+
+        static CilMethodBody Calling(MethodInstanceModel method, CliTypeIdentity type, params (CilOperation, CilOperand?, int)[] more) => Body(method,
+            [Argument(0, 0), Calls(CilOperation.CallVirtual, Method("Area", 20, 0, isStatic: false, declaringType: type, returns: false,
+                facts: static definition => definition with { IsVirtual = true }), 1),
+                .. more, Row(CilOperation.Return, 0)]);
+    }
+
     [Fact]
     public void ACalleeWithNoCopyGivesNone()
     {

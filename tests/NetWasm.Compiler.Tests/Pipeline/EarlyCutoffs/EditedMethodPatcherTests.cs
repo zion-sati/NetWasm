@@ -27,13 +27,16 @@ public sealed class EditedMethodPatcherTests
     private static readonly PatchLedger Before = new(100, 200, 1, 10, 20), WithStrings = Before with { NextAddress = 104 },
         WithGroups = Before with { NextAddress = 108 };
 
+    private static readonly ImmutableArray<UnitMethodInstance> Targets = [new(new(App, 0x06000002), [1])];
+
     private string? _blocked;
+    private bool _withoutLedger;
     private EditedAnswers? _planned;
     private ExceptionGroupMetadata _emittedWith;
 
     [Theory]
     [InlineData("facts")]
-    [InlineData("strings")]
+    [InlineData("data")]
     [InlineData("answers")]
     [InlineData("groups")]
     [InlineData("functions")]
@@ -53,9 +56,20 @@ public sealed class EditedMethodPatcherTests
         Assert.True(Patch().Holds(out var patch, out _));
 
         Assert.Equal([100, 104], patch.Content.Data.Select(static segment => segment.Address));
-        Assert.Same(WithGroups, patch.Ledger);
+        Assert.Equal(WithGroups with { DelegateTargets = Targets }, patch.Ledger);
         Assert.Equal(Clauses, _emittedWith);
         Assert.Equal(new UnitLookup<ExceptionGroupMetadata>(true, Clauses), Assert.Single(_planned!.ByQuery).Value);
+    }
+
+    // A program that takes no edits has no ledger to say what a delegate may call.
+    [Fact]
+    public void WithoutALedgerThePatchHasNone()
+    {
+        _withoutLedger = true;
+
+        Assert.True(Patch().Holds(out var patch, out _));
+
+        Assert.Null(patch.Ledger);
     }
 
     [Fact]
@@ -80,20 +94,25 @@ public sealed class EditedMethodPatcherTests
 
     private EditedMethodPatcher Patcher() => new(
         Fake<IEditedMethodFactsDeriver>(_ => Found("facts", new EditedMethodFacts(Edited(Edit), new([]), new(ImmutableDictionary<string, ManagedByRefMethodEffects>.Empty)))),
-        Fake<IEditedStringPlanner>(arguments =>
+        Fake<IEditedStaticDataPlanner>(arguments =>
         {
             Assert.Same(Before, arguments[1]);
-            return Found("strings", new EditedStrings(ImmutableDictionary<string, StringLayout>.Empty, [new DataSegment(100, [1, 0, 0, 0])], WithStrings));
+            return Found("data", EditedStaticData.None with { Added = [new DataSegment(100, [1, 0, 0, 0])], Ledger = WithStrings });
         }),
         Fake<IEditedAnswerPlanner>(_ => Found("answers", _planned = new EditedAnswers([]))),
         Fake<IEditedMethodStructurer>(static _ => new WasmMethodLoweringResult(ImmutableDictionary<EntityKey, StructuredMethod>.Empty, ImmutableDictionary<string, StructuredMethod>.Empty)),
         Fake<IEditedExceptionGroupPlanner>(arguments =>
         {
             Assert.Same(WithStrings, arguments[4]);
-            return Found("groups", new EditedExceptionGroups([KeyValuePair.Create(Group, Clauses)], [new DataSegment(104, [8, 0, 0, 0])], WithGroups));
+            return Found("groups", new EditedExceptionGroups([KeyValuePair.Create(Group, Clauses)], [new DataSegment(104, [8, 0, 0, 0])], _withoutLedger ? null : WithGroups));
         }),
         Fake<IFunctionIndexResolverFactory>(static _ => null),
         Fake<IEditedRootMapPlanner>(static _ => new Dictionary<string, MethodRootMap>()),
+        Fake<IEditedDelegateTargetReader>(arguments =>
+        {
+            Assert.Same(WithGroups, arguments[1]);
+            return Targets;
+        }),
         Fake<IEditedFunctionEmitter>(arguments =>
         {
             Assert.True(((UnitReplay)arguments[3]!).Target.ExceptionMetadata.TryGetValue(Group, out _emittedWith));

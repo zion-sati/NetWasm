@@ -17,12 +17,12 @@ internal sealed class EditedAnswerPlanner(ICalledMethodReader calls) : IEditedAn
     private readonly ICalledMethodReader _calls = calls ?? throw new ArgumentNullException(nameof(calls));
 
     public CutoffFinding<EditedAnswers> Plan(EditedMethodFacts facts, UnitProgramFacts program, IMethodRepository methods,
-        EarlyCutoffStackTraces? stackTraces, EditedStrings strings, UnitAnswers last)
+        EarlyCutoffStackTraces? stackTraces, EditedStaticData data, UnitAnswers last)
     {
         ArgumentNullException.ThrowIfNull(facts);
         ArgumentNullException.ThrowIfNull(program);
         ArgumentNullException.ThrowIfNull(methods);
-        ArgumentNullException.ThrowIfNull(strings);
+        ArgumentNullException.ThrowIfNull(data);
         ArgumentNullException.ThrowIfNull(last);
         var answers = new Dictionary<(UnitQueryKind Kind, string Key), object>();
         foreach (var method in facts.Analyzed.Methods)
@@ -53,7 +53,8 @@ internal sealed class EditedAnswerPlanner(ICalledMethodReader calls) : IEditedAn
         }
         foreach (var (name, effects) in facts.ByRefEffects.ByMethod)
             answers[(UnitQueryKind.ByRefEffects, name)] = new UnitLookup<ManagedByRefMethodEffects>(true, effects);
-        foreach (var (value, layout) in strings.Layouts) answers[(UnitQueryKind.StringLayout, value)] = layout;
+        foreach (var (value, layout) in data.Strings) answers[(UnitQueryKind.StringLayout, value)] = layout;
+        foreach (var (field, layout) in data.Fields) answers[(UnitQueryKind.StaticFieldOfDefinition, UnitQueryKeys.Of(field))] = layout;
         foreach (var (method, locations) in stackTraces?.EditedLocations ?? [])
             answers[(UnitQueryKind.StackTraceLocationSymbols, UnitTargetKeys.TracedMethod(method))] = locations;
         foreach (var (method, id) in stackTraces?.AppendedMethods ?? [])

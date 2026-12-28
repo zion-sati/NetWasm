@@ -6,9 +6,11 @@ using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Linq;
 using NetWasm.Compiler.Analysis;
+using NetWasm.Compiler.Analysis.Allocations;
 using NetWasm.Compiler.Analysis.Constants;
 using NetWasm.Compiler.Analysis.Constants.NonNullBlocks;
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Core.Types;
 using Xunit;
 using static NetWasm.Compiler.Tests.Analysis.Constants.NonNullTestSupport;
 
@@ -16,9 +18,10 @@ namespace NetWasm.Compiler.Tests.Analysis.Constants.NonNullBlocks;
 
 public sealed class NonNullBlockReaderTests
 {
+    private static readonly BoxedStructReader Boxes = new(new NullableTypeResolver());
     private readonly Needs _needs = new();
 
-    private NonNullBlockReader Reader() => new(new Calls(), new StackEffectResolver(new Calls()), _needs);
+    private NonNullBlockReader Reader() => new(new Calls(), new StackEffectResolver(new Calls()), _needs, Boxes);
 
     // Reads the entry block of a body from nothing known, following every reference local not listed.
     private (NonNullBlockOutcome Outcome, NonNullBody Body) Read((CilOperation Operation, CilOperand? Operand)[] code,
@@ -61,6 +64,18 @@ public sealed class NonNullBlockReaderTests
         Assert.Null(outcome.TestedExit);
         Assert.Equal(-1, outcome.TestedSuccessor);
         Assert.False(outcome.Returns);
+    }
+
+    // A nullable's box is null where it has no value.
+    [Fact]
+    public void ABoxedStructIsNotNullAndABoxedNullableMayBe()
+    {
+        var nullable = CliTypeIdentity.GenericInstantiation(CliTypeIdentity.Named(Assembly, "System", "Nullable`1", true), [Pair]);
+        var (outcome, _) = Read([Op(CilOperation.LoadLocal, new CilOperand.Index(0)), Op(CilOperation.Box, new CilOperand.TypeIdentity(Pair)),
+            Op(CilOperation.LoadLocal, new CilOperand.Index(1)), Op(CilOperation.Box, new CilOperand.TypeIdentity(nullable)),
+            Branch(CilOperation.Branch, 5), Pop(), Pop(), Ret()], locals: [Pair, nullable]);
+
+        Assert.Equal(["", "?"], Stack(outcome));
     }
 
     [Fact]
@@ -208,11 +223,13 @@ public sealed class NonNullBlockReaderTests
     [InlineData("calls")]
     [InlineData("effects")]
     [InlineData("needs")]
+    [InlineData("boxes")]
     public void CollaboratorsAreRequired(string missing) => Assert.Equal(missing, Assert.Throws<ArgumentNullException>(
         () => new NonNullBlockReader(
             missing == "calls" ? null! : new Calls(),
             missing == "effects" ? null! : new StackEffectResolver(new Calls()),
-            missing == "needs" ? null! : _needs)).ParamName);
+            missing == "needs" ? null! : _needs,
+            missing == "boxes" ? null! : Boxes)).ParamName);
 
     private sealed class Needs : INonNullNeedsResolver
     {

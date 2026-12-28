@@ -7,6 +7,7 @@ using System.Linq;
 using System.Text.Json;
 using Microsoft.Build.Framework;
 using Microsoft.Build.Utilities;
+using NetWasm.Hosting.Build.MsBuild;
 using NetWasm.Runtime.Pack.Composition;
 using NetWasm.Runtime.Pack.Materialization;
 using NetWasm.Runtime.Pack.Planning;
@@ -209,18 +210,18 @@ public sealed class RuntimeMaterializationTask : Task
 
     private static TaskItem CreateRuntimeModule(RuntimeMaterialization materialization)
     {
-        var item = new TaskItem(materialization.OutputPath);
-        item.SetMetadata("Kind", "RuntimeModule");
-        item.SetMetadata("WasmTarget", materialization.Target);
-        item.SetMetadata("GarbageCollector", materialization.GarbageCollector);
-        item.SetMetadata("RuntimeGlobalBase", Format(materialization.RuntimeGlobalBase));
-        item.SetMetadata("HeapBase", Format(materialization.HeapBase));
-        item.SetMetadata("InitialMemorySizeBytes", Format(materialization.InitialMemorySizeBytes));
-        item.SetMetadata("MaximumMemorySizeBytes", Format(materialization.MaximumMemorySizeBytes));
-        item.SetMetadata("Digest", materialization.Sha256);
-        item.SetMetadata("RuntimeAbi", materialization.RuntimeAbi);
-        item.SetMetadata("BuildSeam", materialization.BuildSeam);
-        item.SetMetadata("ToolchainFingerprint", materialization.ToolchainFingerprint);
+        var item = LiteralItem.Of(materialization.OutputPath);
+        item.SetText("Kind", "RuntimeModule");
+        item.SetText("WasmTarget", materialization.Target);
+        item.SetText("GarbageCollector", materialization.GarbageCollector);
+        item.SetText("RuntimeGlobalBase", Format(materialization.RuntimeGlobalBase));
+        item.SetText("HeapBase", Format(materialization.HeapBase));
+        item.SetText("InitialMemorySizeBytes", Format(materialization.InitialMemorySizeBytes));
+        item.SetText("MaximumMemorySizeBytes", Format(materialization.MaximumMemorySizeBytes));
+        item.SetText("Digest", materialization.Sha256);
+        item.SetText("RuntimeAbi", materialization.RuntimeAbi);
+        item.SetText("BuildSeam", materialization.BuildSeam);
+        item.SetText("ToolchainFingerprint", materialization.ToolchainFingerprint);
         ((ITaskItem2)item).SetMetadataValueLiteral("InternalRuntimeExports", JsonSerializer.Serialize(materialization.InternalRuntimeExports, RuntimePackJsonContext.Default.ImmutableArrayRuntimeLinkExport));
         ((ITaskItem2)item).SetMetadataValueLiteral(
             "InternalApplicationExports",

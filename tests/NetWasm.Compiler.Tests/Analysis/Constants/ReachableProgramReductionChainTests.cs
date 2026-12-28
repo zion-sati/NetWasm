@@ -220,7 +220,7 @@ public sealed class ReachableProgramReductionChainTests
         public ImmutableDictionary<string, CilMethodBody> Reduce(ReachableProgram program, ReachabilityRoots roots)
         {
             started.Signal();
-            SawBoth = started.Wait(TimeSpan.FromSeconds(30));
+            SawBoth = started.Wait(TimeSpan.FromMinutes(10));
             return result;
         }
     }

@@ -544,7 +544,7 @@ public sealed class CallArgumentConstantCollectorTests
 
     private static StackEffectResolver Effects() => new(new MethodFacts());
 
-    private static ConstantValueFlow Constants() => new(new StackEffectResolver(new MethodFacts()));
+    private static ConstantValueFlow Constants() => new(new StackEffectResolver(new MethodFacts()), UnreadStaticArrayLengths.Instance);
 
     private static INonNullValueFlow Flow() => NonNullValueFlowFactory.Create(new MethodFacts(), new StackEffectResolver(new MethodFacts()));
 }

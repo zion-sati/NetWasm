@@ -16,7 +16,6 @@ internal readonly struct SymbolSidecarView(byte[] bytes)
     private const int NumberSize = sizeof(int), StringSize = NumberSize * 2, BuildIdAt = 8;
     private const int CountAt = SymbolSidecarWriter.HeaderSize - StringSize;
 
-    public byte[] Bytes => bytes;
     public int Count => Number(CountAt);
     public int EntrySize => NumberSize + Number(CountAt + NumberSize) * StringSize;
     public ReadOnlySpan<byte> Entries => bytes.AsSpan(SymbolSidecarWriter.HeaderSize, Count * EntrySize);

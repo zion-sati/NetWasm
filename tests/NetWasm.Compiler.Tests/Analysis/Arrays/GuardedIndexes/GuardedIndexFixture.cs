@@ -49,6 +49,9 @@ internal sealed class GuardedIndexFixture
         ["bgt"] = CilOperation.BranchIfGreaterThanSigned,
         ["ble"] = CilOperation.BranchIfLessThanOrEqualSigned,
         ["bltun"] = CilOperation.BranchIfLessThanUnsigned,
+        ["bgeun"] = CilOperation.BranchIfGreaterThanOrEqualUnsigned,
+        ["bgtun"] = CilOperation.BranchIfGreaterThanUnsigned,
+        ["bleun"] = CilOperation.BranchIfLessThanOrEqualUnsigned,
     };
 
     // A loop run four elements a group, and the loop that runs the rest.

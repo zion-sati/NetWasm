@@ -72,9 +72,11 @@ internal sealed class ManagedMethodOptimizerFactory(
         int nativeIntegerSize,
         ImmutableHashSet<EntityKey>? inliningExcludedCallers = null,
         IMembership<(string Caller, string Callee)>? programInlining = null,
-        IMethodRewriteRule[]? heldDelegates = null,
+        IMethodRewriteRule[]? heldValues = null,
         bool computesLoopFinalValues = false,
-        IDelegateMethodClassifier? delegateMethods = null)
+        IDelegateMethodClassifier? delegateMethods = null,
+        Constants.INonNullBodyFlow? nonNull = null,
+        IMethodRewriteRule? unusedCachedDelegates = null)
     {
         ArgumentNullException.ThrowIfNull(methodBodies);
         ArgumentNullException.ThrowIfNull(types);
@@ -237,11 +239,12 @@ internal sealed class ManagedMethodOptimizerFactory(
             new Allocations.UnusedConstructionRewriter(droppedPushes, new NonFallthroughEntryFinder()),
             new NonFallthroughEntryFinder(),
             settings.AllocationElimination == AllocationEliminationPolicy.Unused);
+        var nonNullValues = nonNull ?? NonNullBodyFlowFactory.Create(graphBuilder, stackValidator, calledMethods);
         if (delegateMethods is not null && settings.AllocationElimination == AllocationEliminationPolicy.Unused)
         {
             // A delegate dropped leaves its target unused.
             unusedValues = new MethodSpecializer([unusedValues, new Delegates.UnusedDelegateRule(calledMethods, delegateMethods, new NonFallthroughEntryFinder(),
-                new NonNullBodyFlow(graphBuilder, stackValidator, NonNullValueFlowFactory.Create(calledMethods, new StackEffectResolver(calledMethods)))), unusedValues]);
+                nonNullValues), .. unusedCachedDelegates is null ? [] : new[] { unusedCachedDelegates }, unusedValues]);
         }
         var deadValues = new DeadValueEliminator(graphBuilder, stackValidator, new StackValueOriginAnalysis(),
             new LiveInstructionMarker(effectClassifiers, slotAccesses, new CilSlotLivenessAnalyzer(new SlotAccessReader())),
@@ -249,7 +252,10 @@ internal sealed class ManagedMethodOptimizerFactory(
         var delegateTargets = new DelegateTargets.DelegateTargetLoadFinder(types, fields, new BranchTargetFinder());
         var quiet = new NonThrowingInstructionClassifier();
         var emptyFinallies = new EmptyFinallyRemover(settings.EmptyFinallyRemoval == EmptyFinallyRemovalPolicy.EmptyHandlers, quiet);
-        var iterationLimits = new IterationLimitReaderFactory(graphBuilder, stackValidator, new ComparedValueRangesFactory(KindRanges(calledMethods)));
+        var iterationLimits = new IterationLimitReaderFactory(graphBuilder, stackValidator, new ComparedValueRangesFactory(
+                // A length less the elements of a vector is no lower than what was taken off.
+                IntegerRangeAnalysisFactory.Create(new StackEffectResolver(calledMethods), ArrayLengthRanges.Instance)),
+            new NonFallthroughEntryFinder(), new AddressTakenVariableFinder());
         return new ManagedMethodOptimizationPipeline(
             Fusion.FusionRoundsFactory.Create(
                 new InliningRounds(
@@ -283,11 +289,12 @@ internal sealed class ManagedMethodOptimizerFactory(
                 finalizers,
                 initializationTriggers,
                 constantGetters,
-                [.. heldDelegates ?? [], unusedValues],
+                [.. heldValues ?? [], unusedValues],
                 settings.LocalStateThreadingGrowth is { } stateGrowth
                     ? Fusion.FusedBodyRulesFactory.Create(graphBuilder, stackValidator, dominance, calledMethods, unusedValues, emptyFinallies, quiet, stateGrowth)
                     : [[]],
                 addressFolder,
+                nonNullValues,
                 settings.ObjectFusionBudget,
                 settings.ObjectFusionTrialBudget),
             new MethodSpecializer(

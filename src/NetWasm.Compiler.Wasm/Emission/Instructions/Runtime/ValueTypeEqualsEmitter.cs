@@ -110,7 +110,7 @@ internal sealed class ValueTypeEqualsEmitter(
                 rightOffset);
             code.Write(WasmInstruction.WithOperand(
                 WasmOpcodes.Call,
-                WasmInstructionOperand.Unsigned((uint)functionIndices.Resolve(coreLibrary.ObjectEquals))));
+                WasmInstructionOperand.Unsigned((uint)functionIndices.Resolve(coreLibrary.ObjectEqualsByFirst))));
             return;
         }
 

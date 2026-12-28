@@ -42,7 +42,8 @@ internal sealed class PathSplitFusions(
             var exposed = _exposing.Inline(Validated(method, fused));
             var split = _paths.Split(exposed);
             if (ReferenceEquals(split, exposed)) yield break;
-            fused = _fusions.Inline(Validated(method, split));
+            // A box is replaced by what exposes objects, which the fusions begin with only where there is an object as well.
+            fused = _fusions.Inline(Validated(method, _exposing.Inline(Validated(method, split))));
             yield return fused;
         }
     }

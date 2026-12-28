@@ -1670,6 +1670,13 @@
     <Compile Include="Linq/Expressions/MethodCallExpression.cs" />
     <Compile Include="Linq/Expressions/BinaryExpression.cs" />
     <Compile Include="Linq/Expressions/DecimalOperators.cs" />
+    <Compile Include="Linq/Expressions/RectangularArrayBoundsExpression.cs" />
+    <Compile Include="Linq/Expressions/ArrayGetMethod.cs" />
+    <Compile Include="Linq/Expressions/MethodGroups.cs" />
+    <Compile Include="Linq/Expressions/MethodGroupTarget.cs" />
+    <Compile Include="Linq/Expressions/SelfRunningMethod.cs" />
+    <Compile Include="Linq/Expressions/InvokedDelegates.cs" />
+    <Compile Include="Linq/Expressions/ConditionalLogicOperators.cs" />
     <Compile Include="Linq/Expressions/UnaryExpression.cs" />
     <Compile Include="Linq/Expressions/ConditionalExpression.cs" />
     <Compile Include="Linq/Expressions/DefaultExpression.cs" />

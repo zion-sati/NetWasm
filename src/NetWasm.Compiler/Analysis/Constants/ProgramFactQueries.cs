@@ -13,7 +13,8 @@ namespace NetWasm.Compiler.Analysis.Constants;
 
 // The core library's queries whose calls the compiler answers from a fact about the whole program:
 // RuntimeAsync.ContextsMayChange (ContextChangeFactProgramReducer), Monitor.OwnershipObserved
-// (MonitorOwnershipFactProgramReducer) and RuntimeMemberExecution.MembersMayChangeStructs (StructChangeFactProgramReducer).
+// (MonitorOwnershipFactProgramReducer), and RuntimeMemberExecution.MembersMayChangeStructs and MembersMayChangeNullables
+// (StructChangeFactProgramReducer).
 // RuntimeMemberExecution.IsChangeableStruct is answered for its argument, by the value sets (StructBoxQueryReducer).
 // Each returns true as written, an answer that stands only until the fact is
 // known, so its body is not what its calls run (RunningBodyClassifier): an analysis that read the as-written true into a caller
@@ -30,6 +31,7 @@ internal sealed class ProgramFactQueries(ITypeFinder types, IMethodRepository me
     {
         ["ContextsMayChange"] = "System.Runtime.CompilerServices.RuntimeAsync",
         ["IsChangeableStruct"] = "System.Runtime.CompilerServices.RuntimeMemberExecution",
+        ["MembersMayChangeNullables"] = "System.Runtime.CompilerServices.RuntimeMemberExecution",
         ["MembersMayChangeStructs"] = "System.Runtime.CompilerServices.RuntimeMemberExecution",
         ["OwnershipObserved"] = "System.Threading.Monitor",
     }.ToImmutableDictionary(StringComparer.Ordinal);

@@ -145,7 +145,7 @@ public sealed class TypeSwitchLedgerTests
     {
         var ledger = new TypeSwitchLedger();
         var planner = new Planner { Planned = { [X] = [Z] } };
-        var openings = new TypeSwitchOpenings(planner);
+        var openings = new TypeSwitchOpenings(planner, new Constructions());
         var first = MethodAnalysis(Group(Z), Group(Y));
         var second = MethodAnalysis(token: 2, Group(Z));
         ledger.File(first);
@@ -164,6 +164,40 @@ public sealed class TypeSwitchLedgerTests
         Assert.False(ledger.HasWork(default));
     }
 
+    // A lookup of an instantiation of Box<> opens the comparisons with every instantiation of it, by name, and with what its
+    // facts name; those with other types, and with instantiations of other definitions, still wait.
+    [Fact]
+    public void ALookupOpensItsDefinitionsInstantiationsAndWhatTheirFactsName()
+    {
+        var (box, other, unseen) = (Named("Box`1"), Named("Other`1"), Named("Unseen`1"));
+        CliTypeIdentity Of(CliTypeIdentity definition, CliTypeIdentity argument) => CliTypeIdentity.GenericInstantiation(definition, [argument]);
+        var ledger = new TypeSwitchLedger();
+        var planner = new Planner { Planned = { [Y] = [Z] } };
+        var openings = new TypeSwitchOpenings(planner, new Constructions { [box] = new([box, other], [Y]) });
+        var analysis = MethodAnalysis(Group(Of(box, Y)), Group(Of(unseen, X)), Group(Of(box, X)), Group(X), Group(Of(other, X)),
+            Group(Y), Group(Z), Group(CliTypeIdentity.SzArray(Of(box, X))));
+        ledger.File(analysis);
+        Assert.Empty(openings.Take(ledger, default));
+
+        ledger.LookUp(box);
+        ledger.LookUp(box);
+
+        Assert.True(ledger.LooksUp);
+        Assert.True(ledger.HasWork(default));
+        Assert.Equal([2, 0, 4, 5, 6], openings.Take(ledger, default).Select(entry => entry.Group));
+        Assert.Equal([Of(unseen, X), X, CliTypeIdentity.SzArray(Of(box, X))], ledger.Waiting.Keys);
+        Assert.False(ledger.HasWork(default));
+        Assert.False(ledger.Scans);
+
+        // A comparison met later opens at once, and one definition is read once.
+        ledger.File(MethodAnalysis(token: 2, Group(Of(other, Y))));
+        Assert.Equal([Of(other, Y)], ledger.Opening);
+        ledger.LookUp(box);
+        Assert.Empty(ledger.TakeLookedUp());
+        ledger.OpenConstructions(other);
+        Assert.Single(ledger.Opening);
+    }
+
     [Fact]
     public void RejectsMissingArguments()
     {
@@ -172,8 +206,15 @@ public sealed class TypeSwitchLedgerTests
         Assert.Throws<ArgumentNullException>(() => ledger.File(null!));
         Assert.Throws<ArgumentNullException>(() => ledger.File(null!, 0));
         Assert.Throws<ArgumentNullException>(() => ledger.Open(null!, 0));
-        Assert.Throws<ArgumentNullException>(() => new TypeSwitchOpenings(null!));
-        Assert.Throws<ArgumentNullException>(() => new TypeSwitchOpenings(new Planner()).Take(null!, default));
+        Assert.Throws<ArgumentNullException>(() => new TypeSwitchOpenings(null!, new Constructions()));
+        Assert.Throws<ArgumentNullException>(() => new TypeSwitchOpenings(new Planner(), null!));
+        Assert.Throws<ArgumentNullException>(() => new TypeSwitchOpenings(new Planner(), new Constructions()).Take(null!, default));
+    }
+
+    // What each definition's facts name.
+    private sealed class Constructions : Dictionary<CliTypeIdentity, ConstructionFacts>, IConstructionFactsReader
+    {
+        public ConstructionFacts Read(CliTypeIdentity definition) => this[definition];
     }
 
     internal sealed class Planner : IRuntimeTypeFactsClosurePlanner

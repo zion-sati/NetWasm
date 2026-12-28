@@ -79,6 +79,20 @@ public sealed class ReachableMethodApplierTests
         Assert.True(_closure.Ledger.TypeSwitches.Scans);
     }
 
+    // A lookup of an instantiation counts by its calls: one that no call named the definition for is any scan.
+    [Theory]
+    [InlineData("FindConstructedType", false, true)]
+    [InlineData("FindConstructedType", true, false)]
+    [InlineData("FindByName", true, true)]
+    public void AMethodThatLooksAnInstantiationUpScansUnlessACallNamedItsDefinition(string name, bool named, bool scans)
+    {
+        if (named) _closure.Ledger.TypeSwitches.LookUp(X);
+
+        Apply(MethodAnalysis(Method("System.Type", name, 1)));
+
+        Assert.Equal(scans, _closure.Ledger.TypeSwitches.Scans);
+    }
+
     [Fact]
     public void RejectsMissingInputs()
     {

@@ -49,11 +49,11 @@ internal sealed class MethodContributionItemReader(
         foreach (var entity in facts.Entities) items.Add(ProgramItemNames.Of(entity));
         Give(ProgramItemKinds.NamedEntities);
         foreach (var field in facts.Fields) items.Add(field.CanonicalName);
-        Give(8);
+        Give(ProgramItemKinds.Fields);
         foreach (var dispatch in facts.Dispatches) items.Add(ProgramItemNames.Of(dispatch.Declaration));
         Give(ProgramItemKinds.Dispatches);
         foreach (var method in facts.CallableMethods) items.Add(method.CanonicalName);
-        Give(10);
+        Give(ProgramItemKinds.CallableMethods);
         foreach (var method in facts.MethodDescriptors) items.Add(method.CanonicalName);
         Give(11);
         foreach (var field in facts.FieldDescriptors) items.Add(field.CanonicalName);
@@ -73,7 +73,7 @@ internal sealed class MethodContributionItemReader(
         var instructions = analysis.Body.Body.Instructions;
         foreach (var index in _fieldWrites.Find(analysis.Body.Body))
             items.Add(CilOperands.FieldKey(instructions[index].Operand).ToString());
-        Give(19);
+        Give(ProgramItemKinds.FieldWrites);
         // Whether any method makes an array with lower bounds decides how every method reads a rectangular one.
         if (instructions.Any(static instruction => instruction.Operation == CilOperation.NewBoundedRectangularArray))
             items.Add(nameof(CilOperation.NewBoundedRectangularArray));
@@ -90,6 +90,8 @@ internal sealed class MethodContributionItemReader(
         if (facts.RequiresAssemblyNames) items.Add(nameof(facts.RequiresAssemblyNames));
         if (facts.RequiresAssemblyEnumeration) items.Add(nameof(facts.RequiresAssemblyEnumeration));
         if (facts.RequiresNullableUnderlyingTypes) items.Add(nameof(facts.RequiresNullableUnderlyingTypes));
+        if (facts.LooksUpUnknownDefinition) items.Add(nameof(facts.LooksUpUnknownDefinition));
+        foreach (var definition in facts.LookedUpDefinitions) items.Add(nameof(facts.LookedUpDefinitions) + ":" + definition.CanonicalName);
         Give(22);
     }
 }

@@ -22,6 +22,7 @@ public sealed class ProgramFactQueriesTests
     private static readonly MethodDefinitionModel ElsewhereContexts = Method(0x06000004, OtherKey, "ContextsMayChange");
     private static readonly MethodDefinitionModel Structs = Method(0x06000006, MembersKey, "MembersMayChangeStructs");
     private static readonly MethodDefinitionModel StructBox = Method(0x06000007, MembersKey, "IsChangeableStruct");
+    private static readonly MethodDefinitionModel Nullables = Method(0x06000008, MembersKey, "MembersMayChangeNullables");
     private static readonly MethodDefinitionModel InstanceOwnership = Method(0x06000005, MonitorKey, "OwnershipObserved", false);
 
     [Fact]
@@ -39,7 +40,8 @@ public sealed class ProgramFactQueriesTests
         Assert.True(queries.IsQuery(Contexts));
         Assert.True(queries.IsQuery(Structs));
         Assert.True(queries.IsQuery(StructBox));
-        Assert.Equal(4, types.Lookups);
+        Assert.True(queries.IsQuery(Nullables));
+        Assert.Equal(5, types.Lookups);
     }
 
     [Fact]
@@ -67,7 +69,7 @@ public sealed class ProgramFactQueriesTests
                 "System.Threading.Monitor" => new(MonitorKey, "System.Threading", "Monitor", false, [],
                     [InstanceOwnership.Key, Ownership.Key]),
                 "System.Runtime.CompilerServices.RuntimeMemberExecution" => new(MembersKey, "System.Runtime.CompilerServices",
-                    "RuntimeMemberExecution", false, [], [Structs.Key, StructBox.Key]),
+                    "RuntimeMemberExecution", false, [], [Structs.Key, StructBox.Key, Nullables.Key]),
                 _ => throw new KeyNotFoundException(fullName),
             };
         }
@@ -76,6 +78,6 @@ public sealed class ProgramFactQueriesTests
     private sealed class Methods : IMethodRepository
     {
         public MethodDefinitionModel GetMethod(EntityKey key) =>
-            new[] { Contexts, Ownership, Structs, StructBox, Other, ElsewhereContexts, InstanceOwnership }.Single(method => method.Key == key);
+            new[] { Contexts, Ownership, Structs, StructBox, Nullables, Other, ElsewhereContexts, InstanceOwnership }.Single(method => method.Key == key);
     }
 }

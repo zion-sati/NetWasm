@@ -19,7 +19,7 @@ internal sealed class MovedSuspensionFinder(ISuspensionChangeClassifier changes,
         var moved = program.Methods.Values.Concat(program.ConstructedMethods.Values)
             .Where(body => running.Suspensions.TryGetValue(body.Method.CanonicalName, out var before) &&
                 !_changes.Keeps(before, program.Suspensions.TryGetValue(body.Method.CanonicalName, out var after) ? after : []))
-            .Select(body => _names.Name(body.Method))
+            .Select(body => _names.Name(body.Method.DeclaringType.CanonicalName, body.Method.Definition.Name))
             .Order(StringComparer.Ordinal)
             .FirstOrDefault();
         return moved is null ? null : $"the edit changes where {moved} waits, and a call of it may be waiting there";

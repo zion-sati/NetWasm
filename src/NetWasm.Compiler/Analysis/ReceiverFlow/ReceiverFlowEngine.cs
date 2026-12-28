@@ -255,13 +255,19 @@ internal sealed class ReceiverFlowEngine
     public int ReachedCount => _reached.Count(name => _view.MethodBodies.TryGetValue(name, out _));
 
     // The view's boundaries and entries, again at each settle: a closure's ledger has more each time (a body's roots
-    // once, ReceiverFlowBodyRoots).
+    // once, ReceiverFlowBodyRoots). Only the new ones, in an order of their own: which bounds a node keeps past its cap
+    // depends on which reached it first (ReceiverFlowGraph.AddTop), and a view may list its methods in an order that
+    // differs between two runs of the compiler.
     internal void ReachRoots()
     {
-        foreach (var method in _view.Boundaries) Boundary(method);
-        foreach (var method in _view.Callables) Reach(method);
-        foreach (var method in _view.Entries) Reach(method);
-        foreach (var type in _view.MarshalledStructures) Marshalled(type);
+        foreach (var method in InOrder(_view.Boundaries.Where(IsNoBoundary))) Boundary(method);
+        foreach (var method in InOrder(_view.Callables.Where(IsUnreached))) Reach(method);
+        foreach (var method in InOrder(_view.Entries.Where(IsUnreached))) Reach(method);
+        foreach (var type in _view.MarshalledStructures.Where(type => !_marshalled.Contains(type))
+            .OrderBy(static type => type.CanonicalName, StringComparer.Ordinal))
+        {
+            Marshalled(type);
+        }
     }
 
     // PtrToStructure fills each reference field of a structure it converts with a value of the field's type: a new
@@ -278,24 +284,25 @@ internal sealed class ReceiverFlowEngine
     // a call in them would otherwise wait for receivers that never come.
     internal ImmutableArray<string> ReachUnreachedBodies()
     {
-        var made = new List<string>();
-        foreach (var body in _view.Bodies.ToArray())
-        {
-            if (_reached.Contains(body.Method.CanonicalName)) continue;
-            Boundary(body.Method);
-            made.Add(body.Method.CanonicalName);
-        }
-        made.Sort(StringComparer.Ordinal);
-        return [.. made];
+        var made = UnreachedBodies();
+        foreach (var method in made) Boundary(method);
+        return [.. made.Select(static method => method.CanonicalName).Order(StringComparer.Ordinal)];
     }
 
     internal void ReachEverything()
     {
-        foreach (var body in _view.Bodies.ToArray())
-        {
-            if (!_reached.Contains(body.Method.CanonicalName)) Boundary(body.Method);
-        }
+        foreach (var method in UnreachedBodies()) Boundary(method);
     }
+
+    private ImmutableArray<MethodInstanceModel> UnreachedBodies() =>
+        InOrder(_view.Bodies.Select(static body => body.Method).Where(IsUnreached));
+
+    private static ImmutableArray<MethodInstanceModel> InOrder(IEnumerable<MethodInstanceModel> methods) =>
+        [.. methods.Order(MethodInstanceComparer.Instance)];
+
+    private bool IsUnreached(MethodInstanceModel method) => !_reached.Contains(method.CanonicalName);
+
+    private bool IsNoBoundary(MethodInstanceModel method) => !_boundaries.Contains(method.CanonicalName);
 
     internal void Settle()
     {
@@ -309,16 +316,10 @@ internal sealed class ReceiverFlowEngine
             if (_queue.Count > 0 || Graph.HasPending) continue;
             // A method whose address the program takes other than for a delegate the analysis follows is called
             // with anything.
-            var added = false;
-            foreach (var method in _view.Callables)
-            {
-                if (!_delegateTargets.Contains(method.CanonicalName) && !_boundaries.Contains(method.CanonicalName))
-                {
-                    Boundary(method);
-                    added = true;
-                }
-            }
-            if (!added && _queue.Count == 0 && !Graph.HasPending) return;
+            var called = InOrder(_view.Callables.Where(method =>
+                !_delegateTargets.Contains(method.CanonicalName) && IsNoBoundary(method)));
+            foreach (var method in called) Boundary(method);
+            if (called.IsEmpty && _queue.Count == 0 && !Graph.HasPending) return;
         }
     }
 

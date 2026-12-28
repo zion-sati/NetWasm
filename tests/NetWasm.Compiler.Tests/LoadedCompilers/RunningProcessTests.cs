@@ -197,6 +197,7 @@ public sealed class RunningProcessTests
         var first = _reader.Read(1)!;
 
         Assert.Null(first.Program);
+        using (var process = Process.GetProcessById(1)) Assert.Null(new ModuleProgramPathReader().Read(process));
         Assert.NotNull(first.Started);
         // Its number was another process's before the machine was started again.
         Assert.False(first.MayBe(first with { Started = first.Started.Value.AddMinutes(-1), Program = "/tools/nwc" }));

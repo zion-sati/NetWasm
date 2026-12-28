@@ -40,7 +40,7 @@ internal sealed class SidecarPlanner(
         ArgumentNullException.ThrowIfNull(options);
         var names = _typeSymbols.Build(layouts, _typeIdentities.Create(metadata), services.TypeDefinitions,
             layouts.StaticData.RuntimeAssemblies, _assemblyNames.Create(metadata.Assemblies),
-            _assemblyResolvers.Create(services.TypeDefinitions));
+            _assemblyResolvers.Create(services.TypeDefinitions), layouts.TypeCapacity);
         return new(new WasmSidecarRequest(
             options.ProgramFileName,
             options.EmitTypeNames && ReachesTypeSymbolsLoader(program, services.Types, services.Methods),

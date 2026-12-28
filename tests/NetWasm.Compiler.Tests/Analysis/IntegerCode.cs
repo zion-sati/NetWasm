@@ -74,10 +74,14 @@ internal sealed class IntegerCode
 
     // Runs the integer subset these bodies use. A division by zero throws, and a catch gets the exception as 1. A run that ends
     // with an exception nothing catches gives what local 0 holds then, as a number no return gives.
-    public static int Run(CilMethodBody body, int a, int b, int c)
+    public static int Run(CilMethodBody body, int a, int b, int c) => Run(body, a, b, c, []);
+
+    // The first locals start with the values given. A reference is a number too, and null is 0.
+    public static int Run(CilMethodBody body, int a, int b, int c, int[] held)
     {
         int[] arguments = [a, b, c];
         var locals = new int[body.Locals.Length];
+        held.CopyTo(locals, 0);
         var indices = body.Instructions.Select(static (instruction, index) => (instruction.Offset, index))
             .ToDictionary(static pair => pair.Offset, static pair => pair.index);
         var stack = new Stack<int>();
@@ -105,6 +109,9 @@ internal sealed class IntegerCode
                     break;
                 case CilOperation.LoadInt32:
                     stack.Push(((CilOperand.ConstantI4)instruction.Operand).Value);
+                    break;
+                case CilOperation.LoadNull:
+                    stack.Push(0);
                     break;
                 case CilOperation.Pop:
                     stack.Pop();

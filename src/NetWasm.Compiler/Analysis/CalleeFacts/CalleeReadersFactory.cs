@@ -23,7 +23,8 @@ internal static class CalleeReadersFactory
         ISymbolFormatter symbols,
         IRuntimeIntrinsicRegistry intrinsics,
         ILibraryStringTable libraryStrings,
-        IDecidedBranchFinder decidedBranches)
+        IDecidedBranchFinder decidedBranches,
+        IOwnStaticFieldClassifier ownStatics)
     {
         var switchDecided = new SwitchDecidedBranchPruner(new BranchLandingReader(), new RangeEntryChecker(), decidedBranches);
         var switchDecidedEntries = new SwitchDecidedEntryFinder(decidedBranches);
@@ -39,8 +40,8 @@ internal static class CalleeReadersFactory
             resourceTables,
             CompositeFormatCallResolverFactory.Create(calledMethods, bodies, switchDecided),
             new PureReferenceComparisonClassifier(bodies, calledMethods, typeDefinitions, methods, new SharedReturnEpilogueRewriter(), intrinsics),
-            new StaticConstructorStoreReader(fields, methods, bodies, new BranchTargetFinder(), new StoredValueFinder()),
-            new EffectFreeTypeInitializerClassifier(bodies, fields),
+            new StaticConstructorStoreReader(ownStatics, methods, bodies, new BranchTargetFinder(), new StoredValueFinder()),
+            new EffectFreeTypeInitializerClassifier(bodies, fields, ownStatics),
             new NamedParameterReader(bodies),
             new AcceleratedVectorAnswerReader(symbols, bodies));
     }

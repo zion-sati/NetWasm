@@ -62,7 +62,8 @@ internal sealed class RuntimeTypeAttributeQueryReducer(
         // Read again each round, as the closure can reach a new run-time type, assembly reader or entry point reader, and the cases
         // then grow. Only a query asks for them, and most programs' methods have none: an edit of one method would read every type.
         var runtimeTypes = new Lazy<ImmutableHashSet<CliTypeIdentity>>(() => program.RuntimeTypes.Concat(program.AllocatedTypes).ToImmutableHashSet());
-        var assemblies = new Lazy<RuntimeAssemblyFacts>(() => assemblyFacts?.Read(program) ?? RuntimeAssemblyFacts.None);
+        // Only assemblyQueries asks for them, and there is none without assemblyFacts.
+        var assemblies = new Lazy<RuntimeAssemblyFacts>(() => assemblyFacts!.Read(program));
         var result = ImmutableDictionary.CreateBuilder<string, CilMethodBody>(StringComparer.Ordinal);
         foreach (var method in program.Methods.Values.Concat(program.ConstructedMethods.Values)
             .DistinctBy(body => body.Method.CanonicalName))

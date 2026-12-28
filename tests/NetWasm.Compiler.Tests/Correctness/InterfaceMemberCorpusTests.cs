@@ -20,7 +20,7 @@ public sealed class InterfaceMemberCorpusTests(CorrectnessTestRunner runner)
         880413287, 486732992, 723440643, 645654257, 645654257, 645654257, 487687297, 684199407,
         486732992, 623443137, 28810316, 1707348413, -851834839, -522650350, 486732992, 486732992,
         645654257, 1526178242, 1688880528, 645691682, 810488477, 842037947, -1600620508, 181794346,
-        -644368395, -319300306,
+        -644368395, -319300306, -1290211100,
     ];
 
     [Theory]
@@ -228,7 +228,8 @@ public sealed class InterfaceMemberCorpusTests(CorrectnessTestRunner runner)
                     case 30: return OfAny(new Fields(input)) + OfAny(new Inline(input));
                     case 31: return NamesInLoop(input);
                     case 32: return Kept(input);
-                    default: return Local(input);
+                    case 33: return Local(input);
+                    default: return TwoBesideQuery([1, 2, 3], input);
                 }
             }
 
@@ -346,6 +347,18 @@ public sealed class InterfaceMemberCorpusTests(CorrectnessTestRunner runner)
                 foreach (var item in list.Where(item => item > 1).Select(item => item + 1)) sum += item;
                 var part = Make(value + sum);
                 return part.All();
+            }
+
+            // The first box's reference still names the first after the second is stored in the same variable.
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            private static int TwoBesideQuery(List<int> list, int value)
+            {
+                var sum = 0;
+                foreach (var item in list.Where(item => item > 1).Select(item => item + 1)) sum += item;
+                var part = Make(value + sum);
+                ref var first = ref part.First();
+                part = Make(value + 100);
+                return first * 1000 + part.First();
             }
 
             [MethodImpl(MethodImplOptions.NoInlining)]

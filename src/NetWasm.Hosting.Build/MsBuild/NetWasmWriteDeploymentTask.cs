@@ -105,11 +105,11 @@ public sealed class NetWasmWriteDeploymentTask : Microsoft.Build.Utilities.Task
 
     private static TaskItem CreatePublishedFile(DeploymentArtifact artifact, long size)
     {
-        var item = new TaskItem(artifact.RelativePath);
-        item.SetMetadata("RelativePath", artifact.RelativePath);
-        item.SetMetadata("Role", artifact.Role);
-        item.SetMetadata("Sha256", artifact.Sha256);
-        item.SetMetadata("Size", size.ToString(CultureInfo.InvariantCulture));
+        var item = LiteralItem.Of(artifact.RelativePath);
+        item.SetText("RelativePath", artifact.RelativePath);
+        item.SetText("Role", artifact.Role);
+        item.SetText("Sha256", artifact.Sha256);
+        item.SetText("Size", size.ToString(CultureInfo.InvariantCulture));
         return item;
     }
 

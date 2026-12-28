@@ -6,6 +6,7 @@ using System.Diagnostics.CodeAnalysis;
 using NetWasm.Compiler.Analysis;
 using NetWasm.Compiler.Analysis.Constants;
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Core.Types;
 using NetWasm.Compiler.Metadata;
 
 namespace NetWasm.Compiler.Tests.Analysis.Constants;
@@ -152,7 +153,7 @@ public sealed class StaticConstructorStoreReaderTests
         Assert.False(stores.Complete);
     }
 
-    // A store into another type's static runs that type's initializer first: it ends the leading stores.
+    // A store into a static the constructor does not initialize runs that type's initializer first: it ends the leading stores.
     [Fact]
     public void AStoreIntoAnotherTypesStaticEndsTheLeadingStores()
     {
@@ -384,7 +385,7 @@ public sealed class StaticConstructorStoreReaderTests
     {
         var reads = new Bodies(Body([I(CilOperation.LoadInt32, new CilOperand.ConstantI4(1)), Store(A),
             I(CilOperation.Return)]));
-        var reader = new StaticConstructorStoreReader(new Facts(withInitializer: true), new Facts(withInitializer: true), reads, new BranchTargetFinder(), new StoredValueFinder());
+        var reader = new StaticConstructorStoreReader(new OwnStatics(), new Facts(withInitializer: true), reads, new BranchTargetFinder(), new StoredValueFinder());
 
         var first = reader.Read(Owner());
         var second = reader.Read(Owner());
@@ -401,16 +402,18 @@ public sealed class StaticConstructorStoreReaderTests
         Reader(Body(instructions)).Read(Owner());
 
     [Fact]
-    public void NeedsTheBranchTargetsAndTheStoredValues()
+    public void NeedsItsOwnStaticsTheBranchTargetsAndTheStoredValues()
     {
-        Assert.Throws<ArgumentNullException>(() => new StaticConstructorStoreReader(new Facts(true), new Facts(true), new Bodies(null), null!,
+        Assert.Throws<ArgumentNullException>(() => new StaticConstructorStoreReader(null!, new Facts(true), new Bodies(null),
+            new BranchTargetFinder(), new StoredValueFinder()));
+        Assert.Throws<ArgumentNullException>(() => new StaticConstructorStoreReader(new OwnStatics(), new Facts(true), new Bodies(null), null!,
             new StoredValueFinder()));
-        Assert.Throws<ArgumentNullException>(() => new StaticConstructorStoreReader(new Facts(true), new Facts(true), new Bodies(null),
+        Assert.Throws<ArgumentNullException>(() => new StaticConstructorStoreReader(new OwnStatics(), new Facts(true), new Bodies(null),
             new BranchTargetFinder(), null!));
     }
 
     private static StaticConstructorStoreReader Reader(CilMethodBody? body, bool withInitializer = true) =>
-        new(new Facts(withInitializer), new Facts(withInitializer), new Bodies(body), new BranchTargetFinder(), new StoredValueFinder());
+        new(new OwnStatics(), new Facts(withInitializer), new Bodies(body), new BranchTargetFinder(), new StoredValueFinder());
 
     private static TypeDefinitionModel Owner(bool withInitializer = true) =>
         new(OwnerKey, "Fixture", "Owner", false, [A, B, C], withInitializer ? [Initializer.Key] : []);
@@ -427,11 +430,19 @@ public sealed class StaticConstructorStoreReaderTests
     private static CilInstruction I(CilOperation operation, CilOperand? operand = null) =>
         new(0, 1, operation, operand ?? new CilOperand.None());
 
-    private sealed class Facts(bool withInitializer) : IFieldRepository, IMethodRepository
+    // Every static but the foreign one belongs to the constructor, whose body is read from its definition.
+    private sealed class OwnStatics : IOwnStaticFieldClassifier
     {
-        public FieldDefinitionModel GetField(EntityKey key) =>
-            new(key, key == Foreign ? OtherKey : OwnerKey, $"f{key.MetadataToken:x}", CliValueKind.I4, true);
+        public bool Classify(MethodDefinitionModel constructor, CliTypeIdentity? instantiation, CilInstruction access)
+        {
+            Assert.Same(Initializer, constructor);
+            Assert.Null(instantiation);
+            return CilOperands.FieldKey(access.Operand) != Foreign;
+        }
+    }
 
+    private sealed class Facts(bool withInitializer) : IMethodRepository
+    {
         public MethodDefinitionModel GetMethod(EntityKey key) => withInitializer && key == Initializer.Key
             ? Initializer
             : throw new KeyNotFoundException(key.ToString());

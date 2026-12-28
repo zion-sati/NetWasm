@@ -25,7 +25,9 @@ internal sealed class NonNullBodyFlow(
     {
         ArgumentNullException.ThrowIfNull(body);
         ArgumentNullException.ThrowIfNull(method);
-        var read = body with { NonNullArguments = body.NonNullArguments.Union(Objects(method)) };
+        var notNull = body.NonNullArguments.Union(Objects(method));
+        // The same body finds the graph and the stacks another rule built.
+        var read = ReferenceEquals(notNull, body.NonNullArguments) ? body : body with { NonNullArguments = notNull };
         // No dispatch sites: an earlier rewrite moved the calls the program's name by offset.
         return _flow.Solve(new(method, _stacks.Validate(_graphs.Build(read))), ImmutableDictionary<string, DispatchCallSiteModel>.Empty);
     }

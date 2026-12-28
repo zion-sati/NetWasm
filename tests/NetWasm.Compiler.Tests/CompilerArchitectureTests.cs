@@ -23,6 +23,8 @@ namespace NetWasm.Compiler.Tests;
 
 public sealed partial class CompilerArchitectureTests
 {
+    private static readonly string[] BuildTaskProjects = ["Compiler.Tasks", "FastEdits", "Hosting.Build", "Runtime.Pack", "Sdk.Pack"];
+
     [Fact]
     public void CompilerNamespacesMatchTheirDirectories()
     {
@@ -96,6 +98,23 @@ public sealed partial class CompilerArchitectureTests
             .Where(static path => File.ReadAllText(path).Contains("GetRequiredService<" + nameof(INetWasmCompiler) + ">", StringComparison.Ordinal))
             .Select(static path => Path.GetFileName(path)).Order(StringComparer.Ordinal);
         Assert.Equal(["CompilationPipelineCompositionTests.cs", "CompilerDependencyInjectionTests.cs"], resolving);
+    }
+
+    // MSBuild takes the text %41 in an item for the letter A, and so does Uri in a path: the file app%41.mjs is not found.
+    [Fact]
+    public void ABuildTaskWritesPathsAsTheyAre()
+    {
+        string[] forms = ["LiteralItem.cs", "FileAddress.cs"];
+        var violations = BuildTaskProjects
+            .SelectMany(project => Directory.EnumerateFiles(
+                Path.Combine(TestAssets.FindRepositoryRoot(), "src", "NetWasm." + project), "*.cs", SearchOption.AllDirectories))
+            .Where(file => !file.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}", StringComparison.Ordinal) &&
+                !forms.Contains(Path.GetFileName(file)))
+            .Where(file => System.Text.RegularExpressions.Regex.IsMatch(File.ReadAllText(file),
+                @"new TaskItem\((?!LiteralText\.Of\()|\.SetMetadata\(|\bAbsoluteUri\b"))
+            .Select(Path.GetFileName);
+
+        Assert.True(!violations.Any(), $"Use LiteralItem and FileAddress in: {string.Join(", ", violations)}");
     }
 
     [Fact]

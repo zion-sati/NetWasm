@@ -82,6 +82,8 @@ public sealed class TypeSwitchGroupFactNamerTests
             facts with { RequiresAssemblyNames = true },
             facts with { RequiresAssemblyEnumeration = true },
             facts with { RequiresNullableUnderlyingTypes = true },
+            facts with { LookedUpDefinitions = [Y] },
+            facts with { LooksUpUnknownDefinition = true },
         ];
     }
 }

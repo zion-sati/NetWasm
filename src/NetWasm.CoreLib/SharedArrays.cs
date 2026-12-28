@@ -52,8 +52,7 @@ namespace System
                 {
                     interfaces.Add(type);
                 }
-                else if (FindConstructedType(type.GetGenericTypeDefinition().SemanticTypeId,
-                    [_element.SemanticTypeId]) is { } constructed)
+                else if (FindConstructedType([_element], type.GetGenericTypeDefinition()) is { } constructed)
                 {
                     interfaces.Add(constructed);
                 }

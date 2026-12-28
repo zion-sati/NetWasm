@@ -434,9 +434,21 @@ namespace System
                 ThrowArgumentOutOfRange("count", SR.ArgumentOutOfRange_Count);
             }
             var physicalIndex = startIndex - lowerBound;
+            if (array is object?[] references)
+            {
+                for (var offset = 0; offset < count; offset++)
+                {
+                    var element = references[physicalIndex + offset];
+                    if (value == null ? element == null : element != null && element.Equals(value))
+                    {
+                        return startIndex + offset;
+                    }
+                }
+                return lowerBound - 1;
+            }
             for (var offset = 0; offset < count; offset++)
             {
-                if (object.Equals(
+                if (EqualsByFirst(
                         InternalGetValue(array, physicalIndex + offset),
                         value))
                 {
@@ -532,9 +544,21 @@ namespace System
             }
 
             var physicalIndex = startIndex - lowerBound;
+            if (array is object?[] references)
+            {
+                for (var offset = 0; offset < count; offset++)
+                {
+                    var element = references[physicalIndex - offset];
+                    if (value == null ? element == null : element != null && element.Equals(value))
+                    {
+                        return startIndex - offset;
+                    }
+                }
+                return lowerBound - 1;
+            }
             for (var offset = 0; offset < count; offset++)
             {
-                if (object.Equals(
+                if (EqualsByFirst(
                         InternalGetValue(array, physicalIndex - offset),
                         value))
                 {
@@ -1718,7 +1742,7 @@ namespace System
         }
 
         int IList.Add(object? value) => throw new NotSupportedException();
-        bool IList.Contains(object? value) => IndexOf(this, value) >= 0;
+        bool IList.Contains(object? value) => IndexOf(this, value) >= GetLowerBound(0);
         void IList.Clear() => Clear(this);
         int IList.IndexOf(object? value) => IndexOf(this, value);
         void IList.Insert(int index, object? value) => throw new NotSupportedException();

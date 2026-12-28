@@ -6,6 +6,7 @@ using System.Collections.Generic;
 using System.Linq;
 using NetWasm.Compiler.Analysis.Loops.Conditional;
 using NetWasm.Compiler.Analysis.Loops.Elementwise;
+using NetWasm.Compiler.Analysis.Loops.SpanLengths;
 using NetWasm.Compiler.Core;
 
 namespace NetWasm.Compiler.Analysis.Loops;
@@ -14,7 +15,8 @@ namespace NetWasm.Compiler.Analysis.Loops;
 // whose first match leaves the loop, and folds only matching iterations make, such as a count or the sum of some elements.
 // ElementwiseLoopVectorizer takes the loops whose iterations all do the same. The condition and the folded values are pure and
 // lane-wise, over 32-bit and 64-bit integers, float or double elements for a search and 32-bit ones for a fold, and nothing
-// stores, so an iteration can only throw at an element's access, which the entry checks rule out, or at a checked addition.
+// stores, so an iteration can only throw at an element's access, which the entry checks rule out, or at a checked addition. A
+// vector reads elements no iteration may get to, so where only a reference leads to one, its span's length must be known.
 //
 // A loop that never has as many iterations as a vector holds stays as it is. Any other stays too, and runs where it has fewer
 // or an entry check fails. The rest of the iterations behind the vectors, the vector with a search's first match, and all of
@@ -22,6 +24,8 @@ namespace NetWasm.Compiler.Analysis.Loops;
 internal sealed class ConditionalLoopVectorizer(
     IReadOnlyList<IConditionalLoopReader> loops,
     IGuardedBodyReader bodies,
+    ISpanLengthsFactory spanLengths,
+    IUncertainReadChecker reads,
     IGuardedLoopPrefixEmitter prefixes,
     IIterationValuesFactory iterationValues,
     IIterationLimitReaderFactory limits,
@@ -29,6 +33,8 @@ internal sealed class ConditionalLoopVectorizer(
 {
     private readonly IReadOnlyList<IConditionalLoopReader> _loops = loops ?? throw new ArgumentNullException(nameof(loops));
     private readonly IGuardedBodyReader _bodies = bodies ?? throw new ArgumentNullException(nameof(bodies));
+    private readonly ISpanLengthsFactory _spanLengths = spanLengths ?? throw new ArgumentNullException(nameof(spanLengths));
+    private readonly IUncertainReadChecker _reads = reads ?? throw new ArgumentNullException(nameof(reads));
     private readonly IGuardedLoopPrefixEmitter _prefixes = prefixes ?? throw new ArgumentNullException(nameof(prefixes));
     private readonly IIterationValuesFactory _iterationValues = iterationValues ?? throw new ArgumentNullException(nameof(iterationValues));
     private readonly IIterationLimitReaderFactory _limits = limits ?? throw new ArgumentNullException(nameof(limits));
@@ -50,6 +56,7 @@ internal sealed class ConditionalLoopVectorizer(
         var localTypes = body.LocalSignatureTypes.ToBuilder();
         var values = _iterationValues.Create(body, entries.Indices);
         var limits = _limits.Create(body);
+        var lengths = _spanLengths.Create(body);
         List<CilInstruction>[]? replacements = null;
         var depth = 0;
         for (var jump = 0; jump < instructions.Length; jump++)
@@ -57,8 +64,9 @@ internal sealed class ConditionalLoopVectorizer(
             if (instructions[jump].Operation != CilOperation.Branch) continue;
             foreach (var reader in _loops)
             {
-                if (reader.Read(body, entries, jump, locals.Count) is not { } loop || _bodies.Read(loop.Header, body.Locals) is not { } guarded ||
-                    !values.Hold(guarded.Values, entries.Indices[loop.Test]) || limits.Read(entries.Indices[loop.Test]) < ElementwiseCil.Lanes(guarded.Kind))
+                if (reader.Read(body, entries, jump, locals.Count) is not { } loop || _bodies.Read(loop.Header, body.Locals) is not { } read ||
+                    _reads.Check(read, lengths) is not { } guarded ||
+                    !values.Hold(guarded.Values, entries.Indices[loop.Test]) || limits.Read(jump, entries.Indices[loop.Test]) < ElementwiseCil.Lanes(guarded.Kind))
                 {
                     continue;
                 }

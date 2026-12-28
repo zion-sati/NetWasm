@@ -58,6 +58,19 @@ public sealed class ObjectArrayDelegateAdapterExpanderTests
         Assert.Same(supported.Target, Assert.Single(_closure.Ledger.CallableMethods).Value);
     }
 
+    // Two runs of the compiler must reach the adapters' targets in the same order (MemberReachabilityExpanderTests).
+    [Fact]
+    public void AddsTheAdaptersByFactoryName()
+    {
+        var adapters = Enumerable.Range(0, 20)
+            .Select(index => Adapter($"Factory{index:D2}", 0x06000010 + index, supported: true)).ToArray();
+        foreach (var adapter in adapters.Reverse()) Reach(adapter.Factory);
+
+        new ObjectArrayDelegateAdapterExpander(new Planner(adapters), verifies: false).Expand(_closure.Session);
+
+        Assert.Equal(adapters.Select(static adapter => adapter.Target), _closure.Ledger.Pending);
+    }
+
     [Fact]
     public void KeepsAnAdapterAlreadyAdded()
     {

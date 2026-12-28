@@ -39,13 +39,16 @@ internal static class RenumberedInstructions
 
     // The body with each instruction replaced by its list of replacements, in
     // order, numbered from 0, after the entry instructions, which run once: a
-    // branch to the first instruction lands after them.
+    // branch to the first instruction lands after them. A branch to code that
+    // went lands on what follows it, but a protected block is only entered from
+    // the code ahead of it, so there a nop stays to branch to.
     public static CilMethodBody Splice(
         CilMethodBody body,
         List<CilInstruction>[] replacements,
         IReadOnlyList<CilInstruction>? entry = null)
     {
         entry ??= [];
+        if (!body.ExceptionRegions.IsEmpty) replacements = KeepPlacesAheadOfProtectedBlocks(body, replacements);
         var starts = new Dictionary<int, int>();
         var count = entry.Count;
         for (var index = 0; index < body.Instructions.Length; index++)
@@ -91,5 +94,23 @@ internal static class RenumberedInstructions
             Instructions = rewritten.MoveToImmutable(),
             ExceptionRegions = [.. body.ExceptionRegions.Select(region => Region(region, starts))],
         };
+    }
+
+    private static List<CilInstruction>[] KeepPlacesAheadOfProtectedBlocks(CilMethodBody body, List<CilInstruction>[] replacements)
+    {
+        var protectedStarts = body.ExceptionRegions.Select(static region => region.TryOffset).ToHashSet();
+        var targets = body.Instructions.Select(static instruction => instruction.Operand).OfType<CilOperand.BranchTarget>()
+            .Select(static target => target.Offset).ToHashSet();
+        var kept = replacements;
+        var branchedTo = false;
+        for (var index = 0; index + 1 < replacements.Length; index++)
+        {
+            // Whether a branch goes to this instruction or to code just ahead of it, all of which went.
+            branchedTo = replacements[index].Count == 0 && (branchedTo || targets.Contains(body.Instructions[index].Offset));
+            if (!branchedTo || !protectedStarts.Contains(body.Instructions[index + 1].Offset)) continue;
+            if (ReferenceEquals(kept, replacements)) kept = [.. replacements];
+            kept[index] = [new CilInstruction(0, 1, CilOperation.Nop, new CilOperand.None())];
+        }
+        return kept;
     }
 }

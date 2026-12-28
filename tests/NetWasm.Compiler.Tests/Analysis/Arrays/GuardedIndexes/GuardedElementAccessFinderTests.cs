@@ -105,6 +105,42 @@ public sealed class GuardedElementAccessFinderTests
     public void EveryWayToAnAccessPassesTheGuardOnItsSide(string old, string changed, string proven) =>
         Assert.Equal(proven, Find(Straight.Replace(old, changed)));
 
+    // An unsigned test keeps an index of any value from going below zero too.
+    private const string Tested =
+        "ldarg 0\nstloc a\nldarg 1\nstloc i\nldarg 0\nstloc b\nldloc i\nldloc a\nldlen\nconv\nbgeun end\n" +
+        "enter: ldloc a\nldloc i\nread: ldelem\npop\nend: ret";
+
+    [Theory]
+    [InlineData("bgeun end", "bgeun end", "read+0")]
+    [InlineData("ldloc i\nldloc a\nldlen\nconv\nbgeun end", "ldloc a\nldlen\nconv\nldloc i\nbleun end", "read+0")]
+    [InlineData("bgeun end", "bltun enter\nbr end", "read+0")]
+    [InlineData("ldloc i\nldloc a\nldlen\nconv\nbgeun end", "ldloc a\nldlen\nconv\nldloc i\nbgtun enter\nbr end", "read+0")]
+    [InlineData("ldlen\nconv\nbgeun", "ldlen\nbgeun", "read+0")]
+    // The other side, and a test the length itself passes.
+    [InlineData("bgeun end", "bltun end", "")]
+    [InlineData("bgeun end", "bgtun end", "")]
+    [InlineData("bgeun end", "bleun enter\nbr end", "")]
+    // Another index or array by the time of the access, or from the start.
+    [InlineData("enter:", "enter: ldc 9\nstloc i\n", "")]
+    [InlineData("enter:", "enter: ldloc b\nstloc a\n", "")]
+    [InlineData("enter: ldloc a", "enter: ldloc b", "")]
+    [InlineData("ldloc i\nread", "ldloc len\nread", "")]
+    [InlineData("ldloc i\nread", "ldloc i\nldc 1\nadd\nread", "")]
+    [InlineData("ldloc i\nldloc a\nldlen\nconv\nbgeun", "ldloc i\nldc 1\nadd\nldloc a\nldlen\nconv\nbgeun", "")]
+    [InlineData("ldlen\nconv\nbgeun end", "ldlen\nconv\nldc 9\nstloc i\nbgeun end", "")]
+    [InlineData("ldlen\nconv\nbgeun end", "ldlen\nconv\nldloc b\nstloc a\nbgeun end", "")]
+    // A way around the test, and slots whose addresses the method takes.
+    [InlineData("ldarg 0\nstloc b\n", "ldarg 0\nstloc b\nldarg 1\nbrtrue enter\n", "")]
+    [InlineData("end: ret", "end: ldloca i\npop\nret", "")]
+    [InlineData("end: ret", "end: ldloca a\npop\nret", "")]
+    // Compared as wider values.
+    [InlineData("ldloc i\nldloc a\nldlen\nconv\nbgeun", "ldloc i\nconv8\nldloc a\nldlen\nconv8\nbgeun", "")]
+    public void AnUnsignedTestIsAGuardOfTheSameKind(string old, string changed, string proven)
+    {
+        Assert.Contains(old, Tested);
+        Assert.Equal(proven, Find(Tested.Replace(old, changed)));
+    }
+
     // A back edge or a switch, lowered to its tests, into the group, and an access on the guard's other side.
     [Theory]
     [InlineData("br group", "br enter", "single+0")]

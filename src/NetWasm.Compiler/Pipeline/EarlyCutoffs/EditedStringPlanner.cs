@@ -16,11 +16,11 @@ internal sealed class EditedStringPlanner(IStringObjectEncoder encoder) : IEdite
 {
     private readonly IStringObjectEncoder _encoder = encoder ?? throw new ArgumentNullException(nameof(encoder));
 
-    public CutoffFinding<EditedStrings> Plan(EditedMethods analyzed, PatchLedger? ledger, UnitAnswers last, WasmTarget target)
+    public CutoffFinding<EditedStrings> Plan(EditedMethods analyzed, PatchLedger ledger, UnitAnswers last, WasmTarget target)
     {
         ArgumentNullException.ThrowIfNull(analyzed);
+        ArgumentNullException.ThrowIfNull(ledger);
         ArgumentNullException.ThrowIfNull(last);
-        if (ledger is null) return EditedStrings.None(null);
         var layout = WasmTargetLayout.For(target);
         var earlier = ledger.Strings.ToDictionary(static added => Text(added.CodeUnits), static added => added.Address, StringComparer.Ordinal);
         var layouts = ImmutableDictionary.CreateBuilder<string, StringLayout>(StringComparer.Ordinal);

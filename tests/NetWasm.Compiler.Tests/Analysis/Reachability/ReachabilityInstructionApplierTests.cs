@@ -145,6 +145,23 @@ public sealed class ReachabilityInstructionApplierTests
     }
 
     [Fact]
+    public void ALookupIsItsDefinitionsAndOneOfAnUnknownDefinitionIsAScan()
+    {
+        var (_, definition) = _closure.World.Define("Test.Definition`1");
+
+        Apply(Nothing with { LookedUpDefinitions = [definition] });
+
+        var switches = _closure.Ledger.TypeSwitches;
+        Assert.Equal([definition], switches.TakeLookedUp());
+        Assert.True(switches.LooksUp);
+        Assert.False(switches.Scans);
+
+        Apply(Nothing with { LooksUpUnknownDefinition = true });
+
+        Assert.True(switches.Scans);
+    }
+
+    [Fact]
     public void RejectsMissingInputs()
     {
         Assert.Throws<ArgumentNullException>(() => new ReachabilityInstructionApplier(null!, _comparisons));

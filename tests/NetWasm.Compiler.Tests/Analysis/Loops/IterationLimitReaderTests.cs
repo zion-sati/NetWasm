@@ -42,7 +42,7 @@ public sealed class IterationLimitReaderTests
             _ => Counted(code.Op(CilOperation.LoadInt32, 0).Return(), Constant(0), Constant(10)),
         });
 
-        Assert.Equal(limit, Factory(new Counting()).Create(body).Read(Test(body)));
+        Assert.Equal(limit, Factory(new Counting()).Create(body).Read(Test(body) - 5, Test(body)));
     }
 
     // Building the graph and running the analysis cost more than the reading, and most methods have no loop to ask about.
@@ -54,7 +54,7 @@ public sealed class IterationLimitReaderTests
 
         var limits = Factory(ranges).Create(body);
         Assert.Equal(0, ranges.Created);
-        Assert.Equal((10, 10), (limits.Read(Test(body)), limits.Read(Test(body))));
+        Assert.Equal((10, 10), (limits.Read(Test(body) - 5, Test(body)), limits.Read(Test(body) - 5, Test(body))));
 
         Assert.Equal(1, ranges.Created);
     }
@@ -88,7 +88,7 @@ public sealed class IterationLimitReaderTests
     {
         var program = new LoopFixture.Program();
         return new(new ControlFlowGraphBuilderFactory().Create(),
-            new TypedStackValidatorFactory(new StackTypeCompatibilityValidator()).Create(program, program, program), ranges);
+            new TypedStackValidatorFactory(new StackTypeCompatibilityValidator()).Create(program, program, program), ranges, new NonFallthroughEntryFinder(), new AddressTakenVariableFinder());
     }
 
     private sealed class Counting : IComparedValueRangesFactory

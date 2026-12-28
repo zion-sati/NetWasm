@@ -1,9 +1,10 @@
 // Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
+using NetWasm.Compiler.Analysis.Allocations;
+using NetWasm.Compiler.Core.Types;
 using System.Collections.Immutable;
 using NetWasm.Compiler.Analysis;
-using NetWasm.Compiler.Analysis.Allocations;
 using NetWasm.Compiler.Analysis.Allocations.ObjectReplacement;
 using NetWasm.Compiler.Analysis.Fusion;
 using NetWasm.Compiler.Analysis.Fusion.Paths;
@@ -26,7 +27,7 @@ public sealed class ObjectFactoryRoundsTests
     private readonly Parts _parts = new();
     private readonly FactoryGainDecider _gains;
 
-    public ObjectFactoryRoundsTests() => _gains = new(_parts, new ReplaceableObjectCounter(_parts));
+    public ObjectFactoryRoundsTests() => _gains = new(_parts, new ReplaceableObjectCounter(new ReplaceableObjectTypeReader(_parts, new BoxedStructReader(new NullableTypeResolver()))));
 
     private static CilMethodBody Code(int calls)
     {

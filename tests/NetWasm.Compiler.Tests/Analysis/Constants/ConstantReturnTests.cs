@@ -300,7 +300,7 @@ public sealed class ConstantReturnTests
         bodies.ToImmutableDictionary(body => body.Method.Key, body => Managed(body)).ToProgramDictionary(), [], [], [], [], [], [],
         ImmutableDictionary<EntityKey, MethodRootMap>.Empty, ImmutableDictionary<CliTypeIdentity, MethodInstanceModel>.Empty, []);
 
-    private static ConstantValueFlow Flow() => new(new StackEffectResolver(OperandCalledMethodResolver.Instance));
+    private static ConstantValueFlow Flow() => new(new StackEffectResolver(OperandCalledMethodResolver.Instance), UnreadStaticArrayLengths.Instance);
 
     private static ConstantReturnFinder Finder(Registry? registry = null, Queries? queries = null) =>
         new(new ControlFlowGraphBuilderFactory().Create(), Flow(),

@@ -57,9 +57,14 @@ internal sealed class ReachableMethodApplier(
         if (analysis.OptimizedAgain) session.State.OptimizedAgain.Add(analysis.Method.CanonicalName);
         if (!analysis.Body.Body.InlinedMethods.IsEmpty)
             session.State.InlinedMethods[analysis.Method.CanonicalName] = analysis.Body.Body.InlinedMethods;
-        // A scan of the type table can make any type's Type object; the comparisons with typeof the body makes wait for
-        // their types (TypeSwitches.TypeSwitchLedger).
-        if (ReachabilityMarkers.ScansTypeTable(analysis.Method)) session.State.TypeSwitches.Scan();
+        // A scan of the type table can make any type's Type object, except a lookup of an instantiation that every body which
+        // calls it gave the definition for (LookedUpDefinitions); one reached without such a call counts as any scan. The
+        // comparisons with typeof the body makes wait for their types (TypeSwitches.TypeSwitchLedger).
+        if (ReachabilityMarkers.ScansTypeTable(analysis.Method) &&
+            !(ReachabilityMarkers.FindsConstructedType(analysis.Method) && session.State.TypeSwitches.LooksUp))
+        {
+            session.State.TypeSwitches.Scan();
+        }
         session.State.TypeSwitches.File(analysis);
     }
 }

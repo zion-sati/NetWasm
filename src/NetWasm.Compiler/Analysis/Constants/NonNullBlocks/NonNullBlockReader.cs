@@ -5,6 +5,7 @@ using System;
 using System.Collections.Generic;
 using System.Collections.Immutable;
 using NetWasm.Compiler.ControlFlow;
+using NetWasm.Compiler.Analysis.Allocations;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Analysis;
 
@@ -13,11 +14,13 @@ namespace NetWasm.Compiler.Analysis.Constants.NonNullBlocks;
 internal sealed class NonNullBlockReader(
     ICalledMethodResolver calls,
     IStackEffectResolver effects,
-    INonNullNeedsResolver needs) : INonNullBlockReader
+    INonNullNeedsResolver needs,
+    IBoxedStructReader boxes) : INonNullBlockReader
 {
     private readonly ICalledMethodResolver _calls = calls ?? throw new ArgumentNullException(nameof(calls));
     private readonly IStackEffectResolver _effects = effects ?? throw new ArgumentNullException(nameof(effects));
     private readonly INonNullNeedsResolver _needs = needs ?? throw new ArgumentNullException(nameof(needs));
+    private readonly IBoxedStructReader _boxes = boxes ?? throw new ArgumentNullException(nameof(boxes));
 
     // A value: the methods it needs to be a reference that is not null, or null where it may be null; Identity follows
     // the copies dup, stloc and ldloc make within a block.
@@ -67,6 +70,7 @@ internal sealed class NonNullBlockReader(
                 case CilOperation.LoadString:
                     stack.Add(new([], identities++));
                     break;
+                case CilOperation.Box when _boxes.Read(instruction) is not null:
                 case CilOperation.NewArray:
                     stack[^1] = new([], identities++);
                     break;

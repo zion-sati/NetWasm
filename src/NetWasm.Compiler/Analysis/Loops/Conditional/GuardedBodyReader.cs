@@ -23,6 +23,7 @@ internal sealed class GuardedBodyReader(
     IGuardComparisonReader comparisons,
     IAdditionMarker additions,
     IElementwiseBodyParser parser,
+    IUncertainReadFinder reads,
     ILaneFoldSelector lanes) : IGuardedBodyReader
 {
     // No local has this index, nor the one the parser takes for no walking reference.
@@ -32,6 +33,7 @@ internal sealed class GuardedBodyReader(
     private readonly IGuardComparisonReader _comparisons = comparisons ?? throw new ArgumentNullException(nameof(comparisons));
     private readonly IAdditionMarker _additions = additions ?? throw new ArgumentNullException(nameof(additions));
     private readonly IElementwiseBodyParser _parser = parser ?? throw new ArgumentNullException(nameof(parser));
+    private readonly IUncertainReadFinder _reads = reads ?? throw new ArgumentNullException(nameof(reads));
     private readonly ILaneFoldSelector _lanes = lanes ?? throw new ArgumentNullException(nameof(lanes));
 
     public GuardedBody? Read(ElementwiseLoopHeader loop, ImmutableArray<CliValueKind> locals)
@@ -62,6 +64,8 @@ internal sealed class GuardedBodyReader(
             if (parsed.Aliases.Remove(local, out var alias)) parsed.Values.Add(local, alias);
         }
         if (_lanes.Select(parsed, folds, [operands], matching.Additions, locals) is not var (kind, guarded)) return null;
+        var ahead = loop.Body.Take(guard.Branch).Where(static instruction => instruction.Operation == CilOperation.StoreLocal)
+            .SelectMany(store => Held(parsed, ((CilOperand.Index)store.Operand).Value));
         var integers = kind is CliValueKind.I4 or CliValueKind.I8;
         var signs = comparison.UnsignedIntegers && integers;
         return new GuardedBody(
@@ -69,7 +73,19 @@ internal sealed class GuardedBodyReader(
             new LaneComparison(comparison.Relation, comparison.Unordered && !integers,
                 signs ? SignFlipped(operands.Left, kind) : operands.Left, signs ? SignFlipped(operands.Right, kind) : operands.Right),
             guarded,
-            parsed.Copies, parsed.Aliases, parsed.Checks, kind, guard.Exits ? loop.Body[guard.Branch].Offset : loop.Body[^1].NextOffset, parsed.Values);
+            parsed.Copies, parsed.Aliases, parsed.Checks, kind, guard.Exits ? loop.Body[guard.Branch].Offset : loop.Body[^1].NextOffset, parsed.Values)
+        {
+            Uncertain = _reads.Find([.. ahead, operands],
+                [.. folds.Select(static fold => fold.Value), .. parsed.Copies.Values, .. parsed.Values.Values],
+                guard.Exits || guarded.Any(static fold => fold.Checked)),
+        };
+    }
+
+    // What a local the iteration writes holds, when that may have elements.
+    private static IEnumerable<ElementwiseNode> Held(ElementwiseBody body, int local)
+    {
+        if (body.Copies.TryGetValue(local, out var copy)) yield return copy;
+        if (body.Values.TryGetValue(local, out var value)) yield return value;
     }
 
     private static ElementwiseNode SignFlipped(ElementwiseNode value, CliValueKind kind) => Combine(CilOperation.BitwiseXor, value,

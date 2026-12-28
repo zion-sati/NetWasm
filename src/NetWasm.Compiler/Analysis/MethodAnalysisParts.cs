@@ -105,6 +105,8 @@ internal sealed class MethodAnalysisParts
     public IMethodRewriteRule? ConstantMathFolding { get; private set; }
     // What an inlined method asks of a constant it was passed (RuntimeHelpers.IsKnownConstant), and the branches the answer decides.
     public IMethodRewriteRule? KnownLocalConstantFolding { get; private set; }
+    // The length of an array made with a constant one, and the branches it decides.
+    public IMethodRewriteRule? KnownArrayLengthFolding { get; private set; }
     // Type tests the types of a body's values decide, and the branches they take, for each round of inlining.
     public ImmutableArray<IMethodRewriteRule> TypeFactFolding { get; private set; } = [];
     public IMethodRewriteRule? FreshFieldFolding { get; private set; }
@@ -179,10 +181,11 @@ internal sealed class MethodAnalysisParts
             delegateMethodClassifier,
             intrinsics,
             world.Barebones);
+        var ownStatics = new OwnStaticFieldClassifier(new StaticFieldOwnerReader(fieldRepository));
         var calleeReaders = CalleeFacts.CalleeReadersFactory.Create(new CalleeMethodBodyReader(methodBodies), calls, typeRepository,
             typeDefinitions, fieldRepository, methodRepository, symbols, intrinsics, new LibraryMessages.LibraryStringTable(metadata),
             new DecidedBranchFinder(calls, new FeatureSwitchGetterValueSelector(world.FeatureSwitches,
-                new FeatureSwitchStubValueSelector(world.FeatureSwitches))));
+                new FeatureSwitchStubValueSelector(world.FeatureSwitches))), ownStatics);
         var nestedTypes = new NestedTypeResolver(metadata.Types);
         var accessorFields = new UnsafeAccessorFieldExposure(metadata.Methods, new Metadata.UnsafeAccessors.UnsafeAccessorFieldExposureClassifier());
         var castables = TypeFacts.TypeFactRuleFactory.Castables(metadata.Types, typeFinder, typeIdentities, typeDefinitions, relationships);
@@ -314,7 +317,7 @@ internal sealed class MethodAnalysisParts
         parts.ConstantMathFolding = optimizationSettings.ConstantMathFolding == ConstantMathFoldingPolicy.SingleTrigonometry
             ? new ConstantCallFoldingRule(
                 new SingleConstantCallRewriter(factories.GraphBuilders.Create(),
-                    new ConstantValueFlow(new StackEffectResolver(OperandCalledMethodResolver.Instance)),
+                    new ConstantValueFlow(new StackEffectResolver(OperandCalledMethodResolver.Instance), UnreadStaticArrayLengths.Instance),
                     new FloatingConstantReader(), calls,
                     new SingleConstantCallEvaluator(intrinsics, new SingleTrigonometryCallClassifier(),
                         new MuslSingleTrigonometry())),
@@ -323,7 +326,17 @@ internal sealed class MethodAnalysisParts
         parts.KnownLocalConstantFolding = optimizationSettings.ConstantCallFolding == ConstantCallFoldingPolicy.Conservative
             ? new ConstantCallFoldingRule(
                 new KnownLocalConstantRewriter(intrinsics, factories.GraphBuilders.Create(),
-                    new ConstantValueFlow(new StackEffectResolver(OperandCalledMethodResolver.Instance))),
+                    new ConstantValueFlow(new StackEffectResolver(OperandCalledMethodResolver.Instance), UnreadStaticArrayLengths.Instance)),
+                new MethodSpecializer([ConstantBranchFoldingFactory.Create(factories.GraphBuilders.Create())]))
+            : null;
+        // An inlined callee tests whether the array its caller passed is empty.
+        var staticArrays = new StaticArrayLengthReader(fieldRepository, typeRepository, methodRepository, new CalleeMethodBodyReader(methodBodies),
+            new BranchTargetFinder(), ownStatics);
+        parts.KnownArrayLengthFolding = optimizationSettings.ConstantCallFolding == ConstantCallFoldingPolicy.Conservative
+            ? new ConstantCallFoldingRule(
+                new KnownArrayLengthRewriter(factories.GraphBuilders.Create(),
+                    new ConstantValueFlow(new StackEffectResolver(OperandCalledMethodResolver.Instance), staticArrays), staticArrays,
+                    new IntegerComparisonOperationDecider()),
                 new MethodSpecializer([ConstantBranchFoldingFactory.Create(factories.GraphBuilders.Create())]))
             : null;
         // An inlined callee tests the type of what its caller passed, which only the local it is stored to still tells.
@@ -359,6 +372,14 @@ internal sealed class MethodAnalysisParts
             relationships,
             baseTypes);
         parts.VectorLoopMethods = new Loops.VectorLoopMethodResolver(typeFinder, methodRepository, methodInstances, symbols);
+        var nonNull = NonNullBodyFlowFactory.Create(
+            factories.GraphBuilders.Create(),
+            factories.StackValidators.Create(typeRepository, fieldRepository, methodRepository),
+            calls);
+        var cachedDelegateWindows = new KnownArguments.CachedDelegateWindowFinder();
+        var cachedDelegateNests = new KnownArguments.CachedDelegateNestReader(fieldRepository, typeRepository, methodRepository, nestedTypes, accessorFields,
+            new CalleeMethodBodyReader(methodBodies), calls, new NonFallthroughEntryFinder(), cachedDelegateWindows);
+        var cachedDelegateFields = new KnownArguments.CachedDelegateFieldClassifier(cachedDelegateNests);
         parts.Optimizer = factories.Optimizers.Create(
             methodBodies,
             typeRepository,
@@ -374,6 +395,7 @@ internal sealed class MethodAnalysisParts
                 .. parts.ConstantCallFolding is null ? [] : new[] { parts.ConstantCallFolding },
                 .. parts.ConstantMathFolding is null ? [] : new[] { parts.ConstantMathFolding },
                 .. parts.KnownLocalConstantFolding is null ? [] : new[] { parts.KnownLocalConstantFolding },
+                .. parts.KnownArrayLengthFolding is null ? [] : new[] { parts.KnownArrayLengthFolding },
                 .. parts.TypeFactFolding,
                 .. parts.FreshFieldFolding is null ? [] : new[] { parts.FreshFieldFolding },
                 // A small barebones module's literals can be most of its bytes.
@@ -394,28 +416,55 @@ internal sealed class MethodAnalysisParts
             parts.ProgramInlining,
             optimizationSettings.ObjectFusionBudget == 0
                 ? null
-                : KnownArguments.HeldDelegateRulesFactory.Create(
-                    factories.GraphBuilders.Create(),
-                    factories.StackValidators.Create(typeRepository, fieldRepository, methodRepository),
-                    calls,
-                    parts.DispatchTargets,
-                    delegateMethodClassifier,
-                    relationships,
-                    typeTests,
-                    typeDefinitions,
-                    typeFinder,
-                    typeRepository,
-                    fieldRepository,
-                    methodRepository,
-                    nestedTypes,
-                    accessorFields,
-                    new CalleeMethodBodyReader(methodBodies),
-                    intrinsics,
-                    symbols,
-                    optimizationSettings.KnownArgumentSpecialization == KnownArgumentSpecializationPolicy.Copies),
+                : [
+                    .. KnownArguments.HeldDelegateRulesFactory.Create(
+                        factories.GraphBuilders.Create(),
+                        factories.StackValidators.Create(typeRepository, fieldRepository, methodRepository),
+                        calls,
+                        parts.DispatchTargets,
+                        delegateMethodClassifier,
+                        relationships,
+                        typeTests,
+                        typeDefinitions,
+                        typeFinder,
+                        fieldRepository,
+                        cachedDelegateWindows,
+                        cachedDelegateFields,
+                        new CalleeMethodBodyReader(methodBodies),
+                        intrinsics,
+                        symbols,
+                        nonNull,
+                        optimizationSettings.KnownArgumentSpecialization == KnownArgumentSpecializationPolicy.Copies),
+                    Devirtualization.ExactClassCallRewriterFactory.Create(
+                        factories.GraphBuilders.Create(),
+                        factories.StackValidators.Create(typeRepository, fieldRepository, methodRepository),
+                        calls,
+                        delegateMethodClassifier,
+                        parts.DispatchTargets,
+                        new CalleeMethodBodyReader(methodBodies),
+                        fieldRepository,
+                        unextendedClasses,
+                        nonNull),
+                    StateThreading.Entries.IdleStartRewriterFactory.Create(
+                        factories.GraphBuilders.Create(),
+                        factories.StackValidators.Create(typeRepository, fieldRepository, methodRepository),
+                        new NonThrowingInstructionClassifier()),
+                    .. Allocations.BoxedLocals.BoxedLocalRulesFactory.Create(
+                        calls,
+                        parts.DispatchTargets,
+                        new CalleeMethodBodyReader(methodBodies),
+                        typeDefinitions,
+                        nonNull),
+                ],
             // A small barebones module's loops can be most of its bytes.
             computesLoopFinalValues: world.Barebones,
-            delegateMethods: delegateMethodClassifier);
+            delegateMethods: delegateMethodClassifier,
+            nonNull: nonNull,
+            unusedCachedDelegates: optimizationSettings.ObjectFusionBudget == 0
+                ? null
+                : KnownArguments.UnusedCachedDelegateRuleFactory.Create(cachedDelegateWindows, cachedDelegateFields,
+                    new KnownArguments.CachedDelegateReadClassifier(cachedDelegateNests), fieldRepository,
+                    typeRepository, methodRepository, new CalleeMethodBodyReader(methodBodies), calls, runningBodies, ownStatics));
         return parts;
     }
 
