@@ -3,7 +3,8 @@
 
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
-import { readdir, readFile, writeFile } from "node:fs/promises";
+import { writeFileSync } from "node:fs";
+import { readdir, readFile } from "node:fs/promises";
 import { extname, relative, resolve, sep } from "node:path";
 import { chromium, firefox, webkit } from "playwright";
 import { createHttpCaseServer, isHttpCase } from "./behavior/http-server.mjs";
@@ -23,49 +24,50 @@ const contentSecurityPolicy = `default-src 'self'; script-src 'self' ${generated
 // pages hash the deployment manifest with crypto.subtle themselves.
 const insecure = ["command", "command-runs", "page", "worker", "wit", "hosts", "behavior", "timezone", "split", "islands", "shim"].includes(kind);
 const root = resolve(directory);
-// Code splitting: each lazily loaded piece requested of the server while one browser runs, in order. Counted here, not
-// from the page's requests, so that a worker's fetches count in every browser.
-let pieceRequests = [];
-// Every path the server sent while one browser runs, page and workers alike (#390: a page requested its type-symbols
-// file a second time after startup had already fetched it).
-let requests = [];
 const types = { ".html": "text/html", ".mjs": "text/javascript", ".js": "text/javascript",
   ".wasm": "application/wasm", ".json": "application/json", ".css": "text/css" };
-const answerHttpCase = createHttpCaseServer();
-const server = createServer(async (request, response) => {
-  try {
-    if (isHttpCase(request.url)) return await answerHttpCase(request, response);
-    let pathname = decodeURIComponent(new URL(request.url, "http://localhost").pathname);
-    requests.push(pathname);
-    const piece = /\.([a-z0-9-]+)\.lazy\.wasm$/u.exec(pathname)?.[1];
-    if (piece !== undefined) pieceRequests.push(piece);
-    // /tampered/ serves a copy of the deployment whose time zone sidecar is altered, and /absent/ one that lists its
-    // type-symbols file but does not serve it (#390).
-    const tampered = pathname.startsWith("/tampered/");
-    if (tampered) pathname = pathname.slice("/tampered".length);
-    const absent = pathname.startsWith("/absent/");
-    if (absent) pathname = pathname.slice("/absent".length);
-    const file = resolve(root, "." + (pathname === "/" ? "/index.html" : pathname));
-    assert.ok(!relative(root, file).startsWith(".."));
-    if (absent && file.endsWith(".type-symbols")) throw new Error("not served");
-    const bytes = await readFile(file);
-    if (tampered && file.endsWith(".tz-info")) bytes[bytes.length - 1] ^= 0xff;
-    const headers = { "content-type": types[extname(file)] ?? "application/octet-stream",
-      "cache-control": "no-store",
-      // On every file, as a worker has the policy of its own script.
-      "content-security-policy": contentSecurityPolicy };
-    response.writeHead(200, headers);
-    response.end(bytes);
-  } catch {
-    response.writeHead(404).end();
-  }
-});
-// A slow runner (Debug on Windows Arm64) can wait more than Node's 5 s keep-alive between a page's
-// requests; a browser reusing the connection the server just closed reported
-// ERR_PROXY_CONNECTION_FAILED through the proxy. Idle connections stay open for the whole run.
-server.keepAliveTimeout = 600_000;
-server.headersTimeout = 601_000;
-await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
+// The browsers run side by side, each with a server of its own, so that what one asks for never counts as another's.
+// entry.requests: every path the server sent, page and workers alike (#390: a page requested its type-symbols file a
+// second time after startup had already fetched it). entry.pieceRequests: each lazily loaded piece, in order; counted
+// here, not from the page's requests, so that a worker's fetches count in every browser.
+async function serve(entry) {
+  const answerHttpCase = createHttpCaseServer();
+  const server = createServer(async (request, response) => {
+    try {
+      if (isHttpCase(request.url)) return await answerHttpCase(request, response);
+      let pathname = decodeURIComponent(new URL(request.url, "http://localhost").pathname);
+      entry.requests.push(pathname);
+      const piece = /\.([a-z0-9-]+)\.lazy\.wasm$/u.exec(pathname)?.[1];
+      if (piece !== undefined) entry.pieceRequests.push(piece);
+      // /tampered/ serves a copy of the deployment whose time zone sidecar is altered, and /absent/ one that lists its
+      // type-symbols file but does not serve it (#390).
+      const tampered = pathname.startsWith("/tampered/");
+      if (tampered) pathname = pathname.slice("/tampered".length);
+      const absent = pathname.startsWith("/absent/");
+      if (absent) pathname = pathname.slice("/absent".length);
+      const file = resolve(root, "." + (pathname === "/" ? "/index.html" : pathname));
+      assert.ok(!relative(root, file).startsWith(".."));
+      if (absent && file.endsWith(".type-symbols")) throw new Error("not served");
+      const bytes = await readFile(file);
+      if (tampered && file.endsWith(".tz-info")) bytes[bytes.length - 1] ^= 0xff;
+      const headers = { "content-type": types[extname(file)] ?? "application/octet-stream",
+        "cache-control": "no-store",
+        // On every file, as a worker has the policy of its own script.
+        "content-security-policy": contentSecurityPolicy };
+      response.writeHead(200, headers);
+      response.end(bytes);
+    } catch {
+      response.writeHead(404).end();
+    }
+  });
+  // A slow runner (Debug on Windows Arm64) can wait more than Node's 5 s keep-alive between a page's
+  // requests; a browser reusing the connection the server just closed reported
+  // ERR_PROXY_CONNECTION_FAILED through the proxy. Idle connections stay open for the whole run.
+  server.keepAliveTimeout = 600_000;
+  server.headersTimeout = 601_000;
+  await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
+  return server;
+}
 // Each deployment the published folder holds, by the served path of its manifest, with the served paths of the
 // artifacts it lists; each again under /tampered/ and /absent/, where the server serves the timezone fixture's altered
 // copy and its copy without the type-symbols file.
@@ -94,17 +96,15 @@ const listedTypeSymbols = deployments
 // The files a fixture's own page script fetches (some hash the deployment manifest), each once beside the host's.
 const fixtureFetches = [...(await readFile(resolve(root, "app.mjs"), "utf8").catch(() => ""))
   .matchAll(/fetch\("\.(\/[^"]+)"\)/gu)].map(match => match[1]);
-const results = [];
-try {
-  const address = `http://127.0.0.1:${server.address().port}/`;
-  for (const [name, engine] of [["chromium", chromium], ["firefox", firefox], ["webkit", webkit]]) {
-    // Failed requests and worker output say which file a "Failed to load resource" error means and what a worker
-    // reported when a page stops waiting for it.
-    const entry = { browser: name, passed: false, pageErrors: [], consoleErrors: [], failedRequests: [], workerMessages: [],
-      pieceRequests: [], requests: [] };
-    pieceRequests = entry.pieceRequests;
-    requests = entry.requests;
-    results.push(entry);
+const engines = { chromium, firefox, webkit };
+// Failed requests and worker output say which file a "Failed to load resource" error means and what a worker
+// reported when a page stops waiting for it.
+const results = Object.keys(engines).map(browser => ({ browser, passed: false, pageErrors: [], consoleErrors: [],
+  failedRequests: [], workerMessages: [], pieceRequests: [], requests: [] }));
+async function run(name, engine, entry) {
+  const server = await serve(entry);
+  try {
+    const address = `http://127.0.0.1:${server.address().port}/`;
     const browser = await engine.launch({ headless: true, ...(insecure ? { proxy: { server: address } } : {}) });
     let page;
     try {
@@ -233,9 +233,14 @@ try {
       throw error;
     } finally {
       await browser.close();
-      await writeFile(output, JSON.stringify({ kind, results, passed: results.every(x => x.passed) }, null, 2));
+      // In one step, as the browsers finish in any order.
+      writeFileSync(output, JSON.stringify({ kind, results, passed: results.every(x => x.passed) }, null, 2));
     }
+  } finally {
+    await new Promise(resolve => server.close(resolve));
   }
-} finally {
-  await new Promise(resolve => server.close(resolve));
 }
+const runs = await Promise.allSettled(results.map(entry => run(entry.browser, engines[entry.browser], entry)));
+const failures = runs.filter(({ status }) => status === "rejected").map(({ reason }) => reason);
+if (failures.length === 1) throw failures[0];
+if (failures.length > 1) throw new AggregateError(failures, `${kind} failed in ${failures.length} browsers`);
