@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using System;
-using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
 using System.Threading;
 using Microsoft.Win32.SafeHandles;
@@ -15,10 +14,11 @@ namespace NetWasm.Compiler.LoadedCompilers;
 /// ended stays until its parent asks about it, which nobody may do.
 /// </summary>
 [SupportedOSPlatform("windows")]
-internal sealed class ProcessHandleExitWaiter(TimeProvider clock) : IProcessExitWaiter
+internal sealed class ProcessHandleExitWaiter(IWindowsProcessOpener opener, TimeProvider clock) : IProcessExitWaiter
 {
     private static readonly TimeSpan Look = TimeSpan.FromMilliseconds(50);
 
+    private readonly IWindowsProcessOpener _opener = opener ?? throw new ArgumentNullException(nameof(opener));
     private readonly TimeProvider _clock = clock ?? throw new ArgumentNullException(nameof(clock));
 
     public bool Wait(RunningProcess process, TimeSpan limit)
@@ -27,10 +27,10 @@ internal sealed class ProcessHandleExitWaiter(TimeProvider clock) : IProcessExit
         var start = _clock.GetTimestamp();
         while (true)
         {
-            using var running = NativeWindowsProcesses.OpenProcess(NativeWindowsProcesses.WaitAndRead, inherits: false, process.Id);
+            using var running = _opener.Open(process.Id, out var refused);
             if (!running.IsInvalid) return Wait(running, process, limit - _clock.GetElapsedTime(start));
-            // Otherwise none has the number. One that this user may not open can only be looked for.
-            if (Marshal.GetLastPInvokeError() != NativeWindowsProcesses.AccessDenied) return true;
+            // One that this user may not open can only be looked for.
+            if (!refused) return true;
             if (_clock.GetElapsedTime(start) >= limit) return false;
             Thread.Sleep(Look);
         }

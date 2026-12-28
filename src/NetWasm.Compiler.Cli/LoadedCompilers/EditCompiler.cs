@@ -29,7 +29,7 @@ internal sealed class EditCompiler(
     {
         ArgumentNullException.ThrowIfNull(arguments);
         ArgumentNullException.ThrowIfNull(guard);
-        switch (_asker.Ask(arguments, notePath)?.Kind)
+        switch (_asker.Ask(arguments, notePath).Answer?.Kind)
         {
             case LoadedCompilerAnswerKind.Compiled:
                 return true;

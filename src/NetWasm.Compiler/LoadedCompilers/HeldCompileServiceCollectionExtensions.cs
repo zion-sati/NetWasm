@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using System;
+using NetWasm.Compiler.Metadata;
 using NetWasm.Compiler.Pipeline;
 using NetWasm.Compiler.Pipeline.EarlyCutoffs;
 using NetWasm.Compiler.Wasm.Units;
@@ -22,6 +23,23 @@ internal static class HeldCompileServiceCollectionExtensions
         services.AddSingleton<IHeldCompileTaker, HeldCompileTaker>();
         services.AddSingleton<IHeldCompileKeeper, HeldCompileKeeper>();
         services.AddSingleton<IEditDropper, EditDropper>();
+        return services;
+    }
+
+    // A compiler that parses only the assemblies that changed since the last compile. Before the compiler's own services.
+    public static IServiceCollection AddHeldAssemblies(this IServiceCollection services, HeldAssemblies held)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        ArgumentNullException.ThrowIfNull(held);
+        services.AddSingleton<ManagedAssemblyLoader>();
+        services.AddSingleton<TypeForwarderReader>();
+        services.AddSingleton<INotingVariadicCallPlannerFactory, NotingVariadicCallPlannerFactory>();
+        services.AddSingleton<IManagedAssemblyLoader>(provider => new HeldAssemblyLoader(
+            provider.GetRequiredService<ManagedAssemblyLoader>(),
+            provider.GetRequiredService<IManagedAssemblyImageReader>(),
+            provider.GetRequiredService<INotingVariadicCallPlannerFactory>(),
+            held));
+        services.AddSingleton<ITypeForwarderReader>(provider => new HeldTypeForwarderReader(provider.GetRequiredService<TypeForwarderReader>(), held));
         return services;
     }
 

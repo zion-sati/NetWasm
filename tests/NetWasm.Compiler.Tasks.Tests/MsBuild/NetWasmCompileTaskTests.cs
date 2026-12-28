@@ -218,6 +218,24 @@ public sealed class NetWasmCompileTaskTests
         Assert.Equal(report, lines.Contains("-barebones+"));
     }
 
+    // A build that found none has the command line it always had. One with a development server looks for it itself.
+    [Theory]
+    [InlineData(false, null)]
+    [InlineData(true, null, "-loadedcompilerended:obj/loaded-compiler.json")]
+    [InlineData(false, "server.json", "-loadedcompiler:obj/loaded-compiler.json", "-loadedcompilerserver:server.json")]
+    [InlineData(true, "server.json", "-loadedcompiler:obj/loaded-compiler.json", "-loadedcompilerserver:server.json")]
+    public void TellsOfALoadedCompilerThatTheBuildEnded(bool ended, string? server, params string[] options)
+    {
+        var task = CreateTask();
+        var plain = Lines(task.ResponseFileCommands);
+
+        (task.LoadedCompilerNotePath, task.LoadedCompilerServerPath, task.LoadedCompilerEnded) = ("obj/loaded-compiler.json", server, ended);
+
+        var lines = Lines(task.ResponseFileCommands);
+        Assert.Equal(options, lines.Where(static line => line.StartsWith("-loadedcompiler", StringComparison.Ordinal)));
+        Assert.Equal(plain, lines.Where(static line => !line.StartsWith("-loadedcompiler", StringComparison.Ordinal)));
+    }
+
     [Fact]
     public void PassesEachAssemblyAPatchMayEdit()
     {

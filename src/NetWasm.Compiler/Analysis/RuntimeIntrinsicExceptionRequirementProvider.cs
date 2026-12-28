@@ -102,10 +102,16 @@ internal sealed class RuntimeIntrinsicExceptionRequirementProvider(
             // HasFlag(null) throws ArgumentNullException, as Enum's own check does.
             RuntimeIntrinsic.EnumHasFlag => [NullReference, ArgumentNull, Argument],
 
-            // GetValues allocates the array it fills, and throws when that allocation fails.
+            // GetValues allocates the array it fills, and throws when that allocation fails. A Type may also name an
+            // enum of an open generic type, which has no values to make.
             RuntimeIntrinsic.EnumGetValues => method.GenericArity == 0
-                ? [ArgumentNull, Argument, OutOfMemory]
+                ? [ArgumentNull, Argument, NotSupported, OutOfMemory]
                 : [OutOfMemory],
+
+            // A type argument may name no enum, and neither may a Type.
+            RuntimeIntrinsic.EnumGetMetadata => method.GenericArity == 0 ? [ArgumentNull, Argument] : [Argument],
+
+            RuntimeIntrinsic.DelegateClone => [InvalidCast, OutOfMemory],
 
             RuntimeIntrinsic.EnumGetNames or
             RuntimeIntrinsic.EnumGetName or
@@ -135,8 +141,13 @@ internal sealed class RuntimeIntrinsicExceptionRequirementProvider(
     private static ImmutableArray<ReachabilityExceptionRequirement> ConvertRequirements(
         MethodDefinitionModel method) => method.Name switch
         {
-            "InternalToDateTime" => [InvalidCast],
-            _ => [],
+            "InternalToDateTime" or "System.IConvertible.ToDateTime" => [InvalidCast],
+            "InternalToBoolean" or "System.IConvertible.ToBoolean" or
+            "InternalToSingle" or "System.IConvertible.ToSingle" or
+            "InternalToDouble" or "System.IConvertible.ToDouble" or
+            "InternalToDecimal" or "System.IConvertible.ToDecimal" => [],
+            // The enum's value may lie outside the integer type.
+            _ => [Overflow],
         };
 
     private static ImmutableArray<ReachabilityExceptionRequirement> DivRemRequirements(

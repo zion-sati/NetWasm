@@ -27,12 +27,16 @@ public sealed class NetWasmEndLoadedCompilerTask : MsBuildTask
     [Required]
     public string NotePath { get; set; } = string.Empty;
 
+    // Whether this build has to expect another nwc, which still waited for the one that ended.
+    [Output]
+    public bool Ended { get; private set; }
+
     public override bool Execute()
     {
         try
         {
             if (_compilers.End(Path.GetFullPath(NotePath), process => Log.LogMessage(MessageImportance.High,
-                $"NetWasm: Waiting for process {process.Id}, which compiles this project for dotnet watch, to end...")) is not { } reason) return true;
+                $"NetWasm: Waiting for process {process.Id}, which compiles this project for dotnet watch, to end...")) is not { } reason) return Ended = true;
             Log.LogError($"NWSDK147: {reason}.");
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)

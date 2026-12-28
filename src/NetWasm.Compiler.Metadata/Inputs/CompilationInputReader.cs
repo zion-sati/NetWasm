@@ -7,6 +7,7 @@ using System.Collections.Frozen;
 using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.IO.Hashing;
+using System.Linq;
 using System.Reflection.Metadata;
 using System.Reflection.Metadata.Ecma335;
 using System.Threading.Tasks;
@@ -19,7 +20,7 @@ public interface ICompilationInputReader
 {
     // This compile's inputs. An assembly's detail is read when its bytes differ from the
     // last compile's or the last compile has none for it; otherwise it is carried over. A patchable
-    // assembly's holds its definitions too.
+    // assembly's holds its definitions too, and is carried over only if they have the last compile's tokens.
     CompilationInputs Read(MetadataCompilationSnapshot snapshot, CompilationInputs previous, IReadOnlySet<string> patchable);
 }
 
@@ -65,8 +66,7 @@ public sealed class CompilationInputReader : ICompilationInputReader
             var name = assembly.Identity.Name;
             var content = Fingerprint(assembly.Image);
             var before = previous.Find(name);
-            // A patchable assembly's detail holds its tokens, which are another compile's own.
-            var detail = patchable.Contains(name) ? ReadDetail(assembly) with { Definitions = _definitions.Read(assembly, before?.Detail) }
+            var detail = patchable.Contains(name) ? ReadPatchable(assembly, content, before)
                 : before is not null && before.Content == content && before.Detail is not null
                 ? before.Detail
                 : ReadDetail(assembly);
@@ -74,6 +74,19 @@ public sealed class CompilationInputReader : ICompilationInputReader
         });
         return new([.. assemblies]);
     }
+
+    // Its detail holds its tokens. A compile that starts anew numbers its definitions anew, so the same bytes don't say that the
+    // last compile's detail is this one's too.
+    private AssemblyInputDetail ReadPatchable(ManagedAssembly assembly, InputFingerprint content, AssemblyInputs? before)
+    {
+        var definitions = _definitions.Read(assembly, before?.Detail);
+        return before is { Detail: { } last } && before.Content == content && AreEqual(definitions, last.Definitions)
+            ? last
+            : ReadDetail(assembly) with { Definitions = definitions };
+    }
+
+    private static bool AreEqual(FrozenDictionary<DefinitionIdentity, KeptDefinition> one, FrozenDictionary<DefinitionIdentity, KeptDefinition> other) =>
+        one.Count == other.Count && one.All(definition => other.TryGetValue(definition.Key, out var found) && found == definition.Value);
 
     private static InputFingerprint Fingerprint(ReadOnlySpan<byte> bytes)
     {

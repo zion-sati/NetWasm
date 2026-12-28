@@ -26,7 +26,7 @@ internal sealed class GuardedLoopEntryEmitter : IGuardedLoopEntryEmitter
         ArgumentNullException.ThrowIfNull(loop);
         ArgumentNullException.ThrowIfNull(body);
         ArgumentNullException.ThrowIfNull(failure);
-        var elements = Elements(body.Condition.Left).Concat(Elements(body.Condition.Right))
+        var elements = (body.Condition is { } condition ? Elements(condition.Left).Concat(Elements(condition.Right)) : [])
             .Concat(body.Folds.SelectMany(static fold => Elements(fold.Fold.Value)))
             .Concat(body.Copies.Values)
             .Concat(body.Values.Values.SelectMany(Elements))

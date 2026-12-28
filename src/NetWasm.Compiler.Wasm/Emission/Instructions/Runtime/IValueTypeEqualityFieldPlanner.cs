@@ -3,10 +3,11 @@
 
 using System.Collections.Immutable;
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Core.StructComparisons;
 
 namespace NetWasm.Compiler.Wasm.Emission.Instructions.Runtime;
 
 internal interface IValueTypeEqualityFieldPlanner
 {
-    ImmutableArray<ValueTypeEqualityField> Plan(CliTypeIdentity type);
+    ImmutableArray<ValueTypeEqualityField> Plan(CliTypeIdentity type, StructComparison comparison);
 }

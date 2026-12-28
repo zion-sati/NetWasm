@@ -8,6 +8,7 @@ using NetWasm.Compiler.ControlFlow;
 using NetWasm.Compiler.Metadata;
 using NetWasm.Compiler.Analysis.ConstrainedCalls;
 using NetWasm.Compiler.Analysis.LoopInvariantFields;
+using NetWasm.Compiler.Analysis.AddressLifetimes;
 using NetWasm.Compiler.Analysis.Allocations;
 using NetWasm.Compiler.Analysis.Constants;
 using NetWasm.Compiler.Core.IntermediateRepresentation.Identity;
@@ -51,7 +52,7 @@ internal sealed class MethodSpecializerFactory(
         IDelegateMethodClassifier delegateMethods,
         INestedTypeResolver nestedTypes,
         IUnsafeAccessorFieldExposure accessorFields,
-        TypeFacts.IDynamicCastableClassifier castables,
+        TypeFacts.ITypeTestDecider typeTests,
         TypeFacts.ISoleRuntimeTypeClassifier unextendedClasses,
         TypeNames.IClosedTypeNameReader typeNames,
         bool unrollsLiteralComparisons)
@@ -74,7 +75,6 @@ internal sealed class MethodSpecializerFactory(
             new KnownArguments.KnownArgumentUseFinder(calledMethods, new BranchOperandCounter(), new LoweredSwitchTestReader(),
                 new TypeFacts.TypeTestReader()),
             new KnownArguments.ComparedTypeReader(calledMethods, symbols));
-        var typeTests = TypeFacts.TypeFactRuleFactory.Decider(typeDefinitions, relationships, castables);
         var knownArgumentValues = new KnownArguments.KnownArgumentValueReader(calledMethods, delegateMethods, defaultComparers);
         var knownConstants = new KnownArguments.KnownConstantDomain(typeDefinitions);
         var knownArgumentCopies = new KnownArguments.KnownArgumentCopyClassifier(new CompilerHandledCallClassifier(intrinsics));
@@ -241,7 +241,8 @@ internal sealed class MethodSpecializerFactory(
             new EnumEqualsCallRewriter(typeDefinitions, calledMethods, symbols, new NonFallthroughEntryFinder(),
                 optimizationSettings.AllocationElimination != AllocationEliminationPolicy.Disabled),
             new BoxedReceiverCallRewriter(
-                new BoxedReceiverSiteFinder(methods, new NullableTypeResolver(), relationships, stackEffects,
+                new BoxedReceiverSiteFinder(calledMethods, new ReceiverReferenceClassifier(new AddressCarrierClassifier(typeDefinitions)),
+                    new NullableTypeResolver(), relationships, stackEffects,
                     new NonFallthroughEntryFinder()),
                 new BoxedReceiverSplicer()),
             ConstrainedCallRewriterFactory.Create(

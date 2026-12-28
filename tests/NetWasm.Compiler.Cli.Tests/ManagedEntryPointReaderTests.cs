@@ -12,7 +12,7 @@ public sealed class ManagedEntryPointReaderTests
     public void ReadsTheEntryPointThePortableExecutableSelects()
     {
         // This test assembly is an executable; its generated entry point is Main(string[]).
-        var entryPoint = new ManagedEntryPointReader().Read(typeof(ManagedEntryPointReaderTests).Assembly.Location);
+        var entryPoint = new ManagedEntryPointReader(new ManagedExecutableEntryPointSelectorFactory().Create()).Read(typeof(ManagedEntryPointReaderTests).Assembly.Location);
 
         Assert.Equal("Main", entryPoint.MethodName);
         Assert.True(entryPoint.MetadataToken > 0x06000000);
@@ -44,7 +44,7 @@ public sealed class ManagedEntryPointReaderTests
     [InlineData("")]
     [InlineData(" ")]
     public void RejectsAnEmptyPath(string path) =>
-        Assert.Throws<ArgumentException>(() => new ManagedEntryPointReader().Read(path));
+        Assert.Throws<ArgumentException>(() => new ManagedEntryPointReader(new ManagedExecutableEntryPointSelectorFactory().Create()).Read(path));
 
     [Fact]
     public void RejectsAMissingSelector() =>

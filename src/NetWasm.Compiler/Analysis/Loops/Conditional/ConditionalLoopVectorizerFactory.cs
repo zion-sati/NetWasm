@@ -12,27 +12,45 @@ namespace NetWasm.Compiler.Analysis.Loops.Conditional;
 internal static class ConditionalLoopVectorizerFactory
 {
     public static ConditionalLoopVectorizer Create(
-        IVectorLoopMethodResolver methods, ICalledMethodResolver calledMethods, IPureMathCallClassifier pureCalls, bool enabled)
+        IVectorLoopMethodResolver methods, ICalledMethodResolver calledMethods, IPureMathCallClassifier pureCalls, IIterationLimitReaderFactory limits,
+        bool enabled)
     {
         ArgumentNullException.ThrowIfNull(methods);
         var comparisons = new LaneComparisonMethodSelector();
         var sums = new WideLaneSumEmitter(methods);
+        var matching = new MatchingLanesEmitter(methods);
+        var wideFolds = new WideLaneFoldEmitter(matching, sums);
+        var starts = new LongSumStartEmitter();
+        var additions = new AdditionMarker();
+        var parser = new ElementwiseBodyParser(calledMethods, pureCalls);
+        var lanes = new LaneFoldSelector(new ElementwiseLaneSupportDecider());
+        var steps = new IntCounterStepReader();
+        var counts = new FixedIterationCountReader();
         return new ConditionalLoopVectorizer(
-            [new BottomTestedLoopReader(new ElementwiseLoopHeaderReader(), new FixedIterationCountReader()), new TopTestedLoopReader(new LoopPathTracer(), new InvariantFieldLoadsFactory())],
-            new GuardedBodyReader(
-                new LoopGuardFinder(),
-                new GuardComparisonReader(),
-                new ElementwiseBodyParser(calledMethods, pureCalls),
-                new ElementwiseLaneSupportDecider()),
+            [
+                new BottomTestedLoopReader(new ElementwiseLoopHeaderReader(steps), counts),
+                new TopTestedLoopReader(new LoopPathTracer(), new InvariantFieldLoadsFactory(), steps, counts),
+            ],
+            new GuardedBodyReaders(
+            [
+                new GuardedBodyReader(new LoopGuardFinder(), new GuardComparisonReader(), additions, parser, lanes),
+                new UnguardedBodyReader(additions, parser, lanes),
+            ]),
             new GuardedLoopPrefixEmitter(
                 methods,
                 new GuardedLoopEntryEmitter(),
                 new LaneMatchBranchEmitter(methods, comparisons),
                 new LaneMaskEmitter(methods, comparisons),
-                new LaneFoldEmitter(new CheckedLaneFoldEmitter(methods, sums), new WideLaneFoldEmitter(methods, sums), new WrappingLaneFoldEmitter(methods)),
+                new LaneFoldEmitter(
+                    new CheckedLaneFoldEmitter(methods, matching, sums),
+                    new CheckedLongLaneFoldEmitter(methods, matching, starts),
+                    new CheckedWideLaneFoldEmitter(wideFolds, starts),
+                    wideFolds,
+                    new WrappingLaneFoldEmitter(methods, matching)),
                 new LastIterationCopyEmitter(methods),
                 new RemainingIterationsEmitter(methods, new ElementIndexMarker(methods), new ValueStartFinder(new StackEffectResolver(calledMethods)))),
             new IterationValuesFactory(new CilSlotLivenessAnalyzer(new SlotAccessReader())),
+            limits,
             enabled);
     }
 }

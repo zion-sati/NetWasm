@@ -3,6 +3,7 @@
 
 using System.Collections.Immutable;
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Core.StructComparisons;
 using NetWasm.Compiler.Wasm.Emission.Instructions.Runtime;
 
 namespace NetWasm.Compiler.Wasm.Tests.Evaluation;
@@ -36,6 +37,11 @@ internal static class ComparedValues
     public static int Payload(WasmTarget target) =>
         WasmTargetLayout.Align(WasmTargetLayout.For(target).ObjectHeaderSize, Alignment);
 
+    // A method that asks a field's own, called by the function the key has.
+    public static MethodInstanceModel Asking(EntityKey method) => new(
+        new(method, method, "Asks", true, MethodSignatureModel.Create(CliValueKind.I4), 0), Struct, [],
+        MethodSignatureModel.Create(CliValueKind.I4));
+
     public static void Write(WasmEvaluator run, int address, ComparedValue value)
     {
         run.Memory[address] = value.Byte;
@@ -54,7 +60,7 @@ internal static class ComparedValues
 
     internal sealed class FixedFields(ImmutableArray<ValueTypeEqualityField> fields) : IValueTypeEqualityFieldPlanner
     {
-        public ImmutableArray<ValueTypeEqualityField> Plan(CliTypeIdentity type)
+        public ImmutableArray<ValueTypeEqualityField> Plan(CliTypeIdentity type, StructComparison comparison)
         {
             Assert.Same(Struct, type);
             return fields;

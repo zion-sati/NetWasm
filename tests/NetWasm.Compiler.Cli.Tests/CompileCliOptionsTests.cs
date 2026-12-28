@@ -351,7 +351,7 @@ public sealed class CompileCliOptionsTests
     [Fact]
     public void AFlagTakesNoValue()
     {
-        var values = new NwcOptionValues(NwcTestArguments.Read(CompileCliOptions.Names, "-nologo:yes"));
+        var values = NwcTestArguments.Read(CompileCliOptions.Names, "-nologo:yes");
 
         var exception = Assert.Throws<CompilerException>(() => values.Flag("nologo"));
 

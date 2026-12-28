@@ -15,11 +15,12 @@ namespace NetWasm.Compiler.Analysis.Loops.Conditional;
 //
 // With another factor the values add up apart and each sum is multiplied once, after the loop. A sum that fits an int, and
 // whose product does, bounds each of its values' products, so none of those overflowed; the products then bound x as above.
-internal sealed class CheckedLaneFoldEmitter(IVectorLoopMethodResolver methods, IWideLaneSumEmitter sums) : ILaneFoldEmitter
+internal sealed class CheckedLaneFoldEmitter(IVectorLoopMethodResolver methods, IMatchingLanesEmitter matching, IWideLaneSumEmitter sums) : ILaneFoldEmitter
 {
     private static readonly CliTypeIdentity Int64 = CliTypeIdentity.Primitive("i8", CliValueKind.I8);
 
     private readonly IVectorLoopMethodResolver _methods = methods ?? throw new ArgumentNullException(nameof(methods));
+    private readonly IMatchingLanesEmitter _matching = matching ?? throw new ArgumentNullException(nameof(matching));
     private readonly IWideLaneSumEmitter _sums = sums ?? throw new ArgumentNullException(nameof(sums));
 
     public LaneFoldCode Emit(ElementwiseVectorCode code, GuardedFold fold, int mask)
@@ -37,9 +38,7 @@ internal sealed class CheckedLaneFoldEmitter(IVectorLoopMethodResolver methods, 
         code.Emit(negative.Begin);
         var begin = emitted.Take();
 
-        code.Value(value);
-        code.Add(CilOperation.LoadLocal, new CilOperand.Index(mask));
-        code.Call(_methods.Resolve(new VectorLoopOperator("op_BitwiseAnd"), code.Lane));
+        _matching.Emit(code, value, mask);
         code.Add(CilOperation.StoreLocal, new CilOperand.Index(term));
         AddTerms("Max", positive);
         AddTerms("Min", negative);

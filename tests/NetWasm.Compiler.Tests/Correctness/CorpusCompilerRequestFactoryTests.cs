@@ -110,7 +110,7 @@ public sealed class CorpusCompilerRequestFactoryTests
         Assert.Equal(expected, request.CheckedMode);
     }
 
-    // A fixture's feature switches reach the compile, as an SDK project's do; a fixture without any passes none.
+    // A fixture's feature switches reach the compile, as an SDK project's do; one that names none has the SDK's for LINQ.
     [Fact]
     public void CreatePassesTheFixturesFeatureSwitches()
     {
@@ -118,7 +118,10 @@ public sealed class CorpusCompilerRequestFactoryTests
         var factory = CreateFactory();
         var compilation = CreateCompilation();
 
-        Assert.Null(factory.Create(compilation, WasmTarget.Wasm32, null, "module", null, []).FeatureSwitches);
+        var ordinary = factory.Create(compilation, WasmTarget.Wasm32, null, "module", null, []).FeatureSwitches;
+        Assert.Equal([new("System.Linq.Enumerable.IsSizeOptimized", false)], ordinary);
+        var none = compilation with { Fixture = compilation.Fixture with { FeatureSwitches = ImmutableDictionary<string, bool>.Empty } };
+        Assert.Null(factory.Create(none, WasmTarget.Wasm32, null, "module", null, []).FeatureSwitches);
         var request = factory.Create(compilation with { Fixture = compilation.Fixture with { FeatureSwitches = switches } },
             WasmTarget.Wasm32, null, "module", null, []);
         Assert.Equal(switches, request.FeatureSwitches);

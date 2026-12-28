@@ -11,11 +11,14 @@ namespace NetWasm.Compiler.Analysis.Reachability.Draining;
 
 internal sealed class PendingDispatchResolver(
     ICanonicalBatchTaker batches,
-    IDispatchTargetResolver dispatchTargets) : IPendingDispatchResolver
+    IDispatchTargetResolver dispatchTargets,
+    IStructComparisonReacher structComparisons) : IPendingDispatchResolver
 {
     private readonly ICanonicalBatchTaker _batches = batches ?? throw new ArgumentNullException(nameof(batches));
     private readonly IDispatchTargetResolver _dispatchTargets = dispatchTargets ??
         throw new ArgumentNullException(nameof(dispatchTargets));
+    private readonly IStructComparisonReacher _structComparisons = structComparisons ??
+        throw new ArgumentNullException(nameof(structComparisons));
 
     public DispatchResolutionCount Resolve(ReachabilitySession session)
     {
@@ -62,6 +65,7 @@ internal sealed class PendingDispatchResolver(
                     try
                     {
                         session.VisitMethod(CilOperation.CallVirtual, target.Method);
+                        _structComparisons.Reach(session, target.Method, target.ReceiverType);
                     }
                     finally
                     {

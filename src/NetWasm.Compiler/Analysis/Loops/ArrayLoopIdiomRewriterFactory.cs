@@ -17,7 +17,7 @@ internal static class ArrayLoopIdiomRewriterFactory
             new BranchOperandCounter(),
             new ArrayLoopIdiomMatcher(
                 new LoopBoundReader(),
-                new CounterIncrementChecker(),
+                new IntCounterStepReader(),
                 new FillIdiomMatcher(methods, starts, bounds),
                 new CopyIdiomMatcher(methods, starts, bounds)),
             new LoopReplacementBuilder(new SingleEntryChecker()),

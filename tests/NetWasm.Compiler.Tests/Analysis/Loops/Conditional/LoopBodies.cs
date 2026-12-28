@@ -68,6 +68,8 @@ internal static class LoopBodies
 
     public static CilInstruction Int(int value) => new(0, 0, CilOperation.LoadInt32, new CilOperand.ConstantI4(value));
 
+    public static CilInstruction Long(long value) => new(0, 0, CilOperation.LoadInt64, new CilOperand.ConstantI8(value));
+
     public static CilInstruction Arg(int index) => new(0, 0, CilOperation.LoadArgument, new CilOperand.Index(index));
 
     public static CilInstruction Local(int index) => new(0, 0, CilOperation.LoadLocal, new CilOperand.Index(index));
@@ -76,8 +78,8 @@ internal static class LoopBodies
 
     public static CilInstruction To(CilOperation operation, int target) => new(0, 0, operation, new CilOperand.BranchTarget(target));
 
-    public static ConditionalLoopVectorizer Vectorizer(DesktopCilRunner methods, bool enabled = true) =>
-        ConditionalLoopVectorizerFactory.Create(methods, new NoCalls(), new PureMathCallClassifier(), enabled);
+    public static ConditionalLoopVectorizer Vectorizer(DesktopCilRunner methods, bool enabled = true, long? limit = null) =>
+        ConditionalLoopVectorizerFactory.Create(methods, new NoCalls(), new PureMathCallClassifier(), new FixedLimit(limit), enabled);
 
     private sealed class NoCalls : ICalledMethodResolver
     {

@@ -84,6 +84,7 @@ internal sealed class DesktopOracleRunner(
                 ],
                 environment.ProcessTimeout)
             {
+                EnvironmentVariables = Variables(compilation.Fixture),
                 Progress = (childCompleted, _) =>
                     ReportObserved(completed + childCompleted),
             };
@@ -171,7 +172,10 @@ internal sealed class DesktopOracleRunner(
                 input.ToString(System.Globalization.CultureInfo.InvariantCulture),
                 compilation.Fixture.UsesTypedTrace.ToString(),
             ],
-            environment.ProcessTimeout), cancellationToken);
+            environment.ProcessTimeout)
+        {
+            EnvironmentVariables = Variables(compilation.Fixture),
+        }, cancellationToken);
         if (process.Completion == QualifiedProcessCompletion.TimedOut)
         {
             return new(OracleObservationKind.TimedOut, null, null, 0)
@@ -195,6 +199,11 @@ internal sealed class DesktopOracleRunner(
                 "desktop oracle returned no observation");
         return Convert(raw);
     }
+
+    private static ImmutableDictionary<string, string> Variables(CorpusFixture fixture) =>
+        fixture.UnoptimizedDesktop
+            ? ImmutableDictionary<string, string>.Empty.Add("DOTNET_JITMinOpts", "1")
+            : ImmutableDictionary<string, string>.Empty;
 
     private static OracleObservation Convert(HostObservation raw)
     {

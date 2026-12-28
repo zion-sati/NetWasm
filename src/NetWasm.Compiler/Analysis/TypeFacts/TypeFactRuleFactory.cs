@@ -30,15 +30,21 @@ internal static class TypeFactRuleFactory
         ImmutableArray<TypeDefinitionModel> declared,
         ITypeDefinitionResolver typeDefinitions,
         ITypeIdentityResolver typeIdentities,
-        IBaseTypeIdentityResolver bases) =>
-        new UnextendedClassClassifier(new SoleRuntimeTypeClassifier(typeDefinitions), declared, typeDefinitions, typeIdentities, bases);
+        IBaseTypeIdentityResolver bases,
+        IRetypedReferenceClassifier retypedReferences)
+    {
+        var sealedTypes = new SoleRuntimeTypeClassifier(typeDefinitions);
+        return new RetypedSoleTypeClassifier(new UnextendedClassClassifier(sealedTypes, declared, typeDefinitions, typeIdentities, bases),
+            sealedTypes, retypedReferences);
+    }
 
     public static ITypeTestDecider Decider(
         ITypeDefinitionResolver typeDefinitions,
         ITypeRelationshipClassifier relationships,
-        IDynamicCastableClassifier castables) =>
-        new TypeTestDecider(relationships, typeDefinitions, new NullableTypeResolver(),
-            new SoleRuntimeTypeClassifier(typeDefinitions), castables);
+        IDynamicCastableClassifier castables,
+        IRetypedReferenceClassifier retypedReferences) =>
+        new RetypedTypeTestDecider(new TypeTestDecider(relationships, typeDefinitions, new NullableTypeResolver(),
+            new SoleRuntimeTypeClassifier(typeDefinitions), castables), retypedReferences);
 
     public static ITypeFactBodyAnalyzer Analyzer(
         IControlFlowGraphBuilder graphs,

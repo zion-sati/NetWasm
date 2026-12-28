@@ -142,14 +142,15 @@ public sealed class NwcCompilerSessionTests
     {
         using var assets = TestAssets.Create();
         var guard = new ProjectFilesGuard(new IdleCondition(TimeSpan.MaxValue, TimeProvider.System));
-        var compile = new ServedCompile(guard, null, new(), new());
-        using var session = new ServedCompilerSessionFactory(new RecordingConsole(), compile).Create(null);
+        var compile = new ServedCompile(null, new(), new());
+        using var session = new ServedCompilerSessionFactory(new RecordingConsole(), guard, compile).Create(null);
 
         Assert.Throws<FullCompileNeededException>(() => session.Compile(
             new CompilerOptions(assets.Application, [assets.Library, assets.CoreLib], "NetWasm.Fixtures.Application.EntryPoint", "Run", [], WasmTarget.Wasm32)));
 
-        Assert.Throws<ArgumentNullException>("console", () => new ServedCompilerSessionFactory(null!, compile));
-        Assert.Throws<ArgumentNullException>("compile", () => new ServedCompilerSessionFactory(new RecordingConsole(), null!));
+        Assert.Throws<ArgumentNullException>("console", () => new ServedCompilerSessionFactory(null!, guard, compile));
+        Assert.Throws<ArgumentNullException>("guard", () => new ServedCompilerSessionFactory(new RecordingConsole(), null!, compile));
+        Assert.Throws<ArgumentNullException>("compile", () => new ServedCompilerSessionFactory(new RecordingConsole(), guard, null!));
     }
 
     [Fact]

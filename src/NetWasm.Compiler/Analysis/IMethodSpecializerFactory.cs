@@ -33,7 +33,7 @@ internal interface IMethodSpecializerFactory
         IDelegateMethodClassifier delegateMethods,
         INestedTypeResolver nestedTypes,
         IUnsafeAccessorFieldExposure accessorFields,
-        TypeFacts.IDynamicCastableClassifier castables,
+        TypeFacts.ITypeTestDecider typeTests,
         TypeFacts.ISoleRuntimeTypeClassifier unextendedClasses,
         TypeNames.IClosedTypeNameReader typeNames,
         // Whether an ordinal comparison with a short literal calls the unrolled helpers. Constant folding reads callees

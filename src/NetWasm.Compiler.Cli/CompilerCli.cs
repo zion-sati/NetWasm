@@ -9,7 +9,9 @@ using NetWasm.Compiler.Cli.Artifacts;
 using NetWasm.Compiler.Cli.LoadedCompilers;
 using NetWasm.Compiler.ComponentModel.Optimization;
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Diagnostics;
 using NetWasm.Compiler.Metadata.CallReplacements;
+using NetWasm.Compiler.Metadata.ManagedExecutables;
 using NetWasm.Compiler.Wasm.Emission.NativeInterop;
 using NetWasm.Extensions.DependencyInjection;
 using NetWasm.Extensions.Logging;
@@ -52,8 +54,7 @@ internal sealed class CompilerCli(
         var named = arguments.Length != 0 && arguments[0].Length != 0 && _commands.ContainsKey(arguments[0]);
         var command = _commands[named ? arguments[0] : string.Empty];
         var read = _argumentReader.Read(named ? arguments[1..] : arguments, command.Options);
-        var common = new NwcOptionValues(read);
-        if (!common.Flag("nologo"))
+        if (!read.Flag("nologo"))
         {
             NwcBanner.Write(_console, NwcBanner.InformationalVersion());
         }
@@ -66,7 +67,7 @@ internal sealed class CompilerCli(
             _console.WriteLine(NwcHelp.Hint);
             return 1;
         }
-        if (common.Flag("help") | common.Flag("?") | common.Flag("h") | common.Flag("-help"))
+        if (read.Flag("help") | read.Flag("?") | read.Flag("h") | read.Flag("-help"))
         {
             NwcHelp.Write(_console);
             return 0;
@@ -91,7 +92,9 @@ internal static class CompilerCliServiceCollectionExtensions
         services.AddLoadedCompilers();
         services.AddSingleton<ICompilerCliCommand, ComponentizeCliCommand>();
         services.AddSingleton<INwcCompilerSessionFactory, NwcCompilerSessionFactory>();
+        services.AddSingleton<IManagedExecutableEntryPointSelector>(static _ => new ManagedExecutableEntryPointSelectorFactory().Create());
         services.AddSingleton<IManagedEntryPointReader, ManagedEntryPointReader>();
+        services.AddSingleton<ICompilerMetricsObserver, NwcTimingsObserver>();
         services.AddSingleton<CompilerArtifactWriter>();
         services.AddSingleton<IHotReloadBuildFileReader, HotReloadBuildFileReader>();
         services.AddSingleton<ICompilerArtifactWriter>(static provider => new NameDigestArtifactWriter(new RepeatedBuildArtifactWriter(

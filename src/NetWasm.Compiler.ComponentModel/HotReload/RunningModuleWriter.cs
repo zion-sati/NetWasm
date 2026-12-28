@@ -21,9 +21,10 @@ internal sealed class RunningModuleWriter(IModuleDataAppender data) : IRunningMo
         var running = WasmMergeModule.Parse(new WasmMergeInput("running", request.Running));
         var compiled = WasmMergeModule.Parse(new WasmMergeInput("compiled", request.Compiled));
         var imported = running.ImportsOfKind[WasmMergeModule.FunctionKind].Count;
-        var (types, addedTypes) = Types(running, compiled);
+        var (types, addedTypes, ownTypes) = Types(running, compiled);
         var functions = Functions(compiled, imported, request.Functions);
-        var changed = Changed(running, compiled, imported, WasmMergeIndices.None with { Types = types, Functions = functions });
+        var changed = Changed(running, compiled, imported, WasmMergeIndices.None with { Types = types, Functions = functions },
+            WasmMergeIndices.None with { Types = ownTypes });
         var added = changed.Keys.Where(position => position >= running.Bodies.Count).ToArray();
         for (var position = 0; position < added.Length; position++)
         {
@@ -50,11 +51,19 @@ internal sealed class RunningModuleWriter(IModuleDataAppender data) : IRunningMo
         return new(_data.Append(output.ToArray(), request.Data), [.. changed.Keys.Select(position => position + imported)]);
     }
 
-    // The running module's index of each compiled type, and the types it lacks, which follow its own.
-    private static (int[] Indices, ImmutableArray<byte[]> Added) Types(WasmMergeModule running, WasmMergeModule compiled)
+    // The running module's index of each compiled type, the types it lacks, which follow its own, and its index of each of its
+    // own: it may have a type more than once, and the first stands for all.
+    private static (int[] Indices, ImmutableArray<byte[]> Added, int[] Own) Types(WasmMergeModule running, WasmMergeModule compiled)
     {
         var indices = new Dictionary<string, int>(StringComparer.Ordinal);
-        for (var type = 0; type < running.Types.Count; type++) indices.TryAdd(Convert.ToHexString(Bytes(running, running.Types[type])), type);
+        var own = new int[running.Types.Count];
+        for (var type = 0; type < own.Length; type++)
+        {
+            var key = Convert.ToHexString(Bytes(running, running.Types[type]));
+            indices.TryAdd(key, type);
+            own[type] = indices[key];
+        }
+
         var added = ImmutableArray.CreateBuilder<byte[]>();
         var types = compiled.Types.Select(type =>
         {
@@ -63,31 +72,35 @@ internal sealed class RunningModuleWriter(IModuleDataAppender data) : IRunningMo
             added.Add(Bytes(compiled, type).ToArray());
             return indices[key] = running.Types.Count + added.Count - 1;
         }).ToArray();
-        return (types, added.ToImmutable());
+        return (types, added.ToImmutable(), own);
     }
 
     // Both modules import the same functions, which take the first indices.
     private static int[] Functions(WasmMergeModule compiled, int imported, ImmutableDictionary<int, int> functions) =>
         [.. Enumerable.Range(0, imported + compiled.Bodies.Count).Select(index => index < imported ? index : functions[index])];
 
-    // The bodies that differ from the running module's, by their position among its defined functions.
+    // The bodies that differ from the running module's, by their position among its defined functions. A running body names the
+    // types it was compiled with, any of several equal ones, so one with other bytes is compared again by the types themselves.
     private static SortedDictionary<int, (uint Type, byte[] Body)> Changed(WasmMergeModule running, WasmMergeModule compiled, int imported,
-        WasmMergeIndices indices)
+        WasmMergeIndices indices, WasmMergeIndices own)
     {
-        var bodies = compiled.Bodies.AsParallel().AsOrdered().Select(body =>
-        {
-            var sink = new WasmMergeSink(body.Length + 16);
-            WasmExpressionRemapper.Body(compiled.Bytes, body.Start, body.Length, indices, sink);
-            return sink.ToArray();
-        }).ToArray();
+        var bodies = compiled.Bodies.AsParallel().AsOrdered().Select(body => Renumbered(compiled, body, indices)).ToArray();
         var changed = new SortedDictionary<int, (uint, byte[])>();
         for (var body = 0; body < bodies.Length; body++)
         {
             var position = indices.Functions![imported + body] - imported;
-            if (position >= running.Bodies.Count || !bodies[body].AsSpan().SequenceEqual(Bytes(running, running.Bodies[position])))
+            if (position >= running.Bodies.Count || !bodies[body].AsSpan().SequenceEqual(Bytes(running, running.Bodies[position])) &&
+                !bodies[body].AsSpan().SequenceEqual(Renumbered(running, running.Bodies[position], own)))
                 changed.Add(position, ((uint)indices.Types![compiled.Functions[body]], bodies[body]));
         }
         return changed;
+    }
+
+    private static byte[] Renumbered(WasmMergeModule module, WasmMergeRange body, WasmMergeIndices indices)
+    {
+        var sink = new WasmMergeSink(body.Length + 16);
+        WasmExpressionRemapper.Body(module.Bytes, body.Start, body.Length, indices, sink);
+        return sink.ToArray();
     }
 
     private static WasmMergeSink Extended(byte[] module, int payload, int size, ImmutableArray<byte[]> added)

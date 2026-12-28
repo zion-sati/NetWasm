@@ -17,12 +17,14 @@ internal sealed class AskingCompileCliCommand(
     ILoadedCompilerAsker asker,
     ILoadedCompilerEnder ender,
     ILoadedCompilerStarter starter,
+    IProjectTaker projects,
     IConsole console) : ICompilerCliCommand
 {
     private readonly ICompilerCliCommand _compile = compile ?? throw new ArgumentNullException(nameof(compile));
     private readonly ILoadedCompilerAsker _asker = asker ?? throw new ArgumentNullException(nameof(asker));
     private readonly ILoadedCompilerEnder _ender = ender ?? throw new ArgumentNullException(nameof(ender));
     private readonly ILoadedCompilerStarter _starter = starter ?? throw new ArgumentNullException(nameof(starter));
+    private readonly IProjectTaker _projects = projects ?? throw new ArgumentNullException(nameof(projects));
     private readonly IConsole _console = console ?? throw new ArgumentNullException(nameof(console));
 
     public string Name => _compile.Name;
@@ -32,25 +34,36 @@ internal sealed class AskingCompileCliCommand(
     public int Run(NwcArguments arguments)
     {
         ArgumentNullException.ThrowIfNull(arguments);
-        var options = new NwcOptionValues(arguments);
-        if (options.Single(LoadedCompilerOptions.Note) is not { } note) return _compile.Run(arguments);
-        var server = LoadedCompilerOptions.ServerOf(options);
-        // One that runs is ended, since this nwc writes the files itself.
-        var mayServe = LoadedCompilerOptions.MayServe(arguments);
-        var answer = mayServe ? _asker.Ask(arguments, note) : null;
+        if (arguments.Single(LoadedCompilerOptions.Note) is not { } note)
+            return arguments.Single(LoadedCompilerOptions.Ended) is { } ended ? CompileAfter(ended, arguments) : _compile.Run(arguments);
+        var server = LoadedCompilerOptions.ServerOf(arguments);
+        var (answer, asked) = _asker.Ask(arguments, note);
         if (answer?.Kind == LoadedCompilerAnswerKind.Compiled)
         {
             foreach (var line in answer.Lines) _console.WriteLine(line);
             return 0;
         }
         if (answer?.Kind == LoadedCompilerAnswerKind.Replaced)
-            throw new CompilerException(new CompilerDiagnostic(DiagnosticCode.HostFailure, "another build of this project took over, or its obj folder was cleaned; build again"));
+            throw ProjectTaker.Error(ProjectTaker.TakenOver);
         // It stays for the next edit, and writes nothing meanwhile.
         if (answer?.Kind == LoadedCompilerAnswerKind.NotServed) return _compile.Run(arguments);
-        if (_ender.End(note, process => _console.WriteLine($"NetWasm: Waiting for process {process.Id}, which compiles this project for dotnet watch, to end...")) is { } reason)
-            throw new CompilerException(new CompilerDiagnostic(DiagnosticCode.HostFailure, reason));
-        var exitCode = _compile.Run(arguments);
-        if (exitCode == 0 && mayServe) _starter.Start(arguments, note, server);
+        // Until everything is written and the next one is started.
+        using var alone = asked is null ? null : _projects.Take(asked, answer?.Kind == LoadedCompilerAnswerKind.Accepted, note);
+        var exitCode = CompileWithout(note, arguments);
+        if (exitCode == 0 && LoadedCompilerOptions.MayServe(arguments)) _starter.Start(arguments, note, server);
         return exitCode;
     }
+
+    // An nwc that still waited for the one that was ended compiles now too. It may be the first, and leave another one loaded.
+    private int CompileAfter(string ended, NwcArguments arguments)
+    {
+        using var alone = _projects.Take(null, tookRequest: false, ended);
+        return CompileWithout(ended, arguments);
+    }
+
+    // One that runs is ended, since this nwc writes the files itself.
+    private int CompileWithout(string note, NwcArguments arguments) =>
+        _ender.End(note, process => _console.WriteLine($"NetWasm: Waiting for process {process.Id}, which compiles this project for dotnet watch, to end...")) is { } reason
+            ? throw ProjectTaker.Error(reason)
+            : _compile.Run(arguments);
 }

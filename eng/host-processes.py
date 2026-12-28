@@ -112,6 +112,29 @@ if WINDOWS:
             _KERNEL.CloseHandle(information.process)
             _KERNEL.CloseHandle(information.thread)
 
+    def describe_rights(pid: int) -> str:
+        """What Windows answers to this process about another one, and who owns what this process makes, such as a pipe."""
+        process = _KERNEL.OpenProcess(_QUERY_AND_WAIT, False, pid)
+        opened = "opens" if process else f"error {ctypes.get_last_error()}"
+        if process:
+            _KERNEL.CloseHandle(process)
+        return f"process {pid}: {opened}; owner {_token_owner()}"
+
+    def _token_owner() -> str:
+        rights = ctypes.WinDLL("advapi32", use_last_error=True)
+        rights.OpenProcessToken.argtypes = [_HANDLE, wintypes.DWORD, _POINTER(_HANDLE)]
+        rights.GetTokenInformation.argtypes = [_HANDLE, ctypes.c_int, wintypes.LPVOID, wintypes.DWORD, _POINTER(wintypes.DWORD)]
+        rights.ConvertSidToStringSidW.argtypes = [wintypes.LPVOID, _POINTER(wintypes.LPWSTR)]
+        _KERNEL.GetCurrentProcess.restype = _HANDLE
+        query, owner = 0x8, 4
+        token, length, text = _HANDLE(), wintypes.DWORD(), wintypes.LPWSTR()
+        found = ctypes.create_string_buffer(256)
+        if not (rights.OpenProcessToken(_KERNEL.GetCurrentProcess(), query, ctypes.byref(token))
+                and rights.GetTokenInformation(token, owner, found, len(found), ctypes.byref(length))
+                and rights.ConvertSidToStringSidW(ctypes.cast(found, _POINTER(wintypes.LPVOID))[0], ctypes.byref(text))):
+            return f"error {ctypes.get_last_error()}"
+        return str(text.value)
+
     def _end_tree(pid: int) -> None:
         subprocess.run(["taskkill", "/T", "/F", "/PID", str(pid)], capture_output=True, timeout=COMMAND_SECONDS, check=False)
 
@@ -176,3 +199,8 @@ def command_lines() -> dict[int, str]:
     listed = subprocess.run(command, capture_output=True, text=True, errors="replace", timeout=COMMAND_SECONDS, check=True).stdout
     rows = (line.split(None, 1) for line in listed.splitlines())
     return {int(row[0]): row[1] for row in rows if len(row) == 2 and row[0].isdigit()}
+
+
+if __name__ == "__main__":
+    # For a user with other rights than the process that asks for it.
+    print(describe_rights(int(sys.argv[1])))

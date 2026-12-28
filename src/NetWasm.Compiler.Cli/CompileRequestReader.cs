@@ -7,6 +7,7 @@ using System.Collections.Generic;
 using NetWasm.Compiler.Cli.Artifacts;
 using NetWasm.Compiler.ComponentModel.Optimization;
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Diagnostics;
 using NetWasm.Compiler.Metadata.CallReplacements;
 using NetWasm.Extensions.Logging;
 
@@ -20,7 +21,7 @@ internal sealed class CompileRequestReader(
     ITextFileReader files,
     ICallReplacementListReader callReplacements,
     IHotReloadBuildFileReader builds,
-    IConsole console) : ICompileRequestReader
+    ICompilerMetricsObserver timings) : ICompileRequestReader
 {
     // What each target compiles its entry point as.
     internal static readonly FrozenDictionary<NwcTarget, CompilerEntryPointKind> EntryPointKinds =
@@ -42,7 +43,8 @@ internal sealed class CompileRequestReader(
     private readonly ICallReplacementListReader _callReplacements = callReplacements ??
         throw new ArgumentNullException(nameof(callReplacements));
     private readonly IHotReloadBuildFileReader _builds = builds ?? throw new ArgumentNullException(nameof(builds));
-    private readonly IConsole _console = console ?? throw new ArgumentNullException(nameof(console));
+    // Writes nwc's -timings+ line.
+    private readonly ICompilerMetricsObserver _timings = timings ?? throw new ArgumentNullException(nameof(timings));
 
     public CompileRequest Read(NwcArguments arguments)
     {
@@ -123,7 +125,7 @@ internal sealed class CompileRequestReader(
             EntryMethodToken: entryPoint?.MetadataToken,
             EntryPointKind: EntryPointKinds[options.Target],
             MetricsObserver: Timings(Environment.GetEnvironmentVariable("NETWASM_COMPILE_TIMINGS"), options)
-                ? new NwcTimingsObserver(_console)
+                ? _timings
                 : null,
             IntermediateOutputPath: options.IntermediateDirectory,
             UseJavaScriptExportBoundary: options.UseJavaScriptExportBoundary,

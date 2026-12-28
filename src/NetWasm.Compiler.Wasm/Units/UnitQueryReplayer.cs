@@ -10,6 +10,8 @@ using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Core.IntermediateRepresentation.Calls;
 using NetWasm.Compiler.Core.IntermediateRepresentation.Identity;
 using NetWasm.Compiler.Core.Numbering;
+using NetWasm.Compiler.Core.StructComparisons;
+using NetWasm.Compiler.Wasm.Emission.Instructions.Runtime;
 using NetWasm.Compiler.Wasm.Emission.Planning;
 
 namespace NetWasm.Compiler.Wasm.Units;
@@ -48,6 +50,7 @@ internal sealed class UnitQueryReplayer(
     ITypeLayoutProvider types,
     IValueLayoutProvider values,
     IInstanceFieldLayoutProvider fields,
+    IValueTypeEqualityFieldPlanner comparedFields,
     IStaticFieldLayoutProvider statics,
     IStaticDataLayout data,
     IMemberDescriptorLayout descriptors,
@@ -132,6 +135,12 @@ internal sealed class UnitQueryReplayer(
             case UnitQueryKind.InstanceFieldOfDefinition:
                 if (!TryParse(key, out definition)) return false;
                 _ = fields.GetFieldLayout(definition);
+                return true;
+            case UnitQueryKind.StructEquality:
+            case UnitQueryKind.StructHashCode:
+                if (typeResolver.Resolve(key, arguments) is not { } compared) return false;
+                _ = comparedFields.Plan(compared,
+                    kind == UnitQueryKind.StructEquality ? StructComparison.Equality : StructComparison.HashCode);
                 return true;
             case UnitQueryKind.StaticField:
                 if (!TryField(key, arguments, out field)) return false;

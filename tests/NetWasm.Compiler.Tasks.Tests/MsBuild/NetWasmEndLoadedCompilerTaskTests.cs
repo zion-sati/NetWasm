@@ -16,7 +16,11 @@ public sealed class NetWasmEndLoadedCompilerTaskTests
         var compilers = new Compilers();
         var engine = new RecordingBuildEngine();
 
-        Assert.True(new NetWasmEndLoadedCompilerTask(compilers) { BuildEngine = engine, NotePath = "obj/loaded-compiler.json" }.Execute());
+        var task = new NetWasmEndLoadedCompilerTask(compilers) { BuildEngine = engine, NotePath = "obj/loaded-compiler.json" };
+
+        Assert.True(task.Execute());
+
+        Assert.True(task.Ended);
 
         Assert.Equal([Path.GetFullPath("obj/loaded-compiler.json")], compilers.Asked);
         Assert.Empty(engine.Errors);
@@ -28,7 +32,11 @@ public sealed class NetWasmEndLoadedCompilerTaskTests
     {
         var engine = new RecordingBuildEngine();
 
-        Assert.False(new NetWasmEndLoadedCompilerTask(new Compilers { Reason = "obj/note can't be read" }) { BuildEngine = engine, NotePath = "note" }.Execute());
+        var task = new NetWasmEndLoadedCompilerTask(new Compilers { Reason = "obj/note can't be read" }) { BuildEngine = engine, NotePath = "note" };
+
+        Assert.False(task.Execute());
+
+        Assert.False(task.Ended);
 
         var error = Assert.Single(engine.Errors);
         Assert.Equal("NWSDK147: obj/note can't be read.", error.Message);

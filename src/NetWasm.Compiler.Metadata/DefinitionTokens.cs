@@ -50,6 +50,13 @@ public sealed record DefinitionTokens
         ? token
         : _imageTokens.TryGetValue(token, out var imageToken) ? imageToken : throw Unknown(token);
 
+    public bool Equals(DefinitionTokens? other) => other is not null && (AreImages || other.AreImages
+        ? AreImages == other.AreImages
+        : _byImageToken!.Count == other._byImageToken!.Count &&
+            _byImageToken.All(token => other._byImageToken.TryGetValue(token.Key, out var found) && found == token.Value));
+
+    public override int GetHashCode() => _byImageToken?.Count ?? 0;
+
     private static bool NamesDefinition(int token) => (TableIndex)((uint)token >> 24) is
         TableIndex.TypeDef or TableIndex.Field or TableIndex.MethodDef or TableIndex.Property or TableIndex.Event;
 

@@ -5,6 +5,7 @@ using System;
 using NetWasm.Compiler.Metadata;
 using NetWasm.Compiler.Metadata.CallReplacements;
 using NetWasm.Extensions.DependencyInjection;
+using NetWasm.Extensions.DependencyInjection.Extensions;
 
 namespace NetWasm.Compiler.Loading;
 
@@ -14,8 +15,8 @@ internal static class LoadingServiceCollectionExtensions
     {
         ArgumentNullException.ThrowIfNull(services);
         services.AddSingleton<IManagedAssemblyImageReader, ManagedAssemblyImageReader>();
-        services.AddSingleton<IManagedAssemblyLoader, ManagedAssemblyLoader>();
-        services.AddSingleton<ITypeForwarderReader, TypeForwarderReader>();
+        services.TryAddSingleton<IManagedAssemblyLoader, ManagedAssemblyLoader>();
+        services.TryAddSingleton<ITypeForwarderReader, TypeForwarderReader>();
         services.AddSingleton<INativeParameterFactsReader, NativeParameterFactsReader>();
         services.AddSingleton<INativeImportAttributeReader, NativeImportAttributeReader>();
         services.AddSingleton<INativeImportDeclarationReader, NativeImportDeclarationReader>();

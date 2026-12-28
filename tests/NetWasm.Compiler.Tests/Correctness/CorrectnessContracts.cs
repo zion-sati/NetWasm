@@ -126,8 +126,14 @@ internal sealed record CorpusFixture(
     public bool PlatformWorld { get; init; }
 
     // The feature switches the NetWasm compile folds, as a project's Trim="true" RuntimeHostConfigurationOption items
-    // are: a fixture that models what an SDK project compiles passes the SDK's defaults it depends on.
-    public ImmutableDictionary<string, bool> FeatureSwitches { get; init; } = ImmutableDictionary<string, bool>.Empty;
+    // are. LINQ's is the SDK's unless a fixture says otherwise: without it no query becomes a loop.
+    public ImmutableDictionary<string, bool> FeatureSwitches { get; init; } = SdkLinqSwitches;
+
+    internal static readonly ImmutableDictionary<string, bool> SdkLinqSwitches =
+        ImmutableDictionary<string, bool>.Empty.Add("System.Linq.Enumerable.IsSizeOptimized", false);
+
+    // The desktop run compiles every method without optimizing it: for a source whose result .NET's optimizing JIT gets wrong.
+    public bool UnoptimizedDesktop { get; init; }
 
     // A list of calls the NetWasm compile makes to other methods, which a build step wrote for the compiled assembly.
     public string? CallReplacementsPath { get; init; }

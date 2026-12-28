@@ -71,6 +71,9 @@ internal enum UnitQueryKind
     NativeCallback,
     // What a test for a type compares with; the types it matches are in the site's answer.
     TypeTestRuns,
+    // The fields the compiler reads for a struct that does not override Equals or GetHashCode, and the methods it asks.
+    StructEquality,
+    StructHashCode,
 }
 
 /// <summary>

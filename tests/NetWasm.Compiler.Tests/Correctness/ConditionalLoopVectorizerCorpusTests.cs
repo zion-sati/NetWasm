@@ -1,8 +1,10 @@
 // Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
+using System.Collections.Immutable;
 using NetWasm.Compiler.ComponentModel;
 using NetWasm.Compiler.ComponentModel.Optimization;
+using NetWasm.Compiler.ControlFlow;
 using NetWasm.Compiler.Core;
 using NetWasm.TestInfrastructure;
 
@@ -19,9 +21,14 @@ namespace NetWasm.Compiler.Tests.Correctness;
 // Last, loops inside a loop, whose addresses one test ahead of both may cover.
 public sealed class ConditionalLoopVectorizerCorpusTests(CorrectnessTestRunner runner)
 {
+    // As the SDK sets it; without it a query does not become a loop.
+    private static readonly ImmutableDictionary<string, bool> s_switches =
+        ImmutableDictionary<string, bool>.Empty.Add("System.Linq.Enumerable.IsSizeOptimized", false);
+
     private const string Source = """
         using System;
         using System.Collections.Generic;
+        using System.Linq;
         using System.Runtime.CompilerServices;
         using System.Runtime.InteropServices;
 
@@ -73,6 +80,10 @@ public sealed class ConditionalLoopVectorizerCorpusTests(CorrectnessTestRunner r
                             29 => RunningSums(size, at),
                             30 => FixedCounts(Mixed(size, at)),
                             31 => Nests(size, at),
+                            32 => StepsFirst(size, at),
+                            33 => StepsFirstPastTheEnd(Mixed(size, at)),
+                            34 => ListQueries(size, at),
+                            35 => ListQueriesThatThrow(size, at),
                             _ => 0,
                         });
                     }
@@ -785,6 +796,147 @@ public sealed class ConditionalLoopVectorizerCorpusTests(CorrectnessTestRunner r
                 return total;
             }
 
+            // The index steps before the condition, and the loop goes back where its test holds.
+            private static int StepsFirst(int size, int at)
+            {
+                var data = Matches(size, at);
+                var hash = Mix(SumSteppingFirst(data, 500), IndexSteppingFirst(data, 500, size));
+                hash = Mix(hash, SumSteppingFirst(Mixed(size, at), -2));
+                hash = Mix(Mix(hash, CountSteppingFirst(data, 50, 0)), CountSteppingFirst(data, 50, 3));
+                return Mix(hash, SumSteppingInTheIndex(data, 500));
+            }
+
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            private static int SumSteppingFirst(int[] values, int limit)
+            {
+                int i = 0, sum = 0;
+                while (i < values.Length)
+                {
+                    var value = values[i];
+                    i++;
+                    if (value > limit) sum = unchecked(sum + value);
+                }
+                return sum;
+            }
+
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            private static int IndexSteppingFirst(int[] values, int limit, int end)
+            {
+                var i = 0;
+                while (i < end)
+                {
+                    var value = values[i];
+                    i++;
+                    if (value > limit) return i;
+                }
+                return -i;
+            }
+
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            private static int CountSteppingFirst(ReadOnlySpan<int> values, int limit, int start)
+            {
+                int i = start, count = 0;
+                while (i < values.Length)
+                {
+                    var value = values[i];
+                    i++;
+                    if (value > limit) count++;
+                }
+                return Mix(count, i);
+            }
+
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            private static int SumSteppingInTheIndex(int[] values, int limit)
+            {
+                int i = 0, sum = 0;
+                while (i < values.Length)
+                {
+                    var value = values[i++];
+                    if (value > limit) sum = unchecked(sum + value);
+                }
+                return sum;
+            }
+
+            // Ends past the array's, and an index before its first: what ran until then stays.
+            private static int StepsFirstPastTheEnd(int[] values)
+            {
+                var hash = 17;
+                foreach (var start in (int[])[-1, 0, 2])
+                {
+                    foreach (var extra in (int[])[-1, 0, 1, 9])
+                    {
+                        var sum = 0;
+                        try { SumToSteppingFirst(values, 0, start, values.Length + extra, ref sum); }
+                        catch (IndexOutOfRangeException) { hash = Mix(hash, 3); }
+                        hash = Mix(hash, sum);
+                    }
+                }
+                return hash;
+            }
+
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            private static void SumToSteppingFirst(int[] values, int limit, int i, int end, ref int result)
+            {
+                var sum = 0;
+                try
+                {
+                    while (i < end)
+                    {
+                        var value = values[i];
+                        i++;
+                        if (value > limit) sum = unchecked(sum + value);
+                    }
+                }
+                finally
+                {
+                    result = Mix(sum, i);
+                }
+            }
+
+            private static int ListQueries(int size, int at)
+            {
+                var list = new List<int>(size + 5);
+                list.AddRange(Matches(size, at));
+                var hash = Mix(SumOfMatches(list, 500), SumOfSelected(list));
+                hash = Mix(hash, CountOfMatches(list, 50));
+                foreach (var value in list) hash = Mix(hash, value);
+                return hash;
+            }
+
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            private static int SumOfMatches(List<int> values, int limit) => values.Where(value => value > limit).Sum();
+
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            private static int SumOfSelected(List<int> values) => values.Select(value => value * 3).Select(value => value + 1).Sum();
+
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            private static int CountOfMatches(List<int> values, int limit) => values.Where(value => value > limit).Count();
+
+            // No list, a sum past the largest number, and a list that changes while it is read.
+            private static int ListQueriesThatThrow(int size, int at)
+            {
+                var hash = 17;
+                try { hash = Mix(hash, SumOfSelected(null!)); }
+                catch (ArgumentNullException) { hash = Mix(hash, 1); }
+                var list = new List<int>(Matches(size, -1));
+                if (at >= 0) list[at] = int.MaxValue;
+                if (at >= 0 && at + 2 < size) list[at + 2] = 1000;
+                try { hash = Mix(hash, SumOfMatches(list, 500)); }
+                catch (OverflowException) { hash = Mix(hash, 2); }
+                try { hash = Mix(hash, SumWhileItChanges(list, 500)); }
+                catch (InvalidOperationException) { hash = Mix(hash, 3); }
+                catch (OverflowException) { hash = Mix(hash, 4); }
+                return Mix(hash, list.Count);
+            }
+
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            private static int SumWhileItChanges(List<int> values, int limit) => values.Where(value =>
+            {
+                if (value <= limit) return false;
+                if (values.Count < 40) values.Add(0);
+                return true;
+            }).Sum();
+
             private static int Mix(int hash, int value) => unchecked(hash * 31 + value);
 
             public static int Trace() => 0;
@@ -802,11 +954,12 @@ public sealed class ConditionalLoopVectorizerCorpusTests(CorrectnessTestRunner r
             "ConditionalLoopVectorizerCorpus" + optimization,
             "NetWasm.Correctness.ConditionalLoops",
             Source,
-            [.. Enumerable.Range(0, 32)])
+            [.. Enumerable.Range(0, 36)])
         {
             Optimization = optimization,
             ExecuteWasm64 = true,
             ExecuteOptimizedWasm = true,
+            FeatureSwitches = s_switches,
         });
 
     [Theory]
@@ -822,17 +975,22 @@ public sealed class ConditionalLoopVectorizerCorpusTests(CorrectnessTestRunner r
         // Not the four Wrapped loops, whose offsets are past the ones a vector loop takes, nor IndexWithin, which only reads null,
         // nor SumPastSpan, whose index check only a match makes, nor Cleared, which stores,
         // nor OverSum, SumOfSums and CheckedOverSum, which read a sum they make, nor FirstThree and FirstEight, whose few
-        // iterations run without a loop.
+        // iterations run without a loop, nor SumSteppingFirst, SumSteppingInTheIndex and CountSteppingFirst, which step before the
+        // condition and end at an array's or a span's own length, nor CountOfMatches, whose loop is LINQ's own over the list's span.
         string[] loops =
         [
             "AmountOver", "AnyInList", "AnyInSpan", "AnyOver", "AssignedInCondition", "AtLeast", "BeforeTheStart", "CheckedSum", "Comparisons", "CountBetween",
             "CountFrom", "CountOverUnsigned", "Counters", "Counts", "Different", "FirstInList", "FirstNine", "FromTwoToTen", "IndexInSpan", "IndexOver",
-            "IndexOverDouble", "IndexOverFloat", "IndexOverLong", "IndexOverULong", "IndexOverUnsigned", "LabelInSpan", "LabelOver", "Less", "NestedIndex", "NotAtLeast", "NotLess",
-            "PastTheEnd", "Same", "SumBehindInSpan", "SumInSpan", "SumOverSpan", "Sums", "TripledFrom", "ValueOver",
+            "IndexOverDouble", "IndexOverFloat", "IndexOverLong", "IndexOverULong", "IndexOverUnsigned", "IndexSteppingFirst", "LabelInSpan", "LabelOver", "Less", "NestedIndex", "NotAtLeast", "NotLess",
+            "PastTheEnd", "Same", "SumBehindInSpan", "SumInSpan", "SumOfMatches", "SumOverSpan", "SumToSteppingFirst", "Sums", "TripledFrom", "ValueOver",
         ];
         var compiled = Compile(assets, assembly, target, optimization, null);
+        var missing = loops.Append("SumOfSelected").Except(Bodies(compiled).Select(static body => body.Method.Definition.Name));
+        Assert.True(!missing.Any(), "not in the program: " + string.Join(", ", missing));
         var actual = string.Join(", ", Vectorized(compiled));
         Assert.True(string.Join(", ", loops) == actual, "vectorized: " + actual);
+        // The list's own loop compares its version once, and the sum has no condition.
+        Assert.Contains("SumOfSelected", Computing(compiled));
         // The vectors hold numbers, so the program needs no exception for other element types.
         Assert.DoesNotContain(ManagedExceptionKind.NotSupported, compiled.Program.ImplicitExceptions);
         Assert.Empty(Vectorized(Compile(assets, assembly, target, optimization,
@@ -842,7 +1000,7 @@ public sealed class ConditionalLoopVectorizerCorpusTests(CorrectnessTestRunner r
     // The loops of EntryPoint that compare vectors; a loop without a condition does not. One whose version falls back to its
     // method's twin is in both.
     private static string[] Vectorized(CompilationResult result) =>
-        [.. result.Program.Methods.Values
+        [.. Bodies(result)
             .Where(static method => method.Method.DeclaringType.FullName == "NetWasm.Correctness.ConditionalLoops.EntryPoint" &&
                 method.Body.Instructions.Any(static instruction => instruction.Operand is CilOperand.MethodInstance
                 {
@@ -856,9 +1014,24 @@ public sealed class ConditionalLoopVectorizerCorpusTests(CorrectnessTestRunner r
             .Select(static method => method.Method.Definition.Name)
             .Distinct().Order(StringComparer.Ordinal)];
 
+    // The methods of EntryPoint that compute with vectors.
+    private static string[] Computing(CompilationResult result) =>
+        [.. Bodies(result)
+            .Where(static method => method.Method.DeclaringType.FullName == "NetWasm.Correctness.ConditionalLoops.EntryPoint" &&
+                method.Body.Instructions.Any(static instruction =>
+                    instruction.Operand is CilOperand.MethodInstance { Value.DeclaringType.FullName: "System.Runtime.Intrinsics.Vector128" }))
+            .Select(static method => method.Method.Definition.Name)];
+
+    // A method a query became a loop in is among the constructed ones.
+    private static IEnumerable<ManagedMethodBody> Bodies(CompilationResult result) =>
+        result.Program.Methods.Values.Concat(result.Program.ConstructedMethods.Values);
+
     private static CompilationResult Compile(
         TestAssets assets, string assembly, WasmTarget target, FinalWasmOptimization optimization, WasmOptimizationOverrides? overrides) =>
         NetWasmCompiler.Compile(new CompilerOptions(
-            assembly, [assets.CoreLib], "NetWasm.Correctness.ConditionalLoops.EntryPoint", "Run", [],
-            Target: target, Optimization: optimization, OptimizationOverrides: overrides));
+            assembly, [.. assets.Framework], "NetWasm.Correctness.ConditionalLoops.EntryPoint", "Run", [],
+            Target: target, Optimization: optimization, OptimizationOverrides: overrides)
+        {
+            FeatureSwitches = s_switches,
+        });
 }

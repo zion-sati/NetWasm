@@ -592,7 +592,7 @@ public sealed class ReachabilityImportClassifierTests
     }
 
     [Fact]
-    public void ClassifierRootsStringImportAllocationAndEnumBoxingExceptions()
+    public void ClassifierRootsStringImportAllocationAndTheExceptionsOfADispatchedIntrinsic()
     {
         var imports = CreateClassifier(new ConfigurableTypeDefinitionResolver(),
             new ConfigurableMethodRepository(), new FixedTypeFinder(),
@@ -605,16 +605,16 @@ public sealed class ReachabilityImportClassifierTests
 
         Assert.Same(stringImport, stringResult.JavaScriptImport);
         Assert.Contains(stringResult.Exceptions, requirement => requirement.Kind == ManagedExceptionKind.OutOfMemory);
-        var boxing = Method(64, MethodSignatureModel.Create(CliValueKind.ManagedReference));
+        var comparison = Method(64, MethodSignatureModel.Create(CliValueKind.I4, CliValueKind.ManagedReference)) with { IsVirtual = true };
         var enums = CreateClassifier(new ConfigurableTypeDefinitionResolver(),
             new ConfigurableMethodRepository(), new FixedTypeFinder(),
-            new FixedDelegateRecognizer(false), new SingleIntrinsicRegistry(boxing.Key, RuntimeIntrinsic.EnumToObject));
+            new FixedDelegateRecognizer(false), new SingleIntrinsicRegistry(comparison.Key, RuntimeIntrinsic.EnumCompareTo));
 
-        var boxingResult = enums.Classify(Request(boxing));
+        var comparisonResult = enums.Classify(Request(comparison));
 
-        Assert.Contains(new(ManagedExceptionKind.Argument, "System.ArgumentException"), boxingResult.Exceptions);
-        Assert.Contains(new(ManagedExceptionKind.ArgumentNull, "System.ArgumentNullException"), boxingResult.Exceptions);
-        Assert.Empty(boxingResult.EnqueuedMethods);
+        Assert.Equal([ManagedExceptionKind.NullReference, ManagedExceptionKind.Argument],
+            comparisonResult.Exceptions.Select(static requirement => requirement.Kind));
+        Assert.Empty(comparisonResult.EnqueuedMethods);
     }
 
     [Fact]

@@ -8,9 +8,9 @@ using NetWasm.Compiler.Core;
 namespace NetWasm.Compiler.Analysis.Loops.Conditional;
 
 // x = x + (long)value: the matching lanes, 0 for the others, sign extended and added as 64-bit lanes, which wrap as x does.
-internal sealed class WideLaneFoldEmitter(IVectorLoopMethodResolver methods, IWideLaneSumEmitter sums) : ILaneFoldEmitter
+internal sealed class WideLaneFoldEmitter(IMatchingLanesEmitter matching, IWideLaneSumEmitter sums) : ILaneFoldEmitter
 {
-    private readonly IVectorLoopMethodResolver _methods = methods ?? throw new ArgumentNullException(nameof(methods));
+    private readonly IMatchingLanesEmitter _matching = matching ?? throw new ArgumentNullException(nameof(matching));
     private readonly IWideLaneSumEmitter _sums = sums ?? throw new ArgumentNullException(nameof(sums));
 
     public LaneFoldCode Emit(ElementwiseVectorCode code, GuardedFold fold, int mask)
@@ -24,9 +24,7 @@ internal sealed class WideLaneFoldEmitter(IVectorLoopMethodResolver methods, IWi
         code.Emit(sum.Begin);
         var begin = emitted.Take();
 
-        code.Value(fold.Fold.Value);
-        code.Add(CilOperation.LoadLocal, new CilOperand.Index(mask));
-        code.Call(_methods.Resolve(new VectorLoopOperator("op_BitwiseAnd"), code.Lane));
+        _matching.Emit(code, fold.Fold.Value, mask);
         code.Add(CilOperation.StoreLocal, new CilOperand.Index(lanes));
         code.Emit(sum.Add);
         var step = emitted.Take();

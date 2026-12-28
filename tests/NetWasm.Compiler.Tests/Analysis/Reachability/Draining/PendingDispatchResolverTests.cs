@@ -31,8 +31,9 @@ public sealed class PendingDispatchResolverTests
         return drain;
     }
 
-    private static DispatchResolutionCount Resolve(DrainSession drain, MethodInstanceModel? target) =>
-        new PendingDispatchResolver(new Taker(), new Targets(target)).Resolve(drain.Session);
+    private static DispatchResolutionCount Resolve(DrainSession drain, MethodInstanceModel? target,
+        AskedStructComparisons? comparisons = null) =>
+        new PendingDispatchResolver(new Taker(), new Targets(target), comparisons ?? new()).Resolve(drain.Session);
 
     [Fact]
     public void VisitsTheTargetEachReceiverReaches()
@@ -47,6 +48,16 @@ public sealed class PendingDispatchResolverTests
         Assert.Same(path, drain.Ledger.MethodDependencyPaths[Target.CanonicalName]);
         Assert.Empty(drain.Session.CurrentDependencyPath);
         Assert.Null(drain.Session.CurrentReceiver);
+    }
+
+    [Fact]
+    public void AsksForWhatEachTargetComparesOfItsReceiver()
+    {
+        var comparisons = new AskedStructComparisons();
+
+        Resolve(Queued(CilOperation.CallVirtual, Box, Other), Target, comparisons);
+
+        Assert.Equal([(Target, Box), (Target, Other)], comparisons.Asked);
     }
 
     [Fact]
@@ -91,8 +102,9 @@ public sealed class PendingDispatchResolverTests
     [Fact]
     public void RequiresItsCollaborators()
     {
-        Assert.Throws<ArgumentNullException>(() => new PendingDispatchResolver(null!, new Targets(null)));
-        Assert.Throws<ArgumentNullException>(() => new PendingDispatchResolver(new Taker(), null!));
+        Assert.Throws<ArgumentNullException>(() => new PendingDispatchResolver(null!, new Targets(null), new AskedStructComparisons()));
+        Assert.Throws<ArgumentNullException>(() => new PendingDispatchResolver(new Taker(), null!, new AskedStructComparisons()));
+        Assert.Throws<ArgumentNullException>(() => new PendingDispatchResolver(new Taker(), new Targets(null), null!));
     }
 
     private sealed class Targets(MethodInstanceModel? target) : IDispatchTargetResolver

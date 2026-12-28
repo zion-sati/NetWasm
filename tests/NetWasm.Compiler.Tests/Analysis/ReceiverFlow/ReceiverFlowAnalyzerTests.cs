@@ -10,6 +10,7 @@ using NetWasm.Compiler.Analysis;
 using NetWasm.Compiler.Analysis.ReceiverFlow;
 using NetWasm.Compiler.ControlFlow;
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Layout;
 using NetWasm.Compiler.Metadata;
 
 namespace NetWasm.Compiler.Tests.Analysis.ReceiverFlow;
@@ -174,9 +175,14 @@ public sealed class ReceiverFlowAnalyzerTests
         var fixtures = new Fixtures();
         return new(new ReceiverFlowServices(
             new ReceiverFlowBatchSummarizerFactory(new ReceiverFlowSummarizerFactory(fixtures, fixtures, ValidationTestData.Fields(),
-                new NoDelegates(), new SiteKeys(), new NoRuntimeFields(), new NoReflectionObjects(), fixtures, new NoInlineArrays())),
-            new AddressCallClassifier(), new NoDelegates(), hierarchy, hierarchy, new NoIntrinsics(), new TypeNumbering(),
+                new NoDelegates(), new SiteKeys(), new NoRuntimeFields(), new NoReflectionObjects(), fixtures, new NoInlineArrays(), new NoPlacedReferences())),
+            new AddressCallClassifier(), new NoDelegates(), hierarchy, hierarchy, new NoIntrinsics(), new TypeNumbering(), new RetypedReferences(),
             new FrameFields(), new NoBaseTypes(), new ReceiverFlowArgumentTypeReader(new ArgumentTypeReader())));
+    }
+
+    private sealed class NoPlacedReferences : IPlacedReferenceReader
+    {
+        public ImmutableArray<SharedReferenceAddress> Read(CliTypeIdentity type) => [];
     }
 
     // Circle and Square are Shapes.

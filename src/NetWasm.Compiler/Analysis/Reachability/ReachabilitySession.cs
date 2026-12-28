@@ -9,6 +9,7 @@ using System.Collections.Immutable;
 using System.Linq;
 using NetWasm.Compiler;
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Core.StructComparisons;
 using NetWasm.Compiler.Core.Types;
 using NetWasm.Compiler.Metadata;
 using NetWasm.Compiler.Analysis.ManagedCallSites;
@@ -120,6 +121,9 @@ internal sealed class ReachabilitySession : IDisposable
     // The type facts closure planned so far for the reads the program has, which each derived root expansion grows by
     // the types the closure has gained since.
     internal RuntimeTypeFactsClosure? TypeFactsClosure { get; set; }
+
+    // The structs whose default comparison and hash code the program reaches so far.
+    internal HashSet<(CliTypeIdentity Type, StructComparison Comparison)> StructComparisons { get; } = [];
 
     // The intrinsic type roots planned so far.
     internal RuntimeIntrinsicTypeRoots? IntrinsicTypeRoots { get; set; }

@@ -17,11 +17,12 @@ internal sealed class ElementwiseLoopMatcher(
     private readonly IElementwiseBodyParser _parser = parser ?? throw new ArgumentNullException(nameof(parser));
     private readonly IElementwiseLaneSelector _lanes = lanes ?? throw new ArgumentNullException(nameof(lanes));
 
-    public ElementwiseLoop? Match(ImmutableArray<CilInstruction> instructions, int jump, int condition, ImmutableArray<CliValueKind> locals)
+    public ElementwiseLoop? Match(CilMethodBody method, int jump, int condition)
     {
+        ArgumentNullException.ThrowIfNull(method);
         // A loop that only folds elements as they are is the reduction rewriter's,
         // which folds narrower elements and minimums and maximums too.
-        if (_headers.Read(instructions, jump, condition) is not var (counter, body, end, written) ||
+        if (_headers.Read(method, jump, condition) is not var (counter, body, end, written) ||
             _parser.Parse(body, counter, written) is not ElementwiseBody(var stores, var folds, var aliases, var copies,
                 var checks, var values) parsed ||
             stores.Count + folds.Count == 0 ||
@@ -29,7 +30,7 @@ internal sealed class ElementwiseLoopMatcher(
         {
             return null;
         }
-        return _lanes.Select(parsed, locals) is { } kind
+        return _lanes.Select(parsed, method.Locals) is { } kind
             ? new ElementwiseLoop(counter, end, stores, folds, aliases, copies, kind, checks, values)
             : null;
     }

@@ -17,6 +17,7 @@ using NetWasm.Compiler.Analysis.Delegates;
 using NetWasm.Compiler.Analysis.Reachability;
 using NetWasm.Compiler.Analysis.Reachability.Draining;
 using NetWasm.Compiler.Analysis.Reachability.Expansion;
+using NetWasm.Compiler.Tests.Analysis.Reachability;
 
 namespace NetWasm.Compiler.Tests;
 
@@ -1156,7 +1157,8 @@ public sealed class WholeProgramAnalyzerDirectTests
                 false);
             var typeFacts = TypeFactsPlanner ?? new RuntimeTypeFactsClosurePlanner(baseTypes, typeDefinitions,
                 typeIdentities, new NoImplementedInterfaces(), new NullableTypeResolver());
-            var bodyReach = Make<ReachabilityInstructionApplier>(typeIdentities);
+            var structComparisons = new AskedStructComparisons();
+            var bodyReach = Make<ReachabilityInstructionApplier>(typeIdentities, structComparisons);
             var batches = Make<CanonicalBatchTaker>(QueuedClosureWorkOrder.Instance);
             var paths = Make<DependencyPathRunner>(new CompilerDiagnosticProvenanceBinder());
             var queues = Make<ReachabilityQueueDrainer>(
@@ -1164,7 +1166,7 @@ public sealed class WholeProgramAnalyzerDirectTests
                 Make<AnalyzedMethodPublisher>(Make<ReachableMethodApplier>(bodyReach, new NoExportFailureRoots(), new NoLazyPieceStops(),
                     new ReachableCatchTypeApplier()),
                     new ManagedCallSiteLedgerWriter(), paths),
-                Make<PendingDispatchResolver>(batches, _dispatchTargets),
+                Make<PendingDispatchResolver>(batches, _dispatchTargets, structComparisons),
                 Make<TypeSwitchReleaser>(Make<NetWasm.Compiler.Analysis.TypeSwitches.TypeSwitchOpenings>(typeFacts),
                     Make<NetWasm.Compiler.Analysis.TypeSwitches.TypeSwitchGroupApplier>(bodyReach, new ReachableCatchTypeApplier()), new ManagedCallSiteLedgerWriter(), paths),
                 new RecordingReachabilityClosureObserver(),

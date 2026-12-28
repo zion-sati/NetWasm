@@ -240,11 +240,14 @@ internal sealed class WatchedProject : IDisposable
     // What makes a build start one.
     public static string[] Loading => ["-loadedcompiler:obj/loaded-compiler.json", "-loadedcompilerserver:server.json"];
 
+    // Beside CoreLib, as the packages of a build.
+    public string[] Packages { get; init; } = [];
+
     public string[] Arguments =>
     [
         "obj/App.dll", $"-r:{_assets.CoreLib}", "-target:library", $"-platform:{_platform}", "-optimize:O0", "-out:bin/app.wasm",
         "-interopmanifest:bin/interop.json", "-typesymbols:bin/app.wasm.type-symbols", "-methodsymbols:bin/app.wasm.method-symbols",
         "-intermediatedirectory:obj/units/", "-editfolder:obj/edits", "-compiledunits+", "-hotreloadassembly:App", "-jsexportboundary+",
-        $"-wit:{Path.Combine(_assets.Root, "wit", "netwasm-platform-1.0.0")}", "-world:netwasm:platform@1.0.0/platform", "-nologo",
+        $"-wit:{Path.Combine(_assets.Root, "wit", "netwasm-platform-1.0.0")}", "-world:netwasm:platform@1.0.0/platform", "-nologo", .. Packages.Select(static package => $"-r:{package}"),
     ];
 }

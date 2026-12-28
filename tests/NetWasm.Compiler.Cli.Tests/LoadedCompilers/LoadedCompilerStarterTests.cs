@@ -121,9 +121,9 @@ public sealed class LoadedCompilerStarterTests : IDisposable
     public void GivesAProcessItsInputAndLeavesIt()
     {
         Assert.SkipWhen(OperatingSystem.IsWindows(), "Needs a shell.");
-        // It is still there when the starter looks who it is.
+        // It is still there when the starter looks who it is. The sh of macOS starts bash in its place.
         var copy = Path.Combine(_folder, "copy");
-        File.Copy("/bin/sh", copy);
+        File.Copy(OperatingSystem.IsMacOS() ? "/bin/bash" : "/bin/sh", copy);
         var program = new CompilerProgram(copy, ["-c", "cat > got; echo \"$1 $2 $PWD\" >> got; mv got done; sleep 5", "sh"], _folder, _folder);
 
         _world.Placed = program;

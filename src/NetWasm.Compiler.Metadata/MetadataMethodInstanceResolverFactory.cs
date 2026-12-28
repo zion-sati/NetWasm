@@ -42,7 +42,7 @@ public sealed class MetadataMethodInstanceResolverFactory(
             _types.Create(snapshot),
             definitions,
             _methods.Create(snapshot),
-            new ArrayMethodResolver(signatureComparer),
+            new ArrayMethodResolver(signatureComparer, stackTypes),
             stackTypes,
             new FrameworkMethodContractValidator(new MetadataAssemblyResolver(
                 materialized.MetadataAssemblies, ImmutableDictionary<string, string>.Empty, availability)),

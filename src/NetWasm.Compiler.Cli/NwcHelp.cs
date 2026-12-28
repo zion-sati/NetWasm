@@ -83,6 +83,8 @@ internal static class NwcHelp
         "                              next edit; the file names its process",
         "-loadedcompilerserver:<file>  The development server's file: the nwc that stays ends",
         "                              with that server",
+        "-loadedcompilerended:<file>   The file that named an nwc which this build ended: wait",
+        "                              for any other that still waited for it and compiles",
         "-edit:<name>                  Compile an edit that no build has made: read the input",
         "                              assembly from the folder of this name in -editfolder",
         "                              and write every output there; needs -loadpatch+",

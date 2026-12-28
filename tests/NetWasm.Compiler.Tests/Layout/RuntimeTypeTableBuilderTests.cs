@@ -367,6 +367,20 @@ public sealed class RuntimeTypeTableBuilderTests
         Assert.Equal((expected, expected), (encoder.Request!.Capacity, state.TypeCapacity));
     }
 
+    // Only a program an edit may join gives each section a place of its own.
+    [Theory]
+    [InlineData(null, 0, null)]
+    [InlineData(null, 6, 4096)]
+    [InlineData(40, 0, 4096)]
+    public void AProgramThatTakesEditsKeepsItsSectionsApart(int? running, int spare, int? expected)
+    {
+        var encoder = new CapturingEncoder();
+
+        Builder(Program(declaring: false) with { Numbers = ProgramNumbers.None with { TypeCapacity = running, SpareTypeIds = spare } }, State(), encoder).Build();
+
+        Assert.Equal(expected, encoder.Request!.SectionMultiple);
+    }
+
     private static ManagedStaticDataBuildState State()
     {
         var state = new ManagedStaticDataBuildState();

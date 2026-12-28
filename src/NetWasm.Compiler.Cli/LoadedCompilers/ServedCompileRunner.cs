@@ -9,23 +9,22 @@ using NetWasm.Compiler.Pipeline;
 
 namespace NetWasm.Compiler.Cli.LoadedCompilers;
 
-internal sealed class ServedCompileRunner(IHeldCompileTaker held, HeldInputs inputs, WorkAfterAnswer work,
-    Func<string[], IConsole, ServedCompile, int> compile) : IServedCompileRunner
+internal sealed class ServedCompileRunner(IHeldCompileTaker held, HeldCompileSlot slot, WorkAfterAnswer work,
+    Func<string[], IProjectFilesGuard, ServedCompile, ServedCompileOutcome> compile) : IServedCompileRunner
 {
     private readonly IHeldCompileTaker _held = held ?? throw new ArgumentNullException(nameof(held));
-    private readonly HeldInputs _inputs = inputs ?? throw new ArgumentNullException(nameof(inputs));
+    private readonly HeldCompileSlot _slot = slot ?? throw new ArgumentNullException(nameof(slot));
     private readonly WorkAfterAnswer _work = work ?? throw new ArgumentNullException(nameof(work));
-    private readonly Func<string[], IConsole, ServedCompile, int> _compile = compile ?? throw new ArgumentNullException(nameof(compile));
+    private readonly Func<string[], IProjectFilesGuard, ServedCompile, ServedCompileOutcome> _compile = compile ?? throw new ArgumentNullException(nameof(compile));
 
     public ImmutableArray<string>? Run(ImmutableArray<string> arguments, LoadedCompilerRequest request, IProjectFilesGuard guard)
     {
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(guard);
-        var console = new LineKeepingConsole();
         try
         {
-            var exitCode = _compile(["-nologo", .. arguments, .. LoadedCompilerOptions.OfTheRequest(request)], console, new(guard, _held.Take(), _inputs, _work));
-            if (exitCode == 0) return [.. console.Lines];
+            var outcome = _compile(["-nologo", .. arguments, .. LoadedCompilerOptions.OfTheRequest(request)], guard, new(_held.Take(), _slot, _work));
+            if (outcome.ExitCode == 0) return [.. outcome.Lines];
         }
         // The asking nwc finds the same error and shows it.
         catch (Exception exception) when (exception is CompilerException or FullCompileNeededException)

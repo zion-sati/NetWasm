@@ -15,6 +15,7 @@ using NetWasm.Compiler.Core.IntermediateRepresentation.Calls;
 using NetWasm.Compiler.Core.IntermediateRepresentation.Identity;
 using NetWasm.Compiler.Core.Numbering;
 using NetWasm.Compiler.Wasm.Emission.Instructions.Objects;
+using NetWasm.Compiler.Wasm.Emission.Instructions.Runtime;
 using NetWasm.Compiler.Wasm.Emission.Planning;
 
 namespace NetWasm.Compiler.Wasm.Units;
@@ -354,6 +355,20 @@ internal static class UnitAnswerCodec
                     var types = (IReadOnlyList<CliTypeIdentity>)value;
                     writer.Int(types.Count);
                     foreach (var type in types) writer.Type(type);
+                    break;
+                }
+            case UnitQueryKind.StructEquality:
+            case UnitQueryKind.StructHashCode:
+                {
+                    var compared = (ImmutableArray<ValueTypeEqualityField>)value;
+                    writer.Int(compared.Length);
+                    foreach (var field in compared)
+                    {
+                        writer.Int(field.Offset);
+                        writer.Type(field.Type);
+                        writer.Bool(field.Method is not null);
+                        if (field.Method is { } method) writer.Method(method);
+                    }
                     break;
                 }
             default:
@@ -755,6 +770,19 @@ internal static class UnitAnswerCodec
             case UnitQueryKind.DelegateTypes:
                 value = reader.Types().ToList();
                 break;
+            case UnitQueryKind.StructEquality:
+            case UnitQueryKind.StructHashCode:
+                {
+                    var compared = ImmutableArray.CreateBuilder<ValueTypeEqualityField>();
+                    for (var count = reader.Int(); count > 0; count--)
+                    {
+                        var offset = reader.Int();
+                        var type = reader.Type()!;
+                        compared.Add(new(offset, type) { Method = reader.Bool() ? reader.Method() : null });
+                    }
+                    value = compared.ToImmutable();
+                    break;
+                }
             default:
                 throw new NotSupportedException($"Answers of kind {kind} are not kept.");
         }

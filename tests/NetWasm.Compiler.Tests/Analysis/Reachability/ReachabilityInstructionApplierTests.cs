@@ -8,6 +8,8 @@ using System.Linq;
 using System.Reflection;
 using NetWasm.Compiler.Analysis;
 using NetWasm.Compiler.Analysis.Reachability;
+using NetWasm.Compiler.Core.IntermediateRepresentation.Calls;
+using NetWasm.Compiler.Core.IntermediateRepresentation.Identity;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Diagnostics;
 using NetWasm.Compiler.Layout;
@@ -20,6 +22,7 @@ public sealed class ReachabilityInstructionApplierTests
     private static readonly ReachabilityInstructionAnalysis Nothing = new([], [], [], [], [], [], [], [], [], [], []);
 
     private readonly ExpansionSession _closure = new();
+    private readonly AskedStructComparisons _comparisons = new();
 
     // Each need the instructions have is the program's from then on.
     [Fact]
@@ -34,8 +37,8 @@ public sealed class ReachabilityInstructionApplierTests
             var analysis = Nothing with { };
             requirement.SetValue(analysis, true);
 
-            new ReachabilityInstructionApplier(closure.World).Apply(closure.Session, analysis);
-            new ReachabilityInstructionApplier(closure.World).Apply(closure.Session, Nothing);
+            new ReachabilityInstructionApplier(closure.World, new AskedStructComparisons()).Apply(closure.Session, analysis);
+            new ReachabilityInstructionApplier(closure.World, new AskedStructComparisons()).Apply(closure.Session, Nothing);
 
             Assert.Equal([requirement.Name], typeof(ReachabilityLedger)
                 .GetProperties(BindingFlags.Instance | BindingFlags.NonPublic)
@@ -125,10 +128,28 @@ public sealed class ReachabilityInstructionApplierTests
         Assert.Equal([methods[3].CanonicalName], ledger.NativeCallbacks.Keys);
     }
 
+    // Only a call whose constrained type is a struct can run ValueType's own Equals on it.
+    [Fact]
+    public void AsksForWhatACallOnAStructCompares()
+    {
+        var value = CliTypeIdentity.Named(ExpansionFixtures.Assembly, "Test", "Value", isValueType: true);
+        var (_, box) = _closure.World.Define("Test.Box");
+        var called = ExpansionFixtures.Instance("Equals", box, 0x06000300);
+
+        Apply(Nothing with { CallSites = [Site(1, value), Site(2, box), Site(3, null)] });
+
+        Assert.Equal([(called.CanonicalName, value)], _comparisons.Asked.Select(static asked => (asked.Method.CanonicalName, asked.Receiver)));
+
+        ManagedCallSite Site(int offset, CliTypeIdentity? constrained) => new(new(new("Test::Caller"), offset),
+            ManagedCallOperation.Direct, new(called.CanonicalName), called, constrained);
+    }
+
     [Fact]
     public void RejectsMissingInputs()
     {
-        var applier = new ReachabilityInstructionApplier(_closure.World);
+        Assert.Throws<ArgumentNullException>(() => new ReachabilityInstructionApplier(null!, _comparisons));
+        Assert.Throws<ArgumentNullException>(() => new ReachabilityInstructionApplier(_closure.World, null!));
+        var applier = new ReachabilityInstructionApplier(_closure.World, _comparisons);
         Assert.Throws<ArgumentNullException>(() => applier.Apply(null!, Nothing));
         Assert.Throws<ArgumentNullException>(() => applier.Apply(_closure.Session, null!));
     }
@@ -137,7 +158,7 @@ public sealed class ReachabilityInstructionApplierTests
         new(new(new(ExpansionFixtures.Assembly, 0x06000200)), CompilerDependencyKind.MethodDependency);
 
     private void Apply(ReachabilityInstructionAnalysis analysis) =>
-        new ReachabilityInstructionApplier(_closure.World).Apply(_closure.Session, analysis);
+        new ReachabilityInstructionApplier(_closure.World, _comparisons).Apply(_closure.Session, analysis);
 
     private static FieldInstanceModel Field(string name, EntityKey owner, CliTypeIdentity ownerType, int token) => new(
         new(new(ExpansionFixtures.Assembly, 0x04000000 + token), owner, name, CliValueKind.I4, false), ownerType,

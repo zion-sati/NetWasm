@@ -17,11 +17,12 @@ internal sealed class LoadedCompilerAsker(ILoadedCompilerNoteReader running, Com
     private readonly ILoadedCompilerCaller _caller = caller ?? throw new ArgumentNullException(nameof(caller));
     private readonly ITakeoverChecker _takeovers = takeovers ?? throw new ArgumentNullException(nameof(takeovers));
 
-    public LoadedCompilerAnswer? Ask(NwcArguments arguments, string notePath)
+    public LoadedCompilerReply Ask(NwcArguments arguments, string notePath)
     {
         ArgumentNullException.ThrowIfNull(arguments);
-        if (_running.Read(notePath) is not { } loaded) return null;
+        if (_running.Read(notePath) is not { } loaded) return new(null, null);
+        if (!LoadedCompilerOptions.MayServe(arguments)) return new(null, loaded);
         var answer = _caller.Call(loaded, LoadedCompilerOptions.RequestOf(arguments) with { Versions = _versions.Read(_program, arguments) }, Accepts, Answers);
-        return answer?.Kind == LoadedCompilerAnswerKind.Accepted && _takeovers.IsTakenOver(loaded, notePath) ? new(LoadedCompilerAnswerKind.Replaced) : answer;
+        return new(answer?.Kind == LoadedCompilerAnswerKind.Accepted && _takeovers.IsTakenOver(loaded, notePath) ? new(LoadedCompilerAnswerKind.Replaced) : answer, loaded);
     }
 }

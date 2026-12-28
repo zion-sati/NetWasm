@@ -663,7 +663,10 @@
           Condition="'$(NetWasmGuestFramework)' == 'true' AND '$(_NetWasmBuildsModule)' == 'true' AND '$(DesignTimeBuild)' != 'true'">
     <!-- One that a watched build left would write the same files as this build. -->
     <NetWasmEndLoadedCompilerTask Condition="'$(_NetWasmLoadedCompilerServer)' == '' AND Exists('$(NetWasmIntermediateOutputPath)loaded-compiler.json')"
-                                  NotePath="$(NetWasmIntermediateOutputPath)loaded-compiler.json" />
+                                  NotePath="$(NetWasmIntermediateOutputPath)loaded-compiler.json">
+      <!-- Another nwc may still have waited for it, so this build's compiles only while no other does. -->
+      <Output TaskParameter="Ended" PropertyName="_NetWasmLoadedCompilerEnded" />
+    </NetWasmEndLoadedCompilerTask>
     <PropertyGroup>
       <_NetWasmLoadPatchPath>$(NetWasmCoreModuleOutputPath).load.wasm</_NetWasmLoadPatchPath>
       <_NetWasmLoadPatch>false</_NetWasmLoadPatch>
@@ -746,6 +749,7 @@
                         LoadPatch="$(_NetWasmLoadPatch)"
                         LoadedCompilerNotePath="$(NetWasmIntermediateOutputPath)loaded-compiler.json"
                         LoadedCompilerServerPath="$(_NetWasmLoadedCompilerServer)"
+                        LoadedCompilerEnded="$(_NetWasmLoadedCompilerEnded)"
                         WasmToolsNodePath="$(NetWasmNodePath)"
                         WasmToolsCommandPath="$(NetWasmWasmToolsCommandPath)"
                         WasmToolsModulePath="$(NetWasmWasmToolsModulePath)"

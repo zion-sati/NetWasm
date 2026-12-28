@@ -9,8 +9,7 @@ namespace NetWasm.Compiler.Cli.LoadedCompilers;
 /// <summary>
 /// Looks at the file of a loaded compiler that took a request and gave no answer. One that fails or is killed leaves it, and one
 /// that ends for a reason of its own answers first. So if the file is gone or another's, a build that writes the same files took
-/// over. Two builds that find it still there both compile, and one that starts right after this look compiles too, as two builds that
-/// never had a loaded compiler do.
+/// over. Two builds can find it still there, so a build looks again once it has the lock.
 /// </summary>
 internal sealed class TakeoverChecker(IProcessExitWaiter exits, IProcessEnder ender, ILoadedCompilerNoteFileReader files) : ITakeoverChecker
 {

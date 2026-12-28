@@ -14,7 +14,7 @@ namespace NetWasm.Compiler.Cli.Tests.LoadedCompilers;
 public sealed class ServedCompileRunnerTests
 {
     private readonly Taker _taker = new();
-    private readonly HeldInputs _inputs = new();
+    private readonly HeldCompileSlot _slot = new();
     private readonly WorkAfterAnswer _work = new();
     private static readonly ImmutableArray<string> Arguments = ["-out:app.wasm", "App.dll"];
     private static readonly LoadedCompilerStart Start = new("name", "note", "server", new("nwc", [], "", ""), Arguments);
@@ -27,11 +27,11 @@ public sealed class ServedCompileRunnerTests
     [InlineData(false, "name", new[] { "-nologo", "-out:app.wasm", "App.dll", "-loadpatch+", "-edit:name" })]
     public void RunsTheCompileItWasStartedFor(bool wholeModule, string? edit, string[] expected)
     {
-        var lines = Runner((arguments, console, _) =>
+        var lines = new ServedCompileRunner(_taker, _slot, _work, (arguments, guard, _) =>
         {
             Assert.Equal(expected, arguments);
-            console.WriteLine("one");
-            return 0;
+            Assert.Same(_guard, guard);
+            return new(0, ["one"]);
         }).Run(Arguments, Whole with { WholeModule = wholeModule, Edit = edit }, _guard);
 
         Assert.Equal(["one"], lines!.Value);
@@ -70,9 +70,9 @@ public sealed class ServedCompileRunnerTests
 
     // It must not write another file, so it ends.
     [Fact]
-    public void EndsOnceTheProjectIsNotItsOwn() => Assert.Throws<LoadedCompilerReplacedException>(() => Runner(static (_, _, compile) =>
+    public void EndsOnceTheProjectIsNotItsOwn() => Assert.Throws<LoadedCompilerReplacedException>(() => Runner(static (_, guard, _) =>
     {
-        compile.Guard.Check();
+        guard.Check();
         return 0;
     }).Run(Arguments, Whole, _guard));
 
@@ -82,19 +82,20 @@ public sealed class ServedCompileRunnerTests
     {
         var console = new RecordingConsole();
 
-        Assert.Equal(0, ServedCompileComposition.Run(["-nologo", "-help"], console, new(_guard, null, _inputs, _work)));
+        Assert.Equal(0, ServedCompileComposition.Run(["-nologo", "-help"], console, _guard, new(null, _slot, _work)));
 
         Assert.NotEmpty(console.Lines);
+        Assert.Equal(console.Lines, ServedCompileComposition.RunAlone(["-nologo", "-help"], _guard, new(null, _slot, _work)).Lines);
     }
 
     [Fact]
     public void NeedsItsInputs()
     {
         Assert.Throws<ArgumentNullException>("notes", () => new NoteGuardFactory(null!));
-        Assert.Throws<ArgumentNullException>("held", () => new ServedCompileRunner(null!, _inputs, _work, static (_, _, _) => 0));
-        Assert.Throws<ArgumentNullException>("inputs", () => new ServedCompileRunner(_taker, null!, _work, static (_, _, _) => 0));
-        Assert.Throws<ArgumentNullException>("work", () => new ServedCompileRunner(_taker, _inputs, null!, static (_, _, _) => 0));
-        Assert.Throws<ArgumentNullException>("compile", () => new ServedCompileRunner(_taker, _inputs, _work, null!));
+        Assert.Throws<ArgumentNullException>("held", () => new ServedCompileRunner(null!, _slot, _work, static (_, _, _) => new(0, [])));
+        Assert.Throws<ArgumentNullException>("slot", () => new ServedCompileRunner(_taker, null!, _work, static (_, _, _) => new(0, [])));
+        Assert.Throws<ArgumentNullException>("work", () => new ServedCompileRunner(_taker, _slot, null!, static (_, _, _) => new(0, [])));
+        Assert.Throws<ArgumentNullException>("compile", () => new ServedCompileRunner(_taker, _slot, _work, null!));
         Assert.Throws<ArgumentNullException>("start", () => new NoteGuardFactory(new None()).Create(null!));
         Assert.Throws<ArgumentNullException>("guard", () => Runner(static (_, _, _) => 0).Run(Arguments, Whole, null!));
         Assert.Throws<ArgumentNullException>("request", () => Runner(static (_, _, _) => 0).Run(Arguments, null!, _guard));
@@ -106,7 +107,8 @@ public sealed class ServedCompileRunnerTests
         return result();
     }
 
-    private ServedCompileRunner Runner(Func<string[], IConsole, ServedCompile, int> compile) => new(_taker, _inputs, _work, compile);
+    private ServedCompileRunner Runner(Func<string[], IProjectFilesGuard, ServedCompile, int> compile) =>
+        new(_taker, _slot, _work, (arguments, guard, served) => new(compile(arguments, guard, served), []));
 
     private sealed class Taker : IHeldCompileTaker
     {

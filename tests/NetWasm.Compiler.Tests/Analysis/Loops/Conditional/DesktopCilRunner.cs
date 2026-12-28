@@ -148,7 +148,12 @@ internal sealed class DesktopCilRunner : IVectorLoopMethodResolver
         if (method == VectorLoopMethod.CreateInt32) return Single(typeof(Vector128), static method => method.GetParameters() is { Length: 4 } four && four[0].ParameterType == typeof(int));
         if (method == VectorLoopMethod.Broadcast) return Single(typeof(Vector128), static method => method.IsGenericMethod && method.GetParameters() is [{ ParameterType.IsGenericMethodParameter: true }]).MakeGenericMethod(lane);
         if (method.Name is "WidenLower" or "WidenUpper") return typeof(Vector128).GetMethod(method.Name, [typeof(Vector128<int>)])!;
-        if (method is VectorLoopOperator) return typeof(Vector128<>).MakeGenericType(lane).GetMethods().Single(candidate => candidate.Name == method.Name && candidate.GetParameters().All(static parameter => parameter.ParameterType.IsGenericType));
+        if (method is VectorLoopOperator)
+        {
+            // A shift takes a vector and an int, and has no other overload.
+            return typeof(Vector128<>).MakeGenericType(lane).GetMethods().Single(candidate => candidate.Name == method.Name &&
+                (candidate.Name.EndsWith("Shift", StringComparison.Ordinal) || candidate.GetParameters().All(static parameter => parameter.ParameterType.IsGenericType)));
+        }
         return method == VectorLoopMethod.ArrayData
             ? Single(typeof(MemoryMarshal), static method => method.IsGenericMethod).MakeGenericMethod(lane)
             : Generic(typeof(Vector128), method.Name, method == VectorLoopMethod.Sum ? 1 : 2);

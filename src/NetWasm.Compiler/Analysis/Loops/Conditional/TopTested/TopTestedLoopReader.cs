@@ -18,10 +18,16 @@ namespace NetWasm.Compiler.Analysis.Loops.Conditional.TopTested;
 //
 // The body is given as if the counter's step came last. The loop's own code resumes at its start, so the counter is that of
 // the first iteration the vector loop did not run and every local the start writes is written again.
-internal sealed class TopTestedLoopReader(ILoopPathTracer paths, IInvariantFieldLoadsFactory fields) : IConditionalLoopReader
+//
+// The code may lie in any order: a loop that goes back where its last test holds, as `while (i < end) { x = a[i]; i++; ... }`
+// compiles, has its start at the bottom. Such a loop of a fixed, small number of iterations is ConstantTripLoopUnroller's.
+internal sealed class TopTestedLoopReader(ILoopPathTracer paths, IInvariantFieldLoadsFactory fields, IIntCounterStepReader counterSteps, IFixedIterationCountReader counts)
+    : IConditionalLoopReader
 {
     private readonly ILoopPathTracer _paths = paths ?? throw new ArgumentNullException(nameof(paths));
     private readonly IInvariantFieldLoadsFactory _fields = fields ?? throw new ArgumentNullException(nameof(fields));
+    private readonly IIntCounterStepReader _counterSteps = counterSteps ?? throw new ArgumentNullException(nameof(counterSteps));
+    private readonly IFixedIterationCountReader _counts = counts ?? throw new ArgumentNullException(nameof(counts));
 
     public ConditionalLoop? Read(CilMethodBody method, BranchEntries entries, int jump, int nextLocal)
     {
@@ -46,11 +52,16 @@ internal sealed class TopTestedLoopReader(ILoopPathTracer paths, IInvariantField
                 Prepare(end, loads);
                 // The array is read from its object after the count, for a loop too short to need it.
                 var elements = ImmutableArray.CreateBuilder<CilInstruction>();
-                return Body(steps, position, counter, copies, code => fields.Replace(code) is { } value ? Prepare(value, elements) : null) is { } body
-                    ? new ConditionalLoop(((CilOperand.BranchTarget)method.Instructions[jump].Operand).Offset,
-                        new ElementwiseLoopHeader(counter, body, [.. end.Code], [.. written.Keys]),
-                        new LoopPreparation(loads.ToImmutable(), [.. elements, .. tests, .. unsigned ? NotNegative(counter) : []], locals.ToImmutable()))
-                    : null;
+                if (Body(steps, position, counter, method.LocalSignatureTypes, copies, code => fields.Replace(code) is { } value ? Prepare(value, elements) : null)
+                    is not { } body)
+                {
+                    return null;
+                }
+                var header = new ElementwiseLoopHeader(counter, body, [.. end.Code], [.. written.Keys]);
+                return _counts.Read(method.Instructions, jump, header) is <= ConstantTripLoopUnroller.MaximumTrips
+                    ? null
+                    : new ConditionalLoop(((CilOperand.BranchTarget)method.Instructions[jump].Operand).Offset, header,
+                        new LoopPreparation(loads.ToImmutable(), [.. elements, .. tests, .. unsigned ? NotNegative(counter) : []], locals.ToImmutable()));
             }
             if (!Unchanged(operands, written) || fields.Replace(operands) is not { } values || Leaving(steps[test]) is not { } leaving) return null;
             tests.AddRange(Prepare(values, loads));
@@ -122,16 +133,17 @@ internal sealed class TopTestedLoopReader(ILoopPathTracer paths, IInvariantField
     // when its match is what the branch takes out of the loop, past it. Null when the step is not i = i + 1, once, with the
     // counter read only before it. A body with more after an exit is one the guard finder takes for no search, and the body
     // reader for no fold.
-    private static CilInstruction[]? Body(IReadOnlyList<LoopStep> steps, int first, int counter, Dictionary<int, CilInstruction> copies,
-        Func<ImmutableArray<CilInstruction>, ImmutableArray<CilInstruction>?> load)
+    private CilInstruction[]? Body(IReadOnlyList<LoopStep> steps, int first, int counter, ImmutableArray<CliTypeIdentity> types,
+        Dictionary<int, CilInstruction> copies, Func<ImmutableArray<CilInstruction>, ImmutableArray<CilInstruction>?> load)
     {
+        var path = steps.Select(static step => step.Instruction).ToArray();
         var body = new List<CilInstruction>();
         var stepped = false;
         for (var position = first; position < steps.Count; position++)
         {
             var instruction = Source(steps[position].Instruction, copies);
             var reads = instruction is { Operation: CilOperation.LoadLocal, Operand: CilOperand.Index { Value: var local } } && local == counter;
-            if (reads && Steps(steps, position, counter))
+            if (reads && _counterSteps.Read(path.AsSpan(position), types) == counter)
             {
                 if (stepped) return null;
                 stepped = true;
@@ -166,10 +178,4 @@ internal sealed class TopTestedLoopReader(ILoopPathTracer paths, IInvariantField
             })]
             : null;
     }
-
-    private static bool Steps(IReadOnlyList<LoopStep> steps, int position, int counter) =>
-        position + 3 < steps.Count &&
-        steps[position + 1].Instruction is { Operation: CilOperation.LoadInt32, Operand: CilOperand.ConstantI4 { Value: 1 } } &&
-        steps[position + 2].Instruction.Operation == CilOperation.Add &&
-        steps[position + 3].Instruction is { Operation: CilOperation.StoreLocal, Operand: CilOperand.Index { Value: var stored } } && stored == counter;
 }

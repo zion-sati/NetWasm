@@ -5,6 +5,6 @@ namespace NetWasm.Compiler.LoadedCompilers;
 
 internal interface IFileLockFactory
 {
-    // Null if another process has it. The file can be gone as soon as it is locked.
+    // Null if another process has it. The file can be gone as soon as it is locked. Throws if the system refuses it for good.
     IFileLock? Create(string path);
 }

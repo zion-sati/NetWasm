@@ -73,6 +73,7 @@ ONLY_FOR_WINDOWS = {
     "WindowsClosedFolderTests.RejectsWhatIsMissing": "only Windows has such lists",
 }
 ONLY_FOR_LINUX = {
+    "LoadedCompilerProcessTests.AnNwcThatWasStillWaitingAndTheBuildThatEndedItsLoadedCompilerCompileOneAfterTheOther": "only on Linux are a process's open files read",
     "LoadedCompilerProcessTests.AnNwcWhoseLoadedCompilerIsEndedByAnotherBuildWritesNothing": "only on Linux are a process's open files read",
     "RunningProcessTests.AnotherUsersProcessRunsWithoutItsProgram": "only on Linux is the first process known to be another user's",
     "RunningProcessTests.OneWhoseParentHasNotAskedYetHasEnded": "only on Linux is a process's state read",

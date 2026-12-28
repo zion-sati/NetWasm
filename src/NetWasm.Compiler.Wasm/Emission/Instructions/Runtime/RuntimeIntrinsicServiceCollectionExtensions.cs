@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using System;
+using NetWasm.Compiler.Core.StructComparisons;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.GarbageCollection;
 using NetWasm.Compiler.Wasm.Emission;
@@ -86,8 +87,11 @@ internal static class RuntimeIntrinsicServiceCollectionExtensions
         services.AddSingleton<GcCollectYoungIntrinsicEmitter>();
         services.AddSingleton<GcCollectWhenIdleIntrinsicEmitter>();
         services.AddSingleton<GcCollectWhenQuietIntrinsicEmitter>();
+        services.AddSingleton<IStructComparisonPlanner, StructComparisonPlanner>();
+        services.AddSingleton<IStructFieldMethodResolver, StructFieldMethodResolver>();
         services.AddSingleton<IValueTypeEqualityFieldPlanner,
             ValueTypeEqualityFieldPlanner>();
+        services.AddSingleton<IStructFieldMethodCallEmitter, StructFieldMethodCallEmitter>();
         services.AddSingleton<ICoreLibraryMethods, CoreLibraryMethods>();
         services.AddSingleton<IValueTypeEqualsEmitter, ValueTypeEqualsEmitter>();
         services.AddSingleton<IValueTypeHashCodeEmitter, ValueTypeHashCodeEmitter>();

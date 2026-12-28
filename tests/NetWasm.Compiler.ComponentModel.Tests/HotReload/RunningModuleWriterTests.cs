@@ -31,13 +31,36 @@ public sealed class RunningModuleWriterTests
             Section(11, Vec([0, 0x41, 8, 0x0b, 2, 1, 2]))), written.Bytes);
     }
 
+    // The running module has a type twice, and function 1 calls through the second; so does function 2,
+    // which the edit gives a call through another type.
+    [Fact]
+    public void AFunctionThatNamesARepeatedTypeIsUnchanged()
+    {
+        var running = Program([Nothing, TakesI32, TakesI32], [0, 0], [5, 0, 0x11, 2, 0, 0x0b], [5, 0, 0x11, 2, 0, 0x0b]);
+        var compiled = Program([TakesI32, Nothing], [1, 1], [5, 0, 0x11, 0, 0, 0x0b], [5, 0, 0x11, 1, 0, 0x0b]);
+
+        var written = Writer.Write(new(running, compiled, Places((1, 1), (2, 2)), []));
+
+        Assert.Equal([2], written.Changed);
+        Assert.Equal(Program([Nothing, TakesI32, TakesI32], [0, 0], [5, 0, 0x11, 2, 0, 0x0b], [5, 0, 0x11, 0, 0, 0x0b]), written.Bytes);
+
+        var same = Writer.Write(new(running, Program([TakesI32, Nothing], [1, 1], [5, 0, 0x11, 0, 0, 0x0b], [5, 0, 0x11, 0, 0, 0x0b]), Places((1, 1), (2, 2)), []));
+
+        Assert.Empty(same.Changed);
+        Assert.Equal(running, same.Bytes);
+    }
+
     [Fact]
     public void FunctionsThatLeaveAGapAreRefused() => Assert.Contains("do not follow the running module's",
         Assert.Throws<CompilerException>(() => Writer.Write(new(Program([Nothing], [0], [2, 0, 0x0b]), Program([Nothing], [0], [2, 0, 0x0b]),
             Places((1, 3)), []))).Diagnostic.Message, StringComparison.Ordinal);
 
     [Fact]
-    public void TheRequestIsRequired() => Assert.Throws<ArgumentNullException>("request", () => Writer.Write(null!));
+    public void WhatItNeedsIsRequired()
+    {
+        Assert.Throws<ArgumentNullException>("request", () => Writer.Write(null!));
+        Assert.Throws<ArgumentNullException>("data", () => new RunningModuleWriter(null!));
+    }
 
     private static readonly byte[] Import = [1, (byte)'m', 1, (byte)'f', 0, 0];
 

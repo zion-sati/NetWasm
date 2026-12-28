@@ -166,7 +166,7 @@ public sealed class MetadataMethodReferenceResolverTests
             new MetadataEntityHandleReader(), new FixedSignatureTypeResolver(array),
             new SignatureTypeComparer(), new UnusedTypeRepository(),
             new UnusedTypeDefinitionResolver(), new UnusedMethodRepository(),
-            new ArrayMethodResolver(new SignatureTypeComparer()),
+            new ArrayMethodResolver(new SignatureTypeComparer(), new IdentityStackTypeResolver()),
             new IdentityStackTypeResolver(), new UnusedContractValidator(), NoRuntimeTypes,
             ImmutableDictionary<(AssemblyIdentity, string), OriginalContractType>.Empty, new UncheckedPrivateAccess(), new NoBaseTypes());
         var context = methodParameter ? new CliGenericContext([], [element])

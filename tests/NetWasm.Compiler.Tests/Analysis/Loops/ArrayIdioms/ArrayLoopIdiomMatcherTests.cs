@@ -12,12 +12,12 @@ namespace NetWasm.Compiler.Tests.Analysis.Loops.ArrayIdioms;
 public sealed class ArrayLoopIdiomMatcherTests
 {
     private readonly FakeBounds _bounds = new(TenTest());
-    private readonly FakeIncrements _increments = new(true);
+    private readonly FakeSteps _steps = new() { Result = 0 };
     private readonly FakeFills _fills = new(new IdiomCall([], [], 0));
     private readonly FakeCopies _copies = new(new IdiomCall([], [], 1));
 
-    private IdiomCall? Match(ImmutableArray<CilInstruction> instructions) =>
-        new ArrayLoopIdiomMatcher(_bounds, _increments, _fills, _copies).Match(instructions, FillJump, FillCondition, Facts((1, 16)));
+    private IdiomCall? Match(ImmutableArray<CilInstruction> instructions, int jump = FillJump) =>
+        new ArrayLoopIdiomMatcher(_bounds, _steps, _fills, _copies).Match(Body(instructions), jump, FillCondition, Facts((1, 16)));
 
     [Fact]
     public void GivesTheFillOfAStoreItsCounterAndTest()
@@ -33,7 +33,9 @@ public sealed class ArrayLoopIdiomMatcherTests
         Assert.Equal(16, site.Facts.Lengths[1]);
         Assert.Empty(_copies.Sites);
         Assert.Equal((FillCondition + 1, 0), Assert.Single(_bounds.Read));
-        Assert.Equal((FillJump, FillCondition, 0), Assert.Single(_increments.Checked));
+        var (first, locals) = Assert.Single(_steps.Asked);
+        Assert.Equal(FillCondition - 4, first);
+        Assert.Equal(I4, locals[0]);
     }
 
     [Fact]
@@ -59,7 +61,7 @@ public sealed class ArrayLoopIdiomMatcherTests
         _bounds.Result = null;
 
         Assert.Null(Match(FillLoop()));
-        Assert.Empty(_increments.Checked);
+        Assert.Empty(_steps.Asked);
     }
 
     [Fact]
@@ -80,13 +82,26 @@ public sealed class ArrayLoopIdiomMatcherTests
         Assert.Null(Match(instructions));
     }
 
-    [Fact]
-    public void DeclinesABodyThatDoesNotEndWithTheIncrement()
+    [Theory]
+    [InlineData(null)]
+    [InlineData(1)]
+    public void DeclinesABodyThatDoesNotEndWithTheCountersStep(int? stepped)
     {
-        _increments.Result = false;
+        _steps.Result = stepped;
 
         Assert.Null(Match(FillLoop()));
         Assert.Empty(_fills.Sites);
+    }
+
+    [Fact]
+    public void DeclinesALoopWithNoRoomForAStep()
+    {
+        // The jump is where the step would start, and the branch goes back to what follows it.
+        var instructions = FillLoop();
+        instructions = instructions.SetItem(FillBranch, instructions[FillBranch] with { Operand = new CilOperand.BranchTarget(FillCondition - 3) });
+
+        Assert.Null(Match(instructions, FillCondition - 4));
+        Assert.Empty(_steps.Asked);
     }
 
     [Fact]
@@ -112,10 +127,11 @@ public sealed class ArrayLoopIdiomMatcherTests
     [Fact]
     public void RequiresItsCollaborators()
     {
-        Assert.Throws<ArgumentNullException>(() => new ArrayLoopIdiomMatcher(null!, _increments, _fills, _copies));
+        Assert.Throws<ArgumentNullException>(() => new ArrayLoopIdiomMatcher(null!, _steps, _fills, _copies));
         Assert.Throws<ArgumentNullException>(() => new ArrayLoopIdiomMatcher(_bounds, null!, _fills, _copies));
-        Assert.Throws<ArgumentNullException>(() => new ArrayLoopIdiomMatcher(_bounds, _increments, null!, _copies));
-        Assert.Throws<ArgumentNullException>(() => new ArrayLoopIdiomMatcher(_bounds, _increments, _fills, null!));
+        Assert.Throws<ArgumentNullException>(() => new ArrayLoopIdiomMatcher(_bounds, _steps, null!, _copies));
+        Assert.Throws<ArgumentNullException>(() => new ArrayLoopIdiomMatcher(_bounds, _steps, _fills, null!));
+        Assert.Throws<ArgumentNullException>(() => new ArrayLoopIdiomMatcher(_bounds, _steps, _fills, _copies).Match(null!, 0, 0, Facts()));
     }
 
     private sealed class FakeBounds(LoopTest? test) : ILoopBoundReader
@@ -131,15 +147,15 @@ public sealed class ArrayLoopIdiomMatcherTests
         }
     }
 
-    private sealed class FakeIncrements(bool result) : ICounterIncrementChecker
+    private sealed class FakeSteps : IIntCounterStepReader
     {
-        public bool Result { get; set; } = result;
+        public int? Result { get; set; }
 
-        public List<(int Jump, int Condition, int Counter)> Checked { get; } = [];
+        public List<(int First, ImmutableArray<CliTypeIdentity> Locals)> Asked { get; } = [];
 
-        public bool Check(ImmutableArray<CilInstruction> instructions, int jump, int condition, int counter)
+        public int? Read(ReadOnlySpan<CilInstruction> code, ImmutableArray<CliTypeIdentity> locals)
         {
-            Checked.Add((jump, condition, counter));
+            Asked.Add((code[0].Offset, locals));
             return Result;
         }
     }

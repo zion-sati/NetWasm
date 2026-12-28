@@ -29,7 +29,7 @@ public sealed class NetWasmComponentizeTask : Microsoft.Build.Utilities.Task
             CompilerTaskComposition.CreateComponentManifestInputsReader(),
             CompilerTaskComposition.CreateComponentWitWorldSelector(),
             CompilerTaskComposition.CreateComponentManifestWriter(),
-            new ManagedEntryPointReader(), new ManagedInliningHintsParser())
+            CompilerTaskComposition.CreateManagedEntryPointReader(), new ManagedInliningHintsParser())
     {
     }
 

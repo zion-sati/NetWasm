@@ -9,7 +9,7 @@ using NetWasm.Compiler.Core;
 
 namespace NetWasm.Compiler.Analysis.Loops.Conditional.TopTested;
 
-// The loop's code lies between the jump and the first branch after its start that goes back there: code the path leaves
+// The loop's code lies between the jump and the branch after its start that goes back there: code the path leaves
 // that for, or that ends in a throw, is an exit.
 internal sealed class LoopPathTracer : ILoopPathTracer
 {
@@ -53,7 +53,7 @@ internal sealed class LoopPathTracer : ILoopPathTracer
                 position++;
             }
             // Only a path into a loop inside this one gets longer than the code it runs.
-            if (!Returns(position) || steps.Count > last - first) return null;
+            if (!Returns(position) || steps.Count > last - first + 1) return null;
         }
         while (position != header);
         return steps;
@@ -61,18 +61,24 @@ internal sealed class LoopPathTracer : ILoopPathTracer
         bool Returns(int index) => index >= first && index <= last && returns[index - first];
     }
 
-    // The first unconditional branch from start on back to start or the code before it; -1 for none near.
+    // The first unconditional branch from start on back to start or the code before it, or else the last conditional one, of a
+    // loop that goes back where its last test holds; -1 for none near.
+    // A branch to code ahead of first belongs to a loop around this one. Taken for this one's, it would only add code no path from
+    // start comes back through, and so branches from elsewhere that keep the loop as it is.
     private static int Last(ImmutableArray<CilInstruction> instructions, BranchEntries entries, int first, int start)
     {
+        var tested = -1;
         for (var index = start; index < instructions.Length && index < first + MaximumLength; index++)
         {
-            if (instructions[index].Operation == CilOperation.Branch && entries.Indices[Target(instructions[index])] is var target &&
-                target >= first && target <= start)
+            if (instructions[index].Operand is not CilOperand.BranchTarget { Offset: var offset } ||
+                entries.Indices[offset] is var target && (target < first || target > start))
             {
-                return index;
+                continue;
             }
+            if (instructions[index].Operation == CilOperation.Branch) return index;
+            tested = index;
         }
-        return -1;
+        return tested;
     }
 
     // The branches from elsewhere into the code.

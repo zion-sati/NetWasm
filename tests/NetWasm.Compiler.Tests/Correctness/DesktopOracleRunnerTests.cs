@@ -120,6 +120,39 @@ public sealed class DesktopOracleRunnerTests
             Assert.InRange(length, 1, OracleInputBatching.MaxInputsPerProcess));
     }
 
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void OnlyAnUnoptimizedDesktopTurnsTheOptimizerOff(bool unoptimized, bool batched)
+    {
+        var artifact = new CorpusArtifact("fixture.dll", "", "assembly-sha", "", "sdk", []);
+        var fixture = new CorpusFixture("DesktopOracleOptimizerUnit", "DesktopOracleOptimizerUnit", "source", [0])
+        {
+            UnoptimizedDesktop = unoptimized,
+            SupportsBatchedOracle = batched,
+        };
+        var processes = new RecordingProcessRunner();
+
+        Assert.Throws<InvalidOperationException>(() => new DesktopOracleRunner(
+            CompilerCorrectnessEnvironment.Discover(), processes, new DesktopOracleProgressReporter(TextWriter.Null)).Run(
+                new(fixture, CilProfile.Release, artifact, artifact, CorrectnessTestAssets.CreateDirectory()), TestContext.Current.CancellationToken));
+
+        Assert.Equal(unoptimized ? "1" : null, Assert.Single(processes.Requests).EnvironmentVariables.GetValueOrDefault("DOTNET_JITMinOpts"));
+    }
+
+    private sealed class RecordingProcessRunner : IQualifiedProcessRunner
+    {
+        internal List<QualifiedProcessRequest> Requests { get; } = [];
+
+        public QualifiedProcessResult Run(QualifiedProcessRequest request, CancellationToken cancellationToken = default)
+        {
+            Requests.Add(request);
+            return new(QualifiedProcessCompletion.Exited, 1, string.Empty, string.Empty, TimeSpan.Zero);
+        }
+    }
+
     private sealed class TimeoutLargestBatchProcessRunner : IQualifiedProcessRunner
     {
         public ConcurrentBag<int> BatchLengths { get; } = [];

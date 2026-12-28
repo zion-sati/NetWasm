@@ -41,6 +41,9 @@ internal static class ElementwiseCil
 
     internal static int Size(CliValueKind kind) => kind is CliValueKind.I8 or CliValueKind.F8 ? 8 : 4;
 
+    // The iterations a vector holds.
+    internal static int Lanes(CliValueKind kind) => 16 / Size(kind);
+
     internal static bool IsArray(CilInstruction instruction) =>
         instruction.Operation is CilOperation.LoadLocal or CilOperation.LoadArgument;
 

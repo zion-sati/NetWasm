@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
+using System.Reflection;
 using NetWasm.Compiler.Core;
 
 namespace NetWasm.Compiler.Metadata.Tests;
@@ -49,6 +50,15 @@ internal static class MetadataCapabilityTestData
             definitions,
             types,
             methods).Create(snapshot);
+    }
+
+    // The part of this type that a composed body reader decodes with, for a body as Roslyn wrote it: the reader gives the
+    // rewritten one. The reader that decodes is behind the one that remembers.
+    internal static T PartOf<T>(IMethodBodyReader reader) where T : class
+    {
+        object? Kept(object owner, Type type) => owner.GetType().GetFields(BindingFlags.Instance | BindingFlags.NonPublic)
+            .SingleOrDefault(field => field.FieldType == type)?.GetValue(owner);
+        return (T)Kept(Kept(reader, typeof(IMethodBodyReader)) ?? reader, typeof(T))!;
     }
 
     internal static IMethodBodyReader MethodBodies(MetadataCompilationSnapshot snapshot)

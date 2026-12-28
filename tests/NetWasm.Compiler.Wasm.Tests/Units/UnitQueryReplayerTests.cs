@@ -4,6 +4,8 @@
 using System.Collections.Immutable;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Core.Numbering;
+using NetWasm.Compiler.Core.StructComparisons;
+using NetWasm.Compiler.Wasm.Emission.Instructions.Runtime;
 using NetWasm.Compiler.Wasm.Emission.Planning;
 using NetWasm.Compiler.Wasm.Units;
 
@@ -41,6 +43,8 @@ public sealed class UnitQueryReplayerTests
         { nameof(UnitQueryKind.ValueLayout), Point.CanonicalName + "[,,]" },
         { nameof(UnitQueryKind.InstanceField), Value.CanonicalName },
         { nameof(UnitQueryKind.InstanceFieldOfDefinition), "Program:0x04000001" },
+        { nameof(UnitQueryKind.StructEquality), Point.CanonicalName },
+        { nameof(UnitQueryKind.StructHashCode), Point.CanonicalName },
         { nameof(UnitQueryKind.StaticField), Value.CanonicalName },
         { nameof(UnitQueryKind.StaticFieldOfDefinition), "Program:0x04000001" },
         { nameof(UnitQueryKind.StringLayout), "hello" },
@@ -233,7 +237,8 @@ public sealed class UnitQueryReplayerTests
                 return log.Answers;
             },
             new RecordingTypeLayoutProvider(new Layouts(), log), new RecordingValueLayoutProvider(new Values(), log),
-            new RecordingInstanceFieldLayoutProvider(new Fields(), log), new RecordingStaticFieldLayoutProvider(new Statics(), log),
+            new RecordingInstanceFieldLayoutProvider(new Fields(), log),
+            new RecordingValueTypeEqualityFieldPlanner(new Compared(), log), new RecordingStaticFieldLayoutProvider(new Statics(), log),
             new RecordingStaticDataLayout(new Data(), log), new RecordingMemberDescriptorLayout(new Members(), log),
             new RecordingManagedExceptionObjectProvider(new Exceptions(), log),
             new RecordingTypeDescriptorSource(new Descriptors(), log), new Definitions(), new FieldDefinitions(), new UnitTypeResolver(new FieldDefinitions()));
@@ -252,6 +257,12 @@ public sealed class UnitQueryReplayerTests
         }
         public ObjectLayout GetObjectLayout(EntityKey type) =>
             type.MetadataToken == 0x02000099 ? throw new KeyNotFoundException("no such type") : new(10, 24, [8]);
+    }
+
+    private sealed class Compared : IValueTypeEqualityFieldPlanner
+    {
+        public ImmutableArray<ValueTypeEqualityField> Plan(CliTypeIdentity type, StructComparison comparison) =>
+            [new(0, type), new(8, type) { Method = Run }];
     }
 
     private sealed class Values : IValueLayoutProvider

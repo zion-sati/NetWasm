@@ -36,7 +36,7 @@ internal sealed class ElementwiseVectorCode
         _localTypes = localTypes;
         _counter = counter;
         Lane = LaneType(kind);
-        Lanes = 16 / Size(kind);
+        Lanes = ElementwiseCil.Lanes(kind);
         VectorType = methods.Resolve(VectorLoopMethod.Broadcast, Lane).Signature.ReturnSignatureType;
     }
 

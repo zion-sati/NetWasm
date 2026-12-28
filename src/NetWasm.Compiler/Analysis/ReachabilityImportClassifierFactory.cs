@@ -69,7 +69,8 @@ internal sealed class ReachabilityImportClassifierFactory(
             new IntrinsicRequirementReader(
                 new EnumIntrinsicReader(enumMetadataRequirements, typeDefinitions, strings),
                 strings,
-                new IntrinsicHelperResolver(typeFinder, methods)),
+                new IntrinsicHelperResolver(typeFinder, methods),
+                new RuntimeIntrinsicExceptionRequirementProvider(intrinsics)),
             new JavaScriptImportReader(
                 new HostCallbackReader(delegateTypes, typeDefinitions, methods, typeFinder, objects, arrays),
                 arrays,

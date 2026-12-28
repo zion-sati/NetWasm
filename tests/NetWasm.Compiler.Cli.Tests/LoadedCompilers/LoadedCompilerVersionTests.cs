@@ -97,6 +97,8 @@ public sealed class LoadedCompilerVersionTests : IDisposable
         var first = CommandLine("App.dll", "-out:app.wasm");
 
         Assert.Equal(first, CommandLine("App.dll", "-out:app.wasm", "-loadpatch+", "-loadedcompiler:note", "-loadedcompilerserver:server", "-edit:name"));
+        // Of the build that ended one. The next loaded compiler serves the edits after it.
+        Assert.Equal(first, CommandLine("App.dll", "-out:app.wasm", "-loadedcompilerended:note"));
         Assert.NotEqual(first, CommandLine("App.dll", "-out:app.wasm", "-editfolder:edits"));
         Assert.NotEqual(first, CommandLine("App.dll", "-out:other.wasm"));
         Assert.NotEqual(first, CommandLine("Other.dll", "-out:app.wasm"));

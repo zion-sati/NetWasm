@@ -181,6 +181,17 @@ public sealed partial class SdkToolchainContractTests
         Assert.Equal("$(NetWasmIntermediateOutputPath)loaded-compiler.json", (string?)first.Attribute("NotePath"));
     }
 
+    // Its nwc is told, since another one may still have waited for the one that ended.
+    [Fact]
+    public void ABuildThatEndedALoadedCompilerSaysSo()
+    {
+        var output = Assert.Single(NamedTarget("_NetWasmDecideLoadPatch").Elements().First().Elements());
+        var compile = Assert.Single(BuildFiles().SelectMany(static root => root.Descendants()), static element => element.Attribute("LoadedCompilerEnded") is not null);
+
+        Assert.Equal(("Output", "Ended", "_NetWasmLoadedCompilerEnded"), (output.Name.LocalName, (string?)output.Attribute("TaskParameter"), (string?)output.Attribute("PropertyName")));
+        Assert.Equal("$(_NetWasmLoadedCompilerEnded)", (string?)compile.Attribute("LoadedCompilerEnded"));
+    }
+
     private static XElement NamedTarget(string name) =>
         Assert.Single(BuildFiles().SelectMany(static root => root.Elements()), element => (string?)element.Attribute("Name") == name);
 

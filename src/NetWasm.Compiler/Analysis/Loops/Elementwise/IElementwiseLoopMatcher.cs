@@ -10,5 +10,5 @@ internal interface IElementwiseLoopMatcher
 {
     // The counted loop whose entry jump is at `jump` and whose test starts at `condition`, if the vector loop can
     // take it.
-    ElementwiseLoop? Match(ImmutableArray<CilInstruction> instructions, int jump, int condition, ImmutableArray<CliValueKind> locals);
+    ElementwiseLoop? Match(CilMethodBody method, int jump, int condition);
 }

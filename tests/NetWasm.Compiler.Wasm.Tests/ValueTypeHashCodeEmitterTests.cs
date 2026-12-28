@@ -52,15 +52,36 @@ public sealed class ValueTypeHashCodeEmitterTests
     public void ATypeWithoutFieldsHashesToTheSeed() =>
         Assert.Equal(17, Hash(WasmTarget.Wasm32, CliValueKind.ManagedAddress, Sample, []));
 
+    // The field's own method gets where the field lies, and its hash code counts as a field's own value does.
+    [Theory]
+    [InlineData(WasmTarget.Wasm32, CliValueKind.ManagedAddress)]
+    [InlineData(WasmTarget.Wasm64, CliValueKind.ManagedAddress)]
+    [InlineData(WasmTarget.Wasm32, CliValueKind.ManagedReference)]
+    [InlineData(WasmTarget.Wasm64, CliValueKind.ManagedReference)]
+    public void AsksAFieldsOwnMethodWithTheField(WasmTarget target, CliValueKind receiver)
+    {
+        var method = Asking(EmitterTestSupport.EntryKey);
+        var asked = new List<long>();
+
+        var hash = Hash(target, receiver, Sample, [Fields[1], new(8, Struct) { Method = method }], run =>
+        {
+            asked.Add(run.PopI64());
+            run.PushI32(5);
+        });
+
+        Assert.Equal((17 * 31 + Sample.Int) * 31 + 5, hash);
+        Assert.Equal([Receiver + (receiver == CliValueKind.ManagedReference ? Payload(target) : 0) + 8], asked);
+    }
+
     private static int Fold(long bits) => (int)bits ^ (int)(bits >>> 32);
 
     private static int Hash(WasmTarget target, CliValueKind receiver, ComparedValue value,
-        ImmutableArray<ValueTypeEqualityField>? fields = null)
+        ImmutableArray<ValueTypeEqualityField>? fields = null, Action<WasmEvaluator>? own = null)
     {
         var layouts = new RecordingLayoutProvider(WasmTargetLayout.For(target));
         var published = 0;
         var emitter = new ValueTypeHashCodeEmitter(layouts, new FieldSizes(layouts.Target), new CalledMethods(),
-            new FixedFields(fields ?? Fields), new RecordingRootPublicationEmitter(_ => published++));
+            new FixedFields(fields ?? Fields), new StructFieldMethodCallEmitter(layouts), new RecordingRootPublicationEmitter(_ => published++));
         var request = Request(target, [receiver]);
         var writer = new EmitterTestSupport.RecordingInstructionWriter();
 
@@ -69,8 +90,14 @@ public sealed class ValueTypeHashCodeEmitterTests
         Assert.Equal(1, published);
         var run = new WasmEvaluator(writer.ToInstructions())
         {
-            Call = static (function, run) =>
+            Call = (function, run) =>
             {
+                if (own is not null)
+                {
+                    Assert.Equal(CalledMethods.EqualsFunction, function);
+                    own(run);
+                    return;
+                }
                 Assert.Equal(CalledMethods.HashFunction, function);
                 run.PushI32(run.PopI32() + 1);
             },

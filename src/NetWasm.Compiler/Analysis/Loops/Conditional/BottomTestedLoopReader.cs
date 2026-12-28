@@ -22,7 +22,7 @@ internal sealed class BottomTestedLoopReader(IElementwiseLoopHeaderReader header
         var test = ((CilOperand.BranchTarget)method.Instructions[jump].Operand).Offset;
         var condition = entries.Indices[test];
         // The loop's step takes the four instructions ahead of its test.
-        return entries.Branches[test] == 1 && condition > jump + 4 && _headers.Read(method.Instructions, jump, condition) is { } header &&
+        return entries.Branches[test] == 1 && condition > jump + 4 && _headers.Read(method, jump, condition) is { } header &&
             _counts.Read(method.Instructions, jump, header) is null or > ConstantTripLoopUnroller.MaximumTrips
             ? new ConditionalLoop(test, header, LoopPreparation.None, Repetition(method.Instructions, jump + 1, condition))
             : null;

@@ -4,6 +4,7 @@
 using System;
 using NetWasm.Compiler.ControlFlow;
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Layout;
 using NetWasm.Compiler.Metadata;
 
 namespace NetWasm.Compiler.Analysis.ReceiverFlow;
@@ -17,7 +18,8 @@ internal sealed class ReceiverFlowSummarizerFactory(
     IRuntimeWrittenFields runtimeFields,
     IReflectionObjectBounds reflectionObjects,
     ITypeIdentityResolver typeIdentities,
-    IReceiverFlowInlineArrays inlineArrays) : IReceiverFlowSummarizerFactory
+    IReceiverFlowInlineArrays inlineArrays,
+    IPlacedReferenceReader placedReferences) : IReceiverFlowSummarizerFactory
 {
     private readonly ICalledMethodResolver _calls = calls ?? throw new ArgumentNullException(nameof(calls));
     private readonly ITypeOperandResolver _typeOperands = typeOperands ?? throw new ArgumentNullException(nameof(typeOperands));
@@ -30,6 +32,8 @@ internal sealed class ReceiverFlowSummarizerFactory(
     private readonly ITypeIdentityResolver _typeIdentities =
         typeIdentities ?? throw new ArgumentNullException(nameof(typeIdentities));
     private readonly IReceiverFlowInlineArrays _inlineArrays = inlineArrays ?? throw new ArgumentNullException(nameof(inlineArrays));
+    private readonly IPlacedReferenceReader _placedReferences =
+        placedReferences ?? throw new ArgumentNullException(nameof(placedReferences));
     private readonly DroppedLoadFinder _droppedLoads = new();
     private readonly AddressCallClassifier _addressCalls = new();
     private readonly AddressUseResolver _addressUses = new(new AddressMemoryFinder());
@@ -37,5 +41,6 @@ internal sealed class ReceiverFlowSummarizerFactory(
     public IReceiverFlowSummarizer Create(Func<string, bool> isDispatchSite) =>
         new ReceiverFlowSummarizer(_calls, _typeOperands, _fields, _delegates, _siteKeys,
             isDispatchSite ?? throw new ArgumentNullException(nameof(isDispatchSite)), new ReachingStores(StoredSlots.Locals),
-            _runtimeFields, _reflectionObjects, _typeIdentities, _inlineArrays, _droppedLoads, _addressCalls, _addressUses);
+            _runtimeFields, _reflectionObjects, _typeIdentities, _inlineArrays, _droppedLoads, _addressCalls, _addressUses,
+            _placedReferences);
 }

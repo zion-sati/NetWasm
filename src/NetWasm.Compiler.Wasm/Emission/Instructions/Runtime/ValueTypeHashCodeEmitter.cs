@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Core.StructComparisons;
 using NetWasm.Compiler.Wasm.Emission.GeneratedFunctions;
 using NetWasm.Compiler.Wasm.Encoding;
 
@@ -12,6 +13,7 @@ internal sealed class ValueTypeHashCodeEmitter(
     IValueLayoutProvider values,
     ICoreLibraryMethods coreLibrary,
     IValueTypeEqualityFieldPlanner fields,
+    IStructFieldMethodCallEmitter fieldMethods,
     IRootPublicationEmitter roots) : IValueTypeHashCodeEmitter
 {
 
@@ -38,16 +40,25 @@ internal sealed class ValueTypeHashCodeEmitter(
         roots.Emit(request.Instruction, code);
         WriteI32(code, 17);
         SetLocal(code, accumulator);
-        foreach (var field in fields.Plan(type))
+        foreach (var field in fields.Plan(type, StructComparison.HashCode))
         {
-            EmitFieldHash(
-                code,
-                receiver,
-                checked(payloadOffset + field.Offset),
-                field.Type,
-                fieldHash,
-                temporaryI8,
-                functionIndices.Resolve(coreLibrary.ObjectGetValueHashCode));
+            var offset = checked(payloadOffset + field.Offset);
+            if (field.Method is { } method)
+            {
+                fieldMethods.Emit(code, functionIndices, method, [new(receiver, offset)]);
+                SetLocal(code, fieldHash);
+            }
+            else
+            {
+                EmitFieldHash(
+                    code,
+                    receiver,
+                    offset,
+                    field.Type,
+                    fieldHash,
+                    temporaryI8,
+                    functionIndices.Resolve(coreLibrary.ObjectGetValueHashCode));
+            }
             GetLocal(code, accumulator);
             WriteI32(code, 31);
             code.Write(WasmInstruction.NoOperand(WasmOpcodes.I32Multiply));

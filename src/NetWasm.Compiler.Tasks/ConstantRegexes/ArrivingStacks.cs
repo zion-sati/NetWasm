@@ -8,7 +8,7 @@ internal sealed class ArrivingStacks(IReadOnlyDictionary<int, object?[]> handler
 {
     private readonly Dictionary<int, object?[]> _stacks = new(handlers);
 
-    public void Add(int target, ConstantStack stack)
+    internal void Add(int target, ConstantStack stack)
     {
         if (!_stacks.TryGetValue(target, out var earlier))
         {
@@ -22,5 +22,5 @@ internal sealed class ArrivingStacks(IReadOnlyDictionary<int, object?[]> handler
     }
 
     // Null where nothing arrives.
-    public object?[]? Take(int offset) => _stacks.Remove(offset, out var stack) ? stack : null;
+    internal object?[]? Take(int offset) => _stacks.Remove(offset, out var stack) ? stack : null;
 }

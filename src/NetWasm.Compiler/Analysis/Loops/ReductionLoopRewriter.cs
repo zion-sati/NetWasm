@@ -38,6 +38,7 @@ internal sealed class ReductionLoopRewriter(
     ICalledMethodResolver calledMethods,
     IArrayLoopMethodResolver methods,
     ISpanLengthResolver spanLengths,
+    IIntCounterStepReader steps,
     bool enabled) : IReductionLoopRewriter
 {
     private const string ArrayLoopsType = "System.Runtime.CompilerServices.ArrayLoops";
@@ -47,6 +48,7 @@ internal sealed class ReductionLoopRewriter(
     private readonly ICalledMethodResolver _calledMethods = calledMethods ?? throw new ArgumentNullException(nameof(calledMethods));
     private readonly IArrayLoopMethodResolver _methods = methods ?? throw new ArgumentNullException(nameof(methods));
     private readonly ISpanLengthResolver _spanLengths = spanLengths ?? throw new ArgumentNullException(nameof(spanLengths));
+    private readonly IIntCounterStepReader _steps = steps ?? throw new ArgumentNullException(nameof(steps));
 
     // An element the body reads: an array or span at the counter plus Offset.
     private sealed record Access(CilInstruction Base, MethodInstanceModel? Indexer, CliTypeIdentity Element, int Offset);
@@ -106,7 +108,7 @@ internal sealed class ReductionLoopRewriter(
             if (instructions[jump] is not { Operation: CilOperation.Branch, Operand: CilOperand.BranchTarget { Offset: var test } } ||
                 branches[test] != 1 || Guarded(jump) ||
                 !indices.TryGetValue(test, out var condition) || condition <= jump + 4 ||
-                Match(instructions, jump, condition) is not { } prefix)
+                Match(body, jump, condition) is not { } prefix)
             {
                 continue;
             }
@@ -120,8 +122,9 @@ internal sealed class ReductionLoopRewriter(
             : RenumberedInstructions.Splice(body, replacements) with { MaxStack = body.MaxStack + 8 };
     }
 
-    private List<CilInstruction>? Match(ImmutableArray<CilInstruction> instructions, int jump, int condition)
+    private List<CilInstruction>? Match(CilMethodBody method, int jump, int condition)
     {
+        var instructions = method.Instructions;
         if (instructions[condition] is not { Operation: CilOperation.LoadLocal, Operand: CilOperand.Index { Value: var counter } })
         {
             return null;
@@ -141,12 +144,7 @@ internal sealed class ReductionLoopRewriter(
             return null;
         }
         var increment = condition - 4;
-        if (instructions[increment] is not { Operation: CilOperation.LoadLocal, Operand: CilOperand.Index { Value: var read } } ||
-            read != counter ||
-            instructions[increment + 1] is not { Operation: CilOperation.LoadInt32, Operand: CilOperand.ConstantI4 { Value: 1 } } ||
-            instructions[increment + 2].Operation != CilOperation.Add ||
-            instructions[increment + 3] is not { Operation: CilOperation.StoreLocal, Operand: CilOperand.Index { Value: var written } } ||
-            written != counter)
+        if (_steps.Read(instructions.AsSpan()[increment..], method.LocalSignatureTypes) != counter)
         {
             return null;
         }

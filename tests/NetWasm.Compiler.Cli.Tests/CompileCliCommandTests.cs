@@ -364,18 +364,19 @@ public sealed class CompileCliCommandTests
         var lists = new CallReplacementListReader();
         var builds = new NetWasm.Compiler.Cli.Artifacts.HotReloadBuildFileReader(files);
         var console = new LinesConsole();
+        var timings = new NwcTimingsObserver(console);
         var restarts = new RestartReporter(console);
 
         var places = new CompileFilePlacer();
-        Assert.Throws<ArgumentNullException>("places", () => new CompileRequestReader(null!, entryPoints, overrides, modes, files, lists, builds, console));
-        Assert.Throws<ArgumentNullException>("entryPoints", () => new CompileRequestReader(places, null!, overrides, modes, files, lists, builds, console));
-        Assert.Throws<ArgumentNullException>("optimizationOverrides", () => new CompileRequestReader(places, entryPoints, null!, modes, files, lists, builds, console));
-        Assert.Throws<ArgumentNullException>("optimizationModes", () => new CompileRequestReader(places, entryPoints, overrides, null!, files, lists, builds, console));
-        Assert.Throws<ArgumentNullException>("files", () => new CompileRequestReader(places, entryPoints, overrides, modes, null!, lists, builds, console));
-        Assert.Throws<ArgumentNullException>("callReplacements", () => new CompileRequestReader(places, entryPoints, overrides, modes, files, null!, builds, console));
-        Assert.Throws<ArgumentNullException>("builds", () => new CompileRequestReader(places, entryPoints, overrides, modes, files, lists, null!, console));
-        Assert.Throws<ArgumentNullException>("console", () => new CompileRequestReader(places, entryPoints, overrides, modes, files, lists, builds, null!));
-        var requests = new CompileRequestReader(places, entryPoints, overrides, modes, files, lists, builds, console);
+        Assert.Throws<ArgumentNullException>("places", () => new CompileRequestReader(null!, entryPoints, overrides, modes, files, lists, builds, timings));
+        Assert.Throws<ArgumentNullException>("entryPoints", () => new CompileRequestReader(places, null!, overrides, modes, files, lists, builds, timings));
+        Assert.Throws<ArgumentNullException>("optimizationOverrides", () => new CompileRequestReader(places, entryPoints, null!, modes, files, lists, builds, timings));
+        Assert.Throws<ArgumentNullException>("optimizationModes", () => new CompileRequestReader(places, entryPoints, overrides, null!, files, lists, builds, timings));
+        Assert.Throws<ArgumentNullException>("files", () => new CompileRequestReader(places, entryPoints, overrides, modes, null!, lists, builds, timings));
+        Assert.Throws<ArgumentNullException>("callReplacements", () => new CompileRequestReader(places, entryPoints, overrides, modes, files, null!, builds, timings));
+        Assert.Throws<ArgumentNullException>("builds", () => new CompileRequestReader(places, entryPoints, overrides, modes, files, lists, null!, timings));
+        Assert.Throws<ArgumentNullException>("timings", () => new CompileRequestReader(places, entryPoints, overrides, modes, files, lists, builds, null!));
+        var requests = new CompileRequestReader(places, entryPoints, overrides, modes, files, lists, builds, timings);
         Assert.Throws<ArgumentNullException>("requests", () => new CompileCliCommand(null!, sessions, artifacts, restarts));
         Assert.Throws<ArgumentNullException>("sessions", () => new CompileCliCommand(requests, null!, artifacts, restarts));
         Assert.Throws<ArgumentNullException>("artifacts", () => new CompileCliCommand(requests, sessions, null!, restarts));
@@ -508,7 +509,7 @@ public sealed class CompileCliCommandTests
             Command = new CompileCliCommand(
                 new CompileRequestReader(new EditFilePlacer(new CompileFilePlacer()), EntryPoints, new ManagedCompilerOptimizationOverridesParser(), new ManagedOptimizationModeResolver(),
                     files ?? new Files("none", ""), new CallReplacementListReader(),
-                    new NetWasm.Compiler.Cli.Artifacts.HotReloadBuildFileReader(files ?? new Files("app.wasm.hot-reload.json", "")), Console),
+                    new NetWasm.Compiler.Cli.Artifacts.HotReloadBuildFileReader(files ?? new Files("app.wasm.hot-reload.json", "")), new NwcTimingsObserver(Console)),
                 Sessions, Artifacts, new RestartReporter(Console));
         }
 

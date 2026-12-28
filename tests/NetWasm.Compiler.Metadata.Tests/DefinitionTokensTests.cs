@@ -61,4 +61,21 @@ public sealed class DefinitionTokensTests
 
     [Fact]
     public void ItsTokensAreRequired() => Assert.Throws<ArgumentNullException>("byImageToken", () => new DefinitionTokens(null!));
+
+    [Fact]
+    public void TokensAreEqualThatNameTheSame()
+    {
+        static DefinitionTokens Tokens(params (int Image, int Token)[] tokens) => new(tokens.ToDictionary(static token => token.Image, static token => token.Token));
+        var tokens = Tokens((0x06000001, 0x06000002), (0x06000002, 0x06000001));
+
+        Assert.Equal(tokens, Tokens((0x06000002, 0x06000001), (0x06000001, 0x06000002)));
+        Assert.Equal(tokens.GetHashCode(), Tokens((0x06000002, 0x06000001), (0x06000001, 0x06000002)).GetHashCode());
+        Assert.NotEqual(tokens, Tokens((0x06000001, 0x06000001), (0x06000002, 0x06000002)));
+        Assert.NotEqual(tokens, Tokens((0x06000001, 0x06000002)));
+        Assert.NotEqual(tokens, Tokens((0x06000001, 0x06000002), (0x06000003, 0x06000001)));
+        Assert.NotEqual(tokens, DefinitionTokens.Image);
+        Assert.NotEqual(DefinitionTokens.Image, tokens);
+        Assert.False(tokens.Equals(null));
+        Assert.Equal(0, DefinitionTokens.Image.GetHashCode());
+    }
 }

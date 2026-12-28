@@ -37,8 +37,10 @@ internal sealed class FileLockFactory : IFileLockFactory
         {
             return new(path, options);
         }
-        // Another process has it, or deletes it at this moment. Without its folder there is nothing to wait for.
-        catch (Exception exception) when (exception is IOException and not DirectoryNotFoundException or UnauthorizedAccessException)
+        // Another process has it, or on Windows deletes it at this moment, which is a refusal there. Elsewhere a refusal is one for good,
+        // as of another user's file. Without its folder there is nothing to wait for either.
+        catch (Exception exception) when (exception is IOException and not DirectoryNotFoundException ||
+            (exception is UnauthorizedAccessException && OperatingSystem.IsWindows()))
         {
             return null;
         }

@@ -50,7 +50,7 @@ public sealed class FlowEndNodesTests
         Assert.Throws<ArgumentNullException>(() => new FlowEndNodes(Graph(), null!, FlowNodeKind.Parameter, ReferentVariable.Parameter));
     }
 
-    private static ReceiverFlowGraph Graph() => new(new Unasked(), UnboundedTypeRelationshipKeys.Instance, new TypePairMemo());
+    private static ReceiverFlowGraph Graph() => new(new Unasked(), UnboundedTypeRelationshipKeys.Instance, new TypePairMemo(), new RetypedReferences());
 
     private sealed class Unasked : ITypeRelationshipClassifier
     {

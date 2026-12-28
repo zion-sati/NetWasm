@@ -432,7 +432,7 @@ public sealed class WholeProgramAnalyzerCompositionTests
             IDelegateMethodClassifier delegateMethods,
             INestedTypeResolver nestedTypes,
             IUnsafeAccessorFieldExposure accessorFields,
-            NetWasm.Compiler.Analysis.TypeFacts.IDynamicCastableClassifier castables,
+            NetWasm.Compiler.Analysis.TypeFacts.ITypeTestDecider typeTests,
             NetWasm.Compiler.Analysis.TypeFacts.ISoleRuntimeTypeClassifier unextendedClasses,
             NetWasm.Compiler.Analysis.TypeNames.IClosedTypeNameReader typeNames,
             bool unrollsLiteralComparisons)
@@ -465,7 +465,7 @@ public sealed class WholeProgramAnalyzerCompositionTests
                 delegateMethods,
                 nestedTypes,
                 accessorFields,
-                castables,
+                typeTests,
                 unextendedClasses,
                 typeNames,
                 unrollsLiteralComparisons);

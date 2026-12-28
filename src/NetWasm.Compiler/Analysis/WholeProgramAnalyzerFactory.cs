@@ -25,6 +25,7 @@ using NetWasm.Compiler.Analysis.StaticArrays;
 using NetWasm.Compiler.Analysis.DynamicCasts;
 using NetWasm.Compiler.Analysis.Reachability;
 using NetWasm.Compiler.ControlFlow;
+using NetWasm.Compiler.Core.StructComparisons;
 using NetWasm.Compiler.Diagnostics;
 
 namespace NetWasm.Compiler.Analysis;
@@ -482,9 +483,9 @@ internal sealed class WholeProgramAnalyzerFactory(
                 fieldRepository, delegateTypeRecognizer, dispatchSiteKeys,
                 new ReceiverFlow.RuntimeWrittenFields(typeRepository),
                 new ReceiverFlow.ReflectionObjectBounds(typeFinder, typeIdentities), typeIdentities,
-                new ReceiverFlow.ReceiverFlowInlineArrays(typeDefinitions, fieldRepository))),
+                new ReceiverFlow.ReceiverFlowInlineArrays(typeDefinitions, fieldRepository), parts.PlacedReferences)),
             new ReceiverFlow.AddressCallClassifier(), delegateTypeRecognizer, relationships, relationshipKeys, intrinsics,
-            parts.TypeNumbering, new ReceiverFlow.ReceiverFlowFieldLayouts(typeDefinitions, fieldRepository, flowBaseTypes), flowBaseTypes,
+            parts.TypeNumbering, parts.RetypedReferences, new ReceiverFlow.ReceiverFlowFieldLayouts(typeDefinitions, fieldRepository, flowBaseTypes), flowBaseTypes,
             new ReceiverFlow.ReceiverFlowArgumentTypeReader(new ArgumentTypeReader()));
         // The mode the early cutoff serves, with every virtual call dispatched by flow, record what each method gives
         // the flow in its contribution, fingerprinted from the summaries the first closure build's engine applies.
@@ -493,7 +494,10 @@ internal sealed class WholeProgramAnalyzerFactory(
                 ? new ReceiverFlow.ReceiverFlowSummaryFingerprints()
                 : null;
         // What a body's instructions reach, applied for the body and for each comparison's group as it opens.
-        var instructionApplier = new ReachabilityInstructionApplier(typeIdentities);
+        var structComparisons = new StructComparisonReacher(intrinsics,
+            new StructComparisonPlanner(typeDefinitions, fieldRepository, methodRepository, nullableTypes),
+            new StructFieldMethodResolver(typeDefinitions, methodRepository, nullableTypes));
+        var instructionApplier = new ReachabilityInstructionApplier(typeIdentities, structComparisons);
         IReachabilityClosureBuilder closure = new ReachabilityClosureBuilder(
             new ReachabilitySessionFactory(
                 ledgers,
@@ -534,6 +538,7 @@ internal sealed class WholeProgramAnalyzerFactory(
                     new ReachableCatchTypeApplier()),
                 new ReachabilityImportApplier(typeIdentities, new JavaScriptExportBoundaryRecorder(exportFailureRooter)),
                 dispatchTargetResolver,
+                structComparisons,
                 managedCallSites,
                 new CompilerDiagnosticProvenanceBinder(),
                 reachabilityClosureObserver,
@@ -603,7 +608,7 @@ internal sealed class WholeProgramAnalyzerFactory(
                 // A check's graph has a memo of its own, or a check would read the pairs it checks.
                 new ReceiverFlow.ReplayedExpansions(verifiesRoundReuse, new ReceiverFlow.EqualReceiverSetSharingFactory(),
                     () => new ReceiverFlow.ReceiverFlowGraph(relationships, relationshipKeys,
-                        new TypePairMemo(parts.TypeNumbering)).Within),
+                        new TypePairMemo(parts.TypeNumbering), parts.RetypedReferences).Within),
                 renamedCalls,
                 receiverFlowRestart,
                 verifiesRoundReuse),

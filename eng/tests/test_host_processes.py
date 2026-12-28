@@ -41,6 +41,9 @@ class RunningProcessTests(unittest.TestCase):
         self.assertIn("python", MODULE.command_lines()[os.getpid()].lower())
 
     def test_ends_a_process(self) -> None:
+        # A job in the background ignores interrupts, and so would what it starts.
+        self.addCleanup(signal.signal, signal.SIGINT, signal.getsignal(signal.SIGINT))
+        MODULE.take_interrupts()
         for name, end in (("end", MODULE.end), ("interrupt", lambda process: MODULE.interrupt(process, spared=os.getpid()))):
             with self.subTest(name):
                 process = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"],

@@ -65,7 +65,7 @@ public sealed class MetadataMethodBodyReaderFactory(
             types,
             typeDefinitions,
             methods,
-            new ArrayMethodResolver(signatureComparer),
+            new ArrayMethodResolver(signatureComparer, stackTypes),
             stackTypes,
             new FrameworkMethodContractValidator(new MetadataAssemblyResolver(
                 materialized.MetadataAssemblies, ImmutableDictionary<string, string>.Empty, availability)),
@@ -142,7 +142,7 @@ public sealed class MetadataMethodBodyReaderFactory(
         var nativeCallbacks = new NativeCallbackFinder(delegateTypes, methods);
         var blittable = new NativeBlittableTypeClassifier(typeDefinitions, fields);
         var structLayouts = new NativeStructLayoutPlannerFactory().Create(new CompilationNativeStructSource(typeDefinitions, fields));
-        return new MetadataMethodBodyReader(
+        return new RememberingMethodBodyReader(new MetadataMethodBodyReader(
             decoders,
             assemblies,
             methodReferences,
@@ -206,6 +206,6 @@ public sealed class MetadataMethodBodyReaderFactory(
             new RuntimeAsyncOwnerResolver(methods),
             new NativeImportForwarderBodyBuilder(methods),
             new NativeImportAddressRedirector(methods),
-            new MetadataUpdateNotificationBodyBuilder(new MetadataUpdateHandlerFinder(new AttributeTypeNameReader(new TypeDefinitionNameReader())), snapshot, typeDefinitions, methods));
+            new MetadataUpdateNotificationBodyBuilder(new MetadataUpdateHandlerFinder(new AttributeTypeNameReader(new TypeDefinitionNameReader())), snapshot, typeDefinitions, methods)));
     }
 }

@@ -8,8 +8,11 @@ using NetWasm.Compiler.Core;
 namespace NetWasm.Compiler.Metadata.RuntimeProvidedMembers;
 
 internal sealed class ArrayMethodResolver(
-    ISignatureTypeComparer signatureTypes) : IRuntimeProvidedMethodResolver
+    ISignatureTypeComparer signatureTypes,
+    IMetadataStackTypeResolver stackTypes) : IRuntimeProvidedMethodResolver
 {
+    private readonly IMetadataStackTypeResolver _stackTypes = stackTypes ??
+        throw new ArgumentNullException(nameof(stackTypes));
     private readonly ISignatureTypeComparer _signatureTypes = signatureTypes ??
         throw new ArgumentNullException(nameof(signatureTypes));
 
@@ -27,14 +30,18 @@ internal sealed class ArrayMethodResolver(
             throw Unsupported(request);
         }
 
+        // An access stacks its element as any value of the element's type is stacked: an enum, wherever it is declared, as its
+        // underlying integer. The array's own type says so too, since the access is lowered by it.
+        var signature = _stackTypes.Resolve(request.Signature);
+        var array = CliTypeIdentity.Array(_stackTypes.Resolve(elementType), request.DeclaringType.ArrayRank);
         var definition = new MethodDefinitionModel(
             new EntityKey(request.SourceAssembly, request.MethodToken),
             new EntityKey(request.SourceAssembly, request.DeclaringTypeToken),
             request.Name,
             IsStatic: false,
-            request.Signature,
+            signature,
             RelativeVirtualAddress: 0);
-        return new MethodInstanceModel(definition, request.DeclaringType, [], request.Signature);
+        return new MethodInstanceModel(definition, array, [], signature);
     }
 
     private bool HasValidSignature(

@@ -83,6 +83,8 @@ internal sealed class MethodAnalysisParts
     public IRememberedTypeRelationships RememberedRelationships { get; private init; } = null!;
     public TypeNumbering TypeNumbering { get; private init; } = null!;
     public ITypeRelationshipKeyResolver RelationshipKeys { get; private init; } = null!;
+    public Layout.IPlacedReferenceReader PlacedReferences { get; private init; } = null!;
+    public IRetypedReferenceClassifier RetypedReferences { get; private init; } = null!;
     public IDelegateTypeRecognizer DelegateTypeRecognizer { get; private init; } = null!;
     public ICalledMethodResolver Calls { get; private init; } = null!;
     // Answers attribute queries on a Type known only at run time, from the closure's run-time types.
@@ -184,7 +186,11 @@ internal sealed class MethodAnalysisParts
         var nestedTypes = new NestedTypeResolver(metadata.Types);
         var accessorFields = new UnsafeAccessorFieldExposure(metadata.Methods, new Metadata.UnsafeAccessors.UnsafeAccessorFieldExposureClassifier());
         var castables = TypeFacts.TypeFactRuleFactory.Castables(metadata.Types, typeFinder, typeIdentities, typeDefinitions, relationships);
-        var unextendedClasses = TypeFacts.TypeFactRuleFactory.UnextendedClasses(metadata.Types, typeDefinitions, typeIdentities, baseTypeIdentities);
+        var placedReferences = Layout.PlacedReferenceReaderFactory.Create(typeDefinitions, fieldRepository, world.NativeIntegerSize);
+        var retypedReferences = new RetypedReferenceClassifier(metadata.Types, typeIdentities, placedReferences, relationships);
+        var typeTests = TypeFacts.TypeFactRuleFactory.Decider(typeDefinitions, relationships, castables, retypedReferences);
+        var unextendedClasses = TypeFacts.TypeFactRuleFactory.UnextendedClasses(metadata.Types, typeDefinitions, typeIdentities, baseTypeIdentities,
+            retypedReferences);
         // Without the type names file a type reads as its ID, so a program built without it holds no name as text either.
         TypeNames.IClosedTypeNameReader typeNames =
             optimizationSettings.ConstantCallFolding == ConstantCallFoldingPolicy.Conservative &&
@@ -232,7 +238,7 @@ internal sealed class MethodAnalysisParts
             delegateMethodClassifier,
             nestedTypes,
             accessorFields,
-            castables,
+            typeTests,
             unextendedClasses,
             typeNames,
             unrollsLiteralComparisons);
@@ -255,6 +261,8 @@ internal sealed class MethodAnalysisParts
         var moduleInitializers = new ModuleInitializerResolver(metadata.Types, metadata.Methods);
         var parts = new MethodAnalysisParts
         {
+            PlacedReferences = placedReferences,
+            RetypedReferences = retypedReferences,
             TypeInitializers = typeInitializers,
             ClosedTypeNames = typeNames,
             PreinitializedTypes = preinitializedTypes,
@@ -294,7 +302,7 @@ internal sealed class MethodAnalysisParts
             FlowFingerprints = new ReceiverFlow.ReceiverFlowFingerprinter(new ReceiverFlow.ReceiverFlowSummarizerFactory(calls,
                 types, fieldRepository, delegateTypeRecognizer, factories.DispatchSiteKeys,
                 new ReceiverFlow.RuntimeWrittenFields(typeRepository), new ReceiverFlow.ReflectionObjectBounds(typeFinder, typeIdentities),
-                typeIdentities, new ReceiverFlow.ReceiverFlowInlineArrays(typeDefinitions, fieldRepository))),
+                typeIdentities, new ReceiverFlow.ReceiverFlowInlineArrays(typeDefinitions, fieldRepository), placedReferences)),
         };
         parts.ConstantCallFolding = optimizationSettings.ConstantCallFolding == ConstantCallFoldingPolicy.Conservative
             ? new ConstantCallFoldingRule(parts.ConstantCalls(), new MethodSpecializer(
@@ -328,7 +336,7 @@ internal sealed class MethodAnalysisParts
                     calls,
                     fieldRepository,
                     typeDefinitions,
-                    TypeFacts.TypeFactRuleFactory.Decider(typeDefinitions, relationships, castables))
+                    typeTests)
                     .Select(rule => new ConstantCallFoldingRule(rule,
                         new MethodSpecializer([ConstantBranchFoldingFactory.Create(factories.GraphBuilders.Create())]))),
             ]
@@ -393,7 +401,7 @@ internal sealed class MethodAnalysisParts
                     parts.DispatchTargets,
                     delegateMethodClassifier,
                     relationships,
-                    TypeFacts.TypeFactRuleFactory.Decider(typeDefinitions, relationships, castables),
+                    typeTests,
                     typeDefinitions,
                     typeFinder,
                     typeRepository,

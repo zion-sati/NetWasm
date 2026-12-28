@@ -16,8 +16,8 @@ public sealed class TypeListingMethodFinderTests
     private static readonly MethodDefinitionModel Length = Method(8);
     private static readonly CilOperand Number = new CilOperand.TypeIdentity(CliTypeIdentity.FromStackKind(CliValueKind.I4));
 
-    // Plain and constructed methods that unbox or call an intrinsic with a list; a cast, a call of another method and an
-    // intrinsic without a list have none.
+    // Plain and constructed methods that unbox, load a virtual function, call through a pointer or call an intrinsic with a
+    // list; a cast, a call of another method and an intrinsic without a list have none.
     [Fact]
     public void FindsTheMethodsThatHoldAListOfTypes()
     {
@@ -29,12 +29,14 @@ public sealed class TypeListingMethodFinderTests
             ConstructedMethods = ImmutableDictionary<string, ManagedMethodBody>.Empty.Add("unboxes", Body(CilOperation.Unbox, Number, 5))
                 .Add("clones", Body(CilOperation.Call, new CilOperand.Entity(Clone.Key), 3))
                 .Add("clones virtually", Body(CilOperation.CallVirtual, new CilOperand.MethodInstance(new(Clone, CliTypeIdentity.Named(new("Library"), "System", "DelegateRuntime", isValueType: false), [], Signature)), 3))
+                .Add("calls through a pointer", Body(CilOperation.CallIndirect, new CilOperand.CallSite(Signature), 6))
+                .Add("loads a virtual function", Body(CilOperation.LoadVirtualFunction, new CilOperand.Entity(Length.Key), 6))
                 .Add("measures", Body(CilOperation.Call, new CilOperand.Entity(Length.Key), 6))
                 .Add("calls", Body(CilOperation.Call, new CilOperand.Entity(Method(9).Key), 6))
                 .Add("takes its address", Body(CilOperation.LoadFunction, new CilOperand.Entity(Clone.Key), 6)).ToProgramDictionary(),
         };
 
-        Assert.Equal(new[] { unboxes.Method.CanonicalName, "clones", "clones virtually", "unboxes" }.Order(StringComparer.Ordinal),
+        Assert.Equal(new[] { unboxes.Method.CanonicalName, "calls through a pointer", "clones", "clones virtually", "loads a virtual function", "unboxes" }.Order(StringComparer.Ordinal),
             new TypeListingMethodFinder().Find(program, new Intrinsics()).Order(StringComparer.Ordinal));
         Assert.Throws<ArgumentNullException>("program", static () => { new TypeListingMethodFinder().Find(null!, new Intrinsics()); });
         Assert.Throws<ArgumentNullException>("intrinsics", () => { new TypeListingMethodFinder().Find(program, null!); });

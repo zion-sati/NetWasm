@@ -6,6 +6,7 @@ using NetWasm.Compiler.Cli.LoadedCompilers;
 using NetWasm.Compiler.Cli.Tests.TestSupport;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.LoadedCompilers;
+using NetWasm.Compiler.Pipeline;
 using NetWasm.Compiler.Tests.Pipeline.KeptPrograms;
 using NetWasm.Extensions.DependencyInjection;
 using NetWasm.TestInfrastructure;
@@ -51,7 +52,7 @@ public sealed class HeldCompileCompilationTests : IDisposable
         foreach (var name in usesPlans ? [.. Damaged, "plans.bin"] : Damaged) File.WriteAllBytes(Kept(held, name), [1, 2, 3]);
         var before = Directory.EnumerateFiles(Kept(held, "")).ToDictionary(static path => path, File.ReadAllBytes);
 
-        Assert.Equal(0, ServedCompileComposition.Run(Arguments(held), new RecordingConsole(), new(new Free(), last, new(), _work)));
+        Assert.Equal(0, ServedCompileComposition.Run(Arguments(held), new RecordingConsole(), new Free(), new(last, new(), _work)));
 
         // The build has its files, and those for the next edit are written after it.
         Assert.Equal(plain.Outputs(), held.Outputs());
@@ -76,6 +77,9 @@ public sealed class HeldCompileCompilationTests : IDisposable
         var first = Read(held, slot)!.Plans!;
         var plans = first.Plans;
         List<bool> carried = [];
+        // An edit parses its own assembly, and no other one.
+        var others = slot.Assemblies.ByPath.Values.Where(static assembly => assembly.Assembly.Identity.Name != "App").ToArray();
+        Assert.Contains(others, static assembly => assembly.Assembly.Identity.Name == "NetWasm.CoreLib");
         foreach (var edit in new[] { Body, First, Called, Method, Second, Changed, Body, Second, Alone, AloneWithMore })
         {
             // Before the edit, as its plans are over the assemblies of the last compile.
@@ -85,7 +89,7 @@ public sealed class HeldCompileCompilationTests : IDisposable
             Build(plain);
             foreach (var (project, state) in new[] { (held, slot), (anew, other) })
             {
-                Assert.Equal(0, ServedCompileComposition.Run(Arguments(project), new RecordingConsole(), new(new Free(), Read(project, state), state.Inputs, _work)));
+                Assert.Equal(0, ServedCompileComposition.Run(Arguments(project), new RecordingConsole(), new Free(), new(Read(project, state), state, _work)));
                 while (_work.Steps.TryDequeue(out var step)) step();
             }
 
@@ -94,6 +98,7 @@ public sealed class HeldCompileCompilationTests : IDisposable
             carried.Add(ReferenceEquals(plans, slot.Plans!.Plans));
             plans = slot.Plans.Plans;
             AssertHeldAsOnTheDisk(held, slot);
+            AssertAreTheOnesOnTheDisk(held, slot.Assemblies, others);
             Assert.Same(first, slot.Plans);
             Assert.Same(plans, slot.Plans.Plans);
             // The keys that types were found by in the edits before are those that this one alone finds.
@@ -120,6 +125,25 @@ public sealed class HeldCompileCompilationTests : IDisposable
         Assert.Equal(functions, ModelText.Of(next.Functions));
     }
 
+    private static void AssertAreTheOnesOnTheDisk(WatchedProject project, HeldAssemblies held, HeldAssembly[] others)
+    {
+        Assert.Subset(held.ByPath.Values.ToHashSet(), others.ToHashSet());
+        var slot = new HeldCompileSlot();
+        Read(project, slot);
+        Assert.Equal(slot.Assemblies.ByPath.Keys.Order(), held.ByPath.Keys.Order());
+        var edited = held.ByPath.Single(static assembly => assembly.Value.Assembly.Identity.Name == "App");
+        Assert.Equal(Describe(slot.Assemblies.ByPath[edited.Key]), Describe(edited.Value));
+
+        static string Describe(HeldAssembly assembly) => ModelText.Of(new
+        {
+            assembly.Assembly.Types,
+            assembly.Assembly.Fields,
+            assembly.Assembly.Methods,
+            assembly.Assembly.Properties,
+            Module = assembly.Assembly.Reader.GetGuid(assembly.Assembly.Reader.GetModuleDefinition().Mvid),
+        });
+    }
+
     // An analyzer may refuse an edit that is compiled already. The page then goes from the edit before to the one after.
     [Theory]
     [InlineData("wasm32")]
@@ -131,7 +155,7 @@ public sealed class HeldCompileCompilationTests : IDisposable
         var before = dropped.Files().Where(static file => !file.Key.StartsWith("bin", StringComparison.Ordinal)).ToDictionary();
         var assembly = Path.Combine("obj", "App.dll");
         dropped.Edit(Compile(Body));
-        Assert.Equal(0, ServedCompileComposition.Run(Arguments(dropped), new RecordingConsole(), new(new Free(), Read(dropped), new(), _work)));
+        Assert.Equal(0, ServedCompileComposition.Run(Arguments(dropped), new RecordingConsole(), new Free(), new(Read(dropped), new(), _work)));
         Assert.NotEmpty(_work.Steps);
         _work.Steps.Clear();
         // Only the edit itself and what the build has of it.
@@ -139,7 +163,7 @@ public sealed class HeldCompileCompilationTests : IDisposable
 
         foreach (var project in new[] { dropped, plain }) project.Edit(Compile(Method));
         Build(plain);
-        Assert.Equal(0, ServedCompileComposition.Run(Arguments(dropped), new RecordingConsole(), new(new Free(), Read(dropped), new(), _work)));
+        Assert.Equal(0, ServedCompileComposition.Run(Arguments(dropped), new RecordingConsole(), new Free(), new(Read(dropped), new(), _work)));
         while (_work.Steps.TryDequeue(out var step)) step();
 
         Assert.Equal(plain.Outputs(), dropped.Outputs());
@@ -176,7 +200,7 @@ public sealed class HeldCompileCompilationTests : IDisposable
             var last = Read(project)!;
             project.Edit(Compile(Body));
             var guard = new Counting();
-            Assert.Equal(0, ServedCompileComposition.Run(Arguments(project), new RecordingConsole(), new(guard, last, new(), _work)));
+            Assert.Equal(0, ServedCompileComposition.Run(Arguments(project), new RecordingConsole(), guard, new(last, new(), _work)));
             guard.Left = writes;
             _isStopped = false;
             try
@@ -196,6 +220,39 @@ public sealed class HeldCompileCompilationTests : IDisposable
             Build(project);
             return project.Outputs();
         }
+    }
+
+    // MSBuild would take it for the one it was.
+    [Fact]
+    public void APackageFileOfTheSameSizeAndTimeIsReadAgain()
+    {
+        const string Uses = """public static string Run(int value) => Package.Text.Value;""";
+        var compiled = CompilePackage("first");
+        var package = Path.Combine(Directory.CreateDirectory(Path.Combine(_assets.Directory, "package")).FullName, "Package.dll");
+        File.Copy(compiled, package);
+        using var held = new WatchedProject(_assets, "wasm32", loads: false, "held") { Packages = [package] };
+        held.Edit(Compile(Uses, compiled));
+        Build(held);
+        var slot = new HeldCompileSlot();
+        var last = Read(held, slot);
+        Assert.NotNull(last);
+        var first = slot.Assemblies.ByPath[package];
+        var replaced = CompilePackage("other");
+        var file = new FileInfo(package);
+        var (size, time) = (file.Length, file.LastWriteTimeUtc);
+        Assert.NotEqual(File.ReadAllBytes(replaced), File.ReadAllBytes(file.FullName));
+        File.Copy(replaced, file.FullName, overwrite: true);
+        File.SetLastWriteTimeUtc(file.FullName, time);
+        file.Refresh();
+        Assert.Equal((size, time), (file.Length, file.LastWriteTimeUtc));
+
+        // An nwc of its own compiles it then. This one would leave the build as it is, had it not seen it.
+        Assert.Throws<FullCompileNeededException>(() => ServedCompileComposition.Run(Arguments(held), new RecordingConsole(), new Free(), new(last, slot, _work)));
+        Assert.NotSame(first, slot.Assemblies.ByPath[package]);
+        Assert.Empty(_work.Steps);
+
+        string CompilePackage(string value) =>
+            _assets.CompileSource("Package", $$"""namespace Package; public static class Text { public static string Value => "{{value}}"; }""");
     }
 
     [Fact]
@@ -234,14 +291,14 @@ public sealed class HeldCompileCompilationTests : IDisposable
         Assert.Equal(0, services.GetRequiredService<ICompilerCli>().Run(Arguments(project)));
     }
 
-    private string Compile(string members) => _assets.CompileSource("App", $$"""
+    private string Compile(string members, params string[] packages) => _assets.CompileSource("App", $$"""
         namespace Watched;
         public static class Program
         {
             [System.Runtime.InteropServices.JavaScript.JSExport("run")]
             {{members}}
         }
-        """);
+        """, packages);
 
     private static HeldCompile? Read(WatchedProject project, HeldCompileSlot? slot = null) =>
         ReadAheadComposition.Read(NwcTestArguments.Read(CompileCliOptions.Names, Arguments(project)), slot ?? new());

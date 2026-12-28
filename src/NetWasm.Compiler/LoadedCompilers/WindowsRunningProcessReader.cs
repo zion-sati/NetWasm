@@ -2,21 +2,21 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using System;
-using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
 
 namespace NetWasm.Compiler.LoadedCompilers;
 
 [SupportedOSPlatform("windows")]
-internal sealed class WindowsRunningProcessReader : IRunningProcessReader
+internal sealed class WindowsRunningProcessReader(IWindowsProcessOpener opener) : IRunningProcessReader
 {
     private const int LongestPath = 32768;
 
+    private readonly IWindowsProcessOpener _opener = opener ?? throw new ArgumentNullException(nameof(opener));
+
     public RunningProcess? Read(int id)
     {
-        using var process = NativeWindowsProcesses.OpenProcess(NativeWindowsProcesses.WaitAndRead, inherits: false, id);
-        // Otherwise none has the number.
-        if (process.IsInvalid) return Marshal.GetLastPInvokeError() == NativeWindowsProcesses.AccessDenied ? new(id, null, null) : null;
+        using var process = _opener.Open(id, out var refused);
+        if (process.IsInvalid) return refused ? new(id, null, null) : null;
         // One that ended keeps its number while anybody still has it open.
         if (NativeWindowsProcesses.WaitForSingleObject(process, 0) == NativeWindowsProcesses.Ended) return null;
         var path = new char[LongestPath];

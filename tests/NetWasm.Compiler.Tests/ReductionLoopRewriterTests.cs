@@ -59,10 +59,55 @@ public sealed class ReductionLoopRewriterTests
     {
         var body = Shape(shape);
 
-        var result = new ReductionLoopRewriter(new OperandCalledMethodResolver(), new Helpers(), new Helpers(), enabled: true)
+        var result = new ReductionLoopRewriter(new OperandCalledMethodResolver(), new Helpers(), new Helpers(), new IntCounterStepReader(), enabled: true)
             .Rewrite(body);
 
         Assert.Equal(rewritten, !ReferenceEquals(body, result));
+    }
+
+    // x ^= span[i], which IL reads by the span's address, a call of its indexer and a load.
+    [Theory]
+    [InlineData("a span", true)]
+    [InlineData("a read-only span", true)]
+    [InlineData("no call", false)]
+    [InlineData("a call of an unknown method", false)]
+    [InlineData("a method of no definition", false)]
+    [InlineData("another method", false)]
+    [InlineData("a static method", false)]
+    [InlineData("a type of its own", false)]
+    [InlineData("a program's own span", false)]
+    [InlineData("a span of two types", false)]
+    [InlineData("no load", false)]
+    [InlineData("a load of no type", false)]
+    [InlineData("a load of a float", false)]
+    [InlineData("a load of another size", false)]
+    public void ASpansElementsAreFoldedThroughItsIndexer(string read, bool folds)
+    {
+        var signature = new MethodSignatureModel(Int32, [Int32]);
+        var definition = new MethodDefinitionModel(new(Assembly, 0x06000011), new(Assembly, 0x02000006),
+            read == "another method" ? "Get" : "get_Item", read == "a static method", signature, 1);
+        var span = CliTypeIdentity.Named(Assembly, read == "a program's own span" ? "Fixture" : "System",
+            read == "a read-only span" ? "ReadOnlySpan`1" : "Span`1", isValueType: true);
+        var indexer = new MethodInstanceModel(
+            read == "a method of no definition" ? null! : definition,
+            read == "a type of its own" ? span : CliTypeIdentity.GenericInstantiation(span, read == "a span of two types" ? [Int32, Int32] : [Int32]),
+            [], signature);
+        CilOperand? loaded = read switch
+        {
+            "a load of no type" => null,
+            "a load of a float" => new CilOperand.TypeIdentity(Primitive("f4", CliValueKind.F4)),
+            "a load of another size" => new CilOperand.TypeIdentity(Primitive("i2", CliValueKind.I4)),
+            _ => new CilOperand.TypeIdentity(Int32),
+        };
+        var body = Loop(code => code.Local(CilOperation.LoadLocal, Folded).Local(CilOperation.LoadArgumentAddress, 0).Local(CilOperation.LoadLocal, Counter)
+            .Op(read == "no call" ? CilOperation.Nop : CilOperation.Call, read == "a call of an unknown method" ? null : new CilOperand.MethodInstance(indexer))
+            .Op(read == "no load" ? CilOperation.Nop : CilOperation.LoadObject, loaded)
+            .Op(CilOperation.BitwiseXor).Local(CilOperation.StoreLocal, Folded));
+
+        var result = new ReductionLoopRewriter(new OperandCalledMethodResolver(), new Helpers(), new Helpers(), new IntCounterStepReader(), enabled: true)
+            .Rewrite(body);
+
+        Assert.Equal(folds, !ReferenceEquals(body, result));
     }
 
     // The prefix tests end - i, right after i < end, against the largest minimum count among the loop's folds (xor's 8
@@ -73,7 +118,7 @@ public sealed class ReductionLoopRewriterTests
     {
         var body = Loop(code => Xor(code).Local(CilOperation.LoadLocal, Copy).Element(Int32).Op(CilOperation.Add)
             .Local(CilOperation.StoreLocal, Copy));
-        var rewriter = new ReductionLoopRewriter(new OperandCalledMethodResolver(), new Helpers(), new Helpers(), enabled: true);
+        var rewriter = new ReductionLoopRewriter(new OperandCalledMethodResolver(), new Helpers(), new Helpers(), new IntCounterStepReader(), enabled: true);
 
         var result = rewriter.Rewrite(body);
 
@@ -104,7 +149,7 @@ public sealed class ReductionLoopRewriterTests
     {
         var body = CallSiteStamps.Stamp(Shape("xor"));
 
-        var result = new ReductionLoopRewriter(new OperandCalledMethodResolver(), new Helpers(), new Helpers(), enabled: true)
+        var result = new ReductionLoopRewriter(new OperandCalledMethodResolver(), new Helpers(), new Helpers(), new IntCounterStepReader(), enabled: true)
             .Rewrite(body);
 
         var bound = body.Instructions.IndexOf(body.Instructions.First(static instruction =>
@@ -123,7 +168,7 @@ public sealed class ReductionLoopRewriterTests
     {
         var body = Loop(Xor, after: read ? static code => code.Local(CilOperation.LoadLocal, Counter).Op(CilOperation.Pop) : null);
 
-        var result = new ReductionLoopRewriter(new OperandCalledMethodResolver(), new Helpers(), new Helpers(), enabled: true)
+        var result = new ReductionLoopRewriter(new OperandCalledMethodResolver(), new Helpers(), new Helpers(), new IntCounterStepReader(), enabled: true)
             .Rewrite(body);
 
         var stores = result.Instructions.Count(static instruction =>
@@ -148,7 +193,7 @@ public sealed class ReductionLoopRewriterTests
                 .Op(CilOperation.LoadArrayElement, new CilOperand.TypeIdentity(Int32)).Local(CilOperation.StoreLocal, Copy),
             after: read ? static code => code.Local(CilOperation.LoadLocal, Copy).Op(CilOperation.Pop) : null);
 
-        var result = new ReductionLoopRewriter(new OperandCalledMethodResolver(), new Helpers(), new Helpers(), enabled: true)
+        var result = new ReductionLoopRewriter(new OperandCalledMethodResolver(), new Helpers(), new Helpers(), new IntCounterStepReader(), enabled: true)
             .Rewrite(body);
 
         var instructions = result.Instructions;

@@ -21,6 +21,7 @@
     <PackageReference Include="Microsoft.Build.Utilities.Core" />
     <PackageReference Include="xunit.runner.visualstudio" />
     <ProjectReference Include="../../src/NetWasm.Compiler/NetWasm.Compiler.csproj" />
+    <ProjectReference Include="../../src/NetWasm.Compiler.Cli/NetWasm.Compiler.Cli.csproj" />
     <!-- The build-time regex step, whose list and assembly a corpus compile gets. -->
     <ProjectReference Include="../../src/NetWasm.Compiler.Tasks/NetWasm.Compiler.Tasks.csproj" />
     <ProjectReference Include="../../src/NetWasm.JSImportGenerator/NetWasm.JSImportGenerator.csproj" />

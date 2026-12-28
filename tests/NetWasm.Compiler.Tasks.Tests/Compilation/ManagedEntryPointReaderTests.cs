@@ -8,6 +8,7 @@ using System.Reflection.PortableExecutable;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Core.ManagedExecutables;
 using NetWasm.Compiler.Tasks.Compilation;
+using NetWasm.Compiler.Tasks.Composition;
 using NetWasm.Compiler.Metadata.ManagedExecutables;
 using NetWasm.Compiler.Tasks.Tests.Fixtures.ManagedExecutable;
 using AsyncManagedExecutableMarker =
@@ -20,9 +21,13 @@ namespace NetWasm.Compiler.Tasks.Tests.Compilation;
 public sealed class ManagedEntryPointReaderTests
 {
     [Fact]
+    public void RejectsAMissingSelector() =>
+        Assert.Throws<ArgumentNullException>("entries", () => new ManagedEntryPointReader(null!));
+
+    [Fact]
     public void ReadReturnsThePeSelectedManagedEntryPoint()
     {
-        var reader = Assert.IsAssignableFrom<IManagedEntryPointReader>(new ManagedEntryPointReader());
+        var reader = Assert.IsAssignableFrom<IManagedEntryPointReader>(CompilerTaskComposition.CreateManagedEntryPointReader());
 
         var entryPoint = reader.Read(typeof(Marker).Assembly.Location);
         var values = typeof(ManagedEntryPoint)
@@ -47,7 +52,7 @@ public sealed class ManagedEntryPointReaderTests
     {
         var path = typeof(Fixtures.AsyncStringArgumentsManagedExecutable.Marker).Assembly.Location;
         var selected = new ManagedExecutableEntryPointSelectorFactory().Create().SelectEntryPoint(path, File.ReadAllBytes(path));
-        var desktop = new ManagedEntryPointReader().Read(path);
+        var desktop = CompilerTaskComposition.CreateManagedEntryPointReader().Read(path);
 
         Assert.Equal(selected.TypeName, desktop.TypeName);
         Assert.Equal(selected.MethodName, desktop.MethodName);
@@ -70,7 +75,7 @@ public sealed class ManagedEntryPointReaderTests
         ManagedExecutableParameterShape parameterShape,
         ManagedExecutableReturnShape returnShape)
     {
-        var reader = Assert.IsAssignableFrom<IManagedEntryPointReader>(new ManagedEntryPointReader());
+        var reader = Assert.IsAssignableFrom<IManagedEntryPointReader>(CompilerTaskComposition.CreateManagedEntryPointReader());
 
         var entryPoint = ReadMutatedImage(
             reader,
@@ -85,7 +90,7 @@ public sealed class ManagedEntryPointReaderTests
     public void ReadResolvesTheRealMethodBehindAnAsyncManagedEntryPoint()
     {
         var reader = Assert.IsAssignableFrom<IManagedEntryPointReader>(
-            new ManagedEntryPointReader());
+            CompilerTaskComposition.CreateManagedEntryPointReader());
 
         var entryPoint = reader.Read(typeof(AsyncManagedExecutableMarker).Assembly.Location);
 
@@ -106,7 +111,7 @@ public sealed class ManagedEntryPointReaderTests
     public void ReadResolvesTaskMainWithStringArguments()
     {
         var reader = Assert.IsAssignableFrom<IManagedEntryPointReader>(
-            new ManagedEntryPointReader());
+            CompilerTaskComposition.CreateManagedEntryPointReader());
 
         var entryPoint = reader.Read(
             typeof(AsyncVoidManagedExecutableMarker).Assembly.Location);
@@ -129,7 +134,7 @@ public sealed class ManagedEntryPointReaderTests
     [InlineData("InstanceEntryPointProgram")]
     public void ReadRejectsAnUnsupportedManagedExecutableAbi(string typeName)
     {
-        var reader = Assert.IsAssignableFrom<IManagedEntryPointReader>(new ManagedEntryPointReader());
+        var reader = Assert.IsAssignableFrom<IManagedEntryPointReader>(CompilerTaskComposition.CreateManagedEntryPointReader());
 
         Assert.Throws<CompilerException>(() => ReadMutatedImage(
             reader,
@@ -143,7 +148,7 @@ public sealed class ManagedEntryPointReaderTests
     [Fact]
     public void ReadRejectsAnAssemblyWithoutAManagedEntryPoint()
     {
-        var reader = Assert.IsAssignableFrom<IManagedEntryPointReader>(new ManagedEntryPointReader());
+        var reader = Assert.IsAssignableFrom<IManagedEntryPointReader>(CompilerTaskComposition.CreateManagedEntryPointReader());
 
         Assert.ThrowsAny<Exception>(() => reader.Read(typeof(IManagedEntryPointReader).Assembly.Location));
     }
@@ -151,7 +156,7 @@ public sealed class ManagedEntryPointReaderTests
     [Fact]
     public void ReadRejectsANativeEntryPointFlag()
     {
-        var reader = Assert.IsAssignableFrom<IManagedEntryPointReader>(new ManagedEntryPointReader());
+        var reader = Assert.IsAssignableFrom<IManagedEntryPointReader>(CompilerTaskComposition.CreateManagedEntryPointReader());
 
         Assert.Throws<CompilerException>(() => ReadMutatedImage(reader, static (image, header) =>
         {
@@ -165,7 +170,7 @@ public sealed class ManagedEntryPointReaderTests
     [Fact]
     public void ReadRejectsAnEntryPointThatIsNotAMethodDefinition()
     {
-        var reader = Assert.IsAssignableFrom<IManagedEntryPointReader>(new ManagedEntryPointReader());
+        var reader = Assert.IsAssignableFrom<IManagedEntryPointReader>(CompilerTaskComposition.CreateManagedEntryPointReader());
 
         Assert.Throws<CompilerException>(() => ReadMutatedImage(reader, static (image, header) =>
             BinaryPrimitives.WriteInt32LittleEndian(
@@ -176,7 +181,7 @@ public sealed class ManagedEntryPointReaderTests
     [Fact]
     public void ReadReturnsANamespacedEntryPointSelectedByThePeHeader()
     {
-        var reader = Assert.IsAssignableFrom<IManagedEntryPointReader>(new ManagedEntryPointReader());
+        var reader = Assert.IsAssignableFrom<IManagedEntryPointReader>(CompilerTaskComposition.CreateManagedEntryPointReader());
 
         var entryPoint = ReadMutatedImage(reader, static (image, header) =>
         {
@@ -205,7 +210,7 @@ public sealed class ManagedEntryPointReaderTests
     [Fact]
     public void ReadRejectsAPortableExecutableWithoutAClrHeader()
     {
-        var reader = Assert.IsAssignableFrom<IManagedEntryPointReader>(new ManagedEntryPointReader());
+        var reader = Assert.IsAssignableFrom<IManagedEntryPointReader>(CompilerTaskComposition.CreateManagedEntryPointReader());
 
         Assert.Throws<CompilerException>(() => ReadMutatedImage(reader, static (image, _) =>
         {
@@ -231,7 +236,7 @@ public sealed class ManagedEntryPointReaderTests
         File.WriteAllBytes(path, [1, 2, 3, 4]);
         try
         {
-            var reader = Assert.IsAssignableFrom<IManagedEntryPointReader>(new ManagedEntryPointReader());
+            var reader = Assert.IsAssignableFrom<IManagedEntryPointReader>(CompilerTaskComposition.CreateManagedEntryPointReader());
 
             Assert.Throws<CompilerException>(() => reader.Read(path));
         }
@@ -246,7 +251,7 @@ public sealed class ManagedEntryPointReaderTests
     [InlineData(" ")]
     public void ReadRejectsAnEmptyAssemblyPath(string path)
     {
-        var reader = Assert.IsAssignableFrom<IManagedEntryPointReader>(new ManagedEntryPointReader());
+        var reader = Assert.IsAssignableFrom<IManagedEntryPointReader>(CompilerTaskComposition.CreateManagedEntryPointReader());
 
         Assert.Throws<ArgumentException>(() => reader.Read(path));
     }

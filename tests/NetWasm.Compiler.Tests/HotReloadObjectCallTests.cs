@@ -86,6 +86,8 @@ public sealed class HotReloadObjectCallTests(HotReloadProgramRunner programs)
         { "a struct gains an override", Boxes("", "Text()"), Boxes("public override string ToString() => \"three\";", "Text() + 100"), null },
         { "an enum and a struct boxed for the first time", Boxes("", "Text()"), Boxes("", "Text() * 100 + Boxed(Kind.Green) * 10 + Boxed(new Other { Side = 3 })"), 657 },
         { "a struct with an override added", Boxes("", "Text()"), Boxes("", "Text() * 100 + Boxed(new Added())", "public struct Added { public override string ToString() => \"new\"; }"), 603 },
+        { "a struct with a decimal compared for the first time", Boxes("", "Text()"),
+            Boxes("", "Text() * 100 + (new Priced { Price = 1.0m }.Equals(new Priced { Price = 1.00m }) ? 7 : 3)", "public struct Priced { public decimal Price; }"), 607 },
         { "a member added to an enum with a box", Boxes("", "Boxed(Kind.Green)"), Boxes("", "Boxed(Kind.Orange) + 100").Replace("None, Green", "None, Green, Orange", StringComparison.Ordinal), 106 },
     };
 

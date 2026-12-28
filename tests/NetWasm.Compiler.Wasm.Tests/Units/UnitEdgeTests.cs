@@ -6,6 +6,7 @@ using NetWasm.Compiler.Core.Numbering;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.TestInfrastructure;
 using NetWasm.Compiler.Wasm.Emission.Instructions.Objects;
+using NetWasm.Compiler.Wasm.Emission.Instructions.Runtime;
 using NetWasm.Compiler.Wasm.Emission.Planning;
 using NetWasm.Compiler.Wasm.Units;
 using NetWasm.TestInfrastructure;
@@ -157,8 +158,8 @@ public sealed class UnitAnswerTextTests
     private const string Key = "Program::Run@00000004";
     private static readonly CliTypeIdentity Shape = CliTypeIdentity.Named(new AssemblyIdentity("Program"), "", "Shape", isValueType: false);
 
-    private static object RoundTrip(UnitQueryKind kind, string key, object value) =>
-        UnitAnswerCodec.Decode(kind, key, WholeUnitAnswers.Encode(kind, key, value)!, new UnitModelEdgeTests.NoMethods(),
+    private static object RoundTrip(UnitQueryKind kind, string key, object value, IMethodRepository? methods = null) =>
+        UnitAnswerCodec.Decode(kind, key, WholeUnitAnswers.Encode(kind, key, value)!, methods ?? new UnitModelEdgeTests.NoMethods(),
             new UnitModelEdgeTests.NoFields());
 
     [Theory]
@@ -186,6 +187,22 @@ public sealed class UnitAnswerTextTests
         Assert.Equal(runs.Matching, read.Value!.Matching);
         Assert.Equal(runs.Shared, read.Value.Shared);
         Assert.False(((UnitLookup<TypeTestRuns>)RoundTrip(UnitQueryKind.TypeTestRuns, "Shape", new UnitLookup<TypeTestRuns>(false, null))).Found);
+    }
+
+    [Theory]
+    [InlineData(nameof(UnitQueryKind.StructEquality))]
+    [InlineData(nameof(UnitQueryKind.StructHashCode))]
+    public void AStructsComparedFieldsReadBackWithTheMethodsTheyAsk(string kind)
+    {
+        var method = UnitActorFixture.Method().Method;
+        ImmutableArray<ValueTypeEqualityField> fields = [new(4, Shape), new(8, Shape) { Method = method }];
+
+        var read = (ImmutableArray<ValueTypeEqualityField>)RoundTrip(Enum.Parse<UnitQueryKind>(kind), "Shape", fields,
+            new UnitAnswerCodecEdgeTests.OneMethod(method.Definition));
+
+        Assert.Equal(fields.Select(Text), read.Select(Text));
+
+        static (int, string, string?) Text(ValueTypeEqualityField field) => (field.Offset, field.Type.CanonicalName, field.Method?.CanonicalName);
     }
 
     // A site's answer carries where the tail many sites share starts (its targets or matching types,

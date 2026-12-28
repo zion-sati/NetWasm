@@ -478,6 +478,61 @@ public sealed class LoadedCompilerProcessTests : IDisposable
         Assert.Equal(before, watched.Files());
     }
 
+    // It connected while the one before was served, so it never had a word, and the build that ended the loaded compiler compiles too.
+    [Fact]
+    public void AnNwcThatWasStillWaitingAndTheBuildThatEndedItsLoadedCompilerCompileOneAfterTheOther()
+    {
+        Assert.SkipUnless(OperatingSystem.IsLinux(), "Its open files are read there.");
+        using var watched = new WatchedProject(_assets, "wasm32", loads: true, "watched");
+        using var plain = new WatchedProject(_assets, "wasm32", loads: false, "plain");
+        foreach (var project in new[] { watched, plain })
+        {
+            project.Edit(Compile(0));
+            project.Build();
+        }
+        WatchedProject.Settle(watched.Needed);
+        var loaded = watched.Needed;
+        var assembly = Path.Combine(watched.Folder, "obj", "App.dll");
+        File.Delete(assembly);
+        using (var made = Process.Start("mkfifo", [assembly])) made.WaitForExit();
+        var held = new FileStream(assembly, FileMode.Open, FileAccess.ReadWrite, FileShare.ReadWrite, bufferSize: 0);
+        using var served = watched.Start("", [.. watched.Arguments, .. WatchedProject.Loading]);
+        Assert.True(SpinWait.SpinUntil(() => Reads(loaded.Process.Id, assembly), TimeSpan.FromMinutes(1)));
+        using var waiting = watched.Start("", [.. watched.Arguments, .. WatchedProject.Loading]);
+        Assert.True(SpinWait.SpinUntil(() => Clients(loaded) == 2, TimeSpan.FromMinutes(1)));
+
+        Assert.Null(RunningProcesses.EnderWith(new ProcessEnder(RunningProcesses.Reader)).End(watched.NotePath, static _ => { }));
+        using var build = watched.Start("", [.. watched.Arguments, "-loadedcompilerended:obj/loaded-compiler.json"]);
+
+        // Whichever is the first stands still in the middle of its compile.
+        Assert.True(SpinWait.SpinUntil(() => Reads(waiting.Id, assembly) || Reads(build.Id, assembly), TimeSpan.FromMinutes(1)));
+        Assert.False(SpinWait.SpinUntil(() => Reads(waiting.Id, assembly) && Reads(build.Id, assembly), TimeSpan.FromSeconds(4)), "Both compile at once.");
+        File.Delete(assembly);
+        foreach (var project in new[] { watched, plain }) project.Edit(Compile(1));
+        held.Write(File.ReadAllBytes(assembly));
+        held.Dispose();
+        var outputs = new[] { waiting, build, served }.Select(static nwc => nwc.StandardOutput.ReadToEnd() + nwc.StandardError.ReadToEnd()).ToArray();
+        foreach (var nwc in new[] { waiting, build, served }) nwc.WaitForExit();
+
+        Assert.True((waiting.ExitCode, build.ExitCode, served.ExitCode) == (0, 0, 1), string.Join(Environment.NewLine, outputs));
+        Assert.Contains("NetWasm: Waiting for another compile of this project to end...", outputs[0] + outputs[1], StringComparison.Ordinal);
+        // Its request was taken.
+        Assert.Contains(ProjectTaker.TakenOver, outputs[2], StringComparison.Ordinal);
+        plain.Build();
+        Assert.Equal(plain.Outputs(), watched.Outputs());
+        // The first edit after such a build is served as any other.
+        foreach (var project in new[] { watched, plain })
+        {
+            project.Build();
+            project.Edit(Compile(0));
+        }
+        loaded = watched.Needed;
+        watched.Build();
+        plain.Build();
+        Assert.Equal(loaded, watched.Loaded);
+        Assert.Equal(plain.Outputs(), watched.Outputs());
+    }
+
     // `mv app app.bak; cp -r app.bak app`: the copy's file names the process too, which went along to app.bak.
     [Fact]
     public void ACopyOfARenamedProjectIsCompiledItself()
@@ -540,6 +595,13 @@ public sealed class LoadedCompilerProcessTests : IDisposable
     }
 
     public void Dispose() => _assets.Dispose();
+
+    // Those connected to its pipe: each has a line with the pipe's file, and 03 for a connection.
+    private static int Clients(LoadedCompilerNote loaded)
+    {
+        var pipe = " " + new PipeFileLocator().Locate(loaded.Name);
+        return File.ReadLines("/proc/net/unix").Count(line => line.EndsWith(pipe, StringComparison.Ordinal) && line.Split(' ', StringSplitOptions.RemoveEmptyEntries)[5] == "03");
+    }
 
     private static bool Reads(int process, string file)
     {

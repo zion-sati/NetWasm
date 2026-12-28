@@ -119,11 +119,11 @@ public sealed class EditCompilerTests
         public WorkAfterAnswer Work { get; } = new();
         public List<string> Did { get; } = [];
 
-        public LoadedCompilerAnswer? Ask(NwcArguments arguments, string notePath)
+        public LoadedCompilerReply Ask(NwcArguments arguments, string notePath)
         {
             Assert.Equal("note", notePath);
             Did.Add("ask");
-            return Answer;
+            return new(Answer, null);
         }
 
         public string? End(string notePath, Action<RunningProcess> waits)

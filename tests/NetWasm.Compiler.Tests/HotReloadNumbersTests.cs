@@ -49,6 +49,7 @@ public sealed class HotReloadNumbersTests
         UnitQueryKind.MemberExecution, UnitQueryKind.NativeImport, UnitQueryKind.NativeCallback,
         // It holds numbers, but a hot-reload build's type tests ask the runtime, so none of its methods asks for it.
         UnitQueryKind.TypeTestRuns,
+        UnitQueryKind.StructEquality, UnitQueryKind.StructHashCode,
     ];
 
     private const string Before = """

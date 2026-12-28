@@ -4,8 +4,8 @@
 using System.ComponentModel;
 using System.Diagnostics;
 using System.Globalization;
-using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
+using Microsoft.Win32.SafeHandles;
 using NetWasm.Compiler.LoadedCompilers;
 using NetWasm.TestInfrastructure;
 
@@ -223,25 +223,43 @@ public sealed class RunningProcessTests
         }
     }
 
-    // Windows opens some of its own processes to nobody, not even with administrator rights.
+    // Such as one with administrator rights. Which processes a machine refuses depends on the rights of the tests there.
     [Fact]
     public void OneThatWindowsRefusesToOpenRuns()
     {
         Assert.SkipUnless(OperatingSystem.IsWindows(), "Elsewhere a process is not opened.");
         // For the analyzer.
         if (!OperatingSystem.IsWindows()) return;
-        using var refused = FirstRefused();
 
-        Assert.Equal(new RunningProcess(refused.Id, null, null), _reader.Read(refused.Id));
-        Assert.False(RunningProcesses.Exits.Wait(Seen with { Id = refused.Id }, TimeSpan.FromMilliseconds(120)));
+        Assert.Equal(new RunningProcess(7, null, null), new WindowsRunningProcessReader(new Refusing(1)).Read(7));
+        Assert.Null(new WindowsRunningProcessReader(new Refusing(0)).Read(7));
+        Assert.False(new ProcessHandleExitWaiter(new Refusing(int.MaxValue), TimeProvider.System).Wait(Seen, TimeSpan.FromMilliseconds(120)));
+        // It ends while it is looked for.
+        Assert.True(new ProcessHandleExitWaiter(new Refusing(2), TimeProvider.System).Wait(Seen, TimeSpan.FromSeconds(30)));
+        NeedTheirInputs();
     }
 
     [SupportedOSPlatform("windows")]
-    private static Process FirstRefused() => Process.GetProcesses().First(static process =>
+    private static void NeedTheirInputs()
     {
-        using var opened = NativeWindowsProcesses.OpenProcess(NativeWindowsProcesses.WaitAndRead, inherits: false, process.Id);
-        return opened.IsInvalid && Marshal.GetLastPInvokeError() == NativeWindowsProcesses.AccessDenied;
-    });
+        Assert.Throws<ArgumentNullException>("opener", () => new WindowsRunningProcessReader(null!));
+        Assert.Throws<ArgumentNullException>("opener", () => new ProcessHandleExitWaiter(null!, TimeProvider.System));
+        Assert.Throws<ArgumentNullException>("clock", () => new ProcessHandleExitWaiter(new Refusing(0), null!));
+    }
+
+    [Fact]
+    public void WindowsRefusesNoProcessThatIsNotThere()
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "Elsewhere a process is not opened.");
+        // For the analyzer.
+        if (!OperatingSystem.IsWindows()) return;
+        // Numbers there are multiples of four.
+        using var none = new WindowsProcessOpener().Open(int.MaxValue, out var refused);
+        using var own = new WindowsProcessOpener().Open(Environment.ProcessId, out var ownRefused);
+
+        Assert.Equal((true, false), (none.IsInvalid, refused));
+        Assert.Equal((false, false), (own.IsInvalid, ownRefused));
+    }
 
     // What has the number now is somebody else's.
     [Fact]
@@ -315,6 +333,18 @@ public sealed class RunningProcessTests
             ends?.Kill();
             ends?.WaitForExit();
             throw new Win32Exception("no start");
+        }
+    }
+
+    // Refuses to open the process that often. After that none has its number.
+    private sealed class Refusing(int times) : IWindowsProcessOpener
+    {
+        private int _left = times;
+
+        public SafeProcessHandle Open(int id, out bool refused)
+        {
+            refused = _left-- > 0;
+            return new SafeProcessHandle();
         }
     }
 

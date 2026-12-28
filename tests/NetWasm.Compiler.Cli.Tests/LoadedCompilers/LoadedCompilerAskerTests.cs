@@ -21,7 +21,7 @@ public sealed class LoadedCompilerAskerTests
     {
         _world.Note = Loaded;
 
-        Assert.Same(_world.Answer, Ask([.. Served, option]));
+        Assert.Same(_world.Answer, Ask([.. Served, option]).Answer);
 
         Assert.Equal((LoadedCompilerRequest.CurrentProtocol, LoadedCompilerRequestKind.Compile, wholeModule), (_world.Asked!.Protocol, _world.Asked.Kind, _world.Asked.WholeModule));
         Assert.Equal(new LoadedCompilerVersions("compiler", "command line", "environment"), _world.Asked.Versions);
@@ -39,24 +39,39 @@ public sealed class LoadedCompilerAskerTests
         Assert.Equal(edit, _world.Asked!.Edit);
     }
 
+    // They would be written beside the guard over the project's files, and for an edit that is not served too. But it is known that one runs.
+    [Theory]
+    [InlineData("-diagnostictrace:obj/trace")]
+    [InlineData("-diagnosticlog:obj/log")]
+    public void ACompileThatWritesDiagnosticsAsksNone(string option)
+    {
+        _world.Note = Loaded;
+
+        Assert.Equal(new(null, Loaded), Ask([.. Served, option]));
+
+        Assert.Null(_world.Asked);
+    }
+
     [Fact]
     public void WhereNoneRunsNobodyIsAsked()
     {
-        Assert.Null(Ask(Served));
+        Assert.Equal(new(null, null), Ask(Served));
 
         Assert.Null(_world.Asked);
     }
 
     [Theory]
-    [InlineData(true, (int)LoadedCompilerAnswerKind.Replaced)]
-    [InlineData(false, (int)LoadedCompilerAnswerKind.Accepted)]
-    public void WhereNoAnswerComesAnotherBuildMayHaveTakenOver(bool isTakenOver, int answer)
+    [InlineData(true)]
+    [InlineData(false)]
+    public void OneThatGivesNoAnswerFailedOrWasTakenOver(bool isTakenOver)
     {
         _world.Note = Loaded;
         _world.Answer = new(LoadedCompilerAnswerKind.Accepted);
         _world.TakenOver = isTakenOver;
 
-        Assert.Equal((LoadedCompilerAnswerKind)answer, Ask(Served)!.Kind);
+        var reply = Ask(Served);
+
+        Assert.Equal((isTakenOver ? LoadedCompilerAnswerKind.Replaced : LoadedCompilerAnswerKind.Accepted, Loaded), (reply.Answer!.Kind, reply.Asked));
     }
 
     // It never took the request, so it may as well have ended by itself.
@@ -67,7 +82,7 @@ public sealed class LoadedCompilerAskerTests
         _world.Answer = null;
         _world.TakenOver = true;
 
-        Assert.Null(Ask(Served));
+        Assert.Equal(new(null, Loaded), Ask(Served));
     }
 
     // One that ended without a word, or whose number another process has now, is not asked.
@@ -101,7 +116,7 @@ public sealed class LoadedCompilerAskerTests
         Assert.Throws<ArgumentNullException>("takeovers", () => new LoadedCompilerAsker(_world, Program, _world, _world, null!));
     }
 
-    private LoadedCompilerAnswer? Ask(params string[] arguments) =>
+    private LoadedCompilerReply Ask(params string[] arguments) =>
         new LoadedCompilerAsker(_world, Program, _world, _world, _world).Ask(NwcTestArguments.Read(CompileCliOptions.Names, arguments), "note");
 
     private sealed class Processes : IRunningProcessReader

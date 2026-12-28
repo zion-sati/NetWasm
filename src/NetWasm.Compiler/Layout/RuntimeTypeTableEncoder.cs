@@ -62,6 +62,7 @@ internal sealed class RuntimeTypeTableEncoder : IRuntimeTypeTableEncoder
     internal const int RankBlockBits = 256;
     internal const int ListSampleInterval = 8;
     internal const int Padding = 8;
+    private const int AssemblyTableMultiple = 8;
     // TypeAttributes.Interface | Abstract | Sealed.
     private const uint FlagAttributes = 0x20 | 0x80 | 0x100;
     internal const uint FinalizerFlag = 1u << 29;
@@ -83,6 +84,10 @@ internal sealed class RuntimeTypeTableEncoder : IRuntimeTypeTableEncoder
         if (request.ReferenceSize is not (4 or 8))
         {
             throw new ArgumentException("A reference is 4 or 8 bytes.", nameof(request));
+        }
+        if (request.SectionMultiple is { } places && (places <= 0 || places % AssemblyTableMultiple != 0))
+        {
+            throw new ArgumentException($"Sections cannot start at multiples of {places} bytes.", nameof(request));
         }
         var entries = request.Entries.OrderBy(entry => entry.TypeId).ToArray();
         var byId = new Dictionary<int, RuntimeTypeTableEntry>();
@@ -202,17 +207,17 @@ internal sealed class RuntimeTypeTableEncoder : IRuntimeTypeTableEncoder
         {
             writer.Write(word, 32);
         }
-        Header(5, (uint)writer.Length);
+        Section(5);
         foreach (var baseType in defaultBases)
         {
             writer.Write((uint)baseType, idBits);
         }
-        Header(6, (uint)writer.Length);
+        Section(6);
         for (var id = 0; id < capacity; id++)
         {
             writer.Write(byId.TryGetValue(id, out var entry) ? (uint)shapeIndex[Shape(entry)] : 0u, shapeIndexBits);
         }
-        Header(8, (uint)writer.Length);
+        Section(8);
         foreach (var (flag, layout, definition, attributes) in shapes)
         {
             writer.Write((uint)flag, flagIndexBits);
@@ -225,7 +230,7 @@ internal sealed class RuntimeTypeTableEncoder : IRuntimeTypeTableEncoder
         var bitmapIndexBits = RuntimeTypeTableBitWriter.Width(bitmapList.Count);
         var payloadBits = RuntimeTypeTableBitWriter.Width(layouts.Select(layout => layout.Payload).DefaultIfEmpty(0).Max());
         Header(9, (uint)layouts.Count);
-        Header(10, (uint)writer.Length);
+        Section(10);
         Header(11, (uint)(sizeBits | bitmapIndexBits << 6 | payloadBits << 12));
         foreach (var layout in layouts)
         {
@@ -240,7 +245,7 @@ internal sealed class RuntimeTypeTableEncoder : IRuntimeTypeTableEncoder
         var poolBits = bitmapList.Sum(bits => (long)lengthBits + bits.Length);
         var poolOffsetBits = RuntimeTypeTableBitWriter.Width(poolBits);
         Header(12, (uint)bitmapList.Count);
-        Header(13, (uint)writer.Length);
+        Section(13);
         Header(14, (uint)(poolOffsetBits | lengthBits << 6));
         var poolOffset = 0L;
         foreach (var bits in bitmapList)
@@ -257,7 +262,7 @@ internal sealed class RuntimeTypeTableEncoder : IRuntimeTypeTableEncoder
             }
         }
 
-        Header(15, (uint)writer.Length);
+        Section(15);
         var explicitBases = entries.Where(entry => entry.BaseTypeId != defaultBases[wordIndex[Word(entry)]]).ToArray();
         Presence(explicitBases);
         foreach (var entry in explicitBases)
@@ -265,7 +270,7 @@ internal sealed class RuntimeTypeTableEncoder : IRuntimeTypeTableEncoder
             writer.Write((uint)entry.BaseTypeId, idBits);
         }
 
-        Header(16, (uint)writer.Length);
+        Section(16);
         var extras = entries.Where(entry => !extraAssignable[entry.TypeId].IsEmpty).ToArray();
         Presence(extras);
         foreach (var entry in extras)
@@ -290,7 +295,7 @@ internal sealed class RuntimeTypeTableEncoder : IRuntimeTypeTableEncoder
 
         if (request.IncludeGenericArguments)
         {
-            Header(17, (uint)writer.Length);
+            Section(17);
             Header(18, (uint)genericEntries.Length);
             genericIds.Write(writer, idBits);
             Presence(genericEntries);
@@ -315,7 +320,7 @@ internal sealed class RuntimeTypeTableEncoder : IRuntimeTypeTableEncoder
         }
         if (request.IncludeAssemblies)
         {
-            Header(7, (uint)writer.Length);
+            Section(7);
             writer.Write((uint)assemblyBits, 6);
             writer.Write((uint)request.EntryAssemblyIndex, assemblyBits);
             writer.Write((uint)assemblyRuns.Length, idBits + 1);
@@ -327,7 +332,7 @@ internal sealed class RuntimeTypeTableEncoder : IRuntimeTypeTableEncoder
         }
         if (request.IncludeRelatedTypes)
         {
-            Header(19, (uint)writer.Length);
+            Section(19);
             relatedIds.Write(writer, idBits);
             Presence(relatedEntries);
             RankDirectory(relatedEntries);
@@ -342,12 +347,20 @@ internal sealed class RuntimeTypeTableEncoder : IRuntimeTypeTableEncoder
         }
         // The assembly table starts past the padded bit stream, at the next multiple of eight bytes, so its resources
         // keep the alignment it gives them.
-        var assemblyTableOffset = (writer.ToBytes(Padding).Length + 7) / 8 * 8;
-        Header(20, checked((uint)assemblyTableOffset));
+        var multiple = request.SectionMultiple ?? AssemblyTableMultiple;
+        var assemblyTableOffset = checked((int)((writer.Length + 7) / 8 + Padding + multiple - 1) / multiple * multiple);
+        Header(20, (uint)assemblyTableOffset);
         var stream = writer.ToBytes(Padding);
         return [.. stream, .. new byte[assemblyTableOffset - stream.Length], .. request.AssemblyTable];
 
         void Header(int field, uint value) => writer.Patch(field * 32L, value, 32);
+
+        // The header field gives where the section written next starts.
+        void Section(int field)
+        {
+            if (request.SectionMultiple is { } bytes) writer.PadTo(bytes);
+            Header(field, checked((uint)writer.Length));
+        }
 
         void Presence(IReadOnlyCollection<RuntimeTypeTableEntry> marked)
         {

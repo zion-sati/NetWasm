@@ -5,8 +5,8 @@
 // finite float below 2^28*(pi/2) in magnitude (MuslSingleTrigonometry.LargeReductionBits), both signs. It calls musl's
 // sinf, cosf, tanf and sincosf in the oracle libm (eng/build-oracle-libm.sh: Emscripten's own libc, the one every
 // NetWasm program links) for wasm32 and wasm64, hashes each function's results block by block, and writes the hashes
-// with the Emscripten version they were taken at. MuslSingleTrigonometryTests computes the same hashes with the
-// compiler's port and compares them; sincosf's two results must match sinf's and cosf's, as MathF.SinCos folds a
+// with the Emscripten version they were taken at. MuslSingleTrigonometryEveryFloatTests computes the same hashes with
+// the compiler's port and compares them; sincosf's two results must match sinf's and cosf's, as MathF.SinCos folds a
 // constant through Sin and Cos. It also records the bits of each constant musl's sources in that Emscripten's sysroot
 // define for these functions, which the port must carry exactly: a coefficient one bit off can leave every float
 // result the same and still not be musl's. Run it after the oracle libm is rebuilt for a new Emscripten.

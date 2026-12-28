@@ -1729,6 +1729,7 @@
     <Compile Include="Runtime/CompilerServices/ObjectArrayDelegateAdapter.cs" />
     <Compile Include="Runtime/CompilerServices/RuntimeMemberExecution.cs" />
     <Compile Include="Runtime/CompilerServices/SharedObjectDispatch.cs" />
+    <Compile Include="Runtime/CompilerServices/StructFieldComparison.cs" />
     <Compile Include="Runtime/CompilerServices/ContractHelper.cs" />
     <Compile Include="Runtime/CompilerServices/SR.cs" />
     <Compile Include="Runtime/CompilerServices/DelegateMetadata.cs" />

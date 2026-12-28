@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using System.Collections.Immutable;
-using System.Reflection;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Metadata.RuntimeProvidedMembers;
 using NetWasm.Compiler.Metadata.RuntimeProvidedMembers.RuntimeAsync;
@@ -252,12 +251,10 @@ public sealed class StateMachineRewriterDeclineTests : IDisposable
     {
         var (kickoff, _, moveNext, _) = Machine("Machines", "Sum");
         var reader = MetadataCapabilityTestData.MethodBodies(_lease.Snapshot);
-        object Kept(Type type) => reader.GetType().GetFields(BindingFlags.Instance | BindingFlags.NonPublic)
-            .Single(field => field.FieldType == type).GetValue(reader)!;
-        var decoders = new Decoders((ICilDecoderFactory)Kept(typeof(ICilDecoderFactory)), moveNext.Definition.Key, missingMember);
+        var decoders = new Decoders(MetadataCapabilityTestData.PartOf<ICilDecoderFactory>(reader), moveNext.Definition.Key, missingMember);
         var rewriter = new Recording();
 
-        new StateMachineBodyBuilder(decoders, (IManagedAssemblyResolver)Kept(typeof(IManagedAssemblyResolver)), _methods, rewriter)
+        new StateMachineBodyBuilder(decoders, MetadataCapabilityTestData.PartOf<IManagedAssemblyResolver>(reader), _methods, rewriter)
             .Build(kickoff);
 
         Assert.True(rewriter.Called);
@@ -393,10 +390,8 @@ public sealed class StateMachineRewriterDeclineTests : IDisposable
     private CilMethodBody Decoded(MethodInstanceModel kickoff)
     {
         var reader = MetadataCapabilityTestData.MethodBodies(_lease.Snapshot);
-        object Kept(Type type) => reader.GetType().GetFields(BindingFlags.Instance | BindingFlags.NonPublic)
-            .Single(field => field.FieldType == type).GetValue(reader)!;
-        var decoders = (ICilDecoderFactory)Kept(typeof(ICilDecoderFactory));
-        var assemblies = (IManagedAssemblyResolver)Kept(typeof(IManagedAssemblyResolver));
+        var decoders = MetadataCapabilityTestData.PartOf<ICilDecoderFactory>(reader);
+        var assemblies = MetadataCapabilityTestData.PartOf<IManagedAssemblyResolver>(reader);
         return decoders.Create().Decode(assemblies.Resolve(kickoff.Definition.Key.Assembly), kickoff);
     }
 

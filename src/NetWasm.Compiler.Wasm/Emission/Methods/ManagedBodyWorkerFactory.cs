@@ -2,10 +2,13 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using System;
+using NetWasm.Compiler.Core.StructComparisons;
+using NetWasm.Compiler.Core.Types;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Wasm.Emission.Barebones;
 using NetWasm.Compiler.Wasm.Emission.GeneratedFunctions;
 using NetWasm.Compiler.Wasm.Emission.Instructions.Objects;
+using NetWasm.Compiler.Wasm.Emission.Instructions.Runtime;
 using NetWasm.Compiler.Wasm.Emission.NumberOrders;
 using NetWasm.Compiler.Wasm.Emission.Planning;
 using NetWasm.Compiler.Wasm.Units;
@@ -54,6 +57,8 @@ internal sealed class ManagedBodySharedCapabilities(
     public CompiledUnitState? Units { get; } = units?.Directory is null ? null : units;
     // Structures outlined methods when they are emitted after all.
     public IWasmMethodLowerer? Structuring { get; init; } = units?.Structuring;
+    // What a replay answers a struct's compared fields with; null where they are planned from the program's metadata.
+    public IValueTypeEqualityFieldPlanner? ComparedFields { get; init; }
     // WasmEmissionRequest.Barebones.
     public bool Barebones { get; init; }
 }
@@ -97,6 +102,12 @@ internal static class ManagedBodyWorkerCompositionRoot
             var values = new RecordingValueLayoutProvider(fork.Values, dependencies);
             var types = new RecordingTypeLayoutProvider(shared.TypeLayouts, dependencies);
             var fields = new RecordingInstanceFieldLayoutProvider(fork.Fields, dependencies);
+            var nullables = new NullableTypeResolver();
+            var comparedFields = new RecordingValueTypeEqualityFieldPlanner(
+                new ValueTypeEqualityFieldPlanner(
+                    new StructComparisonPlanner(shared.TypeDefinitions, shared.Fields, shared.Methods, nullables),
+                    new StructFieldMethodResolver(shared.TypeDefinitions, shared.Methods, nullables), fields, values),
+                dependencies);
             var statics = new RecordingStaticFieldLayoutProvider(shared.StaticFields, dependencies);
             var data = new RecordingStaticDataLayout(shared.StaticData, dependencies);
             var descriptors = new RecordingMemberDescriptorLayout(shared.MemberDescriptors, dependencies);
@@ -120,13 +131,16 @@ internal static class ManagedBodyWorkerCompositionRoot
                             _ = dependencies.End();
                         }
                         return dependencies.Answers;
-                    }, types, values, fields, statics, data, descriptors, exceptions, typeDescriptors,
+                    }, types, values, fields, comparedFields, statics, data, descriptors, exceptions, typeDescriptors,
                     shared.TypeDefinitions, shared.Fields, new UnitTypeResolver(shared.Fields)),
                 new UnitCodeRenumberer(new ProgramNumberOrderer()), new UnitBodyRewriter());
+            registrations.AddSingleton<IValueTypeEqualityFieldPlanner>(comparedFields);
             registrations.AddSingleton<IIntegerConstantLog>(recording.Integers);
             registrations.AddSingleton<INumberOrderLog>(recording.Orders);
             registrations.AddSingleton<IProgramNumberOrderer>(new RecordingProgramNumberOrderer(new ProgramNumberOrderer(), recording.Orders));
         }
+        if (shared.ComparedFields is { } answered)
+            registrations.AddSingleton(answered);
         if (shared.Barebones)
             registrations.UseBarebonesBodies();
         if (shared.Structuring is { } structuring)

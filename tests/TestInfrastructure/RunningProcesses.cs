@@ -17,7 +17,7 @@ internal static class RunningProcesses
 
     private static IProgramPathReader Programs => OperatingSystem.IsLinux() ? new LinuxProgramPathReader() : new ModuleProgramPathReader();
 
-    public static IRunningProcessReader Reader { get; } = OperatingSystem.IsWindows() ? new WindowsRunningProcessReader() : new RunningProcessReader(Programs, new ProcessStartReader());
+    public static IRunningProcessReader Reader { get; } = OperatingSystem.IsWindows() ? new WindowsRunningProcessReader(new WindowsProcessOpener()) : new RunningProcessReader(Programs, new ProcessStartReader());
 
-    public static IProcessExitWaiter Exits { get; } = OperatingSystem.IsWindows() ? new ProcessHandleExitWaiter(TimeProvider.System) : new ProcessExitWaiter(Reader, TimeProvider.System);
+    public static IProcessExitWaiter Exits { get; } = OperatingSystem.IsWindows() ? new ProcessHandleExitWaiter(new WindowsProcessOpener(), TimeProvider.System) : new ProcessExitWaiter(Reader, TimeProvider.System);
 }

@@ -22,7 +22,7 @@ public sealed class ReachabilityQueueDrainerFactoryTests
         var imports = new Imports();
         var closure = new Closure();
 
-        ReachabilityQueueDrainerFactory.Create(new Applier(), imports, new Targets(), new ManagedCallSiteLedgerWriter(),
+        ReachabilityQueueDrainerFactory.Create(new Applier(), imports, new Targets(), new AskedStructComparisons(), new ManagedCallSiteLedgerWriter(),
             new CompilerDiagnosticProvenanceBinder(), closure, new Progress(), QueuedClosureWorkOrder.Instance, new Openings(),
             new Groups()).Drain(drain.Session);
 

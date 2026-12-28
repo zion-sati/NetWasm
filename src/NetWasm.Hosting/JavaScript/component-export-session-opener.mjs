@@ -1,6 +1,8 @@
 // Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
 // SPDX-License-Identifier: MIT
 
+import { createComponentCallGuard } from "./component-call-guard.mjs";
+import { bindComponentProviders } from "./component-provider-binding.mjs";
 import { NetWasmHostError } from "./managed-errors.mjs";
 
 const dependencyKeys = [
@@ -51,10 +53,12 @@ export function createComponentExportSessionOpener(dependencies) {
       let state = "opening";
       let settleFailure;
       const failure = new Promise(resolve => { settleFailure = resolve; });
+      const guard = createComponentCallGuard();
       const assertAvailable = () => {
         if (state !== "ready") {
           throw new NetWasmHostError("NetWasm component export session is closed");
         }
+        guard.assertCallable();
       };
       const releaseCommand = dependencies.createReleaseCommand([...releaseActions]);
       const rollback = async cause => {
@@ -74,8 +78,8 @@ export function createComponentExportSessionOpener(dependencies) {
       try {
         state = "initializing";
         const boundary = readBoundary(await adapter.instantiate(Object.freeze({
-          imports,
-          instantiateCore,
+          imports: bindComponentProviders(imports),
+          instantiateCore: guard.instantiateCore(instantiateCore),
           loadCoreModule,
         })));
 

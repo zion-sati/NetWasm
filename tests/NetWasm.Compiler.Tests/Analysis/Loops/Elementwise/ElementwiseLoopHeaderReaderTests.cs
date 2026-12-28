@@ -1,6 +1,8 @@
 // Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
+using System.Collections.Immutable;
+using NetWasm.Compiler.Analysis.Loops;
 using NetWasm.Compiler.Analysis.Loops.Elementwise;
 using NetWasm.Compiler.Core;
 using static NetWasm.Compiler.Tests.Analysis.Loops.Conditional.LoopBodies;
@@ -68,6 +70,13 @@ public sealed class ElementwiseLoopHeaderReaderTests
         _ => Read([], [I(CilOperation.LoadArrayLength)]),
     });
 
+    [Fact]
+    public void RequiresItsCollaboratorAndAMethod()
+    {
+        Assert.Throws<ArgumentNullException>(() => new ElementwiseLoopHeaderReader(null!));
+        Assert.Throws<ArgumentNullException>(() => new ElementwiseLoopHeaderReader(new IntCounterStepReader()).Read(null!, 0, 0));
+    }
+
     private static ElementwiseLoopHeader? Read(CilInstruction[] body, CilInstruction[] bound, CilOperation branch = CilOperation.BranchIfLessThanSigned,
         CilInstruction? test = null, CilInstruction[]? step = null, int start = 3)
     {
@@ -76,7 +85,10 @@ public sealed class ElementwiseLoopHeaderReaderTests
             Arg(1), Store(0), I(CilOperation.Branch), .. body, .. step ?? [Local(0), Int(1), I(CilOperation.Add), Store(0)],
             test ?? Local(0), .. bound, To(branch, start), I(CilOperation.Return),
         ];
-        return new ElementwiseLoopHeaderReader().Read(
-            [.. code.Select(static (instruction, index) => instruction with { Offset = index, NextOffset = index + 1 })], 2, 7 + body.Length);
+        return new ElementwiseLoopHeaderReader(new IntCounterStepReader()).Read(
+            Body([.. code.Select(static (instruction, index) => instruction with { Offset = index, NextOffset = index + 1 })]), 2, 7 + body.Length);
     }
+
+    private static CilMethodBody Body(ImmutableArray<CilInstruction> code) =>
+        Loop([], []) with { Locals = [.. Enumerable.Repeat(CliValueKind.I4, 5)], LocalSignatureTypes = [.. Enumerable.Repeat(I4, 5)], Instructions = code };
 }

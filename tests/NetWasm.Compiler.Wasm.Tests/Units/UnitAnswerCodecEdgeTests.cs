@@ -191,7 +191,7 @@ public sealed class UnitAnswerCodecEdgeTests
         Assert.Equal(method.CanonicalName, read.Targets.Single().Method.CanonicalName);
     }
 
-    private sealed class OneMethod(MethodDefinitionModel method) : IMethodRepository
+    internal sealed class OneMethod(MethodDefinitionModel method) : IMethodRepository
     {
         public MethodDefinitionModel GetMethod(EntityKey key) => key == method.Key ? method : throw new NotSupportedException();
     }

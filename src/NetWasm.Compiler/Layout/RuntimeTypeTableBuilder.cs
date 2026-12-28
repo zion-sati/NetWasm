@@ -45,6 +45,7 @@ internal sealed class RuntimeTypeTableBuilder(
         "System.Collections.Generic.IReadOnlyCollection`1",
     ];
     private const int PublicSealedSerializable = 0x2101;
+    private const int EditedSectionMultiple = 4096;
 
     private readonly ReachableProgram _program = program ?? throw new ArgumentNullException(nameof(program));
     private readonly WasmTargetLayout _target = target ?? throw new ArgumentNullException(nameof(target));
@@ -136,6 +137,7 @@ internal sealed class RuntimeTypeTableBuilder(
             HighestAssemblyIndex = assemblyIndexes.Count,
             AssemblyTable = assemblyTable,
             Capacity = _state.TypeCapacity,
+            SectionMultiple = _program.Numbers.TakesEdits ? EditedSectionMultiple : null,
         });
         _state.RuntimeAssemblies = [.. assemblyIndexes.OrderBy(pair => pair.Value).Select(pair => pair.Key)];
         _state.TypeTableAddress = _allocator.Allocate(new(StaticDataKind.TypeTable, ""), table.Length, alignment: 1);

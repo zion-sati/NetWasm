@@ -45,7 +45,7 @@ internal static class BodyReductionsFactory
             SoleAllocatedTypes = foldsWholeProgram && settings.ProgramTypes == ProgramTypesPolicy.Closed
                 ? new SoleAllocatedTypeProgramReducer(
                     new GetTypeSiteFinder(new ReceiverStaticTypeReader(new ArgumentTypeReader()), new BranchTargetFinder()),
-                    new SoleAllocatedTypeResolver(parts.Relationships, parts.RelationshipKeys),
+                    new RetypedSoleAllocatedTypeResolver(new SoleAllocatedTypeResolver(parts.Relationships, parts.RelationshipKeys), parts.RetypedReferences),
                     new TypeComparisonFolder(),
                     Branches())
                 : null,

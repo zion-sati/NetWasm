@@ -42,7 +42,9 @@ public sealed class GuardedBodyReaderTests
             })],
             [Arg(End)], [0, 1, 2]);
 
-        var read = new GuardedBodyReader(new LoopGuardFinder(), new GuardComparisonReader(), new ElementwiseBodyParser(new NoCalls(), new PureMethods()), new ElementwiseLaneSupportDecider())
+        var read = new GuardedBodyReader(
+                new LoopGuardFinder(), new GuardComparisonReader(), new AdditionMarker(), new ElementwiseBodyParser(new NoCalls(), new PureMethods()),
+                new LaneFoldSelector(new ElementwiseLaneSupportDecider()))
             .Read(loop, [CliValueKind.I4, CliValueKind.I4, CliValueKind.I4]);
 
         Assert.Equal(taken, read is not null);

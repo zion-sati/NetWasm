@@ -3,6 +3,8 @@
 
 using System.Collections.Immutable;
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Core.StructComparisons;
+using NetWasm.Compiler.Core.Types;
 using NetWasm.Compiler.Wasm.Emission.Instructions.Runtime;
 
 namespace NetWasm.Compiler.Wasm.Tests;
@@ -33,7 +35,7 @@ public sealed class ValueTypeEqualityFieldPlannerTests
             [(nestedField.Key, 0), (numberField.Key, 0),
              (valueField.Key, 4), (textField.Key, 8)]);
 
-        var result = fixture.Planner.Plan(Type("Root"));
+        var result = fixture.Planner.Plan(Type("Root"), StructComparison.Equality);
 
         Assert.Equal(
             [new ValueTypeEqualityField(0, I4),
@@ -49,11 +51,13 @@ public sealed class ValueTypeEqualityFieldPlannerTests
         var genericDefinition = Type("Container`1");
         var genericField = Field(5, "Value", parameter);
         var inlineField = Field(6, "Element", I4);
+        var holderField = Field(11, "Elements", Type("Inline"));
         var fixture = new Fixture(
             [Definition("Container`1", [genericField]),
-             Definition("Inline", [inlineField]) with { InlineArrayLength = 3 }],
-            [genericField, inlineField],
-            [(genericField.Key, 0), (inlineField.Key, 0)]);
+             Definition("Inline", [inlineField]) with { InlineArrayLength = 3 },
+             Definition("Holder", [holderField])],
+            [genericField, inlineField, holderField],
+            [(genericField.Key, 0), (inlineField.Key, 0), (holderField.Key, 0)]);
 
         var constructed = CliTypeIdentity.GenericInstantiation(
             genericDefinition,
@@ -61,12 +65,12 @@ public sealed class ValueTypeEqualityFieldPlannerTests
 
         Assert.Equal(
             [new ValueTypeEqualityField(0, I4)],
-            fixture.Planner.Plan(constructed).ToArray());
+            fixture.Planner.Plan(constructed, StructComparison.HashCode).ToArray());
         Assert.Equal(
             [new ValueTypeEqualityField(0, I4),
              new ValueTypeEqualityField(4, I4),
              new ValueTypeEqualityField(8, I4)],
-            fixture.Planner.Plan(Type("Inline")).ToArray());
+            fixture.Planner.Plan(Type("Holder"), StructComparison.HashCode).ToArray());
     }
 
     [Fact]
@@ -79,9 +83,9 @@ public sealed class ValueTypeEqualityFieldPlannerTests
             [recursiveField],
             [(recursiveField.Key, 0)]);
 
-        Assert.Empty(fixture.Planner.Plan(Type("Empty")));
+        Assert.Empty(fixture.Planner.Plan(Type("Empty"), StructComparison.Equality));
         Assert.Throws<InvalidOperationException>(() =>
-            fixture.Planner.Plan(recursive));
+            fixture.Planner.Plan(recursive, StructComparison.Equality));
     }
 
     [Fact]
@@ -93,10 +97,50 @@ public sealed class ValueTypeEqualityFieldPlannerTests
 
         Assert.Equal(
             [new ValueTypeEqualityField(0, managedAddress)],
-            fixture.Planner.Plan(managedAddress).ToArray());
+            fixture.Planner.Plan(managedAddress, StructComparison.Equality).ToArray());
         Assert.Equal(
             [new ValueTypeEqualityField(0, pointer)],
-            fixture.Planner.Plan(pointer).ToArray());
+            fixture.Planner.Plan(pointer, StructComparison.Equality).ToArray());
+    }
+
+    // A field whose type overrides Equals is one entry, where it lies, with the method that asks it.
+    [Fact]
+    public void AFieldWithItsOwnEqualsHasTheMethodThatAsksIt()
+    {
+        var own = Type("Owning");
+        var inner = Field(8, "Inner", I4);
+        var first = Field(9, "First", I4);
+        var second = Field(10, "Second", own);
+        var fixture = new Fixture(
+            [Definition("Owning", [inner]) with { Methods = [EqualsObject.Key] }, Definition("Holder", [first, second])],
+            [inner, first, second],
+            [(inner.Key, 0), (first.Key, 0), (second.Key, 4)]);
+
+        Assert.Equal(
+            [new ValueTypeEqualityField(0, I4), new ValueTypeEqualityField(4, own) { Method = FixedMethod.Asking }],
+            fixture.Planner.Plan(Type("Holder"), StructComparison.Equality).ToArray());
+    }
+
+    [Fact]
+    public void RequiresItsCollaborators()
+    {
+        var fixture = new Fixture([], [], []);
+        var comparisons = new StructComparisonPlanner(fixture, fixture, fixture, new NullableTypeResolver());
+        Assert.Throws<ArgumentNullException>(() => new ValueTypeEqualityFieldPlanner(null!, new FixedMethod(), fixture, fixture));
+        Assert.Throws<ArgumentNullException>(() => new ValueTypeEqualityFieldPlanner(comparisons, null!, fixture, fixture));
+        Assert.Throws<ArgumentNullException>(() => new ValueTypeEqualityFieldPlanner(comparisons, new FixedMethod(), null!, fixture));
+        Assert.Throws<ArgumentNullException>(() => new ValueTypeEqualityFieldPlanner(comparisons, new FixedMethod(), fixture, null!));
+    }
+
+    private static readonly MethodDefinitionModel EqualsObject = new(new(Assembly, 900), new(Assembly, 901), "Equals", false,
+        MethodSignatureModel.Create(CliValueKind.I4, CliValueKind.ManagedReference), 0)
+    { IsVirtual = true };
+
+    private sealed class FixedMethod : IStructFieldMethodResolver
+    {
+        public static MethodInstanceModel Asking { get; } = new(EqualsObject, I4, [], EqualsObject.Signature);
+
+        public MethodInstanceModel Resolve(ComparedStructField field, StructComparison comparison) => Asking;
     }
 
     private static CliTypeIdentity Type(string name) =>
@@ -127,6 +171,7 @@ public sealed class ValueTypeEqualityFieldPlannerTests
     private sealed class Fixture :
         ITypeDefinitionResolver,
         IFieldRepository,
+        IMethodRepository,
         IInstanceFieldLayoutProvider,
         IValueLayoutProvider
     {
@@ -142,13 +187,17 @@ public sealed class ValueTypeEqualityFieldPlannerTests
             _types = types.ToDictionary(type => type.FullName);
             _fields = fields.ToDictionary(field => field.Key);
             _offsets = offsets.ToDictionary(pair => pair.Field, pair => pair.Offset);
-            Planner = new ValueTypeEqualityFieldPlanner(this, this, this, this);
+            var nullables = new NullableTypeResolver();
+            Planner = new ValueTypeEqualityFieldPlanner(new StructComparisonPlanner(this, this, this, nullables),
+                new FixedMethod(), this, this);
         }
 
         public ValueTypeEqualityFieldPlanner Planner { get; }
 
         public TypeDefinitionModel ResolveTypeIdentity(CliTypeIdentity identity) =>
             _types[identity.FullName!];
+
+        public MethodDefinitionModel GetMethod(EntityKey key) => EqualsObject;
 
         public FieldDefinitionModel GetField(EntityKey key) => _fields[key];
 

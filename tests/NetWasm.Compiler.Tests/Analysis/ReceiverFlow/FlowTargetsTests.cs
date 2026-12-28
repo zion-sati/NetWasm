@@ -34,7 +34,7 @@ public sealed class FlowTargetsTests
         Assert.Throws<ArgumentNullException>(() => new FlowTargets(Graph()).Get(null!));
     }
 
-    private static ReceiverFlowGraph Graph() => new(new Unasked(), UnboundedTypeRelationshipKeys.Instance, new TypePairMemo());
+    private static ReceiverFlowGraph Graph() => new(new Unasked(), UnboundedTypeRelationshipKeys.Instance, new TypePairMemo(), new RetypedReferences());
 
     private static MethodInstanceModel Method(int token)
     {

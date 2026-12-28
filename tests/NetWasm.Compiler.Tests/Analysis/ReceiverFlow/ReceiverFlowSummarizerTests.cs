@@ -6,6 +6,7 @@ using NetWasm.Compiler.Analysis;
 using NetWasm.Compiler.Analysis.ReceiverFlow;
 using NetWasm.Compiler.ControlFlow;
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Layout;
 using NetWasm.Compiler.Metadata;
 
 namespace NetWasm.Compiler.Tests.Analysis.ReceiverFlow;
@@ -444,38 +445,42 @@ public sealed partial class ReceiverFlowSummarizerTests
         var reflectionObjects = new NoReflectionObjects();
         var identities = new NoTypeIdentities();
         var inlineArrays = new InlineArrays();
+        var placed = new Placed([]);
 
         Assert.Throws<ArgumentNullException>("calls", () => new ReceiverFlowSummarizerFactory(
-            null!, typeOperands, fields, delegates, siteKeys, runtimeFields, reflectionObjects, identities, inlineArrays));
+            null!, typeOperands, fields, delegates, siteKeys, runtimeFields, reflectionObjects, identities, inlineArrays, placed));
         Assert.Throws<ArgumentNullException>("typeOperands", () => new ReceiverFlowSummarizerFactory(
-            calls, null!, fields, delegates, siteKeys, runtimeFields, reflectionObjects, identities, inlineArrays));
+            calls, null!, fields, delegates, siteKeys, runtimeFields, reflectionObjects, identities, inlineArrays, placed));
         Assert.Throws<ArgumentNullException>("fields", () => new ReceiverFlowSummarizerFactory(
-            calls, typeOperands, null!, delegates, siteKeys, runtimeFields, reflectionObjects, identities, inlineArrays));
+            calls, typeOperands, null!, delegates, siteKeys, runtimeFields, reflectionObjects, identities, inlineArrays, placed));
         Assert.Throws<ArgumentNullException>("delegates", () => new ReceiverFlowSummarizerFactory(
-            calls, typeOperands, fields, null!, siteKeys, runtimeFields, reflectionObjects, identities, inlineArrays));
+            calls, typeOperands, fields, null!, siteKeys, runtimeFields, reflectionObjects, identities, inlineArrays, placed));
         Assert.Throws<ArgumentNullException>("siteKeys", () => new ReceiverFlowSummarizerFactory(
-            calls, typeOperands, fields, delegates, null!, runtimeFields, reflectionObjects, identities, inlineArrays));
+            calls, typeOperands, fields, delegates, null!, runtimeFields, reflectionObjects, identities, inlineArrays, placed));
         Assert.Throws<ArgumentNullException>("runtimeFields", () => new ReceiverFlowSummarizerFactory(
-            calls, typeOperands, fields, delegates, siteKeys, null!, reflectionObjects, identities, inlineArrays));
+            calls, typeOperands, fields, delegates, siteKeys, null!, reflectionObjects, identities, inlineArrays, placed));
         Assert.Throws<ArgumentNullException>("reflectionObjects", () => new ReceiverFlowSummarizerFactory(
-            calls, typeOperands, fields, delegates, siteKeys, runtimeFields, null!, identities, inlineArrays));
+            calls, typeOperands, fields, delegates, siteKeys, runtimeFields, null!, identities, inlineArrays, placed));
         Assert.Throws<ArgumentNullException>("typeIdentities", () => new ReceiverFlowSummarizerFactory(
-            calls, typeOperands, fields, delegates, siteKeys, runtimeFields, reflectionObjects, null!, inlineArrays));
+            calls, typeOperands, fields, delegates, siteKeys, runtimeFields, reflectionObjects, null!, inlineArrays, placed));
         Assert.Throws<ArgumentNullException>("inlineArrays", () => new ReceiverFlowSummarizerFactory(
-            calls, typeOperands, fields, delegates, siteKeys, runtimeFields, reflectionObjects, identities, null!));
+            calls, typeOperands, fields, delegates, siteKeys, runtimeFields, reflectionObjects, identities, null!, placed));
+        Assert.Throws<ArgumentNullException>("placedReferences", () => new ReceiverFlowSummarizerFactory(
+            calls, typeOperands, fields, delegates, siteKeys, runtimeFields, reflectionObjects, identities, inlineArrays, null!));
         var factory = new ReceiverFlowSummarizerFactory(calls, typeOperands, fields, delegates, siteKeys, runtimeFields,
-            reflectionObjects, identities, inlineArrays);
+            reflectionObjects, identities, inlineArrays, placed);
         Assert.Throws<ArgumentNullException>("isDispatchSite", () => factory.Create(null!));
         var droppedLoads = new DroppedLoadFinder();
         var addressCalls = new AddressCallClassifier();
         var addressUses = new AddressUseResolver(new AddressMemoryFinder());
         ReceiverFlowSummarizer Summarizer(IReceiverFlowInlineArrays? arrays, IDroppedLoadFinder? dropped, IAddressCallClassifier? addressed,
-            IAddressUseResolver? used) => new(calls, typeOperands, fields, delegates, siteKeys, static _ => false, new NoReachingStores(),
-            runtimeFields, reflectionObjects, identities, arrays!, dropped!, addressed!, used!);
-        Assert.Throws<ArgumentNullException>("inlineArrays", () => Summarizer(null, droppedLoads, addressCalls, addressUses));
-        Assert.Throws<ArgumentNullException>("droppedLoads", () => Summarizer(inlineArrays, null, addressCalls, addressUses));
-        Assert.Throws<ArgumentNullException>("addressCalls", () => Summarizer(inlineArrays, droppedLoads, null, addressUses));
-        Assert.Throws<ArgumentNullException>("addressUses", () => Summarizer(inlineArrays, droppedLoads, addressCalls, null));
+            IAddressUseResolver? used, IPlacedReferenceReader? placedReferences) => new(calls, typeOperands, fields, delegates, siteKeys, static _ => false, new NoReachingStores(),
+            runtimeFields, reflectionObjects, identities, arrays!, dropped!, addressed!, used!, placedReferences!);
+        Assert.Throws<ArgumentNullException>("inlineArrays", () => Summarizer(null, droppedLoads, addressCalls, addressUses, placed));
+        Assert.Throws<ArgumentNullException>("droppedLoads", () => Summarizer(inlineArrays, null, addressCalls, addressUses, placed));
+        Assert.Throws<ArgumentNullException>("addressCalls", () => Summarizer(inlineArrays, droppedLoads, null, addressUses, placed));
+        Assert.Throws<ArgumentNullException>("placedReferences", () => Summarizer(inlineArrays, droppedLoads, addressCalls, addressUses, null));
+        Assert.Throws<ArgumentNullException>("addressUses", () => Summarizer(inlineArrays, droppedLoads, addressCalls, null, placed));
         Assert.Throws<ArgumentNullException>("summarizers", () => new ReceiverFlowFingerprinter(null!));
     }
 
@@ -632,6 +637,98 @@ public sealed partial class ReceiverFlowSummarizerTests
             summary.Offsets);
     }
 
+    // Naming a field of an explicit layout, by a load, a store or its address, gives each reference that shares an address
+    // anything of their type, or any object where their types differ, once for the body.
+    [Theory]
+    [InlineData(CilOperation.LoadField, true)]
+    [InlineData(CilOperation.LoadFieldAddress, true)]
+    [InlineData(CilOperation.StoreField, true)]
+    [InlineData(CilOperation.StoreField, false)]
+    public void NamingAnExplicitLayoutsFieldOpensTheReferencesOfOneAddress(CilOperation operation, bool sameType)
+    {
+        var declared = sameType ? String : Object;
+        var own = FieldOf(Holder, "Own", 0x04000003, declared).Value.Definition with { ExplicitOffset = 0 };
+        var inner = FieldOf(Pair, "Inner", 0x04000004, String).Value.Definition;
+        var last = FieldOf(Items, "Last", 0x04000005, declared).Value.Definition;
+        var operand = new CilOperand.FieldInstance(new(own, Holder, Object));
+        CliValueKind[] entry = operation == CilOperation.StoreField ? [Reference, Reference] : [Reference];
+        var body = new List<(CilInstruction, CliValueKind[])>();
+        for (var at = 0; at < 8; at += 4)
+        {
+            body.Add((I(at, CilOperation.LoadArgument, new CilOperand.Index(0)), []));
+            body.Add((I(at + 1, operation == CilOperation.StoreField ? CilOperation.LoadNull : CilOperation.Nop), [Reference]));
+            body.Add((I(at + 2, operation, operand), entry));
+            body.Add((I(at + 3, operation == CilOperation.StoreField ? CilOperation.Nop : CilOperation.Pop),
+                operation == CilOperation.StoreField ? [] : [operation == CilOperation.LoadField ? Reference : Address]));
+        }
+        body.Add((I(8, CilOperation.Return), []));
+
+        var summary = Summarize(Method("Shared", 1, true, CliTypeIdentity.FromStackKind(CliValueKind.Void), Holder), [], _ => null,
+            static _ => false, null, [new(own, Holder, declared), new(inner, Pair, String), new(last, Items, declared)], [.. body], []);
+
+        foreach (var field in new[] { ReceiverFlowFieldKeys.Of(own.Key, Holder), ReceiverFlowFieldKeys.Of(inner.Key, Pair), ReceiverFlowFieldKeys.Of(last.Key, Items) })
+        {
+            var open = Assert.Single(summary.Edges, edge => edge.Target == field && edge.TargetType == declared && Cause(edge) == "explicit-layout field");
+            Assert.Equal([declared], Assert.IsType<FlowSource.Top>(open.Source).Bound.Types);
+            Assert.DoesNotContain(summary.Edges, edge => edge.Source is FlowSource.Node source && source.Key == field && edge.Target.Kind == FlowNodeKind.Field);
+        }
+    }
+
+    // What is stored through the address of a field that shares its address flows into the field; the address of another
+    // field of an explicit layout is not followed.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void TheAddressOfASharedFieldIsFollowed(bool shared)
+    {
+        var first = FieldOf(Holder, "First", 0x04000003, Object).Value.Definition with { ExplicitOffset = 0 };
+        var second = FieldOf(Holder, "Second", 0x04000004, Object).Value.Definition with { ExplicitOffset = 0 };
+        var summary = Summarize(Method("Stored", 1, true, CliTypeIdentity.FromStackKind(CliValueKind.Void), [Holder, Object]), [], _ => null,
+            static _ => false, null, shared ? [new(first, Holder, Object), new(second, Holder, Object)] : null,
+            [
+                (I(0, CilOperation.LoadArgument, new CilOperand.Index(0)), []),
+                (I(1, CilOperation.LoadFieldAddress, new CilOperand.FieldInstance(new(first, Holder, Object))), [Reference]),
+                (I(2, CilOperation.LoadArgument, new CilOperand.Index(1)), [Address]),
+                (I(3, CilOperation.StoreObject, new CilOperand.TypeIdentity(Object)), [Address, Reference]),
+                (I(4, CilOperation.Return), []),
+            ], []);
+
+        Assert.Equal(shared, summary.Edges.Any(edge => edge.Source is FlowSource.Node { Key.Kind: FlowNodeKind.Parameter } &&
+            edge.Target == ReceiverFlowFieldKeys.Of(first.Key, Holder)));
+    }
+
+    // A number's field, or a struct's, has no node: loads, stores and addresses of it add no edge, whether the class places
+    // its own fields or not.
+    [Theory]
+    [InlineData(null)]
+    [InlineData(0)]
+    public void AFieldThatHoldsNoReferenceHasNoNode(int? offset)
+    {
+        CilOperand.FieldInstance Placed(string name, int token, CliTypeIdentity type)
+        {
+            var field = FieldOf(Holder, name, token, type).Value;
+            return new(new(field.Definition with { ExplicitOffset = offset }, Holder, type));
+        }
+        var count = Placed("Count", 0x04000003, Int32);
+        var pair = Placed("Pair", 0x04000004, Pair);
+        var summary = Summarize(Method("Numbers", 1, true, CliTypeIdentity.FromStackKind(CliValueKind.Void), Holder), [], _ => null,
+            (I(0, CilOperation.LoadArgument, new CilOperand.Index(0)), []),
+            (I(1, CilOperation.LoadField, count), [Reference]),
+            (I(2, CilOperation.Pop), [CliValueKind.I4]),
+            (I(3, CilOperation.LoadArgument, new CilOperand.Index(0)), []),
+            (I(4, CilOperation.LoadInt32, new CilOperand.ConstantI4(1)), [Reference]),
+            (I(5, CilOperation.StoreField, count), [Reference, CliValueKind.I4]),
+            (I(6, CilOperation.LoadArgument, new CilOperand.Index(0)), []),
+            (I(7, CilOperation.LoadFieldAddress, count), [Reference]),
+            (I(8, CilOperation.Pop), [Address]),
+            (I(9, CilOperation.LoadArgument, new CilOperand.Index(0)), []),
+            (I(10, CilOperation.LoadFieldAddress, pair), [Reference]),
+            (I(11, CilOperation.Pop), [Address]),
+            (I(12, CilOperation.Return), []));
+
+        Assert.DoesNotContain(summary.Edges, static edge => edge.Target.Kind == FlowNodeKind.Field);
+    }
+
     // A field instruction whose operand names no field reads and stores nothing the flow follows, and views nothing
     // even through a pointer.
     [Fact]
@@ -752,7 +849,12 @@ public sealed partial class ReceiverFlowSummarizerTests
     private static ReceiverFlowSummary Summarize(MethodInstanceModel method, CliTypeIdentity[] locals,
         Func<CilInstruction, MethodInstanceModel?> calls, Func<string, bool> isDispatchSite,
         IReadOnlyDictionary<int, int>? guarded, (CilInstruction Instruction, CliValueKind[] Entry)[] instructions,
-        params CilExceptionRegion[] regions)
+        params CilExceptionRegion[] regions) => Summarize(method, locals, calls, isDispatchSite, guarded, null, instructions, regions);
+
+    private static ReceiverFlowSummary Summarize(MethodInstanceModel method, CliTypeIdentity[] locals,
+        Func<CilInstruction, MethodInstanceModel?> calls, Func<string, bool> isDispatchSite,
+        IReadOnlyDictionary<int, int>? guarded, PlacedReference[]? placed,
+        (CilInstruction Instruction, CliValueKind[] Entry)[] instructions, CilExceptionRegion[] regions)
     {
         var body = new CilMethodBody(method.Definition, 8, [.. locals.Select(local => local.StackKind)],
             [.. instructions.Select(item => item.Instruction)])
@@ -767,7 +869,7 @@ public sealed partial class ReceiverFlowSummarizerTests
         var summarizer = new ReceiverFlowSummarizer(new Calls(calls), new TypeOperands(), new NoFields(), new NoDelegates(),
             new SiteKeys(), isDispatchSite, new NoReachingStores(), new NoRuntimeFields(), new NoReflectionObjects(),
             new NoTypeIdentities(), new InlineArrays(), new DroppedLoadFinder(), new AddressCallClassifier(),
-            new AddressUseResolver(new AddressMemoryFinder()));
+            new AddressUseResolver(new AddressMemoryFinder()), new Placed(placed ?? []));
         return summarizer.Summarize(managed, guarded);
     }
 
@@ -797,6 +899,13 @@ public sealed partial class ReceiverFlowSummarizerTests
             CilOperand.ExactType type => type.Value,
             _ => Object,
         };
+    }
+
+    // One group of references at one address, for every type.
+    private sealed class Placed(PlacedReference[] group) : IPlacedReferenceReader
+    {
+        public ImmutableArray<SharedReferenceAddress> Read(CliTypeIdentity type) => group is [] ? []
+            : [new([.. group], group.All(reference => reference.Type == group[0].Type) ? group[0].Type : null)];
     }
 
     private sealed class NoFields : IFieldRepository

@@ -7,6 +7,7 @@ namespace NetWasm.Compiler.LoadedCompilers;
 
 internal interface IFileLocker
 {
-    // Null if another process has it for all of this time.
+    // Null if another process has it for all of this time. Throws at once if the system refuses it for good. Nobody knows then
+    // whether it is free.
     IFileLock? Lock(string path, TimeSpan limit);
 }

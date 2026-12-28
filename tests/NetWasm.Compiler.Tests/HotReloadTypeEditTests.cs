@@ -20,6 +20,8 @@ public sealed class HotReloadTypeEditTests(HotReloadProgramRunner programs)
     private const string Item = "class Item { public int First = 1; }";
     private const string TwoFields = "class Item { public int First = 1; public int Second = 2; }";
 
+    private const string Up = " class Up : System.Collections.Generic.IComparer<int> { public int Compare(int a, int b) => a.CompareTo(b); }";
+
     // A null value: the app starts again, with the reason.
     public static TheoryData<string, string, string, int?> Edits { get; } = new()
     {
@@ -31,6 +33,8 @@ public sealed class HotReloadTypeEditTests(HotReloadProgramRunner programs)
         { "base type changed", Class(Item + " class Base { }"), Class("class Item : Base { public int First = 1; } class Base { }", "return ((object)s_item) is Base ? 101 : 102;"), null },
         { "virtual method added", Class(Item), Class("class Item { public int First = 1; public virtual int Get() => 1; }", "return s_item.Get() + 100;"), null },
         { "override added", Class(Item), Class("class Item { public int First = 1; public override string ToString() => \"text\"; }", "return s_item.ToString().Length + 100;"), null },
+        // CoreLib's sort makes a delegate of the comparer's method.
+        { "comparer added", Class(Item + Up, Sorted("Up")), Class(Item + Up + Up.Replace("Up", "Down", StringComparison.Ordinal).Replace("a.C", "-a.C", StringComparison.Ordinal), Sorted("Down")), 3 },
         { "enum member added", Class(Item + " enum Kind { A }", "return Kind.A.ToString().Length;"), Class(Item + " enum Kind { A, Blue }", "return Kind.Blue.ToString().Length + 100;"), 104 },
         { "class removed", Class(Item + " class Gone { }", "return new Gone() is null ? 1 : 2;"), Class(Item, "return 101;"), null },
         { "method removed", Class(Item, "return Gone(); } static int Gone() { return 1;"), Class(Item, "return 101;"), 101 },
@@ -130,6 +134,8 @@ public sealed class HotReloadTypeEditTests(HotReloadProgramRunner programs)
                 Assert.Equal(edited, programs.Run(assets.Directory, target, running, [edit.Patch], 3)[1]);
         }
     }
+
+    private static string Sorted(string comparer) => $"int[] values = [2, 3, 1]; Array.Sort(values, new {comparer}()); return values[0];";
 
     private static string Class(string types, string edit = "return s_item.First;") => $$"""
         using System;

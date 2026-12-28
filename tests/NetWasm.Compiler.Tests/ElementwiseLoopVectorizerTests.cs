@@ -6,6 +6,7 @@ using NetWasm.Compiler.Analysis;
 using NetWasm.Compiler.Analysis.Loops;
 using NetWasm.Compiler.Analysis.Loops.Elementwise;
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Tests.Analysis.Loops;
 
 namespace NetWasm.Compiler.Tests;
 
@@ -43,6 +44,19 @@ public sealed class ElementwiseLoopVectorizerTests
         {
             Value.Definition.Name: "StoreUnsafe",
         });
+    }
+
+    // A vector holds two doubles or four ints.
+    [Theory]
+    [InlineData("negated constant", 3, false)]
+    [InlineData("negated constant", 4, true)]
+    [InlineData("double argument halved", 1, false)]
+    [InlineData("double argument halved", 2, true)]
+    public void ALoopThatNeverFillsAVectorStays(string shape, long most, bool changes)
+    {
+        var body = Shape(shape);
+
+        Assert.Equal(changes, !ReferenceEquals(body, Vectorizer(most).Rewrite(body)));
     }
 
     public static TheoryData<string> ScalarShapes() =>
@@ -379,18 +393,19 @@ public sealed class ElementwiseLoopVectorizerTests
             type, isValueType: false), [.. arguments], signature);
     }
 
-    private static ElementwiseLoopVectorizer Vectorizer()
+    private static ElementwiseLoopVectorizer Vectorizer(long? limit = null)
     {
         var methods = new FakeVectorMethods();
         var calledMethods = new OperandCalledMethodResolver();
         var parser = new ElementwiseBodyParser(calledMethods, new PureMathCallClassifier());
         return new(
-            new ElementwiseLoopMatcher(new ElementwiseLoopHeaderReader(), parser, new ElementwiseLaneSelector(new ElementwiseLaneSupportDecider(), new ElementwiseHazardFinder())),
+            new ElementwiseLoopMatcher(new ElementwiseLoopHeaderReader(new IntCounterStepReader()), parser, new ElementwiseLaneSelector(new ElementwiseLaneSupportDecider(), new ElementwiseHazardFinder())),
             new ElementwiseWalkMatcher(parser, new ElementwiseLaneSupportDecider()),
             new ElementwiseLoopPrefixEmitter(methods, new ElementwiseHazardFinder(), new ElementwiseHazardTestEmitter(methods)),
             new ElementwiseWalkPrefixEmitter(methods),
             new CountedWalkFinder(calledMethods),
             new IterationValuesFactory(new CilSlotLivenessAnalyzer(new SlotAccessReader())),
+            new FixedLimit(limit),
             true);
     }
 

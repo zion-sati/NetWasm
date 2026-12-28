@@ -165,6 +165,29 @@ public sealed class FileLockerTests : IDisposable
         Assert.Equal(UnixFileMode.UserRead | UnixFileMode.UserWrite, File.GetUnixFileMode(Path));
     }
 
+    // Another user's file stays that. Windows also refuses one that is just being deleted, so it is tried again there.
+    [Fact]
+    public void ARefusedFileIsWaitedForOnWindowsOnly()
+    {
+        File.WriteAllText(Path, "");
+        if (OperatingSystem.IsWindows())
+        {
+            File.SetAttributes(Path, FileAttributes.ReadOnly);
+            Assert.Null(_locker.Lock(Path, TimeSpan.Zero));
+            using var letGo = new Timer(_ => File.SetAttributes(Path, FileAttributes.Normal), null, TimeSpan.FromMilliseconds(100), Timeout.InfiniteTimeSpan);
+            using var taken = _locker.Lock(Path, TimeSpan.FromMinutes(1));
+            Assert.NotNull(taken);
+            return;
+        }
+        Assert.SkipWhen(Environment.IsPrivilegedProcess, "Needs a user who may not do everything.");
+        File.SetUnixFileMode(Path, UnixFileMode.UserRead);
+        var watch = Stopwatch.StartNew();
+
+        Assert.Throws<UnauthorizedAccessException>(() => _locker.Lock(Path, TimeSpan.FromMinutes(5)));
+
+        Assert.True(watch.Elapsed < TimeSpan.FromMinutes(4));
+    }
+
     // Nobody has a lock that cannot be made, so waiting would not help.
     [Fact]
     public void ItsFolderMustBeThere()

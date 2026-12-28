@@ -51,6 +51,7 @@ internal sealed class UnitReplay(UnitAnswers answers, UnitPlans plans, IFunction
         new ReplayTypeDescriptorSource(answers), logger)
         {
             Structuring = structuring,
+            ComparedFields = new ReplayValueTypeEqualityFieldPlanner(answers),
         };
 
     internal void Replayed() => Interlocked.Increment(ref _replayed);

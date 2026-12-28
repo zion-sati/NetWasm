@@ -249,6 +249,7 @@ internal sealed class ManagedMethodOptimizerFactory(
         var delegateTargets = new DelegateTargets.DelegateTargetLoadFinder(types, fields, new BranchTargetFinder());
         var quiet = new NonThrowingInstructionClassifier();
         var emptyFinallies = new EmptyFinallyRemover(settings.EmptyFinallyRemoval == EmptyFinallyRemovalPolicy.EmptyHandlers, quiet);
+        var iterationLimits = new IterationLimitReaderFactory(graphBuilder, stackValidator, new ComparedValueRangesFactory(KindRanges(calledMethods)));
         return new ManagedMethodOptimizationPipeline(
             Fusion.FusionRoundsFactory.Create(
                 new InliningRounds(
@@ -260,7 +261,7 @@ internal sealed class ManagedMethodOptimizerFactory(
                     accessors,
                     Devirtualization.ExactReceiverDevirtualizerFactory.Create(calledMethods, dispatchTargets, calleeBodies, fields, graphBuilder, stackValidator,
                         dominance, settings.Devirtualization == DevirtualizationPolicy.ExactType),
-                    new ReductionLoopRewriter(calledMethods, arrayLoopMethods, spanLengths, settings.ArrayLoopIdioms == ArrayLoopIdiomPolicy.Bulk),
+                    new ReductionLoopRewriter(calledMethods, arrayLoopMethods, spanLengths, new IntCounterStepReader(), settings.ArrayLoopIdioms == ArrayLoopIdiomPolicy.Bulk),
                     new PureCallReuser(calledMethods, pureCalls, depths, new StackEffectResolver(calledMethods), new AddressTakenVariableFinder(), settings.PureCallReuse == PureCallReusePolicy.RepeatedArguments),
                     LoopInvariantCallHoisterFactory.Create(calledMethods, pureCalls, new MethodBranchLayoutReader(new NonFallthroughEntryFinder()), new RoslynLoopFinder(),
                         writtenSlots, settings.LoopVectorization == LoopVectorizationPolicy.CountedLoops),
@@ -343,9 +344,9 @@ internal sealed class ManagedMethodOptimizerFactory(
             new NestVersioningLoopVectorizer(
                 new ByRefLoopVersioners(ByRefLoopVersionerFactory.CreateForNests(intrinsics, vectorLoopMethods, loopConditions, versionFallback, versionedLoops)),
                 new LoopVectorizerSequence(
-                    CreateElementwiseLoopVectorizer(vectorLoopMethods, calledMethods, pureCalls,
+                    CreateElementwiseLoopVectorizer(vectorLoopMethods, calledMethods, pureCalls, iterationLimits,
                         settings.LoopVectorization == LoopVectorizationPolicy.CountedLoops),
-                    Loops.Conditional.ConditionalLoopVectorizerFactory.Create(vectorLoopMethods, calledMethods, pureCalls,
+                    Loops.Conditional.ConditionalLoopVectorizerFactory.Create(vectorLoopMethods, calledMethods, pureCalls, iterationLimits,
                         settings.ConditionalLoopVectorization == ConditionalLoopVectorizationPolicy.OneCondition))),
             new LoopStoreForwarders(
                 LoopFieldLocalizerFactory.Create(graphBuilder, stackValidator, structFieldUses, passedAddresses,
@@ -390,7 +391,7 @@ internal sealed class ManagedMethodOptimizerFactory(
                 ])),
             objects,
             new WalkLoopUnroller(new CountedWalkFinder(calledMethods), vectorLoopMethods, new IntegerFoldFinder(new AddressTakenVariableFinder()), settings.LoopUnrolling == LoopUnrollingPolicy.Bounded),
-            new ConstantTripLoopUnroller(settings.LoopUnrolling == LoopUnrollingPolicy.Bounded),
+            new ConstantTripLoopUnroller(new IntCounterStepReader(), settings.LoopUnrolling == LoopUnrollingPolicy.Bounded),
             new LoopInvariantHoisters(
                 new LoopSlotCopyRewriter(new MethodBranchLayoutReader(new NonFallthroughEntryFinder()), new RoslynLoopFinder(),
                     new AddressTakenVariableFinder(), new LoopSlotCopyFinder(slotTypes), settings.FieldLoadReuse == FieldLoadReusePolicy.AvailableLoads),
@@ -539,17 +540,19 @@ internal sealed class ManagedMethodOptimizerFactory(
         IVectorLoopMethodResolver vectorLoopMethods,
         ICalledMethodResolver calledMethods,
         IPureMathCallClassifier pureCalls,
+        IIterationLimitReaderFactory iterationLimits,
         bool enabled)
     {
         var parser = new ElementwiseBodyParser(calledMethods, pureCalls);
         return new ElementwiseLoopVectorizer(
-            new ElementwiseLoopMatcher(new ElementwiseLoopHeaderReader(), parser, new ElementwiseLaneSelector(new ElementwiseLaneSupportDecider(), new ElementwiseHazardFinder())),
+            new ElementwiseLoopMatcher(new ElementwiseLoopHeaderReader(new IntCounterStepReader()), parser, new ElementwiseLaneSelector(new ElementwiseLaneSupportDecider(), new ElementwiseHazardFinder())),
             new ElementwiseWalkMatcher(parser, new ElementwiseLaneSupportDecider()),
             new ElementwiseLoopPrefixEmitter(vectorLoopMethods, new ElementwiseHazardFinder(),
                 new ElementwiseHazardTestEmitter(vectorLoopMethods)),
             new ElementwiseWalkPrefixEmitter(vectorLoopMethods),
             new CountedWalkFinder(calledMethods),
             new IterationValuesFactory(new CilSlotLivenessAnalyzer(new SlotAccessReader())),
+            iterationLimits,
             enabled);
     }
 }

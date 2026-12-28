@@ -10,7 +10,8 @@ namespace NetWasm.Compiler.Analysis.Reachability.ImportReading;
 internal sealed class IntrinsicRequirementReader(
     IEnumIntrinsicReader enums,
     IAllocatedStringReader strings,
-    IIntrinsicHelperResolver helpers) : IIntrinsicRequirementReader
+    IIntrinsicHelperResolver helpers,
+    IRuntimeIntrinsicExceptionRequirementProvider exceptions) : IIntrinsicRequirementReader
 {
     private readonly IEnumIntrinsicReader _enums =
         enums ?? throw new ArgumentNullException(nameof(enums));
@@ -18,6 +19,8 @@ internal sealed class IntrinsicRequirementReader(
         strings ?? throw new ArgumentNullException(nameof(strings));
     private readonly IIntrinsicHelperResolver _helpers =
         helpers ?? throw new ArgumentNullException(nameof(helpers));
+    private readonly IRuntimeIntrinsicExceptionRequirementProvider _exceptions =
+        exceptions ?? throw new ArgumentNullException(nameof(exceptions));
 
     public ImmutableArray<EnumMetadataRequirement> Read(
         MethodInstanceModel method, RuntimeIntrinsic intrinsic, ReachabilityRequirements into)
@@ -28,29 +31,11 @@ internal sealed class IntrinsicRequirementReader(
         {
             _strings.Read(into);
         }
-        if (intrinsic is RuntimeIntrinsic.EnumCompareTo or
-            RuntimeIntrinsic.EnumToObject)
+        // A dispatched call names the method it dispatches from, so what this one throws is only known here. Every
+        // other intrinsic is named where it is called (ImplicitExceptionDiscovery).
+        if (method.Definition.IsVirtual)
         {
-            into.Exceptions.Add(new(ManagedExceptionKind.Argument, "System.ArgumentException"));
-        }
-        if (intrinsic == RuntimeIntrinsic.EnumToObject)
-        {
-            into.Exceptions.Add(new(
-                ManagedExceptionKind.ArgumentNull,
-                "System.ArgumentNullException"));
-        }
-        if (intrinsic == RuntimeIntrinsic.EnumGetValues && method.MethodArguments.IsEmpty)
-        {
-            into.Exceptions.Add(new(ManagedExceptionKind.NotSupported, "System.NotSupportedException"));
-        }
-        if (intrinsic == RuntimeIntrinsic.EnumConvert)
-        {
-            into.Exceptions.Add(new(
-                ManagedExceptionKind.ArgumentNull,
-                "System.ArgumentNullException"));
-            into.Exceptions.Add(new(
-                ManagedExceptionKind.InvalidCast,
-                "System.InvalidCastException"));
+            foreach (var requirement in _exceptions.Discover(method.Definition)) into.Exceptions.Add(requirement);
         }
         if (_helpers.Resolve(intrinsic) is { } helper) into.EnqueuedMethods.Add(helper);
         return enumRequirements;

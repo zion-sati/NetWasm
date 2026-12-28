@@ -10,12 +10,16 @@ using static NetWasm.Compiler.Analysis.Loops.Elementwise.ElementwiseCil;
 
 namespace NetWasm.Compiler.Analysis.Loops.Elementwise;
 
-internal sealed class ElementwiseLoopHeaderReader : IElementwiseLoopHeaderReader
+internal sealed class ElementwiseLoopHeaderReader(IIntCounterStepReader steps) : IElementwiseLoopHeaderReader
 {
     private const int MaximumBoundLength = 8;
 
-    public ElementwiseLoopHeader? Read(ImmutableArray<CilInstruction> instructions, int jump, int condition)
+    private readonly IIntCounterStepReader _steps = steps ?? throw new ArgumentNullException(nameof(steps));
+
+    public ElementwiseLoopHeader? Read(CilMethodBody method, int jump, int condition)
     {
+        ArgumentNullException.ThrowIfNull(method);
+        var instructions = method.Instructions;
         if (instructions[condition] is not { Operation: CilOperation.LoadLocal, Operand: CilOperand.Index { Value: var counter } })
         {
             return null;
@@ -35,12 +39,7 @@ internal sealed class ElementwiseLoopHeaderReader : IElementwiseLoopHeaderReader
             return null;
         }
         var increment = condition - 4;
-        if (instructions[increment] is not { Operation: CilOperation.LoadLocal, Operand: CilOperand.Index { Value: var read } } ||
-            read != counter ||
-            instructions[increment + 1] is not { Operation: CilOperation.LoadInt32, Operand: CilOperand.ConstantI4 { Value: 1 } } ||
-            instructions[increment + 2].Operation != CilOperation.Add ||
-            instructions[increment + 3] is not { Operation: CilOperation.StoreLocal, Operand: CilOperand.Index { Value: var written } } ||
-            written != counter)
+        if (_steps.Read(instructions.AsSpan()[increment..], method.LocalSignatureTypes) != counter)
         {
             return null;
         }

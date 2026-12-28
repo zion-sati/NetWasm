@@ -149,11 +149,16 @@ public sealed class RuntimeIntrinsicExceptionRequirementProviderTests
             // The generic GetValues still allocates the array it fills.
             cases.Add(RuntimeIntrinsic.EnumGetValues, "Run", 1, [ManagedExceptionKind.OutOfMemory]);
 
-            cases.Add(
-                RuntimeIntrinsic.EnumConvert,
-                "InternalToDateTime",
-                0,
-                [ManagedExceptionKind.InvalidCast]);
+            cases.Add(RuntimeIntrinsic.EnumGetMetadata, "Run", 1, [ManagedExceptionKind.Argument]);
+
+            foreach (var prefix in new[] { "Internal", "System.IConvertible." })
+            {
+                cases.Add(RuntimeIntrinsic.EnumConvert, prefix + "ToDateTime", 0, [ManagedExceptionKind.InvalidCast]);
+                foreach (var type in new[] { "Boolean", "Single", "Double", "Decimal" })
+                    cases.Add(RuntimeIntrinsic.EnumConvert, prefix + "To" + type, 0, []);
+                foreach (var type in new[] { "Char", "SByte", "Byte", "Int16", "UInt16", "Int32", "UInt32", "Int64", "UInt64" })
+                    cases.Add(RuntimeIntrinsic.EnumConvert, prefix + "To" + type, 0, [ManagedExceptionKind.Overflow]);
+            }
             return cases;
         }
     }
@@ -214,7 +219,11 @@ public sealed class RuntimeIntrinsicExceptionRequirementProviderTests
             RuntimeIntrinsic.IntegerDivRem =>
                 [ManagedExceptionKind.DivideByZero, ManagedExceptionKind.Overflow],
             RuntimeIntrinsic.EnumGetValues =>
-                [ManagedExceptionKind.ArgumentNull, ManagedExceptionKind.Argument, ManagedExceptionKind.OutOfMemory],
+                [ManagedExceptionKind.ArgumentNull, ManagedExceptionKind.Argument, ManagedExceptionKind.NotSupported,
+                    ManagedExceptionKind.OutOfMemory],
+            RuntimeIntrinsic.DelegateClone => [ManagedExceptionKind.InvalidCast, ManagedExceptionKind.OutOfMemory],
+            RuntimeIntrinsic.EnumConvert => [ManagedExceptionKind.Overflow],
+            RuntimeIntrinsic.EnumGetMetadata or
             RuntimeIntrinsic.EnumGetNames or
             RuntimeIntrinsic.EnumGetName or
             RuntimeIntrinsic.EnumIsDefined or

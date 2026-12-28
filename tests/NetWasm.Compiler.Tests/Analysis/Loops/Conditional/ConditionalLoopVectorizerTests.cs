@@ -159,6 +159,90 @@ public sealed class ConditionalLoopVectorizerTests
         Same<long>(loop, [int.MinValue, int.MaxValue, 0, -7], limit: 0);
     }
 
+    public static TheoryData<string> UnconditionalForms() =>
+        ["sum", "sum read last", "sum times -2", "sum of an expression", "two sums", "a count", "a held value", "an or"];
+
+    // Every iteration of these folds.
+    [Theory]
+    [MemberData(nameof(UnconditionalForms))]
+    public void ACheckedSumNeedsNoCondition(string form)
+    {
+        var x = Item(I4);
+        CilInstruction[] both = [Local(1), Local(2), I(CilOperation.BitwiseXor)];
+        var sum = Folds(1, x, CilOperation.AddChecked);
+        var loop = form switch
+        {
+            "sum" => Loop(sum, [Local(1)], I4),
+            "sum read last" => Loop([.. x, Local(1), I(CilOperation.AddChecked), Store(1)], [Local(1)], I4),
+            "sum times -2" => Loop(Folds(1, [.. x, Int(-2)], CilOperation.MultiplyChecked, CilOperation.AddChecked), [Local(1)], I4),
+            "sum of an expression" => Loop(Folds(1, [.. x, Arg(Limit), I(CilOperation.Multiply), Int(3), I(CilOperation.Subtract)], CilOperation.AddChecked), [Local(1)], I4),
+            "two sums" => Loop([.. sum, .. Folds(2, x, CilOperation.Add)], both, I4, I4),
+            "a count" => Loop([.. sum, .. Folds(2, [Int(1)], CilOperation.Add)], both, I4, I4),
+            "a held value" => Loop([.. x, Int(3), I(CilOperation.Multiply), Store(2), .. Folds(1, [Local(2)], CilOperation.AddChecked)], [Local(1)], I4, I4),
+            _ => Loop([.. sum, .. Folds(2, x, CilOperation.BitwiseOr)], both, I4, I4),
+        };
+        Same<int>(loop, [-3, 0, 4, 9, 100], limit: 3);
+        Same<int>(loop, [int.MaxValue / 6, int.MaxValue / 6 + 1, 0, 1], limit: 1);
+        Same<int>(loop, [int.MinValue / 6, int.MinValue / 6 - 1, 0, -1], limit: 1);
+        Same<int>(loop, [int.MaxValue / 2, -(int.MaxValue / 2), 1, -1], limit: 1);
+        Same<int>(loop, [int.MinValue, int.MaxValue, 0], limit: 1);
+    }
+
+    // The sum starts at limit times 2^32: near an end of its range, at the last start whose sum cannot overflow and at the first
+    // where the test after the vectors sends it back.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ACheckedLongSumOfIntsThrowsWhereItDid(bool conditional)
+    {
+        CilInstruction[] skip = conditional ? [.. Item(I4), Int(1), To(CilOperation.BranchIfEqual, Step)] : [];
+        var loop = StartingAt([Arg(Limit), I(CilOperation.ConvertInt64), Long(1L << 32), I(CilOperation.Multiply), Store(1)],
+            Loop([.. skip, .. Folds(1, Item(I4), CilOperation.ConvertInt64, CilOperation.AddChecked)], [Local(1)], I8));
+
+        foreach (var limit in (int[])[int.MaxValue, 1 << 30, (1 << 30) - 1, 5, 0, -(1 << 30), -(1 << 30) - 1, int.MinValue])
+        {
+            Same<long>(loop, [int.MaxValue, 1, 7, int.MaxValue - 1], limit);
+            Same<long>(loop, [int.MinValue, 1, -7, int.MinValue + 1], limit);
+            Same<long>(loop, [int.MinValue, int.MaxValue, 1, 0], limit);
+        }
+    }
+
+    // The terms' bits times the iterations are the bound, so the same terms pass in a short loop and not in a longer one.
+    [Theory]
+    [InlineData("every iteration", CilOperation.AddChecked)]
+    [InlineData("a condition", CilOperation.AddChecked)]
+    [InlineData("tripled", CilOperation.AddChecked)]
+    [InlineData("a condition", CilOperation.Add)]
+    [InlineData("a condition", CilOperation.BitwiseXor)]
+    public void ASumOfLongsThrowsWhereItDid(string form, CilOperation operation)
+    {
+        CilInstruction[] skip = form == "a condition" ? [.. Item(I8), Long(1), To(CilOperation.BranchIfEqual, Step)] : [];
+        CilInstruction[] term = form == "tripled" ? [.. Item(I8), Long(3), I(CilOperation.Multiply)] : Item(I8);
+        var loop = StartingAt([Arg(Limit), Store(1)], Loop([.. skip, .. Folds(1, term, operation)], [Local(1)], I8));
+        var (original, rewritten) = Compile<long, long>(loop);
+        long[][] terms =
+        [
+            [5, -8, 1, 1L << 40], [1L << 61, 1, 1L << 61], [-(1L << 61), 1, -(1L << 61) - 1], [1L << 60, 1L << 59, 1], [-(1L << 60), -(1L << 59), 1],
+            [long.MaxValue, 1, -long.MaxValue], [long.MinValue, 1, long.MaxValue], [long.MinValue, 0, long.MinValue], [1L << 58, (1L << 58) - 1], [-(1L << 58), -(1L << 58) - 1],
+        ];
+        foreach (var start in (long[])[0, 9, -9, (1L << 62) - 1, 1L << 62, -(1L << 62), -(1L << 62) - 1, long.MaxValue, long.MaxValue - 20, long.MinValue, long.MinValue + 20])
+        {
+            foreach (var values in terms)
+            {
+                for (var length = 0; length <= Longest; length++)
+                {
+                    for (var first = 0; first < values.Length; first++)
+                    {
+                        long[] elements = [.. Enumerable.Range(first, length).Select(index => values[index % values.Length])];
+                        DesktopCilRunner.Loads = 0;
+                        Assert.Equal(Outcome(original, elements, 0, length, start), Outcome(rewritten, elements, 0, length, start));
+                        Assert.Equal(length >= 2, DesktopCilRunner.Loads > 0);
+                    }
+                }
+            }
+        }
+    }
+
     // foreach's copy of the element, last written by the last iteration, is what the method returns.
     [Fact]
     public void ACopiedElementIsTheLastIterations()
@@ -278,10 +362,13 @@ public sealed class ConditionalLoopVectorizerTests
 
     // Loops the vector form cannot stand for keep every instruction.
     public static TheoryData<string> OtherLoops() =>
-        ["no condition", "empty", "two conditions", "leaves a match unread", "nothing after the condition", "stores", "keeps a copy of a match", "only keeps a copy of a match", "keeps an index of a match",
+        ["no condition", "a checked sum without a condition of two kinds", "a checked sum without a condition and a store", "a sum of longs, each extended",
+            "a sum without a condition into a long", "empty", "two conditions", "leaves a match unread", "nothing after the condition", "stores", "keeps a copy of a match", "only keeps a copy of a match", "keeps an index of a match",
             "keeps a value", "keeps a value of a match", "reads a value first", "holds two values", "takes a value's address", "holds a value in a byte", "drops a quotient",
             "fold of an and", "product", "bytes", "two kinds",
-            "sum of doubles", "sum of longs", "sum into a long", "factor of 0", "a factor of the sum", "a factor of the sum and a no-op", "condition on the counter", "condition on the sum", "divides", "jumps back", "goes on after the exit", "short", "several entries"];
+            "sum of doubles", "sum into a long", "factor of 0", "a factor of the sum", "a factor of the sum and a no-op", "an extension of the sum",
+            "a checked temporary", "a checked temporary with a factor", "a checked temporary of a match", "a checked temporary with a factor of a match",
+            "a checked temporary beside a checked sum", "a checked temporary of longs", "an extended temporary of a match", "a checked index", "a checked index of a match", "condition on the counter", "condition on the sum", "divides", "jumps back", "goes on after the exit", "short", "several entries"];
 
     [Theory]
     [MemberData(nameof(OtherLoops))]
@@ -290,12 +377,16 @@ public sealed class ConditionalLoopVectorizerTests
         var x = Item(I4);
         CilInstruction[] skip = [Arg(Limit), To(CilOperation.BranchIfLessThanOrEqualSigned, Step)];
         CilInstruction[] tripled = [.. x, Int(3), I(CilOperation.Multiply), Store(2)];
+        // Two sums of the value in local 2, and both of them.
+        CilInstruction[] shared = [.. Folds(1, [Local(2)], CilOperation.Add), .. Folds(3, [Local(2)], CilOperation.BitwiseXor)];
+        CilInstruction[] both = [Local(1), Local(3), I(CilOperation.BitwiseXor)];
         var loop = name switch
         {
             "no condition" => Loop(Folds(1, x, CilOperation.Add), [Local(1)], I4),
             "empty" => Loop([], [Int(0)]),
             "two conditions" => Fold([.. x, Int(9), To(CilOperation.BranchIfEqual, Step), .. Folds(1, x, CilOperation.Add)], I4),
-            "leaves a match unread" => Loop([.. x, Arg(Limit), To(CilOperation.BranchIfEqual, 1000), .. Folds(1, x, CilOperation.Add)], [Local(1)], I4),
+            "leaves a match unread" => Appended(
+                Loop([.. x, Arg(Limit), To(CilOperation.BranchIfEqual, 1000), .. Folds(1, x, CilOperation.Add)], [Local(1)], I4), [Local(1), I(CilOperation.Return)]),
             "nothing after the condition" => Loop([.. x, .. skip], [Int(0)]),
             "stores" => Fold([Arg(0), Local(0), Int(0), new(0, 0, CilOperation.StoreArrayElement, new CilOperand.TypeIdentity(I4)), .. Folds(1, x, CilOperation.Add)], I4),
             "keeps a copy of a match" => Loop([.. x, .. skip, .. x, Store(2), .. Folds(1, x, CilOperation.Add)], [Local(2)], I4, I4),
@@ -315,11 +406,29 @@ public sealed class ConditionalLoopVectorizerTests
             "bytes" => Loop([.. Item(CliTypeIdentity.Primitive("u1", CliValueKind.I4)), .. skip, .. Exit], [Int(-1)]),
             "two kinds" => Loop([.. x, .. skip, .. Folds(1, Item(I8), CilOperation.Add)], [Local(1)], I8),
             "sum of doubles" => Loop([.. Item(F8), .. skip, .. Folds(1, Item(F8), CilOperation.Add)], [Local(1)], F8),
-            "sum of longs" => Loop([.. Item(I8), .. skip, .. Folds(1, Item(I8), CilOperation.Add)], [Local(1)], I8),
+            "a checked sum without a condition of two kinds" => Loop([.. Folds(1, x, CilOperation.AddChecked), .. Folds(2, Item(I8), CilOperation.Add)], [Local(1)], I4, I8),
+            "a checked sum without a condition and a store" => Loop([Arg(0), Local(0), Int(0), new(0, 0, CilOperation.StoreArrayElement, new CilOperand.TypeIdentity(I4)), .. Folds(1, x, CilOperation.AddChecked)],
+                [Local(1)], I4),
+            "a sum of longs, each extended" => Loop(Folds(1, Item(I8), CilOperation.ConvertInt64, CilOperation.AddChecked), [Local(1)], I8),
+            "a sum without a condition into a long" => Loop(Folds(1, x, CilOperation.ConvertInt64, CilOperation.Add), [Local(1)], I8),
             "sum into a long" => Fold(Folds(1, x, CilOperation.Add), I8),
             "factor of 0" => Fold(Folds(1, [.. x, Int(0)], CilOperation.MultiplyChecked, CilOperation.AddChecked), I4),
             "a factor of the sum" => Fold([.. x, Local(1), Int(3), I(CilOperation.MultiplyChecked), I(CilOperation.AddChecked), Store(1)], I4),
             "a factor of the sum and a no-op" => Fold([.. x, Local(1), I(CilOperation.Nop), Int(3), I(CilOperation.MultiplyChecked), I(CilOperation.AddChecked), Store(1)], I4),
+            "an extension of the sum" => Loop([.. Folds(2, x, CilOperation.AddChecked), Local(3), Local(1), I(CilOperation.ConvertInt64), I(CilOperation.Add), Store(1)],
+                [Local(1)], I8, I4, I8),
+            "a checked temporary" => Loop([.. x, Arg(Limit), I(CilOperation.AddChecked), Store(2), .. shared], both, I4, I4, I4),
+            "a checked temporary with a factor" => Loop([Arg(Limit), .. x, Int(3), I(CilOperation.MultiplyChecked), I(CilOperation.AddChecked), Store(2), .. shared], both, I4, I4, I4),
+            "a checked temporary of a match" => Loop([.. x, .. skip, .. x, Arg(Limit), I(CilOperation.AddChecked), Store(2), .. shared], both, I4, I4, I4),
+            "a checked temporary with a factor of a match" =>
+                Loop([.. x, .. skip, Arg(Limit), .. x, Int(3), I(CilOperation.MultiplyChecked), I(CilOperation.AddChecked), Store(2), .. shared], both, I4, I4, I4),
+            "a checked temporary beside a checked sum" =>
+                Loop([.. x, Arg(Limit), I(CilOperation.AddChecked), Store(2), .. Folds(1, [Local(2)], CilOperation.AddChecked), .. Folds(3, [Local(2)], CilOperation.BitwiseXor)], both, I4, I4, I4),
+            "a checked temporary of longs" => Loop([.. Item(I8), Long(5), I(CilOperation.AddChecked), Store(2), .. shared], both, I8, I8, I8),
+            "an extended temporary of a match" => Loop([.. x, .. skip, Local(4), .. x, I(CilOperation.ConvertInt64), I(CilOperation.Add), Store(2), .. shared], both, I8, I8, I8, I8),
+            "a checked index" => Loop([Local(0), Int(1), I(CilOperation.AddChecked), Store(2), .. Folds(1, x, CilOperation.AddChecked), .. Folds(3, [Local(2)], CilOperation.BitwiseXor)], both, I4, I4, I4),
+            "a checked index of a match" =>
+                Loop([.. x, .. skip, Local(0), Int(1), I(CilOperation.AddChecked), Store(2), .. Folds(1, x, CilOperation.Add), .. Folds(3, [Local(2)], CilOperation.BitwiseXor)], both, I4, I4, I4),
             "condition on the counter" => Loop([Local(0), .. skip, .. Exit], [Int(-1)]),
             "condition on the sum" => Loop([Local(1), .. skip, .. Folds(1, x, CilOperation.Add)], [Local(1)], I4),
             "divides" => Loop([.. x, Int(2), I(CilOperation.Divide), .. skip, .. Exit], [Int(-1)]),
@@ -337,19 +446,34 @@ public sealed class ConditionalLoopVectorizerTests
     {
         var loop = Search(I4, CilOperation.BranchIfEqual);
         var test = (CilOperand.BranchTarget)loop.Instructions[2].Operand;
-        CilInstruction[] entry = [Arg(Limit), To(CilOperation.BranchIfTrue, test.Offset)];
-        return loop with
-        {
-            Instructions =
-            [
-                .. loop.Instructions.Take(2).Concat(entry).Concat(loop.Instructions.Skip(2)).Select((instruction, index) => instruction with
-                {
-                    Offset = index,
-                    NextOffset = index + 1,
-                    Operand = instruction.Operand is CilOperand.BranchTarget { Offset: var offset } ? new CilOperand.BranchTarget(offset + entry.Length) : instruction.Operand,
-                }),
-            ],
-        };
+        return StartingAt([Arg(Limit), To(CilOperation.BranchIfTrue, test.Offset)], loop, at: 2);
+    }
+
+    // The loop with the entry's code ahead of instruction `at`, before the loop.
+    private static CilMethodBody StartingAt(CilInstruction[] entry, CilMethodBody loop, int at = 0) => loop with
+    {
+        Instructions =
+        [
+            .. loop.Instructions.Take(at).Concat(entry).Concat(loop.Instructions.Skip(at)).Select((instruction, index) => instruction with
+            {
+                Offset = index,
+                NextOffset = index + 1,
+                Operand = instruction.Operand is CilOperand.BranchTarget { Offset: var offset } ? new CilOperand.BranchTarget(offset + entry.Length) : instruction.Operand,
+            }),
+        ],
+    };
+
+    // A vector holds two longs or four ints.
+    [Theory]
+    [InlineData(false, 3, false)]
+    [InlineData(false, 4, true)]
+    [InlineData(true, 1, false)]
+    [InlineData(true, 2, true)]
+    public void ALoopThatNeverFillsAVectorStays(bool longs, long most, bool changes)
+    {
+        var loop = Search(longs ? I8 : I4, CilOperation.BranchIfEqual);
+
+        Assert.Equal(changes, !ReferenceEquals(loop, Vectorizer(new DesktopCilRunner(), limit: most).Rewrite(loop)));
     }
 
     [Fact]

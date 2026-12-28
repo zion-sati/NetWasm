@@ -128,16 +128,27 @@ public sealed class BoxedReceiverSiteFinderTests
         Assert.Empty(environment.Finder().Find(body));
     }
 
+    // The box stays where the method leaves its caller a reference into its receiver.
+    [Fact]
+    public void ACallThatHandsOutAReferenceKeepsItsBox()
+    {
+        var environment = new Environment(handsOut: true);
+
+        Assert.Empty(environment.Finder().Find(ReceiverBody()));
+        Assert.Equal(Declaration, Assert.Single(environment.Asked).Definition);
+    }
+
     [Fact]
     public void RejectsMissingDependenciesAndBody()
     {
         var nullableTypes = new NullableTypeResolver();
         var effects = new StackEffectResolver(_environment);
-        Assert.Throws<ArgumentNullException>(() => new BoxedReceiverSiteFinder(null!, nullableTypes, _environment.Relationships, effects, new NonFallthroughEntryFinder()));
-        Assert.Throws<ArgumentNullException>(() => new BoxedReceiverSiteFinder(_environment, null!, _environment.Relationships, effects, new NonFallthroughEntryFinder()));
-        Assert.Throws<ArgumentNullException>(() => new BoxedReceiverSiteFinder(_environment, nullableTypes, null!, effects, new NonFallthroughEntryFinder()));
-        Assert.Throws<ArgumentNullException>(() => new BoxedReceiverSiteFinder(_environment, nullableTypes, _environment.Relationships, null!, new NonFallthroughEntryFinder()));
-        Assert.Throws<ArgumentNullException>(() => new BoxedReceiverSiteFinder(_environment, nullableTypes, _environment.Relationships, effects, null!));
+        Assert.Throws<ArgumentNullException>(() => new BoxedReceiverSiteFinder(null!, _environment, nullableTypes, _environment.Relationships, effects, new NonFallthroughEntryFinder()));
+        Assert.Throws<ArgumentNullException>(() => new BoxedReceiverSiteFinder(_environment, null!, nullableTypes, _environment.Relationships, effects, new NonFallthroughEntryFinder()));
+        Assert.Throws<ArgumentNullException>(() => new BoxedReceiverSiteFinder(_environment, _environment, null!, _environment.Relationships, effects, new NonFallthroughEntryFinder()));
+        Assert.Throws<ArgumentNullException>(() => new BoxedReceiverSiteFinder(_environment, _environment, nullableTypes, null!, effects, new NonFallthroughEntryFinder()));
+        Assert.Throws<ArgumentNullException>(() => new BoxedReceiverSiteFinder(_environment, _environment, nullableTypes, _environment.Relationships, null!, new NonFallthroughEntryFinder()));
+        Assert.Throws<ArgumentNullException>(() => new BoxedReceiverSiteFinder(_environment, _environment, nullableTypes, _environment.Relationships, effects, null!));
         Assert.Throws<ArgumentNullException>(() => Finder().Find(null!));
     }
 }

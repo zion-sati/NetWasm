@@ -17,6 +17,8 @@ internal static class LoadedCompilerOptions
     public const string Note = "loadedcompiler";
     // The file the development server keeps while it runs.
     public const string Server = "loadedcompilerserver";
+    // The file of one that this build ended before the compile.
+    public const string Ended = "loadedcompilerended";
     // Whether the module the last build left may stay.
     public const string LoadPatch = "loadpatch";
     // The edit's own folder, by its name.
@@ -24,7 +26,7 @@ internal static class LoadedCompilerOptions
 
     // The files that say what a compile did are written while it runs, even one that ends without an answer.
     private static readonly FrozenSet<string> Diagnostics = new[] { "diagnostictrace", "diagnosticlog" }.ToFrozenSet(StringComparer.Ordinal);
-    private static readonly FrozenSet<string> Names = new[] { Note, Server, LoadPatch, Edit }.ToFrozenSet(StringComparer.Ordinal);
+    private static readonly FrozenSet<string> Names = new[] { Note, Server, Ended, LoadPatch, Edit }.ToFrozenSet(StringComparer.Ordinal);
 
     public static bool MayServe(NwcArguments arguments) => !arguments.Options.Any(static option => Diagnostics.Contains(option.Name));
 
@@ -32,8 +34,8 @@ internal static class LoadedCompilerOptions
         [.. arguments.Options.Where(static option => !Names.Contains(option.Name))];
 
     // Whoever names the file of a loaded compiler names the server's.
-    public static string ServerOf(NwcOptionValues options) =>
-        options.Single(Server) ?? throw CliOptionException.Create($"-{Note} needs -{Server}");
+    public static string ServerOf(NwcArguments arguments) =>
+        arguments.Single(Server) ?? throw CliOptionException.Create($"-{Note} needs -{Server}");
 
     // The command line of the compile alone.
     public static ImmutableArray<string> CommandLineOfTheCompile(NwcArguments arguments) =>
@@ -41,11 +43,10 @@ internal static class LoadedCompilerOptions
 
     public static LoadedCompilerRequest RequestOf(NwcArguments arguments)
     {
-        var options = new NwcOptionValues(arguments);
         return new(LoadedCompilerRequest.CurrentProtocol, LoadedCompilerRequestKind.Compile)
         {
-            WholeModule = !options.Toggle(LoadPatch),
-            Edit = options.Single(Edit),
+            WholeModule = !arguments.Toggle(LoadPatch),
+            Edit = arguments.Single(Edit),
         };
     }
 

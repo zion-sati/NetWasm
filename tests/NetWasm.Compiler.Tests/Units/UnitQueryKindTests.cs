@@ -97,7 +97,7 @@ public sealed class UnitQueryKindTests
             {
                 object boxed = new Pair(input, 7);
                 var total = boxed is IShape ? 1 : 0;
-                if (boxed is Pair pair) total += pair.Left + Calls.Read(in pair);
+                if (boxed is Pair pair) total += pair.Left + Calls.Read(in pair) + (boxed.Equals(pair) ? pair.GetHashCode() : 0);
                 return total;
             }
 

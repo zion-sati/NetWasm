@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
+using NetWasm.Compiler.Analysis.Loops;
 using NetWasm.Compiler.Core;
 using static NetWasm.Compiler.Tests.Analysis.Loops.Conditional.LoopBodies;
 using static NetWasm.Compiler.Tests.Analysis.Loops.Conditional.TopTested.ListBodies;
@@ -25,6 +26,10 @@ public sealed class TopTestedLoopReaderTests
     [InlineData("value tests of equality")]
     [InlineData("value tests of equality, exits not taken")]
     [InlineData("a sum that goes back by way of nothing")]
+    [InlineData("a sum that goes back on the version")]
+    [InlineData("a search that goes back on the version")]
+    [InlineData("value tests, a sum that goes back on the index")]
+    [InlineData("value tests, a search that goes back on the index")]
     public void ListsReadAsTheyDid(string name)
     {
         var (original, rewritten) = Compile(Source(name));
@@ -78,11 +83,22 @@ public sealed class TopTestedLoopReaderTests
             "ldloc 0; ldc 1; add; stloc 0; br start; :other; ldc -7; ret; :end; ldc -1; ret; :found; ldloc 0; ret",
         "value tests of equality" => Entry + ":start; ldarg 2; ldc 1; beq other; ldarg 3; brfalse other; " + CountedSearch + "; :other; ldc -7; ret",
         "value tests of equality, exits not taken" => Entry + ":start; ldarg 2; ldc 1; bne.un go; ldc -7; ret; :go; ldarg 3; brtrue on; ldc -7; ret; :on; " + CountedSearch,
+        "a sum that goes back on the version" => Entry + ":body; " + SizeTest + Element + "ldloc 0; ldc 1; add; stloc 0; " + SumTested + Copy + BackOnTheVersion,
+        "a search that goes back on the version" => Entry + ":body; " + SizeTest + Element + "ldloc 0; ldc 1; add; stloc 0; " + SearchTested + Copy + BackOnTheVersion,
+        "value tests, a sum that goes back on the index" => Entry + ":body; " + ElementOfTheList + "ldloc 0; ldc 1; add; stloc 0; " + SumTested + BackOnTheIndex,
+        "value tests, a search that goes back on the index" => Entry + ":body; " + ElementOfTheList + "ldloc 0; ldc 1; add; stloc 0; " + SearchTested + BackOnTheIndex,
         "a sum that goes back by way of nothing" => Entry + ":body; ldloc 3; ldarg 3; ble less; ldloc 4; ldloc 3; add; stloc 4; br start; :less; nop; br start; " +
             Copy + VersionTest + SizeTest + Element + Next + Exits,
         _ => Entry + ":start; ldarg 2; brfalse zero; ldc -7; ret; :zero; ldloc 0; ldloc 1; ldfld Size; blt inside; ldc -1; ret; :inside; ldloc 1; ldfld Items; ldloc 0; " +
             "ldelem; ldarg 3; bgt found; ldloc 0; ldc 1; add; stloc 0; br start; :found; ldloc 0; ret",
     };
+
+    // The same loops with their start at the bottom, whose last test goes back.
+    private const string SumTested = "ldloc 3; ldarg 3; ble start; ldloc 4; ldloc 3; add; stloc 4; ";
+    private const string SearchTested = "ldloc 3; ldarg 3; bgt found; ";
+    private const string ElementOfTheList = "ldloc 1; ldfld Items; ldloc 0; ldelem; stloc 3; ";
+    private const string BackOnTheVersion = "ldarg 2; ldloc 1; ldfld Version; beq body; ldc -7; ret; " + Exits;
+    private const string BackOnTheIndex = ":start; ldarg 2; brtrue other; ldloc 0; ldloc 1; ldfld Size; blt.un body; " + Exits + "; :other; ldc -7; ret";
 
     private const string CountedSearch = "ldloc 0; ldloc 1; ldfld Size; bge end; ldloc 1; ldfld Items; ldloc 0; ldelem; ldarg 3; bgt found; " +
         "ldloc 0; ldc 1; add; stloc 0; br start; :end; ldc -1; ret; :found; ldloc 0; ret";
@@ -119,6 +135,18 @@ public sealed class TopTestedLoopReaderTests
         var loop = Assemble(source);
 
         Assert.True(ReferenceEquals(loop, Vectorizer(new DesktopCilRunner()).Rewrite(loop)), reason);
+    }
+
+    // ConstantTripLoopUnroller leaves no loop of a few iterations.
+    [Theory]
+    [InlineData(ConstantTripLoopUnroller.MaximumTrips, false)]
+    [InlineData(ConstantTripLoopUnroller.MaximumTrips + 1, true)]
+    public void ALoopOfAFixedNumberOfIterationsNeedsMoreThanAFew(int count, bool vectorized)
+    {
+        var loop = Assemble("ldarg 0; stloc 1; ldc 0; stloc 0; br start; :body; " + ElementOfTheList + "ldloc 0; ldc 1; add; stloc 0; " + SumTested +
+            $":start; ldloc 0; ldc {count}; blt body; " + Exits);
+
+        Assert.Equal(vectorized, !ReferenceEquals(loop, Vectorizer(new DesktopCilRunner()).Rewrite(loop)));
     }
 
     private static object Outcome(Run run, NumberList? list, int start, int version)

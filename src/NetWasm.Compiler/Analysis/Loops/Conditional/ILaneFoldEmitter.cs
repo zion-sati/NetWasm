@@ -7,6 +7,7 @@ namespace NetWasm.Compiler.Analysis.Loops.Conditional;
 
 internal interface ILaneFoldEmitter
 {
-    // The code of a fold of the lanes whose bits are set in the vector local mask. code gets its new locals only.
+    // The code of a fold of the lanes whose bits are set in the vector local mask, or of all when it is below 0. code gets its new
+    // locals only.
     LaneFoldCode Emit(ElementwiseVectorCode code, GuardedFold fold, int mask);
 }

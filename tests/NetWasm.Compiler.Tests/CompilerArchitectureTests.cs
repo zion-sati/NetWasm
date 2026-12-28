@@ -462,6 +462,8 @@ public sealed partial class CompilerArchitectureTests
             .Concat(typeof(ControlFlowGraph).Assembly.GetTypes())
             .Concat(typeof(WitTypeDeclarationWriter).Assembly.GetTypes())
             .Concat(typeof(CliTypeIdentity).Assembly.GetTypes())
+            .Concat(typeof(Cli.ICompilerCliCommand).Assembly.GetTypes())
+            .Concat(typeof(Tasks.Composition.CompilerTaskComposition).Assembly.GetTypes())
             .Where(type => type is { IsClass: true, IsAbstract: false });
 
     // The one-question read-only views of a map, a set or a whole collection are data, as the

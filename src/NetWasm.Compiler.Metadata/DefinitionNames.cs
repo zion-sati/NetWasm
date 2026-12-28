@@ -4,6 +4,7 @@
 using System;
 using System.Collections.Frozen;
 using System.Collections.Generic;
+using System.Linq;
 using System.Reflection.Metadata;
 using System.Reflection.Metadata.Ecma335;
 
@@ -29,6 +30,11 @@ public sealed record DefinitionNames
 
     // Whether every definition has its image's name.
     public bool AreImages => _byImageToken.Count == 0;
+
+    public bool Equals(DefinitionNames? other) => other is not null && _byImageToken.Count == other._byImageToken.Count &&
+        _byImageToken.All(name => other._byImageToken.TryGetValue(name.Key, out var found) && found == name.Value);
+
+    public override int GetHashCode() => _byImageToken.Count;
 
     public string Of(EntityHandle handle, string imageName) =>
         _byImageToken.TryGetValue(MetadataTokens.GetToken(handle), out var name) ? name : imageName;

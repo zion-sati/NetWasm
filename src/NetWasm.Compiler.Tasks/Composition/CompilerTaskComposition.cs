@@ -7,7 +7,9 @@ using NetWasm.Compiler.ComponentModel.Raw;
 using NetWasm.Compiler.ComponentModel.Snapshots;
 using NetWasm.Compiler.ComponentModel.Worlds;
 using NetWasm.Compiler.LoadedCompilers;
+using NetWasm.Compiler.Metadata.ManagedExecutables;
 using NetWasm.Compiler.Tasks.Artifacts;
+using NetWasm.Compiler.Tasks.Compilation;
 using NetWasm.Compiler.Tasks.ComponentModel;
 using NetWasm.Compiler.Tasks.JavaScriptHosts;
 using NetWasm.Compiler.Tasks.MsBuild;
@@ -62,18 +64,21 @@ internal static class CompilerTaskComposition
     public static IComponentManifestInputsReader CreateComponentManifestInputsReader() =>
         new ComponentManifestInputsReader(CreateHostInteropManifestReader());
 
+    public static IManagedEntryPointReader CreateManagedEntryPointReader() =>
+        new ManagedEntryPointReader(new ManagedExecutableEntryPointSelectorFactory().Create());
+
     public static IComponentWitWorldSelector CreateComponentWitWorldSelector() =>
         new ComponentWitWorldSelector();
 
     public static ILoadedCompilerEnder CreateLoadedCompilerEnder()
     {
         IRunningProcessReader processes = OperatingSystem.IsWindows()
-            ? new WindowsRunningProcessReader()
+            ? new WindowsRunningProcessReader(new WindowsProcessOpener())
             : new RunningProcessReader(OperatingSystem.IsLinux() ? new LinuxProgramPathReader() : new ModuleProgramPathReader(), new ProcessStartReader());
         return new LoadedCompilerEnder(new LoadedCompilerNoteFileReader(FileAttempts.OfThisSystem), new LoadedCompilerNoteFileDeleter(FileAttempts.OfThisSystem),
             new LoadedCompilerNoteFileRestorer(FileAttempts.OfThisSystem), processes,
             new LoadedCompilerCaller(new PipeConnector(), new MessageReader(), new MessageWriter(), new BuildVerdict(), TimeProvider.System),
-            OperatingSystem.IsWindows() ? new ProcessHandleExitWaiter(TimeProvider.System) : new ProcessExitWaiter(processes, TimeProvider.System),
+            OperatingSystem.IsWindows() ? new ProcessHandleExitWaiter(new WindowsProcessOpener(), TimeProvider.System) : new ProcessExitWaiter(processes, TimeProvider.System),
             new ProcessEnder(processes), new PipeFileLocator(),
             OperatingSystem.IsWindows() ? new WindowsPipeFinder(WindowsPipeFinder.Folder) : new NoPipeFinder(), TimeProvider.System);
     }

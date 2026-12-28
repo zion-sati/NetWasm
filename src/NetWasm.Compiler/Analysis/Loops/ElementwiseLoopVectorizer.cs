@@ -64,6 +64,7 @@ internal sealed class ElementwiseLoopVectorizer(
     IElementwiseWalkPrefixEmitter walkPrefixes,
     ICountedWalkFinder countedWalks,
     IIterationValuesFactory iterationValues,
+    IIterationLimitReaderFactory limits,
     bool enabled) : IElementwiseLoopVectorizer
 {
     private readonly IElementwiseLoopMatcher _loops = loops ?? throw new ArgumentNullException(nameof(loops));
@@ -75,6 +76,7 @@ internal sealed class ElementwiseLoopVectorizer(
     private readonly ICountedWalkFinder _countedWalks = countedWalks ?? throw new ArgumentNullException(nameof(countedWalks));
     private readonly IIterationValuesFactory _iterationValues = iterationValues ??
         throw new ArgumentNullException(nameof(iterationValues));
+    private readonly IIterationLimitReaderFactory _limits = limits ?? throw new ArgumentNullException(nameof(limits));
 
     public CilMethodBody Rewrite(CilMethodBody body)
     {
@@ -96,6 +98,7 @@ internal sealed class ElementwiseLoopVectorizer(
         var locals = body.Locals.ToBuilder();
         var localTypes = body.LocalSignatureTypes.ToBuilder();
         var values = _iterationValues.Create(body, indices);
+        var limits = _limits.Create(body);
         List<CilInstruction>[]? replacements = null;
         var depth = 0;
         for (var jump = 0; jump < instructions.Length; jump++)
@@ -103,8 +106,9 @@ internal sealed class ElementwiseLoopVectorizer(
             if (instructions[jump] is not { Operation: CilOperation.Branch, Operand: CilOperand.BranchTarget { Offset: var test } } ||
                 branches[test] != 1 ||
                 !indices.TryGetValue(test, out var condition) || condition <= jump + 4 ||
-                _loops.Match(instructions, jump, condition, body.Locals) is not { } loop ||
-                !values.Hold(loop.Values, condition))
+                _loops.Match(body, jump, condition) is not { } loop ||
+                !values.Hold(loop.Values, condition) ||
+                limits.Read(condition) < ElementwiseCil.Lanes(loop.Kind))
             {
                 continue;
             }

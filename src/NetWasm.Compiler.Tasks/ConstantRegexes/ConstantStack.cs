@@ -8,14 +8,14 @@ internal sealed class ConstantStack
 {
     private readonly List<object?> _values = [];
 
-    public int Count => _values.Count;
+    internal int Count => _values.Count;
 
-    public void Push(IEnumerable<object?> values) => _values.AddRange(values);
+    internal void Push(IEnumerable<object?> values) => _values.AddRange(values);
 
-    public object? Peek() => _values.Count == 0 ? null : _values[^1];
+    internal object? Peek() => _values.Count == 0 ? null : _values[^1];
 
     // The top values, the last pushed one last.
-    public object?[] Pop(int count)
+    internal object?[] Pop(int count)
     {
         var taken = Math.Min(count, _values.Count);
         var values = new object?[count];
@@ -24,16 +24,16 @@ internal sealed class ConstantStack
         return values;
     }
 
-    public object?[] Save() => [.. _values];
+    internal object?[] Save() => [.. _values];
 
-    public void Restore(IEnumerable<object?> values)
+    internal void Restore(IEnumerable<object?> values)
     {
         _values.Clear();
         _values.AddRange(values);
     }
 
     // Where two paths meet, a slot is a constant only if both leave the same one.
-    public void Merge(object?[] other)
+    internal void Merge(object?[] other)
     {
         if (other.Length != _values.Count)
             throw new BadImageFormatException("Two paths of a method body meet with different stacks.");

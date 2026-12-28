@@ -9,6 +9,7 @@ using NetWasm.Compiler.Analysis.ReceiverFlow;
 using NetWasm.Compiler.ComponentModel.Optimization;
 using NetWasm.Compiler.ControlFlow;
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Layout;
 using NetWasm.Compiler.Metadata;
 using static NetWasm.Compiler.Tests.Analysis.Constants.ConstantArgumentProgramReducerTests;
 
@@ -168,9 +169,9 @@ public sealed class ReceiverFlowSummaryMemoTests
     private static ReceiverFlowServices Services() => new(
         new ReceiverFlowBatchSummarizerFactory(new ReceiverFlowSummarizerFactory(Unused<ICalledMethodResolver>(),
             Unused<ITypeOperandResolver>(), Unused<IFieldRepository>(), Unused<IDelegateTypeRecognizer>(), Unused<IDispatchSiteKeyBuilder>(), Unused<IRuntimeWrittenFields>(),
-            Unused<IReflectionObjectBounds>(), Unused<ITypeIdentityResolver>(), Unused<IReceiverFlowInlineArrays>())),
+            Unused<IReflectionObjectBounds>(), Unused<ITypeIdentityResolver>(), Unused<IReceiverFlowInlineArrays>(), Unused<IPlacedReferenceReader>())),
         Unused<IAddressCallClassifier>(), Unused<IDelegateTypeRecognizer>(), Unused<ITypeRelationshipClassifier>(),
-        Unused<ITypeRelationshipKeyResolver>(), new NoIntrinsics(), new TypeNumbering(), Unused<IReceiverFlowFieldLayouts>(),
+        Unused<ITypeRelationshipKeyResolver>(), new NoIntrinsics(), new TypeNumbering(), Unused<IRetypedReferenceClassifier>(), Unused<IReceiverFlowFieldLayouts>(),
         Unused<IReceiverFlowBaseTypes>(), new ReceiverFlowArgumentTypeReader(new ArgumentTypeReader()));
 
     private sealed class NoIntrinsics : IRuntimeIntrinsicRegistry

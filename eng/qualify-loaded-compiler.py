@@ -241,6 +241,14 @@ class Commands:
         if code != 0:
             raise CheckFailed(f"dotnet {' '.join(arguments)} without administrator rights ended with {code}")
 
+    def describe_rights_of_basic_user(self, folder: Path, pid: int) -> str:
+        """What Windows answers about a process to a user without the administrator's rights of this one."""
+        script, log = folder / "rights.cmd", folder / "rights.txt"
+        script.write_text(f'@"{sys.executable}" "{_PROCESSES_PATH}" {pid} > "{log}" 2>&1\n')
+        code = processes.run_as_basic_user(f'cmd.exe /c "{script}"', folder, processes.COMMAND_SECONDS)
+        said = log.read_text(encoding="utf-8", errors="replace").strip() if log.exists() else ""
+        return said if code == 0 else f"ended with {code}: {said}"
+
     def run(self, folder: Path, *arguments: str) -> str:
         """The output of a command that succeeds. The output has to end with the command."""
         self._count += 1
@@ -517,8 +525,13 @@ class Qualification:
         subprocess.run(["icacls", str(self._project.folder.parent), "/grant", "*S-1-5-32-545:(OI)(CI)F", "/T", "/Q"],
                        capture_output=True, timeout=processes.COMMAND_SECONDS, check=True)
         self._project.edit("basic user")
-        start = time.time()
+        # Whether the build could reach the loaded compiler, which then compiles it and stays, or was refused.
+        print(f"  this user: {processes.describe_rights(loaded.pid)}", flush=True)
+        print(f"  basic user: {self._commands.describe_rights_of_basic_user(self._project.folder, loaded.pid)}", flush=True)
+        start, worked = time.time(), loaded.processor_seconds()
         last_seen = loaded.last_seen_during(self._project.build_as_basic_user)
+        print(f"  processor time of {loaded}: {worked} s before the build, {loaded.processor_seconds()} s after it; the note names {self._project.loaded()}",
+              flush=True)
         self._require_gone_before_writing(loaded, last_seen, start)
 
     def real_watch(self) -> None:

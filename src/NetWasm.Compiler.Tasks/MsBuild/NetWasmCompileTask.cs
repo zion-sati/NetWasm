@@ -126,6 +126,9 @@ public sealed class NetWasmCompileTask : ToolTask
     /// <summary>The file the development server keeps while it runs: a loaded compiler ends with that server.</summary>
     public string? LoadedCompilerServerPath { get; set; }
 
+    /// <summary>Whether this build ended a loaded compiler, for which another <c>nwc</c> may still have waited.</summary>
+    public bool LoadedCompilerEnded { get; set; }
+
     // Cut lazily loaded pieces (NetWasmCodeSplitting; docs/code-splitting.md).
     public bool CodeSplitting { get; set; }
     // Vector operations whose results may depend on the hardware use relaxed SIMD.
@@ -399,6 +402,10 @@ public sealed class NetWasmCompileTask : ToolTask
         {
             builder.AppendSwitchIfNotNull("-loadedcompiler:", LoadedCompilerNotePath);
             builder.AppendSwitchIfNotNull("-loadedcompilerserver:", LoadedCompilerServerPath);
+        }
+        else if (LoadedCompilerEnded)
+        {
+            builder.AppendSwitchIfNotNull("-loadedcompilerended:", LoadedCompilerNotePath);
         }
         if (CodeSplitting)
         {

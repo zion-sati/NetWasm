@@ -352,6 +352,7 @@ namespace System
         internal static string NotSupported_CannotCallGetHashCodeOnSpan => UsingResourceKeys() ? "NotSupported_CannotCallGetHashCodeOnSpan" : "GetHashCode() on Span and ReadOnlySpan is not supported.";
         internal static string NotSupported_DBNullSerial => UsingResourceKeys() ? "NotSupported_DBNullSerial" : "Only one DBNull instance may exist, and calls to DBNull deserialization methods are not allowed.";
         internal static string NotSupported_FixedSizeCollection => UsingResourceKeys() ? "NotSupported_FixedSizeCollection" : "Collection was of a fixed size.";
+        internal static string NotSupported_InlineArrayEqualsGetHashCode => UsingResourceKeys() ? "NotSupported_InlineArrayEqualsGetHashCode" : "Calling built-in Equals() or GetHashCode() on type marked as InlineArray is invalid.";
         internal static string NotSupported_IntegerEnumOrPrimitiveTypeRequired => UsingResourceKeys() ? "NotSupported_IntegerEnumOrPrimitiveTypeRequired" : "The specified type must be an integer primitive type or an enum type.";
         internal static string NotSupported_KeyCollectionSet => UsingResourceKeys() ? "NotSupported_KeyCollectionSet" : "Mutating a key collection derived from a dictionary is not allowed.";
         internal static string NotSupported_MaxWaitHandles => UsingResourceKeys() ? "NotSupported_MaxWaitHandles" : "The number of WaitHandles must be less than or equal to 64.";

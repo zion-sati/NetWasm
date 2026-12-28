@@ -20,6 +20,7 @@ internal sealed class ReceiverFlowServices(
     ITypeRelationshipKeyResolver relationshipKeys,
     IRuntimeIntrinsicRegistry intrinsics,
     TypeNumbering typeNumbering,
+    IRetypedReferenceClassifier retypedReferences,
     IReceiverFlowFieldLayouts fieldLayouts,
     IReceiverFlowBaseTypes baseTypes,
     IReceiverFlowArgumentTypeReader argumentTypes)
@@ -30,6 +31,7 @@ internal sealed class ReceiverFlowServices(
     public ITypeRelationshipClassifier Relationships { get; } = relationships;
     public ITypeRelationshipKeyResolver RelationshipKeys { get; } = relationshipKeys;
     public IRuntimeIntrinsicRegistry Intrinsics { get; } = intrinsics;
+    public IRetypedReferenceClassifier RetypedReferences { get; } = retypedReferences;
     public IReceiverFlowFieldLayouts FieldLayouts { get; } = fieldLayouts;
     public IReceiverFlowBaseTypes BaseTypes { get; } = baseTypes;
     public IReceiverFlowArgumentTypeReader ArgumentTypes { get; } = argumentTypes;
@@ -239,7 +241,7 @@ internal sealed class ReceiverFlowEngine
         _view = view ?? throw new ArgumentNullException(nameof(view));
         _summarizer = services.Summarizers.Create(memo ?? throw new ArgumentNullException(nameof(memo)),
             summaries ?? throw new ArgumentNullException(nameof(summaries)));
-        Graph = new ReceiverFlowGraph(services.Relationships, services.RelationshipKeys, services.Passes);
+        Graph = new ReceiverFlowGraph(services.Relationships, services.RelationshipKeys, services.Passes, services.RetypedReferences);
         _targets = new FlowTargets(Graph);
         var escape = Graph.Id(FlowNodeKey.Escape);
         Graph.Watch(escape, Escaped);

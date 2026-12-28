@@ -47,6 +47,7 @@ internal static class LoadedCompilerServiceCollectionExtensions
         services.AddSingleton<IPipeFileLocator, PipeFileLocator>();
         services.AddSingleton<ILoadedCompilerEnder, LoadedCompilerEnder>();
         services.AddSingleton<ITakeoverChecker, TakeoverChecker>();
+        services.AddSingleton<IProjectTaker, ProjectTaker>();
         services.AddSingleton<IPipeNameChecker, PipeNameChecker>();
         services.AddSingleton<IMemoryRoomChecker, MemoryRoomChecker>();
         services.AddSingleton<LoadedCompilerStarter>();
@@ -54,7 +55,7 @@ internal static class LoadedCompilerServiceCollectionExtensions
             new OptionalLoadedCompilerStarter(provider.GetRequiredService<LoadedCompilerStarter>(), provider.GetRequiredService<IConsole>()));
         services.AddSingleton<IPipeCreator, UserPipeCreator>();
         services.AddSingleton<IServedCompileRunner>(static provider =>
-            new ServedCompileRunner(provider.GetRequiredService<IHeldCompileTaker>(), provider.GetRequiredService<HeldCompileSlot>().Inputs, provider.GetRequiredService<WorkAfterAnswer>(), ServedCompileComposition.Run));
+            new ServedCompileRunner(provider.GetRequiredService<IHeldCompileTaker>(), provider.GetRequiredService<HeldCompileSlot>(), provider.GetRequiredService<WorkAfterAnswer>(), ServedCompileComposition.RunAlone));
         services.AddSingleton<IProjectFilesGuardFactory, NoteGuardFactory>();
         services.AddHeldCompiles();
         services.AddSingleton<IAheadReader>(static provider => new AheadReader(provider.GetRequiredService<IHeldCompileKeeper>(),
@@ -66,6 +67,7 @@ internal static class LoadedCompilerServiceCollectionExtensions
         services.AddSingleton<IEndingConditionFactory, EndingConditionFactory>();
         services.AddSingleton<IFileLockFactory, FileLockFactory>();
         services.AddSingleton<IFileLocker, FileLocker>();
+        services.AddSingleton<ILockGuardFactory, LockGuardFactory>();
         services.AddSingleton(static provider => new RunningLoadedCompilerReader(
             provider.GetRequiredService<ILoadedCompilerNoteReader>(), provider.GetRequiredService<IRunningProcessReader>()));
         // What an edit compiles is kept only if whoever asked for it says so.
@@ -98,8 +100,10 @@ internal static class LoadedCompilerServiceCollectionExtensions
                     provider.GetRequiredService<ITakeoverChecker>()),
                 provider.GetRequiredService<ILoadedCompilerEnder>(),
                 provider.GetRequiredService<ILoadedCompilerStarter>(),
+                provider.GetRequiredService<IProjectTaker>(),
                 provider.GetRequiredService<IConsole>()),
             provider.GetRequiredService<IFileLocker>(),
+            provider.GetRequiredService<ILockGuardFactory>(),
             provider.GetRequiredService<IEditCompiler>()));
         services.AddSingleton<ICompilerCliCommand>(static provider => new LoadedCompilerCliCommand(
             static () => Console.In,
@@ -121,6 +125,7 @@ internal static class LoadedCompilerServiceCollectionExtensions
     {
         var userFolder = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
         services.AddSingleton<IProjectFolderChecker, ProjectPathChecker>();
+        services.AddSingleton<IWindowsProcessOpener, WindowsProcessOpener>();
         services.AddSingleton<IRunningProcessReader, WindowsRunningProcessReader>();
         services.AddSingleton<IProcessExitWaiter, ProcessHandleExitWaiter>();
         services.AddSingleton<IPipeFinder>(static _ => new WindowsPipeFinder(WindowsPipeFinder.Folder));

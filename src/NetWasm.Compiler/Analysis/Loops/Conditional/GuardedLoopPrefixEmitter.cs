@@ -51,9 +51,12 @@ internal sealed class GuardedLoopPrefixEmitter(
         var (counter, end) = (loop.Header.Counter, loop.Header.End);
         var scalar = new CilOperand.BranchTarget(loop.Test);
         _entries.Emit(code, loop, body, scalar);
-        code.Hoist(body.Condition.Left);
-        code.Hoist(body.Condition.Right);
-        var mask = body.Folds.Count == 0 ? -1 : code.NewLocal(code.VectorType);
+        if (body.Condition is { } hoisted)
+        {
+            code.Hoist(hoisted.Left);
+            code.Hoist(hoisted.Right);
+        }
+        var mask = body.Folds.Count == 0 || body.Condition is null ? -1 : code.NewLocal(code.VectorType);
         var folds = body.Folds.Select(fold => _folds.Emit(code, fold, mask)).ToArray();
         foreach (var fold in folds) code.Emit(fold.Begin);
         var (start, last) = (code.NewLocal(localTypes[counter]), code.NewLocal(localTypes[counter]));
@@ -66,16 +69,19 @@ internal sealed class GuardedLoopPrefixEmitter(
         code.Add(CilOperation.StoreLocal, new CilOperand.Index(last));
 
         var head = code.Code.Count;
-        if (folds.Length == 0)
+        if (body.Condition is { } condition)
         {
-            _matches.Emit(code, body.Condition, Done);
+            if (folds.Length == 0)
+            {
+                _matches.Emit(code, condition, Done);
+            }
+            else
+            {
+                _masks.Emit(code, condition);
+                code.Add(CilOperation.StoreLocal, new CilOperand.Index(mask));
+            }
         }
-        else
-        {
-            _masks.Emit(code, body.Condition);
-            code.Add(CilOperation.StoreLocal, new CilOperand.Index(mask));
-            foreach (var fold in folds) code.Emit(fold.Fold);
-        }
+        foreach (var fold in folds) code.Emit(fold.Fold);
         code.Counter(code.Lanes);
         code.Add(CilOperation.StoreLocal, new CilOperand.Index(counter));
         code.Counter(0);
@@ -103,7 +109,7 @@ internal sealed class GuardedLoopPrefixEmitter(
         Place(Rest);
         if (loop.Repetition is { } repetition) _rests.Emit(code, repetition, body.ReadTo);
         depth = body.Folds.Select(static fold => Depth(fold.Fold.Value) + 1)
-            .Append(Depth(body.Condition.Left)).Append(Depth(body.Condition.Right) + 1).Max() + 8;
+            .Concat(body.Condition is { } compared ? [Depth(compared.Left), Depth(compared.Right) + 1] : []).Max() + 8;
         return code.Code;
 
         // The target is the next instruction.

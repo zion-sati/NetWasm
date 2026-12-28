@@ -386,6 +386,136 @@ public sealed class RuntimeTypeTableEncoderTests
         Assert.Throws<ArgumentOutOfRangeException>(() => RuntimeTypeTableBitWriter.Width(-1));
     }
 
+    [Fact]
+    public void BitWriterPadsToAMultipleOfBytes()
+    {
+        var writer = new RuntimeTypeTableBitWriter();
+        writer.PadTo(16);
+        Assert.Equal(0, writer.Length);
+        writer.Write(0x1FF, 9);
+        writer.PadTo(16);
+        Assert.Equal(128, writer.Length);
+        writer.PadTo(16);
+        Assert.Equal(128, writer.Length);
+        writer.Write(1, 1);
+
+        byte[] expected = [0xFF, 1, .. new byte[14], 1];
+        Assert.Equal(expected, writer.ToBytes(0));
+        Assert.Throws<ArgumentOutOfRangeException>(() => writer.PadTo(0));
+    }
+
+    // Every reader takes a section's start from the header, so it reads the same wherever the section starts.
+    [Theory]
+    [InlineData(8)]
+    [InlineData(64)]
+    public void SectionsWithPlacesOfTheirOwnReadBackTheSame(int multiple)
+    {
+        var request = EditedTable([.. Enumerable.Range(1, 9).Select(Edited)]);
+
+        var together = new RuntimeTypeTableReader([.. new RuntimeTypeTableEncoder().Encode(request)]);
+        var table = new RuntimeTypeTableEncoder().Encode(request with { SectionMultiple = multiple });
+
+        var apart = new RuntimeTypeTableReader([.. table]);
+        Assert.All(Sections, field => Assert.Equal(0u, apart.Header(field) % (uint)(multiple * 8)));
+        Assert.Contains(Sections, field => together.Header(field) % (uint)(multiple * 8) != 0);
+        Assert.Equal(0u, apart.Header(AssemblyTable) % (uint)multiple);
+        Assert.Equal(request.AssemblyTable, table[(int)apart.Header(AssemblyTable)..]);
+        AssertSame(request, together, apart);
+    }
+
+    // An edit's type is written where its sections have room, and all behind them stays where it is.
+    [Fact]
+    public void AnAddedTypeMovesNoSectionWithRoom()
+    {
+        var entries = Enumerable.Range(1, 9).Select(Edited).ToArray();
+        var request = EditedTable([.. entries]) with { SectionMultiple = 64 };
+        RuntimeTypeTableEncoder encoder = new();
+
+        var running = encoder.Encode(request);
+        var edited = encoder.Encode(request with { Entries = [.. entries, Edited(10)] });
+
+        Assert.Equal(running.Length, edited.Length);
+        var (before, after) = (new RuntimeTypeTableReader([.. running]), new RuntimeTypeTableReader([.. edited]));
+        Assert.All(Sections.Append(AssemblyTable), field => Assert.Equal(before.Header(field), after.Header(field)));
+        AssertSame(request, before, after);
+        Assert.Equal([10, 3], after.GenericArguments(10)!);
+    }
+
+    // The explicit bases of 128 types that have none take 128 bits, which fill the section's 16 bytes: the next section starts right
+    // behind them. The first type with one goes past them and moves what follows by one place; the next has room there.
+    [Fact]
+    public void AnAddedTypeThatFillsASectionMovesTheOnesBehindIt()
+    {
+        var entries = Enumerable.Range(1, 9).Select(id => Entry(id, ClassFlag, 8, [], 0, [id])).ToArray();
+        var request = new RuntimeTypeTableRequest([.. entries], 8, false, false, false) { Capacity = 128, SectionMultiple = 16, AssemblyTable = [1, 2, 3] };
+        RuntimeTypeTableEntry[] added = [Entry(10, ClassFlag, 8, [], 4, [10]), Entry(11, ClassFlag, 8, [], 5, [11])];
+        RuntimeTypeTableEncoder encoder = new();
+
+        var full = new RuntimeTypeTableReader([.. encoder.Encode(request)]);
+        var crossed = encoder.Encode(request with { Entries = [.. entries, added[0]] });
+        var moved = new RuntimeTypeTableReader([.. crossed]);
+        var filled = new RuntimeTypeTableReader([.. encoder.Encode(request with { Entries = [.. entries, .. added] })]);
+
+        Assert.Equal(128u, full.Header(ExplicitBases + 1) - full.Header(ExplicitBases));
+        Assert.Equal(full.Header(ExplicitBases), moved.Header(ExplicitBases));
+        Assert.Equal(full.Header(ExplicitBases + 1) + 128, moved.Header(ExplicitBases + 1));
+        Assert.Equal(full.Header(AssemblyTable) + 16, moved.Header(AssemblyTable));
+        Assert.Equal(request.AssemblyTable, crossed[(int)moved.Header(AssemblyTable)..]);
+        Assert.Equal(moved.Header(ExplicitBases + 1), filled.Header(ExplicitBases + 1));
+        Assert.Equal((0, 4), (moved.DecodeRegistry().Bases[9], moved.DecodeRegistry().Bases[10]));
+        Assert.Equal((4, 5), (filled.DecodeRegistry().Bases[10], filled.DecodeRegistry().Bases[11]));
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-8)]
+    [InlineData(12)]
+    public void RejectsPlacesThatDoNotAlignTheAssemblyTable(int multiple) =>
+        Assert.Throws<ArgumentException>(() => new RuntimeTypeTableEncoder().Encode(EditedTable([Edited(1)]) with { SectionMultiple = multiple }));
+
+    private const int ExplicitBases = 15;
+    private const int AssemblyTable = 20;
+    private static readonly int[] Sections = [5, 6, 7, 8, 10, 13, 15, 16, 17, 19];
+
+    private static RuntimeTypeTableRequest EditedTable(ImmutableArray<RuntimeTypeTableEntry> entries) => new(entries, 8, true, true, true)
+    {
+        Capacity = 64,
+        IncludeAssemblies = true,
+        IncludeInterfaces = true,
+        IncludeTypeAttributes = true,
+        AssemblyTable = [1, 2, 3, 4, 5],
+    };
+
+    // A type with something in every section.
+    private static RuntimeTypeTableEntry Edited(int id) => Entry(id, ClassFlag, 8 + id % 3 * 8, id % 3 == 0 ? [] : [8], id > 5 ? 2 : 0, [.. new[] { id, 1, 3 }.Distinct()]) with
+    {
+        GenericArgumentTypeIds = [id, 3],
+        RelatedTypeId = 1,
+        GenericDefinitionTypeId = 1,
+        AssemblyIndex = 1 + id / 4,
+        TypeAttributes = id % 2,
+        ImplementedInterfaceTypeIds = [3],
+    };
+
+    private static void AssertSame(RuntimeTypeTableRequest request, RuntimeTypeTableReader expected, RuntimeTypeTableReader actual)
+    {
+        var (registry, same) = (expected.DecodeRegistry(), actual.DecodeRegistry());
+        foreach (var id in request.Entries.Select(static entry => entry.TypeId))
+        {
+            Assert.Equal(expected.FlagWord(id), actual.FlagWord(id));
+            Assert.Equal(expected.GenericDefinition(id), actual.GenericDefinition(id));
+            Assert.Equal(expected.Attributes(id), actual.Attributes(id));
+            Assert.Equal(expected.Assembly(id), actual.Assembly(id));
+            Assert.Equal(expected.Interfaces(id), actual.Interfaces(id));
+            Assert.Equal(expected.GenericArguments(id), actual.GenericArguments(id));
+            Assert.Equal(expected.RelatedType(id), actual.RelatedType(id));
+            var (layout, other) = (expected.Layout(id), actual.Layout(id));
+            AssertLayout(other, layout.Size, layout.Bitmap, layout.ValueSize, layout.Payload, layout.ValueBitmap);
+            Assert.Equal(registry.Bases[id], same.Bases[id]);
+            Assert.Equal(registry.Assignable[id], same.Assignable[id]);
+        }
+    }
+
     private static int Walk(int actual, int target, Func<int, int> baseOf, Func<int, int[]> listOf)
     {
         for (; actual != 0; actual = baseOf(actual))

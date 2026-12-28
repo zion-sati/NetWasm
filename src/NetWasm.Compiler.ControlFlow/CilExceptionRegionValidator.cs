@@ -12,12 +12,14 @@ internal sealed class CilExceptionRegionValidator(
     IExceptionClauseValidator clauses,
     IExceptionZoneIndexer indexer,
     IExceptionRegionPlacementValidator placement,
+    ILocalAllocationPlacementValidator allocations,
     IExceptionTransferValidator transfers) : ICilExceptionRegionValidator
 {
     private readonly IUnprotectedBodyValidator _unprotected = unprotected ?? throw new ArgumentNullException(nameof(unprotected));
     private readonly IExceptionClauseValidator _clauses = clauses ?? throw new ArgumentNullException(nameof(clauses));
     private readonly IExceptionZoneIndexer _indexer = indexer ?? throw new ArgumentNullException(nameof(indexer));
     private readonly IExceptionRegionPlacementValidator _placement = placement ?? throw new ArgumentNullException(nameof(placement));
+    private readonly ILocalAllocationPlacementValidator _allocations = allocations ?? throw new ArgumentNullException(nameof(allocations));
     private readonly IExceptionTransferValidator _transfers = transfers ?? throw new ArgumentNullException(nameof(transfers));
 
     public void Validate(CilMethodBody body, int methodEnd)
@@ -31,6 +33,7 @@ internal sealed class CilExceptionRegionValidator(
         _clauses.Validate(body, methodEnd);
         var zones = _indexer.Index(body);
         _placement.Validate(body, zones);
+        _allocations.Validate(body, zones);
         _transfers.Validate(body, zones);
     }
 }

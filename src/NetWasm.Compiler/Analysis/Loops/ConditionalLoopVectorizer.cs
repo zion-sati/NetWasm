@@ -16,20 +16,22 @@ namespace NetWasm.Compiler.Analysis.Loops;
 // lane-wise, over 32-bit and 64-bit integers, float or double elements for a search and 32-bit ones for a fold, and nothing
 // stores, so an iteration can only throw at an element's access, which the entry checks rule out, or at a checked addition.
 //
-// The loop stays as it is and runs where it has fewer iterations than a vector holds or an entry check fails. The rest of
-// the iterations behind the vectors, the vector with a search's first match, and all of them when an addition may have
-// overflowed run in a copy without checks or, for a loop tested at its top, in the loop.
+// A loop that never has as many iterations as a vector holds stays as it is. Any other stays too, and runs where it has fewer
+// or an entry check fails. The rest of the iterations behind the vectors, the vector with a search's first match, and all of
+// them when an addition may have overflowed run in a copy without checks or, for a loop tested at its top, in the loop.
 internal sealed class ConditionalLoopVectorizer(
     IReadOnlyList<IConditionalLoopReader> loops,
     IGuardedBodyReader bodies,
     IGuardedLoopPrefixEmitter prefixes,
     IIterationValuesFactory iterationValues,
+    IIterationLimitReaderFactory limits,
     bool enabled) : IConditionalLoopVectorizer
 {
     private readonly IReadOnlyList<IConditionalLoopReader> _loops = loops ?? throw new ArgumentNullException(nameof(loops));
     private readonly IGuardedBodyReader _bodies = bodies ?? throw new ArgumentNullException(nameof(bodies));
     private readonly IGuardedLoopPrefixEmitter _prefixes = prefixes ?? throw new ArgumentNullException(nameof(prefixes));
     private readonly IIterationValuesFactory _iterationValues = iterationValues ?? throw new ArgumentNullException(nameof(iterationValues));
+    private readonly IIterationLimitReaderFactory _limits = limits ?? throw new ArgumentNullException(nameof(limits));
 
     public CilMethodBody Rewrite(CilMethodBody body)
     {
@@ -47,6 +49,7 @@ internal sealed class ConditionalLoopVectorizer(
         var locals = body.Locals.ToBuilder();
         var localTypes = body.LocalSignatureTypes.ToBuilder();
         var values = _iterationValues.Create(body, entries.Indices);
+        var limits = _limits.Create(body);
         List<CilInstruction>[]? replacements = null;
         var depth = 0;
         for (var jump = 0; jump < instructions.Length; jump++)
@@ -55,7 +58,7 @@ internal sealed class ConditionalLoopVectorizer(
             foreach (var reader in _loops)
             {
                 if (reader.Read(body, entries, jump, locals.Count) is not { } loop || _bodies.Read(loop.Header, body.Locals) is not { } guarded ||
-                    !values.Hold(guarded.Values, entries.Indices[loop.Test]))
+                    !values.Hold(guarded.Values, entries.Indices[loop.Test]) || limits.Read(entries.Indices[loop.Test]) < ElementwiseCil.Lanes(guarded.Kind))
                 {
                     continue;
                 }

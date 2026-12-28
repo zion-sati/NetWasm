@@ -9,10 +9,10 @@ using NetWasm.Extensions.DependencyInjection;
 namespace NetWasm.Compiler.Tasks.ComponentModel;
 
 internal sealed class WitFunctionProjectionSessionFactory(
-    Func<ExternalToolCommand, WitFunctionProjectionSession> factory) :
+    Func<ExternalToolCommand, IWitFunctionProjectionSession> factory) :
     IWitFunctionProjectionSessionFactory
 {
-    private readonly Func<ExternalToolCommand, WitFunctionProjectionSession> _factory = factory ??
+    private readonly Func<ExternalToolCommand, IWitFunctionProjectionSession> _factory = factory ??
         throw new ArgumentNullException(nameof(factory));
 
     public IWitFunctionProjectionSession Create(ExternalToolCommand wasmToolsCommand)
