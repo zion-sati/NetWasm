@@ -13,6 +13,8 @@ namespace NetWasm.Compiler.Tests.Analysis;
 // How a compile records what its methods add to the program: together with each method, or as a set of the program's items.
 public sealed class MethodItemFingerprinterTests
 {
+    private static readonly UnaskedDefinitions NoDefinitions = new();
+
     [Fact]
     public void EachItemIsHashedByItsKindAndName()
     {
@@ -35,8 +37,8 @@ public sealed class MethodItemFingerprinterTests
     [Fact]
     public void AnOrdinaryBuildKeepsNoItemsAndFingerprintsThemWithTheMethod()
     {
-        var fingerprints = MethodContributionComposition.CreateFingerprinter(PatchAppendPolicy.Nothing, new NoReplaceableMethods(), new CallerViewFingerprinter([]));
-        var items = MethodContributionComposition.CreateItemFingerprinter(PatchAppendPolicy.Nothing);
+        var fingerprints = MethodContributionComposition.CreateFingerprinter(PatchAppendPolicy.Nothing, new NoReplaceableMethods(), new CallerViewFingerprinter([]), NoDefinitions, NoDefinitions);
+        var items = MethodContributionComposition.CreateItemFingerprinter(PatchAppendPolicy.Nothing, NoDefinitions, NoDefinitions);
 
         Assert.Empty(items.Fingerprint(WithType()));
         Assert.NotEqual(fingerprints.Fingerprint(MethodAnalysis()), fingerprints.Fingerprint(WithType()));
@@ -47,8 +49,8 @@ public sealed class MethodItemFingerprinterTests
     [Fact]
     public void ABuildThatMayAppendKeepsTheItemsApartFromTheMethod()
     {
-        var fingerprints = MethodContributionComposition.CreateFingerprinter(PatchAppendPolicy.Missing, new NoReplaceableMethods(), new CallerViewFingerprinter([]));
-        var items = MethodContributionComposition.CreateItemFingerprinter(PatchAppendPolicy.Missing);
+        var fingerprints = MethodContributionComposition.CreateFingerprinter(PatchAppendPolicy.Missing, new NoReplaceableMethods(), new CallerViewFingerprinter([]), NoDefinitions, NoDefinitions);
+        var items = MethodContributionComposition.CreateItemFingerprinter(PatchAppendPolicy.Missing, NoDefinitions, NoDefinitions);
 
         Assert.Equal(fingerprints.Fingerprint(MethodAnalysis()), fingerprints.Fingerprint(WithType()));
         Assert.Single(items.Fingerprint(WithType()).Except(items.Fingerprint(MethodAnalysis())));

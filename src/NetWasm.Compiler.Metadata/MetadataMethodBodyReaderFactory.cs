@@ -77,7 +77,7 @@ public sealed class MetadataMethodBodyReaderFactory(
                 new MetadataAssemblyResolver(materialized.MetadataAssemblies,
                     materialized.ReferenceAssemblyAliases, availability), signatureTypes));
         var symbols = _symbols.Create(snapshot);
-        var methodBodies = new MetadataMethodBodyBlockReader(symbols);
+        var methodBodies = new MetadataMethodBodyBlockReader(symbols, snapshot.ReadMethods);
         var fieldReferences = new MetadataFieldReferenceResolver(
             new MetadataEntityHandleReader(),
             signatureTypes,

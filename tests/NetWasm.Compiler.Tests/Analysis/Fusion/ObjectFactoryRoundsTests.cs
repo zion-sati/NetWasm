@@ -37,7 +37,7 @@ public sealed class ObjectFactoryRoundsTests
     }
 
     private CilMethodBody Inline(CilMethodBody body) =>
-        new ObjectFactoryRounds(_parts, _parts, Receivers, _parts, Graphs, _parts, _gains, _parts).Inline(new(Root, _parts.Validate(Graphs.Build(body))));
+        new ObjectFactoryRounds(_parts, _parts, new Loaded(passedOn: true), new Loaded(passedOn: false), Receivers, _parts, Graphs, _parts, _gains, _parts).Inline(new(Root, _parts.Validate(Graphs.Build(body))));
 
     [Fact]
     public void ABodyWithoutFactoryCallsHasOnlyItsFusions()
@@ -129,18 +129,95 @@ public sealed class ObjectFactoryRoundsTests
         Assert.Equal(["fuse", "inline 2", "fuse"], _parts.Steps);
     }
 
+    // Skip's call, here a ldnull, only passes on what a call in it makes, which is opened as well before the objects are tried.
+    [Fact]
+    public void ACallThatPassesAnothersObjectOnIsOpenedToTheObject()
+    {
+        _parts.Deep = 2;
+
+        Assert.Equal("Return", Show(Inline(Passing(calls: 0, passing: 1))));
+        Assert.Equal(["fuse", "inline 0", "inline 0", "inline 0", "fuse"], _parts.Steps);
+    }
+
+    // The next call opened is the one the first brought, not one after it in the body.
+    [Fact]
+    public void AnotherCallAfterItStaysClosedOnTheWay()
+    {
+        _parts.Deep = 1;
+        _parts.Stays = 1;
+
+        Inline(Passing(calls: 0, passing: 2));
+
+        Assert.Equal(["fuse", "inline 1", "inline 1", "fuse", "inline 0", "inline 0", "fuse"], _parts.Steps);
+    }
+
+    // A call the inliner keeps ends the way there; what is open so far is tried, and does not count as a gain.
+    [Fact]
+    public void ACallThatStaysClosedOnTheWayLeavesTheBody()
+    {
+        _parts.Deep = 2;
+        _parts.Closed = 2;
+        var body = Passing(calls: 0, passing: 1);
+
+        Assert.Same(body, Inline(body));
+        Assert.Equal(["fuse", "inline 0", "inline 0", "fuse"], _parts.Steps);
+    }
+
+    // Though such a call comes last in the body, and there are more of them than tries.
+    [Fact]
+    public void TheCallsThatMakeTheirOwnObjectComeFirst()
+    {
+        _parts.Deep = 1;
+
+        var left = Inline(Passing(calls: 3, passing: 20)).Instructions;
+
+        Assert.DoesNotContain(left, static instruction => instruction.Operation == CilOperation.Nop);
+        Assert.Equal(["inline 2", "inline 1", "inline 0"], _parts.Steps.Where(static step => step != "fuse").Take(3));
+        Assert.Equal(ObjectFactoryRounds.MaximumTries, _parts.Steps.Count(static step => step != "fuse"));
+    }
+
+    // Two methods that return each other's results are opened until the tries are used up.
+    [Fact]
+    public void CallsThatNeverReachAnObjectEndWithTheTries()
+    {
+        _parts.Deep = int.MaxValue;
+        var body = Passing(calls: 0, passing: 1);
+
+        Assert.Same(body, Inline(body));
+        Assert.Equal(ObjectFactoryRounds.MaximumTries, _parts.Steps.Count(static step => step != "fuse"));
+    }
+
+    private static CilMethodBody Passing(int calls, int passing)
+    {
+        var code = new CilBuilder();
+        for (var index = 0; index < calls; index++) code.Op(CilOperation.Nop);
+        for (var index = 0; index < passing; index++) code.Op(CilOperation.LoadNull);
+        return Body(code.Return()) with { MethodInstance = Root };
+    }
+
+    // The calls that only pass an object on, or with those that make their own.
+    private sealed class Loaded(bool passedOn) : IObjectFactoryCallFinder
+    {
+        public ImmutableArray<ImmutableHashSet<int>> Find(CilMethodBody body) =>
+            [.. body.Instructions.Where(instruction => instruction.Operation == CilOperation.LoadNull ||
+                    !passedOn && instruction.Operation == CilOperation.Nop)
+                .Select(static instruction => ImmutableHashSet.Create(instruction.Offset))];
+    }
+
     [Fact]
     public void EveryArgumentIsRequired()
     {
-        Assert.Throws<ArgumentNullException>(() => new ObjectFactoryRounds(null!, _parts, Receivers, _parts, Graphs, _parts, _gains, _parts));
-        Assert.Throws<ArgumentNullException>(() => new ObjectFactoryRounds(_parts, null!, Receivers, _parts, Graphs, _parts, _gains, _parts));
-        Assert.Throws<ArgumentNullException>(() => new ObjectFactoryRounds(_parts, _parts, null!, _parts, Graphs, _parts, _gains, _parts));
-        Assert.Throws<ArgumentNullException>(() => new ObjectFactoryRounds(_parts, _parts, Receivers, null!, Graphs, _parts, _gains, _parts));
-        Assert.Throws<ArgumentNullException>(() => new ObjectFactoryRounds(_parts, _parts, Receivers, _parts, null!, _parts, _gains, _parts));
-        Assert.Throws<ArgumentNullException>(() => new ObjectFactoryRounds(_parts, _parts, Receivers, _parts, Graphs, null!, _gains, _parts));
-        Assert.Throws<ArgumentNullException>(() => new ObjectFactoryRounds(_parts, _parts, Receivers, _parts, Graphs, _parts, null!, _parts));
-        Assert.Throws<ArgumentNullException>(() => new ObjectFactoryRounds(_parts, _parts, Receivers, _parts, Graphs, _parts, _gains, null!));
-        Assert.Throws<ArgumentNullException>(() => new ObjectFactoryRounds(_parts, _parts, Receivers, _parts, Graphs, _parts, _gains, _parts).Inline(null!));
+        Assert.Throws<ArgumentNullException>(() => new ObjectFactoryRounds(null!, _parts, _parts, _parts, Receivers, _parts, Graphs, _parts, _gains, _parts));
+        Assert.Throws<ArgumentNullException>(() => new ObjectFactoryRounds(_parts, null!, _parts, _parts, Receivers, _parts, Graphs, _parts, _gains, _parts));
+        Assert.Throws<ArgumentNullException>(() => new ObjectFactoryRounds(_parts, _parts, null!, _parts, Receivers, _parts, Graphs, _parts, _gains, _parts));
+        Assert.Throws<ArgumentNullException>(() => new ObjectFactoryRounds(_parts, _parts, _parts, null!, Receivers, _parts, Graphs, _parts, _gains, _parts));
+        Assert.Throws<ArgumentNullException>(() => new ObjectFactoryRounds(_parts, _parts, _parts, _parts, null!, _parts, Graphs, _parts, _gains, _parts));
+        Assert.Throws<ArgumentNullException>(() => new ObjectFactoryRounds(_parts, _parts, _parts, _parts, Receivers, null!, Graphs, _parts, _gains, _parts));
+        Assert.Throws<ArgumentNullException>(() => new ObjectFactoryRounds(_parts, _parts, _parts, _parts, Receivers, _parts, null!, _parts, _gains, _parts));
+        Assert.Throws<ArgumentNullException>(() => new ObjectFactoryRounds(_parts, _parts, _parts, _parts, Receivers, _parts, Graphs, null!, _gains, _parts));
+        Assert.Throws<ArgumentNullException>(() => new ObjectFactoryRounds(_parts, _parts, _parts, _parts, Receivers, _parts, Graphs, _parts, null!, _parts));
+        Assert.Throws<ArgumentNullException>(() => new ObjectFactoryRounds(_parts, _parts, _parts, _parts, Receivers, _parts, Graphs, _parts, _gains, null!));
+        Assert.Throws<ArgumentNullException>(() => new ObjectFactoryRounds(_parts, _parts, _parts, _parts, Receivers, _parts, Graphs, _parts, _gains, _parts).Inline(null!));
     }
 
     private sealed class Parts : IInliningRounds, IObjectFactoryCallFinder, IManagedMethodInliner, ITypedStackValidator, INonEscapingAllocationReplacer,
@@ -172,9 +249,26 @@ public sealed class ObjectFactoryRoundsTests
             if (!_made) return method.Body;
             _made = false;
             if (Brings is { } brought) return method.Body with { Instructions = Body(new CilBuilder().New(0, brought).Return()).Instructions };
-            var calls = method.Body.Instructions.Count(static instruction => instruction.Operation == CilOperation.Nop) + BringsCalls;
-            BringsCalls = 0;
-            return Clears ? Code(0) : method.Body with { Instructions = Code(calls).Instructions };
+            var code = CallsOf(method.Body);
+            for (; BringsCalls > 0; BringsCalls--) code.Op(CilOperation.Nop);
+            return Clears ? Code(0) : method.Body with { Instructions = Body(code.Return()).Instructions };
+        }
+
+        // How many more calls there are to open behind one that passes an object on, and which of them all stays closed.
+        public int Deep { get; set; }
+
+        public int? Closed { get; set; }
+
+        private int _opened;
+
+        private static CilBuilder CallsOf(CilMethodBody body, int? without = null)
+        {
+            var code = new CilBuilder();
+            foreach (var call in body.Instructions.Where(call => call.Operation is CilOperation.Nop or CilOperation.LoadNull && call.Offset != without))
+            {
+                code.Op(call.Operation);
+            }
+            return code;
         }
 
         // How many attempts leave the object before one takes it out.
@@ -200,11 +294,15 @@ public sealed class ObjectFactoryRoundsTests
         {
             var call = planned!.Single();
             Steps.Add($"inline {call}");
-            if (!Inlines) return body;
+            if (!Inlines || Closed is { } closed && _opened + 1 == closed) return body;
+            if (body.Instructions.Single(instruction => instruction.Offset == call).Operation == CilOperation.LoadNull && _opened < Deep)
+            {
+                _opened++;
+                return body with { MaxStack = body.MaxStack + 1 };
+            }
+            _opened = 0;
             _made = call != Stays;
-            var code = new CilBuilder();
-            for (var index = 0; index < body.Instructions.Length - 2; index++) code.Op(CilOperation.Nop);
-            return body with { Instructions = Body(code.New(0).Return()).Instructions };
+            return body with { Instructions = Body(CallsOf(body, call).New(0).Return()).Instructions };
         }
 
         public ReplaceableConstruction? Read(CilInstruction instruction) =>

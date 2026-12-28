@@ -207,6 +207,19 @@ public sealed partial class SdkToolchainContractTests
             (string?)server.Parent!.Attribute("Condition"));
     }
 
+    // Whatever else reaches the app is a library, whose code no edit replaces: also one of the solution that is referenced as a file or
+    // comes in a package. MSBuild marks the first ResolveAssemblyReference and the second not at all.
+    [Fact]
+    public void OnlyTheAppAndWhatItReferencesAsProjectsTakeEdits()
+    {
+        var included = BuildFiles().SelectMany(static root => root.Descendants())
+            .Where(static element => element.Name.LocalName == "_NetWasmHotReloadAssembly" && element.Attribute("Include") is not null)
+            .Select(static element => ((string?)element.Attribute("Include"), (string?)element.Attribute("Condition"))).ToArray();
+
+        Assert.Equal([("$(AssemblyName)", null),
+            ("@(_NetWasmManagedLinkReference->'%(Filename)')", "'%(_NetWasmManagedLinkReference.ReferenceSourceTarget)' == 'ProjectReference'")], included);
+    }
+
     // An archive decides what the calls into it are compiled for, so a build after its change alone compiles again.
     [Fact]
     public void ANativeLibraryThatChangesCompilesAgain()

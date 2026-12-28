@@ -25,7 +25,7 @@ internal sealed class LoopEntryReadWriter : ILoopEntryReadWriter
         {
             // A slot's field is read off the slot load just ahead of the read.
             var first = plan.Reads[read].Key.Owner is null ? read : read - 1;
-            var copies = instructions[first..(read + 1)].Select(static copied => new CilInstruction(0, 1, copied.Operation, copied.Operand))
+            var copies = instructions[first..(read + 1)].Select(static copied => RenumberedInstructions.Copy(copied, copied.Operand))
                 .Append(new(0, 1, CilOperation.Pop, new CilOperand.None())).ToArray();
             replacements[start - 1].AddRange(copies);
             added += copies.Length;

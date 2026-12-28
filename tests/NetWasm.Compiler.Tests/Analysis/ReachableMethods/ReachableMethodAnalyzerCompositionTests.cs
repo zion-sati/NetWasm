@@ -41,14 +41,14 @@ public sealed class ReachableMethodAnalyzerCompositionTests
         Assert.Throws<ArgumentNullException>(() => ReachableMethodAnalyzerComposition.Create(
             null!, new UnusedTypeRepository(), new UnusedFieldRepository(), new UnusedMethodRepository(), new Specializer(), new Optimizer(),
             new Proofs(), new ArrayStores(), new Discovery(), new Validators(), new Graphs(), new Instructions(), new Partitioner(),
-            MethodContributionComposition.CreateFingerprinter(PatchAppendPolicy.Nothing, new NoReplaceableMethods(), new CallerViewFingerprinter([])), new NoMethodItems()));
+            MethodContributionComposition.CreateFingerprinter(PatchAppendPolicy.Nothing, new NoReplaceableMethods(), new CallerViewFingerprinter([]), new UnusedTypeRepository(), new UnusedFieldRepository()), new NoMethodItems()));
     }
 
     private static IReachableMethodAnalyzer Create(CilMethodBody body, Optimizer optimizer, Instructions instructions) =>
         ReachableMethodAnalyzerComposition.Create(
             new Reader(body), new UnusedTypeRepository(), new UnusedFieldRepository(), new UnusedMethodRepository(), new Specializer(),
             optimizer, new Proofs(), new ArrayStores(), new Discovery(), new Validators(), new Graphs(), instructions, new Partitioner(),
-            MethodContributionComposition.CreateFingerprinter(PatchAppendPolicy.Nothing, new NoReplaceableMethods(), new CallerViewFingerprinter([])), new NoMethodItems());
+            MethodContributionComposition.CreateFingerprinter(PatchAppendPolicy.Nothing, new NoReplaceableMethods(), new CallerViewFingerprinter([]), new UnusedTypeRepository(), new UnusedFieldRepository()), new NoMethodItems());
 
     private sealed class Reader(CilMethodBody body) : IMethodBodyReader
     {

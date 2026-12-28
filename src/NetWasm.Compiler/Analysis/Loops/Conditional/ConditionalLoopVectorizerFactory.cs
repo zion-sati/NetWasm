@@ -9,7 +9,7 @@ using NetWasm.Compiler.Analysis.Loops.SpanLengths;
 
 namespace NetWasm.Compiler.Analysis.Loops.Conditional;
 
-// Composes the rewriter of loops with one condition.
+// Composes the rewriter of loops with conditions.
 internal static class ConditionalLoopVectorizerFactory
 {
     public static ConditionalLoopVectorizer Create(
@@ -26,6 +26,8 @@ internal static class ConditionalLoopVectorizerFactory
         var parser = new ElementwiseBodyParser(calledMethods, pureCalls);
         var lanes = new LaneFoldSelector(new ElementwiseLaneSupportDecider());
         var reads = new UncertainReadFinder();
+        var tests = new ComparisonTestReader();
+        var masks = new LaneMaskEmitter(methods, comparisons);
         var steps = new IntCounterStepReader();
         var counts = new FixedIterationCountReader();
         return new ConditionalLoopVectorizer(
@@ -35,7 +37,7 @@ internal static class ConditionalLoopVectorizerFactory
             ],
             new GuardedBodyReaders(
             [
-                new GuardedBodyReader(new LoopGuardFinder(), new GuardComparisonReader(), additions, parser, reads, lanes),
+                new GuardedBodyReader(new LoopGuardFinder(), new GuardStatementWriter(new MergedConditionReader(tests, new GuardComparisonReader(tests))), additions, parser, reads, lanes),
                 new UnguardedBodyReader(additions, parser, reads, lanes),
             ]),
             new SpanLengthsFactory(new SpanStoreReader(calledMethods), new BranchTargetFinder(), new AddressTakenVariableFinder()),
@@ -43,8 +45,8 @@ internal static class ConditionalLoopVectorizerFactory
             new GuardedLoopPrefixEmitter(
                 methods,
                 new GuardedLoopEntryEmitter(),
-                new LaneMatchBranchEmitter(methods, comparisons),
-                new LaneMaskEmitter(methods, comparisons),
+                new LaneMatchBranchEmitter(methods, comparisons, masks),
+                masks,
                 new LaneFoldEmitter(
                     new CheckedLaneFoldEmitter(methods, matching, sums),
                     new CheckedLongLaneFoldEmitter(methods, matching, starts),

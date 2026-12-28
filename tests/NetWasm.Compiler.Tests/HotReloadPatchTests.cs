@@ -153,6 +153,212 @@ public sealed class HotReloadPatchTests(HotReloadProgramRunner programs)
     [InlineData(WasmTarget.Wasm64)]
     public void MethodsAnEditAddsKeepTheirRoots(WasmTarget target) => ReloadsUnderGcStress(target, Adds, UsedSource, "Edit(int value)");
 
+    // A method that nothing calls: changed beside an edit, changed alone, called with the code it got last, and changed again now that
+    // it runs. Then it is taken away, comes back with other code, and is called with that.
+    private static readonly string[] Uncalled =
+    [
+        " => value;\n    private static int Later(int value) => value * 2;",
+        " => value + 1;\n    private static int Later(int value) => value * 3;",
+        " => value + 1;\n    private static int Later(int value) => value * 5;",
+        " => Later(value) + 1;\n    private static int Later(int value) => value * 5;",
+        " => Later(value) + 1;\n    private static int Later(int value) => value * 7;",
+        " => value + 4;",
+        " => value + 5;\n    private static int Later(int value) => value * 11;",
+        " => Later(value) + 6;\n    private static int Later(int value) => value * 13;",
+    ];
+
+    // One the running program never had a function for: added, taken away before its first call, and brought back by an undo.
+    private static readonly string[] Undone =
+    [
+        " => value;\n    private static int Later(int value) => value * 2;",
+        " => value + 1;",
+        " => value + 1;\n    private static int Later(int value) => value * 2;",
+        " => value + 2;",
+        " => Later(value);\n    private static int Later(int value) => value * 2;",
+    ];
+
+    [Theory]
+    [InlineData(WasmTarget.Wasm32, false)]
+    [InlineData(WasmTarget.Wasm32, true)]
+    [InlineData(WasmTarget.Wasm64, false)]
+    public void AnEditMayChangeAMethodThatNothingCalls(WasmTarget target, bool stackTraces) =>
+        Reloads(target, Uncalled, Starting(UsedSource, Uncalled), "Edit(int value)", stackTraces, unseen: 2);
+
+    [Theory]
+    [InlineData(WasmTarget.Wasm32, false)]
+    [InlineData(WasmTarget.Wasm32, true)]
+    [InlineData(WasmTarget.Wasm64, false)]
+    public void AMethodThatNothingCalledMayComeBack(WasmTarget target, bool stackTraces) =>
+        Reloads(target, Undone, Starting(UsedSource, Undone), "Edit(int value)", stackTraces, unseen: 2);
+
+    // One edit adds the method, a whole compile does without it, and it comes back with other code. The project remembers its number, so
+    // it comes back as a changed method. The type is what makes the compile between a whole one.
+    private static readonly string[] Remembered =
+    [
+        " => value;",
+        " => Later(value) + 1;\n    private static int Later(int value) => value * 2;",
+        " => value + new Added().Number;\n    private sealed class Added { public int Number = 200; }",
+        " => Later(value) + new Added().Number;\n    private static int Later(int value) => value * 3;\n    private sealed class Added { public int Number = 200; }",
+    ];
+
+    [Theory]
+    [InlineData(WasmTarget.Wasm32)]
+    [InlineData(WasmTarget.Wasm64)]
+    public void AMethodThatAWholeCompileDidWithoutMayComeBack(WasmTarget target)
+    {
+        using var assets = TestAssets.Create();
+        var compiles = CompileEdits(assets, target, Remembered, UsedSource, "Edit(int value)", stackTraces: false, fromLastCompile: false);
+
+        Assert.Equal([true, false, true], compiles[1..].Select(static compile => compile.PatchedLastCompile));
+        AssertPatchedAsFresh(assets, target, compiles, programs.Run(assets.Directory, target, compiles[0], [.. compiles[1..].Select(static compile => compile.Patch!)], 3));
+    }
+
+    private const string UncalledKindSource = """
+        using System;
+        using System.Threading.Tasks;
+
+        public static class EntryPoint
+        {
+            private abstract class Shape { public virtual int Sides() => 1; public virtual int Corners() => 2; }
+
+            private static readonly Shape s_shape = new Square();
+
+            public static int Run(int value) => Edit(value) + s_shape.Sides();
+
+            private static int Edit(int value) => value;
+        }
+        """;
+
+    // An override whose base method nothing calls yet, a generic method, one with a lambda and one that awaits.
+    private static string UncalledKinds(string edit, int added) => $$"""
+         => {{edit}};
+            private static T Pick<T>(T first, T last) => {{(added % 2 == 0 ? "first" : "last")}};
+            private static int Total(int value) { Func<int, int> more = other => other + value + {{added}}; return more(1); }
+            private static async Task<int> Load(int value) { await Task.Yield(); return value + {{added}}; }
+            private static int Corners(Shape shape) => shape.Corners() + {{added}};
+            private sealed class Square : Shape { public override int Sides() => 4; public override int Corners() => 100 * {{added}}; }
+        """;
+
+    private static readonly string[] ChangesUncalledKinds =
+    [
+        UncalledKinds("value", 1), UncalledKinds("value", 2), UncalledKinds("value + 1", 3), UncalledKinds("Pick(value, 7) + Corners(s_shape)", 3), UncalledKinds("Pick(value, 7) + Corners(s_shape)", 4),
+    ];
+
+    [Theory]
+    [InlineData(WasmTarget.Wasm32)]
+    [InlineData(WasmTarget.Wasm64)]
+    public void AnEditMayChangeEveryKindOfMethodThatNothingCalls(WasmTarget target) =>
+        Reloads(target, ChangesUncalledKinds, Starting(UncalledKindSource, ChangesUncalledKinds), "Edit(int value)", unseen: 1);
+
+    // Methods that a caller could hold the answer of: text of a method and of a property, a number, what decides a branch, a struct, a
+    // method that calls another such one, a reader of a constant, a property's getter and a lambda.
+    private static string Answers(string title, int number, string shows, int left, int limit, int count, int step) => $$"""
+         => Title().Length + Caption.Length * 3 + Number() + (Shows() ? 1000 : 2000) + Place().Left + Doubled() + Bound() + Count + Next(value);
+            private static string Title() => "{{title}}";
+            private static string Caption => "{{title}}, {{number}}";
+            private static int Number() => {{number}};
+            private static bool Shows() => {{shows}};
+            private static Point Place() => new() { Left = {{left}} };
+            private static int Doubled() => Number() * 2;
+            private const int Limit = 40000;
+            private static int Bound() => Limit + {{limit}};
+            private static int Count => {{count}};
+            private static int Next(int value) { Func<int, int> next = other => other + {{step}}; return next(value); }
+            private struct Point { public int Left; }
+        """;
+
+    private static readonly string[] ChangesAnswers =
+    [
+        Answers("one", 10, "true", 100, 0, 5, 1), Answers("other", 10, "true", 100, 0, 5, 1), Answers("other", 20, "true", 100, 0, 5, 1),
+        Answers("other", 20, "false", 100, 0, 5, 1), Answers("other", 20, "false", 300, 0, 5, 1), Answers("other", 20, "false", 300, 7, 5, 1),
+        Answers("other", 20, "false", 300, 7, 9, 1), Answers("other", 20, "false", 300, 7, 9, 11), Answers("another one", 30, "true", 400, 8, 10, 12),
+    ];
+
+    // A caller calls the program's own method, whatever it answers, so the edit writes the method alone.
+    [Theory]
+    [InlineData(WasmTarget.Wasm32)]
+    [InlineData(WasmTarget.Wasm64)]
+    public void AnEditMayChangeWhatAMethodAlwaysAnswers(WasmTarget target) =>
+        Reloads(target, ChangesAnswers, Starting(UsedSource, ChangesAnswers), "Edit(int value)");
+
+    private const string ExportedCallerSource = """
+        public static class EntryPoint
+        {
+            private static int s_calls;
+
+            public static int Run(int value) => (++s_calls + " " + Marker()).Length;
+
+            private static string Marker() => "the first";
+        }
+        """;
+
+    [Theory]
+    [InlineData(WasmTarget.Wasm32)]
+    [InlineData(WasmTarget.Wasm64)]
+    public void AnEditMayChangeTheTextThatAnExportedMethodShows(WasmTarget target) =>
+        Reloads(target, [" => \"the first\";", " => \"the second\";", " => \"the second one\";"], ExportedCallerSource, "string Marker()", hasWorld: true);
+
+    // The first is what an editor writes, and its caller has nothing to do after it.
+    private static readonly string[] GivesCode =
+    [
+        """
+         => Tried(value);
+            private static int Tried(int value) { try { return Later(value) + 1; } catch (NotImplementedException) { return -1; } }
+            private static int Later(int value) => throw new NotImplementedException();
+        """,
+        """
+         => Tried(value);
+            private static int Tried(int value) { try { return Later(value) + 1; } catch (NotImplementedException) { return -1; } }
+            private static int Later(int value) => value * 2;
+        """,
+        """
+         => Tried(value);
+            private static int Tried(int value) { try { return Later(value) + 1; } catch (NotImplementedException) { return -1; } }
+            private static int Later(int value) => value > 0 ? throw new NotImplementedException() : throw new InvalidOperationException();
+        """,
+    ];
+
+    [Theory]
+    [InlineData(WasmTarget.Wasm32)]
+    [InlineData(WasmTarget.Wasm64)]
+    public void AnEditMayGiveItsCodeToAMethodThatOnlyThrows(WasmTarget target) =>
+        Reloads(target, GivesCode, Starting(UsedSource, GivesCode), "Edit(int value)");
+
+    private const string ScannedSource = """
+        using System;
+        using System.Reflection;
+
+        [Flags]
+        public enum Options { One = 1 }
+
+        public sealed class Reader<T>
+        {
+            private readonly Type _type = typeof(T);
+
+            public bool Check() => _type.GetCustomAttribute<FlagsAttribute>(false) is not null;
+        }
+
+        public static class EntryPoint
+        {
+            private static int Edit(int value) => value;
+
+            public static int Run(int value) => Edit(value) + (new Reader<Options>().Check() ? 1 : 2);
+        }
+        """;
+
+    // To know what a read-only field of type Type holds, the compile reads all code of the assembly, so what it found may hang on the method
+    // that nothing calls.
+    [Fact]
+    public void AnEditOfAMethodThatACallerWasCompiledWithTakesAWholeCompile()
+    {
+        using var assets = TestAssets.Create();
+
+        var compiles = CompileEdits(assets, WasmTarget.Wasm32, Undone[..1].Append(Uncalled[1]).ToArray(), Starting(ScannedSource, Undone), "Edit(int value)",
+            stackTraces: false, fromLastCompile: false);
+
+        Assert.False(compiles[1].PatchedLastCompile);
+    }
+
     // Instantiations the last full compile did not have, over a number and a reference: of a new method, of two that call each
     // other, one called by ref where a reference is live, and the first one again.
     private static readonly string[] Instantiates =
@@ -1265,14 +1471,14 @@ public sealed class HotReloadPatchTests(HotReloadProgramRunner programs)
     }
 
     private void Reloads(WasmTarget target, string[] bodies, string source = Source, string edited = "", bool stackTraces = false,
-        bool fromLastCompile = true, bool hasWorld = false)
+        bool fromLastCompile = true, bool hasWorld = false, params int[] unseen)
     {
         using var assets = TestAssets.Create();
         var compiles = CompileEdits(assets, target, bodies, source, edited, stackTraces, fromLastCompile, hasWorld);
 
         AssertPatchedAsFresh(assets, target, compiles, ExecutePatchedWithStandardWasiNode(compiles[0].ApplicationModule,
             [.. compiles[1..].Select(compile => compile.Patch!)], assets.Directory, 3, target, compiles[0].StaticDataEnd,
-            compiles[0].MethodSymbols?.Bytes));
+            compiles[0].MethodSymbols?.Bytes), unseen);
         // The same from nothing but the edited source.
         var last = Compile(assets, new UnitStoreMemory(), target, Edited(source, edited, bodies, bodies[^1]), stackTraces, hasWorld).Module;
         Assert.False(last.PatchedLastCompile);
@@ -1318,20 +1524,24 @@ public sealed class HotReloadPatchTests(HotReloadProgramRunner programs)
         Assert.Equal(images.Read(newer.ApplicationModule, size), started);
     }
 
-    private static void AssertPatchedAsFresh(TestAssets assets, WasmTarget target, ModuleCompilationResult[] compiles, int[] patched) =>
-        Assert.Equal(ExecuteFresh(assets, target, compiles), patched);
+    private static void AssertPatchedAsFresh(TestAssets assets, WasmTarget target, ModuleCompilationResult[] compiles, int[] patched,
+        params int[] unseen) => Assert.Equal(ExecuteFresh(assets, target, compiles, unseen), patched);
 
-    // What each build returns as it starts, every edit another value.
-    private static int[] ExecuteFresh(TestAssets assets, WasmTarget target, ModuleCompilationResult[] compiles)
+    // What each build returns as it starts, every edit another value, except those that change only what nothing calls.
+    private static int[] ExecuteFresh(TestAssets assets, WasmTarget target, ModuleCompilationResult[] compiles, params int[] unseen)
     {
         var fresh = compiles.Select(compile => Execute(assets, target, compile)).ToArray();
-        Assert.All(fresh.Zip(fresh.Skip(1)), pair => Assert.NotEqual(pair.First, pair.Second));
+        Assert.Equal(unseen, Enumerable.Range(1, fresh.Length - 1).Where(edit => fresh[edit] == fresh[edit - 1]));
         return fresh;
     }
 
     private static int Execute(TestAssets assets, WasmTarget target, ModuleCompilationResult compile) => ExecuteWithStandardWasiNode(
         compile.ApplicationModule, assets.Directory, 3, target, compile.StaticDataEnd, ImmutableDictionary<string, string>.Empty, null,
         compile.MethodSymbols?.Bytes);
+
+    // A source whose edited method only returns its argument, with the first of the bodies in its place.
+    private static string Starting(string source, string[] bodies) =>
+        source.Replace("Edit(int value) => value;", "Edit(int value)" + bodies[0], StringComparison.Ordinal);
 
     private static string Edited(string source, string edited, string[] bodies, string body) =>
         source.Replace(edited + bodies[0], edited + body, StringComparison.Ordinal);

@@ -25,7 +25,7 @@ internal sealed class UnguardedBodyReader(IAdditionMarker additions, IElementwis
         return marked.Additions.Values.Any(static addition => addition.Checked) &&
             _parser.Parse([.. marked.Statements], loop.Counter, loop.Written) is { Stores.Count: 0 } parsed &&
             _lanes.Select(parsed, parsed.Folds, [], marked.Additions, locals) is var (kind, folds)
-            ? new GuardedBody(null, folds, parsed.Copies, parsed.Aliases, parsed.Checks, kind, loop.Body[^1].NextOffset, parsed.Values)
+            ? new GuardedBody([], folds, parsed.Copies, parsed.Aliases, parsed.Checks, kind, loop.Body[^1].NextOffset, parsed.Values)
             {
                 // An overflow leaves before the iterations behind it.
                 Uncertain = _reads.Find(parsed.Folds.Select(static fold => fold.Value).Concat(parsed.Copies.Values).Concat(parsed.Values.Values), [], true),

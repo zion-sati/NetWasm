@@ -36,6 +36,33 @@ public sealed class RenumberedInstructionsTests
         Assert.Equal([0, 20, 20], spliced.Instructions.Select(instruction => instruction.LineOffset));
     }
 
+    // A rewrite that moves or copies code hands the body's own instructions over for another one's place.
+    [Fact]
+    public void AnInstructionPutInAnothersPlaceReportsTheLineItWasAt()
+    {
+        var method = new MethodDefinitionModel(new(new("splice"), 0x06000001), new(new("splice"), 0x02000001), "M", true,
+            MethodSignatureModel.Create(CliValueKind.Void), 1);
+        CilInstruction Nop(int offset) => new(offset, offset + 1, CilOperation.Nop, new CilOperand.None()) { OriginalOffset = offset * 10 };
+        var body = new CilMethodBody(method, 1, [],
+            [Nop(0), Nop(1), Nop(2) with { SequencePointOffset = 25 }, Nop(3) with { Operation = CilOperation.Return }]);
+
+        var spliced = RenumberedInstructions.Splice(body,
+        [
+            [body.Instructions[2], body.Instructions[1], body.Instructions[0], Nop(1)],
+            [],
+            [body.Instructions[1]],
+            [body.Instructions[3]],
+        ]);
+
+        // Code put ahead of the body reports a line of its own as well.
+        var entered = RenumberedInstructions.Splice(body, [.. body.Instructions.Select(static instruction => new List<CilInstruction> { instruction })],
+            [Nop(0) with { SequencePointOffset = 20 }, body.Instructions[1], Nop(1)]);
+
+        Assert.Equal([20, 10, 0, 0, 10, 25, 30], entered.Instructions.Select(static instruction => instruction.LineOffset));
+        Assert.Equal([25, 10, 0, 0, 10, 30], spliced.Instructions.Select(static instruction => instruction.LineOffset));
+        Assert.Equal([0, 0, 0, 0, 20, 30], spliced.Instructions.Select(static instruction => instruction.SourceOffset));
+    }
+
     [Fact]
     public void ASplicedInstructionAndAnEntryInstructionKeepTheirCallSites()
     {

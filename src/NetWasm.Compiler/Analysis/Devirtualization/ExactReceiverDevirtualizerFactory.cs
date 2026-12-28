@@ -18,11 +18,12 @@ internal static class ExactReceiverDevirtualizerFactory
         IControlFlowGraphBuilder graphs,
         ITypedStackValidator stacks,
         IControlFlowDominanceAnalyzer dominance,
+        ISlotDeclaredTypeReader slotTypes,
         bool enabled)
     {
         var constrained = new ConstrainedReadRecognizer(calledMethods);
         var declared = new DeclaredArrayTypeReader(fields);
-        var pushed = new PushedArrayTypeReader(declared, new ReturnedArrayTypeReader(methodBodies, declared, new NonFallthroughEntryFinder()));
+        var pushed = new PushedArrayTypeReader(declared, new ReturnedArrayTypeReader(methodBodies, declared, new NonFallthroughEntryFinder()), slotTypes);
         return new ExactReceiverDevirtualizer(calledMethods, graphs, stacks, dominance, constrained, pushed,
             new ExactAllocationLocalFinder(constrained), new ArrayLocalFinder(pushed),
             new ExactReceiverTypeReader(pushed, new StoreReachDecider()), new ExactTargetResolver(dispatchTargets, methodBodies), enabled);

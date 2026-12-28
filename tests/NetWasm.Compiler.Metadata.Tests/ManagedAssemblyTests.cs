@@ -152,7 +152,7 @@ public sealed class ManagedAssemblyTests
         var symbols = Symbols(assembly);
         Assert.Equal("NetWasm.Fixtures.Application.Counter::Add", symbols.Format(add));
         Assert.False(assembly.Metadata.BaseTypes[counter.Key.MetadataToken].IsNil);
-        var bodies = new MetadataMethodBodyBlockReader(symbols);
+        var bodies = new MetadataMethodBodyBlockReader(symbols, new MethodCodeLedger());
         Assert.NotEmpty(
             ((IMetadataMethodBodyBlockReader)bodies)
                 .Read(assembly.PortableExecutableReader, add).GetILBytes()!);
@@ -353,7 +353,7 @@ public sealed class ManagedAssemblyTests
             candidate.RelativeVirtualAddress == relativeVirtualAddress);
 
         var symbols = Symbols(assembly);
-        var bodies = new MetadataMethodBodyBlockReader(symbols);
+        var bodies = new MetadataMethodBodyBlockReader(symbols, new MethodCodeLedger());
         var exception = Assert.Throws<CompilerException>(() =>
             ((IMetadataMethodBodyBlockReader)bodies)
                 .Read(assembly.PortableExecutableReader, method));

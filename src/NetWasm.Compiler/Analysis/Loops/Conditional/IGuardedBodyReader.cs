@@ -9,6 +9,6 @@ namespace NetWasm.Compiler.Analysis.Loops.Conditional;
 
 internal interface IGuardedBodyReader
 {
-    // The loop's body as at most one condition over its elements; null when it is anything else, or could throw or store.
+    // The loop's body as conditions over its elements, if any,; null when it is anything else, or could throw or store.
     GuardedBody? Read(ElementwiseLoopHeader loop, ImmutableArray<CliValueKind> locals);
 }

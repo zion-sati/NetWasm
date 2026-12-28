@@ -12,20 +12,22 @@ namespace NetWasm.Compiler.Pipeline.EarlyCutoffs;
 
 internal sealed class RunningMethodFinder : IRunningMethodFinder
 {
-    public CutoffFinding<WrittenMethod[]> Find(IReadOnlyCollection<EntityKey> edited, KeptCompilation kept, CompilationInputs previous,
+    public CutoffFinding<WrittenMethod[]> Find(IReadOnlyCollection<EntityKey> edited, KeptCompilation kept, EarlyCutoffRequest request,
         ProgramMetadataServices metadata)
     {
         ArgumentNullException.ThrowIfNull(edited);
         ArgumentNullException.ThrowIfNull(kept);
-        ArgumentNullException.ThrowIfNull(previous);
+        ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(metadata);
         // The functions earlier edits added are in the last compile's module, but in none of its whole-program facts. Kept
         // facts read a missing instance as an empty one.
         var added = kept.Facts.PatchLedger?.Functions ?? [];
         var instances = kept.Plans.Program.PatchableInstances.Concat(added.Where(static function => function.Instance is { Length: > 0 })
             .Select(static function => new UnitMethodInstance(function.Method.Definition, function.Instance!))).ToLookup(static instance => instance.Definition);
-        var own = previous.Contributions.Values.Select(static method => (method.Assembly, method.Token))
+        var own = request.Inputs.Previous.Contributions.Values.Select(static method => (method.Assembly, method.Token))
             .Concat(added.Select(static function => (function.Method.Definition.Assembly.Name, function.Method.Definition.MetadataToken))).ToHashSet();
+        var readSince = kept.Facts.PatchLedger?.ReadMethods ?? [];
+        var solution = request.Options.HotReloadAssemblies;
         var found = new List<WrittenMethod>();
         foreach (var key in edited)
         {
@@ -33,9 +35,17 @@ internal sealed class RunningMethodFinder : IRunningMethodFinder
                 found.AddRange(instances[key].Select(instance => new WrittenMethod(key, UnitMethodInstanceCodec.Decode(instance, metadata.Methods, metadata.Fields))));
             else if (own.Contains((key.Assembly.Name, key.MetadataToken)))
                 found.Add(new(key));
-            else
-                return CutoffFinding<WrittenMethod[]>.Blocked($"{metadata.Symbols.Format(metadata.Methods.GetMethod(key))} is no method of the program's own, and its callers may hold what it does");
+            // Whatever uses its class runs a static constructor, without a call of it: so an edit that brings one is never left out.
+            else if (metadata.Methods.GetMethod(key) is { Name: ".cctor" } constructor)
+                return Blocked(constructor, "whatever uses its class runs it");
+            // Nobody holds what a method does whose code nobody read. An edit that calls it compiles it, as it is then. The last
+            // compile lists what it read of the solution only, so any method of a library may have been read.
+            else if (kept.Plans.Program.ReadMethods is not { } read || read.Contains(key) || readSince.Contains(key) || !solution.Contains(key.Assembly.Name))
+                return Blocked(metadata.Methods.GetMethod(key), "may have read it for a caller");
         }
         return found.ToArray();
+
+        CutoffFinding<WrittenMethod[]> Blocked(MethodDefinitionModel method, string reason) =>
+            CutoffFinding<WrittenMethod[]>.Blocked($"the last build has no code for the changed method {metadata.Symbols.Format(method)}, and {reason}");
     }
 }

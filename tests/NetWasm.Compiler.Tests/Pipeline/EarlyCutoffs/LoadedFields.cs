@@ -23,7 +23,7 @@ internal sealed class LoadedFields : IDisposable
 
     public LoadedFields(string source)
     {
-        _lease = _services.GetRequiredService<IMetadataCompilationLoader>().Load(_assets.CompileSource("App", source), [_assets.CoreLib]);
+        _lease = _services.GetRequiredService<IMetadataCompilationLoader>().Load(_assets.CompileUnsafeSource("App", source), [_assets.CoreLib]);
         Services = _services.GetRequiredService<IProgramMetadataServicesFactory>().Create(_lease.Snapshot, false);
     }
 

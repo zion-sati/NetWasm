@@ -48,6 +48,10 @@ internal sealed record PatchLedger(
     [JsonRequired]
     public ImmutableArray<GivenStaticConstructor> StaticConstructors { get; init; } = [];
 
+    // The methods whose code edits read for a caller and which had no function then (UnitProgramFacts.ReadMethods).
+    [JsonRequired]
+    public ImmutableArray<EntityKey> ReadMethods { get; init; } = [];
+
     // The stack-trace symbols of the methods edits wrote; none before the first edit of a build with stack traces.
     [JsonRequired]
     public PatchSymbolLedger? Symbols { get; init; }

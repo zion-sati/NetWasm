@@ -214,7 +214,7 @@ public sealed class WasmOptimizationSettingsResolverTests
     private static ConditionalLoopVectorizationPolicy ConditionalLoopVectorization(FinalWasmOptimization preset) =>
         preset is FinalWasmOptimization.None or FinalWasmOptimization.O0
             ? ConditionalLoopVectorizationPolicy.Disabled
-            : ConditionalLoopVectorizationPolicy.OneCondition;
+            : ConditionalLoopVectorizationPolicy.Conditions;
 
     private static UntakenBranchEliminationPolicy UntakenBranchElimination(FinalWasmOptimization preset) =>
         preset is FinalWasmOptimization.None or FinalWasmOptimization.O0
@@ -525,7 +525,7 @@ public sealed class WasmOptimizationSettingsResolverTests
             Assert.Equal(baseline with
             {
                 ConditionalLoopVectorization = enabled
-                    ? ConditionalLoopVectorizationPolicy.OneCondition : ConditionalLoopVectorizationPolicy.Disabled,
+                    ? ConditionalLoopVectorizationPolicy.Conditions : ConditionalLoopVectorizationPolicy.Disabled,
             }, conditionalLoops);
             Assert.Equal(baseline with
             {

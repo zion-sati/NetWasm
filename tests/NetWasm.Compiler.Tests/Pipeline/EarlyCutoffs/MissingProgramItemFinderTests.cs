@@ -84,8 +84,10 @@ public sealed class MissingProgramItemFinderTests
         public IEnumerable<InputFingerprint> Read(ReachableMethodAnalysis analysis, AnalyzedSites sites, UnitProgramFacts program, ProgramMetadataServices metadata) => [item];
     }
 
-    private sealed class Items : IMethodContributionItemReader
+    private sealed class Items : IMethodContributionItemReaderFactory, IMethodContributionItemReader
     {
+        public IMethodContributionItemReader Create(ITypeRepository types, IFieldRepository fields) => this;
+
         public void Read(ReachableMethodAnalysis analysis, Action<int, IReadOnlyList<string>> give)
         {
             foreach (var text in analysis.Instructions.Strings) give(text[0] - '0', [text[1..]]);

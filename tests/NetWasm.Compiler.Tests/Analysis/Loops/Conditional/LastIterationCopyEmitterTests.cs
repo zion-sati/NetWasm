@@ -24,7 +24,7 @@ public sealed class LastIterationCopyEmitterTests
         var methods = new DesktopCilRunner();
         var code = new ElementwiseVectorCode(methods, CliValueKind.I4, ImmutableArray.CreateBuilder<CliValueKind>(), ImmutableArray.CreateBuilder<CliTypeIdentity>(), counter: 5);
         var element = new Element(Local(7), offset, I4, Span: new SpanIndexer(Add, converts ? I(CilOperation.ConvertNativeUInt) : null));
-        var body = new GuardedBody(new LaneComparison(default, false, element, element), [], new() { [9] = element }, [], [], CliValueKind.I4, ReadTo: 0, []);
+        var body = new GuardedBody([new LaneComparison(default, false, element, element)], [], new() { [9] = element }, [], [], CliValueKind.I4, ReadTo: 0, []);
 
         new LastIterationCopyEmitter(new Marks(methods)).Emit(code, body);
 

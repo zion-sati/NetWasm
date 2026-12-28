@@ -16,11 +16,11 @@ namespace NetWasm.Compiler.Pipeline.EarlyCutoffs;
 /// hot-reload build (IMethodItemFingerprinter), so no other build is held to this.
 /// </summary>
 internal sealed class MissingProgramItemFinder(
-    IMethodContributionItemReader items,
+    IMethodContributionItemReaderFactory items,
     IProgramItemHasher hasher,
     IEnumerable<IHeldItemReader> held) : IMissingProgramItemFinder
 {
-    private readonly IMethodContributionItemReader _items = items ?? throw new ArgumentNullException(nameof(items));
+    private readonly IMethodContributionItemReaderFactory _items = items ?? throw new ArgumentNullException(nameof(items));
     private readonly IProgramItemHasher _hasher = hasher ?? throw new ArgumentNullException(nameof(hasher));
     private readonly IHeldItemReader[] _held = [.. held ?? throw new ArgumentNullException(nameof(held))];
 
@@ -36,7 +36,7 @@ internal sealed class MissingProgramItemFinder(
             if (method.Items.All(items.Contains)) continue;
             var held = _held.SelectMany(reader => reader.Read(method, edited.Sites, program, metadata)).ToHashSet();
             string? missing = null;
-            _items.Read(method, (kind, added) => missing ??= added.FirstOrDefault(name =>
+            _items.Create(metadata.Types, metadata.Fields).Read(method, (kind, added) => missing ??= added.FirstOrDefault(name =>
                 _hasher.Hash(kind, name) is var item && !items.Contains(item) && !held.Contains(item)));
             if (missing is not null) return $"{method.Method.CanonicalName} adds {missing}, which the program does not have";
         }

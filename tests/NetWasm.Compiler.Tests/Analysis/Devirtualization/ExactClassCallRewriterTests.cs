@@ -72,6 +72,18 @@ public sealed class ExactClassCallRewriterTests
         Assert.Equal(why is "may be null" or "not virtual" or "a delegate's" or "no method" ? 0 : 1, _analyzes.Count);
     }
 
+    // The stop after it is checked at the end, and the class's method may return to another caller.
+    [Theory]
+    [InlineData(true, CilOperation.CallVirtual)]
+    [InlineData(false, CilOperation.Call)]
+    public void ACallThatNoValueReturnsFromStays(bool ruledOut, CilOperation expected)
+    {
+        var body = Body(Method(1, returns: Void, parameters: [Object]),
+            [New(Owner), Arg(0), CallVirtual(Declared), (CilOperation.LoadNull, null), (CilOperation.Throw, new CilOperand.NeverRuns { RuledOut = ruledOut })]).Body;
+
+        Assert.Equal(expected, Rewriter().Rewrite(body).Instructions[2].Operation);
+    }
+
     // Its receiver is an address, and the class is the prefix's.
     [Fact]
     public void AConstrainedCallStays()

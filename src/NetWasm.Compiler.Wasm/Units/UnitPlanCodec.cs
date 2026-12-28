@@ -72,6 +72,10 @@ internal sealed record UnitProgramFacts(
         ? DirectMethods.ContainsKey(definition)
         : ConstructedMethods.Contains(constructed.CanonicalName);
 
+    // The methods whose code the compile read for a caller and which have no function: an edit of any other one without a function
+    // changes nothing of the program. Null in a build that takes no edits, which does not say.
+    public ImmutableHashSet<EntityKey>? ReadMethods { get; init; }
+
     // The methods the compile ran for a caller, which holds what they returned.
     public ImmutableHashSet<EntityKey> EvaluatedMethods { get; init; } = [];
 }
@@ -111,8 +115,8 @@ internal sealed record UnitRuntimeObjectLayout(
 internal static class UnitPlanCodec
 {
     private const uint Magic = 0x4C504E4E; // "NNPL"
-    // 45: the method that runs for a planned member, which is another one for the constructors of strings and nullables.
-    private const int Version = 45;
+    // 46: the methods whose code the compile read and which have no function.
+    private const int Version = 46;
 
     // The plans in pieces, of which none is longer than UnitPlanRoom.PieceLength unless one value of the plans is.
     public static ImmutableArray<ReadOnlyMemory<byte>> Encode(InstructionModuleTarget target, IRuntimeObjectLayout runtimeObjects,
@@ -376,6 +380,8 @@ internal static class UnitPlanCodec
         foreach (var type in program.RuntimeTypes) writer.Type(type);
         Entities(writer, program.EvaluatedMethods);
         Instances(writer, program.CallableMethods);
+        writer.Bool(program.ReadMethods is not null);
+        if (program.ReadMethods is { } read) Entities(writer, read);
     }
 
     private static void Instances(UnitModelWriter writer, ImmutableArray<UnitMethodInstance> instances)
@@ -450,6 +456,7 @@ internal static class UnitPlanCodec
             RuntimeTypes = runtimeTypes.ToImmutable(),
             EvaluatedMethods = Entities(reader),
             CallableMethods = Instances(reader),
+            ReadMethods = reader.Bool() ? Entities(reader) : null,
         };
     }
 

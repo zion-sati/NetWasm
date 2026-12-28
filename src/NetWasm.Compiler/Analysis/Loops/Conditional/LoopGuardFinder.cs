@@ -2,38 +2,43 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using NetWasm.Compiler.Analysis.Loops.Elementwise;
 using NetWasm.Compiler.Core;
 
 namespace NetWasm.Compiler.Analysis.Loops.Conditional;
 
-// The guard is the first branch that ends the iteration or leaves the loop; a branch to a later place in the body before it,
-// as a span index check makes, is left to the body parser. What follows the guard either falls through to the loop's step,
-// and then runs in matching iterations, or never reaches it, and then the first match leaves the loop. Of the branches in
-// what falls through, the body parser takes only those around a span index check's throw.
+// A guard is a branch that ends the iteration or leaves the loop; a branch to a later place in the body, as a span index check
+// makes, is left to the body parser. Every guard but the last ends the iteration where it does not hold. What follows the last
+// either falls through to the loop's step, and then runs in matching iterations, or never reaches it, and then the first match
+// leaves the loop. Of the branches in what falls through, the body parser takes only those around a span index check's throw.
 internal sealed class LoopGuardFinder : ILoopGuardFinder
 {
-    public LoopGuard? Find(ElementwiseLoopHeader loop)
+    public LoopGuards? Find(ElementwiseLoopHeader loop)
     {
         ArgumentNullException.ThrowIfNull(loop);
         var body = loop.Body;
         if (body.Length == 0) return null;
         var (first, step) = (body[0].Offset, body[^1].NextOffset);
-        for (var index = 0; index < body.Length; index++)
+        var end = body.Length;
+        while (end > 0 && body[end - 1].Operation == CilOperation.Nop) end--;
+        var guards = new List<LoopGuard>();
+        for (var index = 0; index < end; index++)
         {
             if (!Branches(body[index].Operation)) continue;
             var target = ((CilOperand.BranchTarget)body[index].Operand).Offset;
             if (target >= first && target < step) continue;
-            var end = body.Length;
-            while (end > index + 1 && body[end - 1].Operation == CilOperation.Nop) end--;
-            var rest = body.AsSpan(index + 1, end - index - 1);
-            // Taken out of the loop, with nothing else in the iteration.
-            if (target != step) return rest.IsEmpty ? new LoopGuard(index, Taken: true, Exits: true) : null;
-            if (rest.IsEmpty) return null;
-            return new LoopGuard(index, Taken: false, Exits: Leaves(rest, first, step));
+            if (target != step)
+            {
+                // Taken out of the loop, with nothing else in the iteration; or by what a match runs.
+                if (index == end - 1) return new LoopGuards([.. guards, new LoopGuard(index, Taken: true)], Exits: true);
+                break;
+            }
+            guards.Add(new LoopGuard(index, Taken: false));
         }
-        return null;
+        if (guards.Count == 0 || guards[^1].Branch == end - 1) return null;
+        return new LoopGuards(guards, Leaves(body.AsSpan((guards[^1].Branch + 1)..end), first, step));
     }
 
     // The statements end by leaving the loop, and none of their branches goes back into it. This only tells a search from a

@@ -60,6 +60,114 @@ public sealed class ConditionalLoopVectorizerTests
         }
     }
 
+    // if (x first limit && x second limit * limit) return i;
+    [Theory]
+    [MemberData(nameof(Skips))]
+    public void SearchesStopAtTheFirstElementThatMeetsBothConditions(string first)
+    {
+        foreach (var second in Skips().Select(static skip => Enum.Parse<CilOperation>(skip.Data)))
+        {
+            Searches(I4, Enum.Parse<CilOperation>(first), second, [int.MinValue, -1, 0, 2, 4, int.MaxValue], 4);
+            Searches(I8, Enum.Parse<CilOperation>(first), second, [long.MinValue, -1L, 0, 2, 4, long.MaxValue], 2);
+            Searches(F4, Enum.Parse<CilOperation>(first), second, [float.NaN, float.NegativeInfinity, -0f, 0, 2, 4], 4);
+            Searches(F8, Enum.Parse<CilOperation>(first), second, [double.NaN, double.NegativeInfinity, -0d, 0, 2, 4], 2);
+        }
+    }
+
+    private static void Searches<T>(CliTypeIdentity type, CilOperation first, CilOperation second, T[] values, int lanes)
+    {
+        var (original, rewritten) = Compile<int, T>(Loop(
+            [.. Item(type), Arg(Limit), To(first, Step), .. Item(type), Arg(Limit), Arg(Limit), I(CilOperation.Multiply), To(second, Step), .. Exit], [Int(-1)]));
+        var length = 3 * lanes - 1;
+        foreach (var limit in values)
+        {
+            foreach (var common in values)
+            {
+                foreach (var odd in values)
+                {
+                    for (var at = 0; at < length; at++)
+                    {
+                        var elements = Enumerable.Repeat(common, length).ToArray();
+                        elements[at] = odd;
+                        var expected = original(elements, 0, length, limit);
+                        DesktopCilRunner.Loads = 0;
+
+                        Assert.Equal(expected, rewritten(elements, 0, length, limit));
+
+                        // Each condition loads the elements.
+                        Assert.Equal(2 * (expected < 0 ? length / lanes : Math.Min(length / lanes, expected / lanes + 1)), DesktopCilRunner.Loads);
+                    }
+                }
+            }
+        }
+    }
+
+    public static TheoryData<string> ConditionForms() =>
+        ["a range", "a bit and a limit", "three", "a match taken out of the loop", "a value between them", "a copy between them", "a count", "a checked sum", "two sums",
+            "an element after it", "no-ops", "one branch", "one branch for three", "one branch after another", "one branch a match takes"];
+
+    // Each condition alone lets some elements through that another stops.
+    [Theory]
+    [MemberData(nameof(ConditionForms))]
+    public void AMatchMeetsEveryCondition(string form)
+    {
+        var x = Item(I4);
+        CilInstruction[] above = [.. x, Arg(Limit), To(CilOperation.BranchIfLessThanOrEqualSigned, Step)];
+        CilInstruction[] below = [.. x, Int(50), To(CilOperation.BranchIfGreaterThanSigned, Step)];
+        CilInstruction[] odd = [.. x, Int(1), I(CilOperation.BitwiseAnd), To(CilOperation.BranchIfFalse, Step)];
+        var sum = Folds(1, x, CilOperation.Add);
+        CilInstruction[] fails = [Int(0), I(CilOperation.CompareEqual)];
+        CilInstruction[] notAbove = [.. x, Arg(Limit), I(CilOperation.CompareGreaterThanSigned), .. fails];
+        CilInstruction[] notBelow = [.. x, Int(50), I(CilOperation.CompareLessThanSigned), .. fails];
+        CilInstruction[] even = [.. x, Int(1), I(CilOperation.BitwiseAnd), .. fails];
+        CilInstruction[] either = [I(CilOperation.BitwiseOr)];
+        var skip = To(CilOperation.BranchIfTrue, Step);
+        var loop = form switch
+        {
+            // ConditionChainRewriter merges conditions that only compute numbers.
+            "one branch" => Loop([.. notAbove, .. notBelow, .. either, skip, .. sum], [Local(1)], I4),
+            "one branch for three" => Loop([.. notAbove, .. notBelow, .. either, Int(0), I(CilOperation.CompareGreaterThanUnsigned), .. even, .. either, skip, .. sum], [Local(1)], I4),
+            "one branch after another" => Loop([.. odd, .. notAbove, .. notBelow, .. either, skip, .. sum], [Local(1)], I4),
+            "one branch a match takes" => Appended(Loop([.. x, Arg(Limit), I(CilOperation.CompareGreaterThanSigned), .. x, Int(50), I(CilOperation.CompareLessThanSigned),
+                I(CilOperation.BitwiseAnd), To(CilOperation.BranchIfTrue, 1000)], [Int(-1)]), Exit),
+            "a range" => Loop([.. above, .. below, .. sum], [Local(1)], I4),
+            "a bit and a limit" => Loop([.. odd, .. above, .. sum], [Local(1)], I4),
+            "three" => Loop([.. above, .. odd, .. below, .. sum], [Local(1)], I4),
+            "a match taken out of the loop" => Appended(Loop([.. odd, .. x, Arg(Limit), To(CilOperation.BranchIfGreaterThanSigned, 1000)], [Int(-1)]), Exit),
+            "a value between them" => Loop([.. above, .. x, Int(3), I(CilOperation.Multiply), Store(2), Local(2), Int(100), To(CilOperation.BranchIfGreaterThanSigned, Step),
+                .. Folds(1, [Local(2)], CilOperation.Add)], [Local(1)], I4, I4),
+            "a copy between them" => Loop([.. above, .. x, Store(2), Local(2), Int(50), To(CilOperation.BranchIfGreaterThanSigned, Step), .. Folds(1, [Local(2)], CilOperation.Add)],
+                [Local(1)], I4, I4),
+            "a count" => Loop([.. above, .. below, .. Folds(1, [Int(1)], CilOperation.Add)], [Local(1)], I4),
+            "a checked sum" => Loop([.. above, .. odd, .. Folds(1, x, CilOperation.AddChecked)], [Local(1)], I4),
+            "two sums" => Loop([.. above, .. below, .. sum, .. Folds(2, [Int(1)], CilOperation.Add)], [Local(1), Int(31), I(CilOperation.Multiply), Local(2), I(CilOperation.Add)], I4, I4),
+            "an element after it" => Loop([.. x, Store(2), Local(2), Arg(Limit), To(CilOperation.BranchIfLessThanOrEqualSigned, Step), Local(2), Int(50),
+                To(CilOperation.BranchIfGreaterThanSigned, Step), .. sum], [Local(1), Local(2), I(CilOperation.BitwiseXor)], I4, I4),
+            _ => Loop([I(CilOperation.Nop), .. above, I(CilOperation.Nop), .. below, .. sum, I(CilOperation.Nop)], [Local(1)], I4),
+        };
+
+        Same<int>(loop, [-3, 0, 4, 9, 51, 33], limit: 3);
+        Same<int>(loop, [int.MaxValue, 5, 6, int.MaxValue - 2], limit: 3);
+        Same<int>(loop, [int.MinValue, -1, 0, 7], limit: int.MinValue);
+    }
+
+    // i + 2 < end of the array may be what the condition is for: the loop runs as it was where the array ends first.
+    [Fact]
+    public void AnElementOnlyTheSecondConditionReadsIsCheckedAheadOfTheVectors()
+    {
+        var loop = Loop([Local(0), Arg(Limit), To(CilOperation.BranchIfGreaterThanOrEqualSigned, Step), .. Item(I4, 2), Int(5), To(CilOperation.BranchIfLessThanSigned, Step),
+            .. Folds(1, [Int(1)], CilOperation.Add)], [Local(1)], I4);
+        int[] elements = [.. Enumerable.Range(0, Longest)];
+
+        DesktopCilRunner.Loads = 0;
+        Compare(loop, elements, 0, Longest, Longest - 2);
+        Assert.Equal(0, DesktopCilRunner.Loads);
+        Compare(loop, elements, 0, Longest, Longest);
+        Assert.Equal(0, DesktopCilRunner.Loads);
+        Compare(loop, elements, 0, Longest - 2, Longest);
+        Assert.NotEqual(0, DesktopCilRunner.Loads);
+    }
+
     // Integers have no NaN, so x > limit is that comparison whichever branch skips the match; floating values that a branch
     // on the opposite leaves to the match need the opposite's complement.
     [Theory]
@@ -363,7 +471,8 @@ public sealed class ConditionalLoopVectorizerTests
     // Loops the vector form cannot stand for keep every instruction.
     public static TheoryData<string> OtherLoops() =>
         ["no condition", "a checked sum without a condition of two kinds", "a checked sum without a condition and a store", "a sum of longs, each extended",
-            "a sum without a condition into a long", "empty", "two conditions", "leaves a match unread", "nothing after the condition", "stores", "keeps a copy of a match", "only keeps a copy of a match", "keeps an index of a match",
+            "a sum without a condition into a long", "empty", "a sum between two conditions", "a sum of differences between two conditions", "a quotient in the second condition", "a checked sum in the second condition", "a checked sum in the first condition",
+            "a second condition on the counter", "keeps a value of the second condition", "keeps a value of a search's second condition", "leaves a match unread", "nothing after the condition", "stores", "keeps a copy of a match", "only keeps a copy of a match", "keeps an index of a match",
             "keeps a value", "keeps a value of a match", "reads a value first", "holds two values", "takes a value's address", "holds a value in a byte", "drops a quotient",
             "fold of an and", "product", "bytes", "two kinds",
             "sum of doubles", "sum into a long", "factor of 0", "a factor of the sum", "a factor of the sum and a no-op", "an extension of the sum",
@@ -384,7 +493,18 @@ public sealed class ConditionalLoopVectorizerTests
         {
             "no condition" => Loop(Folds(1, x, CilOperation.Add), [Local(1)], I4),
             "empty" => Loop([], [Int(0)]),
-            "two conditions" => Fold([.. x, Int(9), To(CilOperation.BranchIfEqual, Step), .. Folds(1, x, CilOperation.Add)], I4),
+            "a sum between two conditions" => Fold([.. Folds(1, x, CilOperation.Add), .. x, Int(9), To(CilOperation.BranchIfEqual, Step), .. Folds(2, x, CilOperation.Add)], I4, I4),
+            // Subtracts as a condition's own statement does.
+            "a sum of differences between two conditions" => Fold([.. Folds(1, [.. x, Arg(Limit), I(CilOperation.Subtract)], CilOperation.Add), .. x, Int(9),
+                To(CilOperation.BranchIfEqual, Step), .. Folds(2, x, CilOperation.Add)], I4, I4),
+            "a quotient in the second condition" => Fold([Int(100), .. x, I(CilOperation.Divide), Int(9), To(CilOperation.BranchIfEqual, Step), .. Folds(1, x, CilOperation.Add)], I4),
+            "a checked sum in the second condition" => Fold([.. x, Arg(Limit), I(CilOperation.AddChecked), Int(9), To(CilOperation.BranchIfEqual, Step), .. Folds(1, x, CilOperation.Add)], I4),
+            "a checked sum in the first condition" =>
+                Loop([.. x, Arg(Limit), I(CilOperation.AddChecked), .. skip, .. x, Int(9), To(CilOperation.BranchIfEqual, Step), .. Folds(1, x, CilOperation.Add)], [Local(1)], I4),
+            "a second condition on the counter" => Fold([Local(0), Int(9), To(CilOperation.BranchIfEqual, Step), .. Folds(1, x, CilOperation.Add)], I4),
+            "keeps a value of the second condition" => Loop([.. x, .. skip, .. tripled, Local(2), Int(9), To(CilOperation.BranchIfEqual, Step), .. Folds(1, x, CilOperation.Add)],
+                [Local(2)], I4, I4),
+            "keeps a value of a search's second condition" => Loop([.. x, .. skip, .. x, Store(1), Local(1), Int(9), To(CilOperation.BranchIfEqual, Step), .. Exit], [Local(1)], I4),
             "leaves a match unread" => Appended(
                 Loop([.. x, Arg(Limit), To(CilOperation.BranchIfEqual, 1000), .. Folds(1, x, CilOperation.Add)], [Local(1)], I4), [Local(1), I(CilOperation.Return)]),
             "nothing after the condition" => Loop([.. x, .. skip], [Int(0)]),

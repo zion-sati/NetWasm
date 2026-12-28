@@ -97,8 +97,8 @@ internal sealed class ReachableMethodAnalyzerFactory(
                 new TypeSwitches.ExceptionalDominanceAnalyzer(new DominatorTreeBuilder()),
                 new TypeSwitches.TypeComparisonGuardFinder(), new TypeSwitches.TypeSwitchRegionAssigner()),
             MethodContributionComposition.CreateFingerprinter(settings.PatchAppends,
-                ReplaceableMethodClassifierFactory.Create(settings.PatchableAssemblies), callerViews),
-            MethodContributionComposition.CreateItemFingerprinter(settings.PatchAppends)),
+                ReplaceableMethodClassifierFactory.Create(settings.PatchableAssemblies), callerViews, types, fields),
+            MethodContributionComposition.CreateItemFingerprinter(settings.PatchAppends, types, fields)),
             _logger, new CompilerDiagnosticProvenanceBinder());
 
     // The managed optimizer's closing proof passes, from the same factories under the same settings and services: a

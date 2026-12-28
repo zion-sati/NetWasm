@@ -14,7 +14,7 @@ namespace NetWasm.Compiler.Analysis.Devirtualization;
 // A virtual or interface call on an object of a known class calls that class's method: a query over a List reads it as an
 // IEnumerable<T>, and its GetEnumerator is List's own. The class is known where the object is made, and where it is held as
 // a class nothing extends. A boxed struct is no such object, as its methods take an address. Only a receiver that is not
-// null, as a call checks none.
+// null, as a call checks none. A call that no value returns from stays (CallStops): the class's method may well return elsewhere.
 internal sealed class ExactClassCallRewriter(
     ICalledMethodResolver calledMethods,
     IDelegateMethodClassifier delegateMethods,
@@ -41,7 +41,7 @@ internal sealed class ExactClassCallRewriter(
         for (var index = 0; index < body.Instructions.Length; index++)
         {
             if (body.Instructions[index] is { } call && proven.Contains(call.Offset) && CallsVirtually(call) &&
-                CilPrefixes.FirstOf(body.Instructions, index) == index &&
+                CilPrefixes.FirstOf(body.Instructions, index) == index && CallStops.After(body, index) is not { RuledOut: true } &&
                 _calledMethods.Resolve(call) is { } declared &&
                 _facts.Read(analyzed ??= _analyzer.Analyze(body), index, declared.ArgumentCount - 1) is { IsExact: true, Type: { IsValueType: false } type } &&
                 _targets.Resolve(declared, type) is { } target)

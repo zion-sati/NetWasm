@@ -3,20 +3,20 @@
 
 using NetWasm.Compiler.Analysis.Allocations;
 using NetWasm.Compiler.Analysis.Constants;
+using NetWasm.Compiler.Analysis.Fusion;
 using NetWasm.Compiler.ControlFlow;
 using NetWasm.Compiler.Core;
-using NetWasm.Compiler.Core.Types;
 
 namespace NetWasm.Compiler.Analysis.StateThreading.Entries;
 
 internal static class IdleStartRewriterFactory
 {
-    public static IMethodRewriteRule Create(IControlFlowGraphBuilder graphs, ITypedStackValidator stacks, INonThrowingInstructionClassifier quiet)
+    public static IMethodRewriteRule Create(IControlFlowGraphBuilder graphs, ITypedStackValidator stacks, INonThrowingInstructionClassifier quiet, IReplaceableObjectTypeReader objects)
     {
         var targets = new SplitTargetReader();
         // Nothing reads the null before the block any more, and without it the local is the loop's own.
         return new ConstantCallFoldingRule(
-            new IdleStartRewriter(graphs, new IdleStartPlanner(stacks, quiet, new BoxedStructReader(new NullableTypeResolver())),
+            new IdleStartRewriter(graphs, new IdleStartPlanner(stacks, quiet, objects),
                 new RegionSplitWriter(new RegionPartWriter(targets), new KeptBlockWriter(targets), new SplitRegionReader(), new CodeLabelResolver())),
             new MethodSpecializer([new UnreachedStoreRewriter(graphs, new ReachingStores(StoredSlots.Locals), new AddressTakenVariableFinder())]));
     }

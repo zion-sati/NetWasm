@@ -1154,7 +1154,8 @@ public sealed class FieldFlowSoundnessCorpusTests(CorrectnessTestRunner runner)
                     case 68:
                     {
                         Func<IOp, int> call = Call68;
-                        return Call68(new AddOne()) * 100 + call(new Twice());
+                        // Both through the delegate: a direct call may get a copy of the method for its object.
+                        return call(new AddOne()) * 100 + call(new Twice());
                     }
                     case 69:
                     {

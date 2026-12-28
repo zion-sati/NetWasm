@@ -174,12 +174,14 @@ NetWasm.Compiler.Tests.Analysis.BranchEntryCounterTests
 NetWasm.Compiler.Tests.Analysis.BranchOperandCounterTests
 NetWasm.Compiler.Tests.Analysis.BranchTargetFinderTests
 NetWasm.Compiler.Tests.Analysis.BranchValueThreaderTests
+NetWasm.Compiler.Tests.Analysis.CallStopsTests
 NetWasm.Compiler.Tests.Analysis.CalleeAnswers.SpreadingAnswerReaderTests
 NetWasm.Compiler.Tests.Analysis.CalleeFacts.CalleeFactReaderTests
 NetWasm.Compiler.Tests.Analysis.CalleeFacts.CalleeReaderCollaboratorTests
 NetWasm.Compiler.Tests.Analysis.CalleeFacts.CalleeReaderCoverageTests
 NetWasm.Compiler.Tests.Analysis.CalleeFacts.CallerViewFingerprinterTests
 NetWasm.Compiler.Tests.Analysis.CalleeFacts.EvaluatedMethodRecordingTests
+NetWasm.Compiler.Tests.Analysis.CalleeFacts.LastingMethodBodyReaderTests
 NetWasm.Compiler.Tests.Analysis.CalleeMethodBodyReaderTests
 NetWasm.Compiler.Tests.Analysis.ClosedGenericConstraintClassifierTests
 NetWasm.Compiler.Tests.Analysis.ClosedGenericConstraintValidatorTests
@@ -488,9 +490,11 @@ NetWasm.Compiler.Tests.Analysis.FreshObjects.FreshStackTests
 NetWasm.Compiler.Tests.Analysis.FreshObjects.FreshValueLoadReaderTests
 NetWasm.Compiler.Tests.Analysis.FreshObjects.ReferenceSlotClassifierTests
 NetWasm.Compiler.Tests.Analysis.Fusion.CopiedLocalRewriterTests
+NetWasm.Compiler.Tests.Analysis.Fusion.DelegateObjectFinderTests
 NetWasm.Compiler.Tests.Analysis.Fusion.DuplicatedLoadRewriterTests
 NetWasm.Compiler.Tests.Analysis.Fusion.ExactArgumentBodyReaderTests
 NetWasm.Compiler.Tests.Analysis.Fusion.FactoryGainDeciderTests
+NetWasm.Compiler.Tests.Analysis.Fusion.FilledObjectFinderTests
 NetWasm.Compiler.Tests.Analysis.Fusion.FusedBodyFinisherTests
 NetWasm.Compiler.Tests.Analysis.Fusion.FusionGainDeciderTests
 NetWasm.Compiler.Tests.Analysis.Fusion.FusionPlannerTests
@@ -501,6 +505,7 @@ NetWasm.Compiler.Tests.Analysis.Fusion.HeldObjectTakerReaderTests
 NetWasm.Compiler.Tests.Analysis.Fusion.HeldReferenceRewriterTests
 NetWasm.Compiler.Tests.Analysis.Fusion.KnownClassArgumentRewriterTests
 NetWasm.Compiler.Tests.Analysis.Fusion.KnownClassRoundsTests
+NetWasm.Compiler.Tests.Analysis.Fusion.LeftoverObjectRoundsTests
 NetWasm.Compiler.Tests.Analysis.Fusion.LocalCopyRewriterTests
 NetWasm.Compiler.Tests.Analysis.Fusion.NewObjectLocalRewriterTests
 NetWasm.Compiler.Tests.Analysis.Fusion.NullOrObjectLocalRewriterTests
@@ -514,6 +519,8 @@ NetWasm.Compiler.Tests.Analysis.Fusion.ObjectFusionPlannerTests
 NetWasm.Compiler.Tests.Analysis.Fusion.ObjectPassageReaderTests
 NetWasm.Compiler.Tests.Analysis.Fusion.OpenedCalleeClassifierTests
 NetWasm.Compiler.Tests.Analysis.Fusion.ParameterUseSummarizerTests
+NetWasm.Compiler.Tests.Analysis.Fusion.PassedOnFactoryClassifierTests
+NetWasm.Compiler.Tests.Analysis.Fusion.Paths.IdleStartPathSplitterTests
 NetWasm.Compiler.Tests.Analysis.Fusion.Paths.JoinedAllocationFinderTests
 NetWasm.Compiler.Tests.Analysis.Fusion.Paths.JoinedObjectRoundsTests
 NetWasm.Compiler.Tests.Analysis.Fusion.Paths.JoinedValueUseFinderTests
@@ -527,12 +534,14 @@ NetWasm.Compiler.Tests.Analysis.Fusion.Paths.ValueCarrierClassifierTests
 NetWasm.Compiler.Tests.Analysis.Fusion.PlannedCallMeasurerTests
 NetWasm.Compiler.Tests.Analysis.Fusion.PlannedCallWriterTests
 NetWasm.Compiler.Tests.Analysis.Fusion.ReceiverCheckWriterTests
+NetWasm.Compiler.Tests.Analysis.Fusion.ReplaceableBoxTypeReaderTests
 NetWasm.Compiler.Tests.Analysis.Fusion.ReplaceableObjectCounterTests
 NetWasm.Compiler.Tests.Analysis.Fusion.ReplaceableObjectTypeReaderTests
 NetWasm.Compiler.Tests.Analysis.Fusion.SettlingRoundsTests
 NetWasm.Compiler.Tests.Analysis.Fusion.StackHeldLoadRewriterTests
 NetWasm.Compiler.Tests.Analysis.Fusion.StackHeldObjectRewriterTests
 NetWasm.Compiler.Tests.Analysis.Fusion.StackHoldReaderTests
+NetWasm.Compiler.Tests.Analysis.Fusion.UntriedFactoryCallFinderTests
 NetWasm.Compiler.Tests.Analysis.Generations.YoungConstructorChainReaderTests
 NetWasm.Compiler.Tests.Analysis.GenericConstraintValidatingImportClassifierTests
 NetWasm.Compiler.Tests.Analysis.GenericCreationArgumentReaderTests
@@ -708,13 +717,17 @@ NetWasm.Compiler.Tests.Analysis.Loops.ByRefVersioning.CarriedReadCollectorTests
 NetWasm.Compiler.Tests.Analysis.Loops.ByRefVersioning.CounterInitialValueReaderTests
 NetWasm.Compiler.Tests.Analysis.Loops.ByRefVersioning.NestCandidateFinderTests
 NetWasm.Compiler.Tests.Analysis.Loops.ByRefVersioning.StoreBypassDeciderTests
+NetWasm.Compiler.Tests.Analysis.Loops.CheckedSpans.CheckedSpanAccessFinderTests
+NetWasm.Compiler.Tests.Analysis.Loops.CheckedSpans.SpanAddressTestWriterTests
 NetWasm.Compiler.Tests.Analysis.Loops.Conditional.ConditionalLoopVectorizerTests
 NetWasm.Compiler.Tests.Analysis.Loops.Conditional.FixedIterationCountReaderTests
+NetWasm.Compiler.Tests.Analysis.Loops.Conditional.GuardComparisonReaderTests
 NetWasm.Compiler.Tests.Analysis.Loops.Conditional.GuardedBodyReaderTests
 NetWasm.Compiler.Tests.Analysis.Loops.Conditional.GuardedLoopEntryEmitterTests
 NetWasm.Compiler.Tests.Analysis.Loops.Conditional.LaneComparisonMethodSelectorTests
 NetWasm.Compiler.Tests.Analysis.Loops.Conditional.LastIterationCopyEmitterTests
 NetWasm.Compiler.Tests.Analysis.Loops.Conditional.LoopGuardFinderTests
+NetWasm.Compiler.Tests.Analysis.Loops.Conditional.MergedConditionReaderTests
 NetWasm.Compiler.Tests.Analysis.Loops.Conditional.RemainingIterationsEmitterTests
 NetWasm.Compiler.Tests.Analysis.Loops.Conditional.TopTested.TopTestedLoopReaderTests
 NetWasm.Compiler.Tests.Analysis.Loops.Conditional.UncertainReadCheckerTests
@@ -813,10 +826,15 @@ NetWasm.Compiler.Tests.Analysis.Loops.LoopStoreForwardersTests
 NetWasm.Compiler.Tests.Analysis.Loops.LoopTwinVersionFallbackTests
 NetWasm.Compiler.Tests.Analysis.Loops.LoopVectorizerSequenceTests
 NetWasm.Compiler.Tests.Analysis.Loops.MethodBranchLayoutReaderTests
+NetWasm.Compiler.Tests.Analysis.Loops.MovedProofCarrierTests
 NetWasm.Compiler.Tests.Analysis.Loops.NestVersioningLoopVectorizerTests
 NetWasm.Compiler.Tests.Analysis.Loops.NextIndexLoopNormalizerTests
 NetWasm.Compiler.Tests.Analysis.Loops.PointerWalkVersionerTests
 NetWasm.Compiler.Tests.Analysis.Loops.QuietLoopProverTests
+NetWasm.Compiler.Tests.Analysis.Loops.RareBlocks.LocalFieldLoadReaderTests
+NetWasm.Compiler.Tests.Analysis.Loops.RareBlocks.MovedLoopPlannerTests
+NetWasm.Compiler.Tests.Analysis.Loops.RareBlocks.RareBlockContractTests
+NetWasm.Compiler.Tests.Analysis.Loops.RareBlocks.RareBlockOutlinerTests
 NetWasm.Compiler.Tests.Analysis.Loops.ReadHoistingMethodTests
 NetWasm.Compiler.Tests.Analysis.Loops.RemainderLimitReaderTests
 NetWasm.Compiler.Tests.Analysis.Loops.RoslynLoopFinderTests
@@ -1138,6 +1156,7 @@ NetWasm.Compiler.Tests.Analysis.TypeFacts.TypeTestDeciderTests
 NetWasm.Compiler.Tests.Analysis.TypeFacts.TypeTestReaderTests
 NetWasm.Compiler.Tests.Analysis.TypeFacts.TypeTestRewriterTests
 NetWasm.Compiler.Tests.Analysis.TypeFacts.UnextendedClassClassifierTests
+NetWasm.Compiler.Tests.Analysis.TypeFieldInitializerReaderTests
 NetWasm.Compiler.Tests.Analysis.TypeNames.ClosedTypeNameReaderTests
 NetWasm.Compiler.Tests.Analysis.TypeNames.KnownTypeBodyAnalyzerTests
 NetWasm.Compiler.Tests.Analysis.TypeNames.KnownTypeNameCallRewriterTests
@@ -1353,6 +1372,7 @@ NetWasm.Compiler.Tests.CoreTypeNamesakeCompilationTests
 NetWasm.Compiler.Tests.Correctness.AddressExposureCorpusTests
 NetWasm.Compiler.Tests.Correctness.AddressLeavingCallCorpusTests
 NetWasm.Compiler.Tests.Correctness.AppMathCorpusTests
+NetWasm.Compiler.Tests.Correctness.ArrayArgumentCorpusTests
 NetWasm.Compiler.Tests.Correctness.ArrayElementAccessCorpusTests
 NetWasm.Compiler.Tests.Correctness.ArrayLoopFoldCorpusTests
 NetWasm.Compiler.Tests.Correctness.ArrayLoopIdiomCorpusTests
@@ -1488,6 +1508,7 @@ NetWasm.Compiler.Tests.Correctness.HeldLoopValueCorpusTests
 NetWasm.Compiler.Tests.Correctness.ImmutableListCompatibilityCorpusTests
 NetWasm.Compiler.Tests.Correctness.ImplicitExceptionIdentityCorpusTests
 NetWasm.Compiler.Tests.Correctness.IndexRangeCorpusTests
+NetWasm.Compiler.Tests.Correctness.IndexedQueryCorpusTests
 NetWasm.Compiler.Tests.Correctness.InlinedReceiverCheckTests
 NetWasm.Compiler.Tests.Correctness.InputReductionPassTests
 NetWasm.Compiler.Tests.Correctness.InstructionReductionPassTests
@@ -1500,6 +1521,7 @@ NetWasm.Compiler.Tests.Correctness.KnownArrayLengthCorpusTests
 NetWasm.Compiler.Tests.Correctness.KnownNonBugCorpusPartitionerTests
 NetWasm.Compiler.Tests.Correctness.LambdaIteratorDifferentialTests
 NetWasm.Compiler.Tests.Correctness.LanguageCorpusGeneratorTests
+NetWasm.Compiler.Tests.Correctness.LeftoverObjectCorpusTests
 NetWasm.Compiler.Tests.Correctness.LentFieldCorpusTests
 NetWasm.Compiler.Tests.Correctness.LinkedCorpusBuildExecutorTests
 NetWasm.Compiler.Tests.Correctness.LinkedCorpusBuildPlanFactoryTests
@@ -1525,6 +1547,7 @@ NetWasm.Compiler.Tests.Correctness.MemoryCopyCompatibilityTests
 NetWasm.Compiler.Tests.Correctness.MethodBodyPatcherTests
 NetWasm.Compiler.Tests.Correctness.MethodReductionPassTests
 NetWasm.Compiler.Tests.Correctness.MethodResolutionCorpusTests
+NetWasm.Compiler.Tests.Correctness.MovedLoopNullCorpusTests
 NetWasm.Compiler.Tests.Correctness.MultiFileCorpusTests
 NetWasm.Compiler.Tests.Correctness.NativeIntegerCorpusTests
 NetWasm.Compiler.Tests.Correctness.NetWasmOracleRunnerTests
@@ -1566,6 +1589,7 @@ NetWasm.Compiler.Tests.Correctness.RandomCilProgramSliceProgressReporterTests
 NetWasm.Compiler.Tests.Correctness.RandomCilQualificationFacadeTests
 NetWasm.Compiler.Tests.Correctness.RandomCilQualificationWorkloadTests
 NetWasm.Compiler.Tests.Correctness.RandomCilRunDirectoryFactoryTests
+NetWasm.Compiler.Tests.Correctness.RareBlockCorpusTests
 NetWasm.Compiler.Tests.Correctness.ReductionLoopCorpusTests
 NetWasm.Compiler.Tests.Correctness.ReferenceVariableClearCorpusTests
 NetWasm.Compiler.Tests.Correctness.RegexSourceGenerationAcceptanceTests
@@ -1580,6 +1604,7 @@ NetWasm.Compiler.Tests.Correctness.RttiArraySemanticTests
 NetWasm.Compiler.Tests.Correctness.SameIlDifferentialTests
 NetWasm.Compiler.Tests.Correctness.ScaleBCorpusTests
 NetWasm.Compiler.Tests.Correctness.SingleRootLogCorpusTests
+NetWasm.Compiler.Tests.Correctness.SkippedQueryCorpusTests
 NetWasm.Compiler.Tests.Correctness.SortedCollectionsCompatibilityCorpusTests
 NetWasm.Compiler.Tests.Correctness.SourceFailureReducerTests
 NetWasm.Compiler.Tests.Correctness.SpanStoreVectorizationCorpusTests
@@ -1725,6 +1750,7 @@ NetWasm.Compiler.Tests.HashCollectionForeachInliningCompilationTests
 NetWasm.Compiler.Tests.HostEventLoopExportResolverTests
 NetWasm.Compiler.Tests.HostFilesAnswerCompilationTests
 NetWasm.Compiler.Tests.HostInteropCompilationTests
+NetWasm.Compiler.Tests.HotReloadTypeFieldTests
 NetWasm.Compiler.Tests.IConvertibleTypeCodeCompilationTests
 NetWasm.Compiler.Tests.IdempotentLoopCollapseCompilationTests
 NetWasm.Compiler.Tests.IdempotentLoopCollapserTests
@@ -1956,6 +1982,7 @@ NetWasm.Compiler.Tests.Pipeline.EarlyCutoffs.DispatchedMethodReaderTests
 NetWasm.Compiler.Tests.Pipeline.EarlyCutoffs.EarlyCutoffEmitterTests
 NetWasm.Compiler.Tests.Pipeline.EarlyCutoffs.EditedAnswerPlannerTests
 NetWasm.Compiler.Tests.Pipeline.EarlyCutoffs.EditedByRefEffectsReaderTests
+NetWasm.Compiler.Tests.Pipeline.EarlyCutoffs.EditedCodeReadLedgerTests
 NetWasm.Compiler.Tests.Pipeline.EarlyCutoffs.EditedDelegateTargetReaderTests
 NetWasm.Compiler.Tests.Pipeline.EarlyCutoffs.EditedExceptionGroupPlannerTests
 NetWasm.Compiler.Tests.Pipeline.EarlyCutoffs.EditedFlowCallPairerTests
@@ -1984,6 +2011,7 @@ NetWasm.Compiler.Tests.Pipeline.EarlyCutoffs.LostStaticConstructorObstacleFinder
 NetWasm.Compiler.Tests.Pipeline.EarlyCutoffs.MissingMethodFinderTests
 NetWasm.Compiler.Tests.Pipeline.EarlyCutoffs.MissingProgramItemFinderTests
 NetWasm.Compiler.Tests.Pipeline.EarlyCutoffs.ModuleImportObstacleFinderTests
+NetWasm.Compiler.Tests.Pipeline.EarlyCutoffs.ReturnedMethodObstacleFinderTests
 NetWasm.Compiler.Tests.Pipeline.EarlyCutoffs.RunningMethodFinderTests
 NetWasm.Compiler.Tests.Pipeline.EarlyCutoffs.RunningTypeReaderTests
 NetWasm.Compiler.Tests.Pipeline.EarlyCutoffs.RuntimeExceptionItemReaderTests
@@ -2035,6 +2063,7 @@ NetWasm.Compiler.Tests.Pipeline.HotReload.SuspensionChangeClassifierTests
 NetWasm.Compiler.Tests.Pipeline.HotReload.SuspensionCollectorTests
 NetWasm.Compiler.Tests.Pipeline.HotReload.TypeListingMethodFinderTests
 NetWasm.Compiler.Tests.Pipeline.HotReload.TypeNameReceiverFinderTests
+NetWasm.Compiler.Tests.Pipeline.HotReload.UncompiledMethodSelectorTests
 NetWasm.Compiler.Tests.Pipeline.ImportParityVerifierTests
 NetWasm.Compiler.Tests.Pipeline.JsonEnumMemberNameValidatorTests
 NetWasm.Compiler.Tests.Pipeline.Keeping.KeptCompileWriterTests

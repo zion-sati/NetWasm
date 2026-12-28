@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using System.Collections.Immutable;
-using NetWasm.Compiler.Analysis.Allocations;
+using NetWasm.Compiler.Analysis.Fusion;
 using NetWasm.Compiler.Analysis.StateThreading.Entries;
 using NetWasm.Compiler.ControlFlow;
 using NetWasm.Compiler.Core;
@@ -211,7 +211,7 @@ public sealed class IdleStartRewriterTests
     }
 
     // The runner makes no objects, so a load of the source stands for a box.
-    private sealed class Boxes : IBoxedStructReader
+    private sealed class Boxes : IReplaceableObjectTypeReader
     {
         public CliTypeIdentity? Read(CilInstruction instruction) =>
             instruction is { Operation: CilOperation.LoadLocal, Operand: CilOperand.Index { Value: Source } } ? KnownArguments.KnownArgumentTestKit.Point : null;

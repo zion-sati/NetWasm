@@ -91,6 +91,38 @@ public sealed class HotReloadLibraryCodeTests(HotReloadProgramRunner programs)
         }
     }
 
+    // A build may bring another library, with the same members. Its texts are in the code of those who ask for them, so an edit
+    // that changes one is never taken for the edit of a method that nothing calls. One that a delegate calls has a function too,
+    // which the library calls directly: then the app starts again, and nothing in it holds the old text.
+    [Theory]
+    [InlineData(WasmTarget.Wasm32, false)]
+    [InlineData(WasmTarget.Wasm64, false)]
+    [InlineData(WasmTarget.Wasm32, true)]
+    [InlineData(WasmTarget.Wasm64, true)]
+    public void ALibrarysTextThatChangesIsSeen(WasmTarget target, bool hasFunction)
+    {
+        using var assets = TestAssets.Create();
+        var memory = new UnitStoreMemory();
+        var source = Source("", "", hasFunction ? "((System.Func<string>)Named.Text)().Length * 10 + Named.Text().Length" : "Named.Text().Length");
+
+        var running = Build("one", memory);
+        var edit = Build("three", memory);
+
+        Assert.False(edit.PatchedLastCompile);
+        if (hasFunction)
+        {
+            Assert.Contains("functions of its libraries", edit.RestartReason, StringComparison.Ordinal);
+            Assert.Equal([33, 55], [programs.Run(assets.Directory, target, running, [], 3)[0], programs.Run(assets.Directory, target, edit, [], 3)[0]]);
+            return;
+        }
+
+        Assert.True(edit.Patch is not null, edit.RestartReason);
+        Assert.Equal([3, 5], programs.Run(assets.Directory, target, running, [edit.Patch], 3));
+
+        ModuleCompilationResult Build(string text, UnitStoreMemory kept) => Compile(assets, assets.CompileUnsafeSource("Library",
+            $$"""{{Library}} public static class Named { public static string Text() => "{{text}}"; }"""), kept, target, source);
+    }
+
     private static string Source(string members, string added, string edit) => $$"""
         public sealed class One : System.IDisposable, IMaker
         {

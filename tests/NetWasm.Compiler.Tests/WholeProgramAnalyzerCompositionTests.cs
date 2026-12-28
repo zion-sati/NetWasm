@@ -433,7 +433,7 @@ public sealed class WholeProgramAnalyzerCompositionTests
             INestedTypeResolver nestedTypes,
             IUnsafeAccessorFieldExposure accessorFields,
             NetWasm.Compiler.Analysis.TypeFacts.ITypeTestDecider typeTests,
-            NetWasm.Compiler.Analysis.TypeFacts.ISoleRuntimeTypeClassifier unextendedClasses,
+            ISoleRuntimeTypeClassifier unextendedClasses,
             NetWasm.Compiler.Analysis.TypeNames.IClosedTypeNameReader typeNames,
             bool unrollsLiteralComparisons)
         {

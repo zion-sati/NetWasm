@@ -1430,12 +1430,12 @@ public sealed class ExpressionTreeCompilationTests
                     var listedRun = listed.Compile()("a");
                     if (listedRun.Length != 2 || listedRun[0] != "a" || listedRun[1] != "b") return 5;
 
-                    // Creating a rectangular array is outside the profile: it would root rank 2 and 3 arrays of every
-                    // element type in every program that compiles an expression.
+                    // C# builds `new int[count, 2]` this way, so the program has the array type.
                     var count = Expression.Parameter(typeof(int), "count");
                     var rectangular = Expression.Lambda<Func<int, int[,]>>(
                         Expression.NewArrayBounds(typeof(int), count, Expression.Constant(2)), count);
-                    if (!Throws<NotSupportedException>(() => rectangular.Compile())) return 6;
+                    var created = rectangular.Compile()(3);
+                    if (created.GetLength(0) != 3 || created.GetLength(1) != 2) return 6;
 
                     // An element assignment as a statement and as a value.
                     var array = Expression.Parameter(typeof(int[]), "array");

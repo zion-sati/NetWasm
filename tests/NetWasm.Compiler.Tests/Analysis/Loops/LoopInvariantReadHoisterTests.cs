@@ -61,6 +61,8 @@ public sealed class LoopInvariantReadHoisterTests
 
         Assert.Equal("Branch 1; LoadArgument 0; LoadField count; Pop; Branch 5; LoadArgument 0; LoadField item; Pop; Nop; " +
             "LoadArgument 0; LoadField count; StoreLocal 1; Branch 13; LoadLocal 1; Pop; Return", Show(rewritten));
+        // What moves ahead of the loop may throw there, at the line it was at in the loop.
+        Assert.Equal([10, 11], rewritten.Instructions[9..11].Select(static instruction => instruction.LineOffset));
         Assert.Equal([CliValueKind.I4, CliValueKind.I4], rewritten.Locals);
         Assert.Equal([I4, I4], rewritten.LocalSignatureTypes);
         Assert.Equal(8 + 2, rewritten.MaxStack);

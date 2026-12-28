@@ -28,6 +28,8 @@ internal sealed class CompiledUnitState(string? directory) : IDisposable
     internal bool Verifies { get; init; }
     // The assemblies whose edits the running program takes, which need all the compile's layouts kept; none in most compiles.
     internal IReadOnlySet<string> PatchableAssemblies { get; init; } = ImmutableHashSet<string>.Empty;
+    // The methods whose code this compile has read so far.
+    internal Func<ImmutableHashSet<EntityKey>> ReadMethods { get; init; } = static () => [];
     // The pipeline's structuring, for outlines whose units turn out stale.
     internal IWasmMethodLowerer? Structuring { get; init; }
     // What each unit's input is made of.

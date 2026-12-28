@@ -35,5 +35,5 @@ internal sealed record InlinedCall(CilInstruction Call, ManagedInliningPlan Plan
 
     // An instruction the inlined body needs that the callee does not have, at the call's source offset.
     public CilInstruction Synthesize(CilOperation operation, CilOperand operand) =>
-        new(-1, -1, operation, operand) { OriginalOffset = Call.SourceOffset };
+        new(-1, -1, operation, operand) { OriginalOffset = Call.SourceOffset, SequencePointOffset = Call.SequencePointOffset };
 }

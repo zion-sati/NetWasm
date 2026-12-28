@@ -18,8 +18,8 @@ internal static class NonZeroAddressRange
     // arithmetic, which holds on wasm32 and wasm64 alike. 0 - first is 0 when first is, so a run from address 0 fails;
     // otherwise it is the room above first, and count + 1 elements fit there only when the last ends below the top of
     // the address space, one element short of it at most. first pushes the run's first managed address and count the
-    // number of elements past it, a non-negative int32; both are pure. The value takes no branch, so a rewrite that tests
-    // several runs branches once.
+    // number of elements past it, an int32 taken without its sign, or -1 for a run of no elements; both are pure. The value
+    // takes no branch, so a rewrite that tests several runs branches once.
     public static void PushMayHoldZero(Action<CilOperation, CilOperand?> add, Action first, Action count, CliTypeIdentity element)
     {
         ArgumentNullException.ThrowIfNull(add);

@@ -206,12 +206,15 @@ public sealed class RunningProcessTests
         static string User(string process) => File.ReadLines($"/proc/{process}/status").First(static line => line.StartsWith("Uid:", StringComparison.Ordinal));
     }
 
-    // One that was ended stays until its parent asks about it, which this shell never does.
+    // One that has ended stays until its parent asks about it, as a shell does and sleep never does: the child ends once the
+    // shell has become sleep.
     [Fact]
     public void OneWhoseParentHasNotAskedYetHasEnded()
     {
         Assert.SkipUnless(OperatingSystem.IsLinux(), "Its state is read there.");
-        using var parent = Process.Start(new ProcessStartInfo("/bin/sh", ["-c", "true & echo $!; exec sleep 60"]) { RedirectStandardOutput = true })!;
+        using var parent = Process.Start(new ProcessStartInfo("/bin/sh", ["-c",
+            "(until read name < /proc/$$/comm && [ \"$name\" = sleep ]; do :; done) & echo $!; exec sleep 60"])
+        { RedirectStandardOutput = true })!;
         try
         {
             var child = int.Parse(parent.StandardOutput.ReadLine()!, CultureInfo.InvariantCulture);

@@ -65,6 +65,22 @@ public sealed class StructLocalScalarReplacerTests
     ];
 
     // What the replacer keeps keeps its call sites; what it writes in place of a struct access names no call.
+    // An earlier pass may have given an instruction a line of its own, as the copy of a loop has.
+    [Fact]
+    public void WhatAnInstructionBecomesKeepsItsLine()
+    {
+        var body = Shape("floats stored to their fields");
+        body = body with
+        {
+            Instructions = [.. body.Instructions.Select(static instruction => instruction with { SequencePointOffset = 1000 + instruction.Offset })],
+        };
+
+        var rewritten = Replacer().Rewrite(body);
+
+        Assert.NotSame(body, rewritten);
+        Assert.All(rewritten.Instructions, static instruction => Assert.Equal(1000 + instruction.SourceOffset, instruction.LineOffset));
+    }
+
     [Fact]
     public void KeptInstructionsKeepTheirCallSites()
     {

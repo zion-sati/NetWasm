@@ -35,6 +35,11 @@ public sealed class AddedMethodObstacleFinderTests
         Assert.Equal("App:0x02000001::.cctor is new, and more than the calls that name it run it", Find(static method => method with { Name = ".cctor" }));
     }
 
+    [Theory]
+    [MemberData(nameof(EditedMethodFixtures.HostEntries), MemberType = typeof(EditedMethodFixtures))]
+    public void OneThatAHostCallsIsOne(string entry) => Assert.Equal("App:0x02000001::New is new, and more than the calls that name it run it",
+        Find(method => EditedMethodFixtures.Enter(method, entry)));
+
     // Every assembly of the program is asked: a library's generic method can look one of its type argument's methods up.
     [Fact]
     public void AMethodWhoseNameIsLookedUpMayBeFound() => Assert.Equal(

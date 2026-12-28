@@ -203,6 +203,7 @@ public sealed class UnitPlanCodecTests
         Assert.Equal(kept, Encoded(decoded.Target, decoded.RuntimeObjects, decoded.Program, decoded.Layouts, decoded.Numbers));
         Assert.Empty(decoded.Program.PatchableInstances);
         Assert.Empty(decoded.Program.CallableMethods);
+        Assert.Null(decoded.Program.ReadMethods);
         Assert.NotEmpty(decoded.Program.AllocatedTypes);
         Assert.NotEmpty(decoded.Program.DirectMethods);
         var plans = decoded.Target;
@@ -244,6 +245,8 @@ public sealed class UnitPlanCodecTests
         Assert.Equal(kept, Encoded(decoded.Target, decoded.RuntimeObjects, decoded.Program, decoded.Layouts, decoded.Numbers));
         Assert.NotEmpty(decoded.Program.PatchableInstances);
         Assert.NotEmpty(decoded.Program.CallableMethods);
+        Assert.NotNull(decoded.Program.ReadMethods);
+        Assert.DoesNotContain(decoded.Program.ReadMethods, decoded.Program.DirectMethods.ContainsKey);
     }
 
     // Relaxed SIMD changes the code of the methods it reaches: units compiled without it are not reused with it, and the

@@ -34,10 +34,11 @@ internal sealed class InliningRequestReader(
         var body = _caller.Body;
         var instruction = body.Instructions[index];
         // A constrained call passes its receiver by address. A call a runtime-async virtual request precedes stays the
-        // call the request is for.
+        // call the request is for. One that no value of the program returns from stays too (CallStops).
         if (instruction.Operation is not (CilOperation.Call or CilOperation.CallVirtual or CilOperation.NewObject) ||
             index > 0 && (body.Instructions[index - 1].Operation == CilOperation.Constrained ||
-                RuntimeAsync.RuntimeAsyncVirtualRequest.Is(body.Instructions[index - 1])))
+                RuntimeAsync.RuntimeAsyncVirtualRequest.Is(body.Instructions[index - 1])) ||
+            CallStops.After(body, index) is { RuledOut: true })
         {
             return null;
         }

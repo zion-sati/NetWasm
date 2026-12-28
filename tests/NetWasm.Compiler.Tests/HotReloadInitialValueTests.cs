@@ -97,6 +97,10 @@ public sealed class HotReloadInitialValueTests(HotReloadProgramRunner programs)
     [InlineData("public static int Old = 5;", "Plain.Old has an initial value now, and the app has the field already")]
     [InlineData("public static int Count = Started.Value;", "the initial value of Plain.Count reads Started.Value, whose class has a static constructor")]
     [InlineData("public static int Count = System.Threading.Interlocked.Increment(ref EntryPoint.Total);", "the initial value of Plain.Count may change EntryPoint.Total")]
+    [InlineData("public static int Count = Held.Library();", "the initial value of Plain.Count calls a delegate, which may run code of the app")]
+    [InlineData("public static int Count = Held.Handler();", "the initial value of Plain.Count calls a delegate, which may run code of the app")]
+    [InlineData("public static int Count = ((Func<int>)(() => 5))();", "the initial value of Plain.Count calls a delegate, which may run code of the app")]
+    [InlineData("public static unsafe int Count = Held.Pointer();", "the initial value of Plain.Count calls a function pointer, which may run code of the app")]
     [InlineData("static Plain() { Count = 5; } public static int Count;",
         "HotReloadInitialValueProgram changed a type or member it had, an attribute, a reference, a resource or its first module initializer")]
     public void OneThatDoesMoreStartsTheAppAgainAndSaysWhy(string field, string? reason)
@@ -104,16 +108,39 @@ public sealed class HotReloadInitialValueTests(HotReloadProgramRunner programs)
         const string Old = "public static int Old;";
         using var assets = TestAssets.Create();
         var memory = new UnitStoreMemory();
-        Compile(assets, memory, WasmTarget.Wasm32, Source(Old, "return Plain.Old + Started.Value + new Made().Value;"));
+        Compile(assets, memory, WasmTarget.Wasm32, Source(Old, "return Plain.Old + Started.Value + Held.Point() + new Made().Value;"));
 
         var edit = Compile(assets, memory, WasmTarget.Wasm32,
-            Source(field.Contains(" Old ", StringComparison.Ordinal) ? field : Old + field, "return Plain.Old + Started.Value + new Made().Value + 1;"));
+            Source(field.Contains(" Old ", StringComparison.Ordinal) ? field : Old + field, "return Plain.Old + Started.Value + Held.Point() + new Made().Value + 1;"));
 
         Assert.Equal(reason, edit.RestartReason);
         Assert.Equal(reason is null, edit.Patch is not null);
     }
 
     // The constructor that an edit gave the class may not have run when a later edit changes it, and the fields the class had before may hold what the app stored.
+    // Nothing used the class while it had the constructor, so the program has no code for that, and the edit that brings it back changes a
+    // method that nothing calls. The app has stored into the field meanwhile.
+    [Theory]
+    [InlineData(WasmTarget.Wasm32)]
+    [InlineData(WasmTarget.Wasm64)]
+    public void AConstructorThatComesBackAfterAFieldWasUsedStartsTheAppAgain(WasmTarget target)
+    {
+        using var assets = TestAssets.Create();
+        var memory = new UnitStoreMemory();
+        string[] versions =
+        [
+            Source("public static int Count = 5;", "return value;"),
+            Source("public static int Count = 5;", "return value + 1;"),
+            Source("public static int Count; public static int Old;", "return Plain.Old = 7;"),
+            Source("public static int Count; public static int Old = 3;", "return value + 2;"),
+        ];
+        var compiled = versions.Select(version => Compile(assets, memory, target, version)).ToArray();
+
+        Assert.All(compiled[1..^1], edit => Assert.True(edit.Patch is not null, edit.RestartReason));
+        Assert.Equal(HasOld, compiled[^1].RestartReason);
+        Assert.Null(compiled[^1].Patch);
+    }
+
     [Theory]
     [MemberData(nameof(LaterEdits))]
     public void ALaterEditThatMakesItDoMoreStartsTheAppAgain(string name, string[] versions, string reason)
@@ -153,10 +180,11 @@ public sealed class HotReloadInitialValueTests(HotReloadProgramRunner programs)
         { "that alone", [Source("public static int Old;", "return Plain.Old = 7;"),
             Source("public static int Old; public static int Count = 5;", "return value > 100 ? Plain.Count : value;"),
             Source("public static int Old = 3; public static int Count = 5;", "return value > 100 ? Plain.Count : value;")], HasOld },
-        // The compiler does not know what the constructor makes, so nothing else in the last compile is in the way of the edit.
-        { "that alone, beside a value the app makes", [Source("public static int Old;", "return Plain.Old = 7;"),
-            Source("public static int Old; public static object Kept = new List<int>();", "return Plain.Kept == null ? 0 : value;"),
-            Source("public static int Old = 3; public static object Kept = new List<int>();", "return Plain.Kept == null ? 0 : value;")], HasOld },
+        // The program holds the constants that a constructor stores first. With another value before them it holds none, so the
+        // last compile could serve the edit, and only the check of the constructor on that path is in its way.
+        { "that alone, after a value the app makes", [Source("public static int Old;", "return Plain.Old = 7;"),
+            Source("public static object Kept = new List<int>(); public static int Old;", "return Plain.Kept == null ? 0 : value;"),
+            Source("public static object Kept = new List<int>(); public static int Old = 3;", "return Plain.Kept == null ? 0 : value;")], HasOld },
         { "a value for a field an earlier edit added", [Source("", "return Plain.Read();"), Source("public static int Old;", "return Plain.Old = 7;"),
             Source("public static int Old; public static int Count = 5;", "return value > 100 ? Plain.Count : value;"),
             Source("public static int Old = 3; public static int Count = 5;", "return value > 100 ? Plain.Count : value;")], HasOld },
@@ -175,6 +203,9 @@ public sealed class HotReloadInitialValueTests(HotReloadProgramRunner programs)
             Source("public static int Count; public static int Old = 3; public static int More = 6;", "return value > 100 ? Plain.More : value;")], HasOld },
         { "a write into an array the class has", [Source("public static int[] Ids;", "Plain.Ids = [7]; return 1;"),
             Source("public static int[] Ids; public static int Count = Ids[0]++;", "return Plain.Count;")], HasObject },
+        { "a write into an array the class has, after a value the app makes", [Source("public static int[] Ids;", "Plain.Ids = [7]; return 1;"),
+            Source("public static object Kept = new List<int>(); public static int[] Ids; public static int Count = 5;", "return value > 100 ? Plain.Count : value;"),
+            Source("public static object Kept = new List<int>(); public static int[] Ids; public static int Count = Ids[0]++;", "return value > 100 ? Plain.Count : value;")], HasObject },
         { "a write into an object the class has", [Source("public static Made Kept;", "Plain.Kept = new(); return 1;"),
             Source("public static Made Kept; public static int Count = Kept.Value++;", "return Plain.Count;")], HasObject },
         { "a write into the array of a list the class has", [Source("public static List<int> Ids;", "Plain.Ids = [7]; return 1;"),
@@ -196,6 +227,8 @@ public sealed class HotReloadInitialValueTests(HotReloadProgramRunner programs)
         public class Box<T> { {{box}} public static int Read() => 3; }
         public class Made { public int Value = 4; }
         public static class Started { public static int Value; static Started() { Value = 6; } }
+        public delegate int Handler();
+        public static unsafe class Held { public static Func<int> Library; public static Handler Handler; public static delegate*<int> Pointer; public static int Point() { delegate*<int> made = &Plain.Make; return made(); } }
         public static class EntryPoint
         {
             public static int Total;

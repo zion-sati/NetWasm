@@ -8,6 +8,7 @@ using NetWasm.Compiler.Core.Numbering;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Diagnostics;
 using NetWasm.Compiler.Layout;
+using NetWasm.Compiler.Pipeline.HotReload;
 using NetWasm.Compiler.Pipeline.Keeping;
 using NetWasm.Compiler.Wasm.Units;
 
@@ -19,6 +20,7 @@ internal sealed class EmittedUnitCommitter(
     IAnalysisStepRecorder steps,
     IKeptLayoutReader kept,
     IPatchableInstanceReader instances,
+    IUncompiledMethodSelector uncompiled,
     IUnitPlanSizePolicy sizes,
     IKeepObstacleReader obstacles) : IEmittedUnitCommitter
 {
@@ -27,6 +29,7 @@ internal sealed class EmittedUnitCommitter(
     private readonly IAnalysisStepRecorder _steps = steps ?? throw new ArgumentNullException(nameof(steps));
     private readonly IKeptLayoutReader _kept = kept ?? throw new ArgumentNullException(nameof(kept));
     private readonly IPatchableInstanceReader _instances = instances ?? throw new ArgumentNullException(nameof(instances));
+    private readonly IUncompiledMethodSelector _uncompiled = uncompiled ?? throw new ArgumentNullException(nameof(uncompiled));
     private readonly IUnitPlanSizePolicy _sizes = sizes ?? throw new ArgumentNullException(nameof(sizes));
     private readonly IKeepObstacleReader _obstacles = obstacles ?? throw new ArgumentNullException(nameof(obstacles));
 
@@ -62,6 +65,10 @@ internal sealed class EmittedUnitCommitter(
             CallableMethods = takesEdits
                 ? [.. program.CallableMethods.OrderBy(static method => method.Key, StringComparer.Ordinal).Select(static method => UnitMethodInstanceCodec.Encode(method.Value))]
                 : [],
+            ReadMethods = takesEdits
+                ? _uncompiled.Select(units.ReadMethods(), units.PatchableAssemblies,
+                    program.Methods.Values.Concat(program.ConstructedMethods.Values).Select(static method => method.Method.Definition.Key).ToHashSet())
+                : null,
         }, takesEdits ? _kept.Read(layouts) : UnitKeptLayouts.None, numbers, _sizes), [])
         {
             Compile = units.EmittedSegments.Compile,

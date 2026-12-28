@@ -8,26 +8,42 @@ using static NetWasm.Compiler.ControlFlow.Tests.ExactArrayStores.ExactArrayFixtu
 
 namespace NetWasm.Compiler.ControlFlow.Tests.ExactArrayStores;
 
-// A store is exact when the slot under its index and value holds an array of exact elements. The solution is scripted.
+// A store is exact when the slot under its index and value holds an array of exact elements that the value is one of. The
+// solution is scripted.
 public sealed class ExactArrayStoreAnalysisTests
 {
     private readonly States _states = new();
     private readonly ImmutableArray<CliTypeIdentity> _locals = [Of(StringType)];
 
-    public static TheoryData<CilOperation, bool[]?, bool> Stores => new()
+    private static readonly StackSlot Strings = new(Of(StringType), IsExactArray: true);
+    private static readonly StackSlot Objects = new(Of(ObjectType), IsExactArray: true);
+    private static readonly StackSlot Text = new(StringType);
+
+    public static TheoryData<CilOperation, StackSlot[]?, bool> Stores => new()
     {
-        { CilOperation.StoreArrayElementReference, [true, false, false], true },
-        { CilOperation.StoreArrayElement, [true, false, false], true },
-        { CilOperation.StoreArrayElementReference, [false, true, false, false], true },
-        { CilOperation.StoreArrayElementReference, [false, true, true], false },
-        { CilOperation.StoreArrayElementReference, [true, true], false },
+        { CilOperation.StoreArrayElementReference, [Strings, default, Text], true },
+        { CilOperation.StoreArrayElement, [Strings, default, Text], true },
+        { CilOperation.StoreArrayElementReference, [default, Strings, default, Text], true },
+        { CilOperation.StoreArrayElementReference, [Strings, default, StackSlot.Null], true },
+        // An object[] made as one takes anything.
+        { CilOperation.StoreArrayElementReference, [Objects, default, default], true },
+        { CilOperation.StoreArrayElementReference, [Objects, default, Text], true },
+        // A value the array's elements may not be: a rewrite put the string[] where the source had an object[].
+        { CilOperation.StoreArrayElementReference, [Strings, default, new(ObjectType)], false },
+        { CilOperation.StoreArrayElementReference, [Strings, default, default], false },
+        { CilOperation.StoreArrayElement, [Strings, default, new(ObjectType)], false },
+        // An array that may be of a narrower type.
+        { CilOperation.StoreArrayElementReference, [new(Of(StringType)), default, Text], false },
+        { CilOperation.StoreArrayElementReference, [new(Of(ObjectType)), default, StackSlot.Null], false },
+        { CilOperation.StoreArrayElementReference, [default, Strings, Text], false },
+        { CilOperation.StoreArrayElementReference, [Strings, Text], false },
         { CilOperation.StoreArrayElementReference, null, false },
-        { CilOperation.Nop, [true, true, true], false },
+        { CilOperation.Nop, [Strings, default, Text], false },
     };
 
     [Theory]
     [MemberData(nameof(Stores))]
-    public void FindsTheStoresWhoseArraySlotIsExact(CilOperation operation, bool[]? state, bool exact)
+    public void FindsTheStoresWhoseArrayIsExactAndTakesTheValue(CilOperation operation, StackSlot[]? state, bool exact)
     {
         var instructions = ImmutableArray.Create(At(0, CilOperation.Nop), At(1, operation), At(2, CilOperation.Return));
         _states.Result = [null, state, null];
@@ -42,7 +58,7 @@ public sealed class ExactArrayStoreAnalysisTests
     {
         var instructions = ImmutableArray.Create(At(10, CilOperation.StoreArrayElementReference),
             At(20, CilOperation.StoreArrayElementReference), At(30, CilOperation.StoreArrayElement));
-        _states.Result = [[true, false, false], [false, false, false], [true, false, false]];
+        _states.Result = [[Strings, default, Text], [default, default, Text], [Objects, default, Text]];
 
         Assert.Equal([10, 30], Analysis().ExactStores(instructions, Stacks((10, 0)), _locals, Arguments).Order());
     }
@@ -87,7 +103,7 @@ public sealed class ExactArrayStoreAnalysisTests
 
     private sealed class States : IExactArrayStateSolver
     {
-        public bool[]?[] Result { get; set; } = [];
+        public StackSlot[]?[] Result { get; set; } = [];
 
         public int Calls { get; private set; }
 
@@ -99,7 +115,7 @@ public sealed class ExactArrayStoreAnalysisTests
 
         public Func<int, CliTypeIdentity>? Arguments { get; private set; }
 
-        public bool[]?[] Solve(
+        public StackSlot[]?[] Solve(
             ImmutableArray<CilInstruction> instructions,
             IReadOnlyDictionary<int, ImmutableArray<CliValueKind>> instructionEntryStacks,
             ImmutableArray<CliTypeIdentity> localSignatureTypes,

@@ -10,8 +10,8 @@ namespace NetWasm.Compiler.Pipeline.EarlyCutoffs;
 internal interface IRunningMethodFinder
 {
     // The methods of the running program whose bodies the edited definitions are: each definition's own, or its instantiations.
-    // A definition the program does not have as a method of its own is an obstacle: its callers may hold what it does, as they
-    // hold a constant string a method returns.
-    CutoffFinding<WrittenMethod[]> Find(IReadOnlyCollection<EntityKey> edited, KeptCompilation kept, CompilationInputs previous,
+    // One the last build has no code for is an obstacle if that build or an edit since read it for a caller, which may hold what it does.
+    // One of the solution that nobody read is left out.
+    CutoffFinding<WrittenMethod[]> Find(IReadOnlyCollection<EntityKey> edited, KeptCompilation kept, EarlyCutoffRequest request,
         ProgramMetadataServices metadata);
 }

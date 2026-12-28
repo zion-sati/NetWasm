@@ -8,6 +8,8 @@ using NetWasm.Compiler.Core;
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Reflection;
+using NetWasm.Compiler.Analysis.Devirtualization;
 using static NetWasm.Compiler.Tests.Analysis.Devirtualization.ExactReceivers.ReceiverFixtures;
 
 namespace NetWasm.Compiler.Tests.Analysis.Devirtualization.ExactReceivers;
@@ -16,10 +18,12 @@ public sealed class PushedArrayTypeReaderTests
 {
     private static readonly Dictionary<int, CliTypeIdentity> Known = new() { [0] = Longs };
 
+    private static readonly CliTypeIdentity Objects = CliTypeIdentity.SzArray(Base);
+
     private static CliTypeIdentity? Read(CilOperation operation, CilOperand? operand, CliTypeIdentity? declared = null)
     {
         var body = Body([(operation, operand)], locals: [Base, Integers]);
-        return new PushedArrayTypeReader(new Declared(declared), new Returned()).Read(body, body.Instructions[0], Known);
+        return new PushedArrayTypeReader(new Declared(declared), new Returned(), new Slots()).Read(body, body.Instructions[0], Known);
     }
 
     [Fact]
@@ -28,7 +32,15 @@ public sealed class PushedArrayTypeReaderTests
         Assert.Equal(Longs, Read(CilOperation.LoadLocal, new CilOperand.Index(0)));
         Assert.Equal(Integers, Read(CilOperation.LoadLocal, new CilOperand.Index(1)));
         Assert.Null(Read(CilOperation.LoadLocal, new CilOperand.Index(2)));
-        Assert.Null(Read(CilOperation.LoadLocal, new CilOperand.Index(-1)));
+    }
+
+    // Argument 0 isn't the local 0 that is known to hold another array.
+    [Fact]
+    public void ReadsAnArgumentFromItsDeclaration()
+    {
+        Assert.Equal(Objects, Read(CilOperation.LoadArgument, new CilOperand.Index(0)));
+        Assert.Null(Read(CilOperation.LoadArgument, new CilOperand.Index(1)));
+        Assert.Null(Read(CilOperation.LoadArgument, new CilOperand.Index(2)));
     }
 
     [Fact]
@@ -52,13 +64,39 @@ public sealed class PushedArrayTypeReaderTests
     [Fact]
     public void RequiresItsCollaborators()
     {
-        Assert.Throws<ArgumentNullException>(() => new PushedArrayTypeReader(null!, new Returned()));
-        Assert.Throws<ArgumentNullException>(() => new PushedArrayTypeReader(new Declared(null), null!));
+        Assert.Throws<ArgumentNullException>(() => new PushedArrayTypeReader(null!, new Returned(), new Slots()));
+        Assert.Throws<ArgumentNullException>(() => new PushedArrayTypeReader(new Declared(null), null!, new Slots()));
+        Assert.Throws<ArgumentNullException>(() => new PushedArrayTypeReader(new Declared(null), new Returned(), null!));
+    }
+
+    // An array may be of another type than the one read here, which only a call's target doesn't depend on.
+    [Fact]
+    public void OnlyTheDevirtualizerOfReceiversAsksForIt()
+    {
+        Type[] Askers(Type asked) => [.. typeof(PushedArrayTypeReader).Assembly.GetTypes()
+            .Where(type => type.GetConstructors(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)
+                .Any(constructor => constructor.GetParameters().Any(parameter => parameter.ParameterType == asked)))
+            .OrderBy(type => type.Name, StringComparer.Ordinal)];
+
+        Assert.Equal([typeof(ArrayLocalFinder), typeof(ExactReceiverDevirtualizer), typeof(ExactReceiverTypeReader)], Askers(typeof(IPushedArrayTypeReader)));
+        Assert.Equal([typeof(ExactReceiverDevirtualizer)], Askers(typeof(IArrayLocalFinder)));
+        Assert.Equal([typeof(ExactReceiverDevirtualizer)], Askers(typeof(IExactReceiverTypeReader)));
     }
 
     private sealed class Declared(CliTypeIdentity? type) : IDeclaredArrayTypeReader
     {
         public CliTypeIdentity? Read(CilInstruction instruction) => type;
+    }
+
+    private sealed class Slots : ISlotDeclaredTypeReader
+    {
+        public CliTypeIdentity? Read(CilMethodBody body, (bool IsArgument, int Index) slot) => slot switch
+        {
+            (true, 0) => Objects,
+            (true, 1) => Base,
+            (false, 1) => Integers,
+            _ => null,
+        };
     }
 
     private sealed class Returned : IReturnedArrayTypeReader

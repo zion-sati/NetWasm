@@ -6,8 +6,10 @@ using System.Collections.Immutable;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Metadata;
 using NetWasm.Compiler.Metadata.Inputs;
+using NetWasm.Compiler.Pipeline;
 using NetWasm.Compiler.Pipeline.EarlyCutoffs;
 using NetWasm.Compiler.Pipeline.HotReload;
+using NetWasm.Compiler.Tests.Pipeline.ModuleEmission;
 using NetWasm.Compiler.Tests.Pipeline.Stages;
 using NetWasm.Compiler.Wasm.Units;
 using static NetWasm.Compiler.Tests.Pipeline.EarlyCutoffs.EditedMethodFixtures;
@@ -20,6 +22,7 @@ public sealed class RunningMethodFinderTests
     private static readonly MethodInstanceModel Generic = Instantiation(0x06000002);
     private static readonly MethodInstanceModel Other = Generic with { MethodArguments = [CliTypeIdentity.SzArray(Generic.DeclaringType)] };
     private static readonly MethodInstanceModel Unreached = Method(0x06000003);
+    private static readonly MethodInstanceModel Initializer = Method(0x06000004);
 
     [Fact]
     public void AnEditedMethodIsItsOwnWhenTheProgramReachesIt() => Assert.Equal([new(Reached.Definition.Key)],
@@ -30,7 +33,40 @@ public sealed class RunningMethodFinderTests
     public void AnEditedMethodTheProgramDoesNotHaveIsAnObstacle()
     {
         Assert.False(Finding([Reached, Unreached], Kept(null, [])).Holds(out _, out var obstacle));
-        Assert.EndsWith(" is no method of the program's own, and its callers may hold what it does", obstacle);
+        Assert.EndsWith(", and may have read it for a caller", obstacle);
+    }
+
+    // No code of the program holds what it does. A later edit that calls it compiles it, as it is then.
+    [Fact]
+    public void AnEditedMethodWhoseCodeNobodyReadIsLeftOut() =>
+        Assert.Equal([new(Reached.Definition.Key)], Find([Unreached, Reached], Kept(null, [], [])));
+
+    // The last whole compile read it for a caller, or an edit since then did.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AnEditedMethodThatACallerWasCompiledWithIsAnObstacle(bool byWholeCompile)
+    {
+        var ledger = new PatchLedger(0, 0, 1, 13, 20) { ReadMethods = byWholeCompile ? [] : [Unreached.Definition.Key] };
+
+        Assert.False(Finding([Unreached], Kept(ledger, [], byWholeCompile ? [Unreached.Definition.Key] : [])).Holds(out _, out var obstacle));
+        Assert.EndsWith(", and may have read it for a caller", obstacle);
+    }
+
+    // The last compile's list of what it read has the solution's own methods only: a library's text may be in a caller's code.
+    [Fact]
+    public void AnEditedMethodOfALibraryIsNeverLeftOut()
+    {
+        Assert.False(Finding([Reached, Unreached], Kept(null, [], []), solution: "Other").Holds(out _, out var obstacle));
+        Assert.EndsWith(", and may have read it for a caller", obstacle);
+    }
+
+    // A class whose fields the program used without a constructor may get it back.
+    [Fact]
+    public void AStaticConstructorWithoutCodeIsNeverLeftOut()
+    {
+        Assert.False(Finding([Reached, Initializer], Kept(null, [], [])).Holds(out _, out var obstacle));
+        Assert.EndsWith("::.cctor, and whatever uses its class runs it", obstacle);
     }
 
     [Fact]
@@ -55,10 +91,10 @@ public sealed class RunningMethodFinderTests
     {
         var finder = new RunningMethodFinder();
 
-        Assert.Throws<ArgumentNullException>("edited", () => finder.Find(null!, Kept(null, []), CompilationInputs.Empty, EditedMethodFixtures.Metadata()));
-        Assert.Throws<ArgumentNullException>("kept", () => finder.Find([], null!, CompilationInputs.Empty, EditedMethodFixtures.Metadata()));
-        Assert.Throws<ArgumentNullException>("previous", () => finder.Find([], Kept(null, []), null!, EditedMethodFixtures.Metadata()));
-        Assert.Throws<ArgumentNullException>("metadata", () => finder.Find([], Kept(null, []), CompilationInputs.Empty, null!));
+        Assert.Throws<ArgumentNullException>("edited", () => finder.Find(null!, Kept(null, []), Request(App.Name), EditedMethodFixtures.Metadata()));
+        Assert.Throws<ArgumentNullException>("kept", () => finder.Find([], null!, Request(App.Name), EditedMethodFixtures.Metadata()));
+        Assert.Throws<ArgumentNullException>("request", () => finder.Find([], Kept(null, []), null!, EditedMethodFixtures.Metadata()));
+        Assert.Throws<ArgumentNullException>("metadata", () => finder.Find([], Kept(null, []), Request(App.Name), null!));
     }
 
     private static WrittenMethod[] Find(MethodInstanceModel[] edited, KeptCompilation kept)
@@ -67,23 +103,30 @@ public sealed class RunningMethodFinderTests
         return found!;
     }
 
-    private static CutoffFinding<WrittenMethod[]> Finding(MethodInstanceModel[] edited, KeptCompilation kept) => new RunningMethodFinder().Find(
-        [.. edited.Select(static method => method.Definition.Key)], kept,
-        CompilationInputs.Empty with
+    private static CutoffFinding<WrittenMethod[]> Finding(MethodInstanceModel[] edited, KeptCompilation kept, string? solution = null) => new RunningMethodFinder().Find(
+        [.. edited.Select(static method => method.Definition.Key)], kept, Request(solution ?? App.Name), EditedMethodFixtures.Metadata(methods: new Methods()));
+
+    // An edit of a program whose solution is one project, and which has the reached method.
+    private static EarlyCutoffRequest Request(string solution) => new(EmissionFixtures.Options with { HotReloadAssemblies = [solution] }, null!, null!, StageFixtures.Inputs with
+    {
+        Previous = CompilationInputs.Empty with
         {
             Contributions = new Dictionary<string, MethodContributionRecord>
             {
                 [Reached.CanonicalName] = new(App.Name, Reached.Definition.Key.MetadataToken, new(1, 1)),
             }.ToFrozenDictionary(),
-        }, EditedMethodFixtures.Metadata(methods: new Methods()));
+        },
+    });
 
-    private static KeptCompilation Kept(PatchLedger? ledger, MethodInstanceModel[] instances) => new(new([], [], [], []),
+    private static KeptCompilation Kept(PatchLedger? ledger, MethodInstanceModel[] instances, ImmutableHashSet<EntityKey>? read = null) => new(new([], [], [], []),
         new("", 96, StageFixtures.Manifest, [], [], null, false, null, null) { PatchLedger = ledger },
-        new(null!, null!, Program(Reached) with { PatchableInstances = [.. instances.Select(UnitMethodInstanceCodec.Encode)] }),
+        new(null!, null!, Program(Reached) with { PatchableInstances = [.. instances.Select(UnitMethodInstanceCodec.Encode)], ReadMethods = read }),
         new(new(UnitStore.Empty), new(Last())), UnitFunctionIndices.Empty);
 
     private sealed class Methods : IMethodRepository
     {
-        public MethodDefinitionModel GetMethod(EntityKey key) => Instantiation(key.MetadataToken).Definition;
+        public MethodDefinitionModel GetMethod(EntityKey key) => Instantiation(key.MetadataToken).Definition is var method && key == Initializer.Definition.Key
+            ? method with { Name = ".cctor" }
+            : method;
     }
 }

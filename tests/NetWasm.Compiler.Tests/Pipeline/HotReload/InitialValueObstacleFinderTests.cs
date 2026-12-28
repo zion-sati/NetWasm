@@ -30,15 +30,29 @@ public sealed class InitialValueObstacleFinderTests
     [InlineData("static int Had; static int Value = Had * 2;", null)]
     [InlineData("static int First = 5; static int Value = Started.Value;", "the initial value of C.Value reads Started.Value, whose class has a static constructor")]
     [InlineData("static int Value = System.Threading.Interlocked.Increment(ref Plain.Old);", "the initial value of C.Value may change Plain.Old")]
+    [InlineData("static int Value = Plain.Library();", "the initial value of C.Value calls a delegate, which may run code of the app")]
+    [InlineData("static int Value = Plain.Handler();", "the initial value of C.Value calls a delegate, which may run code of the app")]
+    [InlineData("static int? Value = Plain.Library?.Invoke();", "the initial value of C.Value calls a delegate, which may run code of the app")]
+    [InlineData("static int Value = ((System.Func<int>)(() => 5))();", "the initial value of C.Value calls a delegate, which may run code of the app")]
+    [InlineData("static unsafe int Value = Plain.Pointer();", "the initial value of C.Value calls a function pointer, which may run code of the app")]
+    [InlineData("static int Value = Invoker.Invoke();", "the initial value of C.Value runs Invoker::Invoke, which is code of the app")]
+    [InlineData("static System.Func<int> Value = Plain.Library;", null)]
+    [InlineData("static System.Delegate Value = System.Delegate.Combine(Plain.Library, Plain.Handler);", null)]
     [InlineData("static int Had = 5;", "C.Had has an initial value now, and the app has the field already")]
     public void OnlyWhatOutlivesOrTouchesTheFieldIsInTheWay(string fields, string? obstacle)
     {
         using var program = new LoadedFields($$"""
             public class C { {{fields}} }
-            public class Plain { public static int Old; public static Plain Kept; public static int Make() => 5; public virtual string Name() => ""; }
+            public delegate int Handler();
+            public class Invoker { public static int Invoke() => 5; }
+            public unsafe class Plain
+            {
+                public static int Old; public static Plain Kept; public static int Make() => 5; public virtual string Name() => "";
+                public static System.Func<int> Library; public static Handler Handler; public static delegate*<int> Pointer;
+            }
             public class Started { public static int Value = 6; }
             """);
-        var added = program.Fields.Where(static field => field.Name is not ("Had" or "Old" or "Kept"))
+        var added = program.Fields.Where(static field => field.Name is not ("Had" or "Old" or "Kept" or "Library" or "Handler" or "Pointer"))
             .Where(field => program.Services.Types.GetTypeDefinition(field.DeclaringType).Name == "C").Select(static field => field.Key).ToHashSet();
 
         Assert.Equal(obstacle, Finder.Find(Code(program), new(Class(program), added, App, program.Services)));
@@ -52,7 +66,7 @@ public sealed class InitialValueObstacleFinderTests
         Assert.Throws<ArgumentNullException>("effects", () => new InitialValueObstacleFinder(null!));
         Assert.Throws<ArgumentNullException>("constructor", () => Finder.Find(null!, new(Class(program), new HashSet<EntityKey>(), App, program.Services)));
         Assert.Throws<ArgumentNullException>("scope", () => Finder.Find(Code(program), null!));
-        Assert.All<IInitialValueEffectFinder>([new AppCallEffectFinder(), new AppFieldEffectFinder(), new LiveObjectEffectFinder()], finder =>
+        Assert.All<IInitialValueEffectFinder>([new IndirectCallEffectFinder(), new AppCallEffectFinder(), new AppFieldEffectFinder(), new LiveObjectEffectFinder()], finder =>
         {
             Assert.Throws<ArgumentNullException>("code", () => finder.Find(null!, 0, new(Class(program), new HashSet<EntityKey>(), App, program.Services)));
             Assert.Throws<ArgumentNullException>("scope", () => finder.Find(Code(program), 0, null!));
@@ -168,7 +182,7 @@ public sealed class InitialValueObstacleFinderTests
 
     private static InitialValueCode Code(LoadedFields program) => program.CodeReaders.Create(program.Metadata, program.Services).Read(program.StaticConstructor("C"));
 
-    private static InitialValueObstacleFinder Finder => new([new AppCallEffectFinder(), new AppFieldEffectFinder(), new LiveObjectEffectFinder()]);
+    private static InitialValueObstacleFinder Finder => new([new IndirectCallEffectFinder(), new AppCallEffectFinder(), new AppFieldEffectFinder(), new LiveObjectEffectFinder()]);
 
     private static HashSet<string> App => ["App"];
 }

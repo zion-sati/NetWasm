@@ -16,11 +16,13 @@ namespace NetWasm.Compiler.Analysis.Fusion;
 internal sealed class ObjectFactoryClassifier(
     ICalleeMethodBodyReader bodies,
     IMethodSpecializer specializer,
-    IReplaceableConstructionReader constructions) : IObjectFactoryClassifier
+    IReplaceableConstructionReader constructions,
+    IFilledObjectFinder filled) : IObjectFactoryClassifier
 {
     private readonly ICalleeMethodBodyReader _bodies = bodies ?? throw new ArgumentNullException(nameof(bodies));
     private readonly IMethodSpecializer _specializer = specializer ?? throw new ArgumentNullException(nameof(specializer));
     private readonly IReplaceableConstructionReader _constructions = constructions ?? throw new ArgumentNullException(nameof(constructions));
+    private readonly IFilledObjectFinder _filled = filled ?? throw new ArgumentNullException(nameof(filled));
     private readonly ConcurrentDictionary<string, bool> _answers = new();
 
     public bool Makes(MethodInstanceModel method)
@@ -41,24 +43,6 @@ internal sealed class ObjectFactoryClassifier(
         var instructions = _specializer.Rewrite(body).Instructions
             .Where(static instruction => instruction.Operation != CilOperation.Nop).ToArray();
         return Enumerable.Range(1, instructions.Length - 1).Any(index =>
-            instructions[index].Operation == CilOperation.Return && _constructions.Read(instructions[MadeAt(instructions, index - 1)]) is not null);
-    }
-
-    // Where the object at the top of the stack after an instruction was before arguments were stored in its fields, each as
-    // `dup; ldarg; stfld`, or that of the delegate there, made over it by `ldftn; newobj`.
-    private static int MadeAt(CilInstruction[] instructions, int last)
-    {
-        if (last >= 2 && instructions[last].Operation == CilOperation.NewObject && instructions[last - 1].Operation == CilOperation.LoadFunction)
-        {
-            last -= 2;
-        }
-
-        while (last >= 3 && instructions[last].Operation == CilOperation.StoreField &&
-            instructions[last - 1].Operation == CilOperation.LoadArgument && instructions[last - 2].Operation == CilOperation.Duplicate)
-        {
-            last -= 3;
-        }
-
-        return last;
+            instructions[index].Operation == CilOperation.Return && _constructions.Read(instructions[_filled.Find(instructions, index - 1)]) is not null);
     }
 }

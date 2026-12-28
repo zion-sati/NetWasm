@@ -160,7 +160,7 @@ public sealed class EditedMethodCollectorTests
     // Every edited method has a function.
     private sealed class Running(string? obstacle = null) : IRunningMethodFinder
     {
-        public CutoffFinding<WrittenMethod[]> Find(IReadOnlyCollection<EntityKey> edited, KeptCompilation kept, CompilationInputs previous,
+        public CutoffFinding<WrittenMethod[]> Find(IReadOnlyCollection<EntityKey> edited, KeptCompilation kept, EarlyCutoffRequest request,
             ProgramMetadataServices metadata) => obstacle is null
             ? edited.Select(static key => new WrittenMethod(key)).ToArray()
             : CutoffFinding<WrittenMethod[]>.Blocked(obstacle);

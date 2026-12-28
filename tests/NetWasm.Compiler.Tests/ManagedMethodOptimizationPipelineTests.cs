@@ -59,7 +59,7 @@ public sealed class ManagedMethodOptimizationPipelineTests
         var identity = new IdentityArrayBounds();
         var none = new Folding(null, null);
         return new(
-            rounds, unknownConstants, accessors, identity, identity, identity, identity, none, identity, identity, identity, identity, identity, identity, identity, identity, identity, identity, identity, identity, identity, identity, identity, identity, identity, identity, identity, identity, identity, identity, identity, identity, identity, identity, none, identity, identity, identity, identity, identity, identity);
+            rounds, unknownConstants, accessors, identity, identity, identity, identity, none, identity, identity, identity, identity, identity, identity, identity, identity, identity, identity, identity, identity, identity, identity, identity, identity, identity, identity, identity, identity, identity, identity, identity, identity, identity, identity, identity, none, identity, identity, identity, identity, identity, identity);
     }
 
     private sealed class IdentityArrayBounds : IArrayBoundsCheckEliminator, IArrayLoopUnroller, IArrayAddressInductionRewriter, IRepeatedArrayAccessEliminator,
@@ -68,7 +68,7 @@ public sealed class ManagedMethodOptimizationPipelineTests
         IBeforeFieldInitEntryInitializer, IInitializedStaticAccessProver, IDeadLoopEliminator, IEmptyFinallyRemover, IFinallyCloner, IWalkLoopUnroller, IConstantTripLoopUnroller, ILoopInvariantExpressionHoister, IByRefLoopVersioner, IAddressInductionRewriter, IWholeLocalBlockCopyFolder, IRangeBranchRewriter,
         IStructLocalScalarReplacer, ILoopArgumentLocalizer, IBlockLocalSlotSharer, NetWasm.Compiler.Analysis.NullChecks.IByRefNullCheckEliminator, NetWasm.Compiler.Analysis.Allocations.INonEscapingAllocationReplacer,
         NetWasm.Compiler.Analysis.NullChecks.IObjectNullCheckEliminator, INextIndexLoopNormalizer, ILoopInvariantSlotVersioner,
-        ISelfTailCallLooper, NetWasm.Compiler.Analysis.DeadValues.IDeadValueEliminator
+        ISelfTailCallLooper, NetWasm.Compiler.Analysis.DeadValues.IDeadValueEliminator, IMethodRewriteRule
     {
         public CilMethodBody Rewrite(CilMethodBody body) => body;
     }

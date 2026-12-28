@@ -163,9 +163,11 @@ internal static class PipelineServiceCollectionExtensions
         services.AddSingleton<IAddedDefinitionReader, AddedDefinitionReader>();
         services.AddSingleton(static _ => NamedMemberLookupFinderFactory.Create());
         services.AddSingleton<IAddedDefinitionObstacleFinder, AddedMethodObstacleFinder>();
+        services.AddSingleton<IAddedDefinitionObstacleFinder, ReturnedMethodObstacleFinder>();
         services.AddSingleton<IAddedDefinitionObstacleFinder, AddedFieldObstacleFinder>();
         services.AddSingleton<IAddedDefinitionObstacleFinder, LostStaticConstructorObstacleFinder>();
         services.AddSingleton<IFirstStaticConstructorReader, FirstStaticConstructorReader>();
+        services.AddSingleton<IInitialValueEffectFinder, IndirectCallEffectFinder>();
         services.AddSingleton<IInitialValueEffectFinder, AppCallEffectFinder>();
         services.AddSingleton<IInitialValueEffectFinder, AppFieldEffectFinder>();
         services.AddSingleton<IInitialValueEffectFinder, LiveObjectEffectFinder>();
@@ -178,6 +180,8 @@ internal static class PipelineServiceCollectionExtensions
             NetWasm.Compiler.Wasm.Emission.Instructions.Calls.SharedVirtualDispatchPolicyFactory>();
         services.AddSingleton<IWrittenDispatchPlanner, WrittenDispatchPlanner>();
         services.AddSingleton<IRunningMethodFinder, RunningMethodFinder>();
+        services.AddSingleton<IUncompiledMethodSelector, UncompiledMethodSelector>();
+        services.AddSingleton<IEditedCodeReadLedger, EditedCodeReadLedger>();
         services.AddSingleton<IRunningTypeReader, RunningTypeReader>();
         services.AddSingleton<IRunningNumbersReader, RunningNumbersReader>();
         services.AddSingleton<IRunningProgramReader, RunningProgramReader>();
@@ -201,9 +205,8 @@ internal static class PipelineServiceCollectionExtensions
         services.AddSingleton<IEditedMethodCollector, EditedMethodCollector>();
         services.AddSingleton<IAppendedByRefEffectsReader, AppendedByRefEffectsReader>();
         services.AddSingleton<IAppendedMethodPlacer, AppendedMethodPlacer>();
-        services.AddSingleton<IMissingProgramItemFinder>(static provider => new MissingProgramItemFinder(
-            NetWasm.Compiler.Analysis.MethodContributionComposition.AppendableItems(),
-            provider.GetRequiredService<IProgramItemHasher>(), provider.GetServices<IHeldItemReader>()));
+        services.AddSingleton<NetWasm.Compiler.Analysis.IMethodContributionItemReaderFactory, NetWasm.Compiler.Analysis.AppendableItemReaderFactory>();
+        services.AddSingleton<IMissingProgramItemFinder, MissingProgramItemFinder>();
         services.AddSingleton<IHeldItemReader, CalledFunctionItemReader>();
         services.AddSingleton<IHeldItemReader, InlinedCallItemReader>();
         services.AddSingleton<IHeldItemReader, AllocatedTypeItemReader>();

@@ -173,6 +173,7 @@ internal sealed class LoopStoreForwarder(
                     RenumberedInstructions.Operand(instruction.Operand, starts))
                 {
                     OriginalOffset = source,
+                    SequencePointOffset = instruction.SequencePointOffset ?? body.Instructions[index].SequencePointOffset,
                     CallSite = instruction.CallSite,
                     InlinedFrom = instruction.InlinedFrom,
                     Suspends = instruction.Suspends,

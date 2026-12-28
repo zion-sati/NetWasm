@@ -13,6 +13,7 @@ using NetWasm.Compiler.Analysis.Fusion.Paths;
 using NetWasm.Compiler.Analysis.Inlining;
 using NetWasm.Compiler.Analysis.Loops;
 using NetWasm.Compiler.Analysis.Loops.FieldLocals;
+using NetWasm.Compiler.Analysis.StateThreading.Entries;
 using NetWasm.Compiler.Analysis.TypeFacts;
 using NetWasm.Compiler.ControlFlow;
 using NetWasm.Compiler.Core;
@@ -116,6 +117,13 @@ internal static class FusionRoundsFactory
             settling,
             graphs,
             stacks);
+        // A field cleared through its address is a store once it is a local's.
+        var finisher = new FusedBodyFinisher(fusedBodies.Select(rules => new MethodSpecializer(
+        [
+            addressFolder,
+            new UnreachedStoreRewriter(graphs, new ReachingStores(StoredSlots.Locals), new AddressTakenVariableFinder()),
+            .. rules,
+        ])), new FusionSizeDecider(budget));
         var step = new FusionStep(
             exposing,
             settling,
@@ -125,39 +133,43 @@ internal static class FusionRoundsFactory
             stacks,
             objects,
             gains,
-            // A field cleared through its address is a store once it is a local's.
-            new FusedBodyFinisher(fusedBodies.Select(rules => new MethodSpecializer(
-            [
-                addressFolder,
-                new UnreachedStoreRewriter(graphs, new ReachingStores(StoredSlots.Locals), new AddressTakenVariableFinder()),
-                .. rules,
-            ])), new FusionSizeDecider(budget)));
-        var fusions = new FusionRounds(rounds, step, budget, trialBudget);
-        var joins = new JoinedAllocationFinder(objectTypes);
+            finisher);
+        var leftovers = new LeftoverObjectRounds(objects, settling, finisher, graphs, stacks);
+        FusionRounds Fusions(int trial, bool isChanged) => new(rounds, step, leftovers, graphs, stacks, budget, trial, isChanged);
+        var filled = new FilledObjectFinder();
+        var joins = new JoinedAllocationFinder(objectTypes, filled);
         var splits = new PathSplitFusions(
-            new FusionRounds(rounds, step, budget, budget),
+            Fusions(budget, isChanged: true),
             exposing,
-            new ObjectPathSplitter(
-                graphs,
-                stacks,
-                joins,
-                new JoinedValueUseFinder(new StackEffectResolver(calledMethods), new ValueCarrierClassifier(calledMethods, typeDefinitions)),
-                new PathEndFinder(),
-                new PathLocalFinder(),
-                new PathCopier(),
-                BlockLayoutRewriterFactory.Create(graphs, dominance)),
+            new IdleStartPathSplitter(
+                new ObjectPathSplitter(
+                    graphs,
+                    stacks,
+                    joins,
+                    new JoinedValueUseFinder(new StackEffectResolver(calledMethods), new ValueCarrierClassifier(calledMethods, typeDefinitions)),
+                    new PathEndFinder(),
+                    new PathLocalFinder(),
+                    new PathCopier(),
+                    BlockLayoutRewriterFactory.Create(graphs, dominance)),
+                IdleStartRewriterFactory.Create(graphs, stacks, new NonThrowingInstructionClassifier(), objectTypes)),
             graphs,
             stacks);
+        var madeObjects = new DelegateObjectFinder(filled);
+        var madeThere = new ObjectFactoryCallFinder(calledMethods, new ObjectFactoryClassifier(methodBodies, specializer, constructions, madeObjects), graphs, stacks,
+            new StackValueOriginAnalysis());
+        var madeAnywhere = new ObjectFactoryCallFinder(calledMethods,
+            new PassedOnFactoryClassifier(methodBodies, specializer, constructions, madeObjects, calledMethods), graphs, stacks, new StackValueOriginAnalysis());
         var factories = new ObjectFactoryRounds(
-            fusions,
-            new ObjectFactoryCallFinder(calledMethods, new ObjectFactoryClassifier(methodBodies, specializer, constructions), graphs, stacks,
-                new StackValueOriginAnalysis()),
+            Fusions(trialBudget, isChanged: false),
+            madeThere,
+            new UntriedFactoryCallFinder(madeAnywhere, madeThere),
+            madeAnywhere,
             new ReceiverCheckWriter(calledMethods),
             inliner,
             graphs,
             stacks,
             new FactoryGainDecider(objects, counter),
-            new SplitPathFusions(fusions, splits, graphs, stacks));
+            new SplitPathFusions(Fusions(trialBudget, isChanged: true), splits, graphs, stacks));
         return new KnownClassRounds(new KnownClassArgumentRewriter(new CopyArgumentTypeReader(), new MethodSpecializer(heldValues)), exposing, new JoinedObjectRounds(factories, graphs, stacks, joins, splits, gains), graphs, stacks);
     }
 }

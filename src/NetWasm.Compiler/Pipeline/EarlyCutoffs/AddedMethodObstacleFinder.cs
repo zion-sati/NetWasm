@@ -23,8 +23,7 @@ internal sealed class AddedMethodObstacleFinder(IAddedDefinitionReader definitio
         ArgumentNullException.ThrowIfNull(metadata);
         var added = _definitions.Read(request.Inputs.Changes, HandleKind.MethodDefinition).Select(metadata.Methods.GetMethod).ToArray();
         if (added.Length == 0) return null;
-        if (added.FirstOrDefault(static method => method is { IsVirtual: true } or { Name: ".cctor" } or
-            { JSExport: not null } or { WitExport: not null } or { NativeCallback: not null }) is { } entered)
+        if (added.FirstOrDefault(static method => method is { IsVirtual: true } or { Name: ".cctor" } or { IsCalledByHost: true }) is { } entered)
         {
             return $"{metadata.Symbols.Format(entered)} is new, and more than the calls that name it run it";
         }

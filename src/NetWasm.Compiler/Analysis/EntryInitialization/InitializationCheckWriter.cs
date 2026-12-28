@@ -7,6 +7,7 @@ using NetWasm.Compiler.Core;
 
 namespace NetWasm.Compiler.Analysis.EntryInitialization;
 
+// The check may run the type's initializer, which may throw: that is at the line of the access it is made for.
 internal sealed class InitializationCheckWriter : IInitializationCheckWriter
 {
     public IReadOnlyList<CilInstruction> Write(CilInstruction access)
@@ -14,7 +15,7 @@ internal sealed class InitializationCheckWriter : IInitializationCheckWriter
         ArgumentNullException.ThrowIfNull(access);
         return
         [
-            new(-1, -1, CilOperation.LoadStaticFieldAddress, access.Operand),
+            new(-1, -1, CilOperation.LoadStaticFieldAddress, access.Operand) { SequencePointOffset = access.LineOffset },
             new(-1, -1, CilOperation.Pop, new CilOperand.None()),
         ];
     }

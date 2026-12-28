@@ -6,7 +6,7 @@ namespace NetWasm.Compiler.ComponentModel.Optimization;
 public enum ConditionalLoopVectorizationPolicy
 {
     Disabled,
-    // A counted loop over elements with one condition, such as a search, a count or a sum of some elements, first runs a
+    // A counted loop over elements with conditions, such as a search, a count or a sum of some elements, first runs a
     // Vector128 of iterations at a time.
-    OneCondition,
+    Conditions,
 }

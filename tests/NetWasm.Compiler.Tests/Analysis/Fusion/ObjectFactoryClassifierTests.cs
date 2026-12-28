@@ -33,7 +33,7 @@ public sealed class ObjectFactoryClassifierTests
     private bool Makes(CilBuilder code, MethodInstanceModel? method = null)
     {
         _parts.Body = Body(code);
-        return new ObjectFactoryClassifier(_parts, _parts, _parts).Makes(method ?? Make);
+        return new ObjectFactoryClassifier(_parts, _parts, _parts, new DelegateObjectFinder(new FilledObjectFinder())).Makes(method ?? Make);
     }
 
     [Fact]
@@ -50,8 +50,7 @@ public sealed class ObjectFactoryClassifierTests
         Assert.True(Makes(Keeping(Object(new()), CilOperation.LoadArgument).Return()));
         Assert.True(Makes(Keeping(Keeping(Object(new()), CilOperation.LoadArgument), CilOperation.LoadArgument).Return()));
         Assert.False(Makes(Keeping(new CilBuilder().Op(CilOperation.LoadNull), CilOperation.LoadArgument).Return()));
-        // Anything else stored may be another call's, or another object.
-        Assert.False(Makes(Keeping(Object(new()), CilOperation.LoadLocal).Return()));
+        Assert.True(Makes(Keeping(Object(new()), CilOperation.LoadLocal).Return()));
         Assert.False(Makes(Object(new()).Local(CilOperation.LoadArgument, 0).Access(CilOperation.StoreField, First).Op(CilOperation.LoadNull)
             .Local(CilOperation.LoadArgument, 0).Access(CilOperation.StoreField, First).Return()));
 
@@ -111,14 +110,14 @@ public sealed class ObjectFactoryClassifierTests
         Assert.False(Makes(Object(new()).Return(), Make with { Definition = Make.Definition with { RelativeVirtualAddress = 0 } }));
         Assert.Equal(0, _parts.Reads);
         _parts.Body = null;
-        Assert.False(new ObjectFactoryClassifier(_parts, _parts, _parts).Makes(Make));
+        Assert.False(new ObjectFactoryClassifier(_parts, _parts, _parts, new DelegateObjectFinder(new FilledObjectFinder())).Makes(Make));
     }
 
     [Fact]
     public void EachMethodIsReadOnce()
     {
         _parts.Body = Body(Object(new()).Return());
-        var classifier = new ObjectFactoryClassifier(_parts, _parts, _parts);
+        var classifier = new ObjectFactoryClassifier(_parts, _parts, _parts, new DelegateObjectFinder(new FilledObjectFinder()));
 
         Assert.True(classifier.Makes(Make));
         Assert.True(classifier.Makes(Make));
@@ -128,10 +127,11 @@ public sealed class ObjectFactoryClassifierTests
     [Fact]
     public void EveryArgumentIsRequired()
     {
-        Assert.Throws<ArgumentNullException>(() => new ObjectFactoryClassifier(null!, _parts, _parts));
-        Assert.Throws<ArgumentNullException>(() => new ObjectFactoryClassifier(_parts, null!, _parts));
-        Assert.Throws<ArgumentNullException>(() => new ObjectFactoryClassifier(_parts, _parts, null!));
-        Assert.Throws<ArgumentNullException>(() => new ObjectFactoryClassifier(_parts, _parts, _parts).Makes(null!));
+        Assert.Throws<ArgumentNullException>(() => new ObjectFactoryClassifier(null!, _parts, _parts, new DelegateObjectFinder(new FilledObjectFinder())));
+        Assert.Throws<ArgumentNullException>(() => new ObjectFactoryClassifier(_parts, null!, _parts, new DelegateObjectFinder(new FilledObjectFinder())));
+        Assert.Throws<ArgumentNullException>(() => new ObjectFactoryClassifier(_parts, _parts, null!, new DelegateObjectFinder(new FilledObjectFinder())));
+        Assert.Throws<ArgumentNullException>(() => new ObjectFactoryClassifier(_parts, _parts, _parts, null!));
+        Assert.Throws<ArgumentNullException>(() => new ObjectFactoryClassifier(_parts, _parts, _parts, new DelegateObjectFinder(new FilledObjectFinder())).Makes(null!));
     }
 
     private sealed class Parts : ICalleeMethodBodyReader, IMethodSpecializer, IReplaceableConstructionReader

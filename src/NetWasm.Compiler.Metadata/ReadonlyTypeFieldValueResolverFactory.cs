@@ -23,5 +23,6 @@ public sealed class ReadonlyTypeFieldValueResolverFactory : IReadonlyTypeFieldVa
                 new MetadataStackTypeResolver(definitions)),
             new RawCilInstructionReader(new RawCilBranchTargetReader()),
             new UnsafeAccessorFieldExposureClassifier(),
-            typeDefinition);
+            typeDefinition,
+            metadata.ReadMethods);
 }

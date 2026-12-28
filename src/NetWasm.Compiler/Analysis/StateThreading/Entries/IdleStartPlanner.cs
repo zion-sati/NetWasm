@@ -4,7 +4,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using NetWasm.Compiler.Analysis.Allocations;
+using NetWasm.Compiler.Analysis.Fusion;
 using NetWasm.Compiler.ControlFlow;
 using NetWasm.Compiler.Core;
 
@@ -16,11 +16,11 @@ namespace NetWasm.Compiler.Analysis.StateThreading.Entries;
 internal sealed class IdleStartPlanner(
     ITypedStackValidator stacks,
     INonThrowingInstructionClassifier quiet,
-    IBoxedStructReader boxes) : IIdleStartPlanner
+    IReplaceableObjectTypeReader objects) : IIdleStartPlanner
 {
     private readonly ITypedStackValidator _stacks = stacks ?? throw new ArgumentNullException(nameof(stacks));
     private readonly INonThrowingInstructionClassifier _quiet = quiet ?? throw new ArgumentNullException(nameof(quiet));
-    private readonly IBoxedStructReader _boxes = boxes ?? throw new ArgumentNullException(nameof(boxes));
+    private readonly IReplaceableObjectTypeReader _objects = objects ?? throw new ArgumentNullException(nameof(objects));
 
     public RegionSplit? Plan(ControlFlowGraph graph)
     {
@@ -36,7 +36,7 @@ internal sealed class IdleStartPlanner(
         var entry = graph.GetBlockAtOffset(region.TryOffset).Index;
         if (Disposed(graph, region) is not var (local, clears) || !IsNullBefore(graph, entry, local)) return null;
         var blocks = Within(graph, region.TryOffset, region.TryLength).ToHashSet();
-        if (Start(graph, blocks, entry, local) is not { } start || !MakesBox(graph, start) || clears && start.Any(block => !graph.Successors[block].All(blocks.Contains))) return null;
+        if (Start(graph, blocks, entry, local) is not { } start || !MakesObject(graph, start) || clears && start.Any(block => !graph.Successors[block].All(blocks.Contains))) return null;
         blocks.ExceptWith(start);
         int[] next = [.. start.SelectMany(block => graph.Successors[block]).Where(blocks.Contains).Distinct()];
         return next is [var rest] && !blocks.SelectMany(block => graph.Successors[block]).Any(start.Contains) && IsApart(graph, region, start)
@@ -46,9 +46,9 @@ internal sealed class IdleStartPlanner(
             : null;
     }
 
-    // Any other enumerator is known where it is made, and its loop needs no second copy.
-    private bool MakesBox(ControlFlowGraph graph, HashSet<int> start) =>
-        start.Any(block => graph.Blocks[block].Instructions.Any(instruction => _boxes.Read(instruction) is not null));
+    // One that makes none leaves nothing to know in the loop, which then needs no second copy.
+    private bool MakesObject(ControlFlowGraph graph, HashSet<int> start) =>
+        start.Any(block => graph.Blocks[block].Instructions.Any(instruction => _objects.Read(instruction) is not null));
 
     // The local whose null makes the handler do nothing, or only clear locals nothing outside the region reads. The region
     // itself could read those if the method caught the exception and came back.

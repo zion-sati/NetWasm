@@ -33,6 +33,27 @@ public sealed class GuardedBodyReaderTests
             "an element and the sum" => [.. x, Local(1), I(CilOperation.Add), Arg(Limit), .. skip, .. sum],
             _ => [.. x, Arg(Limit), .. skip, .. sum, .. Folds(2, [Local(1)], CilOperation.Add)],
         };
+
+        Assert.Equal(taken, Read(body, new UncertainReadFinder()) is not null);
+    }
+
+    // An iteration that the first condition ends does not get to the second one, nor to the sum.
+    [Fact]
+    public void OnlyWhatTheFirstConditionComparesIsReadByEveryIteration()
+    {
+        var x = Item(I4);
+        var reads = new Reads();
+
+        var read = Read([.. x, Int(5), To(CilOperation.BranchIfLessThanOrEqualSigned, Step), .. x, Int(9), To(CilOperation.BranchIfEqual, Step),
+            .. Folds(1, x, CilOperation.Add)], reads);
+
+        Assert.NotNull(read);
+        Assert.Equal([new Linear(0, 5)], reads.Always.Cast<Binary>().Select(static compared => compared.Right));
+        Assert.Equal([new Linear(0, 9)], reads.Rest.OfType<Binary>().Select(static compared => compared.Right));
+    }
+
+    private static GuardedBody? Read(CilInstruction[] body, IUncertainReadFinder reads)
+    {
         var loop = new ElementwiseLoopHeader(0,
             [.. body.Select((instruction, index) => instruction with
             {
@@ -41,13 +62,23 @@ public sealed class GuardedBodyReaderTests
                 Operand = instruction.Operand is CilOperand.BranchTarget ? new CilOperand.BranchTarget(body.Length) : instruction.Operand,
             })],
             [Arg(End)], [0, 1, 2]);
-
-        var read = new GuardedBodyReader(
-                new LoopGuardFinder(), new GuardComparisonReader(), new AdditionMarker(), new ElementwiseBodyParser(new NoCalls(), new PureMethods()),
-                new UncertainReadFinder(), new LaneFoldSelector(new ElementwiseLaneSupportDecider()))
+        return new GuardedBodyReader(
+                new LoopGuardFinder(), new GuardStatementWriter(new GuardComparisonReader(new ComparisonTestReader())), new AdditionMarker(),
+                new ElementwiseBodyParser(new NoCalls(), new PureMethods()), reads, new LaneFoldSelector(new ElementwiseLaneSupportDecider()))
             .Read(loop, [CliValueKind.I4, CliValueKind.I4, CliValueKind.I4]);
+    }
 
-        Assert.Equal(taken, read is not null);
+    private sealed class Reads : IUncertainReadFinder
+    {
+        public IReadOnlyList<ElementwiseNode> Always { get; private set; } = [];
+
+        public IReadOnlyList<ElementwiseNode> Rest { get; private set; } = [];
+
+        public IReadOnlyList<Element> Find(IEnumerable<ElementwiseNode> always, IEnumerable<ElementwiseNode> rest, bool early)
+        {
+            (Always, Rest) = ([.. always], [.. rest]);
+            return [];
+        }
     }
 
     private sealed class NoCalls : ICalledMethodResolver

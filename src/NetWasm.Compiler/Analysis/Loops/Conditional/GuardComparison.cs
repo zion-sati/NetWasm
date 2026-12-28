@@ -3,8 +3,6 @@
 
 namespace NetWasm.Compiler.Analysis.Loops.Conditional;
 
-// What a loop's guard compares in the iterations that match. IL's .un tests compare integers as unsigned and hold for floating
-// operands when either is NaN; whether the matching relation does either is read from the test, and only the one for the
-// operands' kind applies. The operands are what the body's first Length instructions push: two values, or one when the guard
-// compares it AgainstZero.
-internal readonly record struct GuardComparison(ComparisonRelation Relation, bool UnsignedIntegers, bool Unordered, int Length, bool AgainstZero);
+// What a loop's guard compares in the iterations that match, or one of the things it does. The operands are what the body's
+// instructions from Start to End push: two values, or one when the guard compares it AgainstZero.
+internal readonly record struct GuardComparison(ComparisonTest Test, int Start, int End, bool AgainstZero);

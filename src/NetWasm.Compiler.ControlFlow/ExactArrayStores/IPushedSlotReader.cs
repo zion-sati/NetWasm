@@ -8,13 +8,14 @@ using NetWasm.Compiler.Core;
 
 namespace NetWasm.Compiler.ControlFlow.ExactArrayStores;
 
-public interface IExactArrayPushProver
+public interface IPushedSlotReader
 {
-    // Whether the instruction pushes an array whose element type is exact. An argument's type is asked for by its index,
-    // counting this.
-    bool Prove(
+    // What is known of the value the instruction pushes, given the slots before it. An argument's type is asked for by its
+    // index, counting this.
+    StackSlot Read(
         CilInstruction instruction,
+        IReadOnlyList<StackSlot> before,
         ImmutableArray<CliTypeIdentity> localSignatureTypes,
         Func<int, CliTypeIdentity> argumentType,
-        Dictionary<CliTypeIdentity, bool> sealedClasses);
+        Dictionary<CliTypeIdentity, bool> soleElements);
 }

@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
+using NetWasm.Compiler.Pipeline.HotReload;
 using NetWasm.Compiler.Pipeline.Keeping;
 using NetWasm.Compiler.Pipeline.ModuleEmission;
 using NetWasm.Compiler.Wasm.Units;
@@ -78,6 +79,6 @@ public sealed class EmittedUnitCommitterTests
         {
             _commits.Add(arguments);
             return _failure is null ? null : throw _failure;
-        }), new NamedSteps(_steps), new KeptLayoutReader(), new PatchableInstanceReader(), new UnitPlanMemoryPolicy(), new KeepObstacleReader()).Commit(units, [1], EmissionFixtures.Layouts(), ValidationTestData.Program(),
+        }), new NamedSteps(_steps), new KeptLayoutReader(), new PatchableInstanceReader(), new UncompiledMethodSelector(), new UnitPlanMemoryPolicy(), new KeepObstacleReader()).Commit(units, [1], EmissionFixtures.Layouts(), ValidationTestData.Program(),
         NetWasm.Compiler.Core.Numbering.ProgramNumbers.None);
 }

@@ -44,6 +44,21 @@ public sealed class InliningRequestReaderTests
         Assert.Equal(requested, Reader(Producers(Body([Point], code))).Read(code.Length - 2) is not null);
     }
 
+    // Another call's callee never returns by itself, so its body in place of the call does not either.
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public void ACallThatNoValueReturnsFromStaysACall(bool ruledOut, bool requested)
+    {
+        var body = Body([Point],
+        [
+            I(0, CilOperation.LoadLocalAddress, Local(0)), I(1, CilOperation.CallVirtual, Read), I(2, CilOperation.Pop), I(3, CilOperation.LoadNull),
+            I(4, CilOperation.Throw, new CilOperand.NeverRuns { RuledOut = ruledOut }),
+        ]);
+
+        Assert.Equal(requested, Reader(Producers(body)).Read(1) is not null);
+    }
+
     [Fact]
     public void ARequestCarriesWhatTheResolverWeighs()
     {

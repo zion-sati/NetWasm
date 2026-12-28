@@ -43,6 +43,21 @@ public sealed class CalleeReaderCoverageTests
         Assert.True(uncovered.Length == 0, "Not in the contribution of the method read: " + string.Join(", ", uncovered));
     }
 
+    // A program that takes edits calls its own methods: a caller that held a text one returns, or that it only throws, would have to be
+    // compiled again with it. The others here tell of CoreLib's own methods, of type initializers, whose edits have rules of
+    // their own, and of the generic parameters a method names, which its own instantiations hang on.
+    [Fact]
+    public void OnlyTheseReadWhatAPatchMayReplace()
+    {
+        var settings = new WasmOptimizationSettingsResolver(new ManagedOptimizationModeResolver()).Resolve(FinalWasmOptimization.O0);
+
+        var raw = Composed(Composed(Analyzer(settings)).OfType<CallerViewFingerprinter>().First())
+            .Where(static part => Fields(part.GetType()).Any(field => field.GetValue(part) is CalleeMethodBodyReader)).Select(static part => part.GetType().Name);
+
+        Assert.Equal(["AcceleratedVectorAnswerReader", "EffectFreeTypeInitializerClassifier", "LastingMethodBodyReader", "NamedParameterReader", "StaticConstructorStoreReader"],
+            raw.Distinct().Order(StringComparer.Ordinal));
+    }
+
     // The readers of rewrites a compile without optimizations leaves out, each with the setting that leaves it out.
     private static readonly Dictionary<Type, Func<WasmOptimizationSettings, bool>> Idle = new()
     {

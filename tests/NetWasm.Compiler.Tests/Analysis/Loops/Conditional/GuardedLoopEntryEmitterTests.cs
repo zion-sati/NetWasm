@@ -29,7 +29,7 @@ public sealed class GuardedLoopEntryEmitterTests
         var loop = new ConditionalLoop(9, new ElementwiseLoopHeader(0, [], [Arg(End)], []), LoopPreparation.None);
 
         new GuardedLoopEntryEmitter().Emit(
-            code, loop, new GuardedBody(new(default, false, Item(0, left), Item(1, right)), [], [], [], [], CliValueKind.I4, 0, []), new CilOperand.BranchTarget(9));
+            code, loop, new GuardedBody([new(default, false, Item(0, left), Item(1, right))], [], [], [], [], CliValueKind.I4, 0, []), new CilOperand.BranchTarget(9));
 
         Assert.Equal(tests, code.Code.Count(static instruction => instruction.Operation == CilOperation.DivideUnsigned));
         // The count and the counter are tested either way.

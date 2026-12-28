@@ -469,7 +469,7 @@ public sealed class YoungObjectStoreTests
     private static NetWasm.Compiler.Metadata.Inputs.InputFingerprint Contribution(ManagedMethodBody body)
     {
         var fingerprinter = new MethodContributionFingerprinter(
-            new MethodContributionItemReader(new ProgramStringReader(), new FieldWriteFinder(new ControlTargetFinder(), new StoredValueFinder())),
+            new MethodContributionItemReader(new ProgramStringReader(), new FieldWriteFinder(new ControlTargetFinder(), new StoredValueFinder()), new Analysis.NoTypeFieldInitializers()),
             new YoungConstructorChainReader(),
             new CollectionBehaviorFingerprinter(new CollectionReturnPathAnalyzer(), new UnconditionalSafepointClassifier()),
             new ContributedExceptionRegionReader(), new TypeSwitchGroupFactNamer(), new CallerViewFingerprinter([]));

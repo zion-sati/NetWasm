@@ -266,7 +266,7 @@ internal sealed class ManagedMethodOptimizerFactory(
                     stackValidator,
                     accessors,
                     Devirtualization.ExactReceiverDevirtualizerFactory.Create(calledMethods, dispatchTargets, calleeBodies, fields, graphBuilder, stackValidator,
-                        dominance, settings.Devirtualization == DevirtualizationPolicy.ExactType),
+                        dominance, slotTypes, settings.Devirtualization == DevirtualizationPolicy.ExactType),
                     new ReductionLoopRewriter(calledMethods, arrayLoopMethods, spanLengths, new IntCounterStepReader(), settings.ArrayLoopIdioms == ArrayLoopIdiomPolicy.Bulk),
                     new PureCallReuser(calledMethods, pureCalls, depths, new StackEffectResolver(calledMethods), new AddressTakenVariableFinder(), settings.PureCallReuse == PureCallReusePolicy.RepeatedArguments),
                     LoopInvariantCallHoisterFactory.Create(calledMethods, pureCalls, new MethodBranchLayoutReader(new NonFallthroughEntryFinder()), new RoslynLoopFinder(),
@@ -354,7 +354,7 @@ internal sealed class ManagedMethodOptimizerFactory(
                     CreateElementwiseLoopVectorizer(vectorLoopMethods, calledMethods, pureCalls, iterationLimits,
                         settings.LoopVectorization == LoopVectorizationPolicy.CountedLoops),
                     Loops.Conditional.ConditionalLoopVectorizerFactory.Create(vectorLoopMethods, calledMethods, pureCalls, iterationLimits,
-                        settings.ConditionalLoopVectorization == ConditionalLoopVectorizationPolicy.OneCondition))),
+                        settings.ConditionalLoopVectorization == ConditionalLoopVectorizationPolicy.Conditions))),
             new LoopStoreForwarders(
                 LoopFieldLocalizerFactory.Create(graphBuilder, stackValidator, structFieldUses, passedAddresses,
                     types, fields,
@@ -362,6 +362,9 @@ internal sealed class ManagedMethodOptimizerFactory(
                     depths, settings.LoopStoreForwarding != LoopStoreForwardingPolicy.Disabled),
                 new LoopStoreForwarder(graphBuilder, stackValidator, new ControlFlowNaturalLoopAnalyzer(dominance), intrinsics,
                     depths, settings.LoopStoreForwarding != LoopStoreForwardingPolicy.Disabled)),
+            // The step and the test are copied, so it runs only where loops are unrolled, trading size for speed.
+            Loops.RareBlocks.RareBlockOutlinerFactory.Create(graphBuilder, stackValidator, intrinsics, vectorLoopMethods, skippableInstructions,
+                settings.LoopStoreForwarding != LoopStoreForwardingPolicy.Disabled && settings.LoopUnrolling == LoopUnrollingPolicy.Bounded),
             new ConditionalStoreMerger(fields, settings.ConditionalStoreMerging == ConditionalStoreMergingPolicy.SameFieldArms),
             FieldLoadReuserFactory.Create(graphBuilder, fieldLoadEffects, new FieldLoadKeyReader(fieldContainers, fieldStorage), fields,
                 new FieldStoreOwnerFinder(new StackValueConsumerFinder(new StackValueTakerFinder(new StackEffectResolver(calledMethods)))),
@@ -540,6 +543,7 @@ internal sealed class ManagedMethodOptimizerFactory(
                 ? new LoopTwinVersionFallback(new EffectFreeEntryPaths(graphBuilder, intrinsics))
                 : InFunctionLoopVersionFallback.Instance,
             vectorLoopMethods,
+            new MovedProofCarrier(),
             objects || addresses || ranges is not null);
     }
 

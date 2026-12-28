@@ -33,6 +33,9 @@ public sealed class LoopEntryReadWriterTests
             CilOperation.LoadLocal, CilOperation.LoadField, CilOperation.BranchIfTrue,
             CilOperation.LoadStaticField, CilOperation.Pop, CilOperation.LoadStaticField, CilOperation.BranchIfTrue, CilOperation.Return],
             written.Body.Instructions.Select(static instruction => instruction.Operation));
+        // A copy that finds no object throws at the line of the read.
+        Assert.Equal([1, 2], written.Body.Instructions[1..3].Select(static instruction => instruction.LineOffset));
+        Assert.Equal(4, written.Body.Instructions[7].LineOffset);
         // Each loop's branch goes past the copy, to where the loop starts now.
         Assert.Equal(4, Landing(written.Body, 6));
         Assert.Equal(9, Landing(written.Body, 10));

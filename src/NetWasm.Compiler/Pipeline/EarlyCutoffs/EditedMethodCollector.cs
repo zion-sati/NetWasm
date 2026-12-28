@@ -39,7 +39,7 @@ internal sealed class EditedMethodCollector(
             _staticConstructors.Find(request, kept.Facts.PatchLedger?.StaticConstructors ?? [], metadata)) is { } obstacle) return CutoffFinding<WrittenMethods>.Blocked(obstacle);
         var program = kept.Plans.Program;
         var previous = request.Inputs.Previous;
-        if (!_running.Find(edited, kept, previous, metadata).Holds(out var running, out var absent)) return CutoffFinding<WrittenMethods>.Blocked(absent);
+        if (!_running.Find(edited, kept, request, metadata).Holds(out var running, out var absent)) return CutoffFinding<WrittenMethods>.Blocked(absent);
         var round = running.ToImmutableArray();
         if (round.IsEmpty) return new WrittenMethods(Combined([]), ImmutableDictionary<string, CompiledMethodKey>.Empty);
 

@@ -11,8 +11,9 @@ using NetWasm.Compiler.Core;
 
 namespace NetWasm.Compiler.Analysis.Loops;
 
-// A counted loop over elements with one condition runs a Vector128 of iterations at a time ahead of the loop itself: a search,
+// A counted loop over elements with conditions runs a Vector128 of iterations at a time ahead of the loop itself: a search,
 // whose first match leaves the loop, and folds only matching iterations make, such as a count or the sum of some elements.
+// Several conditions all hold in a match, and each is tested for every element, whatever those ahead of it say.
 // ElementwiseLoopVectorizer takes the loops whose iterations all do the same. The condition and the folded values are pure and
 // lane-wise, over 32-bit and 64-bit integers, float or double elements for a search and 32-bit ones for a fold, and nothing
 // stores, so an iteration can only throw at an element's access, which the entry checks rule out, or at a checked addition. A

@@ -100,6 +100,37 @@ public sealed partial class CompilerArchitectureTests
         Assert.Equal(["CompilationPipelineCompositionTests.cs", "CompilerDependencyInjectionTests.cs"], resolving);
     }
 
+    // An edit may skip a method that nothing calls only while every reader of a callee's code notes what it read (MethodCodeLedger).
+    // A class that takes code out of an image therefore notes it, or is one whose answer holds nothing of another method.
+    [Fact]
+    public void EveryReaderOfAMethodsCodeNotesIt()
+    {
+        string[] others =
+        [
+            // Say that a method changed, and what the definitions of its code are called.
+            "CompilationInputReader.cs", "MethodOrdinalReader.cs",
+            // Read the method they answer for: a method with a replaced call, and the start of the program.
+            "ReplacedCallReader.cs", "ManagedExecutableEntryPointSelector.cs",
+            // Reads the lookups by name again in each edit's image.
+            "RawMethodBodyReader.cs",
+            // Runs only in optimized builds, which take no edits.
+            "TypeEntityReader.cs",
+        ];
+        var readers = Directory.EnumerateDirectories(Path.Combine(TestAssets.FindRepositoryRoot(), "src"), "NetWasm.Compiler*")
+            .Where(static project => Path.GetFileName(project) != "NetWasm.Compiler.Tasks")
+            .SelectMany(static project => Directory.EnumerateFiles(project, "*.cs", SearchOption.AllDirectories))
+            .Where(static path => !path.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}", StringComparison.Ordinal))
+            .Select(static path => (Name: Path.GetFileName(path), Text: File.ReadAllText(path)))
+            .Where(static file => file.Text.Contains(".GetMethodBody(", StringComparison.Ordinal))
+            .ToArray();
+
+        Assert.Equal(others.Order(StringComparer.Ordinal),
+            readers.Where(static file => !file.Text.Contains("read.Add(method.Key);", StringComparison.Ordinal)).Select(static file => file.Name).Order(StringComparer.Ordinal));
+        // The first is every method's own code. What the second takes from a constructor is an item of the program (TypeFieldInitializerReader).
+        Assert.Equal(["MetadataMethodBodyBlockReader.cs", "MetadataReadonlyTypeFieldValueResolver.cs"],
+            readers.Select(static file => file.Name).Except(others).Order(StringComparer.Ordinal));
+    }
+
     // MSBuild takes the text %41 in an item for the letter A, and so does Uri in a path: the file app%41.mjs is not found.
     [Fact]
     public void ABuildTaskWritesPathsAsTheyAre()

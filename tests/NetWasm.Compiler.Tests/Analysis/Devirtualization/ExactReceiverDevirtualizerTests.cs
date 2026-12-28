@@ -438,7 +438,8 @@ public sealed class ExactReceiverDevirtualizerTests
     {
         var fixture = new Fixture(Allocated());
         var devirtualizer = ExactReceiverDevirtualizerFactory.Create(fixture, fixture, fixture, fixture,
-            new ControlFlowGraphBuilderFactory().Create(), fixture, new ControlFlowDominanceAnalyzer(new DominatorTreeBuilder()), true);
+            new ControlFlowGraphBuilderFactory().Create(), fixture, new ControlFlowDominanceAnalyzer(new DominatorTreeBuilder()),
+            new SlotDeclaredTypeReader(new ArgumentTypeReader()), true);
 
         Assert.Throws<ArgumentNullException>(() => devirtualizer.Rewrite(null!, ImmutableDictionary<int, ImmutableArray<CliValueKind>>.Empty));
         Assert.Throws<ArgumentNullException>(() => devirtualizer.Rewrite(fixture.Body, null!));
@@ -460,7 +461,8 @@ public sealed class ExactReceiverDevirtualizerTests
         var fixture = new Fixture(Allocated());
         var constrained = new ConstrainedReadRecognizer(fixture);
         var declared = new DeclaredArrayTypeReader(fixture);
-        var pushed = new PushedArrayTypeReader(declared, new ReturnedArrayTypeReader(fixture, declared, new NonFallthroughEntryFinder()));
+        var pushed = new PushedArrayTypeReader(declared, new ReturnedArrayTypeReader(fixture, declared, new NonFallthroughEntryFinder()),
+            new SlotDeclaredTypeReader(new ArgumentTypeReader()));
 
         Assert.Throws<ArgumentNullException>(() => new ExactReceiverDevirtualizer(
             missing == 0 ? null! : fixture,
@@ -546,7 +548,8 @@ public sealed class ExactReceiverDevirtualizerTests
             .ToImmutableDictionary(step => step.Offset, step => step.Stack);
 
         public CilMethodBody Rewrite() => ExactReceiverDevirtualizerFactory.Create(this, this, this, this,
-            new ControlFlowGraphBuilderFactory().Create(), this, new ControlFlowDominanceAnalyzer(new DominatorTreeBuilder()), Enabled)
+            new ControlFlowGraphBuilderFactory().Create(), this, new ControlFlowDominanceAnalyzer(new DominatorTreeBuilder()),
+            new SlotDeclaredTypeReader(new ArgumentTypeReader()), Enabled)
             .Rewrite(Body, KnownStacks ? Stacks : ImmutableDictionary<int, ImmutableArray<CliValueKind>>.Empty);
 
         public MethodInstanceModel? Resolve(CilInstruction instruction) =>

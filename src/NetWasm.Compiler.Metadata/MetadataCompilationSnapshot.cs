@@ -22,6 +22,9 @@ public sealed record MetadataCompilationSnapshot(
     // Whether every assembly's definitions have their image's tokens and names, as a full compile's do.
     internal bool HasImageDefinitions => Assemblies.All(static assembly => assembly.Tokens.AreImages && assembly.Names.AreImages);
 
+    // Each compile has a snapshot of its own, where a loaded compiler keeps the assemblies from one to the next.
+    internal MethodCodeLedger ReadMethods { get; init; } = new();
+
     internal DefinitionTokens EntryAssemblyTokens { get; init; } = DefinitionTokens.Image;
 
     // The calls whose method bodies call another method instead of the one they name (ICallReplacementResolver).

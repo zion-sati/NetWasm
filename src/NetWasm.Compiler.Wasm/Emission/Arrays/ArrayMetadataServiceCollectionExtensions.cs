@@ -17,8 +17,9 @@ internal static class ArrayMetadataServiceCollectionExtensions
         services.AddSingleton<IArrayAccessOriginCollector, ArrayAccessOriginCollector>();
         services.AddSingleton<IArrayMetadataCachingPlanner, ArrayMetadataCachingPlanner>();
         services.AddSingleton<IArrayLengthRunPlanner, ArrayLengthRunPlanner>();
+        services.AddSingleton<ISoleRuntimeTypeClassifier, SoleRuntimeTypeClassifier>();
         services.AddSingleton<IExactElementTypeProver, ExactElementTypeProver>();
-        services.AddSingleton<IExactArrayPushProver, ExactArrayPushProver>();
+        services.AddSingleton<IPushedSlotReader, PushedSlotReader>();
         services.AddSingleton<IExactSlotTransfer, ExactSlotTransfer>();
         services.AddSingleton<IInstructionSuccessorFinder, InstructionSuccessorFinder>();
         services.AddSingleton<IExactArrayStateSolver, ExactArrayStateSolver>();

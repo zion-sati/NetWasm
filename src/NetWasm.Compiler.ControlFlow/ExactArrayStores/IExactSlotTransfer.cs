@@ -10,12 +10,12 @@ namespace NetWasm.Compiler.ControlFlow.ExactArrayStores;
 
 public interface IExactSlotTransfer
 {
-    // Applies the instruction to which stack slots hold an array of exact elements, given the depth of the stack after it.
+    // Applies the instruction to what is known of the stack's slots, given the depth of the stack after it.
     void Transfer(
         CilInstruction instruction,
-        List<bool> exact,
+        List<StackSlot> slots,
         int after,
         ImmutableArray<CliTypeIdentity> localSignatureTypes,
         Func<int, CliTypeIdentity> argumentType,
-        Dictionary<CliTypeIdentity, bool> sealedClasses);
+        Dictionary<CliTypeIdentity, bool> soleElements);
 }

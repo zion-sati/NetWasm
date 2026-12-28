@@ -6,7 +6,7 @@ using NetWasm.Compiler.Core;
 
 namespace NetWasm.Compiler.Analysis.Loops;
 
-// The pipeline's vectorizer: loops whose iterations all do the same, then loops with one condition. No loop is both, and
+// The pipeline's vectorizer: loops whose iterations all do the same, then loops with conditions. No loop is both, and
 // neither takes the vector loops the other adds, whose bodies load no single elements.
 internal sealed class LoopVectorizerSequence(IElementwiseLoopVectorizer elementwise, IConditionalLoopVectorizer conditional) :
     IElementwiseLoopVectorizer

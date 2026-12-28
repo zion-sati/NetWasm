@@ -17,4 +17,5 @@ internal static class ProgramItemKinds
     public const int RuntimeExceptions = 15;
     public const int FieldWrites = 19;
     public const int TypeObjects = 23;
+    public const int TypeFieldInitializers = 24;
 }

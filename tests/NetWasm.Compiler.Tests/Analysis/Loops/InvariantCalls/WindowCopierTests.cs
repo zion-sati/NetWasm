@@ -35,6 +35,7 @@ public sealed class WindowCopierTests
         {
             CallSite = 500 + index,
             InlinedFrom = new InlineChain($"Stamp{index}", null),
+            SequencePointOffset = 70 + index,
         }).ToImmutableArray();
         var stampedState = new CallHoistingState(state.Body with { Instructions = stamped }, state.Landed, state.Exposed);
         var prefix = new List<CilInstruction>();
@@ -43,6 +44,7 @@ public sealed class WindowCopierTests
 
         Assert.Equal([500L, 501L], prefix.Select(static instruction => instruction.CallSite));
         Assert.Equal(["Stamp0", "Stamp1"], prefix.Select(static instruction => instruction.InlinedFrom!.Method));
+        Assert.Equal([70, 71], prefix.Select(static instruction => instruction.LineOffset));
     }
 
     [Fact]

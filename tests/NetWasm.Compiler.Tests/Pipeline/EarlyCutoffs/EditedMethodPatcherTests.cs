@@ -27,6 +27,7 @@ public sealed class EditedMethodPatcherTests
     private static readonly PatchLedger Before = new(100, 200, 1, 10, 20), WithStrings = Before with { NextAddress = 104 },
         WithGroups = Before with { NextAddress = 108 };
 
+    private static readonly ImmutableArray<EntityKey> Read = [new(App, 0x06000003)];
     private static readonly ImmutableArray<UnitMethodInstance> Targets = [new(new(App, 0x06000002), [1])];
 
     private string? _blocked;
@@ -56,7 +57,7 @@ public sealed class EditedMethodPatcherTests
         Assert.True(Patch().Holds(out var patch, out _));
 
         Assert.Equal([100, 104], patch.Content.Data.Select(static segment => segment.Address));
-        Assert.Equal(WithGroups with { DelegateTargets = Targets }, patch.Ledger);
+        Assert.Equal(WithGroups with { DelegateTargets = Targets, ReadMethods = Read }, patch.Ledger);
         Assert.Equal(Clauses, _emittedWith);
         Assert.Equal(new UnitLookup<ExceptionGroupMetadata>(true, Clauses), Assert.Single(_planned!.ByQuery).Value);
     }
@@ -113,6 +114,7 @@ public sealed class EditedMethodPatcherTests
             Assert.Same(WithGroups, arguments[1]);
             return Targets;
         }),
+        Fake<IEditedCodeReadLedger>(static arguments => ((PatchLedger)arguments[0]!) with { ReadMethods = Read }),
         Fake<IEditedFunctionEmitter>(arguments =>
         {
             Assert.True(((UnitReplay)arguments[3]!).Target.ExceptionMetadata.TryGetValue(Group, out _emittedWith));

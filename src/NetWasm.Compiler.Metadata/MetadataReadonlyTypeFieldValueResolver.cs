@@ -22,7 +22,8 @@ internal sealed class MetadataReadonlyTypeFieldValueResolver(
     IMetadataTypeSignatureResolver signatures,
     IRawCilInstructionReader instructions,
     IUnsafeAccessorFieldExposureClassifier exposures,
-    EntityKey typeDefinition) : IReadonlyTypeFieldValueResolver
+    EntityKey typeDefinition,
+    IMethodCodeRecorder read) : IReadonlyTypeFieldValueResolver
 {
     private readonly ConcurrentDictionary<EntityKey, Lazy<ImmutableArray<int>?>> _initializers = new();
 
@@ -106,6 +107,7 @@ internal sealed class MetadataReadonlyTypeFieldValueResolver(
             MethodBodyBlock methodBody;
             try
             {
+                read.Add(method.Key);
                 methodBody = assembly.PortableExecutableReader.GetMethodBody(method.RelativeVirtualAddress);
                 body = instructions.Read(methodBody.GetILBytes()!);
             }

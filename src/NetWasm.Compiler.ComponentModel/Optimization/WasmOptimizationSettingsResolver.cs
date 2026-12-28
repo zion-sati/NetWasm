@@ -462,9 +462,9 @@ public sealed class WasmOptimizationSettingsResolver(IManagedOptimizationModeRes
         var conditionalLoops = conditionalLoopsOverride switch
         {
             ManagedConditionalLoopVectorization.Auto => mode == ManagedOptimizationMode.Development
-                ? ConditionalLoopVectorizationPolicy.Disabled : ConditionalLoopVectorizationPolicy.OneCondition,
+                ? ConditionalLoopVectorizationPolicy.Disabled : ConditionalLoopVectorizationPolicy.Conditions,
             ManagedConditionalLoopVectorization.Disabled => ConditionalLoopVectorizationPolicy.Disabled,
-            ManagedConditionalLoopVectorization.Enabled => ConditionalLoopVectorizationPolicy.OneCondition,
+            ManagedConditionalLoopVectorization.Enabled => ConditionalLoopVectorizationPolicy.Conditions,
             _ => throw new ArgumentOutOfRangeException(nameof(options)),
         };
         // A reused result is one call less and no more code, so both

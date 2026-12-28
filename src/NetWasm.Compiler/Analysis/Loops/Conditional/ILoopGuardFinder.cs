@@ -7,6 +7,6 @@ namespace NetWasm.Compiler.Analysis.Loops.Conditional;
 
 internal interface ILoopGuardFinder
 {
-    // The one condition of the loop's body; null when it has none, or control flow beyond one condition.
-    LoopGuard? Find(ElementwiseLoopHeader loop);
+    // The conditions of the loop's body; null when it has none, or control flow beyond them.
+    LoopGuards? Find(ElementwiseLoopHeader loop);
 }

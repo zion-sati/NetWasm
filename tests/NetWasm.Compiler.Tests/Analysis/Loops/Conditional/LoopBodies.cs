@@ -9,7 +9,7 @@ using NetWasm.Compiler.Core;
 
 namespace NetWasm.Compiler.Tests.Analysis.Loops.Conditional;
 
-// Counted loops with one condition, as the pipeline hands them over: i in local 0 from argument Start up to argument End, over
+// Counted loops with conditions, as the pipeline hands them over: i in local 0 from argument Start up to argument End, over
 // the array in argument 0. Statements name their branch targets: Step is the loop's i = i + 1.
 internal static class LoopBodies
 {

@@ -28,6 +28,10 @@ public sealed class AppendableMethodClassifierTests
         Assert.False(IsAppendable(method));
     }
 
+    [Theory]
+    [MemberData(nameof(EditedMethodFixtures.HostEntries), MemberType = typeof(EditedMethodFixtures))]
+    public void OneThatAHostCallsIsNot(string entry) => Assert.False(IsAppendable(EditedMethodFixtures.Enter(Ordinary, entry)));
+
     [Fact]
     public void OneOfAGenericTypeIsNot() => Assert.False(IsAppendable(Ordinary, typeArity: 1));
 

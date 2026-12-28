@@ -22,6 +22,18 @@ internal static class EditedMethodFixtures
 {
     public static readonly AssemblyIdentity App = new("App");
 
+    // The attributes with which a host calls a method.
+    public static TheoryData<string> HostEntries => new("JSExport", "WitExport", "WitPostReturn", "UnmanagedCallersOnly");
+
+    public static MethodDefinitionModel Enter(MethodDefinitionModel method, string entry) => entry switch
+    {
+        "JSExport" => method with { JSExport = new("run") },
+        "WitExport" => method with { WitExport = new("test:app/interface", "run") },
+        "WitPostReturn" => method with { WitPostReturn = new("test:app/interface", "run") },
+        "UnmanagedCallersOnly" => method with { NativeCallback = new([], null, false, false) },
+        _ => throw new ArgumentOutOfRangeException(nameof(entry)),
+    };
+
     public static MethodInstanceModel Method(int token, bool isVirtual = false)
     {
         var type = new EntityKey(App, 0x02000001);

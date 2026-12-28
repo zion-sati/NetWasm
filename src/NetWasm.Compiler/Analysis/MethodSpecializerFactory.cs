@@ -53,7 +53,7 @@ internal sealed class MethodSpecializerFactory(
         INestedTypeResolver nestedTypes,
         IUnsafeAccessorFieldExposure accessorFields,
         TypeFacts.ITypeTestDecider typeTests,
-        TypeFacts.ISoleRuntimeTypeClassifier unextendedClasses,
+        ISoleRuntimeTypeClassifier unextendedClasses,
         TypeNames.IClosedTypeNameReader typeNames,
         bool unrollsLiteralComparisons)
     {
@@ -285,7 +285,7 @@ internal sealed class MethodSpecializerFactory(
                 calledMethods,
                 calleeReaders.Comparisons,
                 new ClosedTypeIdentityComparer(typeDefinitions)),
-            new ExactObjectTypeRewriter(_graphBuilders.Create(), calledMethods, fields, new TypeFacts.SoleRuntimeTypeClassifier(typeDefinitions),
+            new ExactObjectTypeRewriter(_graphBuilders.Create(), calledMethods, fields, new SoleRuntimeTypeClassifier(typeDefinitions),
                 new NullableTypeResolver()),
             new ConstantTypeMaterializationRewriter(_graphBuilders.Create()),
             // Before Type.ToString() is inlined, which reads the type names file.

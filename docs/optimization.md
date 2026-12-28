@@ -78,7 +78,9 @@ not yet, or only in part:
 
 | Query | Levels | What happens |
 | --- | --- | --- |
-| `Take(count)`, unless `count` is a constant and the level is `O1` to `O3` | All | Allocates its iterators and calls them for each element |
+| `Take(count)` after another operator, unless `count` is a constant and the level is `O1` to `O3` | All | Allocates its iterators and calls them for each element |
+| `Skip` after `Where` over an array | `Os`, `Oz` | The same |
+| `Skip` and `Take` on a `HashSet<T>` or a dictionary, and one of them straight after the other | All | The same |
 | `Sum`, `Max` or `Min` with a lambda, called on an array itself | All | Allocates an enumerator and calls it for each element |
 | The same, called on a collection itself | `Os`, `Oz` | The same |
 | A longer iterator method, one that would add more than about 100 IL instructions to the method that uses it, as one with a `lock` or a `foreach` over a `List<T>` does | `Os`, `Oz` | Allocates its iterator and calls it for each element |
@@ -235,7 +237,7 @@ listed after the table.
 | `NetWasmManagedArrayStoreCheckElimination` | Skips the covariant array store check where the element type is exact. | `O1`, `O2`, `O3`, `Os`, `Oz` |
 | `NetWasmManagedBranchPrefixDuplication` | Duplicates a short code prefix into each branch that jumps to it; size-limited at `Os` and `Oz`. | `O1`, `O2`, `O3`, `Os`, `Oz` |
 | `NetWasmManagedByRefNullCheckElimination` | Leaves out the null check of a reference (`ref`) the compiler proves non-null: the address of a local, argument, static, array element or field, or one already used. A span loop is versioned: a test before it runs a copy without checks when none of the elements it reads is at address 0, and the loop as written otherwise. | `O1`, `O2`, `O3`, `Os`, `Oz` |
-| `NetWasmManagedConditionalLoopVectorization` | Runs counted loops with one condition over numbers in arrays and spans with 128-bit SIMD: a search, such as LINQ's `Any`, `First` and `Array.FindIndex`, a count, and a sum of the elements that match. | `O1`, `O2`, `O3`, `Os`, `Oz` |
+| `NetWasmManagedConditionalLoopVectorization` | Runs counted loops with conditions over numbers in arrays and spans with 128-bit SIMD: a search, such as LINQ's `Any`, `First` and `Array.FindIndex`, a count, and a sum of the elements that match. Of several conditions joined by `&&`, each must be one that may as well be tested when an earlier one fails. | `O1`, `O2`, `O3`, `Os`, `Oz` |
 | `NetWasmManagedConditionalSelects` | Turns a branch whose arms only compute a number into a `select`. | `O1`, `O2`, `O3`, `Os`, `Oz` |
 | `NetWasmManagedConditionalStoreMerging` | Stores once to a field that both arms of an `if` store to. | `O1`, `O2`, `O3`, `Os`, `Oz` |
 | `NetWasmManagedConstantArgumentPropagation` | Specializes a method for constant arguments every caller passes. | `O1`, `O2`, `O3`, `Os`, `Oz` |
@@ -243,7 +245,7 @@ listed after the table.
 | `NetWasmManagedConstantMathFolding` | Computes `MathF.Sin`, `MathF.Cos` and `MathF.Tan` of a constant while compiling, bit for bit as the runtime's C library computes them, for any constant below 2^28·π/2 (about 4.2e8) in magnitude. A rotation of a constant (`Matrix4x4.CreateRotationX`, `Quaternion` and the others) folds too where `MathF.SinCos` is inlined into it. | `O1`, `O2`, `O3`, `Os`, `Oz` |
 | `NetWasmManagedDeadLoopDeletion` | Removes a loop that always finishes and whose work nothing reads: one that cannot throw, writes only its method's locals, calls only methods without effects, and leaves no value used after it. A loop that might run forever, throw or start a type's static constructor stays. A loop that ends only once its counter wraps around, as `for (long i = 0; i != n; i++) { }` does for a negative `n`, ends in a known number of iterations and goes, as it does under LLVM's loop deletion; see [When levels behave differently](#when-levels-behave-differently). | `O1`, `O2`, `O3`, `Os`, `Oz` |
 | `NetWasmManagedDeadValueElimination` | Removes a value nothing reads, and a store to a local that no later code reads, when computing the value cannot throw or have another effect: arithmetic that cannot overflow or divide by zero, pure `Math` calls, and reads of locals, arguments and constants. A division that may throw, checked arithmetic, an array element or field read, a static field read (which may run a static constructor) and a call with effects stay; such a call's unread result is dropped. A call whose result nothing reads goes when its method only computes and returns: it cannot throw, writes only its own locals, starts no static constructor, has no `try` block, holds no lock, ends every loop it runs and calls only such methods. Such a method counts only when it is static and takes only numbers, `NoInlining` or not: a call that passes `this`, an object, a reference or a struct stays, as desktop .NET keeps such an argument alive until the call. A method with a `try` block is left as written. | `O1`, `O2`, `O3`, `Os`, `Oz` |
-| `NetWasmManagedDevirtualization` | Calls the implementation directly when the object's exact type is known. | `O1`, `O2`, `O3`, `Os`, `Oz` |
+| `NetWasmManagedDevirtualization` | Calls the implementation directly when the object's exact type is known, or that it is an array used through one of its collection interfaces. | `O1`, `O2`, `O3`, `Os`, `Oz` |
 | `NetWasmManagedDispatcherElimination` | Structures reducible control flow without a dispatch loop. | `O1`, `O2`, `O3`, `Os`, `Oz` |
 | `NetWasmManagedEmptyFinallyRemoval` | Removes `finally` handlers left with nothing to run. | `O1`, `O2`, `O3`, `Os`, `Oz` |
 | `NetWasmManagedFieldLoadReuse` | Reuses a field's value read earlier when nothing can have changed it. | `O1`, `O2`, `O3`, `Os`, `Oz` |
@@ -254,7 +256,7 @@ listed after the table.
 | `NetWasmManagedLoopInvariantExpressionHoisting` | Moves an expression that does not change inside a loop to before the loop. | `O1`, `O2`, `O3`, `Os`, `Oz` |
 | `NetWasmManagedLoopInvariantFieldHoisting` | Reads a field a loop never writes once, before the loop; `NullChecks` also moves its null check. | `O1`, `O2`, `O3`, `Os`, `Oz` |
 | `NetWasmManagedLoopRotation` | Tests a loop's condition at its end, with one test before entry. | `O1`, `O2`, `O3`, `Os`, `Oz` |
-| `NetWasmManagedLoopStoreForwarding` | Keeps an array element a loop updates in place, or a field of a struct local the loop reads, in a local while the loop runs. | `O1`, `O2`, `O3`, `Os`, `Oz` |
+| `NetWasmManagedLoopStoreForwarding` | Keeps an array element a loop updates in place, or a field of a struct local the loop reads, in a local while the loop runs. With `NetWasmManagedLoopUnrolling` on too, a call few iterations make that changes such fields leaves the loop. The loop that is left has a copy without the null checks one test ahead of it makes needless. | `O1`, `O2`, `O3`, `Os`, `Oz` |
 | `NetWasmManagedLoopStrengthReduction` | Steps an address through a loop instead of recomputing it from the counter. | `O1`, `O2`, `O3`, `Os`, `Oz` |
 | `NetWasmManagedLoopUnrolling` | Unrolls small loops with a known trip count. | `O1`, `O2`, `O3` |
 | `NetWasmManagedLoopVectorization` | Runs element-wise array loops, and sums, minimums and maximums, with 128-bit SIMD. | `O1`, `O2`, `O3`, `Os`, `Oz` |

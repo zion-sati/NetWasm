@@ -17,7 +17,7 @@ public sealed class JoinedAllocationFinderTests
 {
     private readonly Constructions _constructions = new();
 
-    private ImmutableArray<JoinedAllocation> Find(CilBuilder code) => new JoinedAllocationFinder(_constructions).Find(Validated(Body(code)));
+    private ImmutableArray<JoinedAllocation> Find(CilBuilder code) => new JoinedAllocationFinder(_constructions, new FilledObjectFinder()).Find(Validated(Body(code)));
 
     private static CilBuilder Made(CilBuilder code) => code.Op(CilOperation.NewObject, new CilOperand.MethodInstance(Constructor(1)));
 
@@ -36,6 +36,11 @@ public sealed class JoinedAllocationFinderTests
     [InlineData(1, false)]
     public void AnObjectLoadedFromTheLocalItWentToIsFound(int loaded, bool found) =>
         Assert.Equal(found ? [new(6, 7)] : [], Find(Null().New(0).Load(loaded).Label("join").Op(CilOperation.Pop).Return()));
+
+    // An iterator's method, inlined: its arguments are locals, stored in the object before the paths meet.
+    [Fact]
+    public void AnObjectFilledOnItsPathIsFound() =>
+        Assert.Equal([new(9, 10)], Find(Null().New(0).Load(0).Load(0).Load(1).Access(CilOperation.StoreField, Field(3, "Link", Pair)).Label("join").Op(CilOperation.Pop).Return()));
 
     [Fact]
     public void ObjectsOfTwoPathsAreNot() =>
@@ -70,8 +75,9 @@ public sealed class JoinedAllocationFinderTests
     [Fact]
     public void EveryArgumentIsRequired()
     {
-        Assert.Throws<ArgumentNullException>(() => new JoinedAllocationFinder(null!));
-        Assert.Throws<ArgumentNullException>(() => new JoinedAllocationFinder(_constructions).Find(null!));
+        Assert.Throws<ArgumentNullException>(() => new JoinedAllocationFinder(null!, new FilledObjectFinder()));
+        Assert.Throws<ArgumentNullException>(() => new JoinedAllocationFinder(_constructions, null!));
+        Assert.Throws<ArgumentNullException>(() => new JoinedAllocationFinder(_constructions, new FilledObjectFinder()).Find(null!));
     }
 
     private sealed class Constructions : IReplaceableObjectTypeReader

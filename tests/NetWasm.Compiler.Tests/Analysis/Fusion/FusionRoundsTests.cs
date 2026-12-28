@@ -11,23 +11,28 @@ namespace NetWasm.Compiler.Tests.Analysis.Fusion;
 
 using static ObjectReplacementFixtures;
 
-// Bodies told apart by their stack's size: the method's is 8, and each fusion adds one.
+// Bodies told apart by their stack's size: the method's is 8, each fusion adds one and each replacement of what is left 100.
 public sealed class FusionRoundsTests
 {
     private const int Budget = 96;
     private const int Trial = 192;
+    private static readonly IControlFlowGraphBuilder Graphs = new ControlFlowGraphBuilderFactory().Create();
+    private static readonly ITypedStackValidator Stacks = ValidatedStacks.Create();
     private static readonly MethodInstanceModel Root = Method(0x100, "Run", isStatic: true, Pair);
     private readonly Rounds _inlining = new();
     private readonly Steps _steps = new();
+    private readonly Leftovers _leftovers = new();
 
     private static ManagedMethodBody Given()
     {
         var body = Body(new CilBuilder().Return()) with { MethodInstance = Root, MaxStack = 8 };
-        return new(Root, ValidatedStacks.Create().Validate(new ControlFlowGraphBuilderFactory().Create().Build(body)));
+        return new(Root, Stacks.Validate(Graphs.Build(body)));
     }
 
-    private int Fusions(int budget = Budget, int trial = Trial) =>
-        new FusionRounds(_inlining, _steps, budget, trial).Inline(Given()).MaxStack - 8;
+    private FusionRounds Create(int budget = Budget, int trial = Trial, bool isChanged = false) =>
+        new(_inlining, _steps, _leftovers, Graphs, Stacks, budget, trial, isChanged);
+
+    private int Fusions(bool isChanged = false) => Create(isChanged: isChanged).Inline(Given()).MaxStack - 8;
 
     [Fact]
     public void TheRoundsRunFirstAndTheirBodyIsKeptWithoutAFusion()
@@ -71,7 +76,7 @@ public sealed class FusionRoundsTests
     public void EachMethodStartsWithTheTrialBudget()
     {
         _steps.Outcomes = [(false, 97), (false, 0), (false, 0)];
-        var rounds = new FusionRounds(_inlining, _steps, Budget, Trial);
+        var rounds = Create();
 
         rounds.Inline(Given());
         rounds.Inline(Given());
@@ -87,12 +92,47 @@ public sealed class FusionRoundsTests
         Assert.Equal(FusionRounds.MaximumFusions, Fusions());
     }
 
+    // What a fusion inlined last can leave an object replaceable, whose fields may then hold what the next one is for.
+    [Fact]
+    public void WhatAFusionLeavesIsReplacedAndTheFusionsGoOn()
+    {
+        _leftovers.Left = 1;
+        _steps.Outcomes = [(true, 0), (false, 0), (true, 0), (false, 0)];
+
+        Assert.Equal(102, Fusions());
+        Assert.Equal([8, 9, 109, 110], _steps.Asked.Select(static asked => asked.MaxStack));
+        Assert.Equal([9, 110], _leftovers.Asked);
+    }
+
+    // A call opened or a path split before the rounds may have left one, without a fusion.
+    [Fact]
+    public void WhatAChangedBodyLeavesIsReplacedWithoutAFusion()
+    {
+        _leftovers.Left = 1;
+
+        Assert.Equal(100, Fusions(isChanged: true));
+        Assert.Equal([8, 108], _leftovers.Asked);
+    }
+
+    // Any method that makes an object would pay for the look.
+    [Fact]
+    public void ABodyNothingChangedIsNotLookedAt()
+    {
+        _leftovers.Left = 1;
+
+        Assert.Equal(0, Fusions());
+        Assert.Empty(_leftovers.Asked);
+    }
+
     [Fact]
     public void EveryArgumentIsRequired()
     {
-        Assert.Throws<ArgumentNullException>(() => new FusionRounds(null!, _steps, Budget, Trial));
-        Assert.Throws<ArgumentNullException>(() => new FusionRounds(_inlining, null!, Budget, Trial));
-        Assert.Throws<ArgumentNullException>(() => new FusionRounds(_inlining, _steps, Budget, Trial).Inline(null!));
+        Assert.Throws<ArgumentNullException>("rounds", () => new FusionRounds(null!, _steps, _leftovers, Graphs, Stacks, Budget, Trial, false));
+        Assert.Throws<ArgumentNullException>("step", () => new FusionRounds(_inlining, null!, _leftovers, Graphs, Stacks, Budget, Trial, false));
+        Assert.Throws<ArgumentNullException>("leftovers", () => new FusionRounds(_inlining, _steps, null!, Graphs, Stacks, Budget, Trial, false));
+        Assert.Throws<ArgumentNullException>("graphs", () => new FusionRounds(_inlining, _steps, _leftovers, null!, Stacks, Budget, Trial, false));
+        Assert.Throws<ArgumentNullException>("stacks", () => new FusionRounds(_inlining, _steps, _leftovers, Graphs, null!, Budget, Trial, false));
+        Assert.Throws<ArgumentNullException>("method", () => Create().Inline(null!));
     }
 
     private sealed class Rounds : IInliningRounds
@@ -103,6 +143,21 @@ public sealed class FusionRoundsTests
         {
             Ran = true;
             return method.Body;
+        }
+    }
+
+    // Replaces as often as there is something left.
+    private sealed class Leftovers : IInliningRounds
+    {
+        public int Left { get; set; }
+
+        public List<int> Asked { get; } = [];
+
+        public CilMethodBody Inline(ManagedMethodBody method)
+        {
+            Assert.Same(Root, method.Method);
+            Asked.Add(method.Body.MaxStack);
+            return Left-- > 0 ? method.Body with { MaxStack = method.Body.MaxStack + 100 } : method.Body;
         }
     }
 

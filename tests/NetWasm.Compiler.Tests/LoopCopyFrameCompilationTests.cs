@@ -44,6 +44,67 @@ public sealed class LoopCopyFrameCompilationTests
                 return sum;
             }
 
+            private struct Numbers(int size)
+            {
+                private int[] _items = new int[size];
+                private int _count = 0;
+
+                [MethodImpl(MethodImplOptions.AggressiveInlining)]
+                public void Add(int value)
+                {
+                    var items = _items;
+                    var count = _count;
+                    if ((uint)count < (uint)items.Length)
+                    {
+                        items[count] = value;
+                        _count = count + 1;
+                    }
+                    else
+                    {
+                        Grow(value);
+                    }
+                }
+
+                [MethodImpl(MethodImplOptions.NoInlining)]
+                private void Grow(int value)
+                {
+                    if (_count > 9) throw new InvalidOperationException("full");
+                    var items = new int[_items.Length * 2 + 1];
+                    Array.Copy(_items, items, _count);
+                    _items = items;
+                    _items[_count++] = value;
+                }
+            }
+
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            private static void Filled(int size)
+            {
+                var numbers = new Numbers(size);
+                for (
+                    var i = 0;
+                    i < 20;
+                    i++)
+                {
+                    numbers.Add(i);
+                }
+            }
+
+            // The line of the frame of the method in the trace of an exception, or -1.
+            private static int Line(string trace, string method)
+            {
+                foreach (var frame in trace.Split('\n'))
+                {
+                    var line = frame.IndexOf(":line ", StringComparison.Ordinal);
+                    if (line >= 0 && frame.Contains("::" + method + " in ")) return int.Parse(frame.AsSpan(line + 6).Trim());
+                }
+                return -1;
+            }
+
+            public static int RareCall(int input)
+            {
+                try { Filled(input); return 0; } catch (InvalidOperationException error) { return Line(error.StackTrace ?? "", "Filled"); }
+            }
+
             public static int Run(int input)
             {
                 string versioned, unrolled;
@@ -80,5 +141,26 @@ public sealed class LoopCopyFrameCompilationTests
 
         Assert.NotEqual(-1, unoptimized);
         Assert.Equal(unoptimized, Trace(optimization));
+    }
+
+    // The call that makes room in the buffer moves behind the loop, with the loop's step and test. It names the line of
+    // the Add it was in, as on desktop, not the line of the loop's test.
+    [Theory]
+    [InlineData(FinalWasmOptimization.O0)]
+    [InlineData(FinalWasmOptimization.O1)]
+    [InlineData(FinalWasmOptimization.O3)]
+    public void ACallThatLeavesItsLoopKeepsItsLine(FinalWasmOptimization optimization)
+    {
+        using var assets = TestAssets.Create();
+        ICompilationScenarioExecutor executor = new CompilationScenarioExecutor(assets);
+
+        Assert.Equal(1 + Source.Split('\n').ToList().FindIndex(static line => line.Contains("numbers.Add(i);", StringComparison.Ordinal)),
+            executor.Execute(new CompilationScenario("LoopCopyFrames", Source, "EntryPoint", true, WasmTarget.Wasm32, 2, [])
+            {
+                EntryMethodName = "RareCall",
+                EmitPortablePdb = true,
+                EmitStackTrace = true,
+                Optimization = optimization,
+            }));
     }
 }

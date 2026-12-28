@@ -9,7 +9,8 @@ using NetWasm.Compiler.Core;
 namespace NetWasm.Compiler.Metadata;
 
 internal sealed class MetadataMethodBodyBlockReader(
-    ISymbolFormatter symbols) : IMetadataMethodBodyBlockReader
+    ISymbolFormatter symbols,
+    IMethodCodeRecorder read) : IMetadataMethodBodyBlockReader
 {
     public MethodBodyBlock Read(PEReader source, MethodDefinitionModel method)
     {
@@ -25,6 +26,7 @@ internal sealed class MetadataMethodBodyBlockReader(
         }
         try
         {
+            read.Add(method.Key);
             return source.GetMethodBody(method.RelativeVirtualAddress);
         }
         catch (BadImageFormatException exception)

@@ -11,5 +11,5 @@ public sealed class ExactArrayStoreAnalysisFactory : IExactArrayStoreAnalysisFac
     public IExactArrayStoreAnalysis Create(ITypeDefinitionResolver typeDefinitions, IFieldRepository fields) =>
         new ExactArrayStoreAnalysis(new ExactArrayStateSolver(
             new InstructionSuccessorFinder(),
-            new ExactSlotTransfer(new ExactArrayPushProver(fields, new ExactElementTypeProver(typeDefinitions)))));
+            new ExactSlotTransfer(new PushedSlotReader(fields, new ExactElementTypeProver(new SoleRuntimeTypeClassifier(typeDefinitions))))));
 }

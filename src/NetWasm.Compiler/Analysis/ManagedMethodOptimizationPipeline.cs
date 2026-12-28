@@ -30,6 +30,7 @@ internal sealed class ManagedMethodOptimizationPipeline(
     IArrayLoopIdiomRewriter arrayLoops,
     IElementwiseLoopVectorizer vectorizer,
     ILoopStoreForwarder loopStores,
+    IMethodRewriteRule rareBlocks,
     IConditionalStoreMerger storeMerging,
     IFieldLoadReuser fieldLoads,
     IQuotientReuser quotients,
@@ -82,6 +83,7 @@ internal sealed class ManagedMethodOptimizationPipeline(
     private readonly IConstantTripLoopUnroller _constantTrips = constantTrips ??
         throw new ArgumentNullException(nameof(constantTrips));
     private readonly ILoopStoreForwarder _loopStores = loopStores ?? throw new ArgumentNullException(nameof(loopStores));
+    private readonly IMethodRewriteRule _rareBlocks = rareBlocks ?? throw new ArgumentNullException(nameof(rareBlocks));
     private readonly ILoopInvariantExpressionHoister _invariantExpressions = invariantExpressions ??
         throw new ArgumentNullException(nameof(invariantExpressions));
     private readonly IByRefLoopVersioner _loopVersions = loopVersions ?? throw new ArgumentNullException(nameof(loopVersions));
@@ -161,8 +163,8 @@ internal sealed class ManagedMethodOptimizationPipeline(
         // After the unroller, counted loops read their arrays through references the loop advances, which needs the
         // bounds proof and then proves the new body again. Last, the proof that an earlier access of the same type
         // initialized a static field's type.
-        return _initializedAccesses.Rewrite(_integerChecks.Rewrite(_byRefNullChecks.Rewrite(_constructedObjects.Rewrite(_repeatedAccesses.Rewrite(_arrayInduction.Rewrite(_unroller.Rewrite(_arrayBounds.Rewrite(_localSlots.Rewrite(_deadLoops.Rewrite(_deadValues.Rewrite(_entryInitialization.Rewrite(_invariantSlots.Rewrite(_selfTailCalls.Rewrite(
+        return _initializedAccesses.Rewrite(_integerChecks.Rewrite(_byRefNullChecks.Rewrite(_constructedObjects.Rewrite(_repeatedAccesses.Rewrite(_rareBlocks.Rewrite(_arrayInduction.Rewrite(_unroller.Rewrite(_arrayBounds.Rewrite(_localSlots.Rewrite(_deadLoops.Rewrite(_deadValues.Rewrite(_entryInitialization.Rewrite(_invariantSlots.Rewrite(_selfTailCalls.Rewrite(
             _constantVectors.Rewrite(_quotients.Rewrite(_fieldLoads.Rewrite(_storeMerging.Rewrite(_loopStores.Rewrite(_rvaSpans.Rewrite(_addressInduction.Rewrite(_loopVersions.Rewrite(_invariantExpressions.Rewrite(_constantTrips.Rewrite(_walks.Rewrite(_vectorizer.Rewrite(_arrayLoops.Rewrite(_invariantExpressions.Rewrite(_blockCopies.Rewrite(_idempotentLoops.Rewrite(_nextIndexLoops.Rewrite(_rangeBranches.Rewrite(_addressDereferences.Rewrite(_loopArguments.Rewrite(_structLocals.Rewrite(_accessors.Canonicalize(
-                _finallyClones.Rewrite(_emptyFinallies.Rewrite(_objects.Rewrite(_allocations.Rewrite(optimized))))))))))))))))))))))))))))))))))))))));
+                _finallyClones.Rewrite(_emptyFinallies.Rewrite(_objects.Rewrite(_allocations.Rewrite(optimized)))))))))))))))))))))))))))))))))))))))));
     }
 }

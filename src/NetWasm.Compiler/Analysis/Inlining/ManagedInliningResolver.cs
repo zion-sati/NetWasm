@@ -526,19 +526,8 @@ internal sealed class ManagedInliningResolver(
             (instruction.Operation is not (CilOperation.Call or CilOperation.CallVirtual or CilOperation.NewObject) ||
                 InlinedInTheNextRound(instruction) || NeverReturns(body, index)));
 
-    // A call NonReturningCallRewriter found never returns: the throw it puts after the call, once the call's result is
-    // popped and a null pushed, never runs.
-    private static bool NeverReturns(CilMethodBody body, int index)
-    {
-        var next = index + 1;
-        while (next < body.Instructions.Length &&
-            body.Instructions[next].Operation is CilOperation.Pop or CilOperation.LoadNull or CilOperation.Nop)
-        {
-            next++;
-        }
-        return body.Instructions[index].Operation == CilOperation.Call && next < body.Instructions.Length &&
-            body.Instructions[next] is { Operation: CilOperation.Throw, Operand: CilOperand.NeverRuns };
-    }
+    private static bool NeverReturns(CilMethodBody body, int index) =>
+        body.Instructions[index].Operation == CilOperation.Call && CallStops.After(body, index) is not null;
 
     // Under the speed policy a call inside a loop, in the caller's own body, takes a callee within the JIT's
     // always-inline size, as the size policies take one anywhere, when every call it makes is one the compiler replaces

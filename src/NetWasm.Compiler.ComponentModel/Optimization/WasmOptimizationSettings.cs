@@ -108,7 +108,7 @@ public sealed record WasmOptimizationSettings(
     // the next state's code (LocalStateThreader); null leaves every machine's tests.
     int? LocalStateThreadingGrowth = null,
     StartupSnapshotPolicy StartupSnapshot = StartupSnapshotPolicy.Disabled,
-    // Whether counted loops with one condition, such as a search or a count, run with vectors.
+    // Whether counted loops with conditions, such as a search or a count, run with vectors.
     ConditionalLoopVectorizationPolicy ConditionalLoopVectorization = ConditionalLoopVectorizationPolicy.Disabled,
     // Whether code no value of the program leads to is left out.
     UntakenBranchEliminationPolicy UntakenBranchElimination = UntakenBranchEliminationPolicy.Disabled,

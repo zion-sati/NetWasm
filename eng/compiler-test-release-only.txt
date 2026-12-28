@@ -403,6 +403,7 @@ NetWasm.Compiler.Tests.Correctness.ScalarCallPreservationGcTests
 NetWasm.Compiler.Tests.Correctness.SearchValuesCorpusTests
 NetWasm.Compiler.Tests.Correctness.SelfTailCallRootsGcTests
 NetWasm.Compiler.Tests.Correctness.SequenceIteratorCorpusTests
+NetWasm.Compiler.Tests.Correctness.SeveralConditionLoopCorpusTests
 NetWasm.Compiler.Tests.Correctness.SignalSubscriptionGcTests
 NetWasm.Compiler.Tests.Correctness.SimdVectorCorpusTests
 NetWasm.Compiler.Tests.Correctness.SinCosCorpusTests

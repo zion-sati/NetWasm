@@ -19,6 +19,7 @@ internal sealed class EditedMethodPatcher(
     IFunctionIndexResolverFactory functionIndexResolvers,
     IEditedRootMapPlanner rootMaps,
     IEditedDelegateTargetReader delegateTargets,
+    IEditedCodeReadLedger codeReads,
     IEditedFunctionEmitter functions) : IEditedMethodPatcher
 {
     private readonly IEditedMethodFactsDeriver _facts = facts ?? throw new ArgumentNullException(nameof(facts));
@@ -29,6 +30,7 @@ internal sealed class EditedMethodPatcher(
     private readonly IFunctionIndexResolverFactory _functionIndexResolvers = functionIndexResolvers ?? throw new ArgumentNullException(nameof(functionIndexResolvers));
     private readonly IEditedRootMapPlanner _rootMaps = rootMaps ?? throw new ArgumentNullException(nameof(rootMaps));
     private readonly IEditedDelegateTargetReader _delegateTargets = delegateTargets ?? throw new ArgumentNullException(nameof(delegateTargets));
+    private readonly IEditedCodeReadLedger _codeReads = codeReads ?? throw new ArgumentNullException(nameof(codeReads));
     private readonly IEditedFunctionEmitter _functions = functions ?? throw new ArgumentNullException(nameof(functions));
 
     public CutoffFinding<EditedMethodPatch> Patch(EarlyCutoffRequest request, KeptCompilation kept, EarlyCutoffStackTraces? stackTraces,
@@ -62,7 +64,9 @@ internal sealed class EditedMethodPatcher(
             ? patch with
             {
                 Content = patch.Content with { Data = [.. data.Added, .. groups.Added] },
-                Ledger = groups.Ledger is { } ledger ? ledger with { DelegateTargets = _delegateTargets.Read(analyzed, ledger, plans.Program) } : null,
+                Ledger = groups.Ledger is { } ledger
+                    ? _codeReads.Extend(ledger with { DelegateTargets = _delegateTargets.Read(analyzed, ledger, plans.Program) }, request, analyzed)
+                    : null,
             }
             : Blocked(unemitted);
     }

@@ -10,9 +10,10 @@ using NetWasm.Compiler.Core;
 
 namespace NetWasm.Compiler.Analysis.Fusion.Paths;
 
-internal sealed class JoinedAllocationFinder(IReplaceableObjectTypeReader objects) : IJoinedAllocationFinder
+internal sealed class JoinedAllocationFinder(IReplaceableObjectTypeReader objects, IFilledObjectFinder filled) : IJoinedAllocationFinder
 {
     private readonly IReplaceableObjectTypeReader _objects = objects ?? throw new ArgumentNullException(nameof(objects));
+    private readonly IFilledObjectFinder _filled = filled ?? throw new ArgumentNullException(nameof(filled));
 
     public ImmutableArray<JoinedAllocation> Find(ValidatedControlFlowGraph validated)
     {
@@ -34,13 +35,10 @@ internal sealed class JoinedAllocationFinder(IReplaceableObjectTypeReader object
         return joins.ToImmutable();
     }
 
-    // The block's last value is the object, or a load of the local it was just stored to.
+    // The block's last value is the object, whose fields may have been stored to in the block.
     private bool EndsWithNewObject(BasicBlock block)
     {
         var values = block.Instructions.Where(static instruction => instruction.Operation is not (CilOperation.Nop or CilOperation.Branch)).ToArray();
-        return values is [.., var stored, { Operation: CilOperation.StoreLocal, Operand: CilOperand.Index target },
-        { Operation: CilOperation.LoadLocal, Operand: CilOperand.Index source }]
-            ? target == source && _objects.Read(stored) is not null
-            : values is [.., var made] && _objects.Read(made) is not null;
+        return values.Length > 0 && _objects.Read(values[_filled.Find(values, values.Length - 1)]) is not null;
     }
 }

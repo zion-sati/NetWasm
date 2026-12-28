@@ -185,7 +185,8 @@ internal sealed class MethodAnalysisParts
         var calleeReaders = CalleeFacts.CalleeReadersFactory.Create(new CalleeMethodBodyReader(methodBodies), calls, typeRepository,
             typeDefinitions, fieldRepository, methodRepository, symbols, intrinsics, new LibraryMessages.LibraryStringTable(metadata),
             new DecidedBranchFinder(calls, new FeatureSwitchGetterValueSelector(world.FeatureSwitches,
-                new FeatureSwitchStubValueSelector(world.FeatureSwitches))), ownStatics);
+                new FeatureSwitchStubValueSelector(world.FeatureSwitches))),
+            ReplaceableMethodClassifierFactory.Create(optimizationSettings.PatchableAssemblies), ownStatics);
         var nestedTypes = new NestedTypeResolver(metadata.Types);
         var accessorFields = new UnsafeAccessorFieldExposure(metadata.Methods, new Metadata.UnsafeAccessors.UnsafeAccessorFieldExposureClassifier());
         var castables = TypeFacts.TypeFactRuleFactory.Castables(metadata.Types, typeFinder, typeIdentities, typeDefinitions, relationships);
@@ -448,7 +449,8 @@ internal sealed class MethodAnalysisParts
                     StateThreading.Entries.IdleStartRewriterFactory.Create(
                         factories.GraphBuilders.Create(),
                         factories.StackValidators.Create(typeRepository, fieldRepository, methodRepository),
-                        new NonThrowingInstructionClassifier()),
+                        new NonThrowingInstructionClassifier(),
+                        new Fusion.ReplaceableBoxTypeReader(new Allocations.BoxedStructReader(new NullableTypeResolver()))),
                     .. Allocations.BoxedLocals.BoxedLocalRulesFactory.Create(
                         calls,
                         parts.DispatchTargets,
@@ -634,6 +636,6 @@ internal sealed class StandaloneMethodAnalyzerFactory(
             optimizationSettings.ProgramTypes,
             provesYoungConstructors ? new InstanceMethodReferenceReader(parts.Calls) : null), sites,
             MethodContributionComposition.CreateFingerprinter(optimizationSettings.PatchAppends,
-                ReplaceableMethodClassifierFactory.Create(optimizationSettings.PatchableAssemblies), parts.CallerViews), contributions, methods);
+                ReplaceableMethodClassifierFactory.Create(optimizationSettings.PatchableAssemblies), parts.CallerViews, typeRepository, fieldRepository), contributions, methods);
     }
 }

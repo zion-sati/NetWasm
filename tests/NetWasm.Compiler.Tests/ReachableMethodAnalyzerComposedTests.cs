@@ -27,7 +27,7 @@ public sealed class ReachableMethodAnalyzerComposedTests
             new FixedMethodBodyReader(managed.Body),
             new UnusedTypeRepository(), new UnusedFieldRepository(), new UnusedMethodRepository(),
             specializer, optimizer, new RecordingProofs(), new MarkingArrayStores(), new NoExceptionDiscovery(),
-            new FixedStackValidatorFactory(new RejectingStackValidator(failure)), graphs, instructions, new NoTypeSwitches(), MethodContributionComposition.CreateFingerprinter(PatchAppendPolicy.Nothing, new NoReplaceableMethods(), new CallerViewFingerprinter([])), new NoMethodItems());
+            new FixedStackValidatorFactory(new RejectingStackValidator(failure)), graphs, instructions, new NoTypeSwitches(), MethodContributionComposition.CreateFingerprinter(PatchAppendPolicy.Nothing, new NoReplaceableMethods(), new CallerViewFingerprinter([]), new UnusedTypeRepository(), new UnusedFieldRepository()), new NoMethodItems());
 
         var exception = Assert.Throws<CompilerException>(() => analyzer.Analyze(new(managed.Method)));
 
@@ -100,7 +100,7 @@ public sealed class ReachableMethodAnalyzerComposedTests
             new FixedStackValidatorFactory(),
             graphBuilder,
             instructionAnalyzer,
-            new NoTypeSwitches(), MethodContributionComposition.CreateFingerprinter(PatchAppendPolicy.Nothing, new NoReplaceableMethods(), new CallerViewFingerprinter([])), new NoMethodItems());
+            new NoTypeSwitches(), MethodContributionComposition.CreateFingerprinter(PatchAppendPolicy.Nothing, new NoReplaceableMethods(), new CallerViewFingerprinter([]), new UnusedTypeRepository(), new UnusedFieldRepository()), new NoMethodItems());
         var request = new ReachableMethodRequest(
             new MethodInstanceModel(
                 method,
@@ -179,7 +179,7 @@ public sealed class ReachableMethodAnalyzerComposedTests
             new FixedStackValidatorFactory(),
             new RecordingGraphBuilder(),
             new RecordingInstructionAnalyzer(),
-            new NoTypeSwitches(), MethodContributionComposition.CreateFingerprinter(PatchAppendPolicy.Nothing, new NoReplaceableMethods(), new CallerViewFingerprinter([])), new NoMethodItems());
+            new NoTypeSwitches(), MethodContributionComposition.CreateFingerprinter(PatchAppendPolicy.Nothing, new NoReplaceableMethods(), new CallerViewFingerprinter([]), new UnusedTypeRepository(), new UnusedFieldRepository()), new NoMethodItems());
         var request = new ReachableMethodRequest(new MethodInstanceModel(
             method, CliTypeIdentity.Primitive("object", CliValueKind.ManagedReference, false), [], method.Signature));
         request = request with { RewrittenBody = body with { MethodInstance = request.Method } };

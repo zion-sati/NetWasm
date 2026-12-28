@@ -23,6 +23,7 @@ internal sealed class WindowCopier : IWindowCopier
             {
                 prefix.Add(new CilInstruction(0, 1, instructions[index].Operation, instructions[index].Operand)
                 {
+                    SequencePointOffset = instructions[index].LineOffset,
                     CallSite = instructions[index].CallSite,
                     InlinedFrom = instructions[index].InlinedFrom,
                 });

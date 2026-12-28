@@ -7,35 +7,22 @@ using NetWasm.Compiler.Core;
 
 namespace NetWasm.Compiler.ControlFlow.ExactArrayStores;
 
-public sealed class ExactElementTypeProver(ITypeDefinitionResolver typeDefinitions) : IExactElementTypeProver
+public sealed class ExactElementTypeProver(ISoleRuntimeTypeClassifier soleTypes) : IExactElementTypeProver
 {
-    private static readonly CliTypeIdentity String =
-        CliTypeIdentity.Primitive("string", CliValueKind.ManagedReference, isValueType: false);
-    private readonly ITypeDefinitionResolver _typeDefinitions = typeDefinitions ??
-        throw new ArgumentNullException(nameof(typeDefinitions));
+    private readonly ISoleRuntimeTypeClassifier _soleTypes = soleTypes ?? throw new ArgumentNullException(nameof(soleTypes));
 
-    public bool Prove(CliTypeIdentity type, Dictionary<CliTypeIdentity, bool> sealedClasses)
+    public bool Prove(CliTypeIdentity type, Dictionary<CliTypeIdentity, bool> soleElements)
     {
         ArgumentNullException.ThrowIfNull(type);
-        ArgumentNullException.ThrowIfNull(sealedClasses);
-        if (type.Shape != CliTypeShape.SzArray || type.ElementType is not { IsValueType: false } element)
+        ArgumentNullException.ThrowIfNull(soleElements);
+        if (type is not { Shape: CliTypeShape.SzArray, ElementType: { IsValueType: false, ContainsGenericParameters: false } element })
         {
             return false;
         }
-        if (element.Equals(String))
+        if (!soleElements.TryGetValue(element, out var exact))
         {
-            return true;
-        }
-        if (element.Shape is not (CliTypeShape.Named or CliTypeShape.GenericInstantiation) ||
-            element.ContainsGenericParameters)
-        {
-            return false;
-        }
-        if (!sealedClasses.TryGetValue(element, out var exact))
-        {
-            var definition = _typeDefinitions.ResolveTypeIdentity(element);
-            exact = definition.IsSealed && !definition.IsInterface;
-            sealedClasses.Add(element, exact);
+            exact = _soleTypes.IsSole(element);
+            soleElements.Add(element, exact);
         }
         return exact;
     }

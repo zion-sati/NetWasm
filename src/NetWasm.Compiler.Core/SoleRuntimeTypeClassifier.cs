@@ -2,15 +2,13 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using System;
-using NetWasm.Compiler.Core;
-using NetWasm.Compiler.Metadata;
 
-namespace NetWasm.Compiler.Analysis.TypeFacts;
+namespace NetWasm.Compiler.Core;
 
 // A sealed class, string included. A sealed delegate instantiation counts only when variance cannot apply: a
 // Func<IServiceProvider, object> can hold a Func<IServiceProvider, MemoryStream>, but variance never relates value-type
 // arguments. An array never counts: an int[] may be a uint[], and an object[] a string[].
-internal sealed class SoleRuntimeTypeClassifier(ITypeDefinitionResolver typeDefinitions) : ISoleRuntimeTypeClassifier
+public sealed class SoleRuntimeTypeClassifier(ITypeDefinitionResolver typeDefinitions) : ISoleRuntimeTypeClassifier
 {
     private static readonly CliTypeIdentity String =
         CliTypeIdentity.Primitive("string", CliValueKind.ManagedReference, isValueType: false);

@@ -1005,6 +1005,8 @@ public sealed record MethodDefinitionModel(
     public EntityKey? NativeDelegateCallback { get; init; }
     public EntityKey? NativeDelegateCallbackOf { get; init; }
     public NativeCallbackDeclaration? NativeCallback { get; init; }
+    // Whether the host calls the method, which no code of the program need do.
+    public bool IsCalledByHost => JSExport is not null || WitExport is not null || WitPostReturn is not null || NativeCallback is not null;
     // Its assembly applies [DisableRuntimeMarshalling], so its P/Invokes, native callbacks and unmanaged calls follow
     // desktop .NET's disabled-marshalling rules.
     public bool DisablesRuntimeMarshalling { get; init; }

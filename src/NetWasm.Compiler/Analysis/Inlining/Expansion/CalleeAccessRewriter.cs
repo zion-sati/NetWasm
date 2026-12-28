@@ -51,6 +51,7 @@ internal sealed class CalleeAccessRewriter : ICalleeAccessRewriter
             Offset = -1,
             NextOffset = -1,
             OriginalOffset = call.Call.SourceOffset,
+            SequencePointOffset = call.Call.SequencePointOffset,
         };
     }
 

@@ -11,14 +11,17 @@ namespace NetWasm.Compiler.Analysis;
 
 /// <summary>
 /// The types, strings, methods, fields and entities a method names and how, its dispatches by declaration, its callable
-/// methods and descriptors, its exception needs and catch types, the fields it writes and what it requires of the runtime.
+/// methods and descriptors, its exception needs and catch types, the fields it writes, the types a constructor's fields of type
+/// Type start with and what it requires of the runtime.
 /// </summary>
 internal sealed class MethodContributionItemReader(
     IContributedStringReader strings,
-    IFieldWriteFinder fieldWrites) : IMethodContributionItemReader
+    IFieldWriteFinder fieldWrites,
+    ITypeFieldInitializerReader typeFields) : IMethodContributionItemReader
 {
     private readonly IContributedStringReader _strings = strings ?? throw new ArgumentNullException(nameof(strings));
     private readonly IFieldWriteFinder _fieldWrites = fieldWrites ?? throw new ArgumentNullException(nameof(fieldWrites));
+    private readonly ITypeFieldInitializerReader _typeFields = typeFields ?? throw new ArgumentNullException(nameof(typeFields));
 
     public void Read(ReachableMethodAnalysis analysis, Action<int, IReadOnlyList<string>> give)
     {
@@ -74,6 +77,8 @@ internal sealed class MethodContributionItemReader(
         foreach (var index in _fieldWrites.Find(analysis.Body.Body))
             items.Add(CilOperands.FieldKey(instructions[index].Operand).ToString());
         Give(ProgramItemKinds.FieldWrites);
+        items.AddRange(_typeFields.Read(analysis));
+        Give(ProgramItemKinds.TypeFieldInitializers);
         // Whether any method makes an array with lower bounds decides how every method reads a rectangular one.
         if (instructions.Any(static instruction => instruction.Operation == CilOperation.NewBoundedRectangularArray))
             items.Add(nameof(CilOperation.NewBoundedRectangularArray));

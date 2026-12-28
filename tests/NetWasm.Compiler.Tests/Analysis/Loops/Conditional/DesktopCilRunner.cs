@@ -93,6 +93,8 @@ internal sealed class DesktopCilRunner : IVectorLoopMethodResolver
         CilOperation.StoreArrayElement => OpCodes.Stelem,
         CilOperation.ConvertInt32 => OpCodes.Conv_I4,
         CilOperation.ConvertInt64 => OpCodes.Conv_I8,
+        CilOperation.ConvertFloat32 => OpCodes.Conv_R4,
+        CilOperation.ConvertFloat64 => OpCodes.Conv_R8,
         CilOperation.ConvertNativeInt => OpCodes.Conv_I,
         CilOperation.ConvertNativeUInt => OpCodes.Conv_U,
         CilOperation.Add => OpCodes.Add,

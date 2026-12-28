@@ -110,7 +110,7 @@ internal sealed class LoopInvariantReadHoister(
                     {
                         foreach (var copied in replacements[index])
                         {
-                            prefix.Add(new CilInstruction(0, 1, copied.Operation, copied.Operand));
+                            prefix.Add(new CilInstruction(0, 1, copied.Operation, copied.Operand) { SequencePointOffset = instructions[index].LineOffset });
                         }
                     }
                     prefix.Add(new CilInstruction(0, 1, CilOperation.StoreLocal, new CilOperand.Index(local)));

@@ -18,9 +18,7 @@ internal sealed class AppendableMethodClassifier : IAppendableMethodClassifier
         {
             HasBody: true,
             IsRuntimeAsync: false,
-            NativeCallback: null,
-            JSExport: null,
-            WitExport: null,
+            IsCalledByHost: false,
         } &&
             (constructed is not null || method.GenericArity == 0 && metadata.Types.GetTypeDefinition(method.DeclaringType).GenericArity == 0) &&
             !metadata.Intrinsics.TryGetIntrinsic(method.Key, out _);

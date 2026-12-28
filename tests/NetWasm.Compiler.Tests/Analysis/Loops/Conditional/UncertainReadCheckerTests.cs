@@ -38,7 +38,7 @@ public sealed class UncertainReadCheckerTests
     public void ABodyWithoutUncertainReadsStays() => Assert.Equal([Own], Check([Own])!.Checks);
 
     private static GuardedBody? Check(Check[] checks, params Element[] uncertain) =>
-        new UncertainReadChecker().Check(new GuardedBody(null, [], [], [], [.. checks], CliValueKind.I4, 0, []) { Uncertain = uncertain }, new Lengths());
+        new UncertainReadChecker().Check(new GuardedBody([], [], [], [], [.. checks], CliValueKind.I4, 0, []) { Uncertain = uncertain }, new Lengths());
 
     private static Element Item(int offset) => new(Local(0), offset, I4, Span: new(I(CilOperation.Call), null));
 
