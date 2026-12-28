@@ -55,6 +55,10 @@ on:
         description: Collect each shard's Coverlet JSON report as an artifact.
         type: boolean
         default: false
+      companions:
+        description: Other test projects, separated by spaces, that one more job tests with what the compiler build leaves; empty for none.
+        type: string
+        default: ''
       timeout-minutes:
         type: number
         required: true
@@ -177,6 +181,7 @@ jobs:
       - name: Build compiler test binaries
         shell: bash
         env:
+          COMPANIONS: ${{ inputs.companions }}
           CORPUS_PROFILE: ${{ inputs.corpus-profile }}
           NETWASM_CORPUS_RECEIPTS: ${{ runner.temp }}/compiler-qualification/linked-receipts
           NETWASM_EMSDK_ROOT: ${{ runner.temp }}/emsdk
@@ -205,6 +210,10 @@ jobs:
           dotnet build "$timezone_project" -c Release --no-restore \
             --disable-build-servers --nologo
           bash eng/prepare-timezone-test-asset.sh artifacts/timezone-assets
+          for companion in $COMPANIONS; do
+            dotnet restore "$companion" --disable-build-servers --nologo
+            dotnet build "$companion" -c Release --no-restore --disable-build-servers --nologo
+          done
 
       - name: Pack compiler test binaries
         shell: bash
@@ -219,6 +228,43 @@ jobs:
           compression-level: 0
           # A shard may be run again later on its own.
           retention-days: 7
+
+  # Other test projects that need nothing but those binaries, which one job tests without a build of its own.
+  companions:
+    name: compiler companions
+    needs: build
+    if: inputs.companions != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: ${{ inputs.timeout-minutes }}
+    steps:
+      - *checkout
+      - *dotnet
+      - *sdks-read
+      - *sdks
+
+      - name: Take the compiler test binaries
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: compiler-test-binaries-${{ inputs.artifact-prefix }}
+          path: ${{ runner.temp }}/compiler-test-binaries
+
+      - name: Test the companion projects
+        shell: bash
+        env:
+          COMPANIONS: ${{ inputs.companions }}
+        run: |
+          bash eng/compiler-test-binaries.sh unpack "$RUNNER_TEMP/compiler-test-binaries/compiler-test-binaries.tar.zst"
+          failed=()
+          # One after the other, each with the whole machine; a failure does not hide what the next one says.
+          for project in $COMPANIONS; do
+            dotnet restore "$project" --disable-build-servers --nologo
+            dotnet test "$project" -c Release --no-build --no-restore --disable-build-servers --nologo \
+              --filter 'Category!=Performance' --blame-hang-timeout 20m --blame-hang-dump-type none || failed+=("$project")
+          done
+          if (( ${#failed[@]} > 0 )); then
+            printf 'Failed: %s\n' "${failed[@]}"
+            exit 1
+          fi
 
   shard:
     needs: build
