@@ -57,6 +57,7 @@ public sealed class RunningModulePlacerTests
         Assert.Equal([3], placed.Emission.Parts.StartFunctions);
         Assert.Equal([13], placed.Emission.Parts.EntryFunctions);
         Assert.Equal([3], placed.Emission.Parts.RuntimeDispatchers);
+        Assert.Equal([3], placed.Emission.Parts.AddedTypeObjectFunctions);
         Assert.Equal([9, 9], placed.Emission.Module);
         Assert.Equal(14, placed.Emission.FunctionCount);
         Assert.Same(Taken, placed.Content);
@@ -210,7 +211,7 @@ public sealed class RunningModulePlacerTests
     private static WasmModuleEmissionResult Emission(params (string Name, int Index)[] functions) => new([4], 100)
     {
         FunctionCount = functions.Length,
-        Parts = new(functions.ToImmutableDictionary(static function => function.Name, static function => function.Index), [], [], 50) { StartFunctions = [0], EntryFunctions = [functions.Length - 1], RuntimeDispatchers = [0] },
+        Parts = new(functions.ToImmutableDictionary(static function => function.Name, static function => function.Index), [], [], 50) { StartFunctions = [0], EntryFunctions = [functions.Length - 1], RuntimeDispatchers = [0], AddedTypeObjectFunctions = [0] },
     };
 
     private static ManagedLayoutSnapshot Layouts(int types)

@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using System;
-using System.Buffers.Binary;
 using System.Linq;
 using NetWasm.Compiler.Analysis;
 using NetWasm.Compiler.ControlFlow;
@@ -24,7 +23,8 @@ internal sealed class TypeObjectDataBuilder(
     WasmTargetLayout target,
     ManagedStaticDataBuildState state,
     IStaticDataAllocator allocator,
-    ITypeObjectRunFinder runs) : ITypeObjectDataBuilder
+    ITypeObjectRunFinder runs,
+    ITypeObjectEncoder encoder) : ITypeObjectDataBuilder
 {
     private readonly ITypeFinder _typeFinder = typeFinder ?? throw new ArgumentNullException(nameof(typeFinder));
     private readonly ReachableProgram _program = program ?? throw new ArgumentNullException(nameof(program));
@@ -34,6 +34,7 @@ internal sealed class TypeObjectDataBuilder(
     private readonly ManagedStaticDataBuildState _state = state ?? throw new ArgumentNullException(nameof(state));
     private readonly IStaticDataAllocator _allocator = allocator ?? throw new ArgumentNullException(nameof(allocator));
     private readonly ITypeObjectRunFinder _runs = runs ?? throw new ArgumentNullException(nameof(runs));
+    private readonly ITypeObjectEncoder _encoder = encoder ?? throw new ArgumentNullException(nameof(encoder));
 
     public void Build()
     {
@@ -60,14 +61,9 @@ internal sealed class TypeObjectDataBuilder(
         var size = ManagedTypeLayoutCompiler.Align(facade.Size, _target.ObjectReferenceAlignment);
         foreach (var (name, typeId) in subjects.OrderBy(static subject => subject.Name, StringComparer.Ordinal))
         {
-            var bytes = new byte[size];
-            BinaryPrimitives.WriteInt32LittleEndian(bytes, facade.TypeId.Value);
-            BinaryPrimitives.WriteInt32LittleEndian(
-                bytes.AsSpan(_target.ObjectHeaderSize),
-                typeId);
             var address = _allocator.Allocate(new(StaticDataKind.TypeObject, name), size, _target.ObjectReferenceAlignment);
             _state.TypeObjects.Add(name, address);
-            _state.Segments.Add(new DataSegment(address, [.. bytes]));
+            _state.Segments.Add(new DataSegment(address, [.. _encoder.Encode(facade, typeId, _target)]));
         }
         _state.TypeObjectRuns = _runs.Find(_state.TypeObjects.Values, size);
     }

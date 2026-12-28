@@ -129,6 +129,13 @@ public sealed class NetWasmCompileTask : ToolTask
     /// <summary>Whether this build ended a loaded compiler, for which another <c>nwc</c> may still have waited.</summary>
     public bool LoadedCompilerEnded { get; set; }
 
+    /// <summary>Where to leave the arguments for the edits after this build, in the folder that they get; empty for a build without them.</summary>
+    public string? EditArgumentsPath { get; set; }
+
+    /// <summary>Why there are no such arguments, or empty. The build is as good as any other.</summary>
+    [Output]
+    public string EditArgumentsFailure { get; private set; } = string.Empty;
+
     // Cut lazily loaded pieces (NetWasmCodeSplitting; docs/code-splitting.md).
     public bool CodeSplitting { get; set; }
     // Vector operations whose results may depend on the hardware use relaxed SIMD.
@@ -211,6 +218,10 @@ public sealed class NetWasmCompileTask : ToolTask
         {
             return false;
         }
+        if (EditArgumentsPath is { Length: > 0 })
+        {
+            EditArgumentsFailure = EditArgumentsWriter.Write(EditArgumentsPath, EditArguments()) ?? string.Empty;
+        }
         Log.LogMessage(MessageImportance.High, "NetWasm: Wrote {0}.", Path.GetFullPath(CoreModulePath));
         return true;
     }
@@ -260,10 +271,16 @@ public sealed class NetWasmCompileTask : ToolTask
         return builder.ToString();
     }
 
-    protected override string GenerateResponseFileCommands()
+    protected override string GenerateResponseFileCommands() => ResponseFile(NoLogo, LoadPatch).ToString();
+
+    // Whoever compiles an edit adds its name and asks for a load patch, which this build may have been unable to make. It reads
+    // the first line as nwc's answer. All else is as in the build, or the loaded nwc of one would not serve the other.
+    internal string EditArguments() => ResponseFile(noLogo: true, loadPatch: false).ToString();
+
+    private CommandLineBuilder ResponseFile(bool noLogo, bool loadPatch)
     {
         var builder = new CommandLineBuilder(quoteHyphensOnCommandLine: false, useNewLineSeparator: true);
-        if (NoLogo)
+        if (noLogo)
         {
             builder.AppendSwitch("-nologo");
         }
@@ -394,7 +411,7 @@ public sealed class NetWasmCompileTask : ToolTask
         {
             builder.AppendSwitch("-verifycompiledunits+");
         }
-        if (LoadPatch)
+        if (loadPatch)
         {
             builder.AppendSwitch("-loadpatch+");
         }
@@ -406,6 +423,10 @@ public sealed class NetWasmCompileTask : ToolTask
         else if (LoadedCompilerEnded)
         {
             builder.AppendSwitchIfNotNull("-loadedcompilerended:", LoadedCompilerNotePath);
+        }
+        if (EditArgumentsPath is { Length: > 0 })
+        {
+            builder.AppendSwitchIfNotNull("-editfolder:", Path.GetDirectoryName(Path.GetFullPath(EditArgumentsPath)));
         }
         if (CodeSplitting)
         {
@@ -486,7 +507,7 @@ public sealed class NetWasmCompileTask : ToolTask
         {
             builder.AppendSwitchIfNotNull("-startupsnapshot:", StartupSnapshot);
         }
-        return builder.ToString();
+        return builder;
     }
 
     private static void AppendIfNotEmpty(CommandLineBuilder builder, string option, string? value)

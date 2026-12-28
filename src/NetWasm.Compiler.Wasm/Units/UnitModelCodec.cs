@@ -257,6 +257,7 @@ internal sealed class UnitModelWriter
         Type(method.DeclaringType);
         Types(method.MethodArguments);
         Signature(method.Signature);
+        Bool(method.CreatesOnly);
         var known = method.KnownArguments?.Arguments ?? [];
         Int(known.Length);
         foreach (var argument in known)
@@ -531,10 +532,11 @@ internal sealed class UnitModelReader(ReadOnlyMemory<byte> bytes, IUnitByteSourc
         var declaring = Required();
         var arguments = Types();
         var signature = Signature();
+        var createsOnly = Bool();
         var count = Int();
         if (count == 0)
         {
-            return new MethodInstanceModel(definition, declaring, arguments, signature);
+            return new MethodInstanceModel(definition, declaring, arguments, signature) { CreatesOnly = createsOnly };
         }
         var known = new KnownArgument[count];
         for (var index = 0; index < count; index++)

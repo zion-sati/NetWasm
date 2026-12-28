@@ -5,7 +5,7 @@ namespace NetWasm.Compiler.Analysis.Loops.FieldLocals;
 
 internal interface IPassedAddressResolver
 {
-    // The use as what the callee does with the address makes it: kept, where something may still reach the struct by it once
-    // the callee has returned; of the whole struct, where only the callee may, and past the part it is given.
+    // The use as what the callee does with the address or object makes it: kept, where something may still reach the struct or
+    // object by it once the callee has returned; of the whole struct, where only the callee may, and past the part it is given.
     StructFieldUse Resolve(StructFieldUse use);
 }

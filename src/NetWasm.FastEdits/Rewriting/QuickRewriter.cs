@@ -11,7 +11,8 @@ namespace NetWasm.FastEdits.Rewriting;
 
 /// <summary>
 /// Puts changed method bodies and moved lines into the last output of the step. It does so only if the step would leave them
-/// alone: no definition changed, it did not rewrite these methods, and none of them loads XAML now.
+/// alone: no definition changed, it did not rewrite these methods, and none of them loads XAML now. Where no step changes anything,
+/// the edit stays as the C# compiler writes it.
 /// </summary>
 internal sealed class QuickRewriter(IAssemblyOutliner outliner, IMethodReplacer replacer) : IQuickRewriter
 {
@@ -31,6 +32,8 @@ internal sealed class QuickRewriter(IAssemblyOutliner outliner, IMethodReplacer 
         var changed = now.Methods.Where(method => method.Value.Body != last.Source.Methods[method.Key].Body).Select(static method => method.Key).ToFrozenSet();
         if (changed.FirstOrDefault(last.Rewritten.Contains) is { } rewritten) throw new BuildNeededException($"A later step of the build rewrites {rewritten}.");
         if (changed.FirstOrDefault(name => now.Methods[name].Body.Contains(XamlLoader, StringComparison.Ordinal)) is { } loads) throw new BuildNeededException($"{loads} loads XAML.");
+        // What the C# compiler writes is the program then. Mono.Cecil would write it in another way.
+        if (last.IsUnchanged) return source;
         // The step can take a method away, and then it has no lines either.
         var moved = now.Methods.Where(method => !changed.Contains(method.Key) && last.Tokens.ContainsKey(method.Key) && method.Value.Lines != last.Source.Methods[method.Key].Lines).Select(static method => method.Key).ToFrozenSet();
         return changed.Count + moved.Count == 0 ? last.Result : _replacer.Replace(last, source, now, changed, moved);

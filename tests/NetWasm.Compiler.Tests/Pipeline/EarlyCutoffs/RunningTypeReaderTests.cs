@@ -45,13 +45,14 @@ public sealed class RunningTypeReaderTests
     [Fact]
     public void NeedsItsInputs()
     {
-        Assert.Throws<ArgumentNullException>("program", () => new RunningTypeReader().Read(null!, Request));
-        Assert.Throws<ArgumentNullException>("request", () => new RunningTypeReader().Read(Program(), null!));
+        Assert.Throws<ArgumentNullException>("removed", () => new RunningTypeReader(null!));
+        Assert.Throws<ArgumentNullException>("program", () => new RunningTypeReader(new RemovedTypeFinderFactory()).Read(null!, Request));
+        Assert.Throws<ArgumentNullException>("request", () => new RunningTypeReader(new RemovedTypeFinderFactory()).Read(Program(), null!));
     }
 
     private static (IReadOnlyCollection<CliTypeIdentity>? Types, string? Obstacle) Read(ImmutableArray<CliTypeIdentity> allocated)
     {
-        new RunningTypeReader().Read(Program() with { AllocatedTypes = allocated }, Request).Holds(out var types, out var obstacle);
+        new RunningTypeReader(new RemovedTypeFinderFactory()).Read(Program() with { AllocatedTypes = allocated }, Request).Holds(out var types, out var obstacle);
         return (types, obstacle);
     }
 

@@ -10,17 +10,19 @@ using NetWasm.Compiler.Core;
 
 namespace NetWasm.Compiler.Analysis.Fusion;
 
-// Each object is planned alone, against what is left of the limit after the ones before it.
+// The objects that meet are planned together, against what is left of the limit after the ones before it.
 internal sealed class FusionPlanner(
     INonFallthroughEntryFinder entries,
     IReplaceableAllocationFinder allocations,
     IObjectReplacementMethodReader methods,
+    IAllocationGrouper groups,
     IObjectFusionPlanner objects,
     IPlannedCallMeasurer measurer) : IFusionPlanner
 {
     private readonly INonFallthroughEntryFinder _entries = entries ?? throw new ArgumentNullException(nameof(entries));
     private readonly IReplaceableAllocationFinder _allocations = allocations ?? throw new ArgumentNullException(nameof(allocations));
     private readonly IObjectReplacementMethodReader _methods = methods ?? throw new ArgumentNullException(nameof(methods));
+    private readonly IAllocationGrouper _groups = groups ?? throw new ArgumentNullException(nameof(groups));
     private readonly IObjectFusionPlanner _objects = objects ?? throw new ArgumentNullException(nameof(objects));
     private readonly IPlannedCallMeasurer _measurer = measurer ?? throw new ArgumentNullException(nameof(measurer));
 
@@ -37,10 +39,10 @@ internal sealed class FusionPlanner(
         var facts = _methods.Read(body, entries);
         var planned = new Dictionary<int, ObjectCall>();
         var left = maximumInstructions;
-        foreach (var allocation in allocations)
+        foreach (var group in _groups.Group(facts, allocations))
         {
-            if (_objects.Plan(facts, allocation) is not { IsDefaultOrEmpty: false } calls ||
-                Measured(method, body, calls, allocation.Type, left) is not { } instructions)
+            if (_objects.Plan(facts, group) is not { IsDefaultOrEmpty: false } calls ||
+                Measured(method, body, calls, group[0].Type, left) is not { } instructions)
             {
                 continue;
             }

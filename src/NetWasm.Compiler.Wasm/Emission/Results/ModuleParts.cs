@@ -29,6 +29,9 @@ internal sealed record ModuleParts(
     // The functions the runtime calls for an exception filter or a finalizer. Each has a case for every one the program has.
     public ImmutableHashSet<int> RuntimeDispatchers { get; init; } = [];
 
+    // The function that registers the Type objects edits add, as a program starts.
+    public ImmutableHashSet<int> AddedTypeObjectFunctions { get; init; } = [];
+
     // The numbers of the exception filters, by the names a later compile finds them by.
     public ImmutableDictionary<string, int> Filters { get; init; } = ImmutableDictionary<string, int>.Empty;
 

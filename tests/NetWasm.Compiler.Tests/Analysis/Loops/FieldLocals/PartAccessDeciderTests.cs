@@ -71,6 +71,8 @@ public sealed class PartAccessDeciderTests
             addressed is null ? CliTypeIdentity.FromStackKind(CliValueKind.NativeInt) : CliTypeIdentity.ManagedByReference(addressed)),
     });
 
+    private static readonly CilOperand.MethodInstance Receiver = new(FieldLocalsKit.Taking(8, Basket));
+
     private static CilOperand.FieldInstance Instance(CliTypeIdentity declaring) =>
         new(new(Fields.GetField(CilOperands.FieldKey(Count)), declaring, Int32));
 
@@ -101,6 +103,10 @@ public sealed class PartAccessDeciderTests
         ["the part's address passed as another struct's"] = (CilOperation.Call, Taking(SegmentType), BuilderType, false),
         ["the part's address passed to a method of another object"] = (CilOperation.CallVirtual, Taking(SegmentType), BuilderType, false),
         ["the part's address passed as a pointer"] = (CilOperation.Call, Taking(null), BuilderType, false),
+        ["an object passed as one"] = (CilOperation.Call, Receiver, Basket, true),
+        ["an object passed as another class"] = (CilOperation.Call, Receiver, Text, true),
+        ["a struct's address passed as an object"] = (CilOperation.Call, Receiver, BuilderType, false),
+        ["an object passed as an address"] = (CilOperation.Call, Taking(BuilderType), Basket, false),
         ["another instruction"] = (CilOperation.Pop, new CilOperand.None(), BuilderType, true),
     };
 }

@@ -13,7 +13,6 @@ namespace NetWasm.Compiler.Cli.Tests.LoadedCompilers;
 public sealed class LoadedCompilerStarterTests : IDisposable
 {
     private static readonly CompilerProgram Nwc = new("/tools/nwc", [], "/tools", "/project");
-    private const long Gigabyte = 1024L * 1024 * 1024;
     private static readonly RunningProcess Started = new(7, new DateTime(2026, 12, 27, 0, 0, 0, DateTimeKind.Utc), "/tools/nwc");
     private readonly string _folder = WorkingFolders.NameOf(Directory.CreateTempSubdirectory("nwc-start-").FullName);
     private readonly World _world = new();
@@ -62,21 +61,15 @@ public sealed class LoadedCompilerStarterTests : IDisposable
         Assert.Null(_world.Input);
     }
 
-    // As machines with 8 GB, 8 GB of which graphics take some, and 64 GB say it.
+    // Only the command line of a build that makes edits names their folder.
     [Theory]
-    [InlineData(8_584_425_472, 2 * Gigabyte, true)]
-    [InlineData(7 * Gigabyte, 2 * Gigabyte, true)]
-    [InlineData(7 * Gigabyte - 1, 7 * Gigabyte - 1, false)]
-    [InlineData(8_584_425_472, 2 * Gigabyte - 1, false)]
-    [InlineData(64 * Gigabyte, 7 * Gigabyte, false)]
-    [InlineData(64 * Gigabyte, 8 * Gigabyte, true)]
-    public void OneThatStartsHasRoomToStay(long total, long free, bool hasRoom)
+    [InlineData(null)]
+    [InlineData("edits")]
+    public void TheRoomIsThatOfTheProject(string? folder)
     {
-        _world.Memory = new(total, free);
+        Start(folder is null ? [] : ["-editfolder:" + folder]);
 
-        Assert.Equal(hasRoom, new MemoryRoomChecker(_world).Check());
-        if (hasRoom) Assert.False(new MemoryShortCondition(new World { Memory = new(total, free - Gigabyte) }).Holds());
-        Assert.Throws<ArgumentNullException>("memory", () => new MemoryRoomChecker(null!));
+        Assert.Equal(("note", folder), _world.Asked);
     }
 
     [Fact]
@@ -206,17 +199,17 @@ public sealed class LoadedCompilerStarterTests : IDisposable
 
     public void Dispose() => Directory.Delete(_folder, recursive: true);
 
-    private void Start() => new LoadedCompilerStarter(Nwc, _world, _world, _world, _world).Start(Compile(), "note", "server");
+    private void Start(params string[] more) => new LoadedCompilerStarter(Nwc, _world, _world, _world, _world).Start(Compile(more), "note", "server");
 
-    private static NwcArguments Compile() =>
-        NwcTestArguments.Read(CompileCliOptions.Names, "App.dll", "-out:app.wasm", "-loadedcompiler:note", "-loadedcompilerserver:server", "-loadpatch+");
+    private static NwcArguments Compile(params string[] more) =>
+        NwcTestArguments.Read(CompileCliOptions.Names, ["App.dll", "-out:app.wasm", "-loadedcompiler:note", "-loadedcompilerserver:server", "-loadpatch+", .. more]);
 
-    private sealed class World : IMachineMemoryReader, IMemoryRoomChecker, IPipeNameChecker, IProcessStarter, ILoadedCompilerNoteWriter, IProgramPlacer, IDisposable
+    private sealed class World : IMemoryRoomChecker, IPipeNameChecker, IProcessStarter, ILoadedCompilerNoteWriter, IProgramPlacer, IDisposable
     {
         public CompilerProgram? Placed { get; set; }
         public Exception? PlaceFails { get; set; }
         public bool Released { get; private set; }
-        public MachineMemory Memory { get; set; }
+        public (string NotePath, string? EditFolder)? Asked { get; private set; }
         public bool HasRoom { get; set; } = true;
         public bool Fits { get; set; } = true;
         public RunningProcess? Process { get; set; } = Started;
@@ -224,13 +217,15 @@ public sealed class LoadedCompilerStarterTests : IDisposable
         public string? Input { get; private set; }
         public (string Path, LoadedCompilerNote Note)? Written { get; private set; }
 
-        MachineMemory IMachineMemoryReader.Read() => Memory;
-
         public PlacedProgram? Place(CompilerProgram program) => PlaceFails is not null ? throw PlaceFails : Placed is null ? null : new(Placed, this);
 
         public void Dispose() => Released = true;
 
-        bool IMemoryRoomChecker.Check() => HasRoom;
+        bool IMemoryRoomChecker.Check(string notePath, string? editFolder)
+        {
+            Asked = (notePath, editFolder);
+            return HasRoom;
+        }
 
         bool IPipeNameChecker.Check(string name) => name.Length == LoadedCompilerNote.NameLength && Fits;
 

@@ -8,6 +8,6 @@ namespace NetWasm.Compiler.Analysis.Loops.FieldLocals;
 
 internal interface ILoopFieldWriter
 {
-    // The body whose loops read each of their fields from a new local.
+    // The body whose loops read each of their fields from a new local. Those come after the body's own, in the order of the fields.
     CilMethodBody Write(CilMethodBody body, IReadOnlyList<(RoslynLoop Loop, LoopField Field)> fields);
 }

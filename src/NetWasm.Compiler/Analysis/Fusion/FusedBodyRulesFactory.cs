@@ -8,6 +8,7 @@ using NetWasm.Compiler.Analysis.LocalValues;
 using NetWasm.Compiler.Analysis.Loops;
 using NetWasm.Compiler.Analysis.Ranges;
 using NetWasm.Compiler.Analysis.StateThreading;
+using NetWasm.Compiler.Analysis.StateThreading.Counters;
 using NetWasm.Compiler.Analysis.StateThreading.Entries;
 using NetWasm.Compiler.ControlFlow;
 using NetWasm.Compiler.Core;
@@ -39,16 +40,26 @@ internal static class FusedBodyRulesFactory
             new UnreachedStoreRewriter(graphs, new ReachingStores(StoredSlots.Locals), new AddressTakenVariableFinder()),
             unusedValues,
         ];
+        var counters = new CounterRebaser(new LocalMethodReader(new AddressTakenVariableFinder()), new NonFallthroughEntryFinder(), new LocalUseReader(),
+            new CounterReader(), graphs, new ReachingStores(StoredSlots.LocalsAndTheirStart));
+        var states = new CountedStateDetector(new CountingStoreFinder());
         IMethodRewriteRule[] Rules(params IMethodRewriteRule[] threading) =>
         [
             unusedValues,
             emptyFinallies,
             new BranchValueThreader(graphs, stacks, dominance, new PureInstructionEffectReader(new ArgumentKindReader()), new BranchEntryCounter()),
+            // What the ranges settle first is a test less in each state's copy.
+            new CountedStateRules(states, [settled]),
             .. threading,
+            // The switch reads a copy of the state, and the count is another local.
+            new CountedStateRules(states, [.. LocalValueRulesFactory.Create(graphs, unreadCode), counters]),
             settled,
             new LoopEntryCopier(graphs, new LoopEntryFinder(dominance, new LoopNestForestBuilder())),
             BlockLayoutRewriterFactory.Create(graphs, dominance),
             new CopiedLocalRewriter(new CopiedLocalFinder(new NonFallthroughEntryFinder(), new LocalUseReader())),
+            // Off the paths that tested it, a state is stored over before anything reads it, and the store after it then only
+            // repeats the one before.
+            .. unreadCode,
             .. LocalValueRulesFactory.Create(graphs, unreadCode),
             .. unreadCode,
         ];
@@ -61,7 +72,7 @@ internal static class FusedBodyRulesFactory
                 new QuietHandlerRemover(new QuietHandlerFinder(quiet)),
                 emptyFinallies),
             Rules(LocalStateThreaderFactory.Create(graphs, dominance, calledMethods, stateGrowth, new HandledLocalFinder(new HandlerCodeReader()),
-                new CountingStoreFinder())),
+                new StateCountingStoreFinder(new CountingStoreFinder()))),
         ];
     }
 }

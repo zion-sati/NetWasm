@@ -18,7 +18,7 @@ public sealed class FusionPlannerTests
     private static readonly MethodInstanceModel Next = Method(1, "Next", isStatic: false, Pair);
     private readonly Parts _parts = new();
 
-    private FusionPlanner Planner() => new(new NonFallthroughEntryFinder(), _parts, _parts, _parts, _parts);
+    private FusionPlanner Planner() => new(new NonFallthroughEntryFinder(), _parts, _parts, _parts, _parts, _parts);
 
     private int[] Plan(int maximum = 100) =>
         [.. Planner().Plan(Root, Code(), maximum).Calls.Select(static call => call.Call)];
@@ -47,6 +47,17 @@ public sealed class FusionPlannerTests
 
         Assert.Equal([3, 5, 7], Plan());
         Assert.All(_parts.Measured, static asked => Assert.Same(Root, asked));
+    }
+
+    // The fake gives the plan of a group's last object.
+    [Fact]
+    public void ObjectsThatMeetArePlannedOnce()
+    {
+        Object(0, (7, 10));
+        Object(1, (5, 10));
+        _parts.Together = true;
+
+        Assert.Equal([5], Plan());
     }
 
     [Fact]
@@ -131,17 +142,18 @@ public sealed class FusionPlannerTests
     {
         var entries = new NonFallthroughEntryFinder();
 
-        Assert.Throws<ArgumentNullException>(() => new FusionPlanner(null!, _parts, _parts, _parts, _parts));
-        Assert.Throws<ArgumentNullException>(() => new FusionPlanner(entries, null!, _parts, _parts, _parts));
-        Assert.Throws<ArgumentNullException>(() => new FusionPlanner(entries, _parts, null!, _parts, _parts));
-        Assert.Throws<ArgumentNullException>(() => new FusionPlanner(entries, _parts, _parts, null!, _parts));
-        Assert.Throws<ArgumentNullException>(() => new FusionPlanner(entries, _parts, _parts, _parts, null!));
+        Assert.Throws<ArgumentNullException>(() => new FusionPlanner(null!, _parts, _parts, _parts, _parts, _parts));
+        Assert.Throws<ArgumentNullException>(() => new FusionPlanner(entries, null!, _parts, _parts, _parts, _parts));
+        Assert.Throws<ArgumentNullException>(() => new FusionPlanner(entries, _parts, null!, _parts, _parts, _parts));
+        Assert.Throws<ArgumentNullException>(() => new FusionPlanner(entries, _parts, _parts, null!, _parts, _parts));
+        Assert.Throws<ArgumentNullException>(() => new FusionPlanner(entries, _parts, _parts, _parts, null!, _parts));
+        Assert.Throws<ArgumentNullException>(() => new FusionPlanner(entries, _parts, _parts, _parts, _parts, null!));
         Assert.Throws<ArgumentNullException>(() => Planner().Plan(null!, Body(new CilBuilder().Return()), 1));
         Assert.Throws<ArgumentNullException>(() => Planner().Plan(Root, null!, 1));
     }
 
     // Allocations with the calls planned for each by its local, and what each call brings in.
-    private sealed class Parts : IReplaceableAllocationFinder, IObjectReplacementMethodReader, IObjectFusionPlanner, IPlannedCallMeasurer
+    private sealed class Parts : IReplaceableAllocationFinder, IObjectReplacementMethodReader, IAllocationGrouper, IObjectFusionPlanner, IPlannedCallMeasurer
     {
         public List<ReplaceableAllocation> Allocations { get; } = [];
 
@@ -169,8 +181,14 @@ public sealed class FusionPlannerTests
             return Facts(body);
         }
 
-        public ImmutableArray<ObjectCall> Plan(ObjectReplacementMethod method, ReplaceableAllocation allocation) =>
-            Plans.GetValueOrDefault(allocation.Local);
+        public bool Together { get; set; }
+
+        public IReadOnlyList<ImmutableArray<ReplaceableAllocation>> Group(
+            ObjectReplacementMethod method, IReadOnlyList<ReplaceableAllocation> allocations) =>
+            Together ? [[.. allocations]] : [.. allocations.Select(static allocation => ImmutableArray.Create(allocation))];
+
+        public ImmutableArray<ObjectCall> Plan(ObjectReplacementMethod method, ImmutableArray<ReplaceableAllocation> allocations) =>
+            Plans.GetValueOrDefault(allocations[^1].Local);
 
         public int? Measure(MethodInstanceModel method, ObjectCall call, InlineChain? chain, CliTypeIdentity exactType, int limit)
         {

@@ -67,7 +67,7 @@ public sealed class EditedCallSiteTests
         var program = NetWasmCompiler.Compile(services, options).Program;
         using var lease = services.GetRequiredService<IMetadataCompilationLoader>().Load(options.EntryAssemblyPath, options.ReferencePaths);
         var preparation = services.GetRequiredService<ICompilationPreparationBuilder>().Prepare(lease.Snapshot, options);
-        var analyzer = services.GetRequiredService<IEditedMethodAnalyzerFactory>().Create(lease.Snapshot, preparation);
+        var analyzer = services.GetRequiredService<IEditedMethodAnalyzerFactory>().Create(lease.Snapshot, preparation).Methods;
         var kept = new EditedProgram(program.AllocatedTypes, program.Methods.Keys.ToDictionary(static key => key, static key => key.ToString()));
         var previous = program.MethodContributions.ToDictionary(static method => method.Key, static method => new MethodContributionRecord(
             method.Value.Definition.Assembly.Name, method.Value.Definition.MetadataToken, method.Value.Fingerprint)

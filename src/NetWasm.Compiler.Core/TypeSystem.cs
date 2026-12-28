@@ -1089,12 +1089,17 @@ public sealed record MethodInstanceModel(
         MethodArguments = original.MethodArguments;
         Signature = original.Signature;
         KnownArguments = original.KnownArguments;
+        CreatesOnly = original.CreatesOnly;
         _canonicalName = new();
     }
 
     // A known-argument copy: the method compiled with these arguments fixed, which only the direct calls that pass them
     // reach. Its definition stays the method's, so its frames, attributes and metadata are the method's own.
     public KnownArgumentSet? KnownArguments { get; init; }
+
+    // System.Object's constructor named as the class's own: a newobj of it creates an object of the class and runs none of the
+    // class's constructors, whose code follows it in the method.
+    public bool CreatesOnly { get; init; }
 
     // The method a known-argument copy was made from, or this instance when it is no copy. What shows the method rather
     // than compiles it (a stack frame's name and source locations) reads this, so a copy's frames are its method's. A
@@ -1108,11 +1113,11 @@ public sealed record MethodInstanceModel(
             (method.MethodArguments.IsEmpty
                 ? ""
                 : $"<{string.Join(',', method.MethodArguments.Select(type => type.CanonicalName))}>") +
-            method.KnownArguments?.CanonicalText);
+            method.KnownArguments?.CanonicalText + (method.CreatesOnly ? "[created]" : ""));
 
     public bool IsConstructed =>
         DeclaringType.Shape is CliTypeShape.GenericInstantiation or CliTypeShape.Array ||
-        !MethodArguments.IsEmpty || KnownArguments is not null;
+        !MethodArguments.IsEmpty || KnownArguments is not null || CreatesOnly;
 
     // The arguments its IL numbers and a call to it takes from the stack (MethodSignatureModel.ArgumentCount). An
     // instance's signature has its definition's parameters, instantiated.
@@ -1180,6 +1185,7 @@ public sealed record MethodInstanceModel(
             DeclaringType.Equals(other.DeclaringType) &
             MethodArguments.AsSpan().SequenceEqual(other.MethodArguments.AsSpan()) &
             Equals(KnownArguments, other.KnownArguments) &
+            CreatesOnly == other.CreatesOnly &
             HasEquivalentSignature(Signature, other.Signature);
     }
 

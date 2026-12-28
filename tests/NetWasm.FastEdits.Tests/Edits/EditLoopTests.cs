@@ -24,6 +24,7 @@ public sealed class EditLoopTests : IEditRunner, IEditReporter, IEditChecker
     private Exception? _cannotReport;
     private readonly SessionState _state = State(isYoung: false);
     private readonly Clock _clock = new();
+    private readonly List<int> _heard = [];
     private readonly Task<Exception?> _loop;
 
     public EditLoopTests() => _loop = new EditLoop(this, this, this, _clock).RunAsync(_state, _saves.Reader);
@@ -35,7 +36,11 @@ public sealed class EditLoopTests : IEditRunner, IEditReporter, IEditChecker
         return await run.End.Task;
     }
 
-    Task IEditReporter.ReportAsync(EditResult result) => _cannotReport is { } failure ? Task.FromException(failure) : _reported.Writer.WriteAsync(result.Outcome).AsTask();
+    Task IEditReporter.ReportAsync(EditResult result, int saves)
+    {
+        _heard.Add(saves);
+        return _cannotReport is { } failure ? Task.FromException(failure) : _reported.Writer.WriteAsync(result.Outcome).AsTask();
+    }
 
     void IEditChecker.Check(SessionState state, CancellationToken cancellationToken)
     {
@@ -114,6 +119,8 @@ public sealed class EditLoopTests : IEditRunner, IEditReporter, IEditChecker
         (await Next()).Ends(second, EditOutcome.Held);
         Assert.Equal(EditOutcome.Held, await Reported());
         await Finish();
+        // Of how many saves it had heard each time.
+        Assert.Equal([0, 1, 2], _heard);
         // Between two saves it sleeps.
         Assert.Empty(_clock.Waits);
     }
@@ -133,6 +140,7 @@ public sealed class EditLoopTests : IEditRunner, IEditReporter, IEditChecker
         next.Ends(_state, EditOutcome.Placed);
         Assert.Equal(EditOutcome.Placed, await Reported());
         await Finish();
+        Assert.Equal([1], _heard);
     }
 
     [Fact]

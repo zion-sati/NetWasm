@@ -4,6 +4,8 @@
 using NetWasm.Compiler.Analysis;
 using NetWasm.Compiler.ComponentModel;
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Metadata;
+using NetWasm.Compiler.Metadata.Inputs;
 using NetWasm.Compiler.Pipeline;
 using NetWasm.Compiler.Pipeline.EarlyCutoffs;
 using NetWasm.Compiler.Tests.Pipeline.ModuleEmission;
@@ -29,7 +31,7 @@ public sealed class KeptCompilationReaderTests
         bool hasIndices = true)
     {
         var reader = new KeptCompilationReader(new Loader(wasKept ? new([1], hasIndices ? UnitFunctionIndices.Write(new Dictionary<string, int> { ["M"] = 3 }, 0) : [], [], hasFacts ? Facts : []) : null), new Fingerprinter(options),
-            new KeptFunctionIndexReader(), new KeptPlanReader(), new Stores());
+            new KeptFunctionIndexReader(), new KeptPlanReader(new RecordingDefinitionsFactory()), new Stores(), new RemainingDefinitionsFactory(), new AppendedTypeJoiner(), new AppendedInitializerJoiner());
 
         Assert.False(reader.Read(new(EmissionFixtures.Options, null!, Prepared(entry), StageFixtures.Inputs), ValidationTestData.Methods(),
             ValidationTestData.Fields()).Holds(out _, out var found));
@@ -41,7 +43,7 @@ public sealed class KeptCompilationReaderTests
     [Fact]
     public void ACompileOfOtherInputsIsNotRead()
     {
-        var reader = new KeptCompilationReader(new Loader(new([1], [], [], Facts) { Compile = Guid.NewGuid() }), new Fingerprinter("these options"), new KeptFunctionIndexReader(), new KeptPlanReader(), new Stores());
+        var reader = new KeptCompilationReader(new Loader(new([1], [], [], Facts) { Compile = Guid.NewGuid() }), new Fingerprinter("these options"), new KeptFunctionIndexReader(), new KeptPlanReader(new RecordingDefinitionsFactory()), new Stores(), new RemainingDefinitionsFactory(), new AppendedTypeJoiner(), new AppendedInitializerJoiner());
 
         Assert.False(reader.Read(new(EmissionFixtures.Options, null!, Prepared(0x06000001), StageFixtures.Inputs), ValidationTestData.Methods(),
             ValidationTestData.Fields()).Holds(out _, out var found));
@@ -49,16 +51,56 @@ public sealed class KeptCompilationReaderTests
         Assert.Equal("the inputs are not those of the compile that was kept", found);
     }
 
+    // The plans may have been read for an edit before the one that removes a definition.
+    [Theory]
+    [InlineData(0x06000009, true)]
+    [InlineData(0x06000008, false)]
+    [InlineData(null, false)]
+    public void PlansThatNameARemovedDefinitionAreNotUsed(int? removed, bool isNamed)
+    {
+        var plans = new UnitPlans(null!, null!, null!) { NamedDefinitions = new HashSet<EntityKey> { new(new("App"), 0x06000009) } };
+        var request = new EarlyCutoffRequest(EmissionFixtures.Options, null!, Prepared(0x06000001), StageFixtures.Inputs with
+        {
+            Changes = new([new("App", AssemblyInputChange.BodiesChanged, []) { Removed = removed is { } token ? [new(token, "Old", 0x02000001, "Plain")] : [] }], 0),
+        });
+        var reader = Reader(new([1], UnitFunctionIndices.Write(new Dictionary<string, int> { ["M"] = 3 }, 0), [], Facts), new Plans(plans, removed is not null));
+
+        if (isNamed)
+        {
+            Assert.Equal("Plain.Old was removed, and the app still has it",
+                Assert.Throws<RemovedDefinitionException>(() => reader.Read(request, ValidationTestData.Methods(), ValidationTestData.Fields())).Message);
+            return;
+        }
+
+        Assert.True(reader.Read(request, ValidationTestData.Methods(), ValidationTestData.Fields()).Holds(out var kept, out _));
+        Assert.Same(plans, kept.Plans);
+        // The answers are read when the first is asked for.
+        Assert.Throws<InvalidOperationException>(() => kept.Units.Answers);
+    }
+
     [Fact]
     public void NeedsEveryInput()
     {
-        var reader = new KeptCompilationReader(new Loader(null), new Fingerprinter(""), new KeptFunctionIndexReader(), new KeptPlanReader(), new Stores());
+        var reader = new KeptCompilationReader(new Loader(null), new Fingerprinter(""), new KeptFunctionIndexReader(), new KeptPlanReader(new RecordingDefinitionsFactory()), new Stores(), new RemainingDefinitionsFactory(), new AppendedTypeJoiner(), new AppendedInitializerJoiner());
         var request = new EarlyCutoffRequest(EmissionFixtures.Options, null!, null!, StageFixtures.Inputs);
 
         Assert.Throws<ArgumentNullException>(() => reader.Read(null!, ValidationTestData.Methods(), ValidationTestData.Fields()));
         Assert.Throws<ArgumentNullException>(() => reader.Read(request, null!, ValidationTestData.Fields()));
         Assert.Throws<ArgumentNullException>(() => reader.Read(request, ValidationTestData.Methods(), null!));
+        Assert.Throws<ArgumentNullException>("keptCompiles", () => new KeptCompilationReader(null!, new Fingerprinter(""), new KeptFunctionIndexReader(), new KeptPlanReader(new RecordingDefinitionsFactory()), new Stores(), new RemainingDefinitionsFactory(), new AppendedTypeJoiner(), new AppendedInitializerJoiner()));
+        Assert.Throws<ArgumentNullException>("optionFingerprints", () => new KeptCompilationReader(new Loader(null), null!, new KeptFunctionIndexReader(), new KeptPlanReader(new RecordingDefinitionsFactory()), new Stores(), new RemainingDefinitionsFactory(), new AppendedTypeJoiner(), new AppendedInitializerJoiner()));
+        Assert.Throws<ArgumentNullException>("functionIndices", () => new KeptCompilationReader(new Loader(null), new Fingerprinter(""), null!, new KeptPlanReader(new RecordingDefinitionsFactory()), new Stores(), new RemainingDefinitionsFactory(), new AppendedTypeJoiner(), new AppendedInitializerJoiner()));
+        Assert.Throws<ArgumentNullException>("plans", () => new KeptCompilationReader(new Loader(null), new Fingerprinter(""), new KeptFunctionIndexReader(), null!, new Stores(), new RemainingDefinitionsFactory(), new AppendedTypeJoiner(), new AppendedInitializerJoiner()));
+        Assert.Throws<ArgumentNullException>("units", () => new KeptCompilationReader(new Loader(null), new Fingerprinter(""), new KeptFunctionIndexReader(), new KeptPlanReader(new RecordingDefinitionsFactory()), null!, new RemainingDefinitionsFactory(), new AppendedTypeJoiner(), new AppendedInitializerJoiner()));
+        Assert.Throws<ArgumentNullException>("remaining", () => new KeptCompilationReader(new Loader(null), new Fingerprinter(""), new KeptFunctionIndexReader(), new KeptPlanReader(new RecordingDefinitionsFactory()), new Stores(), null!, new AppendedTypeJoiner(), new AppendedInitializerJoiner()));
+        Assert.Throws<ArgumentNullException>("types", () => new KeptCompilationReader(new Loader(null), new Fingerprinter(""), new KeptFunctionIndexReader(), new KeptPlanReader(new RecordingDefinitionsFactory()), new Stores(), new RemainingDefinitionsFactory(), null!, new AppendedInitializerJoiner()));
+        Assert.Throws<ArgumentNullException>("initializers", () => new KeptCompilationReader(new Loader(null), new Fingerprinter(""), new KeptFunctionIndexReader(), new KeptPlanReader(new RecordingDefinitionsFactory()), new Stores(), new RemainingDefinitionsFactory(), new AppendedTypeJoiner(), null!));
+        Assert.Throws<ArgumentNullException>("definitions", () => new KeptPlanReader(null!));
+        Assert.Throws<ArgumentNullException>("kept", () => new KeptPlanReader(new RecordingDefinitionsFactory()).Read(null!, StageFixtures.Inputs, ValidationTestData.Methods(), ValidationTestData.Fields()));
     }
+
+    private static KeptCompilationReader Reader(UnitKeptCompile kept, IKeptPlanReader plans) =>
+        new(new Loader(kept), new Fingerprinter("these options"), new KeptFunctionIndexReader(), plans, new Stores(), new RemainingDefinitionsFactory(), new AppendedTypeJoiner(), new AppendedInitializerJoiner());
 
     // A program whose entry point has the token, or none at 0.
     private static CompilationPreparation Prepared(int entry)
@@ -73,6 +115,16 @@ public sealed class KeptCompilationReaderTests
     private sealed class Stores : IKeptUnitStoreOpener
     {
         public UnitStore Open(string directory, Guid compile) => throw new InvalidOperationException("The unit store was read.");
+    }
+
+    // Reads them with the edited program's own definitions, or with those that know what the edit removed.
+    private sealed class Plans(UnitPlans plans, bool isGuarded) : IKeptPlanReader
+    {
+        public UnitPlans Read(UnitKeptCompile kept, CompilationInputObservation inputs, IMethodRepository methods, IFieldRepository fields)
+        {
+            Assert.Equal((isGuarded, isGuarded), (methods is RemainingMethodRepository, fields is RemainingFieldRepository));
+            return plans;
+        }
     }
 
     private sealed class Loader(UnitKeptCompile? kept) : IUnitKeptCompileLoader

@@ -38,6 +38,17 @@ public sealed class LoopFieldMethodReaderTests
         Assert.All(method.Kept.Values, static kept => Assert.Empty(kept));
     }
 
+    [Fact]
+    public void ReadsTheObjectsWhoseFieldsTheLoopsRead()
+    {
+        var (method, loop) = LastOfObjects(ObjectBody(static code => code.New(Make).Set(6)
+            .Loop(2, static inner => inner.Get(6).Read(Stock).Drop()).Get(6).Call(Stash).Int(0).Return()));
+
+        Assert.Equal("6 stock Read, 16 all Kept", string.Join(", ", method.Uses.OrderBy(static at => at.Key)
+            .Select(static at => $"{at.Key} {Render(at.Value.Single().Path)} {at.Value.Single().Kind}")));
+        Assert.Equal([loop], method.Owners[6]);
+    }
+
     public static TheoryData<string> Shapes() => [.. Cases.Keys];
 
     [Theory]
@@ -47,17 +58,22 @@ public sealed class LoopFieldMethodReaderTests
     [Fact]
     public void RejectsMissingInputs()
     {
-        var (handlers, kept, returns) = (new HandlerInstructionFinder(), new PassedAddressResolver(Keepers(Callees), Outlived),
+        var (handlers, kept, returns) = (new HandlerInstructionFinder(), new PassedAddressResolver(Keepers(Callees), Outlived, new ArgumentTypeReader()),
             new EarliestReturnFinder());
+        const CilOperation Push = CilOperation.LoadLocalAddress;
+        var owners = new AddressedStructFinder();
         var body = Body(static code => code.Int(0).Return());
         var layout = Layouts.Read(body);
 
-        Assert.Throws<ArgumentNullException>(() => new LoopFieldMethodReader(null!, Stacks, handlers, Uses, kept, returns));
-        Assert.Throws<ArgumentNullException>(() => new LoopFieldMethodReader(Graphs, null!, handlers, Uses, kept, returns));
-        Assert.Throws<ArgumentNullException>(() => new LoopFieldMethodReader(Graphs, Stacks, null!, Uses, kept, returns));
-        Assert.Throws<ArgumentNullException>(() => new LoopFieldMethodReader(Graphs, Stacks, handlers, null!, kept, returns));
-        Assert.Throws<ArgumentNullException>(() => new LoopFieldMethodReader(Graphs, Stacks, handlers, Uses, null!, returns));
-        Assert.Throws<ArgumentNullException>(() => new LoopFieldMethodReader(Graphs, Stacks, handlers, Uses, kept, null!));
+        Assert.Throws<ArgumentNullException>(() => new LoopFieldMethodReader(null!, Stacks, handlers, Uses, kept, returns, owners, Push));
+        Assert.Throws<ArgumentNullException>(() => new LoopFieldMethodReader(Graphs, null!, handlers, Uses, kept, returns, owners, Push));
+        Assert.Throws<ArgumentNullException>(() => new LoopFieldMethodReader(Graphs, Stacks, null!, Uses, kept, returns, owners, Push));
+        Assert.Throws<ArgumentNullException>(() => new LoopFieldMethodReader(Graphs, Stacks, handlers, null!, kept, returns, owners, Push));
+        Assert.Throws<ArgumentNullException>(() => new LoopFieldMethodReader(Graphs, Stacks, handlers, Uses, null!, returns, owners, Push));
+        Assert.Throws<ArgumentNullException>(() => new LoopFieldMethodReader(Graphs, Stacks, handlers, Uses, kept, null!, owners, Push));
+        Assert.Throws<ArgumentNullException>(() => new LoopFieldMethodReader(Graphs, Stacks, handlers, Uses, kept, returns, null!, Push));
+        Assert.Throws<ArgumentNullException>(() => owners.Find(null!, layout, []));
+        Assert.Throws<ArgumentNullException>(() => owners.Find(body, layout, null!));
         Assert.Throws<ArgumentNullException>(() => Methods.Read(null!, layout, []));
         Assert.Throws<ArgumentNullException>(() => Methods.Read(body, null!, []));
         Assert.Throws<ArgumentNullException>(() => Methods.Read(body, layout, null!));

@@ -20,4 +20,7 @@ internal sealed record StaticInitializerGuard(
 
     public static string KeyFor(EntityKey initializer) =>
         $"{initializer.Assembly.Name}:0x{initializer.MetadataToken:x8}";
+
+    // What calls of the function that runs the static constructor of that name go by.
+    public static string SymbolFor(string initializer) => "static-initializer:" + initializer;
 }

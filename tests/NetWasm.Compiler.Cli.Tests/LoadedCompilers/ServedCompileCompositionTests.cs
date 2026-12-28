@@ -32,6 +32,24 @@ public sealed class ServedCompileCompositionTests : IDisposable
         Assert.Equal(before, project.Files());
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AnEditPrintsNoProgress(bool reportsProgress)
+    {
+        using var project = new WatchedProject(_assets, "wasm32", loads: false, "watched");
+        project.Edit(Compile("first"));
+        using (var services = new ServiceCollection().AddNetWasmCompiler().AddNetWasmCompilerCli(new RecordingConsole()).BuildServiceProvider())
+            Assert.Equal(0, services.GetRequiredService<ICompilerCli>().Run(Arguments(project)));
+        project.Edit(Compile("second"));
+        var console = new RecordingConsole();
+
+        Assert.Equal(0, ServedCompileComposition.Run(["-nologo", .. Arguments(project)], console, new Own(), new ServedCompile(null, new(), new(), reportsProgress)));
+
+        Assert.Equal(reportsProgress, console.Lines.Any(static line => line.Contains("elapsed", StringComparison.Ordinal)));
+        if (!reportsProgress) Assert.Empty(console.Lines);
+    }
+
     public void Dispose() => _assets.Dispose();
 
     private string Compile(string text) => _assets.CompileSource("App", $$"""
@@ -46,6 +64,13 @@ public sealed class ServedCompileCompositionTests : IDisposable
 
     // This process works in another folder than an nwc of the project.
     private static string[] Arguments(WatchedProject project) => [.. project.Arguments.Select(argument => InFolder.Replace(argument, $"$1{project.Folder}/$2/"))];
+
+    private sealed class Own : IProjectFilesGuard
+    {
+        public void Check()
+        {
+        }
+    }
 
     private sealed class Gone : IProjectFilesGuard
     {

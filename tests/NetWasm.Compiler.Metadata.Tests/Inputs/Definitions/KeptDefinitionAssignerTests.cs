@@ -34,6 +34,7 @@ public sealed class KeptDefinitionAssignerTests
             public T Pick<T>(T value) { Func<T> f = () => value; Func<int> k = () => 1; k(); return f(); }
             public object Anonymous() => new { A = 1, B = "x" };
             public int Size => 4;
+            public int Kept { get; set; }
             public event Action? Changed;
             public void Raise() => Changed?.Invoke();
 
@@ -134,6 +135,14 @@ public sealed class KeptDefinitionAssignerTests
     [InlineData("private static int s_count;", "private static int s_count; [System.Runtime.CompilerServices.ModuleInitializer] internal static void Start() { }")]
     [InlineData("class Program : IShape", "abstract class Program : IShape")]
     [InlineData("private static void Log", "public static void Log")]
+    // What a lookup of a member by its name finds depends on these.
+    [InlineData("private static int s_count;", "public static int s_count;")]
+    [InlineData("private static int s_count;", "private int s_count;")]
+    [InlineData("public int Size => 4;", "internal int Size => 4;")]
+    [InlineData("public int Kept { get; set; }", "public int Kept { get; private set; }")]
+    [InlineData("public int Kept { get; set; }", "public int Kept { get; init; }")]
+    [InlineData("public int Kept { get; set; }", "public int Kept { get; }")]
+    [InlineData("public int Size => 4;", "public int Size { get => 4; set { } }")]
     [InlineData("public int Size => 4;", "[Obsolete] public int Size => 4;")]
     [InlineData("class Nested<T>", "class Nested<T> where T : notnull, new()")]
     [InlineData("int Area(); }", "int Area(); int Perimeter() => 0; }")]

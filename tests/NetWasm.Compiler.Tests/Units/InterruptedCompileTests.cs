@@ -30,10 +30,10 @@ public sealed class InterruptedCompileTests
         """;
 
     // An edit the early cutoff serves, and one that is laid out again: a method that compiles in the program before it too, and one
-    // that does not.
+    // that does not. The object of the struct is what a hot-reload build, too, compiles whole.
     private static readonly string NumberEdit = Before.Replace("value * 2", "value * 3", StringComparison.Ordinal);
-    private static readonly string TypeEdit = NumberEdit.Replace("value + 1;", "new Added(value).Area();", StringComparison.Ordinal) +
-        "\npublic sealed class Added(int side) { public int Area() => side * side; }\n";
+    private static readonly string TypeEdit = NumberEdit.Replace("value + 1;", "((Added)(object)new Added(value)).Area();", StringComparison.Ordinal) +
+        "\npublic readonly struct Added(int side) { public int Area() => side * side; }\n";
 
     // An edit elsewhere, whose compile reads no other method again.
     private static readonly string StringEdit = Before.Replace("first", "second", StringComparison.Ordinal);
@@ -71,6 +71,8 @@ public sealed class InterruptedCompileTests
         Assert.Equal("delete facts.bin", states[0].Next);
         Assert.Equal("write facts.bin", states[^1].Next);
         Assert.All(states[1..], state => Assert.False(state.Files.ContainsKey("facts.bin"), state.Next));
+        // An edit leaves what it did not change, and a full compile writes everything.
+        Assert.Equal(edit == Edit.Served ? ["stamp functions.bin", "stamp plans.bin", "stamp type-symbols.bin"] : [], states.Select(static state => state.Next).Where(static next => next.StartsWith("stamp", StringComparison.Ordinal)));
         // The manifest and its segment for a compile that is laid out, the inputs, the five files of the compile, and the facts.
         Assert.InRange(states.Count, edit == Edit.Served ? 8 : 10, 20);
         foreach (var (next, files) in states[1..].DistinctBy(static state => string.Join(' ', state.Files
@@ -238,6 +240,7 @@ public sealed class InterruptedCompileTests
             {
                 services.Replace(ServiceDescriptor.Singleton<IUnitFileWriter>(files));
                 services.Replace(ServiceDescriptor.Singleton<IUnitFileDeleter>(files));
+                services.Replace(ServiceDescriptor.Singleton<IUnitFileRestamper>(files));
             }
             using var provider = services.BuildServiceProvider();
             return provider.GetRequiredService<INetWasmModuleCompiler>().Compile(new CompilerOptions(input, [_assets.CoreLib],
@@ -253,10 +256,11 @@ public sealed class InterruptedCompileTests
     }
 
     // Writes and deletes as a compile does, and says so before each.
-    private sealed class WatchedFiles(Action<string> before) : IUnitFileWriter, IUnitFileDeleter
+    private sealed class WatchedFiles(Action<string> before) : IUnitFileWriter, IUnitFileDeleter, IUnitFileRestamper
     {
         private readonly UnitFileWriter _writer = new();
         private readonly UnitFileDeleter _deleter = new();
+        private readonly UnitFileRestamper _stamps = new();
 
         public void Write(string path, Action<Stream> write)
         {
@@ -268,6 +272,12 @@ public sealed class InterruptedCompileTests
         {
             before("delete " + Path.GetFileName(path));
             _deleter.Delete(path);
+        }
+
+        public bool Restamp(string path, Guid from, Guid to)
+        {
+            before("stamp " + Path.GetFileName(path));
+            return _stamps.Restamp(path, from, to);
         }
     }
 

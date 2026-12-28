@@ -4,6 +4,7 @@
 using System.Collections.Immutable;
 using NetWasm.Compiler.ControlFlow.Structured;
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Core.Numbering;
 using NetWasm.Compiler.Pipeline;
 using NetWasm.Compiler.Pipeline.EarlyCutoffs;
 using NetWasm.Compiler.Tests.Pipeline.ModuleEmission;
@@ -47,6 +48,55 @@ public sealed class EditedFunctionEmitterTests
         Assert.Equal([3, 6, 10, 11], patch.Content.Functions);
         Assert.Equal([null, null, Generic], _sources.Select(static source => source.Instance));
         Assert.Equal(4, _validated.Count);
+    }
+
+    // The function that runs a static constructor comes with it. Those of the last compile's module stay.
+    [Fact]
+    public void AnAddedStaticConstructorBringsTheFunctionThatRunsIt()
+    {
+        var kept = Kept();
+        kept = kept with
+        {
+            Plans = kept.Plans with
+            {
+                Target = kept.Plans.Target with
+                {
+                    ModuleData = kept.Plans.Target.ModuleData with
+                    {
+                        StaticInitializerFunctions = new([new("had", 9, 8, 64), new("added", 12, 11, 68)], null),
+                    }
+                }
+            }
+        };
+
+        Assert.True(Emitter().Emit(Written(Edited(EditedMethodFixtures.Analysis(New)), New), Lowering(), RootMaps(), null!, kept, EditedMethodFixtures.Metadata(), WasmTarget.Wasm32)
+            .Holds(out var patch, out _));
+
+        Assert.Equal(["new", "added"], patch.Appended.Select(static function => Named(function.Body)));
+        Assert.Equal([11, 12], patch.Content.Functions);
+    }
+
+    // A page that starts after the edit registers its Type objects by the function that the last compile left for them.
+    [Fact]
+    public void AddedTypeObjectsBringTheFunctionThatRegistersThem()
+    {
+        var kept = Kept();
+        kept = kept with
+        {
+            Plans = kept.Plans with { Numbers = ProgramNumbers.None with { Functions = ImmutableDictionary<string, int>.Empty.Add("generated:runtime.register-added-type-objects#1", 7) } },
+            AppendedTypes = new([], [], []) { Objects = [new(640, 2, 8)] },
+        };
+
+        Assert.Equal([3, 7], Functions(kept));
+        // A program that asks for no Type object has none.
+        Assert.Equal([3], Functions(kept with { AppendedTypes = kept.AppendedTypes! with { Objects = [] } }));
+
+        ImmutableArray<int> Functions(KeptCompilation last)
+        {
+            Assert.True(Emitter().Emit(Written(Edited(EditedMethodFixtures.Analysis(Own))), Lowering(), RootMaps(), null!, last, EditedMethodFixtures.Metadata(), WasmTarget.Wasm32)
+                .Holds(out var patch, out _));
+            return patch.Content.Functions;
+        }
     }
 
     [Fact]
@@ -108,6 +158,10 @@ public sealed class EditedFunctionEmitterTests
         }
 
         public WasmFunctionDefinition Emit(SharedVirtualDispatchPlan dispatch) => Body("dispatch");
+
+        public WasmFunctionDefinition Emit(StaticInitializerFunction initializer) => Body(initializer.Key);
+
+        public WasmFunctionDefinition Emit(ImmutableArray<TypeObjectRun> added) => Body("objects");
 
         public void Dispose() { }
 

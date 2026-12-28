@@ -13,7 +13,7 @@ namespace NetWasm.FastEdits.Outlines;
 /// </summary>
 /// <param name="Definitions">
 /// All that the assembly defines, in its order: types, members, parameters, generic parameters and resources, with their
-/// attributes, constants and layout.
+/// attributes, constants and layout. Not a resource's content: the page's assembly begins as the build's own, with its resources.
 /// </param>
 /// <param name="Methods">By their names, which tell overloads apart.</param>
 /// <param name="Tokens">The metadata tokens of its types, fields and methods, by their names.</param>

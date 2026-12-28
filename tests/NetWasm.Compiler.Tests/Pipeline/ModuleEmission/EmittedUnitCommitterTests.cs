@@ -4,6 +4,7 @@
 using NetWasm.Compiler.Pipeline.HotReload;
 using NetWasm.Compiler.Pipeline.Keeping;
 using NetWasm.Compiler.Pipeline.ModuleEmission;
+using NetWasm.Compiler.Tests.Pipeline.EarlyCutoffs;
 using NetWasm.Compiler.Wasm.Units;
 
 namespace NetWasm.Compiler.Tests.Pipeline.ModuleEmission;
@@ -79,6 +80,6 @@ public sealed class EmittedUnitCommitterTests
         {
             _commits.Add(arguments);
             return _failure is null ? null : throw _failure;
-        }), new NamedSteps(_steps), new KeptLayoutReader(), new PatchableInstanceReader(), new UncompiledMethodSelector(), new UnitPlanMemoryPolicy(), new KeepObstacleReader()).Commit(units, [1], EmissionFixtures.Layouts(), ValidationTestData.Program(),
-        NetWasm.Compiler.Core.Numbering.ProgramNumbers.None);
+        }), new NamedSteps(_steps), new KeptLayoutReader(), new PatchableInstanceReader(), new UncompiledMethodSelector(), new TypeCaseReader([]), new PlannedTypeLister(), new UnitPlanMemoryPolicy(), new KeepObstacleReader()).Commit(units, [1], EmissionFixtures.Layouts(), ValidationTestData.Program(),
+        NetWasm.Compiler.Core.Numbering.ProgramNumbers.None, EditedMethodFixtures.Metadata());
 }

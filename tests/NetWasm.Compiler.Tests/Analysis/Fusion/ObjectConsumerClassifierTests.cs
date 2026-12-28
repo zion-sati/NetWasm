@@ -146,6 +146,39 @@ public sealed class ObjectConsumerClassifierTests
         Assert.Null(Classify(This().Op(CilOperation.Call)));
     }
 
+    // The new object is the constructor's argument 0.
+    [Fact]
+    public void AConstructionPassesTheObjectToTheConstructor()
+    {
+        var constructor = Constructor(3, Pair, Pair);
+        CilBuilder Code() => This().Local(CilOperation.LoadArgument, 1).Op(CilOperation.NewObject, new CilOperand.MethodInstance(constructor));
+
+        foreach (var argument in new[] { 0, 1 })
+        {
+            Assert.Equal(new(ObjectArgumentUseKind.Passed, argument, new(2, constructor, argument + 1) { Constructs = true }),
+                Classify(Code(), consumer: 2, load: argument, depth: 2));
+        }
+    }
+
+    // A struct has no object to create first, and a constructor with no body, as a string's, cannot be inlined.
+    [Fact]
+    public void AConstructionWithNoObjectToCreateFirstIsUnknown()
+    {
+        var constructor = Constructor(3, Pair);
+        ObjectArgumentUse? Constructed(MethodInstanceModel called) => Classify(This().Op(CilOperation.NewObject, new CilOperand.MethodInstance(called)));
+
+        Assert.NotNull(Constructed(constructor));
+        Assert.Null(Constructed(constructor with { DeclaringType = Point }));
+        Assert.Null(Constructed(constructor with { Definition = constructor.Definition with { RelativeVirtualAddress = 0 } }));
+        Assert.Null(Classify(This().Op(CilOperation.NewObject)));
+    }
+
+    // The construction takes something else: the object is below its arguments.
+    [Fact]
+    public void AConstructionThatDoesNotTakeTheObjectIsUnknown() =>
+        Assert.Null(Classify(This().Local(CilOperation.LoadArgument, 1).Op(CilOperation.NewObject, new CilOperand.MethodInstance(Constructor(3, Pair))),
+            consumer: 2, load: 0, depth: 2));
+
     // The value the call takes is not the load's.
     [Fact]
     public void ACallThatDoesNotTakeTheObjectIsUnknown()

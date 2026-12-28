@@ -62,6 +62,19 @@ public sealed class EditedMethodPatcherTests
         Assert.Equal(new UnitLookup<ExceptionGroupMetadata>(true, Clauses), Assert.Single(_planned!.ByQuery).Value);
     }
 
+    [Fact]
+    public void ThePatchTellsOfTheTypesTheEditAdded()
+    {
+        var types = new AppendedTypeData([new(90, [7])], [new(3, []), new(4, [])], []);
+
+        Assert.True(Patch(Kept() with { AppendedTypes = types }).Holds(out var patch, out _));
+
+        Assert.Equal([90, 100, 104], patch.Content.Data.Select(static segment => segment.Address));
+        Assert.Equal(types.Registrations, patch.Content.Registrations);
+        Assert.True(Patch().Holds(out patch, out _));
+        Assert.Empty(patch.Content.Registrations);
+    }
+
     // A program that takes no edits has no ledger to say what a delegate may call.
     [Fact]
     public void WithoutALedgerThePatchHasNone()
@@ -84,8 +97,10 @@ public sealed class EditedMethodPatcherTests
         Assert.Throws<ArgumentNullException>("metadata", () => patcher.Patch(Request(), Kept(), null, written, null!));
     }
 
-    private CutoffFinding<EditedMethodPatch> Patch() =>
-        Patcher().Patch(Request(), Kept(), null, Written(Edited(Edit)), EditedMethodFixtures.Metadata());
+    private CutoffFinding<EditedMethodPatch> Patch() => Patch(Kept());
+
+    private CutoffFinding<EditedMethodPatch> Patch(KeptCompilation kept) =>
+        Patcher().Patch(Request(), kept, null, Written(Edited(Edit)), EditedMethodFixtures.Metadata());
 
     private static EarlyCutoffRequest Request() => new(EmissionFixtures.Options, EmissionFixtures.Snapshot, Preparation(), StageFixtures.Inputs);
 

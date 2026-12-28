@@ -32,6 +32,7 @@ internal sealed class EditFilePlacer(ICompileFilePlacer files) : ICompileFilePla
             TypeSymbols = PlacedIfNamed(files.TypeSymbols),
             MethodSymbols = PlacedIfNamed(files.MethodSymbols),
             NameDigests = Placed(files.Module + NameDigests.Suffix),
+            SymbolsInPlace = new(files.TypeSymbols, files.MethodSymbols),
         };
 
         string? PlacedIfNamed(string? path) => path is null ? null : Placed(path);

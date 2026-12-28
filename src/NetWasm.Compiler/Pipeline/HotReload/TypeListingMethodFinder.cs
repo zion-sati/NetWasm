@@ -18,7 +18,7 @@ namespace NetWasm.Compiler.Pipeline.HotReload;
 // slot it does not need.
 internal sealed class TypeListingMethodFinder : IEditDependentMethodFinder
 {
-    private static readonly FrozenSet<RuntimeIntrinsic> Listing = new[]
+    public static FrozenSet<RuntimeIntrinsic> Listing { get; } = new[]
     {
         RuntimeIntrinsic.ArrayPrimitiveElementType, RuntimeIntrinsic.ArrayGetValue, RuntimeIntrinsic.ArraySetValue, RuntimeIntrinsic.ArrayCreateInstance,
         RuntimeIntrinsic.ArrayCreateRectangularInstance, RuntimeIntrinsic.ArrayCreateBoundedInstance, RuntimeIntrinsic.ArrayCreateSharedInstance,

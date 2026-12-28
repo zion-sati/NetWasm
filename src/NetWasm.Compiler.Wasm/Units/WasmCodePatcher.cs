@@ -90,10 +90,11 @@ internal static class WasmCodePatcher
         return null;
     }
 
-    // The offset in the module of the length bytes the program's memory holds at address, or null when no active
-    // data segment of memory 0 holds them all or the module is malformed. Segments that meet are written as one, so
-    // the bytes may lie anywhere in a segment.
-    public static int? DataOffset(ReadOnlySpan<byte> module, long address, int length)
+    // The offset in the module of each of the length bytes the program's memory holds at address, or null when active
+    // data segments of memory 0 do not hold them all or the module is malformed. Segments that meet are written as one,
+    // so the bytes may lie anywhere in a segment. A module that a running program goes on from has what changed in later
+    // segments, whose bytes are written over the earlier ones: any part of a piece of data, and each as often as it changed.
+    public static int[]? DataOffsets(ReadOnlySpan<byte> module, long address, int length)
     {
         if (length < 0 || module.Length < 8 || !module[..4].SequenceEqual("\0asm"u8))
             return null;
@@ -108,6 +109,7 @@ internal static class WasmCodePatcher
             if (id != DataSection) continue;
             var payload = module.Slice(start, (int)size);
             var cursor = 0;
+            var offsets = new int[length];
             if (!TryReadUnsigned(payload, ref cursor, out var count)) return null;
             for (var segment = 0u; segment < count; segment++)
             {
@@ -125,11 +127,15 @@ internal static class WasmCodePatcher
                 }
                 if (!TryReadUnsigned(payload, ref cursor, out var dataLength) || dataLength > (uint)(payload.Length - cursor))
                     return null;
-                if (memory == 0 && offset is { } first && address >= first && address + length <= first + dataLength)
-                    return start + cursor + (int)(address - first);
+                if (memory == 0 && offset is { } first)
+                {
+                    for (var held = Math.Max(address, first); held < Math.Min(address + length, first + dataLength); held++)
+                        offsets[held - address] = start + cursor + (int)(held - first);
+                }
                 cursor += (int)dataLength;
             }
-            return null;
+            // No byte of data is at the start of the module.
+            return offsets.Contains(0) ? null : offsets;
         }
         return null;
     }

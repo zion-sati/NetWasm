@@ -27,7 +27,7 @@ public sealed class LoadPatchServerFinderTests : IDisposable
     {
         if (state is not null) File.WriteAllText(SiteMap + ".server.json", state);
 
-        Assert.Equal(serves, new LoadPatchServerFinder(new Processes(7)).Serves(SiteMap));
+        Assert.Equal(serves, new LoadPatchServerFinder(new DevelopmentServerReader(new Processes(7))).Serves(SiteMap));
     }
 
     [Fact]
@@ -36,7 +36,7 @@ public sealed class LoadPatchServerFinderTests : IDisposable
         File.WriteAllText(SiteMap + ".server.json", Session);
         File.WriteAllText(SiteMap + ".whole", "App.wasm");
 
-        Assert.False(new LoadPatchServerFinder(new Processes(7)).Serves(SiteMap));
+        Assert.False(new LoadPatchServerFinder(new DevelopmentServerReader(new Processes(7))).Serves(SiteMap));
     }
 
     [Fact]

@@ -13,19 +13,13 @@ using NetWasm.Compiler.Metadata;
 namespace NetWasm.Compiler.Layout;
 
 internal sealed class AssignableTypeMetadataBuilder(
-    ITypeIdentityResolver identities,
     ITypeDefinitionResolver typeDefinitions,
     ITypeRelationshipClassifier relationships,
     ITypeRelationshipKeyResolver relationshipKeys,
-    ManagedTypeLayouts types) : IAssignableTypeMetadataBuilder
+    IEnumerable<(CliTypeIdentity Type, int TypeId)> registered) : IAssignableTypeMetadataBuilder
 {
-
     private readonly (CliTypeIdentity Type, int TypeId)[] _runtimeAssignableTypes =
-        types.Objects
-            .Select(pair =>
-                (Type: identities.GetTypeIdentity(pair.Key), pair.Value.TypeId.Value))
-            .Concat(types.ConstructedObjects.Select(pair =>
-                (Type: pair.Key, pair.Value.TypeId.Value)))
+        registered
             .Where(target => IsClosedRuntimeAssignableTarget(
                 typeDefinitions,
                 target.Type))

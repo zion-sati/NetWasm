@@ -36,14 +36,14 @@ class TemporaryDirectoryTests(unittest.TestCase):
 
 class SettingTests(TemporaryDirectoryTests):
     def test_the_machine_cannot_turn_the_loaded_compiler_on(self) -> None:
-        with mock.patch.dict(os.environ, {"NetWasmLoadedCompiler": "true", "NETWASMHOTRELOAD": "true", "KEPT": "1", "DOTNET_GCHeapHardLimit": "1"}):
+        with mock.patch.dict(os.environ, {"NetWasmLoadedCompiler": "true", "NETWASMHOTRELOAD": "true", "NetWasmFastEdits": "true", "KEPT": "1", "DOTNET_GCHeapHardLimit": "1"}):
             environment = MODULE.Commands(self.root, self.root / "packages")._environment
         self.assertFalse({name.lower() for name in environment} & {*MODULE.SETTINGS, "dotnet_gcheaphardlimit"})
         self.assertEqual("1", environment["KEPT"])
 
     def test_only_the_check_of_the_switch_names_it(self) -> None:
         self.assertEqual(["-p:NetWasmLoadedCompiler=false"], re.findall(r"-p:NetWasmLoadedCompiler\w*=\w*", SCRIPT_PATH.read_text()))
-        self.assertNotIn("Loaded", MODULE.WATCHED + MODULE.PROJECT)
+        self.assertNotRegex(MODULE.WATCHED + MODULE.PROJECT, "Loaded|FastEdits")
 
 
 class MachineTests(unittest.TestCase):
@@ -54,7 +54,7 @@ class MachineTests(unittest.TestCase):
         compiler = ROOT / "src" / "NetWasm.Compiler.Cli" / "LoadedCompilers"
         checker, memory = ((compiler / name).read_text() for name in ("MemoryRoomChecker.cs", "MachineMemory.cs"))
         self.assertIn("LeastTotal = 7 * Gigabyte;", checker)
-        self.assertIn("Holds = Gigabyte;", checker)
+        self.assertIn("Ordinary = Gigabyte;", checker)
         self.assertIn("Math.Max(1024L * 1024 * 1024, Total / 10)", memory)
 
 
@@ -205,6 +205,75 @@ class LoadedCompilerTests(TemporaryDirectoryTests):
         self.project.edit("second")
         with mock.patch.object(self.project, "_dotnet"), self.assertRaisesRegex(MODULE.CheckFailed, "'second'"):
             self.project.build()
+
+
+class EditTests(TemporaryDirectoryTests):
+    def setUp(self) -> None:
+        super().setUp()
+        self.project = MODULE.Project(self.root / "Watched", [self.root], "1.2.3", MODULE.Commands(self.root, self.root))
+        self.folder = self.project.app / "obj" / "Debug" / "fast-edit"
+        self.folder.mkdir(parents=True)
+        self.checks = MODULE.Qualification(self.project, mock.Mock(), None, self.root)
+
+    def test_the_last_build_is_the_one_that_its_note_names(self) -> None:
+        self.assertIsNone(self.project.last_build())
+        note = self.folder / "fast-edit.json"
+        for text, build in ((json.dumps({"Identity": "one"}), "one"), ("{", None), ("{}", None)):
+            with self.subTest(text):
+                note.write_text(text)
+                self.assertEqual(build, self.project.last_build())
+
+    def test_the_process_of_the_edits_runs_while_its_note_names_one_that_does(self) -> None:
+        self.assertFalse(self.project.is_editor_running())
+        for pid, runs in ((os.getpid(), True), (2 ** 22 + 1, False)):
+            with self.subTest(pid):
+                (self.folder / "edit-process.json").write_text(json.dumps({"Id": pid}))
+                self.assertEqual(runs, self.project.is_editor_running())
+
+    def test_a_failure_shows_what_went_wrong_with_the_edits(self) -> None:
+        self.assertEqual("", self.project.editor_log())
+        (self.folder / "fast-edit.log").write_text("why")
+        self.assertEqual("why", self.project.editor_log())
+
+    def save(self, builds: list[str | None], runs: bool = True, shown: tuple[str, ...] = ("*.wasm", "*.patch.wasm")) -> None:
+        with mock.patch.object(MODULE.time, "sleep"), mock.patch.object(MODULE, "BUILD_SECONDS", 0.01), \
+                mock.patch.multiple(self.project, last_build=mock.Mock(side_effect=builds), is_editor_running=lambda: runs,
+                                    has_edit=lambda modules: modules in shown):
+            self.checks._save_needs_no_build()
+
+    def test_the_second_save_needs_no_build(self) -> None:
+        self.save(["one", None, "two", "two", "two"])
+
+    def test_a_build_for_the_second_save_fails(self) -> None:
+        for after in ("three", None):
+            with self.subTest(after), self.assertRaisesRegex(MODULE.CheckFailed, "no build ran"):
+                self.save(["one", "two", "two", after])
+
+    def test_a_build_that_still_runs_before_it_fails(self) -> None:
+        with self.assertRaisesRegex(MODULE.CheckFailed, "no build ran"):
+            self.save(["one", "two", None, None])
+
+    def test_packages_that_leave_the_edits_off_fail(self) -> None:
+        with self.assertRaisesRegex(MODULE.CheckFailed, "allows edits without one"):
+            self.save([None])
+
+    def test_no_process_for_the_edits_fails(self) -> None:
+        with self.assertRaisesRegex(MODULE.CheckFailed, "a process waits for the next save"):
+            self.save(["one", "two"], runs=False)
+
+    def test_a_patch_without_the_save_fails(self) -> None:
+        with self.assertRaisesRegex(MODULE.CheckFailed, "the page's patch"):
+            self.save(["one", "two", "two"], shown=("*.wasm",))
+
+    def test_windows_builds_a_save_and_has_no_process_for_the_edits(self) -> None:
+        for shown, runs, failure in ((True, False, None), (True, True, "off on Windows"), (False, False, "is built")):
+            with self.subTest(failure), mock.patch.object(MODULE, "BUILD_SECONDS", 0.01), \
+                    mock.patch.multiple(self.project, is_editor_running=lambda: runs, has_edit=lambda _: shown):
+                if failure is None:
+                    self.checks._save_is_built()
+                else:
+                    with self.assertRaisesRegex(MODULE.CheckFailed, failure):
+                        self.checks._save_is_built()
 
 
 if __name__ == "__main__":

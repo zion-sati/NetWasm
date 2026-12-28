@@ -61,6 +61,10 @@ internal static class NonNullTestSupport
         return (CilOperation.NewObject, new CilOperand.MethodInstance(new(constructor, type, [], signature)));
     }
 
+    // The creation of an object whose constructor's code follows.
+    internal static Code Create(CliTypeIdentity type) =>
+        (CilOperation.NewObject, new CilOperand.MethodInstance(((CilOperand.MethodInstance)New(type).Operand!).Value with { CreatesOnly = true }));
+
     internal static Code Call(MethodInstanceModel method) => (CilOperation.Call, new CilOperand.MethodInstance(method));
 
     internal static Code Arg(int index) => (CilOperation.LoadArgument, new CilOperand.Index(index));

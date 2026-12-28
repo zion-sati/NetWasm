@@ -42,6 +42,9 @@ internal sealed class UnitAnswers
     internal UnitAnswers Overlaid(IReadOnlyDictionary<(UnitQueryKind Kind, string Key), object> overlay,
         IReadOnlySet<string> owners) => new(_store, _methods, _fields, _layouts, overlay, owners);
 
+    // These answers with other layouts: those the last compile kept and those of the types an edit adds.
+    internal UnitAnswers With(UnitKeptLayouts layouts) => new(_store, _methods, _fields, layouts, _overlay, _owners);
+
     internal static UnitAnswers Over(UnitStore store, IMethodRepository methods, IFieldRepository fields,
         UnitKeptLayouts? layouts = null)
     {

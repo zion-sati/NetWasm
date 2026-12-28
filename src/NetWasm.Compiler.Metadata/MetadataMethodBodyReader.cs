@@ -19,6 +19,7 @@ internal sealed class MetadataMethodBodyReader(
     ISymbolFormatter symbols,
     IUnsafeAccessorTargetResolverFactory accessors,
     IUnsafeAccessorBodyBuilder accessorBodies,
+    IAccessorTypeNameReader accessorTypeNames,
     IDelegateAsynchronousCallBodyBuilder delegateAsynchronousCalls,
     IUnsafeIntrinsicBodyBuilder unsafeIntrinsics,
     INativeDelegateBodyBuilder nativeDelegates,
@@ -82,6 +83,9 @@ internal sealed class MetadataMethodBodyReader(
     {
         var binding = _accessors.Value.Resolve(method);
         var body = accessorBodies.Build(method, binding);
+        // The body calls the member that was found, or throws for want of it or of a type that the accessor names.
+        AskedMember[] asked = [.. accessorTypeNames.Read(method.Definition.UnsafeAccessor!), .. binding.Asked is { } member ? [member] : Array.Empty<AskedMember>()];
+        if (asked.Length != 0) body = body with { AskedMembers = [.. asked] };
         return binding is UnsafeAccessorBinding.Failure { Undefined: { } reason }
             ? body with { UndefinedAccessor = new(symbols.Format(method.Definition), reason) }
             : body;

@@ -21,6 +21,8 @@ internal sealed class EmittedUnitCommitter(
     IKeptLayoutReader kept,
     IPatchableInstanceReader instances,
     IUncompiledMethodSelector uncompiled,
+    ITypeCaseReader typeCases,
+    IPlannedTypeLister types,
     IUnitPlanSizePolicy sizes,
     IKeepObstacleReader obstacles) : IEmittedUnitCommitter
 {
@@ -30,16 +32,19 @@ internal sealed class EmittedUnitCommitter(
     private readonly IKeptLayoutReader _kept = kept ?? throw new ArgumentNullException(nameof(kept));
     private readonly IPatchableInstanceReader _instances = instances ?? throw new ArgumentNullException(nameof(instances));
     private readonly IUncompiledMethodSelector _uncompiled = uncompiled ?? throw new ArgumentNullException(nameof(uncompiled));
+    private readonly ITypeCaseReader _typeCases = typeCases ?? throw new ArgumentNullException(nameof(typeCases));
+    private readonly IPlannedTypeLister _types = types ?? throw new ArgumentNullException(nameof(types));
     private readonly IUnitPlanSizePolicy _sizes = sizes ?? throw new ArgumentNullException(nameof(sizes));
     private readonly IKeepObstacleReader _obstacles = obstacles ?? throw new ArgumentNullException(nameof(obstacles));
 
-    public void Commit(CompiledUnitState? units, byte[] module, ManagedLayoutSnapshot layouts, ReachableProgram program, ProgramNumbers numbers)
+    public void Commit(CompiledUnitState? units, byte[] module, ManagedLayoutSnapshot layouts, ReachableProgram program, ProgramNumbers numbers,
+        ProgramMetadataServices metadata)
     {
         ArgumentNullException.ThrowIfNull(program);
         if (units is null) return;
         try
         {
-            Keep(units, module, layouts, program, numbers);
+            Keep(units, module, layouts, program, numbers, metadata);
         }
         catch (Exception exception) when (_obstacles.Read(exception) is { } obstacle)
         {
@@ -47,7 +52,8 @@ internal sealed class EmittedUnitCommitter(
         }
     }
 
-    private void Keep(CompiledUnitState units, byte[] module, ManagedLayoutSnapshot layouts, ReachableProgram program, ProgramNumbers numbers)
+    private void Keep(CompiledUnitState units, byte[] module, ManagedLayoutSnapshot layouts, ReachableProgram program, ProgramNumbers numbers,
+        ProgramMetadataServices metadata)
     {
         if (units is { Directory: { } directory, Change: { } change })
         {
@@ -60,8 +66,9 @@ internal sealed class EmittedUnitCommitter(
         var takesEdits = units.PatchableAssemblies.Count != 0;
         _steps.Record("emission plans", () => units.Kept = new UnitKeptCompile(module, functions, UnitPlanCodec.Encode(target, layouts, ProgramFacts(program) with
         {
+            AllocatedTypes = _types.List(program.AllocatedTypes, metadata.TypeDefinitions),
             PatchableInstances = _instances.Read(program, units.PatchableAssemblies),
-            RuntimeTypes = takesEdits ? [.. program.RuntimeTypes.OrderBy(static type => type.CanonicalName, StringComparer.Ordinal)] : [],
+            RuntimeTypes = takesEdits ? _types.List(program.RuntimeTypes, metadata.TypeDefinitions) : [],
             CallableMethods = takesEdits
                 ? [.. program.CallableMethods.OrderBy(static method => method.Key, StringComparer.Ordinal).Select(static method => UnitMethodInstanceCodec.Encode(method.Value))]
                 : [],
@@ -69,6 +76,18 @@ internal sealed class EmittedUnitCommitter(
                 ? _uncompiled.Select(units.ReadMethods(), units.PatchableAssemblies,
                     program.Methods.Values.Concat(program.ConstructedMethods.Values).Select(static method => method.Method.Definition.Key).ToHashSet())
                 : null,
+            TypeCases = takesEdits ? _typeCases.Read(program.Methods.Values.Concat(program.ConstructedMethods.Values), program.DispatchCallSites, metadata.Intrinsics) : [],
+            VariantInterfaces = takesEdits
+                ? _types.List(layouts.StaticData.VariantInterfaces, metadata.TypeDefinitions)
+                : [],
+            AskedAttributes = takesEdits
+                ? _types.List(program.Methods.Values.Concat(program.ConstructedMethods.Values).SelectMany(static method => method.Facts.AskedAttributes).Distinct(),
+                    metadata.TypeDefinitions)
+                : [],
+            AskedMembers = takesEdits
+                ? [.. program.Methods.Values.Concat(program.ConstructedMethods.Values).SelectMany(static method => method.Facts.AskedMembers).Distinct()
+                    .OrderBy(static member => member.Kind).ThenBy(static member => member.Name, StringComparer.Ordinal)]
+                : [],
         }, takesEdits ? _kept.Read(layouts) : UnitKeptLayouts.None, numbers, _sizes), [])
         {
             Compile = units.EmittedSegments.Compile,

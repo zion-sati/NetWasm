@@ -52,7 +52,9 @@ public sealed partial class SdkToolchainContractTests
 
         Assert.Equal("$(NetWasmCompilerPath)", (string?)compile.Attribute("CompilerPath"));
         Assert.Equal("$(NetWasmIntermediateOutputPath)", (string?)compile.Attribute("IntermediateDirectory"));
-        Assert.Empty(compile.Elements());
+        // What the last step of a build under dotnet watch says if there are no fast edits. All else is a file.
+        var failure = Assert.Single(compile.Elements());
+        Assert.Equal((targetNamespace + "Output", "EditArgumentsFailure"), (failure.Name, (string?)failure.Attribute("TaskParameter")));
         Assert.Contains("$(NetWasmCompilerPath)", (string?)missing.Attribute("Condition"), StringComparison.Ordinal);
         Assert.Same(compile.Parent, manifest.Parent);
         Assert.True(compile.IsBefore(manifest));

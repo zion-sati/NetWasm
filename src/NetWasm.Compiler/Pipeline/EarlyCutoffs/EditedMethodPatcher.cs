@@ -63,7 +63,11 @@ internal sealed class EditedMethodPatcher(
             .Holds(out var patch, out var unemitted)
             ? patch with
             {
-                Content = patch.Content with { Data = [.. data.Added, .. groups.Added] },
+                Content = patch.Content with
+                {
+                    Data = [.. kept.AppendedTypes?.Data ?? [], .. data.Added, .. groups.Added],
+                    Registrations = kept.AppendedTypes?.Registrations ?? [],
+                },
                 Ledger = groups.Ledger is { } ledger
                     ? _codeReads.Extend(ledger with { DelegateTargets = _delegateTargets.Read(analyzed, ledger, plans.Program) }, request, analyzed)
                     : null,

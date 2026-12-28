@@ -368,6 +368,13 @@ public sealed record CilMethodBody(
     // Set by a whole-program reduction whose rewrite the method optimizer should see: a body a reduction rewrote is
     // otherwise only proved again, not optimized (ReachableMethodAnalyzer).
     public bool OptimizesAgain { get; init; }
+
+    // The attribute types of the queries that became a switch over the program's types that carry one: a type more that
+    // carries one is a case more. The array has a type once for each such query.
+    public ImmutableArray<CliTypeIdentity> AskedAttributes { get; init; } = [];
+
+    // The members looked up by name whose answers the code has, those that were not found too.
+    public ImmutableArray<AskedMember> AskedMembers { get; init; } = [];
 }
 
 public enum MissingMemberKind
@@ -438,6 +445,9 @@ public sealed record CilExceptionRegion(
 
     // Whether the instruction at an offset runs inside the try.
     public bool Protects(int offset) => offset >= TryOffset && offset < TryOffset + TryLength;
+
+    // Whether the instruction at an offset is the handler's.
+    public bool Handles(int offset) => offset >= HandlerOffset && offset < HandlerOffset + HandlerLength;
 }
 
 public static class SupportedCil

@@ -48,6 +48,6 @@ public sealed class KeptCompilePartTests : IDisposable
 
     public void Dispose() => Directory.Delete(_location, recursive: true);
 
-    private void Commit() => new FileUnitKeptCompileCommitter(new FileUnitKeptCompileInvalidator(new UnitFileDeleter()), new UnitFileWriter(), new UnitFileDeleter(), new UnitFolderCreator())
+    private void Commit() => new FileUnitKeptCompileCommitter(new FileUnitKeptCompileInvalidator(new UnitFileDeleter()), new UnitFileWriter(), new UnitFileRestamper(), new FileUnitKeptPlanLoader(new UnitFilePieceReader(UnitPlanRoom.PieceLength)), new UnitFileDeleter(), new UnitFolderCreator())
         .Commit(_location, _kept);
 }

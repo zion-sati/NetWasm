@@ -30,7 +30,7 @@ public sealed class AppendableStaticFieldReaderTests
             },
         };
 
-        Assert.Equal(["A", "B", "D"], new AppendableStaticFieldReader(new Appendable()).Read(analysis, Program(), program.Services).Select(static field => field.Name));
+        Assert.Equal(["A", "B", "D"], new AppendableStaticFieldReader(new Appendable()).Read(analysis, program.Services).Select(static field => field.Name));
     }
 
     [Fact]
@@ -40,13 +40,12 @@ public sealed class AppendableStaticFieldReaderTests
         var analysis = EditedMethodFixtures.Analysis(Method(0x06000001));
 
         Assert.Throws<ArgumentNullException>("appendable", () => new AppendableStaticFieldReader(null!));
-        Assert.Throws<ArgumentNullException>("analysis", () => reader.Read(null!, Program(), EditedMethodFixtures.Metadata()));
-        Assert.Throws<ArgumentNullException>("program", () => reader.Read(analysis, null!, EditedMethodFixtures.Metadata()));
-        Assert.Throws<ArgumentNullException>("metadata", () => reader.Read(analysis, Program(), null!));
+        Assert.Throws<ArgumentNullException>("analysis", () => reader.Read(null!, EditedMethodFixtures.Metadata()));
+        Assert.Throws<ArgumentNullException>("metadata", () => reader.Read(analysis, null!));
     }
 
     private sealed class Appendable : IAppendableStaticFieldClassifier
     {
-        public bool IsAppendable(FieldDefinitionModel field, UnitProgramFacts program, ProgramMetadataServices metadata) => field.Name != "Not";
+        public bool IsAppendable(FieldDefinitionModel field, ProgramMetadataServices metadata) => field.Name != "Not";
     }
 }

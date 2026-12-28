@@ -29,22 +29,56 @@ public sealed class RuntimeTypeMethodLookupReducerTests
 
         var reduced = Reduce(Program((caller, Calling(GetField))));
 
-        Assert.Same(Lookup.Rewritten, reduced[caller.CanonicalName]);
+        var body = reduced[caller.CanonicalName];
+        Assert.Same(Lookup.Rewritten.Instructions[0], body.Instructions[0]);
+        Assert.Equal([new(MemberLookupKind.Field, "Value")], body.AskedMembers);
         Assert.Equal([2, 3], _lookup.Replacements!.Keys.Order());
         Assert.Equal([CilOperation.Nop], _lookup.Replacements[2].Instructions.Select(instruction => instruction.Operation));
         Assert.Same(Lookup.Answer, _lookup.Replacements[3]);
         Assert.Equal((3, 1, 0), _lookup.Asked);
     }
 
+    // An edit may add what was not found, and an answer stays in the code when the method's other lookups are answered later.
+    [Fact]
+    public void ALookupThatFoundNothingIsKnownBesideTheEarlierOnes()
+    {
+        var caller = Method("Caller", Box);
+        var earlier = new AskedMember(MemberLookupKind.Method, "Earlier");
+        _lookup.Found = null;
+        var code = Calling(GetField).Body with { AskedMembers = [earlier] };
+
+        var reduced = Reduce(TypeSwitches.TypeSwitchFoldTestSupport.ProgramOf([TypeSwitches.TypeSwitchFoldTestSupport.Managed(caller, code)]));
+
+        Assert.Equal([earlier, new(MemberLookupKind.Field, "Value")], reduced[caller.CanonicalName].AskedMembers);
+    }
+
     [Fact]
     public void ALookupReadWithAnUnknownPartKeepsItsCall()
     {
-        foreach (var unknown in Enum.GetValues<Part>().Skip(1))
+        foreach (var unknown in Enum.GetValues<Part>().Skip(1).Where(static part => part != Part.Member))
         {
             _lookup.Unknown = unknown;
             Assert.Empty(Reduce(Program((Method("Caller", Box), Calling(GetField)))));
         }
         Assert.Null(_lookup.Replacements);
+    }
+
+    // It may get an answer when an edit adds or removes a member.
+    [Fact]
+    public void ALookupWithAChoiceKeepsItsCallAndIsNotedOnce()
+    {
+        _lookup.Unknown = Part.Member;
+        var caller = Method("Caller", Box);
+        var code = Calling(GetField).Body;
+
+        var noted = Assert.Single(Reduce(Of(code))).Value;
+
+        Assert.Equal(code.Instructions, noted.Instructions);
+        Assert.Equal([new(MemberLookupKind.Field, "Value")], noted.AskedMembers);
+        Assert.Empty(Reduce(Of(noted)));
+        Assert.Null(_lookup.Replacements);
+
+        ReachableProgram Of(CilMethodBody body) => TypeSwitches.TypeSwitchFoldTestSupport.ProgramOf([TypeSwitches.TypeSwitchFoldTestSupport.Managed(caller, body)]);
     }
 
     [Fact]
@@ -110,10 +144,12 @@ public sealed class RuntimeTypeMethodLookupReducerTests
     {
         public static readonly AttributeCilFragment Answer = new([], [], 7);
         public static readonly CilMethodBody Rewritten = new LookupCode().Null().Body;
-        private static readonly MemberLookup Read1 = Lookups.Of(LookupKind.Field, "Value", LookupFlags.Default);
+        private static readonly MemberLookup Read1 = Lookups.Of(MemberLookupKind.Field, "Value", LookupFlags.Default);
         private static readonly LookupMember Member = new(Box, null, null, false, LookupWorld.Int, []);
 
         public Part Unknown { get; set; }
+
+        public LookupMember? Found { get; set; } = Member;
 
         public int Validated { get; private set; }
 
@@ -131,9 +167,9 @@ public sealed class RuntimeTypeMethodLookupReducerTests
             return new(graph, empty, Unknown == Part.Stack ? empty : Calling(GetField).Stacks.ToImmutableDictionary());
         }
 
-        ConstantLookup? IConstantLookupReader.Read(StackSlotProducers producers, int call, int slot, LookupKind kind, ImmutableArray<LookupArgument> arguments)
+        ConstantLookup? IConstantLookupReader.Read(StackSlotProducers producers, int call, int slot, MemberLookupKind kind, ImmutableArray<LookupArgument> arguments)
         {
-            Assert.Equal(LookupKind.Field, kind);
+            Assert.Equal(MemberLookupKind.Field, kind);
             Assert.Equal([LookupArgument.Name], arguments);
             Asked = (call, slot, -1);
             return Unknown == Part.Arguments ? null : new(Read1, 2);
@@ -148,12 +184,12 @@ public sealed class RuntimeTypeMethodLookupReducerTests
         public LookupAnswer Resolve(CliTypeIdentity runtimeType, MemberLookup lookup)
         {
             Assert.Equal((Box, Read1), (runtimeType, lookup));
-            return Unknown == Part.Member ? LookupAnswer.Declined : new(Member, false);
+            return Unknown == Part.Member ? LookupAnswer.Declined : new(Found, false);
         }
 
         public AttributeCilFragment Write(LookupMember? member)
         {
-            Assert.Same(Member, member);
+            Assert.Same(Found, member);
             return Answer;
         }
 

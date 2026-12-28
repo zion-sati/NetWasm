@@ -8,6 +8,7 @@
   <ItemGroup>
     <PackageReference Include="coverlet.collector" />
     <PackageReference Include="coverlet.msbuild" />
+    <PackageReference Include="Microsoft.Build" />
     <PackageReference Include="Microsoft.Build.Utilities.Core" />
     <PackageReference Include="Microsoft.NET.Test.Sdk" />
     <PackageReference Include="xunit.v3" />
@@ -15,6 +16,8 @@
     <Reference Include="Microsoft.CodeAnalysis" HintPath="$(CompilerFolder)Microsoft.CodeAnalysis.dll" />
     <Reference Include="Microsoft.CodeAnalysis.CSharp" HintPath="$(CompilerFolder)Microsoft.CodeAnalysis.CSharp.dll" />
     <ProjectReference Include="../../src/NetWasm.FastEdits/NetWasm.FastEdits.csproj" />
+    <ProjectReference Include="../../src/NetWasm.Hosting.Build/NetWasm.Hosting.Build.csproj" />
+    <Compile Include="../TestInfrastructure/RunningProcesses.cs" Link="TestSupport/RunningProcesses.cs" />
     <AssemblyMetadata Include="CompilerFolder" Value="$(CompilerFolder)" />
   </ItemGroup>
 </Project>

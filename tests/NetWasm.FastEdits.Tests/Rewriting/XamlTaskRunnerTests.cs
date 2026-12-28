@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
+using System.Reflection;
 using System.Collections.Immutable;
 using NetWasm.FastEdits.Compilation;
 using NetWasm.FastEdits.Files;
@@ -9,7 +10,7 @@ using NetWasm.FastEdits.Rewriting;
 
 namespace NetWasm.FastEdits.Tests.Rewriting;
 
-public sealed class XamlTaskRunnerTests : IDisposable
+public sealed class XamlTaskRunnerTests : IDisposable, ITaskLoader
 {
     private static readonly TimeSpan Limit = TimeSpan.FromSeconds(30);
 
@@ -37,6 +38,7 @@ public sealed class XamlTaskRunnerTests : IDisposable
                         BuildEngine.LogErrorEvent(new BuildErrorEventArgs("", "", "App.axaml", 3, 7, 0, 0, "no such type", "", ""));
                         return false;
                     }
+                    File.AppendAllText(Path.Combine(ProjectDirectory, "runs"), "1");
                     var output = AssemblyFile.GetMetadata("AvaloniaCompileOutput");
                     File.WriteAllLines(Path.Combine(ProjectDirectory, "given"), new[] { AssemblyFile.ItemSpec, output, CreateSourceInfo.ToString() }.Concat(References.Select(one => one.ItemSpec)));
                     foreach (var extension in new[] { ".dll", ".pdb" })
@@ -60,17 +62,27 @@ public sealed class XamlTaskRunnerTests : IDisposable
     {
         _build = new(Directory.CreateDirectory(Path.Combine(_folder.Root, "edits")).FullName, ImmutableDictionary<string, FileState>.Empty, "App",
             new("", [], "", ImmutableDictionary<string, string>.Empty), new("", "", "", "", "", null, null, "", "", ""));
-        _task = Task(_folder.WriteLibrary("task/Avalonia.Build.Tasks.dll", TaskSource));
-        _runner = new(new AssemblyFolderWriter(), files =>
-        {
-            _loads++;
-            return new AnalyzerAssemblyLoader(Path.Combine(TestFolder.CompilerFolder, "../.."), new AnalyzerFileFinder(files));
-        });
+        _task = Task(WriteTask("task"));
+        _runner = new(new AssemblyFolderWriter(), this);
     }
 
     public void Dispose() => _folder.Dispose();
 
-    private XamlTask Task(string file) => new(file, ImmutableDictionary<string, string>.Empty.Add("ProjectDirectory", _folder.Root).Add("CreateSourceInfo", "true"),
+    Assembly ITaskLoader.Load(string file)
+    {
+        _loads++;
+        return new TaskLoader(Path.Combine(TestFolder.CompilerFolder, "../..")).Load(file);
+    }
+
+    // As Avalonia's: the library has another name in itself than its file.
+    private string WriteTask(string folder)
+    {
+        var file = Path.Combine(_folder.Root, folder, "Avalonia.Build.Tasks.dll");
+        File.Move(_folder.WriteLibrary($"{folder}/Avalonia.Build.Tasks.0123.dll", TaskSource), file);
+        return file;
+    }
+
+    private XamlTask Task(string file) => new(file, ImmutableDictionary<string, string>.Empty.Add("ProjectDirectory", _folder.Root).Add("CreateSourceInfo", "yes"),
         ImmutableDictionary<string, ImmutableArray<string>>.Empty.Add("References", ["/one.dll", "/two.dll"]));
 
     private EmittedAssembly Run(CancellationToken? stop = null) => _runner.Run(_build, _task, Source, stop ?? TestContext.Current.CancellationToken);
@@ -109,6 +121,16 @@ public sealed class XamlTaskRunnerTests : IDisposable
         Assert.Equal("/x/50%41/one.dll", given[3]);
     }
 
+    // An edit makes no folder that a clean has deleted.
+    [Fact]
+    public void WithoutTheFolderOfTheEditsABuildIsNeeded()
+    {
+        Directory.Delete(_build.Folder);
+
+        Assert.Equal("The folder of the edits is gone.", Assert.Throws<BuildNeededException>(() => Run()).Message);
+        Assert.False(Directory.Exists(_build.Folder));
+    }
+
     [Fact]
     public void LoadsATaskOnce()
     {
@@ -116,7 +138,7 @@ public sealed class XamlTaskRunnerTests : IDisposable
         Run();
         Assert.Equal(1, _loads);
 
-        _runner.Run(_build, Task(_folder.WriteLibrary("other/Avalonia.Build.Tasks.dll", TaskSource)), Source, TestContext.Current.CancellationToken);
+        _runner.Run(_build, Task(WriteTask("other")), Source, TestContext.Current.CancellationToken);
         Assert.Equal(2, _loads);
     }
 
@@ -152,13 +174,51 @@ public sealed class XamlTaskRunnerTests : IDisposable
     [Fact]
     public async Task ARunThatIsStoppedBeforeItsTurnDoesNothing()
     {
+        Run();
         using var stop = new CancellationTokenSource();
         await stop.CancelAsync();
 
         Assert.ThrowsAny<OperationCanceledException>(() => Run(stop.Token));
 
+        // It would run on a thread of its own, for a few milliseconds.
+        await System.Threading.Tasks.Task.Delay(300, TestContext.Current.CancellationToken);
         Run();
-        Assert.Equal(1, _loads);
+        Assert.Equal("11", File.ReadAllText(PathOf("runs")));
+    }
+
+    // Of a process that was killed.
+    [Fact]
+    public void RemovesWhatAnOlderRunLeft()
+    {
+        var left = Directory.CreateDirectory(Path.Combine(_build.Folder, "xaml-" + new string('0', EditFolderName.Length), "done"));
+        string[] others = [Path.Combine(_build.Folder, "xaml-mine"), Path.Combine(_build.Folder, new('0', EditFolderName.Length))];
+        foreach (var other in others) Directory.CreateDirectory(other);
+
+        Run();
+
+        Assert.False(left.Parent!.Exists);
+        Assert.Equal(others.Order(), Directory.EnumerateFileSystemEntries(_build.Folder).Order());
+    }
+
+    [Fact]
+    public void AFolderThatIsInUseStopsNothing()
+    {
+        Assert.SkipWhen(Environment.IsPrivilegedProcess, "It can delete everything.");
+        if (OperatingSystem.IsWindows())
+        {
+            Assert.Skip("A mode stands for the use.");
+            return;
+        }
+        var left = Directory.CreateDirectory(Path.Combine(_build.Folder, "xaml-" + new string('0', EditFolderName.Length), "done")).FullName;
+        File.WriteAllText(Path.Combine(left, "App.dll"), "");
+        File.SetUnixFileMode(left, UnixFileMode.UserRead | UnixFileMode.UserExecute);
+
+        Assert.Equal([1, 2, 9], Run().Assembly);
+        Assert.True(Directory.Exists(left));
+
+        File.SetUnixFileMode(left, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        Run();
+        Assert.False(Directory.Exists(left));
     }
 
     [Fact]

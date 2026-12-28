@@ -7,5 +7,5 @@ namespace NetWasm.Compiler.Pipeline;
 
 internal interface IEditedMethodAnalyzerFactory
 {
-    IEditedMethodAnalyzer Create(MetadataCompilationSnapshot metadata, CompilationPreparation preparation);
+    EditedMethodAnalysis Create(MetadataCompilationSnapshot metadata, CompilationPreparation preparation);
 }

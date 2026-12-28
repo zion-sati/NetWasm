@@ -43,6 +43,7 @@ internal sealed class SessionHost(ISessionNoteReader notes, ISessionOpener opene
                 await EndAsync().ConfigureAwait(false);
                 stop.Dispose();
                 (saves, stop) = (Channel.CreateUnbounded<FileSaved>(), new());
+                await _server.WriteAsync(new(AnswerKind.Loading, NeedsBuild: false, [])).ConfigureAwait(false);
                 var (reader, token) = (saves.Reader, stop.Token);
                 session = Task.Run(() => TryAsync(reader, token), CancellationToken.None);
             }

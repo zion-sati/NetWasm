@@ -10,14 +10,19 @@ using System.Runtime.InteropServices;
 using System.Runtime.Loader;
 using System.Security.Cryptography;
 using System.Text.Json;
+using NetWasm.Compiler.LoadedCompilers;
+using NetWasm.FastEdits.Builds;
 using NetWasm.FastEdits.Files;
+using NetWasm.FastEdits.Environments;
+using NetWasm.FastEdits.HandOvers;
 using NetWasm.FastEdits.Hosting;
 using NetWasm.FastEdits.Sessions;
+using NetWasm.TestInfrastructure;
 
 namespace NetWasm.FastEdits.Tests.Hosting;
 
 /// <summary>The program itself, with the C# compiler of a build that it does not bring.</summary>
-public sealed class ProgramTests : IDisposable
+public sealed class ProgramTests : IDisposable, IEditProcessEnder
 {
     private static readonly TimeSpan Limit = TimeSpan.FromMinutes(2);
     private static readonly string BuildFolder = Path.GetFullPath(Path.Combine(TestFolder.CompilerFolder, "../.."));
@@ -29,23 +34,23 @@ public sealed class ProgramTests : IDisposable
     {
         Assert.SkipWhen(OperatingSystem.IsWindows(), "Windows has other rules for the build's note.");
         _edits = Path.Combine(_folder.Root, "edits");
-        // As the build makes it.
-        if (!OperatingSystem.IsWindows()) Directory.CreateDirectory(_edits, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
         Save("one");
         File.SetLastWriteTimeUtc(Path.Combine(_folder.Root, "a.cs"), DateTime.UtcNow.AddMinutes(-1));
         var arguments = _folder.Arguments("a.cs");
         var (ok, output) = _folder.Compile(arguments);
         Assert.True(ok, output);
         // There is no such nwc.
-        var note = new SessionNote(new("", ImmutableDictionary<string, FileState>.Empty, "App", new("/none/nwc", [], _folder.Root, ImmutableDictionary<string, string>.Empty), new("", "", "", "", "", null, null, "", "", "")),
-            TestFolder.CompilerFolder, BuildFolder, [.. arguments], _folder.Root, Convert.ToHexStringLower(SHA256.HashData(_folder.Output("App.dll"))), DateTime.UtcNow, Path.Combine(_folder.Root, "out", "App.dll"), null, ImmutableDictionary<string, FileState>.Empty, ImmutableDictionary<string, FileState>.Empty)
+        var note = new SessionNote("one", new("", ImmutableDictionary<string, FileState>.Empty, "App", new("/none/nwc", [], _folder.Root, ImmutableDictionary<string, string>.Empty), new("", "", "", "", "", null, null, "", "", "")),
+            TestFolder.CompilerFolder, BuildFolder, [.. arguments], _folder.Root, Convert.ToHexStringLower(SHA256.HashData(_folder.Output("App.dll"))), DateTime.UtcNow, Path.Combine(_folder.Root, "out", "App.dll"), null, new EnvironmentNoter(new EnvironmentDescriber()).Note(), [], _folder.Root, ImmutableDictionary<string, FileState>.Empty, ImmutableDictionary<string, FileState>.Empty)
         { Program = SessionNote.ThisProgram };
-        var path = Path.Combine(_edits, SessionNoteReader.FileName);
-        File.WriteAllBytes(path, JsonSerializer.SerializeToUtf8Bytes(note, SessionNoteJsonContext.Default.SessionNote));
-        if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+        var locks = new FileLocker(new FileLockFactory(), TimeProvider.System);
+        var identity = new BuildStarter(locks, this, new EditFolderCleaner()).Start(_edits, Path.Combine(_folder.Root, "App.wasm"));
+        new BuildEnder(locks).End(_edits, note with { Identity = identity });
     }
 
     public void Dispose() => _folder.Dispose();
+
+    void IEditProcessEnder.End(string folder) => Assert.Fail("Nothing holds the lock.");
 
     // In one step: the program looks at a young file by itself, and one that is still empty is another edit.
     private void Save(string text) => File.Move(
@@ -65,7 +70,12 @@ public sealed class ProgramTests : IDisposable
         {
             await process.StandardInput.WriteAsync("load\n");
             await process.StandardInput.FlushAsync(TestContext.Current.CancellationToken);
+            Assert.Equal("Loading", (await Heard()).Kind);
             Assert.Equal("Ready", (await Heard()).Kind);
+            // By this a build finds it.
+            var noted = JsonSerializer.Deserialize(await File.ReadAllBytesAsync(Path.Combine(_edits, EditProcessNames.Note), TestContext.Current.CancellationToken), SessionNoteJsonContext.Default.RunningProcess)!;
+            Assert.Equal(process.Id, noted.Id);
+            if (!OperatingSystem.IsWindows()) Assert.True(RunningProcesses.Reader.Read(process.Id)!.Is(noted));
 
             Save("nothing");
             await process.StandardInput.WriteAsync("changed\n");
@@ -86,6 +96,8 @@ public sealed class ProgramTests : IDisposable
             process.StandardInput.Close();
             await process.WaitForExitAsync(TestContext.Current.CancellationToken).WaitAsync(Limit, TestContext.Current.CancellationToken);
             Assert.Equal(0, process.ExitCode);
+            // For the next nwc that asks whether both have room.
+            Assert.True(new LastMemoryReader().Read(Path.Combine(_edits, EditProcessNames.Note))?.Held > 0);
         }
         finally
         {
@@ -101,29 +113,92 @@ public sealed class ProgramTests : IDisposable
         }
     }
 
-    // The same in this process, where many threads write to both streams at once.
-    [Fact]
-    public async Task EndsWithItsInput()
+    // The project has it in its next build.
+    private async Task AddGenerator(string code)
     {
-        var (input, output, error) = (Console.In, Console.Out, Console.Error);
+        _folder.WriteLibrary("g/Generator.dll", $$"""
+            using System.Diagnostics;
+            using System.IO;
+            using System.Threading;
+            using Microsoft.CodeAnalysis;
+            [Generator] public sealed class Generator : IIncrementalGenerator
+            {
+                public void Initialize(IncrementalGeneratorInitializationContext context)
+                {
+                    {{code}}
+                }
+            }
+            """);
+        var path = Path.Combine(_edits, SessionNoteReader.FileName);
+        var note = JsonSerializer.Deserialize(await File.ReadAllBytesAsync(path, TestContext.Current.CancellationToken), SessionNoteJsonContext.Default.SessionNote)!;
+        await File.WriteAllBytesAsync(path, JsonSerializer.SerializeToUtf8Bytes(note with { CompilerArguments = [.. note.CompilerArguments, "/analyzer:g/Generator.dll"] }, SessionNoteJsonContext.Default.SessionNote),
+            TestContext.Current.CancellationToken);
+    }
+
+    // Only code of this process can be kept from its output. The server takes such a line for no answer.
+    [Fact]
+    public async Task WhatAnotherProgramWritesIsALineOfItsOwn()
+    {
+        await AddGenerator("""using (var program = Process.Start(new ProcessStartInfo("echo", "of another program") { UseShellExecute = false })) program.WaitForExit();""");
+        using var process = Start();
         try
         {
-            using var said = new Talking("load\n"u8.ToArray());
-            using var heard = new MemoryStream();
+            await process.StandardInput.WriteAsync("load\n");
+            await process.StandardInput.FlushAsync(TestContext.Current.CancellationToken);
 
-            var ended = new List<int>();
-            Assert.Equal(0, await Program.MainAsync([_edits], said, heard, ended.Add).WaitAsync(Limit, TestContext.Current.CancellationToken));
-            Assert.Equal([0], ended);
-
-            var lines = File.ReadAllLines(Path.Combine(_edits, LogWriter.FileName));
-            Assert.All(lines, static line => Assert.Contains(line, (string[])[Talking.Said, Talking.SaidToError]));
-            Assert.Equal((4 * Talking.Lines, 4 * Talking.Lines), (lines.Count(static line => line == Talking.Said), lines.Count(static line => line == Talking.SaidToError)));
+            Assert.Equal("Loading", await HeardAsync());
+            Assert.Equal("of another program", await process.StandardOutput.ReadLineAsync(TestContext.Current.CancellationToken).AsTask().WaitAsync(Limit, TestContext.Current.CancellationToken));
+            Assert.Equal("Ready", await HeardAsync());
         }
         finally
         {
-            Console.SetIn(input);
-            Console.SetOut(output);
-            Console.SetError(error);
+            process.Kill(entireProcessTree: true);
+        }
+
+        async Task<string?> HeardAsync() =>
+            JsonElement.Parse((await process.StandardOutput.ReadLineAsync(TestContext.Current.CancellationToken).AsTask().WaitAsync(Limit, TestContext.Current.CancellationToken))!).GetProperty("kind").GetString();
+    }
+
+    // The server cannot tell why a process ended. It would start the same one again.
+    [Theory]
+    [InlineData(true, "Off", false, "restart dotnet watch")]
+    [InlineData(false, "Build", true, "left nothing")]
+    public async Task SaysWhyTheFirstBuildCannotBeRead(bool isThere, string kind, bool needsBuild, string reason)
+    {
+        var path = Path.Combine(_edits, SessionNoteReader.FileName);
+        // The file keeps its rights, without which nobody reads it.
+        File.Copy(path, path + ".kept");
+        if (isThere) await File.WriteAllTextAsync(path, (await File.ReadAllTextAsync(path, TestContext.Current.CancellationToken)).Replace(SessionNote.ThisProgram.ToString(), Guid.NewGuid().ToString(), StringComparison.Ordinal), TestContext.Current.CancellationToken);
+        else File.Delete(path);
+        using var process = Start();
+        try
+        {
+            var answer = await LoadAsync();
+            Assert.Equal((kind, needsBuild), (answer.GetProperty("kind").GetString(), answer.GetProperty("needsBuild").GetBoolean()));
+            Assert.Contains(reason, Assert.Single(answer.GetProperty("lines").EnumerateArray()).GetString(), StringComparison.Ordinal);
+
+            // The next build is one that it can read.
+            File.Move(path + ".kept", path, overwrite: true);
+            Assert.Equal("Ready", (await LoadAsync()).GetProperty("kind").GetString());
+        }
+        finally
+        {
+            process.Kill(entireProcessTree: true);
+        }
+
+        async Task<JsonElement> LoadAsync()
+        {
+            await process.StandardInput.WriteAsync("load\n");
+            await process.StandardInput.FlushAsync(TestContext.Current.CancellationToken);
+            Assert.Equal("Loading", (await HeardAsync()).GetProperty("kind").GetString());
+            return await HeardAsync();
+        }
+
+        async Task<JsonElement> HeardAsync()
+        {
+            var line = await process.StandardOutput.ReadLineAsync(TestContext.Current.CancellationToken).AsTask().WaitAsync(Limit, TestContext.Current.CancellationToken);
+            Assert.True(line is not null, "The process ended.");
+            return JsonElement.Parse(line);
         }
     }
 
@@ -132,24 +207,11 @@ public sealed class ProgramTests : IDisposable
     public async Task EndsWithTheServerWhateverStillRuns()
     {
         var sign = Path.Combine(_folder.Root, "sign");
-        _folder.WriteLibrary("g/Generator.dll", $$"""
-            using System.IO;
-            using System.Threading;
-            using Microsoft.CodeAnalysis;
-            [Generator] public sealed class Endless : IIncrementalGenerator
-            {
-                public void Initialize(IncrementalGeneratorInitializationContext context)
-                {
-                    new Thread(static () => Thread.Sleep(Timeout.Infinite)).Start();
-                    File.WriteAllText({{JsonSerializer.Serialize(sign)}}, "");
-                    while (true) Thread.Sleep(10);
-                }
-            }
+        await AddGenerator($"""
+            new Thread(static () => Thread.Sleep(Timeout.Infinite)).Start();
+            File.WriteAllText({JsonSerializer.Serialize(sign)}, "");
+            while (true) Thread.Sleep(10);
             """);
-        var path = Path.Combine(_edits, SessionNoteReader.FileName);
-        var note = JsonSerializer.Deserialize(await File.ReadAllBytesAsync(path, TestContext.Current.CancellationToken), SessionNoteJsonContext.Default.SessionNote)!;
-        await File.WriteAllBytesAsync(path, JsonSerializer.SerializeToUtf8Bytes(note with { CompilerArguments = [.. note.CompilerArguments, "/analyzer:g/Generator.dll"] }, SessionNoteJsonContext.Default.SessionNote),
-            TestContext.Current.CancellationToken);
         using var process = Start();
         try
         {
@@ -175,13 +237,10 @@ public sealed class ProgramTests : IDisposable
     [Fact]
     public void TheCompositionNeedsItsInputs()
     {
-        var notes = new SessionNoteReader(_edits, new Files());
-        var note = new SessionNote(null!, "", "", [], "", "", default, "", null, [], []);
-        Assert.Throws<ArgumentNullException>("notes", () => HostComposition.Create(null!, note, Stream.Null, Stream.Null, TextWriter.Null));
-        Assert.Throws<ArgumentNullException>("first", () => HostComposition.Create(notes, null!, Stream.Null, Stream.Null, TextWriter.Null));
-        Assert.Throws<ArgumentNullException>("input", () => HostComposition.Create(notes, note, null!, Stream.Null, TextWriter.Null));
-        Assert.Throws<ArgumentNullException>("output", () => HostComposition.Create(notes, note, Stream.Null, null!, TextWriter.Null));
-        Assert.Throws<ArgumentNullException>("log", () => HostComposition.Create(notes, note, Stream.Null, Stream.Null, null!));
+        var note = new SessionNote("one", null!, "", "", [], "", "", default, "", null, null!, ["/app"], "", [], []);
+        Assert.Throws<ArgumentNullException>("first", () => HostComposition.Create(null!, new ServerWriter(Stream.Null)));
+        Assert.Throws<ArgumentNullException>("server", () => HostComposition.Create(note, null!));
+        Assert.Throws<ArgumentNullException>("first", () => new SessionComposer(new ServerWriter(Stream.Null)).Compose(null!));
     }
 
     [Fact]
@@ -194,6 +253,8 @@ public sealed class ProgramTests : IDisposable
         Assert.Equal(Path.Combine(BuildFolder, "Microsoft.Build.Framework.dll"), resolver.Find(new("Microsoft.Build.Framework")));
         Assert.Equal(Path.Combine(BuildFolder, "Microsoft.NET.StringTools.dll"), resolver.Find(new("Microsoft.NET.StringTools")));
         // It is there, but a compiler does not have it.
+        Assert.True(File.Exists(Path.Combine(TestFolder.CompilerFolder, "VBCSCompiler.dll")));
+        Assert.Null(resolver.Find(new("VBCSCompiler")));
         Assert.True(File.Exists(Path.Combine(BuildFolder, "Newtonsoft.Json.dll")));
         Assert.Null(resolver.Find(new("Newtonsoft.Json")));
         Assert.Null(new BuildAssemblyResolver("/none", "/none").Find(new("Microsoft.CodeAnalysis")));
@@ -239,28 +300,5 @@ public sealed class ProgramTests : IDisposable
             Assert.Equal("0123456789", File.ReadAllText(path));
         }
         if (!OperatingSystem.IsWindows()) Assert.Equal(UnixFileMode.UserRead | UnixFileMode.UserWrite, File.GetUnixFileMode(path));
-    }
-
-    // As generators, analyzers and tasks may.
-    private sealed class Talking(byte[] bytes) : MemoryStream(bytes)
-    {
-        public const int Lines = 500;
-        public static readonly string Said = new('o', 60), SaidToError = new('e', 90);
-        private bool _hasTalked;
-
-        public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
-        {
-            if (!_hasTalked) Parallel.For(0, 8, new() { MaxDegreeOfParallelism = 8 }, static thread =>
-            {
-                for (var i = 0; i < Lines; i++) (thread % 2 == 0 ? Console.Out : Console.Error).WriteLine(thread % 2 == 0 ? Said : SaidToError);
-            });
-            _hasTalked = true;
-            return base.ReadAsync(buffer, cancellationToken);
-        }
-    }
-
-    private sealed class Files : IOwnFileReader
-    {
-        public OwnFile? Read(string path, int longest) => null;
     }
 }

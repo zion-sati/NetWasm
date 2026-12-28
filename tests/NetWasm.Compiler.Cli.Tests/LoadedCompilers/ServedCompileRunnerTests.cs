@@ -27,10 +27,11 @@ public sealed class ServedCompileRunnerTests
     [InlineData(false, "name", new[] { "-nologo", "-out:app.wasm", "App.dll", "-loadpatch+", "-edit:name" })]
     public void RunsTheCompileItWasStartedFor(bool wholeModule, string? edit, string[] expected)
     {
-        var lines = new ServedCompileRunner(_taker, _slot, _work, (arguments, guard, _) =>
+        var lines = new ServedCompileRunner(_taker, _slot, _work, (arguments, guard, compile) =>
         {
             Assert.Equal(expected, arguments);
             Assert.Same(_guard, guard);
+            Assert.Equal(edit is null, compile.ReportsProgress);
             return new(0, ["one"]);
         }).Run(Arguments, Whole with { WholeModule = wholeModule, Edit = edit }, _guard);
 

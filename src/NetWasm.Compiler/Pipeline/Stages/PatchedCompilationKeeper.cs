@@ -6,6 +6,7 @@ using NetWasm.Compiler.Diagnostics;
 using NetWasm.Compiler.Metadata;
 using NetWasm.Compiler.Symbols;
 using NetWasm.Compiler.Pipeline.Keeping;
+using NetWasm.Compiler.Wasm.Units;
 
 namespace NetWasm.Compiler.Pipeline.Stages;
 
@@ -30,9 +31,10 @@ internal sealed class PatchedCompilationKeeper(
         // lines now, with the sidecars and build ID the cutoff took again over them (its facts).
         if (served is not { Module: { } patched, Kept: { } kept, Facts: { TypeSymbols: { } typeSymbols } facts })
             return null;
+        var carried = Carry(kept, facts);
         // The inputs first: a compile is kept once everything that belongs to it is.
         _inputRecorder.Record(inputs with { Report = inputs.Report + served.Account });
-        _keptCompiles.Write(inputs.Directory, () => facts.In(kept with { Module = patched, Compile = inputs.Compile }));
+        _keptCompiles.Write(inputs.Directory, () => facts.In(kept with { Module = patched, Compile = inputs.Compile, Carried = carried }));
         _emissionArtifacts.WriteEmission(options, patched);
         return new ModuleCompilationResult(patched, facts.InteropManifest, facts.StaticDataEnd)
         {
@@ -43,10 +45,10 @@ internal sealed class PatchedCompilationKeeper(
             // Its row in the image the build has now.
             EntryPointToken = facts.EntryPointToken is { } entry ? metadata.EntryAssemblyTokens.InImage(entry) : null,
             SynchronousEntry = facts.SynchronousEntry,
-            TypeSymbols = new(SymbolSidecarKind.Type, typeSymbols),
+            TypeSymbols = new(SymbolSidecarKind.Type, typeSymbols) { IsUnchanged = carried.TypeSymbols },
             // A sidecar is never empty (its header alone is 80 bytes); kept facts may read a missing one as empty.
             MethodSymbols = facts.MethodSymbols is { Length: > 0 } methodSymbols
-                ? new(SymbolSidecarKind.Method, methodSymbols)
+                ? new(SymbolSidecarKind.Method, methodSymbols) { IsUnchanged = carried.MethodSymbols }
                 : null,
             SlottedFunctions = facts.SlottedFunctions,
             PatchLedger = facts.PatchLedger,
@@ -58,4 +60,9 @@ internal sealed class PatchedCompilationKeeper(
             PatchedLastCompile = true,
         };
     }
+
+    private static UnitCarriedFiles Carry(UnitKeptCompile kept, KeptCompilationFacts facts) =>
+        new(kept.Compile, IsSame(kept.TypeSymbols, facts.TypeSymbols), IsSame(kept.MethodSymbols, facts.MethodSymbols));
+
+    private static bool IsSame(byte[]? last, byte[]? now) => last is not null && now is not null && last.AsSpan().SequenceEqual(now);
 }

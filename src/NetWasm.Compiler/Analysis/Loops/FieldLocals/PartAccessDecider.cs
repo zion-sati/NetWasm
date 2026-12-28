@@ -9,7 +9,8 @@ namespace NetWasm.Compiler.Analysis.Loops.FieldLocals;
 
 // An address can be read as another type than its own, whose bytes and fields are then others. An access stays within the
 // part where it names a field of the part's own type, takes a value of that type or one stored the same way, or passes the
-// address as the address of that type.
+// address as the address of that type. An object is passed as a reference, whatever class or interface the callee names:
+// what the callee does with it says which fields it reaches.
 internal sealed class PartAccessDecider(
     IAccessedFieldReader fields,
     ITypeDefinitionResolver types,
@@ -33,8 +34,9 @@ internal sealed class PartAccessDecider(
             CilOperation.LoadObject or CilOperation.StoreObject or CilOperation.CopyObject or CilOperation.InitializeObject =>
                 AreStoredAlike(CilOperands.Type(instruction.Operand), part),
             CilOperation.Call or CilOperation.CallVirtual => _calledMethods.Resolve(instruction) is { } callee &&
-                _argumentTypes.Read(callee, operand)?.Unmodified() is { StackKind: CliValueKind.ManagedAddress, ElementType: { } addressed } &&
-                AreStoredAlike(addressed, part),
+                _argumentTypes.Read(callee, operand)?.Unmodified() is { } argument && (argument.StackKind == CliValueKind.ManagedReference
+                    ? part.StackKind == CliValueKind.ManagedReference
+                    : argument is { StackKind: CliValueKind.ManagedAddress, ElementType: { } addressed } && AreStoredAlike(addressed, part)),
             _ => true,
         };
     }

@@ -76,7 +76,7 @@ public sealed class LocalFieldLoadReaderTests
         Assert.Throws<ArgumentNullException>(() => comparer.Equals(null, count));
         Assert.Throws<ArgumentNullException>(() => comparer.Equals(count, null));
         Assert.Throws<ArgumentNullException>(() => comparer.GetHashCode(null!));
-        Assert.Throws<ArgumentNullException>(() => new LocalFieldLoadReader().Read(null!, 3));
+        Assert.Throws<ArgumentNullException>(() => new LocalFieldLoadReader(CilOperation.LoadLocalAddress).Read(null!, 3));
     }
 
     private static (int Variable, int Local)[] Read(Func<CilBuilder, CilBuilder> write) =>
@@ -85,6 +85,6 @@ public sealed class LocalFieldLoadReaderTests
     private static LocalFieldLoad[] Loads(Func<CilBuilder, CilBuilder> write)
     {
         var body = Body(code => write(code).Return());
-        return [.. new LocalFieldLoadReader().Read(LayoutOf(body), body.Instructions.Length - 1)];
+        return [.. new LocalFieldLoadReader(CilOperation.LoadLocalAddress).Read(LayoutOf(body), body.Instructions.Length - 1)];
     }
 }

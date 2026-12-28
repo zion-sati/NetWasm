@@ -188,6 +188,15 @@ public sealed class FileLockerTests : IDisposable
         Assert.True(watch.Elapsed < TimeSpan.FromMinutes(4));
     }
 
+    // Windows says so while another process deletes the file. Elsewhere it stays that way.
+    [Fact]
+    public void AFileThatMayNotBeOpenedIsNobodysOnWindowsOnly()
+    {
+        var factory = new FileLockFactory();
+        if (OperatingSystem.IsWindows()) Assert.Null(factory.Create(_folder));
+        else Assert.Throws<UnauthorizedAccessException>(() => factory.Create(_folder));
+    }
+
     // Nobody has a lock that cannot be made, so waiting would not help.
     [Fact]
     public void ItsFolderMustBeThere()

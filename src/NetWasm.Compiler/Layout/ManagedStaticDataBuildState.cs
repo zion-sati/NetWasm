@@ -55,6 +55,8 @@ internal sealed class ManagedStaticDataBuildState
     public Dictionary<string, int> PropertyDescriptors { get; } =
         new(StringComparer.Ordinal);
     public List<PendingRuntimeTypeFacts> PendingTypeFacts { get; } = [];
+
+    public List<CliTypeIdentity> VariantInterfaces { get; } = [];
     public int TypeTableAddress { get; set; }
     // The type IDs the program has room for, where edits may add types.
     public int? TypeCapacity { get; set; }

@@ -18,21 +18,32 @@ public sealed class PathSplitFusionsTests
     private readonly List<string> _steps = [];
     private readonly Rounds _fusions;
     private readonly Rounds _exposing;
+    private readonly Rounds _passing;
     private readonly Paths _paths;
 
-    public PathSplitFusionsTests() => (_fusions, _exposing, _paths) =
-        (new("fuse", _steps), new("expose", _steps), new(_steps));
+    public PathSplitFusionsTests() => (_fusions, _exposing, _passing, _paths) =
+        (new("fuse", _steps), new("expose", _steps), new("pass", _steps), new(_steps));
 
     private static CilMethodBody Code() => Body(new CilBuilder().Return()) with { MethodInstance = Root };
 
     private IEnumerable<CilMethodBody> Attempt() =>
-        new PathSplitFusions(_fusions, _exposing, _paths, Graphs, ValidatedStacks.Create()).Attempt(Root, Code());
+        new PathSplitFusions(_fusions, _exposing, _passing, _paths, Graphs, ValidatedStacks.Create()).Attempt(Root, Code());
 
     [Fact]
     public void ABodyWithNothingToSplitIsNotFused()
     {
         Assert.Empty(Attempt());
-        Assert.Equal(["expose", "split"], _steps);
+        Assert.Equal(["expose", "split", "pass"], _steps);
+    }
+
+    // The calls bring nothing that meets.
+    [Fact]
+    public void ABodyWithNothingToSplitAfterTheCallsIsNotFused()
+    {
+        _passing.Changes = true;
+
+        Assert.Empty(Attempt());
+        Assert.Equal(["expose", "split", "pass", "split"], _steps);
     }
 
     [Fact]
@@ -41,7 +52,19 @@ public sealed class PathSplitFusionsTests
         _paths.Splits = 2;
 
         Assert.Equal(2, Attempt().Count());
-        Assert.Equal(["expose", "split", "expose", "fuse", "expose", "split", "expose", "fuse", "expose", "split"], _steps);
+        Assert.Equal(["expose", "split", "expose", "fuse", "expose", "split", "expose", "fuse", "expose", "split", "pass"], _steps);
+    }
+
+    // Where nothing meets yet, the calls an object is passed to may bring what does.
+    [Fact]
+    public void WhatAnObjectIsPassedToIsInlinedWhereNothingMeets()
+    {
+        _paths.Splits = 1;
+        _paths.OnlyAfter = "pass";
+        _passing.Changes = true;
+
+        Assert.NotNull(Attempt().First());
+        Assert.Equal(["expose", "split", "pass", "split", "expose", "fuse"], _steps);
     }
 
     [Fact]
@@ -66,22 +89,25 @@ public sealed class PathSplitFusionsTests
     public void EveryArgumentIsRequired()
     {
         var stacks = ValidatedStacks.Create();
-        Assert.Throws<ArgumentNullException>(() => new PathSplitFusions(null!, _exposing, _paths, Graphs, stacks));
-        Assert.Throws<ArgumentNullException>(() => new PathSplitFusions(_fusions, null!, _paths, Graphs, stacks));
-        Assert.Throws<ArgumentNullException>(() => new PathSplitFusions(_fusions, _exposing, null!, Graphs, stacks));
-        Assert.Throws<ArgumentNullException>(() => new PathSplitFusions(_fusions, _exposing, _paths, null!, stacks));
-        Assert.Throws<ArgumentNullException>(() => new PathSplitFusions(_fusions, _exposing, _paths, Graphs, null!));
-        var fusions = new PathSplitFusions(_fusions, _exposing, _paths, Graphs, stacks);
+        Assert.Throws<ArgumentNullException>(() => new PathSplitFusions(null!, _exposing, _passing, _paths, Graphs, stacks));
+        Assert.Throws<ArgumentNullException>(() => new PathSplitFusions(_fusions, null!, _passing, _paths, Graphs, stacks));
+        Assert.Throws<ArgumentNullException>(() => new PathSplitFusions(_fusions, _exposing, null!, _paths, Graphs, stacks));
+        Assert.Throws<ArgumentNullException>(() => new PathSplitFusions(_fusions, _exposing, _passing, null!, Graphs, stacks));
+        Assert.Throws<ArgumentNullException>(() => new PathSplitFusions(_fusions, _exposing, _passing, _paths, null!, stacks));
+        Assert.Throws<ArgumentNullException>(() => new PathSplitFusions(_fusions, _exposing, _passing, _paths, Graphs, null!));
+        var fusions = new PathSplitFusions(_fusions, _exposing, _passing, _paths, Graphs, stacks);
         Assert.Throws<ArgumentNullException>(() => fusions.Attempt(null!, Code()));
         Assert.Throws<ArgumentNullException>(() => fusions.Attempt(Root, null!));
     }
 
     private sealed class Rounds(string name, List<string> steps) : IInliningRounds
     {
+        public bool Changes { get; set; }
+
         public CilMethodBody Inline(ManagedMethodBody method)
         {
             steps.Add(name);
-            return method.Body;
+            return Changes ? Code() : method.Body;
         }
     }
 
@@ -89,10 +115,13 @@ public sealed class PathSplitFusionsTests
     {
         public int Splits { get; set; }
 
+        public string? OnlyAfter { get; set; }
+
         public CilMethodBody Split(CilMethodBody body)
         {
+            var ready = OnlyAfter is null || steps[^1] == OnlyAfter;
             steps.Add("split");
-            return Splits-- > 0 ? Code() : body;
+            return ready && Splits-- > 0 ? Code() : body;
         }
     }
 }

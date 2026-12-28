@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using System;
+using System.Linq;
 using NetWasm.Compiler.Analysis;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Core.StaticData;
@@ -61,7 +62,8 @@ internal sealed class ManagedStaticDataBuilderFactory(
             typeDefinitions,
             identities,
             identityBaseTypes,
-            types);
+            types.Objects.Select(type => (identities.GetTypeIdentity(type.Key), type.Value.TypeId.Value))
+                .Concat(types.ConstructedObjects.Select(static type => (type.Key, type.Value.TypeId.Value))));
         return new ManagedStaticDataBuilder(
             types,
             state,
@@ -134,7 +136,8 @@ internal sealed class ManagedStaticDataBuilderFactory(
                 types.Target,
                 state,
                 allocator,
-                new TypeObjectRunFinder()),
+                new TypeObjectRunFinder(),
+                new TypeObjectEncoder()),
             new EnumMetadataCollector(
                 typeDefinitions, identities, types, program.EnumMetadataRequirements, state),
             new EnumMetadataBuilder(

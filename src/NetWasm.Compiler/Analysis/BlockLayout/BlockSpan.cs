@@ -3,5 +3,5 @@
 
 namespace NetWasm.Compiler.Analysis.BlockLayout;
 
-// Blocks that keep their places next to each other, by their first and last.
+// Blocks next to each other in the method, by their first and last.
 internal sealed record BlockSpan(int First, int Last);

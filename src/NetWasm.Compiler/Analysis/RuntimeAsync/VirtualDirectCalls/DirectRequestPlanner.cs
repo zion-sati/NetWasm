@@ -70,5 +70,5 @@ internal sealed class DirectRequestPlanner(
     private static bool Declines(CilMethodBody body) => RuntimeAsyncVirtualRequest.IsRuntimeAsyncCall(
         body.Instructions.First(static instruction => instruction.Operation is not
             (CilOperation.Nop or CilOperation.LoadArgument or CilOperation.LoadLocal or CilOperation.StoreLocal)),
-        "DeclineDirect");
+        RuntimeAsyncVirtualRequest.DeclineName);
 }

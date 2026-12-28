@@ -12,11 +12,12 @@ namespace NetWasm.Compiler.Analysis.Fusion;
 // that is 0 or 1, and which object, which the object's own local says. An iterator replaced by its fields leaves such a
 // local, its source's enumerator: null until the first MoveNext, and tested by the finally that disposes it. With only its
 // own local left, object replacement can follow the object.
-internal sealed class NullOrObjectLocalRewriter(INullOrObjectLocalFinder locals) : IMethodRewriteRule
+internal sealed class NullOrObjectLocalRewriter(INullOrObjectLocalFinder locals, IHeldObjectCallReader calls) : IMethodRewriteRule
 {
     private static readonly CliTypeIdentity Int32 = CliTypeIdentity.Primitive("i4", CliValueKind.I4);
 
     private readonly INullOrObjectLocalFinder _locals = locals ?? throw new ArgumentNullException(nameof(locals));
+    private readonly IHeldObjectCallReader _calls = calls ?? throw new ArgumentNullException(nameof(calls));
 
     public CilMethodBody Rewrite(CilMethodBody body)
     {
@@ -32,6 +33,10 @@ internal sealed class NullOrObjectLocalRewriter(INullOrObjectLocalFinder locals)
             foreach (var store in local.ObjectStores) Store(store, 1);
             foreach (var test in local.Tests) instructions[test] = instructions[test] with { Operand = held };
             foreach (var load in local.Objects) instructions[load] = instructions[load] with { Operand = new CilOperand.Index(local.Source) };
+            foreach (var (call, target) in _calls.Read(body, local))
+            {
+                instructions[call] = instructions[call] with { Operation = CilOperation.Call, Operand = new CilOperand.MethodInstance(target) };
+            }
 
             void Store(int store, int value)
             {

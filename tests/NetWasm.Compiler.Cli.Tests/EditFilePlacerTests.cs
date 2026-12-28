@@ -37,6 +37,7 @@ public sealed class EditFilePlacerTests
             TypeSymbols = In("App.wasm.type-symbols"),
             MethodSymbols = In("App.wasm.method-symbols"),
             NameDigests = In("App.core.wasm.names.json"),
+            SymbolsInPlace = new("bin/App.wasm.type-symbols", "bin/App.wasm.method-symbols"),
         },
         Place([.. Build, "-callbackobject:bin/App.callbacks.o", "-editfolder:obj/edits", $"-edit:{Edit}", "-loadpatch+"]));
 
@@ -45,7 +46,7 @@ public sealed class EditFilePlacerTests
     {
         var files = Place("obj/App.dll", "-out:bin/App.wasm", "-editfolder:obj/edits", $"-edit:{Edit}", "-loadpatch+");
 
-        Assert.Equal(new CompileFiles(In("App.dll"), In("App.wasm"), In("App.callbacks.o")) { NameDigests = In("App.wasm.names.json") }, files);
+        Assert.Equal(new CompileFiles(In("App.dll"), In("App.wasm"), In("App.callbacks.o")) { NameDigests = In("App.wasm.names.json"), SymbolsInPlace = new(null, null) }, files);
     }
 
     [Fact]

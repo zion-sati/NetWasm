@@ -30,26 +30,45 @@ public sealed class LoadedCompilerCliCommandTests : IDisposable
         Assert.Equal(
         [
             "listen", "conditions", "ahead",
-            "serve", "conditions", "inputs", "compile", "release", "ahead",
-            "serve", "conditions", "inputs", "compile", "release", "ahead",
+            "serve", "conditions", "inputs", "compile", "release", "ahead", "size",
+            "serve", "conditions", "inputs", "compile", "release", "ahead", "size",
             "look", "ahead",
-            "serve", "conditions", "inputs", "compile", "release", "ahead",
-            "look", "closed",
+            "serve", "conditions", "inputs", "compile", "release", "ahead", "size",
+            "look", "closed", "size",
         ], _world.Did);
         Assert.Equal(["note"], _files.Deletes);
+        Assert.Equal(["it had no edit"], _world.Reasons);
     }
 
-    [Fact]
-    public void ARequestCanEndIt()
+    // The user ended it, or has another one.
+    [Theory]
+    [InlineData(Name, null)]
+    [InlineData("ffffffffffffffffffffffffffffffff", "it had no edit")]
+    public void OneThatNobodyMissesLeavesNoReason(string noted, string? reason)
+    {
+        _world.Clients = new([false]);
+        _world.Ends = new([true]);
+        _world.Reason = reason;
+        _world.Note = new(noted, new(1, default, "nwc"));
+
+        Assert.Equal(0, Run());
+
+        Assert.Empty(_world.Reasons);
+    }
+
+    // Another has the project now, or it was cleaned.
+    [Theory]
+    [InlineData("ffffffffffffffffffffffffffffffff")]
+    [InlineData(null)]
+    public void ARequestCanEndIt(string? noted)
     {
         _world.Clients = new([true]);
         _world.Stays = false;
-        _world.Note = new("ffffffffffffffffffffffffffffffff", new(1, default, "nwc"));
+        _world.Note = noted is null ? null : new(noted, new(1, default, "nwc"));
 
         Assert.Equal(0, Run());
 
         Assert.Equal(["listen", "conditions", "ahead", "serve", "closed"], _world.Did);
-        // Another has the project now.
         Assert.Empty(_files.Deletes);
     }
 
@@ -64,6 +83,52 @@ public sealed class LoadedCompilerCliCommandTests : IDisposable
 
         Assert.Equal(["listen", "conditions", "ahead", "closed"], _world.Did);
         Assert.Empty(_files.Deletes);
+        // Whole, as nobody reads what it prints.
+        var reason = Assert.Single(_world.Reasons);
+        Assert.StartsWith("it failed with System.InvalidOperationException: ", reason, StringComparison.Ordinal);
+        Assert.Contains("   at ", reason, StringComparison.Ordinal);
+    }
+
+    // The page has the edit already.
+    [Fact]
+    public void WorkThatFailsAfterAnAnswerEndsItWithAReason()
+    {
+        _world.Clients = new([true]);
+        _world.Note = new(Name, new(1, default, "nwc"));
+        _world.WhenServed = () => _world.Work.Steps.Enqueue(static () => throw new InsufficientMemoryException("no room"));
+
+        Assert.Throws<InsufficientMemoryException>(() => Run());
+
+        Assert.Equal(["listen", "conditions", "ahead", "serve", "conditions", "closed"], _world.Did);
+        Assert.StartsWith("it failed with System.InsufficientMemoryException: no room", Assert.Single(_world.Reasons), StringComparison.Ordinal);
+        Assert.Empty(_files.Deletes);
+    }
+
+    // .NET ends the process then, and no code of the command runs any more.
+    [Fact]
+    public void AFailureOnAnotherThreadIsTold()
+    {
+        _world.Clients = new([true]);
+        _world.Stays = false;
+        _world.Note = new(Name, new(1, default, "nwc"));
+        _world.WhenServed = () => _world.Watches!(new InvalidOperationException("elsewhere"));
+
+        Assert.Equal(0, Run());
+
+        Assert.StartsWith("it failed with System.InvalidOperationException: elsewhere", Assert.Single(_world.Reasons), StringComparison.Ordinal);
+        Assert.Null(_world.Watches);
+    }
+
+    // Another build took the project over in the middle of a compile, which told it so.
+    [Fact]
+    public void AnErrorAfterATakeoverIsNobodys()
+    {
+        _world.Clients = new([true]);
+        _world.Fails = new LoadedCompilerReplacedException();
+
+        Assert.Throws<LoadedCompilerReplacedException>(() => Run());
+
+        Assert.Empty(_world.Reasons);
     }
 
     // Whoever waits for the answer has it before the note is gone.
@@ -77,8 +142,10 @@ public sealed class LoadedCompilerCliCommandTests : IDisposable
 
         Assert.Equal(0, Run());
 
-        Assert.Equal(["listen", "conditions", "ahead", "serve", "closed"], _world.Did);
+        Assert.Equal(["listen", "conditions", "ahead", "serve", "closed", "size"], _world.Did);
         Assert.Equal(["note"], _files.Deletes);
+        // Whoever asked has it.
+        Assert.Empty(_world.Reasons);
     }
 
     // Cleaned, or taken away by a build with other rights.
@@ -105,6 +172,7 @@ public sealed class LoadedCompilerCliCommandTests : IDisposable
 
         Assert.Equal(["listen", "conditions", "ahead", "serve", "closed"], _world.Did);
         Assert.Empty(_files.Deletes);
+        Assert.Single(_world.Reasons);
     }
 
     [Fact]
@@ -122,17 +190,20 @@ public sealed class LoadedCompilerCliCommandTests : IDisposable
         Assert.Empty(Command("").Options);
         var arguments = new NwcArgumentReader(new NwcResponseFileReader(new InMemoryTextFiles()));
         Func<TextReader> input = static () => TextReader.Null;
-        Assert.Throws<ArgumentNullException>("input", () => new LoadedCompilerCliCommand(null!, arguments, _world, _world, _world, _world.Work, _world, _world, _world, _world, _files));
-        Assert.Throws<ArgumentNullException>("arguments", () => new LoadedCompilerCliCommand(input, null!, _world, _world, _world, _world.Work, _world, _world, _world, _world, _files));
-        Assert.Throws<ArgumentNullException>("versions", () => new LoadedCompilerCliCommand(input, arguments, null!, _world, _world, _world.Work, _world, _world, _world, _world, _files));
-        Assert.Throws<ArgumentNullException>("listeners", () => new LoadedCompilerCliCommand(input, arguments, _world, null!, _world, _world.Work, _world, _world, _world, _world, _files));
-        Assert.Throws<ArgumentNullException>("requests", () => new LoadedCompilerCliCommand(input, arguments, _world, _world, null!, _world.Work, _world, _world, _world, _world, _files));
-        Assert.Throws<ArgumentNullException>("work", () => new LoadedCompilerCliCommand(input, arguments, _world, _world, _world, null!, _world, _world, _world, _world, _files));
-        Assert.Throws<ArgumentNullException>("ahead", () => new LoadedCompilerCliCommand(input, arguments, _world, _world, _world, _world.Work, null!, _world, _world, _world, _files));
-        Assert.Throws<ArgumentNullException>("memory", () => new LoadedCompilerCliCommand(input, arguments, _world, _world, _world, _world.Work, _world, null!, _world, _world, _files));
-        Assert.Throws<ArgumentNullException>("endings", () => new LoadedCompilerCliCommand(input, arguments, _world, _world, _world, _world.Work, _world, _world, null!, _world, _files));
-        Assert.Throws<ArgumentNullException>("notes", () => new LoadedCompilerCliCommand(input, arguments, _world, _world, _world, _world.Work, _world, _world, _world, null!, _files));
-        Assert.Throws<ArgumentNullException>("files", () => new LoadedCompilerCliCommand(input, arguments, _world, _world, _world, _world.Work, _world, _world, _world, _world, null!));
+        Assert.Throws<ArgumentNullException>("input", () => new LoadedCompilerCliCommand(null!, arguments, _world, _world, _world, _world.Work, _world, _world, _world, _world, _world, _world, _world, _files));
+        Assert.Throws<ArgumentNullException>("arguments", () => new LoadedCompilerCliCommand(input, null!, _world, _world, _world, _world.Work, _world, _world, _world, _world, _world, _world, _world, _files));
+        Assert.Throws<ArgumentNullException>("versions", () => new LoadedCompilerCliCommand(input, arguments, null!, _world, _world, _world.Work, _world, _world, _world, _world, _world, _world, _world, _files));
+        Assert.Throws<ArgumentNullException>("listeners", () => new LoadedCompilerCliCommand(input, arguments, _world, null!, _world, _world.Work, _world, _world, _world, _world, _world, _world, _world, _files));
+        Assert.Throws<ArgumentNullException>("requests", () => new LoadedCompilerCliCommand(input, arguments, _world, _world, null!, _world.Work, _world, _world, _world, _world, _world, _world, _world, _files));
+        Assert.Throws<ArgumentNullException>("work", () => new LoadedCompilerCliCommand(input, arguments, _world, _world, _world, null!, _world, _world, _world, _world, _world, _world, _world, _files));
+        Assert.Throws<ArgumentNullException>("ahead", () => new LoadedCompilerCliCommand(input, arguments, _world, _world, _world, _world.Work, null!, _world, _world, _world, _world, _world, _world, _files));
+        Assert.Throws<ArgumentNullException>("memory", () => new LoadedCompilerCliCommand(input, arguments, _world, _world, _world, _world.Work, _world, null!, _world, _world, _world, _world, _world, _files));
+        Assert.Throws<ArgumentNullException>("last", () => new LoadedCompilerCliCommand(input, arguments, _world, _world, _world, _world.Work, _world, _world, null!, _world, _world, _world, _world, _files));
+        Assert.Throws<ArgumentNullException>("endings", () => new LoadedCompilerCliCommand(input, arguments, _world, _world, _world, _world.Work, _world, _world, _world, null!, _world, _world, _world, _files));
+        Assert.Throws<ArgumentNullException>("notes", () => new LoadedCompilerCliCommand(input, arguments, _world, _world, _world, _world.Work, _world, _world, _world, _world, null!, _world, _world, _files));
+        Assert.Throws<ArgumentNullException>("reasons", () => new LoadedCompilerCliCommand(input, arguments, _world, _world, _world, _world.Work, _world, _world, _world, _world, _world, null!, _world, _files));
+        Assert.Throws<ArgumentNullException>("failures", () => new LoadedCompilerCliCommand(input, arguments, _world, _world, _world, _world.Work, _world, _world, _world, _world, _world, _world, null!, _files));
+        Assert.Throws<ArgumentNullException>("files", () => new LoadedCompilerCliCommand(input, arguments, _world, _world, _world, _world.Work, _world, _world, _world, _world, _world, _world, _world, null!));
     }
 
     public void Dispose() => _world.Dispose();
@@ -141,10 +212,10 @@ public sealed class LoadedCompilerCliCommandTests : IDisposable
         .Run(NwcTestArguments.Read(new HashSet<string>()));
 
     private LoadedCompilerCliCommand Command(string input) => new(() => new StringReader(input),
-        new NwcArgumentReader(new NwcResponseFileReader(new InMemoryTextFiles())), _world, _world, _world, _world.Work, _world, _world, _world, _world, _files);
+        new NwcArgumentReader(new NwcResponseFileReader(new InMemoryTextFiles())), _world, _world, _world, _world.Work, _world, _world, _world, _world, _world, _world, _world, _files);
 
     private sealed class World : ILoadedCompilerVersionReader, IConnectionListenerFactory, IConnectionListener, IRequestServer, IEndingConditionFactory,
-        IEndingCondition, ILoadedCompilerNoteReader, IAheadReader, IUnusedMemoryReleaser
+        IEndingCondition, ILoadedCompilerNoteReader, IAheadReader, IUnusedMemoryReleaser, ILastMemoryWriter, IEndReasonWriter, IUnhandledFailureWatcher
     {
         public Queue<bool> Clients { get; set; } = [];
         public Queue<bool> Ends { get; set; } = [];
@@ -153,6 +224,8 @@ public sealed class LoadedCompilerCliCommandTests : IDisposable
         public Action? WhenServed { get; set; }
         public LoadedCompilerNote? Note { get; set; }
         public List<string> Did { get; } = [];
+        public List<string> Reasons { get; } = [];
+        public string? Reason { get; set; } = "it had no edit";
         public WorkAfterAnswer Work { get; } = new();
 
         public LoadedCompilerVersions Read(CompilerProgram program, NwcArguments arguments) => new(program.Path, string.Join(' ', arguments.Inputs), "");
@@ -199,6 +272,31 @@ public sealed class LoadedCompilerCliCommandTests : IDisposable
         }
 
         public void Release() => Did.Add("release");
+
+        void ILastMemoryWriter.Write(string notePath)
+        {
+            Assert.Equal("note", notePath);
+            Did.Add("size");
+        }
+
+        void IEndReasonWriter.Write(string notePath, string reason)
+        {
+            Assert.Equal("note", notePath);
+            Reasons.Add(reason);
+        }
+
+        public Action<Exception>? Watches { get; private set; }
+
+        IDisposable IUnhandledFailureWatcher.Watch(Action<Exception> fails)
+        {
+            Watches = fails;
+            return new Watch(this);
+        }
+
+        private sealed class Watch(World world) : IDisposable
+        {
+            public void Dispose() => world.Watches = null;
+        }
 
         LoadedCompilerNote? ILoadedCompilerNoteReader.Read(string path) => Note;
 

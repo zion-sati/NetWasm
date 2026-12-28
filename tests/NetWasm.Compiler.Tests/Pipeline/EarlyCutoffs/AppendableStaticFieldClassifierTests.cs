@@ -27,12 +27,12 @@ public sealed class AppendableStaticFieldClassifierTests
     [InlineData("Names", true)]
     [InlineData("Own", false)]
     [InlineData("Each", false)]
-    [InlineData("Started", false)]
+    [InlineData("Started", true)]
     public void AFieldThatNeedsOnlyStorageIs(string name, bool expected)
     {
         using var program = new LoadedFields(Source);
 
-        Assert.Equal(expected, new AppendableStaticFieldClassifier().IsAppendable(program.Field(name), Program(), program.Services));
+        Assert.Equal(expected, new AppendableStaticFieldClassifier().IsAppendable(program.Field(name), program.Services));
     }
 
     [Fact]
@@ -42,18 +42,7 @@ public sealed class AppendableStaticFieldClassifierTests
         var field = program.Field("Shared");
 
         Assert.False(new AppendableStaticFieldClassifier().IsAppendable(field with { InitialData = [1, 0, 0, 0] },
-            Program(), program.Services));
-    }
-
-    // The program runs it before the first access already.
-    [Fact]
-    public void AFieldOfATypeWhoseStaticConstructorTheProgramHasIs()
-    {
-        using var program = new LoadedFields(Source);
-        var constructor = program.StaticConstructor("Set");
-        var running = Program(Method(1) with { Definition = constructor });
-
-        Assert.True(new AppendableStaticFieldClassifier().IsAppendable(program.Field("Started"), running, program.Services));
+            program.Services));
     }
 
     [Fact]
@@ -62,8 +51,7 @@ public sealed class AppendableStaticFieldClassifierTests
         using var program = new LoadedFields(Source);
         var classifier = new AppendableStaticFieldClassifier();
 
-        Assert.Throws<ArgumentNullException>("field", () => classifier.IsAppendable(null!, Program(), program.Services));
-        Assert.Throws<ArgumentNullException>("program", () => classifier.IsAppendable(program.Field("Shared"), null!, program.Services));
-        Assert.Throws<ArgumentNullException>("metadata", () => classifier.IsAppendable(program.Field("Shared"), Program(), null!));
+        Assert.Throws<ArgumentNullException>("field", () => classifier.IsAppendable(null!, program.Services));
+        Assert.Throws<ArgumentNullException>("metadata", () => classifier.IsAppendable(program.Field("Shared"), null!));
     }
 }

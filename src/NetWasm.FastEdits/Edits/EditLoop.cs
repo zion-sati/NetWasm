@@ -23,22 +23,23 @@ internal sealed class EditLoop(IEditRunner runner, IEditReporter reporter, IEdit
     {
         ArgumentNullException.ThrowIfNull(state);
         ArgumentNullException.ThrowIfNull(saves);
-        var (isUnchecked, isAsked) = (false, false);
+        var isUnchecked = false;
+        var (heard, answered) = (0, 0);
         try
         {
             // Files can have been saved since the build read them, so the first look needs no word.
             do
             {
                 // Told before this look, so it sees them.
-                while (saves.TryRead(out _)) isAsked = true;
+                while (saves.TryRead(out _)) heard++;
                 EditResult? result = null;
                 if (!await TryAsync(async stop => result = await _runner.RunAsync(state, stop).ConfigureAwait(false), saves).ConfigureAwait(false)) continue;
                 // The page may have the edit, whatever happens to the report. That is no part of the work which a save stops.
                 state = result!.State;
                 isUnchecked |= result.Outcome == EditOutcome.Placed;
                 // Whoever told of a save waits for an answer, also where the text is the same. The other looks are the loop's own.
-                if (isAsked || result.Outcome != EditOutcome.Nothing) await _reporter.ReportAsync(result).ConfigureAwait(false);
-                isAsked = false;
+                if (heard > answered || result.Outcome != EditOutcome.Nothing) await _reporter.ReportAsync(result, heard).ConfigureAwait(false);
+                answered = heard;
                 // The page has the edit by now, and the next one matters more. That one is checked with it then.
                 if (isUnchecked && await TryAsync(stop => CheckAsync(state, stop), saves).ConfigureAwait(false)) isUnchecked = false;
             }

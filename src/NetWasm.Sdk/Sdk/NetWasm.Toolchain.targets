@@ -1983,9 +1983,13 @@
       <_NetWasmCompileNote Remove="@(_NetWasmCompileNote)" />
       <_NetWasmCompileNote Include="$(NetWasmSiteMap).compiling" Condition="Exists('$(NetWasmSiteMap).compiling')" />
       <_NetWasmCompiledSource Remove="@(_NetWasmCompiledSource)" />
-      <_NetWasmCompiledSource Include="@(Compile->'%(FullPath)');@(AdditionalFiles->'%(FullPath)');@(EmbeddedResource->'%(FullPath)')" />
-      <_NetWasmCompiledSource Remove="@(_NetWasmCompiledSource)" Condition="$([System.Text.RegularExpressions.Regex]::IsMatch('%(Directory)', '(^|[\\/])(bin|obj)[\\/]'))" />
     </ItemGroup>
+    <NetWasmFindWrittenFilesTask Files="@(Compile);@(AdditionalFiles);@(EmbeddedResource)"
+                                 ProjectDirectory="$(MSBuildProjectDirectory)"
+                                 Output="$(BaseIntermediateOutputPath);$(IntermediateOutputPath);$(BaseOutputPath);$(OutputPath);$(ArtifactsPath)"
+                                 References="@(_ResolvedProjectReferencePaths)">
+      <Output TaskParameter="Written" ItemName="_NetWasmCompiledSource" />
+    </NetWasmFindWrittenFilesTask>
     <PropertyGroup>
       <_NetWasmCompileNoted>@(_NetWasmCompileNote->'%(ModifiedTime)')</_NetWasmCompileNoted>
       <_NetWasmCompileEnded>@(IntermediateAssembly->'%(ModifiedTime)')</_NetWasmCompileEnded>
@@ -1999,10 +2003,12 @@
     <WriteLinesToFile File="$(NetWasmSiteMap).compiling" Lines="@(_NetWasmCompiledSource)" Overwrite="true" />
   </Target>
 
-  <!-- A project that references this one is told where that list is. -->
+  <!-- A project that references this one is told where that list is, and which folders are of its builds. -->
   <ItemDefinitionGroup Condition="'$(_NetWasmWatched)' == 'true' AND '$(NetWasmGuestFramework)' == 'true'">
     <TargetPathWithTargetPlatformMoniker>
       <NetWasmCompileNote>$(NetWasmSiteMap).compiling</NetWasmCompileNote>
+      <NetWasmProjectFolder>$(MSBuildProjectDirectory)</NetWasmProjectFolder>
+      <NetWasmProjectOutput>$(BaseIntermediateOutputPath);$(IntermediateOutputPath);$(BaseOutputPath);$(OutputPath);$(ArtifactsPath)</NetWasmProjectOutput>
     </TargetPathWithTargetPlatformMoniker>
   </ItemDefinitionGroup>
 
@@ -2093,10 +2099,17 @@
       <_NetWasmHotReloadSite Condition="'$(_NetWasmRunServesBrowser)' != 'true'">false</_NetWasmHotReloadSite>
     </PropertyGroup>
     <!-- The files that people write, not those that builds do, each of which would ask for the next build. -->
-    <ItemGroup Condition="'$(_NetWasmWatched)' == 'true'">
+    <ItemGroup>
       <_NetWasmSiteSource Remove="@(_NetWasmSiteSource)" />
-      <_NetWasmSiteSource Include="@(ResolvedFileToPublish->'%(FullPath)')" />
-      <_NetWasmSiteSource Remove="@(_NetWasmSiteSource)" Condition="$([System.Text.RegularExpressions.Regex]::IsMatch('%(Directory)', '(^|[\\/])(bin|obj)[\\/]'))" />
+    </ItemGroup>
+    <NetWasmFindWrittenFilesTask Condition="'$(_NetWasmWatched)' == 'true'"
+                                 Files="@(ResolvedFileToPublish)"
+                                 ProjectDirectory="$(MSBuildProjectDirectory)"
+                                 Output="$(BaseIntermediateOutputPath);$(IntermediateOutputPath);$(BaseOutputPath);$(OutputPath);$(ArtifactsPath)"
+                                 References="@(_ResolvedProjectReferencePaths)">
+      <Output TaskParameter="Written" ItemName="_NetWasmSiteSource" />
+    </NetWasmFindWrittenFilesTask>
+    <ItemGroup Condition="'$(_NetWasmWatched)' == 'true'">
       <_NetWasmSiteSource Include="%(ResolvedFileToPublish.NativeLibraries)" />
       <!-- dotnet watch builds for a change here that the C# compiler sees, not for another file of the page. -->
       <_NetWasmSiteSource Include="$(MSBuildProjectFullPath)" />
@@ -2175,6 +2188,8 @@
     <ItemGroup>
       <_NetWasmSiteMapFile Remove="@(_NetWasmSiteMapFile)" />
       <_NetWasmSiteMapFile Include="@(ResolvedFileToPublish)" />
+      <!-- What an edit between two builds may add (NetWasm.FastEdits.targets). -->
+      <_NetWasmSiteMapFile Include="@(_NetWasmEditSiteFile)" />
       <_NetWasmSiteMapFile Include="$(_NetWasmHotReloadRecord)" RelativePath="$(_NetWasmHotReloadRecordSitePath)"
                            Condition="'$(_NetWasmHotReloadSite)' == 'true'" />
     </ItemGroup>
@@ -2215,7 +2230,7 @@
            Text="NetWasm Library projects cannot be run; run an application or browser project that references the library." />
     <PropertyGroup Condition="'$(_NetWasmRunServesBrowser)' == 'true'">
       <RunCommand>$(NetWasmNodePath)</RunCommand>
-      <RunArguments>&quot;$(MSBuildThisFileDirectory)netwasm-serve.mjs&quot; --site &quot;$(NetWasmSiteMap)&quot;</RunArguments>
+      <RunArguments>&quot;$(MSBuildThisFileDirectory)netwasm-serve.mjs&quot; --site &quot;$(NetWasmSiteMap)&quot;$(_NetWasmRunEditArguments)</RunArguments>
       <RunWorkingDirectory>$(MSBuildProjectDirectory)</RunWorkingDirectory>
     </PropertyGroup>
   </Target>
@@ -2237,7 +2252,7 @@
           Condition="'$(NetWasmGuestFramework)' == 'true'">
     <Delete Files="$(NetWasmOutputPath);$(NetWasmComponentManifestPath);$(NetWasmExecutionDescriptorPath);$(NetWasmExecutionRequestPath);$(NetWasmExecutionResultPath);$(NetWasmLocalLauncherBuildPath)" />
     <RemoveDir Directories="$(NetWasmDeploymentRoot);$(NetWasmComponentJavaScriptDirectory);$(MSBuildProjectDirectory)/$(IntermediateOutputPath)netwasm/site;$(MSBuildProjectDirectory)/$(IntermediateOutputPath)netwasm/hot-reload" />
-    <Delete Files="$(NetWasmSiteMap);$(NetWasmSiteMap).sources;$(NetWasmSiteMap).compiled;$(NetWasmSiteMap).compiling;$(NetWasmSiteMap).asked;$(NetWasmSiteMap).request;$(NetWasmSiteMap).whole" />
+    <Delete Files="$(NetWasmSiteMap);$(NetWasmSiteMap).sources;$(NetWasmSiteMap).compiled;$(NetWasmSiteMap).compiling;$(NetWasmSiteMap).asked;$(NetWasmSiteMap).request;$(NetWasmSiteMap).whole;$(NetWasmSiteMap).needed;$(NetWasmSiteMap).said;$(NetWasmSiteMap).said.printed" />
     <Delete Files="$(NetWasmOutputPath).patch.wasm;$(NetWasmOutputPath).load.wasm;$(NetWasmOutputPath).hot-reload.json" />
   </Target>
 </Project>

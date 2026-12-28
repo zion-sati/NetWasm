@@ -62,6 +62,18 @@ public sealed class MethodBodyFactsTests
     }
 
     [Fact]
+    public void AnAskedMemberCounts()
+    {
+        var asked = new AskedMember(MemberLookupKind.Field, "Old");
+
+        Assert.Equal([asked], MethodBodyFacts.Of(Of([I(0, CilOperation.Return)]) with { AskedMembers = [asked] }).AskedMembers);
+    }
+
+    [Fact]
+    public void AnAskedAttributeCounts() =>
+        Assert.Equal([Named], MethodBodyFacts.Of(Of([I(0, CilOperation.Return)]) with { AskedAttributes = [Named] }).AskedAttributes);
+
+    [Fact]
     public void NeedsTheBody() => Assert.Throws<ArgumentNullException>("body", () => MethodBodyFacts.Of(null!));
 
     private static CilMethodBody Of(ImmutableArray<CilInstruction> instructions) =>

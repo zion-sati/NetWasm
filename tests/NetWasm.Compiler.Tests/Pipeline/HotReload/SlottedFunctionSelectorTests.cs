@@ -18,8 +18,8 @@ public sealed class SlottedFunctionSelectorTests
     private static readonly EntityKey Own = ValidationTestData.Program().EntryPoint!.Key;
     private static readonly CompilerOptions Options = EmissionFixtures.Options with { HotReloadAssemblies = [Own.Assembly.Name] };
 
-    // What the runtime calls for the program's filters and finalizers, and what readies the runtime.
-    private static readonly ModuleParts Parts = new(ImmutableDictionary<string, int>.Empty, [], [], 0) { RuntimeDispatchers = [7], StartFunctions = [6] };
+    // What the runtime calls for the program's filters and finalizers, what readies the runtime, and what registers the Type objects edits add.
+    private static readonly ModuleParts Parts = new(ImmutableDictionary<string, int>.Empty, [], [], 0) { RuntimeDispatchers = [7], StartFunctions = [6], AddedTypeObjectFunctions = [5] };
     private static readonly FunctionIndexMap NoFunctions = new(ImmutableDictionary<EntityKey, WasmFunctionIndex>.Empty,
         ImmutableDictionary<string, WasmFunctionIndex>.Empty, ImmutableDictionary<string, WasmFunctionIndex>.Empty,
         ImmutableDictionary<EntityKey, WasmFunctionIndex>.Empty);
@@ -48,7 +48,7 @@ public sealed class SlottedFunctionSelectorTests
             SharedVirtualDispatches = ImmutableDictionary<string, WasmFunctionIndex>.Empty.Add("Object::ToString", new(8)),
         };
 
-        Assert.Equal([6, 7, 8, 9, 10, 12, 14], Selector().Select(Options, program, NoRuntimeIntrinsics.Instance, functions, Parts));
+        Assert.Equal([5, 6, 7, 8, 9, 10, 12, 14], Selector().Select(Options, program, NoRuntimeIntrinsics.Instance, functions, Parts));
         Assert.Empty(Selector().Select(EmissionFixtures.Options, program, NoRuntimeIntrinsics.Instance, functions, Parts));
     }
 
@@ -72,7 +72,7 @@ public sealed class SlottedFunctionSelectorTests
             ReducedMethods = ["reduced", reduced.Method.CanonicalName],
         };
 
-        Assert.Equal([6, 7, 11, 13], Selector().Select(Options, program, NoRuntimeIntrinsics.Instance, functions, Parts));
+        Assert.Equal([5, 6, 7, 11, 13], Selector().Select(Options, program, NoRuntimeIntrinsics.Instance, functions, Parts));
 
         static ManagedMethodBody Body(EntityKey key) => ValidationTestData.ManagedMethodBody(
             [new CilInstruction(0, 1, CilOperation.Return, new CilOperand.None())], ValidationTestData.ManagedMethodBody().Method.Definition with { Key = key });
@@ -107,7 +107,7 @@ public sealed class SlottedFunctionSelectorTests
             ConstructedMethods = ImmutableDictionary<string, ManagedMethodBody>.Empty.Add("dispatches", body).Add("calls", body).ToProgramDictionary(),
         };
 
-        Assert.Equal([6, 7, 13], Selector("dispatches").Select(Options, program, NoRuntimeIntrinsics.Instance, functions, Parts));
+        Assert.Equal([5, 6, 7, 13], Selector("dispatches").Select(Options, program, NoRuntimeIntrinsics.Instance, functions, Parts));
         Assert.Throws<ArgumentNullException>("editDependent", static () => new SlottedFunctionSelector(null!));
     }
 

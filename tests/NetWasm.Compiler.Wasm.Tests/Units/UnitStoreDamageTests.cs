@@ -455,7 +455,7 @@ public sealed class UnitStoreMediaTests
     private static FileUnitKeptCompileLoader Loader() => new(new UnitFilePieceReader(UnitPlanRoom.PieceLength), new UnitStampedFileReader());
 
     private static FileUnitKeptCompileCommitter Committer(IUnitFileWriter files) =>
-        new(new FileUnitKeptCompileInvalidator(new UnitFileDeleter()), files, new UnitFileDeleter(), new UnitFolderCreator());
+        new(new FileUnitKeptCompileInvalidator(new UnitFileDeleter()), files, new UnitFileRestamper(), new FileUnitKeptPlanLoader(new UnitFilePieceReader(UnitPlanRoom.PieceLength)), new UnitFileDeleter(), new UnitFolderCreator());
 
     private sealed class FullDisk : IUnitFileWriter
     {

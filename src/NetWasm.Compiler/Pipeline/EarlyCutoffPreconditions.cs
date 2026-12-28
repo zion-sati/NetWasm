@@ -3,14 +3,12 @@
 
 using System;
 using System.Linq;
-using System.Reflection.Metadata;
-using System.Reflection.Metadata.Ecma335;
 using NetWasm.Compiler.Metadata.Inputs;
 
 namespace NetWasm.Compiler.Pipeline;
 
 // What the early cutoff needs before the edited methods' contributions matter: an earlier compile, only method bodies
-// changed or methods and fields were added, and method-local analysis.
+// changed or definitions were added, and method-local analysis.
 internal sealed class EarlyCutoffPreconditions : IEarlyCutoffPreconditions
 {
     public string? Unmet(CompilationInputObservation observation)
@@ -25,11 +23,6 @@ internal sealed class EarlyCutoffPreconditions : IEarlyCutoffPreconditions
             assembly.Change is AssemblyInputChange.Unchanged or AssemblyInputChange.BodiesChanged or AssemblyInputChange.Extended))
         {
             return "an assembly was added, removed or changed shape";
-        }
-        if (observation.Changes.Assemblies.FirstOrDefault(static assembly => assembly.Added.Any(static token =>
-            MetadataTokens.EntityHandle(token).Kind is not (HandleKind.MethodDefinition or HandleKind.FieldDefinition))) is { } gained)
-        {
-            return $"{gained.Name} has a new type, property or event";
         }
         if (!observation.MethodLocalAnalysis)
             return "managed optimizations analyze across methods";

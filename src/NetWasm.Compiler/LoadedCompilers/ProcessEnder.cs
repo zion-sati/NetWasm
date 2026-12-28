@@ -7,7 +7,8 @@ using System.Diagnostics;
 
 namespace NetWasm.Compiler.LoadedCompilers;
 
-internal sealed class ProcessEnder(IRunningProcessReader processes) : IProcessEnder
+/// <param name="withChildren">Whether all that it started end too.</param>
+internal sealed class ProcessEnder(IRunningProcessReader processes, bool withChildren = false) : IProcessEnder
 {
     private readonly IRunningProcessReader _processes = processes ?? throw new ArgumentNullException(nameof(processes));
 
@@ -17,10 +18,10 @@ internal sealed class ProcessEnder(IRunningProcessReader processes) : IProcessEn
         try
         {
             using var running = Process.GetProcessById(process.Id);
-            if (_processes.Read(process.Id)?.IsCertainly(process) == true) running.Kill();
+            if (_processes.Read(process.Id)?.IsCertainly(process) == true) running.Kill(withChildren);
         }
-        // It ended in between, or may not be ended: whoever waits for its exit sees which.
-        catch (Exception exception) when (exception is ArgumentException or InvalidOperationException or Win32Exception)
+        // It ended in between, or it or a child may not be ended: whoever waits for its exit sees which.
+        catch (Exception exception) when (exception is ArgumentException or InvalidOperationException or Win32Exception or AggregateException)
         {
         }
     }

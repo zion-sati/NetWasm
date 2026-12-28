@@ -11,13 +11,14 @@ namespace NetWasm.Compiler.Cli.LoadedCompilers;
 /// that ends for a reason of its own answers first. So if the file is gone or another's, a build that writes the same files took
 /// over. Two builds can find it still there, so a build looks again once it has the lock.
 /// </summary>
-internal sealed class TakeoverChecker(IProcessExitWaiter exits, IProcessEnder ender, ILoadedCompilerNoteFileReader files) : ITakeoverChecker
+internal sealed class TakeoverChecker(IProcessExitWaiter exits, IProcessEnder ender, ILoadedCompilerNoteFileReader files, IEndReasonWriter reasons) : ITakeoverChecker
 {
     private static readonly TimeSpan Ends = TimeSpan.FromSeconds(5);
 
     private readonly IProcessExitWaiter _exits = exits ?? throw new ArgumentNullException(nameof(exits));
     private readonly IProcessEnder _ender = ender ?? throw new ArgumentNullException(nameof(ender));
     private readonly ILoadedCompilerNoteFileReader _files = files ?? throw new ArgumentNullException(nameof(files));
+    private readonly IEndReasonWriter _reasons = reasons ?? throw new ArgumentNullException(nameof(reasons));
 
     public bool IsTakenOver(LoadedCompilerNote asked, string notePath)
     {
@@ -25,6 +26,7 @@ internal sealed class TakeoverChecker(IProcessExitWaiter exits, IProcessEnder en
         // Its pipe closes before it has ended, and one that is stuck does not end at all. While it runs it may still write.
         if (!_exits.Wait(asked.Process, Ends))
         {
+            _reasons.Write(notePath, EndReason.NoAnswer);
             _ender.End(asked.Process);
             _exits.Wait(asked.Process, Ends);
         }

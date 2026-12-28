@@ -50,6 +50,7 @@ internal sealed class CompileCliCommand(
             TypeSymbolsPath = files.TypeSymbols,
             MethodSymbolsPath = files.MethodSymbols,
             NameDigestsPath = files.NameDigests,
+            SymbolsInPlace = files.SymbolsInPlace,
         });
         _restarts.Report(compilation);
         return 0;

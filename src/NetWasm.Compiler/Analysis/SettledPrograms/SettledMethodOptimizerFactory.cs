@@ -29,6 +29,7 @@ internal sealed class SettledMethodOptimizerFactory : IManagedMethodOptimizerFac
         Loops.ISpanLengthResolver spanLengths,
         Loops.IVectorLoopMethodResolver vectorLoopMethods,
         IStaticAccessInitializerClassifier staticInitializers,
+        Fusion.IObjectCreationMethodResolver objectCreations,
         WasmOptimizationSettings settings,
         int nativeIntegerSize,
         ImmutableHashSet<EntityKey>? inliningExcludedCallers = null,

@@ -104,7 +104,7 @@ public sealed class NwcRunnerTests : IDisposable
     }
 
     [Theory]
-    [InlineData("fails", "nwc did not compile the edit (exit code 3). nwc: no such file")]
+    [InlineData("fails", "The compiler cannot add this edit to the running app. nwc: no such file")]
     // The folder of the edits is gone, or the lock in it is another user's.
     [InlineData("refuses", "nwc did not compile the edit (exit code 1). error: no such folder")]
     [InlineData("refusesOnOutput", "nwc answered an edit with 'error: no such folder'")]
@@ -123,14 +123,14 @@ public sealed class NwcRunnerTests : IDisposable
 
     // The page has the edit, and the kept compile may lack it.
     [Theory]
-    [InlineData("loses", 3)]
+    [InlineData("loses", "The compiler cannot add this edit to the running app.")]
     // It could not write a file, as on a full disk.
-    [InlineData("fills", 1)]
-    public async Task AnEditThatNwcLostNeedsABuild(string what, int code)
+    [InlineData("fills", "nwc did not compile the edit (exit code 1).")]
+    public async Task AnEditThatNwcLostNeedsABuild(string what, string reason)
     {
         var needed = await Assert.ThrowsAsync<BuildNeededException>(() => Run(what, static () => Task.FromResult(true)));
 
-        Assert.Equal($"nwc did not compile the edit (exit code {code}).", needed.Message);
+        Assert.Equal(reason, needed.Message);
     }
 
     [Fact]

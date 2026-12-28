@@ -138,6 +138,6 @@ internal static class Lookups
 {
     public const int Everything = LookupFlags.Default | LookupFlags.NonPublic;
 
-    public static MemberLookup Of(LookupKind kind, string name, int flags, params CliTypeIdentity[] parameters) =>
+    public static MemberLookup Of(MemberLookupKind kind, string name, int flags, params CliTypeIdentity[] parameters) =>
         new(kind, name, flags, [.. parameters], null);
 }

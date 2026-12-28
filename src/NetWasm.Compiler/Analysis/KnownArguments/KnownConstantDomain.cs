@@ -53,22 +53,11 @@ internal sealed class KnownConstantDomain(ITypeDefinitionResolver typeDefinition
             return Domain.None;
         }
         var definition = _typeDefinitions.ResolveTypeIdentity(type);
-        return definition.IsEnum && Pushed(definition.EnumUnderlyingType) is { } pushed
-            ? new Domain([.. definition.EnumMembers.Select(member => pushed(member.RawValue))], definition.IsFlagsEnum)
+        // A 64-bit enum's parameter is no int32, so it has no such value.
+        return definition is { IsEnum: true, EnumUnderlyingType: { StackKind: CliValueKind.I4 } underlying }
+            ? new Domain([.. definition.EnumMembers.Select(member => unchecked((int)EnumMemberValues.Pushed(underlying, member.RawValue)))], definition.IsFlagsEnum)
             : Domain.None;
     }
-
-    // How ldarg pushes a member's value, which metadata holds truncated to the underlying type's width: sign-extended
-    // where the type is signed, zero-extended otherwise. A 64-bit enum's parameter is no int32, so it has none.
-    private static Func<ulong, int>? Pushed(CliTypeIdentity underlying) => underlying.CanonicalName switch
-    {
-        "primitive:i1" => static raw => (sbyte)(byte)raw,
-        "primitive:u1" => static raw => (byte)raw,
-        "primitive:i2" => static raw => (short)(ushort)raw,
-        "primitive:u2" or "primitive:char" => static raw => (ushort)raw,
-        "primitive:i4" or "primitive:u4" => static raw => unchecked((int)(uint)raw),
-        _ => null,
-    };
 
     // The members' values; for flags, any value whose bits the members inside it cover exactly.
     private sealed class Domain(ImmutableArray<int> members, bool flags)

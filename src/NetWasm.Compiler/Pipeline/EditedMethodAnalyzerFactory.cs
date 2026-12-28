@@ -15,10 +15,11 @@ internal sealed class EditedMethodAnalyzerFactory(
     private readonly IMethodRepositoryFactory _methods = methods ?? throw new ArgumentNullException(nameof(methods));
     private readonly IMethodInstanceResolverFactory _instances = instances ?? throw new ArgumentNullException(nameof(instances));
 
-    public IEditedMethodAnalyzer Create(MetadataCompilationSnapshot metadata, CompilationPreparation preparation)
+    public EditedMethodAnalysis Create(MetadataCompilationSnapshot metadata, CompilationPreparation preparation)
     {
         ArgumentNullException.ThrowIfNull(metadata);
         ArgumentNullException.ThrowIfNull(preparation);
-        return new EditedMethodAnalyzer(_analyses.Create(metadata, preparation), _methods.Create(metadata), _instances.Create(metadata));
+        var analysis = _analyses.Create(metadata, preparation);
+        return new(new EditedMethodAnalyzer(analysis, _methods.Create(metadata), _instances.Create(metadata)), analysis.Answers);
     }
 }

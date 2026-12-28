@@ -37,6 +37,25 @@ public sealed class FieldWriteBackFinderTests
     }
 
     [Fact]
+    public void AnObjectGetsEveryStoreAsItComes()
+    {
+        var (method, loop) = LastOfObjects(ObjectBody(static code => code.New(Make).Set(6)
+            .Loop(2, static inner => inner.Get(6).Get(6).Read(Stock).Int(1).Op(CilOperation.Add).Write(Stock)).Int(0).Return()));
+
+        Assert.Equal("every store", Find(method, loop));
+    }
+
+    // A struct's field would wait for the loop's end here.
+    [Fact]
+    public void AnObjectGetsTheStoresOfAnArmAsTheyCome()
+    {
+        var (method, loop) = LastOfObjects(ObjectBody(static code => code.New(Make).Set(6).Loop(2, static inner => inner
+            .Maybe(static arm => arm.Get(6).Get(6).Read(Stock).Int(1).Op(CilOperation.Add).Write(Stock))).Int(0).Return()));
+
+        Assert.Equal("every store", Find(method, loop));
+    }
+
+    [Fact]
     public void RejectsMissingInputs()
     {
         var (method, loop) = Last(Body(static code => code.Loop(2, Bump).Int(0).Return()));

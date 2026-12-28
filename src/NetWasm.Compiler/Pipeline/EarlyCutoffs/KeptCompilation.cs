@@ -11,4 +11,7 @@ internal sealed record KeptCompilation(UnitKeptCompile Compile, KeptCompilationF
 {
     // The first function index the last compile's module does not have; an edit that adds functions gives them the next.
     public int AppendedFrom { get; init; } = int.MaxValue;
+
+    // What the running program learns of the types the edit adds; null when it adds none.
+    public AppendedTypeData? AppendedTypes { get; init; }
 }

@@ -156,7 +156,7 @@ internal static class ManagedBodyWorkerCompositionRoot
         ManagedBodyReplay? replay = null;
         if (shared.Units!.Replay is { } unitReplay)
             replay = new(Beside(worker, () => Create(unitReplay.Capabilities(shared), unitReplay.Fork)), unitReplay);
-        return new ManagedBodyWorker(provider, worker.Ordinary, worker.Constructed, worker.SharedDispatches, worker.Logger)
+        return new ManagedBodyWorker(provider, worker.Ordinary, worker.Constructed, worker.SharedDispatches, worker.StaticInitializers, worker.AddedTypeObjects, worker.Logger)
         {
             Recording = recording,
             Restorer = restorer,
@@ -191,6 +191,8 @@ internal static class ManagedBodyWorkerCompositionRoot
                 provider.GetRequiredService<IManagedDefinitionFunctionAppender>(),
                 provider.GetRequiredService<IConstructedMethodFunctionAppender>(),
                 provider.GetRequiredService<ISharedVirtualDispatchFunctionAppender>(),
+                provider.GetRequiredService<IStaticInitializerFunctionEmitter>(),
+                provider.GetRequiredService<IAddedTypeObjectFunctionEmitter>(),
                 logger)
             {
                 Recording = recording,
@@ -209,12 +211,16 @@ internal sealed class ManagedBodyWorker(
     IManagedDefinitionFunctionAppender ordinary,
     IConstructedMethodFunctionAppender constructed,
     ISharedVirtualDispatchFunctionAppender sharedDispatches,
+    IStaticInitializerFunctionEmitter staticInitializers,
+    IAddedTypeObjectFunctionEmitter addedTypeObjects,
     MethodBufferedLogger logger) : IDisposable
 {
     public IManagedDefinitionFunctionAppender Ordinary { get; } = ordinary;
     public IConstructedMethodFunctionAppender Constructed { get; } = constructed;
-    // Only a hot-reload patch writes one beside its methods; a module's come from its generated functions.
+    // Only a hot-reload patch writes these beside its methods; a module's come from its generated functions.
     public ISharedVirtualDispatchFunctionAppender SharedDispatches { get; } = sharedDispatches;
+    public IStaticInitializerFunctionEmitter StaticInitializers { get; } = staticInitializers;
+    public IAddedTypeObjectFunctionEmitter AddedTypeObjects { get; } = addedTypeObjects;
     public MethodBufferedLogger Logger { get; } = logger;
     // Records the current method when compiled units are on.
     public ManagedBodyRecording? Recording { get; init; }

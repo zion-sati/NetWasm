@@ -48,6 +48,26 @@ internal static class RareBlockKit
 
     internal static MethodBranchLayout LayoutOf(CilMethodBody body) => new MethodBranchLayoutReader(new NonFallthroughEntryFinder()).Read(body);
 
-    internal static RareBlockOutliner Outliner(bool enabled = true) => RareBlockOutlinerFactory.Create(Graphs, Stacks, new ByRefFixtures.Intrinsics(),
-        new ByRefFixtures.Methods(), new SkippableLoopInstructionFinder(new LoopExitFinder()), enabled);
+    // The same with a Basket in local 6 in place of the builder and only its stock loaded, into local 2.
+    internal static CilMethodBody ObjectLoop(Func<CilBuilder, CilBuilder>? ahead = null, Func<CilBuilder, CilBuilder>? body = null,
+        Func<CilBuilder, CilBuilder>? step = null) => ObjectBody(code =>
+        Test((step ?? Step)((body ?? RarelyFills)((ahead ?? LoadStock)(code).Branch(CilOperation.Branch, "test").Label("start")).Label("over"))
+            .Label("test")).Branch(CilOperation.BranchIfLessThanSigned, "start").Int(0).Return());
+
+    internal static CilBuilder RarelyFills(CilBuilder code) => code.UnlessFull("over").Get(6).Call(Fill).LoadStock();
+
+    internal static CilBuilder LoadStock(this CilBuilder code) => code.Get(6).Read(Stock).Set(2);
+
+    internal static IRareBlockLoopFinder Structs { get; } =
+        RareBlockLoopFinderFactory.CreateForStructs(new SkippableLoopInstructionFinder(new LoopExitFinder()));
+
+    internal static IRareBlockLoopFinder Baskets { get; } =
+        RareBlockLoopFinderFactory.CreateForObjects(new SkippableLoopInstructionFinder(new LoopExitFinder()));
+
+    internal static RareBlockOutliner Outliner(bool enabled = true) => Outliner(Structs, CilOperation.LoadLocalAddress, enabled);
+
+    internal static RareBlockOutliner ObjectOutliner() => Outliner(Baskets, CilOperation.LoadLocal, enabled: true);
+
+    private static RareBlockOutliner Outliner(IRareBlockLoopFinder loops, CilOperation push, bool enabled) =>
+        RareBlockOutlinerFactory.Create(Graphs, Stacks, new ByRefFixtures.Intrinsics(), new ByRefFixtures.Methods(), loops, push, enabled);
 }

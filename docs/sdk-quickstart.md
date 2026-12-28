@@ -396,12 +396,15 @@ reloads the page. So does every edit in a project with a
 [custom host](configuration.md).
 
 In a very large application, of a hundred thousand methods or more, an edit
-takes much longer than in a small one. An edit that adds a type, or is
-the first to use a generic type such as `List<T>` with another type argument,
-takes longer too. It keeps the state, but the app is compiled whole for it.
+takes much longer than in a small one. An edit that adds an interface, an enum
+or a delegate type, adds a class with an attribute that the app looks up as it
+runs, boxes a struct it adds, as an interpolated string does, or is the first to
+use a generic type such as `List<T>` with another type argument, takes longer
+too. It keeps the state, but the app is compiled whole for it.
 
 `dotnet watch` itself can miss a save made while it builds, as it can for any
 .NET app. If the page does not show your last edit, save the file again.
+After you delete `obj` or move the project's folder, start `dotnet watch` again.
 
 A type named by `[assembly: MetadataUpdateHandler(typeof(...))]` is told of
 each edit, as in .NET, so that a UI library can draw again.
@@ -425,14 +428,41 @@ makes it whole too. `dotnet publish --no-build` and `dotnet pack --no-build` can
 so right after an edit they fail with NWSDK146: run `dotnet build` first, or leave
 out `--no-build`.
 
-While `dotnet watch` runs, the compiler stays loaded between your edits, so that
-the next one takes less time. Between edits it holds about 250 MB for a small
-page project and 1.4 to 1.7 GB for a very large one, and more while it compiles.
+Saving an existing C# file of the app updates the page without a `dotnet build`:
+while `dotnet watch` runs, the C# compiler stays loaded and compiles the edit
+with your project's own generators and analyzers. Everything else is still a
+build: XAML, project files, packages, resources, new and deleted C# files,
+projects that your app references, and every edit that NetWasm cannot show to
+give what a build gives. The first save after `dotnet watch` starts is a build
+too. An error of the compiler or of an analyzer leaves the page as it is and
+appears in the terminal, as in a build.
+
+None of your project's build targets runs for such an edit. A target that runs
+after the build, such as one that copies files, runs again with the next build. If
+a target of yours uses the C# files before NetWasm compiles the app, or runs a
+program there, each edit is a build, and the terminal names the target:
+
+```text
+NetWasm: Each edit of a C# file is a build. The target ListPages in /work/App/App.csproj uses C# files. If the page does not depend on it, set NetWasmFastEdits to true.
+```
+
+Each edit is also a build on Windows, in a project with `EnableDefaultItems` set
+to `false`, where `NetWasmLoadedCompiler` is `false`, and once something other than
+NetWasm's own host has requested the edited `.wasm` file. The loaded C# compiler
+takes about 0.3 GB of memory for a small project and 1 to 1.5 GB for a very large
+one. To build for each edit, set
+`NetWasmFastEdits` to `false`.
+
+While `dotnet watch` runs, NetWasm's own compiler stays loaded between your edits
+as well, so that the next one takes less time. Between edits it holds about 200 MB for a small
+page project and 1.8 GB or more for a very large one, which takes about 3 GB while it compiles.
 It gives that back 15 minutes after the last edit, when memory runs short, or
-when `dotnet watch` ends; the next edit starts another. It starts only on a
-machine with 7 GB of memory or more. On Windows it runs from a copy in
+when `dotnet watch` ends; the next edit starts another. When it ended for a reason
+of its own, the next build or edit says which. It starts only on a machine with
+7 GB of memory or more, and only if what the project needs is free. On Windows it runs from a copy in
 `%LOCALAPPDATA%\NetWasm\nwc`, about 60 MB for each NetWasm version; a new
-version removes the old copies. An error that keeps it from starting is told in
+version removes the old copies. On Windows, a build that runs with other
+administrator rights than the loaded compiler compiles by itself. An error that keeps it from starting is told in
 one line, and the edit is compiled as before. To build without it, set
 `NetWasmLoadedCompiler` to `false`.
 

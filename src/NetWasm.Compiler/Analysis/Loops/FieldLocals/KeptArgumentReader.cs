@@ -11,8 +11,8 @@ using NetWasm.Compiler.Metadata;
 
 namespace NetWasm.Compiler.Analysis.Loops.FieldLocals;
 
-// Whether a method keeps the address it takes. One the compiler answers for itself and one without a body to read do;
-// another does what the methods it passes the address on to do.
+// Whether a method keeps the address or the object it takes. One the compiler answers for itself and one without a body to
+// read do; another does what the methods it passes the address or object on to do.
 internal sealed class KeptArgumentReader(
     ICalleeMethodBodyReader bodies,
     IRuntimeIntrinsicRegistry intrinsics,
@@ -28,16 +28,24 @@ internal sealed class KeptArgumentReader(
     {
         var (callee, argument) = question;
         if (_intrinsics.TryGetIntrinsic(callee.Definition.Key, out _) || !callee.Definition.HasManagedBody ||
-            _argumentTypes.Read(callee, argument)?.Unmodified() is not { StackKind: CliValueKind.ManagedAddress, ElementType: { } addressed } ||
+            Followed(_argumentTypes.Read(callee, argument)?.Unmodified()) is not { } followed ||
             !_bodies.TryReadMethodBody(callee, out var body) || Replaces(body, argument))
         {
             return null;
         }
-        var uses = _uses.Read(body, CilOperation.LoadArgument, new Dictionary<int, CliTypeIdentity> { [argument] = addressed });
+        var uses = _uses.Read(body, CilOperation.LoadArgument, new Dictionary<int, CliTypeIdentity> { [argument] = followed });
         return uses.Any(static use => use.Kind == StructFieldUseKind.Kept)
             ? null
             : [.. uses.Where(static use => use.Kind == StructFieldUseKind.Passed).Select(static use => new PassedAddress(use.Callee!, use.Argument))];
     }
+
+    // The type whose fields the argument leads to: an address's value, or an object's own.
+    private static CliTypeIdentity? Followed(CliTypeIdentity? argument) => argument?.StackKind switch
+    {
+        CliValueKind.ManagedAddress => argument.ElementType,
+        CliValueKind.ManagedReference => argument,
+        _ => null,
+    };
 
     // Whether the argument may hold another address than the one passed, or give the one passed to a reader not followed.
     private static bool Replaces(CilMethodBody body, int argument) => body.Instructions.Any(instruction => instruction is

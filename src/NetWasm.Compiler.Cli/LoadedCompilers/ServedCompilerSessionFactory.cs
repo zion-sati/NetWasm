@@ -5,6 +5,7 @@ using System;
 using NetWasm.Compiler.ComponentModel;
 using NetWasm.Compiler.LoadedCompilers;
 using NetWasm.Extensions.DependencyInjection;
+using NetWasm.Extensions.Logging;
 
 namespace NetWasm.Compiler.Cli.LoadedCompilers;
 
@@ -20,9 +21,13 @@ internal sealed class ServedCompilerSessionFactory(IConsole console, IProjectFil
 
     public INwcCompilerSession Create(ExternalToolCommand? wasmTools)
     {
+        // An edit that fails or is dropped leaves those of the compile before it.
+        var assemblies = new HeldAssemblies();
         var services = new ServiceCollection().AddServedEdits(_guard).AddWorkAfterAnswer(_compile.Work)
-            .AddHeldInputs(_compile.Slot.Inputs).AddHeldAssemblies(_compile.Slot.Assemblies);
+            .AddHeldInputs(_compile.Slot, assemblies).AddHeldAssemblies(_compile.Slot.Assemblies, assemblies);
         if (_compile.Held is { } held) services.AddHeldCompile(held);
+        // Warnings stay, and so does the line that says why the app starts again.
+        if (!_compile.ReportsProgress) services.AddLogging(static logging => logging.AddFilter<NwcConsoleLoggerProvider>(NwcConsoleLoggerProvider.ProgressCategory, LogLevel.Warning));
         return NwcCompilerComposition.CreateSession(services, _console, wasmTools, CachingWasmToolsFactory.DefaultDirectory());
     }
 }

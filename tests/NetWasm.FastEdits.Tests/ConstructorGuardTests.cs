@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using System.Globalization;
+using System.Linq.Expressions;
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using Microsoft.CodeAnalysis;
@@ -38,7 +39,15 @@ public sealed class ConstructorGuardTests
         Assert.Equal(constructor.GetParameters()[position].Name, failure.ParamName);
     }
 
-    private static object? Stand(Type type) => type.IsInterface ? typeof(DispatchProxy).GetMethod(nameof(DispatchProxy.Create), 2, [])!.MakeGenericMethod(type, typeof(Unused)).Invoke(null, null) : null;
+    private static object? Stand(Type type) => type switch
+    {
+        { IsInterface: true } => typeof(DispatchProxy).GetMethod(nameof(DispatchProxy.Create), 2, [])!.MakeGenericMethod(type, typeof(Unused)).Invoke(null, null),
+        _ when type.IsAssignableTo(typeof(Delegate)) => Idle(type.GetMethod("Invoke")!, type),
+        _ => null,
+    };
+
+    private static Delegate Idle(MethodInfo method, Type type) =>
+        Expression.Lambda(type, Expression.Default(method.ReturnType), method.GetParameters().Select(static parameter => Expression.Parameter(parameter.ParameterType))).Compile();
 
     public class Unused : DispatchProxy
     {

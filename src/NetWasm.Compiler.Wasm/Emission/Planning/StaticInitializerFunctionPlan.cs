@@ -21,4 +21,7 @@ internal sealed record StaticInitializerFunction(
     string Key,
     int FunctionIndex,
     int InitializerIndex,
-    int GuardAddress);
+    int GuardAddress)
+{
+    public string Name => $"static.initialize<{Key}>";
+}

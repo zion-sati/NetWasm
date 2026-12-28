@@ -100,7 +100,7 @@ public sealed class MethodLookupResolverTests
         CliTypeIdentity[] parameters = [.. System.Linq.Enumerable.Repeat(LookupWorld.Int, indices), .. System.Linq.Enumerable.Repeat(LookupWorld.Text, others)];
         foreach (var array in new[] { CliTypeIdentity.SzArray(LookupWorld.Int), CliTypeIdentity.Array(LookupWorld.Int, 2) })
         {
-            var answer = Resolver(new NoChain()).Resolve(array, Lookups.Of(LookupKind.Method, name, LookupFlags.Default, parameters));
+            var answer = Resolver(new NoChain()).Resolve(array, Lookups.Of(MemberLookupKind.Method, name, LookupFlags.Default, parameters));
             Assert.Equal(declines, answer.IsDeclined);
         }
         Assert.False(Resolve(_root, LookupFlags.Default, name, parameters).IsDeclined);
@@ -109,14 +109,14 @@ public sealed class MethodLookupResolverTests
     [Fact]
     public void RejectsMissingInputs()
     {
-        Assert.Throws<ArgumentNullException>(() => Resolver(new NoChain()).Resolve(null!, Lookups.Of(LookupKind.Method, "Run", 0)));
+        Assert.Throws<ArgumentNullException>(() => Resolver(new NoChain()).Resolve(null!, Lookups.Of(MemberLookupKind.Method, "Run", 0)));
         Assert.Throws<ArgumentNullException>(() => Resolver(new NoChain()).Resolve(_root, null!));
     }
 
     private LookupAnswer Resolve(CliTypeIdentity type, int flags, params CliTypeIdentity[] parameters) => Resolve(type, flags, "Run", parameters);
 
     private LookupAnswer Resolve(CliTypeIdentity type, int flags, string name, CliTypeIdentity[] parameters) =>
-        Resolver(new WorldChains(_world)).Resolve(type, Lookups.Of(LookupKind.Method, name, flags, parameters));
+        Resolver(new WorldChains(_world)).Resolve(type, Lookups.Of(MemberLookupKind.Method, name, flags, parameters));
 
     private MethodLookupResolver Resolver(ILookupTypeChainReader chains) =>
         new(chains, _world, _world, new DeclaredMethodResolver(_world, _world), new AcceptedPairs((LookupWorld.Long, LookupWorld.Int)));

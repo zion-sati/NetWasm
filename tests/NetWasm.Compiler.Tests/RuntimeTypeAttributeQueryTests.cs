@@ -231,7 +231,7 @@ public sealed class RuntimeTypeAttributeQueryTests
         var reduced = fixture.Reduce();
 
         Assert.Equal([fixture.Name], reduced.Keys);
-        AssertOptimizedAgain(fixture.Output, reduced[fixture.Name]);
+        AssertOptimizedAgain(fixture.Output, reduced[fixture.Name], Marker, Marker);
         Assert.True(fixture.RuntimeTypes!.SetEquals([Holder, Plain]));
         Assert.Equal([2, 4], fixture.Requests.Select(request => request.FirstLocal));
         Assert.Equal([ReducerFixture.Argument, null], fixture.Requests.Select(request => request.NullArgumentName));
@@ -258,7 +258,7 @@ public sealed class RuntimeTypeAttributeQueryTests
         fixture.Cases = [new(Plain, Found(AttributeQueryOperation.IsDefined))];
         var reduced = fixture.Reduce();
 
-        AssertOptimizedAgain(fixture.Output, reduced[fixture.Name]);
+        AssertOptimizedAgain(fixture.Output, reduced[fixture.Name], Marker, Marker);
         Assert.All(fixture.Lowered, body => Assert.Same(fixture.Body, body));
         Assert.Equal(3, fixture.Lowered.Count);
     }
@@ -269,13 +269,13 @@ public sealed class RuntimeTypeAttributeQueryTests
     public void ALaterBuildLowersTheBodyAsReadAgain()
     {
         var fixture = new ReducerFixture();
-        AssertOptimizedAgain(fixture.Output, fixture.Reduce()[fixture.Name]);
+        AssertOptimizedAgain(fixture.Output, fixture.Reduce()[fixture.Name], Marker, Marker);
         fixture.Current = fixture.Output;
         Assert.Empty(fixture.Reduce());
 
         fixture.Current = fixture.Body;
 
-        AssertOptimizedAgain(fixture.Output, fixture.Reduce()[fixture.Name]);
+        AssertOptimizedAgain(fixture.Output, fixture.Reduce()[fixture.Name], Marker, Marker);
     }
 
     // A query on an assembly known only at run time is the run-time assembly lowering's: its cases are the assemblies it
@@ -368,8 +368,10 @@ public sealed class RuntimeTypeAttributeQueryTests
 
     // The reducer's rewrite, folded, and marked for the optimizer: an answer of no attributes is an empty array that only
     // inlining its enumerator lets a foreach over it go.
-    private static void AssertOptimizedAgain(CilMethodBody folded, CilMethodBody reduced)
+    // It names the attribute of each query that became a switch over types.
+    private static void AssertOptimizedAgain(CilMethodBody folded, CilMethodBody reduced, params CliTypeIdentity[] asked)
     {
+        Assert.Equal(asked, reduced.AskedAttributes);
         Assert.Equal(folded.Instructions, reduced.Instructions);
         Assert.False(folded.OptimizesAgain);
         Assert.True(reduced.OptimizesAgain);

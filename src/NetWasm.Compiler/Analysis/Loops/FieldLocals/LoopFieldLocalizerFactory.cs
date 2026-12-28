@@ -15,25 +15,31 @@ internal static class LoopFieldLocalizerFactory
         ITypedStackValidator stacks,
         IStructFieldUseReader uses,
         IPassedAddressResolver passed,
+        ILoopFieldOwnerFinder owners,
+        CilOperation source,
+        CilOperation push,
         ITypeRepository types,
         IFieldRepository fields,
         IMethodBranchLayoutReader layouts,
         IRoslynLoopFinder loops,
         IHandlerInstructionFinder handlers,
         ISkippableLoopInstructionFinder skippable,
-        IStackDepthFitter depths,
+        ILoopFieldSelector selector,
+        ILoopFieldWriter writer,
         bool enabled)
     {
         var paths = new FieldPathComparer(fields);
         return new LoopFieldLocalizer(
             layouts,
             loops,
-            new LoopFieldMethodReader(graphs, stacks, handlers, uses, passed, new EarliestReturnFinder()),
+            new LoopFieldMethodReader(graphs, stacks, handlers, uses, passed, new EarliestReturnFinder(), owners, push),
             new WholeSpanFieldFinder(
                 new LoopFieldFinder(paths, new AccessedFieldReader(fields), new RareLoopInstructionFinder(skippable), new CaughtInstructionFinder(),
                     new FieldWriteBackFinder(paths)),
                 paths, types, fields),
-            new LoopFieldWriter(depths),
+            selector,
+            writer,
+            source,
             enabled);
     }
 }

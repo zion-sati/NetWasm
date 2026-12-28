@@ -17,13 +17,16 @@ internal static class InitializedFieldFinderFactory
         var escapes = new ConstructorEscapeRecorder(unsetFields);
         var constructorCalls = new ConstructorCallReader();
         var walk = new ConstructorFieldWalk(effects, calls, unsetFields, escapes);
-        var instanceFlow = new InstanceConstructorFieldFlow(walk,
-            new InstanceConstructorStepFactory(new BaseConstructedFieldReader(fields, chains), accesses, escapes, constructorCalls));
+        var constructed = new BaseConstructedFieldReader(fields, chains);
+        var steps = new InstanceConstructorStepFactory(constructed, accesses, escapes, constructorCalls);
+        var instanceFlow = new InstanceConstructorFieldFlow(walk, steps);
         return new InitializedFieldFinder(
             new InstanceConstructorFieldStores(instanceFlow),
             new ConstructorObjectKeeping(instanceFlow),
             new ClassConstructorFieldStores(walk, new ClassConstructorStep(
                 new OwnStaticFieldClassifier(new StaticFieldOwnerReader(fields)), accesses, escapes, constructorCalls)),
+            new CreatingMethodFinder(),
+            new CreatedObjectFieldStores(walk, new CreatedObjectStepFactory(steps, constructed, escapes)),
             chains);
     }
 }

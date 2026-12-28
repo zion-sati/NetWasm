@@ -41,6 +41,7 @@ public sealed class EditRunnerTests : IDisposable
     private readonly TestFolder _folder = new();
     private readonly Page _page = new();
     private readonly EditRunner _runner;
+    private readonly Compiler _compiler;
     private readonly string _input;
     private SessionState _state;
 
@@ -55,7 +56,8 @@ public sealed class EditRunnerTests : IDisposable
         var sources = refresher.Refresh(new(project, project.Sources.SyntaxTrees.ToImmutableDictionary(static tree => tree.FilePath, static _ => new SourceState(default, IsYoung: true))), CancellationToken.None);
         var built = TestFolder.Emit(new GeneratorRunner().Run(project));
         _state = new(_page.Build, ImmutableDictionary<string, FileState>.Empty.Add(_input, files.Read(_input)!.Value), new RewrittenAssemblyReader(outliner).Read(built, built), null, sources, built);
-        _runner = new(new InputChecker(files), refresher, new EditStarter(new GeneratorRunner(), new AssemblyEmitter(new Win32ResourceFactory(), texts), new EditFinder()),
+        _compiler = new(new EditStarter(new GeneratorRunner(), new AssemblyEmitter(new Win32ResourceFactory(), texts), new EditFinder()));
+        _runner = new(new InputChecker(files), refresher, _compiler,
             new QuickRewriter(outliner, new MethodReplacer()), new LibraryChecker(), _page, new BuildDiagnosticFormatter(CultureInfo.InvariantCulture));
     }
 
@@ -132,6 +134,21 @@ public sealed class EditRunnerTests : IDisposable
         Assert.Equal(["two", "one"], _page.Shows);
     }
 
+    // Such an answer would say that the page has the edit.
+    [Theory]
+    [InlineData("\"two\"", false)]
+    [InlineData("\"bad\"", true)]
+    public async Task WithoutAnAssemblyThereMustBeAnError(string value, bool held)
+    {
+        _compiler.GivesNothing = true;
+        Save(value);
+
+        if (held) Assert.Equal(EditOutcome.Held, (await Run()).Outcome);
+        else Assert.Equal("The C# compiler gave neither an assembly nor an error.", (await Assert.ThrowsAsync<BuildNeededException>(Run)).Message);
+
+        Assert.Equal(0, _page.Asked);
+    }
+
     // A build gives nwc one library more. Without it the call would fail in the page.
     [Fact]
     public async Task AnotherLibraryNeedsABuild()
@@ -143,6 +160,22 @@ public sealed class EditRunnerTests : IDisposable
         Assert.Equal(0, _page.Asked);
         Assert.Throws<ArgumentNullException>("built", () => new LibraryChecker().Check(null!, _state.Shown));
         Assert.Throws<ArgumentNullException>("edited", () => new LibraryChecker().Check(_state.Shown, null!));
+    }
+
+    // The libraries are compared only by name, so each of them has to be an input.
+    [Fact]
+    public async Task AnotherVersionOfALibraryNeedsABuild()
+    {
+        var library = _folder.WriteLibrary("Library.dll", "public class Library;");
+        _state = _state with { Inputs = _state.Inputs.Add(library, new FileStateReader().Read(library)!.Value) };
+        Save("\"two\"");
+        Assert.Equal(EditOutcome.Placed, (await Run()).Outcome);
+
+        _folder.WriteLibrary("Library.dll", "public class Library;", "2.0.0.0");
+        Save("\"three\"");
+
+        Assert.Equal($"{library} changed.", (await Assert.ThrowsAsync<BuildNeededException>(Run)).Message);
+        Assert.Equal(["two"], _page.Shows);
     }
 
     // The page runs it already, so it has the error too.
@@ -176,6 +209,20 @@ public sealed class EditRunnerTests : IDisposable
         _page.WhileItWorks = () => Save("\"fixed\"");
 
         Assert.Equal((EditOutcome.Placed, "nwc"), await Run());
+    }
+
+    // Many programs empty a file before they write it. Neither its missing definitions nor its errors are the user's.
+    [Theory]
+    [InlineData("")]
+    [InlineData("public static cl")]
+    public async Task AFileThatIsStillBeingWrittenIsCompiledAgain(string part)
+    {
+        _folder.Write("a.cs", part);
+        _compiler.WhenDone = () => Save("\"two\"");
+
+        Assert.Equal((EditOutcome.Placed, "nwc"), await Run());
+
+        Assert.Equal(["two"], _page.Shows);
     }
 
     [Theory]
@@ -248,6 +295,20 @@ public sealed class EditRunnerTests : IDisposable
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => _runner.RunAsync(_state, stop.Token));
 
         Assert.Equal(EditOutcome.Placed, (await Run()).Outcome);
+    }
+
+    private sealed class Compiler(IEditStarter edits) : IEditStarter
+    {
+        public Action? WhenDone { get; set; }
+        public bool GivesNothing { get; set; }
+
+        public async Task<StartedEdit> StartAsync(ProjectSources sources, CancellationToken cancellationToken)
+        {
+            var started = await edits.StartAsync(sources, cancellationToken);
+            WhenDone?.Invoke();
+            WhenDone = null;
+            return GivesNothing ? started with { Output = started.Output with { Assembly = [] } } : started;
+        }
     }
 
     // Runs what it gets, as the page does.

@@ -5,16 +5,18 @@ using System;
 using System.Linq;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Pipeline.EarlyCutoffs;
+using NetWasm.Compiler.Wasm.Emission.GeneratedFunctions;
 using NetWasm.Compiler.Wasm.Emission.Planning;
 using NetWasm.Compiler.Wasm.Units;
 
 namespace NetWasm.Compiler.Pipeline.HotReload;
 
-internal sealed class ServedPatchPlanner(IPatchSymbolNamePlanner names, IBaseModuleChangeCollector changes, IServedBuildIdentifier builds) : IServedPatchPlanner
+internal sealed class ServedPatchPlanner(IPatchSymbolNamePlanner names, IBaseModuleChangeCollector changes, IServedBuildIdentifier builds, IPatchTypeNamePlanner types) : IServedPatchPlanner
 {
     private readonly IPatchSymbolNamePlanner _names = names ?? throw new ArgumentNullException(nameof(names));
     private readonly IBaseModuleChangeCollector _changes = changes ?? throw new ArgumentNullException(nameof(changes));
     private readonly IServedBuildIdentifier _builds = builds ?? throw new ArgumentNullException(nameof(builds));
+    private readonly IPatchTypeNamePlanner _types = types ?? throw new ArgumentNullException(nameof(types));
 
     public CutoffFinding<ServedPatch> Plan(CompilerOptions options, KeptCompilation kept, KeptSymbolNames names, EditedMethodPatch edit, PatchLedger ledger)
     {
@@ -29,6 +31,13 @@ internal sealed class ServedPatchPlanner(IPatchSymbolNamePlanner names, IBaseMod
             ledger = ledger with { Symbols = stackTraces.Ledger };
             if (!stackTraces.Renamed.IsEmpty && (told = _names.Plan(stackTraces.Renamed, ledger.NextAddress, ledger.EndAddress, kept.Plans.Target.RuntimeImportSelection)) is null)
                 return CutoffFinding<ServedPatch>.Blocked("the names of the lines the edit moved do not fit the room for edits");
+        }
+        if (kept.AppendedTypes is { NameReceiver: { } receiver } added)
+        {
+            var next = told?.Texts.Select(static text => text.Address + text.Data.Length).DefaultIfEmpty(ledger.NextAddress).Max() ?? ledger.NextAddress;
+            if (_types.Plan(added.Names, receiver, next, ledger.EndAddress) is not { } named)
+                return CutoffFinding<ServedPatch>.Blocked("the names of the types the edit adds do not fit the room for edits");
+            told = told is null ? named : new([.. told.Calls, .. named.Calls], [.. told.Texts, .. named.Texts]);
         }
         var from = kept.Facts.IdOf(kept.Compile.Module);
         var id = _builds.Identify(from, edit, names.Renaming.BuildId);

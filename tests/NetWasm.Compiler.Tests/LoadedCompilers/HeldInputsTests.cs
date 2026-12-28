@@ -37,6 +37,27 @@ public sealed class HeldInputsTests
         Assert.Same(Kept, held.Last);
     }
 
+    // Those of a compile that is not kept go with it.
+    [Fact]
+    public void TheAssembliesOfTheCompileKeptLastAreHeld()
+    {
+        var (before, assemblies) = (new HeldAssemblies(), new HeldAssemblies());
+        var slot = new HeldCompileSlot { Assemblies = before };
+        var isGone = true;
+        var committer = new HoldingAssemblyCommitter(EmissionFixtures.Fake<ICompilationInputCommitter>((_, arguments) =>
+        {
+            Assert.Equal([Kept, "report"], arguments!);
+            return isGone ? throw new IOException() : null;
+        }), slot, assemblies);
+
+        Assert.Throws<IOException>(() => committer.Commit(Kept, "report"));
+        Assert.Same(before, slot.Assemblies);
+
+        isGone = false;
+        committer.Commit(Kept, "report");
+        Assert.Same(assemblies, slot.Assemblies);
+    }
+
     [Fact]
     public void HeldInputsAreUsedWhileTheirCompileIsTheOneOnTheDisk()
     {
@@ -83,12 +104,11 @@ public sealed class HeldInputsTests
     [Fact]
     public void TheLoadedCompilerHoldsWhatItKeeps()
     {
-        var held = new HeldInputs();
-        using var served = new ServiceCollection().AddServedEdits(StageFixtures.Silent<IProjectFilesGuard>()).AddHeldInputs(held).AddNetWasmCompiler().BuildServiceProvider();
+        using var served = new ServiceCollection().AddServedEdits(StageFixtures.Silent<IProjectFilesGuard>()).AddHeldInputs(new(), new()).AddNetWasmCompiler().BuildServiceProvider();
         using var ahead = new ServiceCollection().AddNetWasmCompiler().AddHeldCompileReader(new()).BuildServiceProvider();
         using var other = new ServiceCollection().AddNetWasmCompiler().BuildServiceProvider();
 
-        Assert.IsType<HoldingCompilationInputCommitter>(served.GetRequiredService<ICompilationInputCommitter>());
+        Assert.IsType<HoldingAssemblyCommitter>(served.GetRequiredService<ICompilationInputCommitter>());
         Assert.IsType<HeldInputLoader>(ahead.GetRequiredService<ICompilationInputLoader>());
         Assert.IsType<CarriedFunctionIndexReader>(ahead.GetRequiredService<IKeptFunctionIndexReader>());
         Assert.IsType<CompilationInputCommitter>(other.GetRequiredService<ICompilationInputCommitter>());
@@ -113,8 +133,12 @@ public sealed class HeldInputsTests
         Assert.Throws<ArgumentNullException>("kept", () => new CarriedFunctionIndexReader(new(), functions).Read(null!));
         Assert.Throws<ArgumentNullException>("files", () => new CompilationInputCommitter(null!));
         Assert.Throws<ArgumentNullException>("inputs", () => new CompilationInputCommitter(StageFixtures.Silent<IUnitInputsCommitter>()).Commit(null!, ""));
-        Assert.Throws<ArgumentNullException>("services", () => ((IServiceCollection)null!).AddHeldInputs(new()));
-        Assert.Throws<ArgumentNullException>("held", () => services.AddHeldInputs(null!));
+        Assert.Throws<ArgumentNullException>("services", () => ((IServiceCollection)null!).AddHeldInputs(new(), new()));
+        Assert.Throws<ArgumentNullException>("slot", () => services.AddHeldInputs(null!, new()));
+        Assert.Throws<ArgumentNullException>("assemblies", () => services.AddHeldInputs(new(), null!));
+        Assert.Throws<ArgumentNullException>("files", () => new HoldingAssemblyCommitter(null!, new(), new()));
+        Assert.Throws<ArgumentNullException>("slot", () => new HoldingAssemblyCommitter(committer, null!, new()));
+        Assert.Throws<ArgumentNullException>("assemblies", () => new HoldingAssemblyCommitter(committer, new(), null!));
     }
 
     private static LastCompilationInputs? Load(HeldInputs held, string directory, Guid? compile, bool isRead)

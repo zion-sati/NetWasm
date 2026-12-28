@@ -11,14 +11,24 @@ internal sealed class RuntimeInitializerFunctionAppender(
     IRuntimeInitializerFunctionEmitter initializer,
     IEntryInitializerFunctionEmitter entries,
     IStartupSnapshotFunctionEmitter snapshots,
+    IAddedTypeObjectFunctionEmitter addedTypeObjects,
     IRuntimeImportResolver runtimeImports) : IRuntimeInitializerFunctionAppender
 {
     // The function that readies the runtime, whichever entry runs first, and the one that runs the module initializers too.
     private const string StateInitializer = "runtime.initialize", EntryInitializer = "runtime.initialize-entry";
 
+    // What a hot-reload build's numbers call the first of them (ModulePartsReader). Every module has it once.
+    internal const string StateInitializerSymbol = "generated:" + StateInitializer + "#1";
+
+    // The function that registers the Type objects edits add. A program that takes edits calls it as its runtime is readied, so
+    // that one that starts after an edit has them. A full compile registers all there are and leaves it empty.
+    internal const string AddedTypeObjects = "runtime.register-added-type-objects";
+    internal const string AddedTypeObjectsSymbol = "generated:" + AddedTypeObjects + "#1";
+
     private readonly IRuntimeInitializerFunctionEmitter _initializer = initializer ?? throw new ArgumentNullException(nameof(initializer));
     private readonly IEntryInitializerFunctionEmitter _entries = entries ?? throw new ArgumentNullException(nameof(entries));
     private readonly IStartupSnapshotFunctionEmitter _snapshots = snapshots ?? throw new ArgumentNullException(nameof(snapshots));
+    private readonly IAddedTypeObjectFunctionEmitter _addedTypeObjects = addedTypeObjects ?? throw new ArgumentNullException(nameof(addedTypeObjects));
     private readonly IRuntimeImportResolver _runtimeImports = runtimeImports ?? throw new ArgumentNullException(nameof(runtimeImports));
 
     // Whether the function of that name only readies the runtime as a program starts.
@@ -27,11 +37,16 @@ internal sealed class RuntimeInitializerFunctionAppender(
     // Whether the function of that name runs the program's module initializers.
     internal static bool RunsModuleInitializers(string name) => name == EntryInitializer;
 
+    // Whether the function of that name registers the Type objects edits add.
+    internal static bool RegistersAddedTypeObjects(string name) => name == AddedTypeObjects;
+
     public RuntimeInitializationPlan Append(IList<WasmFunctionDefinition> functions, int importCount, RuntimeInitializationPlan plan)
     {
         ArgumentNullException.ThrowIfNull(functions);
         ArgumentOutOfRangeException.ThrowIfNegative(importCount);
         ArgumentNullException.ThrowIfNull(plan);
+        if (plan.TypeCapacity is not null)
+            plan = plan with { AddedTypeObjectsFunctionIndex = Add(AddedTypeObjects, _addedTypeObjects.Emit([], plan.RuntimeImportSelection)) };
         // Initialization runs once per entry and is cold; inlining would copy it into every entry.
         var state = Add(StateInitializer, _initializer.Emit(plan));
         int? snapshot = null;

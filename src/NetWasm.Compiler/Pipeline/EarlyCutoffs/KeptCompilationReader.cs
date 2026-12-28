@@ -2,14 +2,17 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using System;
+using System.Collections.Generic;
+using System.Linq;
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Metadata.Inputs;
 using NetWasm.Compiler.Wasm.Units;
 
 namespace NetWasm.Compiler.Pipeline.EarlyCutoffs;
 
 internal sealed class KeptCompilationReader(IUnitKeptCompileLoader keptCompiles,
     ICompilationOptionsFingerprinter optionFingerprints, IKeptFunctionIndexReader functionIndices, IKeptPlanReader plans,
-    IKeptUnitStoreOpener units) : IKeptCompilationReader
+    IKeptUnitStoreOpener units, IRemainingDefinitionsFactory remaining, IAppendedTypeJoiner types, IAppendedInitializerJoiner initializers) : IKeptCompilationReader
 {
     private readonly IUnitKeptCompileLoader _keptCompiles =
         keptCompiles ?? throw new ArgumentNullException(nameof(keptCompiles));
@@ -19,6 +22,9 @@ internal sealed class KeptCompilationReader(IUnitKeptCompileLoader keptCompiles,
         functionIndices ?? throw new ArgumentNullException(nameof(functionIndices));
     private readonly IKeptPlanReader _plans = plans ?? throw new ArgumentNullException(nameof(plans));
     private readonly IKeptUnitStoreOpener _units = units ?? throw new ArgumentNullException(nameof(units));
+    private readonly IRemainingDefinitionsFactory _remaining = remaining ?? throw new ArgumentNullException(nameof(remaining));
+    private readonly IAppendedTypeJoiner _types = types ?? throw new ArgumentNullException(nameof(types));
+    private readonly IAppendedInitializerJoiner _initializers = initializers ?? throw new ArgumentNullException(nameof(initializers));
 
     public CutoffFinding<KeptCompilation> Read(EarlyCutoffRequest request, IMethodRepository methods, IFieldRepository fields)
     {
@@ -35,9 +41,14 @@ internal sealed class KeptCompilationReader(IUnitKeptCompileLoader keptCompiles,
             return Blocked("the program has another entry point");
         var functions = _functionIndices.Read(kept);
         if (functions.Functions.Count == 0) return Blocked("the last compile kept no function indices");
-        return _plans.Read(kept, request.Inputs, methods, fields) is { } plans
-            ? new KeptCompilation(kept, facts, plans, Units(request.Inputs.Directory, kept.Units, plans.Layouts, methods, fields), functions)
-            : Blocked("the last compile's plans cannot be replayed");
+        var removed = request.Inputs.Changes.Assemblies.SelectMany(static assembly => assembly.Removed.Select(definition =>
+            KeyValuePair.Create(new EntityKey(new AssemblyIdentity(assembly.Name), definition.Token), definition))).ToDictionary();
+        if (removed.Count != 0) (methods, fields) = _remaining.Create(methods, fields, removed);
+        if (_plans.Read(kept, request.Inputs, methods, fields) is not { } compiled) return Blocked("the last compile's plans cannot be replayed");
+        // Plans that were read for an earlier edit are not read again.
+        if (removed.FirstOrDefault(definition => compiled.NamedDefinitions.Contains(definition.Key)).Value is { } gone) throw new RemovedDefinitionException(gone);
+        var plans = _initializers.Join(_types.Join(compiled, facts.PatchLedger?.Types ?? []), facts.PatchLedger?.Initializers ?? []);
+        return new KeptCompilation(kept, facts, plans, Units(request.Inputs.Directory, kept.Units, plans.Layouts, methods, fields), functions);
     }
 
     private KeptUnits Units(string directory, Guid compile, UnitKeptLayouts layouts, IMethodRepository methods, IFieldRepository fields)

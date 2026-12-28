@@ -3,6 +3,7 @@
 
 using NetWasm.Compiler.Analysis.Allocations.ObjectReplacement;
 using NetWasm.Compiler.Analysis.CalleeAnswers;
+using NetWasm.Compiler.Analysis.FieldLoadReuse;
 using NetWasm.Compiler.Analysis.Loops.FieldLocals;
 using NetWasm.Compiler.ControlFlow;
 using NetWasm.Compiler.Core;
@@ -31,7 +32,8 @@ internal static class CallAddressLifetimeReaderFactory
             bodies, intrinsics, new IntrinsicAddressClassifier(carriers, given), graphs, stacks,
             new GivenCalleeReader(carriers, calledMethods, given),
             new RetypedCarrierFinder(
-                carriers, argumentTypes, new StructFieldUseReader(graphs, effects, calledMethods, accessed, parts), accessed, calledMethods),
+                carriers, argumentTypes, new StructFieldUseReader(graphs, effects, calledMethods, accessed, parts, new ReversePostorderPlacer()),
+                accessed, calledMethods),
             [
                 new ConvertedAddressDetector(effects, argumentTypes),
                 new StoredAddressDetector(carriers, accessed, calledMethods, given, new OwnVariablePartReader(accessed, parts, argumentTypes), parts),

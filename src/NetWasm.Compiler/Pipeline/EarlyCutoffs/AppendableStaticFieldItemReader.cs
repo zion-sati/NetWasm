@@ -11,7 +11,8 @@ using NetWasm.Compiler.Wasm.Units;
 
 namespace NetWasm.Compiler.Pipeline.EarlyCutoffs;
 
-// A static field the edit's patch can give storage: naming, reading and writing it changes nothing else.
+// A static field the edit's patch can give storage: naming, reading and writing it changes nothing else. The first use of an
+// assembly brings the assembly's module initializer.
 internal sealed class AppendableStaticFieldItemReader(IAppendableStaticFieldReader fields, IProgramItemHasher hasher) : IHeldItemReader
 {
     private readonly IAppendableStaticFieldReader _fields = fields ?? throw new ArgumentNullException(nameof(fields));
@@ -24,7 +25,8 @@ internal sealed class AppendableStaticFieldItemReader(IAppendableStaticFieldRead
         ArgumentNullException.ThrowIfNull(sites);
         ArgumentNullException.ThrowIfNull(program);
         ArgumentNullException.ThrowIfNull(metadata);
-        var fields = _fields.Read(analysis, program, metadata).Select(static field => field.Key).ToHashSet();
+        var fields = _fields.Read(analysis, metadata).Select(static field => field.Key).GroupBy(static field => field.Assembly)
+            .Where(assembly => program.HasCodeOf(assembly.Key)).SelectMany(static assembly => assembly).ToHashSet();
         return fields.Select(field => _hasher.Hash(ProgramItemKinds.FieldWrites, field.ToString()))
             .Concat(analysis.Instructions.Entities.Where(entity => fields.Contains(entity.Entity))
                 .Select(entity => _hasher.Hash(ProgramItemKinds.NamedEntities, ProgramItemNames.Of(entity))));

@@ -10,5 +10,5 @@ namespace NetWasm.Compiler.Pipeline.EarlyCutoffs;
 internal interface IAppendableStaticFieldClassifier
 {
     // Whether a static field the program never read or wrote needs nothing but storage of its own.
-    bool IsAppendable(FieldDefinitionModel field, UnitProgramFacts program, ProgramMetadataServices metadata);
+    bool IsAppendable(FieldDefinitionModel field, ProgramMetadataServices metadata);
 }

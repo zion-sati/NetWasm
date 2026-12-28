@@ -20,11 +20,13 @@ import { open, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { extname, posix, relative, resolve } from "node:path";
 import { pipeline } from "node:stream/promises";
+import { setTimeout as pause } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 
+import { followServer, printable, readCSharpFiles, startFastEdits } from "./netwasm-fast-edits.mjs";
 import { haveChanged, readContents } from "./netwasm-site-changes.mjs";
 import { forgetWholeModules, mayAskForBuild, needsWholeModule, waitForWholeModule } from "./netwasm-site-modules.mjs";
-import { changedSource, repeatRequests, requestBuild, wholePath } from "./netwasm-site-sources.mjs";
+import { changedSource, neededPath, repeatRequests, requestBuild, wholePath } from "./netwasm-site-sources.mjs";
 
 const defaultPort = 5080;
 const command = fileURLToPath(new URL("./netwasm-serve.mjs", import.meta.url));
@@ -128,7 +130,7 @@ export function createSiteServer(site, session = null) {
       openEvents(request, response, session.hotPages);
       return;
     }
-    if (session !== null && needsWholeModule(site.files, path, new URL(request.url, "http://localhost").searchParams)
+    if (session !== null && await needsWholeModule(site.files, path, new URL(request.url, "http://localhost").searchParams)
         && !(session.builds && mayAskForBuild(request.headers) && await waitForWholeModule(site, path, { ended: () => response.destroyed }))) {
       response.writeHead(503, { "content-type": "text/plain; charset=utf-8" })
         .end(`${path} lacks the edits since it was last built whole. Build the project, with dotnet build or dotnet run.\n`);
@@ -220,6 +222,8 @@ export const processHost = {
   readText: path => readFile(path, "utf8"),
   // How long a launcher waits for the server it started to listen.
   startup: 15000,
+  // How often a launcher looks whether the server still runs.
+  look: 1000,
   // A process exists while it can be signaled, or refuses to be.
   alive: pid => {
     try {
@@ -234,7 +238,8 @@ export const processHost = {
 // Usage: netwasm-serve.mjs --site <file> [--port <port>]. --site names the map the build wrote.
 // Without --port the server takes 5080, or a free port when 5080 is in use. The launcher returns
 // true: it waits until it is stopped, or, under dotnet watch, ends once a file of the site changes
-// that dotnet watch does not build for by itself. Its --detach and --server forms are the session's own.
+// that dotnet watch does not build for by itself. Its --detach and --server forms are the session's own. The build adds what the
+// edits of its C# files need (netwasm-fast-edits.mjs): --edits <folder> --editor <program> --compiler <configuration> --dotnet <path>.
 export async function run(arguments_, log, host = processHost) {
   const options = readArguments(arguments_);
   if (options.mode === "detach") {
@@ -245,22 +250,52 @@ export async function run(arguments_, log, host = processHost) {
     await serveSession(options, host);
     return false;
   }
-  const state = await launch(options, host);
+  const owner = await sessionOwner(host);
+  const state = await launch(options, host, owner);
   log(`Now listening on: http://localhost:${state.port}/`);
   log(`Serving ${options.site}. Press Ctrl+C to stop.`);
-  const changed = host.environment.DOTNET_WATCH === "1" ? await changedSource(options.site) : null;
+  if (host.environment.DOTNET_WATCH !== "1") return true;
+  const stopFollowing = await followServer(options.site, log);
+  // A session that began without the edits does not watch the C# files, and dotnet watch does not see them now.
+  const stopped = new AbortController();
+  const unseen = typeof options.edits === "string" && state.edits !== true ? await readCSharpFiles(options.site) : [];
+  const changed = await Promise.race([
+    changedSource(options.site, unseen, stopped.signal),
+    keepServer(state.pid, owner, options, log, host, stopped.signal),
+  ]).finally(() => stopped.abort());
   if (changed === null) return true;
-  log(changed === wholePath(options.site)
-    // Another process may have removed the file, or be writing it.
-    ? `NetWasm: ${await readFile(changed, "utf8").catch(() => "") || "A program"} was requested as a whole module. Building it with all edits, now and after each edit.`
-    : `NetWasm: ${relative(host.directory, changed)} changed. Building the site again.`);
+  await stopFollowing();
+  log(printable(await reasonFor(changed, options.site, host.directory)));
   await requestBuild(options.site);
   return false;
 }
 
+async function reasonFor(changed, site, directory) {
+  // Another process may have removed the file, or be writing it.
+  const text = () => readFile(changed, "utf8").catch(() => "");
+  if (changed === wholePath(site)) return `NetWasm: ${await text() || "A program"} was requested as a whole module. Building it with all edits, now and after each edit.`;
+  if (changed === neededPath(site)) return `NetWasm: ${(await text()).replace(/^\d+ /u, "")} Building the site.`;
+  return `NetWasm: ${relative(directory, changed)} changed. Building the site again.`;
+}
+
+// The user or the system may end the server alone. Then nobody would serve the page, or see the C# files, which dotnet watch
+// leaves to it. So the launcher starts it again while the session has its owner. A C# file saved in between is one that nobody saw,
+// so that needs a build. Otherwise it ends only with the signal, or if it cannot.
+async function keepServer(pid, owner, options, log, host, signal) {
+  for (;;) {
+    await pause(host.look, undefined, { signal });
+    if (host.alive(pid) || !host.alive(owner)) continue;
+    const state = await launch(options, host, owner);
+    pid = state.pid;
+    log(`NetWasm: The development server had ended. It runs again on http://localhost:${state.port}/`);
+    if (typeof options.edits !== "string") continue;
+    await writeFile(neededPath(options.site), `${Date.now()} Nobody saw the C# files for a moment.`);
+    return neededPath(options.site);
+  }
+}
+
 // The launcher: joins the session over the site, or starts one.
-export async function launch(options, host) {
-  const owner = await sessionOwner(host);
+export async function launch(options, host, owner) {
   const files = await readSite(options.site).catch(error => {
     if (error.code === "ENOENT") {
       throw new DevServerError(`${options.site} is missing: dotnet run serves the site the project's build maps, so build the project`);
@@ -322,7 +357,8 @@ async function startSession(options, owner, host) {
   const token = randomBytes(16).toString("hex");
   await rm(sessionStatePath(options.site), { force: true });
   host.start(process.execPath, [command, "--detach", "--site", options.site, "--owner", String(owner), "--token", token,
-    ...(options.port === null ? [] : ["--port", String(options.port)])]);
+    ...(options.port === null ? [] : ["--port", String(options.port)]),
+    ...(typeof options.edits !== "string" ? [] : ["--edits", options.edits, "--editor", options.editor, "--compiler", options.compiler, "--dotnet", options.dotnet])]);
   for (const deadline = Date.now() + host.startup; Date.now() < deadline;) {
     const state = await readFile(sessionStatePath(options.site), "utf8").then(JSON.parse, () => null);
     if (state?.token === token) {
@@ -385,6 +421,10 @@ export async function serveSession(options, host) {
   }));
   followRecord();
   const stopRequests = repeatRequests(site.path);
+  const makesEdits = session.builds && typeof options.edits === "string";
+  const stopEdits = makesEdits
+    ? startFastEdits(site.path, { directory: host.directory, folder: options.edits, program: options.editor, compiler: options.compiler, dotnet: options.dotnet }, host.edit)
+    : () => {};
   let stopped;
   const done = new Promise(resolveStopped => { stopped = resolveStopped; });
   const monitor = setInterval(() => {
@@ -397,6 +437,7 @@ export async function serveSession(options, host) {
     clearInterval(monitor);
     for (const [file, listener] of watched) unwatchFile(file, listener);
     stopRequests();
+    await stopEdits();
     server.closeAllConnections();
     await new Promise(resolveClosed => server.close(resolveClosed));
     const state = await readFile(sessionStatePath(options.site), "utf8").then(JSON.parse, () => null);
@@ -404,7 +445,7 @@ export async function serveSession(options, host) {
     await forgetWholeModules(path);
     stopped();
   };
-  await writeState(options.site, { token: options.token, port, pid: process.pid, loadPatches: session.builds });
+  await writeState(options.site, { token: options.token, port, pid: process.pid, loadPatches: session.builds, edits: makesEdits, owner: options.owner });
   return { session, server, port, stop, done };
 }
 
@@ -420,7 +461,7 @@ async function writeState(site, state) {
 const usage = "usage: netwasm-serve.mjs --site <file> [--port <port>]";
 
 function readArguments(values) {
-  const options = { mode: "launch", site: null, port: null, owner: null, token: null };
+  const options = { mode: "launch", site: null, port: null, owner: null, token: null, edits: null, editor: null, compiler: null, dotnet: null };
   let index = 0;
   if (values[0] === "--detach" || values[0] === "--server") {
     options.mode = values[0].slice(2);
@@ -433,8 +474,11 @@ function readArguments(values) {
     else if (name === "--port" && /^\d{1,5}$/u.test(value ?? "") && Number(value) <= 65535 && options.port === null) options.port = Number(value);
     else if (name === "--owner" && /^\d{1,10}$/u.test(value ?? "") && options.owner === null && own) options.owner = Number(value);
     else if (name === "--token" && /^[0-9a-f]{32}$/u.test(value ?? "") && options.token === null && own) options.token = value;
+    else if (/^--(?:edits|editor|compiler|dotnet)$/u.test(name) && value !== undefined && options[name.slice(2)] === null) options[name.slice(2)] = resolve(value);
     else throw new DevServerError(usage);
   }
+  const editing = [options.edits, options.editor, options.compiler, options.dotnet].filter(value => value !== null).length;
+  if (editing !== 0 && editing !== 4) throw new DevServerError(usage);
   if (options.site === null || (own && (options.owner === null || options.token === null))) throw new DevServerError(usage);
   return options;
 }

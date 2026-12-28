@@ -21,6 +21,7 @@ public sealed class InitializedFieldFinderTests
     private static readonly EntityKey ObjectType = new(Assembly, 0x02000004);
     private static readonly CliTypeIdentity HolderType = CliTypeIdentity.Named(Assembly, "Fixture", "Holder", false);
     private static readonly CliTypeIdentity DerivedType = CliTypeIdentity.Named(Assembly, "Fixture", "Derived", false);
+    private static readonly CliTypeIdentity LonelyType = CliTypeIdentity.Named(Assembly, "Fixture", "Lonely", false);
     private static readonly FieldDefinitionModel Own = Field(0x21, Holder);
     private static readonly FieldDefinitionModel Other = Field(0x22, Holder);
     private static readonly FieldDefinitionModel DerivedOwn = Field(0x23, Derived);
@@ -94,6 +95,34 @@ public sealed class InitializedFieldFinderTests
         Assert.Equal([HolderCopy], cycle.Asked);
     }
 
+    // Its constructor's code runs in the method that creates the object, so that method answers for the fields of the type
+    // and its base types, beside the constructors the program has.
+    [Fact]
+    public void AMethodThatCreatesAnObjectMustSetItsFieldsToo()
+    {
+        var created = new CreatedStores([Own.Key, DerivedOwn.Key]);
+        Assert.Equal([Own.Key, DerivedOwn.Key], Find([HolderNew], [Own, Other, DerivedOwn], stores: (_, fields, _, _) => [.. fields],
+            created: created, creates: [DerivedType]).Keys);
+        Assert.Equal([DerivedOwn.Key, Own.Key, Other.Key], created.Asked);
+        // With no constructor in the program at all.
+        Assert.Equal([Own.Key], Find([], [Own, Other], created: new([Own.Key]), creates: [HolderType]).Keys);
+    }
+
+    // Each type the method creates has its own fields.
+    [Fact]
+    public void AMethodThatCreatesTwoTypesSetsTheFieldsOfBoth()
+    {
+        var created = new CreatedStores([Own.Key]);
+        Assert.Equal([Own.Key], Find([], [Own, LonelyField], created: created, creates: [HolderType, LonelyType]).Keys);
+        Assert.Equal([Own.Key, LonelyField.Key], created.Asked);
+    }
+
+    // The creation's body is System.Object's constructor, which sets nothing of the class it is named as.
+    [Fact]
+    public void ACreationIsNoConstructorOfTheClass() =>
+        Assert.Equal([Own.Key], Find([HolderNew, BaseNew with { DeclaringType = HolderType, CreatesOnly = true }], [Own],
+            stores: (constructor, fields, _, _) => constructor == HolderNew ? [.. fields] : []).Keys);
+
     [Fact]
     public void AFieldOfATypeNeverConstructedIsNotSet() =>
         Assert.Equal([Own.Key], Find([HolderNew], [LonelyField, Own], stores: (_, fields, _, _) => [.. fields]).Keys);
@@ -117,13 +146,15 @@ public sealed class InitializedFieldFinderTests
     }
 
     private static IReadOnlyDictionary<EntityKey, FieldDefinitionModel> Find(MethodInstanceModel[] constructors,
-        FieldDefinitionModel[] candidates, Stores? stores = null, Keeping? keeping = null, EntityKey[]? classStores = null) =>
-        Finder(stores ?? ((_, _, _, _) => []), keeping ?? new Keeping(_ => false), classStores ?? [])
+        FieldDefinitionModel[] candidates, Stores? stores = null, Keeping? keeping = null, EntityKey[]? classStores = null,
+        CreatedStores? created = null, CliTypeIdentity[]? creates = null) =>
+        Finder(stores ?? ((_, _, _, _) => []), keeping ?? new Keeping(_ => false), classStores ?? [], created, creates)
             .Find([.. constructors.Select(static constructor => Body(constructor, [Ret()]))],
                 candidates.ToDictionary(static field => field.Key, static field => field));
 
-    private static InitializedFieldFinder Finder(Stores stores, Keeping keeping, EntityKey[] classStores) =>
-        new(new InstanceStores(stores), keeping, new ClassStores(classStores), new Chains());
+    private static InitializedFieldFinder Finder(Stores stores, Keeping keeping, EntityKey[] classStores, CreatedStores? created = null,
+        CliTypeIdentity[]? creates = null) =>
+        new(new InstanceStores(stores), keeping, new ClassStores(classStores), new Creating(creates ?? []), created ?? new([]), new Chains());
 
     private delegate ImmutableHashSet<EntityKey> Stores(MethodInstanceModel constructor, IReadOnlyCollection<EntityKey> fields,
         Func<MethodInstanceModel, ImmutableHashSet<EntityKey>?> chained, Func<MethodInstanceModel, bool> keeps);
@@ -147,6 +178,24 @@ public sealed class InitializedFieldFinderTests
         }
     }
 
+    // One method that creates an object of each type, if there is any.
+    private sealed class Creating(CliTypeIdentity[] types) : ICreatingMethodFinder
+    {
+        public IEnumerable<CreatingMethod> Find(IReadOnlyList<ManagedMethodBody> bodies) =>
+            types.Length == 0 ? [] : [new(Body(Method(0x50, returns: Void), [Ret()]), [.. types])];
+    }
+
+    private sealed class CreatedStores(EntityKey[] stored) : ICreatedObjectFieldStores
+    {
+        public IReadOnlyCollection<EntityKey> Asked { get; private set; } = [];
+
+        public ImmutableHashSet<EntityKey> Stored(ManagedMethodBody method, IReadOnlyCollection<EntityKey> fields, Func<MethodInstanceModel, bool> keeps)
+        {
+            Asked = fields;
+            return [.. fields.Intersect(stored)];
+        }
+    }
+
     private sealed class ClassStores(EntityKey[] stored) : IClassConstructorFieldStores
     {
         public ImmutableHashSet<EntityKey> StoredFirst(ManagedMethodBody classConstructor, IReadOnlyCollection<EntityKey> fields) =>
@@ -157,6 +206,6 @@ public sealed class InitializedFieldFinderTests
     private sealed class Chains : IBaseTypeChainReader
     {
         public IEnumerable<EntityKey> Read(CliTypeIdentity type) =>
-            type == DerivedType ? [Derived, Holder, ObjectType] : type == HolderType ? [Holder, ObjectType] : [ObjectType];
+            type == DerivedType ? [Derived, Holder, ObjectType] : type == HolderType ? [Holder, ObjectType] : type == LonelyType ? [Lonely, ObjectType] : [ObjectType];
     }
 }

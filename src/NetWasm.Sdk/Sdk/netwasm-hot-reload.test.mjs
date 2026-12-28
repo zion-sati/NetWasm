@@ -357,6 +357,24 @@ test("a page reloads with the reason of what it found", async () => {
   }
 });
 
+// The compiler can end before it has kept an edit that the page already has.
+test("an edit that starts from an older build than the page's is not applied on top", async () => {
+  const site = new Site();
+  const page = await open(site);
+  const started = (await page.wasm.instantiate(program("a"))).instance;
+  site.build({ App: { build: "b", from: "a", patch: patch(1) } });
+  await site.tell();
+  assert.equal(last(started), 1);
+  site.build({ App: { build: "c", module: "a", from: "a", patch: patch(2), load: patch(3) } });
+  await site.tell();
+  assert.equal(last(started), 1);
+  assert.deepEqual([page.reloads, page.reasons], [1, ["the page missed a build"]]);
+  // The page that loads again has everything since its module was built.
+  const again = await site.openPage({ sessionStorage: page.context.sessionStorage });
+  assert.equal(last((await again.wasm.instantiate(program("a"))).instance), 3);
+  assert.equal(again.reloads, 0);
+});
+
 test("another file of the site has the page reload", async () => {
   const site = new Site();
   const page = await open(site);

@@ -9,6 +9,8 @@ internal sealed class MemoryShortCondition(IMachineMemoryReader memory) : IEndin
 {
     private readonly IMachineMemoryReader _memory = memory ?? throw new ArgumentNullException(nameof(memory));
 
+    public string? Reason => "the machine ran short of free memory";
+
     public bool Holds()
     {
         var memory = _memory.Read();

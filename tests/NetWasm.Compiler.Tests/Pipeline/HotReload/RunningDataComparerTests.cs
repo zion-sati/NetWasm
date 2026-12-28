@@ -72,16 +72,17 @@ public sealed class RunningDataComparerTests
     [Fact]
     public void NeedsItsCollaboratorAndInputs()
     {
-        var comparer = new RunningDataComparer(Images());
+        var comparer = new RunningDataComparer(Images(), new DataDifferenceFinder());
 
-        Assert.Throws<ArgumentNullException>("images", () => new RunningDataComparer(null!));
+        Assert.Throws<ArgumentNullException>("images", () => new RunningDataComparer(null!, new DataDifferenceFinder()));
+        Assert.Throws<ArgumentNullException>("differences", () => new RunningDataComparer(Images(), null!));
         Assert.Throws<ArgumentNullException>("running", () => comparer.Compare(null!, Parts([]), []));
         Assert.Throws<ArgumentNullException>("compiled", () => comparer.Compare(Running(), null!, []));
         Assert.Throws<ArgumentNullException>("placements", () => comparer.Compare(Running(), Parts([]), null!));
     }
 
     private static RunningDataChanges Compare(ImmutableArray<DataSegment> data, KeyValuePair<StaticDataKey, StaticDataPlacement>[] placements,
-        params (StaticDataKey Key, int Address)[] kept) => new RunningDataComparer(Images()).Compare(Running(kept), Parts(data), placements);
+        params (StaticDataKey Key, int Address)[] kept) => new RunningDataComparer(Images(), new DataDifferenceFinder()).Compare(Running(kept), Parts(data), placements);
 
     private static IStaticImageReader Images() => EmissionFixtures.Fake<IStaticImageReader>(static (_, arguments) => new byte[(int)arguments[1]!]);
 

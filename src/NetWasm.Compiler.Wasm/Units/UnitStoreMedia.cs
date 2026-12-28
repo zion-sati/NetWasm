@@ -103,6 +103,8 @@ internal sealed record UnitKeptCompile(byte[] Module, byte[] FunctionIndices, Im
     public ProgramNumbers? Numbers { get; init; }
     // The compile whose analysis the kept program is of.
     public Guid Analyzed { get; init; }
+    // For a compile that was patched from the kept one.
+    public UnitCarriedFiles? Carried { get; init; }
 }
 
 /// <summary>The inputs of a compile, and the compile they are of.</summary>
@@ -232,11 +234,14 @@ internal sealed class FileUnitKeptCompileInvalidator(IUnitFileDeleter files) : I
 /// Desktop: the kept compile's files beside the units, each written beside its name and moved into place, and each ending in the
 /// compile it is of (<see cref="UnitCompileStamp"/>). The facts are removed first and written last, so a compile that is stopped
 /// midway leaves none; the stamps tell files apart that the disk kept in another order, or that two compiles wrote at once.
+/// A file with the same content as the last compile's stays, and gets only the new stamp.
 /// </summary>
-internal sealed class FileUnitKeptCompileCommitter(IUnitKeptCompileInvalidator facts, IUnitFileWriter files, IUnitFileDeleter deleter, IUnitFolderCreator folders) : IUnitKeptCompileCommitter
+internal sealed class FileUnitKeptCompileCommitter(IUnitKeptCompileInvalidator facts, IUnitFileWriter files, IUnitFileRestamper stamps, IUnitKeptPlanLoader plans, IUnitFileDeleter deleter, IUnitFolderCreator folders) : IUnitKeptCompileCommitter
 {
     private readonly IUnitKeptCompileInvalidator _facts = facts ?? throw new ArgumentNullException(nameof(facts));
     private readonly IUnitFileWriter _files = files ?? throw new ArgumentNullException(nameof(files));
+    private readonly IUnitFileRestamper _stamps = stamps ?? throw new ArgumentNullException(nameof(stamps));
+    private readonly IUnitKeptPlanLoader _plans = plans ?? throw new ArgumentNullException(nameof(plans));
     private readonly IUnitFileDeleter _deleter = deleter ?? throw new ArgumentNullException(nameof(deleter));
     private readonly IUnitFolderCreator _folders = folders ?? throw new ArgumentNullException(nameof(folders));
 
@@ -247,17 +252,28 @@ internal sealed class FileUnitKeptCompileCommitter(IUnitKeptCompileInvalidator f
         _folders.Create(location);
         _facts.Invalidate(location);
         Write(UnitStoreFiles.ModulePath(location), kept, stream => stream.Write(kept.Module));
-        Write(UnitStoreFiles.FunctionIndicesPath(location), kept, stream => stream.Write(kept.FunctionIndices));
-        Write(UnitStoreFiles.PlansPath(location), kept, kept.Plans);
+        if (!IsCarried(UnitStoreFiles.FunctionIndicesPath(location), kept)) Write(UnitStoreFiles.FunctionIndicesPath(location), kept, stream => stream.Write(kept.FunctionIndices));
+        if (!IsCarried(UnitStoreFiles.PlansPath(location), kept)) WritePlans(location, kept);
         if (!kept.Program.IsDefault) Write(UnitStoreFiles.ProgramPath(location), kept, kept.Program);
-        Write(UnitStoreFiles.TypeSymbolsPath(location), kept, kept.TypeSymbols);
-        Write(UnitStoreFiles.MethodSymbolsPath(location), kept, kept.MethodSymbols);
+        if (kept.Carried is not { TypeSymbols: true } || !IsCarried(UnitStoreFiles.TypeSymbolsPath(location), kept)) Write(UnitStoreFiles.TypeSymbolsPath(location), kept, kept.TypeSymbols);
+        if (kept.Carried is not { MethodSymbols: true } || !IsCarried(UnitStoreFiles.MethodSymbolsPath(location), kept)) Write(UnitStoreFiles.MethodSymbolsPath(location), kept, kept.MethodSymbols);
         Write(UnitStoreFiles.FactsPath(location), kept, stream =>
         {
             stream.Write(kept.Facts);
             UnitCompileStamp.Write(stream, kept.Units);
             UnitCompileStamp.Write(stream, kept.Analyzed);
         });
+    }
+
+    private bool IsCarried(string path, UnitKeptCompile kept) => kept.Carried is { } carried && _stamps.Restamp(path, carried.Compile, kept.Compile);
+
+    private void WritePlans(string location, UnitKeptCompile kept)
+    {
+        // A loaded compiler does not hold their bytes, so they are read back.
+        var plans = kept.Plans.IsEmpty && kept.Carried is { } carried ? _plans.Load(location, carried.Compile) : kept.Plans;
+        // Without them the next edit is compiled in full.
+        if (plans.IsEmpty && kept.Carried is not null) throw new IOException("The plans of the last compile are gone.");
+        Write(UnitStoreFiles.PlansPath(location), kept, plans);
     }
 
     private void Write(string path, UnitKeptCompile kept, ImmutableArray<ReadOnlyMemory<byte>> pieces) => Write(path, kept, stream =>

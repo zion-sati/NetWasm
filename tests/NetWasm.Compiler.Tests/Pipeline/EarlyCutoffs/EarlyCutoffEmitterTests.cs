@@ -34,9 +34,13 @@ public sealed class EarlyCutoffEmitterTests
 
     [Theory]
     [InlineData("precondition", "it changes more than the code of methods")]
+    [InlineData("shown", "shown")]
+    [InlineData("answered", "answered")]
     [InlineData("kept", "the last build left nothing that an edit can start from")]
     [InlineData("collected", "the edit of Show needs something that the running app was built without")]
     [InlineData("placed", "the running app has no room left for more edits")]
+    [InlineData("initialized", "the running app has no room left for more edits")]
+    [InlineData("typed", "the edit of Show adds a type that the running app has no place for")]
     [InlineData("named", "the edit of Show moves lines that stack traces show")]
     [InlineData("patched", "the edit of Show may change what other code of the app relies on")]
     [InlineData("served", "the running app has no room left for more edits")]
@@ -53,7 +57,7 @@ public sealed class EarlyCutoffEmitterTests
         var (unwritten, unidentified) = (new Steps { Module = null }.Emit(), new Steps { Identified = null }.Emit());
 
         Assert.Equal("early cutoff: declined (the last compile's module cannot be patched)\n", unwritten.Account);
-        Assert.Equal("early cutoff: declined (the last compile's build ID is not in its module once)\n", unidentified.Account);
+        Assert.Equal("early cutoff: declined (the last compile's build ID is not in its module)\n", unidentified.Account);
         Assert.All([unwritten, unidentified], static emission => Assert.Equal("the last build cannot be changed in place", emission.WholeCompileReason));
     }
 
@@ -114,27 +118,55 @@ public sealed class EarlyCutoffEmitterTests
         private KeptCompilation Kept => new(new(Running, [], [], []), new("", 96, StageFixtures.Manifest, [], [], null, false, null, null) { PatchLedger = Room },
             EditedMethodFixtures.Plans(Program(Edit)), new(new(UnitStore.Empty), new(Last())), UnitFunctionIndices.Empty);
 
+        // With what the edit's code looks up.
+        private KeptCompilation Noted => field ??= Kept;
+
         public EarlyCutoffEmission Emit() => Emitter().Emit(new(EmissionFixtures.Options, EmissionFixtures.Snapshot, Preparation(),
             StageFixtures.Inputs with { Changes = new([new("App", AssemblyInputChange.BodiesChanged, [Edit.Definition.Key.MetadataToken])], 0) }));
+
+        private KeptCompilation? _kept, _placed;
 
         public EarlyCutoffEmitter Emitter() => new(
             Fake<IEarlyCutoffPreconditions>(_ => Blocked == "precondition" ? Blocked : null),
             Fake<IProgramMetadataServicesFactory>(static _ => EditedMethodFixtures.Metadata()),
-            Fake<IKeptCompilationReader>(_ => Found("kept", Kept)),
+            Fake<IRemovedMemberObstacleFinder>(_ => Blocked == "shown" ? Blocked : null),
+            Fake<ILookedUpMemberObstacleFinder>(_ => Blocked == "answered" ? Blocked : null),
+            Fake<IWrittenLookupPlacer>(arguments =>
+            {
+                Assert.Same(Written, arguments[1]);
+                return Noted;
+            }),
+            Fake<IKeptCompilationReader>(_ => Found("kept", _kept = Kept)),
             Fake<IEditedMethodCollector>(arguments =>
             {
                 Assert.Equal([Edit.Definition.Key], (IReadOnlyCollection<EntityKey>)arguments[2]!);
                 return Found("collected", Written);
             }),
-            Fake<IAppendedMethodPlacer>(_ => Found("placed", Kept)),
+            Fake<IAppendedMethodPlacer>(arguments =>
+            {
+                Assert.Same(Noted, arguments[0]);
+                return Found("placed", Kept);
+            }),
+            Fake<IWrittenCasePlacer>(static arguments => arguments[0]),
+            Fake<IAppendedInitializerPlacer>(_ => Found("initialized", Kept)),
+            Fake<IAppendedTypePlacer>(_ => Found("typed", _placed = Kept)),
             Fake<IKeptSymbolNamer>(_ => Found("named", new KeptSymbolNames(new(Kept.Facts, BuildId), null))),
             Fake<IEditedMethodPatcher>(_ => Found("patched", new EditedMethodPatch(new Dictionary<int, byte[]> { [0] = [0x0b] }, Content)
             { Appended = [new([0x60, 0, 0], [0x0b])], Ledger = Room })),
             Fake<IServedPatchPlanner>(arguments =>
             {
                 Assert.Same(EmissionFixtures.Options, arguments[0]);
-                if (Written.Analyzed.Methods.IsEmpty) Assert.Empty(((EditedMethodPatch)arguments[3]!).Content.Functions);
-                else Assert.Same(Content, ((EditedMethodPatch)arguments[3]!).Content);
+                if (Written.Analyzed.Methods.IsEmpty)
+                {
+                    Assert.Same(_kept, arguments[1]);
+                    Assert.Empty(((EditedMethodPatch)arguments[3]!).Content.Functions);
+                }
+                else
+                {
+                    // With what the edit adds, not as the last compile left it.
+                    Assert.Same(_placed, arguments[1]);
+                    Assert.Same(Content, ((EditedMethodPatch)arguments[3]!).Content);
+                }
                 Assert.Same(Ledger, arguments[4]);
                 return Found("served", Served);
             }),

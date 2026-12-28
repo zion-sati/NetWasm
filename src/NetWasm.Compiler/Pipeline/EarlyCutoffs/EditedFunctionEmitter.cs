@@ -8,6 +8,7 @@ using NetWasm.Compiler.ComponentModel.HotReload;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Core.IntermediateRepresentation.Identity;
 using NetWasm.Compiler.Wasm;
+using NetWasm.Compiler.Wasm.Emission.GeneratedFunctions;
 using NetWasm.Compiler.Wasm.Emission.Methods.Batches;
 using NetWasm.Compiler.Wasm.Emission.Planning;
 using NetWasm.Compiler.Wasm.ModuleEncoding;
@@ -55,6 +56,10 @@ internal sealed class EditedFunctionEmitter(
         }
         foreach (var dispatch in written.Dispatches)
             Add(kept.Plans.Target.FunctionIndices.SharedVirtualDispatches[dispatch.Declaration.CanonicalName].Value, emitter.Emit(dispatch));
+        foreach (var initializer in (kept.Plans.Target.ModuleData.StaticInitializerFunctions?.Initializers ?? []).Where(added => added.FunctionIndex >= kept.AppendedFrom))
+            Add(initializer.FunctionIndex, emitter.Emit(initializer));
+        if (kept.AppendedTypes is { Objects: { IsEmpty: false } added })
+            Add(kept.Plans.Numbers.Functions[RuntimeInitializerFunctionAppender.AddedTypeObjectsSymbol], emitter.Emit(added));
         // An edited method's function goes into the module without its encoder, so it meets the engines'
         // limits here; a recompile with less inlining into it may then fit.
         _limits.Validate(emitted);

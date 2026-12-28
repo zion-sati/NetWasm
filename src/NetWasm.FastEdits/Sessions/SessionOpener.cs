@@ -41,25 +41,57 @@ internal sealed class SessionOpener(
         ArgumentNullException.ThrowIfNull(note);
         var now = _clock.GetUtcNow().UtcDateTime;
         // From before anything is read: whatever is saved from here on is an edit, and differs from this.
-        var states = _arguments.Read([.. note.CompilerArguments], note.ProjectFolder).SourceFiles.Select(static file => file.Path).Distinct().ToImmutableDictionary(static path => path, path => Find(path, note, now));
-        var project = _projects.Load(note.CompilerArguments, note.ProjectFolder);
-        var generated = _generators.Run(project);
-        var output = _emitter.Emit(generated, cancellationToken);
+        var states = Take(() => _arguments.Read([.. note.CompilerArguments], note.ProjectFolder)).SourceFiles.Select(static file => file.Path).Distinct().ToImmutableDictionary(static path => path, path => Find(path, note, now));
         try
         {
-            if (Convert.ToHexStringLower(SHA256.HashData(output.Assembly.AsSpan())) != note.CompilerOutput)
-                throw new NoFastEditsException("The C# compiler of the build writes another assembly.");
-            return new(note.Build, note.Inputs.SetItems(note.Code), _reader.Read(note, output, cancellationToken), note.XamlTask, new(generated.Project, states), output);
+            var (project, output) = Compile(note, states, cancellationToken);
+            return new(note.Build, note.Inputs.SetItems(note.Code), Take(() => _reader.Read(note, output, cancellationToken)), note.XamlTask, new(project, states), output);
         }
         finally
         {
+            // Whoever stopped this wants no answer.
+            cancellationToken.ThrowIfCancellationRequested();
             // A comparison means nothing if a file changed since the build, so this failure counts before any other.
             CheckFiles(note, states);
         }
     }
 
+    // The same assembly comes only from the same sources, since it has the digest of its symbols and they have those of the sources.
+    // So the time of a source says nothing against it: one can be from the future, or be written by the build itself.
+    private (LoadedProject Project, EmittedAssembly Output) Compile(SessionNote note, ImmutableDictionary<string, SourceState> states, CancellationToken cancellationToken)
+    {
+        try
+        {
+            var generated = _generators.Run(Take(() => _projects.Load(note.CompilerArguments, note.ProjectFolder)));
+            var output = _emitter.Emit(generated, cancellationToken);
+            var digest = Convert.ToHexStringLower(SHA256.HashData(output.Assembly.AsSpan()));
+            return digest == note.CompilerOutput
+                ? (generated.Project, output)
+                : throw new NoFastEditsException($"The C# compiler of the build wrote another assembly. Its SHA-256 is {note.CompilerOutput}, and here it is {digest}.");
+        }
+        catch (NoFastEditsException) when (states.FirstOrDefault(state => state.Value.File.Written >= note.CompileStarted).Key is { } late)
+        {
+            throw new BuildNeededException($"{late} was saved while the build ran.");
+        }
+    }
+
+    // What a build does not change must not ask for one: the session would start again after it, and ask for the next.
+    private static T Take<T>(Func<T> work)
+    {
+        try
+        {
+            return work();
+        }
+        catch (BuildNeededException reason)
+        {
+            throw new NoFastEditsException(reason.Message);
+        }
+    }
+
     private void CheckFiles(SessionNote note, ImmutableDictionary<string, SourceState> states)
     {
+        // A clean or another build deletes the note.
+        _inputs.Check(note.Build.Note);
         _inputs.Check(note.Inputs);
         foreach (var (path, state) in states)
         {
@@ -70,7 +102,8 @@ internal sealed class SessionOpener(
     private SourceState Find(string path, SessionNote note, DateTime now)
     {
         if (_files.Read(path) is not { } state) throw new BuildNeededException($"{path} is gone.");
-        if (state.Written >= note.CompileStarted) throw new BuildNeededException($"{path} was saved since the build.");
+        // The note was the last that the build wrote.
+        if (state.Written <= now && !note.Build.Note.IsEmpty && note.Build.Note.Values.All(left => state.Written > left.Written)) throw new BuildNeededException($"{path} was saved since the build.");
         return new(state, now - state.Written < SourceRefresher.Young);
     }
 }

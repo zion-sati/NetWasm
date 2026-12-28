@@ -78,13 +78,17 @@ not yet, or only in part:
 
 | Query | Levels | What happens |
 | --- | --- | --- |
-| `Take(count)` after another operator, unless `count` is a constant and the level is `O1` to `O3` | All | Allocates its iterators and calls them for each element |
+| `Take` after another operator | `Os`, `Oz` | Allocates its iterators and calls them for each element |
 | `Skip` after `Where` over an array | `Os`, `Oz` | The same |
-| `Skip` and `Take` on a `HashSet<T>` or a dictionary, and one of them straight after the other | All | The same |
+| `Skip` and `Take` on a `HashSet<T>` or a dictionary | All | The same |
+| `OfType`, `Concat` and `Zip` | All | Allocates its iterators and calls them for each element; at `O3` with 1.4 to 2 times the instructions of desktop .NET |
+| `Where` with a lambda that also takes the index, over a `List<T>` | All | The same, 2.3 times at `O3` |
+| Two `Where` in a row over an array, then `Count` | All | The same, 5 times at `O3` |
+| `Where` over a `HashSet<T>`, a dictionary or its `Values` | All | Runs as a loop, but with 1.4 to 1.5 times the instructions of desktop .NET at `O3` |
 | `Sum`, `Max` or `Min` with a lambda, called on an array itself | All | Allocates an enumerator and calls it for each element |
 | The same, called on a collection itself | `Os`, `Oz` | The same |
-| A longer iterator method, one that would add more than about 100 IL instructions to the method that uses it, as one with a `lock` or a `foreach` over a `List<T>` does | `Os`, `Oz` | Allocates its iterator and calls it for each element |
-| An iterator method with a `yield return` inside a `using`, a `lock` or a `try` | All | Runs without its iterator, but still goes through the iterator's states for each element, with about five to ten times the instructions of a loop written by hand |
+| A longer iterator method, one that would add more than about 100 IL instructions to the method that uses it, as one with two `using` blocks or a `foreach` over a `List<T>` inside another does | `Os`, `Oz` | Allocates its iterator and calls it for each element |
+| An iterator method that enters a `using`, a `lock` or a `try` for each element, or has a `yield return` in each of two of them, one after the other | All | Runs without its iterator, but still goes through the iterator's states for each element, with up to 1.6 times the instructions of desktop .NET |
 
 ## Similar functions
 

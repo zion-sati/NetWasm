@@ -45,6 +45,71 @@ public sealed class HotReloadTypeFieldTests(HotReloadProgramRunner programs)
         Assert.Equal([after], programs.Run(assets.Directory, target, edit, [], 3));
     }
 
+    // One constructor stores another type later, so the type cannot be told, and the program asks while it runs. An edit that takes that
+    // store out adds nothing: the other constructor gives the field its type already. The method that asks needs no other code.
+    [Theory]
+    [InlineData(WasmTarget.Wasm32)]
+    [InlineData(WasmTarget.Wasm64)]
+    public void ATypeThatCanBeToldAgainNeedsNoWholeCompile(WasmTarget target)
+    {
+        using var assets = TestAssets.Create();
+        var memory = new UnitStoreMemory();
+        static string Storing(string code) => Source($"{Old} public Held() {{ {code} }} public Held(int value) {{ }}", "value < 0 ? new Held(value) : new Held()");
+        var running = Compile(assets, memory, target, Storing("_shown = typeof(New);"));
+
+        var edit = Compile(assets, memory, target, Storing(""));
+
+        Assert.True(edit.PatchedLastCompile, string.Join("|", _wholeCompiles.Declined.Select(static declined => declined.Account)));
+        Assert.Equal([5, 3], programs.Run(assets.Directory, target, running, [edit.Patch!], 3));
+        Assert.Equal([3], programs.Run(assets.Directory, target, edit, [], 3));
+    }
+
+    // The first two also ask about a type that can never be told, so the program goes on having such a question.
+    public static TheoryData<WasmTarget, string> Asks { get; } = Forms(
+        "{ return (Attribute.IsDefined(_shown, typeof(ObsoleteAttribute), false) ? 3 : 5) + (Attribute.IsDefined(EntryPoint.Other, typeof(ObsoleteAttribute), false) ? 1 : 0); }",
+        "{ return (_shown.IsDefined(typeof(ObsoleteAttribute), false) ? 3 : 5) + (EntryPoint.Other.IsDefined(typeof(ObsoleteAttribute), false) ? 1 : 0); }",
+        "{ var answer = 5; try { Check(ref answer); } catch (InvalidOperationException) { } return answer; } void Check(ref int answer) { if (Attribute.IsDefined(_shown, typeof(ObsoleteAttribute), false)) { answer = 3; throw new InvalidOperationException(); } }");
+
+    // An edit takes the store of another type out, one changes the method that asks, and one brings the store back, which adds nothing
+    // that the program lacks. The second could take the answer into the method's code, and nothing would tell the third that it has it.
+    // So the method's own edit is one of the whole program.
+    [Theory]
+    [MemberData(nameof(Asks))]
+    public void AStoreThatComesBackAfterAnEditOfTheMethodThatAsksIsSeen(WasmTarget target, string ask)
+    {
+        using var assets = TestAssets.Create();
+        var memory = new UnitStoreMemory();
+        const string store = "_shown = typeof(New);";
+        ModuleCompilationResult Compiled(string stores, string answer) => Compile(assets, memory, target, Undone(stores, ask.Replace("3", answer, StringComparison.Ordinal)));
+
+        var running = Compiled(store, "3");
+        ModuleCompilationResult[] edits = [Compiled("", "3"), Compiled("", "4"), Compiled(store, "4")];
+
+        Assert.All(edits, static edit => Assert.True(edit.Patch is not null, edit.RestartReason));
+        Assert.Equal((true, false), (edits[0].PatchedLastCompile, edits[1].PatchedLastCompile));
+        Assert.Equal([35, 33, 44, 45], programs.Run(assets.Directory, target, running, [.. edits.Select(static edit => edit.Patch!)], 3));
+        Assert.Equal([45], programs.Run(assets.Directory, target, edits[^1], [], 3));
+    }
+
+    private static string Undone(string store, string ask) => $$"""
+        using System;
+        [Obsolete] public class Old;
+        public class New;
+        public class Held
+        {
+            private readonly Type _shown = typeof(Old);
+            public Held() { }
+            public Held(int value) { {{store}} }
+            public int Ask() {{ask}}
+        }
+        public static class EntryPoint
+        {
+            public static Type Other = typeof(New);
+            private static readonly Type[] s_types = [typeof(Old), typeof(New)];
+            public static int Run(int value) => new Held().Ask() * 10 + new Held(value).Ask() + s_types.Length - 2;
+        }
+        """;
+
     // An init accessor stores in a read-only field as a constructor does, so nothing else that the edit adds tells it apart: one that
     // stores in another field is served from the last compile. A method that takes the field's address adds that to the program.
     [Theory]
@@ -101,6 +166,18 @@ public sealed class HotReloadTypeFieldTests(HotReloadProgramRunner programs)
         Assert.Null(edit.Patch);
         Assert.NotNull(edit.RestartReason);
         Assert.Equal([5], programs.Run(assets.Directory, target, edit, [], 3));
+    }
+
+    private static TheoryData<WasmTarget, string> Forms(params string[] asks)
+    {
+        var forms = new TheoryData<WasmTarget, string>();
+        foreach (var ask in asks)
+        {
+            forms.Add(WasmTarget.Wasm32, ask);
+            forms.Add(WasmTarget.Wasm64, ask);
+        }
+
+        return forms;
     }
 
     private static TheoryData<WasmTarget, string, string, string, int, int> Rows(

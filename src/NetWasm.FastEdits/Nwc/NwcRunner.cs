@@ -35,7 +35,7 @@ internal sealed class NwcRunner : INwcRunner
             // Once it has the word it writes its files, and nothing stops it any more.
             await process.WaitForExitAsync(CancellationToken.None).ConfigureAwait(false);
             if (lines is null || isKept && process.ExitCode != 0)
-                throw new BuildNeededException($"nwc did not compile the edit (exit code {process.ExitCode}). {await errors.ConfigureAwait(false)}".TrimEnd());
+                throw new BuildNeededException($"{Describe(process.ExitCode)} {await errors.ConfigureAwait(false)}".TrimEnd());
             // Only the first line is the answer. The user sees the others, such as one that no compiler stays loaded.
             return isKept ? [.. lines, .. later.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries)] : null;
         }
@@ -63,6 +63,11 @@ internal sealed class NwcRunner : INwcRunner
         foreach (var (name, value) in command.Environment) start.Environment.Add(name, value);
         return start;
     }
+
+    // Most often the whole application has to be compiled for it, and then the build says why.
+    private static string Describe(int exitCode) => exitCode == EditExitCodes.NotKept
+        ? "The compiler cannot add this edit to the running app."
+        : $"nwc did not compile the edit (exit code {exitCode}).";
 
     // Null if it ended without an answer.
     private static ImmutableArray<string>? Read(string? line)

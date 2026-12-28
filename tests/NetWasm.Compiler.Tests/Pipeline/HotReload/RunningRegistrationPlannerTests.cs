@@ -55,7 +55,8 @@ public sealed class RunningRegistrationPlannerTests
     [Fact]
     public void NeedsItsCollaboratorsAndInputs()
     {
-        Assert.Throws<ArgumentNullException>("runtimeImports", () => new RunningRegistrationPlanner(null!));
+        Assert.Throws<ArgumentNullException>("types", () => new RunningRegistrationPlanner(null!, Resolver()));
+        Assert.Throws<ArgumentNullException>("runtimeImports", () => new RunningRegistrationPlanner(new TypeRegistrationPlanner(Resolver()), null!));
         Assert.Throws<ArgumentNullException>("running", () => Planner().Plan(null!, EmissionFixtures.Layouts(), Imports));
         Assert.Throws<ArgumentNullException>("layouts", () => Planner().Plan(Running(), null!, Imports));
     }
@@ -68,7 +69,7 @@ public sealed class RunningRegistrationPlannerTests
             string.Join(' ', call.Arguments.Select(static argument => argument.IsAddress ? $"{argument.Value}a" : $"{argument.Value}"))))];
     }
 
-    private static RunningRegistrationPlanner Planner() => new(Resolver());
+    private static RunningRegistrationPlanner Planner() => new(new TypeRegistrationPlanner(Resolver()), Resolver());
 
     // Each import has its symbol's number for an index.
     private static IRuntimeImportResolver Resolver() => EmissionFixtures.Fake<IRuntimeImportResolver>(static (_, arguments) =>

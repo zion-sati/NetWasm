@@ -15,12 +15,15 @@ namespace NetWasm.Compiler.LoadedCompilers;
 /// names in it lead to the same assemblies, its definitions get the same numbers, and the native libraries say the same of its
 /// imports. The options are the same for every compile here.
 /// </summary>
-internal sealed class HeldAssemblyLoader(IManagedAssemblyLoader files, IManagedAssemblyImageReader images, INotingVariadicCallPlannerFactory planners, HeldAssemblies held) : IManagedAssemblyLoader
+/// <param name="last">Those of the last compile.</param>
+/// <param name="next">Takes those of this one. They can be the same.</param>
+internal sealed class HeldAssemblyLoader(IManagedAssemblyLoader files, IManagedAssemblyImageReader images, INotingVariadicCallPlannerFactory planners, HeldAssemblies last, HeldAssemblies next) : IManagedAssemblyLoader
 {
     private readonly IManagedAssemblyLoader _files = files ?? throw new ArgumentNullException(nameof(files));
     private readonly IManagedAssemblyImageReader _images = images ?? throw new ArgumentNullException(nameof(images));
     private readonly INotingVariadicCallPlannerFactory _planners = planners ?? throw new ArgumentNullException(nameof(planners));
-    private readonly HeldAssemblies _held = held ?? throw new ArgumentNullException(nameof(held));
+    private readonly HeldAssemblies _last = last ?? throw new ArgumentNullException(nameof(last));
+    private readonly HeldAssemblies _next = next ?? throw new ArgumentNullException(nameof(next));
 
     public ManagedAssembly Load(
         string path,
@@ -34,16 +37,20 @@ internal sealed class HeldAssemblyLoader(IManagedAssemblyLoader files, IManagedA
         // A compile that starts anew holds nothing.
         if (definitions is null) return _files.Load(path, referenceAssemblyAliases, typeForwarders, nativeBinding, nativeVariadics, javaScriptBinding);
         var variadics = _planners.Create(nativeVariadics ?? NoNativeVariadicCalls.Instance);
-        if (_held.ByPath.TryGetValue(path, out var last) && ReferenceEquals(last.TypeForwarders, typeForwarders) &&
-            AreEqual(last.Aliases, referenceAssemblyAliases) && last.Assembly.Image.SequenceEqual(_images.Read(path)) &&
-            Number(last.Assembly, definitions).Equals(last.Definitions) &&
-            last.VariadicCalls.All(call => variadics.FixedParameters(call.Library, call.EntryPoint, call.Declarations) == call.FixedParameters)) return last.Assembly.Lend();
-        // It is let go before the new one is parsed.
-        _held.ByPath.TryRemove(path, out _);
+        if ((_next.ByPath.TryGetValue(path, out var held) || _last.ByPath.TryGetValue(path, out held)) && ReferenceEquals(held.TypeForwarders, typeForwarders) &&
+            AreEqual(held.Aliases, referenceAssemblyAliases) && held.Assembly.Image.SequenceEqual(_images.Read(path)) &&
+            Number(held.Assembly, definitions).Equals(held.Definitions) &&
+            held.VariadicCalls.All(call => variadics.FixedParameters(call.Library, call.EntryPoint, call.Declarations) == call.FixedParameters))
+        {
+            _next.ByPath[path] = held;
+            return held.Assembly.Lend();
+        }
+        // The read-ahead lets go of the old one before it parses the new one. An edit may still fail, so it leaves the old one until it is kept.
+        _next.ByPath.TryRemove(path, out _);
         variadics.Answered.Clear();
         var read = _files.Load(path, referenceAssemblyAliases, typeForwarders, nativeBinding, variadics, javaScriptBinding, definitions);
         if (read.HasStructsOfOthers) return read;
-        _held.ByPath[path] = new(read, Number(read, definitions), referenceAssemblyAliases, typeForwarders, variadics.Answered);
+        _next.ByPath[path] = new(read, Number(read, definitions), referenceAssemblyAliases, typeForwarders, variadics.Answered);
         return read.Lend();
     }
 

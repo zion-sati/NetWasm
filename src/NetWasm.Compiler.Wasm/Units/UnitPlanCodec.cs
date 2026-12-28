@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using System;
+using System.Collections.Frozen;
 using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.IO;
@@ -29,6 +30,9 @@ internal sealed record UnitPlans(InstructionModuleTarget Target, IRuntimeObjectL
 
     // The numbers a hot-reload build's program knows its parts by; none in another build's.
     public ProgramNumbers Numbers { get; init; } = ProgramNumbers.None;
+
+    // The methods and fields that reading them asked the metadata for: with one of them gone they are of another program.
+    public IReadOnlySet<EntityKey> NamedDefinitions { get; init; } = FrozenSet<EntityKey>.Empty;
 }
 
 /// <summary>
@@ -67,10 +71,32 @@ internal sealed record UnitProgramFacts(
     // The methods the delegates of a program that takes edits may call; none in another build.
     public ImmutableArray<UnitMethodInstance> CallableMethods { get; init; } = [];
 
+    // The methods an added type may change, since their code has cases for types; none in a build that takes no edits.
+    public ImmutableArray<UnitTypeCases> TypeCases { get; init; } = [];
+
+    // The instantiations of interfaces with variance that a program that takes edits has registered, by name;
+    // none in another build. Their numbers are with those of the other types.
+    public ImmutableArray<CliTypeIdentity> VariantInterfaces { get; init; } = [];
+
+    // The attribute types a program that takes edits asks for of types known only as it runs, by name; none in another
+    // build. Its code has a case for each of its types that carry one.
+    public ImmutableArray<CliTypeIdentity> AskedAttributes { get; init; } = [];
+
+    // The members a program that takes edits looks up by name and whose answers its code has, by kind and name; none in another build.
+    public ImmutableArray<AskedMember> AskedMembers { get; init; } = [];
+
+    // The types edits have added since; none in the plans of a compile, which are kept as they were.
+    public ImmutableHashSet<EntityKey> AppendedTypes { get; init; } = [];
+
+    // What of those types belongs in the lists that code of the program has.
+    public UnitAddedLists AddedLists { get; init; } = UnitAddedLists.None;
+
     // Whether the method has a function: the instance, or without one the definition itself.
     public bool Has(EntityKey definition, MethodInstanceModel? constructed) => constructed is null
         ? DirectMethods.ContainsKey(definition)
         : ConstructedMethods.Contains(constructed.CanonicalName);
+
+    public bool HasCodeOf(AssemblyIdentity assembly) => DirectMethods.Keys.Any(method => method.Assembly.Name == assembly.Name);
 
     // The methods whose code the compile read for a caller and which have no function: an edit of any other one without a function
     // changes nothing of the program. Null in a build that takes no edits, which does not say.
@@ -115,8 +141,8 @@ internal sealed record UnitRuntimeObjectLayout(
 internal static class UnitPlanCodec
 {
     private const uint Magic = 0x4C504E4E; // "NNPL"
-    // 46: the methods whose code the compile read and which have no function.
-    private const int Version = 46;
+    // 50: the members that the program looks up by their names.
+    private const int Version = 50;
 
     // The plans in pieces, of which none is longer than UnitPlanRoom.PieceLength unless one value of the plans is.
     public static ImmutableArray<ReadOnlyMemory<byte>> Encode(InstructionModuleTarget target, IRuntimeObjectLayout runtimeObjects,
@@ -382,6 +408,37 @@ internal static class UnitPlanCodec
         Instances(writer, program.CallableMethods);
         writer.Bool(program.ReadMethods is not null);
         if (program.ReadMethods is { } read) Entities(writer, read);
+        writer.Int(program.TypeCases.Length);
+        foreach (var cases in program.TypeCases)
+        {
+            writer.Int((int)cases.Reason);
+            writer.Bool(cases.Declaration is not null);
+            if (cases.Declaration is { } declaration) UnitDeclarationCodec.Write(writer, declaration);
+            Instances(writer, cases.Methods);
+        }
+        writer.Types(program.VariantInterfaces);
+        writer.Types(program.AskedAttributes);
+        writer.Int(program.AskedMembers.Length);
+        foreach (var member in program.AskedMembers)
+        {
+            writer.Int((int)member.Kind);
+            writer.String(member.Name);
+        }
+    }
+
+    private static ImmutableArray<UnitTypeCases> TypeCases(UnitModelReader reader)
+    {
+        var count = reader.Int();
+        var cases = ImmutableArray.CreateBuilder<UnitTypeCases>(count);
+        for (var index = 0; index < count; index++) cases.Add(new((UnitTypeCaseReason)reader.Int(), reader.Bool() ? UnitDeclarationCodec.Read(reader) : null, Instances(reader)));
+        return cases.MoveToImmutable();
+    }
+
+    private static ImmutableArray<AskedMember> AskedMembers(UnitModelReader reader)
+    {
+        var members = ImmutableArray.CreateBuilder<AskedMember>(reader.Int());
+        while (members.Count < members.Capacity) members.Add(new((MemberLookupKind)reader.Int(), reader.String()));
+        return members.MoveToImmutable();
     }
 
     private static void Instances(UnitModelWriter writer, ImmutableArray<UnitMethodInstance> instances)
@@ -457,6 +514,10 @@ internal static class UnitPlanCodec
             EvaluatedMethods = Entities(reader),
             CallableMethods = Instances(reader),
             ReadMethods = reader.Bool() ? Entities(reader) : null,
+            TypeCases = TypeCases(reader),
+            VariantInterfaces = reader.Types(),
+            AskedAttributes = reader.Types(),
+            AskedMembers = AskedMembers(reader),
         };
     }
 

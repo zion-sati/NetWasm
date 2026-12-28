@@ -11,5 +11,5 @@ public sealed class SettledMethodOptimizerFactoryTests
     [Fact]
     public void CreatesTheOptimizerThatLeavesBodiesAsTheyAre() => Assert.IsType<SettledMethodOptimizer>(
         new SettledMethodOptimizerFactory().Create(null!, null!, null!, null!, null!, null!, null!, null!, null!, null!, null!, null!, null!,
-            null!, null!, null!, null!, 4));
+            null!, null!, null!, null!, null!, 4));
 }

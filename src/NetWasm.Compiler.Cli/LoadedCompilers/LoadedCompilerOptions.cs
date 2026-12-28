@@ -23,10 +23,14 @@ internal static class LoadedCompilerOptions
     public const string LoadPatch = "loadpatch";
     // The edit's own folder, by its name.
     public const string Edit = "edit";
+    // A served compile never prints it.
+    private const string NoLogo = "nologo";
+    // Where the edits have their folders. A build names it too, if it makes edits.
+    public const string EditFolder = "editfolder";
 
     // The files that say what a compile did are written while it runs, even one that ends without an answer.
     private static readonly FrozenSet<string> Diagnostics = new[] { "diagnostictrace", "diagnosticlog" }.ToFrozenSet(StringComparer.Ordinal);
-    private static readonly FrozenSet<string> Names = new[] { Note, Server, Ended, LoadPatch, Edit }.ToFrozenSet(StringComparer.Ordinal);
+    private static readonly FrozenSet<string> Names = new[] { Note, Server, Ended, LoadPatch, Edit, NoLogo }.ToFrozenSet(StringComparer.Ordinal);
 
     public static bool MayServe(NwcArguments arguments) => !arguments.Options.Any(static option => Diagnostics.Contains(option.Name));
 

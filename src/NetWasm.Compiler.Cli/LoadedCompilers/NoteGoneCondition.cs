@@ -13,5 +13,7 @@ internal sealed class NoteGoneCondition(string notePath, string name, ILoadedCom
     private readonly string _name = name ?? throw new ArgumentNullException(nameof(name));
     private readonly ILoadedCompilerNoteReader _notes = notes ?? throw new ArgumentNullException(nameof(notes));
 
+    public string? Reason => null;
+
     public bool Holds() => _notes.Read(_notePath)?.Name != _name;
 }

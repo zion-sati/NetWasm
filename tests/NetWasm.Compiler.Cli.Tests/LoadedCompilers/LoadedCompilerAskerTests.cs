@@ -150,6 +150,8 @@ public sealed class LoadedCompilerAskerTests
         public LoadedCompilerAnswer? Call(LoadedCompilerNote compiler, LoadedCompilerRequest request, TimeSpan accepts, TimeSpan answers)
         {
             Assert.Same(Note, compiler);
+            // One that still writes the files of the edit before is not ended for it.
+            Assert.Equal((TimeSpan.FromSeconds(30), TimeSpan.FromSeconds(30)), (accepts, answers));
             Asked = request;
             return Answer;
         }

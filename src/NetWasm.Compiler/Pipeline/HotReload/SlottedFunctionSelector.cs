@@ -52,7 +52,7 @@ internal sealed class SlottedFunctionSelector(IEnumerable<IEditDependentMethodFi
         }
         indices.UnionWith(functions.DelegateInvokeHelpers.Values.Concat(functions.DelegateMulticastHelpers.Values)
             .Concat(functions.SharedVirtualDispatches.Values).Select(static index => index.Value).Concat(parts.RuntimeDispatchers)
-            .Concat(parts.StartFunctions));
+            .Concat(parts.StartFunctions).Concat(parts.AddedTypeObjectFunctions));
         return [.. indices];
     }
 }

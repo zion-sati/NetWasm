@@ -23,8 +23,11 @@ internal sealed class LoadedCompilerCliCommand(
     WorkAfterAnswer work,
     IAheadReader ahead,
     IUnusedMemoryReleaser memory,
+    ILastMemoryWriter last,
     IEndingConditionFactory endings,
     ILoadedCompilerNoteReader notes,
+    IEndReasonWriter reasons,
+    IUnhandledFailureWatcher failures,
     IFileDeleter files) : ICompilerCliCommand
 {
     public const string Argument = "stay";
@@ -40,8 +43,11 @@ internal sealed class LoadedCompilerCliCommand(
     private readonly WorkAfterAnswer _work = work ?? throw new ArgumentNullException(nameof(work));
     private readonly IAheadReader _ahead = ahead ?? throw new ArgumentNullException(nameof(ahead));
     private readonly IUnusedMemoryReleaser _memory = memory ?? throw new ArgumentNullException(nameof(memory));
+    private readonly ILastMemoryWriter _last = last ?? throw new ArgumentNullException(nameof(last));
     private readonly IEndingConditionFactory _endings = endings ?? throw new ArgumentNullException(nameof(endings));
     private readonly ILoadedCompilerNoteReader _notes = notes ?? throw new ArgumentNullException(nameof(notes));
+    private readonly IEndReasonWriter _reasons = reasons ?? throw new ArgumentNullException(nameof(reasons));
+    private readonly IUnhandledFailureWatcher _failures = failures ?? throw new ArgumentNullException(nameof(failures));
     private readonly IFileDeleter _files = files ?? throw new ArgumentNullException(nameof(files));
 
     public string Name => Argument;
@@ -51,34 +57,63 @@ internal sealed class LoadedCompilerCliCommand(
     public int Run(NwcArguments arguments)
     {
         if (JsonSerializer.Deserialize(_input().ReadToEnd(), LoadedCompilerStartJsonContext.Default.LoadedCompilerStart) is not { } start) return 1;
-        // One that fails leaves its file, so that whoever waits for its answer sees that no other build took the project over.
-        Stay(start);
+        // Its output goes nowhere. It leaves its file, so that whoever waits for its answer sees that no other build took the project over.
+        void Tell(Exception exception)
+        {
+            if (HasTheProject(start)) _reasons.Write(start.NotePath, $"it failed with {exception}");
+        }
+
+        string? reason;
+        using var watched = _failures.Watch(Tell);
+        try
+        {
+            reason = Stay(start);
+        }
+        // Also of the work that comes after an answer. The answer stays good.
+        catch (Exception exception)
+        {
+            Tell(exception);
+            throw;
+        }
         // Whoever has the project's file now keeps it.
-        if (_notes.Read(start.NotePath)?.Name == start.Name) _files.Delete(start.NotePath);
+        if (!HasTheProject(start)) return 0;
+        if (reason is not null) _reasons.Write(start.NotePath, reason);
+        // It may end because this was too much for the machine.
+        _last.Write(start.NotePath);
+        _files.Delete(start.NotePath);
         return 0;
     }
 
-    private void Stay(LoadedCompilerStart start)
+    private bool HasTheProject(LoadedCompilerStart start) => _notes.Read(start.NotePath)?.Name == start.Name;
+
+    // Why it ends, where the next build tells it.
+    private string? Stay(LoadedCompilerStart start)
     {
         using var listener = _listeners.Create(start.Name);
         var arguments = _arguments.Read(start.Arguments, CompileCliOptions.Names);
         var versions = _versions.Read(start.Program, arguments);
         var endings = _endings.Create(start);
+        var hasServed = false;
         while (true)
         {
             _ahead.Read(arguments);
+            // With what the next edit needs. It may be killed before it ends.
+            if (hasServed) _last.Write(start.NotePath);
+            hasServed = false;
             using (var client = listener.Accept(Look))
             {
                 if (client is null)
                 {
-                    if (endings.Any(static ending => ending.Holds())) return;
+                    if (endings.FirstOrDefault(static ending => ending.Holds()) is { } ending) return ending.Reason;
                     continue;
                 }
-                if (!_requests.Serve(client, start, versions)) return;
+                // Whoever asked has its reasons.
+                if (!_requests.Serve(client, start, versions)) return null;
             }
             endings = _endings.Create(start);
             while (_work.Steps.TryDequeue(out var step)) step();
             _memory.Release();
+            hasServed = true;
         }
     }
 }

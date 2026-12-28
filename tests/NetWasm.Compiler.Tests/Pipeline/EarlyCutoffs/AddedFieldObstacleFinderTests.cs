@@ -6,7 +6,6 @@ using System.Collections.Generic;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Metadata;
 using NetWasm.Compiler.Metadata.Inputs;
-using NetWasm.Compiler.Metadata.MethodLookups;
 using NetWasm.Compiler.Pipeline;
 using NetWasm.Compiler.Pipeline.EarlyCutoffs;
 using NetWasm.Compiler.Tests.Pipeline.ModuleEmission;
@@ -29,8 +28,14 @@ public sealed class AddedFieldObstacleFinderTests
     [InlineData("Constant")]
     public void AStaticFieldIsNoObstacle(string name) => Assert.Null(Find(name));
 
+    [Theory]
+    [InlineData("Own", "C")]
+    [InlineData("One", "E")]
+    [InlineData("Shared", "C")]
+    public void AFieldOfANewTypeIsNoObstacle(string name, string type) => Assert.Null(Find(name, addedType: type));
+
     [Fact]
-    public void AnEditThatAddsNoneIsNotLookedAt() => Assert.Null(Find(null, asking: "Library"));
+    public void AnEditThatAddsNoneIsNotLookedAt() => Assert.Null(Find(null));
 
     [Theory]
     [InlineData("Own", "C")]
@@ -38,39 +43,31 @@ public sealed class AddedFieldObstacleFinderTests
     public void AFieldMoreThanItsCodeHasIsOne(string name, string type) =>
         Assert.Equal($"{type}.{name} is new, and more than the code that names it has it", Find(name));
 
+    // The program may have objects of a type that comes back.
     [Fact]
-    public void AFieldWhoseNameIsLookedUpMayBeFound() => Assert.Equal(
-        "C.Shared is new, and Library may look a field up by a name an edit adds", Find("Shared", asking: "Library"));
+    public void AFieldOfATypeThatComesBackIsOne() =>
+        Assert.Equal("C.Own is new, and more than the code that names it has it", Find("Own", returnedType: "C"));
 
     [Fact]
     public void NeedsItsInputs()
     {
-        var finder = new AddedFieldObstacleFinder(new AddedDefinitionReader(), new Lookups(null));
+        var finder = new AddedFieldObstacleFinder(new AddedDefinitionReader());
 
         Assert.Throws<ArgumentNullException>("request", () => finder.Find(null!, EditedMethodFixtures.Metadata()));
         Assert.Throws<ArgumentNullException>("metadata", () => finder.Find(new(EmissionFixtures.Options, null!, null!, StageFixtures.Inputs), null!));
-        Assert.Throws<ArgumentNullException>("definitions", () => new AddedFieldObstacleFinder(null!, new Lookups(null)));
-        Assert.Throws<ArgumentNullException>("lookups", () => new AddedFieldObstacleFinder(new AddedDefinitionReader(), null!));
+        Assert.Throws<ArgumentNullException>("definitions", () => new AddedFieldObstacleFinder(null!));
     }
 
-    private static string? Find(string? name, string? asking = null)
+    private static string? Find(string? name, string? addedType = null, string? returnedType = null)
     {
         using var program = new LoadedFields(Source);
         var changes = new CompilationInputChanges([new("App", AssemblyInputChange.Extended, [])
         {
-            Added = name is null ? [0x06000009] : [program.Field(name).Key.MetadataToken],
+            Added = [name is null ? 0x06000009 : program.Field(name).Key.MetadataToken,
+                .. program.Metadata.Types.Where(type => type.Key.Assembly.Name == "App" && type.Name == addedType).Select(static type => type.Key.MetadataToken)],
+            Returned = [.. program.Metadata.Types.Where(type => type.Key.Assembly.Name == "App" && type.Name == returnedType).Select(static type => type.Key.MetadataToken)],
         }], 0);
-        return new AddedFieldObstacleFinder(new AddedDefinitionReader(), new Lookups(asking)).Find(
+        return new AddedFieldObstacleFinder(new AddedDefinitionReader()).Find(
             new(EmissionFixtures.Options, program.Metadata, null!, StageFixtures.Inputs with { Changes = changes }), program.Services);
-    }
-
-    private sealed class Lookups(string? asking) : INamedMemberLookupFinder
-    {
-        public AssemblyIdentity? Find(IReadOnlyCollection<ManagedAssembly> assemblies, MemberLookup lookup)
-        {
-            Assert.Equal(MemberLookup.Field, lookup.Operation);
-            Assert.Single(lookup.Names);
-            return asking is null ? null : new(asking);
-        }
     }
 }

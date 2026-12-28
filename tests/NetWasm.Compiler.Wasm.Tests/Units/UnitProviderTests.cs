@@ -152,7 +152,7 @@ public sealed class UnitProviderTests
             ((UnitQueryKind.UninitializedObjectTypes, ""), ImmutableArray.Create(Point)));
         var data = new ReplayStaticDataLayout(answers);
         var members = new ReplayMemberDescriptorLayout(answers);
-        var descriptors = new ReplayTypeDescriptorSource(answers);
+        var descriptors = new ReplayTypeDescriptorSource(answers, UnitAddedLists.None);
 
         Assert.Equal(24, new ReplayTypeLayoutProvider(answers).GetObjectLayout(definition).Size);
         Assert.Equal(256, data.StaticDataEnd);
@@ -169,6 +169,11 @@ public sealed class UnitProviderTests
         Assert.Equal(Metadata, descriptors.MetadataTypeDescriptors);
         Assert.Equal(Marshalled, descriptors.StructMarshalling);
         Assert.Equal([Point], descriptors.UninitializedObjectTypes);
+        // What edits added since comes last.
+        var added = CliTypeIdentity.Named(new AssemblyIdentity("Program"), "", "Added", false);
+        var edited = new ReplayTypeDescriptorSource(answers, new([added], [new(added, 77)]));
+        Assert.Equal([.. Metadata, new(added, 77)], edited.MetadataTypeDescriptors);
+        Assert.Equal([Point, added], edited.UninitializedObjectTypes);
     }
 
     [Fact]

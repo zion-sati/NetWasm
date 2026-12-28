@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using System.Reflection.PortableExecutable;
+using System.Text.RegularExpressions;
 using NetWasm.Compiler.Cli.LoadedCompilers;
 using NetWasm.Compiler.Cli.Tests.TestSupport;
 using NetWasm.Compiler.LoadedCompilers;
@@ -9,7 +10,7 @@ using NetWasm.Compiler.LoadedCompilers;
 namespace NetWasm.Compiler.Cli.Tests.LoadedCompilers;
 
 // What makes a loaded compiler another than the one an edit needs.
-public sealed class LoadedCompilerVersionTests : IDisposable
+public sealed partial class LoadedCompilerVersionTests : IDisposable
 {
     private readonly string _folder = Directory.CreateTempSubdirectory("nwc-version-").FullName;
     private readonly string _program;
@@ -96,7 +97,7 @@ public sealed class LoadedCompilerVersionTests : IDisposable
     {
         var first = CommandLine("App.dll", "-out:app.wasm");
 
-        Assert.Equal(first, CommandLine("App.dll", "-out:app.wasm", "-loadpatch+", "-loadedcompiler:note", "-loadedcompilerserver:server", "-edit:name"));
+        Assert.Equal(first, CommandLine("App.dll", "-out:app.wasm", "-loadpatch+", "-loadedcompiler:note", "-loadedcompilerserver:server", "-edit:name", "-nologo"));
         // Of the build that ended one. The next loaded compiler serves the edits after it.
         Assert.Equal(first, CommandLine("App.dll", "-out:app.wasm", "-loadedcompilerended:note"));
         Assert.NotEqual(first, CommandLine("App.dll", "-out:app.wasm", "-editfolder:edits"));
@@ -144,6 +145,7 @@ public sealed class LoadedCompilerVersionTests : IDisposable
     [InlineData("DOTNET_CLI_TELEMETRY_SESSIONID", false)]
     [InlineData("DOTNET_LAUNCH_PROFILE", false)]
     [InlineData("DOTNET_HOTRELOAD_NAMEDPIPE_NAME", false)]
+    [InlineData("DOTNET_NUGET_SIGNATURE_VERIFICATION", false)]
     [InlineData("SHLVL", false)]
     public void AVariableThatIsReadCounts(string name, bool counts)
     {
@@ -154,6 +156,28 @@ public sealed class LoadedCompilerVersionTests : IDisposable
         Assert.Equal(!counts, Describe("1").SequenceEqual(Describe("2")));
         Assert.Throws<ArgumentNullException>("variables", () => environments.Describe(null!));
     }
+
+    // An edit without a build starts nwc with these variables and no others.
+    [Fact]
+    public void EachVariableThatIsReadIsInTheList()
+    {
+        // The first gives them all to the list. The second reads what the build tools ask for, not nwc.
+        string[] byAnotherName = ["LoadedCompilerServiceCollectionExtensions.cs", "SystemHostEnvironmentVariableReader.cs"];
+        var root = new DirectoryInfo(AppContext.BaseDirectory);
+        while (!File.Exists(Path.Combine(root.FullName, "NetWasm.slnx"))) root = root.Parent!;
+        var reads = Directory.GetDirectories(Path.Combine(root.FullName, "src")).Where(static folder => Path.GetFileName(folder) is var name
+                && (name == "NetWasm.Toolchain" || (name.StartsWith("NetWasm.Compiler", StringComparison.Ordinal) && name != "NetWasm.Compiler.Tasks")))
+            .SelectMany(static folder => Directory.GetFiles(folder, "*.cs", SearchOption.AllDirectories))
+            .Where(static file => !file.Contains(Path.DirectorySeparatorChar + "obj" + Path.DirectorySeparatorChar, StringComparison.Ordinal))
+            .SelectMany(file => VariableRead().Matches(File.ReadAllText(file)).Select(read => (File: Path.GetFileName(file), Name: read.Groups["name"].Value))).ToList();
+
+        Assert.True(reads.Count >= 5, "The reads were not found.");
+        Assert.Empty(reads.Where(static read => read.Name.Length == 0).Select(static read => read.File).Except(byAnotherName));
+        Assert.Empty(reads.Where(static read => read.Name.Length > 0 && !new EnvironmentDescriber().Describe(new Dictionary<string, string> { [read.Name] = "" }).Any()).Select(static read => read.Name));
+    }
+
+    [GeneratedRegex("""GetEnvironmentVariables?\((?:"(?<name>\w+)")?""")]
+    private static partial Regex VariableRead();
 
     [Fact]
     public void TheOrderOfTheVariablesDoesNotCount() => Assert.Equal(["HOME", "h", "LANG", "l"],

@@ -1,0 +1,135 @@
+// Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
+// SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
+
+using System.Collections.Immutable;
+using System.Linq;
+using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Layout;
+using NetWasm.Compiler.Metadata;
+using NetWasm.Compiler.Pipeline.EarlyCutoffs;
+using NetWasm.Compiler.Tests.Pipeline.ModuleEmission;
+using NetWasm.Compiler.Wasm.Units;
+
+namespace NetWasm.Compiler.Tests.Pipeline.EarlyCutoffs;
+
+public sealed class AddedTypeLayouterTests
+{
+    private const string Source = """
+        public class First { public int Number; public string Text; public static int Shared; public class Inner { public First Outer; } }
+        public struct Pair { public string Text; public long Size; }
+        public class Holder { public byte Small; public Pair Pair; public object Last; }
+        public class Derived : First { public int More; }
+        """;
+
+    [Theory]
+    [InlineData(WasmTarget.Wasm32, 4)]
+    [InlineData(WasmTarget.Wasm64, 8)]
+    public void ObjectsLieAsInAFullCompile(WasmTarget target, int reference)
+    {
+        using var program = new LoadedFields(Source);
+
+        var layouts = Layout(program, target, "First", "Inner", "Pair", "Holder");
+
+        Assert.Equal([90, 91, 92, 93], layouts.Types.Select(static type => type.Layout.TypeId.Value));
+        Assert.Equal([90, 91, 92, 93], layouts.Types.Select(static type => type.Layout.LastSubtypeId.Value));
+        Assert.Equal([3, 3, 4, 3], layouts.Types.Select(static type => type.BaseTypeId));
+        var (first, inner, pair, holder) = (layouts.Types[0], layouts.Types[1], layouts.Types[2], layouts.Types[3]);
+        var fields = layouts.Fields.ToDictionary(field => program.Services.Fields.GetField(field.Field).Name + field.Field.MetadataToken, static field => field.Layout.Offset);
+        int At(string type, string name) => fields[name + program.Fields.Single(field =>
+            field.Name == name && program.Services.Types.GetTypeDefinition(field.DeclaringType).Name.EndsWith(type, StringComparison.Ordinal)).Key.MetadataToken];
+        Assert.Equal([At("First", "Text")], first.Layout.ReferenceOffsets);
+        Assert.Equal([At("Inner", "Outer")], inner.Layout.ReferenceOffsets);
+        Assert.Equal([At("Holder", "Pair"), At("Holder", "Last")], holder.Layout.ReferenceOffsets);
+        Assert.Equal([0], pair.Value!.ReferenceOffsets);
+        Assert.Equal([pair.Value.BoxedPayloadOffset], pair.Layout.ReferenceOffsets);
+        Assert.Equal(16, pair.Value.Size);
+        Assert.Equal((null, null, null), (first.Value, inner.Value, holder.Value));
+        Assert.Equal((null, first.Identity), (first.DeclaringType, inner.DeclaringType));
+        Assert.DoesNotContain(layouts.Fields, field => program.Services.Fields.GetField(field.Field).IsStatic);
+        Assert.Contains(layouts.Values, value => value.Type.Equals(pair.Identity));
+        Assert.True(first.Layout.Size >= At("First", "Text") + reference);
+    }
+
+    [Fact]
+    public void AValueTheProgramHasIsNotGivenAgain()
+    {
+        using var program = new LoadedFields(Source);
+        var pair = program.Service<ITypeIdentityResolverFactory>().Create(program.Metadata).GetTypeIdentity(Type(program, "Pair"));
+
+        Assert.DoesNotContain(Layout(program, WasmTarget.Wasm32, [(UnitQueryKind.ValueLayout, pair.CanonicalName, new ValueLayout(pair, 16, 8, [0]))], "Holder").Values,
+            value => value.Type.Equals(pair));
+    }
+
+    [Fact]
+    public void ABaseTypeTheProgramLacksIsAnObstacle()
+    {
+        using var program = new LoadedFields(Source);
+        var first = program.Service<ITypeIdentityResolverFactory>().Create(program.Metadata).GetTypeIdentity(Type(program, "First"));
+
+        Assert.False(Lay(program, WasmTarget.Wasm32, [], "Derived").Holds(out _, out var obstacle));
+
+        Assert.Equal($"the program does not have {first}, the base of an added type", obstacle);
+    }
+
+    // The builder gives a number to any type it lays out on the way, and nothing would tell the program of that one.
+    [Fact]
+    public void AnotherTypeThatTheLayoutNumbersIsAnObstacle()
+    {
+        using var program = new LoadedFields(Source);
+        var real = program.Service<IManagedObjectLayoutBuilderFactory>();
+        var numbering = EmissionFixtures.Fake<IManagedObjectLayoutBuilderFactory>((create, given) =>
+        {
+            given.OfType<ManagedTypeLayoutBuildState>().Single().NextTypeId++;
+            return create.Invoke(real, given);
+        });
+        var layouter = new AddedTypeLayouter(program.Service<IValueLayoutResolverFactory>(), numbering, program.Service<ITypeFinderFactory>(),
+            program.Service<ITypeIdentityResolverFactory>(), program.Service<IMetadataEntityBaseTypeResolverFactory>(), program.Service<IMetadataIdentityBaseTypeResolverFactory>());
+
+        Assert.False(layouter.Layout([Type(program, "First")], 90, WasmTarget.Wasm32, Last(program, []), program.Metadata, program.Services).Holds(out _, out var obstacle));
+
+        Assert.Equal("an added type needs another the program does not have", obstacle);
+    }
+
+    [Fact]
+    public void NeedsItsInputs()
+    {
+        using var program = new LoadedFields(Source);
+        var (values, objects, finders) = (program.Service<IValueLayoutResolverFactory>(), program.Service<IManagedObjectLayoutBuilderFactory>(), program.Service<ITypeFinderFactory>());
+        var (identities, entities, bases) = (program.Service<ITypeIdentityResolverFactory>(), program.Service<IMetadataEntityBaseTypeResolverFactory>(),
+            program.Service<IMetadataIdentityBaseTypeResolverFactory>());
+        var layouter = new AddedTypeLayouter(values, objects, finders, identities, entities, bases);
+        var last = EditedMethodFixtures.Last();
+
+        Assert.Throws<ArgumentNullException>("values", () => new AddedTypeLayouter(null!, objects, finders, identities, entities, bases));
+        Assert.Throws<ArgumentNullException>("objects", () => new AddedTypeLayouter(values, null!, finders, identities, entities, bases));
+        Assert.Throws<ArgumentNullException>("finders", () => new AddedTypeLayouter(values, objects, null!, identities, entities, bases));
+        Assert.Throws<ArgumentNullException>("identities", () => new AddedTypeLayouter(values, objects, finders, null!, entities, bases));
+        Assert.Throws<ArgumentNullException>("entityBases", () => new AddedTypeLayouter(values, objects, finders, identities, null!, bases));
+        Assert.Throws<ArgumentNullException>("identityBases", () => new AddedTypeLayouter(values, objects, finders, identities, entities, null!));
+        Assert.Throws<ArgumentNullException>("last", () => layouter.Layout([], 9, WasmTarget.Wasm32, null!, program.Metadata, program.Services));
+        Assert.Throws<ArgumentNullException>("snapshot", () => layouter.Layout([], 9, WasmTarget.Wasm32, last, null!, program.Services));
+        Assert.Throws<ArgumentNullException>("metadata", () => layouter.Layout([], 9, WasmTarget.Wasm32, last, program.Metadata, null!));
+    }
+
+    private static AddedTypeLayouts Layout(LoadedFields program, WasmTarget target, params string[] types) => Layout(program, target, [], types);
+
+    private static AddedTypeLayouts Layout(LoadedFields program, WasmTarget target, (UnitQueryKind Kind, string Key, object Answer)[] had, params string[] types)
+    {
+        Assert.True(Lay(program, target, had, types).Holds(out var layouts, out var obstacle), obstacle);
+        return layouts;
+    }
+
+    private static CutoffFinding<AddedTypeLayouts> Lay(LoadedFields program, WasmTarget target, (UnitQueryKind Kind, string Key, object Answer)[] had, params string[] types) =>
+        program.Service<IAddedTypeLayouter>().Layout([.. types.Select(type => Type(program, type))], 90, target, Last(program, had), program.Metadata, program.Services);
+
+    // The program has object as type 3 and System.ValueType as type 4.
+    private static UnitAnswers Last(LoadedFields program, (UnitQueryKind Kind, string Key, object Answer)[] had)
+    {
+        (UnitQueryKind, string, object) Has(string name, int id) => (UnitQueryKind.ObjectLayoutOfDefinition,
+            UnitQueryKeys.Of(program.Metadata.Types.Single(type => type.FullName == name && type.Key.Assembly.Name != "App").Key), new ObjectLayout(id, 8, []));
+        return EditedMethodFixtures.Last([Has("System.Object", 3), Has("System.ValueType", 4), .. had]);
+    }
+
+    private static EntityKey Type(LoadedFields program, string name) => program.Metadata.Types.Single(type =>
+        type.Key.Assembly.Name == "App" && (type.Name == name || type.Name.EndsWith("+" + name, StringComparison.Ordinal))).Key;
+}

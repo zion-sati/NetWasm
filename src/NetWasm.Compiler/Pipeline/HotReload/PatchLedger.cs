@@ -28,6 +28,14 @@ internal sealed record PatchLedger(
     [JsonRequired]
     public ImmutableArray<AppendedClauseTable> ClauseTables { get; init; } = [];
 
+    // The types edits added.
+    [JsonRequired]
+    public ImmutableArray<AppendedType> Types { get; init; } = [];
+
+    // The static constructors of those types.
+    [JsonRequired]
+    public ImmutableArray<AppendedInitializer> Initializers { get; init; } = [];
+
     // The static fields edits were the first to name.
     [JsonRequired]
     public ImmutableArray<AppendedStaticField> StaticFields { get; init; } = [];
@@ -51,6 +59,14 @@ internal sealed record PatchLedger(
     // The methods whose code edits read for a caller and which had no function then (UnitProgramFacts.ReadMethods).
     [JsonRequired]
     public ImmutableArray<EntityKey> ReadMethods { get; init; } = [];
+
+    // The members that code of edits looks up by name (UnitProgramFacts.AskedMembers has the last full compile's).
+    [JsonRequired]
+    public ImmutableArray<AskedMember> AskedMembers { get; init; } = [];
+
+    // The methods edits wrote whose code has cases for types, where no list of the last full compile's has them.
+    [JsonRequired]
+    public ImmutableArray<UnitTypeCases> TypeCases { get; init; } = [];
 
     // The stack-trace symbols of the methods edits wrote; none before the first edit of a build with stack traces.
     [JsonRequired]

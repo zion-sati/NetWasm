@@ -33,7 +33,7 @@ public sealed class EditHandOverTests : IDisposable, INwcRunner, IEditPlacementP
         _handOver = new(new FileLocker(new FileLockFactory(), TimeProvider.System), new InputChecker(new FileStateReader()), new EditFolderWriter(new AssemblyFolderWriter()), new EditFolderCleaner(), this, this, this);
     }
 
-    private string Lock => Path.Combine(_build.Folder, EditHandOver.LockName);
+    private string Lock => Path.Combine(_build.Folder, EditLockNames.Edit);
 
     private string[] Edits => [.. Directory.GetDirectories(_build.Folder).Select(static path => Path.GetFileName(path)).Order()];
 
@@ -135,6 +135,25 @@ public sealed class EditHandOverTests : IDisposable, INwcRunner, IEditPlacementP
 
         Assert.Empty(_did);
         Assert.Empty(Edits);
+    }
+
+    private sealed class FailingCleaner(Exception failure) : IEditFolderCleaner
+    {
+        public void Clean(string folder, string? but) => throw failure;
+    }
+
+    // As when a virus scanner still reads one of them. The page has the edit already.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task OlderEditsThatCannotBeRemovedAreLeft(bool denied)
+    {
+        var cleaner = new FailingCleaner(denied ? new UnauthorizedAccessException() : new IOException());
+        var handOver = new EditHandOver(new FileLocker(new FileLockFactory(), TimeProvider.System), new InputChecker(new FileStateReader()), new EditFolderWriter(new AssemblyFolderWriter()), cleaner, this, this, this);
+
+        Assert.Equal(["one"], (await handOver.HandOverAsync(_build, Assembly, static () => Task.FromResult(true), TestContext.Current.CancellationToken))!.Value);
+
+        Assert.Equal([_edit], Edits);
     }
 
     // A part of it can be there, so the next build must run nwc.

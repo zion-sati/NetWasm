@@ -4,6 +4,7 @@
 using System;
 using System.Collections.Generic;
 using System.Threading;
+using NetWasm.FastEdits.Checks;
 using NetWasm.FastEdits.Edits;
 using NetWasm.FastEdits.Files;
 
@@ -14,10 +15,11 @@ namespace NetWasm.FastEdits.Sessions;
 /// analyzers and Avalonia's task.
 /// </summary>
 /// <param name="first">The build that this process was started with. Its folders are where it finds the C# compiler and MSBuild.</param>
-internal sealed class LoadedCodeOpener(ISessionOpener sessions, IInputChecker inputs, SessionNote first) : ISessionOpener
+internal sealed class LoadedCodeOpener(ISessionOpener sessions, IInputChecker inputs, IEditChecker loaded, SessionNote first) : ISessionOpener
 {
     private readonly ISessionOpener _sessions = sessions ?? throw new ArgumentNullException(nameof(sessions));
     private readonly IInputChecker _inputs = inputs ?? throw new ArgumentNullException(nameof(inputs));
+    private readonly IEditChecker _loaded = loaded ?? throw new ArgumentNullException(nameof(loaded));
     // Of all builds so far. One that a build no longer uses is loaded all the same.
     private readonly Dictionary<string, FileState> _code = new((first ?? throw new ArgumentNullException(nameof(first))).Code);
     private readonly (string Compiler, string Build) _folders = (first.CompilerFolder, first.BuildFolder);
@@ -31,6 +33,8 @@ internal sealed class LoadedCodeOpener(ISessionOpener sessions, IInputChecker in
             if (!_code.TryAdd(path, state) && _code[path] != state) throw new NewProcessException($"The build has another {path}.");
         }
         _inputs.Check(note.Code);
-        return _sessions.Open(note, cancellationToken);
+        var opened = _sessions.Open(note, cancellationToken);
+        _loaded.Check(opened, cancellationToken);
+        return opened;
     }
 }

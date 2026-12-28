@@ -184,14 +184,13 @@ public sealed class LayoutContractCoverageTests
             -1,
             -1);
         var builder = new AssignableTypeMetadataBuilder(
-            new FixedIdentityResolver(interfaceType),
             new TypeDefinitions([
                 interfaceDefinition,
                 Definition(TypeKey, "Coverage.Node", valueType: false),
             ]),
             new NoTypeRelationships(),
             UnboundedTypeRelationshipKeys.Instance,
-            types);
+            Registered(types, interfaceType));
 
         var result = builder.Build(Type);
 
@@ -246,11 +245,10 @@ public sealed class LayoutContractCoverageTests
             -1,
             -1);
         var builder = new AssignableTypeMetadataBuilder(
-            new FixedIdentityResolver(interfaceType),
             new TypeDefinitions([interfaceDefinition, genericDefinition]),
             new ThrowingTypeRelationships(),
             UnboundedTypeRelationshipKeys.Instance,
-            types);
+            Registered(types, interfaceType));
 
         var result = builder.Build(genericType);
 
@@ -336,7 +334,6 @@ public sealed class LayoutContractCoverageTests
             -1,
             -1);
         var builder = new AssignableTypeMetadataBuilder(
-            new FixedIdentityResolver(argument),
             new TypeDefinitions([
                 variantDefinition,
                 invariantDefinition,
@@ -352,7 +349,7 @@ public sealed class LayoutContractCoverageTests
                 "filed" => new KeyTable(argument, ["variant", "array"], array, unboundedArray: false),
                 _ => new KeyTable(argument, ["variant"], array, unboundedArray: true),
             },
-            types);
+            Registered(types, argument));
 
         var result = builder.Build(argument);
 
@@ -376,14 +373,18 @@ public sealed class LayoutContractCoverageTests
             -1,
             -1);
         var builder = new AssignableTypeMetadataBuilder(
-            new FixedIdentityResolver(argument),
             new TypeDefinitions([Definition(new EntityKey(Assembly, 24), "Coverage.Argument", valueType: false)]),
             new AllTypeRelationships(),
             new KeyTable(argument, ["variant"], array, unboundedArray: false),
-            types);
+            Registered(types, argument));
 
         Assert.Empty(builder.Build(argument));
     }
+
+    // Every definition is the given type.
+    private static IEnumerable<(CliTypeIdentity Type, int TypeId)> Registered(ManagedTypeLayouts types, CliTypeIdentity definition) =>
+        types.Objects.Select(type => (definition, type.Value.TypeId.Value))
+            .Concat(types.ConstructedObjects.Select(static type => (type.Key, type.Value.TypeId.Value)));
 
     // The candidate reaches the named keys; the array target files under "array" unless unbounded.
     private sealed class KeyTable(

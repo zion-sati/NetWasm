@@ -42,7 +42,7 @@ public sealed class BuiltAssemblyReaderTests : IXamlTaskRunner, IDisposable
         return _reader.Read(Note(task), _output, TestContext.Current.CancellationToken);
     }
 
-    private SessionNote Note(XamlTask? task) => new(null!, "", "", [], "", "", default, Path.Combine(_folder.Root, "App.dll"), task, [], []);
+    private SessionNote Note(XamlTask? task) => new("one", null!, "", "", [], "", "", default, Path.Combine(_folder.Root, "App.dll"), task, null!, [], "", [], []);
 
     [Fact]
     public void WithoutAvaloniaItIsWhatTheCompilerWrote()

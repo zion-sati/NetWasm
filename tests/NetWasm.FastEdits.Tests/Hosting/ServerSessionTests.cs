@@ -49,7 +49,7 @@ public sealed class ServerSessionTests : IServerReader, ISessionHost, ISessionNo
 
     Task<Exception?> IEditLoop.RunAsync(SessionState state, ChannelReader<FileSaved> saves) => throw new NotSupportedException();
 
-    Task IServerWriter.WriteAsync(Answer answer) => throw new NotSupportedException();
+    Task IServerWriter.WriteAsync(Answer answer) => answer.Kind == AnswerKind.Loading ? Task.CompletedTask : throw new NotSupportedException();
 
     private Task Run() => new ServerSession(this, this, _clock, _log).RunAsync();
 

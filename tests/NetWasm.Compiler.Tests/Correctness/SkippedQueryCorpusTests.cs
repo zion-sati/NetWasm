@@ -3,6 +3,8 @@
 
 using System.Collections.Immutable;
 using NetWasm.Compiler.ComponentModel;
+using NetWasm.Compiler.Core;
+using NetWasm.TestInfrastructure;
 
 namespace NetWasm.Compiler.Tests.Correctness;
 
@@ -18,14 +20,53 @@ public sealed class SkippedQueryCorpusTests(CorrectnessTestRunner runner)
     [InlineData(FinalWasmOptimization.O3)]
     [InlineData(FinalWasmOptimization.Oz)]
     public void SkippedQueriesMatchDesktop(FinalWasmOptimization optimization) =>
-        runner.Run(new("SkippedQueries", "NetWasm.Correctness.SkippedQueries", Source, [.. Enumerable.Range(0, 58)])
+        runner.Run(new("SkippedQueries", "NetWasm.Correctness.SkippedQueries", Source, [.. Enumerable.Range(0, 66)])
         {
             Optimization = optimization,
             ExecuteOptimizedWasm = true,
             ReportAllMismatches = true,
-            // As the SDK sets it.
-            FeatureSwitches = ImmutableDictionary<string, bool>.Empty.Add("System.Linq.Enumerable.IsSizeOptimized", false),
+            FeatureSwitches = s_switches,
         });
+
+    // The iterator's source is a field that starts as null, and the array reaches it through copies.
+    [Theory]
+    [InlineData(FinalWasmOptimization.O1)]
+    [InlineData(FinalWasmOptimization.O3)]
+    [InlineData(FinalWasmOptimization.Oz)]
+    public void ALoopOverTheRestOfAnArrayMakesNoInterfaceCall(FinalWasmOptimization optimization)
+    {
+        const string source = """
+            using System.Collections.Generic;
+            using System.Linq;
+
+            namespace NetWasm.Correctness.SkippedArray;
+
+            public static class EntryPoint
+            {
+                public static int Run(int input)
+                {
+                    var sum = 0;
+                    foreach (var item in new int[input].Skip(10)) sum += item;
+                    return sum;
+                }
+            }
+            """;
+        using var assets = TestAssets.Create();
+        var program = NetWasmCompiler.Compile(new CompilerOptions(
+            assets.CompileOptimizedSource("SkippedArray" + optimization, source), [.. assets.Framework], "NetWasm.Correctness.SkippedArray.EntryPoint", "Run", [],
+            Optimization: optimization)
+        {
+            FeatureSwitches = s_switches,
+        }).Program;
+
+        var body = program.Methods.Values.Single(method => method.Method.Definition.Name == "Run").Body;
+
+        Assert.DoesNotContain(body.Instructions, static instruction => instruction.Operation == CilOperation.CallVirtual);
+    }
+
+    // As the SDK sets them.
+    private static readonly ImmutableDictionary<string, bool> s_switches =
+        ImmutableDictionary<string, bool>.Empty.Add("System.Linq.Enumerable.IsSizeOptimized", false);
 
     internal const string Source = """
         #nullable disable
@@ -154,7 +195,11 @@ public sealed class SkippedQueryCorpusTests(CorrectnessTestRunner runner)
                         25 => EitherQuery(List(6), even),
                         26 => EitherSource(even),
                         27 => Selected(List(even ? 8 : 0)),
-                        _ => Counted(List(even ? 8 : 1)),
+                        28 => Counted(List(even ? 8 : 1)),
+                        29 => ArrayOrNothing(even ? [1, 2, 3] : null, [4, 5]),
+                        30 => ReadOnlyOrNothing(even ? [1, 2, 3] : null),
+                        31 => EitherArray(["a", "b", "c"], ["x", 2, null, 4], even),
+                        _ => ArraysOfOtherTypes(["a", "b", "c", "d"], even ? [1, 2, 3, 4] : [uint.MaxValue, 5, uint.MaxValue - 1]),
                     });
                 }
                 catch (Exception exception)
@@ -404,6 +449,64 @@ public sealed class SkippedQueryCorpusTests(CorrectnessTestRunner runner)
             private static string Counted(List<int> list) =>
                 list.Skip(3).Count() + " " + list.Skip(3).Any() + " " + list.Skip(3).FirstOrDefault() + " " + list.Take(3).Last() + " " +
                 list.Skip(1).Sum() + " " + string.Join(',', list.Skip(2).ToArray()) + " " + list.Take(4).ToList().Count;
+
+            // An array in a local that starts as null and is copied to another, which may hold none when it is read.
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            private static string ArrayOrNothing(int[] items, int[] others)
+            {
+                IList<int> first = null;
+                if (items != null) first = items;
+                var second = first;
+                var text = "";
+                try { text += second.Count; }
+                catch (NullReferenceException) { text += "no count"; }
+                try { text += second[1]; }
+                catch (NullReferenceException) { text += "no item"; }
+                first = others;
+                second = first;
+                for (var index = 0; index < second.Count; index++) text += second[index];
+                try { return text + second[2]; }
+                catch (ArgumentOutOfRangeException) { return text + "past"; }
+            }
+
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            private static string ReadOnlyOrNothing(int[] items)
+            {
+                IList<int> first = null;
+                if (items != null) first = items;
+                var second = first;
+                return second.IsReadOnly + " " + second.Contains(2);
+            }
+
+            // One local gets copies of two others, which hold arrays of different types.
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            private static string EitherArray(string[] names, object[] items, bool isNames)
+            {
+                IList<object> first = names;
+                IList<object> second = items;
+                var either = second;
+                if (isNames) either = first;
+                var text = "";
+                for (var index = 0; index < either.Count; index++) text += either[index] + ",";
+                foreach (var item in either.Skip(1)) text += item + ";";
+                try { either[0] = 5; }
+                catch (ArrayTypeMismatchException) { text += "kept"; }
+                return text + either[0] + either.IndexOf(5) + either.Contains("b");
+            }
+
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            private static string ArraysOfOtherTypes(string[] names, uint[] numbers)
+            {
+                IList<object> first = null;
+                first = names;
+                var second = first;
+                var text = "";
+                for (var index = 0; index < second.Count; index++) text += second[index];
+                foreach (var item in ((int[])(object)numbers).Skip(1)) text += item + ",";
+                try { second[0] = new object(); }
+                catch (ArrayTypeMismatchException) { text += "kept"; }
+                return text;
+            }
         }
         """;
 }

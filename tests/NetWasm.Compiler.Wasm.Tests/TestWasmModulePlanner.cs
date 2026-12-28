@@ -21,7 +21,7 @@ internal static class TestWasmModulePlanner
         IFinalizationPlanBuilder finalizationPlans)
         where TProgram : ITypeRepository, IMethodRepository, ITypeClassifier =>
         new(
-            new SharedVirtualDispatchPlanner(new SharedVirtualDispatchPolicy(intrinsics)),
+            new SharedVirtualDispatchPlanner(new SharedVirtualDispatchPolicy(new IntrinsicTargetFinder(intrinsics))),
             new CalledIntrinsicReader(intrinsics),
             finalizationPlans,
             new RuntimeImportSelector(),

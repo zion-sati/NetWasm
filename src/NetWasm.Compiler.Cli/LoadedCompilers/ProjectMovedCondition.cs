@@ -10,5 +10,7 @@ internal sealed class ProjectMovedCondition(string folder, IProjectFolderChecker
     private readonly string _folder = folder ?? throw new ArgumentNullException(nameof(folder));
     private readonly IProjectFolderChecker _folders = folders ?? throw new ArgumentNullException(nameof(folders));
 
+    public string? Reason => null;
+
     public bool Holds() => !_folders.Check(_folder);
 }

@@ -31,7 +31,7 @@ internal sealed class EditedStaticFieldPlanner(IAppendableStaticFieldReader fiel
         ArgumentNullException.ThrowIfNull(plans);
         ArgumentNullException.ThrowIfNull(last);
         ArgumentNullException.ThrowIfNull(metadata);
-        var missing = analyzed.Methods.SelectMany(method => _fields.Read(method, plans.Program, metadata)).DistinctBy(static field => field.Key)
+        var missing = analyzed.Methods.SelectMany(method => _fields.Read(method, metadata)).DistinctBy(static field => field.Key)
             .Where(field => !last.Holds(UnitQueryKind.StaticFieldOfDefinition, UnitQueryKeys.Of(field.Key)))
             .OrderBy(static field => field.Key.Assembly.Name, StringComparer.Ordinal).ThenBy(static field => field.Key.MetadataToken);
         var layouts = ImmutableDictionary.CreateBuilder<EntityKey, StaticFieldLayout>();

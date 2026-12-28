@@ -64,23 +64,24 @@ public sealed class TakeoverCheckerTests
 
         Assert.True(IsTakenOver());
 
-        Assert.Equal(["wait", "end", "wait", "read"], _world.Did);
+        Assert.Equal(["wait", "say why", "end", "wait", "read"], _world.Did);
     }
 
     [Fact]
     public void NeedsItsInputs()
     {
-        Assert.Throws<ArgumentNullException>("exits", () => new TakeoverChecker(null!, _world, _world));
-        Assert.Throws<ArgumentNullException>("ender", () => new TakeoverChecker(_world, null!, _world));
-        Assert.Throws<ArgumentNullException>("files", () => new TakeoverChecker(_world, _world, null!));
-        Assert.Throws<ArgumentNullException>("asked", () => new TakeoverChecker(_world, _world, _world).IsTakenOver(null!, "note"));
+        Assert.Throws<ArgumentNullException>("exits", () => new TakeoverChecker(null!, _world, _world, _world));
+        Assert.Throws<ArgumentNullException>("ender", () => new TakeoverChecker(_world, null!, _world, _world));
+        Assert.Throws<ArgumentNullException>("files", () => new TakeoverChecker(_world, _world, null!, _world));
+        Assert.Throws<ArgumentNullException>("reasons", () => new TakeoverChecker(_world, _world, _world, null!));
+        Assert.Throws<ArgumentNullException>("asked", () => new TakeoverChecker(_world, _world, _world, _world).IsTakenOver(null!, "note"));
     }
 
     private static LoadedCompilerNoteFile File(LoadedCompilerNote note) => new([1], note, null);
 
-    private bool IsTakenOver() => new TakeoverChecker(_world, _world, _world).IsTakenOver(Asked, "note");
+    private bool IsTakenOver() => new TakeoverChecker(_world, _world, _world, _world).IsTakenOver(Asked, "note");
 
-    private sealed class World : IProcessExitWaiter, IProcessEnder, ILoadedCompilerNoteFileReader
+    private sealed class World : IProcessExitWaiter, IProcessEnder, ILoadedCompilerNoteFileReader, IEndReasonWriter
     {
         public bool Runs { get; set; }
         public Action? WhenEnded { get; set; }
@@ -100,6 +101,12 @@ public sealed class TakeoverCheckerTests
             Did.Add("end");
             Runs = false;
             WhenEnded?.Invoke();
+        }
+
+        public void Write(string notePath, string reason)
+        {
+            Assert.Equal(("note", EndReason.NoAnswer), (notePath, reason));
+            Did.Add("say why");
         }
 
         public LoadedCompilerNoteFile? Read(string path)

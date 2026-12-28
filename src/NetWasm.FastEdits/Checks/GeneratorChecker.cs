@@ -24,9 +24,10 @@ internal sealed class GeneratorChecker : IEditChecker
         var built = project.UnusedGenerators.RunGenerators(project.Sources, cancellationToken).GetRunResult().GeneratedTrees;
         // A run that is stopped can end without a word, and without some of the files.
         cancellationToken.ThrowIfCancellationRequested();
-        if (kept.Length != built.Length) throw new NoFastEditsException("The generators add other files in a build.");
-        if (kept.Zip(built).FirstOrDefault(pair => !IsSame(pair.First, pair.Second)) is ({ } file, _))
-            throw new NoFastEditsException($"A generator makes another {Path.GetFileName(file.FilePath)} in a build.");
+        // The path begins with the generator's library and class.
+        if (kept.Select(static file => file.FilePath).Except(built.Select(static file => file.FilePath)).FirstOrDefault() is { } gone) throw new NoFastEditsException($"The generator of {gone} does not add it in a build.");
+        if (built.Select(static file => file.FilePath).Except(kept.Select(static file => file.FilePath)).FirstOrDefault() is { } more) throw new NoFastEditsException($"The generator of {more} adds it only in a build.");
+        if (kept.Zip(built).FirstOrDefault(pair => !IsSame(pair.First, pair.Second)) is ({ } file, _)) throw new NoFastEditsException($"The generator of {file.FilePath} makes another one in a build.");
     }
 
     private static bool IsSame(SyntaxTree one, SyntaxTree other) => one.FilePath == other.FilePath && one.GetText().ContentEquals(other.GetText());

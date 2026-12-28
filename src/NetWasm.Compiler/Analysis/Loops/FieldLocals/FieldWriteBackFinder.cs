@@ -11,7 +11,9 @@ namespace NetWasm.Compiler.Analysis.Loops.FieldLocals;
 // The value can wait when the loop is left only past its last branch, where one store writes it, and when no handler can
 // read the struct after a throw. It waits for nothing when every iteration needs it, and a reference does not wait: the
 // collector finds it in the struct. Nor does a field that shares bytes with another the loop holds, which takes its value
-// from memory again right after this one's store.
+// from memory again right after this one's store. Nor does an object's field, ever: each store goes to the object where the
+// program has it. So the object is as the program left it for all that can see it: a method it is passed to, a collection, a
+// handler after a throw, code the loop leaves for from its middle or its end, and a finalizer.
 internal sealed class FieldWriteBackFinder(IFieldPathComparer paths) : IFieldWriteBackFinder
 {
     private readonly IFieldPathComparer _paths = paths ?? throw new ArgumentNullException(nameof(paths));
@@ -23,6 +25,7 @@ internal sealed class FieldWriteBackFinder(IFieldPathComparer paths) : IFieldWri
         ArgumentNullException.ThrowIfNull(skippable);
         var inside = Enumerable.Range(loop.Jump + 1, loop.End - loop.Jump);
         if (field.Stores.IsEmpty || !method.Body.ExceptionRegions.IsEmpty ||
+            method.Body.LocalSignatureTypes[field.Variable].StackKind == CliValueKind.ManagedReference ||
             field.Type.StackKind is CliValueKind.ManagedReference or CliValueKind.ManagedAddress ||
             held.Any(other => Overlap(field, other)) || inside.Any(index => Leaves(method, loop, index)))
         {

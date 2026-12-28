@@ -20,7 +20,9 @@
   <ItemGroup>
     <ProjectReference Include="../../src/NetWasm.Compiler.Core/NetWasm.Compiler.Core.csproj" />
     <ProjectReference Include="../../src/NetWasm.Compiler/NetWasm.Compiler.csproj" />
+    <ProjectReference Include="../../src/NetWasm.FastEdits/NetWasm.FastEdits.csproj" />
     <ProjectReference Include="../../src/NetWasm.Compiler.Tasks/NetWasm.Compiler.Tasks.csproj" />
+    <ProjectReference Include="../../src/NetWasm.Hosting.Build/NetWasm.Hosting.Build.csproj" />
     <ProjectReference Include="../../src/NetWasm.Hosting.Generation/NetWasm.Hosting.Generation.csproj" />
     <!-- nwc.dll, which the compile task's tests run. -->
     <ProjectReference Include="../../src/NetWasm.Compiler.Cli/NetWasm.Compiler.Cli.csproj" />
@@ -43,6 +45,8 @@
     <None Include="IntegrationAssets/NativeRuntimeMetadata.proj" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../../src/NetWasm.Compiler.Tasks/buildTransitive/NetWasm.Compiler.Tasks.targets"
           Link="IntegrationAssets/NetWasm.Compiler.Tasks.targets" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../../src/NetWasm.Compiler.Tasks/buildTransitive/NetWasm.FastEdits.targets"
+          Link="IntegrationAssets/NetWasm.FastEdits.targets" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../../src/NetWasm.Sdk/Sdk/NetWasm.Toolchain.targets"
           Link="IntegrationAssets/NetWasm.Toolchain.targets" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../../global.json" Link="IntegrationAssets/global.json" CopyToOutputDirectory="PreserveNewest" />

@@ -8,8 +8,9 @@ usage: qualify-loaded-compiler.py <package directory> <version> <output director
 
 Every build is one that `dotnet watch` makes, with the SDK's own defaults: nothing here turns the loaded compiler on, so
 packages that leave it off fail. But for the real `dotnet watch` at the end, this process stands in for the development server,
-whose end the loaded compiler waits for. A check that only one system can make is named where it is left out. Each command's
-whole output is kept in the output directory."""
+whose end the loaded compiler waits for. There a saved C# file also has to reach the page without a build, but on Windows, where
+each save is one. A check that only one system can make is named where it is left out. Each command's whole output is kept in
+the output directory."""
 
 from __future__ import annotations
 
@@ -24,7 +25,7 @@ import subprocess
 import sys
 import threading
 import time
-from typing import Callable
+from typing import Any, Callable
 import zipfile
 
 
@@ -43,6 +44,10 @@ ENDING_SECONDS = 30
 SERVER_GONE_SECONDS = 50
 # Every five seconds it looks whether that server runs; one that it never saw gets minutes to start.
 SERVER_SEEN_SECONDS = 10
+# The process that makes the edits opens this small project in less, but does not say when it has. A save before that is a build.
+EDITOR_OPENS_SECONDS = 20
+# A build that a save brings about begins within this time, also after the page has the edit.
+BUILD_BEGINS_SECONDS = 10
 # The output of a command that has ended is all there, unless a process it left holds it open.
 OUTPUT_SECONDS = 20
 RENAME_SECONDS = 10
@@ -51,7 +56,7 @@ LEAST_WORK_SECONDS = 0.02
 # How far the time of a file may lie behind the clock.
 FILE_TIME_SECONDS = 0.05
 GIGABYTE = 1024 ** 3
-SETTINGS = ("netwasmloadedcompiler", "netwasmhotreload", "_netwasmmsbuildpath")
+SETTINGS = ("netwasmloadedcompiler", "netwasmfastedits", "netwasmhotreload", "_netwasmmsbuildpath")
 SWITCHED_OFF = "-p:NetWasmLoadedCompiler=false"
 # dotnet watch is known by the path of its MSBuild.
 WATCHED = "-p:_NetWasmMSBuildPath=" + os.path.join("DotnetTools", "dotnet-watch", "MSBuild.dll")
@@ -333,9 +338,17 @@ class Project:
         self._check_edit()
 
     def _check_edit(self) -> None:
-        text = self._text.encode("utf-16-le")
-        if not any(text in module.read_bytes() for module in (self.app / "bin").rglob("*.wasm")):
+        if not self.has_edit("*.wasm"):
             raise CheckFailed(f"no module of the build has the text {self._text!r}")
+
+    def has_edit(self, modules: str) -> bool:
+        """Whether a module of that name has the last edit."""
+        text = self._text.encode("utf-16-le")
+        try:
+            return any(text in module.read_bytes() for module in (self.app / "bin").rglob(modules))
+        except OSError:
+            # One that is being replaced.
+            return False
 
     def clean(self) -> None:
         self._dotnet("clean")
@@ -355,6 +368,27 @@ class Project:
                 continue
             if (state := processes.read(process["Id"])) is not None:
                 return LoadedCompiler(process["Id"], state.started, Path(process["Program"]))
+        return None
+
+    def last_build(self) -> str | None:
+        """The last build after which C# files can be edited without one. There is none while a build runs."""
+        return self._read_edit_note("fast-edit.json", "Identity")
+
+    def is_editor_running(self) -> bool:
+        """Whether the process that makes such edits runs."""
+        process = self._read_edit_note("edit-process.json", "Id")
+        return process is not None and processes.read(process) is not None
+
+    def editor_log(self) -> str:
+        """What went wrong with the edits. The user gets only a line of it."""
+        return "".join(log.read_text(encoding="utf-8", errors="replace") for log in (self.app / "obj").rglob("fast-edit.log"))
+
+    def _read_edit_note(self, name: str, value: str) -> Any:
+        for note in (self.app / "obj").rglob(name):
+            try:
+                return json.loads(note.read_bytes())[value]
+            except (OSError, ValueError, KeyError):
+                continue
         return None
 
     def first_write_since(self, start: float) -> float | None:
@@ -535,15 +569,20 @@ class Qualification:
         self._require_gone_before_writing(loaded, last_seen, start)
 
     def real_watch(self) -> None:
-        """Ends what the checks before left, which waits for this process."""
+        """The clean ends what the checks before left, which waits for this process."""
         self._project.clean()
         self._project.stop_serving()
         self._project.edit("watched")
         watch, log = self._commands.watch(self._project.app)
         try:
             found = wait_until(lambda: self._project.is_served() or watch.poll() is not None, BUILD_SECONDS)
-            self._commands.last_output = log.read_text(encoding="utf-8", errors="replace")
             require(found is not None and watch.poll() is None, "dotnet watch builds and serves the program")
+            # A person does not save before the page is there either.
+            time.sleep(SERVER_SEEN_SECONDS)
+            if processes.WINDOWS:
+                self._save_is_built()
+            else:
+                self._save_needs_no_build()
             loaded = self._running()
             time.sleep(SERVER_SEEN_SECONDS)
             processes.interrupt(watch, spared=loaded.pid)
@@ -551,9 +590,33 @@ class Qualification:
             require(took is not None, "it ends after dotnet watch",
                     f"process {loaded.pid} still runs after {SERVER_GONE_SECONDS} s; a development server runs: {self._project.is_served()}")
             print(f"  it ended {took:.0f} s after dotnet watch was told to", flush=True)
+            require(wait_until(lambda: not self._project.is_editor_running(), ENDING_SECONDS) is not None, "and so did the process of the edits")
         finally:
             processes.end(watch)
             watch.wait(ENDING_SECONDS)
+            self._commands.last_output = log.read_text(encoding="utf-8", errors="replace") + self._project.editor_log()
+
+    def _save_is_built(self) -> None:
+        self._project.edit("saved")
+        require(wait_until(lambda: self._project.has_edit("*.wasm"), BUILD_SECONDS) is not None, "a save under dotnet watch is built")
+        require(not self._project.is_editor_running(), "and no process makes edits without a build, which are off on Windows")
+
+    def _save_needs_no_build(self) -> None:
+        """The first save is a build: dotnet watch listed the C# files before the server that watches them ran."""
+        first = self._project.last_build()
+        require(first is not None, "with the default setting a build allows edits without one")
+        self._project.edit("first save")
+        require(wait_until(lambda: self._project.last_build() not in (None, first), BUILD_SECONDS) is not None, "the first save is a build")
+        require(self._project.has_edit("*.wasm"), "whose module has it")
+        time.sleep(EDITOR_OPENS_SECONDS)
+        require(self._project.is_editor_running(), "a process waits for the next save")
+        build = self._project.last_build()
+        self._project.edit("saved without a build")
+        took = wait_until(lambda: self._project.has_edit("*.patch.wasm"), BUILD_SECONDS)
+        require(took is not None, "the page's patch has the next save")
+        time.sleep(BUILD_BEGINS_SECONDS)
+        require(build is not None and self._project.last_build() == build, "and no build ran for it")
+        print(f"  the patch was there after {took:.1f} s", flush=True)
 
     def _build_after(self, loaded: LoadedCompiler, may_stay: bool) -> None:
         """Either the loaded compiler serves the build, if the nwc of the build is the same as it, or it has to be gone
@@ -628,7 +691,7 @@ def qualify(packages: Path, version: str, output: Path) -> bool:
         Step("A deleted note", checks.deleted_note),
         Step("Switched off while it runs", checks.switched_off_while_it_runs),
         Step("A user without administrator rights", checks.basic_user, "elsewhere a user has the same rights in every process"),
-        Step("The end of dotnet watch", checks.real_watch),
+        Step("A real dotnet watch", checks.real_watch),
     ]
     left_out = [step for step in steps if step.windows_only is not None and not processes.WINDOWS]
     try:

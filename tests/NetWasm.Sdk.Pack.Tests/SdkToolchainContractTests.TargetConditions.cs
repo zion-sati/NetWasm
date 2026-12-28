@@ -1,7 +1,6 @@
 // Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
-using System.Diagnostics;
 using System.Text.RegularExpressions;
 using System.Xml.Linq;
 
@@ -93,50 +92,6 @@ public sealed partial class SdkToolchainContractTests
         Assert.Equal("$(NetWasmSiteMap).request", (string?)Assert.Single(take.Elements()).Attribute("Files"));
     }
 
-    // A file saved while the C# compiler runs is older than the assembly that lacks it, so MSBuild sees nothing to compile.
-    [Fact]
-    public async Task AFileSavedDuringACompileIsCompiledByTheNextBuild()
-    {
-        using var folder = new PackTestFixtures.TemporaryDirectory();
-        var targets = XDocument.Load(Path.Combine(FindRepositoryRoot(), "src", "NetWasm.Sdk", "Sdk", "NetWasm.Toolchain.targets")).Root!;
-        var note = Assert.Single(targets.Elements(), static element => (string?)element.Attribute("Name") == "_NetWasmNoteCompile");
-        var project = Path.Combine(folder.Path, "Late.proj");
-        File.WriteAllText(project, $"""
-            <Project>
-              <PropertyGroup><_NetWasmWatched>true</_NetWasmWatched><NetWasmGuestFramework>true</NetWasmGuestFramework><NetWasmSiteMap>$(MSBuildProjectDirectory)/site.json</NetWasmSiteMap></PropertyGroup>
-              <ItemGroup><Compile Include="*.cs" /><AdditionalFiles Include="*.axaml" /><IntermediateAssembly Include="Late.dll" /></ItemGroup>
-              {Regex.Replace(note.ToString(), " xmlns=\"[^\"]*\"", "")}
-              <Target Name="CoreCompile" Inputs="@(Compile);@(AdditionalFiles)" Outputs="@(IntermediateAssembly)">
-                <WriteLinesToFile File="compiles.txt" Lines="one" />
-                <Touch Files="@(IntermediateAssembly)" AlwaysCreate="true" />
-              </Target>
-            </Project>
-            """);
-        var (code, page) = (Path.Combine(folder.Path, "Late.cs"), Path.Combine(folder.Path, "Page.axaml"));
-        File.WriteAllText(code, "");
-        File.WriteAllText(page, "");
-        Assert.Equal(1, await Compiles());
-        Assert.Equal(1, await Compiles());
-
-        var expected = 1;
-        foreach (var file in (string[])[code, page])
-        {
-            var assembly = Path.Combine(folder.Path, "Late.dll");
-            File.SetLastWriteTimeUtc(file, File.GetLastWriteTimeUtc(Path.Combine(folder.Path, "site.json.compiling")).AddSeconds(1));
-            File.SetLastWriteTimeUtc(assembly, File.GetLastWriteTimeUtc(file).AddSeconds(1));
-            Assert.Equal(++expected, await Compiles());
-        }
-
-        async Task<int> Compiles()
-        {
-            using var process = Process.Start(new ProcessStartInfo("dotnet", ["msbuild", project, "-t:CoreCompile", "-nologo", "-v:q"]) { RedirectStandardOutput = true })!;
-            var output = await process.StandardOutput.ReadToEndAsync(TestContext.Current.CancellationToken);
-            await process.WaitForExitAsync(TestContext.Current.CancellationToken);
-            Assert.True(process.ExitCode == 0, output);
-            return File.ReadLines(Path.Combine(folder.Path, "compiles.txt")).Count();
-        }
-    }
-
     // The development server looks at the sources of each project the page is built from.
     [Fact]
     public void ASiteNamesTheSourcesOfTheProjectsItReferences()
@@ -144,6 +99,13 @@ public sealed partial class SdkToolchainContractTests
         var targets = XDocument.Load(Path.Combine(FindRepositoryRoot(), "src", "NetWasm.Sdk", "Sdk", "NetWasm.Toolchain.targets")).Root!;
         var told = Assert.Single(targets.Descendants(), static element => element.Name.LocalName == "NetWasmCompileNote");
         Assert.Equal(("$(NetWasmSiteMap).compiling", "TargetPathWithTargetPlatformMoniker"), (told.Value, told.Parent!.Name.LocalName));
+        var edits = XDocument.Load(Path.Combine(FindRepositoryRoot(), "src", "NetWasm.Compiler.Tasks", "buildTransitive", "NetWasm.FastEdits.targets")).Root!;
+        // Each of these lists leaves out what the project's builds write, and those of each project that it references.
+        string Told(string name) => Assert.Single(told.Parent!.Elements(), element => element.Name.LocalName == name).Value;
+        var finders = targets.Descendants().Concat(edits.Descendants()).Where(static element => element.Name.LocalName == "NetWasmFindWrittenFilesTask").ToArray();
+        Assert.Equal(3, finders.Length);
+        Assert.All(finders, finder => Assert.Equal((Told("NetWasmProjectFolder"), Told("NetWasmProjectOutput"), "@(_ResolvedProjectReferencePaths)"),
+            ((string?)finder.Attribute("ProjectDirectory"), (string?)finder.Attribute("Output"), (string?)finder.Attribute("References"))));
         Assert.Equal(["$(NetWasmSiteMap).compiling", "@(_ResolvedProjectReferencePaths->'%(NetWasmCompileNote)')"],
             targets.Descendants().Where(static element => element.Name.LocalName == "_NetWasmSiteCompileNote").Select(static element => (string?)element.Attribute("Include")).OfType<string>());
         Assert.Equal("@(_NetWasmSiteCompileNote)", Assert.Single(targets.Descendants(), static element => (string?)element.Attribute("File") == "$(NetWasmSiteMap).compiled").Attribute("Lines")!.Value);

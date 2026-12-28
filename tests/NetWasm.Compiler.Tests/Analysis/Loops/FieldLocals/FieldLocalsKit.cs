@@ -7,6 +7,7 @@ using NetWasm.Compiler.Analysis;
 using NetWasm.Compiler.Analysis.AddressLifetimes;
 using NetWasm.Compiler.Analysis.Allocations.ObjectReplacement;
 using NetWasm.Compiler.Analysis.CalleeAnswers;
+using NetWasm.Compiler.Analysis.FieldLoadReuse;
 using NetWasm.Compiler.Analysis.Loops;
 using NetWasm.Compiler.Analysis.Loops.FieldLocals;
 using NetWasm.Compiler.ControlFlow;
@@ -19,7 +20,8 @@ namespace NetWasm.Compiler.Tests.Analysis.Loops.FieldLocals;
 // struct Builder { int count; Segment segment; long wide; byte small; object item; ... }, struct Segment { int start, length; },
 // struct View { ref Builder first; int extent, version; } and
 // struct Union { [FieldOffset(0)] int low; [FieldOffset(2)] int high; };
-// static int Run(int) with the locals Builder, Builder, int, int, Union and long; and the methods Run calls.
+// class Basket { int stock; long weight; object goods; Segment part; } and static int Run(int) with the locals Builder,
+// Builder, int, int, Union and long, and where the test asks for objects two Baskets; and the methods Run calls.
 internal static class FieldLocalsKit
 {
     private static readonly AssemblyIdentity Assembly = new("fixture");
@@ -31,6 +33,7 @@ internal static class FieldLocalsKit
     private static readonly CliTypeIdentity Union = CliTypeIdentity.Named(Assembly, "Fixture", "Union", true);
     private static readonly CliTypeIdentity View = CliTypeIdentity.Named(Assembly, "Fixture", "View", true);
     private static readonly CliTypeIdentity Address = CliTypeIdentity.ManagedByReference(Builder);
+    internal static readonly CliTypeIdentity Basket = CliTypeIdentity.Named(Assembly, "Fixture", "Basket", false);
     private static readonly Dictionary<EntityKey, FieldDefinitionModel> Declared = [];
     private static int _arms;
 
@@ -50,6 +53,10 @@ internal static class FieldLocalsKit
     internal static readonly CilOperand First = Field(13, 5, "first", Address);
     internal static readonly CilOperand Extent = Field(14, 5, "extent", Int32);
     internal static readonly CilOperand Version = Field(15, 5, "version", Int32);
+    internal static readonly CilOperand Stock = Field(16, 6, "stock", Int32);
+    internal static readonly CilOperand Weight = Field(17, 6, "weight", Int64);
+    internal static readonly CilOperand Goods = Field(18, 6, "goods", CliTypeIdentity.FromStackKind(CliValueKind.ManagedReference));
+    internal static readonly CilOperand Part = Field(19, 6, "part", SegmentType);
     internal static readonly CilOperand StructType = new CilOperand.TypeIdentity(Builder);
 
     internal static readonly EntityKey Caught = new(Assembly, 0x02000004);
@@ -64,7 +71,7 @@ internal static class FieldLocalsKit
     internal static FieldPathComparer Paths { get; } = new(Fields);
 
     internal static StructFieldUseReader Uses { get; } = new(Graphs, new StackEffectResolver(new Calls()), new Calls(),
-        new AccessedFieldReader(Fields), new Parts());
+        new AccessedFieldReader(Fields), new Parts(), new ReversePostorderPlacer());
 
     // A method that stores its argument, a struct's address, away, one that only takes it, and one that is done with an
     // address it stored when it returns.
@@ -74,23 +81,46 @@ internal static class FieldLocalsKit
 
     internal static MethodInstanceModel Grower { get; } = Method(22);
 
-    internal static Bodies Callees { get; } = new(BodyOf(Keeper, static code => code.Argument(0).Set(1).Return()),
+    // new Basket(), and one whose constructor stores the object away; and a method that stores the object it takes away and
+    // one that only takes it.
+    internal static MethodInstanceModel Make { get; } = Constructor(23);
+
+    internal static MethodInstanceModel Register { get; } = Constructor(24);
+
+    internal static MethodInstanceModel Stash { get; } = Taking(25, Basket);
+
+    internal static MethodInstanceModel Fill { get; } = Taking(26, Basket);
+
+    internal static Bodies Callees { get; } = new(BodyOf(Make, static code => code.Return()),
+        BodyOf(Register, static code => code.Argument(0).Set(1).Return()), BodyOf(Stash, static code => code.Argument(0).Set(1).Return()),
+        BodyOf(Fill, static code => code.Argument(0).Int(1).Write(Stock).Return()), BodyOf(Keeper, static code => code.Argument(0).Set(1).Return()),
         BodyOf(Harmless, static code => code.Return()), BodyOf(Grower, static code => code.Argument(0).Set(1).Return()));
 
     internal static Lifetimes Outlived { get; } = new(Keeper);
 
     internal static LoopFieldMethodReader Methods { get; } = new(Graphs, Stacks, new HandlerInstructionFinder(), Uses,
-        new PassedAddressResolver(Keepers(Callees), Outlived), new EarliestReturnFinder());
+        new PassedAddressResolver(Keepers(Callees), Outlived, new ArgumentTypeReader()), new EarliestReturnFinder(), new AddressedStructFinder(),
+        CilOperation.LoadLocalAddress);
+
+    internal static LoopFieldMethodReader ObjectMethods { get; } = new(Graphs, Stacks, new HandlerInstructionFinder(), Uses,
+        new PassedAddressResolver(Keepers(Callees), Outlived, new ArgumentTypeReader()), new EarliestReturnFinder(), Objects, CilOperation.LoadLocal);
+
+    internal static LoopObjectFinder Objects => new(new Calls(), Keepers(Callees), Graphs,
+        new ControlFlowDominanceAnalyzer(new DominatorTreeBuilder()));
 
     internal static CalleeKeptAddressReader Keepers(ICalleeMethodBodyReader bodies, params MethodInstanceModel[] intrinsics) =>
         new(new SpreadingAnswerReader<PassedAddress>(new KeptArgumentReader(bodies, new Intrinsics(intrinsics), Uses, new ArgumentTypeReader())));
 
     // The method's facts, and its last loop.
-    internal static (LoopFieldMethod Method, RoslynLoop Loop) Last(CilMethodBody body)
+    internal static (LoopFieldMethod Method, RoslynLoop Loop) Last(CilMethodBody body) => Last(Methods, body);
+
+    internal static (LoopFieldMethod Method, RoslynLoop Loop) LastOfObjects(CilMethodBody body) => Last(ObjectMethods, body);
+
+    private static (LoopFieldMethod Method, RoslynLoop Loop) Last(LoopFieldMethodReader reader, CilMethodBody body)
     {
         var layout = new MethodBranchLayoutReader(new NonFallthroughEntryFinder()).Read(body);
         var loops = new RoslynLoopFinder().Find(layout);
-        return (Methods.Read(body, layout, loops)!, loops[^1]);
+        return (reader.Read(body, layout, loops)!, loops[^1]);
     }
 
     internal static CilMethodBody Body(Func<CilBuilder, CilBuilder> write, params CilExceptionRegion[] regions)
@@ -103,6 +133,30 @@ internal static class FieldLocalsKit
             LocalSignatureTypes = [Builder, Builder, Int32, Int32, Union, Int64],
             ExceptionRegions = [.. regions],
         };
+    }
+
+    // The same with two objects, in the locals 6 and 7.
+    internal static CilMethodBody ObjectBody(Func<CilBuilder, CilBuilder> write, params CilExceptionRegion[] regions)
+    {
+        var body = Body(write, regions);
+        return body with
+        {
+            Locals = body.Locals.AddRange(CliValueKind.ManagedReference, CliValueKind.ManagedReference),
+            LocalSignatureTypes = body.LocalSignatureTypes.AddRange(Basket, Basket),
+        };
+    }
+
+    // A static method that takes the argument and returns nothing.
+    internal static MethodInstanceModel Taking(int token, CliTypeIdentity argument)
+    {
+        var signature = MethodSignatureModel.Create(CliTypeIdentity.FromStackKind(CliValueKind.Void), argument);
+        return new(new(new(Assembly, 0x06000000 + token), new(Assembly, 0x02000004), $"M{token}", true, signature, 1), Owner, [], signature);
+    }
+
+    private static MethodInstanceModel Constructor(int token)
+    {
+        var signature = MethodSignatureModel.Create(CliTypeIdentity.FromStackKind(CliValueKind.Void));
+        return new(new(new(Assembly, 0x06000000 + token), new(Assembly, 0x02000006), ".ctor", false, signature, 1), Basket, [], signature);
     }
 
     // A static method that takes as many addresses and returns nothing; one without a body when external.
@@ -136,6 +190,9 @@ internal static class FieldLocalsKit
     internal static CilBuilder Read(this CilBuilder code, CilOperand field) => code.Op(CilOperation.LoadField, field);
 
     internal static CilBuilder Write(this CilBuilder code, CilOperand field) => code.Op(CilOperation.StoreField, field);
+
+    internal static CilBuilder New(this CilBuilder code, MethodInstanceModel constructor) =>
+        code.Op(CilOperation.NewObject, new CilOperand.MethodInstance(constructor));
 
     internal static CilBuilder Drop(this CilBuilder code) => code.Op(CilOperation.Pop);
 
@@ -176,7 +233,7 @@ internal static class FieldLocalsKit
             [.. Declared.Values.Where(field => key.MetadataToken == 0x02000005 && field.DeclaringType == key).Select(static field => field.Key)], []);
 
         public TypeDefinitionModel ResolveTypeIdentity(CliTypeIdentity identity) => GetTypeDefinition(new(Assembly,
-            0x02000000 + (identity == Builder ? 1 : identity == SegmentType ? 2 : identity == Union ? 3 : identity == View ? 5 : 4)));
+            0x02000000 + (identity == Builder ? 1 : identity == SegmentType ? 2 : identity == Union ? 3 : identity == View ? 5 : identity == Basket ? 6 : 4)));
 
         public FieldDefinitionModel GetField(EntityKey key) => Declared[key];
 

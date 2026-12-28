@@ -17,9 +17,9 @@ public sealed partial class VisualStudioBuildFileTests
         "MSBuild::EnsureTrailingSlash", "MSBuild::Escape", "MSBuild::GetTargetFrameworkIdentifier",
         "MSBuild::GetTargetFrameworkVersion", "MSBuild::IsOSPlatform", "MSBuild::MakeRelative", "MSBuild::NormalizeDirectory",
         "MSBuild::NormalizePath", "MSBuild::Unescape", "MSBuild::ValueOrDefault", "MSBuild::VersionGreaterThanOrEquals",
-        "System.Environment::GetEnvironmentVariable", "System.Environment::GetFolderPath", "System.IO.Directory::Exists",
+        "System.DateTime::UtcNow", "System.Environment::GetEnvironmentVariable", "System.Environment::GetFolderPath", "System.IO.Directory::Exists",
         "System.IO.File::ReadAllText", "System.IO.Path::ChangeExtension", "System.IO.Path::Combine",
-        "System.IO.Path::DirectorySeparatorChar", "System.IO.Path::GetDirectoryName",
+        "System.IO.Path::DirectorySeparatorChar", "System.IO.Path::GetDirectoryName", "System.IO.Path::GetFileName",
         "System.IO.Path::GetFileNameWithoutExtension", "System.IO.Path::GetFullPath", "System.IO.Path::IsPathRooted",
         "System.Runtime.InteropServices.RuntimeInformation::OSArchitecture", "System.String::CompareOrdinal", "System.String::Copy", "System.String::Equals",
         "System.Text.RegularExpressions.Regex::Escape", "System.Text.RegularExpressions.Regex::IsMatch",
@@ -34,11 +34,12 @@ public sealed partial class VisualStudioBuildFileTests
             .Where(function => !Functions.Contains(function)));
 
     // The .NET SDK is not in Visual Studio's MSBuild folder. NetWasm.Testing.VSTest names the test console there, for
-    // dotnet test only: Visual Studio's MSBuild has no VSTest target.
+    // dotnet test only: Visual Studio's MSBuild has no VSTest target. NetWasm.FastEdits gives its process that
+    // folder for Avalonia's task, in a target that runs only under dotnet watch.
     [Fact]
     public void NothingIsImportedFromTheRunningMsBuildsFolder() =>
         AssertNone((name, text) => MsBuildFolder().Matches(text).Select(match => match.Value)
-            .Where(property => name != "NetWasm.Testing.VSTest.targets" || property != "$(MSBuildToolsPath)"));
+            .Where(property => name is not ("NetWasm.Testing.VSTest.targets" or "NetWasm.FastEdits.targets") || property != "$(MSBuildToolsPath)"));
 
     [Fact]
     public void EveryTaskNamesTheDotNetRuntimeAndNetWasmsTaskHostChoice() =>

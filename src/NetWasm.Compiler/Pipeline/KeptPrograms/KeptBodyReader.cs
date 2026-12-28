@@ -24,6 +24,8 @@ internal sealed class KeptBodyReader(IKeptInstructionReader instructions) : IKep
             MissingMember = facts.MissingMember,
             GenericRecursion = facts.GenericRecursion,
             UndefinedAccessor = facts.UndefinedAccessor,
+            AskedAttributes = facts.AskedAttributes,
+            AskedMembers = facts.AskedMembers,
             SuspensionPoints = reader.Many(() => new SuspensionPoint(reader.Int(), reader.String(), reader.String())),
             YoungThisAtEntry = reader.Bool(),
             NonNullArguments = [.. reader.Many(reader.Int)],

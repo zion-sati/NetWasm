@@ -23,7 +23,7 @@ internal sealed class ServedCompileRunner(IHeldCompileTaker held, HeldCompileSlo
         ArgumentNullException.ThrowIfNull(guard);
         try
         {
-            var outcome = _compile(["-nologo", .. arguments, .. LoadedCompilerOptions.OfTheRequest(request)], guard, new(_held.Take(), _slot, _work));
+            var outcome = _compile(["-nologo", .. arguments, .. LoadedCompilerOptions.OfTheRequest(request)], guard, new(_held.Take(), _slot, _work, ReportsProgress: request.Edit is null));
             if (outcome.ExitCode == 0) return [.. outcome.Lines];
         }
         // The asking nwc finds the same error and shows it.

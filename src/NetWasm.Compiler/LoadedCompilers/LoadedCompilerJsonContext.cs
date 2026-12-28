@@ -6,6 +6,7 @@ using System.Text.Json.Serialization;
 namespace NetWasm.Compiler.LoadedCompilers;
 
 [JsonSerializable(typeof(LoadedCompilerNote))]
+[JsonSerializable(typeof(RunningProcess))]
 [JsonSerializable(typeof(LoadedCompilerRequest))]
 [JsonSerializable(typeof(LoadedCompilerAnswer))]
 [JsonSerializable(typeof(NameDigests))]

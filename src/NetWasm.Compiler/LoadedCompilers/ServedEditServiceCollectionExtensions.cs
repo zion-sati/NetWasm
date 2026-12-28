@@ -22,24 +22,26 @@ internal static class ServedEditServiceCollectionExtensions
         services.AddSingleton<IFullCompileAdmitter, RefusingFullCompileAdmitter>();
         services.AddSingleton<IUnitFileDeleter>(new GuardedUnitFileDeleter(new UnitFileDeleter(), guard));
         services.AddSingleton<IUnitFileWriter>(new GuardedUnitFileWriter(new UnitFileWriter(), guard));
+        services.AddSingleton<IUnitFileRestamper>(new GuardedUnitFileRestamper(new UnitFileRestamper(), guard));
         services.AddSingleton<IUnitFolderCreator, AbsentUnitFolderCreator>();
         services.AddSingleton<IUnitInputsCommitter>(provider => new GuardedUnitInputsCommitter(
             new FileUnitInputsCommitter(provider.GetRequiredService<IUnitFileWriter>(), provider.GetRequiredService<IUnitFolderCreator>()), guard));
         services.AddSingleton(provider => new GuardedUnitKeptCompileCommitter(
             new FileUnitKeptCompileCommitter(provider.GetRequiredService<IUnitKeptCompileInvalidator>(),
-                provider.GetRequiredService<IUnitFileWriter>(), provider.GetRequiredService<IUnitFileDeleter>(), provider.GetRequiredService<IUnitFolderCreator>()), guard));
+                provider.GetRequiredService<IUnitFileWriter>(), provider.GetRequiredService<IUnitFileRestamper>(), provider.GetRequiredService<IUnitKeptPlanLoader>(), provider.GetRequiredService<IUnitFileDeleter>(), provider.GetRequiredService<IUnitFolderCreator>()), guard));
         services.AddSingleton<IUnitKeptCompileCommitter>(static provider => provider.GetRequiredService<GuardedUnitKeptCompileCommitter>());
         return services;
     }
 
-    // A compiler that holds the inputs it keeps.
-    public static IServiceCollection AddHeldInputs(this IServiceCollection services, HeldInputs held)
+    // A compiler that holds the inputs it keeps, and the assemblies it asked for.
+    public static IServiceCollection AddHeldInputs(this IServiceCollection services, HeldCompileSlot slot, HeldAssemblies assemblies)
     {
         ArgumentNullException.ThrowIfNull(services);
-        ArgumentNullException.ThrowIfNull(held);
+        ArgumentNullException.ThrowIfNull(slot);
+        ArgumentNullException.ThrowIfNull(assemblies);
         services.AddSingleton<CompilationInputCommitter>();
         return services.AddSingleton<ICompilationInputCommitter>(provider =>
-            new HoldingCompilationInputCommitter(provider.GetRequiredService<CompilationInputCommitter>(), held));
+            new HoldingAssemblyCommitter(new HoldingCompilationInputCommitter(provider.GetRequiredService<CompilationInputCommitter>(), slot.Inputs), slot, assemblies));
     }
 
     // A compiler that leaves the files kept for the next edit to do later.
@@ -64,9 +66,9 @@ internal static class ServedEditServiceCollectionExtensions
         services.AddSingleton<IUnitKeptCompileLoader>(new HeldUnitKeptCompileLoader(held));
         services.AddSingleton<IKeptFunctionIndexReader>(new HeldFunctionIndexReader(held));
         services.AddSingleton<IKeptPlanReader>(provider =>
-            new HeldPlanReader(held, provider.GetRequiredService<ServedPlans>(), provider.GetRequiredService<IUnitKeptPlanLoader>(), new KeptPlanReader()));
+            new HeldPlanReader(held, provider.GetRequiredService<ServedPlans>(), provider.GetRequiredService<IUnitKeptPlanLoader>(), new KeptPlanReader(provider.GetRequiredService<IRecordingDefinitionsFactory>())));
         services.AddSingleton<IUnitKeptCompileCommitter>(provider => new HeldUnitKeptCompileCommitter(
-            provider.GetRequiredService<GuardedUnitKeptCompileCommitter>(), held, provider.GetRequiredService<ServedPlans>(), provider.GetRequiredService<IUnitKeptPlanLoader>()));
+            provider.GetRequiredService<GuardedUnitKeptCompileCommitter>(), held, provider.GetRequiredService<ServedPlans>()));
         return services;
     }
 }

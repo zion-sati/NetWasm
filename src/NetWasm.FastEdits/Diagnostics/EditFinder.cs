@@ -35,9 +35,15 @@ internal sealed class EditFinder : IEditFinder
         return findings;
     }
 
-    private static Task<ImmutableArray<Diagnostic>> AnalyzeAsync(GeneratedProject project, CancellationToken cancellationToken) => project.Compilation
-        .WithAnalyzers(project.Project.Analyzers, new CompilationWithAnalyzersOptions(project.Project.AnalyzerOptions, onAnalyzerException: null, concurrentAnalysis: true, logAnalyzerExecutionTime: false))
-        .GetAllDiagnosticsAsync(cancellationToken);
+    private static Task<ImmutableArray<Diagnostic>> AnalyzeAsync(GeneratedProject project, CancellationToken cancellationToken)
+    {
+        // The SDK's analyzers keep with this object what they read for the files of the first compilation that came with it, and
+        // an edited file would have no configuration.
+        var options = new AnalyzerOptions(project.Project.AnalyzerOptions.AdditionalFiles, project.Project.AnalyzerOptions.AnalyzerConfigOptionsProvider);
+        return project.Compilation
+            .WithAnalyzers(project.Project.Analyzers, new CompilationWithAnalyzersOptions(options, onAnalyzerException: null, concurrentAnalysis: true, logAnalyzerExecutionTime: false))
+            .GetAllDiagnosticsAsync(cancellationToken);
+    }
 
     // Some errors show only when the assembly is written.
     private static IEnumerable<Diagnostic> Combine(ImmutableArray<Diagnostic> found, ImmutableArray<Diagnostic> written)

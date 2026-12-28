@@ -145,5 +145,7 @@ public sealed class KeptBodyCodecTests(KeptProgramCodecTests.CompiledProgram com
         GenericRecursion = new("M", "message"),
         UndefinedAccessor = new("M", "reason"),
         OptimizesAgain = true,
+        AskedAttributes = [_method.DeclaringType],
+        AskedMembers = [new(MemberLookupKind.Property, "Old")],
     };
 }

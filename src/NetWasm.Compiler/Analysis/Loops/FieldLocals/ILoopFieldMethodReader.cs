@@ -8,6 +8,6 @@ namespace NetWasm.Compiler.Analysis.Loops.FieldLocals;
 
 internal interface ILoopFieldMethodReader
 {
-    // The method's facts, or null where none of the loops takes the address of a struct local.
+    // The method's facts, or null where no loop has a struct or an object to read fields of.
     LoopFieldMethod? Read(CilMethodBody body, MethodBranchLayout layout, IReadOnlyList<RoslynLoop> loops);
 }

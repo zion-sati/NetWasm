@@ -31,7 +31,16 @@ public sealed class AppendableStaticFieldItemReaderTests
         Assert.Equal(
             [hasher.Hash(ProgramItemKinds.FieldWrites, New.Key.ToString()), hasher.Hash(ProgramItemKinds.NamedEntities, ProgramItemNames.Of(read)),
                 hasher.Hash(ProgramItemKinds.NamedEntities, ProgramItemNames.Of(written))],
-            new AppendableStaticFieldItemReader(Appendable, hasher).Read(analysis, NoSites, Program(), EditedMethodFixtures.Metadata()));
+            new AppendableStaticFieldItemReader(Appendable, hasher).Read(analysis, NoSites, Program(Method(0x06000009)), EditedMethodFixtures.Metadata()));
+    }
+
+    [Fact]
+    public void TheFirstUseOfAnAssemblyMayBringItsInitializer()
+    {
+        var analysis = EditedMethodFixtures.Analysis(Method(0x06000001));
+        analysis = analysis with { Instructions = analysis.Instructions with { Entities = [new(CilOperation.LoadStaticField, New.Key)] } };
+
+        Assert.Empty(new AppendableStaticFieldItemReader(Appendable, new ProgramItemHasher()).Read(analysis, NoSites, Program(), EditedMethodFixtures.Metadata()));
     }
 
     [Fact]

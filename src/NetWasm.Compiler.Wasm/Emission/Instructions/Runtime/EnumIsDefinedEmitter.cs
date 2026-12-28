@@ -46,7 +46,7 @@ internal sealed class EnumIsDefinedEmitter(
         Set(code, result);
         // The value picks whether a member has it, searched among the members' values.
         keyedDispatch.Emit(code, KeyedDispatch.Of(preservedInput, storageKind == CliValueKind.I8,
-            entry.Members.Select(member => (unchecked((long)member.RawValue), (Action)(() =>
+            entry.Members.Select(member => (EnumMemberValues.Pushed(entry.UnderlyingType, member.RawValue), (Action)(() =>
             {
                 WriteI32(code, 1);
                 Set(code, result);
@@ -87,7 +87,7 @@ internal sealed class EnumIsDefinedEmitter(
                 ManagedMemoryEmitter.EmitLoadByType(code, layouts.Target, payload, underlying, layout.Size);
                 Set(code, key);
                 keyedDispatch.Emit(code, KeyedDispatch.Of(key, underlying.StackKind == CliValueKind.I8,
-                    entry.Members.Select(member => (unchecked((long)member.RawValue), (Action)(() =>
+                    entry.Members.Select(member => (EnumMemberValues.Pushed(underlying, member.RawValue), (Action)(() =>
                     {
                         WriteI32(code, 1);
                         Set(code, result);

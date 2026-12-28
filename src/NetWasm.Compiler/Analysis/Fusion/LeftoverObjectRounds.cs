@@ -10,12 +10,15 @@ namespace NetWasm.Compiler.Analysis.Fusion;
 
 // Replaces the objects no call is left to inline for. What they held is the method's own then, as after a fusion, so the same
 // rounds and rules follow: a delegate that was in a field, as LINQ keeps those of two Where in a row, is one the method knows.
+// After a fusion they follow where no object is left as well: the last one going can be what shows the call another path ends
+// in, as the enumerator of the empty array that Where returns for one.
 internal sealed class LeftoverObjectRounds(
     INonEscapingAllocationReplacer objects,
     IInliningRounds settling,
     IFusedBodyFinisher finisher,
     IControlFlowGraphBuilder graphs,
-    ITypedStackValidator stacks) : IInliningRounds
+    ITypedStackValidator stacks,
+    bool isFused) : IInliningRounds
 {
     private readonly INonEscapingAllocationReplacer _objects = objects ?? throw new ArgumentNullException(nameof(objects));
     private readonly IInliningRounds _settling = settling ?? throw new ArgumentNullException(nameof(settling));
@@ -28,8 +31,8 @@ internal sealed class LeftoverObjectRounds(
         ArgumentNullException.ThrowIfNull(method);
         var body = method.Body;
         var replaced = _objects.Rewrite(body);
-        if (ReferenceEquals(replaced, body)) return body;
+        if (!isFused && ReferenceEquals(replaced, body)) return body;
         var settled = _settling.Inline(new(method.Method, _stacks.Validate(_graphs.Build(replaced))));
-        return _finisher.Finish(settled, broughtIn: 0, body) ?? body;
+        return ReferenceEquals(settled, body) ? body : _finisher.Finish(settled, broughtIn: 0, body) ?? body;
     }
 }

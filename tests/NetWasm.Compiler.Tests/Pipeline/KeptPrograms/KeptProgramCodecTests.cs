@@ -139,6 +139,23 @@ public sealed class KeptProgramCodecTests(KeptProgramCodecTests.CompiledProgram 
         Assert.Throws<InvalidDataException>(() => Deserializer(new Bodies(_program)).Deserialize(Reader(writer)));
     }
 
+    // A value more in what a part writes shifts all that follows, so the number is what tells the two apart.
+    [Fact]
+    public void TheVersionBeforeIsNotReadThoughItsPartsCouldBe()
+    {
+        var (before, now) = (new UnitModelWriter(), new UnitModelWriter());
+        before.Int(KeptProgramSerializer.Version - 1);
+        now.Int(KeptProgramSerializer.Version);
+        var written = Written(_program);
+        byte[] parts = written[now.ToArray().Length..];
+
+        Assert.NotNull(Read([.. now.ToArray(), .. parts]));
+        Assert.Throws<InvalidDataException>(() => Read([.. before.ToArray(), .. parts]));
+
+        ReachableProgram Read(byte[] bytes) =>
+            Deserializer(new Bodies(_program)).Deserialize(new(new UnitModelReader(bytes, compiled.Methods, compiled.Fields)));
+    }
+
     // The compile then analyzes the program anew; a name, type, member or count made up for it would give a wrong module.
     [Fact]
     public void ADamagedProgramIsRefused()
@@ -171,7 +188,7 @@ public sealed class KeptProgramCodecTests(KeptProgramCodecTests.CompiledProgram 
 
     private static string Facts(ManagedMethodBody body) => ModelText.Of((body.Method.CanonicalName, body.Facts.LocalTypes, body.Facts.ExceptionRegions,
         body.Facts.StaticTypeObjects.Select(Stated).ToImmutableArray(), body.Facts.ConstantData.Select(Stated).ToImmutableArray(), body.Facts.ReadsObjectType,
-        body.Facts.CreatesBoundedArray, body.Facts.HasFilter, (body.Facts.MissingMember, body.Facts.GenericRecursion, body.Facts.UndefinedAccessor),
+        body.Facts.CreatesBoundedArray, body.Facts.HasFilter, (body.Facts.MissingMember, body.Facts.GenericRecursion, body.Facts.UndefinedAccessor, body.Facts.AskedAttributes, body.Facts.AskedMembers),
         body.Facts.Instructions.Select(static instruction => (instruction.Operand as CilOperand.UserString)?.Value).OfType<string>().ToImmutableArray()));
 
     private static (int, int, CilOperation, CilOperand) Stated(CilInstruction instruction) =>
@@ -293,6 +310,8 @@ public sealed class KeptProgramCodecTests(KeptProgramCodecTests.CompiledProgram 
         MissingMember = new(MissingMemberKind.Type, "Gone", "M", 1, "message") { Assembly = "Other" },
         GenericRecursion = new("M", "message"),
         UndefinedAccessor = new("M", "reason"),
+        AskedAttributes = [method.DeclaringType],
+        AskedMembers = [new(MemberLookupKind.Field, "Old"), new(MemberLookupKind.Property, null)],
     }, null, new Bodies(_program)));
 
     private static ImmutableDictionary<string, MethodInstanceModel> Named(MethodInstanceModel method) =>

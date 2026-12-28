@@ -174,7 +174,7 @@ public sealed class ManagedMethodInlinerTests
                 new(2, 3, CilOperation.StoreObject, new CilOperand.TypeIdentity(Int32)),
                 new(3, 4, CilOperation.Return, new CilOperand.None()),
             ]) with
-        { InlinedMethods = ["Nested"] };
+        { InlinedMethods = ["Nested"], AskedMembers = [new(MemberLookupKind.Field, "Copied")] };
         var call = new CilInstruction(2, 3, CilOperation.Call, new CilOperand.MethodInstance(callee));
         var callerBody = Body(
             caller.Definition,
@@ -184,11 +184,12 @@ public sealed class ManagedMethodInlinerTests
                 call,
                 new(3, 4, CilOperation.Return, new CilOperand.None()),
             ]) with
-        { InlinedMethods = ["Earlier"] };
+        { InlinedMethods = ["Earlier"], AskedMembers = [new(MemberLookupKind.Method, "Own")] };
 
         var result = Inline(Create(call, callee, calleeBody), caller, callerBody);
 
         Assert.Equal(["Earlier", "Nested", callee.CanonicalName], result.InlinedMethods.Order(StringComparer.Ordinal));
+        Assert.Equal([new(MemberLookupKind.Method, "Own"), new(MemberLookupKind.Field, "Copied")], result.AskedMembers);
     }
 
     [Fact]

@@ -6,26 +6,30 @@ using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Linq;
 using NetWasm.Compiler.Analysis.Allocations.ObjectReplacement;
+using NetWasm.Compiler.Analysis.FieldLoadReuse;
 using NetWasm.Compiler.ControlFlow;
 using NetWasm.Compiler.Core;
 
 namespace NetWasm.Compiler.Analysis.Loops.FieldLocals;
 
-// Runs each reachable block once over a stack that knows only the addresses followed. A block starts with what its one
-// predecessor leaves; an address left where paths join, or taken by an instruction not named here or as the address of
-// another type than its own (IPartAccessDecider), is kept.
+// Runs each reachable block once over a stack that knows only the addresses followed. A block starts with what every way to
+// it leaves, as `Items = size == 0 ? [] : new T[size]` has the object under both arrays. An address only some of them leave,
+// one left on a way back, and one taken by an instruction not named here or as the address of another type than its own
+// (IPartAccessDecider) is kept.
 internal sealed class StructFieldUseReader(
     IControlFlowGraphBuilder graphs,
     IStackEffectResolver effects,
     ICalledMethodResolver calledMethods,
     IAccessedFieldReader fields,
-    IPartAccessDecider parts) : IStructFieldUseReader
+    IPartAccessDecider parts,
+    IReversePostorderPlacer order) : IStructFieldUseReader
 {
     private readonly IControlFlowGraphBuilder _graphs = graphs ?? throw new ArgumentNullException(nameof(graphs));
     private readonly IStackEffectResolver _effects = effects ?? throw new ArgumentNullException(nameof(effects));
     private readonly ICalledMethodResolver _calledMethods = calledMethods ?? throw new ArgumentNullException(nameof(calledMethods));
     private readonly IAccessedFieldReader _fields = fields ?? throw new ArgumentNullException(nameof(fields));
     private readonly IPartAccessDecider _parts = parts ?? throw new ArgumentNullException(nameof(parts));
+    private readonly IReversePostorderPlacer _order = order ?? throw new ArgumentNullException(nameof(order));
 
     public ImmutableArray<StructFieldUse> Read(CilMethodBody body, CilOperation address, IReadOnlyDictionary<int, CliTypeIdentity> variables)
     {
@@ -34,15 +38,13 @@ internal sealed class StructFieldUseReader(
         var graph = _graphs.Build(body);
         var indices = Enumerable.Range(0, body.Instructions.Length).ToDictionary(index => body.Instructions[index].Offset);
         var uses = ImmutableArray.CreateBuilder<StructFieldUse>();
-        var pending = new Stack<(int Block, ImmutableStack<Address?> Entry)>(graph.ReachableBlocks
-            .Where(block => graph.SolePredecessor(block) is null)
-            .Order()
-            .Select(static block => (block, ImmutableStack<Address?>.Empty)));
-        while (pending.TryPop(out var next))
+        var places = _order.Place(graph, [.. graph.ReachableBlocks.Where(block => graph.SolePredecessor(block) is null).Order()]);
+        var left = new Dictionary<int, Exit>();
+        foreach (var block in graph.ReachableBlocks.OrderBy(block => places[block]))
         {
-            var stack = next.Entry;
+            var stack = Entry(graph, block, left, uses);
             var last = 0;
-            foreach (var instruction in graph.GetBlock(next.Block).Instructions)
+            foreach (var instruction in graph.GetBlock(block).Instructions)
             {
                 last = indices[instruction.Offset];
                 stack = instruction.Operation == address && instruction.Operand is CilOperand.Index { Value: var variable } &&
@@ -50,13 +52,27 @@ internal sealed class StructFieldUseReader(
                     ? stack.Push(new(variable, new([]), type))
                     : Step(instruction, last, stack, uses);
             }
-            foreach (var successor in graph.Successors[next.Block])
-            {
-                if (graph.SolePredecessor(successor) == next.Block) pending.Push((successor, stack));
-                else Keep(stack, last, uses);
-            }
+            left[block] = new(stack, last);
+            if (graph.Successors[block].Any(left.ContainsKey)) Keep(stack, last, uses);
         }
         return uses.ToImmutable();
+    }
+
+    private static ImmutableStack<Address?> Entry(
+        ControlFlowGraph graph, int block, Dictionary<int, Exit> left, ImmutableArray<StructFieldUse>.Builder uses)
+    {
+        if (graph.SolePredecessor(block) is { } only) return left[only].Stack;
+        Exit[] ways = [.. graph.Predecessors[block].Where(left.ContainsKey).Select(way => left[way])];
+        if (ways.All(static way => way.Stack.IsEmpty)) return [];
+        var stacks = ways.Select(static way => way.Stack.ToArray()).ToArray();
+        var everyWay = ways.Length == graph.Predecessors[block].Length;
+        var shared = stacks[0].Select((value, depth) =>
+            everyWay && stacks.All(stack => stack.Length == stacks[0].Length && stack[depth] == value) ? value : null).ToArray();
+        for (var way = 0; way < ways.Length; way++)
+        {
+            Keep(stacks[way].Where((_, depth) => depth >= shared.Length || shared[depth] is null), ways[way].Last, uses);
+        }
+        return [.. shared.Reverse()];
     }
 
     private ImmutableStack<Address?> Step(
@@ -111,13 +127,16 @@ internal sealed class StructFieldUseReader(
     private Address Inner(Address container, CilInstruction field) =>
         container with { Path = new(container.Path.Fields.Add(field.Operand)), Type = _fields.Read(field).Type };
 
-    private static void Keep(ImmutableStack<Address?> stack, int index, ImmutableArray<StructFieldUse>.Builder uses)
+    private static void Keep(IEnumerable<Address?> stack, int index, ImmutableArray<StructFieldUse>.Builder uses)
     {
         foreach (var value in stack)
         {
             if (value is { } address) uses.Add(new(StructFieldUseKind.Kept, address.Variable, address.Path, index));
         }
     }
+
+    // What a block leaves on the stack, and its last instruction.
+    private readonly record struct Exit(ImmutableStack<Address?> Stack, int Last);
 
     private readonly record struct Address(int Variable, FieldPath Path, CliTypeIdentity Type);
 }

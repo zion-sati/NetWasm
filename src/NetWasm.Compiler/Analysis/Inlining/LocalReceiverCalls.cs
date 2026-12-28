@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using System.Collections.Immutable;
+using System.Linq;
 
 namespace NetWasm.Compiler.Analysis.Inlining;
 
@@ -10,6 +11,8 @@ namespace NetWasm.Compiler.Analysis.Inlining;
 internal sealed class LocalReceiverCalls(ImmutableArray<LocalReceiverCall> calls)
 {
     public ImmutableArray<LocalReceiverCall> Calls { get; } = calls;
+
+    public bool AnyInLoop { get; } = calls.Any(static call => call.InLoop);
 
     // Whether every call's callee is one the resolver takes for the group, once weighed.
     public bool? Inlinable { get; set; }

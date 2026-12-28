@@ -57,6 +57,12 @@ internal sealed class KeptMethodsWriter(IKeptInstructionSelector selector, IKept
             writer.String(accessor.Method);
             writer.String(accessor.Reason);
         });
+        writer.Many(facts.AskedAttributes, writer.Type);
+        writer.Many(facts.AskedMembers, member =>
+        {
+            writer.Int((int)member.Kind);
+            writer.String(member.Name);
+        });
         // The metadata gives any other method's body: the analysis left it as it is written.
         writer.Optional(program.ReducedMethods.Contains(body.Method.CanonicalName) ? body.Settled : null, settled => _bodies.Write(settled, writer));
     }

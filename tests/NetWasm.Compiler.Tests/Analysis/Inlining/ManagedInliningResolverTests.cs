@@ -992,9 +992,65 @@ public sealed class ManagedInliningResolverTests
         var call = new LocalReceiverCall(request.Call, callee.Target) { InLoop = inLoop, ConditionsLoop = conditionsLoop };
 
         Assert.Equal(resolves, callee.Resolver().Resolve(request with { ReceiverCalls = new([call]) }) is not null);
-        // Another call on the local that stays one, outside every loop, keeps the local in memory, and this one a call.
-        Assert.Null(callee.Resolver().Resolve(request with { ReceiverCalls = new([call, call with { InLoop = false, ConditionsLoop = false }]) }));
+        // Another method's call on the local that stays one, outside every loop, keeps the local in memory, and this one a call.
+        var other = call with { Method = OtherMethod(callee), InLoop = false, ConditionsLoop = false };
+        Assert.Null(callee.Resolver().Resolve(request with { ReceiverCalls = new([call, other]) }));
     }
+
+    // A call outside the loops takes a callee within the budget a loop's call of it on the same local has.
+    [Theory]
+    [InlineData(ManagedMethodInliningPolicy.Loops, ReceiverBodyShape.ThrowHelper, 59, true, false, true)]
+    [InlineData(ManagedMethodInliningPolicy.Speed, ReceiverBodyShape.ThrowHelper, 59, true, false, true)]
+    [InlineData(ManagedMethodInliningPolicy.Loops, ReceiverBodyShape.BackwardBranch, 59, true, true, true)]
+    [InlineData(ManagedMethodInliningPolicy.Speed, ReceiverBodyShape.BackwardBranch, 59, true, true, true)]
+    [InlineData(ManagedMethodInliningPolicy.Loops, ReceiverBodyShape.BackwardBranch, 59, true, false, false)]
+    [InlineData(ManagedMethodInliningPolicy.Speed, ReceiverBodyShape.BackwardBranch, 59, true, false, false)]
+    [InlineData(ManagedMethodInliningPolicy.Loops, ReceiverBodyShape.ThrowHelper, 59, false, false, false)]
+    [InlineData(ManagedMethodInliningPolicy.Speed, ReceiverBodyShape.ThrowHelper, 59, false, false, false)]
+    public void ACallAheadOfTheLoopIsTakenWithTheLoopsCallOfTheSameMethod(
+        ManagedMethodInliningPolicy policy, ReceiverBodyShape shape, int instructions, bool inLoop, bool conditionsLoop, bool resolves)
+    {
+        var callee = new Fixture(byReferenceParameter: false, instance: true, valueType: true,
+            instructions: Spaced(ReceiverBody(shape, instructions), 2))
+        {
+            Policy = policy,
+        };
+        var request = callee.Request() with { InLoop = false, ConditionsLoop = false, LocalAddressArguments = [0] };
+        var ahead = new LocalReceiverCall(request.Call, callee.Target);
+        var second = ahead with { InLoop = inLoop, ConditionsLoop = conditionsLoop };
+
+        Assert.Equal(resolves, callee.Resolver().Resolve(request with { ReceiverCalls = new([ahead, second]) }) is not null);
+        // Beside another method's call outside the loops that stays one, and with a loop that calls only that method.
+        var other = ahead with { Method = OtherMethod(callee) };
+        Assert.Null(callee.Resolver().Resolve(request with { ReceiverCalls = new([ahead, second, other]) }));
+        Assert.Null(callee.Resolver().Resolve(request with { ReceiverCalls = new([ahead, other with { InLoop = true, ConditionsLoop = true }]) }));
+    }
+
+    // The speed policy leaves the calls on a local to its other rules where no loop makes one of them.
+    [Theory]
+    [InlineData(ManagedMethodInliningPolicy.Loops, false, true)]
+    [InlineData(ManagedMethodInliningPolicy.Loops, true, true)]
+    [InlineData(ManagedMethodInliningPolicy.Speed, false, false)]
+    [InlineData(ManagedMethodInliningPolicy.Speed, true, true)]
+    public void UnderTheSpeedPolicyTheCallsOnALocalAreTakenTogetherWhereALoopMakesOne(
+        ManagedMethodInliningPolicy policy, bool inLoop, bool resolves)
+    {
+        var callee = new Fixture(byReferenceParameter: false, instance: true, valueType: true,
+            instructions: Spaced(ReceiverBody(ReceiverBodyShape.ThrowHelper, 30), 4))
+        {
+            Policy = policy,
+            LeafBodyLimit = ManagedInliningResolver.LeafBodyInstructionLimit,
+        };
+        var request = callee.Request() with { InLoop = false, LocalAddressArguments = [0] };
+        var ahead = new LocalReceiverCall(request.Call, callee.Target);
+
+        Assert.Equal(resolves, callee.Resolver().Resolve(request with { ReceiverCalls = new([ahead, ahead with { InLoop = inLoop }]) }) is not null);
+    }
+
+    private static MethodInstanceModel OtherMethod(Fixture callee) => callee.Target with
+    {
+        Definition = callee.Target.Definition with { Key = Fixture.OtherKey, Name = "Other" },
+    };
 
     // The local's calls are weighed once, for every one of them, whichever methods they call.
     [Fact]
@@ -1005,10 +1061,7 @@ public sealed class ManagedInliningResolverTests
         {
             Policy = ManagedMethodInliningPolicy.Loops,
         };
-        var other = callee.Target with
-        {
-            Definition = callee.Target.Definition with { Key = Fixture.OtherKey, Name = "Other" },
-        };
+        var other = OtherMethod(callee);
         var request = callee.Request() with { InLoop = true, LocalAddressArguments = [0] };
         var calls = new LocalReceiverCalls([new(request.Call, callee.Target) { InLoop = true }, new(request.Call, other) { InLoop = true }]);
         var resolver = callee.Resolver();
@@ -1027,10 +1080,7 @@ public sealed class ManagedInliningResolverTests
         {
             Policy = ManagedMethodInliningPolicy.Loops,
         };
-        var other = callee.Target with
-        {
-            Definition = callee.Target.Definition with { Key = Fixture.OtherKey, Name = "Other" },
-        };
+        var other = OtherMethod(callee);
         var request = callee.Request() with { InLoop = true, LocalAddressArguments = [0] };
         var recursive = request.Call with { InlinedFrom = new InlineChain(other.CanonicalName, null) };
         var calls = new LocalReceiverCalls([new(request.Call, callee.Target) { InLoop = true }, new(recursive, other) { InLoop = true }]);

@@ -8,9 +8,9 @@ namespace NetWasm.Compiler.Tests.Correctness;
 
 // Iterators whose state counts, against desktop .NET: Take's, which counts what it took in its state and so must never come
 // back to the start, and hand-written ones that count to a few values, past the number their start has, and round past the
-// largest. The limit is none, less than none, more than the source has and the largest there is; the source ends, throws,
-// changes under the loop and is null, and the loop breaks or throws. Fusion takes Take in only where the limit is a constant,
-// so each limit has its own copy of those methods beside the ones that are given it. Every step is logged. The levels are named, as None and
+// largest, one of them read less a number everywhere, as Take's is. The limit is none, less than none, more than the source has and the largest there is; the source ends, throws,
+// changes under the loop and is null, and the loop breaks or throws. Each limit has its own copy of
+// the methods beside the ones that are given it. Every step is logged. The levels are named, as None and
 // O0 fuse nothing.
 public sealed class CountedIteratorCorpusTests(CorrectnessTestRunner runner)
 {
@@ -19,7 +19,7 @@ public sealed class CountedIteratorCorpusTests(CorrectnessTestRunner runner)
     [InlineData(FinalWasmOptimization.O3)]
     [InlineData(FinalWasmOptimization.Oz)]
     public void IteratorsThatCountMatchDesktop(FinalWasmOptimization optimization) =>
-        runner.Run(new("CountedIterators", "NetWasm.Correctness.CountedIterators", Source, [.. Enumerable.Range(0, 90 + Limits.Length * 9)])
+        runner.Run(new("CountedIterators", "NetWasm.Correctness.CountedIterators", Source, [.. Enumerable.Range(0, 108 + Limits.Length * 11)])
         {
             Optimization = optimization,
             ExecuteOptimizedWasm = true,
@@ -31,7 +31,7 @@ public sealed class CountedIteratorCorpusTests(CorrectnessTestRunner runner)
     private static readonly string[] Limits = ["0", "1", "3", "-4", "50", "int.MaxValue"];
 
     internal static readonly string Source = Shared.Replace("CASES", string.Concat(Limits.Select(static (limit, index) =>
-        $"                {index} => Run{index}(which % 9),\n")), StringComparison.Ordinal) +
+        $"                {index} => Run{index}(which % 11),\n")), StringComparison.Ordinal) +
         string.Concat(Limits.Select(static (limit, index) =>
             Fixed.Replace("INDEX", index.ToString(System.Globalization.CultureInfo.InvariantCulture), StringComparison.Ordinal)
                 .Replace("LIMIT", limit, StringComparison.Ordinal)));
@@ -171,6 +171,40 @@ public sealed class CountedIteratorCorpusTests(CorrectnessTestRunner runner)
             }
         }
 
+        // What it gives is its state less three, which it orders and tests against a limit, and its state is one only at the start.
+        // From close to the largest number the state goes round to the smallest while what it gives is still among the largest.
+        public sealed class LessThan(int first, int limit, int count) : IEnumerable<int>, IEnumerator<int>
+        {
+            private int _state = first;
+            private int _left = count;
+            private int _current;
+
+            public int Current => _current;
+
+            object IEnumerator.Current => _current;
+
+            public IEnumerator<int> GetEnumerator() => this;
+
+            IEnumerator IEnumerable.GetEnumerator() => this;
+
+            public bool MoveNext()
+            {
+                var given = unchecked(_state - 3);
+                if (_left == 0 || given >= limit) return false;
+                _left--;
+                if (_state == 1) EntryPoint.Log("start");
+                if (_state == int.MinValue + 1) EntryPoint.Log("round");
+                if (given < -1) _current = EntryPoint.Took(-given);
+                else _current = EntryPoint.Took(given);
+                _state = unchecked(_state + 1);
+                return true;
+            }
+
+            public void Reset() => throw new NotSupportedException();
+
+            public void Dispose() => EntryPoint.Log("ends at " + unchecked(_state + 5));
+        }
+
         public static partial class EntryPoint
         {
             private static string s_log = "";
@@ -183,9 +217,9 @@ public sealed class CountedIteratorCorpusTests(CorrectnessTestRunner runner)
                 var limit = (input % 6) switch { 0 => 0, 1 => 1, 2 => 3, 3 => -4, 4 => 50, _ => int.MaxValue };
                 try
                 {
-                    Log(input >= 90 ? WithConstant(input - 90) : (input / 6) switch
+                    Log(input >= 108 ? WithConstant(input - 108) : (input / 6) switch
                     {
-                        0 => Limited(List(9), limit).ToString(),
+                        0 => Limited(List(9), limit) + "," + Guarded(List(9), limit),
                         1 => LimitedLogged(List(7), limit, refused: -1).ToString(),
                         2 => LimitedLogged(List(7), limit, refused: 4).ToString(),
                         3 => LimitedOwn(Numbers(6), limit, refused: -1).ToString(),
@@ -199,7 +233,10 @@ public sealed class CountedIteratorCorpusTests(CorrectnessTestRunner runner)
                         11 => FixedLimit(List(input % 6 + 1)).ToString(),
                         12 => Counting(input % 6),
                         13 => FromTheMiddle(List(9), limit).ToString(),
-                        _ => InATry(List(5), limit),
+                        14 => InATry(List(5), limit),
+                        15 => LessThree(input % 6),
+                        16 => OfAnArray(Numbers(9), limit) + "," + OfAnArray([], limit),
+                        _ => OfAnArray(null, limit).ToString(),
                     });
                 }
                 catch (Exception exception)
@@ -217,7 +254,16 @@ public sealed class CountedIteratorCorpusTests(CorrectnessTestRunner runner)
                 return hash;
             }
 
-            private static string WithConstant(int which) => (which / 9) switch
+            // Where returns the empty array itself for one, which has an enumerator of its own.
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            private static long OfAnArray(int[] numbers, int count)
+            {
+                long sum = 0;
+                foreach (var number in numbers.Where(static number => (number & 1) == 0).Take(count)) sum = sum * 10 + number;
+                return sum;
+            }
+
+            private static string WithConstant(int which) => (which / 11) switch
             {
         CASES
                 _ => "",
@@ -269,6 +315,16 @@ public sealed class CountedIteratorCorpusTests(CorrectnessTestRunner runner)
             {
                 long sum = 0;
                 foreach (var number in numbers.Where(static number => (number & 1) == 0).Take(count)) sum = sum * 10 + number;
+                return sum;
+            }
+
+            // What the caller rules out leaves Take's own tests of the limit with one answer.
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            private static long Guarded(List<int> numbers, int count)
+            {
+                if (count <= 0) return -1;
+                long sum = 0;
+                foreach (var number in numbers.Where(static number => (number & 1) == 1).Take(count)) sum = sum * 10 + number;
                 return sum;
             }
 
@@ -394,6 +450,41 @@ public sealed class CountedIteratorCorpusTests(CorrectnessTestRunner runner)
                 return text;
             }
 
+            private static string LessThree(int which) => which switch
+            {
+                0 => FromTheStart(4, 50),
+                1 => FromTheStart(-2, 50),
+                2 => FromTheStart(int.MaxValue, 7),
+                3 => RoundTheEnd(int.MaxValue, 9),
+                4 => RoundTheEnd(int.MaxValue - 1, 9) + RoundTheEnd(5, 9),
+                _ => FromBelow(3, 50) + FromBelow(int.MinValue, 50),
+            };
+
+            // Each start is a constant of its own method, which the state is then known to be set to.
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            private static string FromTheStart(int limit, int count)
+            {
+                var text = "";
+                foreach (var number in new LessThan(1, limit, count)) text += number + ",";
+                return text;
+            }
+
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            private static string RoundTheEnd(int limit, int count)
+            {
+                var text = "";
+                foreach (var number in new LessThan(int.MaxValue - 1, limit, count)) text += number + ",";
+                return text;
+            }
+
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            private static string FromBelow(int limit, int count)
+            {
+                var text = "";
+                foreach (var number in new LessThan(-2, limit, count)) text += number + ",";
+                return text;
+            }
+
             private static string Counted(int first, int step, int last)
             {
                 var text = "";
@@ -448,8 +539,18 @@ public sealed class CountedIteratorCorpusTests(CorrectnessTestRunner runner)
                 5 => LimitedINDEX([]).ToString(),
                 6 => BrokenINDEX(List(9)).ToString(),
                 7 => BrokenINDEX(List(3)).ToString(),
+                8 => OfAnArrayINDEX(Numbers(9)) + "," + OfAnArrayINDEX([]),
+                9 => OfAnArrayINDEX(null).ToString(),
                 _ => InALoopINDEX(List(5)),
             };
+
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            private static long OfAnArrayINDEX(int[] numbers)
+            {
+                long sum = 0;
+                foreach (var number in numbers.Where(static number => (number & 1) == 0).Take(LIMIT)) sum = sum * 10 + number;
+                return sum;
+            }
 
             [MethodImpl(MethodImplOptions.NoInlining)]
             private static long LimitedINDEX(List<int> numbers)

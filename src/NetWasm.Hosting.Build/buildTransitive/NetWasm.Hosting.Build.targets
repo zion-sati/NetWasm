@@ -50,6 +50,11 @@
              Architecture="CurrentArchitecture"
              TaskFactory="$(_NetWasmBuildTaskFactory)"
              AssemblyFile="$(MSBuildThisFileDirectory)../tasks/net10.0/NetWasm.Hosting.Build.dll" />
+  <UsingTask TaskName="NetWasm.Hosting.Build.MsBuild.NetWasmFindWrittenFilesTask"
+             Runtime="NET"
+             Architecture="CurrentArchitecture"
+             TaskFactory="$(_NetWasmBuildTaskFactory)"
+             AssemblyFile="$(MSBuildThisFileDirectory)../tasks/net10.0/NetWasm.Hosting.Build.dll" />
   <UsingTask TaskName="NetWasm.Hosting.Build.MsBuild.NetWasmWriteExecutionDescriptorTask"
              Runtime="NET"
              Architecture="CurrentArchitecture"

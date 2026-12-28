@@ -67,13 +67,16 @@ internal sealed class MetadataMethodReferenceResolver(
                 methodDisplayName,
                 ilOffset,
                 context);
-            var methodArguments =
-                specification.DecodeSignature(
+            // An enum of another assembly is named without its underlying type, which code that takes the argument for a value needs.
+            ImmutableArray<CliTypeIdentity> methodArguments =
+            [
+                .. specification.DecodeSignature(
                     SignatureTypeProviderFactory.Create(
                         source.Identity,
                         source.Reader,
                         source.AssemblyIdentityAliases, names: source.Names),
-                    context);
+                    context).Select(stackTypes.Resolve),
+            ];
             var declaringTypeArguments =
                 genericMethod.DeclaringType.Shape == CliTypeShape.GenericInstantiation
                     ? genericMethod.DeclaringType.TypeArguments

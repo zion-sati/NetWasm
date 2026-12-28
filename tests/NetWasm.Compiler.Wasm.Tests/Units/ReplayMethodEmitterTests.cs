@@ -49,6 +49,38 @@ public sealed class ReplayMethodEmitterTests
         Assert.Same(dispatches.Function, emitter.Emit(plan));
     }
 
+    // It keeps what the constructor threw the way the last compile's functions do.
+    [Fact]
+    public void AStaticConstructorsFunctionIsEmittedAgainstItToo()
+    {
+        var plan = new StaticInitializerFunctionPlan([], new(70, 6));
+        var replay = BatchFixtures.Replay(_indices, EmitterTestSupport.CreateInstructionModuleTarget() with { ModuleData = ModuleDataPlan.Empty with { StaticInitializerFunctions = plan } });
+        var initializer = new StaticInitializerFunction("App:0x06000001", 12, 11, 104);
+        var emitted = new List<(StaticInitializerFunction, StaticInitializerFunctionPlan)>();
+        using var emitter = new ReplayMethodEmitter(replay, BatchFixtures.Worker(staticInitializers: new Initializers(emitted)), new Bodies(null));
+
+        var function = emitter.Emit(initializer);
+
+        Assert.Equal(("static.initialize<App:0x06000001>", WasmFunctionType.Create(CliValueKind.Void)), (function.Name, function.Type));
+        Assert.Equal([5], function.Body);
+        Assert.Equal((initializer, plan), Assert.Single(emitted));
+    }
+
+    [Fact]
+    public void TheFunctionThatRegistersAddedTypeObjectsIsEmittedAgainstItToo()
+    {
+        ImmutableArray<TypeObjectRun> runs = [new(640, 2, 8)];
+        var replay = BatchFixtures.Replay(_indices);
+        var emitted = new List<(ImmutableArray<TypeObjectRun>, RuntimeImportSelection)>();
+        using var emitter = new ReplayMethodEmitter(replay, BatchFixtures.Worker(addedTypeObjects: new TypeObjects(emitted)), new Bodies(null));
+
+        var function = emitter.Emit(runs);
+
+        Assert.Equal((RuntimeInitializerFunctionAppender.AddedTypeObjects, WasmFunctionType.Create(CliValueKind.Void)), (function.Name, function.Type));
+        Assert.Equal([6], function.Body);
+        Assert.Equal((runs, replay.Target.RuntimeImportSelection), Assert.Single(emitted));
+    }
+
     // A method that fails leaves the worker's log closed, so nothing after it is taken for the method's.
     [Fact]
     public void AFailedMethodClosesItsLog()
@@ -75,6 +107,24 @@ public sealed class ReplayMethodEmitterTests
     public void AnEmitterNeedsAReplay() => Assert.Throws<ArgumentNullException>(() =>
         new ReplayMethodEmitterFactory(new Bodies(null), NullLogger<WasmModuleEmitterFactory>.Instance).Create(
             null!, null!, null!, null!, null!, null!, null!, null!, WasmTarget.Wasm32));
+
+    private sealed class TypeObjects(List<(ImmutableArray<TypeObjectRun>, RuntimeImportSelection)> emitted) : IAddedTypeObjectFunctionEmitter
+    {
+        public byte[] Emit(ImmutableArray<TypeObjectRun> runs, RuntimeImportSelection imports)
+        {
+            emitted.Add((runs, imports));
+            return [6];
+        }
+    }
+
+    private sealed class Initializers(List<(StaticInitializerFunction, StaticInitializerFunctionPlan)> emitted) : IStaticInitializerFunctionEmitter
+    {
+        public byte[] Emit(StaticInitializerFunction initializer, StaticInitializerFunctionPlan plan)
+        {
+            emitted.Add((initializer, plan));
+            return [5];
+        }
+    }
 
     private sealed class Dispatches(InstructionModuleTarget target, IFunctionIndexResolver indices, SharedVirtualDispatchPlan plan) : ISharedVirtualDispatchFunctionAppender
     {

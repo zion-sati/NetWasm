@@ -10,7 +10,8 @@ namespace NetWasm.Compiler.Tests.Correctness;
 // yield, several, one in a loop inside a loop, and yield break; over an array, a list, references that keep allocating and
 // nothing at all; generic, on an instance that may be null, of structs, and of values a store narrows. Their loops leave early, at a NaN, and by an
 // exception thrown in the iterator, in the loop and by a read out of range. An iterator enumerated twice, handed on, kept
-// in a field, disposed part way or moved by hand is an object as before. Every result matches desktop on every profile
+// in a field, disposed part way or moved by hand is an object as before. One made again in each round, one whose constructor throws the
+// second time, and objects a finally closes through a virtual or an interface method run as they do on desktop. Every result matches desktop on every profile
 // and target.
 public sealed class YieldFusionCorpusTests(CorrectnessTestRunner runner)
 {
@@ -78,6 +79,10 @@ public sealed class YieldFusionCorpusTests(CorrectnessTestRunner runner)
                 23 => Endless(50) ^ Empty(),
                 24 => Between(new Bag(Values(15)), 3, 9) ^ BetweenMissing(0) ^ BetweenMissing(1),
                 25 => Structs(6) ^ Structs(0),
+                26 => RoundsOf(Values(9), 4) ^ RoundsOf([], 3) ^ RoundsThrow(Values(9), 3) ^ RoundsThrow(Values(9), 0),
+                27 => FailingAgain(Values(9), 1) ^ FailingAgain(Values(9), 0) ^ FailingAgain(null, 5),
+                28 => Closing(new Plain(Values(9)), 5) ^ Closing(new Derived(Values(9)), 5) ^ Closing(new Explicit(Values(9)), 99) ^ Closing(new Defaulted(Values(9)), 5),
+                29 => ClosedByMe(Values(9), 0) ^ ClosedByMe(Values(9), 1) ^ ClosedByMe(Values(9), 2) ^ ClosedByMe(Values(9), 3),
                 _ => Shelved(new([1.5, 2.5, 3.5, 4.5, 5.5]), 2) ^ Shelved(new([]), 1),
             };
 
@@ -363,6 +368,107 @@ public sealed class YieldFusionCorpusTests(CorrectnessTestRunner runner)
                 return hash;
             }
 
+            // The iterator, and the enumerator it reads, are made again on each round, after the last round's were disposed.
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            private static int RoundsOf(int[] values, int rounds)
+            {
+                var hash = 36;
+                for (var round = 0; round < rounds; round++)
+                {
+                    IEnumerable<int> source = values;
+                    foreach (var x in Doubled(source)) { if (x == round * 4) break; hash = Mix(hash, x); }
+                }
+                return hash;
+            }
+
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            private static int RoundsThrow(int[] values, int at)
+            {
+                var hash = 37;
+                for (var round = 0; round < 3; round++)
+                {
+                    try { foreach (var x in Doubled(values)) { if (x == at * 2) throw new InvalidOperationException(); hash = Mix(hash, x); } }
+                    catch (InvalidOperationException) { hash = Mix(hash, -round); }
+                }
+                return hash;
+            }
+
+            private static IEnumerable<int> Doubled(IEnumerable<int> source) { foreach (var x in source) yield return x * 2; }
+
+            private static int s_closed;
+
+            private class Cursor
+            {
+                public readonly int[] Items;
+                public int Next;
+                public Cursor(int[] items, int failsAt) { Items = items; if (s_closed == failsAt) throw new InvalidOperationException(); }
+                public void Close() => s_closed = s_closed * 10 + Next + 1;
+            }
+
+            // The object is made again while the last one is held no longer, and the second time its constructor throws.
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            private static int FailingAgain(int[] values, int failsAfter)
+            {
+                s_closed = 0;
+                var hash = 38;
+                for (var round = 0; round < 3; round++)
+                {
+                    Cursor held = null;
+                    try
+                    {
+                        var made = new Cursor(values, failsAfter);
+                        held = made;
+                        while (made.Next < made.Items.Length && made.Next <= round) hash = Mix(hash, made.Items[made.Next++]);
+                    }
+                    catch (InvalidOperationException) { hash = Mix(hash, -round - 1); }
+                    catch (NullReferenceException) { hash = Mix(hash, -20 - round); }
+                    finally { if (held != null) held.Close(); }
+                }
+                return Mix(hash, s_closed);
+            }
+
+            public interface ICloses { void Close(); int Closed() => s_closed; void Mark() => s_closed += 100; }
+
+            public class Plain(int[] items) : ICloses, IDisposable
+            {
+                public int[] Items = items;
+                public virtual void Close() => s_closed += 1;
+                public void Dispose() => Close();
+            }
+
+            public sealed class Derived(int[] items) : Plain(items) { public override void Close() => s_closed += 2; }
+
+            public sealed class Explicit(int[] items) : Plain(items), ICloses { void ICloses.Close() => s_closed += 3; }
+
+            public sealed class Defaulted(int[] items) : Plain(items) { }
+
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            private static int Closing(Plain plain, int limit)
+            {
+                s_closed = 0;
+                var hash = 39;
+                foreach (var x in Closed(plain)) { if (x > limit) break; hash = Mix(hash, x); }
+                return Mix(hash, s_closed);
+            }
+
+            private static IEnumerable<int> Closed(Plain plain)
+            {
+                using (plain) foreach (var x in plain.Items) yield return x;
+            }
+
+            // The object is of a class with an override, an explicit implementation of the interface or a default one's.
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            private static int ClosedByMe(int[] values, int kind)
+            {
+                s_closed = 0;
+                var sum = 0;
+                if (kind == 0) { Plain held = null; try { var made = new Plain(values); held = made; sum = made.Items[3]; } finally { if (held != null) held.Close(); } }
+                if (kind == 1) { Plain held = null; try { var made = new Derived(values); held = made; sum = made.Items[4]; } finally { if (held != null) held.Close(); } }
+                if (kind == 2) { ICloses held = null; try { var made = new Explicit(values); held = made; sum = made.Items[5]; } finally { if (held != null) held.Close(); } }
+                if (kind == 3) { ICloses held = null; try { var made = new Defaulted(values); held = made; sum = made.Items[60]; } catch (IndexOutOfRangeException) { sum = 7; } finally { if (held != null) held.Mark(); } }
+                return Mix(sum, s_closed);
+            }
+
             private static int[] Values(int count)
             {
                 var values = new int[count];
@@ -378,7 +484,7 @@ public sealed class YieldFusionCorpusTests(CorrectnessTestRunner runner)
 
     [Fact]
     public void IteratorsMatchDesktopAcrossCompilerProfilesAndTargets() =>
-        runner.Run(new("YieldFusionCorpus", "NetWasm.Correctness.YieldFusion", Source, [.. Enumerable.Range(0, 27)])
+        runner.Run(new("YieldFusionCorpus", "NetWasm.Correctness.YieldFusion", Source, [.. Enumerable.Range(0, 31)])
         {
             ExecuteWasm64 = true,
             ExecuteOptimizedWasm = true,

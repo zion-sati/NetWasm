@@ -8,17 +8,14 @@ using NetWasm.Compiler.Wasm.Units;
 
 namespace NetWasm.Compiler.Pipeline.EarlyCutoffs;
 
-// A field with data of the assembly's behind it needs that too, each instantiation of a generic type has its own, and the
-// first access to a type may bring the program its static constructor.
+// A field with data of the assembly's behind it needs that too, and each instantiation of a generic type has its
+// own. A static constructor that the program lacks comes with the edit (MissingInitializerFinder).
 internal sealed class AppendableStaticFieldClassifier : IAppendableStaticFieldClassifier
 {
-    public bool IsAppendable(FieldDefinitionModel field, UnitProgramFacts program, ProgramMetadataServices metadata)
+    public bool IsAppendable(FieldDefinitionModel field, ProgramMetadataServices metadata)
     {
         ArgumentNullException.ThrowIfNull(field);
-        ArgumentNullException.ThrowIfNull(program);
         ArgumentNullException.ThrowIfNull(metadata);
-        return field is { IsStatic: true, InitialData.IsDefaultOrEmpty: true } &&
-            metadata.Types.GetTypeDefinition(field.DeclaringType) is { GenericArity: 0 } owner &&
-            (owner.FindStaticConstructor(metadata.Methods) is not { } constructor || program.DirectMethods.ContainsKey(constructor));
+        return field is { IsStatic: true, InitialData.IsDefaultOrEmpty: true } && metadata.Types.GetTypeDefinition(field.DeclaringType).GenericArity == 0;
     }
 }

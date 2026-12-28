@@ -2,12 +2,13 @@
 # Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
 # SPDX-License-Identifier: MIT
 
-"""Runs every test class of the compiler that stays loaded, and of the copies of nwc it runs from on Windows.
+"""Runs every test class of the compiler that stays loaded, of the copies of nwc it runs from on Windows, and of the edits that
+need no build on Linux and macOS.
 
 usage: run-loaded-compiler-tests.py [--coverage] <processes|classes> <output directory>
 
 `processes` is the class whose tests build beside running loaded compilers, one after another and as long as all others
-together; `classes` is every other one. The classes are those of the source folders below. A class without a test that
+together; `classes` is every other one. The classes are those of the source folders below, or of a whole project. A class without a test that
 passed fails, and so does a test that is skipped, unless it is one of those listed here that have nothing to test on this
 system: the tests of a running loaded compiler skip themselves where they cannot start one. Every skipped test is named.
 wasm-tools has to be on the PATH, and the .NET 10 and .NET 11 SDKs installed.
@@ -49,6 +50,7 @@ reports = _load("merge-coverlet-reports.py", "netwasm_coverlet_reports")
 ROOT = Path(__file__).resolve().parents[1]
 CLI_TESTS = "NetWasm.Compiler.Cli.Tests"
 COMPILER_TESTS = "NetWasm.Compiler.Tests"
+FAST_EDIT_TESTS = "NetWasm.FastEdits.Tests"
 SHIPPED_FRAMEWORK = "net11.0"
 TRX = "{http://microsoft.com/schemas/VisualStudio/TeamTest/2010}"
 # Ended by the job's limit otherwise, without a word about the test that hangs.
@@ -77,6 +79,7 @@ ONLY_FOR_WINDOWS = {
     "ClientRightsTests.WindowsNamesAClientThatHasSaidSomething": "elsewhere the pipe decides who gets in",
     "PipeFinderTests.FindsAPipeOfWindows": "elsewhere a pipe is no file of that folder",
     "RequestServerTests.APipeThatIsOpenToEverybodyIsNotJoined": "only a pipe of Windows has an access list",
+    "RunningProcessTests.OneThatTellsNeitherItsTimeNorItsProgramRuns": "elsewhere a process is not opened",
     "RunningProcessTests.OneThatWindowsRefusesToOpenRuns": "elsewhere a process is not opened",
     "RunningProcessTests.NothingOfAProcessIsInUseOnceItIsWaitedFor": "elsewhere a file in use can be deleted",
     "RunningProcessTests.WindowsRefusesNoProcessThatIsNotThere": "elsewhere a process is not opened",
@@ -84,6 +87,7 @@ ONLY_FOR_WINDOWS = {
     "WindowsClosedFolderTests.AFolderThatEverybodyMayReadIsNotClosed": "only Windows has such lists",
     "WindowsClosedFolderTests.AFolderThatTakesOverTheListAboveIsNotClosed": "only Windows has such lists",
     "WindowsClosedFolderTests.ANewFolderIsForTheUserTheSystemAndAdministratorsOnly": "only Windows has such lists",
+    "WindowsClosedFolderTests.ARuleThatTakesRightsAwayLeavesAFolderClosed": "only Windows has such lists",
     "WindowsClosedFolderTests.RejectsWhatIsMissing": "only Windows has such lists",
 }
 ONLY_FOR_LINUX = {
@@ -107,26 +111,35 @@ class TestsFailed(Exception):
 
 @dataclass(frozen=True)
 class Suite:
-    """The test classes of some folders of a test project, or with `only` one of them."""
+    """The test classes of some folders of a test project, or with `only` one of them; without folders all of the project."""
 
     project: str
-    folders: tuple[str, ...]
+    folders: tuple[str, ...] = ()
     only: str | None = None
     without: str | None = None
+    # Where what it tests is switched off.
+    not_on: str | None = None
 
     def filter(self) -> str:
+        if not self.folders:
+            return f"FullyQualifiedName~{self.project}."
         names = "|".join(f"FullyQualifiedName~{self.project}.{folder}." for folder in self.folders)
         if self.only is not None:
             return f"({names})&FullyQualifiedName~.{self.only}."
         return names if self.without is None else f"({names})&FullyQualifiedName!~.{self.without}."
 
-    def classes(self, tests: Path) -> set[str]:
-        found = set()
-        for folder in self.folders:
-            names = {file.stem for file in (tests / self.project / folder).glob("*Tests.cs")}
-            if not names:
+    def files(self, tests: Path) -> list[Path]:
+        """The source files of its test classes, one for each."""
+        found = []
+        for folder in self.folders or ("**",):
+            files = sorted((tests / self.project).glob(f"{folder}/*Tests.cs"))
+            if not files:
                 raise TestsFailed(f"{self.project}/{folder} has no test classes")
-            found |= names
+            found += files
+        return found
+
+    def classes(self, tests: Path) -> set[str]:
+        found = {file.stem for file in self.files(tests)}
         for name in (self.only, self.without):
             if name is not None and name not in found:
                 raise TestsFailed(f"{self.project} has no {name}")
@@ -139,8 +152,13 @@ PARTS = {
     "classes": (
         Suite(CLI_TESTS, ("LoadedCompilers",), without=PROCESS_TESTS),
         Suite(COMPILER_TESTS, ("LoadedCompilers", "ProgramCopies")),
+        Suite(FAST_EDIT_TESTS, not_on="win32"),
     ),
 }
+
+
+def suites_for(part: str, system: str) -> tuple[Suite, ...]:
+    return tuple(suite for suite in PARTS[part] if suite.not_on != system)
 
 
 def short_name(test: str) -> str:
@@ -274,7 +292,7 @@ def main() -> int:
     parser.add_argument("output", type=Path, help="a directory that does not exist yet")
     parser.add_argument("--coverage", action="store_true", help="leave a Coverlet report of each test project too")
     arguments = parser.parse_args()
-    return 0 if run_suites(PARTS[arguments.part], arguments.output.resolve(), arguments.coverage) else 1
+    return 0 if run_suites(suites_for(arguments.part, sys.platform), arguments.output.resolve(), arguments.coverage) else 1
 
 
 if __name__ == "__main__":

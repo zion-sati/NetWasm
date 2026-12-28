@@ -13,6 +13,7 @@ using NetWasm.Compiler.Symbols;
 using NetWasm.Compiler.Tests.Pipeline.EarlyCutoffs;
 using NetWasm.Compiler.Tests.Pipeline.ModuleEmission;
 using NetWasm.Compiler.Wasm.Emission;
+using NetWasm.Compiler.Wasm.Emission.Planning;
 
 namespace NetWasm.Compiler.Tests.Pipeline.HotReload;
 
@@ -30,7 +31,9 @@ public sealed class RunningNumbersReaderTests
             Strings = [new([.. "hi".Select(static unit => (ushort)unit)], 480)],
             StaticFields = [new(Field, 440, 24, [448, 456])],
             Functions = [new(new(SymbolNumberingFixtures.New), 38), new(new(SymbolNumberingFixtures.Generic, "G<int>"), 39)],
-            Dispatches = [new("Object::ToString", 37)],
+            Dispatches = [new("Object::ToString", 36)],
+            Initializers = [new(SymbolNumberingFixtures.New, 38, 37, 476), new(new(new("App"), 0x060000FF), 38, 37, 472)],
+            Types = [new(new(new("App"), 0x02000005), "Some", "Added", false, 7, []) { TypeObject = 484 }, new(new(new("App"), 0x02000006), "Some", "Plain", false, 8, [])],
         };
 
         var numbers = Read(ledger, new() { Functions = ImmutableDictionary<string, int>.Empty.Add("method:A", 3), NextFunction = 37, StaticRoots = [16] });
@@ -38,8 +41,11 @@ public sealed class RunningNumbersReaderTests
         Assert.Equal((500, 40), (numbers.NextAddress, numbers.NextFunction));
         Assert.Equal(new(480, 20), numbers.StaticData[Literal]);
         Assert.Equal(new(440, 24), numbers.StaticData[new(StaticDataKind.StaticField, Field.ToString())]);
+        Assert.Equal(new(484, 16), Assert.Single(numbers.StaticData, static piece => piece.Key.Kind == StaticDataKind.TypeObject).Value);
+        Assert.True(numbers.StaticData.ContainsKey(new(StaticDataKind.TypeObject, ledger.Types[0].Identity.CanonicalName)));
+        Assert.Equal(new(476, 4), numbers.StaticData[new(StaticDataKind.StaticInitializerGuard, StaticInitializerGuard.KeyFor(SymbolNumberingFixtures.New))]);
         Assert.Equal([16, 448, 456], numbers.StaticRoots);
-        Assert.Equal([("method:A", 3), ("virtual-dispatch:Object::ToString", 37), ("method:New", 38), ("method:G<int>", 39)],
+        Assert.Equal([("method:A", 3), ("virtual-dispatch:Object::ToString", 36), ("static-initializer:New", 37), ("method:New", 38), ("method:G<int>", 39)],
             numbers.Functions.OrderBy(static function => function.Value).Select(static function => (function.Key, function.Value)));
         Assert.Null(numbers.StackTraces);
     }

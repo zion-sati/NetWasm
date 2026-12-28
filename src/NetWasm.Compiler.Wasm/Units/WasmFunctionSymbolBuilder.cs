@@ -87,7 +87,7 @@ internal sealed class WasmFunctionSymbolBuilder : IWasmFunctionSymbolBuilder
                 ? canonicalByKey.GetValueOrDefault(key)
                 : guard.Constructed;
             if (initializer is not null)
-                Add((uint)guard.FunctionIndex.Value, "static-initializer:" + initializer);
+                Add((uint)guard.FunctionIndex.Value, StaticInitializerGuard.SymbolFor(initializer));
         }
         var named = byIndex
             .Where(pair => !ambiguousIndices.Contains(pair.Key) &&

@@ -3,6 +3,7 @@
 
 using System;
 using System.IO;
+using NetWasm.Compiler.Pipeline.EarlyCutoffs;
 using NetWasm.Compiler.Wasm.Units;
 
 namespace NetWasm.Compiler.Pipeline;
@@ -25,6 +26,10 @@ internal sealed class DecliningEarlyCutoffEmitter(IEarlyCutoffEmitter inner) : I
         catch (UnitReplayMissException miss)
         {
             return EarlyCutoffEmission.Declined($"the last compile does not answer: {miss.Message}", "it needs something that the last build did not keep");
+        }
+        catch (RemovedDefinitionException removed)
+        {
+            return EarlyCutoffEmission.Declined(removed.Message, removed.Message);
         }
         catch (InvalidDataException damaged)
         {

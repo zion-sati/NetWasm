@@ -12,6 +12,7 @@ using NetWasm.Compiler.ControlFlow;
 using NetWasm.Compiler.GarbageCollection;
 using NetWasm.Compiler.Metadata;
 using NetWasm.Compiler.Wasm.Emission;
+using NetWasm.Compiler.Wasm.Units;
 using NetWasm.Extensions.Logging;
 using NetWasm.TestInfrastructure;
 
@@ -502,7 +503,8 @@ public sealed partial class CompilerArchitectureTests
             string.Join(Environment.NewLine, capabilityRecords));
     }
 
-    private static readonly Type[] FrameworkContracts = [typeof(object), typeof(System.Text.Json.Serialization.JsonConverter<ProgramNumber>)];
+    private static readonly Type[] FrameworkContracts = [typeof(object), typeof(System.Text.Json.Serialization.JsonConverter<ProgramNumber>),
+        typeof(System.Text.Json.Serialization.JsonConverter<UnitDeclaration>)];
 
     private static IEnumerable<Type> GetProductionTypes() =>
         typeof(ManagedWasmEmitter).Assembly.GetTypes()

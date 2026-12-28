@@ -768,8 +768,8 @@ public sealed class EarlyCutoffDeclineTests
         { "short method symbols", "the last compile kept no sidecars or digest to take its build ID again" },
         { "no type symbols", "the last compile kept no sidecars or digest to take its build ID again" },
         { "short type symbols", "the last compile kept no sidecars or digest to take its build ID again" },
-        { "two IDs", "the last compile's build ID is not in its module once" },
-        { "two IDs, edited", "the last compile's build ID is not in its module once" },
+        { "another ID", "the last compile's build ID is not in its module" },
+        { "another ID, edited", "the last compile's build ID is not in its module" },
     };
 
     [Theory]
@@ -778,7 +778,7 @@ public sealed class EarlyCutoffDeclineTests
     {
         using var assets = TestAssets.Create();
         var moved = ReadsItsName.Replace("    private static int Twice", "\n    private static int Twice", StringComparison.Ordinal);
-        if (damage == "two IDs, edited") moved = moved.Replace("value * 2", "value * 3", StringComparison.Ordinal);
+        if (damage == "another ID, edited") moved = moved.Replace("value * 2", "value * 3", StringComparison.Ordinal);
         Assert.NotEqual(ReadsItsName, moved);
 
         var report = Compile(assets, ReadsItsName, moved, units =>
@@ -805,9 +805,10 @@ public sealed class EarlyCutoffDeclineTests
                     KeptFile.Write(types, []);
                     break;
                 default:
-                    // A custom section after the module's others holds the ID a second time.
                     byte[] id = File.ReadAllBytes(methods).AsSpan(8, SymbolSidecarWriter.BuildIdLength * sizeof(char)).ToArray();
-                    KeptFile.Write(Path.Combine(units, "module.wasm"), [.. KeptFile.Read(Path.Combine(units, "module.wasm")), 0x00, (byte)(2 + id.Length), 0x01, (byte)'x', .. id]);
+                    var module = KeptFile.Read(Path.Combine(units, "module.wasm")).ToArray();
+                    module[module.AsSpan().IndexOf(id)] ^= 1;
+                    KeptFile.Write(Path.Combine(units, "module.wasm"), module);
                     break;
             }
         }, options => options with
@@ -821,7 +822,7 @@ public sealed class EarlyCutoffDeclineTests
         }, pdb: true);
 
         Assert.True(report.Contains($"early cutoff: declined (the stack-trace lines moved", StringComparison.Ordinal) ||
-            damage.StartsWith("two IDs", StringComparison.Ordinal), $"{damage}: {report}");
+            damage.StartsWith("another ID", StringComparison.Ordinal), $"{damage}: {report}");
         Assert.True(report.Contains(reason, StringComparison.Ordinal), $"{damage}: {report}");
     }
 

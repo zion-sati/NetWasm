@@ -11,7 +11,7 @@ namespace NetWasm.FastEdits.Tests.Hosting;
 public sealed class SessionHostTests : ISessionNoteReader, ISessionOpener, IEditLoop, IServerWriter, IDisposable
 {
     private static readonly TimeSpan Limit = TimeSpan.FromSeconds(30);
-    private static readonly SessionNote Note = new(null!, "", "", [], "", "", default, "", null, [], []);
+    private static readonly SessionNote Note = new("one", null!, "", "", [], "", "", default, "", null, null!, ["/app"], "", [], []);
     private static readonly SessionState State = new(null!, null!, null!, null, null!, null!);
 
     private readonly Channel<ServerMessage> _messages = Channel.CreateUnbounded<ServerMessage>();
@@ -57,6 +57,13 @@ public sealed class SessionHostTests : ISessionNoteReader, ISessionOpener, IEdit
 
     private async Task<ChannelReader<FileSaved>> Loop() => await _loops.Reader.ReadAsync(TestContext.Current.CancellationToken).AsTask().WaitAsync(Limit);
 
+    // The server knows with it that whatever was said before is about another build.
+    private async Task Load()
+    {
+        Say(ServerMessage.Load);
+        Assert.Equal(AnswerKind.Loading, (await Heard()).Kind);
+    }
+
     // Nothing was said that the test has not heard.
     private async Task End()
     {
@@ -78,7 +85,7 @@ public sealed class SessionHostTests : ISessionNoteReader, ISessionOpener, IEdit
             }
             return null;
         };
-        Say(ServerMessage.Load);
+        await Load();
         Assert.Equal(AnswerKind.Ready, (await Heard()).Kind);
 
         for (var i = 0; i < 2; i++)
@@ -99,7 +106,7 @@ public sealed class SessionHostTests : ISessionNoteReader, ISessionOpener, IEdit
         {
             var failure = (Exception)Activator.CreateInstance(kind)!;
             _edit = isThrown ? _ => throw failure : _ => Task.FromResult<Exception?>(failure);
-            Say(ServerMessage.Load);
+            await Load();
             Assert.Equal(AnswerKind.Ready, (await Heard()).Kind);
 
             var answer = await Heard();
@@ -118,10 +125,10 @@ public sealed class SessionHostTests : ISessionNoteReader, ISessionOpener, IEdit
     {
         var failure = (Exception)Activator.CreateInstance(kind)!;
         _open = _ => throw failure;
-        Say(ServerMessage.Load);
+        await Load();
         var opened = await Heard();
         _read = () => throw failure;
-        Say(ServerMessage.Load);
+        await Load();
         var read = await Heard();
 
         Assert.All([opened, read], static answer => Assert.Equal((AnswerKind.Failed, true), (answer.Kind, answer.NeedsBuild)));
@@ -132,13 +139,13 @@ public sealed class SessionHostTests : ISessionNoteReader, ISessionOpener, IEdit
     public async Task AnEditForABuildEndsTheEditsUntilThen()
     {
         _edit = static _ => Task.FromResult<Exception?>(new BuildNeededException("a reason"));
-        Say(ServerMessage.Load);
+        await Load();
         Assert.Equal(AnswerKind.Ready, (await Heard()).Kind);
 
         var answer = await Heard();
         Assert.Equal((AnswerKind.Build, true, "a reason"), (answer.Kind, answer.NeedsBuild, Assert.Single(answer.Lines)));
 
-        Say(ServerMessage.Load);
+        await Load();
         Assert.Equal(AnswerKind.Ready, (await Heard()).Kind);
         Assert.Equal(AnswerKind.Build, (await Heard()).Kind);
         await End();
@@ -149,7 +156,7 @@ public sealed class SessionHostTests : ISessionNoteReader, ISessionOpener, IEdit
     public async Task ABuildWithAnotherCompilerNeedsANewProcess()
     {
         _open = static _ => throw new NewProcessException("a reason");
-        Say(ServerMessage.Load);
+        await Load();
 
         var answer = await Heard();
 
@@ -163,7 +170,7 @@ public sealed class SessionHostTests : ISessionNoteReader, ISessionOpener, IEdit
     public async Task AnEditThatABuildMakesOtherwiseIsTheLast()
     {
         _edit = static _ => Task.FromResult<Exception?>(new NoFastEditsException("a reason"));
-        Say(ServerMessage.Load);
+        await Load();
         Assert.Equal(AnswerKind.Ready, (await Heard()).Kind);
 
         var answer = await Heard();
@@ -183,7 +190,7 @@ public sealed class SessionHostTests : ISessionNoteReader, ISessionOpener, IEdit
             Assert.True(go.Wait(Limit, CancellationToken.None));
             throw new NoFastEditsException("a reason");
         };
-        Say(ServerMessage.Load);
+        await Load();
         // The host takes the second only once it has passed on the first.
         for (var i = 0; isSaved && i < 2; i++) Say(ServerMessage.Changed);
         Assert.True(SpinWait.SpinUntil(() => _messages.Reader.Count == 0, Limit));
@@ -198,11 +205,11 @@ public sealed class SessionHostTests : ISessionNoteReader, ISessionOpener, IEdit
     [Fact]
     public async Task ABuildEndsTheEditsBeforeIt()
     {
-        Say(ServerMessage.Load);
+        await Load();
         Assert.Equal(AnswerKind.Ready, (await Heard()).Kind);
         var first = await Loop();
 
-        Say(ServerMessage.Load);
+        await Load();
         Assert.Equal(AnswerKind.Ready, (await Heard()).Kind);
         var second = await Loop();
 
@@ -223,10 +230,10 @@ public sealed class SessionHostTests : ISessionNoteReader, ISessionOpener, IEdit
             Assert.True(stop.WaitHandle.WaitOne(Limit));
             throw new OperationCanceledException(stop);
         };
-        Say(ServerMessage.Load);
+        await Load();
         await opened.Task.WaitAsync(Limit, TestContext.Current.CancellationToken);
 
-        Say(ServerMessage.Load);
+        await Load();
 
         // The first has nothing to say any more.
         Assert.Equal(AnswerKind.Ready, (await Heard()).Kind);
@@ -251,11 +258,11 @@ public sealed class SessionHostTests : ISessionNoteReader, ISessionOpener, IEdit
             await saves.Completion;
             return failure;
         };
-        Say(ServerMessage.Load);
+        await Load();
         Assert.Equal(AnswerKind.Ready, (await Heard()).Kind);
         await Loop();
 
-        Say(ServerMessage.Load);
+        await Load();
 
         // The server is not told.
         Assert.Equal(AnswerKind.Ready, (await Heard()).Kind);
@@ -264,10 +271,12 @@ public sealed class SessionHostTests : ISessionNoteReader, ISessionOpener, IEdit
     }
 
     // The process ends then, and the server builds.
-    [Fact]
-    public async Task AServerThatCannotBeToldEndsTheProcess()
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    public async Task AServerThatCannotBeToldEndsTheProcess(int heard)
     {
-        var host = new SessionHost(this, this, this, new Deaf(), _log);
+        var host = new SessionHost(this, this, this, new Deaf(heard), _log);
         var messages = Channel.CreateUnbounded<ServerMessage>();
         messages.Writer.TryWrite(ServerMessage.Load);
 
@@ -287,22 +296,33 @@ public sealed class SessionHostTests : ISessionNoteReader, ISessionOpener, IEdit
     {
         await Assert.ThrowsAsync<ArgumentNullException>("messages", () => new SessionHost(this, this, this, this, _log).RunAsync(null!));
         Assert.Throws<ArgumentNullException>("log", () => new SessionHost(this, this, this, this, null!));
-        await Assert.ThrowsAsync<ArgumentNullException>("result", () => new EditAnswerer(this).ReportAsync(null!));
+        await Assert.ThrowsAsync<ArgumentNullException>("result", () => new EditAnswerer(this).ReportAsync(null!, 0));
         await End();
     }
 
-    [Fact]
-    public async Task AnEditIsToldWithItsLines()
+    [Theory]
+    [InlineData("Placed", "Placed", "a.cs(1,1): warning")]
+    [InlineData("Placed", "Placed", "")]
+    [InlineData("Held", "Edit", "a.cs(1,1): error")]
+    [InlineData("Nothing", "Edit", "")]
+    [InlineData("Shown", "Edit", "a.cs(1,1): warning")]
+    // Or nobody would know that an error is gone.
+    [InlineData("Shown", "Edit", "", "NetWasm: The page has this code already.")]
+    public async Task AnEditIsToldWithItsLines(string outcome, string kind, string line, string? expected = null)
     {
-        await new EditAnswerer(this).ReportAsync(new(State, EditOutcome.Held, ["a.cs(1,1): error"]));
+        await new EditAnswerer(this).ReportAsync(new(State, Enum.Parse<EditOutcome>(outcome), line.Length == 0 ? [] : [line]), 3);
 
         var answer = await Heard();
-        Assert.Equal((AnswerKind.Edit, false, "a.cs(1,1): error"), (answer.Kind, answer.NeedsBuild, Assert.Single(answer.Lines)));
+        Assert.Equal((kind, false, expected ?? line), (answer.Kind.ToString(), answer.NeedsBuild, string.Join('\n', answer.Lines)));
+        Assert.Equal(3, answer.Saves);
         await End();
     }
 
-    private sealed class Deaf : IServerWriter
+    // Hears so many answers before it is gone.
+    private sealed class Deaf(int heard) : IServerWriter
     {
-        public Task WriteAsync(Answer answer) => throw new IOException("the pipe is closed");
+        private int _heard = heard;
+
+        public Task WriteAsync(Answer answer) => _heard-- > 0 ? Task.CompletedTask : throw new IOException("the pipe is closed");
     }
 }

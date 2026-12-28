@@ -17,6 +17,7 @@ internal sealed class RuntimeInitializerFunctionEmitter(
     IRuntimeImportResolver runtimeImports,
     IAddressInstructionEmitter addresses,
     IRuntimeCoreInitializer runtimeCore,
+    ITypeObjectRegistrationEmitter registrations,
     IGeneratedFunctionWriterFactory writers) : IRuntimeInitializerFunctionEmitter
 {
     public byte[] Emit(RuntimeInitializationPlan plan)
@@ -109,21 +110,9 @@ internal sealed class RuntimeInitializerFunctionEmitter(
         }
         // The static Type objects become the objects of the types they name,
         // which are registered above.
-        foreach (var run in staticData.TypeObjectRuns)
-        {
-            addresses.Emit(code.Instructions, run.Address);
-            code.Instructions.Write(WasmInstruction.WithOperand(
-                WasmOpcodes.I32Constant,
-                WasmInstructionOperand.Signed(run.Count)));
-            code.Instructions.Write(WasmInstruction.WithOperand(
-                WasmOpcodes.I32Constant,
-                WasmInstructionOperand.Signed(run.Size)));
-            code.Instructions.Write(WasmInstruction.WithOperand(
-                WasmOpcodes.Call,
-                WasmInstructionOperand.Unsigned((uint)runtimeImports.Resolve(
-                    RuntimeImportSymbol.RegisterTypeObjects,
-                    plan.RuntimeImportSelection))));
-        }
+        registrations.Emit(code.Instructions, staticData.TypeObjectRuns, plan.RuntimeImportSelection);
+        if (plan.AddedTypeObjectsFunctionIndex is int added)
+            code.Instructions.Write(WasmInstruction.WithOperand(WasmOpcodes.Call, WasmInstructionOperand.Unsigned((uint)added)));
         // The shared arrays' cast table, for a program that allocates them.
         if (staticData.SharedArrayTargetsAddress != 0)
         {

@@ -16,9 +16,11 @@ public sealed class GeneratorCheckerTests : IDisposable
     // Roslyn does not see that the generator would do something else the second time, as after a change of a file that it reads.
     [Theory]
     [InlineData("""output.AddSource("g.cs", "class G { }");""", null)]
-    [InlineData("""output.AddSource("g.cs", $"// {run}");""", "A generator makes another g.cs in a build.")]
-    [InlineData("""output.AddSource($"g{run}.cs", "");""", "A generator makes another g0.cs in a build.")]
-    [InlineData("""for (var i = 0; i <= run; i++) output.AddSource($"g{i}.cs", "");""", "The generators add other files in a build.")]
+    [InlineData("""output.AddSource("g.cs", $"// {run}");""", "Generator/G/g.cs makes another one in a build.")]
+    [InlineData("""output.AddSource($"g{run}.cs", "");""", "Generator/G/g0.cs does not add it in a build.")]
+    [InlineData("""for (var i = 0; i <= run; i++) output.AddSource($"g{i}.cs", "");""", "Generator/G/g1.cs adds it only in a build.")]
+    // The order counts in the assembly.
+    [InlineData("""foreach (var i in run == 0 ? new[] { 0, 1 } : new[] { 1, 0 }) output.AddSource($"g{i}.cs", "");""", "Generator/G/g0.cs makes another one in a build.")]
     public void FindsFilesThatABuildWouldNotHave(string output, string? reason)
     {
         var project = Edited(output);
@@ -26,7 +28,13 @@ public sealed class GeneratorCheckerTests : IDisposable
         var failure = Record.Exception(() => new GeneratorChecker().Check(State(project), TestContext.Current.CancellationToken));
 
         if (reason is null) Assert.Null(failure);
-        else Assert.Equal(reason, Assert.IsType<NoFastEditsException>(failure).Message);
+        else
+        {
+            var message = Assert.IsType<NoFastEditsException>(failure).Message.Replace(Path.DirectorySeparatorChar, '/');
+            Assert.StartsWith("The generator of ", message, StringComparison.Ordinal);
+            // It says which generator of which library it is.
+            Assert.EndsWith(reason, message, StringComparison.Ordinal);
+        }
     }
 
     [Fact]

@@ -42,6 +42,7 @@ internal static class CallEmissionServiceCollectionExtensions
         services.AddSingleton<IHostCallBoundaryEmitter, HostCallBoundaryEmitter>();
         services.AddSingleton<INativeAbiCallEmitter, NativeAbiCallEmitter>();
         services.AddSingleton<NativeCallEmitter>();
+        services.AddSingleton<IIntrinsicTargetFinder, IntrinsicTargetFinder>();
         services.AddSingleton<ISharedVirtualDispatchPolicy, SharedVirtualDispatchPolicy>();
         services.AddSingleton<ISharedVirtualDispatchPlanner, SharedVirtualDispatchPlanner>();
         services.AddSingleton<ICallEmissionKindResolver, CallEmissionKindResolver>();

@@ -62,6 +62,17 @@ public sealed class WindowsClosedFolderTests : IDisposable
     }
 
     [Fact]
+    public void ARuleThatTakesRightsAwayLeavesAFolderClosed()
+    {
+        _folders.Create(Folder);
+        var list = Folder.GetAccessControl();
+        list.AddAccessRule(new(new SecurityIdentifier(WellKnownSidType.WorldSid, null), FileSystemRights.TakeOwnership, AccessControlType.Deny));
+        Folder.SetAccessControl(list);
+
+        Assert.True(_closed.Check(Folder));
+    }
+
+    [Fact]
     public void RejectsWhatIsMissing()
     {
         Assert.Throws<ArgumentNullException>("folder", () => _folders.Create(null!));

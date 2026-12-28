@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
+using System.Text.Json;
 using System.Text.RegularExpressions;
 using NetWasm.Compiler.Cli.LoadedCompilers;
 using NetWasm.Compiler.Cli.Tests.TestSupport;
@@ -110,6 +111,40 @@ public sealed class HeldCompileCompilationTests : IDisposable
         Assert.Equal([true, true, true, false, false, true, true, true, true, false], carried);
     }
 
+    // The held plans serve an edit that removes a method, unless they name it: a host's way into the app would stay.
+    [Theory]
+    [InlineData("wasm32")]
+    [InlineData("wasm64")]
+    public void AnEditThatRemovesAMethodThePlansNameIsNotServed(string platform)
+    {
+        const string Entered = """[System.Runtime.InteropServices.UnmanagedCallersOnly(EntryPoint = "entered")] public static int Entered() => 4;""";
+        using var held = Entering("held");
+        using var plain = Entering("plain");
+        var last = Read(held)!;
+        Assert.NotNull(last.Plans);
+
+        foreach (var project in new[] { held, plain }) project.Edit(Compile(Body));
+
+        // The held plans name the method, and nothing reads them again: the loaded compiler leaves the edit to a compile of the whole.
+        Assert.Throws<FullCompileNeededException>(() =>
+            ServedCompileComposition.Run([.. Arguments(held), Layout(held)], new RecordingConsole(), new Free(), new(last, new(), _work)));
+
+        Build(held, Layout(held));
+        Build(plain, Layout(plain));
+        Assert.Equal(plain.Outputs(), held.Outputs());
+
+        // A module that a host calls into comes with its layout.
+        static string Layout(WatchedProject project) => $"-runtimelayout:{Path.Combine(project.Folder, "bin", "app.layout")}";
+
+        WatchedProject Entering(string folder)
+        {
+            var project = new WatchedProject(_assets, platform, loads: false, folder);
+            project.Edit(Compile(First + Entered));
+            Build(project, Layout(project));
+            return project;
+        }
+    }
+
     // What the next edit starts from passes from this one to it in memory, and is what a new nwc would read.
     private static void AssertHeldAsOnTheDisk(WatchedProject project, HeldCompileSlot slot)
     {
@@ -143,6 +178,48 @@ public sealed class HeldCompileCompilationTests : IDisposable
             Module = assembly.Assembly.Reader.GetGuid(assembly.Assembly.Reader.GetModuleDefinition().Mvid),
         });
     }
+
+    // Each edit that no build makes has a folder of its own, and the assembly of the one before is not needed any more.
+    [Fact]
+    public void AfterEditsInFoldersOnlyTheAssembliesOfTheLastOneAreHeld()
+    {
+        using var held = Built("wasm32", "held");
+        using var plain = Built("wasm32", "plain");
+        var slot = new HeldCompileSlot();
+        var last = Read(held, slot);
+        var others = slot.Assemblies.ByPath.Values.Where(static assembly => assembly.Assembly.Identity.Name != "App").ToArray();
+        Assert.NotEmpty(others);
+        foreach (var (edit, isKept) in new[] { (Body, true), (Method, true), (Second, false), (First, true), (Changed, true) })
+        {
+            var before = slot.Assemblies;
+            var assembly = Compile(edit);
+            var name = held.EditAlone(assembly);
+
+            Assert.Equal(0, ServedCompileComposition.Run([.. Arguments(held), "-loadpatch+", $"-edit:{name}"], new RecordingConsole(), new Free(), new(last, slot, _work)));
+            Assert.Same(before, slot.Assemblies);
+            if (!isKept)
+            {
+                _work.Steps.Clear();
+                last = Read(held, slot);
+                Assert.Same(before, slot.Assemblies);
+                continue;
+            }
+            while (_work.Steps.TryDequeue(out var step)) step();
+            var after = slot.Assemblies.ByPath.ToArray();
+            // Nothing is parsed for it, neither again nor from another folder.
+            last = Read(held, slot);
+
+            Assert.Equal(after.Order(ByPath), slot.Assemblies.ByPath.Order(ByPath));
+            Assert.Equal(others.ToHashSet(), after.Select(static assembly => assembly.Value).Where(static assembly => assembly.Assembly.Identity.Name != "App").ToHashSet());
+            Assert.Equal(Path.Combine(held.EditFolder(name), "App.dll"), Assert.Single(after, static assembly => assembly.Value.Assembly.Identity.Name == "App").Key);
+            plain.Edit(assembly);
+            Build(plain, "-loadpatch+");
+            var (expected, outputs) = (plain.Outputs(), held.EditOutputs(name));
+            foreach (var patch in new[] { "app.wasm.patch.wasm", "app.wasm.load.wasm" }) Assert.Equal(expected[patch], outputs[patch]);
+        }
+    }
+
+    private static readonly Comparer<KeyValuePair<string, HeldAssembly>> ByPath = Comparer<KeyValuePair<string, HeldAssembly>>.Create(static (one, other) => string.CompareOrdinal(one.Key, other.Key));
 
     // An analyzer may refuse an edit that is compiled already. The page then goes from the edit before to the one after.
     [Theory]
@@ -222,6 +299,75 @@ public sealed class HeldCompileCompilationTests : IDisposable
         }
     }
 
+    // The page has an edit, and the compiler was ended while it wrote the files of it. The next edit starts from a whole compile or is left to
+    // a build. The page takes a patch only if it runs the build that the patch starts from, and loads the program again otherwise.
+    [Fact]
+    public void AnEditAfterOneThatIsNotKeptWholeIsLeftToABuild()
+    {
+        var before = Next("before", 0, out var isWhole)!;
+        Assert.False(isWhole);
+        var after = Next("after", int.MaxValue, out isWhole)!;
+        Assert.True(isWhole);
+        // The page has the edit, and not the build that the first of these patches starts from. Its record says so.
+        Assert.NotEqual(From(after), From(before));
+
+        var (left, files) = (0, 1);
+        for (isWhole = false; !isWhole; files++)
+        {
+            var next = Next($"stopped-{files}", files, out isWhole);
+            if (next is null) left++;
+            else Assert.Contains(next, new[] { before, after });
+            if (isWhole) Assert.Equal(after, next);
+        }
+        // Each file is looked at.
+        Assert.InRange(files, 8, 40);
+        Assert.InRange(left, 5, files);
+
+        static string From(Dictionary<string, string> files)
+        {
+            using var record = JsonDocument.Parse(Convert.FromHexString(files["app.wasm.hot-reload.json"]));
+            return record.RootElement.GetProperty("from").GetString()!;
+        }
+
+        // Null for one that is left to a build.
+        Dictionary<string, string>? Next(string folder, int writes, out bool isWhole)
+        {
+            using var project = Built("wasm32", folder);
+            var guard = new Counting();
+            Assert.Equal(0, Edit(project, Body, guard, _work));
+            guard.Left = writes;
+            isWhole = Finish();
+            _work.Steps.Clear();
+
+            var name = project.EditAlone(Compile(Method));
+            try
+            {
+                Assert.Equal(0, ServedCompileComposition.Run([.. Arguments(project), "-loadpatch+", $"-edit:{name}"], new RecordingConsole(), new Free(), new(Read(project), new(), new())));
+            }
+            catch (FullCompileNeededException)
+            {
+                return null;
+            }
+            return Directory.EnumerateFiles(project.EditFolder(name)).Where(static path => Path.GetExtension(path) != ".pdb").ToDictionary(static path => Path.GetFileName(path)!, static path => Convert.ToHexString(File.ReadAllBytes(path)));
+        }
+
+        int Edit(WatchedProject project, string members, IProjectFilesGuard guard, WorkAfterAnswer work) =>
+            ServedCompileComposition.Run([.. Arguments(project), "-loadpatch+", $"-edit:{project.EditAlone(Compile(members))}"], new RecordingConsole(), guard, new(Read(project), new(), work));
+
+        bool Finish()
+        {
+            try
+            {
+                while (_work.Steps.TryDequeue(out var step)) step();
+                return true;
+            }
+            catch (LoadedCompilerReplacedException)
+            {
+                return false;
+            }
+        }
+    }
+
     // MSBuild would take it for the one it was.
     [Fact]
     public void APackageFileOfTheSameSizeAndTimeIsReadAgain()
@@ -248,7 +394,8 @@ public sealed class HeldCompileCompilationTests : IDisposable
 
         // An nwc of its own compiles it then. This one would leave the build as it is, had it not seen it.
         Assert.Throws<FullCompileNeededException>(() => ServedCompileComposition.Run(Arguments(held), new RecordingConsole(), new Free(), new(last, slot, _work)));
-        Assert.NotSame(first, slot.Assemblies.ByPath[package]);
+        // What it read goes with it, and the next one compares the file again.
+        Assert.Same(first, slot.Assemblies.ByPath[package]);
         Assert.Empty(_work.Steps);
 
         string CompilePackage(string value) =>
@@ -285,10 +432,10 @@ public sealed class HeldCompileCompilationTests : IDisposable
     }
 
     // As an nwc of its own, over the same command line.
-    private static void Build(WatchedProject project)
+    private static void Build(WatchedProject project, params string[] more)
     {
         using var services = new ServiceCollection().AddNetWasmCompiler().AddNetWasmCompilerCli(new RecordingConsole()).BuildServiceProvider();
-        Assert.Equal(0, services.GetRequiredService<ICompilerCli>().Run(Arguments(project)));
+        Assert.Equal(0, services.GetRequiredService<ICompilerCli>().Run([.. Arguments(project), .. more]));
     }
 
     private string Compile(string members, params string[] packages) => _assets.CompileSource("App", $$"""

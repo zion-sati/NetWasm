@@ -19,7 +19,7 @@ internal sealed class NameDigestReader : INameDigestReader
     {
         ArgumentException.ThrowIfNullOrEmpty(module);
         var noted = ReadNote(module + NameDigests.Suffix);
-        return (types is null ? null : Digest(types, noted?.Types), methods is null ? null : Digest(methods, noted?.Methods));
+        return (Digest(types, noted, noted?.Types), Digest(methods, noted, noted?.Methods));
     }
 
     private static NameDigests? ReadNote(string path)
@@ -34,9 +34,10 @@ internal sealed class NameDigestReader : INameDigestReader
         }
     }
 
-    // The names are there, whatever the note says. Without a digest of nwc they get one here.
-    private static string Digest(string path, NameDigest? noted)
+    // Null for names that nwc did not write, because the edit did not change them. Without a digest of nwc those that are there get one here.
+    private static string? Digest(string? path, NameDigests? note, NameDigest? noted)
     {
+        if (path is null || note is not null && noted is null && !File.Exists(path)) return null;
         if (noted is { Sha256.Length: 2 * SHA256.HashSizeInBytes })
             return new FileInfo(path).Length == noted.Length ? noted.Sha256 : throw new BuildNeededException($"nwc wrote another {Path.GetFileName(path)} than it says");
         using var content = File.OpenRead(path);

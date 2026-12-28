@@ -246,6 +246,7 @@ NetWasm.Compiler.Tests.Correctness.FilteredHandlerInLoopCorpusTests
 NetWasm.Compiler.Tests.Correctness.FinalizeArgumentCorpusTests
 NetWasm.Compiler.Tests.Correctness.FinallyLeftFromInsideCorpusTests
 NetWasm.Compiler.Tests.Correctness.FinallyOnlyCalleeRootsGcTests
+NetWasm.Compiler.Tests.Correctness.FirstElementCorpusTests
 NetWasm.Compiler.Tests.Correctness.FloatingCopySignTests
 NetWasm.Compiler.Tests.Correctness.ForeignInstantiationStaticsCorpusTests
 NetWasm.Compiler.Tests.Correctness.FormattedClassAndStringStructureMarshallingCompilationTests
@@ -287,7 +288,10 @@ NetWasm.Compiler.Tests.Correctness.InterlockedExceptionGcTests
 NetWasm.Compiler.Tests.Correctness.InterlockedTests
 NetWasm.Compiler.Tests.Correctness.IrreducibleCycleSplittingCompilationTests
 NetWasm.Compiler.Tests.Correctness.IterationValueCorpusTests
+NetWasm.Compiler.Tests.Correctness.IteratorCleanupCorpusTests
+NetWasm.Compiler.Tests.Correctness.IteratorConstructorCorpusTests
 NetWasm.Compiler.Tests.Correctness.JaggedRowReplacementTests
+NetWasm.Compiler.Tests.Correctness.JoinedObjectCorpusTests
 NetWasm.Compiler.Tests.Correctness.JsonEnumNamesCompatibilityCorpusTests
 NetWasm.Compiler.Tests.Correctness.JsonExceptionSerializationCompilationTests
 NetWasm.Compiler.Tests.Correctness.JsonMetadataCollectionsCompatibilityCorpusTests
@@ -355,6 +359,7 @@ NetWasm.Compiler.Tests.Correctness.NumericsVector3StorageCorpusTests
 NetWasm.Compiler.Tests.Correctness.NumericsVectorStorageCorpusTests
 NetWasm.Compiler.Tests.Correctness.NumericsVectorTypesCorpusTests
 NetWasm.Compiler.Tests.Correctness.ObjectEqualsCorpusTests
+NetWasm.Compiler.Tests.Correctness.ObjectFieldLoopCorpusTests
 NetWasm.Compiler.Tests.Correctness.ObjectFieldNeighborCorpusTests
 NetWasm.Compiler.Tests.Correctness.ObjectModelCollectionCompatibilityCorpusTests
 NetWasm.Compiler.Tests.Correctness.OpenGenericAttributeQueryTests
@@ -550,6 +555,7 @@ NetWasm.Compiler.Tests.EnumObjectArgumentCompilationTests
 NetWasm.Compiler.Tests.EnumRetentionCompilationTests
 NetWasm.Compiler.Tests.EnumToObjectAllocationCompilationTests
 NetWasm.Compiler.Tests.EnumToObjectConversionCompilationTests
+NetWasm.Compiler.Tests.EnumTypeArgumentCorpusTests
 NetWasm.Compiler.Tests.EnumTypeCodeWidthCompilationTests
 NetWasm.Compiler.Tests.EnvironmentFolderContractCompilationTests
 NetWasm.Compiler.Tests.EnvironmentPlatformContractCompilationTests

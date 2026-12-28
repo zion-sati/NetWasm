@@ -157,7 +157,7 @@ public sealed class EditedProgramStepTests
         var report = Compiled(assets, [Asks(""), Asks("public static int Added(int value) => value;")],
             options => options with { HotReloadAssemblies = ["EditedSteps"] }, isClean: false);
 
-        Assert.True(full == report.Contains("EditedSteps may look a method up by a name an edit adds", StringComparison.Ordinal), report);
+        Assert.True(full == report.Contains("EntryPoint.Added is new, and the app looks for a member by that name", StringComparison.Ordinal), report);
         Assert.True(full != report.Contains("early cutoff: nothing changed", StringComparison.Ordinal), report);
 
         string Asks(string added) => $$"""
@@ -219,6 +219,32 @@ public sealed class EditedProgramStepTests
             steps.Changing.Order(StringComparer.Ordinal));
     }
 
+    // The steps of a build that takes edits, each with what sees that an edit adds a type the step would have counted.
+    private static readonly Dictionary<string, string> TakenByOpenPrograms = new(StringComparer.Ordinal)
+    {
+        [nameof(RuntimeTypeAttributeQueryReducer)] = nameof(AskedAttributeObstacleFinder),
+        [nameof(ValidatedPropertyTableReducer)] = nameof(AskedAttributeObstacleFinder),
+        [nameof(DynamicInterfaceCastableProgramReducer)] = nameof(SelfAnsweringTypeObstacleFinder),
+        [nameof(VirtualDirectCallProgramReducer)] = nameof(UndecidedOverrideDetector),
+        [nameof(RuntimeTypeMethodLookupReducer)] = "it answers for a type that the asking method names, and for no other",
+    };
+
+    // A step someone adds for such a build fails here until it is known what it does with a type that an edit adds.
+    [Fact]
+    public void EveryStepOfABuildThatTakesEditsKnowsAddedTypes()
+    {
+        using var assets = TestAssets.Create();
+        var steps = new RecordedSteps();
+        using var services = new ServiceCollection().AddNetWasmCompiler().AddSingleton<IAnalysisStepRecorder>(steps).BuildServiceProvider();
+        // Without the closed world an expression tree needs the imports of a host, which this program does not declare.
+        var validated = Validated.Replace("System.Linq.Expressions.Expression<Func<Order, string>> name", "Func<Order, string> name", StringComparison.Ordinal)
+            .Replace("name.Compile()(order)", "name(order)", StringComparison.Ordinal);
+        foreach (var source in (string[])[Everything, validated])
+            services.GetRequiredService<INetWasmModuleCompiler>().Compile(Options(assets, assets.CompileOptimizedSource("EditedSteps", source)) with { HotReloadAssemblies = ["EditedSteps"] });
+
+        Assert.Equal(TakenByOpenPrograms.Keys.Order(StringComparer.Ordinal), steps.Reductions.Order(StringComparer.Ordinal));
+    }
+
     // Whatever the step: a method analyzed alone has the body the whole program gives it, or its edits compile in full.
     [Theory]
     [InlineData(false, false, false)]
@@ -238,7 +264,7 @@ public sealed class EditedProgramStepTests
         var program = NetWasmCompiler.Compile(services, options).Program;
         using var lease = services.GetRequiredService<IMetadataCompilationLoader>().Load(options.EntryAssemblyPath, options.ReferencePaths);
         var preparation = services.GetRequiredService<ICompilationPreparationBuilder>().Prepare(lease.Snapshot, options);
-        var analyzer = services.GetRequiredService<IEditedMethodAnalyzerFactory>().Create(lease.Snapshot, preparation);
+        var analyzer = services.GetRequiredService<IEditedMethodAnalyzerFactory>().Create(lease.Snapshot, preparation).Methods;
         var kept = new EditedProgram(program.AllocatedTypes, program.Methods.Keys.ToDictionary(static key => key, static key => key.ToString()));
         var fields = services.GetRequiredService<IFieldRepositoryFactory>().Create(lease.Snapshot);
         var foldedReads = new FoldedFieldReadFinderFactory().Create(fields, services.GetRequiredService<ITypeRepositoryFactory>().Create(lease.Snapshot),
@@ -474,13 +500,14 @@ public sealed class EditedProgramStepTests
     {
         private const string Reduction = "reduction ";
 
-        private readonly HashSet<string> _reductions = new(StringComparer.Ordinal);
-        private readonly HashSet<string> _changing = new(StringComparer.Ordinal);
+        // Some steps run beside each other.
+        private readonly ConcurrentDictionary<string, bool> _reductions = new(StringComparer.Ordinal);
+        private readonly ConcurrentDictionary<string, bool> _changing = new(StringComparer.Ordinal);
 
         // By the name of the reducer's type; the rounds are numbered, and a reducer that runs others records each of those too.
-        public IEnumerable<string> Reductions => Named(_reductions);
+        public IEnumerable<string> Reductions => Named(_reductions.Keys);
 
-        public IEnumerable<string> Changing => Named(_changing);
+        public IEnumerable<string> Changing => Named(_changing.Keys);
 
         private static IEnumerable<string> Named(IEnumerable<string> steps) => steps.Where(static name => !char.IsAsciiDigit(name[0]) && name is not
             (nameof(ReceiverFlowRestartingReducer) or nameof(SharedRoundProgramReducer) or nameof(EmptyProgramReducer)));
@@ -490,8 +517,8 @@ public sealed class EditedProgramStepTests
             var result = run();
             if (step.StartsWith(Reduction, StringComparison.Ordinal))
             {
-                _reductions.Add(step[Reduction.Length..]);
-                if (result is ImmutableDictionary<string, CilMethodBody> { IsEmpty: false }) _changing.Add(step[Reduction.Length..]);
+                _reductions.TryAdd(step[Reduction.Length..], true);
+                if (result is ImmutableDictionary<string, CilMethodBody> { IsEmpty: false }) _changing.TryAdd(step[Reduction.Length..], true);
             }
             return result;
         }

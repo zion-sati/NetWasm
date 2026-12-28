@@ -3,12 +3,12 @@
 
 using System;
 using System.IO;
-using System.Runtime.CompilerServices;
-using System.Runtime.Loader;
+using System.Text.Json;
 using System.Threading.Tasks;
+using NetWasm.Compiler.LoadedCompilers;
+using NetWasm.FastEdits.Builds;
 using NetWasm.FastEdits.Files;
 using NetWasm.FastEdits.Hosting;
-using NetWasm.FastEdits.Sessions;
 
 namespace NetWasm.FastEdits;
 
@@ -36,16 +36,24 @@ internal static class Program
         Console.SetIn(TextReader.Null);
         Console.SetOut(log);
         Console.SetError(log);
-        var notes = new SessionNoteReader(folder, OwnFiles());
-        var first = notes.Read();
-        AssemblyLoadContext.Default.Resolving += new BuildAssemblyResolver(first.CompilerFolder, first.BuildFolder).Load;
-        await HostAsync(notes, first, input, output, log).ConfigureAwait(false);
+        var note = Path.Combine(folder, EditProcessNames.Note);
+        LeaveNote(note);
+        var server = new ServerWriter(output);
+        var session = new ComposedSession(new SessionComposer(server));
+        var host = new SessionHost(new SessionNoteReader(folder, OwnFiles.Reader()), session, session, server, log);
+        await new ServerSession(new ServerReader(input), host, TimeProvider.System, log).RunAsync().ConfigureAwait(false);
+        // It may end because this was too much for the machine.
+        Func<long> held = static () => Environment.WorkingSet;
+        new LargerMemoryWriter(new LastMemoryWriter(held), new LastMemoryReader(), new LastMemoryChecker(TimeProvider.System), held).Write(note);
     }
 
-    // Everything from here on needs the C# compiler.
-    [MethodImpl(MethodImplOptions.NoInlining)]
-    private static Task HostAsync(SessionNoteReader notes, SessionNote first, Stream input, Stream output, TextWriter log) =>
-        HostComposition.Create(notes, first, input, output, log).RunAsync();
-
-    private static UnixOwnFileReader OwnFiles() => OperatingSystem.IsWindows() ? throw new PlatformNotSupportedException() : new UnixOwnFileReader();
+    // A build that this process holds up ends it.
+    private static void LeaveNote(string path)
+    {
+        IRunningProcessReader processes = OperatingSystem.IsWindows()
+            ? new WindowsRunningProcessReader(new WindowsProcessOpener())
+            : new RunningProcessReader(OperatingSystem.IsLinux() ? new LinuxProgramPathReader() : new ModuleProgramPathReader(), new ProcessStartReader());
+        File.Delete(path);
+        OwnFileWriter.Write(path, JsonSerializer.SerializeToUtf8Bytes(processes.Read(Environment.ProcessId)!, SessionNoteJsonContext.Default.RunningProcess));
+    }
 }

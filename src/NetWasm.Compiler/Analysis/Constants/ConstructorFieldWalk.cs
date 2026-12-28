@@ -15,8 +15,10 @@ internal interface IConstructorFieldWalk
     // Reads the constructor forward from its entry, the step reading each instruction it knows: of the fields, those
     // set on every path to a normal return before anything else can see what the step guards (an instance
     // constructor's object; a class constructor's statics, before any other code runs) and before they are loaded, and
-    // whether the step found it seen on some path the constructor can run.
-    ConstructorFieldFlowResult Walk(ManagedMethodBody method, IReadOnlyCollection<EntityKey> fields, IConstructorInstructionStep step);
+    // whether the step found it seen on some path the constructor can run. hasObject says that what the step guards is
+    // there from the entry on, with no field set; without it the step makes it, and until then no field can be found unset.
+    ConstructorFieldFlowResult Walk(ManagedMethodBody method, IReadOnlyCollection<EntityKey> fields, IConstructorInstructionStep step,
+        bool hasObject = true);
 }
 
 internal interface IConstructorInstructionStep
@@ -29,7 +31,7 @@ internal interface IConstructorInstructionStep
 // The fields a constructor stores before anything else can see its object, and whether its object may be seen.
 internal readonly record struct ConstructorFieldFlowResult(ImmutableHashSet<EntityKey> Stored, bool Escaped);
 
-// The walk both constructor kinds share. The blocks are read forward from the entry with the fields set so far, met
+// The walk both constructor kinds and a method that creates objects share. The blocks are read forward from the entry with the fields set so far, met
 // over edges as the fields set on every edge; a handler or filter starts with none, so code that runs after an
 // exception relies on no store. The step reads what each kind reads its own way; the walk reads the rest alike: dup,
 // the branches, leave, ret (where every field not set yet fails), throw (only a throw of what may be the object shows
@@ -52,7 +54,8 @@ internal sealed class ConstructorFieldWalk(
     private readonly IUnsetFieldFailer _unsetFields = unsetFields ?? throw new ArgumentNullException(nameof(unsetFields));
     private readonly IConstructorEscapeRecorder _escapes = escapes ?? throw new ArgumentNullException(nameof(escapes));
 
-    public ConstructorFieldFlowResult Walk(ManagedMethodBody method, IReadOnlyCollection<EntityKey> fields, IConstructorInstructionStep step)
+    public ConstructorFieldFlowResult Walk(ManagedMethodBody method, IReadOnlyCollection<EntityKey> fields, IConstructorInstructionStep step,
+        bool hasObject = true)
     {
         ArgumentNullException.ThrowIfNull(method);
         ArgumentNullException.ThrowIfNull(fields);
@@ -84,7 +87,7 @@ internal sealed class ConstructorFieldWalk(
         foreach (var block in pinned) Enqueue(block);
         if (!pinned.Contains(graph.Entry.Index))
         {
-            entries[graph.Entry.Index] = new(new bool[count], [], new ConstructorValue[locals]);
+            entries[graph.Entry.Index] = new([.. Enumerable.Repeat(!hasObject, count)], [], new ConstructorValue[locals]);
             Enqueue(graph.Entry.Index);
         }
         while (work.TryDequeue(out var block))

@@ -16,7 +16,6 @@ namespace NetWasm.Compiler.Tests.Analysis.EditedMethods;
 
 public sealed class UndecidedBodyDetectorTests
 {
-    private static readonly MethodInstanceModel Decline = Method(9, "DeclineDirect");
     private static readonly MethodInstanceModel Request = Method(8, "CallDirectVirtual") with { DeclaringType = RuntimeType };
     private static readonly MethodInstanceModel Called = Method(7, "Called");
     private static readonly ManagedMethodBody Body = Managed(Method(1, "Edited"), Call(Request), Call(Called, CilOperation.CallVirtual), Return());
@@ -55,7 +54,7 @@ public sealed class UndecidedBodyDetectorTests
         Assert.Null(targets.Asked);
     }
 
-    // An override that is not lowered starts with a call that declines the request, once the program has one.
+    // An override that is not lowered starts with a call that declines the request, once the program makes one.
     [Theory]
     [InlineData(true, false, true, "Task", true)]
     [InlineData(true, false, true, "Task&", true)]
@@ -64,7 +63,7 @@ public sealed class UndecidedBodyDetectorTests
     [InlineData(true, false, false, "Task", false)]
     [InlineData(true, false, true, "Shapes", false)]
     [InlineData(true, false, true, "int", false)]
-    public void AnOverrideThatMayBeAwaitedIsUndecided(bool isVirtual, bool lowered, bool declines, string returned, bool undecided)
+    public void AnOverrideThatMayBeAwaitedIsUndecided(bool isVirtual, bool lowered, bool requests, string returned, bool undecided)
     {
         var method = Method(1, "Edited", lowered);
         var result = returned switch
@@ -80,7 +79,7 @@ public sealed class UndecidedBodyDetectorTests
             Signature = new MethodSignatureModel(result, []),
         });
 
-        Assert.Equal(undecided, new UndecidedOverrideDetector(new Declines()).Detect(body, VirtualDirectProgram(body), declines ? Program(Decline) : Program()));
+        Assert.Equal(undecided, new UndecidedOverrideDetector(new Requests()).Detect(body, VirtualDirectProgram(body), requests ? Program(Request) : Program()));
     }
 
     [Theory]
@@ -134,7 +133,7 @@ public sealed class UndecidedBodyDetectorTests
     public void TheyNeedTheirInputs()
     {
         var request = new UndecidedRequestDetector(new Targets(null), false);
-        var decline = new UndecidedOverrideDetector(new Declines());
+        var decline = new UndecidedOverrideDetector(new Requests());
 
         Assert.Throws<ArgumentNullException>("targets", () => new UndecidedRequestDetector(null!, false));
         Assert.Throws<ArgumentNullException>("method", () => request.Detect(null!, VirtualDirectProgram(Body), Program()));
@@ -144,7 +143,7 @@ public sealed class UndecidedBodyDetectorTests
         Assert.Throws<ArgumentNullException>("references", () => new UndecidedConstructorCallDetector(null!, new Chains(0)));
         Assert.Throws<ArgumentNullException>("chains", () => new UndecidedConstructorCallDetector(new References(null), null!));
         Assert.Throws<ArgumentNullException>("method", () => new UndecidedConstructorCallDetector(new References(null), new Chains(0)).Detect(null!, VirtualDirectProgram(Body), Program()));
-        Assert.Throws<ArgumentNullException>("decline", () => new UndecidedOverrideDetector(null!));
+        Assert.Throws<ArgumentNullException>("request", () => new UndecidedOverrideDetector(null!));
         Assert.Throws<ArgumentNullException>("method", () => decline.Detect(null!, VirtualDirectProgram(Body), Program()));
         Assert.Throws<ArgumentNullException>("program", () => decline.Detect(Body, VirtualDirectProgram(Body), null!));
     }
@@ -199,9 +198,9 @@ public sealed class UndecidedBodyDetectorTests
         }
     }
 
-    private sealed class Declines : IDeclineMethodFinder
+    private sealed class Requests : IRuntimeAsyncMethodFinder
     {
-        public MethodInstanceModel Find() => Decline;
+        public MethodInstanceModel Find() => Request;
     }
 
     private sealed class Told(bool undecided) : IUndecidedBodyDetector

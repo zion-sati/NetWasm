@@ -68,6 +68,8 @@ internal sealed record SeverityCase(string Name, string Source, params string[] 
         new("#warning", "#warning careful\nclass Fine { }\n", "/nowarn:XC", AsErrors),
         new("the SDK's analyzers", "using System.Text;\nclass Fine { public static bool Same(string a) => a.ToLower() == \"x\"; }\n", "/nowarn:XC,CS1591", "/doc:out/App.xml")
             { UsesSdkAnalyzers = true, EditorConfig = "[*.cs]\ndotnet_diagnostic.IDE0005.severity = error\ndotnet_diagnostic.CA1862.severity = error\n" },
+        new("the SDK's analyzers and a value of the project", "[assembly: System.Runtime.Versioning.SupportedOSPlatform(\"netwasm1.0\")]\n[assembly: System.Runtime.Versioning.SupportedOSPlatform(\"other1.0\")]\n", "/nowarn:XC,CS1591")
+            { UsesSdkAnalyzers = true, GlobalConfig = Global + "build_property._SupportedPlatformList = Linux,netwasm\n" },
     ];
 
     // The C# compiler could take the first two back, but only its own program asks the suppressor in time. It warns about the

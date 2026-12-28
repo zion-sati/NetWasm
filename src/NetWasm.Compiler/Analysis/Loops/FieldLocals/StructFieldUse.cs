@@ -17,7 +17,7 @@ internal enum StructFieldUseKind
     Kept,
 }
 
-// What the instruction at Instruction does with an address of a part of the struct in Variable. Callee and Argument are a
+// What the instruction at Instruction does with an address of a part of the struct in Variable, or with the object there. Callee and Argument are a
 // passed address's.
 internal readonly record struct StructFieldUse(
     StructFieldUseKind Kind, int Variable, FieldPath Path, int Instruction, MethodInstanceModel? Callee = null, int Argument = 0);

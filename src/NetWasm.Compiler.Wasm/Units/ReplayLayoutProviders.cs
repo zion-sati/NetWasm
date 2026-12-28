@@ -107,7 +107,7 @@ internal sealed class ReplayManagedExceptionObjectProvider(UnitAnswers answers) 
         answers.Get<ProgramNumber>(UnitQueryKind.ExceptionObject, kind.ToString());
 }
 
-internal sealed class ReplayTypeDescriptorSource(UnitAnswers answers) :
+internal sealed class ReplayTypeDescriptorSource(UnitAnswers answers, UnitAddedLists added) :
     ITypeDescriptorSource, IEnumMetadataSource, IStructMarshallingSource, IUninitializedObjectSource
 {
     public ImmutableArray<TypeDescriptorLayout> TypeDescriptors =>
@@ -120,7 +120,7 @@ internal sealed class ReplayTypeDescriptorSource(UnitAnswers answers) :
         answers.Get<ImmutableArray<ValueTypeDescriptorLayout>>(UnitQueryKind.ValueTypeDescriptors, "");
 
     public ImmutableArray<MetadataTypeDescriptorLayout> MetadataTypeDescriptors =>
-        answers.Get<ImmutableArray<MetadataTypeDescriptorLayout>>(UnitQueryKind.MetadataTypeDescriptors, "");
+        answers.Get<ImmutableArray<MetadataTypeDescriptorLayout>>(UnitQueryKind.MetadataTypeDescriptors, "").AddRange(added.Described);
 
     public ImmutableArray<EnumMetadataLayout> EnumMetadata =>
         answers.Get<ImmutableArray<EnumMetadataLayout>>(UnitQueryKind.EnumMetadata, "");
@@ -129,7 +129,7 @@ internal sealed class ReplayTypeDescriptorSource(UnitAnswers answers) :
         answers.Get<ImmutableArray<StructMarshallingLayout>>(UnitQueryKind.StructMarshalling, "");
 
     public ImmutableArray<CliTypeIdentity> UninitializedObjectTypes =>
-        answers.Get<ImmutableArray<CliTypeIdentity>>(UnitQueryKind.UninitializedObjectTypes, "");
+        answers.Get<ImmutableArray<CliTypeIdentity>>(UnitQueryKind.UninitializedObjectTypes, "").AddRange(added.Uninitialized);
 }
 
 /// <summary>The target layout of a compile that lays nothing out itself.</summary>

@@ -812,7 +812,8 @@ jobs:
 
   # The compiler that stays loaded between the builds of `dotnet watch`: the candidate packages with their default setting,
   # and its test classes. It starts, ends and shares files by the rules of each system. If this job turns red and the cause
-  # is not found quickly, the loaded compiler is turned off on that system; the job is never loosened.
+  # is not found quickly, the loaded compiler is turned off on that system; the job is never loosened. The same holds for the
+  # edits that need no build, which the packages part makes and the classes part tests on Linux and macOS.
   loaded-compiler:
     needs: [impact, verify-packages]
     if: needs.impact.outputs.scope == 'full'

@@ -311,7 +311,10 @@ Member information comes only from what the compiler sees: a `MethodInfo`,
 `PropertyInfo` or `FieldInfo` exists for a member the program names, as an
 expression tree's `x => x.Name` does, and a delegate type's `Invoke` signature
 for a delegate type the program names. So `Delegate.DynamicInvoke` works on a
-value of its own delegate type (`Func<int, int> f; f.DynamicInvoke(1)`). On a
+value of its own delegate type (`Func<int, int> f; f.DynamicInvoke(1)`). It
+checks the arguments against the type of the variable: an `Action<object>` in an
+`Action<string>` variable takes a string there, where desktop .NET takes any
+object. On a
 value typed `Delegate` or `MulticastDelegate`, whose type only the run knows,
 it runs a parameterless `Action`, or a parameterless `Func<T>` whose `T` is a
 reference type, and throws `PlatformNotSupportedException` for any other

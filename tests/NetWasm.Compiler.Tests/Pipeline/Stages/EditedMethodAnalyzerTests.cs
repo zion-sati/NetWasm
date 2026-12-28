@@ -101,7 +101,7 @@ public sealed class EditedMethodAnalyzerTests
         var factory = Factory();
 
         Assert.Equal("Method1", Assert.Single(factory.Create(SplittingFixtures.Metadata(), SplittingFixtures.Preparation)
-            .Analyze([new(SplittingFixtures.Key(1))], Program()).Methods).Method.Definition.Name);
+            .Methods.Analyze([new(SplittingFixtures.Key(1))], Program()).Methods).Method.Definition.Name);
         Assert.Throws<ArgumentNullException>("metadata", () => factory.Create(null!, SplittingFixtures.Preparation));
         Assert.Throws<ArgumentNullException>("preparation", () => factory.Create(SplittingFixtures.Metadata(), null!));
     }
@@ -111,7 +111,8 @@ public sealed class EditedMethodAnalyzerTests
     private EditedMethodAnalyzer Analyzer() => new(Analysis(), _methods, _methods);
 
     private StandaloneMethodAnalysis Analysis() => new(_methods, _methods,
-        _capabilities.Of<IMethodContributionFingerprinter>(), _capabilities.Of<IMethodContributionReader>(), _capabilities.Of<IReachableMethodAnalyzer>());
+        _capabilities.Of<IMethodContributionFingerprinter>(), _capabilities.Of<IMethodContributionReader>(), _capabilities.Of<IReachableMethodAnalyzer>(),
+        _capabilities.Of<IAnsweredDeclarationFinder>());
 
     private EditedMethodAnalyzerFactory Factory() => new(Analyses(), _capabilities.Of<IMethodRepositoryFactory>(_methods),
         _capabilities.Of<IMethodInstanceResolverFactory>(_methods));
@@ -187,5 +188,12 @@ public sealed class EditedMethodAnalyzerTests
             (PlannedMethods, PlannedTypes) = (analyses, allocatedTypes);
             return Planned;
         }
+    }
+
+    [Fact]
+    public void AnAnalysisNeedsBothItsParts()
+    {
+        Assert.Throws<ArgumentNullException>("methods", () => new EditedMethodAnalysis(null!, StageFixtures.Silent<IAnsweredDeclarationFinder>()));
+        Assert.Throws<ArgumentNullException>("answers", () => new EditedMethodAnalysis(StageFixtures.Silent<IEditedMethodAnalyzer>(), null!));
     }
 }

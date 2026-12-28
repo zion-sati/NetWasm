@@ -85,7 +85,7 @@ public sealed class MovedLoopPlannerTests
     {
         var layouts = new MethodBranchLayoutReader(new NonFallthroughEntryFinder());
         var loops = new JumpEnteredLoopFinder();
-        var loads = new LocalFieldLoadReader();
+        var loads = new LocalFieldLoadReader(CilOperation.LoadLocalAddress);
         var accesses = CheckedSpanKit.Finder();
         var tests = new SpanAddressTestWriter(new ByRefFixtures.Methods());
 
@@ -98,7 +98,7 @@ public sealed class MovedLoopPlannerTests
     }
 
     private static System.Collections.Immutable.ImmutableArray<InvariantSlotLoop> Plan(CilMethodBody body, int copyBudget = 100) =>
-        new MovedLoopPlanner(new MethodBranchLayoutReader(new NonFallthroughEntryFinder()), new JumpEnteredLoopFinder(), new LocalFieldLoadReader(),
+        new MovedLoopPlanner(new MethodBranchLayoutReader(new NonFallthroughEntryFinder()), new JumpEnteredLoopFinder(), new LocalFieldLoadReader(CilOperation.LoadLocalAddress),
             CheckedSpanKit.Finder(), new SpanAddressTestWriter(new ByRefFixtures.Methods()), copyBudget).Plan(Stacks.Validate(Graphs.Build(body)));
 
     // again: ahead; loop { body; step; test } return; rare: grow; goto again;

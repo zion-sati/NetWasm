@@ -23,7 +23,9 @@ internal sealed class OrderedBlockWriter(IBranchInverter inverter) : IOrderedBlo
         ArgumentNullException.ThrowIfNull(graph);
         var code = new List<CilInstruction>();
         var starts = new Dictionary<int, int>();
-        var ends = new Dictionary<int, int>();
+        // Where each block was put and, by that place, where its code ends.
+        var places = new Dictionary<int, int>();
+        var ends = new int[order.Length];
         var regions = graph.MethodBody.ExceptionRegions;
         for (var place = 0; place < order.Length; place++)
         {
@@ -33,11 +35,11 @@ internal sealed class OrderedBlockWriter(IBranchInverter inverter) : IOrderedBlo
             code.AddRange(End(block, place + 1 < order.Length ? graph.Blocks[order[place + 1]].StartOffset : null));
             // A region is entered from the code before it and holds some, so each block beside one does too.
             if (!regions.IsEmpty && code.Count == starts[block.StartOffset]) code.Add(InstructionSpans.Synthetic(block.Terminator, CilOperation.Nop, new CilOperand.None()));
-            ends.Add(block.Terminator.NextOffset, code.Count);
+            places.Add(block.Index, place);
+            ends[place] = code.Count;
         }
-        // Where the last code of a region is not written, the region ends with what is written of it.
-        var last = 0;
-        foreach (var block in graph.Blocks) last = ends[block.Terminator.NextOffset] = ends.GetValueOrDefault(block.Terminator.NextOffset, last);
+        var written = new int[graph.Blocks.Length + 1];
+        for (var block = 0; block < graph.Blocks.Length; block++) written[block + 1] = written[block] + (places.ContainsKey(block) ? 1 : 0);
         return graph.MethodBody with
         {
             Instructions = [.. code.Select((instruction, offset) => instruction with
@@ -50,12 +52,21 @@ internal sealed class OrderedBlockWriter(IBranchInverter inverter) : IOrderedBlo
             ExceptionRegions = [.. regions.Where(region => starts.ContainsKey(region.TryOffset)).Select(region => region with
             {
                 TryOffset = starts[region.TryOffset],
-                TryLength = ends[region.TryOffset + region.TryLength] - starts[region.TryOffset],
+                TryLength = Length(region.TryOffset, region.TryLength),
                 HandlerOffset = starts[region.HandlerOffset],
-                HandlerLength = ends[region.HandlerOffset + region.HandlerLength] - starts[region.HandlerOffset],
+                HandlerLength = Length(region.HandlerOffset, region.HandlerLength),
                 FilterOffset = region.FilterOffset is { } filter ? starts[filter] : null,
             })],
         };
+
+        // The blocks of the range that are written stand together, the one at its start first.
+        int Length(int offset, int length)
+        {
+            var end = offset + length;
+            var first = graph.GetBlockAtOffset(offset).Index;
+            var next = end == graph.Blocks[^1].Terminator.NextOffset ? graph.Blocks.Length : graph.GetBlockAtOffset(end).Index;
+            return ends[places[first] + written[next] - written[first] - 1] - starts[offset];
+        }
     }
 
     // The block's last instruction, and how it goes on to the block after it in the method.

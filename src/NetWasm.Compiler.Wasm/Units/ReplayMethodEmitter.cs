@@ -3,11 +3,13 @@
 
 using System;
 using System.Collections.Generic;
+using System.Collections.Immutable;
 using System.Linq;
 using NetWasm.Compiler.ControlFlow.Structured;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Core.IntermediateRepresentation.Identity;
 using NetWasm.Compiler.Wasm.Emission;
+using NetWasm.Compiler.Wasm.Emission.GeneratedFunctions;
 using NetWasm.Compiler.Wasm.Emission.Instructions.Calls;
 using NetWasm.Compiler.Wasm.Emission.Methods;
 using NetWasm.Compiler.Wasm.Emission.Methods.Batches;
@@ -24,6 +26,12 @@ internal interface IReplayMethodEmitter : IDisposable
 
     // The function that serves the virtual calls of a declaration.
     WasmFunctionDefinition Emit(SharedVirtualDispatchPlan dispatch);
+
+    // The function that runs a static constructor once.
+    WasmFunctionDefinition Emit(StaticInitializerFunction initializer);
+
+    // The function that registers the Type objects edits have added.
+    WasmFunctionDefinition Emit(ImmutableArray<TypeObjectRun> added);
 }
 
 internal interface IReplayMethodEmitterFactory
@@ -70,6 +78,12 @@ internal sealed class ReplayMethodEmitter(UnitReplay replay, ManagedBodyWorker w
         worker.SharedDispatches.Append(functions, [dispatch], replay.Target.StaticInitializerGuards, replay.Indices);
         return functions[0];
     }
+
+    public WasmFunctionDefinition Emit(StaticInitializerFunction initializer) => new(initializer.Name, WasmFunctionType.Create(CliValueKind.Void),
+        worker.StaticInitializers.Emit(initializer, replay.Target.ModuleData.StaticInitializerFunctions!));
+
+    public WasmFunctionDefinition Emit(ImmutableArray<TypeObjectRun> added) => new(RuntimeInitializerFunctionAppender.AddedTypeObjects,
+        WasmFunctionType.Create(CliValueKind.Void), worker.AddedTypeObjects.Emit(added, replay.Target.RuntimeImportSelection));
 
     public void Dispose() => worker.Dispose();
 }

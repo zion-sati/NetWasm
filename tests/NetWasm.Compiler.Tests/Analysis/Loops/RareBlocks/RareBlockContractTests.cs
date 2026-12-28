@@ -20,7 +20,7 @@ public sealed class RareBlockContractTests
         var layout = LayoutOf(Loop());
         var tails = new LoopTailReader();
         var skippable = new SkippableLoopInstructionFinder(new LoopExitFinder());
-        var finder = new RareBlockFinder(new LocalFieldLoadReader(), new LocalFieldLoadComparer(), skippable, tails);
+        var finder = new RareBlockFinder(new LocalFieldLoadReader(CilOperation.LoadLocalAddress), new LocalFieldLoadComparer(), skippable, tails);
         var mover = new RareBlockMover();
         var versions = new Untouched();
         var layouts = new MethodBranchLayoutReader(new NonFallthroughEntryFinder());
@@ -32,15 +32,20 @@ public sealed class RareBlockContractTests
         Assert.Throws<ArgumentNullException>(() => mover.Move(Loop(), null!, []));
         Assert.Throws<ArgumentNullException>(() => mover.Move(Loop(), layout, null!));
         Assert.Throws<ArgumentNullException>(() => { _ = new RareBlockFinder(null!, new LocalFieldLoadComparer(), skippable, tails); });
-        Assert.Throws<ArgumentNullException>(() => { _ = new RareBlockFinder(new LocalFieldLoadReader(), null!, skippable, tails); });
-        Assert.Throws<ArgumentNullException>(() => { _ = new RareBlockFinder(new LocalFieldLoadReader(), new LocalFieldLoadComparer(), null!, tails); });
-        Assert.Throws<ArgumentNullException>(() => { _ = new RareBlockFinder(new LocalFieldLoadReader(), new LocalFieldLoadComparer(), skippable, null!); });
-        Assert.Throws<ArgumentNullException>(() => { _ = new RareBlockOutliner(null!, new RoslynLoopFinder(), finder, mover, new MovedProofCarrier(), versions, true); });
-        Assert.Throws<ArgumentNullException>(() => { _ = new RareBlockOutliner(layouts, null!, finder, mover, new MovedProofCarrier(), versions, true); });
-        Assert.Throws<ArgumentNullException>(() => { _ = new RareBlockOutliner(layouts, new RoslynLoopFinder(), null!, mover, new MovedProofCarrier(), versions, true); });
-        Assert.Throws<ArgumentNullException>(() => { _ = new RareBlockOutliner(layouts, new RoslynLoopFinder(), finder, null!, new MovedProofCarrier(), versions, true); });
-        Assert.Throws<ArgumentNullException>(() => { _ = new RareBlockOutliner(layouts, new RoslynLoopFinder(), finder, mover, null!, versions, true); });
-        Assert.Throws<ArgumentNullException>(() => { _ = new RareBlockOutliner(layouts, new RoslynLoopFinder(), finder, mover, new MovedProofCarrier(), null!, true); });
+        Assert.Throws<ArgumentNullException>(() => { _ = new RareBlockFinder(new LocalFieldLoadReader(CilOperation.LoadLocalAddress), null!, skippable, tails); });
+        Assert.Throws<ArgumentNullException>(() => { _ = new RareBlockFinder(new LocalFieldLoadReader(CilOperation.LoadLocalAddress), new LocalFieldLoadComparer(), null!, tails); });
+        Assert.Throws<ArgumentNullException>(() => { _ = new RareBlockFinder(new LocalFieldLoadReader(CilOperation.LoadLocalAddress), new LocalFieldLoadComparer(), skippable, null!); });
+        Assert.Throws<ArgumentNullException>(() => { _ = new RareBlockOutliner(null!, mover, new MovedProofCarrier(), versions, true); });
+        Assert.Throws<ArgumentNullException>(() => { _ = new RareBlockOutliner(Structs, null!, new MovedProofCarrier(), versions, true); });
+        Assert.Throws<ArgumentNullException>(() => { _ = new RareBlockOutliner(Structs, mover, null!, versions, true); });
+        Assert.Throws<ArgumentNullException>(() => { _ = new RareBlockOutliner(Structs, mover, new MovedProofCarrier(), null!, true); });
+        Assert.Throws<ArgumentNullException>(() => { _ = new RareBlockLoopFinder(null!, new RoslynLoopFinder(), finder, CilOperation.LoadLocal); });
+        Assert.Throws<ArgumentNullException>(() => { _ = new RareBlockLoopFinder(layouts, null!, finder, CilOperation.LoadLocal); });
+        Assert.Throws<ArgumentNullException>(() => { _ = new RareBlockLoopFinder(layouts, new RoslynLoopFinder(), null!, CilOperation.LoadLocal); });
+        Assert.Throws<ArgumentNullException>(() => { _ = new UnchangedObjectLoopFinder(null!, new AddressTakenVariableFinder()); });
+        Assert.Throws<ArgumentNullException>(() => { _ = new UnchangedObjectLoopFinder(Structs, null!); });
+        Assert.Throws<ArgumentNullException>(() => Structs.Find(null!));
+        Assert.Throws<ArgumentNullException>(() => Baskets.Find(null!));
     }
 
     private sealed class Untouched : ILoopInvariantSlotVersioner

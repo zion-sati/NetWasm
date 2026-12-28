@@ -9,7 +9,8 @@ using NetWasm.Compiler.Core;
 
 namespace NetWasm.Compiler.Analysis.Loops.RareBlocks;
 
-internal sealed class LocalFieldLoadReader : ILocalFieldLoadReader
+// `push` is what puts the field's struct or object on the stack: the address of a struct local, or an object from its local.
+internal sealed class LocalFieldLoadReader(CilOperation push) : ILocalFieldLoadReader
 {
     // More fields than a loop has use for in locals.
     internal const int MaximumLoads = 16;
@@ -28,7 +29,7 @@ internal sealed class LocalFieldLoadReader : ILocalFieldLoadReader
         return [.. loads];
     }
 
-    private static LocalFieldLoad? Last(MethodBranchLayout layout, int end)
+    private LocalFieldLoad? Last(MethodBranchLayout layout, int end)
     {
         var code = layout.Instructions;
         if (end < 3 || code[end - 1] is not { Operation: CilOperation.StoreLocal, Operand: CilOperand.Index { Value: var local } } ||
@@ -38,7 +39,7 @@ internal sealed class LocalFieldLoadReader : ILocalFieldLoadReader
         }
         var start = end - 3;
         while (start > 0 && code[start].Operation == CilOperation.LoadFieldAddress) start--;
-        return code[start] is { Operation: CilOperation.LoadLocalAddress, Operand: CilOperand.Index { Value: var variable } } && variable != local &&
+        return code[start].Operation == push && ((CilOperand.Index)code[start].Operand).Value is var variable && variable != local &&
             !Enumerable.Range(start + 1, end - start - 1).Any(index => IsLandedOn(layout, index))
             ? new(variable, local, code[start..end])
             : null;

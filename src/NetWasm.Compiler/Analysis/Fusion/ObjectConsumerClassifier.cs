@@ -40,19 +40,32 @@ internal sealed class ObjectConsumerClassifier(
                 new(ObjectArgumentUseKind.Field, load),
             CilOperation.BranchIfTrue or CilOperation.BranchIfFalse or CilOperation.Pop => new(ObjectArgumentUseKind.Looked, load),
             CilOperation.Return => new(ObjectArgumentUseKind.Returned, load),
+            CilOperation.NewObject => Constructed(method, consumer, depth, load),
             CilOperation.Call or CilOperation.CallVirtual => Passed(method, consumer, depth, load, exactType),
             _ => null,
         };
     }
 
+    // A struct is no object to create ahead of its constructor, and the constructors that make the object themselves (a
+    // string's, a delegate's, an array's) have no body.
+    private ObjectArgumentUse? Constructed(ObjectReplacementMethod method, int index, int depth, int load)
+    {
+        if (_calledMethods.Resolve(method.Body.Instructions[index]) is not
+            { Definition.HasManagedBody: true, DeclaringType.IsValueType: false } constructor)
+        {
+            return null;
+        }
+        var count = constructor.Signature.ParameterTypes.Length;
+        return Position(method, index, depth - count, count, load) is { } position
+            ? new(ObjectArgumentUseKind.Passed, load, new(index, constructor, position + 1) { Constructs = true })
+            : null;
+    }
+
     private ObjectArgumentUse? Passed(ObjectReplacementMethod method, int index, int depth, int load, CliTypeIdentity exactType)
     {
         var call = method.Body.Instructions[index];
-        if (_calledMethods.Resolve(call) is not { } called) return null;
-        var first = depth - called.ArgumentCount;
-        // Null where the finder cannot tell which argument it is.
-        if (Enumerable.Range(0, called.ArgumentCount).Cast<int?>()
-            .FirstOrDefault(position => method.Producers.Find(index, first + position!.Value) == load) is not { } argument)
+        if (_calledMethods.Resolve(call) is not { } called ||
+            Position(method, index, depth - called.ArgumentCount, called.ArgumentCount, load) is not { } argument)
         {
             return null;
         }
@@ -63,4 +76,8 @@ internal sealed class ObjectConsumerClassifier(
             ? new(ObjectArgumentUseKind.Passed, load, new(index, reached, argument) { ChecksReceiver = call.Operation == CilOperation.CallVirtual && argument != 0 })
             : null;
     }
+
+    // Which of the values the instruction takes the load is; null where the finder cannot tell.
+    private static int? Position(ObjectReplacementMethod method, int index, int first, int count, int load) =>
+        Enumerable.Range(0, count).Cast<int?>().FirstOrDefault(position => method.Producers.Find(index, first + position!.Value) == load);
 }

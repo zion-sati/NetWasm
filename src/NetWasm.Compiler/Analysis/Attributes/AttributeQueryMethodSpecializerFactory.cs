@@ -220,11 +220,11 @@ internal sealed class AttributeQueryMethodSpecializerFactory(
                 .GroupBy(declaration => declaration.DeclaringType)
                 .ToDictionary(group => group.Key,
                     group => group.OrderBy(declaration => declaration.Key.MetadataToken).ToImmutableArray());
+            var (validationAttribute, displayAttribute) = (typeIdentities.GetTypeIdentity(validation.Key), typeIdentities.GetTypeIdentity(display.Key));
             var validatedTypes = new ValidatedTypePlanner(declared,
                 new PropertyAttributeDescriptorReaderFactory().Create(metadata, typeDefinitions, typeIdentities),
                 attributeMatches, constructionPlanner, attributeUsages, attributeTypes, baseTypes, typeDefinitions,
-                methodRepository, methodInstances, typeIdentities.GetTypeIdentity(validation.Key),
-                typeIdentities.GetTypeIdentity(display.Key));
+                methodRepository, methodInstances, validationAttribute, displayAttribute);
             var members = new ValidatedPropertyTableMembers(Only(entry), Only(property),
                 Constructor("System.PlatformNotSupportedException", 1), attributeIdentity,
                 typeIdentities.GetTypeIdentity(property.Key));
@@ -232,7 +232,7 @@ internal sealed class AttributeQueryMethodSpecializerFactory(
                 methods.Single(method => method.Name == "Of").Key,
                 methods.Single(method => method.Name == "GetValue").Key,
                 methods.Single(method => method.Name == "UnattributedOf").Key,
-                validatedTypes, new ValidatedPropertyTableCilBuilder(constructionCil, members), bodies);
+                [validationAttribute, displayAttribute], validatedTypes, new ValidatedPropertyTableCilBuilder(constructionCil, members), bodies);
         }
 
         // A type's one instance constructor.

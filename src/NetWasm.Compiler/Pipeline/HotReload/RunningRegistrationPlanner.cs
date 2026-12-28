@@ -14,8 +14,9 @@ namespace NetWasm.Compiler.Pipeline.HotReload;
 
 // A page may have opened on the last build, or on one before it and taken the edits since. So a patch registers all the program
 // has, not only what the last build lacks: an edit may bring back what one before it took away.
-internal sealed class RunningRegistrationPlanner(IRuntimeImportResolver runtimeImports) : IRunningRegistrationPlanner
+internal sealed class RunningRegistrationPlanner(ITypeRegistrationPlanner types, IRuntimeImportResolver runtimeImports) : IRunningRegistrationPlanner
 {
+    private readonly ITypeRegistrationPlanner _types = types ?? throw new ArgumentNullException(nameof(types));
     private readonly IRuntimeImportResolver _runtimeImports = runtimeImports ?? throw new ArgumentNullException(nameof(runtimeImports));
 
     public CutoffFinding<PatchStartCalls> Plan(RunningProgram running, ManagedLayoutSnapshot layouts, RuntimeImportSelection imports)
@@ -29,15 +30,8 @@ internal sealed class RunningRegistrationPlanner(IRuntimeImportResolver runtimeI
         {
             return CutoffFinding<PatchStartCalls>.Blocked("the edit adds more static fields that hold references than there is room for");
         }
-        var calls = ImmutableArray.CreateBuilder<PatchStartCall>();
-        calls.Add(new(_runtimeImports.Resolve(RuntimeImportSymbol.ExtendTypes, imports), [new(data.TypeTableAddress, IsAddress: true)]));
-        if (data.SharedArrayTargetsAddress != 0)
-        {
-            calls.Add(new(_runtimeImports.Resolve(RuntimeImportSymbol.RegisterSharedArrays, imports),
-                [new(data.SharedArrayTargetsAddress, IsAddress: true), new(data.SharedArrayTargetCount)]));
-        }
-        calls.AddRange(data.TypeObjectRuns.Select(run => new PatchStartCall(_runtimeImports.Resolve(RuntimeImportSymbol.RegisterTypeObjects, imports),
-            [new(run.Address, IsAddress: true), new(run.Count), new(run.Size)])));
-        return new PatchStartCalls(calls.ToImmutable());
+        var calls = _types.Plan(data.TypeTableAddress, data.TypeObjectRuns, imports);
+        return new PatchStartCalls(data.SharedArrayTargetsAddress == 0 ? calls : calls.Add(new(_runtimeImports.Resolve(RuntimeImportSymbol.RegisterSharedArrays, imports),
+            [new(data.SharedArrayTargetsAddress, IsAddress: true), new(data.SharedArrayTargetCount)])));
     }
 }

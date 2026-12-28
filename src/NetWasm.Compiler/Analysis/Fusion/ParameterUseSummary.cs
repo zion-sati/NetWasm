@@ -20,5 +20,8 @@ internal readonly record struct ObjectCall(int Call, MethodInstanceModel Method,
     // What the callee does with the object shows only where it is inlined, with what the caller knows of the object.
     public bool Opens { get; init; }
 
+    // The call is a newobj that takes the object; Method is the constructor it runs, whose argument 0 is the new object.
+    public bool Constructs { get; init; }
+
     public CilOperation Operation => ChecksReceiver ? CilOperation.CallVirtual : CilOperation.Call;
 }

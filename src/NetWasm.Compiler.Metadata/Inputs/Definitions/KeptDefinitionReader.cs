@@ -4,6 +4,7 @@
 using System;
 using System.Collections.Frozen;
 using System.Collections.Generic;
+using System.Linq;
 using System.Reflection.Metadata.Ecma335;
 
 namespace NetWasm.Compiler.Metadata.Inputs.Definitions;
@@ -30,17 +31,18 @@ internal sealed class KeptDefinitionReader : IKeptDefinitionReader
         // A compile by its image's tokens starts anew: the last one's may name other definitions now.
         var kept = last is null || assembly.Tokens.AreImages
             ? new Dictionary<DefinitionIdentity, KeptDefinition>()
-            : new Dictionary<DefinitionIdentity, KeptDefinition>(last.Definitions);
+            : last.Definitions.ToDictionary(static known => known.Key, static known => known.Value with { IsGone = true });
         foreach (var (imageToken, definition) in _definitions.Read(assembly.Reader,
             _owners.Create(assembly.PortableExecutableReader, assembly.Reader)))
         {
             var handle = MetadataTokens.EntityHandle(imageToken);
-            var name = assembly.Names.Of(handle, _names.Read(assembly.Reader, handle).Name);
+            var (written, type) = _names.Read(assembly.Reader, handle);
             var token = assembly.Tokens.OfImage(imageToken);
-            kept[definition.Identity] = new(token, name.StartsWith('<') ? name : null,
+            kept[definition.Identity] = new(token, assembly.Names.Of(handle, written),
                 _objectFields.Fingerprint(assembly, handle, definition.Shape.Shape))
             {
                 Annotations = definition.Shape.Annotations,
+                Owner = assembly.Tokens.OfImage(MetadataTokens.GetToken(type)),
                 IsBesideObject = assembly.Fields.TryGetValue(token, out var field) && field.IsBesideObject,
             };
         }

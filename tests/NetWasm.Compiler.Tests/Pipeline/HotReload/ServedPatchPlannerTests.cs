@@ -34,6 +34,7 @@ public sealed class ServedPatchPlannerTests
     private readonly List<object?[]> _collected = [];
     private readonly List<object?[]> _named = [];
     private readonly List<object?[]> _identified = [];
+    private readonly List<object?[]> _types = [];
 
     [Fact]
     public void TheRunningProgramTakesTheEditFromTheBuildItRuns()
@@ -50,7 +51,36 @@ public sealed class ServedPatchPlannerTests
         Assert.Equal((100, 200), (Assert.Single(_named)[1], _named[0][2]));
     }
 
-    // The running program is told only the names it lacks.
+    // The names of the types the edit adds lie behind those of the lines it moved.
+    [Theory]
+    [InlineData(false, 100)]
+    [InlineData(true, 114)]
+    public void TheNamesOfAddedTypesAreTold(bool movesLines, int next)
+    {
+        var lines = new PatchSymbolNames([new(1, [])], [new(110, [1, 2, 3, 4])]);
+        var types = new PatchSymbolNames([new(2, [])], [new(150, [5])]);
+        var kept = Kept with { AppendedTypes = new([], [new(8, [])], [new(41, "Added", null, "Added", "Added")]) { NameReceiver = 6 } };
+
+        Assert.True(Planner(lines, types).Plan(Options, kept, new(new(Kept.Facts, null), movesLines ? Moved : null), Edit, Ledger).Holds(out var served, out _));
+
+        Assert.Equal(movesLines ? [1, 2] : [2], served.Content!.Names!.Calls.Select(static call => call.Function));
+        Assert.Equal(movesLines ? [110, 150] : [150], served.Content.Names.Texts.Select(static text => text.Address));
+        Assert.Equal([kept.AppendedTypes.Names, 6, next, 200], Assert.Single(_types));
+    }
+
+    [Fact]
+    public void NamesOfAddedTypesThatDoNotFitAreAnObstacle()
+    {
+        var kept = Kept with { AppendedTypes = new([], [new(8, [])], []) { NameReceiver = 6 } };
+
+        Assert.False(Planner(null).Plan(Options, kept, new(new(Kept.Facts, null), null), Edit, Ledger).Holds(out _, out var obstacle));
+        Assert.Equal("the names of the types the edit adds do not fit the room for edits", obstacle);
+        // A program without names is told none.
+        Assert.True(Planner(null).Plan(Options, Kept with { AppendedTypes = kept.AppendedTypes with { NameReceiver = null } }, new(new(Kept.Facts, null), null), Edit, Ledger)
+            .Holds(out var served, out _));
+        Assert.Null(served.Content!.Names);
+    }
+
     [Fact]
     public void OnlyNewNamesAreTold()
     {
@@ -114,9 +144,10 @@ public sealed class ServedPatchPlannerTests
     public void NullsAreRefused()
     {
         var names = new KeptSymbolNames(new(Kept.Facts, null), null);
-        Assert.Throws<ArgumentNullException>("names", () => new ServedPatchPlanner(null!, StageFixtures.Silent<IBaseModuleChangeCollector>(), StageFixtures.Silent<IServedBuildIdentifier>()));
-        Assert.Throws<ArgumentNullException>("changes", () => new ServedPatchPlanner(StageFixtures.Silent<IPatchSymbolNamePlanner>(), null!, StageFixtures.Silent<IServedBuildIdentifier>()));
-        Assert.Throws<ArgumentNullException>("builds", () => new ServedPatchPlanner(StageFixtures.Silent<IPatchSymbolNamePlanner>(), StageFixtures.Silent<IBaseModuleChangeCollector>(), null!));
+        Assert.Throws<ArgumentNullException>("names", () => new ServedPatchPlanner(null!, StageFixtures.Silent<IBaseModuleChangeCollector>(), StageFixtures.Silent<IServedBuildIdentifier>(), StageFixtures.Silent<IPatchTypeNamePlanner>()));
+        Assert.Throws<ArgumentNullException>("changes", () => new ServedPatchPlanner(StageFixtures.Silent<IPatchSymbolNamePlanner>(), null!, StageFixtures.Silent<IServedBuildIdentifier>(), StageFixtures.Silent<IPatchTypeNamePlanner>()));
+        Assert.Throws<ArgumentNullException>("builds", () => new ServedPatchPlanner(StageFixtures.Silent<IPatchSymbolNamePlanner>(), StageFixtures.Silent<IBaseModuleChangeCollector>(), null!, StageFixtures.Silent<IPatchTypeNamePlanner>()));
+        Assert.Throws<ArgumentNullException>("types", () => new ServedPatchPlanner(StageFixtures.Silent<IPatchSymbolNamePlanner>(), StageFixtures.Silent<IBaseModuleChangeCollector>(), StageFixtures.Silent<IServedBuildIdentifier>(), null!));
         Assert.Throws<ArgumentNullException>("options", () => Planner(null).Plan(null!, Kept, names, Edit, Ledger));
         Assert.Throws<ArgumentNullException>("kept", () => Planner(null).Plan(Options, null!, names, Edit, Ledger));
         Assert.Throws<ArgumentNullException>("names", () => Planner(null).Plan(Options, Kept, null!, Edit, Ledger));
@@ -140,7 +171,7 @@ public sealed class ServedPatchPlannerTests
         return served;
     }
 
-    private ServedPatchPlanner Planner(PatchSymbolNames? told) => new(
+    private ServedPatchPlanner Planner(PatchSymbolNames? told, PatchSymbolNames? types = null) => new(
         StageFixtures.Recording<IPatchSymbolNamePlanner>(_named, told), StageFixtures.Recording<IBaseModuleChangeCollector>(_collected, Later),
-        StageFixtures.Recording<IServedBuildIdentifier>(_identified, "next"));
+        StageFixtures.Recording<IServedBuildIdentifier>(_identified, "next"), StageFixtures.Recording<IPatchTypeNamePlanner>(_types, types));
 }

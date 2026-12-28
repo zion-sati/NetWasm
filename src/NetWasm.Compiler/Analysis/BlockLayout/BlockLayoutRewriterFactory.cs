@@ -9,6 +9,6 @@ namespace NetWasm.Compiler.Analysis.BlockLayout;
 internal static class BlockLayoutRewriterFactory
 {
     public static BlockLayoutRewriter Create(IControlFlowGraphBuilder graphs, IControlFlowDominanceAnalyzer dominance) =>
-        new(graphs, new RegionBlockOrderPlanner(new BlockOrderPlanner(dominance, new LoopNestForestBuilder()), new RegionSpanFinder()),
+        new(graphs, new RegionBlockOrderPlanner(new BlockOrderPlanner(dominance, new LoopNestForestBuilder()), new RegionTreeReader()),
             new OrderedBlockWriter(new BranchInverter()));
 }

@@ -103,6 +103,11 @@ public sealed record AssemblyInputDelta(string Name, AssemblyInputChange Change,
 {
     // The added definitions' tokens.
     public ImmutableArray<int> Added { get; init; } = [];
+
+    // The tokens of those an earlier compile had and the last one did not.
+    public ImmutableArray<int> Returned { get; init; } = [];
+
+    public ImmutableArray<RemovedDefinition> Removed { get; init; } = [];
 }
 
 /// <summary>How a compile's inputs differ from the last compile's.</summary>
@@ -120,7 +125,7 @@ public sealed record CompilationInputChanges(ImmutableArray<AssemblyInputDelta> 
 public static class CompilationInputsFormat
 {
     private const uint Magic = 0x4E49574E; // "NWIN"
-    private const int Version = 9;
+    private const int Version = 10;
 
     public static byte[] Write(CompilationInputs inputs)
     {
@@ -151,10 +156,12 @@ public static class CompilationInputsFormat
                     Write(writer, identity.Name);
                     writer.Write(identity.Alike);
                     writer.Write(definition.Token);
-                    writer.Write(definition.GeneratedName ?? "");
+                    writer.Write(definition.Name);
                     Write(writer, definition.Shape);
                     Write(writer, definition.Annotations);
                     writer.Write(definition.IsBesideObject);
+                    writer.Write(definition.Owner);
+                    writer.Write(definition.IsGone);
                 }
             }
             writer.Write(inputs.Contributions.Count);
@@ -235,11 +242,12 @@ public static class CompilationInputsFormat
                     for (var definition = 0; definition < definitionCount; definition++)
                     {
                         var identity = new DefinitionIdentity(ReadFingerprint(reader), reader.ReadInt32());
-                        definitions[identity] = new(reader.ReadInt32(), reader.ReadString() is { Length: > 0 } generated ? generated : null,
-                            ReadFingerprint(reader))
+                        definitions[identity] = new(reader.ReadInt32(), reader.ReadString(), ReadFingerprint(reader))
                         {
                             Annotations = ReadFingerprint(reader),
                             IsBesideObject = reader.ReadBoolean(),
+                            Owner = reader.ReadInt32(),
+                            IsGone = reader.ReadBoolean(),
                         };
                     }
                     detail = new(shape, bodies.ToFrozenDictionary())

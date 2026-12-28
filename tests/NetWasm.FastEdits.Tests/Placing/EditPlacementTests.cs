@@ -16,6 +16,7 @@ namespace NetWasm.FastEdits.Tests.Placing;
 public sealed class EditPlacementTests : IDisposable
 {
     private static readonly HotReloadRecordFormatter Records = new();
+    private static readonly HotReloadProgram OtherProgram = new(new("Other.wasm", "browser/Other.wasm"), new("Other", "x", "x", null, null), null, null);
     private readonly TestFolder _folder = new();
     private readonly EditSite _site;
 
@@ -34,9 +35,11 @@ public sealed class EditPlacementTests : IDisposable
             _folder.Write(folder == "bin" ? "obj/App.metadata.json" : "edit/App.metadata.json", "features");
         }
         _folder.Write("edit/App.core.wasm.names.json", Names("types 2".Length, "methods 2".Length));
+        _folder.Write("bin/App.wasm", "module");
+        _folder.Write("index.html", "page");
         foreach (var suffix in (string[])[".patch.wasm", ".load.wasm", ".hot-reload.json"]) File.Copy(_site.CoreModule + suffix, _site.Module + suffix);
         _folder.Write("obj/startup.json", Startup("types 1", "methods 1"));
-        _folder.Write("obj/record.json", Record(_site.Module));
+        _folder.Write("obj/record.json", Record());
     }
 
     public void Dispose() => _folder.Dispose();
@@ -56,7 +59,7 @@ public sealed class EditPlacementTests : IDisposable
         Assert.Equal("types 2", File.ReadAllText(_site.TypeSymbols!));
         Assert.Equal("methods 2", File.ReadAllText(_site.MethodSymbols!));
         Assert.Equal(Startup("types 2", "methods 2"), File.ReadAllText(_site.Startup));
-        Assert.Equal(Record(_site.Module), File.ReadAllText(_site.Record));
+        Assert.Equal(Record(), File.ReadAllText(_site.Record));
         Assert.Contains("\"build\": \"2\"", File.ReadAllText(_site.Record));
     }
 
@@ -92,7 +95,7 @@ public sealed class EditPlacementTests : IDisposable
         Assert.False(File.Exists(_site.Module + ".patch.wasm"));
         Assert.False(File.Exists(_site.CoreModule + ".patch.wasm"));
         Assert.Contains("C.M was removed", File.ReadAllText(_site.Record));
-        Assert.Equal(Record(_site.Module), File.ReadAllText(_site.Record));
+        Assert.Equal(Record(), File.ReadAllText(_site.Record));
     }
 
     // As after an edit that only moves lines.
@@ -168,6 +171,31 @@ public sealed class EditPlacementTests : IDisposable
         Assert.Equal(Startup("types 2", "methods 2"), File.ReadAllText(_site.Startup));
     }
 
+    [Fact]
+    public void NamesThatNwcLeftAsTheyAreStay()
+    {
+        File.Delete(Path("edit/App.wasm.type-symbols"));
+        File.Delete(Path("edit/App.wasm.method-symbols"));
+        _folder.Write("edit/App.core.wasm.names.json", """{"Types":null,"Methods":null}""");
+
+        Place();
+
+        Assert.Equal("types 1", File.ReadAllText(_site.TypeSymbols!));
+        Assert.Equal("methods 1", File.ReadAllText(_site.MethodSymbols!));
+        Assert.Equal(Startup("types 1", "methods 1"), File.ReadAllText(_site.Startup));
+        Assert.Equal("patch 2", File.ReadAllText(_site.Module + ".patch.wasm"));
+    }
+
+    // Only the note says that they were left. Without it something went wrong, and a build follows.
+    [Fact]
+    public void NamesThatAreMissingWithoutAWordAreAnError()
+    {
+        File.Delete(Path("edit/App.wasm.type-symbols"));
+        File.Delete(Path("edit/App.core.wasm.names.json"));
+
+        Assert.Throws<FileNotFoundException>(Plan);
+    }
+
     // To hash them again would hide this, so the test's digest is not that of the file.
     [Fact]
     public void TheDigestsOfNwcAreTaken()
@@ -189,9 +217,18 @@ public sealed class EditPlacementTests : IDisposable
     private static string Startup(string types, string methods) => new HostFileJsonWriter().Write([
         new("App.wasm", "program", Sha("module"), 1), new("App.wasm.type-symbols", "type-names", Sha(types), 1), new("App.wasm.method-symbols", "stack-trace-names", Sha(methods), 1)]);
 
-    // What a build's own reader and writer make of the files beside this module, with another program that stays as it is.
-    private static string Record(string module) => Records.Format("site", "browser/netwasm.hot-reload.mjs",
-        [.. new HotReloadProgramReader().Read([new(module, "browser/App.wasm")]), new(new("Other.wasm", "browser/Other.wasm"), new("Other", "x", "x", null, null), null, null)]);
+    // What a build of the same files writes, with another program that stays as it is. If it had another digest of the site, the page
+    // would load again after the build.
+    private string Record()
+    {
+        HotReloadSiteFile[] files =
+        [
+            new(_site.Module, "browser/App.wasm"), new(_site.TypeSymbols!, "browser/App.wasm.type-symbols"), new(_site.MethodSymbols!, "browser/App.wasm.method-symbols"),
+            new(_site.Startup, "browser/startup.json"), new(Path("index.html"), "index.html"),
+        ];
+        var programs = new HotReloadProgramReader().Read(files);
+        return Records.Format(new SiteDigestCalculator().Calculate(files, programs), "browser/netwasm.hot-reload.mjs", [.. programs, OtherProgram]);
+    }
 
     private static EditPlacementPlanner Planner() =>
         new(new HotReloadProgramReader(), new HotReloadRecordUpdater(), new StartupFileUpdater(new HostFileJsonWriter()), new NameDigestReader());

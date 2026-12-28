@@ -56,6 +56,8 @@ internal sealed class ManagedMethodInliner(
         var changed = false;
         // The methods copied in, with those their own bodies had copied in (InlinedMethods).
         var inlined = body.InlinedMethods.ToBuilder();
+        // The members the copied bodies looked up by name: their answers are the caller's now.
+        var asked = body.AskedMembers.ToBuilder();
         for (var index = 0; index < body.Instructions.Length; index++)
         {
             var instruction = body.Instructions[index];
@@ -82,6 +84,7 @@ internal sealed class ManagedMethodInliner(
             maximumInlineStack = Math.Max(maximumInlineStack, expansion.Stack);
             inlined.Add(plan.Method.CanonicalName);
             inlined.UnionWith(plan.Body.InlinedMethods);
+            asked.AddRange(plan.Body.AskedMembers);
             budget.Charge(plan);
             changed = true;
         }
@@ -89,6 +92,7 @@ internal sealed class ManagedMethodInliner(
         {
             MaxStack = body.MaxStack + maximumInlineStack,
             InlinedMethods = inlined.ToImmutable(),
+            AskedMembers = asked.ToImmutable(),
             Inlining = budget.Cost,
         };
     }

@@ -90,7 +90,7 @@ internal sealed class CheckedSpanAccessFinder(
 
     // The locals that hold what this load of a local gives.
     private static IEnumerable<int> Holding(MethodBranchLayout layout, int index, LocalLoad load) =>
-        load.Others.Where(static other => other is { Source: not null, Added: 0 }).Select(static other => other.Source!.Value)
+        load.Others.Where(static other => other.Added == 0).Select(static other => other.Source!.Value)
             .Prepend(Local(layout.Instructions[index]));
 
     // One that the loop leaves alone.

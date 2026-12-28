@@ -40,6 +40,12 @@ public sealed record MethodBodyFacts(
     public GenericRecursionCut? GenericRecursion { get; init; }
     public UndefinedUnsafeAccessor? UndefinedAccessor { get; init; }
 
+    /// <summary>The attribute types whose queries in the body have a case for each type of the program that carries one.</summary>
+    public ImmutableArray<CliTypeIdentity> AskedAttributes { get; init; } = [];
+
+    /// <summary>The members looked up by name whose answers the body has.</summary>
+    public ImmutableArray<AskedMember> AskedMembers { get; init; } = [];
+
     public bool HasFilter => ExceptionRegions.Any(static region => region.Kind == CilExceptionRegionKind.Filter);
 
     internal static MethodBodyFacts Of(CilMethodBody body)
@@ -50,6 +56,8 @@ public sealed record MethodBodyFacts(
             MissingMember = body.MissingMember,
             GenericRecursion = body.GenericRecursion,
             UndefinedAccessor = body.UndefinedAccessor,
+            AskedAttributes = body.AskedAttributes,
+            AskedMembers = body.AskedMembers,
         };
     }
 }

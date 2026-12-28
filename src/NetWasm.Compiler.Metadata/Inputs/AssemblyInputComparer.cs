@@ -23,17 +23,31 @@ public sealed class AssemblyInputComparer : IAssemblyInputComparer
         return new(current.Name, Reannotates(old, now) ? AssemblyInputChange.Reannotated
             : added.IsEmpty ? AssemblyInputChange.BodiesChanged : AssemblyInputChange.Extended,
             ChangedBodies(old, now, added))
-        { Added = added };
+        {
+            Added = added,
+            Returned = [.. now.Definitions.Where(definition => !definition.Value.IsGone && old.Definitions.TryGetValue(definition.Key, out var before) && before.IsGone)
+                .Select(static definition => definition.Value.Token).Order()],
+            Removed = Removed(old, now),
+        };
     }
 
     // Whether every definition both have, of an assembly whose definitions are kept, has the shape it had.
     private static bool Extends(AssemblyInputDetail old, AssemblyInputDetail now) =>
         old.Definitions.Count != 0 && old.ModuleShape == now.ModuleShape &&
         now.Definitions.All(definition => !old.Definitions.TryGetValue(definition.Key, out var before) ||
-            before == definition.Value with { Annotations = before.Annotations });
+            before == definition.Value with { Annotations = before.Annotations, IsGone = before.IsGone });
 
     private static bool Reannotates(AssemblyInputDetail old, AssemblyInputDetail now) =>
         now.Definitions.Any(definition => old.Definitions.TryGetValue(definition.Key, out var before) && before.Annotations != definition.Value.Annotations);
+
+    private static ImmutableArray<RemovedDefinition> Removed(AssemblyInputDetail old, AssemblyInputDetail now)
+    {
+        var removed = now.Definitions.Where(definition => definition.Value.IsGone && old.Definitions.TryGetValue(definition.Key, out var before) && !before.IsGone)
+            .Select(static definition => definition.Value).OrderBy(static definition => definition.Token).ToArray();
+        if (removed.Length == 0) return [];
+        var names = now.Definitions.Values.ToDictionary(static definition => definition.Token, static definition => definition.Name);
+        return [.. removed.Select(definition => new RemovedDefinition(definition.Token, definition.Name, definition.Owner, names[definition.Owner]))];
+    }
 
     private static ImmutableArray<int> ChangedBodies(AssemblyInputDetail old, AssemblyInputDetail now, ImmutableArray<int> added) =>
         [.. now.Bodies.Where(body => !(old.Bodies.TryGetValue(body.Key, out var before) && before == body.Value) && added.BinarySearch(body.Key) < 0)

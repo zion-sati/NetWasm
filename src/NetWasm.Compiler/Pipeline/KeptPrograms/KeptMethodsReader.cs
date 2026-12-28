@@ -44,6 +44,8 @@ internal sealed class KeptMethodsReader(IKeptMethodAnalyzer analyzer, IKeptInstr
             }),
             GenericRecursion = reader.Optional(() => new GenericRecursionCut(reader.String(), reader.String())),
             UndefinedAccessor = reader.Optional(() => new UndefinedUnsafeAccessor(reader.String(), reader.String())),
+            AskedAttributes = reader.Many(reader.Type),
+            AskedMembers = reader.Many(() => new AskedMember((MemberLookupKind)reader.Int(), reader.OptionalString())),
         };
         return ManagedMethodBody.From(method, new KeptMethodBodySource(method, facts, reader.Optional(() => _bodies.Read(method, facts, reader)), _analyzer));
     }

@@ -50,7 +50,8 @@ internal sealed class LoopFieldFinder(
     private static bool StoresTo(int variable, ImmutableArray<LoopField> fields) =>
         fields.Any(field => field.Variable == variable && !field.Stores.IsEmpty);
 
-    // The fields the loop loads that a local can hold, of structs nothing keeps an address in, with their loads.
+    // The fields the loop loads that a local can hold, of structs nothing keeps an address in and of objects no one else has
+    // that are there ahead of the loop, with their loads.
     private List<LoopField> Candidates(LoopFieldMethod method, RoslynLoop loop)
     {
         var found = new List<LoopField>();
@@ -70,7 +71,8 @@ internal sealed class LoopFieldFinder(
             }
             else if (found.Count < MaximumFields &&
                 _fields.Read(method.Body.Instructions[index]).Type is var type && IsScalar(type) &&
-                method.Kept[variable].All(kept => RunsAfter(method, loop, kept)))
+                method.Kept[variable].All(kept => RunsAfter(method, loop, kept)) &&
+                method.Owners[variable].Contains(loop))
             {
                 found.Add(new(variable, path, type, [index], [], []));
             }

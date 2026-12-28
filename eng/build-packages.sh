@@ -178,4 +178,7 @@ python3 "${source_root}/eng/verify-runtime-pack-package.py" \
   --pins-root "${source_root}" \
   --version "${RELEASE_VERSION}"
 
+python3 "${source_root}/eng/verify-compiler-tasks-package.py" \
+  --package "${OUTPUT_DIR}/NetWasm.Compiler.Tasks.${RELEASE_VERSION}.nupkg"
+
 printf 'Built %s NetWasm neutral packages at %s in %s\n' "${expected_count}" "${RELEASE_VERSION}" "${OUTPUT_DIR}"

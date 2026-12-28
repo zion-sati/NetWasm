@@ -104,6 +104,7 @@ internal sealed class RuntimeTypeAttributeQueryReducer(
         var replacements = ImmutableDictionary.CreateBuilder<int, AttributeCilFragment>();
         var cases = ImmutableArray.CreateBuilder<string>();
         var answeredOffsets = ImmutableHashSet.CreateBuilder<int>();
+        var asked = body.AskedAttributes.ToBuilder();
         var nextLocal = body.Locals.Length;
         foreach (var (instruction, method, call) in queries)
         {
@@ -121,6 +122,7 @@ internal sealed class RuntimeTypeAttributeQueryReducer(
                         method.Definition.IsStatic ? argumentNullConstructor : nullReferenceConstructor,
                         method.Definition.IsStatic ? "element" : null, nextLocal));
                     cases.Add($"{instruction.Offset}:{string.Join(",", found.Select(found => found.Type.CanonicalName))}");
+                    asked.Add(query.Filter);
                     break;
                 // Inlining or a constant argument named the target of a query whose own body did not: it is answered at
                 // compile time here, as the lowering answers one its body names, so every level answers it alike. An
@@ -151,7 +153,7 @@ internal sealed class RuntimeTypeAttributeQueryReducer(
         }
         return replacements.Count == 0
             ? null
-            : new(body, folding.Rewrite(bodies.Rewrite(body, replacements.ToImmutable())) with { OptimizesAgain = true },
+            : new(body, folding.Rewrite(bodies.Rewrite(body, replacements.ToImmutable())) with { OptimizesAgain = true, AskedAttributes = asked.ToImmutable() },
                 cases.ToImmutable(), answeredOffsets.ToImmutable());
     }
 

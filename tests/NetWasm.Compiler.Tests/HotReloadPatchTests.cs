@@ -6,9 +6,14 @@ using System.Globalization;
 using NetWasm.Compiler.ComponentModel;
 using NetWasm.Compiler.ComponentModel.HotReload;
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Pipeline;
+using NetWasm.Compiler.Pipeline.EarlyCutoffs;
+using NetWasm.Compiler.Pipeline.HotReload;
+using NetWasm.Compiler.Symbols;
 using NetWasm.Compiler.Wasm.Emission;
 using NetWasm.Compiler.Wasm.Units;
 using NetWasm.Extensions.DependencyInjection;
+using NetWasm.Extensions.DependencyInjection.Extensions;
 using NetWasm.TestInfrastructure;
 using static NetWasm.Compiler.Tests.CompilerTestSupport;
 
@@ -192,13 +197,15 @@ public sealed class HotReloadPatchTests(HotReloadProgramRunner programs)
         Reloads(target, Undone, Starting(UsedSource, Undone), "Edit(int value)", stackTraces, unseen: 2);
 
     // One edit adds the method, a whole compile does without it, and it comes back with other code. The project remembers its number, so
-    // it comes back as a changed method. The type is what makes the compile between a whole one.
+    // it comes back as a changed method. The boxed struct is what makes the compile between a whole one.
+    private const string BoxedStruct = "\n    private struct Added { public int Number; }\n    private static object Boxed(object value) => value;";
+
     private static readonly string[] Remembered =
     [
         " => value;",
         " => Later(value) + 1;\n    private static int Later(int value) => value * 2;",
-        " => value + new Added().Number;\n    private sealed class Added { public int Number = 200; }",
-        " => Later(value) + new Added().Number;\n    private static int Later(int value) => value * 3;\n    private sealed class Added { public int Number = 200; }",
+        " => value + ((Added)Boxed(new Added { Number = 200 })).Number;" + BoxedStruct,
+        " => Later(value) + ((Added)Boxed(new Added { Number = 200 })).Number;\n    private static int Later(int value) => value * 3;" + BoxedStruct,
     ];
 
     [Theory]
@@ -207,9 +214,8 @@ public sealed class HotReloadPatchTests(HotReloadProgramRunner programs)
     public void AMethodThatAWholeCompileDidWithoutMayComeBack(WasmTarget target)
     {
         using var assets = TestAssets.Create();
-        var compiles = CompileEdits(assets, target, Remembered, UsedSource, "Edit(int value)", stackTraces: false, fromLastCompile: false);
+        var compiles = CompileEdits(assets, target, Remembered, UsedSource, "Edit(int value)", stackTraces: false, fromLastCompile: false, served: [true, false, true]);
 
-        Assert.Equal([true, false, true], compiles[1..].Select(static compile => compile.PatchedLastCompile));
         AssertPatchedAsFresh(assets, target, compiles, programs.Run(assets.Directory, target, compiles[0], [.. compiles[1..].Select(static compile => compile.Patch!)], 3));
     }
 
@@ -550,6 +556,25 @@ public sealed class HotReloadPatchTests(HotReloadProgramRunner programs)
     public void StackTracesAnEditMovedOutliveCollections(WasmTarget target) =>
         ReloadsUnderGcStress(target, Throws, TracedSource, "Edit(int value)", stackTraces: true);
 
+    // An edit that adds a property takes a whole compile. Its module holds the build ID that names the lines as the running program
+    // has it, and over it as it is now.
+    [Theory]
+    [InlineData(WasmTarget.Wasm32)]
+    [InlineData(WasmTarget.Wasm64)]
+    public void AnEditAfterAWholeCompileIsServedFromIt(WasmTarget target)
+    {
+        const string First = "\n    private static int First => 3;", Second = "\n    private static int Second => 4;";
+        using var assets = TestAssets.Create();
+
+        var compiles = CompileEdits(assets, target, [Throws[0], Throws[1] + First, Throws[2] + First, Throws[1] + First + Second, Throws[2] + First + Second],
+            TracedSource, "Edit(int value)", stackTraces: true, fromLastCompile: false, hasWorld: true);
+        Assert.True(compiles[0].ApplicationModule.AsSpan().IndexOf(compiles[0].MethodSymbols!.Bytes.AsSpan(8, SymbolSidecarWriter.BuildIdLength * sizeof(char))) > 0);
+
+        Assert.Equal([false, false, true, false, true], compiles.Select(static compile => compile.PatchedLastCompile));
+        AssertPatchedAsFresh(assets, target, compiles, ExecutePatchedWithStandardWasiNode(compiles[0].ApplicationModule,
+            [.. compiles[1..].Select(static compile => compile.Patch!)], assets.Directory, 3, target, compiles[0].StaticDataEnd, compiles[0].MethodSymbols?.Bytes), []);
+    }
+
     // A method that throws added below the edited one, then moved with it, then written again.
     private static readonly string[] AddedThrows =
     [
@@ -837,13 +862,747 @@ public sealed class HotReloadPatchTests(HotReloadProgramRunner programs)
     public void WhatLambdasAnEditAddsMakeOutlivesCollections(WasmTarget target) =>
         ReloadsUnderGcStress(target, Lambdas, LambdaSource, "Edit(int value)");
 
-    // Only a delegate an earlier edit made still reaches the method the last one changes, which adds a type, so that an ordinary
-    // compile serves it.
+    // Classes and structs that derive from nothing and implement nothing, each served from the last compile: objects with references
+    // that the program keeps, a struct, the class of a lambda that captures, a static field of an added type, a method of one
+    // that a later edit changes, and one that a later edit takes away while its object lives on.
+    private static readonly string[] AddedTypes =
+    [
+        " => value + (s_object == null ? 0 : 1);",
+        " { var added = new Added(value); Names(7); s_object = added; return added.Sum() + 100; }" + Added(1),
+        " { var pair = new Pair { Text = Names(value)[2], Number = value }; Names(7); return pair.Text.Length * 10 + pair.Number +" +
+            " ((Added)s_object ?? new Added(value)).Sum() + 200; }" + Added(1) + PairStruct,
+        " { var names = Names(value); Func<int, int> length = x => names[x].Length + value; Names(7); s_delegate = length;" +
+            " return length(2) * 10 + ((Added)s_object ?? new Added(value)).Sum() + 300; }" + Added(2) + PairStruct,
+        " { s_holder ??= new Holder { Pair = new Pair { Text = Names(value)[1] } }; s_holder.Pair.Number++; Names(7);" +
+            " return s_holder.Pair.Text.Length * 10 + (s_delegate == null ? 0 : s_delegate(1) * 0) + (s_object is Added ? 1 : 1) + 400; }" + Added(2) + PairStruct +
+            "\n    private sealed class Holder { public Pair Pair; public Holder Next; }\n    private static Holder s_holder;",
+        " => value + (s_object == null ? 500 : 500);" + Added(2) + PairStruct +
+            "\n    private sealed class Holder { public Pair Pair; public Holder Next; }\n    private static Holder s_holder;",
+    ];
+
+    private const string PairStruct = "\n    private struct Pair { public string Text; public int Number; }";
+
+    private static string Added(int times) => "\n    private sealed class Added(int value) { private readonly string[] _names = Names(value); private long _count;" +
+        $" public string First => _names[0]; public int Sum() {{ _count = {times}; return _names[2].Length * (int)_count; }} }}";
+
+    private static readonly string AddedTypeSource = OrdinarySource.Replace("Edit(int value) => value;", "Edit(int value)" + AddedTypes[0] + """
+
+            private static object s_object;
+            private static Func<int, int> s_delegate;
+            private static string[] Names(int value) => [value.ToString(), value + "ab", value + "abc"];
+        """, StringComparison.Ordinal).Replace("Edit(value) * 10", "(Edit(value) + (value < 0 ? Names(1).Length + (s_delegate = x => x)(1) : 0)) * 10", StringComparison.Ordinal);
+
+    [Theory]
+    [InlineData(WasmTarget.Wasm32)]
+    [InlineData(WasmTarget.Wasm64)]
+    public void TheLastCompileServesAnEditThatAddsAPlainType(WasmTarget target) => Reloads(target, AddedTypes, AddedTypeSource, "Edit(int value)");
+
+    [Theory]
+    [InlineData(WasmTarget.Wasm32)]
+    [InlineData(WasmTarget.Wasm64)]
+    public void ObjectsOfTypesAnEditAddsOutliveCollections(WasmTarget target) =>
+        ReloadsUnderGcStress(target, AddedTypes, AddedTypeSource, "Edit(int value)");
+
+    // Types that derive, override and implement, met by code that the program had: a virtual call, an interface call, a delegate made
+    // of a virtual method, tests and casts, a list that it walks through an interface with variance, and ToString. `Exact` and
+    // `Sealed` call what no added type can answer.
+    private const string RelationSource = """
+        using System;
+        using System.Collections;
+        using System.Collections.Generic;
+
+        public interface IShape { int Sides { get; } }
+        public class Shape : IShape, IComparable<Shape>
+        {
+            public virtual int Area(int by) => by;
+            public virtual int Sides => 1;
+            public int CompareTo(Shape other) => Sides - other.Sides;
+            public override string ToString() => "shape";
+        }
+        public class Square : Shape { public override int Area(int by) => by * by; public override int Sides => 4; }
+        public sealed class Circle : Shape { public override int Area(int by) => by * 3; }
+        public interface IMaker<in TFrom, out TTo> { TTo Make(TFrom from); }
+        public sealed class Namer : IMaker<object, string> { public string Make(object from) => from.ToString(); }
+
+        public static class EntryPoint
+        {
+            private static readonly List<Shape> s_shapes = [new Shape(), new Square()];
+            private static readonly List<Square> s_squares = [new(), new()];
+
+            private static int Areas(int by) { var total = 0; foreach (var shape in s_shapes) total += shape.Area(by); return total; }
+            private static int Sides(object item) => item is IShape shape ? shape.Sides : 0;
+            private static int Bound(Shape shape, int by) { Func<int, int> area = shape.Area; return area(by); }
+            private static int Count(object items) { var count = 0; if (items is IEnumerable<object> all) foreach (var item in all) count += item.ToString().Length; return count; }
+            private static int Walk(IEnumerable<Square> squares) { var sides = 0; foreach (var square in squares) sides += square.Sides; return sides; }
+            private static int Order(object order) => order is IComparer<Square> squares ? squares.Compare(new Square(), new Square()) : 0;
+            private static int Made(object maker) => (maker is IMaker<Square, object> squares ? squares.Make(new Square()).ToString().Length : 0) +
+                (maker is IMaker<int, object> numbers ? numbers.Make(5).ToString().Length * 100 : 0);
+            private static int Exact(int by) => new Square().Area(by);
+            private static int Sealed(Circle circle, int by) => circle.Area(by);
+            private static string[] Names(int value) => [value.ToString(), value + "ab", value + "abc"];
+
+            // The list is what an edit left of it.
+            private static void Show(Shape shape) { while (s_shapes.Count > 2) s_shapes.RemoveAt(2); s_shapes.Add(shape); }
+
+            // What the edits call, and the first program too.
+            private static int Shown(int value) { Show(s_shapes[0]); return Names(value).Length; }
+
+            private static int Edit(int value) => value;
+
+            public static int Run(int value) => (value < 0 ? Shown(value) : Edit(value)) * 10_000 + Areas(value) * 100 + Sides(s_shapes[^1]) * 10 + Bound(s_shapes[0], value) +
+                Count(new Shape[] { new() }) + Count(s_squares) + Walk(s_squares) + Order(Comparer<Shape>.Default) + Made(new Namer()) + Exact(value) + Sealed(new Circle(), value);
+        }
+        """;
+
+    private const string Triangle = "\n    private class Triangle : Shape { private readonly string[] _names = Names(3); public override int Area(int by) => by + _names[2].Length; public override int Sides => 3; }";
+    private const string Marker = "\n    private sealed class Marker : IShape { public int Sides => 7; }\n    private struct Dot : IShape { public int At; public int Sides => At; }";
+    private const string Items = "\n    private sealed class Items : IEnumerable<Square>, IComparer<Shape> { public string Text; public int Compare(Shape one, Shape other) => one.Sides + other.Sides;" +
+        " public IEnumerator<Square> GetEnumerator() => ((IEnumerable<Square>)s_squares).GetEnumerator(); IEnumerator IEnumerable.GetEnumerator() => GetEnumerator(); }";
+    private const string Corner = "\n    private sealed class Corner : Triangle { public override int Area(int by) => base.Area(by) * 2; public override string ToString() => \"a corner\"; }";
+
+    // The program has neither instantiation. One converts by both parameters, and a value type to none.
+    private const string Makers = "\n    private sealed class Teller : IMaker<Shape, string> { public string Make(Shape from) => \"makes \" + from; }" +
+        "\n    private sealed class Counter : IMaker<Shape, int> { public int Make(Shape from) => from.Sides; }";
+
+    private static readonly string[] Relations =
+    [
+        " => value;",
+        " { Show(new Triangle()); Names(7); return 1; }" + Triangle,
+        " { Show(new Triangle()); return Sides(new Marker()) * 10 + new Dot { At = value }.Sides; }" + Triangle + Marker,
+        " { Show(s_shapes[1]); var items = new Items { Text = Names(value)[1] }; Names(7); return Count(items) * 10 + Order(items) + items.Text.Length; }" + Triangle + Marker + Items,
+        " { Show(new Corner()); Names(7); return Bound(s_shapes[^1], value) * 100 + Count(new[] { s_shapes[^1] }); }" + Triangle + Marker + Items + Corner,
+        " { Show(s_shapes[0]); return s_shapes.Count; }" + Triangle + Marker + Items + Corner,
+        " { Show(s_shapes[0]); Names(7); return Made(new Teller()) * 10 + Made(new Counter()); }" + Triangle + Marker + Items + Corner + Makers,
+    ];
+
+    [Theory]
+    [InlineData(WasmTarget.Wasm32)]
+    [InlineData(WasmTarget.Wasm64)]
+    public void TheLastCompileServesAnEditThatAddsATypeWithRelations(WasmTarget target) =>
+        Reloads(target, Relations, RelationSource, "Edit(int value)");
+
+    [Theory]
+    [InlineData(WasmTarget.Wasm32)]
+    [InlineData(WasmTarget.Wasm64)]
+    public void ObjectsOfTypesWithRelationsOutliveCollections(WasmTarget target) =>
+        ReloadsUnderGcStress(target, Relations, RelationSource, "Edit(int value)");
+
+    // Every reason a method has for cases in its code: calls of a virtual and an interface method, one that a type of the core library
+    // answers without a method of its own, so that no function shares its cases, delegates made of both, and the lists of
+    // objects made without a constructor, of static constructors and of structs with marshalling.
+    private const string CaseSource = """
+        using System;
+        using System.Runtime.CompilerServices;
+        using System.Runtime.InteropServices;
+
+        public interface IShape { int Sides(); }
+        public class Shape : IShape { public virtual int Area() => 1; public virtual int Sides() => 2; public override string ToString() => "shape"; }
+        public class Square : Shape { public override int Area() => 4; public override int Sides() => 4; }
+        public struct Wire { public int Left; }
+        public static class Early { public static int Made = EntryPoint.Seen.ToString().Length; }
+
+        public static class EntryPoint
+        {
+            public static int Seen;
+            private static Shape[] s_shapes = [new Shape(), new Square()];
+
+            private static int Called() { var total = 0; foreach (var shape in s_shapes) total += shape.Area(); return total; }
+            private static int Asked(IShape shape) => shape.Sides();
+            private static int Text(object item) => item.ToString().Length + item.GetHashCode() * 0;
+            private static int Compared(IComparable item) => item.CompareTo(null);
+            private static int Bound(Shape shape) { Func<int> area = shape.Area; return area(); }
+            private static int BoundAsked(IShape shape) { Func<int> sides = shape.Sides; return sides(); }
+            private static object Blank(Type type) => RuntimeHelpers.GetUninitializedObject(type);
+            private static void Start(Type type) => RuntimeHelpers.RunClassConstructor(type.TypeHandle);
+            private static int Size(object item) => Marshal.SizeOf(item);
+
+            private static int Also(int value) => value;
+
+            private static int Edit(int value) => value;
+
+            public static int Run(int value)
+            {
+                Start(typeof(Early));
+                return Edit(value) * 1000 + Also(value) + Called() + Asked(s_shapes[1]) + Text(s_shapes[0]) + Compared(DayOfWeek.Friday) + Bound(s_shapes[1]) + BoundAsked(s_shapes[0]) +
+                    ((Shape)Blank(typeof(Square))).Area() + Size(new Wire()) + Early.Made;
+            }
+        }
+        """;
+
+    // The same reasons in methods that an earlier edit adds, which the fast compile of that edit has to note.
+    private const string LaterCases = """
+         => CalledLater() + AskedLater(s_shapes[1]) + TextLater(s_shapes[0]) + ComparedLater(DayOfWeek.Friday) + BoundLater(s_shapes[1]) + ((Shape)BlankLater(typeof(Square))).Area() + SizeLater(new Wire());
+            private static int CalledLater() { var total = 0; foreach (var shape in s_shapes) total += shape.Area() * 2; return total; }
+            private static int AskedLater(IShape shape) => shape.Sides() * 2;
+            private static int TextLater(object item) => item.ToString().Length * 2;
+            private static int ComparedLater(IComparable item) => item.CompareTo(null) * 2;
+            private static int BoundLater(Shape shape) { Func<int> area = shape.Area; return area() * 2; }
+            private static object BlankLater(Type type) => RuntimeHelpers.GetUninitializedObject(type);
+            private static int SizeLater(object item) => Marshal.SizeOf(item) * 2;
+        """;
+
+    // What the whole compile writes and the edit may leave: a delegate's function calls a target that it has no case for through the
+    // function's index, and the cases for a struct are for its objects, which only an edit compiled whole can make.
+    private static readonly string[] ToObjects = ["RuntimeHelpers::", "SharedObjectDispatch::", "StructureMarshallingData::", "virtual-dispatch:primitive:object::"];
+
+    public static TheoryData<string, string> AddsCases { get; } = new()
+    {
+        { "a class that overrides", " { s_shapes = [new Added(), new Square()]; return 1; } private class Added : Shape { public override int Area() => 7; }" },
+        { "a class that overrides the interface's method", " { s_shapes = [new Added(), new Square()]; return 1; } private class Added : Shape { public override int Sides() => 7; }" },
+        { "a class that inherits all", " { s_shapes = [new Added(), new Square()]; return 1; } private class Added : Square { }" },
+        { "a class that implements", " => Asked(new Added()); private class Added : IShape { public int Sides() => 7; }" },
+        { "a class with its own text", " => Text(new Added()); private class Added { public override string ToString() => \"added\"; }" },
+        { "a class that compares itself", " => Compared(new Added()); private class Added : IComparable { public int CompareTo(object other) => 7; }" },
+        { "a class with a static constructor", " => new Added().Own + Added.Made; private class Added { public int Own; public static int Made; static Added() { Made = Seen + 8; } }" },
+        { "a struct", " => new Added { Left = value }.Left; private struct Added { public int Left; }" },
+    };
+
+    // What the reasons leave out, the comparison finds: a method that the whole compile writes again for the edit and the fast one does not.
+    [Theory]
+    [MemberData(nameof(AddsCases))]
+    public void AnEditWritesEveryMethodThatAWholeCompileWrites(string name, string body)
+    {
+        using var assets = TestAssets.Create();
+        foreach (var also in new[] { " => value;", LaterCases })
+        {
+            var (fast, whole) = (Edited(also, false), Edited(also, true));
+
+            Assert.True(fast.Edit.Module.PatchedLastCompile, $"{name}: {fast.Edit.Report}");
+            Assert.False(whole.Edit.Module.PatchedLastCompile);
+            string[] left = [.. whole.Edit.Module.PatchContent!.Functions.Except(fast.Edit.Module.PatchContent!.Functions).Select(index => $"{index} {whole.Functions.GetValueOrDefault(index)}")
+                .Where(function => !function.Contains("delegate-invoke:", StringComparison.Ordinal) &&
+                    !(name == "a struct" && ToObjects.Any(cases => function.Contains(cases, StringComparison.Ordinal))))];
+            Assert.True(left.Length == 0, $"{name}: {string.Join("; ", left)}\n{whole.Edit.Report}");
+            Assert.Equal(programs.Run(assets.Directory, WasmTarget.Wasm32, whole.Running, [whole.First, whole.Edit.Module.Patch!], 3),
+                programs.Run(assets.Directory, WasmTarget.Wasm32, fast.Running, [fast.First, fast.Edit.Module.Patch!], 3));
+        }
+
+        (ModuleCompilationResult Running, byte[] First, (ModuleCompilationResult Module, string Report) Edit, Dictionary<int, string> Functions) Edited(string also, bool wholly)
+        {
+            var memory = new UnitStoreMemory();
+            var numbers = wholly ? new TakenProgramNumbers() : null;
+            var running = Compiled(" => value;", " => value;").Module;
+            var first = Compiled(also, " => value + 1;");
+            Assert.True(first.Module.PatchedLastCompile, $"{name}: {first.Report}");
+            var edit = Compiled(also, body, numbers);
+            return (running, first.Module.Patch!, edit, numbers?.Compiles[^1].Numbers.Functions.ToDictionary(static function => function.Value, static function => function.Key) ?? []);
+
+            (ModuleCompilationResult Module, string Report) Compiled(string added, string edited, TakenProgramNumbers? whole = null) =>
+                CompileProgram(assets.CompileSourceWithPortablePdb(Program, CaseSource.Replace("Also(int value) => value;", "Also(int value)" + added, StringComparison.Ordinal)
+                    .Replace("Edit(int value) => value;", "Edit(int value)" + edited, StringComparison.Ordinal)), assets, memory, WasmTarget.Wasm32, whole: whole);
+        }
+    }
+
+    // The second edit is the first to test for this instantiation, which the type of the first edit converts to by variance alone. The
+    // object is the first edit's. The third is served from the whole compile that the second took.
+    private static readonly string[] LaterInterfaces =
+    [
+        " => value;",
+        " { s_kept = new Items { Text = Names(value)[1] }; return Order(s_kept); }" + Kept + Items,
+        " { s_kept ??= new Items(); var sides = 0; if (s_kept is IEnumerable<IShape> shapes) foreach (var shape in shapes) sides += shape.Sides; return sides * 10; }" + Kept + Items,
+        " { s_kept ??= new Items(); Show(new Corner()); return Sides(s_kept) + Count(s_kept) * 10; }" + Kept + Items + Triangle + Corner,
+    ];
+
+    private const string Kept = "\n    private static object s_kept;";
+
+    [Theory]
+    [InlineData(WasmTarget.Wasm32)]
+    [InlineData(WasmTarget.Wasm64)]
+    public void AnAddedTypeConvertsToAnInterfaceThatALaterEditBrings(WasmTarget target)
+    {
+        using var assets = TestAssets.Create();
+        var compiles = CompileEdits(assets, target, LaterInterfaces, RelationSource, "Edit(int value)", stackTraces: false, fromLastCompile: false, served: [true, false, true]);
+
+        AssertPatchedAsFresh(assets, target, compiles, programs.Run(assets.Directory, target, compiles[0], [.. compiles[1..].Select(static compile => compile.Patch!)], 3));
+    }
+
+    // What code that was there asks of an object: whether it is of an interface that was there, by `is`, a cast, `using`, a store into an
+    // array, a list and a filter. The two objects are from before any edit.
+    private const string AskingSource = """
+        using System;
+        using System.Collections.Generic;
+
+        public interface IMeasured { int Size(); }
+        public class Measured : IMeasured, IDisposable { public int Size() => 3; public void Dispose() => EntryPoint.Disposed++; }
+        public class Plain { public override string ToString() => "plain"; }
+        public class Failure : Exception, IMeasured { public int Size() => 6; }
+
+        public static class EntryPoint
+        {
+            public static int Disposed;
+            private static readonly object s_plain = new Plain(), s_measured = new Measured();
+            private static readonly IDisposable[] s_array = new IDisposable[1];
+            private static readonly object[] s_objects = new IDisposable[1];
+            private static readonly List<IDisposable> s_list = [];
+
+            private static int Asked(object item)
+            {
+                var (sum, before) = (item is IDisposable ? 1 : 0, Disposed);
+                if (item is IMeasured) sum += ((IMeasured)item).Size() * 10;
+                using (item as IDisposable) sum += 100;
+                return sum + (Disposed - before) * 1000;
+            }
+
+            private static int Stored(object item)
+            {
+                var before = Disposed;
+                s_objects[0] = item;
+                s_array[0] = (IDisposable)item;
+                s_list.Clear();
+                s_list.Add(s_array[0]);
+                foreach (var stored in s_array) stored.Dispose();
+                foreach (var stored in s_list) stored.Dispose();
+                return Disposed - before;
+            }
+
+            private static int Constrained<T>(T item) where T : IMeasured => item.Size();
+            private static int Caught(Exception error) { try { throw error; } catch (Exception caught) when (caught is IMeasured) { return ((IMeasured)caught).Size(); } catch (Exception) { return 0; } }
+            private static bool Has<T>(object item) => item is T;
+            private static int Cast<T>(object item) { try { return (T)item is null ? 1 : 2; } catch (InvalidCastException) { return 3; } }
+            private static int Named<T>(object item) => typeof(T).Name.Length + (item.GetType() == typeof(T) ? 50 : 0);
+            private static int Passed<T>(object item) => (Has<T>(item) ? 5 : 6) * 100 + Cast<T>(item) * 10 + Named<T>(item);
+            private static int All(IMeasured item, Exception error) => Asked(item) + Stored(item) * 10_000 + Constrained<IMeasured>(item) * 100_000 + Caught(error) * 1_000_000;
+
+            private static int Edit(int value) => value;
+
+            public static int Run(int value) => Edit(value) + (value < 0 ? All((IMeasured)s_measured, new Failure()) + Asked(s_plain) + Passed<IMeasured>(s_plain) : 0);
+        }
+        """;
+
+    // Calls through an interface that an edit adds need no number of it: they ask what type the object is of. What the interface extends, the
+    // object converts to at once. The third edit is the first to ask whether an object is of the interface: one of the first edit's, one of
+    // the same edit's and two from before. The fourth is served from that whole compile, and so is the last,
+    // which brings an instantiation of a method that was there.
+    private static readonly string[] AddedInterfaces =
+    [
+        " => value;",
+        " { s_kept = new First(); INew made = value % 2 == 0 ? new First() : new Second(); return All(made, new Broken()) + Asked(s_kept) + made.Size(); }" + News,
+        " { INew made = value % 2 == 0 ? new Second() : new First(); return All(made, new Broken()) + Doubled(made); }" + News + Doubled,
+        " { s_kept ??= new First(); return AskedAll() + 10_000; }" + News + Doubled + Third,
+        " { s_kept ??= new First(); return AskedAll() + 20_000; }" + News + Doubled + Third,
+        " { s_kept ??= new First(); return AskedAll() + Constrained((INew)s_kept) * 10_000; }" + News + Doubled + Third,
+    ];
+
+    private const string News = "\n    private static object s_kept;\n    private interface INew : IDisposable, IMeasured { int Twice() => Size() * 2; }" +
+        "\n    private sealed class First : INew { public int Size() => 5; public void Dispose() => Disposed++; }" +
+        "\n    private sealed class Second : INew { public int Size() => 1; public int Twice() => 9; public void Dispose() => Disposed += 2; }" +
+        "\n    private sealed class Broken : Exception, INew { public int Size() => 7; public void Dispose() { } }";
+
+    private const string Doubled = "\n    private static int Doubled(INew made) => made.Twice();";
+    private const string Third = "\n    private sealed class Third : INew { public int Size() => 8; public void Dispose() { } }" +
+        "\n    private static int AskedAll() => One(s_kept) + One(new Third()) * 100 + One(s_plain) * 1000 + One(s_measured) * 1000;\n    private static int One(object item) => item is INew made ? Doubled(made) : 0;";
+
+    [Theory]
+    [InlineData(WasmTarget.Wasm32)]
+    [InlineData(WasmTarget.Wasm64)]
+    public void AnAddedInterfaceIsCalledBeforeAnythingAsksForIt(WasmTarget target)
+    {
+        using var assets = TestAssets.Create();
+        var compiles = CompileEdits(assets, target, AddedInterfaces, AskingSource, "Edit(int value)", stackTraces: false, fromLastCompile: false,
+            served: [true, true, false, true, true]);
+
+        AssertPatchedAsFresh(assets, target, compiles, programs.Run(assets.Directory, target, compiles[0], [.. compiles[1..].Select(static compile => compile.Patch!)], 3));
+    }
+
+    // The edit's own code only says which instantiation it calls. The methods that this brings ask, also one that another only passes its
+    // type argument to. The first object is of the edit before, the second of the first program and the third of this edit.
+    [Theory]
+    [InlineData(WasmTarget.Wasm32, "(Has<INew>(item) ? 5 : 6)")]
+    [InlineData(WasmTarget.Wasm32, "Cast<INew>(item)")]
+    [InlineData(WasmTarget.Wasm32, "Named<INew>(item)")]
+    [InlineData(WasmTarget.Wasm32, "Passed<INew>(item)")]
+    [InlineData(WasmTarget.Wasm64, "(Has<INew>(item) ? 5 : 6)")]
+    [InlineData(WasmTarget.Wasm64, "Cast<INew>(item)")]
+    [InlineData(WasmTarget.Wasm64, "Named<INew>(item)")]
+    [InlineData(WasmTarget.Wasm64, "Passed<INew>(item)")]
+    public void AnExistingGenericMethodAsksAboutAnAddedInterface(WasmTarget target, string ask)
+    {
+        using var assets = TestAssets.Create();
+        var asks = "\n    private static int Ask(object item) => " + ask + ";";
+        string[] bodies =
+        [
+            " => value;",
+            " { s_kept = new First(); return Asked(s_kept); }" + News,
+            " { s_kept ??= new First(); return Ask(s_kept) + Ask(s_measured) * 1000 + Ask(new Second()) * 1_000_000; }" + News + asks,
+        ];
+        var compiles = CompileEdits(assets, target, bodies, AskingSource, "Edit(int value)", stackTraces: false, fromLastCompile: false, served: [true, false],
+            reason: "INew is new and is an interface");
+
+        AssertPatchedAsFresh(assets, target, compiles, programs.Run(assets.Directory, target, compiles[0], [.. compiles[1..].Select(static compile => compile.Patch!)], 3));
+    }
+
+    // Objects of the class are there, and their type's entry would have to change.
+    [Fact]
+    public void AClassThatGetsAnAddedInterfaceStartsTheApplicationAgain()
+    {
+        using var assets = TestAssets.Create();
+        var memory = new UnitStoreMemory();
+        Compile(assets, memory, WasmTarget.Wasm32, AskingSource);
+
+        var edit = Compile(assets, memory, WasmTarget.Wasm32, AskingSource.Replace("class Measured : IMeasured, IDisposable", "interface INew { } public class Measured : IMeasured, IDisposable, INew", StringComparison.Ordinal));
+
+        Assert.Equal((false, null), (edit.Module.PatchedLastCompile, edit.Module.Patch));
+        Assert.StartsWith(Program + " changed a type or member it had", edit.Module.RestartReason, StringComparison.Ordinal);
+    }
+
+    // The first edit only tests for the type. The second makes an object of it, which kept code calls.
+    private static readonly string[] NamedBeforeMade =
+    [
+        " => value;",
+        " { Names(value); return s_shapes[0] is Triangle ? 1 : 2; }" + Triangle,
+        " { Show(new Triangle()); Names(value); return Sides(s_shapes[^1]); }" + Triangle,
+    ];
+
+    [Theory]
+    [InlineData(WasmTarget.Wasm32)]
+    [InlineData(WasmTarget.Wasm64)]
+    public void AnAddedTypeThatIsNamedFirstAnswersOnceItIsMade(WasmTarget target) => Reloads(target, NamedBeforeMade, RelationSource, "Edit(int value)");
+
+    // A type an edit added is like any other once it is there: an override that a later edit gives it would not answer for its objects.
+    [Fact]
+    public void AnOverrideThatALaterEditGivesAnAddedTypeStartsTheApplicationAgain()
+    {
+        using var assets = TestAssets.Create();
+        var memory = new UnitStoreMemory();
+        string[] bodies =
+        [
+            " => value;",
+            " { Names(value); return s_shapes[0] is Late ? 1 : 4; }" + Late(""),
+            " { Show(new Late()); return Sides(s_shapes[^1]) + 20; }" + Late(""),
+            " => Sides(s_shapes[^1]) + 30;" + Late(" public override int Sides => 6;"),
+        ];
+
+        var compiles = bodies.Select(body => Compile(assets, memory, WasmTarget.Wasm32, Edited(RelationSource, "Edit(int value)", bodies, body))).ToArray();
+
+        Assert.All(compiles[1..3], static compile => Assert.True(compile.Module.PatchedLastCompile, compile.Report));
+        Assert.Null(compiles[3].Module.Patch);
+        Assert.StartsWith(Program + " changed a type or member it had", compiles[3].Module.RestartReason, StringComparison.Ordinal);
+    }
+
+    private static string Late(string added) => "\n    private sealed class Late : Shape {" + added + " }";
+
+    // Equality and hash codes have a case for each struct that an object can be of, and call the methods of its fields. The code that
+    // makes the object is the edited method's, or a generic method's or type's that it gives the struct.
+    [Theory]
+    [InlineData(" { object boxed = new Added { At = value }; return Sides(boxed); }", "a struct that an edit added")]
+    [InlineData(" => Sides(new Added { At = value });", "a struct that an edit added")]
+    [InlineData(" { Added? maybe = new Added { At = value }; return Sides(maybe); }", "a struct that an edit added")]
+    [InlineData(" => typeof(Added).Name.Length;", "a struct that an edit added")]
+    [InlineData(" => new Added { At = value }.GetType().Name.Length;", "a struct that an edit added")]
+    [InlineData(" => new Added { At = value }.ToString().Length;", "a struct that an edit added")]
+    [InlineData(" => new Added { At = value }.GetHashCode() == new Added { At = value }.GetHashCode() ? 1 : 2;", "a struct that an edit added")]
+    [InlineData(" => new Added { At = value }.Equals(new Added { At = value }) ? 1 : 2;", "a struct that an edit added")]
+    [InlineData(" => Sides(Boxed(new Added { At = value }));\n    private static object Boxed<T>(T value) => value;", "a struct that an edit added")]
+    [InlineData(" => $\"{new Added { At = value }}\".Length;", "a struct that an edit added")]
+    [InlineData(" => new List<Added> { new Added { At = value } }.Contains(new Added { At = value }) ? 1 : 2;", "a struct that an edit added")]
+    [InlineData(" => new Dictionary<Added, int> { [new Added { At = value }] = 5 }[new Added { At = value }];", "a struct that an edit added")]
+    [InlineData(" => Mark.Second.ToString().Length;\n    private enum Mark { First, Second }", "Mark is new and is an enum")]
+    public void AnEditThatCanMakeAnObjectOfAnAddedStructIsCompiledWhole(string body, string reason)
+    {
+        using var assets = TestAssets.Create();
+        string[] bodies = [" => value + 50;", body + "\n    private struct Added : IShape { public int At; public int Sides => At; }"];
+        var memory = new UnitStoreMemory();
+        var source = Starting(RelationSource, bodies);
+        var first = Compile(assets, memory, WasmTarget.Wasm32, source);
+        var edit = Compile(assets, memory, WasmTarget.Wasm32, Edited(source, "Edit(int value)", bodies, bodies[1]));
+
+        Assert.False(edit.Module.PatchedLastCompile);
+        Assert.True(edit.Report.Contains(reason, StringComparison.Ordinal), edit.Report);
+        AssertPatchedAsFresh(assets, WasmTarget.Wasm32, [Whole(first.Module), Whole(edit.Module)],
+            programs.Run(assets.Directory, WasmTarget.Wasm32, Whole(first.Module), [edit.Module.Patch!], 3));
+    }
+
+    // The method that asks has a case for each type that carries the attribute, and the edit doesn't write it.
+    [Theory]
+    [InlineData("[Mark] private class Added { }", false)]
+    [InlineData("[LaterMark] private class Added { }", false)]
+    [InlineData("private class Added : Marked { }", false)]
+    [InlineData("private class Added { [Mark] public int Number => 1; }", false)]
+    [InlineData("[Other] private class Added { }", true)]
+    [InlineData("private class Added { }", true)]
+    public void AnAddedTypeWithAnAttributeTheProgramAsksForIsCompiledWhole(string added, bool served)
+    {
+        using var assets = TestAssets.Create();
+        string[] bodies = [" => Asks(new Plain()) + value;", " => Asks(new Added()) + value * 2;\n    " + added];
+        var source = $$"""
+            using System;
+            public static class EntryPoint
+            {
+                private class MarkAttribute : Attribute { }
+                private sealed class LaterMarkAttribute : MarkAttribute { }
+                private sealed class OtherAttribute : Attribute { }
+                [Mark] private class Marked { }
+                private class Plain { }
+                private static readonly object s_marked = new Marked();
+                private static int Asks(object item) => item.GetType().IsDefined(typeof(MarkAttribute), true) ? 100 : 200;
+                private static int Edit(int value){{bodies[0]}}
+                public static int Run(int value) => Edit(value) * 1000 + Asks(s_marked);
+            }
+            """;
+        foreach (var target in new[] { WasmTarget.Wasm32, WasmTarget.Wasm64 })
+        {
+            var memory = new UnitStoreMemory();
+            var first = Compile(assets, memory, target, source);
+            var edit = Compile(assets, memory, target, Edited(source, "Edit(int value)", bodies, bodies[1]));
+
+            Assert.True(served == edit.Module.PatchedLastCompile, edit.Report);
+            if (!served) Assert.Contains("MarkAttribute, which the program asks its types for", edit.Report, StringComparison.Ordinal);
+            AssertPatchedAsFresh(assets, target, [Whole(first.Module), Whole(edit.Module)],
+                programs.Run(assets.Directory, target, Whole(first.Module), [edit.Module.Patch!], 3));
+        }
+    }
+
+    // The edit between is compiled whole from what the last compile kept, and the next one still finds what the program asks for.
+    [Fact]
+    public void AnAttributeTheProgramAsksForIsKnownAfterAWholeCompile()
+    {
+        using var assets = TestAssets.Create();
+        string[] bodies =
+        [
+            " => Asks(new Plain()) + value;",
+            " { object boxed = new Small { At = value }; return Asks(boxed) + value * 2; }\n    private struct Small { public int At; }",
+            " { object boxed = new Small { At = value }; return Asks(boxed) + Asks(new Added()); }\n    private struct Small { public int At; }\n    [Mark] private class Added { }",
+        ];
+        var source = $$"""
+            using System;
+            public static class EntryPoint
+            {
+                private sealed class MarkAttribute : Attribute { }
+                private class Plain { }
+                private static int Asks(object item) => item.GetType().IsDefined(typeof(MarkAttribute), true) ? 100 : 200;
+                private static int Edit(int value){{bodies[0]}}
+                public static int Run(int value) => Edit(value);
+            }
+            """;
+        var memory = new UnitStoreMemory();
+
+        var compiles = bodies.Select(body => Compile(assets, memory, WasmTarget.Wasm32, Edited(source, "Edit(int value)", bodies, body))).ToArray();
+
+        Assert.All(compiles[1..], static compile => Assert.False(compile.Module.PatchedLastCompile, compile.Report));
+        Assert.Contains("MarkAttribute, which the program asks its types for", compiles[2].Report, StringComparison.Ordinal);
+        AssertPatchedAsFresh(assets, WasmTarget.Wasm32, [.. compiles.Select(static compile => Whole(compile.Module))],
+            programs.Run(assets.Directory, WasmTarget.Wasm32, Whole(compiles[0].Module), [.. compiles[1..].Select(static compile => compile.Module.Patch!)], 3));
+    }
+
+    // The first edit brings the query, which no plans of the last whole compile's program have.
+    [Theory]
+    [InlineData(WasmTarget.Wasm32)]
+    [InlineData(WasmTarget.Wasm64)]
+    public void AnAttributeThatAnEditAsksForIsKnownToTheNext(WasmTarget target)
+    {
+        const string Later = "\n    private static int Later(object item) => item.GetType().IsDefined(typeof(MarkAttribute), true) ? 100 : 200;";
+        using var assets = TestAssets.Create();
+        string[] bodies =
+        [
+            " => value;",
+            " => Later(new Plain()) + value * 2;" + Later,
+            " => Later(new Plain()) + Later(new Added()) * 3 + value;" + Later + "\n    [Mark] private class Added { }",
+        ];
+        var source = $$"""
+            using System;
+            public static class EntryPoint
+            {
+                private sealed class MarkAttribute : Attribute { }
+                [Mark] private class Marked { }
+                private class Plain { }
+                private static readonly object s_marked = new Marked();
+                private static int Edit(int value){{bodies[0]}}
+                public static int Run(int value) => Edit(value) + (s_marked is Plain ? 1 : 0) + (new Plain() is null ? 1 : 0);
+            }
+            """;
+        var memory = new UnitStoreMemory();
+
+        var compiles = bodies.Select(body => Compile(assets, memory, target, Edited(source, "Edit(int value)", bodies, body))).ToArray();
+
+        Assert.False(compiles[2].Module.PatchedLastCompile, compiles[2].Report);
+        AssertPatchedAsFresh(assets, target, [.. compiles.Select(static compile => Whole(compile.Module))],
+            programs.Run(assets.Directory, target, Whole(compiles[0].Module), [.. compiles[1..].Select(static compile => compile.Module.Patch!)], 3));
+    }
+
+    // The edit adds the only override that answers a virtual call that only the base type's method did.
+    private static string Overrides(string edit, string added = "") => $$"""
+        {{added}}
+        public class Base { public virtual int Number() => 1; }
+        public sealed class Closed : Base { public override int Number() => 2; }
+        public static class EntryPoint
+        {
+            private static Base s_base = new();
+            private static readonly Closed s_closed = new();
+            private static int Open() => s_base.Number();
+            private static int Exact() => new Base().Number();
+            private static int Sealed() => s_closed.Number();
+            private static int Edit(int value) => {{edit}};
+            public static int Run(int value) => Edit(value) * 1000 + Open() * 100 + Exact() * 10 + Sealed();
+        }
+        """;
+
+    [Theory]
+    [InlineData(WasmTarget.Wasm32)]
+    [InlineData(WasmTarget.Wasm64)]
+    public void AnAddedOverrideAnswersOnlyTheCallsThatReachIt(WasmTarget target)
+    {
+        using var assets = TestAssets.Create();
+        var memory = new UnitStoreMemory();
+        var after = Overrides("(s_base = new Added()).Number()", "public class Added : Base { public override int Number() => 5; }");
+
+        var running = Compile(assets, memory, target, Overrides("value"));
+        var edit = Compile(assets, memory, target, after);
+
+        Assert.True(edit.Module.PatchedLastCompile, edit.Report);
+        Assert.Equal([3112, 5512], programs.Run(assets.Directory, target, running.Module, [edit.Module.Patch!], 3));
+    }
+
+    // The program's own code compares objects by their fields, also those of a struct that an edit adds, which the edit boxes.
+    private static readonly string[] BoxedStructs =
+    [
+        " => value;",
+        " { object one = new Pair { Text = Names(value)[2], Number = value }, same = new Pair { Text = Names(value)[2], Number = value }, other = new Pair { Number = value };" +
+            " return (Same(one, same) ? 1 : 2) + (Same(one, other) ? 10 : 20) + one.ToString().Length * 100; }" + PairStruct,
+        " { object one = new Pair { Text = Names(value)[1], Number = value }, same = new Pair { Text = Names(value)[1], Number = value };" +
+            " return (Same(one, same) ? 3 : 4) + 1000; }" + PairStruct,
+    ];
+
+    private static readonly string BoxedStructSource = OrdinarySource.Replace("Edit(int value) => value;", "Edit(int value)" + BoxedStructs[0] + """
+
+            private static bool Same(object one, object other) => one.Equals(other) && one.GetHashCode() == other.GetHashCode();
+            private static string[] Names(int value) => [value.ToString(), value + "ab", value + "abc"];
+        """, StringComparison.Ordinal).Replace("Edit(value) * 10", "(Edit(value) + (value < 0 && Same(Names(1)[0], Names(2)[0]) ? 1 : 0)) * 10", StringComparison.Ordinal);
+
+    [Theory]
+    [InlineData(WasmTarget.Wasm32)]
+    [InlineData(WasmTarget.Wasm64)]
+    public void AnAddedStructComparesLikeOneOfTheProgram(WasmTarget target) =>
+        Reloads(target, BoxedStructs, BoxedStructSource, "Edit(int value)", fromLastCompile: false);
+
+    // The code of RunClassConstructor lists the static constructors it can run, which an edit's own joins.
+    private static readonly string[] RequestedStaticConstructors =
+    [
+        " => value;",
+        " { Request(typeof(Counted)); return s_counted + 100; }\n    private static class Counted { static Counted() { s_counted += 5; } }",
+        " => value + 200;\n    private static class Counted { static Counted() { s_counted += 5; } }",
+    ];
+
+    private static readonly string RequestedConstructorSource = OrdinarySource.Replace("Edit(int value) => value;", "Edit(int value)" + RequestedStaticConstructors[0] + """
+
+            private static int s_counted, s_had;
+            private static class Had { static Had() { s_had++; } }
+            private static void Request(Type type) => System.Runtime.CompilerServices.RuntimeHelpers.RunClassConstructor(type.TypeHandle);
+            private static int Requested() { Request(typeof(Had)); return s_had; }
+        """, StringComparison.Ordinal).Replace("Edit(value) * 10", "(Edit(value) + Requested()) * 10", StringComparison.Ordinal);
+
+    [Theory]
+    [InlineData(WasmTarget.Wasm32)]
+    [InlineData(WasmTarget.Wasm64)]
+    public void AnAddedStaticConstructorRunsWhenAsked(WasmTarget target) =>
+        Reloads(target, RequestedStaticConstructors, RequestedConstructorSource, "Edit(int value)", fromLastCompile: false);
+
+    // The first edit only reads a static field of the class, which needs no number for it. Whoever has its Type can run its constructor.
+    private const string Held = "\n    private static class Held { public static int Value = 1; static Held() { s_counted += 5; } }";
+
+    [Theory]
+    [InlineData(WasmTarget.Wasm32)]
+    [InlineData(WasmTarget.Wasm64)]
+    public void AnAddedStaticConstructorRunsWhenALaterEditAsks(WasmTarget target) => Reloads(target,
+        [RequestedStaticConstructors[0], " => value < 0 ? Held.Value : value + 1;" + Held, " { Request(typeof(Held)); return s_counted + 100; }" + Held], RequestedConstructorSource, "Edit(int value)");
+
+    // An ordinary compile between two that the last one serves takes the numbers and layouts of the types over.
+    private static readonly string[] AddedAroundAnOrdinaryCompile =
+    [
+        AddedTypes[0],
+        AddedTypes[1],
+        " { using var more = new More(); return ((Added)s_object ?? new Added(value)).Sum() + more.Number + 200; }" + Added(1) + MoreClass,
+        " { var pair = new Pair { Text = Names(value)[2], Number = value }; using var more = new More();" +
+            " return pair.Text.Length + ((Added)s_object ?? new Added(value)).Sum() + more.Number + 300; }" + Added(3) + PairStruct + MoreClass,
+    ];
+
+    private const string MoreClass = "\n    private sealed class More : IDisposable { public int Number = 4; public void Dispose() { Number = 0; } }";
+
+    [Theory]
+    [InlineData(WasmTarget.Wasm32)]
+    [InlineData(WasmTarget.Wasm64)]
+    public void AnOrdinaryCompileKeepsTheTypesEditsAdded(WasmTarget target) =>
+        ReloadsUnderGcStress(target, AddedAroundAnOrdinaryCompile, AddedTypeSource, "Edit(int value)", fromLastCompile: false);
+
+    // The first lambda of a class, whose class makes itself in a static constructor, one that throws, and one a method call runs.
+    // NetWasm throws what the constructor threw, where desktop wraps it.
+    private static readonly string[] AddedStaticConstructors =
+    [
+        " => value + (s_delegate == null ? 0 : 1);",
+        " { Func<int, int> twice = x => x * 2; Names(7); return twice(value) + 100; }",
+        " { s_delegate = x => x * 3 + Names(x)[1].Length; Names(7); return s_delegate(value) + Counted.Next() + 200; }" + Counted,
+        " { var thrown = 0; for (var time = 0; time < 2; time++) { try { thrown += Failing.Number; } catch (InvalidOperationException failure)" +
+            " { thrown += failure.Message.Length; } } return thrown + Counted.Next() * 0 + 300; }" + Counted + Failing,
+        " => (s_delegate == null ? value * 3 + 3 : s_delegate(value)) + 400;" + Counted + Failing,
+    ];
+
+    private const string Counted = "\n    private static class Counted { private static int s_next; private static readonly string[] s_names; static Counted() { s_names = Names(3); s_next = 7; }" +
+        " public static int Next() => s_names[2].Length + s_next; }";
+
+    private const string Failing = "\n    private static class Failing { public static int Number; static Failing() { Number = 5; throw new InvalidOperationException(\"four\"); } }";
+
+    private static readonly string StaticConstructorSource = OrdinarySource.Replace("Edit(int value) => value;", "Edit(int value)" + AddedStaticConstructors[0] + """
+
+            private static Func<int, int> s_delegate;
+            private static string[] Names(int value) => [value.ToString(), value + "ab", value + "abc"];
+            private static int Same(int value) => value;
+            private static int Thrown()
+            {
+                try { throw new InvalidOperationException("one"); }
+                catch (TypeInitializationException failure) { return failure.InnerException.Message.Length; }
+                catch (InvalidOperationException failure) { return failure.Message.Length; }
+            }
+        """, StringComparison.Ordinal).Replace("Edit(value) * 10", "(Edit(value) + (value < 0 ? Names(1).Length + Thrown() + (s_delegate = Same)(1) : 0)) * 10", StringComparison.Ordinal);
+
+    [Theory]
+    [InlineData(WasmTarget.Wasm32)]
+    [InlineData(WasmTarget.Wasm64)]
+    public void TheLastCompileServesAnEditThatAddsAStaticConstructor(WasmTarget target) =>
+        Reloads(target, AddedStaticConstructors, StaticConstructorSource, "Edit(int value)");
+
+    [Theory]
+    [InlineData(WasmTarget.Wasm32)]
+    [InlineData(WasmTarget.Wasm64)]
+    public void WhatStaticConstructorsAnEditAddsMakeOutlivesCollections(WasmTarget target) =>
+        ReloadsUnderGcStress(target, AddedStaticConstructors, StaticConstructorSource, "Edit(int value)");
+
+    // Only a whole compile decides a comparison with typeof that is in the edit, so a method of the program compares.
+    // The runtime and typeof name the same object for an added type, whichever asks first, and through an ordinary compile, which
+    // gives every type its object. The last edit names a type it never makes.
+    private static readonly string[] NamesAddedTypes =
+    [
+        AddedTypes[0],
+        " { s_object = new Added(value); return Same(s_object.GetType(), typeof(Added)) ? 100 : 101; }" + Added(1),
+        " { s_type ??= s_object?.GetType() ?? typeof(Added); object box = new Pair(); return (Same(s_type, typeof(Added)) ? 200 : 201) + (Same(box.GetType(), typeof(Pair)) ? 0 : 2) +" +
+            " (Same(typeof(Added), typeof(Pair)) ? 4 : 0) + (box is Pair ? 0 : 8); }" + Added(1) + PairStruct,
+        " { using var more = new More(); object other = more; return (s_type == null || Same(s_type, typeof(Added)) ? 300 : 301) + (Same(other.GetType(), typeof(More)) ? 0 : 2) + more.Number; }" +
+            Added(1) + PairStruct + MoreClass,
+        " { var type = typeof(Unmade); object other = new Pair(); return (Same(type, other.GetType()) ? 401 : 400) + (s_type == null || Same(s_type, typeof(Added)) ? 0 : 2); }" +
+            Added(1) + PairStruct + MoreClass + "\n    private sealed class Unmade { public int Number; }",
+    ];
+
+    private static readonly string NamedTypeSource = AddedTypeSource.Replace("private static object s_object;",
+        "private static object s_object;\n    private static Type s_type;\n    private static bool Same(Type first, Type second) => first == second;", StringComparison.Ordinal);
+
+    [Theory]
+    [InlineData(WasmTarget.Wasm32)]
+    [InlineData(WasmTarget.Wasm64)]
+    public void AnAddedTypeHasOneTypeObject(WasmTarget target) =>
+        ReloadsUnderGcStress(target, NamesAddedTypes, NamedTypeSource, "Edit(int value)", fromLastCompile: false);
+
+    [Theory]
+    [InlineData(WasmTarget.Wasm32)]
+    [InlineData(WasmTarget.Wasm64)]
+    public void TheLastCompileServesAnEditThatNamesATypeItAdds(WasmTarget target) =>
+        Reloads(target, [NamesAddedTypes[0], NamesAddedTypes[1],
+            " { s_object ??= new Added(value); return (Same(s_object.GetType(), typeof(Added)) ? 200 : 201) + (Same(typeof(Added), typeof(More)) ? 4 : 0); }" + Added(1) + MoreClass], NamedTypeSource, "Edit(int value)");
+
+    // Only a delegate an earlier edit made still reaches the method the last one changes, which boxes a struct it adds, so
+    // that an ordinary compile serves it.
     private static readonly string[] KeptTargets =
     [
         Lambdas[0],
         " { s_delegate = s_scale.By; return s_delegate(value) + 100; }" + Scale(7),
-        " => (s_delegate == null ? value * 9 : s_delegate(value)) + new Added().Number;" + Scale(9) + "\n    private sealed class Added { public int Number = 200; }",
+        " => (s_delegate == null ? value * 9 : s_delegate(value)) + ((Added)Boxed(new Added { Number = 200 })).Number;" + Scale(9) + BoxedStruct,
     ];
 
     [Theory]
@@ -1549,7 +2308,7 @@ public sealed class HotReloadPatchTests(HotReloadProgramRunner programs)
     // The program with each body in turn after the edited method's name, every compile after the first served from the one
     // before it, unless edits may need an ordinary compile, whose program takes the running one's place.
     private ModuleCompilationResult[] CompileEdits(TestAssets assets, WasmTarget target, string[] bodies, string source, string edited,
-        bool stackTraces, bool fromLastCompile, bool hasWorld = false)
+        bool stackTraces, bool fromLastCompile, bool hasWorld = false, bool[]? served = null, string reason = "")
     {
         var memory = new UnitStoreMemory();
         // The fourth build is one that something asked for whole.
@@ -1561,6 +2320,8 @@ public sealed class HotReloadPatchTests(HotReloadProgramRunner programs)
             return compile;
         }).ToArray();
         Assert.All(compiles[1..], compile => Assert.True(compile.Module.PatchedLastCompile || !fromLastCompile, compile.Report));
+        if (served is not null) Assert.All(compiles[1..].Zip(served), static pair => Assert.True(pair.First.Module.PatchedLastCompile == pair.Second, pair.First.Report));
+        Assert.All(compiles[1..].Where(static compile => !compile.Module.PatchedLastCompile), compile => Assert.Contains(reason, compile.Report, StringComparison.Ordinal));
         Assert.All(compiles[1..], compile => Assert.True(compile.Module.Patch is not null, compile.Report));
         return [.. compiles.Select(compile => Whole(compile.Module))];
     }
@@ -1578,7 +2339,7 @@ public sealed class HotReloadPatchTests(HotReloadProgramRunner programs)
 
     private (ModuleCompilationResult Module, string Report) CompileProgram(string assembly, TestAssets assets, UnitStoreMemory memory,
         WasmTarget target, bool stackTraces = false, bool hasWorld = false, string[]? references = null, string? wholeModule = null,
-        RuntimeCollector? collector = null)
+        RuntimeCollector? collector = null, TakenProgramNumbers? whole = null)
     {
         var options = new CompilerOptions(assembly, [assets.CoreLib, .. references ?? []], "EntryPoint", "Run",
             hasWorld ? [new RequestedExport("run", "EntryPoint", "Run")] : [], Target: target,
@@ -1592,8 +2353,15 @@ public sealed class HotReloadPatchTests(HotReloadProgramRunner programs)
             IntermediateOutputPath = Program,
             CompiledUnits = true,
         };
-        using var services = new ServiceCollection().AddNetWasmCompiler().UseUnitMemory(memory).BuildServiceProvider();
+        var parts = new ServiceCollection().AddNetWasmCompiler().UseUnitMemory(memory);
+        if (whole is not null) parts.Replace(ServiceDescriptor.Singleton<IEarlyCutoffPreconditions>(new WholeCompiles())).Replace(ServiceDescriptor.Singleton<IProgramNumbersReader>(whole));
+        using var services = parts.BuildServiceProvider();
         var module = services.GetRequiredService<INetWasmModuleCompiler>().Compile(options);
         return (module, memory.InputReport(Program) ?? "");
+    }
+
+    private sealed class WholeCompiles : IEarlyCutoffPreconditions
+    {
+        public string Unmet(CompilationInputObservation observation) => "the test compares with a whole compile";
     }
 }

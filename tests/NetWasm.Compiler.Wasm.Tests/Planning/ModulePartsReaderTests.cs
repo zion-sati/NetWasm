@@ -6,6 +6,7 @@ using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Core.Numbering;
 using NetWasm.Compiler.Core.StaticData;
 using NetWasm.Compiler.Wasm.Emission;
+using NetWasm.Compiler.Wasm.Emission.GeneratedFunctions;
 using NetWasm.Compiler.Wasm.Emission.Planning;
 using NetWasm.Compiler.Wasm.Emission.Results;
 
@@ -34,6 +35,8 @@ public sealed class ModulePartsReaderTests
         Assert.Equal(["generated:allocate#1", "generated:filter#1", "generated:filter#2", "a", "b", "c", "generated:runtime.initialize#1"],
             parts.Functions.OrderBy(static function => function.Value).Select(static function => function.Key));
         Assert.Equal([6], parts.StartFunctions);
+        // A patch finds it by this name (ServedPatchPlanner).
+        Assert.Equal(6, parts.Functions[RuntimeInitializerFunctionAppender.StateInitializerSymbol]);
         Assert.Equal((data.DataSegments, data.Placements, 18), (parts.Data, parts.Placements, parts.NextAddress));
         Assert.Null(parts.StackTraces);
     }
@@ -43,10 +46,13 @@ public sealed class ModulePartsReaderTests
     {
         var parts = Reader().Read(Plan(StackTraceMethodPlan.Disabled), ModuleDataPlan.Empty, [],
             [Function("runtime.initialize"), Function("runtime.initialize-entry"), Function("own"), Function("netwasm.entry"),
-                Function("netwasm.entry.callback"), Function("netwasm.entry.exit_code")]);
+                Function("netwasm.entry.callback"), Function("netwasm.entry.exit_code"), Function("runtime.register-added-type-objects")]);
 
         Assert.Equal([0], parts.StartFunctions);
         Assert.Equal([1, 3, 4, 5], parts.EntryFunctions.Order());
+        Assert.Equal([6], parts.AddedTypeObjectFunctions);
+        // An edit that adds Type objects finds it by this name (EditedFunctionEmitter).
+        Assert.Equal(6, parts.Functions[RuntimeInitializerFunctionAppender.AddedTypeObjectsSymbol]);
     }
 
     [Fact]

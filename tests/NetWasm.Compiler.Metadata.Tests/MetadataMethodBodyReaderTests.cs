@@ -158,6 +158,17 @@ public sealed class MetadataMethodBodyReaderTests
         Assert.Equal(0, fixture.InstanceDecodes);
     }
 
+    // An edit may add or remove the member that the accessor looks for.
+    [Fact]
+    public void AnAccessorsBodyKnowsWhatItLookedFor()
+    {
+        using var probe = new Fixture(physical: false, annotated: true);
+        var asked = new AskedMember(MemberLookupKind.Method, "Old");
+        using var fixture = new Fixture(physical: false, annotated: true) { AccessorBinding = new UnsafeAccessorBinding.Method(probe.Method) { Asked = asked } };
+
+        Assert.Equal([asked], fixture.CreateReader().ReadMethodBody(fixture.Method).AskedMembers);
+    }
+
     // An accessor whose shape .NET leaves undefined keeps its throwing body, marked with the accessor and why, for
     // NW1025; any other failure's body is the builder's own.
     [Theory]
@@ -360,7 +371,7 @@ public sealed class MetadataMethodBodyReaderTests
         }
 
         internal IMethodBodyReader CreateReader() => Assert.IsAssignableFrom<IMethodBodyReader>(
-            new MetadataMethodBodyReader(this, this, this, this, this, this, this, this, this, this, this, this, this, this, this, this, this,
+            new MetadataMethodBodyReader(this, this, this, this, this, this, new AccessorTypeNameReader(), this, this, this, this, this, this, this, this, this, this, this,
                 this, this, this, this, new RuntimeAsyncOwnerResolver(this),
                 new NetWasm.Compiler.Metadata.RuntimeProvidedMembers.NativeImports.NativeImportForwarderBodyBuilder(this),
                 new NetWasm.Compiler.Metadata.RuntimeProvidedMembers.NativeImports.NativeImportAddressRedirector(this), this));

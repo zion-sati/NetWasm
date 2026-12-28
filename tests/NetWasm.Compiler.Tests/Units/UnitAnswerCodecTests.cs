@@ -6,6 +6,8 @@ using NetWasm.Compiler.ComponentModel;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Metadata;
 using NetWasm.Compiler.Pipeline;
+using NetWasm.Compiler.Pipeline.EarlyCutoffs;
+using NetWasm.Compiler.Tests.Pipeline.Stages;
 using NetWasm.Compiler.Wasm.Emission.Planning;
 using NetWasm.Compiler.Wasm.Units;
 using NetWasm.Extensions.DependencyInjection;
@@ -162,10 +164,19 @@ public sealed class UnitPlanCodecTests
                 Func<int, int> twice = value => value * 2;
                 var transform = new Transform(twice);
                 var back = new Func<int, int>(transform);
-                return back(Same(input));
+                Shape shape = input > 9 ? new Square() : new Circle();
+                return back(Same(input)) + shape.Sides() + Listed(shape) + Marked(shape.GetType());
             }
 
             private static T Same<T>(T value) => value;
+
+            private static int Listed(object item) => item is System.Collections.Generic.IEnumerable<object> or System.Collections.Generic.IComparer<string> ? 1 : 0;
+
+            private static int Marked(Type type) => type.IsDefined(typeof(ObsoleteAttribute), false) || type.IsDefined(typeof(CLSCompliantAttribute), false) ? 1 : 0;
+
+            private abstract class Shape { public abstract int Sides(); }
+            private sealed class Square : Shape { public override int Sides() => 4; }
+            private sealed class Circle : Shape { public override int Sides() => 0; }
         }
         """;
 
@@ -204,6 +215,10 @@ public sealed class UnitPlanCodecTests
         Assert.Empty(decoded.Program.PatchableInstances);
         Assert.Empty(decoded.Program.CallableMethods);
         Assert.Null(decoded.Program.ReadMethods);
+        Assert.Empty(decoded.Program.TypeCases);
+        Assert.Empty(decoded.Program.VariantInterfaces);
+        Assert.Empty(decoded.Program.AskedAttributes);
+        Assert.Empty(decoded.Program.AskedMembers);
         Assert.NotEmpty(decoded.Program.AllocatedTypes);
         Assert.NotEmpty(decoded.Program.DirectMethods);
         var plans = decoded.Target;
@@ -247,6 +262,52 @@ public sealed class UnitPlanCodecTests
         Assert.NotEmpty(decoded.Program.CallableMethods);
         Assert.NotNull(decoded.Program.ReadMethods);
         Assert.DoesNotContain(decoded.Program.ReadMethods, decoded.Program.DirectMethods.ContainsKey);
+        Assert.Contains(decoded.Program.TypeCases, static cases => cases.Declaration is not null);
+        var held = decoded.Program.VariantInterfaces.Select(static type => type.CanonicalName).ToArray();
+        Assert.True(held.Length > 1);
+        Assert.Equal(held.Order(StringComparer.Ordinal), held);
+        Assert.All(held, type => Assert.True(decoded.Numbers.Types.ContainsKey(type), type));
+        var asked = decoded.Program.AskedAttributes.Select(static type => type.CanonicalName).ToArray();
+        Assert.True(asked.Length > 1);
+        Assert.Equal(asked.Order(StringComparer.Ordinal), asked);
+    }
+
+    // A member that was not found may come with an edit.
+    [Fact]
+    public void AProgramThatTakesEditsKeepsWhatItLooksUp()
+    {
+        using var assets = TestAssets.Create();
+        var assembly = assets.CompileUnsafeSource(PlansAssembly, """
+            public static class EntryPoint
+            {
+                public static int Size => 4;
+                public static int Run(int value) =>
+                    (typeof(EntryPoint).GetProperty("Size") is null ? 0 : 1) + (typeof(EntryPoint).GetField("Missing") is null ? 0 : 2) + (typeof(EntryPoint).GetField("Another") is null ? 0 : 4);
+            }
+            """);
+        var options = PlanOptions(assets, assembly, "EntryPoint", WasmTarget.Wasm32, platformWorld: false);
+        var (kept, decoded, _) = Plans(options with { HotReloadAssemblies = [PlansAssembly] });
+
+        Assert.NotNull(decoded);
+        Assert.Equal(kept, Encoded(decoded.Target, decoded.RuntimeObjects, decoded.Program, decoded.Layouts, decoded.Numbers));
+        var asked = decoded.Program.AskedMembers;
+        Assert.Equal([new(MemberLookupKind.Property, "Size"), new(MemberLookupKind.Field, "Another"), new(MemberLookupKind.Field, "Missing")],
+            asked.Where(static member => member.Name is "Size" or "Missing" or "Another"));
+        Assert.Equal(asked.OrderBy(static member => member.Kind).ThenBy(static member => member.Name, StringComparer.Ordinal), asked);
+        Assert.Empty(Plans(options).Decoded!.Program.AskedMembers);
+    }
+
+    // A method that lists types has cases of no declaration.
+    [Fact]
+    public void AProgramThatTakesEditsKeepsTheMethodsThatListTypes()
+    {
+        using var assets = TestAssets.Create();
+        var (assembly, entry) = Program(assets, "kinds");
+        var (kept, decoded, _) = Plans(PlanOptions(assets, assembly, entry, WasmTarget.Wasm32, platformWorld: false) with { HotReloadAssemblies = [PlansAssembly] });
+
+        Assert.Equal(kept, Encoded(decoded!.Target, decoded.RuntimeObjects, decoded.Program, decoded.Layouts, decoded.Numbers));
+        Assert.All(decoded.Program.TypeCases.Where(static cases => cases.Declaration is null), static cases => Assert.NotEmpty(cases.Methods));
+        Assert.Contains(decoded.Program.TypeCases, static cases => cases is { Declaration: null, Reason: UnitTypeCaseReason.UninitializedObjects });
     }
 
     // Relaxed SIMD changes the code of the methods it reaches: units compiled without it are not reused with it, and the
@@ -386,6 +447,8 @@ public sealed class UnitPlanCodecTests
         Assert.Contains(used.Plans.NativeImports.Methods, import => import.Abi.Lowering.HiddenResultParameterIndex is not null);
         Assert.Contains(used.Plans.NativeCallbacks.Methods, callback => callback.IsAddressTaken);
         Assert.Contains(used.Plans.NativeCallbacks.Methods, callback => !callback.IsAddressTaken);
+        // The plans name the methods that native code calls and those the program calls in it.
+        Assert.NotEmpty(decoded!.NamedDefinitions);
         AssertNativePlans(kept, decoded, used);
     }
 
@@ -480,7 +543,7 @@ public sealed class UnitPlanCodecTests
         // Those a caller has already are taken.
         var numbers = new NetWasm.Compiler.Core.Numbering.ProgramNumbers();
         Assert.Same(numbers, UnitPlanCodec.Decode(kept.Plans, methods, fields, numbers)!.Numbers);
-        return (Joined(kept.Plans), UnitPlanCodec.Decode(kept.Plans, methods, fields), used);
+        return (Joined(kept.Plans), new KeptPlanReader(new RecordingDefinitionsFactory()).Read(kept, null!, methods, fields), used);
     }
 
     private static byte[] Encoded(InstructionModuleTarget target, NetWasm.Compiler.Core.IRuntimeObjectLayout runtimeObjects, UnitProgramFacts program, UnitKeptLayouts layouts,

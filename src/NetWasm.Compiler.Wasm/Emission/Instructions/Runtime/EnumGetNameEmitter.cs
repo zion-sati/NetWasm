@@ -45,7 +45,7 @@ internal sealed class EnumGetNameEmitter(
         Set(code, result);
         // The value picks the first member that has it, searched among the members' values.
         keyedDispatch.Emit(code, KeyedDispatch.Of(input, storageKind == CliValueKind.I8,
-            entry.Members.Select(member => (unchecked((long)member.RawValue), (Action)(() =>
+            entry.Members.Select(member => (EnumMemberValues.Pushed(entry.UnderlyingType, member.RawValue), (Action)(() =>
             {
                 addresses.Emit(code, member.NameLayout.Address);
                 Set(code, result);
@@ -89,7 +89,7 @@ internal sealed class EnumGetNameEmitter(
                     code, layouts.Target, payload, underlying, layout.Size);
                 Set(code, key);
                 keyedDispatch.Emit(code, KeyedDispatch.Of(key, underlying.StackKind == CliValueKind.I8,
-                    entry.Members.Select(member => (unchecked((long)member.RawValue), (Action)(() =>
+                    entry.Members.Select(member => (EnumMemberValues.Pushed(underlying, member.RawValue), (Action)(() =>
                     {
                         addresses.Emit(code, member.NameLayout.Address);
                         Set(code, result);

@@ -11,5 +11,7 @@ internal sealed class LockLostCondition(IFileLock taken) : IEndingCondition
 {
     private readonly IFileLock _taken = taken ?? throw new ArgumentNullException(nameof(taken));
 
+    public string? Reason => null;
+
     public bool Holds() => !_taken.Holds();
 }

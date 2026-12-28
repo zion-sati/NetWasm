@@ -149,6 +149,7 @@ public sealed class MetadataMethodBodyReaderFactory(
             symbols,
             new UnsafeAccessorTargetResolverFactory(materialized, typeDefinitions, types, methods, fields, stackTypes),
             new UnsafeAccessorBodyBuilder(),
+            new AccessorTypeNameReader(),
             new DelegateAsynchronousCallBodyBuilder(new MetadataTypeFinderFactory(_materializations), snapshot, methods),
             new UnsafeIntrinsicBodyBuilder(),
             new NativeDelegateBodyBuilder(delegateTypes, typeDefinitions, methods,

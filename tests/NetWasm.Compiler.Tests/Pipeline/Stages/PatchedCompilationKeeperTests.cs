@@ -80,6 +80,32 @@ public sealed class PatchedCompilationKeeperTests
         Assert.Equal([9], Assert.Single(_written.Modules));
     }
 
+    // The files with the same bytes as the last compile's need not be written again.
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public void TellsWhichNamesAreTheLastCompiles(bool types, bool methods)
+    {
+        var served = Served([6]);
+        var last = served.Kept! with { TypeSymbols = types ? [5] : [4], MethodSymbols = methods ? [6] : null };
+
+        var module = Keep(served with { Kept = last })!;
+
+        Assert.Equal(new UnitCarriedFiles(last.Compile, types, methods), Assert.IsType<Func<UnitKeptCompile>>(Assert.Single(_kept)[1])().Carried);
+        Assert.Equal((types, methods), (module.TypeSymbols!.IsUnchanged, module.MethodSymbols!.IsUnchanged));
+    }
+
+    [Fact]
+    public void ACompileWithoutMethodNamesCarriesNone()
+    {
+        var served = Served();
+
+        Keep(served with { Kept = served.Kept! with { MethodSymbols = [6] } });
+
+        Assert.False(Assert.IsType<Func<UnitKeptCompile>>(Assert.Single(_kept)[1])().Carried!.MethodSymbols);
+    }
+
     [Fact]
     public void TheResultSaysWhatTheEditIsToARunningProgram()
     {

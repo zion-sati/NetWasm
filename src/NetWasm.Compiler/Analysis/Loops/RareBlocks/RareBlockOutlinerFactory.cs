@@ -10,21 +10,20 @@ using NetWasm.Compiler.Analysis.Loops.InvariantSlots;
 
 namespace NetWasm.Compiler.Analysis.Loops.RareBlocks;
 
-// The loop left behind a rare block's jump stays in the method beside its copy: its method's twin starts over, and has no
+// `push` is what the loads that `loops` finds begin with. The loop left behind a rare block's jump stays in the method beside its copy: its method's twin starts over, and has no
 // place for what the rare blocks did.
 internal static class RareBlockOutlinerFactory
 {
     public static RareBlockOutliner Create(IControlFlowGraphBuilder graphs, ITypedStackValidator stacks, IRuntimeIntrinsicRegistry intrinsics,
-        IVectorLoopMethodResolver methods, ISkippableLoopInstructionFinder skippable, bool enabled)
+        IVectorLoopMethodResolver methods, IRareBlockLoopFinder loops, CilOperation push, bool enabled)
     {
         var layouts = new MethodBranchLayoutReader(new NonFallthroughEntryFinder());
-        var loads = new LocalFieldLoadReader();
+        var loads = new LocalFieldLoadReader(push);
         var proofs = new MovedProofCarrier();
         var values = new HeldValueRunner(new StoredLocalValueReader());
         var accesses = new CheckedSpanAccessFinder(intrinsics, new LocalMethodReader(new AddressTakenVariableFinder()),
             new LocalLoadReader(new LocalValueFlow(graphs, values, new HeldValueJoiner()), values));
-        return new(layouts, new RoslynLoopFinder(), new RareBlockFinder(loads, new LocalFieldLoadComparer(), skippable, new LoopTailReader()),
-            new RareBlockMover(), proofs,
+        return new(loops, new RareBlockMover(), proofs,
             new LoopInvariantSlotVersioner(graphs, stacks,
                 new MovedLoopPlanner(layouts, new JumpEnteredLoopFinder(), loads, accesses, new SpanAddressTestWriter(methods),
                     ArrayLoopVersioner.LoopInstructionBudget),

@@ -48,7 +48,7 @@ internal sealed class UnitReplay(UnitAnswers answers, UnitPlans plans, IFunction
         Types, new ReplayStaticFieldLayoutProvider(answers),
         new ReplayStaticDataLayout(answers), new ReplayMemberDescriptorLayout(answers),
         plans.RuntimeObjects, new ReplayManagedExceptionObjectProvider(answers),
-        new ReplayTypeDescriptorSource(answers), logger)
+        new ReplayTypeDescriptorSource(answers, plans.Program.AddedLists), logger)
         {
             Structuring = structuring,
             ComparedFields = new ReplayValueTypeEqualityFieldPlanner(answers),

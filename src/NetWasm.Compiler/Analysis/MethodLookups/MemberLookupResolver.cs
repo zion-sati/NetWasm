@@ -24,8 +24,8 @@ internal sealed class MemberLookupResolver(
         ArgumentNullException.ThrowIfNull(lookup);
         var resolver = lookup.Kind switch
         {
-            LookupKind.Field => _fields,
-            LookupKind.Property => _properties,
+            MemberLookupKind.Field => _fields,
+            MemberLookupKind.Property => _properties,
             _ => _methods,
         };
         return resolver.Resolve(runtimeType, lookup);

@@ -24,9 +24,11 @@ public sealed partial class EditFinderTests
     private static string[] Read(string output) =>
         [.. Line.Matches(output).Select(static line => $"{line.Groups[4]} {line.Groups[5]} {line.Groups[1]}({line.Groups[2]},{line.Groups[3]}) {line.Groups[6]}").Distinct().Order(StringComparer.Ordinal)];
 
-    private static async Task<EditFindings> Find(TestFolder folder, string[] arguments, CancellationToken cancellationToken)
+    private static Task<EditFindings> Find(TestFolder folder, string[] arguments, CancellationToken cancellationToken) => Find(folder.Load(arguments), cancellationToken);
+
+    private static async Task<EditFindings> Find(LoadedProject loaded, CancellationToken cancellationToken)
     {
-        var project = new GeneratorRunner().Run(folder.Load(arguments));
+        var project = new GeneratorRunner().Run(loaded);
         var emitted = Task.Run(() => TestFolder.Emit(project), cancellationToken);
         return await new EditFinder().FindAsync(project, emitted, cancellationToken);
     }
@@ -45,6 +47,25 @@ public sealed partial class EditFinderTests
         var (ok, output) = folder.Compile(arguments);
         Assert.Equal(Read(output), Read(findings));
         Assert.Equal(ok, !findings.HasErrors);
+    }
+
+    // The SDK's analyzers keep the configuration that they got with the files of the first compilation.
+    [Theory]
+    [MemberData(nameof(Names))]
+    public async Task FindsTheSameOfAnEdit(string name)
+    {
+        using var folder = new TestFolder();
+        var one = SeverityCase.All.Single(one => one.Name == name);
+        var arguments = one.Write(folder);
+        folder.Write("A.cs", "class Before { }\n");
+        var before = folder.Load(arguments);
+        await Find(before, TestContext.Current.CancellationToken);
+        folder.Write("A.cs", one.Source);
+        var edited = new SourceReplacer(new SourceTextReader()).Replace(before, new HashSet<string> { Path.Combine(folder.Root, "A.cs") });
+
+        var findings = await Find(edited, TestContext.Current.CancellationToken);
+
+        Assert.Equal(Read(folder.Compile(arguments).Output), Read(findings));
     }
 
     [Fact]

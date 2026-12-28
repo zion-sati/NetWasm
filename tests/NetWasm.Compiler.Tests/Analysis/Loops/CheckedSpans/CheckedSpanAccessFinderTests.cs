@@ -125,6 +125,7 @@ public sealed class CheckedSpanAccessFinderTests
         ["a length whose address is taken"] = static code => Checked(code).Of(Room).Drop(),
         ["a span whose address is taken"] = static code => Checked(code).Of(Span).Drop(),
         ["a place that is no int"] = static code => code.Check(Whole).Element(Span, Whole),
+        ["a native int that holds the place"] = static code => code.Get(Place).Set(Whole).Check().Element(Span, Whole),
         ["a length that is no int"] = static code => code.Check(Place, Whole).Element(),
         ["a place widened with its sign"] = static code => code.Check().Get(Span).Get(Place).Op(CilOperation.ConvertNativeInt).Call(AddNative).Drop(),
         ["a place that is not widened"] = static code => code.Check().Get(Span).Get(Place).Call(Add).Drop(),

@@ -22,7 +22,7 @@ internal static class SettledMethodAnalyzerFactory
         BodyReductions reductions,
         IMethodContributionReader contributions,
         IVirtualCallTargetFinder targets,
-        IDeclineMethodFinder decline,
+        IRuntimeAsyncMethodFinder request,
         ProgramTypesPolicy programTypes,
         // Null where no constructor is proven to start with a new object.
         IInstanceMethodReferenceReader? constructorReferences) => new(analyzer, sites, new MethodProgramBuilder(), Chain(reductions),
@@ -30,7 +30,7 @@ internal static class SettledMethodAnalyzerFactory
             [
                 new ReducedBodyDetector(reductions.AttributeQueries),
                 .. programTypes == ProgramTypesPolicy.Open
-                    ? (IUndecidedBodyDetector[])[new UndecidedRequestDetector(targets, flowLeavesTargetsOut: false), new UndecidedOverrideDetector(decline)]
+                    ? (IUndecidedBodyDetector[])[new UndecidedRequestDetector(targets, flowLeavesTargetsOut: false), new UndecidedOverrideDetector(request)]
                     // The contribution of an override that declines says so, method by method.
                     : [new UndecidedRequestDetector(targets, flowLeavesTargetsOut: true)],
                 .. constructorReferences is null

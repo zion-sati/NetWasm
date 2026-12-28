@@ -7,6 +7,6 @@ namespace NetWasm.Compiler.Analysis.Loops.FieldLocals;
 
 internal interface ILoopFieldFinder
 {
-    // The fields of struct locals the loop gains by reading from locals.
+    // The fields of struct locals and of the method's own objects the loop gains by reading from locals.
     ImmutableArray<LoopField> Find(LoopFieldMethod method, RoslynLoop loop);
 }

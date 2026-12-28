@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using NetWasm.Compiler.Analysis.Allocations.ObjectReplacement;
+using NetWasm.Compiler.Analysis.FieldLoadReuse;
 using NetWasm.Compiler.ControlFlow;
 using NetWasm.Compiler.Core;
 
@@ -17,6 +18,7 @@ internal static class StructFieldUseReaderFactory
     {
         var accessed = new AccessedFieldReader(fields);
         return new StructFieldUseReader(graphs, new StackEffectResolver(calledMethods), calledMethods, accessed,
-            new PartAccessDecider(accessed, typeDefinitions, calledMethods, new ArgumentTypeReader()));
+            new PartAccessDecider(accessed, typeDefinitions, calledMethods, new ArgumentTypeReader()),
+            new ReversePostorderPlacer());
     }
 }

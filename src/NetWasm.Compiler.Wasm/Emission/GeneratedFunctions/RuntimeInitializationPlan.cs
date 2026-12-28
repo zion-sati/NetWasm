@@ -29,7 +29,11 @@ internal sealed record RuntimeInitializationPlan
 
     public RuntimeImportSelection RuntimeImportSelection { get; }
 
+    // The room for types of a program that takes edits, and null for any other.
     public int? TypeCapacity { get; init; }
+
+    // The function that registers the Type objects edits add; null in a program that takes none.
+    public int? AddedTypeObjectsFunctionIndex { get; init; }
 
     public ImmutableArray<ModuleInitializerCall> ModuleInitializers { get; init; } = [];
 

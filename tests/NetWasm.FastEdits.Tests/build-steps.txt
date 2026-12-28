@@ -32,7 +32,7 @@ NetWasmSdkGenerateWitWorkerClients: Exec, MSBuild, MakeDir, RemoveDuplicates
 NetWasmSdkGetWitWorkerContract: NetWasmProjectWitFunctionsTask
 NetWasmSdkPrepareWitWorkerPackage: NetWasmMaterializeWitWorkerPackageTask
 _NetWasmTakeBuildRequest: Delete
-_NetWasmNoteCompile: Delete, WriteLinesToFile
+_NetWasmNoteCompile: Delete, NetWasmFindWrittenFilesTask, WriteLinesToFile
 
 ## what nwc gets
 # Its arguments come from properties and from files that need a build once they change. The edit keeps the arguments of the last build.
@@ -99,11 +99,11 @@ NetWasmSdkPrepareTimeZoneSidecar
 # EditPlacementPlanner makes the same files: names, startup.json, patches and record. EditPlacementTests compares them with those of a build's own writers. deployment.json, which no page with hot reload reads, stays.
 NetWasmCompilerTasksPlacePatch: Copy, Delete
 NetWasmSdkJsModuleSite: NetWasmBundleJavaScriptTask, NetWasmReadCompilerBuildMetadataTask, NetWasmReadHostInteropManifestTask, NetWasmReadRawBindingManifestTask, NetWasmWriteCustomHostTask, NetWasmWriteDeploymentTask, NetWasmWriteHostProgramTask, NetWasmWritePageHostEntryTask, NetWasmWritePageModuleTask, NetWasmWriteStartupFilesTask, NetWasmWriteWorkerClientEntryTask, NetWasmWriteWorkerHostEntryTask
-_NetWasmWriteHotReloadSite: Copy, NetWasmWriteHotReloadSiteTask
+_NetWasmWriteHotReloadSite: Copy, NetWasmFindWrittenFilesTask, NetWasmWriteHotReloadSiteTask
 NetWasmSdkWriteSite: NetWasmPlaceHotReloadRecordTask, NetWasmWriteSiteMapTask, WriteLinesToFile
 
 ## where the site's files are
-# An edit adds no file and moves none.
+# An edit moves no file. It adds only the patches, which are in the map already (_NetWasmListEditPatches).
 _NetWasmResolveSiteLayout
 NetWasmCollectSiteFiles
 _NetWasmPublishSiteFiles: NetWasmResolveSiteFilesTask
@@ -115,11 +115,24 @@ _NetWasmRemoveReferencedAssembliesFromPublish
 NetWasmSdkGetWorkerReference
 NetWasmSdkWorkerSites: MSBuild
 
+## for the edits themselves
+# They end the edits before a build and leave what the next ones need. An edit makes none of it: it starts from what the last build left.
+_NetWasmEndEdits: NetWasmEndEditsTask, NetWasmNoteInputsTask, NetWasmViewProjectTask
+_NetWasmPrepareCSharpNote: NetWasmNoteInputsTask
+_NetWasmDigestCSharpOutput: GetFileHash
+_NetWasmNoteCSharpCompile: NetWasmNoteCSharpCompileTask
+_NetWasmListEditPatches
+_NetWasmAllowEdits: NetWasmAllowEditsTask, NetWasmFindWrittenFilesTask
+# For dotnet watch and for the server of the page.
+_NetWasmLeaveCSharpToEdits: NetWasmFindEditServerTask
+_NetWasmAddRunEditArguments
+
 ## in no build of a page under dotnet watch
 # It belongs to run, publish, pack or clean, or to a kind of project that has no fast edits. If one of them comes into such a build, its line moves to another group.
 _NetWasmValidateCompilerArtifactsBeforePublish
 NetWasmCopyArtifactsToPublish
 NetWasmCleanCompilerArtifacts
+_NetWasmCleanEdits
 NetWasmRuntimePackCleanMaterializedRuntime
 NetWasmSdkValidateBarebones
 _NetWasmReferenceBarebonesLibrary

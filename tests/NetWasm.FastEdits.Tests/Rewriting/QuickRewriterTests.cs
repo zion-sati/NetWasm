@@ -136,6 +136,32 @@ public sealed class QuickRewriterTests : IDisposable
         Assert.Contains(reason, Assert.Throws<BuildNeededException>(() => Rewriter.Rewrite(last, source)).Message, StringComparison.Ordinal);
     }
 
+    // Such a program may use a core library that Mono.Cecil does not know, and it would add a reference to one that it does.
+    [Theory]
+    [InlineData("=> 41;", "=> 42;")]
+    [InlineData("=> 160;", "=> ((delegate*<int>)&Zero)();")]
+    [InlineData("public int Number()", "\npublic int Number()")]
+    public void KeepsWhatTheCompilerWritesWhereNoStepChangesIt(string old, string now)
+    {
+        var first = Emit(RewriterSource.Program);
+        var last = new RewrittenAssemblyReader(Outliner).Read(first, first);
+        var source = Emit(Edit(old, now));
+
+        Assert.Same(source, Rewriter.Rewrite(last, source));
+    }
+
+    // Symbols alone make it another file, and such a step may do more to the next one.
+    [Fact]
+    public void AStepThatChangesOnlyTheSymbolsIsAStep()
+    {
+        var first = Emit(RewriterSource.Program);
+        var other = Emit(Edit("public int Number()", "\npublic int Number()"));
+
+        Assert.True(new RewrittenAssemblyReader(Outliner).Read(first, first).IsUnchanged);
+        Assert.False(new RewrittenAssemblyReader(Outliner).Read(first, first with { Symbols = other.Symbols }).IsUnchanged);
+        Assert.False(new RewrittenAssemblyReader(Outliner).Read(first, TestStep.Run(first)).IsUnchanged);
+    }
+
     [Theory]
     [InlineData("=> 41;", "=> 42;")]
     [InlineData("public int Number()", "\npublic int Number()")]

@@ -1320,14 +1320,12 @@ public sealed class ManagedLayoutPhaseTests
         var modifier = unmanaged
             ? CliTypeIdentity.UnmanagedPointer(element)
             : CliTypeIdentity.ManagedByReference(element);
-        var target = WasmTargetLayout.For(WasmTarget.Wasm32);
         var builder = As<IAssignableTypeMetadataBuilder>(
             new AssignableTypeMetadataBuilder(
-                new UnusedTypeIdentities(),
                 new TypeDefinitions([]),
                 new RejectingTypeRelationshipClassifier(),
                 UnboundedTypeRelationshipKeys.Instance,
-                EmptyLayouts(target)));
+                []));
 
         var layout = builder.Build(modifier);
 
@@ -2830,7 +2828,7 @@ public sealed class ManagedLayoutPhaseTests
             ITypeDefinitionResolver typeDefinitions,
             ITypeIdentityResolver identities,
             IMetadataIdentityBaseTypeResolver identityBaseTypes,
-            ManagedTypeLayouts types) =>
+            IEnumerable<(CliTypeIdentity Type, int TypeId)> registered) =>
             EmptyAssignableTypeMetadataBuilder.Instance;
     }
 

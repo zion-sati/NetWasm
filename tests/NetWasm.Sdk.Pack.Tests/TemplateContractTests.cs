@@ -71,6 +71,20 @@ public sealed class TemplateContractTests
         Assert.Single(target.Descendants("DeterministicPackageArchiveTask"));
     }
 
+    // Both carry Mono.Cecil, whose license has to go with it.
+    [Theory]
+    [InlineData("src/NetWasm.Compiler.Tasks/NetWasm.Compiler.Tasks.csproj")]
+    [InlineData("src/NetWasm.Sdk/NetWasm.Sdk.csproj")]
+    public void PackagesWithMonoCecilBringItsLicense(string projectPath)
+    {
+        var path = Path.Combine(FindRepositoryRoot(), projectPath);
+
+        var license = Assert.Single(XDocument.Load(path).Descendants("None"), item => (string?)item.Attribute("PackagePath") == "licenses/Mono.Cecil.LICENSE.txt");
+
+        Assert.Equal("true", (string?)license.Attribute("Pack"));
+        Assert.Contains("Jb Evain", File.ReadAllText(Path.Combine(Path.GetDirectoryName(path)!, (string)license.Attribute("Include")!)), StringComparison.Ordinal);
+    }
+
     [Theory]
     [InlineData("src/NetWasm.Runtime.Pack/NetWasm.Runtime.Pack.csproj")]
     [InlineData("src/NetWasm.Runtime.Wasm32/NetWasm.Runtime.Wasm32.csproj")]

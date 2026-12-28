@@ -8,7 +8,8 @@ namespace NetWasm.Compiler.Analysis.Fusion;
 
 internal interface IObjectFusionPlanner
 {
-    // The calls the allocation's object is passed to, when every other use of it is one object replacement accepts and
-    // each call's callee does no more with it; default where any use is not. Empty where the object is passed to none.
-    ImmutableArray<ObjectCall> Plan(ObjectReplacementMethod method, ReplaceableAllocation allocation);
+    // The calls the objects of the allocations, all of one class, are passed to, when every other use of them is one object
+    // replacement accepts and each call's callee does no more with them; default where any use is not. Empty where they are
+    // passed to none.
+    ImmutableArray<ObjectCall> Plan(ObjectReplacementMethod method, ImmutableArray<ReplaceableAllocation> allocations);
 }

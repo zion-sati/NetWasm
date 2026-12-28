@@ -93,6 +93,8 @@ internal sealed class ConstructedTypeDescriptorBuilder(
                 IsInterface = !isElementModifier && definition.IsInterface,
             };
             _state.ConstructedTypeDescriptors.Add(descriptor);
+            if (descriptor.IsInterface && definition.GenericParameterVariances.Any(static variance => variance != CliGenericVariance.Invariant))
+                _state.VariantInterfaces.Add(type);
             _state.PendingTypeFacts.Add(new PendingRuntimeTypeFacts(type, definition, descriptor.TypeId.Value));
         }
     }

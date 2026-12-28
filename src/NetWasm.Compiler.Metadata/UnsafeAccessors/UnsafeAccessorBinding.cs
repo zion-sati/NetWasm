@@ -12,6 +12,9 @@ internal abstract record UnsafeAccessorBinding
     {
     }
 
+    // The member of the owner that was looked for by its name, found or not; null when the declaration was enough to answer.
+    public AskedMember? Asked { get; init; }
+
     internal sealed record Constructor(MethodInstanceModel Target) : UnsafeAccessorBinding;
     internal sealed record Method(MethodInstanceModel Target) : UnsafeAccessorBinding;
     internal sealed record Field(FieldInstanceModel Target) : UnsafeAccessorBinding;

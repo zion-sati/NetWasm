@@ -21,7 +21,7 @@ public sealed class UnitKeptProgramTests : IDisposable
     [Fact]
     public void FilesKeepTheProgramUntilACompileBringsAnother() => AssertKept(
         new FileUnitKeptProgramLoader(new UnitFilePieceReader(UnitPlanRoom.PieceLength)),
-        kept => new FileUnitKeptCompileCommitter(Facts, new UnitFileWriter(), new UnitFileDeleter(), new UnitFolderCreator()).Commit(_location, kept),
+        kept => new FileUnitKeptCompileCommitter(Facts, new UnitFileWriter(), new UnitFileRestamper(), new FileUnitKeptPlanLoader(new UnitFilePieceReader(UnitPlanRoom.PieceLength)), new UnitFileDeleter(), new UnitFolderCreator()).Commit(_location, kept),
         () => new FileUnitKeptCompileRemover(Facts, new UnitFileDeleter()).Remove(_location));
 
     [Fact]

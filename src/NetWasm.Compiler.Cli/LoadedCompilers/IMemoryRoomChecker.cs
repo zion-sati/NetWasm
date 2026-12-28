@@ -5,6 +5,6 @@ namespace NetWasm.Compiler.Cli.LoadedCompilers;
 
 internal interface IMemoryRoomChecker
 {
-    // Whether this machine has the memory for a loaded compiler now.
-    bool Check();
+    // Whether this machine has the memory for a loaded compiler of this project now. The folder is that of the project's edits, if it has them.
+    bool Check(string notePath, string? editFolder);
 }

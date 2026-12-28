@@ -34,6 +34,9 @@ internal sealed partial record ManagedStaticData
 
     public ImmutableArray<CliTypeIdentity> UninitializedObjectTypes { get; init; } = [];
 
+    // The registered instantiations of interfaces with variance: a type converts to one that it does not name.
+    public ImmutableArray<CliTypeIdentity> VariantInterfaces { get; init; } = [];
+
     public ImmutableDictionary<string, int> MethodDescriptors { get; init; } =
         ImmutableDictionary<string, int>.Empty;
 

@@ -16,8 +16,11 @@ using static JoinedBodies;
 public sealed class JoinedAllocationFinderTests
 {
     private readonly Constructions _constructions = new();
+    private readonly Locals _locals = new();
 
-    private ImmutableArray<JoinedAllocation> Find(CilBuilder code) => new JoinedAllocationFinder(_constructions, new FilledObjectFinder()).Find(Validated(Body(code)));
+    private ImmutableArray<JoinedAllocation> Find(CilBuilder code) => Finder().Find(Validated(Body(code)));
+
+    private JoinedAllocationFinder Finder() => new(_constructions, new FilledObjectFinder(), _locals);
 
     private static CilBuilder Made(CilBuilder code) => code.Op(CilOperation.NewObject, new CilOperand.MethodInstance(Constructor(1)));
 
@@ -36,6 +39,17 @@ public sealed class JoinedAllocationFinderTests
     [InlineData(1, false)]
     public void AnObjectLoadedFromTheLocalItWentToIsFound(int loaded, bool found) =>
         Assert.Equal(found ? [new(6, 7)] : [], Find(Null().New(0).Load(loaded).Label("join").Op(CilOperation.Pop).Return()));
+
+    // Objects two paths made and left in one local, then loaded on a path that meets another value.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AnObjectALocalHoldsIsFound(bool held)
+    {
+        if (held) _locals.Held.Add(2);
+
+        Assert.Equal(held ? [new(4, 5)] : [], Find(Null().Load(2).Label("join").Op(CilOperation.Pop).Return()));
+    }
 
     // An iterator's method, inlined: its arguments are locals, stored in the object before the paths meet.
     [Fact]
@@ -75,9 +89,17 @@ public sealed class JoinedAllocationFinderTests
     [Fact]
     public void EveryArgumentIsRequired()
     {
-        Assert.Throws<ArgumentNullException>(() => new JoinedAllocationFinder(null!, new FilledObjectFinder()));
-        Assert.Throws<ArgumentNullException>(() => new JoinedAllocationFinder(_constructions, null!));
-        Assert.Throws<ArgumentNullException>(() => new JoinedAllocationFinder(_constructions, new FilledObjectFinder()).Find(null!));
+        Assert.Throws<ArgumentNullException>(() => new JoinedAllocationFinder(null!, new FilledObjectFinder(), _locals));
+        Assert.Throws<ArgumentNullException>(() => new JoinedAllocationFinder(_constructions, null!, _locals));
+        Assert.Throws<ArgumentNullException>(() => new JoinedAllocationFinder(_constructions, new FilledObjectFinder(), null!));
+        Assert.Throws<ArgumentNullException>(() => Finder().Find(null!));
+    }
+
+    private sealed class Locals : INewObjectLocalFinder
+    {
+        public HashSet<int> Held { get; } = [];
+
+        public IReadOnlyDictionary<int, CliTypeIdentity> Find(CilMethodBody body) => Held.ToDictionary(static local => local, static _ => Pair);
     }
 
     private sealed class Constructions : IReplaceableObjectTypeReader

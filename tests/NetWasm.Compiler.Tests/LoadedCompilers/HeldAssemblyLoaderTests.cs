@@ -75,6 +75,32 @@ public sealed class HeldAssemblyLoaderTests : IDisposable
         Assert.Equal(File.ReadAllBytes(path), second.Image.ToArray());
     }
 
+    // Such as the assembly of the edit before, or a package's in the folder of another version.
+    [Fact]
+    public void ACompileHasTheAssembliesThatItAskedForAndLeavesThoseBeforeAsTheyAre()
+    {
+        var (shared, first, second) = (Copy("shared"), Copy("first"), Copy("second"));
+        foreach (var path in new[] { shared, first }) Load(path).Dispose();
+        var before = _held.ByPath.ToArray();
+        var next = new HeldAssemblies();
+        var loader = Loader(next);
+
+        // A compile can ask twice.
+        foreach (var path in new[] { shared, second, second }) loader.Load(path, NoAliases, nativeVariadics: _planner, definitions: _numbers).Dispose();
+
+        Assert.Equal(3, _files.Loads);
+        Assert.Equal(new[] { shared, second }.Order(), next.ByPath.Keys.Order());
+        Assert.Same(_held.ByPath[shared], next.ByPath[shared]);
+        Assert.Equal(before, _held.ByPath);
+
+        string Copy(string folder)
+        {
+            var path = Path.Combine(Directory.CreateDirectory(Path.Combine(_assets.Directory, folder)).FullName, "Held.dll");
+            File.Copy(_assets.CompileSource("Held", Source), path);
+            return path;
+        }
+    }
+
     [Fact]
     public void AnAssemblyWhoseSurroundingsChangedIsParsedAgain()
     {
@@ -161,7 +187,7 @@ public sealed class HeldAssemblyLoaderTests : IDisposable
         ImmutableDictionary<(AssemblyIdentity Assembly, string FullName), AssemblyIdentity> Forward(string name, string to) =>
             ImmutableDictionary<(AssemblyIdentity Assembly, string FullName), AssemblyIdentity>.Empty.Add((new("Facade"), name), new(to));
         var files = new Forwarders { Read = Forward("A", "One") };
-        var reader = new HeldTypeForwarderReader(files, _held);
+        var reader = new HeldTypeForwarderReader(files, _held, _held);
         var first = reader.Read([]);
 
         files.Read = Forward("A", "One");
@@ -171,22 +197,35 @@ public sealed class HeldAssemblyLoaderTests : IDisposable
             files.Read = other;
             Assert.Same(other, reader.Read([]));
         }
+
+        // Another compile has them too, and leaves those before as they are.
+        var next = new HeldAssemblies();
+        var last = _held.TypeForwarders;
+        files.Read = Forward("B", "Two");
+        Assert.Same(last, new HeldTypeForwarderReader(files, _held, next).Read([]));
+        Assert.Same(last, next.TypeForwarders);
+        files.Read = Forward("B", "One");
+        Assert.Same(files.Read, new HeldTypeForwarderReader(files, _held, next).Read([]));
+        Assert.Same(files.Read, next.TypeForwarders);
+        Assert.Same(last, _held.TypeForwarders);
     }
 
     [Fact]
     public void RejectsWhatIsMissing()
     {
         var images = new ManagedAssemblyImageReader();
-        Assert.Throws<ArgumentNullException>("files", () => new HeldAssemblyLoader(null!, images, _planners, _held));
-        Assert.Throws<ArgumentNullException>("images", () => new HeldAssemblyLoader(_files, null!, _planners, _held));
-        Assert.Throws<ArgumentNullException>("planners", () => new HeldAssemblyLoader(_files, images, null!, _held));
-        Assert.Throws<ArgumentNullException>("held", () => new HeldAssemblyLoader(_files, images, _planners, null!));
-        Assert.Throws<ArgumentNullException>("files", () => new HeldTypeForwarderReader(null!, _held));
-        Assert.Throws<ArgumentNullException>("held", () => new HeldTypeForwarderReader(new Forwarders(), null!));
+        Assert.Throws<ArgumentNullException>("files", () => new HeldAssemblyLoader(null!, images, _planners, _held, _held));
+        Assert.Throws<ArgumentNullException>("images", () => new HeldAssemblyLoader(_files, null!, _planners, _held, _held));
+        Assert.Throws<ArgumentNullException>("planners", () => new HeldAssemblyLoader(_files, images, null!, _held, _held));
+        Assert.Throws<ArgumentNullException>("last", () => new HeldAssemblyLoader(_files, images, _planners, null!, _held));
+        Assert.Throws<ArgumentNullException>("next", () => new HeldAssemblyLoader(_files, images, _planners, _held, null!));
+        Assert.Throws<ArgumentNullException>("files", () => new HeldTypeForwarderReader(null!, _held, _held));
+        Assert.Throws<ArgumentNullException>("last", () => new HeldTypeForwarderReader(new Forwarders(), null!, _held));
+        Assert.Throws<ArgumentNullException>("next", () => new HeldTypeForwarderReader(new Forwarders(), _held, null!));
         Assert.Throws<ArgumentNullException>("planner", () => _planners.Create(null!));
     }
 
-    private HeldAssemblyLoader Loader() => new(_files, new ManagedAssemblyImageReader(), _planners, _held);
+    private HeldAssemblyLoader Loader(HeldAssemblies? next = null) => new(_files, new ManagedAssemblyImageReader(), _planners, _held, next ?? _held);
 
     private ManagedAssembly Load(string path, ImmutableDictionary<string, string>? aliases = null,
         ImmutableDictionary<(AssemblyIdentity Assembly, string FullName), AssemblyIdentity>? forwarders = null) =>

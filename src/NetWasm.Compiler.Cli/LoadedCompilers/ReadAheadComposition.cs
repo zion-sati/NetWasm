@@ -14,7 +14,7 @@ internal static class ReadAheadComposition
     {
         ArgumentNullException.ThrowIfNull(slot);
         using var services = new ServiceCollection()
-            .AddHeldAssemblies(slot.Assemblies)
+            .AddHeldAssemblies(slot.Assemblies, slot.Assemblies)
             .AddNetWasmCompiler()
             .AddNetWasmCompilerCli(new LineKeepingConsole())
             .AddHeldCompileReader(slot)

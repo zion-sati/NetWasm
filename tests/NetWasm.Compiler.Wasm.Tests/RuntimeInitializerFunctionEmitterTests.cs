@@ -135,6 +135,26 @@ public sealed class RuntimeInitializerFunctionEmitterTests
         Assert.Contains(4096, addresses.Constants);
     }
 
+    // A program that takes edits calls the function that registers what they add, once it has registered its own.
+    [Fact]
+    public void WhatEditsAddIsRegisteredAfterTheProgramsOwn()
+    {
+        var imports = WasmRuntimeImports.CreateCatalog();
+        var writer = new EmitterTestSupport.RecordingInstructionWriter();
+        var code = new GeneratedFunctionWriterFactory().Create();
+        var plan = TestRuntimeInitialization.Create(512, new RuntimeImportSelection(WasmModuleProfile.CoreApplication, IncludeTerminalExceptionReporter: true));
+
+        new InitializerHarness(new FixedStaticDataLayout(0) { TypeObjectRuns = [new(640, 3, 8)] }, imports, new RecordingAddressEmitter(), new RecordingRuntimeCoreInitializer())
+            .Initialize(new GeneratedFunctionWriterLease(code.Bytes, code.Snapshots, writer), plan with { AddedTypeObjectsFunctionIndex = 4321 });
+
+        var calls = writer.ToInstructions().Where(static instruction => instruction.Opcode == WasmOpcodes.Call).ToList();
+        var own = calls.IndexOf(Call(imports.Resolve(RuntimeImportSymbol.RegisterTypeObjects, plan.RuntimeImportSelection)));
+        Assert.True(own >= 0);
+        Assert.Equal(Call(4321), calls[own + 1]);
+
+        static WasmInstruction Call(int function) => WasmInstruction.WithOperand(WasmOpcodes.Call, WasmInstructionOperand.Unsigned((uint)function));
+    }
+
     // The shared arrays' cast table: its address, then its entry count.
     [Theory]
     [InlineData(0)]
@@ -477,6 +497,7 @@ public sealed class RuntimeInitializerFunctionEmitterTests
                 imports,
                 addresses,
                 core,
+                new TypeObjectRegistrationEmitter(imports, addresses),
                 new FixedWriterFactory(code)).Emit(plan);
     }
 

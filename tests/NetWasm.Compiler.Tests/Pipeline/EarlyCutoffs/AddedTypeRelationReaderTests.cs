@@ -1,0 +1,187 @@
+// Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
+// SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
+
+using System;
+using System.Collections.Generic;
+using System.Collections.Immutable;
+using System.Linq;
+using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Core.Numbering;
+using NetWasm.Compiler.Layout;
+using NetWasm.Compiler.Metadata;
+using NetWasm.Compiler.Metadata.Inputs;
+using NetWasm.Compiler.Pipeline;
+using NetWasm.Compiler.Pipeline.EarlyCutoffs;
+using NetWasm.Compiler.Wasm.Units;
+
+namespace NetWasm.Compiler.Tests.Pipeline.EarlyCutoffs;
+
+public sealed class AddedTypeRelationReaderTests : IDisposable
+{
+    // The fields' types are the instantiations the program may have registered.
+    private readonly LoadedFields _program = new("""
+        using System.Collections;
+        using System.Collections.Generic;
+
+        public class Shape { }
+        public sealed class Square : Shape { }
+        public interface INamed { }
+        public interface IMarked<T> { }
+        public interface IMaker<in A, out R> { }
+        public class Known : INamed { }
+
+        public class Plain { }
+        public class Items : IEnumerable<Square>
+        {
+            IEnumerator<Square> IEnumerable<Square>.GetEnumerator() => null;
+            IEnumerator IEnumerable.GetEnumerator() => null;
+        }
+        public class Numbers : IEnumerable<int>
+        {
+            IEnumerator<int> IEnumerable<int>.GetEnumerator() => null;
+            IEnumerator IEnumerable.GetEnumerator() => null;
+        }
+        public class Order : IComparer<Shape> { public int Compare(Shape one, Shape other) => 0; }
+        public class Maker : IMaker<Shape, Square> { }
+        public class Marked : IMarked<Square> { }
+        public class Child : Known { }
+
+        public class Registered
+        {
+            public IEnumerable<object> Objects; public IEnumerable<Shape> Shapes; public IEnumerable<Square> Squares; public IEnumerable<int> Integers;
+            public IComparer<Square> SquareOrder; public IComparer<object> ObjectOrder;
+            public IMaker<Square, Shape> Wider; public IMaker<object, Shape> Unfit;
+            public IMarked<Square> Marks; public IMarked<Shape> OtherMarks; public INamed Named;
+        }
+        """);
+
+    [Theory]
+    [InlineData("Plain", "")]
+    [InlineData("Items", "Objects, Shapes, Squares")]
+    // A value converts to no object without a box, so its instantiation is no other's.
+    [InlineData("Numbers", "Integers")]
+    // Contravariance: what orders shapes orders squares, though Square is sealed.
+    [InlineData("Order", "SquareOrder")]
+    [InlineData("Maker", "Wider")]
+    [InlineData("Marked", "Marks")]
+    // Its base type's.
+    [InlineData("Child", "Named")]
+    public void ATypeConvertsToWhatTheFullCompileSays(string added, string expected)
+    {
+        var type = Assert.Single(Read(listed: false, [added]));
+
+        Assert.Equal(expected, string.Join(", ", Names(type.AssignableTypeIds)));
+        Assert.Empty(type.ImplementedInterfaceTypeIds);
+    }
+
+    [Fact]
+    public void AProgramThatListsInterfacesIsToldWhichATypeDeclares()
+    {
+        var types = Read(listed: true, ["Marked", "Child"]);
+
+        Assert.Equal([["Marks"], ["Named"]], types.Select(type => Names(type.ImplementedInterfaceTypeIds)));
+        Assert.Equal([["Marks"], ["Named"]], types.Select(type => Names(type.AssignableTypeIds)));
+    }
+
+    [Fact]
+    public void OneItCannotListIsAnObstacle()
+    {
+        Assert.False(Find(listed: true, [], "Marked").Holds(out _, out var obstacle));
+        Assert.Equal($"the program can list a type's interfaces and does not have {Field("Marks")}", obstacle);
+        // Without the list, no code tests for a type the program does not have.
+        Assert.True(Find(listed: false, [], "Marked").Holds(out var types, out _));
+        Assert.Empty(Assert.Single(types).AssignableTypeIds);
+    }
+
+    [Fact]
+    public void AHeldInstantiationOfATypeThatIsGoneIsAnObstacle()
+    {
+        Assert.False(Find(listed: false, Registered(), new Gone(Field("Objects")), "Items").Holds(out _, out var obstacle));
+        Assert.Equal($"{Field("Objects")} is gone", obstacle);
+    }
+
+    [Fact]
+    public void NeedsItsInputs()
+    {
+        var parts = Parts(new Facts(false), new Gone(null));
+        string[] names = ["assignableTypes", "interfaces", "baseTypes", "finders", "identities", "removed", "facts"];
+        for (var part = 0; part < parts.Length; part++)
+        {
+            var some = parts.Select((value, at) => at == part ? null : value).ToArray();
+            Assert.Throws<ArgumentNullException>(names[part], () => Made(some));
+        }
+        var (reader, kept, request) = (Made(parts), Kept([]), Request());
+        Assert.Throws<ArgumentNullException>("kept", () => reader.Read([], null!, request, _program.Services));
+        Assert.Throws<ArgumentNullException>("request", () => reader.Read([], kept, null!, _program.Services));
+        Assert.Throws<ArgumentNullException>("metadata", () => reader.Read([], kept, request, null!));
+    }
+
+    public void Dispose() => _program.Dispose();
+
+    private AddedType[] Read(bool listed, string[] added)
+    {
+        Assert.True(Find(listed, Registered(), added).Holds(out var types, out var obstacle), obstacle);
+        return types;
+    }
+
+    private CutoffFinding<AddedType[]> Find(bool listed, ImmutableArray<string> registered, params string[] added) => Find(listed, registered, new Gone(null), added);
+
+    private CutoffFinding<AddedType[]> Find(bool listed, ImmutableArray<string> registered, Gone gone, params string[] added) =>
+        Made(Parts(new Facts(listed), gone)).Read([.. added.Select(Added)], Kept(registered), Request(), _program.Services);
+
+    private AddedType Added(string name)
+    {
+        var type = _program.Metadata.Types.Single(type => type.Key.Assembly.Name == "App" && type.Name == name);
+        return new(type, _program.Service<ITypeIdentityResolverFactory>().Create(_program.Metadata).GetTypeIdentity(type.Key), 3, new(90, 16, []));
+    }
+
+    private ImmutableArray<string> Registered() => [.. _program.Fields.Select(static field => field.Name)];
+
+    private CliTypeIdentity Field(string name) => _program.Field(name).SignatureType;
+
+    // A registered type's number is its place among the fields.
+    private string[] Names(ImmutableArray<int> types) => [.. types.Select(type => Registered()[type - 100]).Order(StringComparer.Ordinal)];
+
+    private EarlyCutoffRequest Request() => RoundFixtures.Request() with { Metadata = _program.Metadata };
+
+    private KeptCompilation Kept(ImmutableArray<string> registered)
+    {
+        var all = Registered();
+        var kept = RoundFixtures.Kept(EditedMethodFixtures.Program() with
+        {
+            VariantInterfaces = [.. registered.Where(static name => name is not ("Marks" or "OtherMarks" or "Named")).Select(Field)],
+        });
+        return kept with
+        {
+            Plans = kept.Plans with
+            {
+                Numbers = ProgramNumbers.None with
+                {
+                    Types = registered.ToImmutableDictionary(name => Field(name).CanonicalName, name => new TypeNumber(100 + all.IndexOf(name), 100 + all.IndexOf(name))),
+                },
+            },
+        };
+    }
+
+    private object?[] Parts(IRuntimeTypeTableFactReader facts, IRemovedTypeFinderFactory removed) =>
+    [
+        _program.Service<IAssignableTypeMetadataBuilderFactory>(), _program.Service<IImplementedInterfaceResolverFactory>(), _program.Service<IMetadataIdentityBaseTypeResolverFactory>(),
+        _program.Service<ITypeFinderFactory>(), _program.Service<ITypeIdentityResolverFactory>(), removed, facts,
+    ];
+
+    private static AddedTypeRelationReader Made(object?[] part) => new((IAssignableTypeMetadataBuilderFactory)part[0]!, (IImplementedInterfaceResolverFactory)part[1]!,
+        (IMetadataIdentityBaseTypeResolverFactory)part[2]!, (ITypeFinderFactory)part[3]!, (ITypeIdentityResolverFactory)part[4]!, (IRemovedTypeFinderFactory)part[5]!,
+        (IRuntimeTypeTableFactReader)part[6]!);
+
+    private sealed class Gone(CliTypeIdentity? gone) : IRemovedTypeFinderFactory, IRemovedTypeFinder
+    {
+        public IRemovedTypeFinder Create(EarlyCutoffRequest request) => this;
+
+        public CliTypeIdentity? Find(CliTypeIdentity type) => type.Equals(gone) ? type : null;
+    }
+
+    private sealed class Facts(bool listed) : IRuntimeTypeTableFactReader
+    {
+        public RuntimeTypeTableFacts Read(IReadOnlySet<InputFingerprint> items) => new(true, false, false, listed);
+    }
+}

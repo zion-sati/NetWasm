@@ -85,4 +85,8 @@ public sealed class UnixOwnFileReaderTests : IDisposable
         Assert.Throws<ArgumentException>("path", static () => Read(""));
         Assert.Throws<ArgumentOutOfRangeException>("longest", () => Read(_path, 0));
     }
+
+    // Where nobody can tell yet whose file it is.
+    [Fact]
+    public void WithoutModesNoFileIsTheUsers() => Assert.Null(new NoOwnFileReader().Read(_path, 100));
 }

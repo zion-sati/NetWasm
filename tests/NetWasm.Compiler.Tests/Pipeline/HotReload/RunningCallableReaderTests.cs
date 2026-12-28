@@ -85,7 +85,7 @@ public sealed class RunningCallableReaderTests
                 Definitions = new Dictionary<DefinitionIdentity, KeptDefinition>
                 {
                     [new(new(1, 1), 0)] = new(Lambda, "<Run>b__0", default),
-                    [new(new(2, 2), 0)] = new(0x06000002, null, default),
+                    [new(new(2, 2), 0)] = new(0x06000002, "Run", default),
                 }.ToFrozenDictionary(),
             })]),
         });

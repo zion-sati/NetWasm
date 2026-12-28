@@ -62,7 +62,7 @@ internal sealed class CompilationEmissionBuilder(
         var placed = _steps.Record("emission placement", () => _placers.Create(preparation.Running).Place(emission, layouts.Snapshot, units,
             preparation.TypeNameReceiver is { } receiver ? new(receiver, planned.TypeSymbols.Symbols) : null));
         var numbers = _numbers.Read(placed.Emission, layouts.Snapshot, program.Numbers);
-        _unitCommitter.Commit(units, placed.Emission.Module, layouts.Snapshot, program, numbers);
+        _unitCommitter.Commit(units, placed.Emission.Module, layouts.Snapshot, program, numbers, services);
         return new CompilationEmission(lowering, planned.TypeSymbols, planned.Request.LoadTypeSymbols, placed, numbers, services.Intrinsics);
     }
 }

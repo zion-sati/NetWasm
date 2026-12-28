@@ -14,11 +14,6 @@ namespace NetWasm.Compiler.Cli.LoadedCompilers;
 /// </summary>
 internal sealed class EditCliCommand(ICompilerCliCommand builds, IFileLocker locks, ILockGuardFactory guards, IEditCompiler edits) : ICompilerCliCommand
 {
-    // The exit code of an edit that does not count. Unless whoever asked did not want it, a build has to make it.
-    public const int NotKept = 3;
-    // In the folder of the project's edits.
-    public const string LockName = "nwc.lock";
-
     // The nwc of the edit before may still write its files.
     private static readonly TimeSpan Before = TimeSpan.FromSeconds(10);
     // Windows refuses a file for a moment.
@@ -39,19 +34,19 @@ internal sealed class EditCliCommand(ICompilerCliCommand builds, IFileLocker loc
         // Without the file of a loaded compiler nobody waits for a word either: a loaded compiler does its own compile so.
         if (CompileCliOptions.Parse(arguments).Edit is not { } edit || arguments.Single(LoadedCompilerOptions.Note) is not { } note) return _builds.Run(arguments);
         var server = LoadedCompilerOptions.ServerOf(arguments);
-        if (!LoadedCompilerOptions.MayServe(arguments)) return NotKept;
-        using var taken = Lock(Path.Combine(edit.Folder, LockName), Before);
-        if (taken is null) return NotKept;
+        if (!LoadedCompilerOptions.MayServe(arguments)) return EditExitCodes.NotKept;
+        using var taken = Lock(Path.Combine(edit.Folder, EditLockNames.Nwc), Before);
+        if (taken is null) return EditExitCodes.NotKept;
         // A build that writes the project's files has this one, and need not know of edits.
         using var project = Lock(ProjectTaker.LockOf(note), Moment);
-        if (project is null) return NotKept;
+        if (project is null) return EditExitCodes.NotKept;
         try
         {
-            return _edits.Compile(arguments, note, server, _guards.Create(taken)) ? 0 : NotKept;
+            return _edits.Compile(arguments, note, server, _guards.Create(taken)) ? 0 : EditExitCodes.NotKept;
         }
         catch (LoadedCompilerReplacedException)
         {
-            return NotKept;
+            return EditExitCodes.NotKept;
         }
     }
 

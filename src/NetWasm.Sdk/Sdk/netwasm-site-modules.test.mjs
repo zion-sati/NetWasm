@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
@@ -11,25 +11,56 @@ import { forgetWholeModules, mayAskForBuild, needsWholeModule, waitForWholeModul
 import { wholePath } from "./netwasm-site-sources.mjs";
 
 const module = "browser/App.wasm";
-const lacking = () => new Map([[module, "a"], [`${module}.load.wasm`, "b"]]);
+const patch = `${module}.load.wasm`;
 const whole = () => new Map([[module, "a"]]);
 const exists = file => stat(file).then(() => true, () => false);
 
 async function withSite(action) {
   const root = await mkdtemp(path.join(tmpdir(), "netwasm-modules-"));
   try {
+    const file = path.join(root, "App.wasm.load.wasm");
+    await writeFile(file, "the edits");
+    const lacking = () => new Map([...whole(), [patch, file]]);
     const site = { path: path.join(root, "site.json"), files: lacking() };
-    return await action(site, wholePath(site.path));
+    return await action(site, wholePath(site.path), { file, lacking });
   } finally {
     await rm(root, { recursive: true, force: true });
   }
 }
 
-test("only a module that lacks edits is needed whole, and not by who can add them", () => {
-  assert.equal(needsWholeModule(lacking(), module, new URLSearchParams("")), true);
-  assert.equal(needsWholeModule(lacking(), module, new URLSearchParams("load-patch")), false);
-  assert.equal(needsWholeModule(lacking(), `${module}.load.wasm`, new URLSearchParams("")), false);
-  assert.equal(needsWholeModule(whole(), module, new URLSearchParams("")), false);
+test("only a module that lacks edits is needed whole, and not by who can add them", async () => {
+  await withSite(async (site, request, { file, lacking }) => {
+    const needs = (files, name, query) => needsWholeModule(files, name, new URLSearchParams(query));
+    assert.equal(await needs(lacking(), module, ""), true);
+    assert.equal(await needs(lacking(), module, "load-patch"), false);
+    assert.equal(await needs(lacking(), patch, ""), false);
+    assert.equal(await needs(whole(), module, ""), false);
+    // The site names the patch before the first edit makes it.
+    await rm(file);
+    assert.equal(await needs(lacking(), module, ""), false);
+  });
+});
+
+test("a module whose patch the site names and does not have is whole, and no build is asked for", async () => {
+  await withSite(async (site, request, { file }) => {
+    await rm(file);
+    assert.equal(await waitForWholeModule(site, module, { wait: 150 }), true);
+    assert.equal(await exists(request), false);
+  });
+});
+
+test("a build that takes the patch away brings the module only once the rest of the site is there too", async () => {
+  await withSite(async (site, request, { file, lacking }) => {
+    let came;
+    const waiting = waitForWholeModule(site, module).then(value => { came = value; });
+    while (!await exists(request)) await new Promise(resolve => setTimeout(resolve, 10));
+    await rename(file, `${file}.old`);
+    await new Promise(resolve => setTimeout(resolve, 300));
+    assert.equal(came, undefined);
+    site.files = lacking();
+    await waiting;
+    assert.equal(came, true);
+  });
 });
 
 test("another site's request starts no build", () => {
@@ -40,7 +71,7 @@ test("another site's request starts no build", () => {
 });
 
 test("a build that did not see the request is asked again, until one brings the module", async () => {
-  await withSite(async (site, request) => {
+  await withSite(async (site, request, { lacking }) => {
     let came;
     const waiting = waitForWholeModule(site, module).then(value => { came = value; });
     const asked = async () => {

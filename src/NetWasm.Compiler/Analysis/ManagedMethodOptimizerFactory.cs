@@ -24,6 +24,7 @@ using NetWasm.Compiler.Analysis.DeadValues;
 using NetWasm.Compiler.Analysis.Loops;
 using NetWasm.Compiler.Analysis.Loops.Elementwise;
 using NetWasm.Compiler.Analysis.Loops.FieldLocals;
+using NetWasm.Compiler.Analysis.Loops.RareBlocks;
 
 namespace NetWasm.Compiler.Analysis;
 
@@ -68,6 +69,7 @@ internal sealed class ManagedMethodOptimizerFactory(
         ISpanLengthResolver spanLengths,
         IVectorLoopMethodResolver vectorLoopMethods,
         IStaticAccessInitializerClassifier staticInitializers,
+        Fusion.IObjectCreationMethodResolver objectCreations,
         WasmOptimizationSettings settings,
         int nativeIntegerSize,
         ImmutableHashSet<EntityKey>? inliningExcludedCallers = null,
@@ -94,6 +96,7 @@ internal sealed class ManagedMethodOptimizerFactory(
         ArgumentNullException.ThrowIfNull(spanLengths);
         ArgumentNullException.ThrowIfNull(vectorLoopMethods);
         ArgumentNullException.ThrowIfNull(staticInitializers);
+        ArgumentNullException.ThrowIfNull(objectCreations);
         ArgumentNullException.ThrowIfNull(settings);
         var graphBuilder = _graphBuilders.Create();
         var stackValidator = _stackValidators.Create(types, fields, methods);
@@ -124,6 +127,10 @@ internal sealed class ManagedMethodOptimizerFactory(
         var handlerInstructions = new HandlerInstructionFinder();
         var writtenSlots = new WrittenSlotFinder();
         var skippableInstructions = new SkippableLoopInstructionFinder(new LoopExitFinder());
+        // The step and the test are copied, so rare blocks move only where loops are unrolled, trading size for speed.
+        var movesRareBlocks = settings.LoopStoreForwarding != LoopStoreForwardingPolicy.Disabled && settings.LoopUnrolling == LoopUnrollingPolicy.Bounded;
+        var objectLoops = RareBlockLoopFinderFactory.CreateForObjects(skippableInstructions);
+        var loopFieldWriter = new LoopFieldWriter(depths);
         var slotAccesses = new SlotAccessReader();
         var loopWrites = new LoopWriteSummarizer(slotAccesses);
         var integerConstants = new IntegerConstantReader();
@@ -185,7 +192,13 @@ internal sealed class ManagedMethodOptimizerFactory(
         var keptAddresses = new CalleeKeptAddressReader(new SpreadingAnswerReader<PassedAddress>(
             new KeptArgumentReader(calleeBodies, intrinsics, structFieldUses, new ArgumentTypeReader())));
         var passedAddresses = new PassedAddressResolver(keptAddresses,
-            CallAddressLifetimeReaderFactory.Create(calleeBodies, intrinsics, graphBuilder, stackValidator, calledMethods, fields, typeDefinitions));
+            CallAddressLifetimeReaderFactory.Create(calleeBodies, intrinsics, graphBuilder, stackValidator, calledMethods, fields, typeDefinitions),
+            new ArgumentTypeReader());
+        ILoopStoreForwarder FieldLocalizer(
+            ILoopFieldOwnerFinder owners, CilOperation source, CilOperation push, ILoopFieldSelector selector, bool enabled) =>
+            LoopFieldLocalizerFactory.Create(graphBuilder, stackValidator, structFieldUses, passedAddresses, owners, source, push, types, fields,
+                new MethodBranchLayoutReader(new NonFallthroughEntryFinder()), new RoslynLoopFinder(), handlerInstructions, skippableInstructions,
+                selector, loopFieldWriter, enabled);
         IManagedMethodInliner Inliner(IManagedInliningResolver resolver) => ManagedMethodInlinerFactory.Create(
             resolver,
             new TerminalContinuationInliningPlanner(
@@ -251,7 +264,7 @@ internal sealed class ManagedMethodOptimizerFactory(
             settings.DeadValueElimination == DeadValueEliminationPolicy.EffectFreeValues);
         var delegateTargets = new DelegateTargets.DelegateTargetLoadFinder(types, fields, new BranchTargetFinder());
         var quiet = new NonThrowingInstructionClassifier();
-        var emptyFinallies = new EmptyFinallyRemover(settings.EmptyFinallyRemoval == EmptyFinallyRemovalPolicy.EmptyHandlers, quiet);
+        var emptyFinallies = new EmptyFinallyRemover(settings.EmptyFinallyRemoval == EmptyFinallyRemovalPolicy.EmptyHandlers, quiet, new ExceptionRegionRemover());
         var iterationLimits = new IterationLimitReaderFactory(graphBuilder, stackValidator, new ComparedValueRangesFactory(
                 // A length less the elements of a vector is no lower than what was taken off.
                 IntegerRangeAnalysisFactory.Create(new StackEffectResolver(calledMethods), ArrayLengthRanges.Instance)),
@@ -289,6 +302,7 @@ internal sealed class ManagedMethodOptimizerFactory(
                 finalizers,
                 initializationTriggers,
                 constantGetters,
+                objectCreations,
                 [.. heldValues ?? [], unusedValues],
                 settings.LocalStateThreadingGrowth is { } stateGrowth
                     ? Fusion.FusedBodyRulesFactory.Create(graphBuilder, stackValidator, dominance, calledMethods, unusedValues, emptyFinallies, quiet, stateGrowth)
@@ -356,15 +370,15 @@ internal sealed class ManagedMethodOptimizerFactory(
                     Loops.Conditional.ConditionalLoopVectorizerFactory.Create(vectorLoopMethods, calledMethods, pureCalls, iterationLimits,
                         settings.ConditionalLoopVectorization == ConditionalLoopVectorizationPolicy.Conditions))),
             new LoopStoreForwarders(
-                LoopFieldLocalizerFactory.Create(graphBuilder, stackValidator, structFieldUses, passedAddresses,
-                    types, fields,
-                    new MethodBranchLayoutReader(new NonFallthroughEntryFinder()), new RoslynLoopFinder(), handlerInstructions, skippableInstructions,
-                    depths, settings.LoopStoreForwarding != LoopStoreForwardingPolicy.Disabled),
+                FieldLocalizer(new AddressedStructFinder(), CilOperation.LoadLocalAddress, CilOperation.LoadLocalAddress, EveryLoopFieldSelector.Instance,
+                    settings.LoopStoreForwarding != LoopStoreForwardingPolicy.Disabled),
+                FieldLocalizer(new LoopObjectFinder(calledMethods, keptAddresses, graphBuilder, dominance), CilOperation.NewObject, CilOperation.LoadLocal,
+                    new MovedLoopFieldSelector(loopFieldWriter, objectLoops), movesRareBlocks),
                 new LoopStoreForwarder(graphBuilder, stackValidator, new ControlFlowNaturalLoopAnalyzer(dominance), intrinsics,
                     depths, settings.LoopStoreForwarding != LoopStoreForwardingPolicy.Disabled)),
-            // The step and the test are copied, so it runs only where loops are unrolled, trading size for speed.
-            Loops.RareBlocks.RareBlockOutlinerFactory.Create(graphBuilder, stackValidator, intrinsics, vectorLoopMethods, skippableInstructions,
-                settings.LoopStoreForwarding != LoopStoreForwardingPolicy.Disabled && settings.LoopUnrolling == LoopUnrollingPolicy.Bounded),
+            RareBlockOutlinerFactory.Create(graphBuilder, stackValidator, intrinsics, vectorLoopMethods, objectLoops, CilOperation.LoadLocal, movesRareBlocks),
+            RareBlockOutlinerFactory.Create(graphBuilder, stackValidator, intrinsics, vectorLoopMethods,
+                RareBlockLoopFinderFactory.CreateForStructs(skippableInstructions), CilOperation.LoadLocalAddress, movesRareBlocks),
             new ConditionalStoreMerger(fields, settings.ConditionalStoreMerging == ConditionalStoreMergingPolicy.SameFieldArms),
             FieldLoadReuserFactory.Create(graphBuilder, fieldLoadEffects, new FieldLoadKeyReader(fieldContainers, fieldStorage), fields,
                 new FieldStoreOwnerFinder(new StackValueConsumerFinder(new StackValueTakerFinder(new StackEffectResolver(calledMethods)))),

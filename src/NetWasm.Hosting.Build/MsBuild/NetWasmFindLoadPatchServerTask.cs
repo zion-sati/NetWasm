@@ -11,7 +11,7 @@ public sealed class NetWasmFindLoadPatchServerTask : Microsoft.Build.Utilities.T
 {
     private readonly ILoadPatchServerFinder _servers;
 
-    public NetWasmFindLoadPatchServerTask() : this(new LoadPatchServerFinder(new RunningProcessFinder(new ProcessExitReader()))) { }
+    public NetWasmFindLoadPatchServerTask() : this(new LoadPatchServerFinder(new DevelopmentServerReader(new RunningProcessFinder(new ProcessExitReader())))) { }
 
     internal NetWasmFindLoadPatchServerTask(ILoadPatchServerFinder servers)
     {

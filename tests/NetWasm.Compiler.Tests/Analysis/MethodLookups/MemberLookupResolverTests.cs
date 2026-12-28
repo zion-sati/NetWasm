@@ -16,15 +16,15 @@ public sealed class MemberLookupResolverTests
     [Fact]
     public void AsksTheResolverOfTheKind()
     {
-        Assert.Equal(Methods, Resolve(LookupKind.Method));
-        Assert.Equal(Properties, Resolve(LookupKind.Property));
-        Assert.Equal(Fields, Resolve(LookupKind.Field));
+        Assert.Equal(Methods, Resolve(MemberLookupKind.Method));
+        Assert.Equal(Properties, Resolve(MemberLookupKind.Property));
+        Assert.Equal(Fields, Resolve(MemberLookupKind.Field));
     }
 
     [Fact]
     public void RejectsAMissingLookup() => Assert.Throws<ArgumentNullException>(() => Resolver().Resolve(LookupWorld.Int, null!));
 
-    private static LookupAnswer Resolve(LookupKind kind) => Resolver().Resolve(LookupWorld.Int, Lookups.Of(kind, "Name", 0));
+    private static LookupAnswer Resolve(MemberLookupKind kind) => Resolver().Resolve(LookupWorld.Int, Lookups.Of(kind, "Name", 0));
 
     private static MemberLookupResolver Resolver() => new(new Fixed(Methods), new Fixed(Properties), new Fixed(Fields));
 

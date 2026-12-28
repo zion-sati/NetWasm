@@ -13,12 +13,16 @@
     <IsAotCompatible>false</IsAotCompatible>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Include="../NetWasm.Compiler.Tasks/Artifacts/*ArtifactPathResolver.cs" Link="Shared/%(Filename)%(Extension)" />
     <PackageReference Include="Microsoft.CodeAnalysis.CSharp" PrivateAssets="all" ExcludeAssets="runtime" />
     <!-- Avalonia's task needs it, and gets the one of the user's SDK too. -->
     <PackageReference Include="Microsoft.Build.Utilities.Core" PrivateAssets="all" ExcludeAssets="runtime" />
+    <!-- Only for a task, which gets the one that runs the build. -->
+    <PackageReference Include="Microsoft.Build" PrivateAssets="all" ExcludeAssets="runtime" />
     <PackageReference Include="Mono.Cecil" />
     <InternalsVisibleTo Include="NetWasm.FastEdits.Tests" />
     <ProjectReference Include="../NetWasm.Compiler/NetWasm.Compiler.csproj" />
-    <ProjectReference Include="../NetWasm.Hosting.Build/NetWasm.Hosting.Build.csproj" />
+    <!-- Whoever uses this project has some of its sources too. -->
+    <ProjectReference Include="../NetWasm.Hosting.Build/NetWasm.Hosting.Build.csproj" PrivateAssets="compile" />
   </ItemGroup>
 </Project>

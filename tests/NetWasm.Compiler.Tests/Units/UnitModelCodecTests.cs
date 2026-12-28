@@ -128,6 +128,15 @@ public sealed class UnitModelCodecTests
         RoundTrip(copies, methods, fields);
     }
 
+    [Fact]
+    public void AMethodThatOnlyCreatesAnObjectRoundTrips()
+    {
+        var (copies, methods, fields, services) = Copies();
+        using var _ = services;
+
+        RoundTrip([copies[0].WithoutKnownArguments() with { CreatesOnly = true }], methods, fields);
+    }
+
     private static void RoundTrip(MethodInstanceModel[] copies, IMethodRepository methods, IFieldRepository fields)
     {
         var writer = new UnitModelWriter();

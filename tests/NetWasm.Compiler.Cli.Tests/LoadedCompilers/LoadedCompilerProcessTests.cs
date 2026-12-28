@@ -22,8 +22,9 @@ public sealed class LoadedCompilerProcessTests : IDisposable
         ("""public static int Run(int value) => Text(value).Length + 3; private static string Text(int value) => "second text" + value;""", true),
         ("""public static int Run(int value) => Text(value).Length + Added(value); private static string Text(int value) => "second text" + value; private static int Added(int value) => value * 2;""", true),
         ("""public static int Run(int value) => Text(value).Length + Added(value); private static string Text(int value) => "third" + value; private static int Added(int value) => value * 5;""", true),
-        ("""public static int Run(int value) => Text(value).Length + Added(value) + new Held(value).Twice; private static string Text(int value) => "third" + value; private static int Added(int value) => value * 5; private sealed class Held(int value) { public int Twice => value * 2; }""", false),
-        ("""public static int Run(int value) => Text(value).Length + Added(value) + new Held(value).Twice; private static string Text(int value) => "fourth" + value; private static int Added(int value) => value * 5; private sealed class Held(int value) { public int Twice => value * 3; }""", true),
+        ("""public static int Run(int value) => Text(value).Length + Added(value) + (((object)new Held(value)).Equals(value) ? 1 : new Held(value).Twice); private static string Text(int value) => "third" + value; private static int Added(int value) => value * 5; private struct Held(int value) { public int Twice => value * 2; }""", false),
+        ("""public static int Run(int value) => Text(value).Length + Added(value) + (((object)new Held(value)).Equals(value) ? 1 : new Held(value).Twice); private static string Text(int value) => "fourth" + value; private static int Added(int value) => value * 5; private struct Held(int value) { public int Twice => value * 3; }""", true),
+        ("""public static int Run(int value) => Text(value).Length + Added(value) + (((object)new Held(value)).Equals(value) ? 1 : new Held(value).Twice) + new Plain(value).Next; private static string Text(int value) => "fourth" + value; private static int Added(int value) => value * 5; private struct Held(int value) { public int Twice => value * 3; } private sealed class Plain(int value) { public int Next => value + 1; }""", true),
     ];
     // Its own clean-up comes after the test, so that an error there does not take the place of the test's.
     private readonly TestAssets _assets;
@@ -69,7 +70,7 @@ public sealed class LoadedCompilerProcessTests : IDisposable
                 var answer = watched.Ask(loaded);
                 WatchedProject.AssertAnswer(Edits[version].Served ? LoadedCompilerAnswerKind.Compiled : LoadedCompilerAnswerKind.NotServed, answer);
                 // What it leaves to the nwc that asked finds everything as it was.
-                if (!Edits[version].Served) Assert.Equal(before, watched.Files());
+                if (!Edits[version].Served) WatchedProject.AssertSame(before, watched.Files());
             }
             if (!Edits[version].Served) watched.Build();
             plain.Build();
@@ -150,6 +151,43 @@ public sealed class LoadedCompilerProcessTests : IDisposable
         Assert.Equal(plain.Outputs(), edited.Outputs());
     }
 
+    // A page reads the names from where the last build left them, and a large program has 100 MB.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AnEditWritesItsNamesOnlyIfTheyAreNotInPlace(bool loads)
+    {
+        using var edited = new WatchedProject(_assets, "wasm32", loads, "edited");
+        edited.Edit(CompileWithSymbols(_assets, 0));
+        edited.Build();
+
+        // Another number on the same lines.
+        Assert.Equal([], Names(EditLines(1, 0)));
+        // The code moves, and nobody brings the new names to the page.
+        Assert.Equal(["app.wasm.method-symbols", "app.wasm.type-symbols"], Names(EditLines(1, 1)));
+        // The last compile had the same, but they are not in place.
+        Assert.Equal(["app.wasm.method-symbols", "app.wasm.type-symbols"], Names(EditLines(2, 1)));
+
+        string EditLines(int version, int lines)
+        {
+            var name = edited.EditAlone(_assets.CompileSourceWithPortablePdb("App", new string('\n', FirstLine(lines)) + Source(version)));
+            if (!loads)
+            {
+                edited.Build("-loadpatch+", $"-edit:{name}");
+                return name;
+            }
+            var loaded = edited.Needed;
+            WatchedProject.AssertAnswer(LoadedCompilerAnswerKind.Compiled, WatchedProject.Ask(loaded, edited.Request(loaded) with { WholeModule = false, Edit = name }));
+            return name;
+        }
+
+        IEnumerable<string> Names(string name)
+        {
+            AssertNamesItsFiles(edited.EditFolder(name));
+            return edited.EditOutputs(name).Keys.Where(static file => file.EndsWith("-symbols", StringComparison.Ordinal)).Order(StringComparer.Ordinal);
+        }
+    }
+
     // An edit whose nwc does not hear "keep" never was: not on the disk, and not for the next edit or build.
     [Theory]
     [InlineData(true)]
@@ -173,12 +211,14 @@ public sealed class LoadedCompilerProcessTests : IDisposable
 
             var (exitCode, answer) = edited.CompileEdit(name, word);
 
+            // Told once another one starts, and only then.
+            Assert.Equal(!isLoaded && word == "keep" ? $"NetWasm: The compiler that stayed loaded for the next edit had ended: {LostCompilerNoticer.Reason}{Environment.NewLine}" : "", edited.Said);
             Assert.StartsWith("{\"Kind\":1,", answer, StringComparison.Ordinal);
             Assert.Equal(outputs, edited.Outputs());
             if (edited.Runs) WatchedProject.Settle(edited.Needed);
             if (word != "keep")
             {
-                Assert.Equal(EditCliCommand.NotKept, exitCode);
+                Assert.Equal(EditExitCodes.NotKept, exitCode);
                 WatchedProject.AssertSame(before, edited.Kept(last));
                 continue;
             }
@@ -197,7 +237,8 @@ public sealed class LoadedCompilerProcessTests : IDisposable
         }
 
         // An edit that it does not serve is left to a build, whatever the word.
-        Assert.Equal((EditCliCommand.NotKept, null), edited.CompileEdit(edited.EditAlone(Compile(5)), "keep"));
+        Assert.Equal((EditExitCodes.NotKept, null), edited.CompileEdit(edited.EditAlone(Compile(5)), "keep"));
+        Assert.Equal("", edited.Said);
         WatchedProject.AssertSame(plain.Kept(), edited.Kept(last));
 
         edited.Edit(Compile(5));
@@ -214,7 +255,7 @@ public sealed class LoadedCompilerProcessTests : IDisposable
         using var edited = new WatchedProject(_assets, "wasm32", loads: true, "edited");
         var name = edited.EditAlone(Compile(0));
 
-        Assert.Equal((EditCliCommand.NotKept, null), edited.CompileEdit(name, "keep"));
+        Assert.Equal((EditExitCodes.NotKept, null), edited.CompileEdit(name, "keep"));
 
         Assert.False(edited.Runs);
         Assert.Equal(["App.dll"], Directory.EnumerateFiles(edited.EditFolder(name)).Select(Path.GetFileName));
@@ -229,18 +270,22 @@ public sealed class LoadedCompilerProcessTests : IDisposable
         var first = watched.Needed;
         Assert.True(watched.Runs, watched.Missing);
 
-        // It is killed: the next build compiles, and starts another.
+        Assert.DoesNotContain("had ended", watched.Said, StringComparison.Ordinal);
+
+        // It is killed: the next build compiles, says that it was gone, and starts another.
         new ProcessEnder(RunningProcesses.Reader).End(first.Process);
         watched.Edit(Compile(1));
         watched.Build();
         var second = watched.Needed;
         Assert.NotEqual(first, second);
         Assert.True(watched.Runs, watched.Missing);
+        Assert.Contains("NetWasm: The compiler that stayed loaded for the next edit had ended: " + LostCompilerNoticer.Reason, watched.Said, StringComparison.Ordinal);
 
         // Another option: it ends, and one for that option takes its place.
         watched.Build("-typenames:Full");
         Assert.NotEqual(second, watched.Loaded);
         Assert.True(watched.Runs, watched.Missing);
+        Assert.DoesNotContain("had ended", watched.Said, StringComparison.Ordinal);
         Assert.False(WatchedProject.IsRunning(second.Process));
 
         // Its file names somebody else's process: that one goes on.
@@ -659,19 +704,21 @@ public sealed class LoadedCompilerProcessTests : IDisposable
 
     private string Compile(int version) => _assets.CompileSource("App", Source(version));
 
-    // The code of each version is on another line, so that symbols of another version show.
-    // The digests that nwc took while it wrote are those of the files.
+    // The digests that nwc took while it wrote are those of the files. An edit that changes no names has neither.
     private static void AssertNamesItsFiles(string folder)
     {
         Assert.Equal(new(Digest("type"), Digest("method")), JsonSerializer.Deserialize(File.ReadAllText(Path.Combine(folder, "app.wasm.names.json")), LoadedCompilerJsonContext.Default.NameDigests));
 
-        NameDigest Digest(string kind)
+        NameDigest? Digest(string kind)
         {
-            var bytes = File.ReadAllBytes(Path.Combine(folder, $"app.wasm.{kind}-symbols"));
+            var path = Path.Combine(folder, $"app.wasm.{kind}-symbols");
+            if (!File.Exists(path)) return null;
+            var bytes = File.ReadAllBytes(path);
             return new(bytes.Length, Convert.ToHexStringLower(SHA256.HashData(bytes)));
         }
     }
 
+    // The code of each version is on another line, so that symbols of another version show.
     private static string CompileWithSymbols(TestAssets assets, int version) => assets.CompileSourceWithPortablePdb("App", new string('\n', FirstLine(version)) + Source(version));
 
     private static int FirstLine(int version) => 100 * (version + 1);

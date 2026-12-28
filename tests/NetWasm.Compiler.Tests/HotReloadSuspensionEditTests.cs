@@ -102,6 +102,41 @@ public sealed class HotReloadSuspensionEditTests(HotReloadProgramRunner programs
     private const string Start = "s_task ??= Work(s_gate.Task, 1); return s_task.IsCompleted ? 1 : 2;";
     private const string Finish = "s_gate.TrySetResult(5); return s_task.Result * 1000 + Work(s_gate.Task, 1).Result;";
     private const string First = "if (s_items is null) { s_items = Items().GetEnumerator(); s_items.MoveNext(); } return s_items.Current;";
+    // An await of a virtual call asks the override that runs to answer at once, without a task. One that is written without async
+    // must decline that, or the first async override it calls answers instead. The program has none before the edit.
+    [Theory]
+    [InlineData("public override Task<int> Load(int value) { var other = new First().Load(100); return Task.FromResult(7 + other.Result); }", 1108)]
+    [InlineData("public override Task<int> Load(int value) => new First().Load(7);", 1008)]
+    [InlineData("public override async Task<int> Load(int value) { await Task.FromResult(0); return 7; }", 1008)]
+    public void AnAwaitTakesTheAnswerOfAnOverrideThatAnEditAdds(string load, int edited)
+    {
+        foreach (var target in new[] { WasmTarget.Wasm32, WasmTarget.Wasm64 })
+        {
+            using var assets = TestAssets.Create();
+            var memory = new UnitStoreMemory();
+            var running = Compile(assets, memory, target, Awaited("", "s_loader"), ["runtime-async=on"]);
+            var edit = Compile(assets, memory, target, Awaited($"public sealed class Later : Loader {{ {load} }}", "new Later()"), ["runtime-async=on"]);
+
+            Assert.True(edit.Patch is not null, edit.RestartReason);
+            Assert.Equal([6, edited], programs.Run(assets.Directory, target, running, [edit.Patch], 5));
+        }
+    }
+
+    private static string Awaited(string added, string loader) => $$"""
+        using System.Threading.Tasks;
+        public abstract class Loader { public abstract Task<int> Load(int value); }
+        public sealed class First : Loader { public override async Task<int> Load(int value) { await Task.FromResult(0); return value; } }
+        {{added}}
+        public static class EntryPoint
+        {
+            private static readonly Loader s_loader = new First();
+            public static async Task<int> Deep(int value) { await Task.FromResult(0); return value; }
+            private static async Task<int> Work(Loader loader, int value) => await loader.Load(value) + 1;
+            private static int Edit(int value) => {{(added.Length == 0 ? "" : "1000 + ")}}Work({{loader}}, value).Result;
+            public static int Run(int value) => Edit(value) + Deep(0).Result;
+        }
+        """;
+
     private const string Second = "return s_items.MoveNext() ? s_items.Current : 0;";
 
     private static string Waits(string work, string edit) => Source($"static async Task<int> Work(Task<int> gate, int value) {{ {work} }}", edit);

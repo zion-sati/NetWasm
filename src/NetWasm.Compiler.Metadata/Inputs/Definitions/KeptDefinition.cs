@@ -4,11 +4,20 @@
 namespace NetWasm.Compiler.Metadata.Inputs.Definitions;
 
 /// <summary>
-/// A definition as a compile knew it: its token, its name when the C# compiler made it up, and a fingerprint of everything
-/// about it but its body, its name and what may be added to it.
+/// A definition as a compile knew it: its token, its name, and a fingerprint of everything about it but its body, its name and
+/// what may be added to it.
 /// </summary>
-public readonly record struct KeptDefinition(int Token, string? GeneratedName, InputFingerprint Shape)
+public readonly record struct KeptDefinition(int Token, string Name, InputFingerprint Shape)
 {
+    // Its name when the C# compiler made it up.
+    public string? GeneratedName => Name.StartsWith('<') ? Name : null;
+
+    // The token of the type that declares it, or its own for a type.
+    public int Owner { get; init; }
+
+    // Whether the compile no longer had it. It keeps its token in case it comes back.
+    public bool IsGone { get; init; }
+
     // Its nullability annotations, which the C# compiler may move without an edit of it.
     public InputFingerprint Annotations { get; init; }
 

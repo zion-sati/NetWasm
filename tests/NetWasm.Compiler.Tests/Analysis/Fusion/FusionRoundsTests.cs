@@ -22,6 +22,7 @@ public sealed class FusionRoundsTests
     private readonly Rounds _inlining = new();
     private readonly Steps _steps = new();
     private readonly Leftovers _leftovers = new();
+    private readonly Leftovers _settled = new();
 
     private static ManagedMethodBody Given()
     {
@@ -30,7 +31,7 @@ public sealed class FusionRoundsTests
     }
 
     private FusionRounds Create(int budget = Budget, int trial = Trial, bool isChanged = false) =>
-        new(_inlining, _steps, _leftovers, Graphs, Stacks, budget, trial, isChanged);
+        new(_inlining, _steps, _leftovers, _settled, Graphs, Stacks, budget, trial, isChanged);
 
     private int Fusions(bool isChanged = false) => Create(isChanged: isChanged).Inline(Given()).MaxStack - 8;
 
@@ -96,12 +97,13 @@ public sealed class FusionRoundsTests
     [Fact]
     public void WhatAFusionLeavesIsReplacedAndTheFusionsGoOn()
     {
-        _leftovers.Left = 1;
+        _settled.Left = 1;
         _steps.Outcomes = [(true, 0), (false, 0), (true, 0), (false, 0)];
 
         Assert.Equal(102, Fusions());
         Assert.Equal([8, 9, 109, 110], _steps.Asked.Select(static asked => asked.MaxStack));
-        Assert.Equal([9, 110], _leftovers.Asked);
+        Assert.Equal([9, 110], _settled.Asked);
+        Assert.Empty(_leftovers.Asked);
     }
 
     // A call opened or a path split before the rounds may have left one, without a fusion.
@@ -112,6 +114,18 @@ public sealed class FusionRoundsTests
 
         Assert.Equal(100, Fusions(isChanged: true));
         Assert.Equal([8, 108], _leftovers.Asked);
+        Assert.Empty(_settled.Asked);
+    }
+
+    [Fact]
+    public void AChangedBodyIsSettledOnceAFusionStays()
+    {
+        _leftovers.Left = 1;
+        _steps.Outcomes = [(false, 0), (true, 0), (false, 0)];
+
+        Assert.Equal(101, Fusions(isChanged: true));
+        Assert.Equal([8], _leftovers.Asked);
+        Assert.Equal([109], _settled.Asked);
     }
 
     // Any method that makes an object would pay for the look.
@@ -122,16 +136,18 @@ public sealed class FusionRoundsTests
 
         Assert.Equal(0, Fusions());
         Assert.Empty(_leftovers.Asked);
+        Assert.Empty(_settled.Asked);
     }
 
     [Fact]
     public void EveryArgumentIsRequired()
     {
-        Assert.Throws<ArgumentNullException>("rounds", () => new FusionRounds(null!, _steps, _leftovers, Graphs, Stacks, Budget, Trial, false));
-        Assert.Throws<ArgumentNullException>("step", () => new FusionRounds(_inlining, null!, _leftovers, Graphs, Stacks, Budget, Trial, false));
-        Assert.Throws<ArgumentNullException>("leftovers", () => new FusionRounds(_inlining, _steps, null!, Graphs, Stacks, Budget, Trial, false));
-        Assert.Throws<ArgumentNullException>("graphs", () => new FusionRounds(_inlining, _steps, _leftovers, null!, Stacks, Budget, Trial, false));
-        Assert.Throws<ArgumentNullException>("stacks", () => new FusionRounds(_inlining, _steps, _leftovers, Graphs, null!, Budget, Trial, false));
+        Assert.Throws<ArgumentNullException>("rounds", () => new FusionRounds(null!, _steps, _leftovers, _settled, Graphs, Stacks, Budget, Trial, false));
+        Assert.Throws<ArgumentNullException>("step", () => new FusionRounds(_inlining, null!, _leftovers, _settled, Graphs, Stacks, Budget, Trial, false));
+        Assert.Throws<ArgumentNullException>("leftovers", () => new FusionRounds(_inlining, _steps, null!, _settled, Graphs, Stacks, Budget, Trial, false));
+        Assert.Throws<ArgumentNullException>("settled", () => new FusionRounds(_inlining, _steps, _leftovers, null!, Graphs, Stacks, Budget, Trial, false));
+        Assert.Throws<ArgumentNullException>("graphs", () => new FusionRounds(_inlining, _steps, _leftovers, _settled, null!, Stacks, Budget, Trial, false));
+        Assert.Throws<ArgumentNullException>("stacks", () => new FusionRounds(_inlining, _steps, _leftovers, _settled, Graphs, null!, Budget, Trial, false));
         Assert.Throws<ArgumentNullException>("method", () => Create().Inline(null!));
     }
 

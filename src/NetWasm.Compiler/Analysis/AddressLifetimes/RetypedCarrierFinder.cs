@@ -12,8 +12,8 @@ namespace NetWasm.Compiler.Analysis.AddressLifetimes;
 
 // An address put in a ref struct comes out as a number when the ref struct's memory is read as one. So the address of a ref
 // struct, or of a reference, must be taken as the type it is the address of wherever it goes. Those of the method's
-// variables, and those its arguments and reference locals hold, are followed; one that is stored, returned, moved or left
-// where paths join is not. One a call returns or that is read from memory is not followed at all.
+// variables, and those its arguments and reference locals hold, are followed; one that is stored, returned, moved or left by
+// only some of the paths that join is not. One a call returns or that is read from memory is not followed at all.
 internal sealed class RetypedCarrierFinder(
     IAddressCarrierClassifier carriers,
     IArgumentTypeReader argumentTypes,

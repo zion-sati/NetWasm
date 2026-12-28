@@ -3,6 +3,7 @@
 
 using NetWasm.Compiler.Analysis;
 using NetWasm.Compiler.Analysis.Allocations.ObjectReplacement;
+using NetWasm.Compiler.Analysis.FieldLoadReuse;
 using NetWasm.Compiler.Analysis.Loops.FieldLocals;
 using NetWasm.Compiler.Core;
 
@@ -13,6 +14,8 @@ using static FieldLocalsKit;
 public sealed class StructFieldUseReaderTests
 {
     private static readonly MethodInstanceModel Two = Method(2, addresses: 2);
+
+    private static readonly ReversePostorderPlacer Order = new();
 
     public static TheoryData<string> Shapes() => [.. Cases.Keys];
 
@@ -45,7 +48,7 @@ public sealed class StructFieldUseReaderTests
     public void AnAccessThatReachesPastItsPartKeepsTheAddress()
     {
         var parts = new Nothing();
-        var reader = new StructFieldUseReader(Graphs, new StackEffectResolver(new Calls()), new Calls(), new AccessedFieldReader(Fields), parts);
+        var reader = new StructFieldUseReader(Graphs, new StackEffectResolver(new Calls()), new Calls(), new AccessedFieldReader(Fields), parts, Order);
 
         var uses = reader.Read(Body(static code => code.Of(1).Of(0).Inner(Segment).Call(Two).Int(0).Return()), CilOperation.LoadLocalAddress, Locals);
 
@@ -62,11 +65,12 @@ public sealed class StructFieldUseReaderTests
 
         var fields = new AccessedFieldReader(Fields);
 
-        Assert.Throws<ArgumentNullException>(() => new StructFieldUseReader(null!, effects, calls, fields, new Parts()));
-        Assert.Throws<ArgumentNullException>(() => new StructFieldUseReader(Graphs, null!, calls, fields, new Parts()));
-        Assert.Throws<ArgumentNullException>(() => new StructFieldUseReader(Graphs, effects, null!, fields, new Parts()));
-        Assert.Throws<ArgumentNullException>(() => new StructFieldUseReader(Graphs, effects, calls, null!, new Parts()));
-        Assert.Throws<ArgumentNullException>(() => new StructFieldUseReader(Graphs, effects, calls, fields, null!));
+        Assert.Throws<ArgumentNullException>(() => new StructFieldUseReader(null!, effects, calls, fields, new Parts(), Order));
+        Assert.Throws<ArgumentNullException>(() => new StructFieldUseReader(Graphs, null!, calls, fields, new Parts(), Order));
+        Assert.Throws<ArgumentNullException>(() => new StructFieldUseReader(Graphs, effects, null!, fields, new Parts(), Order));
+        Assert.Throws<ArgumentNullException>(() => new StructFieldUseReader(Graphs, effects, calls, null!, new Parts(), Order));
+        Assert.Throws<ArgumentNullException>(() => new StructFieldUseReader(Graphs, effects, calls, fields, null!, Order));
+        Assert.Throws<ArgumentNullException>(() => new StructFieldUseReader(Graphs, effects, calls, fields, new Parts(), null!));
         Assert.Throws<ArgumentNullException>(() => Uses.Read(null!, CilOperation.LoadLocalAddress, new Dictionary<int, CliTypeIdentity>()));
         Assert.Throws<ArgumentNullException>(() => Uses.Read(Body(static code => code.Int(0).Return()), CilOperation.LoadLocalAddress, null!));
     }
@@ -106,7 +110,19 @@ public sealed class StructFieldUseReaderTests
         ["an address carried into the next block"] = (static code => code.Of(0).Argument(0).Branch(CilOperation.BranchIfTrue, "other")
             .Read(Count).Return().Label("other").Read(Wide).Drop().Int(0).Return(), "Read 0 count at 3, Read 0 wide at 5"),
         ["an address where two paths join"] = (static code => code.Of(0).Argument(0).Branch(CilOperation.BranchIfTrue, "join")
-            .Op(CilOperation.Nop).Label("join").Read(Count).Return(), "Kept 0 all at 2, Kept 0 all at 3"),
+            .Op(CilOperation.Nop).Label("join").Read(Count).Return(), "Read 0 count at 4"),
+        ["an address under what each path leaves"] = (static code => code.Of(0).Argument(0).Branch(CilOperation.BranchIfTrue, "other")
+            .Int(1).Branch(CilOperation.Branch, "join").Label("other").Int(2).Label("join").Write(Count).Int(0).Return(), "Written 0 count at 6"),
+        ["another address on each path"] = (static code => code.Argument(0).Branch(CilOperation.BranchIfTrue, "other")
+            .Of(0).Branch(CilOperation.Branch, "join").Label("other").Of(1).Label("join").Read(Count).Return(), "Kept 0 all at 3, Kept 1 all at 4"),
+        ["an address only the first path leaves"] = (static code => code.Argument(0).Branch(CilOperation.BranchIfTrue, "other")
+            .Of(0).Branch(CilOperation.Branch, "join").Label("other").Branch(CilOperation.Leave, "join").Label("join").Int(0).Return(), "Kept 0 all at 3"),
+        ["an address only the last path leaves"] = (static code => code.Argument(0).Branch(CilOperation.BranchIfTrue, "other")
+            .Branch(CilOperation.Leave, "join").Label("other").Of(0).Label("join").Int(0).Return(), "Kept 0 all at 3"),
+        ["an address around a loop"] = (static code => code.Of(0).Label("loop").Argument(0).Branch(CilOperation.BranchIfTrue, "loop")
+            .Read(Count).Return(), "Kept 0 all at 0"),
+        ["an address left on the way back"] = (static code => code.Argument(0).Label("loop").Drop().Of(0).Argument(0)
+            .Branch(CilOperation.BranchIfTrue, "loop").Read(Count).Return(), "Kept 0 all at 4, Read 0 count at 5"),
         ["another local"] = (static code => code.Of(4).Read(Low).Return(), ""),
     };
 }

@@ -62,7 +62,7 @@ public sealed class HotReloadGivenNumberTests
     {
         using var assets = TestAssets.Create();
         var memory = new UnitStoreMemory();
-        var taken = new NumbersTaken();
+        var taken = new TakenProgramNumbers();
 
         foreach (var version in Versions)
         {
@@ -116,19 +116,5 @@ public sealed class HotReloadGivenNumberTests
         Assert.Equal(before.Assemblies, after.Assemblies.Take(before.Assemblies.Length));
         Assert.Subset(after.StaticRoots.ToHashSet(), before.StaticRoots.ToHashSet());
         Assert.True(after.NextFunction >= before.NextFunction && after.NextAddress >= before.NextAddress);
-    }
-
-    private sealed class NumbersTaken : IProgramNumbersReader
-    {
-        private readonly ProgramNumbersReader _reader = new();
-
-        public List<(ProgramNumbers Numbers, ManagedLayoutSnapshot Layouts)> Compiles { get; } = [];
-
-        public ProgramNumbers Read(WasmModuleEmissionResult placed, ManagedLayoutSnapshot layouts, ProgramNumbers given)
-        {
-            var numbers = _reader.Read(placed, layouts, given);
-            Compiles.Add((numbers, layouts));
-            return numbers;
-        }
     }
 }

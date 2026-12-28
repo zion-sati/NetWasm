@@ -45,7 +45,7 @@ public sealed class KeptStringRestorerTests
 
         var restored = new KeptStringRestorer(EmissionFixtures.Fake<IStandaloneMethodAnalysisFactory>((_, _) => new StandaloneMethodAnalysis(
             StageFixtures.Silent<NetWasm.Compiler.Analysis.EditedMethods.ISettledMethodAnalyzer>(), StageFixtures.Silent<IAnalyzedSitePlanner>(),
-            fingerprints, contributions, StageFixtures.Silent<IReachableMethodAnalyzer>()))).Restore(Requests.Request, edited, _program);
+            fingerprints, contributions, StageFixtures.Silent<IReachableMethodAnalyzer>(), StageFixtures.Silent<IAnsweredDeclarationFinder>()))).Restore(Requests.Request, edited, _program);
 
         Assert.Equal(["old", "older"], restored.Methods[0].Instructions.Strings.Order(StringComparer.Ordinal));
         Assert.Equal(["kept"], restored.Methods[1].Instructions.Strings);

@@ -43,12 +43,12 @@ internal sealed class NullOrObjectLocalReader(
         if (nulls.IsEmpty || objects.IsEmpty || objects.Any(store => instructions[store - 1].Operation != CilOperation.LoadLocal)) return null;
         var sources = objects.Select(store => ((CilOperand.Index)instructions[store - 1].Operand).Value).Distinct().ToArray();
         if (sources is not [var source] || uses[source] is not { Stores: [var made], Addresses.IsEmpty: true } ||
-            _constructions.Read(instructions[made - 1]) is null)
+            _constructions.Read(instructions[made - 1]) is not { Type: var type })
         {
             return null;
         }
         var tests = loads.Where(load => instructions[load + 1].Operation is CilOperation.BranchIfTrue or CilOperation.BranchIfFalse &&
             !entered.Contains(instructions[load + 1].Offset)).ToImmutableArray();
-        return new(local, source, made, nulls, objects, tests, [.. loads.Except(tests)]);
+        return new(local, source, type, made, nulls, objects, tests, [.. loads.Except(tests)]);
     }
 }

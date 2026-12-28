@@ -12,11 +12,8 @@ using NetWasm.Compiler.Wasm.Emission.Results;
 
 namespace NetWasm.Compiler.Pipeline.HotReload;
 
-internal sealed class RunningDataComparer(IStaticImageReader images) : IRunningDataComparer
+internal sealed class RunningDataComparer(IStaticImageReader images, IDataDifferenceFinder differences) : IRunningDataComparer
 {
-    // Equal bytes shorter than a segment's own header do not end one.
-    private const int ShortestGap = 8;
-
     // What a program writes as it runs or holds references to, and what it knows of its files: those a host gives it are of the
     // build it started from, and it may read one only after an edit.
     private static readonly ImmutableHashSet<StaticDataKind> Own =
@@ -27,6 +24,7 @@ internal sealed class RunningDataComparer(IStaticImageReader images) : IRunningD
     ];
 
     private readonly IStaticImageReader _images = images ?? throw new ArgumentNullException(nameof(images));
+    private readonly IDataDifferenceFinder _differences = differences ?? throw new ArgumentNullException(nameof(differences));
 
     public RunningDataChanges Compare(RunningProgram running, ModuleParts compiled, IEnumerable<KeyValuePair<StaticDataKey, StaticDataPlacement>> placements)
     {
@@ -41,28 +39,12 @@ internal sealed class RunningDataComparer(IStaticImageReader images) : IRunningD
         // Each piece of data has a segment of its own, from its address.
         foreach (var segment in compiled.Data)
         {
-            foreach (var difference in Differences(segment, image))
+            foreach (var difference in _differences.Find(segment, image))
             {
                 all.Add(difference);
                 (own.Contains(segment.Address) ? kept : patch).Add(difference);
             }
         }
         return new(all.ToImmutable(), patch.ToImmutable(), kept.ToImmutable());
-    }
-
-    private static IEnumerable<DataSegment> Differences(DataSegment segment, byte[] image)
-    {
-        var bytes = segment.Data;
-        for (var at = 0; at < bytes.Length; at++)
-        {
-            if (bytes[at] == image[segment.Address + at]) continue;
-            var last = at;
-            for (var next = at + 1; next < bytes.Length && next - last <= ShortestGap; next++)
-            {
-                if (bytes[next] != image[segment.Address + next]) last = next;
-            }
-            yield return new(segment.Address + at, bytes[at..(last + 1)]);
-            at = last;
-        }
     }
 }

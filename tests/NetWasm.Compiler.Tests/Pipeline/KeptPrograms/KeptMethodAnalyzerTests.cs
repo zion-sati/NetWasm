@@ -85,6 +85,6 @@ public sealed class KeptMethodAnalyzerTests
                 {
                     _asked.Add((ReachableMethodRequest)asked[0]!);
                     return _found;
-                }));
+                }), StageFixtures.Silent<IAnsweredDeclarationFinder>());
         })).Create(Requests.Request, callSites);
 }

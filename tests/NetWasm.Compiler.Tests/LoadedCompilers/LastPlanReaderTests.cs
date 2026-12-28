@@ -80,7 +80,7 @@ public sealed class LastPlanReaderTests
         var changes = StageFixtures.Silent<ICompilationInputDetector>();
         var methods = StageFixtures.Silent<IMethodRepositoryFactory>();
         var fields = StageFixtures.Silent<IFieldRepositoryFactory>();
-        var plans = new KeptPlanReader();
+        var plans = new KeptPlanReader(new RecordingDefinitionsFactory());
         Assert.Throws<ArgumentNullException>("definitions", () => new LastPlanDecoder(null!, metadata, changes, methods, fields, plans));
         Assert.Throws<ArgumentNullException>("metadata", () => new LastPlanDecoder(definitions, null!, changes, methods, fields, plans));
         Assert.Throws<ArgumentNullException>("changes", () => new LastPlanDecoder(definitions, metadata, null!, methods, fields, plans));

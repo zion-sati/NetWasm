@@ -6,4 +6,8 @@ using System;
 namespace NetWasm.FastEdits.Files;
 
 /// <summary>What tells that a file was written.</summary>
-internal readonly record struct FileState(long Size, DateTime Written);
+internal readonly record struct FileState(long Size, DateTime Written)
+{
+    /// <summary>That of no file, for one of which it is not known what a build read.</summary>
+    public static readonly FileState Unknown = new(-1, default);
+}

@@ -39,6 +39,7 @@
     {"packages": ["NetWasm.Compiler.Tasks", "NetWasm.Compiler.Browser"], "paths": ["*/Microsoft.Extensions.Primitives.dll"], "components": ["microsoft-extensions-primitives"]},
     {"packages": ["NetWasm.Compiler.Tasks", "NetWasm.Compiler.Browser"], "paths": ["*/System.IO.Hashing.dll"], "components": ["system-io-hashing"]},
     {"packages": ["NetWasm.Sdk"], "paths": ["tools/*/Mono.Cecil.dll"], "components": ["mono-cecil"]},
+    {"packages": ["NetWasm.Compiler.Tasks"], "paths": ["*/Mono.Cecil*.dll"], "components": ["mono-cecil"]},
     {"packages": ["NetWasm.Testing.VSTest"], "paths": ["*/Newtonsoft.Json.dll"], "components": ["newtonsoft-json"]},
     {"packages": ["NetWasm.Testing.VSTest"], "paths": ["tools/*/Microsoft.*.dll", "tools/*/testhost.dll", "tools/*/datacollector.dll", "tools/*/vstest.console.dll"], "components": ["vstest"]},
     {"packages": ["NetWasm.Toolchain"], "paths": ["tools/timezones/*"], "components": ["iana-tzdata"]},

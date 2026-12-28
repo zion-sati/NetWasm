@@ -13,7 +13,7 @@ internal sealed class HeldCompileSlot
 
     public HeldCompile? Compile { get; set; }
 
-    public HeldAssemblies Assemblies { get; } = new();
+    public HeldAssemblies Assemblies { get; set; } = new();
 
     // Those of the last compile, or of the one before it while that is not read.
     public HeldPlans? Plans { get; set; }

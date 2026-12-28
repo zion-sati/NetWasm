@@ -27,7 +27,7 @@ public sealed class EmptyFinallyRemoverTests
             I(6, CilOperation.LoadLocal, new CilOperand.Index(0)),
             I(7, CilOperation.Return));
 
-        var result = new EmptyFinallyRemover(true, new NonThrowingInstructionClassifier()).Rewrite(body);
+        var result = new EmptyFinallyRemover(true, new NonThrowingInstructionClassifier(), new ExceptionRegionRemover()).Rewrite(body);
 
         Assert.Empty(result.ExceptionRegions);
         Assert.Equal(I(3, CilOperation.Branch, new CilOperand.BranchTarget(6)), result.Instructions[3]);
@@ -52,7 +52,7 @@ public sealed class EmptyFinallyRemoverTests
             I(6, CilOperation.LoadLocal, new CilOperand.Index(0)),
             I(7, CilOperation.Return));
 
-        Assert.Same(body, new EmptyFinallyRemover(true, new NonThrowingInstructionClassifier()).Rewrite(body));
+        Assert.Same(body, new EmptyFinallyRemover(true, new NonThrowingInstructionClassifier(), new ExceptionRegionRemover()).Rewrite(body));
     }
 
     // try { try { x = 1 / x; } catch { x = 2; } } finally { }: both leaves still
@@ -78,7 +78,7 @@ public sealed class EmptyFinallyRemoverTests
             I(12, CilOperation.LoadLocal, new CilOperand.Index(0)),
             I(13, CilOperation.Return));
 
-        var result = new EmptyFinallyRemover(true, new NonThrowingInstructionClassifier()).Rewrite(body);
+        var result = new EmptyFinallyRemover(true, new NonThrowingInstructionClassifier(), new ExceptionRegionRemover()).Rewrite(body);
 
         Assert.Same(@catch, Assert.Single(result.ExceptionRegions));
         Assert.Equal(CilOperation.Leave, result.Instructions[6].Operation);
@@ -103,7 +103,7 @@ public sealed class EmptyFinallyRemoverTests
             I(7, CilOperation.LoadLocal, new CilOperand.Index(0)),
             I(8, CilOperation.Return));
 
-        var result = new EmptyFinallyRemover(true, new NonThrowingInstructionClassifier()).Rewrite(body);
+        var result = new EmptyFinallyRemover(true, new NonThrowingInstructionClassifier(), new ExceptionRegionRemover()).Rewrite(body);
 
         Assert.Empty(result.ExceptionRegions);
         Assert.Equal(I(2, CilOperation.Branch, new CilOperand.BranchTarget(7)), result.Instructions[2]);
@@ -133,7 +133,7 @@ public sealed class EmptyFinallyRemoverTests
             I(9, CilOperation.LoadInt32, new CilOperand.ConstantI4(0)),
             I(10, CilOperation.Return));
 
-        var result = new EmptyFinallyRemover(true, new NonThrowingInstructionClassifier()).Rewrite(body);
+        var result = new EmptyFinallyRemover(true, new NonThrowingInstructionClassifier(), new ExceptionRegionRemover()).Rewrite(body);
 
         Assert.Empty(result.ExceptionRegions);
         Assert.Equal(I(0, CilOperation.Branch, new CilOperand.BranchTarget(9)), result.Instructions[0]);
@@ -161,7 +161,7 @@ public sealed class EmptyFinallyRemoverTests
             I(9, CilOperation.LoadLocal, new CilOperand.Index(0)),
             I(10, CilOperation.Return));
 
-        Assert.Same(body, new EmptyFinallyRemover(true, new NonThrowingInstructionClassifier()).Rewrite(body));
+        Assert.Same(body, new EmptyFinallyRemover(true, new NonThrowingInstructionClassifier(), new ExceptionRegionRemover()).Rewrite(body));
     }
 
     // A filter's code is not the catch's handler; and a try holding another region keeps its catch until that region
@@ -189,7 +189,7 @@ public sealed class EmptyFinallyRemoverTests
             I(10, CilOperation.LoadInt32, new CilOperand.ConstantI4(0)),
             I(11, CilOperation.Return));
 
-        var result = new EmptyFinallyRemover(true, new NonThrowingInstructionClassifier()).Rewrite(body);
+        var result = new EmptyFinallyRemover(true, new NonThrowingInstructionClassifier(), new ExceptionRegionRemover()).Rewrite(body);
 
         Assert.Contains(outer, result.ExceptionRegions);
     }
@@ -205,7 +205,7 @@ public sealed class EmptyFinallyRemoverTests
             I(1, CilOperation.Throw),
             I(2, CilOperation.EndFinally));
 
-        Assert.Same(body, new EmptyFinallyRemover(true, new NonThrowingInstructionClassifier()).Rewrite(body));
+        Assert.Same(body, new EmptyFinallyRemover(true, new NonThrowingInstructionClassifier(), new ExceptionRegionRemover()).Rewrite(body));
     }
 
     [Fact]
@@ -218,7 +218,7 @@ public sealed class EmptyFinallyRemoverTests
             I(2, CilOperation.LoadInt32, new CilOperand.ConstantI4(0)),
             I(3, CilOperation.Return));
 
-        Assert.Same(body, new EmptyFinallyRemover(false, new NonThrowingInstructionClassifier()).Rewrite(body));
+        Assert.Same(body, new EmptyFinallyRemover(false, new NonThrowingInstructionClassifier(), new ExceptionRegionRemover()).Rewrite(body));
     }
 
     private static CilExceptionRegion Region(
@@ -237,5 +237,9 @@ public sealed class EmptyFinallyRemoverTests
         };
 
     [Fact]
-    public void TheClassifierIsRequired() => Assert.Throws<ArgumentNullException>(() => new EmptyFinallyRemover(true, null!));
+    public void EveryPartIsRequired()
+    {
+        Assert.Throws<ArgumentNullException>(() => new EmptyFinallyRemover(true, null!, new ExceptionRegionRemover()));
+        Assert.Throws<ArgumentNullException>(() => new EmptyFinallyRemover(true, new NonThrowingInstructionClassifier(), null!));
+    }
 }

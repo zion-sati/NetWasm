@@ -12,5 +12,6 @@ namespace NetWasm.Compiler.Pipeline.ModuleEmission;
 internal interface IEmittedUnitCommitter
 {
     // Keeps the units the emission compiled, and the compile for a later one to patch.
-    void Commit(CompiledUnitState? units, byte[] module, ManagedLayoutSnapshot layouts, ReachableProgram program, ProgramNumbers numbers);
+    void Commit(CompiledUnitState? units, byte[] module, ManagedLayoutSnapshot layouts, ReachableProgram program, ProgramNumbers numbers,
+        ProgramMetadataServices metadata);
 }

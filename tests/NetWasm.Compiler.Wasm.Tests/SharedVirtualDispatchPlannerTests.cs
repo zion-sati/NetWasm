@@ -14,7 +14,7 @@ public sealed class SharedVirtualDispatchPlannerTests
     [Fact]
     public void ASiteWithEnoughTargetsShares()
     {
-        var policy = new SharedVirtualDispatchPolicy(new FakeIntrinsics());
+        var policy = new SharedVirtualDispatchPolicy(new IntrinsicTargetFinder(new FakeIntrinsics()));
 
         Assert.True(policy.Shares(Site("Run", SharedVirtualDispatch.MinimumTargets)));
         Assert.False(policy.Shares(Site("Run", SharedVirtualDispatch.MinimumTargets - 1)));
@@ -24,7 +24,7 @@ public sealed class SharedVirtualDispatchPlannerTests
     [Fact]
     public void ASiteAnotherWayServesBetterDoesNotShare()
     {
-        var policy = new SharedVirtualDispatchPolicy(new FakeIntrinsics());
+        var policy = new SharedVirtualDispatchPolicy(new IntrinsicTargetFinder(new FakeIntrinsics()));
         var site = Site("Run", SharedVirtualDispatch.MinimumTargets);
         var one = site.Targets[0].Method;
 
@@ -43,7 +43,7 @@ public sealed class SharedVirtualDispatchPlannerTests
     [Fact]
     public void ASiteAPatchMayAddReceiversToSharesHoweverFewItHas()
     {
-        var policy = new SharedVirtualDispatchPolicy(new FakeIntrinsics());
+        var policy = new SharedVirtualDispatchPolicy(new IntrinsicTargetFinder(new FakeIntrinsics()));
         var site = Site("Run", 1) with { OpenReceivers = true, PreciseTargets = true };
         var final = Method("Run", isFinal: true);
 
@@ -77,7 +77,7 @@ public sealed class SharedVirtualDispatchPlannerTests
     {
         Assert.Throws<ArgumentNullException>(() => new SharedVirtualDispatchPolicy(null!));
         Assert.Throws<ArgumentNullException>(() => new SharedVirtualDispatchPlanner(null!));
-        Assert.Throws<ArgumentNullException>(() => new SharedVirtualDispatchPolicy(new FakeIntrinsics()).Shares(null!));
+        Assert.Throws<ArgumentNullException>(() => new SharedVirtualDispatchPolicy(new IntrinsicTargetFinder(new FakeIntrinsics())).Shares(null!));
         Assert.Throws<ArgumentNullException>(() => { new SharedVirtualDispatchPlanner(new Sharing(_ => true)).Plan(null!); });
     }
 

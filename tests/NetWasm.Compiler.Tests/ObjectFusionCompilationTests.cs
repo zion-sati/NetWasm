@@ -552,7 +552,7 @@ public sealed class ObjectFusionCompilationTests
     }
 
     // A List's enumerator is a field of the iterator that calls its methods in place, and lock passes the flag that says it
-    // has the gate by reference: neither call keeps the address. The size mode has no room for what the two bring.
+    // has the gate by reference: neither call keeps the address. The size mode has no room for what the two bring together.
     [Theory]
     [InlineData(FinalWasmOptimization.O1)]
     [InlineData(FinalWasmOptimization.O3)]
@@ -571,12 +571,13 @@ public sealed class ObjectFusionCompilationTests
         var program = NetWasmCompiler.Compile(options).Program;
 
         string[] loops = ["Odd", "ArrayInLock", "ListInLock", "Changed", "Words"];
-        string[] kept = optimization == FinalWasmOptimization.Oz ? loops : [];
+        string[] kept = optimization == FinalWasmOptimization.Oz ? ["ListInLock"] : [];
         Assert.Equal(kept, loops.Where(loop => MakesIterator(program, loop)));
     }
 
     // Take's iterator counts in its state, and hides the calls on the one it limits until it is gone. With a limit that is no
-    // constant Take may return an empty array too. The size mode has no room for the copies that tell its start from the loop.
+    // constant Take may return an empty array too, and only the count's range says that its first states never come back. The
+    // size mode has no room for the copies that tell its start from the loop.
     [Theory]
     [InlineData(FinalWasmOptimization.O1)]
     [InlineData(FinalWasmOptimization.O3)]
@@ -594,13 +595,17 @@ public sealed class ObjectFusionCompilationTests
 
         var program = NetWasmCompiler.Compile(options).Program;
 
-        string[] queries = ["Limited2", "Logged2", "Changed2", "Broken2", "InALoop2"];
+        string[] queries = ["Limited2", "Logged2", "Changed2", "Broken2", "InALoop2", "Limited", "Guarded", "LimitedLogged", "Changed", "Broken", "OfAnArray2", "OfAnArray"];
         string[] kept = optimization == FinalWasmOptimization.Oz ? queries : [];
         Assert.Equal(kept, queries.Where(query => MakesQuery(program, query) || MakesIterator(program, query)));
+        // An empty array's enumerator goes too, and with it the block that would dispose it.
+        Assert.Equal(optimization == FinalWasmOptimization.Oz,
+            Bodies(program, "OfAnArray2").Concat(Bodies(program, "OfAnArray")).Any(static body => !body.Body.ExceptionRegions.IsEmpty));
     }
 
     // An iterator method that loops over a sequence of any class: its object goes, and the block that disposes the sequence
-    // is taken apart into the code that gets the enumerator and the code that uses it.
+    // is taken apart into the code that gets the enumerator and the code that uses it. One of them disposes it once an
+    // exception leaves the loop, where the iterator does not loop over another.
     [Theory]
     [InlineData(FinalWasmOptimization.O1)]
     [InlineData(FinalWasmOptimization.O3)]
@@ -618,12 +623,11 @@ public sealed class ObjectFusionCompilationTests
 
         var program = NetWasmCompiler.Compile(options).Program;
 
-        // The size mode has no room for two iterators, or for a second handler around the loop.
+        // The size mode has no room for a second handler around the loop.
         string[] loops = ["Own", "Filtered", "TwoDeep", "WithCleanup", "Caught", "InAWhen"];
-        string[] kept = optimization == FinalWasmOptimization.Oz ? ["TwoDeep", "WithCleanup"] : [];
+        string[] kept = optimization == FinalWasmOptimization.Oz ? ["WithCleanup"] : [];
         Assert.Equal(kept, loops.Where(loop => MakesQuery(program, loop) || MakesIterator(program, loop)));
-        string[] apart = optimization == FinalWasmOptimization.Oz ? [] : ["Own", "Filtered", "TwoDeep", "Caught", "InAWhen"];
-        Assert.Equal(apart, loops.Where(loop => Bodies(program, loop).Any(static body =>
+        Assert.Equal(["TwoDeep"], loops.Where(loop => Bodies(program, loop).Any(static body =>
             body.Body.ExceptionRegions.Count(static region => region.Kind == CilExceptionRegionKind.Fault) > 1)));
     }
 
@@ -747,8 +751,8 @@ public sealed class ObjectFusionCompilationTests
         Assert.Equal([], queries.Where(query => MakesQuery(program, query)));
     }
 
-    // What HeldDelegateCorpusTests runs calls a delegate's method directly where its local holds just that delegate, and
-    // Invoke where it may hold another, several or none.
+    // What HeldDelegateCorpusTests runs calls a delegate's method directly where its local holds just that delegate, as it does
+    // in each copy of the method that chooses one of two by an argument, and Invoke where it may hold another, several or none.
     [Theory]
     [InlineData(FinalWasmOptimization.O1)]
     [InlineData(FinalWasmOptimization.O3)]
@@ -766,8 +770,8 @@ public sealed class ObjectFusionCompilationTests
 
         var program = NetWasmCompiler.Compile(options).Program;
 
-        string[] direct = ["Static", "BoxedTarget", "ObjectTarget", "ClosedStatic", "Captured", "Throwing", "Allocating"];
-        string[] invoked = ["Chosen", "Multicast", "MayBeNull", "Reassigned"];
+        string[] direct = ["Static", "BoxedTarget", "ObjectTarget", "ClosedStatic", "Captured", "Throwing", "Allocating", "Chosen"];
+        string[] invoked = ["Multicast", "MayBeNull", "Reassigned"];
         Assert.Equal([], direct.Concat(invoked).Where(name => MakesQuery(program, name)));
         Assert.Equal(invoked, direct.Concat(invoked).Where(name => Bodies(program, name).Any(static body => body.Body.Instructions.Any(
             static instruction => instruction.Operand is CilOperand.MethodInstance { Value.Definition.Name: "Invoke" }))));

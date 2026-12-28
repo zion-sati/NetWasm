@@ -53,14 +53,14 @@ public sealed class ObjectFreshnessProverTests
     }
 
     [Fact]
-    public void PathsThatDisagreeLeaveALocalStale()
+    public void ALocalStaleOnOnePathIsStale()
     {
         CilBuilder Diamond(int other) => Drop(new CilBuilder().New(0).Op(CilOperation.LoadInt32, 1)
             .Branch(CilOperation.BranchIfTrue, "join").New(other).Label("join"), 0).Return();
 
-        // One path holds the first allocation's object, the other the second's.
-        Assert.False(Proves(Diamond(0)));
         Assert.False(Proves(Diamond(1)));
+        // One path holds the first allocation's object, the other the second's, and each is the newest there.
+        Assert.True(Proves(Diamond(0)));
     }
 
     // The state the loop's end brings back is what makes its start stale, a walk later.
@@ -207,14 +207,13 @@ public sealed class ObjectFreshnessProverTests
     private static int Outside(Random random, Pieces region) =>
         random.Next(3) == 0 && region.First > 0 ? random.Next(region.First) : region.End;
 
-    // What each local holds where each block starts, lowered until nothing changes: an allocation's newest object, by
-    // number, or -1 for none, an older one or one that depends on the way there.
+    // Whether each local holds the newest object where each block starts, lowered until nothing changes: on every way there.
     private sealed class WholeWalk : IObjectFreshnessProver
     {
         public bool Proves(ObjectReplacementMethod method, ImmutableArray<ReplaceableAllocation> allocations, IReadOnlySet<int> locals,
             ImmutableArray<ObjectUse> uses)
         {
-            var states = new Dictionary<int, int[]> { [0] = [-1, -1] };
+            var states = new Dictionary<int, bool[]> { [0] = [false, false] };
             while (true)
             {
                 var (changed, stale) = (false, false);
@@ -230,7 +229,7 @@ public sealed class ObjectFreshnessProverTests
                             if (region.FilterOffset is { } filter) changed |= Lower(states, method.Blocks[filter], state);
                         }
 
-                        if (instruction.Operation == CilOperation.LoadLocal && uses.Any(use => use.Load == index)) stale |= state[LocalOf(index)] < 0;
+                        if (instruction.Operation == CilOperation.LoadLocal && uses.Any(use => use.Load == index)) stale |= !state[LocalOf(index)];
                         if (instruction.Operation != CilOperation.StoreLocal) continue;
                         var made = allocations.FirstOrDefault(allocation => allocation.Index + 1 == index);
                         if (made is null)
@@ -239,8 +238,8 @@ public sealed class ObjectFreshnessProverTests
                             continue;
                         }
 
-                        Array.Fill(state, -1);
-                        state[made.Local] = allocations.IndexOf(made);
+                        Array.Fill(state, false);
+                        state[made.Local] = true;
                     }
 
                     foreach (var successor in method.Graph.Successors[block.Index]) changed |= Lower(states, successor, state);
@@ -252,15 +251,15 @@ public sealed class ObjectFreshnessProverTests
             int LocalOf(int index) => ((CilOperand.Index)method.Body.Instructions[index].Operand).Value;
         }
 
-        private static bool Lower(Dictionary<int, int[]> states, int block, int[] state)
+        private static bool Lower(Dictionary<int, bool[]> states, int block, bool[] state)
         {
             if (states.TryAdd(block, [.. state])) return true;
             var kept = states[block];
             var changed = false;
             for (var local = 0; local < kept.Length; local++)
             {
-                if (kept[local] == state[local] || kept[local] < 0) continue;
-                (kept[local], changed) = (-1, true);
+                if (state[local] || !kept[local]) continue;
+                (kept[local], changed) = (false, true);
             }
 
             return changed;

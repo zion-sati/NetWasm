@@ -36,6 +36,9 @@ public sealed class HotReloadListedTypeTests(HotReloadProgramRunner programs)
         { "marshalled structures", "public struct Wire { public int Left; public int Right; }",
             "public struct Bare { public int Only; } private static int Use(int value) => Copied(new Bare { Only = value }).Only; private static T Copied<T>(T value) { var memory = System.Runtime.InteropServices.Marshal.AllocHGlobal(16); System.Runtime.InteropServices.Marshal.StructureToPtr(value, memory, false); var read = System.Runtime.InteropServices.Marshal.PtrToStructure<T>(memory); System.Runtime.InteropServices.Marshal.FreeHGlobal(memory); return read; }",
             "int More(int value) => Copied(new Wire { Left = 1, Right = value }).Right + 1;", 4 },
+        { "marshalled classes", "[System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)] public sealed class Laid { public int Left; public int Right; }",
+            "public struct Bare { public int Only; } private static int Use(int value) => Size(new Bare()); private static int Size(object item) => System.Runtime.InteropServices.Marshal.SizeOf(item);",
+            "int More(int value) => Size(new Laid());", 8 },
     };
 
     [Theory]

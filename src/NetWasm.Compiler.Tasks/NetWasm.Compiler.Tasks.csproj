@@ -32,6 +32,8 @@
                       PrivateAssets="all" />
     <ProjectReference Include="../NetWasm.Compiler/NetWasm.Compiler.csproj" PrivateAssets="all" />
     <ProjectReference Include="../NetWasm.Hosting.Generation/NetWasm.Hosting.Generation.csproj" PrivateAssets="all" />
+    <!-- Its tasks, and the process that they leave a build to. It uses the compiler's assemblies, which this package has. -->
+    <ProjectReference Include="../NetWasm.FastEdits/NetWasm.FastEdits.csproj" PrivateAssets="all" />
   </ItemGroup>
 
   <ItemGroup>
@@ -59,9 +61,16 @@
     <None Include="README.md"
           Pack="true"
           PackagePath="README.md" />
+    <None Include="../NetWasm.Sdk/Mono.Cecil.LICENSE.txt"
+          Pack="true"
+          PackagePath="licenses/Mono.Cecil.LICENSE.txt"
+          Visible="false" />
     <None Include="buildTransitive/NetWasm.Compiler.Tasks.targets"
           Pack="true"
           PackagePath="buildTransitive/NetWasm.Compiler.Tasks.targets" />
+    <None Include="buildTransitive/NetWasm.FastEdits.targets"
+          Pack="true"
+          PackagePath="buildTransitive/NetWasm.FastEdits.targets" />
   </ItemGroup>
 
   <Target Name="NetWasmCompilerTasksCollectDependencies"

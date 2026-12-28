@@ -397,6 +397,7 @@ internal static class EmitterTestSupport
             runtimeImports,
             CreateAddressInstructions(layouts),
             CreateRuntimeCoreInitializer(layouts, runtimeImports),
+            new TypeObjectRegistrationEmitter(runtimeImports, CreateAddressInstructions(layouts)),
             new GeneratedFunctionWriterFactory());
 
     public static IReferenceComparisonEmitter CreateReferenceComparisons(

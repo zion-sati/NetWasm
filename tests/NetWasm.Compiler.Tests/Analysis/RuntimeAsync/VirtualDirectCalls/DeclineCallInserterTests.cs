@@ -34,7 +34,7 @@ public sealed class DeclineCallInserterTests
         Assert.Throws<ArgumentNullException>(() => new DeclineCallInserter(new Decline(_runtime.Get("DeclineDirect"))).Insert(null!));
     }
 
-    private sealed class Decline(MethodInstanceModel method) : IDeclineMethodFinder
+    private sealed class Decline(MethodInstanceModel method) : IRuntimeAsyncMethodFinder
     {
         public MethodInstanceModel Find() => method;
     }

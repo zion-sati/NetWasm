@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using System;
+using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Linq;
 using NetWasm.Compiler.Analysis.Allocations.ObjectReplacement;
@@ -10,10 +11,14 @@ using NetWasm.Compiler.Core;
 
 namespace NetWasm.Compiler.Analysis.Fusion.Paths;
 
-internal sealed class JoinedAllocationFinder(IReplaceableObjectTypeReader objects, IFilledObjectFinder filled) : IJoinedAllocationFinder
+internal sealed class JoinedAllocationFinder(
+    IReplaceableObjectTypeReader objects,
+    IFilledObjectFinder filled,
+    INewObjectLocalFinder locals) : IJoinedAllocationFinder
 {
     private readonly IReplaceableObjectTypeReader _objects = objects ?? throw new ArgumentNullException(nameof(objects));
     private readonly IFilledObjectFinder _filled = filled ?? throw new ArgumentNullException(nameof(filled));
+    private readonly INewObjectLocalFinder _locals = locals ?? throw new ArgumentNullException(nameof(locals));
 
     public ImmutableArray<JoinedAllocation> Find(ValidatedControlFlowGraph validated)
     {
@@ -21,12 +26,13 @@ internal sealed class JoinedAllocationFinder(IReplaceableObjectTypeReader object
         var graph = validated.Graph;
         var instructions = graph.MethodBody.Instructions;
         var joins = ImmutableArray.CreateBuilder<JoinedAllocation>();
+        IReadOnlyDictionary<int, CliTypeIdentity>? held = null;
         foreach (var block in graph.Blocks)
         {
             if (!graph.ReachableBlocks.Contains(block.Index) || validated.EntryStacks[block.Index].IsEmpty) continue;
             var paths = graph.Predecessors[block.Index].Where(graph.ReachableBlocks.Contains).ToArray();
             if (paths.Length < 2) continue;
-            var fresh = paths.Where(path => EndsWithNewObject(graph.GetBlock(path))).ToArray();
+            var fresh = paths.Where(path => EndsWithNewObject(graph.GetBlock(path), held ??= _locals.Find(graph.MethodBody))).ToArray();
             if (fresh is not [var only]) continue;
             joins.Add(new(
                 CilInstructionIndex.Of(instructions, graph.GetBlock(only).Terminator),
@@ -35,10 +41,11 @@ internal sealed class JoinedAllocationFinder(IReplaceableObjectTypeReader object
         return joins.ToImmutable();
     }
 
-    // The block's last value is the object, whose fields may have been stored to in the block.
-    private bool EndsWithNewObject(BasicBlock block)
+    // The block's last value is the object, whose fields may have been stored to in the block, or one that a local holds.
+    private bool EndsWithNewObject(BasicBlock block, IReadOnlyDictionary<int, CliTypeIdentity> held)
     {
         var values = block.Instructions.Where(static instruction => instruction.Operation is not (CilOperation.Nop or CilOperation.Branch)).ToArray();
-        return values.Length > 0 && _objects.Read(values[_filled.Find(values, values.Length - 1)]) is not null;
+        return values.Length > 0 && (_objects.Read(values[_filled.Find(values, values.Length - 1)]) is not null ||
+            values[^1] is { Operation: CilOperation.LoadLocal, Operand: CilOperand.Index { Value: var local } } && held.ContainsKey(local));
     }
 }

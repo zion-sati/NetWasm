@@ -31,6 +31,21 @@ public sealed class LoopFieldFinderTests
             (field.Reloads.IsEmpty ? "" : $" reloads {string.Join(' ', field.Reloads)}"))));
     }
 
+    [Theory]
+    [MemberData(nameof(ObjectShapes))]
+    public void FindsTheFieldsOfAnObjectNoOneElseHas(string shape)
+    {
+        var (write, expected) = Objects[shape];
+        var (method, loop) = LastOfObjects(ObjectBody(code => write(code).Int(0).Return()));
+
+        var fields = Finder(new Answers(null)).Find(method, loop);
+
+        Assert.Equal(expected, string.Join(", ", fields.Select(static field => $"{field.Variable}.{Render(field.Path)} " +
+            $"{field.Reads.Length} {field.Stores.Length} {field.Reloads.Length}")));
+    }
+
+    public static TheoryData<string> ObjectShapes() => [.. Objects.Keys];
+
     [Fact]
     public void ALoopKeepsAFewFieldsOnly()
     {
@@ -154,6 +169,28 @@ public sealed class LoopFieldFinderTests
         ["a field that is a struct"] = (static code => code.Loop(2, static inner => inner.Of(0).Read(Segment).Drop()), ""),
         ["a field of a copy of the struct"] = (static code => code.Loop(2, static inner => ReadCount(inner).Get(1).Read(Count).Drop()),
             "0.count reads 4"),
+    };
+
+    // stock++ and a read of goods, and what an arm does with the object. Reads, stores and reloads of each field.
+    private static CilBuilder Add(CilBuilder code) => code.Get(6).Get(6).Read(Stock).Int(1).Op(CilOperation.Add).Write(Stock).Get(6).Read(Goods).Drop();
+
+    private static readonly Dictionary<string, (Func<CilBuilder, CilBuilder> Write, string Expected)> Objects = new()
+    {
+        ["alone"] = (static code => code.New(Make).Set(6).Loop(2, Add), "6.stock 1 1 0, 6.goods 1 0 0"),
+        ["a call on an arm"] = (static code => code.New(Make).Set(6).Loop(2, static inner => Add(inner).Maybe(static arm => arm.Get(6).Call(Fill))),
+            "6.stock 1 1 1, 6.goods 1 0 1"),
+        ["a struct in the object"] = (static code => code.New(Make).Set(6).Loop(2, static inner => inner.Get(6).Inner(Part).Read(Length).Drop()),
+            "6.part.length 1 0 0"),
+        ["stored away ahead of the loop"] = (static code => code.New(Make).Set(6).Get(6).Call(Stash).Loop(2, Add), ""),
+        ["stored away in the loop"] = (static code => code.New(Make).Set(6).Loop(2, static inner => Add(inner)
+            .Maybe(static arm => arm.Get(6).Call(Stash))), ""),
+        ["copied to another local ahead of the loop"] = (static code => code.New(Make).Set(6).Get(6).Set(7).Loop(2, Add), ""),
+        ["stored away after the loop"] = (static code => code.New(Make).Set(6).Loop(2, Add).Get(6).Call(Stash), "6.stock 1 1 0, 6.goods 1 0 0"),
+        ["made on an arm"] = (static code => code.Maybe(static arm => arm.New(Make).Set(6)).Loop(2, Add), ""),
+        ["another object"] = (static code => code.New(Make).Set(6).New(Make).Set(7).Loop(2, static inner => Add(inner).Get(7).Call(Fill)),
+            "6.stock 1 1 0, 6.goods 1 0 0"),
+        ["an object someone else made"] = (static code => code.Op(CilOperation.LoadNull).Set(6).New(Make).Set(7)
+            .Loop(2, static inner => Add(inner).Get(7).Read(Stock).Drop()), "7.stock 1 0 0"),
     };
 
     private sealed class Throws(int instruction) : ICaughtInstructionFinder

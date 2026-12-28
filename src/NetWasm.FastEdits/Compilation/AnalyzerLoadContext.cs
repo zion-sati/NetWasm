@@ -4,6 +4,7 @@
 using System;
 using System.Collections.Concurrent;
 using System.IO;
+using System.Linq;
 using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Runtime.Loader;
@@ -22,16 +23,19 @@ internal sealed class AnalyzerLoadContext(string folder, string compilerFolder, 
     private readonly IAnalyzerFileFinder _files = files ?? throw new ArgumentNullException(nameof(files));
     private readonly ConcurrentDictionary<string, Lazy<Assembly>> _loaded = new(StringComparer.Ordinal);
 
+    /// <summary>Whether it is one that this context found itself, and not one that other code loaded into it.</summary>
+    public bool Has(Assembly assembly) => _loaded.Values.Any(loaded => loaded.IsValueCreated && loaded.Value == assembly);
+
     protected override Assembly? Load(AssemblyName assemblyName)
     {
         ArgumentNullException.ThrowIfNull(assemblyName);
         if (OfTheCompiler(assemblyName) is { } shared) return shared;
         // Without the exception .NET would look among all that this process has.
-        return LoadOnce(_files.Find(assemblyName, folder) ?? throw new FileNotFoundException($"Could not load file or assembly '{assemblyName}'. The system cannot find the file specified.", assemblyName.FullName));
+        return LoadFile(_files.Find(assemblyName, folder) ?? throw new FileNotFoundException($"Could not load file or assembly '{assemblyName}'. The system cannot find the file specified.", assemblyName.FullName));
     }
 
     // Two threads may ask for one assembly at the same time, and the second load of it would fail.
-    private Assembly LoadOnce(string file) => _loaded.GetOrAdd(file, file => new(() =>
+    public Assembly LoadFile(string file) => _loaded.GetOrAdd(file, file => new(() =>
     {
         using var content = new MemoryStream(File.ReadAllBytes(file));
         return LoadFromStream(content);

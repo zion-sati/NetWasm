@@ -31,6 +31,27 @@ public sealed class LoopFieldLocalizerTests
         Stacks.Validate(Graphs.Build(rewritten));
     }
 
+    // count++, with a call on an arm: every store goes to the object, and the call's fields are read again.
+    [Fact]
+    public void TheLoopReadsTheFieldsOfAnObjectTheMethodMadeFromLocals()
+    {
+        var body = ObjectBody(static code => code.New(Make).Set(6)
+            .Loop(2, static inner => inner.Get(6).Get(6).Read(Stock).Int(1).Op(CilOperation.Add).Write(Stock).Get(6).Read(Goods).Drop()
+                .Maybe(static arm => arm.Get(6).Call(Fill))).Get(6).Call(Stash).Int(0).Return());
+
+        var rewritten = ObjectLocalizer().Rewrite(body);
+
+        const string Goods9 = "LoadLocal:6 LoadField:goods StoreLocal:9", Stock8 = "LoadLocal:6 LoadField:stock StoreLocal:8";
+        var code = Render(rewritten);
+        Assert.Contains($"StoreLocal:2 {Goods9} {Stock8} Branch>", code, StringComparison.Ordinal);
+        Assert.Contains("LoadLocal:6 LoadLocal:6 Pop LoadLocal:8 LoadInt32 Add Duplicate StoreLocal:8 StoreField:stock", code, StringComparison.Ordinal);
+        Assert.Contains($"Call {Stock8} {Goods9} LoadLocal:2", code, StringComparison.Ordinal);
+        Assert.Equal([CliValueKind.I4, CliValueKind.ManagedReference], rewritten.Locals[8..]);
+        Stacks.Validate(Graphs.Build(rewritten));
+        // Each kind has a localizer of its own.
+        Assert.Same(body, Localizer().Rewrite(body));
+    }
+
     // The store ahead of the call needs two slots over the three that the call finds taken.
     [Fact]
     public void TheStackGrowsForTheStoreAheadOfACall()
@@ -69,20 +90,28 @@ public sealed class LoopFieldLocalizerTests
             new CaughtInstructionFinder(), new FieldWriteBackFinder(Paths));
         var writer = new LoopFieldWriter(new StackDepthFitter(Graphs, Stacks));
 
-        Assert.Throws<ArgumentNullException>(() => new LoopFieldLocalizer(null!, loops, Methods, fields, writer, true));
-        Assert.Throws<ArgumentNullException>(() => new LoopFieldLocalizer(layouts, null!, Methods, fields, writer, true));
-        Assert.Throws<ArgumentNullException>(() => new LoopFieldLocalizer(layouts, loops, null!, fields, writer, true));
-        Assert.Throws<ArgumentNullException>(() => new LoopFieldLocalizer(layouts, loops, Methods, null!, writer, true));
-        Assert.Throws<ArgumentNullException>(() => new LoopFieldLocalizer(layouts, loops, Methods, fields, null!, true));
+        Assert.Throws<ArgumentNullException>(() => new LoopFieldLocalizer(null!, loops, Methods, fields, EveryLoopFieldSelector.Instance, writer, CilOperation.LoadLocalAddress, true));
+        Assert.Throws<ArgumentNullException>(() => new LoopFieldLocalizer(layouts, null!, Methods, fields, EveryLoopFieldSelector.Instance, writer, CilOperation.LoadLocalAddress, true));
+        Assert.Throws<ArgumentNullException>(() => new LoopFieldLocalizer(layouts, loops, null!, fields, EveryLoopFieldSelector.Instance, writer, CilOperation.LoadLocalAddress, true));
+        Assert.Throws<ArgumentNullException>(() => new LoopFieldLocalizer(layouts, loops, Methods, null!, EveryLoopFieldSelector.Instance, writer, CilOperation.LoadLocalAddress, true));
+        Assert.Throws<ArgumentNullException>(() => new LoopFieldLocalizer(layouts, loops, Methods, fields, EveryLoopFieldSelector.Instance, null!, CilOperation.LoadLocalAddress, true));
+        Assert.Throws<ArgumentNullException>(() => new LoopFieldLocalizer(layouts, loops, Methods, fields, null!, writer, CilOperation.LoadLocalAddress, true));
         Assert.Throws<ArgumentNullException>(() => Localizer().Rewrite(null!));
         Assert.Throws<ArgumentNullException>(() => new LoopFieldWriter(null!));
         Assert.Throws<ArgumentNullException>(() => writer.Write(null!, []));
         Assert.Throws<ArgumentNullException>(() => writer.Write(Body(static code => code.Int(0).Return()), null!));
     }
 
-    private static ILoopStoreForwarder Localizer(bool enabled = true) => LoopFieldLocalizerFactory.Create(Graphs, Stacks, Uses,
-        new PassedAddressResolver(Keepers(Callees), Outlived), Fields, Fields, new MethodBranchLayoutReader(new NonFallthroughEntryFinder()), new RoslynLoopFinder(),
-        new HandlerInstructionFinder(), new SkippableLoopInstructionFinder(new LoopExitFinder()), new StackDepthFitter(Graphs, Stacks), enabled);
+    private static ILoopStoreForwarder Localizer(bool enabled = true) =>
+        Localizer(new AddressedStructFinder(), CilOperation.LoadLocalAddress, CilOperation.LoadLocalAddress, enabled);
+
+    private static ILoopStoreForwarder ObjectLocalizer() => Localizer(Objects, CilOperation.NewObject, CilOperation.LoadLocal, enabled: true);
+
+    private static ILoopStoreForwarder Localizer(ILoopFieldOwnerFinder owners, CilOperation source, CilOperation push, bool enabled) =>
+        LoopFieldLocalizerFactory.Create(Graphs, Stacks, Uses, new PassedAddressResolver(Keepers(Callees), Outlived, new ArgumentTypeReader()),
+            owners, source, push, Fields, Fields, new MethodBranchLayoutReader(new NonFallthroughEntryFinder()), new RoslynLoopFinder(),
+            new HandlerInstructionFinder(), new SkippableLoopInstructionFinder(new LoopExitFinder()), EveryLoopFieldSelector.Instance,
+            new LoopFieldWriter(new StackDepthFitter(Graphs, Stacks)), enabled);
 
     private static CilBuilder Bump(CilBuilder code) => code.Of(0).Of(0).Read(Count).Int(1).Op(CilOperation.Add).Write(Count);
 

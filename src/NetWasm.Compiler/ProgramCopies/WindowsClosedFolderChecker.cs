@@ -24,6 +24,6 @@ internal sealed class WindowsClosedFolderChecker(IFolderUserReader users) : IClo
             // What an administrator's process creates belongs to the group.
             access.GetOwner(typeof(SecurityIdentifier)) is SecurityIdentifier owner && allowed.Contains(owner) &&
             access.GetAccessRules(includeExplicit: true, includeInherited: true, typeof(SecurityIdentifier)).Cast<FileSystemAccessRule>()
-                .All(rule => rule.AccessControlType == AccessControlType.Deny || rule.IdentityReference is SecurityIdentifier user && allowed.Contains(user));
+                .All(rule => rule.AccessControlType == AccessControlType.Deny || allowed.Contains((SecurityIdentifier)rule.IdentityReference));
     }
 }

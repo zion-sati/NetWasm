@@ -31,7 +31,7 @@ public sealed class EditCliCommandTests
 
     [Theory]
     [InlineData(true, 0)]
-    [InlineData(false, EditCliCommand.NotKept)]
+    [InlineData(false, EditExitCodes.NotKept)]
     public void NobodyElseCompilesAnEditMeanwhile(bool isKept, int exitCode)
     {
         _world.IsKept = isKept;
@@ -46,7 +46,7 @@ public sealed class EditCliCommandTests
     {
         _world.Locked.Add(OfTheEdits);
 
-        Assert.Equal(EditCliCommand.NotKept, Run(Edit));
+        Assert.Equal(EditExitCodes.NotKept, Run(Edit));
 
         Assert.Equal([$"lock {OfTheEdits} 10"], _world.Did);
     }
@@ -57,7 +57,7 @@ public sealed class EditCliCommandTests
     {
         _world.Locked.Add(OfTheProject);
 
-        Assert.Equal(EditCliCommand.NotKept, Run(Edit));
+        Assert.Equal(EditExitCodes.NotKept, Run(Edit));
 
         Assert.Equal([$"lock {OfTheEdits} 10", $"lock {OfTheProject} 1", "unlock"], _world.Did);
     }
@@ -70,7 +70,7 @@ public sealed class EditCliCommandTests
     {
         _world.Refusal = (Exception)Activator.CreateInstance(refusal)!;
 
-        Assert.Equal(EditCliCommand.NotKept, Run(Edit));
+        Assert.Equal(EditExitCodes.NotKept, Run(Edit));
 
         Assert.Single(_world.Did);
     }
@@ -87,7 +87,7 @@ public sealed class EditCliCommandTests
             guard.Check();
         };
 
-        Assert.Equal(EditCliCommand.NotKept, Run(Edit));
+        Assert.Equal(EditExitCodes.NotKept, Run(Edit));
 
         Assert.Equal("unlock", _world.Did[^1]);
     }
@@ -97,7 +97,7 @@ public sealed class EditCliCommandTests
     [InlineData("-diagnosticlog:obj/log")]
     public void ACompileThatWritesDiagnosticsIsABuilds(string option)
     {
-        Assert.Equal(EditCliCommand.NotKept, Run([.. Edit, option]));
+        Assert.Equal(EditExitCodes.NotKept, Run([.. Edit, option]));
 
         Assert.Empty(_world.Did);
     }

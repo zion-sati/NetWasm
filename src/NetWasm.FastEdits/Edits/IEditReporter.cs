@@ -7,5 +7,6 @@ namespace NetWasm.FastEdits.Edits;
 
 internal interface IEditReporter
 {
-    Task ReportAsync(EditResult result);
+    /// <param name="saves">How many saves came before the look at the files that found the edit.</param>
+    Task ReportAsync(EditResult result, int saves);
 }

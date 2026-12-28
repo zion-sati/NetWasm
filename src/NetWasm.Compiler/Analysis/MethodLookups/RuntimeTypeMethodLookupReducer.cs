@@ -80,8 +80,8 @@ internal sealed class RuntimeTypeMethodLookupReducer(
         return result.ToImmutable();
     }
 
-    // The body with each answered lookup's constant arguments gone and its call replaced by the answer; null for a body
-    // with none.
+    // The body with each answered lookup's constant arguments gone and its call replaced by the answer, and with the members it looks
+    // for; null for a body that has nothing new.
     private CilMethodBody? Lower(string name, CilMethodBody body)
     {
         var sites = _lookups.Of(name, body);
@@ -91,16 +91,21 @@ internal sealed class RuntimeTypeMethodLookupReducer(
         }
         var producers = new StackSlotProducers(body, _stacks.Validate(_graphs.Build(body)).InstructionEntryStacks);
         var replacements = ImmutableDictionary.CreateBuilder<int, AttributeCilFragment>();
+        var asked = body.AskedMembers.ToBuilder();
         foreach (var (call, index, getMethod) in sites)
         {
             var (kind, arguments) = MethodLookupApis.Describe(getMethod)!.Value;
             if (!producers.Stacks.TryGetValue(call.Offset, out var stack) ||
                 _arguments.Read(producers, index, stack.Length - arguments.Length, kind, arguments) is not var (lookup, first) ||
-                _receivers.Read(producers, index, stack.Length - arguments.Length - 1) is not { } type ||
-                _members.Resolve(type, lookup) is not { IsDeclined: false, Member: var member })
+                _receivers.Read(producers, index, stack.Length - arguments.Length - 1) is not { } type)
             {
                 continue;
             }
+            // A lookup that ignores case is not read (LookupFlags.Supported), so the name is the member's as it is written. One that is
+            // declined for a choice is noted too: with a member more or less it has an answer.
+            var known = new AskedMember(lookup.Kind, lookup.Name);
+            if (!asked.Contains(known)) asked.Add(known);
+            if (_members.Resolve(type, lookup) is not { IsDeclined: false, Member: var member }) continue;
             // The constant arguments go; the receiver's Type object stays on the stack, and the answer pops it.
             for (var producer = first; producer < index; producer++)
             {
@@ -109,6 +114,8 @@ internal sealed class RuntimeTypeMethodLookupReducer(
             }
             replacements.Add(call.Offset, _answers.Write(member));
         }
-        return replacements.Count == 0 ? null : _bodies.Rewrite(body, replacements.ToImmutable());
+        return replacements.Count == 0 && asked.Count == body.AskedMembers.Length
+            ? null
+            : (replacements.Count == 0 ? body : _bodies.Rewrite(body, replacements.ToImmutable())) with { AskedMembers = asked.ToImmutable() };
     }
 }

@@ -3,13 +3,17 @@
 
 using System;
 using System.Collections.Generic;
+using System.Collections.Immutable;
 using System.Globalization;
 using System.IO;
+using System.Runtime.InteropServices;
 using NetWasm.Compiler.LoadedCompilers;
+using NetWasm.Compiler.Tasks.Artifacts;
 using NetWasm.FastEdits.Checks;
 using NetWasm.FastEdits.Compilation;
 using NetWasm.FastEdits.Diagnostics;
 using NetWasm.FastEdits.Edits;
+using NetWasm.FastEdits.Environments;
 using NetWasm.FastEdits.Files;
 using NetWasm.FastEdits.HandOvers;
 using NetWasm.FastEdits.Nwc;
@@ -25,21 +29,22 @@ namespace NetWasm.FastEdits.Hosting;
 /// <summary>Puts the process together, once the C# compiler can be found.</summary>
 internal static class HostComposition
 {
-    public static IServerSession Create(ISessionNoteReader notes, SessionNote first, Stream input, Stream output, TextWriter log)
+    // Of Linux and macOS. No build on Windows makes edits yet.
+    private static readonly ImmutableArray<string> SystemFolders = ["/usr", "/lib", "/lib64", "/System", "/Library", "/opt/homebrew", "/home/linuxbrew/.linuxbrew", "/nix/store", "/gnu/store"];
+    // Above shared/Microsoft.NETCore.App/<version>.
+    private static readonly string DotNetFolder = Path.GetFullPath(Path.Combine(RuntimeEnvironment.GetRuntimeDirectory(), "..", "..", ".."));
+
+    public static (ISessionOpener Opener, IEditLoop Edits) Create(SessionNote first, IServerWriter server)
     {
-        ArgumentNullException.ThrowIfNull(notes);
         ArgumentNullException.ThrowIfNull(first);
-        ArgumentNullException.ThrowIfNull(input);
-        ArgumentNullException.ThrowIfNull(output);
-        ArgumentNullException.ThrowIfNull(log);
+        ArgumentNullException.ThrowIfNull(server);
         var clock = TimeProvider.System;
         var (files, texts, arguments) = (new FileStateReader(), new SourceTextReader(), new CompilerArgumentReader());
         var (inputs, generators, outliner) = (new InputChecker(files), new GeneratorRunner(), new AssemblyOutliner());
         var emitter = new AssemblyEmitter(new Win32ResourceFactory(), texts);
         var rewriter = new QuickRewriter(outliner, new MethodReplacer());
         var folders = new AssemblyFolderWriter();
-        var tasks = new XamlTaskRunner(folders, Loaders(first.BuildFolder));
-        var server = new ServerWriter(output);
+        var tasks = new XamlTaskRunner(folders, new TaskLoader(first.BuildFolder));
         var opener = new SessionOpener(inputs, arguments, files, new ProjectLoader(arguments, texts, new AnalyzerReader(Loaders(first.CompilerFolder))),
             generators, emitter, new BuiltAssemblyReader(tasks, outliner, new RewrittenAssemblyReader(outliner)), clock);
         var handOver = new EditHandOver(new FileLocker(new FileLockFactory(), clock), inputs, new EditFolderWriter(folders), new EditFolderCleaner(), new NwcRunner(),
@@ -48,10 +53,18 @@ internal static class HostComposition
         var language = arguments.Read([.. first.CompilerArguments], first.ProjectFolder).PreferredUILang ?? CultureInfo.CurrentUICulture;
         var runner = new EditRunner(inputs, new SourceRefresher(files, new SourceReplacer(texts), new Pauser(), clock), new EditStarter(generators, emitter, new EditFinder()),
             rewriter, new LibraryChecker(), handOver, new BuildDiagnosticFormatter(language));
-        var checker = new EveryChecker([new GeneratorChecker(), new XamlStepChecker(rewriter, tasks, outliner)]);
-        var host = new SessionHost(notes, new LoadedCodeOpener(opener, inputs, first), new EditLoop(runner, new EditAnswerer(server), checker, clock), server, log);
-        return new ServerSession(new ServerReader(input), host, clock, log);
+        var paths = new ArtifactPathResolver();
+        var code = new LoadedCodeReader(NativeModules(), paths, Environment.ProcessPath!);
+        var loaded = new LoadedCodeChecker(code, files, paths, code.Read(), DotNetFolder, AppContext.BaseDirectory, SystemFolders);
+        var checker = new EveryChecker([new GeneratorChecker(), new XamlStepChecker(rewriter, tasks, outliner), loaded]);
+        var (memory, processNote) = (new LastMemoryWriter(static () => Environment.WorkingSet), Path.Combine(first.Build.Folder, EditProcessNames.Note));
+        var reporter = new MemoryNotingReporter(new EditAnswerer(server), memory, processNote);
+        var noting = new MemoryNotingOpener(new LoadedCodeOpener(new EnvironmentOpener(opener), inputs, loaded, first), new LargerMemoryWriter(memory, new LastMemoryReader(), new LastMemoryChecker(clock), static () => Environment.WorkingSet), processNote);
+        return (noting, new EditLoop(runner, reporter, checker, clock));
     }
+
+    internal static INativeModuleReader NativeModules() =>
+        OperatingSystem.IsMacOS() ? new DyldModuleReader(NativeDyld.CountImages, NativeDyld.GetImageName) : new ProcessModuleReader();
 
     private static Func<IEnumerable<string>, AnalyzerAssemblyLoader> Loaders(string shared) => files => new(shared, new AnalyzerFileFinder(files));
 }

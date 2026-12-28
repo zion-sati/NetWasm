@@ -39,6 +39,7 @@ public sealed class RawBindingMetadataIntegrationTests
                 new XAttribute("AssemblyFile", typeof(RawBindingMetadataProducerTask).Assembly.Location)));
             var targets = Path.Combine(root, "Compiler.targets");
             document.Save(targets);
+            File.Copy(Path.Combine(assets, "NetWasm.FastEdits.targets"), Path.Combine(root, "NetWasm.FastEdits.targets"));
             var input = Path.Combine(root, "input");
             await File.WriteAllTextAsync(input, "unchanged binding input", TestContext.Current.CancellationToken);
             var adapter = Path.Combine(root, "adapter.mjs");

@@ -416,7 +416,7 @@ class FindRunQualificationTests(unittest.TestCase):
         read = {f"src/{name}".replace("\\", "/") for name in found if name}
         self.assertIn("src/NetWasm.Sdk/Sdk/NetWasm.Toolchain.targets", read)
         for name in read:
-            self.assertTrue(name.endswith((".props", ".targets", ".mjs", ".template", ".globalconfig")), name)
+            self.assertTrue(name.endswith((".props", ".targets", ".mjs", ".template", ".globalconfig", ".LICENSE.txt")), name)
             self.assertNotIn(name, QUALIFICATION.SDK_ONLY_FILES)
 
     def test_ci_runs_the_architecture_test_that_reads_all_build_files(self):

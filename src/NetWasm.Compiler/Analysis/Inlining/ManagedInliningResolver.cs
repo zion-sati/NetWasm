@@ -251,6 +251,7 @@ internal sealed class ManagedInliningResolver(
                   (candidate.Leaf || candidate.LoopBody) && request.InLoop ||
                   candidate.ReceiverLoopBody && request.InLoop && request.LocalAddressArguments.Contains(0) ||
                   candidate.LoopCondition && request.InLoop && request.ConditionsLoop && request.LocalAddressArguments.Contains(0) ||
+                  request.ReceiverCalls is { AnyInLoop: true } received && FreesTheLocal(request.Caller, received) ||
                   candidate.CallsInlineNextRound && request.InLoop && !request.Nested ||
                   (request.Nested
                       // A by-reference callee passed a local's address keeps the local in memory for the
@@ -279,14 +280,25 @@ internal sealed class ManagedInliningResolver(
     // MoveNext a call, and 17 inlined, in no more code. Where one stays a call, inlining the others keeps the local in
     // memory and only grows the caller. So does a callee that passes its receiver on, as BitVector256.Set passes its
     // array's address to an InlineArray accessor: inlined, the caller passes the local's address in its place.
-    private bool FreesTheLocal(MethodInstanceModel caller, LocalReceiverCalls calls) =>
-        calls.Inlinable ??= calls.Calls.All(received =>
+    // A call outside the loop has the budget of a loop's call of the same callee: a method that calls MoveNext once ahead of
+    // its loop, to start from the first element, kept the enumerator in memory for the whole loop, at 62 instructions an
+    // element of a List<T> where 12 do. The speed policy takes such calls together where a loop makes one of them.
+    private bool FreesTheLocal(MethodInstanceModel caller, LocalReceiverCalls calls)
+    {
+        if (calls.Inlinable is { } known) return known;
+        var inLoops = calls.Calls.Where(static call => call.InLoop).Select(static call => call.Method.CanonicalName).ToHashSet();
+        var conditions = calls.Calls.Where(static call => call.ConditionsLoop).Select(static call => call.Method.CanonicalName).ToHashSet();
+        var frees = calls.Calls.All(received =>
             _copies.Count(caller, received.Call, received.Method).OfCallee == 0 && MayInline(caller, received.Call, received.Method) &&
             _candidates.GetOrAdd(received.Method.CanonicalName, _ => Examine(received.Method)) is { Allocates: false } candidate &&
             (candidate.Plan.Body.NonNopInstructionCount <= _leafBodyInstructionLimit ||
-             received.InLoop && candidate.ReceiverLoopBody || received.ConditionsLoop && candidate.LoopCondition) &&
+             candidate.ReceiverLoopBody && inLoops.Contains(received.Method.CanonicalName) ||
+             candidate.LoopCondition && conditions.Contains(received.Method.CanonicalName)) &&
             _receiversInPlace.GetOrAdd(received.Method.CanonicalName,
                 _ => _inPlaceReceivers.UsesReceiverInPlace(candidate.Plan.Body, candidate.Plan.InstructionEntryStacks)));
+        calls.Inlinable = frees;
+        return frees;
+    }
 
     // Whether the method may be inlined at the call at all, whatever the policy. A method that needs the JavaScript host
     // the program lacks stays a call, so NW1023 names it at every level.

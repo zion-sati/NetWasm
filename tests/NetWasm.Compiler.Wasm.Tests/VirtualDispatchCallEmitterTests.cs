@@ -145,7 +145,7 @@ public sealed class VirtualDispatchCallEmitterTests
         var request = new CallEmissionRequest(instruction, method, 0, 2);
         Assert.Equal(
             CallEmissionKind.VirtualDispatch,
-            new CallEmissionKindResolver(program, new FakeIntrinsics(), new SharedVirtualDispatchPolicy(new FakeIntrinsics())).Resolve(request, code));
+            new CallEmissionKindResolver(program, new FakeIntrinsics(), new SharedVirtualDispatchPolicy(new IntrinsicTargetFinder(new FakeIntrinsics()))).Resolve(request, code));
         Emit((ICallEmitter)emitter, request, CreateFunctionIndexResolver(program, indices));
 
         Assert.Equal([CliValueKind.I4], instruction.Stack);
@@ -364,7 +364,7 @@ public sealed class VirtualDispatchCallEmitterTests
             request = request with { ConstrainedType = CliTypeIdentity.Named(Assembly, "Test", "Value", isValueType: true) };
         var layouts = new RecordingLayoutProvider();
 
-        var kind = new CallEmissionKindResolver(new FakeProgram(), new FakeIntrinsics(), new SharedVirtualDispatchPolicy(new FakeIntrinsics()))
+        var kind = new CallEmissionKindResolver(new FakeProgram(), new FakeIntrinsics(), new SharedVirtualDispatchPolicy(new IntrinsicTargetFinder(new FakeIntrinsics())))
             .Resolve(request, GetCodeWriter(request.Instruction));
         Assert.Equal(redirected ? CallEmissionKind.SharedObjectDispatch : CallEmissionKind.VirtualDispatch, kind);
         if (constrainedToValue)

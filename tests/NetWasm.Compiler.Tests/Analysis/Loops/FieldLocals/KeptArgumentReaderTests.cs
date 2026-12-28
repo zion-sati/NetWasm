@@ -25,6 +25,30 @@ public sealed class KeptArgumentReaderTests
         Assert.Equal(expected, Keepers(new Bodies(bodies)).Keeps(First, 0));
     }
 
+    [Theory]
+    [InlineData("reads and writes", false)]
+    [InlineData("stored away", true)]
+    [InlineData("returned", true)]
+    [InlineData("passed to a method that stores it away", true)]
+    [InlineData("passed to a method that fills it", false)]
+    [InlineData("called virtually", true)]
+    public void AMethodKeepsAnObjectThatItOrItsCalleesStoreAway(string shape, bool expected)
+    {
+        var method = Taking(8, Basket);
+        var body = BodyOf(method, code => shape switch
+        {
+            "reads and writes" => code.Argument(0).Argument(0).Read(Stock).Write(Stock).Return(),
+            "stored away" => code.Argument(1).Argument(0).Write(Goods).Return(),
+            "returned" => code.Argument(0).Return(),
+            "passed to a method that stores it away" => code.Argument(0).Call(Stash).Return(),
+            "passed to a method that fills it" => code.Argument(0).Call(Fill).Return(),
+            _ => code.Argument(0).Op(CilOperation.CallVirtual, new CilOperand.MethodInstance(Fill)).Return(),
+        });
+        CilMethodBody[] others = [BodyOf(Stash, static code => code.Argument(0).Set(1).Return()), BodyOf(Fill, static code => code.Return())];
+
+        Assert.Equal(expected, Keepers(new Bodies([body, .. others])).Keeps(method, 0));
+    }
+
     [Fact]
     public void AMethodTheCompilerAnswersForKeepsTheAddress() =>
         Assert.True(Keepers(new Bodies(BodyOf(First, static code => code.Return())), First).Keeps(First, 0));

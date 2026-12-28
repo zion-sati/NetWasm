@@ -679,6 +679,10 @@
       <_NetWasmNewestModulePath>$(NetWasmCoreModuleOutputPath)</_NetWasmNewestModulePath>
       <_NetWasmNewestModulePath Condition="Exists('$(_NetWasmLoadPatchPath)')">$(_NetWasmLoadPatchPath)</_NetWasmNewestModulePath>
     </PropertyGroup>
+    <!-- Written by the same step. One that a build without edits left has none yet. -->
+    <ItemGroup Condition="'$(_NetWasmEditArguments)' != ''">
+      <_NetWasmConditionalCompileOutput Include="$(_NetWasmEditArguments)" />
+    </ItemGroup>
   </Target>
 
   <!-- A native archive is an input: it gives a C variadic function the type its calls are compiled for. -->
@@ -750,6 +754,7 @@
                         LoadedCompilerNotePath="$(NetWasmIntermediateOutputPath)loaded-compiler.json"
                         LoadedCompilerServerPath="$(_NetWasmLoadedCompilerServer)"
                         LoadedCompilerEnded="$(_NetWasmLoadedCompilerEnded)"
+                        EditArgumentsPath="$(_NetWasmEditArguments)"
                         WasmToolsNodePath="$(NetWasmNodePath)"
                         WasmToolsCommandPath="$(NetWasmWasmToolsCommandPath)"
                         WasmToolsModulePath="$(NetWasmWasmToolsModulePath)"
@@ -813,7 +818,9 @@
                         StartupSnapshot="$(NetWasmStartupSnapshot)"
                         NoLogo="$(NoLogo)"
                         TypeSymbolsPath="$(NetWasmTypeSymbolsPath)"
-                        MethodSymbolsPath="$(NetWasmMethodSymbolsPath)" />
+                        MethodSymbolsPath="$(NetWasmMethodSymbolsPath)">
+      <Output TaskParameter="EditArgumentsFailure" PropertyName="_NetWasmEditArgumentsFailure" />
+    </NetWasmCompileTask>
     <NetWasmWriteCompileArtifactManifestTask InputAssemblyPath="@(IntermediateAssembly->'%(FullPath)')"
                                              References="@(_NetWasmManagedLinkReference)"
                                              MetadataReferences="@(_NetWasmMetadataFacadeReference)"
@@ -1120,7 +1127,7 @@
           Condition="'$(NetWasmGuestFramework)' == 'true'">
     <NetWasmEndLoadedCompilerTask Condition="Exists('$(NetWasmIntermediateOutputPath)loaded-compiler.json')"
                                   NotePath="$(NetWasmIntermediateOutputPath)loaded-compiler.json" />
-    <Delete Files="$(NetWasmCoreModuleOutputPath).patch.wasm;$(NetWasmCoreModuleOutputPath).load.wasm;$(NetWasmCoreModuleOutputPath).hot-reload.json" />
+    <Delete Files="$(NetWasmCoreModuleOutputPath).patch.wasm;$(NetWasmCoreModuleOutputPath).load.wasm;$(NetWasmCoreModuleOutputPath).hot-reload.json;$(NetWasmIntermediateOutputPath)loaded-compiler.memory;$(NetWasmIntermediateOutputPath)loaded-compiler.ended.txt;$(NetWasmIntermediateOutputPath)loaded-compiler.ended-told.txt" />
     <Delete Files="$(NetWasmCoreModuleOutputPath);$(NetWasmRuntimeLayoutPath);$(NetWasmInteropManifestPath);$(NetWasmCompilerMetadataPath);$(NetWasmNativeCallbackObjectPath);$(NetWasmTypeSymbolsPath);$(NetWasmMethodSymbolsPath);$(_NetWasmDefaultTypeSymbolsPath);$(_NetWasmDefaultMethodSymbolsPath);$(NetWasmArtifactManifestPath);$(NetWasmOutputPath);$(NetWasmComponentManifestPath);$(NetWasmRawAdapterPath);$(NetWasmRawBindingManifestPath);$(NetWasmPackagingIdentityPath)" />
     <PropertyGroup Condition="'$(NetWasmOutputPath)' != ''">
       <_NetWasmCleanLazyPieceStem>$([System.IO.Path]::GetFileNameWithoutExtension('$(NetWasmOutputPath)'))</_NetWasmCleanLazyPieceStem>
@@ -1137,4 +1144,6 @@
     <RemoveDir Directories="$(NetWasmIntermediateOutputPath)"
                Condition="'$(NetWasmIntermediateOutputPath)' != '' AND Exists('$(NetWasmIntermediateOutputPath)')" />
   </Target>
+
+  <Import Project="$(MSBuildThisFileDirectory)NetWasm.FastEdits.targets" />
 </Project>

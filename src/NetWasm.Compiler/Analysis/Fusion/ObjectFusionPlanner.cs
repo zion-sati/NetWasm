@@ -3,6 +3,7 @@
 
 using System;
 using System.Collections.Immutable;
+using System.Linq;
 using NetWasm.Compiler.Analysis.Allocations.ObjectReplacement;
 using NetWasm.Compiler.Core;
 
@@ -26,12 +27,12 @@ internal sealed class ObjectFusionPlanner(
     private readonly IObjectUseInterruptionDetector _interruptions = interruptions ?? throw new ArgumentNullException(nameof(interruptions));
     private readonly IObjectFreshnessProver _freshness = freshness ?? throw new ArgumentNullException(nameof(freshness));
 
-    public ImmutableArray<ObjectCall> Plan(ObjectReplacementMethod method, ReplaceableAllocation allocation)
+    public ImmutableArray<ObjectCall> Plan(ObjectReplacementMethod method, ImmutableArray<ReplaceableAllocation> allocations)
     {
         ArgumentNullException.ThrowIfNull(method);
-        ArgumentNullException.ThrowIfNull(allocation);
         var instructions = method.Body.Instructions;
-        var locals = _locals.Find(method, [allocation]);
+        var locals = _locals.Find(method, allocations);
+        var stores = allocations.Select(static allocation => allocation.Index + 1).ToHashSet();
         var uses = ImmutableArray.CreateBuilder<ObjectUse>();
         var calls = ImmutableArray.CreateBuilder<ObjectCall>();
         foreach (var index in method.Accesses.Of(locals))
@@ -39,22 +40,22 @@ internal sealed class ObjectFusionPlanner(
             switch (instructions[index].Operation)
             {
                 case CilOperation.LoadLocalAddress:
-                // The locals hold this object alone, and the freshness walk does not follow a handler's stores out.
-                case CilOperation.StoreLocal when method.InHandler[index] || index != allocation.Index + 1 &&
+                // The locals hold these objects alone, and the freshness walk does not follow a handler's stores out.
+                case CilOperation.StoreLocal when method.InHandler[index] || !stores.Contains(index) &&
                     !(_copies.Read(method, index) is { } source && locals.Contains(source)):
                     return default;
                 case CilOperation.LoadLocal when _uses.Read(method, locals, index) is { } use:
                     uses.Add(use);
                     break;
                 case CilOperation.LoadLocal:
-                    if (_passages.Read(method, index, allocation.Type) is not { } call) return default;
+                    if (_passages.Read(method, index, allocations[0].Type) is not { } call) return default;
                     calls.Add(call);
                     uses.Add(new(index, call.Call, ObjectUseKind.Read, null));
                     break;
             }
         }
         var used = uses.ToImmutable();
-        return _interruptions.Detect([allocation], used) || !_freshness.Proves(method, [allocation], locals, used)
+        return _interruptions.Detect(allocations, used) || !_freshness.Proves(method, allocations, locals, used)
             ? default
             : calls.ToImmutable();
     }

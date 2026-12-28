@@ -23,11 +23,12 @@ internal sealed class WatchedProject : IDisposable
     // Where the facts, in hexadecimal digits, have the fingerprint of the options: {"Options":"8F51AFD...
     private const int OptionsStart = 24, OptionsLength = 64;
     private static readonly string[] Identities = ["build", "module", "from"];
+    // .NET takes a process's own limit for the memory of the machine. 256 GB, so that none is refused or ends for want of room beside other tests.
+    private static readonly KeyValuePair<string, string> Room = new("DOTNET_GCHeapHardLimit", "0x4000000000");
     private static readonly string Nwc = Path.Combine(AppContext.BaseDirectory, "nwc.dll");
     private readonly TestAssets _assets;
     private readonly string _platform;
     private readonly bool _loads;
-    private string _said = "";
 
     public WatchedProject(TestAssets assets, string platform, bool loads, string folder)
     {
@@ -51,6 +52,9 @@ internal sealed class WatchedProject : IDisposable
 
     public string NotePath => Path.Combine(Folder, "obj", "loaded-compiler.json");
 
+    // What the last build printed, or an edit after its answer.
+    public string Said { get; private set; } = "";
+
     public LoadedCompilerNote? Loaded => RunningProcesses.Notes.Read(NotePath);
 
     // For a test that needs one: a machine that is short of memory has none, and nwc doesn't say so.
@@ -61,10 +65,12 @@ internal sealed class WatchedProject : IDisposable
     {
         get
         {
-            var memory = new MachineMemoryReader();
-            var (total, free) = (memory.Read().Total >> 20, memory.Read().Free >> 20);
+            var memory = new MachineMemoryReader().Read();
+            var limit = Environment.GetEnvironmentVariable("DOTNET_GCHeapHardLimit") is { Length: > 0 } heap
+                ? $"DOTNET_GCHeapHardLimit={heap}, which nwc has too" : "the tests' own limit, which nwc does not have";
             return $"No compiler is loaded for {Folder}: {(Loaded is { } loaded ? $"process {loaded.Process.Id} has ended" : "there is no loaded-compiler.json")}. " +
-                $"The machine has {total} MB, of which {free} are free, and nwc {(new MemoryRoomChecker(memory).Check() ? "would" : "would not")} start one now. The last nwc said: {_said}";
+                $"This process sees {memory.Total >> 20} MB, of which {memory.Free >> 20} are free now, under {limit}. A loaded compiler needs {MemoryRoomChecker.LeastTotal >> 20} MB, " +
+                $"and to start {MemoryRoomChecker.Ordinary + memory.LeastFree >> 20} of these free, or more if the project's last one or its edits held more. The last nwc said: {Said}";
         }
     }
 
@@ -95,7 +101,7 @@ internal sealed class WatchedProject : IDisposable
     public void Build(params string[] more)
     {
         var (exitCode, output) = Run([.. Arguments, .. more, .. _loads ? Loading : []]);
-        _said = output;
+        Said = output;
         Assert.True(exitCode == 0, output);
     }
 
@@ -116,7 +122,8 @@ internal sealed class WatchedProject : IDisposable
         }
         var rest = process.StandardOutput.ReadToEnd();
         process.WaitForExit();
-        Assert.Equal("", rest + error.Result);
+        Said = rest;
+        Assert.Equal("", error.Result);
         return (process.ExitCode, answer);
     }
 
@@ -134,6 +141,7 @@ internal sealed class WatchedProject : IDisposable
     public LoadedCompilerRequest Request(LoadedCompilerNote loaded)
     {
         var environment = Environment.GetEnvironmentVariables().Cast<DictionaryEntry>().ToDictionary(static variable => (string)variable.Key, static variable => (string)variable.Value!);
+        environment[Room.Key] = Room.Value;
         var versions = new LoadedCompilerVersionReader(environment,
             new CompilerProgramDescriber(), new CommandLineDescriber(), new EnvironmentDescriber(), new TextListDigester());
         return new LoadedCompilerRequest(LoadedCompilerRequest.CurrentProtocol, LoadedCompilerRequestKind.Compile)
@@ -160,11 +168,14 @@ internal sealed class WatchedProject : IDisposable
             RedirectStandardOutput = true,
             RedirectStandardError = true,
         };
+        start.Environment[Room.Key] = Room.Value;
         return Process.Start(start)!;
     }
 
     // Everything in the project's folder, byte for byte.
+    // Without what a loaded compiler says it holds, which it measures again after each message.
     public Dictionary<string, string> Files() => Directory.EnumerateFiles(Folder, "*", SearchOption.AllDirectories)
+        .Where(static path => Path.GetFileName(path) != "loaded-compiler.memory")
         .ToDictionary(path => Path.GetRelativePath(Folder, path), static path => Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(path))));
 
     // Waits until it has done what its last answer left: it reads no message before that, and closes on one that is none.

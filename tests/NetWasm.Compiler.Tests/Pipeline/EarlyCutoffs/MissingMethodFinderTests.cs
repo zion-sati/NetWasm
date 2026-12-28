@@ -43,10 +43,6 @@ public sealed class MissingMethodFinderTests
     public void AMethodThatCannotBeGivenAFunctionIsLeftOut() =>
         Assert.Equal([new(Other.Definition.Key)], Find([Callee, Other], unfit: Callee));
 
-    // Its module initializer would have to run first.
-    [Fact]
-    public void AMethodOfAnAssemblyTheProgramNeverReachedIsLeftOut() => Assert.Empty(Find([Callee], programs: []));
-
     // An ordinary build's analyses have no items, and an edit that adds none calls nothing new.
     [Fact]
     public void ACallerThatAddsNothingNewIsNotRead()

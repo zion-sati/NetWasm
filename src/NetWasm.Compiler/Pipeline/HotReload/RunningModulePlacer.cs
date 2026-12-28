@@ -57,6 +57,7 @@ internal sealed class RunningModulePlacer(
             Functions = _running.Numbers.Functions.SetItems(
                 parts.Functions.Select(function => KeyValuePair.Create(function.Key, functions[function.Value]))),
             StartFunctions = [.. parts.StartFunctions.Select(function => functions[function])],
+            AddedTypeObjectFunctions = [.. parts.AddedTypeObjectFunctions.Select(function => functions[function])],
             EntryFunctions = [.. parts.EntryFunctions.Select(function => functions[function])],
             RuntimeDispatchers = [.. parts.RuntimeDispatchers.Select(function => functions[function])],
         };

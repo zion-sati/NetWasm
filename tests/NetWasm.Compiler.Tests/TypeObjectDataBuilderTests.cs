@@ -79,18 +79,19 @@ public sealed class TypeObjectDataBuilderTests
     [Fact]
     public void NeedsItsCollaborators()
     {
-        var (finder, program, selector, runs) = (new Types(), ValidationTestData.Program(), new Subjects([]), new TypeObjectRunFinder());
+        var (finder, program, selector, runs, encoder) = (new Types(), ValidationTestData.Program(), new Subjects([]), new TypeObjectRunFinder(), new TypeObjectEncoder());
         var types = new ManagedTypeLayouts([], [], [], [], new(), Target, 0, 0, 0, 0);
         var allocator = new StaticDataAllocator(new(ManagedLayoutSnapshot.StaticDataStart));
 
-        Assert.Throws<ArgumentNullException>("typeFinder", () => new TypeObjectDataBuilder(null!, program, types, selector, Target, _state, allocator, runs));
-        Assert.Throws<ArgumentNullException>("program", () => new TypeObjectDataBuilder(finder, null!, types, selector, Target, _state, allocator, runs));
-        Assert.Throws<ArgumentNullException>("types", () => new TypeObjectDataBuilder(finder, program, null!, selector, Target, _state, allocator, runs));
-        Assert.Throws<ArgumentNullException>("selector", () => new TypeObjectDataBuilder(finder, program, types, null!, Target, _state, allocator, runs));
-        Assert.Throws<ArgumentNullException>("target", () => new TypeObjectDataBuilder(finder, program, types, selector, null!, _state, allocator, runs));
-        Assert.Throws<ArgumentNullException>("state", () => new TypeObjectDataBuilder(finder, program, types, selector, Target, null!, allocator, runs));
-        Assert.Throws<ArgumentNullException>("allocator", () => new TypeObjectDataBuilder(finder, program, types, selector, Target, _state, null!, runs));
-        Assert.Throws<ArgumentNullException>("runs", () => new TypeObjectDataBuilder(finder, program, types, selector, Target, _state, allocator, null!));
+        Assert.Throws<ArgumentNullException>("typeFinder", () => new TypeObjectDataBuilder(null!, program, types, selector, Target, _state, allocator, runs, encoder));
+        Assert.Throws<ArgumentNullException>("program", () => new TypeObjectDataBuilder(finder, null!, types, selector, Target, _state, allocator, runs, encoder));
+        Assert.Throws<ArgumentNullException>("types", () => new TypeObjectDataBuilder(finder, program, null!, selector, Target, _state, allocator, runs, encoder));
+        Assert.Throws<ArgumentNullException>("selector", () => new TypeObjectDataBuilder(finder, program, types, null!, Target, _state, allocator, runs, encoder));
+        Assert.Throws<ArgumentNullException>("target", () => new TypeObjectDataBuilder(finder, program, types, selector, null!, _state, allocator, runs, encoder));
+        Assert.Throws<ArgumentNullException>("state", () => new TypeObjectDataBuilder(finder, program, types, selector, Target, null!, allocator, runs, encoder));
+        Assert.Throws<ArgumentNullException>("allocator", () => new TypeObjectDataBuilder(finder, program, types, selector, Target, _state, null!, runs, encoder));
+        Assert.Throws<ArgumentNullException>("runs", () => new TypeObjectDataBuilder(finder, program, types, selector, Target, _state, allocator, null!, encoder));
+        Assert.Throws<ArgumentNullException>("encoder", () => new TypeObjectDataBuilder(finder, program, types, selector, Target, _state, allocator, runs, null!));
     }
 
     private void Build(ReachableProgram program, bool hasLayout, params TypeObjectSubject[] subjects)
@@ -98,7 +99,7 @@ public sealed class TypeObjectDataBuilderTests
         var types = new ManagedTypeLayouts(hasLayout ? ImmutableDictionary<EntityKey, ObjectLayout>.Empty.Add(TypeKey, new(3, 16, [])) : [],
             [], [], [], new(), Target, 0, 0, 0, 0);
         new TypeObjectDataBuilder(new Types(), program, types, new Subjects(subjects), Target, _state,
-            new StaticDataAllocator(new(ManagedLayoutSnapshot.StaticDataStart)), new TypeObjectRunFinder()).Build();
+            new StaticDataAllocator(new(ManagedLayoutSnapshot.StaticDataStart)), new TypeObjectRunFinder(), new TypeObjectEncoder()).Build();
     }
 
     private sealed class Types : ITypeFinder

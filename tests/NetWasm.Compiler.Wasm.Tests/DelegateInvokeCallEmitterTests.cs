@@ -250,7 +250,7 @@ public sealed class DelegateInvokeCallEmitterTests
     public void RejectsAnOrdinaryInstanceCall()
     {
         var program = new FakeProgram();
-        var resolver = new CallEmissionKindResolver(program, new FakeIntrinsics(), new SharedVirtualDispatchPolicy(new FakeIntrinsics()));
+        var resolver = new CallEmissionKindResolver(program, new FakeIntrinsics(), new SharedVirtualDispatchPolicy(new IntrinsicTargetFinder(new FakeIntrinsics())));
         var method = program.GetMethod(ConstructorKey);
         var instance = new MethodInstanceModel(
             method,

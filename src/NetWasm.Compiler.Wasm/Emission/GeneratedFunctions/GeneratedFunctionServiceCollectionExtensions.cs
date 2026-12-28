@@ -67,6 +67,8 @@ internal static class GeneratedFunctionServiceCollectionExtensions
         services.AddSingleton<IJSImportForwarderFunctionAppender, JSImportForwarderFunctionAppender>();
         services.AddSingleton<IRuntimeCoreInitializer, RuntimeCoreInitializer>();
         services.AddSingleton<IEntryRuntimeInitializer, EntryRuntimeInitializer>();
+        services.AddSingleton<ITypeObjectRegistrationEmitter, TypeObjectRegistrationEmitter>();
+        services.AddSingleton<IAddedTypeObjectFunctionEmitter, AddedTypeObjectFunctionEmitter>();
         services.AddSingleton<IRuntimeInitializerFunctionEmitter, RuntimeInitializerFunctionEmitter>();
         services.AddSingleton<IRuntimeInitializerFunctionAppender, RuntimeInitializerFunctionAppender>();
         services.AddSingleton<IStartupSnapshotFunctionEmitter, StartupSnapshotFunctionEmitter>();

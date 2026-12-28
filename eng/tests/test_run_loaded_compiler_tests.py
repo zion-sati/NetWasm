@@ -68,16 +68,15 @@ class ResultTests(unittest.TestCase):
         methods = re.compile(r"^    public .*?(\w+)\(", re.MULTILINE)
         found = 0
         for suite in {suite for part in MODULE.PARTS.values() for suite in part}:
-            for folder in suite.folders:
-                for file in (MODULE.ROOT / "tests" / suite.project / folder).glob("*Tests.cs"):
-                    pieces = methods.split(file.read_text(encoding="utf-8"))[1:]
-                    for name, body in zip(pieces[::2], pieces[1::2]):
-                        for condition, listed in lists.items():
-                            if f"{condition}, " in body:
-                                found += 1
-                                # A constructor skips every test of its class.
-                                for test in [name] if name != file.stem else set(pieces[::2]) - {name, "Dispose"}:
-                                    self.assertIn(f"{file.stem}.{test}", listed)
+            for file in suite.files(MODULE.ROOT / "tests"):
+                pieces = methods.split(file.read_text(encoding="utf-8"))[1:]
+                for name, body in zip(pieces[::2], pieces[1::2]):
+                    for condition, listed in lists.items():
+                        if f"{condition}, " in body and not (listed is MODULE.NOT_FOR_WINDOWS and suite.not_on == "win32"):
+                            found += 1
+                            # A constructor skips every test of its class.
+                            for test in [name] if name != file.stem else set(pieces[::2]) - {name, "Dispose"}:
+                                self.assertIn(f"{file.stem}.{test}", listed)
         self.assertGreater(found, 20)
 
     def test_no_test_is_expected_to_be_skipped_everywhere(self) -> None:
@@ -123,13 +122,20 @@ class SuiteTests(unittest.TestCase):
                          MODULE.Suite("Some.Tests", ("A",), only="OneTests").filter())
         self.assertEqual("(FullyQualifiedName~Some.Tests.A.)&FullyQualifiedName!~.OneTests.",
                          MODULE.Suite("Some.Tests", ("A",), without="OneTests").filter())
+        self.assertEqual("FullyQualifiedName~Some.Tests.", MODULE.Suite("Some.Tests").filter())
+
+    def test_the_edits_are_tested_where_they_are_on(self) -> None:
+        for system, tested in (("linux", True), ("darwin", True), ("win32", False)):
+            with self.subTest(system):
+                self.assertEqual(tested, MODULE.FAST_EDIT_TESTS in {suite.project for suite in MODULE.suites_for("classes", system)})
 
     def test_the_parts_have_every_class_once(self) -> None:
         tests = SCRIPT_PATH.parents[1] / "tests"
         cli = {file.stem for file in (tests / MODULE.CLI_TESTS / "LoadedCompilers").glob("*Tests.cs")}
-        [alone], [others, _] = MODULE.PARTS["processes"], MODULE.PARTS["classes"]
+        [alone], [others, _, edits] = MODULE.PARTS["processes"], MODULE.PARTS["classes"]
         self.assertEqual({MODULE.PROCESS_TESTS}, alone.classes(tests))
         self.assertEqual(cli - {MODULE.PROCESS_TESTS}, others.classes(tests))
+        self.assertTrue({"ConstructorGuardTests", "BuildStarterTests", "ProgramTests"} <= edits.classes(tests))
         with self.assertRaisesRegex(MODULE.TestsFailed, "has no RenamedTests"):
             MODULE.Suite(MODULE.CLI_TESTS, ("LoadedCompilers",), without="RenamedTests").classes(tests)
 

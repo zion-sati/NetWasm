@@ -7,6 +7,7 @@ using System.Collections.Immutable;
 using NetWasm.Compiler.Analysis;
 using NetWasm.Compiler.Analysis.Allocations.ObjectReplacement;
 using NetWasm.Compiler.Analysis.Fusion;
+using NetWasm.Compiler.Analysis.Fusion.Cleanups;
 using NetWasm.Compiler.Analysis.Inlining;
 using NetWasm.Compiler.ControlFlow;
 using NetWasm.Compiler.Core;
@@ -32,7 +33,7 @@ public sealed class FusionStepTests
         _folding = new(_parts);
         var graphs = new ControlFlowGraphBuilderFactory().Create();
         var settling = new SettlingRounds(_parts, _folding, graphs, _parts);
-        _passed = new(_parts, _parts, _parts, settling, graphs, _parts);
+        _passed = new(_parts, _parts, _parts, _parts, _parts, settling, graphs, _parts);
         _step = new(_folding, settling, _parts, _passed, graphs, _parts, _parts,
             new FusionGainDecider(new ReplaceableObjectCounter(new ReplaceableObjectTypeReader(_parts, new BoxedStructReader(new NullableTypeResolver())))), new FusedBodyFinisher([new MethodSpecializer([new Leftovers(_parts)])], _parts));
     }
@@ -77,6 +78,18 @@ public sealed class FusionStepTests
 
         Assert.Equal(1, Objects(Fused(Code(2))));
         Assert.Equal(["inline 1", "inline 0,1"], _parts.Steps.Where(static step => step.StartsWith("inline", StringComparison.Ordinal)));
+    }
+
+    // It is inlined in the next round, after what repeats it is gone.
+    [Fact]
+    public void ACleanupThatWaitsIsNotInlinedWithTheOthers()
+    {
+        _parts.Plans.Enqueue([new(0, Next, 0), new(1, Next, 0)]);
+        _parts.Plans.Enqueue([new(1, Next, 0)]);
+        _parts.Waiting.Enqueue([new(1, 0, Next)]);
+
+        Assert.Equal(1, Objects(Fused(Code(2))));
+        Assert.Equal(["inline 0", "remove 1", "inline 1"], _parts.Steps.Where(static step => step[..2] is "in" or "re" && step[^1] is '0' or '1'));
     }
 
     [Fact]
@@ -309,12 +322,14 @@ public sealed class FusionStepTests
         var graphs = new ControlFlowGraphBuilderFactory().Create();
         var settling = new SettlingRounds(_parts, _folding, graphs, _parts);
 
-        Assert.Throws<ArgumentNullException>(() => new PassedObjectInliner(null!, _parts, _parts, settling, graphs, _parts));
-        Assert.Throws<ArgumentNullException>(() => new PassedObjectInliner(_parts, null!, _parts, settling, graphs, _parts));
-        Assert.Throws<ArgumentNullException>(() => new PassedObjectInliner(_parts, _parts, null!, settling, graphs, _parts));
-        Assert.Throws<ArgumentNullException>(() => new PassedObjectInliner(_parts, _parts, _parts, null!, graphs, _parts));
-        Assert.Throws<ArgumentNullException>(() => new PassedObjectInliner(_parts, _parts, _parts, settling, null!, _parts));
-        Assert.Throws<ArgumentNullException>(() => new PassedObjectInliner(_parts, _parts, _parts, settling, graphs, null!));
+        Assert.Throws<ArgumentNullException>(() => new PassedObjectInliner(null!, _parts, _parts, _parts, _parts, settling, graphs, _parts));
+        Assert.Throws<ArgumentNullException>(() => new PassedObjectInliner(_parts, null!, _parts, _parts, _parts, settling, graphs, _parts));
+        Assert.Throws<ArgumentNullException>(() => new PassedObjectInliner(_parts, _parts, null!, _parts, _parts, settling, graphs, _parts));
+        Assert.Throws<ArgumentNullException>(() => new PassedObjectInliner(_parts, _parts, _parts, null!, _parts, settling, graphs, _parts));
+        Assert.Throws<ArgumentNullException>(() => new PassedObjectInliner(_parts, _parts, _parts, _parts, null!, settling, graphs, _parts));
+        Assert.Throws<ArgumentNullException>(() => new PassedObjectInliner(_parts, _parts, _parts, _parts, _parts, null!, graphs, _parts));
+        Assert.Throws<ArgumentNullException>(() => new PassedObjectInliner(_parts, _parts, _parts, _parts, _parts, settling, null!, _parts));
+        Assert.Throws<ArgumentNullException>(() => new PassedObjectInliner(_parts, _parts, _parts, _parts, _parts, settling, graphs, null!));
         Assert.Throws<ArgumentNullException>(() => _passed.Inline(null!, Code(1), Limit, 1));
         Assert.Throws<ArgumentNullException>(() => _passed.Inline(Root, null!, Limit, 1));
     }
@@ -398,11 +413,13 @@ public sealed class FusionStepTests
     // Rounds that change nothing, an inliner that deepens the stack, and a replacer that takes the first object out of a
     // body the inliner changed, or of any body where it replaces alone.
     private sealed class Parts : IInliningRounds, IReplaceableConstructionReader, IFusionPlanner, IPlannedCallWriter, IManagedMethodInliner, ITypedStackValidator,
-        INonEscapingAllocationReplacer, IFusionSizeDecider
+        INonEscapingAllocationReplacer, IFusionSizeDecider, ICleanupCallFinder, IRepeatedCleanupRemover
     {
         public List<string> Steps { get; } = [];
 
         public Queue<ImmutableArray<ObjectCall>> Plans { get; } = [];
+
+        public Queue<ImmutableArray<CleanupCall>> Waiting { get; } = [];
 
         public ImmutableArray<ObjectCall> Always { get; set; } = [];
 
@@ -454,10 +471,10 @@ public sealed class FusionStepTests
             return Fitting;
         }
 
-        public CilMethodBody Write(CilMethodBody body, ImmutableArray<ObjectCall> calls)
+        public DirectCalls Write(CilMethodBody body, ImmutableArray<ObjectCall> calls)
         {
             Steps.Add("write");
-            return body with { };
+            return new(body with { }, [.. calls.Select(call => body.Instructions[call.Call].Offset)]);
         }
 
         public CilMethodBody Inline(MethodInstanceModel caller, CilMethodBody body,
@@ -470,6 +487,14 @@ public sealed class FusionStepTests
             if (!Inlines || InlinesUpTo-- == 0) return body;
             var instructions = Brings is { } brought ? Code(Constructors(body).Append(brought)).Instructions : body.Instructions;
             return body with { MaxStack = body.MaxStack + 1, Instructions = instructions };
+        }
+
+        public ImmutableArray<CleanupCall> Find(DirectCalls direct) => Waiting.TryDequeue(out var calls) ? calls : [];
+
+        public CilMethodBody Remove(CilMethodBody body, ImmutableArray<CleanupCall> calls)
+        {
+            if (!calls.IsEmpty) Steps.Add($"remove {string.Join(',', calls.Select(static call => call.Offset))}");
+            return body;
         }
 
         public ValidatedControlFlowGraph Validate(ControlFlowGraph graph) =>

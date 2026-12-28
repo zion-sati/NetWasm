@@ -27,10 +27,11 @@ internal static class HeldCompileServiceCollectionExtensions
     }
 
     // A compiler that parses only the assemblies that changed since the last compile. Before the compiler's own services.
-    public static IServiceCollection AddHeldAssemblies(this IServiceCollection services, HeldAssemblies held)
+    public static IServiceCollection AddHeldAssemblies(this IServiceCollection services, HeldAssemblies last, HeldAssemblies next)
     {
         ArgumentNullException.ThrowIfNull(services);
-        ArgumentNullException.ThrowIfNull(held);
+        ArgumentNullException.ThrowIfNull(last);
+        ArgumentNullException.ThrowIfNull(next);
         services.AddSingleton<ManagedAssemblyLoader>();
         services.AddSingleton<TypeForwarderReader>();
         services.AddSingleton<INotingVariadicCallPlannerFactory, NotingVariadicCallPlannerFactory>();
@@ -38,8 +39,9 @@ internal static class HeldCompileServiceCollectionExtensions
             provider.GetRequiredService<ManagedAssemblyLoader>(),
             provider.GetRequiredService<IManagedAssemblyImageReader>(),
             provider.GetRequiredService<INotingVariadicCallPlannerFactory>(),
-            held));
-        services.AddSingleton<ITypeForwarderReader>(provider => new HeldTypeForwarderReader(provider.GetRequiredService<TypeForwarderReader>(), held));
+            last,
+            next));
+        services.AddSingleton<ITypeForwarderReader>(provider => new HeldTypeForwarderReader(provider.GetRequiredService<TypeForwarderReader>(), last, next));
         return services;
     }
 

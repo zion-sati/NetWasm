@@ -25,15 +25,11 @@ internal sealed class MissingMethodFinder(ICalledMethodReader calls, IAppendable
         ArgumentNullException.ThrowIfNull(items);
         ArgumentNullException.ThrowIfNull(metadata);
         // Only a hot-reload build's analyses have items, and most edits add none the program lacks.
-        var missing = callers.Methods.Where(caller => !caller.Items.All(items.Contains))
+        return [.. callers.Methods.Where(caller => !caller.Items.All(items.Contains))
             .SelectMany(caller => _calls.Read(caller, callers.Sites, metadata.Methods))
             .Where(call => !items.Contains(call.Item) && !program.Has(call.Method.Key, call.Constructed))
             .DistinctBy(static call => new WrittenMethod(call.Method.Key, call.Constructed).Key)
-            .Where(call => _appendable.IsAppendable(call.Method, call.Constructed, metadata)).ToArray();
-        if (missing.Length == 0) return [];
-        // The first method of an assembly brings the assembly's module initializer.
-        var assemblies = program.DirectMethods.Keys.Select(static key => key.Assembly.Name).ToHashSet(StringComparer.Ordinal);
-        return [.. missing.Where(call => assemblies.Contains(call.Method.Key.Assembly.Name))
+            .Where(call => _appendable.IsAppendable(call.Method, call.Constructed, metadata))
             .Select(static call => new WrittenMethod(call.Method.Key, call.Constructed))];
     }
 }

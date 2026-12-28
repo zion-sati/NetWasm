@@ -66,6 +66,7 @@ public sealed class UnsafeAccessorTargetResolverTests
         Assert.Empty(failure.ExceptionConstructor.MethodArguments);
         Assert.Empty(fixture.Requests);
         Assert.Equal(0, fixture.StackResolutions);
+        Assert.Null(failure.Asked);
     }
 
     // An array introduces no method or field the CLR's accessor finds, whatever the receiver's form.
@@ -178,7 +179,7 @@ public sealed class UnsafeAccessorTargetResolverTests
     {
         var fixture = new Fixture();
         var accessor = Change(fixture.Accessor(), new(1, name, specified, false));
-        fixture.Create().Resolve(accessor);
+        Assert.Equal(new(MemberLookupKind.Method, expected), fixture.Create().Resolve(accessor).Asked);
         Assert.Equal(expected, Assert.Single(fixture.Requests).Name);
     }
 
@@ -194,6 +195,7 @@ public sealed class UnsafeAccessorTargetResolverTests
         Assert.Equal(name, failure.ExceptionConstructor.DeclaringType.FullName);
         Assert.Equal(name, Assert.Single(fixture.ExceptionNames));
         Assert.Equal(0, fixture.StackResolutions);
+        Assert.Equal(new(MemberLookupKind.Method, "Access"), failure.Asked);
     }
 
     [Theory]
@@ -231,6 +233,7 @@ public sealed class UnsafeAccessorTargetResolverTests
         Assert.Same(fixture.Signature.ReturnType, request.Signature.ReturnType);
         Assert.Equal(kind, request.Kind);
         Assert.Equal(kind == UnsafeAccessorMemberKind.Constructor ? ".ctor" : "Access", request.Name);
+        Assert.Equal(new(MemberLookupKind.Method, request.Name), binding.Asked);
         Assert.Empty(fixture.ExceptionNames);
     }
 
@@ -249,6 +252,7 @@ public sealed class UnsafeAccessorTargetResolverTests
         Assert.Equal(Integer, binding.Target.FieldType);
         Assert.Equal(Integer, Assert.Single(binding.Target.DeclaringType.TypeArguments));
         Assert.Same(field, binding.Target.Definition);
+        Assert.Equal(new(MemberLookupKind.Field, "Access"), binding.Asked);
     }
 
     [Fact]

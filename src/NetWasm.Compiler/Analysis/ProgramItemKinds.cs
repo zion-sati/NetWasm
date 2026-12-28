@@ -8,6 +8,8 @@ internal static class ProgramItemKinds
 {
     public const int RuntimeTypes = 1;
     public const int ConstructedTypes = 2;
+    public const int AllocatedTypes = 3;
+    public const int Types = 4;
     public const int CalledMethods = 6;
     public const int NamedEntities = 7;
     public const int Fields = 8;
@@ -16,6 +18,7 @@ internal static class ProgramItemKinds
     public const int CallSites = 14;
     public const int RuntimeExceptions = 15;
     public const int FieldWrites = 19;
+    public const int Facts = 22;
     public const int TypeObjects = 23;
     public const int TypeFieldInitializers = 24;
 }

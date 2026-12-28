@@ -3,6 +3,7 @@
 
 using NetWasm.Compiler.Analysis;
 using NetWasm.Compiler.Analysis.AddressLifetimes;
+using NetWasm.Compiler.Analysis.FieldLoadReuse;
 using NetWasm.Compiler.Analysis.Loops.FieldLocals;
 using NetWasm.Compiler.Core;
 
@@ -12,7 +13,7 @@ using static AddressLifetimesKit;
 
 public sealed class RetypedCarrierFinderTests
 {
-    private static readonly StructFieldUseReader Uses = new(Graphs, new StackEffectResolver(Called), Called, Fields, Parts);
+    private static readonly StructFieldUseReader Uses = new(Graphs, new StackEffectResolver(Called), Called, Fields, Parts, new ReversePostorderPlacer());
 
     // Its arguments are a View&, an int&, a Pair&, a pointer and a View.
     private static readonly MethodInstanceModel Of = Method(1, Void, [To(View), To(Int32), To(Pair), Native, View]);
@@ -80,8 +81,12 @@ public sealed class RetypedCarrierFinderTests
         ["given as a number"] = (static code => code.Of(ViewLocal).Call(TakesNumber), true),
         ["at an offset"] = (static code => code.Of(ViewLocal).Int(4).Op(CilOperation.Add).Drop(), true),
         ["put in a local"] = (static code => code.Of(ViewLocal).Set(AddressLocal), true),
-        ["left where paths join"] = (static code => code.Of(ViewLocal).Int(1).Branch(CilOperation.BranchIfTrue, "on").Int(0).Drop()
-            .Label("on").Drop(), true),
+        ["left by one of two paths that join"] = (static code => code.Int(1).Branch(CilOperation.BranchIfTrue, "other").Of(ViewLocal)
+            .Branch(CilOperation.Branch, "on").Label("other").Int(0).Label("on").Drop(), true),
+        ["left by both paths that join"] = (static code => code.Of(ViewLocal).Int(1).Branch(CilOperation.BranchIfTrue, "on").Int(0).Drop()
+            .Label("on").Drop(), false),
+        ["left by both paths, then taken as a number"] = (static code => code.Of(ViewLocal).Int(1).Branch(CilOperation.BranchIfTrue, "on")
+            .Int(0).Drop().Label("on").Call(TakesNumber), true),
         ["past a branch, as itself"] = (static code => code.Of(ViewLocal).Int(1).Branch(CilOperation.BranchIfTrue, "on").Label("on")
             .Op(CilOperation.LoadField, Length).Drop(), false),
         ["a call's address of one"] = (static code => code.Call(GivesView).Drop(), true),

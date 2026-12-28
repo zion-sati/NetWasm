@@ -12,6 +12,7 @@ using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Metadata;
 using NetWasm.Compiler.Metadata.Inputs;
 using NetWasm.Compiler.Pipeline;
+using NetWasm.Compiler.Pipeline.EarlyCutoffs;
 using NetWasm.Compiler.Wasm.Emission;
 using NetWasm.Compiler.Wasm.Emission.Planning;
 using NetWasm.Compiler.Wasm.Units;
@@ -118,9 +119,14 @@ public sealed class DecliningEarlyCutoffEmitterTests
 
     [Fact]
     public void WhatItDeclinesIsToldWithoutTheCompilersWords() => Assert.Equal(
-        ["it needs something that the last build did not keep", "the files of the last build are damaged"],
-        new Exception[] { new UnitReplayMissException("no layout"), new InvalidDataException("A unit record is corrupt.") }
+        ["it needs something that the last build did not keep", "the files of the last build are damaged", "Plain.Later was removed, and the app still has it"],
+        new Exception[] { new UnitReplayMissException("no layout"), new InvalidDataException("A unit record is corrupt."), new RemovedDefinitionException(new(0x06000004, "Later", 0x02000002, "Plain")) }
             .Select(static exception => new DecliningEarlyCutoffEmitter(new Throwing(exception, null)).Emit(Request).WholeCompileReason));
+
+    [Fact]
+    public void ARemovedDefinitionThatTheLastCompileNamesDeclines() =>
+        Assert.Equal("early cutoff: declined (Plain.Later was removed, and the app still has it)\n",
+            new DecliningEarlyCutoffEmitter(new Throwing(new RemovedDefinitionException(new(0x06000004, "Later", 0x02000002, "Plain")), null)).Emit(Request).Account);
 
     [Fact]
     public void DamagedKeptDataDeclines()

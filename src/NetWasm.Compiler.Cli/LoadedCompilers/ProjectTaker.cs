@@ -26,7 +26,7 @@ internal sealed class ProjectTaker(IFileLocker locks, ITakeoverChecker takeovers
     private readonly IConsole _console = console ?? throw new ArgumentNullException(nameof(console));
 
     // Beside the file of the loaded compiler, the one place that every build of the project knows.
-    public static string LockOf(string notePath) => Path.Combine(Path.GetDirectoryName(Path.GetFullPath(notePath))!, EditCliCommand.LockName);
+    public static string LockOf(string notePath) => Path.Combine(Path.GetDirectoryName(Path.GetFullPath(notePath))!, EditLockNames.Nwc);
 
     public IDisposable Take(LoadedCompilerNote? asked, bool tookRequest, string notePath)
     {

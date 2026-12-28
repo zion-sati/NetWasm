@@ -22,7 +22,7 @@ public sealed class ObjectFusionPlannerTests
 
     // The new object in local 0, then the code.
     private ImmutableArray<ObjectCall> Plan(CilBuilder code, params CilExceptionRegion[] regions) =>
-        _planner.Plan(Facts(Body(code.Return(), regions)), Allocation(0, 0));
+        _planner.Plan(Facts(Body(code.Return(), regions)), [Allocation(0, 0)]);
 
     private static CilBuilder New() => new CilBuilder().New(0);
 
@@ -85,6 +85,20 @@ public sealed class ObjectFusionPlannerTests
             .Op(CilOperation.Pop)).IsDefault);
     }
 
+    // One path stores the first object to the local, the other the second, so the calls and the proof are of both.
+    [Fact]
+    public void ObjectsThatMeetArePlannedTogether()
+    {
+        _parts.Calls.Add(8);
+        var body = Body(New().Copy(0, 2).New(1).Copy(1, 2).Load(2).Op(CilOperation.Pop).Return());
+
+        Assert.Equal([new ObjectCall(9, Next, 0)], _planner.Plan(Facts(body), [Allocation(0, 0), Allocation(4, 1)]).ToArray());
+        Assert.Equal([0, 4], _parts.Made);
+        // Each alone finds the other's store in the local they share.
+        Assert.True(_planner.Plan(Facts(body), [Allocation(0, 0)]).IsDefault);
+        Assert.True(_planner.Plan(Facts(body), [Allocation(4, 1)]).IsDefault);
+    }
+
     // The freshness walk does not follow a handler's stores out of it.
     [Fact]
     public void ACopyInAHandlerRefusesTheObject()
@@ -119,8 +133,7 @@ public sealed class ObjectFusionPlannerTests
         Assert.Throws<ArgumentNullException>(() => new ObjectFusionPlanner(locals, copies, _parts, null!, _parts, _parts));
         Assert.Throws<ArgumentNullException>(() => new ObjectFusionPlanner(locals, copies, _parts, _parts, null!, _parts));
         Assert.Throws<ArgumentNullException>(() => new ObjectFusionPlanner(locals, copies, _parts, _parts, _parts, null!));
-        Assert.Throws<ArgumentNullException>(() => _planner.Plan(null!, Allocation(0, 0)));
-        Assert.Throws<ArgumentNullException>(() => _planner.Plan(Facts(Body(new CilBuilder().Return())), null!));
+        Assert.Throws<ArgumentNullException>(() => _planner.Plan(null!, [Allocation(0, 0)]));
     }
 
     // Uses replacement takes, but for the loads that are calls and the ones nothing knows.
@@ -138,6 +151,8 @@ public sealed class ObjectFusionPlannerTests
 
         public (int, int)[] Checked { get; private set; } = [];
 
+        public int[] Made { get; private set; } = [];
+
         public ObjectUse? Read(ObjectReplacementMethod method, IReadOnlySet<int> locals, int load) =>
             Calls.Contains(load) || Unknown.Contains(load) ? null : new(load, load + 1, ObjectUseKind.Drop, null);
 
@@ -154,6 +169,7 @@ public sealed class ObjectFusionPlannerTests
             IReadOnlySet<int> locals, ImmutableArray<ObjectUse> uses)
         {
             Proven = [.. uses.Select(static use => (use.Load, use.Consumer))];
+            Made = [.. allocations.Select(static allocation => allocation.Index)];
             return Proves;
         }
     }

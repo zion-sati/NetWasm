@@ -9,6 +9,7 @@ using NetWasm.Compiler.Analysis.Allocations.ObjectReplacement;
 using NetWasm.Compiler.Analysis.BlockLayout;
 using NetWasm.Compiler.Analysis.Constants;
 using NetWasm.Compiler.Analysis.Devirtualization.ExactReceivers;
+using NetWasm.Compiler.Analysis.Fusion.Cleanups;
 using NetWasm.Compiler.Analysis.Fusion.Paths;
 using NetWasm.Compiler.Analysis.Inlining;
 using NetWasm.Compiler.Analysis.Loops;
@@ -45,6 +46,7 @@ internal static class FusionRoundsFactory
         IFinalizerResolver finalizers,
         IMethodInitializationTriggerClassifier initializationTriggers,
         IConstantGetterReader getters,
+        IObjectCreationMethodResolver creations,
         // Rules for what a method knows of the values an object held, once they are its own.
         IMethodRewriteRule[] heldValues,
         // Sets of rules for a method whose objects are replaced, the preferred one first (FusedBodyRulesFactory).
@@ -65,6 +67,7 @@ internal static class FusionRoundsFactory
         var uses = new LocalUseReader();
         var constructions = new ReplaceableConstructionReader(calledMethods, finalizers, new ConstructorFieldStoreReader(methodBodies,
             calledMethods, initializationTriggers, fields, new ReplaceableFieldClassifier(types), getters));
+        var objectLocals = new NewObjectLocalFinder(entries, uses, constructions);
         IMethodRewriteRule[] arrangements =
         [
             new DuplicatedLoadRewriter(entries, new StackEffectResolver(calledMethods), new AddressTakenVariableFinder()),
@@ -74,20 +77,23 @@ internal static class FusionRoundsFactory
                 new StackValueOriginAnalysis(), new HeldObjectTakerReader(fields, calledMethods)),
             new HeldReferenceRewriter(graphs, dominance, entries, uses, new StoreReachDecider()),
             new NullOrObjectLocalRewriter(new NullOrObjectLocalFinder(
-                new NullOrObjectLocalReader(entries, uses, constructions), graphs, dominance, new StoreReachDecider(), new ReachingStores(StoredSlots.LocalsAndTheirStart))),
+                new NullOrObjectLocalReader(entries, uses, constructions), graphs, dominance, new StoreReachDecider(), new ReachingStores(StoredSlots.LocalsAndTheirStart),
+                new MadeWhileHeldDecider()), new HeldObjectCallReader(entries, calledMethods, new ExactTargetResolver(dispatchTargets, methodBodies))),
         ];
         var classifier = new ObjectConsumerClassifier(calledMethods, dispatchTargets, fields, addresses);
         var nullTests = new ConstantCallFoldingRule(
             new NonNullTestRewriter(nonNull),
             new MethodSpecializer([ConstantBranchFoldingFactory.Create(graphs)]));
         var droppedTypes = new DroppedTypeReadRewriter(nonNull, entries);
+        var exactBodies = new ExactArgumentBodyReader(methodBodies, specializer, new MethodSpecializer([nullTests, droppedTypes, .. arrangements]));
         var argumentUses = new ObjectArgumentUseReader(
-            new ExactArgumentBodyReader(methodBodies, specializer, new MethodSpecializer([nullTests, droppedTypes, .. arrangements])),
+            exactBodies,
             entries, methods, takers, classifier);
         var summarizer = new ParameterUseSummarizer(argumentUses);
         var exposer = new MethodSpecializer(
         [
             new NewObjectLocalRewriter(entries, constructions),
+            new MetObjectLocalRewriter(new MetObjectFinder(entries, objectLocals)),
             .. arrangements,
             nullTests,
             new NonNullReceiverCallRewriter(nonNull, calledMethods),
@@ -97,26 +103,31 @@ internal static class FusionRoundsFactory
         var objectTypes = new ReplaceableObjectTypeReader(constructions, new BoxedStructReader(new NullableTypeResolver()));
         var counter = new ReplaceableObjectCounter(objectTypes);
         var gains = new FusionGainDecider(counter);
-        var exposing = new ObjectExposingRounds(rounds, exposer, graphs, stacks);
+        var exposing = new RememberedRounds(new ObjectExposingRounds(rounds, exposer, graphs, stacks));
         var settling = new SettlingRounds(rounds, exposing, graphs, stacks);
-        var passed = new PassedObjectInliner(
+        var passages = new ObjectPassageReader(takers, classifier, summarizer, new OpenedCalleeClassifier(argumentUses, summarizer));
+        var passed = new RememberedObjectInliner(new PassedObjectInliner(
             new FusionPlanner(
                 entries,
                 new ReplaceableAllocationFinder(constructions),
                 methods,
+                new AllocationGrouper(new ObjectLocalFinder(copies)),
                 new ObjectFusionPlanner(
                     new ObjectLocalFinder(copies),
                     copies,
                     new ObjectUseReader(consumers, fields, addresses),
-                    new ObjectPassageReader(takers, classifier, summarizer, new OpenedCalleeClassifier(argumentUses, summarizer)),
+                    passages,
                     new ObjectUseInterruptionDetector(),
                     ObjectFreshnessProverFactory.Create()),
                 new PlannedCallMeasurer(resolver, summarizer)),
-            new PlannedCallWriter(),
+            new PlannedCallWriter(new ConstructionExpander(creations)),
+            new CleanupCallFinder(methodBodies),
             inliner,
+            RepeatedCleanupRemoverFactory.Create(graphs, exactBodies, argumentUses, fields,
+                new UnsharedObjectVerifier(entries, methods, takers, classifier, passages)),
             settling,
             graphs,
-            stacks);
+            stacks));
         // A field cleared through its address is a store once it is a local's.
         var finisher = new FusedBodyFinisher(fusedBodies.Select(rules => new MethodSpecializer(
         [
@@ -134,13 +145,15 @@ internal static class FusionRoundsFactory
             objects,
             gains,
             finisher);
-        var leftovers = new LeftoverObjectRounds(objects, settling, finisher, graphs, stacks);
-        FusionRounds Fusions(int trial, bool isChanged) => new(rounds, step, leftovers, graphs, stacks, budget, trial, isChanged);
+        LeftoverObjectRounds Leftovers(bool isFused) => new(objects, settling, finisher, graphs, stacks, isFused);
+        FusionRounds Fusions(int trial, bool isChanged) =>
+            new(rounds, step, Leftovers(isFused: false), Leftovers(isFused: true), graphs, stacks, budget, trial, isChanged);
         var filled = new FilledObjectFinder();
-        var joins = new JoinedAllocationFinder(objectTypes, filled);
+        var joins = new JoinedAllocationFinder(objectTypes, filled, objectLocals);
         var splits = new PathSplitFusions(
             Fusions(budget, isChanged: true),
             exposing,
+            new PassedObjectRounds(passed, constructions, budget),
             new IdleStartPathSplitter(
                 new ObjectPathSplitter(
                     graphs,

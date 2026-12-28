@@ -9,7 +9,8 @@ namespace NetWasm.Compiler.Analysis.Loops.FieldLocals;
 
 internal interface IStructFieldUseReader
 {
-    // Every use the body makes of the addresses the operation pushes for one of the variables: ldloca for a struct local,
-    // ldarg for an argument that is a struct's address. The variables come with the types the addresses have.
+    // Every use the body makes of the addresses or objects the operation pushes for one of the variables: ldloca for a struct
+    // local, ldloc for a local with an object, ldarg for an argument that is either. The variables come with the types of what
+    // the addresses lead to, or of the objects.
     ImmutableArray<StructFieldUse> Read(CilMethodBody body, CilOperation address, IReadOnlyDictionary<int, CliTypeIdentity> variables);
 }

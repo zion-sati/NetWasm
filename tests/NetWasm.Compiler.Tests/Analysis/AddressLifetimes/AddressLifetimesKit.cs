@@ -7,6 +7,7 @@ using NetWasm.Compiler.Analysis;
 using NetWasm.Compiler.Analysis.AddressLifetimes;
 using NetWasm.Compiler.Analysis.Allocations.ObjectReplacement;
 using NetWasm.Compiler.Analysis.CalleeAnswers;
+using NetWasm.Compiler.Analysis.FieldLoadReuse;
 using NetWasm.Compiler.Analysis.Loops.FieldLocals;
 using NetWasm.Compiler.ControlFlow;
 using NetWasm.Compiler.Core;
@@ -64,7 +65,7 @@ internal static class AddressLifetimesKit
         new TypedStackValidatorFactory(new StackTypeCompatibilityValidator()).Create(Types, Types, Types);
 
     internal static RetypedCarrierFinder Retyped { get; } =
-        new(Carriers, ArgumentTypes, new StructFieldUseReader(Graphs, new StackEffectResolver(Called), Called, Fields, Parts), Fields, Called);
+        new(Carriers, ArgumentTypes, new StructFieldUseReader(Graphs, new StackEffectResolver(Called), Called, Fields, Parts, new ReversePostorderPlacer()), Fields, Called);
 
     internal static CliTypeIdentity To(CliTypeIdentity type) => CliTypeIdentity.ManagedByReference(type);
 

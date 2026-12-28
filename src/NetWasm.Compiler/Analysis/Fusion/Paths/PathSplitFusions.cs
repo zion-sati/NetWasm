@@ -14,12 +14,14 @@ namespace NetWasm.Compiler.Analysis.Fusion.Paths;
 internal sealed class PathSplitFusions(
     IInliningRounds fusions,
     IInliningRounds exposing,
+    IInliningRounds passing,
     IObjectPathSplitter paths,
     IControlFlowGraphBuilder graphs,
     ITypedStackValidator stacks) : IFusionAttempts
 {
     private readonly IInliningRounds _fusions = fusions ?? throw new ArgumentNullException(nameof(fusions));
     private readonly IInliningRounds _exposing = exposing ?? throw new ArgumentNullException(nameof(exposing));
+    private readonly IInliningRounds _passing = passing ?? throw new ArgumentNullException(nameof(passing));
     private readonly IObjectPathSplitter _paths = paths ?? throw new ArgumentNullException(nameof(paths));
     private readonly IControlFlowGraphBuilder _graphs = graphs ?? throw new ArgumentNullException(nameof(graphs));
     private readonly ITypedStackValidator _stacks = stacks ?? throw new ArgumentNullException(nameof(stacks));
@@ -41,7 +43,14 @@ internal sealed class PathSplitFusions(
         {
             var exposed = _exposing.Inline(Validated(method, fused));
             var split = _paths.Split(exposed);
-            if (ReferenceEquals(split, exposed)) yield break;
+            if (ReferenceEquals(split, exposed))
+            {
+                // What the objects are passed to may give one of them, or a new one, where the paths then meet.
+                var opened = _passing.Inline(Validated(method, exposed));
+                split = ReferenceEquals(opened, exposed) ? opened : _paths.Split(opened);
+                if (ReferenceEquals(split, opened)) yield break;
+            }
+
             // A box is replaced by what exposes objects, which the fusions begin with only where there is an object as well.
             fused = _fusions.Inline(Validated(method, _exposing.Inline(Validated(method, split))));
             yield return fused;

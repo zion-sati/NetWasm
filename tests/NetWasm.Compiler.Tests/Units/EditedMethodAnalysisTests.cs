@@ -31,7 +31,7 @@ public sealed class EditedMethodAnalysisTests
             .Select(pair => pair.Key)
             .ToArray();
         var edited = services.GetRequiredService<IEditedMethodAnalyzerFactory>()
-            .Create(lease.Snapshot, preparation).Analyze([.. definitions.Select(static key => new NetWasm.Compiler.Pipeline.EarlyCutoffs.WrittenMethod(key))],
+            .Create(lease.Snapshot, preparation).Methods.Analyze([.. definitions.Select(static key => new NetWasm.Compiler.Pipeline.EarlyCutoffs.WrittenMethod(key))],
                 new(program.AllocatedTypes, program.Methods.Keys.ToDictionary(static key => key, static key => key.ToString())));
         var alone = edited.Methods;
 

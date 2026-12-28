@@ -32,6 +32,7 @@ public static class NetWasmEmissionServiceCollectionExtensions
         services.TryAddSingleton<NetWasm.Compiler.Wasm.Units.IUnitFileDeleter, NetWasm.Compiler.Wasm.Units.UnitFileDeleter>();
         services.TryAddSingleton<NetWasm.Compiler.Wasm.Units.IUnitFolderCreator, NetWasm.Compiler.Wasm.Units.UnitFolderCreator>();
         services.TryAddSingleton<NetWasm.Compiler.Wasm.Units.IUnitFileWriter, NetWasm.Compiler.Wasm.Units.UnitFileWriter>();
+        services.TryAddSingleton<NetWasm.Compiler.Wasm.Units.IUnitFileRestamper, NetWasm.Compiler.Wasm.Units.UnitFileRestamper>();
         services.TryAddSingleton<NetWasm.Compiler.Wasm.Units.IUnitStoreLoader,
             NetWasm.Compiler.Wasm.Units.MappedFileUnitStoreLoader>();
         services.TryAddSingleton<NetWasm.Compiler.Wasm.Units.IUnitStoreCommitter,

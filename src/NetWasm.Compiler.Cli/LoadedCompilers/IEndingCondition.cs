@@ -7,4 +7,7 @@ internal interface IEndingCondition
 {
     // Whether the loaded compiler has to end.
     bool Holds();
+
+    // Told by the next build once it holds. Null where the user ended it, or has another one.
+    string? Reason { get; }
 }

@@ -45,12 +45,23 @@ public sealed class WrittenDispatchPlannerTests
     [Fact]
     public void AVirtualMethodsAddressNeedsNone() => Assert.Empty(Plan([Declared], operation: CilOperation.LoadVirtualFunction));
 
+    // It is written though no edited method calls it and the program has it, once, and with the answers of every type there is.
+    [Fact]
+    public void ADispatchOfAnAddedTypeIsWritten()
+    {
+        var plans = Plan([Declared, Other], ItemOf(Declared), concerned: [new(Declared, [new(Added.DeclaringType, Added), new(Unwritten.DeclaringType, Unwritten)]),
+            new(Other, [new(Compiled.DeclaringType, Compiled)])]);
+
+        Assert.Equal([Other, Declared], plans.Select(static plan => plan.Declaration));
+        Assert.Equal([[Compiled], [Added]], plans.Select(static plan => plan.Targets.Select(static target => target.Method).ToArray()));
+    }
+
     // Only a hot-reload build's analyses have items.
     [Fact]
     public void AnotherBuildsEditsNeedNone() => Assert.Empty(Planner().Plan(Calls([Declared], CilOperation.CallVirtual) with
     {
         Methods = [.. Calls([Declared], CilOperation.CallVirtual).Methods.Select(static method => method with { Items = [] })],
-    }, FrozenSet<InputFingerprint>.Empty, Functions, EditedMethodFixtures.Metadata()));
+    }, [], FrozenSet<InputFingerprint>.Empty, Functions, EditedMethodFixtures.Metadata()));
 
     [Fact]
     public void NeedsItsInputs()
@@ -59,10 +70,10 @@ public sealed class WrittenDispatchPlannerTests
 
         Assert.Throws<ArgumentNullException>("hasher", () => new WrittenDispatchPlanner(null!, new Policies(null)));
         Assert.Throws<ArgumentNullException>("policies", () => new WrittenDispatchPlanner(Hasher, null!));
-        Assert.Throws<ArgumentNullException>("analyzed", () => Planner().Plan(null!, none, Functions, EditedMethodFixtures.Metadata()));
-        Assert.Throws<ArgumentNullException>("items", () => Planner().Plan(Edited(), null!, Functions, EditedMethodFixtures.Metadata()));
-        Assert.Throws<ArgumentNullException>("functions", () => Planner().Plan(Edited(), none, null!, EditedMethodFixtures.Metadata()));
-        Assert.Throws<ArgumentNullException>("metadata", () => Planner().Plan(Edited(), none, Functions, null!));
+        Assert.Throws<ArgumentNullException>("analyzed", () => Planner().Plan(null!, [], none, Functions, EditedMethodFixtures.Metadata()));
+        Assert.Throws<ArgumentNullException>("items", () => Planner().Plan(Edited(), [], null!, Functions, EditedMethodFixtures.Metadata()));
+        Assert.Throws<ArgumentNullException>("functions", () => Planner().Plan(Edited(), [], none, null!, EditedMethodFixtures.Metadata()));
+        Assert.Throws<ArgumentNullException>("metadata", () => Planner().Plan(Edited(), [], none, Functions, null!));
     }
 
     private static InputFingerprint ItemOf(MethodInstanceModel declared) => Hasher.Hash(ProgramItemKinds.Dispatches, ProgramItemNames.Of(Declaration(declared, CilOperation.CallVirtual)));
@@ -70,8 +81,8 @@ public sealed class WrittenDispatchPlannerTests
     private static DispatchDeclaration Declaration(MethodInstanceModel declared, CilOperation operation) => new(Caller.CanonicalName, 0, declared, operation, null);
 
     private static ImmutableArray<SharedVirtualDispatchPlan> Plan(MethodInstanceModel[] declared, InputFingerprint? held = null, MethodInstanceModel? inPlace = null,
-        CilOperation operation = CilOperation.CallVirtual) =>
-        Planner(inPlace).Plan(Calls(declared, operation), held is { } item ? new[] { item }.ToFrozenSet() : FrozenSet<InputFingerprint>.Empty,
+        CilOperation operation = CilOperation.CallVirtual, params ImmutableArray<AnsweredDeclaration> concerned) =>
+        Planner(inPlace).Plan(Calls(declared, operation), concerned, held is { } item ? new[] { item }.ToFrozenSet() : FrozenSet<InputFingerprint>.Empty,
             Functions, EditedMethodFixtures.Metadata());
 
     private static WrittenDispatchPlanner Planner(MethodInstanceModel? inPlace = null) => new(Hasher, new Policies(inPlace));

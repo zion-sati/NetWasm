@@ -25,7 +25,8 @@ internal sealed class LoopFieldWriter(IStackDepthFitter depths) : ILoopFieldWrit
         {
             var (loop, field) = fields[added];
             var local = body.Locals.Length + added;
-            var load = Load(field, local);
+            ImmutableArray<CilInstruction> load =
+                [.. Container(body, field), new(0, 1, CilOperation.LoadField, field.Path.Fields[^1]), Local(CilOperation.StoreLocal, local)];
             replacements[loop.Jump].InsertRange(0, load);
             foreach (var read in field.Reads) replacements[read] = [New(CilOperation.Pop), Local(CilOperation.LoadLocal, local)];
             foreach (var store in field.Stores)
@@ -35,8 +36,8 @@ internal sealed class LoopFieldWriter(IStackDepthFitter depths) : ILoopFieldWrit
             }
             if (field.WriteBacks is { } places)
             {
-                foreach (var place in places) replacements[place].InsertRange(0, Store(field, local));
-                replacements[loop.End].AddRange(Store(field, local));
+                foreach (var place in places) replacements[place].InsertRange(0, Store(body, field, local));
+                replacements[loop.End].AddRange(Store(body, field, local));
             }
             foreach (var reload in field.Reloads) replacements[reload].AddRange(load);
         }
@@ -47,16 +48,15 @@ internal sealed class LoopFieldWriter(IStackDepthFitter depths) : ILoopFieldWrit
         });
     }
 
-    private static ImmutableArray<CilInstruction> Load(LoopField field, int local) =>
-        [.. Container(field), new(0, 1, CilOperation.LoadField, field.Path.Fields[^1]), Local(CilOperation.StoreLocal, local)];
+    private static ImmutableArray<CilInstruction> Store(CilMethodBody body, LoopField field, int local) =>
+        [.. Container(body, field), Local(CilOperation.LoadLocal, local), new(0, 1, CilOperation.StoreField, field.Path.Fields[^1])];
 
-    private static ImmutableArray<CilInstruction> Store(LoopField field, int local) =>
-        [.. Container(field), Local(CilOperation.LoadLocal, local), new(0, 1, CilOperation.StoreField, field.Path.Fields[^1])];
-
-    private static IEnumerable<CilInstruction> Container(LoopField field) =>
+    // What the field is read from: the struct's address, or the object.
+    private static IEnumerable<CilInstruction> Container(CilMethodBody body, LoopField field) =>
         field.Path.Fields[..^1]
             .Select(static container => new CilInstruction(0, 1, CilOperation.LoadFieldAddress, container))
-            .Prepend(Local(CilOperation.LoadLocalAddress, field.Variable));
+            .Prepend(Local(body.LocalSignatureTypes[field.Variable].StackKind == CliValueKind.ManagedReference
+                ? CilOperation.LoadLocal : CilOperation.LoadLocalAddress, field.Variable));
 
     private static CilInstruction New(CilOperation operation) => new(0, 1, operation, new CilOperand.None());
 

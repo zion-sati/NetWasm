@@ -17,7 +17,7 @@ internal static class IntegerRangeAnalysisFactory
         new BlockWalker(),
         new RangeBlockOrderer(new LoopHeaderFinder()),
         new RangeBlockRunner(
-            new RangeInstructionStepper(effects, declared, new RangeCalculator(), new IdentityOperandReader(),
+            new RangeInstructionStepper(effects, declared, new RangeCalculator(new BranchDecider(new BranchNarrower())), new IdentityOperandReader(),
                 new ComparisonTestReader(), sums),
             new BranchNarrower()),
         new RangeStateJoiner());

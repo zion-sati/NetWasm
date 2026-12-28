@@ -132,6 +132,20 @@ public sealed class KnownArgumentModelTests
         Assert.Throws<ArgumentException>(() => KnownArgumentSet.Of([new(1, KnownNull.Instance), new(1, new KnownExactObject(Square))]));
     }
 
+    // System.Object's constructor named as a class's own is no method of the class's, so it has a name of its own.
+    [Fact]
+    public void AMethodThatOnlyCreatesAnObjectIsAConstructedMethodOfItsOwnName()
+    {
+        var method = new MethodInstanceModel(Definition, Holder, [], Definition.Signature);
+        var creation = method with { CreatesOnly = true };
+
+        Assert.True(creation.IsConstructed);
+        Assert.Equal(method.CanonicalName + "[created]", creation.CanonicalName);
+        Assert.True((creation with { DeclaringType = Square }).CreatesOnly);
+        Assert.NotEqual(method, creation);
+        Assert.False(creation.HasEquivalentDescriptorFacts(method));
+    }
+
     [Fact]
     public void ACopyIsAConstructedMethodNamedByItsValues()
     {

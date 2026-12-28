@@ -25,6 +25,6 @@ internal static class VirtualDirectCallProgramReducerFactory
         return new VirtualDirectCallProgramReducer(
             new DirectRequestPlanner(new VirtualCallTargetFinder(delegates, declinable), declinable),
             new VirtualRequestDowngrader(new AwaitHelperSiblingFinder(types, methods)),
-            new DeclineCallInserter(new DeclineMethodFinder(types, methods)));
+            new DeclineCallInserter(new RuntimeAsyncMethodFinder(types, methods, RuntimeAsyncVirtualRequest.DeclineName)));
     }
 }

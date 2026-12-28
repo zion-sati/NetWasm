@@ -27,10 +27,7 @@ internal sealed class EditHandOver(
     IEditPlacementPlanner planner,
     IEditPlacer placer) : IEditHandOver
 {
-    // In the folder of the project's edits.
-    public const string LockName = "edit.lock";
-
-    // A build has it only for a moment.
+    // A build has it only while it starts. It waits longer for an edit, and fails if the edit does not end.
     private static readonly TimeSpan Limit = TimeSpan.FromSeconds(10);
 
     private readonly IFileLocker _locks = locks ?? throw new ArgumentNullException(nameof(locks));
@@ -46,7 +43,7 @@ internal sealed class EditHandOver(
         ArgumentNullException.ThrowIfNull(build);
         ArgumentNullException.ThrowIfNull(assembly);
         ArgumentNullException.ThrowIfNull(mayPlace);
-        using var taken = _locks.Lock(Path.Combine(build.Folder, LockName), Limit) ?? throw new BuildNeededException("Another process holds the lock of the edits.");
+        using var taken = _locks.Lock(Path.Combine(build.Folder, EditLockNames.Edit), Limit) ?? throw new BuildNeededException("Another process holds the lock of the edits.");
         _inputs.Check(build.Note);
         var name = _folders.Write(build, assembly);
         var folder = Path.Combine(build.Folder, name);
@@ -55,13 +52,25 @@ internal sealed class EditHandOver(
         {
             var lines = await _nwc.RunAsync(build.Nwc, name, PlaceAsync, cancellationToken).ConfigureAwait(false);
             // The edit that the page has stays, which tells the next build to run nwc.
-            if (isPlaced) _cleaner.Clean(build.Folder, name);
+            if (isPlaced) CleanUp(build.Folder, name);
             return lines;
         }
         finally
         {
             // One that the page does not get leaves nothing, also if it was stopped: its names alone can be 100 MB.
             if (!isPlaced) Directory.Delete(folder, recursive: true);
+        }
+
+        // The page has the edit. The next edit or build removes what is still in use.
+        void CleanUp(string edits, string shown)
+        {
+            try
+            {
+                _cleaner.Clean(edits, shown);
+            }
+            catch (Exception failure) when (failure is IOException or UnauthorizedAccessException)
+            {
+            }
         }
 
         async Task<bool> PlaceAsync()

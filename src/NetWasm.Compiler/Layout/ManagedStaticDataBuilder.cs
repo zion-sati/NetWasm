@@ -134,6 +134,7 @@ internal sealed class ManagedStaticDataBuilder : IManagedStaticDataBuilder
             EnumMetadata = _state.EnumMetadata.ToImmutable(),
             StructMarshalling = _state.StructMarshalling.ToImmutable(),
             UninitializedObjectTypes = _uninitializedObjectTypes,
+            VariantInterfaces = [.. _state.VariantInterfaces],
             MethodDescriptors = _state.MethodDescriptors.ToImmutableDictionary(
                 StringComparer.Ordinal),
             FieldDescriptors = _state.FieldDescriptors.ToImmutableDictionary(

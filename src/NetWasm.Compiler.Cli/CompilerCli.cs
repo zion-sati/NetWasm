@@ -110,7 +110,7 @@ internal static class CompilerCliServiceCollectionExtensions
             provider.GetRequiredService<ICompilerSymbolSidecarSelector>(),
             provider.GetRequiredService<ITextFileWriter>()));
         services.AddSingleton<ICompilerArtifactValidator, CompilerArtifactValidator>();
-        services.AddSingleton<ICompilerSymbolSidecarSelector, CompilerSymbolSidecarSelector>();
+        services.AddSingleton<ICompilerSymbolSidecarSelector>(static _ => new ChangedSymbolSidecarSelector(new CompilerSymbolSidecarSelector(), new PlacedSymbolChecker()));
         services.AddSingleton<ICompilerRuntimeFeatureLister, CompilerRuntimeFeatureLister>();
         services.AddSingleton<ICompilerRuntimeLayoutBuilder, CompilerRuntimeLayoutBuilder>();
         services.AddSingleton<ICompilerMetadataSidecarBuilder, CompilerMetadataSidecarBuilder>();

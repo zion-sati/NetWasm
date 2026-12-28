@@ -42,9 +42,9 @@ internal sealed class MethodContributionItemReader(
         foreach (var type in facts.ConstructedTypes) items.Add(type.CanonicalName);
         Give(ProgramItemKinds.ConstructedTypes);
         foreach (var type in facts.AllocatedTypes) items.Add(type.CanonicalName);
-        Give(3);
+        Give(ProgramItemKinds.AllocatedTypes);
         foreach (var type in facts.Types) items.Add(type.ToString());
-        Give(4);
+        Give(ProgramItemKinds.Types);
         items.AddRange(_strings.Read(analysis));
         Give(5);
         foreach (var method in facts.Methods) items.Add(ProgramItemNames.Of(method));
@@ -97,6 +97,6 @@ internal sealed class MethodContributionItemReader(
         if (facts.RequiresNullableUnderlyingTypes) items.Add(nameof(facts.RequiresNullableUnderlyingTypes));
         if (facts.LooksUpUnknownDefinition) items.Add(nameof(facts.LooksUpUnknownDefinition));
         foreach (var definition in facts.LookedUpDefinitions) items.Add(nameof(facts.LookedUpDefinitions) + ":" + definition.CanonicalName);
-        Give(22);
+        Give(ProgramItemKinds.Facts);
     }
 }

@@ -3,6 +3,8 @@
 
 using Microsoft.Build.Framework;
 using Microsoft.Build.Utilities;
+using NetWasm.Compiler.Cli;
+using NetWasm.Compiler.Cli.LoadedCompilers;
 using NetWasm.Compiler.Tasks.MsBuild;
 using NetWasm.TestInfrastructure;
 
@@ -116,6 +118,33 @@ public sealed class NetWasmCompileTaskTests
                 "-startupsnapshot:Disabled",
             ],
             Lines(task.ResponseFileCommands));
+    }
+
+    // They are those of the build, but its load patch and its banner are not for the edits.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AnEditGetsTheBuildsArguments(bool noLogo)
+    {
+        var task = CreateTask();
+        task.LoadPatch = true;
+        task.CodeSplitting = true;
+        task.NoLogo = noLogo;
+        task.LoadedCompilerNotePath = "loaded-compiler.json";
+        task.LoadedCompilerServerPath = "site.json.server.json";
+        Assert.DoesNotContain(Lines(task.ResponseFileCommands), static line => line.StartsWith("-editfolder", StringComparison.Ordinal));
+        task.EditArgumentsPath = Path.GetFullPath("/obj/fast-edit/nwc.rsp");
+
+        var build = Lines(task.ResponseFileCommands);
+        var edit = Lines(task.EditArguments());
+
+        Assert.Contains("-editfolder:" + Path.GetFullPath("/obj/fast-edit"), build);
+        Assert.Equal(["-nologo", .. build.Where(static line => line is not ("-loadpatch+" or "-nologo"))], edit);
+        // A loaded nwc ends when it is asked for a compile that it was not started for, and the next one starts from nothing.
+        Assert.Equal(Compile(build), Compile([.. edit, "-loadpatch+", "-edit:" + new string('a', 32)]));
+
+        static IEnumerable<string> Compile(string[] lines) =>
+            new CommandLineDescriber().Describe(new NwcArgumentReader(new NwcResponseFileReader(new SystemTextFileReader())).Read(lines, CompileCliOptions.Names));
     }
 
     // nwc reads every option the task writes, through the response file the task gives it: a switch the task writes
@@ -371,11 +400,15 @@ public sealed class NetWasmCompileTaskTests
         task.CompileAsLibrary = true;
         task.UseJavaScriptExportBoundary = true;
         task.Optimization = "None";
+        task.EditArgumentsPath = Path.Combine(assets.Directory, "edits", "nwc.rsp");
+        Directory.CreateDirectory(Path.GetDirectoryName(task.EditArgumentsPath)!);
 
         Assert.True(task.Execute(), string.Join('\n', build.Errors.Select(error => error.Message)));
 
         Assert.Empty(build.Errors);
         Assert.True(File.Exists(task.CoreModulePath));
+        Assert.Equal(task.EditArguments(), File.ReadAllText(task.EditArgumentsPath));
+        Assert.Equal("", task.EditArgumentsFailure);
         Assert.Contains(build.Messages, message =>
             message.Importance == MessageImportance.High &&
             message.Message == "NetWasm: Compiling Worker.dll for wasm32...");
@@ -388,6 +421,13 @@ public sealed class NetWasmCompileTaskTests
         Assert.Equal(
             $"NetWasm: Wrote {Path.GetFullPath(task.CoreModulePath)}.",
             build.Messages[^1].Message);
+
+        // Without that file the build is as good as any other.
+        Directory.Delete(Path.GetDirectoryName(task.EditArgumentsPath)!, recursive: true);
+
+        Assert.True(task.Execute(), string.Join('\n', build.Errors.Select(error => error.Message)));
+
+        Assert.Contains(task.EditArgumentsPath, task.EditArgumentsFailure, StringComparison.Ordinal);
     }
 
     [Fact]

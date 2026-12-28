@@ -161,6 +161,60 @@ public sealed class RareBlockOutlinerTests
     }
 
     [Fact]
+    public void TheRareBlockOfALoopOverAnObjectsFieldsGoesBehindItToo()
+    {
+        const string LoadsStock = "LoadLocal:6 LoadField:stock StoreLocal:2";
+        var body = ObjectLoop();
+
+        var moved = ObjectOutliner().Rewrite(body);
+
+        Stacks.Validate(Graphs.Build(moved));
+        Assert.Equal($"{LoadsStock} Branch>12 LoadLocal:2 LoadArgument:0 BranchIfLessThanSigned>8 Branch>16 {Steps} " +
+            $"LoadLocal:3 LoadInt32 BranchIfLessThanSigned>4 Branch>28 LoadLocal:6 Call {Steps} LoadLocal:3 LoadInt32 BranchIfLessThanSigned>0 " +
+            $"{LoadsStock} LoadInt32 Return", Render(moved));
+        Assert.Same(body, Outliner().Rewrite(body));
+    }
+
+    [Theory]
+    [InlineData("the call", 16, 2, 7)]
+    [InlineData("the step", 18, 4, 12)]
+    [InlineData("the test", 22, 3, 16)]
+    [InlineData("the block's loads, behind the loop", 25, 3, 9)]
+    public void CodeThatMovesForAnObjectReportsTheLinesItWasAt(string moved, int place, int length, int from)
+    {
+        var body = ObjectLoop();
+
+        var code = ObjectOutliner().Rewrite(body).Instructions.AsSpan(place, length).ToArray();
+
+        Assert.NotEmpty(moved);
+        Assert.Equal(body.Instructions.AsSpan(from, length).ToArray().Select(static instruction => (instruction.Operation, instruction.LineOffset)),
+            code.Select(static instruction => (instruction.Operation, instruction.LineOffset)));
+    }
+
+    // The block goes behind the loop for the object's field. The struct's is loaded there too, ahead of the call with the object.
+    [Fact]
+    public void ALoopThatLoadsAnObjectsFieldAndAStructsMovesItsBlockOnce()
+    {
+        var body = ObjectLoop(ahead: static code => code.LoadWide().LoadStock(),
+            body: static code => code.UnlessFull("over").Grow().LoadWide().Get(6).Call(Fill).LoadStock());
+
+        var early = ObjectOutliner().Rewrite(body);
+        var late = Outliner().Rewrite(early);
+
+        Assert.NotSame(body, early);
+        foreach (var moved in new[] { early, late })
+        {
+            Stacks.Validate(Graphs.Build(moved));
+            var code = moved.Instructions;
+            var loop = Enumerable.Range(0, code.Length).First(index =>
+                code[index].Operand is CilOperand.BranchTarget { Offset: var target } && target < code[index].Offset);
+            var calls = Enumerable.Range(0, code.Length).Where(index => code[index].Operation == CilOperation.Call).ToArray();
+            Assert.Equal(2, calls.Length);
+            Assert.All(calls, call => Assert.True(call > loop));
+        }
+    }
+
+    [Fact]
     public void NothingMovesWhereItIsTurnedOff()
     {
         var body = Loop();

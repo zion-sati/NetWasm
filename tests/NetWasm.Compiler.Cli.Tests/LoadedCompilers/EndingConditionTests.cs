@@ -73,25 +73,12 @@ public sealed class EndingConditionTests : IDisposable
         guard.Check();
     }
 
-    // Its rights are others, so nothing is known but that it runs.
-    [Fact]
-    public void AServerThatCannotBeLookedAtRuns()
-    {
-        File.WriteAllText(_path, """{"pid":7}""");
-        _world.Server = new(7, null, null);
-        var condition = Server();
-
-        _clock.Now = TimeSpan.FromMinutes(10);
-
-        Assert.False(condition.Holds());
-    }
-
     // The first build comes before the server.
     [Fact]
     public void WaitsTwoMinutesForTheServerToStart()
     {
+        _world.Runs = false;
         var condition = Server();
-        File.Delete(_path);
 
         _clock.Now = TimeSpan.FromSeconds(119);
         Assert.False(condition.Holds());
@@ -99,28 +86,20 @@ public sealed class EndingConditionTests : IDisposable
         Assert.True(condition.Holds());
     }
 
-    // A server that was killed leaves its file.
-    [Theory]
-    [InlineData("{\"token\":\"t\",\"port\":1,\"pid\":7,\"loadPatches\":true}", false)]
-    [InlineData("{\"pid\":0}", true)]
-    [InlineData("null", true)]
-    [InlineData("{\"pid\":", true)]
-    public void EndsHalfAMinuteAfterTheServer(string after, bool runs)
+    [Fact]
+    public void EndsHalfAMinuteAfterTheServer()
     {
-        File.WriteAllText(_path, """{"token":"t","port":1,"pid":7,"loadPatches":true}""");
         var condition = Server();
         _clock.Now = TimeSpan.FromMinutes(10);
         Assert.False(condition.Holds());
 
-        File.WriteAllText(_path, after);
-        _world.Runs = runs;
+        _world.Runs = false;
         _clock.Now += TimeSpan.FromSeconds(29);
         Assert.False(condition.Holds());
         _clock.Now += TimeSpan.FromSeconds(1);
         Assert.True(condition.Holds());
 
         // Another took its place meanwhile.
-        File.WriteAllText(_path, """{"pid":8}""");
         _world.Runs = true;
         Assert.False(condition.Holds());
     }
@@ -169,6 +148,8 @@ public sealed class EndingConditionTests : IDisposable
         Assert.Contains(conditions, static condition => condition is IdleCondition && condition.Holds());
         _world.Folder = "/project2";
         Assert.Contains(conditions, static condition => condition is ProjectMovedCondition && condition.Holds());
+        // Of the others the user knows, or there is nobody to tell.
+        Assert.Equal(["it had no edit for 15 minutes", "the machine ran short of free memory"], conditions.Select(static condition => condition.Reason).OfType<string>());
     }
 
     [Fact]
@@ -178,7 +159,7 @@ public sealed class EndingConditionTests : IDisposable
         Assert.Throws<ArgumentNullException>("name", () => new NoteGoneCondition("note", null!, _world));
         Assert.Throws<ArgumentNullException>("notes", () => new NoteGoneCondition("note", Name, null!));
         Assert.Throws<ArgumentNullException>("serverPath", () => new ServerGoneCondition(null!, _world, _clock));
-        Assert.Throws<ArgumentNullException>("processes", () => new ServerGoneCondition(_path, null!, _clock));
+        Assert.Throws<ArgumentNullException>("servers", () => new ServerGoneCondition(_path, null!, _clock));
         Assert.Throws<ArgumentNullException>("clock", () => new ServerGoneCondition(_path, _world, null!));
         Assert.Throws<ArgumentNullException>("clock", () => new IdleCondition(default, null!));
         Assert.Throws<ArgumentNullException>("memory", () => new MemoryShortCondition(null!));
@@ -187,7 +168,7 @@ public sealed class EndingConditionTests : IDisposable
         Assert.Throws<ArgumentNullException>("folders", () => new ProjectMovedCondition("/project", null!));
         Assert.Throws<ArgumentNullException>("folders", () => new EndingConditionFactory(null!, _world, _world, _world, _clock));
         Assert.Throws<ArgumentNullException>("notes", () => new EndingConditionFactory(_world, null!, _world, _world, _clock));
-        Assert.Throws<ArgumentNullException>("processes", () => new EndingConditionFactory(_world, _world, null!, _world, _clock));
+        Assert.Throws<ArgumentNullException>("servers", () => new EndingConditionFactory(_world, _world, null!, _world, _clock));
         Assert.Throws<ArgumentNullException>("memory", () => new EndingConditionFactory(_world, _world, _world, null!, _clock));
         Assert.Throws<ArgumentNullException>("clock", () => new EndingConditionFactory(_world, _world, _world, _world, null!));
         Assert.Throws<ArgumentNullException>("start", () => new EndingConditionFactory(_world, _world, _world, _world, _clock).Create(null!));
@@ -197,11 +178,10 @@ public sealed class EndingConditionTests : IDisposable
 
     private ServerGoneCondition Server() => new(_path, _world, _clock);
 
-    private sealed class World : IProjectFolderChecker, ILoadedCompilerNoteReader, IRunningProcessReader, IMachineMemoryReader
+    private sealed class World : IProjectFolderChecker, ILoadedCompilerNoteReader, IDevelopmentServerFinder, IMachineMemoryReader
     {
         public LoadedCompilerNote? Note { get; set; }
         public bool Runs { get; set; } = true;
-        public RunningProcess Server { get; set; } = new(7, default, "node");
         public MachineMemory Memory { get; set; }
         public string Folder { get; set; } = "/project";
 
@@ -209,7 +189,7 @@ public sealed class EndingConditionTests : IDisposable
 
         LoadedCompilerNote? ILoadedCompilerNoteReader.Read(string path) => Note;
 
-        RunningProcess? IRunningProcessReader.Read(int id) => Runs ? Server : null;
+        bool IDevelopmentServerFinder.Runs(string serverPath) => Runs;
 
         MachineMemory IMachineMemoryReader.Read() => Memory;
     }

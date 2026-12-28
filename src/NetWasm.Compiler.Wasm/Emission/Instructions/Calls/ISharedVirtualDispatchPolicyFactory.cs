@@ -12,5 +12,5 @@ internal interface ISharedVirtualDispatchPolicyFactory
 
 internal sealed class SharedVirtualDispatchPolicyFactory : ISharedVirtualDispatchPolicyFactory
 {
-    public ISharedVirtualDispatchPolicy Create(IRuntimeIntrinsicRegistry intrinsics) => new SharedVirtualDispatchPolicy(intrinsics);
+    public ISharedVirtualDispatchPolicy Create(IRuntimeIntrinsicRegistry intrinsics) => new SharedVirtualDispatchPolicy(new IntrinsicTargetFinder(intrinsics));
 }

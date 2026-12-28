@@ -19,7 +19,7 @@ internal sealed class LoadedCompilerStarter(CompilerProgram program, IMemoryRoom
     public void Start(NwcArguments arguments, string notePath, string serverPath)
     {
         ArgumentNullException.ThrowIfNull(arguments);
-        if (!_memory.Check()) return;
+        if (!_memory.Check(notePath, arguments.Single(LoadedCompilerOptions.EditFolder))) return;
         var name = RandomNumberGenerator.GetHexString(LoadedCompilerNote.NameLength, lowercase: true);
         // It would end at once, and so would the next build's.
         if (!_names.Check(name)) return;

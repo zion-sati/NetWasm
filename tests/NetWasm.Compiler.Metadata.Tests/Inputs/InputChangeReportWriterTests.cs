@@ -43,5 +43,14 @@ public sealed class InputChangeReportWriterTests
             _writer.Write(new([new("App", change, [0x06000001]) { Added = [0x06000002] }], 0)));
 
     [Fact]
+    public void WhatAnAssemblyLostAndGotBackIsListed() =>
+        Assert.Equal("App: BodiesChanged 0 (), back 1 (0x06000002), removed Plain.Old, Lost\n0 unchanged, 0 removed; bodies only\n",
+            _writer.Write(new([new("App", AssemblyInputChange.BodiesChanged, [])
+            {
+                Returned = [0x06000002],
+                Removed = [new(0x04000001, "Old", 0x02000002, "Plain"), new(0x02000003, "Lost", 0x02000003, "Lost")],
+            }], 0)));
+
+    [Fact]
     public void ChangesAreRequired() => Assert.Throws<ArgumentNullException>("changes", () => _writer.Write(null!));
 }

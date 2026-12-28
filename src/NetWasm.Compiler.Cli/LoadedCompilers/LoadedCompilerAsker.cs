@@ -8,8 +8,9 @@ namespace NetWasm.Compiler.Cli.LoadedCompilers;
 
 internal sealed class LoadedCompilerAsker(ILoadedCompilerNoteReader running, CompilerProgram program, ILoadedCompilerVersionReader versions, ILoadedCompilerCaller caller, ITakeoverChecker takeovers) : ILoadedCompilerAsker
 {
-    // It may still write the files of the build before; and only edits that need little work are answered.
-    private static readonly TimeSpan Accepts = TimeSpan.FromSeconds(10), Answers = TimeSpan.FromSeconds(30);
+    // It may still write the files of the build before, for longer than ten seconds where the machine is busy and the program large. Without
+    // it the edit takes as long, and so does the next one. And only edits that need little work are answered.
+    private static readonly TimeSpan Accepts = TimeSpan.FromSeconds(30), Answers = TimeSpan.FromSeconds(30);
 
     private readonly ILoadedCompilerNoteReader _running = running ?? throw new ArgumentNullException(nameof(running));
     private readonly CompilerProgram _program = program ?? throw new ArgumentNullException(nameof(program));

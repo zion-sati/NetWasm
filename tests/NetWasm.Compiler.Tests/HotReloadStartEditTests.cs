@@ -37,25 +37,34 @@ public sealed class HotReloadStartEditTests
     }
 
     // Its initializer would run before the library's first use. The program has one of its own, so the function that runs them is there.
-    [Fact]
-    public void TheFirstUseOfALibraryWithAModuleInitializerStartsTheProgramAgain()
+    // The initializer runs before the library's first code or static field, and not for the name of one of its types.
+    [Theory]
+    [InlineData("", "Library.Went", true)]
+    [InlineData(" = 1", "Library.Went", true)]
+    [InlineData("", "Library.Called()", true)]
+    [InlineData("", "typeof(Library).Name.Length", false)]
+    [InlineData("", "typeof(Named).Name.Length", false)]
+    public void TheFirstUseOfALibraryWithAModuleInitializerStartsTheProgramAgain(string value, string use, bool runs)
     {
         using var assets = TestAssets.Create();
         var memory = new UnitStoreMemory();
-        var library = assets.CompileSource("HotReloadStartLibrary", """
+        var library = assets.CompileSource("HotReloadStartLibrary", $$"""
             public static class Library
             {
                 [System.Runtime.CompilerServices.ModuleInitializer] internal static void First() => Went = 2;
-                public static int Went = 1;
+                public static int Went{{value}};
+                public static int Called() => 3;
             }
+            public class Named { public override string ToString() => "named"; }
             """);
-        const string Uses = "[System.Runtime.CompilerServices.ModuleInitializer] internal static void Own() => System.Console.Write('o'); private static int Use() => Library.Went;";
-        Compile(assets, memory, Source(Main, Uses, ""), names: true, traces: true, library);
+        var uses = $"[System.Runtime.CompilerServices.ModuleInitializer] internal static void Own() => System.Console.Write('o'); private static int Use() => {use};";
+        Compile(assets, memory, Source(Main, uses, ""), names: true, traces: true, library);
 
-        var edit = Compile(assets, memory, Source(Main, Uses, "System.Console.Write(Use());"), names: true, traces: true, library);
+        var edit = Compile(assets, memory, Source(Main, uses, "System.Console.Write(Use());"), names: true, traces: true, library);
 
-        Assert.Null(edit.Patch);
-        Assert.Equal("the edit changes how the program starts: the form of its Main, or its module initializers", edit.RestartReason);
+        Assert.False(edit.PatchedLastCompile);
+        Assert.Equal(runs, edit.Patch is null);
+        Assert.Equal(runs ? "the edit changes how the program starts: the form of its Main, or its module initializers" : null, edit.RestartReason);
     }
 
     // It needs nothing of the runtime as it starts, yet it has the function that readies it, as every module has.

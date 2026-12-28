@@ -243,6 +243,17 @@ public sealed class RunningProcessTests
         NeedTheirInputs();
     }
 
+    // As one that is ending may be. It runs until its files are closed.
+    [Fact]
+    public void OneThatTellsNeitherItsTimeNorItsProgramRuns()
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "Elsewhere a process is not opened.");
+        // For the analyzer.
+        if (!OperatingSystem.IsWindows()) return;
+
+        Assert.Equal(new RunningProcess(Environment.ProcessId, null, null), new WindowsRunningProcessReader(new OpenedToWaitOnly()).Read(Environment.ProcessId));
+    }
+
     [SupportedOSPlatform("windows")]
     private static void NeedTheirInputs()
     {
@@ -349,6 +360,18 @@ public sealed class RunningProcessTests
         {
             refused = _left-- > 0;
             return new SafeProcessHandle();
+        }
+    }
+
+    [SupportedOSPlatform("windows")]
+    private sealed class OpenedToWaitOnly : IWindowsProcessOpener
+    {
+        private const uint Wait = 0x0010_0000;
+
+        public SafeProcessHandle Open(int id, out bool refused)
+        {
+            refused = false;
+            return NativeWindowsProcesses.OpenProcess(Wait, inherits: false, id);
         }
     }
 

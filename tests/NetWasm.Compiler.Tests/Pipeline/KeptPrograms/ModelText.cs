@@ -4,6 +4,7 @@
 using System.Collections;
 using System.Globalization;
 using System.Reflection;
+using System.Runtime.CompilerServices;
 using System.Text;
 using NetWasm.Compiler.Core;
 
@@ -46,6 +47,10 @@ internal static class ModelText
                 break;
             case ReadOnlyMemory<byte> bytes:
                 text.Append(Convert.ToHexString(bytes.Span));
+                break;
+            // Its items are fields, which Members does not read.
+            case ITuple tuple:
+                Write(Enumerable.Range(0, tuple.Length).Select(index => tuple[index]), text);
                 break;
             case IEnumerable items:
                 Write(items, text);

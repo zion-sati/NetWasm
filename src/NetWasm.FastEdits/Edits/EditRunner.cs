@@ -17,7 +17,7 @@ namespace NetWasm.FastEdits.Edits;
 
 /// <summary>
 /// Takes an edit from the files to the page. What was compiled is placed only if the files are still the same then, and only
-/// without an error.
+/// without an error. An error or a need for a build counts only then too: a program that saves a file may have emptied it first.
 /// </summary>
 internal sealed class EditRunner(
     IInputChecker inputs,
@@ -56,6 +56,8 @@ internal sealed class EditRunner(
         if (edit.Output.Assembly.IsEmpty || edit.Output.Assembly.AsSpan().SequenceEqual(state.Shown.Assembly.AsSpan()))
         {
             var found = await edit.Findings.ConfigureAwait(false);
+            if (IsChanged()) return null;
+            if (edit.Output.Assembly.IsEmpty && !found.HasErrors) throw new BuildNeededException("The C# compiler gave neither an assembly nor an error.");
             return new(now, found.HasErrors ? EditOutcome.Held : EditOutcome.Shown, Lines(found));
         }
         var findings = new EditFindings([]);
@@ -74,6 +76,7 @@ internal sealed class EditRunner(
         {
             // A build would find the same error and fail, and leave the session without fast edits.
             findings = await edit.Findings.ConfigureAwait(false);
+            if (IsChanged()) return null;
             if (!findings.HasErrors) throw;
             return new(now, EditOutcome.Held, Lines(findings));
         }

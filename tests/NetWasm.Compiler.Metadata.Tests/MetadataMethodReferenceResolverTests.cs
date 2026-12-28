@@ -389,6 +389,53 @@ public sealed class MetadataMethodReferenceResolverTests
         Assert.Empty(openResolved.MethodArguments);
     }
 
+    // A reference to an enum of another assembly names no underlying type, which code that takes the argument for a value needs.
+    [Fact]
+    public void AnEnumAsAMethodArgumentHasItsUnderlyingType()
+    {
+        var metadata = new MetadataBuilder();
+        metadata.AddModule(0, metadata.GetOrAddString("App.dll"), metadata.GetOrAddGuid(Guid.NewGuid()), default, default);
+        var library = metadata.AddAssemblyReference(metadata.GetOrAddString("Library"), new Version(1, 0), default, default, default, default);
+        var color = metadata.AddTypeReference(library, metadata.GetOrAddString("Library"), metadata.GetOrAddString("Color"));
+        var signature = new BlobBuilder();
+        new BlobEncoder(signature).MethodSignature(genericParameterCount: 1).Parameters(0, result => result.Void(), _ => { });
+        var generic = metadata.AddMethodDefinition(System.Reflection.MethodAttributes.Static, default, metadata.GetOrAddString("Run"),
+            metadata.GetOrAddBlob(signature), 0, MetadataTokens.ParameterHandle(1));
+        var arguments = new BlobBuilder();
+        new BlobEncoder(arguments).MethodSpecificationSignature(1).AddArgument().Type(color, isValueType: true);
+        var specification = metadata.AddMethodSpecification(generic, metadata.GetOrAddBlob(arguments));
+        var image = new BlobBuilder();
+        new MetadataRootBuilder(metadata).Serialize(image, 0, 0);
+        using var provider = MetadataReaderProvider.FromMetadataImage(image.ToImmutableArray());
+        var type = MetadataActorTestData.Type;
+        var method = MetadataActorTestData.Method with
+        {
+            Key = MetadataActorTestData.Method.Key with { MetadataToken = MetadataTokens.GetToken(generic) },
+            DeclaringType = type.Key,
+            GenericArity = 1,
+        };
+        var source = new MetadataAssemblySnapshot(MetadataActorTestData.Assembly, provider.GetMetadataReader(),
+            new Dictionary<int, TypeDefinitionModel> { [type.Key.MetadataToken] = type }, new Dictionary<int, FieldDefinitionModel>(),
+            new Dictionary<int, MethodDefinitionModel> { [method.Key.MetadataToken] = method }, new Dictionary<int, EntityHandle>());
+        var storage = CliTypeIdentity.Primitive("u1", CliValueKind.I4);
+        var definition = new TypeDefinitionModel(new(new("Library"), 0x02000002), "Library", "Color", true, [], [])
+        {
+            IsEnum = true,
+            EnumUnderlyingType = storage,
+        };
+        var resolver = new MetadataMethodReferenceResolver(new MetadataEntityHandleReader(), new UnusedSignatureTypeResolver(),
+            new UnusedSignatureComparer(), new TypeRepository(type), new UnusedTypeDefinitionResolver(), new UnusedMethodRepository(),
+            new UnusedRuntimeProvidedMethodResolver(), new MetadataStackTypeResolver(new FixedTypeDefinitionResolver(definition)),
+            new UnusedContractValidator(), NoRuntimeTypes, ImmutableDictionary<(AssemblyIdentity, string), OriginalContractType>.Empty,
+            new UncheckedPrivateAccess(), new NoBaseTypes());
+
+        var argument = Assert.Single(resolver.Resolve(source, MetadataTokens.GetToken(specification), "Test.Method", 0).MethodArguments);
+
+        Assert.Equal("Library.Color", argument.FullName);
+        Assert.Same(storage, argument.StackStorageType);
+        Assert.Equal(CliValueKind.I4, argument.StackKind);
+    }
+
     [Fact]
     public void ResolveRejectsUnsupportedMetadataTokenKindThroughItsInterface()
     {

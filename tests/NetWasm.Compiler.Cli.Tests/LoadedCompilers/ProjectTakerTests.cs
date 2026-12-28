@@ -181,7 +181,7 @@ public sealed class ProjectTakerTests : IDisposable
         {
             (_folder, _note) = (folder, Path.Combine(folder, "note"));
             Write(Asked);
-            _command = new(this, this, this, this, new ProjectTaker(locks, new TakeoverChecker(this, this, new LoadedCompilerNoteFileReader(FileAttempts.OfThisSystem)), RunningProcesses.Notes, new RecordingConsole()), new RecordingConsole());
+            _command = new(this, this, this, this, new ProjectTaker(locks, new TakeoverChecker(this, this, new LoadedCompilerNoteFileReader(FileAttempts.OfThisSystem), new EndReasonWriter()), RunningProcesses.Notes, new RecordingConsole()), new RecordingConsole());
         }
 
         public bool FindsOne { get; init; } = true;
