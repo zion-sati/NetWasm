@@ -1008,7 +1008,7 @@ jobs:
   # Open-source packages as published, each pinned to the version it was tested
   # with, built from the candidate packages: every program must print what
   # desktop .NET prints, on wasm32 and wasm64, in Debug and Release. The
-  # other cell builds every one at O3, whose compiler output O1 and O2 share; the
+  # other cells build every one at O3, whose compiler output O1 and O2 share; the
   # defaults (O0 in Debug, Oz in Release) would not show a break there.
   open-source-suts:
     needs: [impact, verify-packages]
@@ -1018,8 +1018,14 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        optimization: [default, O3]
-    name: Open-source systems / desktop parity (${{ matrix.optimization }})
+        include:
+          - cell: default
+          # O3 takes the compiler longest: a job for each target.
+          - cell: O3 wasm32
+            options: --optimization O3 --target wasm32
+          - cell: O3 wasm64
+            options: --optimization O3 --target wasm64
+    name: Open-source systems / desktop parity (${{ matrix.cell }})
     steps:
       - name: Check out source
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
@@ -1040,19 +1046,15 @@ jobs:
       - name: Build and run every open-source system
         shell: bash
         run: |
-          level=()
-          if [[ "${{ matrix.optimization }}" != default ]]; then
-            level=(--optimization "${{ matrix.optimization }}")
-          fi
           python3 -B eng/qualify-open-source-suts.py \
             "$RUNNER_TEMP/packages" "${{ needs.verify-packages.outputs.version }}" \
-            --work "$RUNNER_TEMP/open-source-suts" "${level[@]}"
+            --work "$RUNNER_TEMP/open-source-suts" ${{ matrix.options }}
       # A failed build or run keeps its whole output beside its project; the report names the file.
       - name: Upload failed builds' and runs' logs
         if: always()
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
-          name: open-source-suts-logs-${{ matrix.optimization }}
+          name: open-source-suts-logs-${{ strategy.job-index }}
           path: |
             ${{ runner.temp }}/open-source-suts/*/*/build*.log
             ${{ runner.temp }}/open-source-suts/*/*/run*.log
