@@ -157,15 +157,9 @@ jobs:
         include:
           - lane: remaining projects
             project-lane: remaining
-          - lane: runtime pack 1 of 3
+          # Its tests take about ten minutes; a lane spends fifteen building before it runs them.
+          - lane: runtime pack
             project-lane: runtime-pack
-            project-shard: 0
-          - lane: runtime pack 2 of 3
-            project-lane: runtime-pack
-            project-shard: 1
-          - lane: runtime pack 3 of 3
-            project-lane: runtime-pack
-            project-shard: 2
     steps:
       - name: Check out source
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
@@ -279,8 +273,8 @@ jobs:
             settings="$RUNNER_TEMP/runtime-pack-tests.runsettings"
             python3 eng/create-compiler-test-shard-filter.py "$listing" \
               --namespace NetWasm.Runtime.Pack.Tests. \
-              --shard-count 3 \
-              --shard-index '${{ matrix.project-shard }}' \
+              --shard-count 1 \
+              --shard-index 0 \
               --plan-output "$plan" --settings-output "$settings"
             dotnet test "$project" -c Release --no-build --no-restore \
               --disable-build-servers --nologo --settings "$settings" \
