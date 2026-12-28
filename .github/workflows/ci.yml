@@ -1095,7 +1095,7 @@ jobs:
       fail-fast: false
       matrix:
         host: [linux-x64, linux-arm64, macos-arm64, windows-x64, windows-arm64]
-        group: [applications, page, issue-89, code-splitting, code-splitting-collectors]
+        group: [applications, page, behavior-debug, behavior-release, code-splitting, code-splitting-collectors]
         # A collector's code is the same Wasm on every host: one host runs the split fixture under each of them.
         exclude:
           - host: linux-arm64
@@ -1123,11 +1123,16 @@ jobs:
             runner: windows-11-vs2026-arm
             rid: win-arm64
           - group: applications
-            kinds: command command-runs worker wit
+            kinds: command command-runs worker wit issue89-method-group issue89-finalization issue89-static-roots
           - group: page
-            kinds: page hosts behavior timezone shim
-          - group: issue-89
-            kinds: issue89-method-group issue89-finalization issue89-static-roots
+            kinds: page hosts timezone shim
+          # The longest fixture, four variants in three browsers: a job for each profile.
+          - group: behavior-debug
+            kinds: behavior
+            profiles: Debug
+          - group: behavior-release
+            kinds: behavior
+            profiles: Release
           # The command and worker fixtures again, split: the applications group runs them with the default,
           # unsplit build.
           - group: code-splitting
@@ -1203,7 +1208,7 @@ jobs:
             --version "${{ needs.verify-packages.outputs.version }}" \
             --output "$RUNNER_TEMP/browser-hosts" \
             --kinds ${{ matrix.kinds }} \
-            --profiles Debug Release ${{ matrix.properties }}
+            --profiles ${{ matrix.profiles || 'Debug Release' }} ${{ matrix.properties }}
       # The Node.js hosts (a raw-module command and a JavaScript module), and a WASI command that must refuse to split.
       - name: Run code splitting under Node.js
         if: matrix.group == 'code-splitting'
