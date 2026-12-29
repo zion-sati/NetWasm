@@ -25,9 +25,22 @@ public sealed class LiteralsBeneathCollectionsGcTests(CorrectnessTestRunner runn
             public Holder(int value) => Value = value;
         }
 
+        public sealed class Named
+        {
+            public string Name;
+            public Holder Held;
+
+            public Named(string name, Holder held)
+            {
+                Name = name;
+                Held = held;
+            }
+        }
+
         public static class EntryPoint
         {
             private static Holder? s_sink;
+            private static string? s_text;
 
             // Collects, then reuses what that freed.
             [MethodImpl(MethodImplOptions.NoInlining)]
@@ -99,6 +112,32 @@ public sealed class LiteralsBeneathCollectionsGcTests(CorrectnessTestRunner runn
                 throw new InvalidOperationException("failed");
             }
 
+            // Literals kept in a field, an array and a static field, beside objects, across collections.
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            private static bool Stored(int value)
+            {
+                var named = new Named("field", Make(value));
+                var items = new object[] { "element", Make(value + 1), "element", Text(value) };
+                s_text = "static";
+                Collect(value);
+                Collect(value);
+                return named.Name == "field" && named.Held.Value == value && (object)items[0] == items[2] &&
+                    (string)items[0] == "element" && ((Holder)items[1]).Value == value + 1 &&
+                    (string)items[3] == Text(value) && s_text == "static";
+            }
+
+            // The literal is stored only after the call that collects.
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            private static bool StoredAfter(int value)
+            {
+                var items = new string[2];
+                items[Collect(value) - value] = "late";
+                items[1] = Text(value);
+                var named = new Named("built", Make(Collect(value)));
+                Collect(value);
+                return items[0] == "late" && items[1] == Text(value) && named.Name == "built" && named.Held.Value == value;
+            }
+
             public static int Run(int input)
             {
                 for (var value = 0; value < 64; value++)
@@ -109,6 +148,8 @@ public sealed class LiteralsBeneathCollectionsGcTests(CorrectnessTestRunner runn
                     if (!InTurn(value)) return 13;
                     if (!Twice(value)) return 14;
                     if (!AcrossAThrow(value)) return 15;
+                    if (!Stored(value)) return 16;
+                    if (!StoredAfter(value)) return 17;
                 }
                 return input + 1;
             }

@@ -13,7 +13,8 @@ public interface INullStackValueFinder
 {
     // For each of the given instructions, the evaluation stack slots it starts with (counted from the bottom) that hold
     // a null an ldnull pushed or a string literal an ldstr pushed: values the collector never needs to see. A literal is
-    // part of the module's static data, which is never collected or moved.
+    // part of the module's static data, outside every collector's heap: marking its address does nothing, and no
+    // collector moves an object.
     ImmutableDictionary<int, ImmutableHashSet<int>> Find(ManagedMethodBody method, IReadOnlySet<int> offsets);
 }
 
