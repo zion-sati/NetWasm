@@ -22,6 +22,7 @@ export function createTestCommand({ functions, seen }) {
     interfaceId: "test-interface",
     memoryExport: "cm32p2_memory", startArgument: 0, stringLengthOffset: 4, stringDataOffset: 8,
     createModules: createProgramModules,
+    browserFeatures: [],
     createImports(host, context) {
       Object.assign(seen, { host, context });
       const imports = {};

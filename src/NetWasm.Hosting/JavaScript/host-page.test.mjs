@@ -18,9 +18,9 @@ const bytes = moduleBytes;
 const wasm = { name: "App.wasm", kind: "program", sha256: createHash("sha256").update(bytes).digest("hex") };
 
 // A page of a program whose `call` runs the test's function, and what the page and the program saw.
-function page({ call = value => value, collectors = {}, factory, modules = {}, readStackTraceNames, readTypeNames: readNames } = {}) {
+function page({ browserFeatures = [], call = value => value, collectors = {}, factory, modules = {}, readStackTraceNames, readTypeNames: readNames } = {}) {
   const seen = { fetched: [], idle: [] };
-  const program = createTestProgram({ call, collectors, seen });
+  const program = { ...createTestProgram({ call, collectors, seen }), browserFeatures };
   const createHostPage = createHostPageFactory({
     compile: value => WebAssembly.compile(value),
     digest: (algorithm, value) => crypto.subtle.digest(algorithm, value),
@@ -206,6 +206,16 @@ test("a piece is downloaded and checked when the program asks for it", async () 
   await assert.rejects(load(piece), /App\.reports\.lazy\.wasm is not the file this build published/);
   assert.deepEqual(fetched.slice(1), Array(2).fill("https://example.test/App.reports.lazy.wasm"));
   await app.close();
+});
+
+test("the platform compiles the program for the browser features it needs", async () => {
+  const given = [];
+  const features = [{ name: "a feature", probe: [] }];
+  const { open } = page({ browserFeatures: features, factory: {
+    compile(value, needed) { given.push(needed); return WebAssembly.compile(value); },
+  } });
+  await (await open()).close();
+  assert.deepEqual(given, [features]);
 });
 
 test("the page's and Node.js's own platforms make the same page", () => {

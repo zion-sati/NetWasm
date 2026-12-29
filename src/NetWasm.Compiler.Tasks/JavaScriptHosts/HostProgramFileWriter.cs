@@ -35,6 +35,7 @@ internal sealed class HostProgramFileWriter : IHostProgramFileWriter
         {
             Command = request.IsCommand ? new(module.HasAsynchronousMain) : null,
             Grants = request.Grants,
+            RelaxedSimd = request.RelaxedSimd,
             ServedInterfaces = request.ServedInterfaces,
             UsesAdapter = request.UsesAdapter,
         };

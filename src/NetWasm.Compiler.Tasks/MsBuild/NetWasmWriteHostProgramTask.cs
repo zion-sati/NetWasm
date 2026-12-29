@@ -41,6 +41,9 @@ public sealed class NetWasmWriteHostProgramTask : Microsoft.Build.Utilities.Task
     // Whether the host runs the program's Main.
     public bool IsCommand { get; set; }
 
+    // Whether the build lets the program use relaxed SIMD, which not every browser has.
+    public bool RelaxedSimd { get; set; }
+
     // Whether the host takes the program's WASI imports from its raw adapter, over what the host's caller provides.
     public bool UsesAdapter { get; set; }
 
@@ -72,6 +75,7 @@ public sealed class NetWasmWriteHostProgramTask : Microsoft.Build.Utilities.Task
                 _grants.Read(Clocks.Select(item => item.ItemSpec), Randomness, Network))
             {
                 IsCommand = IsCommand,
+                RelaxedSimd = RelaxedSimd,
                 UsesAdapter = UsesAdapter,
                 ServedInterfaces = [.. ServedInterfaces.Select(item => new ServedWasiInterface(
                     item.ItemSpec,

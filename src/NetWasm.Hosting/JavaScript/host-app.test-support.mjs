@@ -24,6 +24,7 @@ export function createTestProgram({ call = value => value, collectors = {}, seen
     interfaceId,
     createEvents: createProgramEvents, initializeExport: "cm32p2_initialize", memoryExport: "cm32p2_memory", stringLengthOffset: 4, stringDataOffset: 8,
     createModules: createProgramModules,
+    browserFeatures: [],
     createImports(host, context) {
       Object.assign(seen, { host, context });
       const idle = collectors.idle ?? (() => 0);

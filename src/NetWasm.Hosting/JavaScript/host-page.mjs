@@ -7,13 +7,15 @@ import { createHostAppFactory } from "./host-app.mjs";
 import { createHostFileReader, isLazyPiece, loadHostFiles } from "./host-files.mjs";
 import { createPrefetchedFetch } from "./prefetched-fetch.mjs";
 
-// `platform` is what the host runs on: compile, digest, fetch, and the timers of createHostAppFactory. A host whose
+// `platform` is what the host runs on: compile, which gets the browser features the program needs too, digest, fetch, and
+// the timers of createHostAppFactory. A host whose
 // program takes edits loads its files in its own way.
-export function createHostPageFactory({ compile, digest, fetch, loadFiles = loadHostFiles, ...timers }) {
+export function createHostPageFactory({ compile: compileFor, digest, fetch, loadFiles = loadHostFiles, ...timers }) {
   const createHostApp = createHostAppFactory(timers);
   // `app` is createHostApp's, and `baseUrl` where the app's files are published.
   return function createHostPage({ baseUrl, ...app }) {
     const prepareApp = createHostApp(app);
+    const compile = bytes => compileFor(bytes, app.program.browserFeatures);
 
     // `files` are the build's, and `prefetched` the responses the generated module already asked for.
     return async function openPage({ exports, files, options, prefetched = new Map() }) {

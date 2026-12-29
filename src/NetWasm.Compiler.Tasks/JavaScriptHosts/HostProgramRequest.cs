@@ -20,6 +20,9 @@ internal sealed record HostProgramRequest(
     /// <summary>Whether the host runs the program's Main, rather than give JavaScript its exports.</summary>
     public bool IsCommand { get; init; }
 
+    /// <summary>Whether the build lets the program use relaxed SIMD.</summary>
+    public bool RelaxedSimd { get; init; }
+
     /// <summary>Whether the host takes the program's WASI imports from its raw adapter.</summary>
     public bool UsesAdapter { get; init; }
 }

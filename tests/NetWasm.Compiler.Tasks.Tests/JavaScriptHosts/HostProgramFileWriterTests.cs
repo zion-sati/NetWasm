@@ -20,10 +20,10 @@ public sealed class HostProgramFileWriterTests
     {
         var parts = new Parts();
         ImmutableArray<ServedWasiInterface> served = [new("wasi:random/random", null)];
-        Assert.Equal(new(null, false), parts.Writer().Write(Request with { ServedInterfaces = served, UsesAdapter = true }));
+        Assert.Equal(new(null, false), parts.Writer().Write(Request with { ServedInterfaces = served, RelaxedSimd = true, UsesAdapter = true }));
         Assert.Equal(("interop.json", "wasm32", "App.wasm"), (parts.ManifestPath, parts.Target, parts.ModulePath));
         Assert.Equal("file:///hosting", parts.HelperFolder);
-        Assert.Equal(new JavaScriptHostRequest(parts.Interop, parts.Module!.Imports, "the-id") { Grants = Grants, ServedInterfaces = served, UsesAdapter = true }, parts.Written);
+        Assert.Equal(new JavaScriptHostRequest(parts.Interop, parts.Module!.Imports, "the-id") { Grants = Grants, RelaxedSimd = true, ServedInterfaces = served, UsesAdapter = true }, parts.Written);
         Assert.Equal(("program.mjs", "the program"), parts.File);
     }
 

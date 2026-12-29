@@ -84,6 +84,9 @@ public sealed record JavaScriptHostRequest(
 
     public HostGrants Grants { get; init; } = HostGrants.All;
 
+    /// <summary>Whether the program may use WebAssembly's relaxed SIMD instructions, which not every browser has.</summary>
+    public bool RelaxedSimd { get; init; }
+
     /// <summary>The program's Main, or null for a program whose exports JavaScript calls.</summary>
     public HostCommand? Command { get; init; }
 

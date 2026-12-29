@@ -5,12 +5,12 @@
 
 import { selectIdleScheduler, selectQuietTimer } from "./host-idle-scheduler.mjs";
 import { createHostPageFactory } from "./host-page.mjs";
-import { webPlatform } from "./browser-web-platform.mjs";
+import { compileModule, digest, webFetch } from "./browser-web-platform.mjs";
 
 export const createHostPage = createHostPageFactory({
-  compile: webPlatform.compileCoreModule,
-  digest: webPlatform.digest,
-  fetch: webPlatform.fetch,
+  compile: compileModule,
+  digest,
+  fetch: webFetch,
   quietTimer: selectQuietTimer(globalThis),
   requestIdle: selectIdleScheduler(globalThis),
 });

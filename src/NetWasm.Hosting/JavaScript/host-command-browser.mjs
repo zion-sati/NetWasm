@@ -3,11 +3,11 @@
 
 // The host of a command program in a browser page or worker.
 
-import { webPlatform } from "./browser-web-platform.mjs";
+import { compileModule, digest, webFetch } from "./browser-web-platform.mjs";
 import { createHostCommandFactory } from "./host-command.mjs";
 
 export const createHostCommand = createHostCommandFactory({
-  compile: webPlatform.compileCoreModule,
-  digest: webPlatform.digest,
-  fetch: webPlatform.fetch,
+  compile: compileModule,
+  digest,
+  fetch: webFetch,
 });

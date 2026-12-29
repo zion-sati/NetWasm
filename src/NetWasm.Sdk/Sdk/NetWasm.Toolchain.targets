@@ -1329,6 +1329,7 @@
                                  Network="$(NetWasmNetworkPolicy)"
                                  TypeSymbolsPath="$(_NetWasmCommandTypeSymbolsPath)"
                                  TypeNamesOutputPath="$([System.IO.Path]::Combine('$(NetWasmIntermediateOutputPath)', '$(AssemblyName).type-names.json'))"
+                                 RelaxedSimd="$(NetWasmRelaxedSimd)"
                                  IsCommand="true">
       <Output TaskParameter="ProgramPath" PropertyName="_NetWasmCommandProgramPath" />
       <Output TaskParameter="MountsFiles" PropertyName="_NetWasmCommandMountsFiles" />
@@ -1579,6 +1580,7 @@
                                  Network="$(NetWasmNetworkPolicy)"
                                  TypeSymbolsPath="$(_NetWasmHostTypeSymbolsPath)"
                                  TypeNamesOutputPath="$([System.IO.Path]::Combine('$(NetWasmIntermediateOutputPath)', '$(AssemblyName).type-names.json'))"
+                                 RelaxedSimd="$(NetWasmRelaxedSimd)"
                                  ServedInterfaces="@(_NetWasmServedWasiInterface)">
       <Output TaskParameter="ProgramPath" PropertyName="_NetWasmHostProgramPath" />
       <Output TaskParameter="MountsFiles" PropertyName="_NetWasmHostMountsFiles" />

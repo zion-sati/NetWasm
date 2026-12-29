@@ -50,9 +50,10 @@ public sealed class NetWasmWriteHostProgramTaskTests
         var writer = new RecordingWriter(null);
         var (task, _) = Create(writer);
         task.IsCommand = command;
+        task.RelaxedSimd = command;
         task.UsesAdapter = !command;
         Assert.True(task.Execute());
-        Assert.Equal((command, !command), (writer.Request!.IsCommand, writer.Request.UsesAdapter));
+        Assert.Equal((command, command, !command), (writer.Request!.IsCommand, writer.Request.RelaxedSimd, writer.Request.UsesAdapter));
     }
 
     [Fact]
