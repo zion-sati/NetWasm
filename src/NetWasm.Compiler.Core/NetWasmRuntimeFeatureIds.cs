@@ -20,6 +20,8 @@ public static class NetWasmRuntimeFeatureIds
     public const string ReferenceWriteBarrier = "reference-write-barrier";
     // The program allocates shared arrays (SharedArrayShapes): their casts, copies and stores.
     public const string SharedArrays = "shared-arrays";
+    // The program records managed stack traces (NetWasmManagedStackTrace).
+    public const string StackTrace = "stack-trace";
     // An edit of the running program gives stack-trace symbols new names (a hot-reload build with stack traces).
     public const string StackTraceRenaming = "stack-trace-renaming";
     // The module ships with runtime setup evaluated (StartupSnapshotPolicy).
@@ -48,6 +50,7 @@ public static class NetWasmRuntimeFeatureIds
         RandomSeed,
         ReferenceWriteBarrier,
         SharedArrays,
+        StackTrace,
         StackTraceRenaming,
         StartupSnapshot,
         StructuredCommandDiagnostics,

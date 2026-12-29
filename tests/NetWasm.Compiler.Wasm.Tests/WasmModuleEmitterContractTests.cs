@@ -39,12 +39,15 @@ public sealed class WasmModuleEmitterContractTests
     [InlineData(WasmTarget.Wasm64, 10)]
     [InlineData(WasmTarget.Wasm32, 11)]
     [InlineData(WasmTarget.Wasm64, 11)]
+    [InlineData(WasmTarget.Wasm32, 12)]
+    [InlineData(WasmTarget.Wasm64, 12)]
     public void PublishesOnlyTheSelectedOptionalRuntimeFeature(WasmTarget width, int feature)
     {
         var fixture = new Fixture(width, false, ephemerons: feature == 0,
             weakHandles: feature == 1, diagnostics: feature == 2, randomSeed: feature == 3, objectClone: feature == 4,
             objectGeneration: feature == 5, youngCollection: feature == 6, typeExtension: feature == 7, stackTraceRenaming: feature == 8,
-            dispatchMissReport: feature == 9, unhandledExceptionHint: feature == 10, unobservedTaskReport: feature == 11);
+            dispatchMissReport: feature == 9, unhandledExceptionHint: feature == 10, unobservedTaskReport: feature == 11,
+            stackTrace: feature == 12);
         var expected = feature switch
         {
             0 => NetWasmRuntimeFeatureIds.EphemeronHandles,
@@ -63,6 +66,8 @@ public sealed class WasmModuleEmitterContractTests
             9 => NetWasmRuntimeFeatureIds.DispatchMissReport,
             10 => NetWasmRuntimeFeatureIds.UnhandledExceptionReport,
             11 => NetWasmRuntimeFeatureIds.UnobservedTaskReport,
+            // The runtime's stack-trace recorder, only where the program records stack traces.
+            12 => NetWasmRuntimeFeatureIds.StackTrace,
             _ => NetWasmRuntimeFeatureIds.StructuredCommandDiagnostics,
         };
 
@@ -224,6 +229,20 @@ public sealed class WasmModuleEmitterContractTests
             built.RuntimeFeatures.ToArray());
     }
 
+    // A hot-reload build with stack traces records them and names them again; the runtime pack reads the list in order.
+    [Fact]
+    public void EmitPublishesTheStackTraceFeaturesInOrder()
+    {
+        var fixture = new Fixture(WasmTarget.Wasm32, initializes: false, stackTraceRenaming: true, stackTrace: true);
+
+        fixture.Emitter.Emit(fixture.Target);
+
+        var built = Assert.IsType<WasmModuleEmissionBuildRequest>(fixture.Arguments("result")[0]);
+        Assert.Equal(
+            ["feature", NetWasmRuntimeFeatureIds.StackTrace, NetWasmRuntimeFeatureIds.StackTraceRenaming],
+            built.RuntimeFeatures.ToArray());
+    }
+
     [Fact]
     public void EmitPublishesTheStartupSnapshotRuntimeFeature()
     {
@@ -281,7 +300,8 @@ public sealed class WasmModuleEmitterContractTests
             bool stackTraceRenaming = false,
             bool dispatchMissReport = false,
             bool unhandledExceptionHint = false,
-            bool unobservedTaskReport = false)
+            bool unobservedTaskReport = false,
+            bool stackTrace = false)
         {
             var (request, plan) = WasmModulePlanInvariantValidatorTests.CreateNativePlan();
             plan = plan with
@@ -301,6 +321,7 @@ public sealed class WasmModuleEmitterContractTests
                     IncludeDispatchMissReport = dispatchMissReport,
                     IncludeUnhandledExceptionHint = unhandledExceptionHint,
                     IncludeUnobservedTaskReport = unobservedTaskReport,
+                    IncludeStackTrace = stackTrace,
                 },
             };
             request = request with { StructuredDiagnostics = diagnostics, OutlineSuspendPaths = outlines is not null };

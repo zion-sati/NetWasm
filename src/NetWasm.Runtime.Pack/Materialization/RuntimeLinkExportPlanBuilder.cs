@@ -19,6 +19,7 @@ internal sealed class RuntimeLinkExportPlanBuilder : IRuntimeLinkExportPlanBuild
     private const string RandomSeedFeature = "random-seed";
     private const string ReferenceWriteBarrierFeature = "reference-write-barrier";
     private const string SharedArraysFeature = "shared-arrays";
+    private const string StackTraceFeature = "stack-trace";
     private const string StackTraceRenamingFeature = "stack-trace-renaming";
     private const string StartupSnapshotFeature = "startup-snapshot";
     private const string TypeExtensionFeature = "type-extension";
@@ -49,6 +50,14 @@ internal sealed class RuntimeLinkExportPlanBuilder : IRuntimeLinkExportPlanBuild
         "initialize_finalization",
         "reregister_for_finalize",
         "suppress_finalize",
+    ];
+    private static readonly ImmutableArray<string> StackTraceExports =
+    [
+        "stack_trace_frame_enter",
+        "stack_trace_frame_leave",
+        "stack_trace_frame_location",
+        "stack_trace_initialize",
+        "stack_trace_register_symbol",
     ];
     private static readonly ImmutableArray<string> StructuredCommandDiagnosticsExports =
     [
@@ -188,6 +197,12 @@ internal sealed class RuntimeLinkExportPlanBuilder : IRuntimeLinkExportPlanBuild
         if (!request.RuntimeFeatures.Contains(StartupSnapshotFeature))
         {
             exports = exports.Remove("startup_snapshot_begin").Remove("startup_snapshot_resume");
+        }
+        // Only a program that records stack traces turns the recorder on. While the function that turns it on is
+        // exported, the link has to keep the recorder for every program that throws.
+        if (!request.RuntimeFeatures.Contains(StackTraceFeature))
+        {
+            exports = exports.RemoveRange(StackTraceExports);
         }
         // Only a hot-reload build is told of an edit's types and of the names it gives.
         if (!request.RuntimeFeatures.Contains(TypeExtensionFeature))

@@ -133,6 +133,7 @@ internal sealed class RuntimeLayoutReader : IRuntimeLayoutReader
             "random-seed",
             "reference-write-barrier",
             "shared-arrays",
+            "stack-trace",
             "stack-trace-renaming",
             "startup-snapshot",
             "structured-command-diagnostics",
