@@ -130,6 +130,22 @@ public sealed class NetWasmWritePageEntriesTaskTests
             Assert.Single(Assert.IsType<PageHostEntryRequest>(writer.Host).Modules));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void HostTaskSaysWhetherTheBuildHasStackTraceNames(bool names)
+    {
+        var writer = new RecordingWriter();
+        Assert.True(new NetWasmWritePageHostEntryTask(writer)
+        {
+            HostingJavaScriptRoot = Path.GetFullPath("hosting"),
+            OutputPath = Path.GetFullPath("page-entry.mjs"),
+            ProgramPath = "App.host-program.mjs",
+            StackTraceNames = names,
+        }.Execute());
+        Assert.Equal(names, Assert.IsType<PageHostEntryRequest>(writer.Host).StackTraceNames);
+    }
+
     [Fact]
     public void HostTaskRejectsUnnamedModules()
     {

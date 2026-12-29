@@ -48,6 +48,25 @@ public sealed class PageHostChoiceTests
         Assert.All(lines, line => Assert.Equal(split, source.Contains(line, StringComparison.Ordinal)));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void OnlyABuildWithStackTraceNamesGetsTheirReader(bool names)
+    {
+        IPageHostSourceWriter[] writers = [new GeneratedPageHostWriter("host-page-browser.mjs"), new CustomHostSourceWriter(), new CommandHostSourceWriter()];
+        Assert.All(writers, writer =>
+        {
+            var source = writer.Write(Host with { StackTraceNames = names });
+            string[] lines = ["import { readOptionalStackTraceSymbols as readStackTraceNames } from ", "/optional-symbol-sidecars.mjs\";", "  readStackTraceNames,"];
+            Assert.All(lines, line => Assert.Equal(names, source.Contains(line, StringComparison.Ordinal)));
+        });
+    }
+
+    // Its loader reads the names itself.
+    [Fact]
+    public void ALocalHostGetsNoReaderOfStackTraceNames() =>
+        Assert.DoesNotContain("readStackTraceNames", new LocalHostSourceWriter().Write(Host with { StackTraceNames = true }), StringComparison.Ordinal);
+
     [Fact]
     public void APieceIsListedButNotDownloadedAtTheStart()
     {

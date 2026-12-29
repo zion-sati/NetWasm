@@ -21,7 +21,7 @@ internal sealed class CommandHostSourceWriter : IPageHostSourceWriter
         var modules = request.Modules.OrderBy(module => module.Module, StringComparer.Ordinal).ToArray();
         var source = new StringBuilder();
         BrowserHostSource.AppendProgramImports(source, "createHostCommand", "host-command-browser.mjs",
-            new(request.HostingJavaScriptRoot, request.ProgramPath, request.FileMounts, Worker: false), modules);
+            new(request.HostingJavaScriptRoot, request.ProgramPath, request.FileMounts, Worker: false, request.StackTraceNames), modules);
         source.AppendLine("export const run = createHostCommand({");
         BrowserHostSource.AppendArgumentsAndEnvironment(source, "  ", request.Arguments, request.Environment);
         source.AppendLine("  baseUrl: import.meta.url,");
@@ -29,6 +29,7 @@ internal sealed class CommandHostSourceWriter : IPageHostSourceWriter
         if (request.FileMounts) source.AppendLine("  hostFiles: fileMounts.hostFiles,");
         BrowserHostSource.AppendModules(source, "  ", modules);
         source.AppendLine("  program,");
+        if (request.StackTraceNames) source.AppendLine("  readStackTraceNames,");
         source.AppendLine("});");
         return source.ToString();
     }

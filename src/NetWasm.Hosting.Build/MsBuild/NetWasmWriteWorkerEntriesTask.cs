@@ -36,6 +36,8 @@ public sealed class NetWasmWriteWorkerHostEntryTask : Microsoft.Build.Utilities.
     public bool FileMounts { get; set; }
     // Whether it is the host of a hot-reload build, whose program takes edits while it runs.
     public bool HotReload { get; set; }
+    // Whether the build publishes the stack traces' names, which the host then reads.
+    public bool StackTraceNames { get; set; }
 
     public override bool Execute()
     {
@@ -66,6 +68,7 @@ public sealed class NetWasmWriteWorkerHostEntryTask : Microsoft.Build.Utilities.
             {
                 FileMounts = FileMounts,
                 HotReload = HotReload,
+                StackTraceNames = StackTraceNames,
             });
             return true;
         }

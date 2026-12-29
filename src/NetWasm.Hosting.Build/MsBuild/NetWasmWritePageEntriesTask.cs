@@ -38,6 +38,8 @@ public sealed class NetWasmWritePageHostEntryTask : Microsoft.Build.Utilities.Ta
     public bool FileMounts { get; set; }
     // The parts of a split program that load later. A custom host gets a function of its caller for them.
     public ITaskItem[] LazyPieces { get; set; } = [];
+    // Whether the build publishes the stack traces' names, which the host then reads.
+    public bool StackTraceNames { get; set; }
 
     public override bool Execute()
     {
@@ -79,6 +81,7 @@ public sealed class NetWasmWritePageHostEntryTask : Microsoft.Build.Utilities.Ta
             {
                 FileMounts = FileMounts,
                 LazyPieces = LazyPieces.Length != 0,
+                StackTraceNames = StackTraceNames,
             });
             return true;
         }

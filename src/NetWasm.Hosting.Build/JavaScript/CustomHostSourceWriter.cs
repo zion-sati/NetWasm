@@ -21,7 +21,7 @@ internal sealed class CustomHostSourceWriter : IPageHostSourceWriter
         var modules = request.Modules.OrderBy(module => module.Module, StringComparer.Ordinal).ToArray();
         var source = new StringBuilder();
         BrowserHostSource.AppendProgramImports(source, "createCustomHost", "host-custom.mjs",
-            new(request.HostingJavaScriptRoot, request.ProgramPath, request.FileMounts, Worker: false), modules);
+            new(request.HostingJavaScriptRoot, request.ProgramPath, request.FileMounts, Worker: false, request.StackTraceNames), modules);
         if (request.LazyPieces)
         {
             source.Append("import { takePieceLoader } from ").Append(BrowserHostSource.ModuleSpecifier(
@@ -36,6 +36,7 @@ internal sealed class CustomHostSourceWriter : IPageHostSourceWriter
         if (request.FileMounts) source.AppendLine("  hostFiles: fileMounts.hostFiles,");
         BrowserHostSource.AppendModules(source, "  ", modules);
         source.AppendLine("  program,");
+        if (request.StackTraceNames) source.AppendLine("  readStackTraceNames,");
         if (request.LazyPieces) source.AppendLine("  takePieceLoader,");
         source.AppendLine("});");
         return source.ToString();

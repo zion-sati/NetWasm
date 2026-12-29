@@ -8,4 +8,6 @@ namespace NetWasm.Hosting.Build.JavaScript;
 /// <param name="ProgramPath">The JavaScript module generated for the program.</param>
 /// <param name="FileMounts">Whether the program uses files, which JavaScript may then mount.</param>
 /// <param name="Worker">Whether the host runs in a Web Worker, whose page mounts the files.</param>
-internal sealed record HostProgramSource(string HostingJavaScriptRoot, string ProgramPath, bool FileMounts, bool Worker);
+/// <param name="StackTraceNames">Whether the host reads the stack traces' names, from a file the build publishes.</param>
+internal sealed record HostProgramSource(
+    string HostingJavaScriptRoot, string ProgramPath, bool FileMounts, bool Worker, bool StackTraceNames);

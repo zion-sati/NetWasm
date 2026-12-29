@@ -1296,6 +1296,9 @@
       <_NetWasmCommandHostEntryPath>$([System.IO.Path]::Combine('$(NetWasmIntermediateOutputPath)', '$(AssemblyName).command-entry.mjs'))</_NetWasmCommandHostEntryPath>
       <_NetWasmCommandHostBundlePath>$([System.IO.Path]::Combine('$(NetWasmIntermediateOutputPath)', '$(AssemblyName).command-bundle.mjs'))</_NetWasmCommandHostBundlePath>
       <_NetWasmCommandProgramPath />
+      <!-- Only a host whose build publishes the stack traces' names carries the code that reads them. -->
+      <_NetWasmCommandStackTraceNames>false</_NetWasmCommandStackTraceNames>
+      <_NetWasmCommandStackTraceNames Condition="'$(NetWasmMethodSymbolsPath)' != '' AND Exists('$(NetWasmMethodSymbolsPath)')">true</_NetWasmCommandStackTraceNames>
     </PropertyGroup>
     <!-- A raw program's run() is generated for it, as a page's host is. -->
     <NetWasmReadHostInteropManifestTask Condition="'$(_NetWasmBrowserCommand)' == 'true'"
@@ -1328,6 +1331,7 @@
                                    OutputPath="$(_NetWasmCommandHostEntryPath)"
                                    ProgramPath="$(_NetWasmCommandProgramPath)"
                                    FileMounts="$(_NetWasmCommandMountsFiles)"
+                                   StackTraceNames="$(_NetWasmCommandStackTraceNames)"
                                    Imports="@(_NetWasmCommandJavaScriptImport)"
                                    ImportModules="@(_NetWasmCommandImportModule)"
                                    ModuleImports="@(_NetWasmCommandModuleImport)"
@@ -1547,6 +1551,9 @@
       <Output TaskParameter="MountsFiles" PropertyName="_NetWasmHostMountsFiles" />
     </NetWasmWriteHostProgramTask>
     <PropertyGroup>
+      <!-- Only a host whose build publishes the stack traces' names carries the code that reads them. -->
+      <_NetWasmHostStackTraceNames>false</_NetWasmHostStackTraceNames>
+      <_NetWasmHostStackTraceNames Condition="'$(NetWasmMethodSymbolsPath)' != '' AND Exists('$(NetWasmMethodSymbolsPath)')">true</_NetWasmHostStackTraceNames>
       <_NetWasmPageHostPlatform>browser</_NetWasmPageHostPlatform>
       <_NetWasmPageHostPlatform Condition="'$(NetWasmHotReload)' == 'true'">browser-hot-reload</_NetWasmPageHostPlatform>
     </PropertyGroup>
@@ -1556,6 +1563,7 @@
                                    OutputPath="$(_NetWasmPageHostEntryPath)"
                                    ProgramPath="$(_NetWasmHostProgramPath)"
                                    FileMounts="$(_NetWasmHostMountsFiles)"
+                                   StackTraceNames="$(_NetWasmHostStackTraceNames)"
                                    Imports="@(_NetWasmWorkerJavaScriptImport)"
                                    ImportModules="@(_NetWasmJavaScriptImportModule)"
                                    ModuleImports="@(_NetWasmJavaScriptModuleImport)"
@@ -1576,6 +1584,7 @@
                                    OutputPath="$(_NetWasmNodeHostEntryPath)"
                                    ProgramPath="$(_NetWasmHostProgramPath)"
                                    FileMounts="$(_NetWasmHostMountsFiles)"
+                                   StackTraceNames="$(_NetWasmHostStackTraceNames)"
                                    Imports="@(_NetWasmWorkerJavaScriptImport)"
                                    ImportModules="@(_NetWasmJavaScriptImportModule)"
                                    ModuleImports="@(_NetWasmJavaScriptModuleImport)"
@@ -1597,6 +1606,7 @@
                                    OutputPath="$(_NetWasmCustomHostEntryPath)"
                                    ProgramPath="$(_NetWasmHostProgramPath)"
                                    FileMounts="$(_NetWasmHostMountsFiles)"
+                                   StackTraceNames="$(_NetWasmHostStackTraceNames)"
                                    LazyPieces="@(_NetWasmLazyPieceFile)"
                                    Imports="@(_NetWasmWorkerJavaScriptImport)"
                                    ImportModules="@(_NetWasmJavaScriptImportModule)"
@@ -1617,6 +1627,7 @@
                                      OutputPath="$(_NetWasmWorkerHostEntryPath)"
                                      ProgramPath="$(_NetWasmHostProgramPath)"
                                      FileMounts="$(_NetWasmHostMountsFiles)"
+                                     StackTraceNames="$(_NetWasmHostStackTraceNames)"
                                      Imports="@(_NetWasmWorkerJavaScriptImport)"
                                      ImportModules="@(_NetWasmJavaScriptImportModule)"
                                      ModuleImports="@(_NetWasmJavaScriptModuleImport)"

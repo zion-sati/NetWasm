@@ -10,17 +10,19 @@ import { createHostFileReader, isLazyPiece, loadHostFiles } from "./host-files.m
 import { assertSameInterface } from "./host-interface-check.mjs";
 import { fillWithRandom, readSystemTime } from "./host-system-values.mjs";
 import { createManagedExceptionOutput } from "./managed-exception-output.mjs";
-import { readOptionalStackTraceSymbols } from "./optional-symbol-sidecars.mjs";
 import { bindModules, snapshotNamespaces } from "./page-modules.mjs";
 import { consoleLine, createLineOutput, mergeEnvironment } from "./session-options.mjs";
 import { reportUnexpectedFailure } from "./unexpected-failure.mjs";
 
+const noStackTraceNames = () => [];
+
 // `platform` is what the host runs on: compile, digest and fetch.
 export function createHostCommandFactory({ compile, digest, fetch }) {
   // `program` is the generated module's, `files` the build's, published at `baseUrl`, `modules` the app's own, and
-  // `hostFiles` the file system of a program that uses one. The first of the arguments is the program's name.
+  // `hostFiles` the file system of a program that uses one. `readStackTraceNames` reads the file of the stack traces'
+  // names, for a build that publishes one. The first of the arguments is the program's name.
   return function createHostCommand({ arguments: [programName, ...programArguments], baseUrl, environment, files, hostFiles,
-    modules, program }) {
+    modules, program, readStackTraceNames = noStackTraceNames }) {
     const read = createHostFileReader({ baseUrl, digest, fetch });
 
     return async function run(given) {
@@ -53,7 +55,7 @@ export function createHostCommandFactory({ compile, digest, fetch }) {
           output: createManagedExceptionOutput(stderr.sink),
           pieceSource: { files: files.filter(isLazyPiece), load: file => read(file).then(compile), main: loaded.module },
           signal: options.signal,
-          stackTraceSymbols: readOptionalStackTraceSymbols(loaded.files.byKind.get("stack-trace-names")),
+          stackTraceSymbols: readStackTraceNames(loaded.files.byKind.get("stack-trace-names")),
           wasi: {
             arguments: [programName, ...options.arguments ?? programArguments],
             environment: variables,

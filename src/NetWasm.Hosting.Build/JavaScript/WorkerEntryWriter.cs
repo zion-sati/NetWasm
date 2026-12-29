@@ -41,6 +41,9 @@ public sealed record WorkerHostEntryRequest(
 
     /// <summary>Whether it is the host of a hot-reload build, whose program takes edits while it runs.</summary>
     public bool HotReload { get; init; }
+
+    /// <summary>Whether the build publishes the stack traces' names, which its host then reads.</summary>
+    public bool StackTraceNames { get; init; }
 }
 
 public sealed record WorkerClientEntryRequest(

@@ -41,6 +41,16 @@ public sealed class WorkerHostChoiceTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
+    public void OnlyABuildWithStackTraceNamesGetsTheirReader(bool names)
+    {
+        var source = new GeneratedWorkerHostWriter("host-worker-browser.mjs").Write(Host with { StackTraceNames = names });
+        string[] lines = ["import { readOptionalStackTraceSymbols as readStackTraceNames } from ", "/optional-symbol-sidecars.mjs\";", "  readStackTraceNames,"];
+        Assert.All(lines, line => Assert.Equal(names, source.Contains(line, StringComparison.Ordinal)));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
     public void TheGeneratedClientGivesTheFilesAndExports(bool fileMounts)
     {
         var source = new GeneratedWorkerClientWriter(new ListedWorkerFactoryWriter(new HostFileListWriter())).Write(Client with { FileMounts = fileMounts });

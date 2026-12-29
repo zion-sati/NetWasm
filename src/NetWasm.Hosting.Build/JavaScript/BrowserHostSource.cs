@@ -162,6 +162,11 @@ internal static class BrowserHostSource
             source.Append("import { createBrowserFileMounts } from ")
                 .Append(ModuleSpecifier(Path.Combine(host.HostingJavaScriptRoot, "browser-file-mounts.mjs"))).AppendLine(";");
         }
+        if (host.StackTraceNames)
+        {
+            source.Append("import { readOptionalStackTraceSymbols as readStackTraceNames } from ")
+                .Append(ModuleSpecifier(Path.Combine(host.HostingJavaScriptRoot, "optional-symbol-sidecars.mjs"))).AppendLine(";");
+        }
         AppendModuleImports(source, modules);
         source.AppendLine();
         if (host.FileMounts) AppendFileMounts(source, host.HostingJavaScriptRoot, host.Worker);

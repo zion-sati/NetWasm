@@ -16,13 +16,14 @@ internal sealed class GeneratedPageHostWriter(string root) : IPageHostSourceWrit
         var modules = request.Modules.OrderBy(module => module.Module, StringComparer.Ordinal).ToArray();
         var source = new StringBuilder();
         BrowserHostSource.AppendProgramImports(source, "createHostPage", _root,
-            new(request.HostingJavaScriptRoot, request.ProgramPath, request.FileMounts, Worker: false), modules);
+            new(request.HostingJavaScriptRoot, request.ProgramPath, request.FileMounts, Worker: false, request.StackTraceNames), modules);
         source.AppendLine("export const openPage = createHostPage({");
         BrowserHostSource.AppendArgumentsAndEnvironment(source, "  ", request.Arguments, request.Environment);
         source.AppendLine("  baseUrl: import.meta.url,");
         if (request.FileMounts) source.AppendLine("  hostFiles: fileMounts.hostFiles,");
         BrowserHostSource.AppendModules(source, "  ", modules);
         source.AppendLine("  program,");
+        if (request.StackTraceNames) source.AppendLine("  readStackTraceNames,");
         source.AppendLine("});");
         return source.ToString();
     }
