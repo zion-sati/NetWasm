@@ -81,6 +81,7 @@ public sealed class HostSymbolFilesCompilationTests
     private static HashSet<string> Reached(CompilationResult result) =>
         result.Program.Methods.Values.Concat(result.Program.ConstructedMethods.Values)
             .Select(static body => body.Method.DeclaringType.FullName)
+            .OfType<string>()
             .ToHashSet(StringComparer.Ordinal);
 
     private static int Run(TestAssets assets, CompilationResult result, WasmTarget target, int input, byte[]? typeSymbols) =>
