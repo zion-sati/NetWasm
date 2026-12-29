@@ -99,6 +99,7 @@ public sealed class RawModuleLinkExecutionTests
             ApplicationInlineAnnotations = WasmInlineAnnotationSelection.Preserve,
             RuntimeInlineAnnotations = WasmInlineAnnotationSelection.SizeAware,
             Intermediates = Intermediates,
+            KeepComponentTypes = false,
         }, stages.Merge);
         Assert.Equal((Path.Combine("temporary", "merged.wasm"), request.Target, false, false), stages.Snapshot);
         Assert.Equal((Path.Combine("temporary", "merged.wasm"), "linked", request.Target,
@@ -192,7 +193,6 @@ public sealed class RawModuleLinkExecutionTests
             stages.Merge.Exports.RemovedExports);
         Assert.Equal(Path.Combine("temporary", "sanitized.wasm"), stages.Merge.OutputPath);
         Assert.Equal(Intermediates, stages.Merge.Intermediates);
-        Assert.False(stages.Merge.KeepComponentTypes);
         // Below O1 nothing reads hints, so the merge keeps none.
         var hints = optimization == FinalWasmOptimization.None
             ? WasmInlineAnnotationSelection.Remove : WasmInlineAnnotationSelection.Preserve;

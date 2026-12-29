@@ -625,25 +625,76 @@ public sealed class WasmCoreModuleMergerTests
         Assert.Throws<ArgumentNullException>(() => new WasmCoreModuleMergeRunner(files, files, null!));
     }
 
-    // Only the runtime's component-type sections go, and only when the request says so.
+    // Only the runtime's component-type sections go, all of them, and only when the request says so. A name that
+    // only starts alike stays, and so does another input's section of the same name.
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
     public void TheRunnerLeavesOutTheRuntimesComponentTypesForARawModule(bool keep)
     {
-        byte[] header = [0, 0x61, 0x73, 0x6d, 1, 0, 0, 0];
-        var plain = WasmCustomSections.Replace(header, _ => false, [new("producers", [1])]);
-        var runtime = WasmCustomSections.Replace(plain, _ => false, [new("component-type:netwasm-runtime", [2, 3])]);
-        var files = new ModuleFiles(new() { ["runtime.wasm"] = runtime, ["application.wasm"] = header, ["environment.wasm"] = header });
+        WasmCustomSection producers = new("producers", [1]), alike = new("component-type", [2]),
+            types = new("component-type:netwasm-runtime", [3, 4]), library = new("component-type:library", [5]),
+            own = new("component-type:application", [6]);
+        var runtime = WithSections(types, producers, library, alike);
+        var files = new ModuleFiles(new()
+        {
+            ["runtime.wasm"] = runtime,
+            ["application.wasm"] = WithSections(own),
+            ["environment.wasm"] = WithSections(),
+        });
 
+        Run(files, keep);
+
+        Assert.Equal(
+            keep ? WithSections(types, producers, library, alike, own) : WithSections(producers, alike, own),
+            files.Written);
+    }
+
+    [Fact]
+    public void ARuntimeWithoutComponentTypesMergesTheSameEitherWay()
+    {
+        var runtime = WithSections(new WasmCustomSection("producers", [1]));
+        var files = new ModuleFiles(new()
+        {
+            ["runtime.wasm"] = runtime,
+            ["application.wasm"] = WithSections(),
+            ["environment.wasm"] = WithSections(),
+        });
+
+        Run(files, keep: false);
+
+        Assert.Equal(runtime, files.Written);
+    }
+
+    // Leaving sections out reads the runtime before the merger does, so it refuses the same broken modules.
+    [Theory]
+    [InlineData("")]
+    [InlineData("0061736d02000000")]
+    [InlineData("0061736d01000000007f00")]
+    [InlineData("0061736d010000000002ff01")]
+    public void AMalformedRuntimeWritesNothingWhenItsSectionsAreLeftOut(string runtime)
+    {
+        var files = new ModuleFiles(new()
+        {
+            ["runtime.wasm"] = Convert.FromHexString(runtime),
+            ["application.wasm"] = WithSections(),
+            ["environment.wasm"] = WithSections(),
+        });
+
+        Assert.ThrowsAny<CompilerException>(() => Run(files, keep: false));
+
+        Assert.Null(files.Written);
+    }
+
+    private static void Run(ModuleFiles files, bool keep) =>
         new WasmCoreModuleMergeRunner(files, files, Merger).Run(
             new("application.wasm", "runtime.wasm", "environment.wasm", "merged.wasm", ComponentTarget.Wasm32Wasi02)
             {
                 KeepComponentTypes = keep,
             });
 
-        Assert.Equal(keep ? runtime : plain, files.Written);
-    }
+    private static byte[] WithSections(params WasmCustomSection[] sections) =>
+        WasmCustomSections.Replace([0, 0x61, 0x73, 0x6d, 1, 0, 0, 0], _ => false, sections);
 
     // Every kind of immediate; `move` is how far function, table, memory, global, tag, data and
     // element indices moved, and `types` how far type indices did.
