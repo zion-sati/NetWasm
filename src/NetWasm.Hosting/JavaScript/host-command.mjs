@@ -16,14 +16,15 @@ import { reportUnexpectedFailure } from "./unexpected-failure.mjs";
 
 const noStackTraceNames = () => [];
 
-// `platform` is what the host runs on: compile, which gets the browser features the program needs too, digest and fetch.
-export function createHostCommandFactory({ compile: compileFor, digest, fetch }) {
+// `platform` is what the host runs on: compile, which gets the browser features the program needs too, fetch, and
+// createDownload, which makes a checked download of a fetch.
+export function createHostCommandFactory({ compile: compileFor, createDownload, fetch }) {
   // `program` is the generated module's, `files` the build's, published at `baseUrl`, `modules` the app's own, and
   // `hostFiles` the file system of a program that uses one. `readStackTraceNames` and `readTypeNames`
   // read the files of those names, for a build that publishes them. The first of the arguments is the program's name.
   return function createHostCommand({ arguments: [programName, ...programArguments], baseUrl, environment, files, hostFiles,
     modules, program, readStackTraceNames = noStackTraceNames, readTypeNames }) {
-    const read = createHostFileReader({ baseUrl, digest, fetch });
+    const read = createHostFileReader({ baseUrl, download: createDownload(fetch) });
     const compile = bytes => compileFor(bytes, program.browserFeatures);
 
     return async function run(given) {

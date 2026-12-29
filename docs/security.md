@@ -60,12 +60,14 @@ python3 eng/package-contents.py check --contents netwasm-0.19.0.contents.json ne
 
 The page module carries the SHA-256 digest of every file the program loads.
 Startup checks each file against its digest before using it, so a modified or
-mismatched file stops startup instead of running. In a secure context (HTTPS, or
-`localhost`) it hashes with `crypto.subtle`; on a page served over plain HTTP it
-hashes in JavaScript, with the same result.
+mismatched file stops startup instead of running. The browser does this as it
+downloads a file, through the `integrity` option of `fetch`, also on a page
+served over plain HTTP.
 
 The page of a component reads the digests from the deployment's manifest,
-`deployment.json`, whose own digest the page module carries. It also imports the
+`deployment.json`, whose own digest the page module carries. It hashes the files
+itself: with `crypto.subtle` in a secure context (HTTPS, or `localhost`), and in
+JavaScript, with the same result, on a page served over plain HTTP. It also imports the
 component's JavaScript modules from the bytes that were checked: startup fetches
 each module, checks it, and imports it from a `blob:` URL that holds those bytes.
 

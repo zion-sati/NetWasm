@@ -6,6 +6,7 @@ import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
 import { createTestProgram, moduleBytes } from "./host-app.test-support.mjs";
+import { createDigestDownload } from "./host-file-digest.mjs";
 import { createHostPageFactory } from "./host-page.mjs";
 import { createHostPage as createBrowserPage } from "./host-page-browser.mjs";
 import { createHostPage as createNodePage } from "./host-page-node.mjs";
@@ -32,7 +33,7 @@ function page({ browserFeatures = [], call = value => value, collectors = {}, fa
   const program = { ...createTestProgram({ call, collectors, createCollection, seen }), browserFeatures };
   const createHostPage = createHostPageFactory({
     compile: value => WebAssembly.compile(value),
-    digest: (algorithm, value) => crypto.subtle.digest(algorithm, value),
+    createDownload: createDigestDownload((algorithm, value) => crypto.subtle.digest(algorithm, value)),
     fetch: async url => {
       seen.fetched.push(url);
       return url.endsWith("App.wasm") ? new Response(bytes) : new Response(null, { status: 404 });
@@ -141,11 +142,13 @@ test("a program whose collector never collects is asked for no collection", asyn
   assert.deepEqual([seen.idle.length, collections, timer.mock.callCount()], [0, 0, 0]);
 });
 
-test("responses the generated module asked for are used", async () => {
-  const { seen, open } = page();
-  const app = await open(undefined, { prefetched: new Map([["https://example.test/App.wasm", Promise.resolve(new Response(bytes))]]) });
-  assert.deepEqual(seen.fetched, []);
-  await app.close();
+test("responses the generated module asked for with their digests are used, and those of an earlier version's module are not", async () => {
+  for (const [option, fetched] of [["checked", []], ["prefetched", ["https://example.test/App.wasm"]]]) {
+    const { seen, open } = page();
+    const app = await open(undefined, { [option]: new Map([["https://example.test/App.wasm", Promise.resolve(new Response(bytes))]]) });
+    assert.deepEqual(seen.fetched, fetched);
+    await app.close();
+  }
 });
 
 test("the type names are the reporter's and the program's own file", async () => {

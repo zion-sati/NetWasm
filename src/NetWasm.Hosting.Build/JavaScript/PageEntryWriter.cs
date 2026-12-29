@@ -164,8 +164,8 @@ public sealed class PageEntryWriter : IPageEntryWriter
     }
 
     // The module imports the page bundle when it loads instead of statically, so its own code runs at once and
-    // starts every startup download together: the bundle, and the files the host reads next, which open() hands to it to
-    // verify and use. No link preloads the bundle too: with one, WebKit runs the old bundle after a reload, whatever the
+    // starts every startup download together: the bundle, and the files the host reads next, which the browser verifies and
+    // open() hands to it. No link preloads the bundle too: with one, WebKit runs the old bundle after a reload, whatever the
     // server says of caching, and an old host cannot start a new module.
     private static void AppendDownloads(
         StringBuilder source,
@@ -175,12 +175,16 @@ public sealed class PageEntryWriter : IPageEntryWriter
     {
         source.Append("const page = import(").Append(Json(page)).AppendLine(");");
         source.AppendLine("page.catch(() => {});");
-        source.AppendLine("const prefetched = new Map();");
-        source.Append("for (const path of ").Append(JsonArray([.. build.Downloads])).AppendLine(") {");
+        // The browser checks each file against its digest, which it takes in base64. The host relies on that for what is in
+        // `checked`, so a request without the digest must not go there.
+        source.AppendLine("const checked = new Map();");
+        source.Append("for (const [path, sha256] of [")
+            .AppendJoin(", ", build.Downloads.Select(file => $"[{Json(file.Name)}, {Json(file.Sha256)}]")).AppendLine("]) {");
         source.AppendLine("  const url = new URL(path, import.meta.url).href;");
-        source.AppendLine("  const response = fetch(url);");
+        source.AppendLine("  const digest = sha256.replace(/../g, digits => String.fromCharCode(parseInt(digits, 16)));");
+        source.AppendLine("  const response = fetch(url, { integrity: \"sha256-\" + btoa(digest) });");
         source.AppendLine("  response.catch(() => {});");
-        source.AppendLine("  prefetched.set(url, response);");
+        source.AppendLine("  checked.set(url, response);");
         source.AppendLine("}");
         if (fileMounts)
         {
@@ -200,7 +204,7 @@ public sealed class PageEntryWriter : IPageEntryWriter
         }
         source.AppendLine("export function open(options) {");
         source.Append("  return page.then(({ openPage }) => ")
-            .Append(Read(build, $"openPage(Object.freeze({{ exports, options, prefetched, {build.Name} }}))")).AppendLine(");");
+            .Append(Read(build, $"openPage(Object.freeze({{ exports, options, checked, {build.Name} }}))")).AppendLine(");");
         source.AppendLine("}");
     }
 
@@ -267,9 +271,6 @@ public sealed class PageEntryWriter : IPageEntryWriter
     }
 
     private static string Json(string value) => JsonSerializer.Serialize(value, HostingBuildJsonContext.Default.String);
-
-    private static string JsonArray(string[] values) =>
-        JsonSerializer.Serialize(values, HostingBuildJsonContext.Default.StringArray);
 
     private static void Write(string path, string source)
     {

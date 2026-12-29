@@ -6,6 +6,7 @@ import { createHash } from "node:crypto";
 import test from "node:test";
 import { createTestProgram, moduleBytes } from "./host-app.test-support.mjs";
 import { createEditedFileLoader } from "./host-edited-files.mjs";
+import { createDigestDownload } from "./host-file-digest.mjs";
 import { createHostPageFactory } from "./host-page.mjs";
 import { createManagedExceptionTypeResolver } from "./managed-exception-type-resolver.mjs";
 import { symbolSidecar, typeSymbol } from "./symbol-sidecar-reader.test.mjs";
@@ -44,7 +45,7 @@ test("a patched page names a type added after the first unhandled exception", as
   const seen = {};
   const createHostPage = createHostPageFactory({
     compile: bytes => WebAssembly.compile(bytes),
-    digest: (algorithm, bytes) => crypto.subtle.digest(algorithm, bytes),
+    createDownload: createDigestDownload((algorithm, bytes) => crypto.subtle.digest(algorithm, bytes)),
     fetch: async url => new Response(url.endsWith("/App.wasm?load-patch") ? moduleBytes : site.names),
     loadFiles: createEditedFileLoader(site),
   });

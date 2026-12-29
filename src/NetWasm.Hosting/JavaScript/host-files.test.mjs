@@ -2,33 +2,20 @@
 // SPDX-License-Identifier: MIT
 
 import assert from "node:assert/strict";
-import { createHash } from "node:crypto";
 import test from "node:test";
 import { createHostFileReader, loadHostFiles } from "./host-files.mjs";
-import { NetWasmHostError } from "./managed-errors.mjs";
 
-const sha256 = bytes => createHash("sha256").update(bytes).digest("hex");
-const content = Uint8Array.of(1, 2, 3);
-const digest = (algorithm, bytes) => crypto.subtle.digest(algorithm, bytes);
-
-test("a file is read beside the host and must be the build's", async () => {
+test("a file is read beside the host, with its reader's query", async () => {
   const asked = [];
   const read = createHostFileReader({
-    baseUrl: "https://example.test/app/netwasm.page.mjs", digest,
-    fetch: async url => { asked.push(url); return new Response(content); },
+    baseUrl: "https://example.test/app/netwasm.page.mjs", download: async file => { asked.push(file); return "bytes"; },
   });
-  assert.deepEqual(await read({ name: "My App.wasm", sha256: sha256(content) }), content);
-  await read({ name: "My App.wasm", sha256: sha256(content), query: "?load-patch" });
-  assert.deepEqual(asked, ["https://example.test/app/My%20App.wasm", "https://example.test/app/My%20App.wasm?load-patch"]);
-  await assert.rejects(read({ name: "App.wasm", sha256: sha256(Uint8Array.of(9)) }), error =>
-    error instanceof NetWasmHostError && /^App\.wasm is not the file this build published/.test(error.message));
-});
-
-test("a file the server does not have is named", async () => {
-  const read = createHostFileReader({
-    baseUrl: "https://example.test/", digest, fetch: async () => new Response(null, { status: 404 }),
-  });
-  await assert.rejects(read({ name: "App.wasm", sha256: "" }), { message: "App.wasm could not be downloaded (HTTP status 404)" });
+  assert.equal(await read({ name: "My App.wasm", kind: "program", sha256: "aa" }), "bytes");
+  await read({ name: "My App.wasm", sha256: "aa", query: "?load-patch" });
+  assert.deepEqual(asked, [
+    { name: "My App.wasm", sha256: "aa", url: "https://example.test/app/My%20App.wasm" },
+    { name: "My App.wasm", sha256: "aa", url: "https://example.test/app/My%20App.wasm?load-patch" },
+  ]);
 });
 
 const program = { name: "App.wasm", kind: "program" };

@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import test from "node:test";
 import { createHostCommandFactory } from "./host-command.mjs";
+import { createDigestDownload } from "./host-file-digest.mjs";
 import { createHostCommand as createBrowserCommand } from "./host-command-browser.mjs";
 import { collectingErrors, commandModules, createTestCommand } from "./host-command.test-support.mjs";
 
@@ -20,7 +21,7 @@ function command({ main = () => 0, onFetch = () => {}, ...given } = {}) {
   const seen = { fetched: [] };
   const createHostCommand = createHostCommandFactory({
     compile: value => WebAssembly.compile(value),
-    digest: (algorithm, value) => crypto.subtle.digest(algorithm, value),
+    createDownload: createDigestDownload((algorithm, value) => crypto.subtle.digest(algorithm, value)),
     async fetch(url) {
       seen.fetched.push(url);
       onFetch();

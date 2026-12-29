@@ -56,9 +56,9 @@ The publish directory is a static site:
 | `browser/netwasm.*.mjs` of a component | NetWasm's JavaScript host for components, split into chunks |
 | `browser/workers/<Name>/` | Each worker's own files |
 
-Deploy the whole directory. Some host chunks load only when a page needs them,
-such as the JavaScript SHA-256 used on a page served over plain HTTP, so a
-directory missing one works until that moment.
+Deploy the whole directory. Some files load only when a page needs them, such as
+the lazy pieces, and for a component the JavaScript SHA-256 used on a page served
+over plain HTTP, so a directory missing one works until that moment.
 
 During development, `dotnet run` serves the published site on localhost; see
 [run a browser project](sdk-quickstart.md#run-a-browser-project).
@@ -69,8 +69,7 @@ Copy the publish directory to any static host. It needs no server code and no
 `Cross-Origin-Opener-Policy` or `Cross-Origin-Embedder-Policy` headers, and it
 works over plain HTTP as well as HTTPS, for example a development build opened
 from a phone on the local network. Startup checks each file it loads against its
-SHA-256 digest, with `crypto.subtle` in a secure context and in JavaScript
-elsewhere. Opening `index.html` from a `file://` URL does not work: browsers
+SHA-256 digest, which the browser does as it downloads the file. Opening `index.html` from a `file://` URL does not work: browsers
 block module scripts and `fetch` there.
 
 The server must send `.mjs` files with a JavaScript MIME type such as

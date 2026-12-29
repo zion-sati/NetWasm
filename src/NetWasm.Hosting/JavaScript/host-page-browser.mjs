@@ -3,11 +3,12 @@
 
 // A generated host in a browser page.
 
+import { compileModule } from "./browser-module-compiler.mjs";
+import { createIntegrityDownload } from "./host-file-integrity.mjs";
 import { createHostPageFactory } from "./host-page.mjs";
-import { compileModule, digest, webFetch } from "./browser-web-platform.mjs";
 
 export const createHostPage = createHostPageFactory({
   compile: compileModule,
-  digest,
-  fetch: webFetch,
+  createDownload: createIntegrityDownload,
+  fetch: (input, init) => globalThis.fetch(input, init),
 });

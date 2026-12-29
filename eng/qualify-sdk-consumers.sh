@@ -1799,6 +1799,11 @@ PY
     echo "The page host is $page_host_bytes bytes, over the 45000-byte ceiling" >&2
     exit 1
   fi
+  # The browser checks the files' digests, so the host has no SHA-256 in JavaScript, which starts with this constant.
+  if grep -Eiq '1116352408|0x428a2f98' "$page_publish/netwasm.page.mjs"; then
+    echo "The page host contains the JavaScript SHA-256" >&2
+    exit 1
+  fi
   if grep -q '^  ' "$page_publish/netwasm.page.mjs"; then
     echo "The Release page host is not minified" >&2
     exit 1

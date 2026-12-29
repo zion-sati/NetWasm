@@ -6,7 +6,8 @@ import { createHash } from "node:crypto";
 import test from "node:test";
 
 import { memory64, relaxedSimd } from "./browser-features.mjs";
-import { compileModule, NetWasmUnsupportedBrowserError, webPlatform } from "./browser-web-platform.mjs";
+import { compileModule, NetWasmUnsupportedBrowserError } from "./browser-module-compiler.mjs";
+import { webPlatform } from "./browser-web-platform.mjs";
 
 // Replaces a global for one test and puts the original back afterwards.
 async function withGlobal(name, value, action) {

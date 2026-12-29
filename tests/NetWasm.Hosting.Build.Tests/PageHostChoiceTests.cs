@@ -101,7 +101,7 @@ public sealed class PageHostChoiceTests
             HostFiles = [new("App.wasm", "program", "aa", 1), new("App.reports.lazy.wasm", "lazy-piece", "bb", 2)],
         });
         Assert.Contains("{ name: \"App.reports.lazy.wasm\", kind: \"lazy-piece\", sha256: \"bb\" }", build.Source, StringComparison.Ordinal);
-        Assert.Equal(["App.wasm"], build.Downloads);
+        Assert.Equal(["App.wasm"], build.Downloads.Select(file => file.Name));
     }
 
     [Fact]
