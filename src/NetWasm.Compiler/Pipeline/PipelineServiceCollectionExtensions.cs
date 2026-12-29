@@ -154,8 +154,7 @@ internal static class PipelineServiceCollectionExtensions
         services.AddSingleton<IPatchSymbolNamePlanner>(static _ => new PatchSymbolNamePlanner(NetWasm.Compiler.Wasm.Emission.WasmRuntimeImports.CreateCatalog()));
         services.AddSingleton<IKeptSymbolNamer, KeptSymbolNamer>();
         services.AddSingleton<IBuildIdReplacer, BuildIdReplacer>();
-        services.AddSingleton<IModuleDataAppender>(static _ => ModuleDataAppenderFactory.Create());
-        services.AddSingleton<IModuleFunctionAppender>(static _ => ModuleFunctionAppenderFactory.Create());
+        services.AddSingleton<IModulePatcher>(static _ => ModulePatcherFactory.Create());
         services.AddSingleton<IEditedModuleWriter, EditedModuleWriter>();
         services.AddSingleton<IProgramItemHasher, ProgramItemHasher>();
         services.AddSingleton<ICalledMethodReader>(static provider =>
@@ -178,6 +177,8 @@ internal static class PipelineServiceCollectionExtensions
         services.AddSingleton<IRemovedMemberObstacleFinder, RemovedMemberObstacleFinder>();
         services.AddSingleton<IAddedDefinitionObstacleFinder, AddedPropertyObstacleFinder>();
         services.AddSingleton<IAddedDefinitionObstacleFinder, LostStaticConstructorObstacleFinder>();
+        services.AddSingleton<IReplacedFieldObstacleFinder, ReplacedFieldObstacleFinder>();
+        services.AddSingleton<IAddedDefinitionObstacleFinder>(static provider => provider.GetRequiredService<IReplacedFieldObstacleFinder>());
         services.AddSingleton<IFirstStaticConstructorReader, FirstStaticConstructorReader>();
         services.AddSingleton<IInitialValueEffectFinder, IndirectCallEffectFinder>();
         services.AddSingleton<IInitialValueEffectFinder, AppCallEffectFinder>();
@@ -203,6 +204,7 @@ internal static class PipelineServiceCollectionExtensions
         services.AddSingleton<IListedTypeRule, StructMarshallingRule>();
         services.AddSingleton<IConcernedCodeFinder, ConcernedCodeFinder>();
         services.AddSingleton<IRunningNumbersReader, RunningNumbersReader>();
+        services.AddSingleton<IStaticInitializerGuardRemover, StaticInitializerGuardRemover>();
         services.AddSingleton<RunningProgramReader>();
         services.AddSingleton<IRunningProgramReader>(static provider => new DecliningRunningProgramReader(provider.GetRequiredService<RunningProgramReader>()));
         services.AddSingleton<IRunningCallableReader, RunningCallableReader>();

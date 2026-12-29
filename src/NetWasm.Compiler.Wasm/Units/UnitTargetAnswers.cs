@@ -63,6 +63,7 @@ internal static class UnitTargetAnswers
         answer.Add(binding.StatusField);
         answer.Add(binding.ResultField);
         answer.Add(binding.GetVoidResult);
+        answer.Add(binding.NotifyCompletion);
         answer.Add(binding.CommandEntry?.Start);
         answer.Add(binding.CommandEntry?.Callback);
         answer.Add(binding.CommandEntry?.ExitCode);

@@ -274,7 +274,7 @@ internal sealed class ReceiverFlowEngine
     // string or array, or an embedded class it creates by that type (its constructor is a boundary).
     private void Marshalled(CliTypeIdentity type)
     {
-        if (!_marshalled.Add(type)) return;
+        _marshalled.Add(type);
         foreach (var (node, fieldType) in _services.FieldLayouts.ReferenceFields(type))
             Graph.AddTop(Graph.Id(node, fieldType), FlowBound.Of(fieldType, MarshalledCause));
     }

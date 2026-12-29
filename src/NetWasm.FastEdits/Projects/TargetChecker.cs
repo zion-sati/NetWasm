@@ -16,7 +16,8 @@ namespace NetWasm.FastEdits.Projects;
 
 /// <summary>
 /// An edit runs no target. That is wrong for one that makes something of the C# files before nwc's step. Those of the SDK, NetWasm
-/// and Avalonia are known. One of a package must not name the C# files. One of the user's own must neither use them, through
+/// and Avalonia are known. One of a package must name neither the C# files nor the assembly that the C# compiler made of them: a tool
+/// that rewrites it may have found nothing to do in the last build. One of the user's own must neither use the C# files, through
 /// whatever other items and properties, nor run a program or a task that is not known.
 /// </summary>
 internal sealed partial class TargetChecker : ITargetChecker
@@ -28,7 +29,8 @@ internal sealed partial class TargetChecker : ITargetChecker
     private static readonly FrozenSet<string> LateTargets = FrozenSet.Create(StringComparer.OrdinalIgnoreCase, "Build", "AfterBuild", "PostBuildEvent", "Rebuild", "AfterRebuild", "Publish", "AfterPublish",
         "PrepareForPublish", "ComputeFilesToPublish", "CopyFilesToPublishDirectory", "Pack", "_GetPackageFiles", "GenerateNuspec", "Clean", "BeforeClean", "CoreClean", "AfterClean", "Test", "VSTest", "Run");
 
-    private static readonly string[] KnownPackages = ["netwasm.", "avalonia", "microsoft.net."];
+    // That of native AOT compiles no page.
+    private static readonly string[] KnownPackages = ["netwasm.", "avalonia", "microsoft.net.", "microsoft.dotnet.ilcompiler"];
 
     public string? Find(Project project)
     {
@@ -40,9 +42,13 @@ internal sealed partial class TargetChecker : ITargetChecker
             if (Uses(element, names)) return $"The target {target.Name} in {target.FullPath} uses C# files.";
             if (element.Elements().FirstOrDefault(static task => !KnownTasks.Contains(task.Name.LocalName)) is { } task) return $"The target {target.Name} in {target.FullPath} runs {task.Name.LocalName}.";
         }
-        return project.Targets.Values.FirstOrDefault(target => IsUnknownPackage(project, target.FullPath) && IsEarly(project, target) && Uses(Read(target), ["@(Compile"])) is { } unknown
-            ? $"The target {unknown.Name} in {unknown.FullPath} uses C# files."
-            : null;
+        foreach (var target in project.Targets.Values.Where(target => IsUnknownPackage(project, target.FullPath) && IsEarly(project, target)))
+        {
+            var element = Read(target);
+            if (Uses(element, ["@(Compile"])) return $"The target {target.Name} in {target.FullPath} uses C# files.";
+            if (Uses(element, ["@(IntermediateAssembly"])) return $"The target {target.Name} in {target.FullPath} uses the program's assembly.";
+        }
+        return null;
     }
 
     private static bool IsOwn(Project project, string file) => !IsIn(file, project.GetPropertyValue("NetCoreRoot")) && !IsPackage(project, file) && !IsIn(file, Obj(project));
@@ -98,7 +104,7 @@ internal sealed partial class TargetChecker : ITargetChecker
 
     private static bool Uses(XElement target, HashSet<string> names) =>
         target.DescendantsAndSelf().Any(element => element.Attributes().Select(static attribute => attribute.Value).Concat(element.Nodes().OfType<XText>().Select(static text => text.Value))
-            .Any(text => HasCSharp(text) || Reference().Matches(text).Any(name => names.Contains(name.Groups["kind"].Value + name.Groups["name"].Value)))) ||
+            .Any(text => HasCSharp(text) || Reference().Matches(text).Any(name => names.Contains((name.Groups["property"].Success ? "$(" : "@(") + name.Groups["name"].Value)))) ||
         target.Descendants().Attributes("Include").SelectMany(static include => Names(include.Value)).Any(static include => include.Contains('*', StringComparison.Ordinal) && CSharpPattern.Takes(include));
 
     private static bool HasCSharp(string text) => CSharpFile().IsMatch(text);
@@ -106,6 +112,7 @@ internal sealed partial class TargetChecker : ITargetChecker
     [GeneratedRegex(@"\.cs\b", RegexOptions.IgnoreCase)]
     private static partial Regex CSharpFile();
 
-    [GeneratedRegex(@"(?<kind>[@$]\()\s*(?<name>\w+)")]
+    // @(Compile), %(Compile.FullPath) and $(Name). A name can have hyphens, and an arrow can follow it.
+    [GeneratedRegex(@"(?:@|(?<property>\$)|%(?=\([^)]*\.))\(\s*(?<name>[\w-]*\w)")]
     private static partial Regex Reference();
 }

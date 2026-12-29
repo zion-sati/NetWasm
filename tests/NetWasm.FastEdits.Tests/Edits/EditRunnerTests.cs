@@ -263,12 +263,58 @@ public sealed class EditRunnerTests : IDisposable
         else Assert.Equal("no patch", (await Assert.ThrowsAsync<BuildNeededException>(Run)).Message);
     }
 
-    [Fact]
-    public async Task ABuildIsNeededForAnotherDefinition()
+    // The program after an edit of a definition. Before it there was only M.
+    public static TheoryData<string> Definitions => new()
     {
-        _folder.Write("a.cs", "public static class C { public static string M() => \"one\"; public static int N; }");
+        "public static class C { public static string M() => new Added().ToString(); } public sealed class Added { public override string ToString() => \"two\"; }",
+        "public static class C { public static string M() => new Point(1, 2).ToString(); } public sealed record Point(int X, int Y) { public override string ToString() => \"two\"; }",
+        "public static class C { public static string M() => typeof(Kind).IsEnum ? \"two\" : \"\"; } public enum Kind { One, Two }",
+        "public static class C { public static string M() => Added(); static string Added() => \"two\"; }",
+        "public static class C { public static string M() => _added; static readonly string _added = \"two\"; }",
+        "public static class C { public const string Added = \"two\"; public static string M() => Added; }",
+        "public static class C { public static string M() => Added; static string Added { get; } = \"two\"; }",
+        "public static class C { public static string M() { Added += () => { }; return \"two\"; } static event System.Action Added; }",
+        "public static class C { public static string M() => new System.Func<int, string>(x => \"two\")(1); }",
+        "public static class C { public static string M() => Added(\"two\"); static T Added<T>(T value) where T : class => value; }",
+        "public static class C { [System.Obsolete] public static string M() => \"two\"; }",
+        "public static class C { public static string M(int added = 1) => \"two\"; }",
+        "public static partial class C { public static string M() => \"two\"; } partial class C { static int _added = 1; }",
+    };
 
-        await Assert.ThrowsAsync<BuildNeededException>(Run);
+    // The program is the C# compiler's output, as in a build.
+    [Theory]
+    [MemberData(nameof(Definitions))]
+    public async Task WithoutALaterStepAnyDefinitionMayChange(string source)
+    {
+        var first = _state.Shown;
+        _folder.Write("a.cs", source);
+
+        Assert.Equal(EditOutcome.Placed, (await Run()).Outcome);
+
+        Assert.Equal(["two"], _page.Shows);
+        var compiled = TestFolder.Emit(new GeneratorRunner().Run(_folder.Load(_folder.Arguments("/analyzer:tools/Analyzer.dll", "a.cs"))));
+        Assert.Equal(compiled.Assembly, _page.Last!.Assembly);
+        Assert.Equal(compiled.Symbols, _page.Last.Symbols);
+
+        // It goes as it came.
+        Save("\"one\"");
+        Assert.Equal((EditOutcome.Placed, "nwc"), await Run());
+        Assert.Equal(first.Assembly, _page.Last.Assembly);
+    }
+
+    // It would do something with the new definition.
+    [Theory]
+    [MemberData(nameof(Definitions))]
+    public async Task WithALaterStepAnotherDefinitionNeedsABuild(string source)
+    {
+        _state = _state with { XamlTask = new("", ImmutableDictionary<string, string>.Empty, ImmutableDictionary<string, ImmutableArray<string>>.Empty) };
+        _folder.Write("a.cs", source);
+
+        Assert.Equal("A definition changed, not only the code in methods.", (await Assert.ThrowsAsync<BuildNeededException>(Run)).Message);
+        Assert.Equal(0, _page.Asked);
+
+        Save("\"two\"");
+        Assert.Equal(EditOutcome.Placed, (await Run()).Outcome);
     }
 
     // A text that is as young as this one is read again, and its state is known afterwards.
@@ -317,6 +363,7 @@ public sealed class EditRunnerTests : IDisposable
         public EditBuild Build { get; } = new("", ImmutableDictionary<string, FileState>.Empty, "App", new("", [], "", ImmutableDictionary<string, string>.Empty), new("", "", "", "", "", null, null, "", "", ""));
         public int Asked { get; private set; }
         public List<string> Shows { get; } = [];
+        public EmittedAssembly? Last { get; private set; }
         public Action? WhileItWorks { get; set; }
         public bool Refuses { get; set; }
 
@@ -329,7 +376,9 @@ public sealed class EditRunnerTests : IDisposable
             cancellationToken.ThrowIfCancellationRequested();
             if (Refuses) throw new BuildNeededException("no patch");
             if (!await mayPlace()) return null;
-            Shows.Add((string)Assembly.Load([.. assembly.Assembly]).GetType("C")!.GetMethod("M")!.Invoke(null, null)!);
+            var method = Assembly.Load([.. assembly.Assembly]).GetType("C")!.GetMethod("M")!;
+            Shows.Add((string)method.Invoke(null, [.. method.GetParameters().Select(static parameter => parameter.DefaultValue)])!);
+            Last = assembly;
             return ["nwc"];
         }
     }

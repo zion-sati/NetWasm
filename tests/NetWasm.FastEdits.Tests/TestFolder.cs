@@ -18,7 +18,7 @@ internal sealed class TestFolder : IDisposable
 
     private static readonly SourceTextReader Texts = new();
 
-    public string Root { get; } = Directory.CreateTempSubdirectory("netwasm-fast-edits-").FullName;
+    public string Root { get; } = WithoutLinks(Directory.CreateTempSubdirectory("netwasm-fast-edits-").FullName);
 
     // The assemblies of the .NET that runs the tests.
     public static IReadOnlyList<string> References { get; } =
@@ -26,6 +26,15 @@ internal sealed class TestFolder : IDisposable
 
     public static IReadOnlyList<string> SdkAnalyzers { get; } =
         [.. new[] { "analyzers", "codestyle/cs" }.SelectMany(static name => Directory.EnumerateFiles(Path.GetFullPath(Path.Combine(CompilerFolder, "../../Sdks/Microsoft.NET.Sdk", name)), "*.dll"))];
+
+    // The C# compiler's own program asks the system for its folder, which answers without links, and writes that into the symbols.
+    // The temporary folder of macOS is behind one.
+    private static string WithoutLinks(string folder)
+    {
+        if (Path.GetDirectoryName(folder) is not { } parent) return folder;
+        var path = Path.Combine(WithoutLinks(parent), Path.GetFileName(folder));
+        return Directory.ResolveLinkTarget(path, returnFinalTarget: true)?.FullName ?? path;
+    }
 
     public string Write(string name, string text)
     {

@@ -17,7 +17,7 @@ public sealed class KnownClassRoundsTests
     private static readonly MethodInstanceModel Root = Method(0x100, "Run", isStatic: true, Pair);
 
     // Each adds a digit to the stack, so the order they run in shows.
-    private sealed class Adds(int digit) : IInliningRounds, IMethodRewriteRule
+    private sealed class Adds(int digit) : IInliningRounds, IMethodSpecializer
     {
         public CilMethodBody Inline(ManagedMethodBody method) => Rewrite(method.Body);
 

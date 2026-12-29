@@ -96,6 +96,25 @@ internal sealed class JSImportInvocationEmitter(
             invocation.Offset), code);
     }
 
+    private void EmitCall(JSImportInvocation invocation, IWasmInstructionWriter code, IFunctionIndexResolver functionIndices)
+    {
+        var context = invocation.Context;
+        var signature = invocation.Method.Signature;
+        for (var index = 0; index < invocation.Consumed; index++)
+        {
+            arguments.Emit(
+                code,
+                signature.ParameterSignatureTypes[index],
+                WasmLocalLayoutPlanner.GetEvaluationStackLocal(
+                    context.StackLocals,
+                    invocation.ArgumentBase + index,
+                    invocation.Stack[invocation.ArgumentBase + index],
+                    layouts.Target),
+                invocation.Target.InteropImports);
+        }
+        code.Write(WasmInstruction.WithOperand(WasmOpcodes.Call, WasmInstructionOperand.Unsigned((uint)(functionIndices.Resolve(new InteropImportKey(invocation.Method.Definition.Key))))));
+    }
+
     // The arguments are the import's parameters and its result is the call's
     // result. Anything the host throws unwinds to the catch_all, which raises
     // JSException as a failed status does:
@@ -116,22 +135,16 @@ internal sealed class JSImportInvocationEmitter(
         var resultType = signature.ReturnType == CliValueKind.Void
             ? WasmOpcodes.EmptyBlockType
             : (byte)WasmValueTypes.FromCli(signature.ReturnType, layouts.Target);
+        if (JavaScriptDirectImport.NeverFails(invocation.Method.Definition))
+        {
+            EmitCall(invocation, code, functionIndices);
+            invocation.Stack.RemoveRange(invocation.ArgumentBase, invocation.Consumed);
+            return;
+        }
         code.Write(WasmInstruction.WithOperand(WasmOpcodes.Block, WasmInstructionOperand.BlockType(resultType)));
         code.Write(WasmInstruction.WithOperand(WasmOpcodes.Block, WasmInstructionOperand.BlockType(WasmOpcodes.EmptyBlockType)));
         code.Write(WasmInstruction.WithOperand(WasmOpcodes.TryTable, WasmInstructionOperand.TryTableCatchAll(resultType, 0)));
-        for (var index = 0; index < invocation.Consumed; index++)
-        {
-            arguments.Emit(
-                code,
-                signature.ParameterSignatureTypes[index],
-                WasmLocalLayoutPlanner.GetEvaluationStackLocal(
-                    context.StackLocals,
-                    invocation.ArgumentBase + index,
-                    invocation.Stack[invocation.ArgumentBase + index],
-                    layouts.Target),
-                invocation.Target.InteropImports);
-        }
-        code.Write(WasmInstruction.WithOperand(WasmOpcodes.Call, WasmInstructionOperand.Unsigned((uint)(functionIndices.Resolve(new InteropImportKey(invocation.Method.Definition.Key))))));
+        EmitCall(invocation, code, functionIndices);
         code.Write(WasmInstruction.NoOperand(WasmOpcodes.End));
         code.Write(WasmInstruction.WithOperand(WasmOpcodes.Branch, WasmInstructionOperand.Unsigned(1)));
         code.Write(WasmInstruction.NoOperand(WasmOpcodes.End));

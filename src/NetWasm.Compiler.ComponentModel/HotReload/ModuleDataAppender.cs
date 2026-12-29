@@ -8,20 +8,18 @@ using NetWasm.Compiler.Core;
 
 namespace NetWasm.Compiler.ComponentModel.HotReload;
 
-internal sealed class ModuleDataAppender(IStaticDataWriter data) : IModuleDataAppender
+internal sealed class ModuleDataAppender(IAppendedDataWriter data) : IModuleDataAppender
 {
     private const byte DataSection = 11;
 
-    private readonly IStaticDataWriter _data = data ?? throw new ArgumentNullException(nameof(data));
+    private readonly IAppendedDataWriter _data = data ?? throw new ArgumentNullException(nameof(data));
 
     public byte[] Append(byte[] application, ImmutableArray<DataSegment> segments)
     {
         ArgumentNullException.ThrowIfNull(application);
         if (segments.IsEmpty) return application;
         var parsed = WasmMergeModule.Parse(new WasmMergeInput("application", application));
-        if (parsed.HasDataCount)
-            throw WasmMergeRead.Invalid("a hot-reload build needs a module that counts no data segments");
-        var memory64 = SingleMemory.Of(parsed).Is64;
+        var written = _data.Write(parsed, segments);
         var output = new WasmMergeSink(application.Length + 1024);
         output.Write(WasmBinaryFormat.Header);
         var appended = false;
@@ -35,7 +33,7 @@ internal sealed class ModuleDataAppender(IStaticDataWriter data) : IModuleDataAp
             if (id == DataSection)
             {
                 var count = WasmMergeRead.Unsigned(application, ref at);
-                output.Section(id, Segments(count, application.AsSpan(at, end - at), segments, memory64));
+                output.Section(id, Segments(count, application.AsSpan(at, end - at), segments.Length, written));
                 appended = true;
             }
             else
@@ -45,16 +43,16 @@ internal sealed class ModuleDataAppender(IStaticDataWriter data) : IModuleDataAp
             at = end;
         }
         // Data is the last section but custom ones, which stand anywhere.
-        if (!appended) output.Section(DataSection, Segments(0, [], segments, memory64));
+        if (!appended) output.Section(DataSection, Segments(0, [], segments.Length, written));
         return output.ToArray();
     }
 
-    private WasmMergeSink Segments(uint count, ReadOnlySpan<byte> own, ImmutableArray<DataSegment> segments, bool memory64)
+    private static WasmMergeSink Segments(uint count, ReadOnlySpan<byte> own, int added, WasmMergeSink written)
     {
-        var section = new WasmMergeSink(own.Length + 256);
-        section.Unsigned(count + (uint)segments.Length);
+        var section = new WasmMergeSink(own.Length + written.Length + 16);
+        section.Unsigned(count + (uint)added);
         section.Write(own);
-        foreach (var segment in segments) _data.Write(segment, memory64, section);
+        section.Write(written.Written);
         return section;
     }
 }

@@ -22,10 +22,12 @@ internal sealed class RunningMethodFinder : IRunningMethodFinder
         // The functions earlier edits added are in the last compile's module, but in none of its whole-program facts. Kept
         // facts read a missing instance as an empty one.
         var added = kept.Facts.PatchLedger?.Functions ?? [];
+        // The program has methods by the hundred thousand, of which these are the few that matter here.
+        var looked = edited.ToHashSet();
         var instances = kept.Plans.Program.PatchableInstances.Concat(added.Where(static function => function.Instance is { Length: > 0 })
-            .Select(static function => new UnitMethodInstance(function.Method.Definition, function.Instance!))).ToLookup(static instance => instance.Definition);
-        var own = request.Inputs.Previous.Contributions.Values.Select(static method => (method.Assembly, method.Token))
-            .Concat(added.Select(static function => (function.Method.Definition.Assembly.Name, function.Method.Definition.MetadataToken))).ToHashSet();
+            .Select(static function => new UnitMethodInstance(function.Method.Definition, function.Instance!))).Where(instance => looked.Contains(instance.Definition)).ToLookup(static instance => instance.Definition);
+        var own = request.Inputs.Previous.Contributions.Values.Select(static method => new EntityKey(new(method.Assembly), method.Token))
+            .Concat(added.Select(static function => function.Method.Definition)).Where(looked.Contains).ToHashSet();
         var readSince = kept.Facts.PatchLedger?.ReadMethods ?? [];
         var solution = request.Options.HotReloadAssemblies;
         var found = new List<WrittenMethod>();
@@ -33,7 +35,7 @@ internal sealed class RunningMethodFinder : IRunningMethodFinder
         {
             if (instances.Contains(key))
                 found.AddRange(instances[key].Select(instance => new WrittenMethod(key, UnitMethodInstanceCodec.Decode(instance, metadata.Methods, metadata.Fields))));
-            else if (own.Contains((key.Assembly.Name, key.MetadataToken)))
+            else if (own.Contains(key))
                 found.Add(new(key));
             // Whatever uses its class runs a static constructor, without a call of it: so an edit that brings one is never left out.
             else if (metadata.Methods.GetMethod(key) is { Name: ".cctor" } constructor)

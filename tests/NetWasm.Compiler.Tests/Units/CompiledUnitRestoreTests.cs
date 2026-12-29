@@ -3,6 +3,7 @@
 
 using System.Globalization;
 using NetWasm.Compiler.ComponentModel;
+using NetWasm.Compiler.ComponentModel.HotReload;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Wasm.Units;
 using NetWasm.Extensions.DependencyInjection;
@@ -255,10 +256,10 @@ public sealed class CompiledUnitRestoreTests
         var token = System.Text.RegularExpressions.Regex.Match(report, @"BodiesChanged 1 \((0x[0-9a-f]{8})\)").Groups[1].Value;
         var edited = functions.Functions.Single(pair => pair.Key.EndsWith("::" + token, StringComparison.Ordinal));
         var position = edited.Value - functions.ImportedFunctions;
-        var patched = WasmCodePatcher.ReplaceBodies(before, new Dictionary<int, byte[]>
+        var patched = ModulePatcherFactory.Create().Patch(before, new(new Dictionary<int, byte[]>
         {
-            [position] = WasmCodePatcher.Bodies(after)![position],
-        });
+            [position] = WasmCodeReader.Bodies(after)![position],
+        }));
 
         Assert.NotEqual(before, after);
         Assert.True(after.AsSpan().SequenceEqual(patched), "the edit changed more than its method's body");

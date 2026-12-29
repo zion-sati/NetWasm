@@ -44,7 +44,8 @@ public sealed class DictionaryCompatibilityCorpusTests(CorrectnessTestRunner run
                     1 => GenericEmptyEnumeration(),
                     2 => ArrayBackedEmptyEnumeration(),
                     3 => CollisionUpgrade(StringComparer.Ordinal, false),
-                    _ => CollisionUpgrade(StringComparer.OrdinalIgnoreCase, true),
+                    4 => CollisionUpgrade(StringComparer.OrdinalIgnoreCase, true),
+                    _ => HashCodesOfAllBits(input),
                 };
 
                 private static int ComparerIdentity()
@@ -57,6 +58,25 @@ public sealed class DictionaryCompatibilityCorpusTests(CorrectnessTestRunner run
                         && ReferenceEquals(ignoreCase.Comparer, StringComparer.OrdinalIgnoreCase)
                         ? 111
                         : -1;
+                }
+
+                // An int is its own hash code, so these reach every bucket by codes with and without the highest bit.
+                private static int HashCodesOfAllBits(int input)
+                {
+                    var step = input == 5 ? 0x01000193 : -0x3FFFFFF1;
+                    var dictionary = new Dictionary<int, int> { [int.MinValue] = 1, [int.MaxValue] = 2, [-1] = 3, [0] = 4 };
+                    var key = 7;
+                    for (var index = 0; index < 300; index++, key = unchecked(key + step)) dictionary[key] = index;
+                    var hash = dictionary.Count;
+                    key = 7;
+                    for (var index = 0; index < 300; index++, key = unchecked(key + step))
+                    {
+                        if (index % 3 == 0) hash = unchecked(hash * 31 + (dictionary.Remove(key, out var removed) ? removed : -1));
+                        hash = unchecked(hash * 31 + (dictionary.TryGetValue(key, out var value) ? value : -2));
+                        hash = unchecked(hash * 31 + (dictionary.ContainsKey(~key) ? 1 : 0));
+                    }
+                    foreach (var pair in dictionary) hash = unchecked(hash * 31 + (pair.Key ^ pair.Value));
+                    return unchecked(hash * 31 + dictionary[int.MinValue] + dictionary[int.MaxValue] + dictionary[-1] + dictionary[0]);
                 }
 
                 private static int GenericEmptyEnumeration()
@@ -173,7 +193,7 @@ public sealed class DictionaryCompatibilityCorpusTests(CorrectnessTestRunner run
                 public static int Trace() => 0;
             }
             """,
-            [0, 1, 2, 3, 4])
+            [0, 1, 2, 3, 4, 5, 6])
         {
             CaptureCompilerDiagnostics = true,
             ExecuteWasm64 = true,

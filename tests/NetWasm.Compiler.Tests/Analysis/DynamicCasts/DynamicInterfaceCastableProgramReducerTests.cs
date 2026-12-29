@@ -47,6 +47,21 @@ public sealed class DynamicInterfaceCastableProgramReducerTests
         AssertLeftAlone(Allocating(CliTypeIdentity.Named(Assembly, "Fixture", "Proxy", true), Trivial()));
     }
 
+    // An edited method is a program with the types of the whole one.
+    [Fact]
+    public void TheTypesAreLookedThroughOnlyForAMethodThatHasAUse()
+    {
+        var relationships = new Counted(new PairsAssignable([(Proxy, Castable)]));
+        var rewriter = new Rewriter();
+        var program = Allocating(Proxy, Trivial());
+
+        Assert.Empty(new DynamicInterfaceCastableProgramReducer(relationships, new Names(), new Uses(false), rewriter, Castable).Reduce(program, ReachabilityRoots.Empty));
+        Assert.Equal(0, relationships.Asked);
+        Assert.Empty(rewriter.Asked);
+        Assert.Single(new DynamicInterfaceCastableProgramReducer(relationships, new Names(), new Uses(true), rewriter, Castable).Reduce(program, ReachabilityRoots.Empty));
+        Assert.Equal(1, relationships.Asked);
+    }
+
     [Fact]
     public void AHelperIsLeftAloneAndABodyThatCallsOneIsNot()
     {
@@ -76,7 +91,23 @@ public sealed class DynamicInterfaceCastableProgramReducerTests
     }
 
     private static DynamicInterfaceCastableProgramReducer Reducer(Rewriter rewriter) =>
-        new(new PairsAssignable([(Proxy, Castable)]), new Names(), rewriter, Castable);
+        new(new PairsAssignable([(Proxy, Castable)]), new Names(), new Uses(true), rewriter, Castable);
+
+    private sealed class Uses(bool has) : IDynamicCastUseDetector
+    {
+        public bool Detect(ManagedMethodBody method) => has;
+    }
+
+    private sealed class Counted(ITypeRelationshipClassifier relationships) : ITypeRelationshipClassifier
+    {
+        public int Asked { get; private set; }
+
+        public TypeRelationship Classify(CliTypeIdentity candidate, CliTypeIdentity target)
+        {
+            Asked++;
+            return relationships.Classify(candidate, target);
+        }
+    }
 
     private sealed class Rewriter(bool changes = true) : IDynamicCastBodyRewriter
     {

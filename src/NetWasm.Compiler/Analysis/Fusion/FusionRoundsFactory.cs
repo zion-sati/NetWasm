@@ -10,12 +10,14 @@ using NetWasm.Compiler.Analysis.BlockLayout;
 using NetWasm.Compiler.Analysis.Constants;
 using NetWasm.Compiler.Analysis.Devirtualization.ExactReceivers;
 using NetWasm.Compiler.Analysis.Fusion.Cleanups;
+using NetWasm.Compiler.Analysis.Fusion.Guards;
 using NetWasm.Compiler.Analysis.Fusion.Paths;
 using NetWasm.Compiler.Analysis.Inlining;
 using NetWasm.Compiler.Analysis.Loops;
 using NetWasm.Compiler.Analysis.Loops.FieldLocals;
 using NetWasm.Compiler.Analysis.StateThreading.Entries;
 using NetWasm.Compiler.Analysis.TypeFacts;
+using NetWasm.Compiler.ComponentModel.Optimization;
 using NetWasm.Compiler.ControlFlow;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Metadata;
@@ -54,7 +56,8 @@ internal static class FusionRoundsFactory
         ILocalAddressDereferenceFolder addressFolder,
         INonNullBodyFlow nonNull,
         int budget,
-        int trialBudget)
+        int trialBudget,
+        MadeObjectClassTestPolicy classTests)
     {
         if (budget == 0) return rounds;
         var fields = new AccessedFieldReader(fieldRepository);
@@ -168,10 +171,10 @@ internal static class FusionRoundsFactory
             graphs,
             stacks);
         var madeObjects = new DelegateObjectFinder(filled);
-        var madeThere = new ObjectFactoryCallFinder(calledMethods, new ObjectFactoryClassifier(methodBodies, specializer, constructions, madeObjects), graphs, stacks,
+        var madeThere = new ObjectFactoryCallFinder(calledMethods, new ObjectFactoryClassifier(methodBodies, specializer, objectTypes, madeObjects), graphs, stacks,
             new StackValueOriginAnalysis());
         var madeAnywhere = new ObjectFactoryCallFinder(calledMethods,
-            new PassedOnFactoryClassifier(methodBodies, specializer, constructions, madeObjects, calledMethods), graphs, stacks, new StackValueOriginAnalysis());
+            new PassedOnFactoryClassifier(methodBodies, specializer, objectTypes, madeObjects, calledMethods), graphs, stacks, new StackValueOriginAnalysis());
         var factories = new ObjectFactoryRounds(
             Fusions(trialBudget, isChanged: false),
             madeThere,
@@ -183,6 +186,27 @@ internal static class FusionRoundsFactory
             stacks,
             new FactoryGainDecider(objects, counter),
             new SplitPathFusions(Fusions(trialBudget, isChanged: true), splits, graphs, stacks));
-        return new KnownClassRounds(new KnownClassArgumentRewriter(new CopyArgumentTypeReader(), new MethodSpecializer(heldValues)), exposing, new JoinedObjectRounds(factories, graphs, stacks, joins, splits, gains), graphs, stacks);
+        var valueRules = new MethodSpecializer(heldValues);
+        var known = new KnownClassRounds(
+            new MethodSpecializer([new KnownClassArgumentRewriter(new CopyArgumentTypeReader(), valueRules), new MadeObjectCallRewriter(calledMethods, valueRules)]),
+            exposing,
+            new JoinedObjectRounds(factories, graphs, stacks, joins, splits, gains),
+            graphs,
+            stacks);
+        return classTests == MadeObjectClassTestPolicy.Disabled
+            ? known
+            : new ClassTestRounds(
+                known,
+                new DeclaredClassCallFinder(
+                    calledMethods,
+                    typeDefinitions,
+                    TypeFactRuleFactory.Analyzer(graphs, stacks, calledMethods, fieldRepository),
+                    TypeFactRuleFactory.Reader(calledMethods, typeDefinitions),
+                    new ExactTargetResolver(dispatchTargets, methodBodies),
+                    new PassedOnFactoryClassifier(methodBodies, specializer, objectTypes, madeObjects, calledMethods)),
+                new ClassTestWriter(),
+                counter,
+                graphs,
+                stacks);
     }
 }

@@ -59,6 +59,15 @@ public sealed class PassedOnFactoryClassifierTests
             code.Op(CilOperation.Duplicate).Local(load, 0).Access(CilOperation.StoreField, First);
     }
 
+    // List's IEnumerable<T>.GetEnumerator returns its struct enumerator.
+    [Fact]
+    public void AStructInABoxIsAnObjectOfItsOwn()
+    {
+        Assert.True(Makes(new CilBuilder().Local(CilOperation.LoadLocal, 0).Op(CilOperation.Box, new CilOperand.TypeIdentity(Point)).Return()));
+        _parts.Replaceable = false;
+        Assert.False(Makes(new CilBuilder().Local(CilOperation.LoadLocal, 0).Op(CilOperation.Box, new CilOperand.TypeIdentity(Point)).Return()));
+    }
+
     // A lambda that captures: new Func<int, bool>(new Captured { Limit = limit }.Test).
     [Fact]
     public void TheObjectMayBeWhatAReturnedDelegateIsOver()
@@ -274,7 +283,7 @@ public sealed class PassedOnFactoryClassifierTests
         Assert.Throws<ArgumentNullException>(() => new PassedOnFactoryClassifier(_parts, _parts, _parts, Filled, _parts).Makes(null!));
     }
 
-    private sealed class Parts : ICalleeMethodBodyReader, IMethodSpecializer, IReplaceableConstructionReader, ICalledMethodResolver
+    private sealed class Parts : ICalleeMethodBodyReader, IMethodSpecializer, IReplaceableObjectTypeReader, ICalledMethodResolver
     {
         public CilMethodBody? Body { get; set; }
 
@@ -303,10 +312,11 @@ public sealed class PassedOnFactoryClassifierTests
 
         public CilMethodBody Rewrite(CilMethodBody body) => Specialized ?? body;
 
-        public ReplaceableConstruction? Read(CilInstruction instruction) =>
-            Replaceable && instruction is { Operation: CilOperation.NewObject, Operand: CilOperand.MethodInstance { Value: var constructor } } &&
-            !ReferenceEquals(constructor, Kept)
-                ? new(Pair, constructor, [])
-                : null;
+        public CliTypeIdentity? Read(CilInstruction instruction) => instruction switch
+        {
+            { Operation: CilOperation.NewObject, Operand: CilOperand.MethodInstance { Value: var constructor } } when Replaceable && !ReferenceEquals(constructor, Kept) => Pair,
+            { Operation: CilOperation.Box, Operand: CilOperand.TypeIdentity { Value: var type } } when Replaceable => type,
+            _ => null,
+        };
     }
 }

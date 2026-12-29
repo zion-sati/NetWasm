@@ -40,7 +40,7 @@ public sealed class AsyncTaskCompletionEmitterTests
         var emitter = Assert.IsAssignableFrom<IAsyncTaskCompletionEmitter>(new AsyncTaskCompletionEmitter(
             layouts, layouts, imports, state, writers));
         var binding = Binding();
-        var plan = new AsyncTaskCompletionPlan(900, 901);
+        var plan = new AsyncTaskCompletionPlan(900, 901, 0);
 
         emitter.Emit(binding, plan);
 
@@ -115,10 +115,10 @@ public sealed class AsyncTaskCompletionEmitterTests
         var emitter = Assert.IsAssignableFrom<IAsyncTaskCompletionEmitter>(new AsyncTaskCompletionEmitter(
             layouts, layouts, WasmRuntimeImports.CreateCatalog(), new RecordingExceptionState(), writers));
         var binding = Binding();
-        Assert.Throws<ArgumentNullException>(() => emitter.Emit(null!, new(0, 0)));
+        Assert.Throws<ArgumentNullException>(() => emitter.Emit(null!, new(0, 0, 0)));
         Assert.Throws<ArgumentNullException>(() => emitter.Emit(binding, null!));
-        Assert.Throws<ArgumentOutOfRangeException>(() => emitter.Emit(binding, new(-1, 0)));
-        Assert.Throws<ArgumentOutOfRangeException>(() => emitter.Emit(binding, new(0, -1)));
+        Assert.Throws<ArgumentOutOfRangeException>(() => emitter.Emit(binding, new(-1, 0, 0)));
+        Assert.Throws<ArgumentOutOfRangeException>(() => emitter.Emit(binding, new(0, -1, 0)));
         Assert.Equal(0, writers.Calls);
     }
 
@@ -138,8 +138,8 @@ public sealed class AsyncTaskCompletionEmitterTests
                 .Emit(Binding(), plan);
             return writers.Instructions.ToInstructions().ToList();
         }
-        var plain = Emit(new(900, 901));
-        var offered = Emit(new(900, 901, 902));
+        var plain = Emit(new(900, 901, 0));
+        var offered = Emit(new(900, 901, 0, 902));
         var endCatch = (uint)imports.Resolve(RuntimeImportSymbol.EndCatch);
         var handler = plain.FindIndex(i => i.Opcode == WasmOpcodes.Call && i.Operand.UnsignedValue == endCatch);
 
@@ -163,7 +163,7 @@ public sealed class AsyncTaskCompletionEmitterTests
         var imports = WasmRuntimeImports.CreateCatalog();
         var writers = new RecordingWriters();
         var emitter = new AsyncTaskCompletionEmitter(layouts, layouts, imports, new RecordingExceptionState(), writers);
-        emitter.Emit(Binding(), new(900, 901));
+        emitter.Emit(Binding(), new(900, 901, 0));
         var instructions = writers.Instructions.ToInstructions().ToList();
         var missingReturn = instructions.FindIndex(i => i.Opcode == WasmOpcodes.Return);
         Assert.Equal(WasmOpcodes.I32Constant, instructions[missingReturn - 1].Opcode);

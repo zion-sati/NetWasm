@@ -69,7 +69,7 @@ public sealed class PerTypeCodeGrowthTests
                 WitWorld: "netwasm:platform/platform@1.0.0", Optimization: FinalWasmOptimization.O0))
             : NetWasmCompiler.Compile(new CompilerOptions(
                 assembly, [assets.CoreLib], "EntryPoint", "Run", [], Optimization: FinalWasmOptimization.O0))).ApplicationModule;
-        return WasmCodePatcher.Bodies(module)!.Max(function => function.Length);
+        return WasmCodeReader.Bodies(module)!.Max(function => function.Length);
     }
 
     private static string Each(int count, Func<int, string> declaration) =>

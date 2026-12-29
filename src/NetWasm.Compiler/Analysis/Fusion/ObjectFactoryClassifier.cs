@@ -16,12 +16,12 @@ namespace NetWasm.Compiler.Analysis.Fusion;
 internal sealed class ObjectFactoryClassifier(
     ICalleeMethodBodyReader bodies,
     IMethodSpecializer specializer,
-    IReplaceableConstructionReader constructions,
+    IReplaceableObjectTypeReader objects,
     IFilledObjectFinder filled) : IObjectFactoryClassifier
 {
     private readonly ICalleeMethodBodyReader _bodies = bodies ?? throw new ArgumentNullException(nameof(bodies));
     private readonly IMethodSpecializer _specializer = specializer ?? throw new ArgumentNullException(nameof(specializer));
-    private readonly IReplaceableConstructionReader _constructions = constructions ?? throw new ArgumentNullException(nameof(constructions));
+    private readonly IReplaceableObjectTypeReader _objects = objects ?? throw new ArgumentNullException(nameof(objects));
     private readonly IFilledObjectFinder _filled = filled ?? throw new ArgumentNullException(nameof(filled));
     private readonly ConcurrentDictionary<string, bool> _answers = new();
 
@@ -35,7 +35,7 @@ internal sealed class ObjectFactoryClassifier(
     private bool Read(MethodInstanceModel method)
     {
         if (!_bodies.TryReadMethodBody(method, out var body) ||
-            !body.Instructions.Any(static instruction => instruction.Operation == CilOperation.NewObject))
+            !body.Instructions.Any(static instruction => instruction.Operation is CilOperation.NewObject or CilOperation.Box))
         {
             return false;
         }
@@ -43,6 +43,6 @@ internal sealed class ObjectFactoryClassifier(
         var instructions = _specializer.Rewrite(body).Instructions
             .Where(static instruction => instruction.Operation != CilOperation.Nop).ToArray();
         return Enumerable.Range(1, instructions.Length - 1).Any(index =>
-            instructions[index].Operation == CilOperation.Return && _constructions.Read(instructions[_filled.Find(instructions, index - 1)]) is not null);
+            instructions[index].Operation == CilOperation.Return && _objects.Read(instructions[_filled.Find(instructions, index - 1)]) is not null);
     }
 }

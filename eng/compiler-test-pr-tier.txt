@@ -51,6 +51,7 @@ NetWasm.Compiler.Tests.Analysis.AddressTakenValues.VectorVariableAccessMatcherTe
 NetWasm.Compiler.Tests.Analysis.AddressTakenValues.ViewRetypingStructLocalScalarReplacerTests
 NetWasm.Compiler.Tests.Analysis.AddressTakenVariableFinderTests
 NetWasm.Compiler.Tests.Analysis.AddressedTypeReaderTests
+NetWasm.Compiler.Tests.Analysis.Allocations.BoxedLocals.BoxStoreRewriterTests
 NetWasm.Compiler.Tests.Analysis.Allocations.BoxedLocals.BoxedLocalFinderTests
 NetWasm.Compiler.Tests.Analysis.Allocations.BoxedLocals.BoxedLocalRewriterTests
 NetWasm.Compiler.Tests.Analysis.Allocations.BoxedLocals.PassedBoxRewriterTests
@@ -169,6 +170,7 @@ NetWasm.Compiler.Tests.Analysis.BitCastCallRewriterTests
 NetWasm.Compiler.Tests.Analysis.BlockLayout.BlockLayoutTests
 NetWasm.Compiler.Tests.Analysis.BlockLayout.LoopEntryCopierTests
 NetWasm.Compiler.Tests.Analysis.BlockLocalValuesTests
+NetWasm.Compiler.Tests.Analysis.BoundedSlotTargetFinderTests
 NetWasm.Compiler.Tests.Analysis.BranchConditionTests
 NetWasm.Compiler.Tests.Analysis.BranchEntryCounterTests
 NetWasm.Compiler.Tests.Analysis.BranchOperandCounterTests
@@ -515,6 +517,9 @@ NetWasm.Compiler.Tests.Analysis.Fusion.FusionPlannerTests
 NetWasm.Compiler.Tests.Analysis.Fusion.FusionRoundsTests
 NetWasm.Compiler.Tests.Analysis.Fusion.FusionSizeDeciderTests
 NetWasm.Compiler.Tests.Analysis.Fusion.FusionStepTests
+NetWasm.Compiler.Tests.Analysis.Fusion.Guards.ClassTestRoundsTests
+NetWasm.Compiler.Tests.Analysis.Fusion.Guards.ClassTestWriterTests
+NetWasm.Compiler.Tests.Analysis.Fusion.Guards.DeclaredClassCallFinderTests
 NetWasm.Compiler.Tests.Analysis.Fusion.HeldObjectCallReaderTests
 NetWasm.Compiler.Tests.Analysis.Fusion.HeldObjectTakerReaderTests
 NetWasm.Compiler.Tests.Analysis.Fusion.HeldReferenceRewriterTests
@@ -522,6 +527,7 @@ NetWasm.Compiler.Tests.Analysis.Fusion.KnownClassArgumentRewriterTests
 NetWasm.Compiler.Tests.Analysis.Fusion.KnownClassRoundsTests
 NetWasm.Compiler.Tests.Analysis.Fusion.LeftoverObjectRoundsTests
 NetWasm.Compiler.Tests.Analysis.Fusion.LocalCopyRewriterTests
+NetWasm.Compiler.Tests.Analysis.Fusion.MadeObjectCallRewriterTests
 NetWasm.Compiler.Tests.Analysis.Fusion.MadeWhileHeldDeciderTests
 NetWasm.Compiler.Tests.Analysis.Fusion.MetObjectFinderTests
 NetWasm.Compiler.Tests.Analysis.Fusion.MetObjectLocalRewriterTests
@@ -950,6 +956,7 @@ NetWasm.Compiler.Tests.Analysis.NullChecks.Receivers.ReceiverSlotScannerTests
 NetWasm.Compiler.Tests.Analysis.NullChecks.SlotCopyRecorderTests
 NetWasm.Compiler.Tests.Analysis.ObjectDispatchSharingTests
 NetWasm.Compiler.Tests.Analysis.OneVectorShuffleReplacerTests
+NetWasm.Compiler.Tests.Analysis.OpenSlotTargetFinderTests
 NetWasm.Compiler.Tests.Analysis.OperandPairReaderTests
 NetWasm.Compiler.Tests.Analysis.OperandTypeObjectClassifierTests
 NetWasm.Compiler.Tests.Analysis.OrdinalLiteralCallFormReaderTests
@@ -1143,6 +1150,7 @@ NetWasm.Compiler.Tests.Analysis.StateThreading.Entries.IdleStartRewriterTests
 NetWasm.Compiler.Tests.Analysis.StateThreading.Entries.QuietHandlerRemoverTests
 NetWasm.Compiler.Tests.Analysis.StateThreading.Entries.RegionEntryThreaderTests
 NetWasm.Compiler.Tests.Analysis.StateThreading.Entries.RegionSplitTests
+NetWasm.Compiler.Tests.Analysis.StateThreading.Entries.StateHandlerReaderTests
 NetWasm.Compiler.Tests.Analysis.StateThreading.HandledStateTests
 NetWasm.Compiler.Tests.Analysis.StateThreading.LocalStateThreaderTests
 NetWasm.Compiler.Tests.Analysis.StateThreading.StateBlockEvaluatorTests
@@ -1645,6 +1653,7 @@ NetWasm.Compiler.Tests.Correctness.StaticProviderCatalogCompilationTests
 NetWasm.Compiler.Tests.Correctness.StaticTypeObjectTests
 NetWasm.Compiler.Tests.Correctness.StjSourceGenerationAcceptanceTests
 NetWasm.Compiler.Tests.Correctness.StringCompareSplitCorpusTests
+NetWasm.Compiler.Tests.Correctness.StringEqualityCorpusTests
 NetWasm.Compiler.Tests.Correctness.StructElementCopyRootingTests
 NetWasm.Compiler.Tests.Correctness.StructLoopBodyWriterTests
 NetWasm.Compiler.Tests.Correctness.StructLoopFuzzGeneratorTests
@@ -1783,6 +1792,7 @@ NetWasm.Compiler.Tests.HashCollectionForeachInliningCompilationTests
 NetWasm.Compiler.Tests.HostEventLoopExportResolverTests
 NetWasm.Compiler.Tests.HostFilesAnswerCompilationTests
 NetWasm.Compiler.Tests.HostInteropCompilationTests
+NetWasm.Compiler.Tests.HotReloadChangedFieldTests
 NetWasm.Compiler.Tests.HotReloadLookedUpMemberTests
 NetWasm.Compiler.Tests.HotReloadRemovedMemberTests
 NetWasm.Compiler.Tests.HotReloadReturnedTypeTests
@@ -1895,6 +1905,7 @@ NetWasm.Compiler.Tests.LoadedCompilers.HeldCompileKeeperTests
 NetWasm.Compiler.Tests.LoadedCompilers.HeldCompileReaderTests
 NetWasm.Compiler.Tests.LoadedCompilers.HeldCompileTests
 NetWasm.Compiler.Tests.LoadedCompilers.HeldInputsTests
+NetWasm.Compiler.Tests.LoadedCompilers.HeldMaterializationTests
 NetWasm.Compiler.Tests.LoadedCompilers.LastMemoryTests
 NetWasm.Compiler.Tests.LoadedCompilers.LastPlanReaderTests
 NetWasm.Compiler.Tests.LoadedCompilers.LoadedCompilerCallerTests
@@ -2083,6 +2094,7 @@ NetWasm.Compiler.Tests.Pipeline.EarlyCutoffs.NewReceiverRoundRunnerTests
 NetWasm.Compiler.Tests.Pipeline.EarlyCutoffs.RemainingDefinitionTests
 NetWasm.Compiler.Tests.Pipeline.EarlyCutoffs.RemovedMemberObstacleFinderTests
 NetWasm.Compiler.Tests.Pipeline.EarlyCutoffs.RemovedTypeFinderTests
+NetWasm.Compiler.Tests.Pipeline.EarlyCutoffs.ReplacedFieldObstacleFinderTests
 NetWasm.Compiler.Tests.Pipeline.EarlyCutoffs.ReturnedMemberObstacleFinderTests
 NetWasm.Compiler.Tests.Pipeline.EarlyCutoffs.RunningMethodFinderTests
 NetWasm.Compiler.Tests.Pipeline.EarlyCutoffs.RunningTypeReaderTests
@@ -2137,6 +2149,7 @@ NetWasm.Compiler.Tests.Pipeline.HotReload.ServedPatchPlannerTests
 NetWasm.Compiler.Tests.Pipeline.HotReload.SlottedFunctionSelectorTests
 NetWasm.Compiler.Tests.Pipeline.HotReload.SourceMethodNamerTests
 NetWasm.Compiler.Tests.Pipeline.HotReload.StaticConstructorObstacleFinderTests
+NetWasm.Compiler.Tests.Pipeline.HotReload.StaticInitializerGuardRemoverTests
 NetWasm.Compiler.Tests.Pipeline.HotReload.SuspensionChangeClassifierTests
 NetWasm.Compiler.Tests.Pipeline.HotReload.SuspensionCollectorTests
 NetWasm.Compiler.Tests.Pipeline.HotReload.TypeCaseReaderTests

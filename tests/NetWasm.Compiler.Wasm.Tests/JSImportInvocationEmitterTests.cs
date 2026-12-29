@@ -184,6 +184,45 @@ public sealed class JSImportInvocationEmitterTests
         Assert.Equal([CliValueKind.I4], stack);
     }
 
+    [Fact]
+    public void CallsAServiceThatNeverFailsWithoutACatch()
+    {
+        var program = new FakeProgram();
+        var method = CreateMethodInstance(program.GetMethod(EntryKey) with
+        {
+            Signature = MethodSignatureModel.Create(CliValueKind.Void, CliValueKind.I4),
+            JSImport = new("task_completed", "netwasm.host.v1"),
+        });
+        var arguments = new RecordingArgumentEmitter();
+        var results = new RecordingResultEmitter();
+        var exceptions = new RecordingExceptionEmitter();
+        var emitter = Assert.IsAssignableFrom<IJSImportInvocationEmitter>(new JSImportInvocationEmitter(
+            new RecordingLayoutProvider(),
+            WasmRuntimeImports.CreateCatalog(),
+            new FixedDescriptorSizeResolver(16),
+            arguments,
+            new RecordingCallbackHandleEmitter(),
+            new RecordingTransferredCallbackEmitter(),
+            new RecordingHandleReleaser(),
+            results,
+            exceptions,
+            new FixedStackLocalResolver(9)));
+        var code = new RecordingInstructionWriter();
+        List<CliValueKind> stack = [CliValueKind.I4];
+
+        emitter.Emit(
+            new JSImportInvocation(method, CreateMethodEmissionContext(), stack, 0, 1,
+                CreateInstructionModuleTarget(program), 0),
+            code,
+            CreateResolver(program));
+
+        Assert.Equal(WasmOpcodes.Call, Assert.Single(code.ToInstructions()).Opcode);
+        Assert.Equal(1, arguments.Count);
+        Assert.Null(results.Request);
+        Assert.Empty(exceptions.Kinds);
+        Assert.Empty(stack);
+    }
+
     private static MethodInstanceModel CreateImport(FakeProgram program) =>
         CreateMethodInstance(program.GetMethod(EntryKey) with
         {

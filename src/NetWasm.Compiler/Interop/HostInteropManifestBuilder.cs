@@ -175,6 +175,9 @@ internal sealed class HostInteropManifestBuilder(
             ResultExport = asyncReturn.IsAsync && asyncReturn.HasResult
                 ? JavaScriptAsyncAbiNames.ExportResult(name)
                 : null,
+            WatchExport = asyncReturn.IsAsync
+                ? JavaScriptAsyncAbiNames.ExportWatch(name)
+                : null,
             CompleteExport = asyncReturn.IsAsync
                 ? JavaScriptAsyncAbiNames.ExportComplete(name)
                 : null,

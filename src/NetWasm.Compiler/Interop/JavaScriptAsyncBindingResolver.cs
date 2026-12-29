@@ -106,6 +106,10 @@ internal sealed class JavaScriptAsyncBindingResolver(
             GetVoidResult = Resolve(commonMethods.Single(candidate =>
                 candidate.Name == "GetVoidResult" &&
                 candidate.Signature.ParameterSignatureTypes.IsEmpty), []),
+            NotifyCompletion = Resolve(commonMethods.ContractMember(candidate =>
+                candidate.Name == "NotifyJavaScriptInterop" &&
+                candidate.Signature.ParameterSignatureTypes.Length == 1,
+                taskBaseDefinition.FullName, "NotifyJavaScriptInterop", "of 1 parameter"), []),
         };
         if (asyncReturn.Kind != JavaScriptAsyncReturnKind.ValueTask)
         {

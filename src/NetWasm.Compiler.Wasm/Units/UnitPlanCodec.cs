@@ -142,7 +142,7 @@ internal static class UnitPlanCodec
 {
     private const uint Magic = 0x4C504E4E; // "NNPL"
     // 50: the members that the program looks up by their names.
-    private const int Version = 50;
+    private const int Version = 51;
 
     // The plans in pieces, of which none is longer than UnitPlanRoom.PieceLength unless one value of the plans is.
     public static ImmutableArray<ReadOnlyMemory<byte>> Encode(InstructionModuleTarget target, IRuntimeObjectLayout runtimeObjects,
@@ -764,6 +764,7 @@ internal static class UnitPlanCodec
             OptionalField(writer, binding.StatusField);
             OptionalField(writer, binding.ResultField);
             OptionalMethod(writer, binding.GetVoidResult);
+            OptionalMethod(writer, binding.NotifyCompletion);
             writer.Bool(binding.CommandEntry is not null);
             if (binding.CommandEntry is { } commandEntry)
             {
@@ -795,6 +796,7 @@ internal static class UnitPlanCodec
                 StatusField = OptionalField(reader)!,
                 ResultField = OptionalField(reader),
                 GetVoidResult = OptionalMethod(reader),
+                NotifyCompletion = OptionalMethod(reader),
                 CommandEntry = reader.Bool()
                     ? new(reader.Method(), reader.Method(), reader.Method())
                     : null,

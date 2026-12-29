@@ -1,7 +1,6 @@
 // Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
-using System.Collections.Frozen;
 using System.Collections.Immutable;
 using System.Reflection;
 using System.Reflection.Emit;
@@ -823,7 +822,7 @@ public sealed class ManagedAssemblyTests
     private static MetadataSymbolFormatter Symbols(ManagedAssembly assembly) =>
         new MetadataSymbolFormatter(
             new MetadataTypeRepository(
-                assembly.Types.Values.ToFrozenDictionary(type => type.Key),
+                DefinitionTable<TypeDefinitionModel>.Of(assembly.Types.Values, type => type.Key),
                 MetadataActorTestData.CreateAvailabilityValidator()));
 
     private static int FindBlob(byte[] image, byte[] blob) =>

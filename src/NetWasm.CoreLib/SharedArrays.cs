@@ -102,6 +102,34 @@ namespace System
             return type;
         }
 
+        // A patch may bring the array type of an element that had a shared one: GetType answers with the program's own from
+        // then on, as in a program that starts with it. The other types answered stay the objects they are.
+        internal static void ForgetReplacedTypes()
+        {
+            if (s_types is null)
+            {
+                return;
+            }
+            foreach (var types in s_types)
+            {
+                for (var element = 0; element < (types?.Length ?? 0); element++)
+                {
+                    if (types![element] is SharedArrayType made && IsReplaced(made))
+                    {
+                        types[element] = null;
+                    }
+                }
+            }
+        }
+
+        private static bool IsReplaced(SharedArrayType made)
+        {
+            var element = made.GetElementType().SemanticTypeId;
+            return (made.IsSZArray
+                ? Find(RuntimeTypeFactsFlags.SzArray, 0, element)
+                : Find(RuntimeTypeFactsFlags.Array, made.GetArrayRank(), element, RuntimeTypeFactsFlags.SzArray)) != 0;
+        }
+
         // MakeArrayType's type for an element the program has no array type of, in the shape of a shared array type
         // the program has; null without one.
         internal static Type? Made(Type element, int kind, int rank, int excluded)

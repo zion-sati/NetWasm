@@ -39,7 +39,7 @@ public sealed class OutwardMethodFunctionAppenderTests
         Assert.Equal(1, helpers.Count);
         Assert.Same(ManagedAsyncBoundaryKinds.Export, helpers.Kinds);
         Assert.Equal(new AsyncTaskCompletionPlan(0,
-            WasmRuntimeImports.CreateCatalog().Resolve(RuntimeImportSymbol.ManagedExceptionCapture, selection)),
+            WasmRuntimeImports.CreateCatalog().Resolve(RuntimeImportSymbol.ManagedExceptionCapture, selection), 0),
             helpers.Completion);
     }
 
@@ -158,7 +158,7 @@ public sealed class OutwardMethodFunctionAppenderTests
             Assert.Same(names, helpers.Names);
             Assert.Same(kinds, helpers.Kinds);
             Assert.Equal(new AsyncTaskCompletionPlan(0,
-                WasmRuntimeImports.CreateCatalog().Resolve(RuntimeImportSymbol.ManagedExceptionCapture, selection)),
+                WasmRuntimeImports.CreateCatalog().Resolve(RuntimeImportSymbol.ManagedExceptionCapture, selection), 0),
                 helpers.Completion);
             Assert.Equal(CliValueKind.I4, functions[0].Type.Result);
         }
@@ -228,6 +228,12 @@ public sealed class OutwardMethodFunctionAppenderTests
         Assert.Throws<InvalidOperationException>(() => appender.Append(valid with
         {
             AsyncBinding = binding with { GetVoidResult = null },
+            AsyncNames = ManagedAsyncBoundaryNames.ForExport(binding, "run"),
+            AsyncKinds = ManagedAsyncBoundaryKinds.Export,
+        }));
+        Assert.Throws<InvalidOperationException>(() => appender.Append(valid with
+        {
+            AsyncBinding = binding with { NotifyCompletion = null },
             AsyncNames = ManagedAsyncBoundaryNames.ForExport(binding, "run"),
             AsyncKinds = ManagedAsyncBoundaryKinds.Export,
         }));
@@ -377,7 +383,7 @@ public sealed class OutwardMethodFunctionAppenderTests
             instance,
             instance,
             instance)
-        { GetVoidResult = instance };
+        { GetVoidResult = instance, NotifyCompletion = instance };
     }
 
     private sealed class RecordingAsyncWrapperEmitter :

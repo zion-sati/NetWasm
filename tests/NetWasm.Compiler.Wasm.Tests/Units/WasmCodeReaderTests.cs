@@ -5,7 +5,7 @@ using NetWasm.Compiler.Wasm.Units;
 
 namespace NetWasm.Compiler.Wasm.Tests.Units;
 
-public sealed class WasmCodePatcherTests
+public sealed class WasmCodeReaderTests
 {
     // A module with one type, two functions of it, their bodies and a custom section after them.
     private static readonly byte[] Module =
@@ -20,83 +20,16 @@ public sealed class WasmCodePatcherTests
     ];
 
     [Fact]
-    public void ReplacesOneBodyAndKeepsEverythingElse()
-    {
-        var patched = WasmCodePatcher.ReplaceBodies(Module, new Dictionary<int, byte[]>
-        {
-            [1] = [0x00, 0x01, 0x01, 0x0B],
-        });
-
-        Assert.NotNull(patched);
-        var bodies = WasmCodePatcher.Bodies(patched);
-        Assert.Equal([[0x00, 0x0B], [0x00, 0x01, 0x01, 0x0B]], bodies!);
-        Assert.Equal(Module[..19], patched![..19]);
-        Assert.Equal(Module[^7..], patched[^7..]);
-        Assert.Equal(Module.Length + 1, patched.Length);
-    }
-
-    // A body of 128 bytes or more takes a two-byte length.
-    [Fact]
-    public void ALongBodyTakesAMultiByteLength()
-    {
-        byte[] body = [0x00, .. Enumerable.Repeat((byte)0x01, 200), 0x0B];
-
-        var patched = WasmCodePatcher.ReplaceBodies(Module, new Dictionary<int, byte[]> { [0] = body });
-
-        Assert.Equal([body, [0x00, 0x01, 0x0B]], WasmCodePatcher.Bodies(patched!)!);
-    }
-
-    [Fact]
-    public void ReplacingABodyWithItselfGivesTheSameModule() =>
-        Assert.Equal(Module, WasmCodePatcher.ReplaceBodies(Module, new Dictionary<int, byte[]>
-        {
-            [0] = [0x00, 0x0B],
-        }));
-
-    [Fact]
-    public void RefusesAPositionPastTheDefinedFunctionsAndMalformedModules()
-    {
-        Assert.Null(WasmCodePatcher.ReplaceBodies(Module, new Dictionary<int, byte[]> { [2] = [0x00, 0x0B] }));
-        Assert.Null(WasmCodePatcher.ReplaceBodies(Module.AsSpan(0, 24), new Dictionary<int, byte[]>()));
-        Assert.Null(WasmCodePatcher.ReplaceBodies([1, 2, 3], new Dictionary<int, byte[]>()));
-        Assert.Null(WasmCodePatcher.Bodies([1, 2, 3]));
-    }
+    public void ReadsTheBodiesInOrder() => Assert.Equal([[0x00, 0x0B], [0x00, 0x01, 0x0B]], WasmCodeReader.Bodies(Module)!);
 
     private static readonly byte[] Header = [0x00, 0x61, 0x73, 0x6D, 0x01, 0x00, 0x00, 0x00];
 
     private static byte[] Section(byte id, params byte[] payload) => [id, (byte)payload.Length, .. payload];
 
-    // Each malformed shape a module can take refuses the patch rather than guessing: an empty
-    // function count, code for another number of functions, a body longer than its section,
-    // trailing code bytes, an overlong LEB128, and no code at all.
-    [Theory]
-    [InlineData("function count")]
-    [InlineData("code count")]
-    [InlineData("other count")]
-    [InlineData("long body")]
-    [InlineData("trailing")]
-    [InlineData("overlong")]
-    [InlineData("no code")]
-    public void RefusesEveryMalformedShapeToPatch(string damage)
-    {
-        byte[] functions = Section(0x03, 0x01, 0x00);
-        byte[] module = damage switch
-        {
-            "function count" => [.. Header, .. Section(0x03)],
-            "code count" => [.. Header, .. functions, .. Section(0x0A)],
-            "other count" => [.. Header, .. functions, .. Section(0x0A, 0x02, 0x02, 0x00, 0x0B, 0x02, 0x00, 0x0B)],
-            "long body" => [.. Header, .. functions, .. Section(0x0A, 0x01, 0x09, 0x00, 0x0B)],
-            "trailing" => [.. Header, .. functions, .. Section(0x0A, 0x01, 0x02, 0x00, 0x0B, 0x00)],
-            "overlong" => [.. Header, 0x01, 0x80, 0x80, 0x80, 0x80, 0x80],
-            _ => [.. Header, .. functions],
-        };
-
-        Assert.Null(WasmCodePatcher.ReplaceBodies(module, new Dictionary<int, byte[]>()));
-    }
-
     [Theory]
     [InlineData("code count")]
     [InlineData("long body")]
+    [InlineData("magic")]
     [InlineData("truncated")]
     [InlineData("no code")]
     public void RefusesEveryMalformedShapeToRead(string damage)
@@ -105,11 +38,12 @@ public sealed class WasmCodePatcherTests
         {
             "code count" => [.. Header, .. Section(0x0A)],
             "long body" => [.. Header, .. Section(0x0A, 0x01, 0x09, 0x00, 0x0B)],
+            "magic" => [1, 2, 3],
             "truncated" => [.. Header, 0x0A, 0x09, 0x01],
             _ => [.. Header, .. Section(0x03, 0x01, 0x00)],
         };
 
-        Assert.Null(WasmCodePatcher.Bodies(module));
+        Assert.Null(WasmCodeReader.Bodies(module));
     }
 
     // A module whose data section holds the payload, after a custom section DataOffsets skips.
@@ -134,7 +68,7 @@ public sealed class WasmCodePatcherTests
             _ => Data(0x01, 0x00, 0x41, 0x7F, 0x0B, 0x04, 1, 2, 3, 4),
         };
 
-        Assert.Equal(Enumerable.Range(offset, length), WasmCodePatcher.DataOffsets(module, address, length)!);
+        Assert.Equal(Enumerable.Range(offset, length), WasmCodeReader.DataOffsets(module, address, length)!);
     }
 
     // The memory holds the byte that was written last, wherever the later segments start and end.
@@ -145,12 +79,12 @@ public sealed class WasmCodePatcherTests
     [InlineData(0x13, new[] { 20, 21, 22, 29 })]
     [InlineData(0x14, new[] { 20, 21, 22, 23 })]
     public void ALaterSegmentIsWrittenOverAnEarlierOne(byte address, int[] offsets) =>
-        Assert.Equal(offsets, WasmCodePatcher.DataOffsets(Data(0x02, 0x00, 0x41, 0x10, 0x0B, 0x04, 1, 2, 3, 4, 0x00, 0x41, address, 0x0B, 0x02, 5, 6), 16, 4)!);
+        Assert.Equal(offsets, WasmCodeReader.DataOffsets(Data(0x02, 0x00, 0x41, 0x10, 0x0B, 0x04, 1, 2, 3, 4, 0x00, 0x41, address, 0x0B, 0x02, 5, 6), 16, 4)!);
 
     // Segments that meet may hold the bytes between them.
     [Fact]
     public void TwoSegmentsMayHoldThem() =>
-        Assert.Equal([21, 27], WasmCodePatcher.DataOffsets(Data(0x02, 0x00, 0x41, 0x10, 0x0B, 0x02, 1, 2, 0x00, 0x41, 0x12, 0x0B, 0x02, 3, 4), 17, 2)!);
+        Assert.Equal([21, 27], WasmCodeReader.DataOffsets(Data(0x02, 0x00, 0x41, 0x10, 0x0B, 0x02, 1, 2, 0x00, 0x41, 0x12, 0x0B, 0x02, 3, 4), 17, 2)!);
 
     // Bytes no active segment of memory 0 holds whole, and every malformed shape the reader can meet, find nothing
     // rather than a guess.
@@ -210,6 +144,6 @@ public sealed class WasmCodePatcherTests
             _ => Data(0x01, 0x00, 0x41, 0x10, 0x0B, 0x04, 1, 2, 3, 4),
         };
 
-        Assert.Null(WasmCodePatcher.DataOffsets(module, address, length));
+        Assert.Null(WasmCodeReader.DataOffsets(module, address, length));
     }
 }

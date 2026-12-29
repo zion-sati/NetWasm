@@ -29,8 +29,7 @@ internal interface IAnalyzedSitePlanner
 }
 
 internal sealed class AnalyzedSitePlanner(
-    IDispatchCandidateIndexFactory candidates,
-    IDispatchTargetResolver targets,
+    ISlotTargetFinder slots,
     IDispatchSiteTargetSelector siteTargets,
     ITypeTestPlanner typeTests,
     ISharedObjectDispatchResolver sharedObjectBodies,
@@ -42,42 +41,13 @@ internal sealed class AnalyzedSitePlanner(
         ArgumentNullException.ThrowIfNull(analyses);
         ArgumentNullException.ThrowIfNull(allocatedTypes);
         var open = programTypes == ProgramTypesPolicy.Open;
-        var index = candidates.Create();
-        foreach (var type in allocatedTypes) index.Index(new DispatchReceiverCandidate(type));
-        // As the closure keeps them: each slot use's targets, one per receiver, then each site's from its slot use's.
-        var slots = new Dictionary<DispatchSlot, Dictionary<string, DispatchTargetModel>>();
-        var sites = new List<(string Key, DispatchDeclaration Declaration)>();
-        foreach (var analysis in analyses)
-        {
-            foreach (var site in analysis.Instructions.Dispatches)
-            {
-                sites.Add((site.Key, site.Declaration));
-                foreach (var candidate in index.Index(new DispatchDeclarationCandidate(site.Key,
-                    open ? site.Declaration with { ReceiverBound = null } : site.Declaration)))
-                {
-                    if (targets.Resolve(candidate.Declaration.Declaration, candidate.Receiver) is not { } target)
-                    {
-                        continue;
-                    }
-                    if (!slots.TryGetValue(candidate.Slot, out var found))
-                    {
-                        slots.Add(candidate.Slot, found = new(StringComparer.Ordinal));
-                    }
-                    found.TryAdd(target.ReceiverType.CanonicalName, target);
-                }
-            }
-        }
-        var ordered = slots.ToDictionary(
-            pair => pair.Key,
-            pair => pair.Value.Values
-                .OrderBy(target => target.ReceiverType.CanonicalName, StringComparer.Ordinal)
-                .ThenBy(target => target.Method.CanonicalName, StringComparer.Ordinal)
-                .ToImmutableArray());
+        ReachabilityDispatch[] sites = [.. analyses.SelectMany(static analysis => analysis.Instructions.Dispatches)];
+        // Each site's targets are from its slot use's.
+        var targets = slots.Find(sites, allocatedTypes);
         var dispatch = ImmutableDictionary.CreateBuilder<string, DispatchCallSiteModel>(StringComparer.Ordinal);
         foreach (var (key, declaration) in sites)
         {
-            var slot = new DispatchSlot(declaration.Operation, declaration.Declaration.CanonicalName);
-            var served = ordered.GetValueOrDefault(slot, []);
+            var served = targets.GetValueOrDefault(new(declaration.Operation, declaration.Declaration.CanonicalName), []);
             var selected = siteTargets.Select(declaration.ReceiverBound, served);
             dispatch[key] = new(declaration.Caller, declaration.IlOffset, declaration.Declaration, selected)
             {
@@ -86,13 +56,13 @@ internal sealed class AnalyzedSitePlanner(
                 OpenReceivers = open,
             };
         }
-        // A method no allocated type has an override of has no slot above, and no target.
+        // A method no allocated type has an override of has no slot use above, and no target.
         var called = sites.Where(site => open && site.Declaration.Operation == CilOperation.CallVirtual)
             .Select(static site => site.Declaration.Declaration.CanonicalName).Distinct(StringComparer.Ordinal);
         return new(dispatch.ToImmutable(), typeTests.Build(analyses.Select(analysis => analysis.Body), allocatedTypes))
         {
             DeclarationTargets = called.ToImmutableDictionary(static name => name,
-                name => ordered.GetValueOrDefault(new DispatchSlot(CilOperation.CallVirtual, name), []), StringComparer.Ordinal),
+                name => targets.GetValueOrDefault(new(CilOperation.CallVirtual, name), []), StringComparer.Ordinal),
         };
     }
 }

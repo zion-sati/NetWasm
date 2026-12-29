@@ -21,14 +21,18 @@ public sealed class GivenStaticConstructorReaderTests
 {
     private const string Source = "public class C { public static int Had, Value = 5; public int Own; } public class D { public static int Other = 6; }";
 
-    // An object's field is no static one, and the edit's own is not one the class had.
-    [Fact]
-    public void AFirstOneIsHeldWithTheStaticFieldsItsClassHad()
+    // An object's field is no static one, and the edit's own is not one the class had, also if an earlier edit took it away.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AFirstOneIsHeldWithTheStaticFieldsItsClassHad(bool returned)
     {
         using var program = new LoadedFields(Source);
         var constructor = program.StaticConstructor("C");
 
-        var given = Assert.Single(Read(program, [constructor], [], [program.Field("Value").Key.MetadataToken], constructor));
+        int[] own = [program.Field("Value").Key.MetadataToken];
+
+        var given = Assert.Single(ReadChange(program, [constructor], [], new("App", AssemblyInputChange.Extended, []) { Added = [.. returned ? [] : own], Returned = [.. returned ? own : []] }, constructor));
 
         Assert.Equal(constructor.Key, given.Constructor);
         Assert.Equal([program.Field("Had").Key], given.Fields);
@@ -65,11 +69,15 @@ public sealed class GivenStaticConstructorReaderTests
 
     private static ImmutableArray<GivenStaticConstructor> Read(LoadedFields program, MethodDefinitionModel[] first, ImmutableArray<GivenStaticConstructor> last, int[]? added,
         params MethodDefinitionModel[] bodies) =>
+        ReadChange(program, first, last, added is null ? null : new AssemblyInputDelta("App", AssemblyInputChange.Extended, []) { Added = [.. added] }, bodies);
+
+    private static ImmutableArray<GivenStaticConstructor> ReadChange(LoadedFields program, MethodDefinitionModel[] first, ImmutableArray<GivenStaticConstructor> last, AssemblyInputDelta? change,
+        params MethodDefinitionModel[] bodies) =>
         new GivenStaticConstructorReader(First(first), new AddedDefinitionReader()).Read(StageFixtures.Inputs with
         {
-            Current = added is null ? CompilationInputs.Empty : new([new("App", default,
+            Current = change is null ? CompilationInputs.Empty : new([new("App", default,
                 new(default, bodies.ToFrozenDictionary(static method => method.Key.MetadataToken, static _ => new InputFingerprint(1, 1))))]),
-            Changes = new([new("App", AssemblyInputChange.Extended, []) { Added = [.. added ?? []] }], 0),
+            Changes = new([.. change is null ? [] : new[] { change }], 0),
         }, last, program.Services);
 
     private static IFirstStaticConstructorReader First(MethodDefinitionModel[] first) =>

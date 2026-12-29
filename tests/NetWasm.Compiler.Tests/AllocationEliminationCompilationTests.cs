@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using NetWasm.Compiler.ComponentModel;
+using NetWasm.Compiler.ComponentModel.Optimization;
 using NetWasm.Compiler.Core;
 using NetWasm.TestInfrastructure;
 
@@ -178,5 +179,39 @@ public sealed class AllocationEliminationCompilationTests
             Assert.Equal(expected,
                 ExecuteWithStandardWasiNode(result.ApplicationModule, assets.Directory, input, target, result.StaticDataEnd));
         }
+    }
+
+    private const string DelegateSource = """
+        using System;
+        using System.Runtime.CompilerServices;
+
+        public static class EntryPoint
+        {
+            private static int _calls;
+            private static int Count() => ++_calls;
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            private static int Call(Func<string, int> parse, int input) => parse(input.ToString());
+            public static int Run(int input)
+            {
+                var unused = new Func<int>(Count);
+                return Call(new Func<string, int>(int.Parse), input) + _calls;
+            }
+        }
+        """;
+
+    // The elimination drops a delegate that nothing uses, and none that something may.
+    [Theory]
+    [InlineData(ManagedAllocationElimination.Disabled, 2)]
+    [InlineData(ManagedAllocationElimination.Enabled, 1)]
+    public void AnUnusedDelegateDisappearsUnlessTheEliminationIsOff(ManagedAllocationElimination elimination, int made)
+    {
+        using var assets = TestAssets.Create();
+        var assembly = assets.CompileSource("AllocationEliminationDelegate", DelegateSource);
+        var result = NetWasmCompiler.Compile(new CompilerOptions(assembly, [assets.CoreLib], "EntryPoint", "Run", [],
+            Optimization: FinalWasmOptimization.O3, OptimizationOverrides: new(AllocationElimination: elimination)));
+        var run = result.Program.Methods.Values.Single(static body => body.Method.Definition.Name == "Run");
+
+        Assert.Equal(made, run.Body.Instructions.Count(static instruction => instruction.Operation == CilOperation.NewObject));
+        Assert.Equal(42, ExecuteWithStandardWasiNode(result.ApplicationModule, assets.Directory, 42, WasmTarget.Wasm32, result.StaticDataEnd));
     }
 }

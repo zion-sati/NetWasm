@@ -285,6 +285,8 @@ public static class RuntimeAbi
     public const string HostModule = "netwasm.host.v1";
     // 2: scalar JSImports call their host functions directly.
     public const int HostInteropAbiVersion = 2;
+    // Takes note that the task of an asynchronous export has completed.
+    public const string HostTaskCompleted = "task_completed";
     public const string HostInteropStringLength = "interop_string_length";
     public const string HostInteropCopyStringUtf16 = "interop_copy_string_utf16";
     public const string HostInteropReleaseHandle = "interop_release_handle";

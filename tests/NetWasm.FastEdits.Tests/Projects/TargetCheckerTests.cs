@@ -51,6 +51,8 @@ public sealed class TargetCheckerTests : IDisposable
     // By its name.
     [InlineData("""<Copy SourceFiles="@(Compile)" DestinationFolder="page" />""")]
     [InlineData("""<Copy SourceFiles="@( compile ->'%(FullPath)')" DestinationFolder="page" />""")]
+    [InlineData("""<Copy SourceFiles="%(Compile.FullPath)" DestinationFolder="page" />""")]
+    [InlineData("""<Message Text="%( Compile . Identity )" />""")]
     [InlineData("""<Copy SourceFiles="a.cs" DestinationFolder="page" />""")]
     [InlineData("""<ItemGroup><Shown Include="**/*" /></ItemGroup><Copy SourceFiles="@(Shown)" DestinationFolder="page" />""")]
     [InlineData("""<PropertyGroup><Text>$([System.IO.File]::ReadAllText('a.cs'))</Text></PropertyGroup>""")]
@@ -69,6 +71,7 @@ public sealed class TargetCheckerTests : IDisposable
     [InlineData("""<Copy SourceFiles="image.png" DestinationFolder="page" />""")]
     [InlineData("""<ItemGroup><Shown Include="images/**/*.png;App.csproj" /></ItemGroup><Message Text="@(Shown)" /><Error Condition="'$(Never)' == 'true'" />""")]
     [InlineData("""<Copy SourceFiles="App.csproj" DestinationFolder="page" />""")]
+    [InlineData("""<ItemGroup><Shown Include="App.csproj" /></ItemGroup><Message Text="@(Shown->'%(Compile)')" />""")]
     [InlineData("")]
     public void OneThatDoesNotIsLeft(string content) => Assert.Null(Find(Target("BeforeTargets=\"CoreCompile\"", content)));
 
@@ -127,6 +130,8 @@ public sealed class TargetCheckerTests : IDisposable
     [Theory]
     [InlineData("""<ItemGroup><Mine Include="a.cs" /></ItemGroup>""", "@(Mine)")]
     [InlineData("<PropertyGroup><Mine>x/a.cs</Mine></PropertyGroup>", "$(Mine)")]
+    [InlineData("""<ItemGroup><My-Own Include="a.cs" /></ItemGroup>""", "@(My-Own->'%(FullPath)')")]
+    [InlineData("<PropertyGroup><My-Own>x/a.cs</My-Own></PropertyGroup>", "$(My-Own)")]
     public void AnItemOrAPropertyOfTheProjectCanNameOne(string named, string uses) =>
         Assert.NotNull(Find(named + Target("BeforeTargets=\"CoreCompile\"", $"""<Copy SourceFiles="{uses}" DestinationFolder="page" />""")));
 
@@ -136,6 +141,10 @@ public sealed class TargetCheckerTests : IDisposable
     [InlineData("packages/some.package/1.0.0/build/some.targets", "@(None)", false)]
     [InlineData("packages/netwasm.sdk/1.0.0/build/some.targets", "@(Compile)", false)]
     [InlineData("packages/Avalonia/12.0.0/build/some.targets", "@(Compile)", false)]
+    [InlineData("packages/some.package/1.0.0/build/some.targets", "@(IntermediateAssembly->'%(FullPath)')", true)]
+    [InlineData("packages/netwasm.sdk/1.0.0/build/some.targets", "@(IntermediateAssembly)", false)]
+    [InlineData("packages/avalonia/12.0.0/build/some.targets", "@(IntermediateAssembly)", false)]
+    [InlineData("packages/microsoft.dotnet.ilcompiler/11.0.1/build/some.targets", "@(IntermediateAssembly)", false)]
     [InlineData("dotnet/packs/some.targets", "@(Compile)", false)]
     [InlineData("app/obj/App.nuget.g.targets", "@(Compile)", false)]
     [InlineData("shared/some.targets", "@(None)", true)]
@@ -144,6 +153,17 @@ public sealed class TargetCheckerTests : IDisposable
         _folder.Write(file, $"<Project>{Target("BeforeTargets=\"CoreCompile\"", $"""<Exec Command="make {uses}" />""")}</Project>");
 
         Assert.Equal(counts, Find($"""<Import Project="{Path.Combine(_folder.Root, file)}" />""") is not null);
+    }
+
+    // The assembly of the last build may have had nothing for it, and that of an edit has.
+    [Theory]
+    [InlineData("AfterTargets=\"CoreCompile\"", true)]
+    [InlineData("AfterTargets=\"Build\"", false)]
+    public void APackageThatRewritesTheAssemblyCounts(string hook, bool counts)
+    {
+        var file = _folder.Write("packages/some.package/1.0.0/build/some.targets", $"""<Project>{Target(hook, """<Weave File="@(IntermediateAssembly)" />""")}</Project>""");
+
+        Assert.Equal(counts ? $"The target Own in {file} uses the program's assembly." : null, Find($"""<Import Project="{file}" />"""));
     }
 
     // The packages are not restored yet.

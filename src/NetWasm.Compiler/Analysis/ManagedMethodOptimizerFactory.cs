@@ -253,16 +253,16 @@ internal sealed class ManagedMethodOptimizerFactory(
             new NonFallthroughEntryFinder(),
             settings.AllocationElimination == AllocationEliminationPolicy.Unused);
         var nonNullValues = nonNull ?? NonNullBodyFlowFactory.Create(graphBuilder, stackValidator, calledMethods);
-        if (delegateMethods is not null && settings.AllocationElimination == AllocationEliminationPolicy.Unused)
+        if (delegateMethods is not null && unusedCachedDelegates is not null && settings.AllocationElimination == AllocationEliminationPolicy.Unused)
         {
             // A delegate dropped leaves its target unused.
             unusedValues = new MethodSpecializer([unusedValues, new Delegates.UnusedDelegateRule(calledMethods, delegateMethods, new NonFallthroughEntryFinder(),
-                nonNullValues), .. unusedCachedDelegates is null ? [] : new[] { unusedCachedDelegates }, unusedValues]);
+                nonNullValues), unusedCachedDelegates, unusedValues]);
         }
         var deadValues = new DeadValueEliminator(graphBuilder, stackValidator, new StackValueOriginAnalysis(),
             new LiveInstructionMarker(effectClassifiers, slotAccesses, new CilSlotLivenessAnalyzer(new SlotAccessReader())),
             settings.DeadValueElimination == DeadValueEliminationPolicy.EffectFreeValues);
-        var delegateTargets = new DelegateTargets.DelegateTargetLoadFinder(types, fields, new BranchTargetFinder());
+        var delegateTargets = new DelegateTargets.DelegateTargetLoadFinder(types, fields, new BranchTargetFinder(), graphBuilder, stackValidator);
         var quiet = new NonThrowingInstructionClassifier();
         var emptyFinallies = new EmptyFinallyRemover(settings.EmptyFinallyRemoval == EmptyFinallyRemovalPolicy.EmptyHandlers, quiet, new ExceptionRegionRemover());
         var iterationLimits = new IterationLimitReaderFactory(graphBuilder, stackValidator, new ComparedValueRangesFactory(
@@ -310,7 +310,8 @@ internal sealed class ManagedMethodOptimizerFactory(
                 addressFolder,
                 nonNullValues,
                 settings.ObjectFusionBudget,
-                settings.ObjectFusionTrialBudget),
+                settings.ObjectFusionTrialBudget,
+                settings.MadeObjectClassTests),
             new MethodSpecializer(
             [
                 new ConstantCallFoldingRule(

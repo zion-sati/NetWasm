@@ -65,6 +65,8 @@ namespace System.Runtime.InteropServices
         // file. The compiler keeps it in no other program. One whose host mounted no file reads type#<id> of them all.
         internal static void AddTypeSymbols(nint file, int length)
         {
+            SharedArrays.ForgetReplacedTypes();
+            System.Reflection.RuntimeAssembly.MakeRoomForAdded();
             LoadTypeSymbols();
             if (TypeSymbols.Installed is { } installed)
             {

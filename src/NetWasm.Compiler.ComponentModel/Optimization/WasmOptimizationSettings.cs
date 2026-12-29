@@ -107,6 +107,8 @@ public sealed record WasmOptimizationSettings(
     // How many instructions a method may gain for the paths through a state machine it keeps in a local to go straight to
     // the next state's code (LocalStateThreader); null leaves every machine's tests.
     int? LocalStateThreadingGrowth = null,
+    // Whether an interface call that makes an object gets a test for the class its receiver is declared as.
+    MadeObjectClassTestPolicy MadeObjectClassTests = MadeObjectClassTestPolicy.Disabled,
     StartupSnapshotPolicy StartupSnapshot = StartupSnapshotPolicy.Disabled,
     // Whether counted loops with conditions, such as a search or a count, run with vectors.
     ConditionalLoopVectorizationPolicy ConditionalLoopVectorization = ConditionalLoopVectorizationPolicy.Disabled,

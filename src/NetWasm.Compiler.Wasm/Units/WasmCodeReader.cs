@@ -2,64 +2,18 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using System;
-using System.Buffers;
 using System.Collections.Generic;
 
 namespace NetWasm.Compiler.Wasm.Units;
 
 /// <summary>
-/// Replaces function bodies in a module this compiler wrote, leaving every other byte of
-/// every other section as it was: only the code section is rebuilt, around the new bodies.
-/// Bodies are named by their position among the module's defined functions (a function's
-/// index less the module's function imports). It also finds where in the module a data
-/// segment holds bytes of the program's memory, for the one patch made outside the code section.
+/// Reads the function bodies of a module this compiler wrote, and finds where in the module a data segment holds bytes of
+/// the program's memory.
 /// </summary>
-internal static class WasmCodePatcher
+internal static class WasmCodeReader
 {
     private const int CodeSection = 10;
-    private const int FunctionSection = 3;
     private const int DataSection = 11;
-
-    // The patched module, or null when the module is malformed, has no code section, or
-    // names fewer defined functions than a replacement needs.
-    public static byte[]? ReplaceBodies(ReadOnlySpan<byte> module, IReadOnlyDictionary<int, byte[]> bodies)
-    {
-        ArgumentNullException.ThrowIfNull(bodies);
-        if (module.Length < 8 || !module[..4].SequenceEqual("\0asm"u8))
-            return null;
-        var output = new ArrayBufferWriter<byte>(module.Length + 1024);
-        output.Write(module[..8]);
-        var at = 8;
-        var defined = -1;
-        var patched = false;
-        while (at < module.Length)
-        {
-            var start = at;
-            var id = module[at++];
-            if (!TryReadUnsigned(module, ref at, out var size) || size > (uint)(module.Length - at))
-                return null;
-            var payload = module.Slice(at, (int)size);
-            at += (int)size;
-            if (id == FunctionSection)
-            {
-                var cursor = 0;
-                if (!TryReadUnsigned(payload, ref cursor, out var count)) return null;
-                defined = (int)count;
-            }
-            if (id != CodeSection)
-            {
-                output.Write(module[start..at]);
-                continue;
-            }
-            if (Rewrite(payload, defined, bodies) is not { } code)
-                return null;
-            output.Write<byte>([CodeSection]);
-            WriteUnsigned(output, (uint)code.Length);
-            output.Write(code);
-            patched = true;
-        }
-        return patched ? output.WrittenSpan.ToArray() : null;
-    }
 
     // The defined functions' bodies in order, or null for a malformed module.
     public static IReadOnlyList<byte[]>? Bodies(ReadOnlySpan<byte> module)
@@ -140,36 +94,6 @@ internal static class WasmCodePatcher
         return null;
     }
 
-    private static byte[]? Rewrite(ReadOnlySpan<byte> payload, int defined, IReadOnlyDictionary<int, byte[]> bodies)
-    {
-        var at = 0;
-        if (!TryReadUnsigned(payload, ref at, out var count) || (defined >= 0 && count != (uint)defined))
-            return null;
-        foreach (var position in bodies.Keys)
-        {
-            if ((uint)position >= count) return null;
-        }
-        var output = new ArrayBufferWriter<byte>(payload.Length + 1024);
-        WriteUnsigned(output, count);
-        for (var position = 0; position < (int)count; position++)
-        {
-            var start = at;
-            if (!TryReadUnsigned(payload, ref at, out var size) || size > (uint)(payload.Length - at))
-                return null;
-            at += (int)size;
-            if (bodies.TryGetValue(position, out var body))
-            {
-                WriteUnsigned(output, (uint)body.Length);
-                output.Write(body);
-            }
-            else
-            {
-                output.Write(payload[start..at]);
-            }
-        }
-        return at == payload.Length ? output.WrittenSpan.ToArray() : null;
-    }
-
     private static bool TryReadUnsigned(ReadOnlySpan<byte> bytes, ref int at, out uint value)
     {
         value = 0;
@@ -196,17 +120,5 @@ internal static class WasmCodePatcher
             return true;
         }
         return false;
-    }
-
-    private static void WriteUnsigned(ArrayBufferWriter<byte> output, uint value)
-    {
-        do
-        {
-            var next = (byte)(value & 0x7F);
-            value >>= 7;
-            if (value != 0) next |= 0x80;
-            output.Write<byte>([next]);
-        }
-        while (value != 0);
     }
 }

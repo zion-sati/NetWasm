@@ -36,9 +36,9 @@ public sealed class AnalyzedSitePlannerTests
         ReachabilityDispatch Site(string key, CilOperation operation, CliTypeIdentity? bound) =>
             new(key, new DispatchDeclaration("Tests.Caller::Run", key.Length, method, operation, bound));
         var resolver = new CountingResolver();
+        var candidates = new DispatchCandidateIndexFactory(new BoundRelationships(), UnboundedTypeRelationshipKeys.Instance);
         var planner = new AnalyzedSitePlanner(
-            new DispatchCandidateIndexFactory(new BoundRelationships(), UnboundedTypeRelationshipKeys.Instance),
-            resolver,
+            open ? new OpenSlotTargetFinder(candidates, resolver) : new BoundedSlotTargetFinder(candidates, resolver),
             new DispatchSiteTargetSelector(new BoundRelationships(), UnboundedTypeRelationshipKeys.Instance),
             new EmptyTypeTestPlanner(),
             new SharedBodies(method),
@@ -88,8 +88,7 @@ public sealed class AnalyzedSitePlannerTests
         };
         var method = new MethodInstanceModel(definition, Contract, [], definition.Signature);
         var planner = new AnalyzedSitePlanner(
-            new DispatchCandidateIndexFactory(new BoundRelationships(), UnboundedTypeRelationshipKeys.Instance),
-            new CountingResolver(),
+            new OpenSlotTargetFinder(new DispatchCandidateIndexFactory(new BoundRelationships(), UnboundedTypeRelationshipKeys.Instance), new CountingResolver()),
             new DispatchSiteTargetSelector(new BoundRelationships(), UnboundedTypeRelationshipKeys.Instance),
             new EmptyTypeTestPlanner(),
             new SharedBodies(null),

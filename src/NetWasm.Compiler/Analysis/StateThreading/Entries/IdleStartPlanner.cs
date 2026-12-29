@@ -10,15 +10,17 @@ using NetWasm.Compiler.Core;
 
 namespace NetWasm.Compiler.Analysis.StateThreading.Entries;
 
-// An iterator gets the enumerator it loops over inside the block whose handler disposes it. The handler tests the local for
-// null first, which it holds until then, so the code up to that store needs no handler.
+// An iterator gets the enumerator it loops over inside the block whose handler disposes it. The handler tests for one first,
+// so the code up to the store that says there is one needs no handler.
 // Moved out where it may box the enumerator, it leaves the loop to be split from the one an empty collection takes.
 internal sealed class IdleStartPlanner(
     ITypedStackValidator stacks,
+    IReadOnlyList<IIdleHandlerReader> handlers,
     INonThrowingInstructionClassifier quiet,
     IReplaceableObjectTypeReader objects) : IIdleStartPlanner
 {
     private readonly ITypedStackValidator _stacks = stacks ?? throw new ArgumentNullException(nameof(stacks));
+    private readonly IReadOnlyList<IIdleHandlerReader> _handlers = handlers ?? throw new ArgumentNullException(nameof(handlers));
     private readonly INonThrowingInstructionClassifier _quiet = quiet ?? throw new ArgumentNullException(nameof(quiet));
     private readonly IReplaceableObjectTypeReader _objects = objects ?? throw new ArgumentNullException(nameof(objects));
 
@@ -26,17 +28,18 @@ internal sealed class IdleStartPlanner(
     {
         ArgumentNullException.ThrowIfNull(graph);
         return graph.ReachableRegions.Where(static region => region.Kind is CilExceptionRegionKind.Fault or CilExceptionRegionKind.Finally)
-            .Select(region => Split(graph, region)).OfType<RegionSplit>()
+            .SelectMany(region => _handlers.Select(reader => reader.Read(graph, region) is { } handler ? Split(graph, region, handler) : null)).OfType<RegionSplit>()
             // A protected block is entered with nothing on the stack.
             .FirstOrDefault(split => _stacks.Validate(graph).EntryStacks[split.Parts[1].Entry].IsEmpty);
     }
 
-    private RegionSplit? Split(ControlFlowGraph graph, CilExceptionRegion region)
+    private RegionSplit? Split(ControlFlowGraph graph, CilExceptionRegion region, IdleHandler handler)
     {
         var entry = graph.GetBlockAtOffset(region.TryOffset).Index;
-        if (Disposed(graph, region) is not var (local, clears) || !IsNullBefore(graph, entry, local)) return null;
+        if (!IsIdleBefore(graph, entry, handler)) return null;
         var blocks = Within(graph, region.TryOffset, region.TryLength).ToHashSet();
-        if (Start(graph, blocks, entry, local) is not { } start || !MakesObject(graph, start) || clears && start.Any(block => !graph.Successors[block].All(blocks.Contains))) return null;
+        if (Start(graph, blocks, entry, handler) is not { } start || !MakesObject(graph, start) ||
+            handler.Clears && start.Any(block => !graph.Successors[block].All(blocks.Contains))) return null;
         blocks.ExceptWith(start);
         int[] next = [.. start.SelectMany(block => graph.Successors[block]).Where(blocks.Contains).Distinct()];
         return next is [var rest] && !blocks.SelectMany(block => graph.Successors[block]).Any(start.Contains) && IsApart(graph, region, start)
@@ -50,64 +53,17 @@ internal sealed class IdleStartPlanner(
     private bool MakesObject(ControlFlowGraph graph, HashSet<int> start) =>
         start.Any(block => graph.Blocks[block].Instructions.Any(instruction => _objects.Read(instruction) is not null));
 
-    // The local whose null makes the handler do nothing, or only clear locals nothing outside the region reads. The region
-    // itself could read those if the method caught the exception and came back.
-    private static (int Local, bool Clears)? Disposed(ControlFlowGraph graph, CilExceptionRegion region)
-    {
-        var handler = Within(graph, region.HandlerOffset, region.HandlerLength).SelectMany(block => graph.Blocks[block].Instructions)
-            .Where(static instruction => instruction.Operation != CilOperation.Nop).ToArray();
-        return handler is [{ Operation: CilOperation.LoadLocal, Operand: CilOperand.Index { Value: var local } },
-        { Operation: CilOperation.BranchIfFalse, Operand: CilOperand.BranchTarget { Offset: var target } }, ..] &&
-            Cleared([.. handler.SkipWhile(instruction => instruction.Offset < target)]) is { } cleared &&
-            !graph.MethodBody.Instructions.Any(instruction => instruction.Operation == CilOperation.LoadLocalAddress && IsOf(instruction, local)) &&
-            !ReadsOutside(graph.MethodBody, region, cleared) &&
-            (cleared.Count == 0 || !graph.MethodBody.ExceptionRegions.Any(outer =>
-                outer.Kind is CilExceptionRegionKind.Catch or CilExceptionRegionKind.Filter && Holds(outer, region.TryOffset)))
-                ? (local, cleared.Count != 0)
-                : null;
-    }
-
-    // The locals code clears that does only that before the handler ends, or null.
-    private static HashSet<int>? Cleared(CilInstruction[] code)
-    {
-        var cleared = new HashSet<int>();
-        var index = 0;
-        while (index + 1 < code.Length && Cleared(code[index], code[index + 1]) is { } local)
-        {
-            cleared.Add(local);
-            index += 2;
-        }
-        return index < code.Length && code[index].Operation == CilOperation.EndFinally ? cleared : null;
-    }
-
-    private static int? Cleared(CilInstruction first, CilInstruction second) => (first.Operation, second.Operation) switch
-    {
-        (CilOperation.LoadLocalAddress, CilOperation.InitializeObject) => ((CilOperand.Index)first.Operand).Value,
-        (CilOperation.LoadNull or CilOperation.LoadInt32, CilOperation.StoreLocal) => ((CilOperand.Index)second.Operand).Value,
-        _ => null,
-    };
-
-    private static bool ReadsOutside(CilMethodBody body, CilExceptionRegion region, HashSet<int> locals) =>
-        body.Instructions.Where((instruction, index) => instruction.Operation == CilOperation.LoadLocal ||
-                instruction.Operation == CilOperation.LoadLocalAddress && body.Instructions[index + 1].Operation != CilOperation.InitializeObject)
-            .Any(instruction => locals.Contains(((CilOperand.Index)instruction.Operand).Value) && !IsIn(region, instruction.Offset));
-
-    private static bool IsIn(CilExceptionRegion region, int offset) => Holds(region, offset) ||
-        offset >= region.HandlerOffset && offset < region.HandlerOffset + region.HandlerLength;
-
     // The code right before the region, the only way in, stores it.
-    private static bool IsNullBefore(ControlFlowGraph graph, int entry, int local)
+    private static bool IsIdleBefore(ControlFlowGraph graph, int entry, IdleHandler handler)
     {
         if (graph.SolePredecessor(entry) is not { } before || before != entry - 1) return false;
-        var code = graph.Blocks[before].Instructions;
-        var store = code.Length - 1;
-        while (store >= 0 && !Stores(code[store], local)) store--;
-        return store > 0 && code[store - 1].Operation == CilOperation.LoadNull;
+        return graph.Blocks[before].Instructions.LastOrDefault(instruction => Stores(instruction, handler.Local)) is { } store &&
+            handler.IdleStores.Contains(store.Offset);
     }
 
-    // The blocks that run while the local is null, with those that store it last, or null where the handler may run after
+    // The blocks that run while the handler does nothing, with those that end that by a store last, or null where the handler may run after
     // such a store: the block throws, or leaves the region, which runs a finally.
-    private HashSet<int>? Start(ControlFlowGraph graph, HashSet<int> blocks, int entry, int local)
+    private HashSet<int>? Start(ControlFlowGraph graph, HashSet<int> blocks, int entry, IdleHandler handler)
     {
         var start = new HashSet<int> { entry };
         var pending = new Stack<int>(start);
@@ -115,7 +71,7 @@ internal sealed class IdleStartPlanner(
         {
             var code = graph.Blocks[block].Instructions;
             var store = Enumerable.Range(0, code.Length).FirstOrDefault(index =>
-                Stores(code[index], local) && (index == 0 || code[index - 1].Operation != CilOperation.LoadNull), code.Length);
+                Stores(code[index], handler.Local) && !handler.IdleStores.Contains(code[index].Offset), code.Length);
             if (store < code.Length)
             {
                 if (!code.Skip(store + 1).All(instruction => _quiet.Classify(instruction.Operation)) ||
@@ -138,7 +94,6 @@ internal sealed class IdleStartPlanner(
 
     private static bool Holds(CilExceptionRegion region, int offset) => offset >= region.TryOffset && offset < region.TryOffset + region.TryLength;
 
-    private static bool Stores(CilInstruction instruction, int local) => instruction.Operation == CilOperation.StoreLocal && IsOf(instruction, local);
-
-    private static bool IsOf(CilInstruction instruction, int local) => ((CilOperand.Index)instruction.Operand).Value == local;
+    private static bool Stores(CilInstruction instruction, int local) => instruction.Operation == CilOperation.StoreLocal &&
+        ((CilOperand.Index)instruction.Operand).Value == local;
 }

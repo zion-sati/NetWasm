@@ -445,11 +445,13 @@ namespace System.Linq.Expressions
             {
                 return null;
             }
-            // Decimal's operators take two decimals; as upstream's lookup, other operand types (and the nullable forms,
-            // which the caller lifts) find none.
+            // Decimal's operators take two decimals, and a native integer's two of it or one and an int; as upstream's
+            // lookup, other operand types (and the nullable forms, which the caller lifts) find none.
             if (HasDescribedOperators(nnLeftType) && HasDescribedOperators(nnRightType))
             {
-                return leftType == typeof(decimal) && rightType == typeof(decimal) ? DecimalOperators.Binary(name) : null;
+                return leftType == typeof(decimal) && rightType == typeof(decimal)
+                    ? DecimalOperators.Binary(name)
+                    : NativeIntegerOperators.Binary(name, leftType, rightType);
             }
 
             if (binaryType is ExpressionType.Equal or ExpressionType.NotEqual &&
@@ -463,7 +465,7 @@ namespace System.Linq.Expressions
 
         // A type all of whose operators are known here, so a lookup that finds none is an answer.
         private static bool HasDescribedOperators(Type type) =>
-            type == typeof(decimal) || DeclaresNoOperators(type);
+            type == typeof(decimal) || NativeIntegerOperators.Declares(type) || DeclaresNoOperators(type);
 
         internal static bool DeclaresNoOperators(Type type) =>
             type.IsEnum || type == typeof(object) || Type.GetTypeCode(type) is

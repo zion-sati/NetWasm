@@ -16,7 +16,8 @@ internal static class IdleStartRewriterFactory
         var targets = new SplitTargetReader();
         // Nothing reads the null before the block any more, and without it the local is the loop's own.
         return new ConstantCallFoldingRule(
-            new IdleStartRewriter(graphs, new IdleStartPlanner(stacks, quiet, objects),
+            new IdleStartRewriter(graphs, new IdleStartPlanner(stacks,
+                [new NullHandlerReader(), new StateHandlerReader(new StateOperationEvaluator(new IntegerComparisonOperationDecider()))], quiet, objects),
                 new RegionSplitWriter(new RegionPartWriter(targets), new KeptBlockWriter(targets), new SplitRegionReader(), new CodeLabelResolver())),
             new MethodSpecializer([new UnreachedStoreRewriter(graphs, new ReachingStores(StoredSlots.Locals), new AddressTakenVariableFinder())]));
     }

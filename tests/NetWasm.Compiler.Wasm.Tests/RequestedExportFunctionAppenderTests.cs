@@ -227,7 +227,7 @@ public sealed class RequestedExportFunctionAppenderTests
             instance,
             instance,
             instance)
-        { GetVoidResult = instance };
+        { GetVoidResult = instance, NotifyCompletion = instance };
     }
 
     private sealed class RecordingAsyncWrapperEmitter : IAsyncJSExportWrapperEmitter

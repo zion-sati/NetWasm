@@ -6,9 +6,9 @@ using NetWasm.Compiler.Core;
 
 namespace NetWasm.Compiler.Analysis.Fusion.Paths;
 
-// The split paths, and where there are none, those once the code a protected block starts with is out of it: an iterator
-// asked for its enumerator there may be a copy of itself or not, and a path from that choice ends inside the block. Only
-// then, as code in another place can keep an iterator whose loop is known where it is.
+// The paths once the code a protected block starts with is out of it, and where there are none, those of the body as it is:
+// an iterator asked for its enumerator there may be a copy of itself or not, and a path from that choice ends inside the
+// block, whose handler reads the object on every path.
 internal sealed class IdleStartPathSplitter(IObjectPathSplitter paths, IMethodRewriteRule starts) : IObjectPathSplitter
 {
     private readonly IObjectPathSplitter _paths = paths ?? throw new ArgumentNullException(nameof(paths));
@@ -17,11 +17,13 @@ internal sealed class IdleStartPathSplitter(IObjectPathSplitter paths, IMethodRe
     public CilMethodBody Split(CilMethodBody body)
     {
         ArgumentNullException.ThrowIfNull(body);
-        var split = _paths.Split(body);
-        if (!ReferenceEquals(split, body)) return split;
         var moved = _starts.Rewrite(body);
-        if (ReferenceEquals(moved, body)) return body;
-        split = _paths.Split(moved);
-        return ReferenceEquals(split, moved) ? body : split;
+        if (!ReferenceEquals(moved, body))
+        {
+            var split = _paths.Split(moved);
+            if (!ReferenceEquals(split, moved)) return split;
+        }
+
+        return _paths.Split(body);
     }
 }

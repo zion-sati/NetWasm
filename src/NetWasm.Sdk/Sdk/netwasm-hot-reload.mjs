@@ -291,6 +291,12 @@ const look = async () => {
     return { outcome: "current", reason: unread };
   }
   const { content, site, patches, time } = found;
+  // A build after this one can say the same as the one that the page last reloaded for, as where an edit is taken back a second
+  // time.
+  if (sessionStorage.getItem(stream) !== content) {
+    sessionStorage.removeItem(stream);
+    raisedFor = saidFor = undefined;
+  }
   const first = lastContent === undefined;
   const changed = Object.entries(site.programs).filter(([name, { build }]) => newest.get(name)?.build !== build);
   lastContent = content;

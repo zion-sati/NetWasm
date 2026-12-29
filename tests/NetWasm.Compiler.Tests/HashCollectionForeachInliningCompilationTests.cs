@@ -306,9 +306,9 @@ public sealed class HashCollectionForeachInliningCompilationTests
                     .Where(call => preset != FinalWasmOptimization.Oz || !constructors.Any(token => call.Contains(token, StringComparison.Ordinal)));
                 Assert.Empty(calls.Select(call => $"{walk}: {call}"));
             }
-            // A MoveNext whose result is not a loop's condition stays a call: the extra calls past a walk's end, whose
+            // At Oz a MoveNext whose result is not a loop's condition stays a call: the extra calls past a walk's end, whose
             // result is a forward branch's condition in a loop.
-            Assert.Matches(EnumeratorCall, Function(assets, result, "Walks::Exhaust"));
+            if (preset == FinalWasmOptimization.Oz) Assert.Matches(EnumeratorCall, Function(assets, result, "Walks::Exhaust"));
             // A loop that only calls a struct's looping method keeps the call.
             Assert.Matches(@"call \$Counter::CountNonZero", Function(assets, result, "Walks::Counts"));
         }

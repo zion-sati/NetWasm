@@ -1638,6 +1638,7 @@
     <Compile Include="Threading/Tasks/TaskFactory_T.cs" />
     <Compile Include="Threading/Tasks/Task.Continuations.cs" />
     <Compile Include="Threading/Tasks/ITaskCompletionAction.cs" />
+    <Compile Include="Threading/Tasks/Task.JavaScriptExport.cs" />
     <Compile Include="Threading/Tasks/CachedCompletedInt32Task.cs" />
     <Compile Include="Threading/SemaphoreSlim.cs" />
     <Compile Include="Threading/SemaphoreFullException.cs" />
@@ -1670,6 +1671,8 @@
     <Compile Include="Linq/Expressions/MethodCallExpression.cs" />
     <Compile Include="Linq/Expressions/BinaryExpression.cs" />
     <Compile Include="Linq/Expressions/DecimalOperators.cs" />
+    <Compile Include="Linq/Expressions/DescribedOperatorMethod.cs" />
+    <Compile Include="Linq/Expressions/NativeIntegerOperators.cs" />
     <Compile Include="Linq/Expressions/RectangularArrayBoundsExpression.cs" />
     <Compile Include="Linq/Expressions/ArrayGetMethod.cs" />
     <Compile Include="Linq/Expressions/MethodGroups.cs" />

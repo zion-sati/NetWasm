@@ -115,6 +115,7 @@ internal static class GeneratedFunctionServiceCollectionExtensions
             AsyncJSExportStatusEmitter>();
         services.AddSingleton<IAsyncJSExportResultEmitter,
             AsyncJSExportResultEmitter>();
+        services.AddSingleton<IAsyncJSExportWatchEmitter, AsyncJSExportWatchEmitter>();
         services.AddSingleton<IAsyncTaskCompletionEmitter,
             AsyncTaskCompletionEmitter>();
         services.AddSingleton<IAsyncJSExportResultTypeResolver,

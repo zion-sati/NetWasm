@@ -21,7 +21,7 @@ public sealed class IdleStartRewriterTests
     private static readonly ImmutableArray<CliValueKind> Locals =
         [CliValueKind.I4, CliValueKind.ManagedReference, CliValueKind.ManagedReference, CliValueKind.I4, CliValueKind.ManagedReference];
 
-    private static IdleStartRewriter Rewriter() => new(Graphs, new IdleStartPlanner(Stacks(), Quiet, new Boxes()), Writer());
+    private static IdleStartRewriter Rewriter() => new(Graphs, new IdleStartPlanner(Stacks(), [new NullHandlerReader()], Quiet, new Boxes()), Writer());
 
     private static IntegerCode Divides(IntegerCode code, int argument) => code.Ld(1).Arg(argument).Op(CilOperation.Divide).Op(CilOperation.Pop);
 
@@ -199,10 +199,11 @@ public sealed class IdleStartRewriterTests
     [Fact]
     public void EveryArgumentIsRequired()
     {
-        var planner = new IdleStartPlanner(Stacks(), Quiet, new Boxes());
-        Assert.Throws<ArgumentNullException>(() => new IdleStartPlanner(null!, Quiet, new Boxes()));
-        Assert.Throws<ArgumentNullException>(() => new IdleStartPlanner(Stacks(), null!, new Boxes()));
-        Assert.Throws<ArgumentNullException>(() => new IdleStartPlanner(Stacks(), Quiet, null!));
+        var planner = new IdleStartPlanner(Stacks(), [new NullHandlerReader()], Quiet, new Boxes());
+        Assert.Throws<ArgumentNullException>(() => new IdleStartPlanner(null!, [], Quiet, new Boxes()));
+        Assert.Throws<ArgumentNullException>(() => new IdleStartPlanner(Stacks(), null!, Quiet, new Boxes()));
+        Assert.Throws<ArgumentNullException>(() => new IdleStartPlanner(Stacks(), [], null!, new Boxes()));
+        Assert.Throws<ArgumentNullException>(() => new IdleStartPlanner(Stacks(), [], Quiet, null!));
         Assert.Throws<ArgumentNullException>(() => planner.Plan(null!));
         Assert.Throws<ArgumentNullException>(() => new IdleStartRewriter(null!, planner, Writer()));
         Assert.Throws<ArgumentNullException>(() => new IdleStartRewriter(Graphs, null!, Writer()));

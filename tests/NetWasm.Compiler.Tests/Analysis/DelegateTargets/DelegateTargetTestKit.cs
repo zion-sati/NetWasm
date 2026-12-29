@@ -4,6 +4,7 @@
 using System.Collections.Immutable;
 using NetWasm.Compiler.Analysis;
 using NetWasm.Compiler.Analysis.DelegateTargets;
+using NetWasm.Compiler.ControlFlow;
 using NetWasm.Compiler.Core;
 
 namespace NetWasm.Compiler.Tests.Analysis.DelegateTargets;
@@ -34,7 +35,7 @@ internal static class DelegateTargetTestKit
 
     internal static CilMethodBody Body(Func<CilBuilder, CilBuilder> write, KnownArgumentSet? known, ImmutableHashSet<int>? pinned = null)
     {
-        var signature = new MethodSignatureModel(Int32, [Func, Func]);
+        var signature = new MethodSignatureModel(CliTypeIdentity.FromStackKind(CliValueKind.Void), [Func, Func]);
         var method = new MethodDefinitionModel(new(Program, 0x06000001), new(Program, 0x02000001), "Run", true, signature, 1);
         return new(method, 8, [CliValueKind.ManagedReference, CliValueKind.ManagedReference, CliValueKind.ManagedReference, CliValueKind.I4],
             write(new CilBuilder()).Build())
@@ -52,7 +53,19 @@ internal static class DelegateTargetTestKit
         .Local(CilOperation.LoadArgument, argument).Op(CilOperation.LoadField, new CilOperand.Entity(field ?? Target))
         .Local(CilOperation.StoreLocal, local);
 
-    internal static DelegateTargetLoadFinder Finder() => new(new Repository(), new Repository(), new BranchTargetFinder());
+    // The target loaded, and three instructions that check the number after it on the stack and throw where it is not zero.
+    internal static CilBuilder LoadPastACheck(this CilBuilder code, int argument, int local, string label) => code
+        .Local(CilOperation.LoadArgument, argument).Op(CilOperation.LoadField, new CilOperand.Entity(Target))
+        .Local(CilOperation.LoadLocal, 3).Branch(CilOperation.BranchIfFalse, label).Op(CilOperation.LoadNull).Op(CilOperation.Throw).Label(label)
+        .Local(CilOperation.StoreLocal, local);
+
+    internal static DelegateTargetLoadFinder Finder() =>
+        new(new Repository(), new Repository(), new BranchTargetFinder(), Graphs, Stacks(new Repository()));
+
+    internal static readonly IControlFlowGraphBuilder Graphs = new ControlFlowGraphBuilderFactory().Create();
+
+    internal static ITypedStackValidator Stacks(Repository program) =>
+        new TypedStackValidatorFactory(new StackTypeCompatibilityValidator()).Create(program, program, program);
 
     internal static string Render(CilMethodBody body) => string.Join(" ", body.Instructions.Select(static instruction => instruction.Operand switch
     {
@@ -61,7 +74,7 @@ internal static class DelegateTargetTestKit
         _ => $"{instruction.Operation}",
     }));
 
-    internal sealed class Repository : ITypeRepository, IFieldRepository
+    internal sealed class Repository : ITypeRepository, IFieldRepository, IMethodRepository
     {
         private static readonly EntityKey Delegates = new(CoreLib, 0x02000001);
         private static readonly EntityKey OwnDelegates = new(Program, 0x02000002);
@@ -70,5 +83,7 @@ internal static class DelegateTargetTestKit
 
         public FieldDefinitionModel GetField(EntityKey key) => new(key, key == OwnTarget ? OwnDelegates : Delegates,
             key == Other ? "_method" : "_target", CliValueKind.ManagedReference, false);
+
+        public MethodDefinitionModel GetMethod(EntityKey key) => throw new InvalidOperationException();
     }
 }

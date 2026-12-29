@@ -1024,6 +1024,11 @@ public sealed class ConstructorDependencyGuardTests
         "NetWasm.Compiler.Analysis.Fusion.FusionStep",
         "NetWasm.Compiler.Analysis.Fusion.ObjectFactoryRounds",
         "NetWasm.Compiler.Analysis.Fusion.PassedOnFactoryClassifier",
+        "NetWasm.Compiler.Analysis.Allocations.BoxedLocals.BoxStoreRewriter",
+        "NetWasm.Compiler.Analysis.Fusion.Guards.ClassTestRounds",
+        "NetWasm.Compiler.Analysis.Fusion.Guards.DeclaredClassCallFinder",
+        "NetWasm.Compiler.Analysis.StateThreading.Entries.IdleStartPlanner",
+        "NetWasm.Compiler.Analysis.StateThreading.Entries.StateHandlerReader",
         "NetWasm.Compiler.Analysis.Fusion.UntriedFactoryCallFinder",
         "NetWasm.Compiler.Analysis.Fusion.Paths.IdleStartPathSplitter",
         "NetWasm.Compiler.Analysis.Fusion.ObjectFactoryCallFinder",
@@ -1031,6 +1036,7 @@ public sealed class ConstructorDependencyGuardTests
         "NetWasm.Compiler.Analysis.Fusion.ObjectExposingRounds",
         "NetWasm.Compiler.Analysis.Fusion.NewObjectLocalRewriter",
         "NetWasm.Compiler.Analysis.Fusion.NewObjectLocalFinder",
+        "NetWasm.Compiler.Analysis.Fusion.MadeObjectCallRewriter",
         "NetWasm.Compiler.Analysis.Fusion.MetObjectFinder",
         "NetWasm.Compiler.Analysis.Fusion.MetObjectLocalRewriter",
         "NetWasm.Compiler.Analysis.Fusion.AllocationGrouper",
@@ -1267,9 +1273,6 @@ public sealed class ConstructorDependencyGuardTests
         "NetWasm.Compiler.Analysis.StringCreationMethodResolver",
         "NetWasm.Compiler.Analysis.TypeNames.PrintedReceiverProgramReducer",
         "NetWasm.Compiler.Analysis.TypeNames.PrintedReceiverTypeReader",
-        "NetWasm.Compiler.Analysis.ValueSets.BodyWalks.CallEndReader",
-        "NetWasm.Compiler.Analysis.ValueSets.Reach.BlockPartOpener",
-        "NetWasm.Compiler.Analysis.ValueSets.Reach.EndingMethodSeeder",
     ];
 
     public static TheoryData<string, int> MissingDependencies()

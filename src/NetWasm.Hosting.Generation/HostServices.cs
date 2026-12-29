@@ -19,6 +19,8 @@ public static class HostServices
         ["error_take"] = Session("error_take"),
         ["value_copy"] = Session("value_copy"),
         ["value_release"] = Session("value_release"),
+        // The task of an async export.
+        ["task_completed"] = new("taskCompleted(host)", [new HostHelper("host-async-export.mjs", "taskCompleted")]),
         // JSHost and JSObject.
         ["host_global_this"] = Object("globalObject"),
         ["host_module"] = Object("boundModule") with { Code = "boundModule(modules)" },

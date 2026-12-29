@@ -96,9 +96,8 @@ The interpreter rejects the following with `NotSupportedException`:
 - lambdas of more than 16 parameters, and by-reference parameters of a lambda or
   of a called method (the latter already when the tree is built);
 - a user-defined operator given without its `MethodInfo`, which the factory
-  would have to find by name (C# passes the method with the tree, except for a
-  conversion between `nint` or `nuint` and another type), and the operators on
-  `nint` and `nuint`;
+  would have to find by name (C# passes the method with the tree; the operators
+  of `decimal`, `nint` and `nuint` need none);
 - assignment to a constant or a read-only field;
 - `New(Type)` of a class whose `Type` is only known at run time, which needs a constructor lookup;
 - constant (literal) fields read as fields;

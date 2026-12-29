@@ -10,7 +10,7 @@ namespace NetWasm.FastEdits.Rewriting;
 
 /// <summary>An output of the C# compiler, and what a later step of the build made of it, such as the one that compiles XAML.</summary>
 /// <param name="Source">The outline of the C# compiler's output.</param>
-/// <param name="IsUnchanged">No step did anything to it, as in a project without XAML.</param>
+/// <param name="IsUnchanged">The step did nothing to it, as where nothing loads XAML.</param>
 /// <param name="Rewritten">The methods to which the step gave another body.</param>
 /// <param name="Tokens">The metadata tokens in the step's output, by name.</param>
 internal sealed record RewrittenAssembly(

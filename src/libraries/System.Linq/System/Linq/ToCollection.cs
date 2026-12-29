@@ -23,7 +23,8 @@ namespace System.Linq
 
             return EnumerableToArray(source);
 
-            [MethodImpl(MethodImplOptions.NoInlining)] // avoid large stack allocation impacting other paths
+            // NetWasm: .NET keeps this method out of its caller, for its large frame. Here that would also keep the iterator it
+            // is given from becoming a loop in the method that made it.
             static TSource[] EnumerableToArray(IEnumerable<TSource> source)
             {
                 if (source is null)

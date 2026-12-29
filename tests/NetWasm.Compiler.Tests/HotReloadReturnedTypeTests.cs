@@ -24,9 +24,9 @@ public sealed class HotReloadReturnedTypeTests(HotReloadProgramRunner programs)
     // What a type was, what it is when it is back, what the program asks of each, and how the two edits are served.
     public static TheoryData<WasmTarget, string, string, string, string, string, string> Edits { get; } = Rows(
         ("a static field more", "public static class Told { public static int Made = 6; }", "Told.Made",
-            "public static class Told { public static int Made = 6; public static int Later = 7; }", "Told.Made * 10 + Told.Later", "last, restart"),
+            "public static class Told { public static int Made = 6; public static int Later = 7; }", "Told.Made * 10 + Told.Later", "last, whole"),
         ("another initial value", "public static class Told { public static int Made = 6; }", "Told.Made",
-            "public static class Told { public static int Made = 8; }", "Told.Made", "last, restart"),
+            "public static class Told { public static int Made = 8; }", "Told.Made", "last, whole"),
         ("a method more", "public static class Told { public static int Twice(int x) => x * 2; }", "Told.Twice(value)",
             "public static class Told { public static int Twice(int x) => x * 3; public static int Once(int x) => x; }", "Told.Twice(value) * 10 + Told.Once(value)", "last, last"),
         ("a structure's field more", "public struct Spot { public int X; }", "new Spot { X = value }.X",
@@ -40,9 +40,9 @@ public sealed class HotReloadReturnedTypeTests(HotReloadProgramRunner programs)
 
     public static TheoryData<WasmTarget, string, string, string, string, string, string> EditsOfAnAddedType { get; } = Rows(
         ("a static field more", "public static class Told { public static int Made = 6; }", "Told.Made",
-            "public static class Told { public static int Made = 6; public static int Later = 7; }", "Told.Made * 10 + Told.Later", "whole, last, restart"),
+            "public static class Told { public static int Made = 6; public static int Later = 7; }", "Told.Made * 10 + Told.Later", "whole, last, whole"),
         ("a static constructor's other value", "public static class Told { public static int Made; static Told() { Made = 6; } }", "Told.Made",
-            "public static class Told { public static int Made; static Told() { Made = 8; } }", "Told.Made", "whole, last, restart"),
+            "public static class Told { public static int Made; static Told() { Made = 8; } }", "Told.Made", "whole, last, whole"),
         ("a structure's field more", "public struct Spot { public int X; }", "new Spot { X = value }.X",
             "public struct Spot { public int X; public int Y; }", "new Spot { X = value, Y = 5 }.Y", "last, last, restart"),
         ("an object's field more", "public class Held { public int First = 4; }", "new Held().First",

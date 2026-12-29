@@ -95,7 +95,7 @@ public sealed class MetadataMethodRepositoryDemandTests
             CliValueKind.I4,
             Assert.Single(enumInstance.Signature.ParameterTypes));
 
-        var enumDefinition = materializations.Create(snapshot).Types.Values.Single(
+        var enumDefinition = materializations.Create(snapshot).AllTypes.Single(
             type => type.FullName == "MethodSignatureDemandFixture.Code");
         var enumIdentity = new MetadataTypeIdentityResolverFactory(types)
             .Create(snapshot)

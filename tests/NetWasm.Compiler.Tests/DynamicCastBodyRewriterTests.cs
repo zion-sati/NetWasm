@@ -197,6 +197,22 @@ public sealed class DynamicCastBodyRewriterTests
         Assert.Equal(["CastClass", .. Calls(rewrittenCall.Instructions)], Calls(Rewriter().Rewrite(Body(grown)).Instructions));
     }
 
+    // Calls a class's method, a function of one, a call of no known method, and a creation.
+    [Fact]
+    public void AMethodWithoutCastsArrayStoresAndInterfaceCallsHasNoUse()
+    {
+        var own = new CilOperand.MethodInstance(Method(Class, "Own", 0x06000011, false, Void));
+        var detector = new DynamicCastUseDetector(new Types(), new Types());
+
+        Assert.False(detector.Detect(Body((CilOperation.LoadArgument, new CilOperand.Index(0)), (CilOperation.CallVirtual, own),
+            (CilOperation.LoadArgument, new CilOperand.Index(0)), (CilOperation.Duplicate, None), (CilOperation.LoadVirtualFunction, own),
+            (CilOperation.NewObject, new CilOperand.MethodInstance(DelegateConstructor)), (CilOperation.Pop, None), (CilOperation.Return, None))));
+        Assert.False(detector.Detect(Body((CilOperation.CallVirtual, None), (CilOperation.Return, None))));
+        Assert.Throws<ArgumentNullException>("method", () => detector.Detect(null!));
+        Assert.Throws<ArgumentNullException>("calls", () => new DynamicCastUseDetector(null!, new Types()));
+        Assert.Throws<ArgumentNullException>("typeDefinitions", () => new DynamicCastUseDetector(new Types(), null!));
+    }
+
     [Fact]
     public void RejectsMissingCollaborators()
     {
@@ -216,11 +232,22 @@ public sealed class DynamicCastBodyRewriterTests
         Assert.Throws<ArgumentNullException>(() => Rewriter().Rewrite(null!));
     }
 
-    private static DynamicCastBodyRewriter Rewriter(params CliTypeIdentity[] candidates)
+    private static Detected Rewriter(params CliTypeIdentity[] candidates)
     {
         var types = new Types();
-        return new DynamicCastBodyRewriter(types, types, types, new Finder(candidates.Length == 0 ? [WithMethod, WithoutMethod] : [.. candidates]),
-            new Targets(), new Helpers(), new Asked(), Castable);
+        return new Detected(new DynamicCastBodyRewriter(types, types, types, new Finder(candidates.Length == 0 ? [WithMethod, WithoutMethod] : [.. candidates]),
+            new Targets(), new Helpers(), new Asked(), Castable));
+    }
+
+    // Whatever the rewriter changes, the detector has found before it.
+    private sealed class Detected(DynamicCastBodyRewriter rewriter)
+    {
+        public CilMethodBody Rewrite(ManagedMethodBody method)
+        {
+            var rewritten = rewriter.Rewrite(method);
+            if (!ReferenceEquals(rewritten, method.Body)) Assert.True(new DynamicCastUseDetector(new Types(), new Types()).Detect(method));
+            return rewritten;
+        }
     }
 
     private static string[] Calls(ImmutableArray<CilInstruction> instructions) =>

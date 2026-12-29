@@ -18,11 +18,13 @@ namespace NetWasm.Compiler.Analysis.DynamicCasts;
 internal sealed class DynamicInterfaceCastableProgramReducer(
     ITypeRelationshipClassifier relationships,
     ISymbolFormatter symbols,
+    IDynamicCastUseDetector uses,
     IDynamicCastBodyRewriter rewriter,
     CliTypeIdentity castable) : IReachableProgramReducer
 {
     private readonly ITypeRelationshipClassifier _relationships = relationships ?? throw new ArgumentNullException(nameof(relationships));
     private readonly ISymbolFormatter _symbols = symbols ?? throw new ArgumentNullException(nameof(symbols));
+    private readonly IDynamicCastUseDetector _uses = uses ?? throw new ArgumentNullException(nameof(uses));
     private readonly IDynamicCastBodyRewriter _rewriter = rewriter ?? throw new ArgumentNullException(nameof(rewriter));
     private readonly CliTypeIdentity _castable = castable ?? throw new ArgumentNullException(nameof(castable));
 
@@ -31,7 +33,8 @@ internal sealed class DynamicInterfaceCastableProgramReducer(
         ArgumentNullException.ThrowIfNull(program);
         ArgumentNullException.ThrowIfNull(roots);
         var result = ImmutableDictionary.CreateBuilder<string, CilMethodBody>(StringComparer.Ordinal);
-        if (!program.AllocatedTypes.Any(type => !type.IsValueType && _relationships.Classify(type, _castable).IsAssignmentCompatible))
+        // An edited method alone often has nothing to rewrite, and the types are all those of the program.
+        if (!program.Methods.Values.Concat(program.ConstructedMethods.Values).Any(_uses.Detect) || !program.AllocatedTypes.Any(type => !type.IsValueType && _relationships.Classify(type, _castable).IsAssignmentCompatible))
         {
             return result.ToImmutable();
         }

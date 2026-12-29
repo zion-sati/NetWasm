@@ -60,6 +60,7 @@ NetWasm.Compiler.Tests.Correctness.CheckedSumCorpusTests
 NetWasm.Compiler.Tests.Correctness.ClosureDelegateCorpusTests
 NetWasm.Compiler.Tests.Correctness.ConstrainedGetTypeCorpusTests
 NetWasm.Compiler.Tests.Correctness.CountedIteratorCorpusTests
+NetWasm.Compiler.Tests.Correctness.DeclaredCollectionCorpusTests
 NetWasm.Compiler.Tests.Correctness.ExplicitLayoutStructCorpusTests
 NetWasm.Compiler.Tests.Correctness.GenericLambdaCorpusTests
 NetWasm.Compiler.Tests.Correctness.HeldClosureCorpusTests
@@ -352,6 +353,8 @@ NetWasm.Compiler.Tests.Correctness.SmallTypesUpstreamCompilationTests
 NetWasm.Compiler.Tests.Correctness.SortHelperSelectionCorpusTests
 NetWasm.Compiler.Tests.Correctness.SortedCollectionsCompatibilityCorpusTests
 NetWasm.Compiler.Tests.Correctness.SortedListCompatibilityCorpusTests
+NetWasm.Compiler.Tests.Correctness.ArrayEnumeratorCorpusTests
+NetWasm.Compiler.Tests.Correctness.SortedQueryCorpusTests
 NetWasm.Compiler.Tests.Correctness.SpanCopyCompatibilityTests
 NetWasm.Compiler.Tests.Correctness.SpanLengthArgumentCorpusTests
 NetWasm.Compiler.Tests.Correctness.SpanMemoryCorpusTests
@@ -371,6 +374,7 @@ NetWasm.Compiler.Tests.Correctness.StaticVirtualDefaultImplementationCorpusTests
 NetWasm.Compiler.Tests.Correctness.StaticVirtualTypeArgumentCompilationTests
 NetWasm.Compiler.Tests.Correctness.StringBuilderAppendCompatibilityTests
 NetWasm.Compiler.Tests.Correctness.StringCompareSplitCorpusTests
+NetWasm.Compiler.Tests.Correctness.StringEqualityCorpusTests
 NetWasm.Compiler.Tests.Correctness.StringInternCorpusTests
 NetWasm.Compiler.Tests.Correctness.StringSearchValuesCorpusTests
 NetWasm.Compiler.Tests.Correctness.StringTerminatorCompilationTests
@@ -402,6 +406,7 @@ NetWasm.Compiler.Tests.Correctness.TypeTestCorpusTests
 NetWasm.Compiler.Tests.Correctness.TypeSwitchFoldLookupCorpusTests
 NetWasm.Compiler.Tests.Correctness.TypeSwitchFoldMemberCorpusTests
 NetWasm.Compiler.Tests.Correctness.TypeSwitchFoldNamedTypeCorpusTests
+NetWasm.Compiler.Tests.Correctness.TypeSwitchFoldNativeIntegerCorpusTests
 NetWasm.Compiler.Tests.Correctness.TypeSwitchFoldScanCorpusTests
 NetWasm.Compiler.Tests.Correctness.TypeSwitchFoldShapeCorpusTests
 NetWasm.Compiler.Tests.Correctness.TypeSwitchFoldTestedObjectCorpusTests
@@ -486,6 +491,7 @@ NetWasm.Compiler.Tests.Correctness.StructReadInPlaceCorpusTests
 NetWasm.Compiler.Tests.Correctness.UnrolledLoopEdgeCorpusTests
 NetWasm.Compiler.Tests.Correctness.ArrayLowerBoundCorpusTests
 NetWasm.Compiler.Tests.Correctness.ArraySearchCorpusTests
+NetWasm.Compiler.Tests.Correctness.BoxedEnumeratorCorpusTests
 NetWasm.Compiler.Tests.Correctness.ExpressionShapes.ExpressionAssignmentShapesCorpusTests
 NetWasm.Compiler.Tests.Correctness.ExpressionShapes.ExpressionBoxedStructCorpusTests
 NetWasm.Compiler.Tests.Correctness.ExpressionShapes.ExpressionChangedNullableCorpusTests
@@ -494,6 +500,7 @@ NetWasm.Compiler.Tests.Correctness.ExpressionShapes.ExpressionEnumShapesCorpusTe
 NetWasm.Compiler.Tests.Correctness.ExpressionShapes.ExpressionLiftedOperatorCorpusTests
 NetWasm.Compiler.Tests.Correctness.ExpressionShapes.ExpressionInheritedMembersCorpusTests
 NetWasm.Compiler.Tests.Correctness.ExpressionShapes.ExpressionNativeIntegerAndVectorCorpusTests
+NetWasm.Compiler.Tests.Correctness.ExpressionShapes.ExpressionNativeIntegerOperatorCorpusTests
 NetWasm.Compiler.Tests.Correctness.ExpressionShapes.ExpressionNodeShapesCorpusTests
 NetWasm.Compiler.Tests.Correctness.ExpressionShapes.ExpressionNullableShapesCorpusTests
 NetWasm.Compiler.Tests.Correctness.ExpressionShapes.ExpressionNullableStructResultCorpusTests
@@ -507,6 +514,7 @@ NetWasm.Compiler.Tests.Correctness.ExpressionShapes.ExpressionRectangularCreatio
 NetWasm.Compiler.Tests.Correctness.FirstElementCorpusTests
 NetWasm.Compiler.Tests.Correctness.ForeignInstantiationStaticsCorpusTests
 NetWasm.Compiler.Tests.HotReloadAddedFieldTests
+NetWasm.Compiler.Tests.HotReloadChangedFieldTests
 NetWasm.Compiler.Tests.HotReloadInitialValueTests
 NetWasm.Compiler.Tests.HotReloadLibraryCodeTests
 NetWasm.Compiler.Tests.HotReloadListedTypeTests

@@ -177,7 +177,7 @@ public sealed class RuntimeFunctionAppenderTests
             instance,
             instance,
             instance)
-        { GetVoidResult = instance };
+        { GetVoidResult = instance, NotifyCompletion = instance };
         var helperIndices = new Dictionary<string, int>();
         var boundaries = new List<ManagedBoundaryPlanEntry>();
 
@@ -243,6 +243,7 @@ public sealed class RuntimeFunctionAppenderTests
             instance)
         {
             GetVoidResult = instance,
+            NotifyCompletion = instance,
             CommandEntry = new(run, instance, instance),
         };
         var functions = new List<WasmFunctionDefinition>();

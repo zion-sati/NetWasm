@@ -5,5 +5,5 @@ namespace NetWasm.Compiler.ComponentModel.HotReload;
 
 public static class ModuleDataAppenderFactory
 {
-    public static IModuleDataAppender Create() => new ModuleDataAppender(new StaticDataWriter());
+    public static IModuleDataAppender Create() => new ModuleDataAppender(new AppendedDataWriter(new StaticDataWriter()));
 }

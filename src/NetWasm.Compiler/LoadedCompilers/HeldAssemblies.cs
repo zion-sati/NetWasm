@@ -2,8 +2,10 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using System.Collections.Concurrent;
+using System.Collections.Generic;
 using System.Collections.Immutable;
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Metadata;
 
 namespace NetWasm.Compiler.LoadedCompilers;
 
@@ -14,4 +16,10 @@ internal sealed class HeldAssemblies
     public ConcurrentDictionary<string, HeldAssembly> ByPath { get; } = new();
 
     public ImmutableDictionary<(AssemblyIdentity Assembly, string FullName), AssemblyIdentity>? TypeForwarders { get; set; }
+
+    // The tables of the last compile that made its own, which the edits since are made from.
+    public MetadataCompilationMaterialization? Whole { get; set; }
+
+    // The metadata of each assembly whose definitions were validated, which it keeps for as long as it isn't read again.
+    public IReadOnlySet<object> Validated { get; set; } = new HashSet<object>();
 }

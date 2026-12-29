@@ -58,6 +58,28 @@ public sealed class ReceiverFlowGraphTests
             () => new ReceiverFlowGraph(new Compatible(), UnboundedTypeRelationshipKeys.Instance, new TypePairMemo(), null!));
     }
 
+    // A node past its number of bounds keeps the types that each of them requires. One bound that may stand for something the analysis
+    // never saw makes the bound that is left one as well.
+    [Theory]
+    [InlineData(-1, true)]
+    [InlineData(0, false)]
+    [InlineData(ReceiverFlowGraph.MaximumBounds, false)]
+    public void BoundsPastTheirNumberBecomeOneOfTheTypesTheyShare(int unfollowed, bool followed)
+    {
+        var graph = new ReceiverFlowGraph(new Compatible(), UnboundedTypeRelationshipKeys.Instance, new TypePairMemo(), new RetypedReferences());
+        var key = new FlowNodeKey(FlowNodeKind.Parameter, "M", 0);
+        var node = graph.Id(key);
+        FlowBound Bound(int index) => new([Named("Own" + index), Holder], "test") { Followed = index != unfollowed };
+
+        for (var index = 0; index < ReceiverFlowGraph.MaximumBounds; index++) graph.AddTop(node, Bound(index));
+        Assert.Equal(ReceiverFlowGraph.MaximumBounds, graph.Value(key).Tops.Length);
+        graph.AddTop(node, Bound(ReceiverFlowGraph.MaximumBounds));
+
+        var left = Assert.Single(graph.Value(key).Tops);
+        Assert.Equal([Holder], left.Types);
+        Assert.Equal(followed, left.Followed);
+    }
+
     // A cast the types' keys rule out fails without asking the classifier; one with an unbounded side is classified.
     [Fact]
     public void ACastTheKeysRuleOutIsNotClassified()

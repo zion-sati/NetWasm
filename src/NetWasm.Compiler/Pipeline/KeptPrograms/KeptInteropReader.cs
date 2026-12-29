@@ -35,6 +35,7 @@ internal sealed class KeptInteropReader(IMethodRepository methods) : IKeptProgra
         StatusField = reader.Field(),
         ResultField = reader.Optional(reader.Field),
         GetVoidResult = reader.Optional(reader.Method),
+        NotifyCompletion = reader.Optional(reader.Method),
         CommandEntry = reader.Optional(() => new CommandEntryBinding(reader.Method(), reader.Method(), reader.Method())),
     };
 }

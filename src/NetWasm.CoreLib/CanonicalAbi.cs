@@ -315,6 +315,13 @@ namespace System.Runtime.InteropServices.WebAssembly
             return new string(characters);
         }
 
+        // A block of native memory, copied at once.
+        internal static void ReadBytes(nuint address, Span<byte> destination) =>
+            new ReadOnlySpan<byte>((void*)address, destination.Length).CopyTo(destination);
+
+        internal static void WriteBytes(nuint address, ReadOnlySpan<byte> source) =>
+            source.CopyTo(new Span<byte>((void*)address, source.Length));
+
         public static byte ReadByte(nuint address, nuint offset) =>
             *((byte*)address + offset);
 

@@ -153,7 +153,7 @@ class Site {
         addEventListener: (name, listener) => { listeners[name] = listener; },
       },
       location: { reload: () => { page.reloads++; } },
-      sessionStorage: { getItem: name => stored.get(name) ?? null, setItem: (name, value) => stored.set(name, value) },
+      sessionStorage: { getItem: name => stored.get(name) ?? null, setItem: (name, value) => stored.set(name, value), removeItem: name => stored.delete(name) },
       CustomEvent: class { constructor(type, options) { Object.assign(this, options, { type }); } },
       dispatchEvent: event => {
         if (event.type === "netwasm-hot-reload-hosts") return page.prepare?.(event);
@@ -318,7 +318,9 @@ test("another page's worker names the build it is behind", async () => {
   const site = new Site();
   const page = await open(site);
   const { sessionStorage } = page.context;
-  const answer = { reload: "the page missed a build", content: "the build another page saw", time: site.time };
+  site.build({ App: { build: "a" }, Other: { build: "b", from: "a", restart: "the page missed a build" } });
+  const seen = site.files.get("netwasm.hot-reload.json");
+  const answer = { reload: "the page missed a build", content: seen, time: site.time };
   const hear = async data => {
     for (const channel of [...site.channels]) channel.onmessage({ data });
     await quiet();
@@ -526,6 +528,48 @@ test("a page can reload in its own way", async () => {
   assert.equal(page.reloads, 0);
 });
 
+// A class is added and taken back, twice: the record says the same after both, and the page has the class each time.
+test("a page reloads again for the same build once it had another", async () => {
+  const site = new Site();
+  const gone = { App: { build: "a", from: "b", restart: "Added is gone" } };
+  const added = { App: { build: "b", module: "a", from: "a", patch: patch(1), load: patch(1) } };
+  const first = await open(site);
+  await first.wasm.instantiate(program("a"));
+  site.build(added);
+  await site.tell();
+  site.build(gone);
+  await site.tell();
+  assert.equal(first.reloads, 1);
+  site.streams.length = site.waiting.length = site.channels.length = 0;
+
+  const { sessionStorage } = first.context;
+  const second = await site.openPage({ sessionStorage });
+  await second.wasm.instantiate(program("a"));
+  assert.equal((await second.update()).outcome, "current");
+  assert.equal(second.reloads, 0);
+  site.build(added);
+  await site.tell();
+  assert.match(second.lines.at(-1), applied);
+  site.build(gone);
+  await site.tell();
+  assert.deepEqual([second.reloads, second.reasons], [1, ["Added is gone"]]);
+});
+
+// The same in a page that reloads in its own way, or does not.
+test("a page that kept running hears again of a build it left", async () => {
+  const site = new Site();
+  const page = await open(site);
+  page.keeps = true;
+  await page.wasm.instantiate(program("a"));
+  site.build({ App: { build: "b", from: "a", restart: "Added is gone" } });
+  await page.update();
+  site.build({ App: { build: "a" } });
+  assert.equal((await page.update()).outcome, "applied");
+  site.build({ App: { build: "b", from: "a", restart: "Added is gone" } });
+  assert.equal((await page.update()).outcome, "reload");
+  assert.deepEqual(page.reasons, ["Added is gone", "Added is gone"]);
+});
+
 test("an old file in a cache does not reload forever", async () => {
   const site = new Site();
   site.build({ App: { build: "a" } }, "another site");
@@ -538,6 +582,39 @@ test("an old file in a cache does not reload forever", async () => {
   assert.equal(again.lines[0], line);
   assert.equal((await again.update()).outcome, "current");
   assert.deepEqual(again.lines, [line]);
+});
+
+// The page that loads again may find the next build already.
+test("a page that reloads for one build and finds the next one reloads when that is taken back", async () => {
+  const site = new Site();
+  const first = await open(site);
+  await first.wasm.instantiate(program("a"));
+  const removed = { App: { build: "c", from: "a", restart: "Added is gone" } };
+  site.build(removed);
+  assert.equal((await first.update()).outcome, "reload");
+  site.build({ App: { build: "b" } });
+  const page = await site.openPage({ sessionStorage: first.context.sessionStorage });
+  await page.wasm.instantiate(program("b"));
+  site.build(removed);
+  assert.equal((await page.update()).outcome, "reload");
+  assert.equal(page.reloads, 1);
+});
+
+// An edit that is taken back by a patch leaves the page where it was, however often.
+test("a method that goes back and forth reaches the page each time", async () => {
+  const site = new Site();
+  const page = await open(site);
+  const { instance } = await page.wasm.instantiate(program("a"));
+  const [there, back] = [{ App: { build: "b", from: "a", patch: patch(1) } }, { App: { build: "a", from: "b", patch: patch(2) } }];
+  for (let round = 0; round < 3; round++) {
+    site.build(there);
+    await site.tell();
+    assert.equal(last(instance), 1);
+    site.build(back);
+    await site.tell();
+    assert.equal(last(instance), 2);
+  }
+  assert.equal(page.reloads, 0);
 });
 
 test("overlapping calls share one look", async () => {
@@ -585,6 +662,14 @@ test("a page gives up on a build after 30 seconds", async () => {
   site.files.clear();
   assert.deepEqual(await page.update(), { outcome: "reload", reason: "the site has had no whole build for 30 seconds" });
   assert.equal(site.time, 30_000);
+
+  // The page that loads again reads a build. Once there is none for as long again, it reloads again.
+  site.build({ App: { build: "a" } });
+  const again = await site.openPage({ sessionStorage: page.context.sessionStorage });
+  assert.equal(again.reloads, 0);
+  site.files.clear();
+  assert.equal((await again.update()).outcome, "reload");
+  assert.equal(again.reloads, 1);
 
   // One that never read a build has nothing to reload for.
   const other = await site.openPage();

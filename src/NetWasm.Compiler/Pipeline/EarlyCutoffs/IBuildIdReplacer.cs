@@ -5,8 +5,8 @@ namespace NetWasm.Compiler.Pipeline.EarlyCutoffs;
 
 internal interface IBuildIdReplacer
 {
-    // The module with its sidecar descriptor's build ID replaced; the module itself without a change or when the last
-    // compile wrote no descriptor (a string of the program that reads like the ID is the program's own); null when the
-    // ID is not in the module exactly once, at the descriptor's address, which the cutoff declines rather than guess.
-    byte[]? Replace(byte[] module, BuildIdChange? change, int? descriptorAddress);
+    // Writes the build ID into the module's sidecar descriptor, in the module itself, which is the edit's own. Nothing without a
+    // change or when the last compile wrote no descriptor (a string of the program that reads like the ID is the program's own).
+    // False when the ID is not at the descriptor's address, which the cutoff declines rather than guess.
+    bool Replace(byte[] module, BuildIdChange? change, int? descriptorAddress);
 }

@@ -39,7 +39,7 @@ public sealed class ComparedValueRangesTests
     [Fact]
     public void AnalysisRunsOnceForEveryComparison()
     {
-        var body = LoopFixture.Body(Masked().Op(CilOperation.LoadInt32, 100).Op(CilOperation.CompareLessThanSigned)
+        var body = LoopFixture.Body(Masked().Op(CilOperation.LoadInt32, 5).Op(CilOperation.CompareLessThanSigned)
             .Op(CilOperation.LoadInt32, 1).Branch(CilOperation.BranchIfEqual, "done").Label("done").Op(CilOperation.LoadInt32, 0)
             .Return());
         var counting = new Counting();
@@ -48,7 +48,7 @@ public sealed class ComparedValueRangesTests
         var first = ranges.Find(LoopFixture.IndexOf(body, CilOperation.CompareLessThanSigned));
         var second = ranges.Find(LoopFixture.IndexOf(body, CilOperation.BranchIfEqual));
 
-        Assert.Equal((new IntegerRange(0, 15), new IntegerRange(100, 100)), first);
+        Assert.Equal((new IntegerRange(0, 15), new IntegerRange(5, 5)), first);
         Assert.Equal((new IntegerRange(0, 1), new IntegerRange(1, 1)), second);
         Assert.Equal(1, counting.Runs);
         Assert.Equal(

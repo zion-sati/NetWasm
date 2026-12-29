@@ -55,6 +55,7 @@ internal static class WasmOpcodes
     internal const byte I32GreaterThanOrEqualUnsigned = 0x4f;
     internal const byte I64EqualZero = 0x50;
     internal const byte I64Equal = 0x51;
+    internal const byte I64NotEqual = 0x52;
     internal const byte I64LessThanSigned = 0x53;
     internal const byte I64LessThanUnsigned = 0x54;
     internal const byte I64GreaterThanSigned = 0x55;

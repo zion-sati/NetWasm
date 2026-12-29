@@ -99,7 +99,7 @@ public sealed class HostExportWriterTests
             "(...given) => { const signal = takeSignal(given, 1); const [a0] = given; "
             + "const leave = enterExport(host, \"load\", given.length, 1); let w0 = 0; "
             + "try { if (signal?.aborted) return Promise.reject(signal.reason); w0 = low(a0); "
-            + "return observeTask(host, \"load\", { status: \"s\", result: \"r\", complete: \"c\" }, host.exports[\"load\"](w0), signal, value => value !== 0); } "
+            + "return observeTask(host, \"load\", { status: \"s\", result: \"r\", watch: \"w\", complete: \"c\" }, host.exports[\"load\"](w0), signal, value => value !== 0); } "
             + "catch (error) { return Promise.reject(exportFailure(host, \"load\", error)); } finally { leave(); host.turn(); } }",
             ["host-export-call.mjs#enterExport", "host-export-call.mjs#exportFailure", "m#low",
                 "host-async-export.mjs#observeTask", "host-call-signal.mjs#takeSignal"],
@@ -110,7 +110,7 @@ public sealed class HostExportWriterTests
     {
         var code = Async().Write(AsyncExport with { Parameters = [], Result = "void", ResultExport = null })!.Code;
         Assert.StartsWith("(...given) => { const signal = takeSignal(given, 0); const leave", code, StringComparison.Ordinal);
-        Assert.Contains("{ status: \"s\", complete: \"c\" }, host.exports[\"load\"](), signal, null);", code, StringComparison.Ordinal);
+        Assert.Contains("{ status: \"s\", watch: \"w\", complete: \"c\" }, host.exports[\"load\"](), signal, null);", code, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -118,6 +118,7 @@ public sealed class HostExportWriterTests
     {
         Assert.Null(Async().Write(new HostInteropExport("run", [], "void")));
         Assert.Throws<InvalidOperationException>(() => Async().Write(AsyncExport with { StatusExport = null }));
+        Assert.Throws<InvalidOperationException>(() => Async().Write(AsyncExport with { WatchExport = null }));
         Assert.Throws<InvalidOperationException>(() => Async().Write(AsyncExport with { Result = "callback" }));
     }
 
@@ -155,6 +156,7 @@ public sealed class HostExportWriterTests
         AsyncReturn = "task",
         StatusExport = "s",
         ResultExport = "r",
+        WatchExport = "w",
         CompleteExport = "c",
     };
 

@@ -1,7 +1,6 @@
 // Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
-using System.Collections.Frozen;
 using NetWasm.Compiler.Core;
 
 namespace NetWasm.Compiler.Metadata.Tests;
@@ -33,8 +32,7 @@ public sealed class MetadataMethodRepositoryTests
         var method = MetadataActorTestData.Method with { Key = new(new("Twins"), 0x06000005) };
         var runtimeAsync = method with { Key = new(new("Twins"), 0x06000006), IsRuntimeAsync = true };
         var repository = new MetadataMethodRepository(
-            new Dictionary<EntityKey, MethodDefinitionModel> { [method.Key] = method, [runtimeAsync.Key] = runtimeAsync }
-                .ToFrozenDictionary(),
+            DefinitionTable<MethodDefinitionModel>.Of([method, runtimeAsync], static method => method.Key),
             MetadataActorTestData.CreateAvailabilityValidator());
 
         Assert.Equal(LoopTwins.Definition(method), repository.GetMethod(new(new("Twins"), 0x16000005)));

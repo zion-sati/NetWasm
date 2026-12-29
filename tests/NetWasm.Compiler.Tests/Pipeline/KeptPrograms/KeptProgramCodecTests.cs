@@ -297,6 +297,7 @@ public sealed class KeptProgramCodecTests(KeptProgramCodecTests.CompiledProgram 
                     StatusField = field,
                     ResultField = field,
                     GetVoidResult = method,
+                    NotifyCompletion = method,
                     CommandEntry = new(method, method, method),
                 }),
             JavaScriptConversions = ImmutableDictionary<string, MethodInstanceModel>.Empty.Add("ToDate", method),

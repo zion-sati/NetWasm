@@ -56,11 +56,11 @@ public sealed class AsyncBoundaryReaderTests
     [Fact]
     public void AnExportedBoundaryObservesTheTasksFaultAndCanFail()
     {
-        var binding = Binding() with { GetVoidResult = Helper(31), ValueTaskAsTask = Helper(32) };
+        var binding = Binding() with { GetVoidResult = Helper(31), ValueTaskAsTask = Helper(32), NotifyCompletion = Helper(33) };
 
         Reader(new Bindings(binding)).Read(ImportFixtures.Request(Plain(), outward: true), _into);
 
-        Assert.Equal([binding.GetVoidResult!, binding.ValueTaskAsTask!], _into.EnqueuedMethods);
+        Assert.Equal([binding.GetVoidResult!, binding.ValueTaskAsTask!, binding.NotifyCompletion!], _into.EnqueuedMethods);
         Assert.Equal([ManagedExceptionKind.NullReference, ManagedExceptionKind.OutOfMemory],
             _into.Exceptions.Select(requirement => requirement.Kind));
     }
@@ -87,6 +87,11 @@ public sealed class AsyncBoundaryReaderTests
 
         Assert.Equal([binding.GetVoidResult!], _into.EnqueuedMethods);
     }
+
+    [Fact]
+    public void AnExportWhoseTaskCannotTellTheHostIsRejected() =>
+        Assert.Throws<InvalidOperationException>(() =>
+            Reader(new Bindings(Binding() with { GetVoidResult = Helper(61) })).Read(ImportFixtures.Request(Plain(), outward: true), _into));
 
     [Fact]
     public void ABoundaryThatCannotObserveAFaultIsRejected()

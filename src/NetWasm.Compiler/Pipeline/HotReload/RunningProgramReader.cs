@@ -12,6 +12,7 @@ namespace NetWasm.Compiler.Pipeline.HotReload;
 
 internal sealed class RunningProgramReader(
     IProgramMetadataServicesFactory metadataServices,
+    IReplacedFieldObstacleFinder replacedFields,
     IKeptCompilationReader keptCompilations,
     IGivenStaticConstructorReader givenConstructors,
     IStaticConstructorObstacleFinder staticConstructors,
@@ -19,9 +20,11 @@ internal sealed class RunningProgramReader(
     IRunningTypeReader types,
     IRunningCallableReader callables,
     IRunningNumbersReader numbers,
+    IStaticInitializerGuardRemover guards,
     ITypeSymbolIdReader typeNames) : IRunningProgramReader
 {
     private readonly IProgramMetadataServicesFactory _metadataServices = metadataServices ?? throw new ArgumentNullException(nameof(metadataServices));
+    private readonly IReplacedFieldObstacleFinder _replacedFields = replacedFields ?? throw new ArgumentNullException(nameof(replacedFields));
     private readonly IKeptCompilationReader _keptCompilations = keptCompilations ?? throw new ArgumentNullException(nameof(keptCompilations));
     private readonly IGivenStaticConstructorReader _givenConstructors = givenConstructors ?? throw new ArgumentNullException(nameof(givenConstructors));
     private readonly IStaticConstructorObstacleFinder _staticConstructors = staticConstructors ?? throw new ArgumentNullException(nameof(staticConstructors));
@@ -29,6 +32,7 @@ internal sealed class RunningProgramReader(
     private readonly IRunningTypeReader _types = types ?? throw new ArgumentNullException(nameof(types));
     private readonly IRunningCallableReader _callables = callables ?? throw new ArgumentNullException(nameof(callables));
     private readonly IRunningNumbersReader _numbers = numbers ?? throw new ArgumentNullException(nameof(numbers));
+    private readonly IStaticInitializerGuardRemover _guards = guards ?? throw new ArgumentNullException(nameof(guards));
     private readonly ITypeSymbolIdReader _typeNames = typeNames ?? throw new ArgumentNullException(nameof(typeNames));
 
     public CutoffFinding<RunningProgram> Read(EarlyCutoffRequest request)
@@ -42,6 +46,7 @@ internal sealed class RunningProgramReader(
         if (changes.Assemblies.FirstOrDefault(static assembly => assembly.Change == AssemblyInputChange.ShapeChanged) is { } changed)
             return Blocked($"{changed.Name} changed a type or member it had, an attribute, a reference, a resource or its first module initializer");
         var metadata = _metadataServices.Create(request.Metadata, request.Preparation.OptimizationSettings.RelaxedSimd);
+        if (_replacedFields.Find(request, metadata) is { } field) return Blocked(field);
         if (!_keptCompilations.Read(request, metadata.Methods, metadata.Fields).Holds(out var kept, out var unread)) return Blocked(unread);
         using var units = kept.Units;
         if (kept.Facts.PatchLedger is not { } ledger) return Blocked("the last compile left no room for edits");
@@ -54,7 +59,8 @@ internal sealed class RunningProgramReader(
             return Blocked(gone);
         }
         if (!_callables.Read(program with { CallableMethods = [.. program.CallableMethods, .. ledger.DelegateTargets] }, request, metadata).Holds(out var callables, out var uncallable)) return Blocked(uncallable);
-        return new RunningProgram(kept.Compile.Module, kept.Facts.IdOf(kept.Compile.Module), _numbers.Read(kept, request.Metadata, _identities.Create(request.Metadata)), kept.Plans.Layouts, kept.Facts.SlottedFunctions)
+        var numbers = _guards.Remove(_numbers.Read(kept, request.Metadata, _identities.Create(request.Metadata)), request.Inputs, metadata);
+        return new RunningProgram(kept.Compile.Module, kept.Facts.IdOf(kept.Compile.Module), numbers, kept.Plans.Layouts, kept.Facts.SlottedFunctions)
         {
             RuntimeFeatures = kept.Facts.RuntimeFeatures,
             WholeModule = request.Options.HotReloadBase,

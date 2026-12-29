@@ -55,11 +55,12 @@ internal static class ServedEditServiceCollectionExtensions
         return services;
     }
 
-    // A compiler that finds the last compile in memory. After AddServedEdits, whose committer writes what this one completes.
-    public static IServiceCollection AddHeldCompile(this IServiceCollection services, HeldCompile held)
+    // A compiler that finds the last compile in memory, and leaves its own there for the next. After AddServedEdits, whose committer writes what this one completes.
+    public static IServiceCollection AddHeldCompile(this IServiceCollection services, HeldCompile held, HeldCompileSlot slot)
     {
         ArgumentNullException.ThrowIfNull(services);
         ArgumentNullException.ThrowIfNull(held);
+        ArgumentNullException.ThrowIfNull(slot);
         services.AddSingleton<ServedPlans>();
         services.AddSingleton<ITypeRelationshipKeyCacheProvider, HeldTypeRelationshipKeyCacheProvider>();
         services.AddSingleton<ILastCompilationInputReader>(new HeldLastCompilationInputReader(held));
@@ -67,8 +68,10 @@ internal static class ServedEditServiceCollectionExtensions
         services.AddSingleton<IKeptFunctionIndexReader>(new HeldFunctionIndexReader(held));
         services.AddSingleton<IKeptPlanReader>(provider =>
             new HeldPlanReader(held, provider.GetRequiredService<ServedPlans>(), provider.GetRequiredService<IUnitKeptPlanLoader>(), new KeptPlanReader(provider.GetRequiredService<IRecordingDefinitionsFactory>())));
-        services.AddSingleton<IUnitKeptCompileCommitter>(provider => new HeldUnitKeptCompileCommitter(
-            provider.GetRequiredService<GuardedUnitKeptCompileCommitter>(), held, provider.GetRequiredService<ServedPlans>()));
+        services.AddSingleton<IUnitKeptCompileCommitter>(provider => new HoldingUnitKeptCompileCommitter(
+            new HeldUnitKeptCompileCommitter(provider.GetRequiredService<GuardedUnitKeptCompileCommitter>(), held, provider.GetRequiredService<ServedPlans>()),
+            new CarriedFunctionIndexReader(slot, new KeptFunctionIndexReader()),
+            slot));
         return services;
     }
 }

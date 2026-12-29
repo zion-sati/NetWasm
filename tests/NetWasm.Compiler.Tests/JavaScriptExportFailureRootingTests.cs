@@ -86,7 +86,8 @@ public sealed class JavaScriptExportFailureRootingTests
     {
         var result = Compile(ExportsOnly, optimization);
 
-        Assert.Empty(result.InteropManifest.Imports);
+        // The task of the asynchronous one tells the host when it completes.
+        Assert.Equal("task_completed", Assert.Single(result.InteropManifest.Imports).Name);
         Assert.False(result.Program.ProducesJavaScriptErrors);
         Assert.False(result.Program.JavaScriptConversions.ContainsKey(JavaScriptConversion.ExportFailure));
     }

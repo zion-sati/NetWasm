@@ -11,6 +11,7 @@ using NetWasm.Compiler.Pipeline;
 using NetWasm.Compiler.Pipeline.EarlyCutoffs;
 using NetWasm.Compiler.Pipeline.Keeping;
 using NetWasm.Compiler.Tests.Pipeline.ModuleEmission;
+using NetWasm.Compiler.Tests.Pipeline.KeptPrograms;
 using NetWasm.Compiler.Tests.Pipeline.Stages;
 using NetWasm.Compiler.Wasm.Units;
 using NetWasm.Extensions.DependencyInjection;
@@ -143,17 +144,57 @@ public sealed class HeldCompileTests
         new HeldUnitKeptCompileCommitter(StageFixtures.Silent<IUnitKeptCompileCommitter>(), Held with { Plans = null }, served).Commit("units", next);
     }
 
+    // As reading it back gives it, and only once its files are there.
+    [Fact]
+    public void TheServedCompileIsHeldOnceItIsKept()
+    {
+        var next = Guid.NewGuid();
+        var kept = Held.Kept with { Compile = next, Plans = [new byte[] { 1 }], Program = [], Numbers = new(), Carried = new(Compile, true, true), TypeSymbols = [2], Units = Compile };
+        var inputs = Held.Inputs with { Compile = next };
+        HeldCompileSlot Slot() => new() { Read = Compile, Plans = new(next, Decoded), Inputs = { Last = inputs } };
+
+        var slot = Slot();
+        Assert.Throws<IOException>(() => Commit(slot, static () => throw new IOException("gone")));
+        Assert.Equal((Compile, null), (slot.Read, slot.Compile));
+
+        Commit(slot, () => Assert.Null(slot.Compile));
+        Assert.Equal(next, slot.Read);
+        Assert.Same(inputs, slot.Compile!.Inputs);
+        Assert.Same(slot.Plans, slot.Compile.Plans);
+        Assert.Same(slot.Functions!.Decoded, slot.Compile.Functions);
+        Assert.Equal(ModelText.Of(new UnitKeptCompile([1], [], [], []) { Compile = next, TypeSymbols = [2], Units = Compile }), ModelText.Of(slot.Compile.Kept));
+
+        // It is read back where anything of it is of another compile, or is not held.
+        foreach (var other in new[] { Slot(), Slot(), Slot(), Slot(), Slot() }.Index())
+        {
+            if (other.Index == 0) other.Item.Plans = null;
+            if (other.Index == 1) other.Item.Plans!.Compile = Compile;
+            if (other.Index == 2) other.Item.Inputs.Last = null;
+            if (other.Index == 3) other.Item.Inputs.Last = Held.Inputs;
+            if (other.Index == 4) other.Item.Inputs.Last = new("others", CompilationInputs.Empty) { Compile = next };
+            Commit(other.Item, static () => { });
+            Assert.Equal((Compile, null), (other.Item.Read, other.Item.Compile));
+        }
+
+        void Commit(HeldCompileSlot slot, Action write) => new HoldingUnitKeptCompileCommitter(EmissionFixtures.Fake<IUnitKeptCompileCommitter>((_, arguments) =>
+        {
+            Assert.Equal(["units", kept], arguments!);
+            write();
+            return null;
+        }), new CarriedFunctionIndexReader(slot, new KeptFunctionIndexReader()), slot).Commit("units", kept);
+    }
+
     [Fact]
     public void TheCompilerUsesWhatIsHeldAndLeavesItsFiles()
     {
-        using var services = new ServiceCollection().AddServedEdits(StageFixtures.Silent<IProjectFilesGuard>()).AddWorkAfterAnswer(new()).AddHeldCompile(Held).AddNetWasmCompiler().BuildServiceProvider();
+        using var services = new ServiceCollection().AddServedEdits(StageFixtures.Silent<IProjectFilesGuard>()).AddWorkAfterAnswer(new()).AddHeldCompile(Held, new()).AddNetWasmCompiler().BuildServiceProvider();
 
         Assert.IsType<HeldLastCompilationInputReader>(services.GetRequiredService<ILastCompilationInputReader>());
         Assert.IsType<HeldUnitKeptCompileLoader>(services.GetRequiredService<IUnitKeptCompileLoader>());
         Assert.IsType<HeldFunctionIndexReader>(services.GetRequiredService<IKeptFunctionIndexReader>());
         Assert.IsType<HeldPlanReader>(services.GetRequiredService<IKeptPlanReader>());
         Assert.IsType<HeldTypeRelationshipKeyCacheProvider>(services.GetRequiredService<ITypeRelationshipKeyCacheProvider>());
-        Assert.IsType<HeldUnitKeptCompileCommitter>(services.GetRequiredService<IUnitKeptCompileCommitter>());
+        Assert.IsType<HoldingUnitKeptCompileCommitter>(services.GetRequiredService<IUnitKeptCompileCommitter>());
         Assert.IsType<DeferredCompilationInputRecorder>(services.GetRequiredService<ICompilationInputRecorder>());
         Assert.IsType<DeferredKeptCompileWriter>(services.GetRequiredService<IKeptCompileWriter>());
     }
@@ -203,8 +244,14 @@ public sealed class HeldCompileTests
         Assert.Throws<ArgumentNullException>("work", () => new DeferredCompilationInputRecorder(recorder, null!));
         Assert.Throws<ArgumentNullException>("services", () => ((IServiceCollection)null!).AddWorkAfterAnswer(new()));
         Assert.Throws<ArgumentNullException>("work", () => services.AddWorkAfterAnswer(null!));
-        Assert.Throws<ArgumentNullException>("services", () => ((IServiceCollection)null!).AddHeldCompile(Held));
-        Assert.Throws<ArgumentNullException>("held", () => services.AddHeldCompile(null!));
+        Assert.Throws<ArgumentNullException>("services", () => ((IServiceCollection)null!).AddHeldCompile(Held, new()));
+        Assert.Throws<ArgumentNullException>("held", () => services.AddHeldCompile(null!, new()));
+        Assert.Throws<ArgumentNullException>("slot", () => services.AddHeldCompile(Held, null!));
+        var committer = StageFixtures.Silent<IUnitKeptCompileCommitter>();
+        Assert.Throws<ArgumentNullException>("files", () => new HoldingUnitKeptCompileCommitter(null!, new KeptFunctionIndexReader(), new()));
+        Assert.Throws<ArgumentNullException>("functions", () => new HoldingUnitKeptCompileCommitter(committer, null!, new()));
+        Assert.Throws<ArgumentNullException>("slot", () => new HoldingUnitKeptCompileCommitter(committer, new KeptFunctionIndexReader(), null!));
+        Assert.Throws<ArgumentNullException>("kept", () => new HoldingUnitKeptCompileCommitter(committer, new KeptFunctionIndexReader(), new()).Commit("units", null!));
         Assert.Throws<ArgumentNullException>("kept", () => new KeptFunctionIndexReader().Read(null!));
         Assert.Throws<ArgumentNullException>("kept", () => new KeptPlanReader(new RecordingDefinitionsFactory()).Read(null!, StageFixtures.Inputs, ValidationTestData.Methods(), ValidationTestData.Fields()));
     }

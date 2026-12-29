@@ -17,6 +17,9 @@ internal static class WasmModuleBuilderFactory
         var scanner = new WasmIndexOperandScanner();
         var graphs = new InliningGraphReader(scanner);
         var counter = new WasmInstructionCounter();
+        var loops = new WasmLoopCounter();
+        var regions = new WasmProtectedRegionScanner();
+        var throwPaths = new WasmThrowPathCallScanner();
         var instructionEncoders = new WasmInstructionEncoderRegistry(
         [
             new(
@@ -40,25 +43,32 @@ internal static class WasmModuleBuilderFactory
                 static buffer => new WasmBinaryWriter(buffer),
                 static buffer => new WasmBinarySnapshotReader(buffer),
                 output => new WasmInstructionWriter(output, instructionEncoders),
-                new CopiedCallInliningWriter(
-                    new ProtectedRegionInliningWriter(
-                        new LoopNestInliningLimitWriter(
-                            new SingleCallerInliningLimitWriter(
-                                new FunctionInlineAnnotationWriter(
-                                    unsigned,
-                                    new Utf8StringEncoder(unsigned),
-                                    new WasmSectionWriter(unsigned),
-                                    static buffer => new WasmBinaryWriter(buffer),
-                                    static buffer => new WasmBinarySnapshotReader(buffer)),
-                                graphs),
+                new LoopCalleeInliningWriter(
+                    new CopiedCallInliningWriter(
+                        new ProtectedRegionInliningWriter(
+                            new LoopNestInliningLimitWriter(
+                                new SingleCallerInliningLimitWriter(
+                                    new FunctionInlineAnnotationWriter(
+                                        unsigned,
+                                        new Utf8StringEncoder(unsigned),
+                                        new WasmSectionWriter(unsigned),
+                                        static buffer => new WasmBinaryWriter(buffer),
+                                        static buffer => new WasmBinarySnapshotReader(buffer)),
+                                    graphs),
+                                graphs,
+                                counter,
+                                loops,
+                                throwPaths),
                             graphs,
-                            counter,
-                            new WasmLoopCounter(),
-                            new WasmThrowPathCallScanner()),
-                        graphs,
-                        new WasmProtectedRegionScanner()),
+                            regions),
+                        scanner,
+                        counter),
+                    graphs,
                     scanner,
-                    counter),
+                    counter,
+                    loops,
+                    regions,
+                    throwPaths),
                 functionLimits ?? new WasmFunctionLimitValidator(new())));
     }
 }

@@ -804,6 +804,11 @@ public sealed class WasmOptimizationSettingsResolver(IManagedOptimizationModeRes
                 ManagedOptimizationMode.Speed => 64,
                 _ => 0,
             },
+            // The test keeps the call for the classes it does not name, so the method has its loop twice. A patch may change
+            // the method the class runs, which the loop is made of.
+            mode == ManagedOptimizationMode.Speed && options?.ProgramTypes != ProgramTypesPolicy.Open
+                ? MadeObjectClassTestPolicy.DeclaredClasses
+                : MadeObjectClassTestPolicy.Disabled,
             snapshot,
             conditionalLoops,
             untakenBranches,

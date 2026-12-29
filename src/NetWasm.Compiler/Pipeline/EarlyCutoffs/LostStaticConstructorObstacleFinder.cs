@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using NetWasm.Compiler.Metadata;
 
@@ -14,9 +15,14 @@ internal sealed class LostStaticConstructorObstacleFinder : IAddedDefinitionObst
     {
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(metadata);
-        var lost = request.Inputs.Previous.Contributions.Where(static method => method.Key.Contains("::.cctor", StringComparison.Ordinal))
-            .Where(method => request.Inputs.Current.Find(method.Value.Assembly)?.Detail is { } now && !now.Bodies.ContainsKey(method.Value.Token))
-            .Select(static method => method.Key).Min(StringComparer.Ordinal);
+        // An assembly with the last compile's own detail lost nothing. The program has methods by the hundred thousand: one walk for all others.
+        var kept = request.Inputs.Previous.Assemblies.Select(static assembly => assembly.Detail).ToHashSet<object?>(ReferenceEqualityComparer.Instance);
+        var changed = request.Inputs.Current.Assemblies.Where(assembly => assembly.Detail is not null && !kept.Contains(assembly.Detail))
+            .ToDictionary(static assembly => assembly.Name, static assembly => assembly.Detail!.Bodies, StringComparer.Ordinal);
+        if (changed.Count == 0) return null;
+        var lost = request.Inputs.Previous.Contributions
+            .Where(method => changed.TryGetValue(method.Value.Assembly, out var bodies) && !bodies.ContainsKey(method.Value.Token))
+            .Select(static method => method.Key).Where(static name => name.Contains("::.cctor", StringComparison.Ordinal)).Min(StringComparer.Ordinal);
         return lost is null ? null : $"{lost} is gone";
     }
 }

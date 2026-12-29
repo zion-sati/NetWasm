@@ -1391,6 +1391,7 @@ public sealed class InteropContractCoverageTests
         Assert.Equal(new EntityKey(Assembly, 0x0600001d), taskBinding.CommandEntry.Callback.Definition.Key);
         Assert.Equal(new EntityKey(Assembly, 0x0600001e), taskBinding.CommandEntry.ExitCode.Definition.Key);
         Assert.Empty(taskBinding.GetVoidResult.Signature.ParameterSignatureTypes);
+        Assert.Equal(new EntityKey(Assembly, 0x06000028), taskBinding.NotifyCompletion!.Definition.Key);
 
         var genericTaskBinding = resolver.Resolve(fixture.GenericTaskMethod);
         Assert.NotNull(genericTaskBinding);
@@ -1718,6 +1719,7 @@ public sealed class InteropContractCoverageTests
                     new EntityKey(Assembly, 24),
                     new EntityKey(Assembly, 26),
                     new EntityKey(Assembly, 27),
+                    new EntityKey(Assembly, 40),
                 ]);
             var valueTaskDefinition = new TypeDefinitionModel(
                 new EntityKey(Assembly, 0x02000002),
@@ -1765,6 +1767,8 @@ public sealed class InteropContractCoverageTests
                 .Add(new EntityKey(Assembly, 26), Method("GetVoidResult", 26,
                     MethodSignatureModel.Create(CliValueKind.Void)))
                 .Add(new EntityKey(Assembly, 27), Method("GetVoidResult", 27,
+                    MethodSignatureModel.Create(CliValueKind.Void, CliValueKind.I4)))
+                .Add(new EntityKey(Assembly, 40), Method("NotifyJavaScriptInterop", 40,
                     MethodSignatureModel.Create(CliValueKind.Void, CliValueKind.I4)))
                 .Add(new EntityKey(Assembly, 20), Method(
                     "SetResultForJavaScriptInterop", 20, MethodSignatureModel.Create(CliValueKind.Void)))

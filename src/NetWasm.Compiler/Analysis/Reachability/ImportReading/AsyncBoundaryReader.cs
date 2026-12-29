@@ -54,6 +54,8 @@ internal sealed class AsyncBoundaryReader(IJavaScriptAsyncBindingResolver bindin
             }
             if (isAsyncExportBoundary)
             {
+                into.EnqueuedMethods.Add(asyncBinding.NotifyCompletion ??
+                    throw new InvalidOperationException("An asynchronous export requires task completion notification."));
                 into.Exceptions.Add(new(ManagedExceptionKind.NullReference, "System.NullReferenceException"));
                 into.Exceptions.Add(new(ManagedExceptionKind.OutOfMemory, "System.OutOfMemoryException"));
             }

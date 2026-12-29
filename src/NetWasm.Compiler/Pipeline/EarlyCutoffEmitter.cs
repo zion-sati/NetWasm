@@ -103,11 +103,11 @@ internal sealed class EarlyCutoffEmitter(
     private EarlyCutoffEmission Served(CompilerOptions options, KeptCompilation kept, KeptSymbolNames names, byte[] module, EditedMethodPatch patch,
         IReadOnlyCollection<EntityKey> edited, string account)
     {
-        if (_buildIds.Replace(module, names.Renaming.BuildId, kept.Plans.Target.ModuleData.SidecarDescriptorAddress) is not { } renamed)
+        if (!_buildIds.Replace(module, names.Renaming.BuildId, kept.Plans.Target.ModuleData.SidecarDescriptorAddress))
             return Declined("the last compile's build ID is not in its module", "the last build cannot be changed in place");
         ServedPatch? served = null;
         if (patch.Ledger is { } ledger && !_servedPatches.Plan(options, kept, names, patch, ledger).Holds(out served, out var unserved)) return Declined(unserved, NoRoom);
-        return new(renamed, patch.Bodies.Count, account)
+        return new(module, patch.Bodies.Count, account)
         {
             Kept = kept.Compile,
             Facts = names.Renaming.Facts with

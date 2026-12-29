@@ -10,6 +10,7 @@ using NetWasm.Compiler.Pipeline;
 using NetWasm.Compiler.Pipeline.EarlyCutoffs;
 using NetWasm.Compiler.Pipeline.HotReload;
 using NetWasm.Compiler.Symbols;
+using NetWasm.Compiler.Tests.Units;
 using NetWasm.Compiler.Wasm.Emission;
 using NetWasm.Compiler.Wasm.Units;
 using NetWasm.Extensions.DependencyInjection;
@@ -996,8 +997,8 @@ public sealed class HotReloadPatchTests(HotReloadProgramRunner programs)
         using System.Runtime.InteropServices;
 
         public interface IShape { int Sides(); }
-        public class Shape : IShape { public virtual int Area() => 1; public virtual int Sides() => 2; public override string ToString() => "shape"; }
-        public class Square : Shape { public override int Area() => 4; public override int Sides() => 4; }
+        public class Shape : IShape { public virtual int Area() => 1; public virtual int Sides() => 2; public virtual int Uncalled() => 3; public override string ToString() => "shape"; }
+        public class Square : Shape { public override int Area() => 4; public override int Sides() => 4; public override int Uncalled() => 5; }
         public struct Wire { public int Left; }
         public static class Early { public static int Made = EntryPoint.Seen.ToString().Length; }
 
@@ -1041,15 +1042,33 @@ public sealed class HotReloadPatchTests(HotReloadProgramRunner programs)
             private static int SizeLater(object item) => Marshal.SizeOf(item) * 2;
         """;
 
+    // An earlier edit that adds a class of its own, which answers the same calls as the next one's.
+    private const string EarlierClass = """
+         { s_shapes = [new Earlier(), new Square()]; return Called() + Asked(s_shapes[0]); }
+            private class Earlier : Shape { public override int Area() => 5; public sealed override int Sides() => 6; public override string ToString() => "earlier"; }
+        """;
+
     // What the whole compile writes and the edit may leave: a delegate's function calls a target that it has no case for through the
     // function's index, and the cases for a struct are for its objects, which only an edit compiled whole can make.
     private static readonly string[] ToObjects = ["RuntimeHelpers::", "SharedObjectDispatch::", "StructureMarshallingData::", "virtual-dispatch:primitive:object::"];
+
+    // Where the code of the two differs: an edit registers its Type objects itself, and each compile has its own place for a text or a
+    // static constructor's state that the edit adds, which the methods of the added class and those that start it name.
+    private static readonly string[] OwnPlaces = ["runtime.register-added-type-objects", "EntryPoint+Added::"];
+    private static readonly string[] StartsAdded = ["[HotReloadProgram]EntryPoint::", "RuntimeHelpers::"];
+
+    // Each compile numbers the functions that the edit brings in its own order. Where they are the program's own methods too, not only the
+    // added class's, their code, the shared one and their caller's differ in those numbers alone: there the two runs tell a missing case.
+    private static readonly string[] NumbersNew = ["[HotReloadProgram]EntryPoint::", "[HotReloadProgram]Shape::", "[HotReloadProgram]Square::"];
 
     public static TheoryData<string, string> AddsCases { get; } = new()
     {
         { "a class that overrides", " { s_shapes = [new Added(), new Square()]; return 1; } private class Added : Shape { public override int Area() => 7; }" },
         { "a class that overrides the interface's method", " { s_shapes = [new Added(), new Square()]; return 1; } private class Added : Shape { public override int Sides() => 7; }" },
         { "a class that inherits all", " { s_shapes = [new Added(), new Square()]; return 1; } private class Added : Square { }" },
+        { "a class and the first call of a method", " { s_shapes = [new Added(), new Square(), new Shape()]; var total = 0; foreach (var shape in s_shapes) total = total * 10 + shape.Uncalled(); return total; } private class Added : Shape { public override int Uncalled() => 7; }" },
+        { "a class that seals", " { s_shapes = [new Added(), new Square()]; return 1; } private class Added : Shape { public sealed override int Area() => 7; }" },
+        { "a class that hides", " { s_shapes = [new Added(), new Hidden()]; return new Added().Area() + new Hidden().Area(); } private class Added : Square { public new virtual int Area() => 7; public new int Sides() => 8; } private class Hidden : Added { public override int Area() => 9; }" },
         { "a class that implements", " => Asked(new Added()); private class Added : IShape { public int Sides() => 7; }" },
         { "a class with its own text", " => Text(new Added()); private class Added { public override string ToString() => \"added\"; }" },
         { "a class that compares itself", " => Compared(new Added()); private class Added : IComparable { public int CompareTo(object other) => 7; }" },
@@ -1057,13 +1076,14 @@ public sealed class HotReloadPatchTests(HotReloadProgramRunner programs)
         { "a struct", " => new Added { Left = value }.Left; private struct Added { public int Left; }" },
     };
 
-    // What the reasons leave out, the comparison finds: a method that the whole compile writes again for the edit and the fast one does not.
+    // What the reasons leave out, the comparison finds: a method that the whole compile writes again for the edit and the fast one does not. What
+    // both write is the same code.
     [Theory]
     [MemberData(nameof(AddsCases))]
     public void AnEditWritesEveryMethodThatAWholeCompileWrites(string name, string body)
     {
         using var assets = TestAssets.Create();
-        foreach (var also in new[] { " => value;", LaterCases })
+        foreach (var also in new[] { " => value;", LaterCases, EarlierClass })
         {
             var (fast, whole) = (Edited(also, false), Edited(also, true));
 
@@ -1073,8 +1093,22 @@ public sealed class HotReloadPatchTests(HotReloadProgramRunner programs)
                 .Where(function => !function.Contains("delegate-invoke:", StringComparison.Ordinal) &&
                     !(name == "a struct" && ToObjects.Any(cases => function.Contains(cases, StringComparison.Ordinal))))];
             Assert.True(left.Length == 0, $"{name}: {string.Join("; ", left)}\n{whole.Edit.Report}");
+            var (fastCode, wholeCode) = (Code(fast.Edit.Module), Code(whole.Edit.Module));
+            string[] other = [.. whole.Edit.Module.PatchContent!.Functions.Intersect(fast.Edit.Module.PatchContent!.Functions)
+                .Where(index => !fastCode(index).SequenceEqual(wholeCode(index))).Select(index => $"{index} {whole.Functions.GetValueOrDefault(index)}")
+                .Where(function => !OwnPlaces.Any(place => function.Contains(place, StringComparison.Ordinal)) &&
+                    !(name == "a class with a static constructor" && StartsAdded.Any(place => function.Contains(place, StringComparison.Ordinal))) &&
+                    !(name == "a class and the first call of a method" && NumbersNew.Any(place => function.Contains(place, StringComparison.Ordinal))))];
+            Assert.True(other.Length == 0, $"{name}, other code: {string.Join("; ", other)}");
             Assert.Equal(programs.Run(assets.Directory, WasmTarget.Wasm32, whole.Running, [whole.First, whole.Edit.Module.Patch!], 3),
                 programs.Run(assets.Directory, WasmTarget.Wasm32, fast.Running, [fast.First, fast.Edit.Module.Patch!], 3));
+        }
+
+        static Func<int, byte[]> Code(ModuleCompilationResult compile)
+        {
+            var bodies = WasmIndexOperandModuleTests.CodeSectionBodies(compile.ApplicationModule);
+            var imported = WasmFunctionSizes.Imports(compile.ApplicationModule);
+            return index => bodies[index - imported];
         }
 
         (ModuleCompilationResult Running, byte[] First, (ModuleCompilationResult Module, string Report) Edit, Dictionary<int, string> Functions) Edited(string also, bool wholly)

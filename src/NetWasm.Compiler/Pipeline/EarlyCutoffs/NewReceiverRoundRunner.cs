@@ -32,7 +32,7 @@ internal sealed class NewReceiverRoundRunner(IEditRoundRunner rounds, IAddedType
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(kept);
         ArgumentNullException.ThrowIfNull(metadata);
-        var receivers = program.AllocatedTypes.ToHashSet();
+        var receivers = program.AllocatedTypes;
         ImmutableArray<EntityKey> known = [];
         var written = first.ToDictionary(static method => method.Key);
         var added = new Dictionary<CompiledMethodKey, WrittenMethod>();
@@ -47,7 +47,8 @@ internal sealed class NewReceiverRoundRunner(IEditRoundRunner rounds, IAddedType
             if (types.Length == known.Length) return new EditRounds(ran.Rounds, [.. added.Values]) { Declarations = declarations };
             known = types;
             if (!_concerned.Find(cases, types, analysis.Answers, request, metadata).Holds(out var code, out var unread)) return Blocked(unread);
-            receivers.UnionWith(code.Receivers);
+            // Another collection, for what is found of one is kept as long as it is passed (ISlotTargetFinder).
+            receivers = [.. receivers.Union(code.Receivers)];
             foreach (var method in code.Methods.Concat(ran.Added)) written.TryAdd(method.Key, method);
             foreach (var target in code.Answers.SelectMany(static answer => answer.Targets).Select(static target => target.Method)
                 .Where(method => !kept.Plans.Program.Has(method.Definition.Key, method.IsConstructed ? method : null)))

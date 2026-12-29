@@ -113,6 +113,12 @@ public sealed class WasmOptimizationSettingsResolverTests
         _ => 64,
     };
 
+    // The speed presets test for a class and keep the call for the others, so the method has its loop twice.
+    private static MadeObjectClassTestPolicy MadeObjectClassTests(FinalWasmOptimization preset) =>
+        preset is FinalWasmOptimization.O1 or FinalWasmOptimization.O2 or FinalWasmOptimization.O3
+            ? MadeObjectClassTestPolicy.DeclaredClasses
+            : MadeObjectClassTestPolicy.Disabled;
+
     // Every optimizing preset copies small finally handlers into their normal exits: the speed ones up to 256
     // instructions of copies, the size ones up to 48.
     private static int FinallyCloningBudget(FinalWasmOptimization preset) => preset switch
@@ -883,6 +889,7 @@ public sealed class WasmOptimizationSettingsResolverTests
             ObjectFusionBudget: ObjectFusionBudget(preset),
             ObjectFusionTrialBudget: ObjectFusionTrialBudget(preset),
             LocalStateThreadingGrowth: LocalStateThreadingGrowth(preset),
+            MadeObjectClassTests: MadeObjectClassTests(preset),
             ReceiverFlowDispatch: ReceiverFlowDispatch(preset),
             LoopVersionPlacement: LoopVersionPlacement(preset),
             KnownArgumentSpecialization: KnownArgumentSpecialization(preset),
@@ -992,6 +999,17 @@ public sealed class WasmOptimizationSettingsResolverTests
         Assert.Equal(ProgramTypesPolicy.Closed, resolver.Resolve(FinalWasmOptimization.O0, new()).ProgramTypes);
         Assert.Equal(ProgramTypesPolicy.Open,
             resolver.Resolve(FinalWasmOptimization.O0, new(ProgramTypes: ProgramTypesPolicy.Open)).ProgramTypes);
+    }
+
+    // The loop such a test makes is the class's own method's, which a patch may change.
+    [Fact]
+    public void AProgramAPatchMayChangeGetsNoClassTests()
+    {
+        var resolver = Create();
+
+        Assert.Equal(MadeObjectClassTestPolicy.DeclaredClasses, resolver.Resolve(FinalWasmOptimization.O3, new()).MadeObjectClassTests);
+        Assert.Equal(MadeObjectClassTestPolicy.Disabled,
+            resolver.Resolve(FinalWasmOptimization.O3, new(ProgramTypes: ProgramTypesPolicy.Open)).MadeObjectClassTests);
     }
 
     // The presets that shrink merge similar functions; a project's choice counts at every preset.
@@ -1160,6 +1178,7 @@ public sealed class WasmOptimizationSettingsResolverTests
                     ObjectFusionBudget: ObjectFusionBudget(preset),
                     ObjectFusionTrialBudget: ObjectFusionTrialBudget(preset),
                     LocalStateThreadingGrowth: LocalStateThreadingGrowth(preset),
+                    MadeObjectClassTests: MadeObjectClassTests(preset),
                     ReceiverFlowDispatch: ReceiverFlowDispatch(preset),
                     LoopVersionPlacement: LoopVersionPlacement(preset),
                     KnownArgumentSpecialization: KnownArgumentSpecialization(preset),

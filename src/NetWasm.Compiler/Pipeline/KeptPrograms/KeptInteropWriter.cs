@@ -41,6 +41,7 @@ internal sealed class KeptInteropWriter : IKeptProgramPartWriter
         writer.Field(binding.StatusField);
         writer.Optional(binding.ResultField, writer.Field);
         writer.Optional(binding.GetVoidResult, writer.Method);
+        writer.Optional(binding.NotifyCompletion, writer.Method);
         writer.Optional(binding.CommandEntry, entry =>
         {
             writer.Method(entry.Start);

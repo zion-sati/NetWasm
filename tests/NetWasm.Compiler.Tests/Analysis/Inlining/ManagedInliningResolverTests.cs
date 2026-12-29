@@ -1678,6 +1678,58 @@ public sealed class ManagedInliningResolverTests
         Assert.Null(withoutLoopBodyTier.Resolver().Resolve(withoutLoopBodyTier.Request() with { InLoop = true }));
     }
 
+    public enum CopyArguments
+    {
+        OfTheMethod,
+        OfTheMethodSecond,
+        OfAnother,
+        NoDelegate,
+        NoneKnown,
+    }
+
+    [Theory]
+    // A sort's copy for one comparison calls it from its loops, however small the comparison is.
+    [InlineData(CopyArguments.OfTheMethod, LeafShape.ForwardBranch, ManagedInliningResolver.SmallBodyInstructionLimit + 1, true)]
+    [InlineData(CopyArguments.OfTheMethodSecond, LeafShape.ForwardBranch, 24, true)]
+    [InlineData(CopyArguments.OfTheMethod, LeafShape.ValueConstruction, 24, true)]
+    [InlineData(CopyArguments.OfTheMethod, LeafShape.ForwardBranch, ManagedInliningResolver.LoopBodyInstructionLimit, true)]
+    [InlineData(CopyArguments.OfTheMethod, LeafShape.ForwardBranch, ManagedInliningResolver.LoopBodyInstructionLimit + 1, false)]
+    [InlineData(CopyArguments.OfTheMethod, LeafShape.BackwardBranch, 24, false)]
+    [InlineData(CopyArguments.OfTheMethod, LeafShape.ObjectAllocation, 24, false)]
+    [InlineData(CopyArguments.OfAnother, LeafShape.ForwardBranch, 24, false)]
+    [InlineData(CopyArguments.NoDelegate, LeafShape.ForwardBranch, 24, false)]
+    [InlineData(CopyArguments.NoneKnown, LeafShape.ForwardBranch, 24, false)]
+    public void ALoopTakesTheMethodOfTheDelegateItsCopyWasMadeFor(CopyArguments known, LeafShape shape, int instructions, bool resolves)
+    {
+        foreach (var policy in new[] { ManagedMethodInliningPolicy.Speed, ManagedMethodInliningPolicy.Loops })
+        {
+            var callee = new Fixture(byReferenceParameter: false, instructions: LeafBody(shape, instructions))
+            {
+                Policy = policy,
+                SmallBodyLimit = ManagedInliningResolver.SmallBodyInstructionLimit,
+                LeafBodyLimit = ManagedInliningResolver.LeafBodyInstructionLimit,
+                LoopBodyLimit = ManagedInliningResolver.LoopBodyInstructionLimit,
+                CalleeShape = (false, ManagedInliningResolver.SmallBodyInstructionLimit, 1),
+            };
+            var request = callee.Request();
+            var type = CliTypeIdentity.Named(new("InliningTests"), "", "Comparison", false);
+            var of = new KnownDelegateObject(type, callee.Target);
+            var another = new KnownDelegateObject(type, request.Caller);
+            KnownArgument[] arguments = known switch
+            {
+                CopyArguments.OfTheMethod => [new(1, of)],
+                CopyArguments.OfTheMethodSecond => [new(0, another), new(1, of)],
+                CopyArguments.OfAnother => [new(1, another)],
+                CopyArguments.NoDelegate => [new(1, new KnownInt32(1))],
+                _ => [],
+            };
+            if (arguments.Length != 0) request = request with { Caller = request.Caller with { KnownArguments = KnownArgumentSet.Of(arguments) } };
+
+            Assert.Equal(resolves, callee.Resolver().Resolve(request with { InLoop = true }) is not null);
+            Assert.Null(callee.Resolver().Resolve(request));
+        }
+    }
+
     [Theory]
     // Inside a loop a straight-line leaf inlines within the JIT's 128 IL bytes as well as within the leaf's
     // instruction count, as a pixel helper of 58 instructions in 112 bytes does. Past both it is a loop body

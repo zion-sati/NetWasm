@@ -120,6 +120,73 @@ public sealed class HotReloadTypeNameTests(HotReloadProgramRunner programs)
             """;
     }
 
+    // The program had no array type of Known, so its arrays are shared ones (SharedArrays), and it asked for their types before the edit.
+    // The edit brings the array types of Known. That of Other stays the object it was.
+    [Theory]
+    [InlineData(WasmTarget.Wasm32)]
+    [InlineData(WasmTarget.Wasm64)]
+    public void AnArrayFromBeforeTheEditIsOfTheTypeThatTheEditNames(WasmTarget target)
+    {
+        using var assets = TestAssets.Create();
+        var memory = new UnitStoreMemory();
+        var running = Compile(assets, memory, target, Arrays("value"));
+        var edit = Compile(assets, memory, target, Arrays("""
+            (s_vector.GetType() == typeof(Known[]) ? 1 : 0) + (new Known[1].GetType() == s_vector.GetType() ? 2 : 0) + (s_square.GetType() == typeof(Known[,]) ? 4 : 0) +
+                (Array.CreateInstance(typeof(Known), 1).GetType() == typeof(Known[]) ? 8 : 0) + (s_vector is Known[] ? 16 : 0)
+            """));
+
+        Assert.Null(edit.RestartReason);
+        Assert.Equal([1031], Run(assets, target, edit, []));
+        Assert.Equal([1003, 1031], Run(assets, target, running, [edit.Patch!]));
+
+        static string Arrays(string value) => $$"""
+            using System;
+            public sealed class Known { }
+            public sealed class Other { }
+            public static class EntryPoint
+            {
+                private static readonly Array s_vector = Array.CreateInstance(typeof(Known), 1), s_square = Array.CreateInstance(typeof(Known), 1, 1);
+                private static readonly Array s_other = Array.CreateInstance(typeof(Other), 1);
+                private static readonly Type[] s_types = [s_vector.GetType(), s_square.GetType(), s_other.GetType()];
+                private static int Edit(int value) => {{value}};
+                public static int Run(int value) => Edit(value) + (s_types[2] == s_other.GetType() ? 1000 : 0);
+            }
+            """;
+    }
+
+    // The program asked for an assembly of a type before the edits, each of which is the first to use another library. The assemblies
+    // it had stay the objects they were.
+    [Theory]
+    [InlineData(WasmTarget.Wasm32)]
+    [InlineData(WasmTarget.Wasm64)]
+    public void ATypeOfALibraryThatAnEditIsTheFirstToUseHasItsAssembly(WasmTarget target)
+    {
+        using var assets = TestAssets.Create();
+        var memory = new UnitStoreMemory();
+        string[] libraries = [.. "ABCDE".Select(name => assets.CompileSourceWithPortablePdb($"Library{name}", $"public sealed class {name} {{ }}"))];
+        var builds = Enumerable.Range(0, libraries.Length + 1).Select(used => Compile(assets, memory, target, Assemblies(used), libraries)).ToArray();
+        int[] shown = [.. Enumerable.Range(0, libraries.Length + 1).Select(static used => Hash("True" + "ABCDE"[..used]))];
+
+        Assert.All(builds[1..], static build => Assert.Null(build.RestartReason));
+        Assert.Equal(shown[^1..], Run(assets, target, builds[^1], []));
+        Assert.Equal(shown, Run(assets, target, builds[0], [.. builds[1..].Select(static build => build.Patch!)]));
+
+        static string Assemblies(int used) => $$"""
+            public sealed class Known { }
+            public static class EntryPoint
+            {
+                private static readonly System.Reflection.Assembly s_known = typeof(Known).Assembly;
+                private static string Edit() => ""{{string.Concat("ABCDE"[..used].Select(static name => $" + typeof({name}).Assembly.GetName().Name![7..]"))}};
+                public static int Run(int value)
+                {
+                    var hash = 7;
+                    foreach (var character in (typeof(Known).Assembly == s_known) + Edit()) hash = unchecked(hash * 31 + character) & 0xFFFFFF;
+                    return hash;
+                }
+            }
+            """;
+    }
+
     private int[] Run(TestAssets assets, WasmTarget target, ModuleCompilationResult program, byte[][] patches) =>
         programs.Run(assets.Directory, target, program, patches, 3, $"{Program}.wasm.type-symbols");
 
@@ -146,10 +213,10 @@ public sealed class HotReloadTypeNameTests(HotReloadProgramRunner programs)
         }
         """;
 
-    private ModuleCompilationResult Compile(TestAssets assets, UnitStoreMemory memory, WasmTarget target, string source)
+    private ModuleCompilationResult Compile(TestAssets assets, UnitStoreMemory memory, WasmTarget target, string source, params string[] libraries)
     {
         using var services = new ServiceCollection().AddNetWasmCompiler().UseUnitMemory(memory).BuildServiceProvider();
-        return services.GetRequiredService<INetWasmModuleCompiler>().Compile(new(assets.CompileSourceWithPortablePdb(Program, source), [assets.CoreLib],
+        return services.GetRequiredService<INetWasmModuleCompiler>().Compile(new(assets.CompileSourceWithPortablePdb(Program, source, references: libraries), [assets.CoreLib, .. libraries],
             "EntryPoint", "Run", [new("run", "EntryPoint", "Run")], Target: target, Optimization: FinalWasmOptimization.O0, EmitTypeNames: true,
             WitPath: Path.Combine(assets.Root, "wit", "netwasm-platform-1.0.0"), WitWorld: "netwasm:platform/platform@1.0.0")
         { HotReloadAssemblies = [Program], Collector = programs.Collector, IntermediateOutputPath = Program, CompiledUnits = true });

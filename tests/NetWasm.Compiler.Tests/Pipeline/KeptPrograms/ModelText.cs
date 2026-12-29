@@ -45,6 +45,9 @@ internal static class ModelText
             case FieldDefinitionModel field:
                 text.Append(field.Key);
                 break;
+            case byte[] file:
+                text.Append(Convert.ToHexString(file));
+                break;
             case ReadOnlyMemory<byte> bytes:
                 text.Append(Convert.ToHexString(bytes.Span));
                 break;

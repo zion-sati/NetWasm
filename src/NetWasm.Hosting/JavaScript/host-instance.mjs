@@ -58,6 +58,8 @@ export function createHostInstance(program, { modules, wasi, lifetime, output, o
     waits: undefined,
     pendingExports: new Set(),
     pendingImports: new Map(),
+    // The running tasks of async exports, by handle, each with what settles its promise. Set when there is a first one.
+    watchedTasks: undefined,
     // Set when a program first asks for one of its pieces, from where they come from.
     pieces: undefined,
     pieceSource,

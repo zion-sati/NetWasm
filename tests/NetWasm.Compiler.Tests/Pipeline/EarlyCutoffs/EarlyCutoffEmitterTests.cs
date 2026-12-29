@@ -21,7 +21,7 @@ namespace NetWasm.Compiler.Tests.Pipeline.EarlyCutoffs;
 public sealed class EarlyCutoffEmitterTests
 {
     private static readonly MethodInstanceModel Edit = Method(0x06000001);
-    private static readonly byte[] Running = [1], Patched = [2], Renamed = [3];
+    private static readonly byte[] Running = [1], Patched = [2];
     private static readonly PatchLedger Ledger = new(100, 200, 1, 10, 20);
     private static readonly PatchContent Content = new([3], []);
     private static readonly ServedPatch Served = new(Ledger with { NextAddress = 120 })
@@ -54,7 +54,7 @@ public sealed class EarlyCutoffEmitterTests
     [Fact]
     public void WhatTheModuleCannotTakeIsAFullCompile()
     {
-        var (unwritten, unidentified) = (new Steps { Module = null }.Emit(), new Steps { Identified = null }.Emit());
+        var (unwritten, unidentified) = (new Steps { Module = null }.Emit(), new Steps { Identified = false }.Emit());
 
         Assert.Equal("early cutoff: declined (the last compile's module cannot be patched)\n", unwritten.Account);
         Assert.Equal("early cutoff: declined (the last compile's build ID is not in its module)\n", unidentified.Account);
@@ -66,7 +66,7 @@ public sealed class EarlyCutoffEmitterTests
     {
         var emission = new Steps().Emit();
 
-        Assert.Same(Renamed, emission.Module);
+        Assert.Same(Patched, emission.Module);
         Assert.Equal("early cutoff: patched 1 of the last compile's functions, and added 1\n", emission.Account);
         Assert.Equal(1, emission.Patched);
         Assert.Same(Served.Ledger, emission.Facts!.PatchLedger);
@@ -82,7 +82,7 @@ public sealed class EarlyCutoffEmitterTests
     {
         var emission = new Steps { Room = null, Blocked = "served" }.Emit();
 
-        Assert.Same(Renamed, emission.Module);
+        Assert.Same(Patched, emission.Module);
         Assert.Null(emission.Facts!.PatchLedger);
         Assert.Null(emission.Facts.BaseChanges);
         Assert.Null(emission.Content);
@@ -113,7 +113,7 @@ public sealed class EarlyCutoffEmitterTests
         public PatchLedger? Room { get; init; } = Ledger;
         public BuildIdChange? BuildId { get; init; }
         public byte[]? Module { get; init; } = Patched;
-        public byte[]? Identified { get; init; } = Renamed;
+        public bool Identified { get; init; } = true;
 
         private KeptCompilation Kept => new(new(Running, [], [], []), new("", 96, StageFixtures.Manifest, [], [], null, false, null, null) { PatchLedger = Room },
             EditedMethodFixtures.Plans(Program(Edit)), new(new(UnitStore.Empty), new(Last())), UnitFunctionIndices.Empty);

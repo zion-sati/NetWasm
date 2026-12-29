@@ -25,7 +25,7 @@ internal sealed class ServedCompilerSessionFactory(IConsole console, IProjectFil
         var assemblies = new HeldAssemblies();
         var services = new ServiceCollection().AddServedEdits(_guard).AddWorkAfterAnswer(_compile.Work)
             .AddHeldInputs(_compile.Slot, assemblies).AddHeldAssemblies(_compile.Slot.Assemblies, assemblies);
-        if (_compile.Held is { } held) services.AddHeldCompile(held);
+        if (_compile.Held is { } held) services.AddHeldCompile(held, _compile.Slot);
         // Warnings stay, and so does the line that says why the app starts again.
         if (!_compile.ReportsProgress) services.AddLogging(static logging => logging.AddFilter<NwcConsoleLoggerProvider>(NwcConsoleLoggerProvider.ProgressCategory, LogLevel.Warning));
         return NwcCompilerComposition.CreateSession(services, _console, wasmTools, CachingWasmToolsFactory.DefaultDirectory());

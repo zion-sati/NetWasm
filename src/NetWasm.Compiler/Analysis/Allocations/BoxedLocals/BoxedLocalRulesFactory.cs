@@ -26,6 +26,7 @@ internal static class BoxedLocalRulesFactory
         return
         [
             new PassedBoxRewriter(boxes, entries, uses),
+            new BoxStoreRewriter(boxes, entries),
             new BoxedLocalRewriter(new BoxedLocalFinder(
                 calledMethods,
                 new ReceiverReferenceClassifier(new AddressCarrierClassifier(typeDefinitions)),

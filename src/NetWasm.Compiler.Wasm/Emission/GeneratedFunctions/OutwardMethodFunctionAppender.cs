@@ -51,6 +51,8 @@ internal sealed class OutwardMethodFunctionAppender(
                 runtimeImports.Resolve(
                     RuntimeImportSymbol.ManagedExceptionCapture,
                     request.Initialization.RuntimeImportSelection),
+                request.FunctionIndices.Resolve(binding.NotifyCompletion ??
+                    throw new InvalidOperationException("An asynchronous boundary requires task completion notification.")),
                 javaScriptArguments?.ExportFailure);
             request.Functions.Add(new WasmFunctionDefinition(
                 request.GeneratedFunctionName,

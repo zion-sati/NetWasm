@@ -18,13 +18,13 @@ namespace NetWasm.Compiler.Analysis.Fusion;
 internal sealed class PassedOnFactoryClassifier(
     ICalleeMethodBodyReader bodies,
     IMethodSpecializer specializer,
-    IReplaceableConstructionReader constructions,
+    IReplaceableObjectTypeReader objects,
     IFilledObjectFinder filled,
     ICalledMethodResolver calledMethods) : IObjectFactoryClassifier
 {
     private readonly ICalleeMethodBodyReader _bodies = bodies ?? throw new ArgumentNullException(nameof(bodies));
     private readonly IMethodSpecializer _specializer = specializer ?? throw new ArgumentNullException(nameof(specializer));
-    private readonly IReplaceableConstructionReader _constructions = constructions ?? throw new ArgumentNullException(nameof(constructions));
+    private readonly IReplaceableObjectTypeReader _objects = objects ?? throw new ArgumentNullException(nameof(objects));
     private readonly IFilledObjectFinder _filled = filled ?? throw new ArgumentNullException(nameof(filled));
     private readonly ICalledMethodResolver _calledMethods = calledMethods ?? throw new ArgumentNullException(nameof(calledMethods));
     private readonly ConcurrentDictionary<string, Returned> _returned = new();
@@ -75,7 +75,7 @@ internal sealed class PassedOnFactoryClassifier(
 
         var instructions = Returning(_specializer.Rewrite(body)).ToArray();
         return new(
-            instructions.Any(made => _constructions.Read(made.Maker) is not null),
+            instructions.Any(made => _objects.Read(made.Maker) is not null),
             [
                 .. instructions.Select(made => CalleeOf(made.Last)).OfType<MethodInstanceModel>().Where(MayMake)
                     .DistinctBy(static callee => callee.CanonicalName),
@@ -93,7 +93,7 @@ internal sealed class PassedOnFactoryClassifier(
             .SelectMany(index => LocalOf(instructions[index - 1], CilOperation.LoadLocal) is { } local ? stores[local] : [index])
             .Distinct()
             .Select(taker => (Last: instructions[taker - 1], Maker: instructions[_filled.Find(instructions, taker - 1)]))
-            .Where(static returned => returned.Maker.Operation is CilOperation.NewObject or CilOperation.Call or CilOperation.CallVirtual);
+            .Where(static returned => returned.Maker.Operation is CilOperation.NewObject or CilOperation.Box or CilOperation.Call or CilOperation.CallVirtual);
     }
 
     private static int? LocalOf(CilInstruction instruction, CilOperation operation) =>

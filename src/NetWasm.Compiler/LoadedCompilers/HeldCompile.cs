@@ -7,8 +7,8 @@ using NetWasm.Compiler.Wasm.Units;
 namespace NetWasm.Compiler.LoadedCompilers;
 
 /// <summary>
-/// The last compile of a project, as the loaded compiler read it from the disk before the next edit. One request takes it, whether
-/// that is served or not, and it is read again from what is on the disk then. Only its plans pass from an edit of bodies to the next.
+/// The last compile of a project, as the loaded compiler read it from the disk before the next edit, or as it kept the edit before. One
+/// request takes it, whether that is served or not.
 /// </summary>
 internal sealed record HeldCompile(LastCompilationInputs Inputs, UnitKeptCompile Kept, UnitFunctionIndices Functions)
 {

@@ -929,10 +929,7 @@ internal sealed class WasiNetwork : INetwork
     private SocketError Received(WasiSocket state, uint progress, nuint copied, Span<byte> buffer, out int bytesReceived)
     {
         bytesReceived = unchecked((int)(progress >> 4));
-        for (var index = 0; index < bytesReceived; index++)
-        {
-            buffer[index] = CanonicalAbi.ReadByte(copied, unchecked((nuint)index));
-        }
+        CanonicalAbi.ReadBytes(copied, buffer[..bytesReceived]);
 
         if (bytesReceived != 0 || (progress & 0xF) != Layout.Dropped)
         {
@@ -982,10 +979,7 @@ internal sealed class WasiNetwork : INetwork
         var length = unchecked((int)CanonicalAbi.ReadAddress(result, pointer * 2));
         remote = Layout.ReadAddress(result + pointer * 3);
         bytesReceived = Math.Min(length, buffer.Length);
-        for (var index = 0; index < bytesReceived; index++)
-        {
-            buffer[index] = CanonicalAbi.ReadByte(data, unchecked((nuint)index));
-        }
+        CanonicalAbi.ReadBytes(data, buffer[..bytesReceived]);
 
         if (length != 0)
         {
@@ -1140,11 +1134,7 @@ internal sealed class WasiNetwork : INetwork
     private CanonicalBuffer Copy(ReadOnlySpan<byte> data)
     {
         var buffer = _allocator.Allocate(unchecked((nuint)Math.Max(data.Length, 1)), 1);
-        for (var index = 0; index < data.Length; index++)
-        {
-            CanonicalAbi.WriteByte(buffer.Address, unchecked((nuint)index), data[index]);
-        }
-
+        CanonicalAbi.WriteBytes(buffer.Address, data);
         return buffer;
     }
 

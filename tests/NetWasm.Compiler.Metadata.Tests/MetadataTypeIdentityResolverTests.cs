@@ -1,7 +1,6 @@
 // Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
-using System.Collections.Frozen;
 using System.Collections.Immutable;
 using NetWasm.Compiler.Core;
 
@@ -26,7 +25,7 @@ public sealed class MetadataTypeIdentityResolverTests
             Type(6, "System", "IntPtr", true),
             Type(7, "System", "UIntPtr", true),
         ];
-        var repository = new MetadataTypeRepository(definitions.ToFrozenDictionary(
+        var repository = new MetadataTypeRepository(DefinitionTable<TypeDefinitionModel>.Of(definitions,
             type => type.Key), MetadataActorTestData.CreateAvailabilityValidator());
         var resolver = new MetadataTypeIdentityResolver(repository);
         Assert.Equal(CliValueKind.ManagedReference, Identity(resolver, definitions[0]).StackKind);

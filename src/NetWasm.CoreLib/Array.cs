@@ -1687,11 +1687,7 @@ namespace System
         internal static object InternalCloneRange(Array array, int offset, int length) =>
             throw new PlatformNotSupportedException();
 
-        public Collections.IEnumerator GetEnumerator()
-        {
-            if (this is object[] values) return new SZArrayEnumerator<object>(values);
-            return new ArrayEnumerator(this);
-        }
+        public Collections.IEnumerator GetEnumerator() => new ArrayEnumerator(this);
 
         private static object? InternalGetValue(Array array, int offset) =>
             throw new PlatformNotSupportedException();
@@ -1701,27 +1697,42 @@ namespace System
             // Upstream's enumerator counts in nint against NativeLength, so it walks every element of an array whose
             // element count passes int.MaxValue; the runtime reads the index's 32 bits unsigned.
             private nint _index = -1;
+            // NetWasm: the length, which never changes, is read once, and an array of references is read as one, without
+            // asking for the kind of its elements at each.
+            private readonly nuint _length = array.NativeLength;
+            private readonly object?[]? _references = array as object?[];
 
-            public object Clone()
+            public object Clone() => MemberwiseClone();
+
+            public object? Current
             {
-                var clone = new ArrayEnumerator(array);
-                clone._index = _index;
-                return clone;
+                get
+                {
+                    var index = _index;
+                    if ((nuint)index >= _length)
+                    {
+                        if (index < 0)
+                        {
+                            ThrowHelper.ThrowInvalidOperationException_InvalidOperation_EnumNotStarted();
+                        }
+                        else
+                        {
+                            ThrowHelper.ThrowInvalidOperationException_InvalidOperation_EnumEnded();
+                        }
+                    }
+                    return _references is { } references ? references[index] : InternalGetValue(array, unchecked((int)index));
+                }
             }
-
-            public object Current => (nuint)_index < array.NativeLength
-                ? InternalGetValue(array, unchecked((int)_index))!
-                : throw new InvalidOperationException();
 
             public bool MoveNext()
             {
                 var next = _index + 1;
-                if ((nuint)next < array.NativeLength)
+                if ((nuint)next < _length)
                 {
                     _index = next;
                     return true;
                 }
-                _index = (nint)array.NativeLength;
+                _index = (nint)_length;
                 return false;
             }
 

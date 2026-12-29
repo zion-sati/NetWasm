@@ -23,7 +23,7 @@ internal static class LoadingServiceCollectionExtensions
         services.AddSingleton<INativeCallbackDeclarationReader,
             NativeCallbackDeclarationReader>();
         services.AddSingleton<IValueTypeDefinitionStackKindResolver, ValueTypeDefinitionStackKindResolver>();
-        services.AddSingleton<IMetadataCompilationMaterializationFactory,
+        services.TryAddSingleton<IMetadataCompilationMaterializationFactory,
             MetadataCompilationMaterializationFactory>();
         services.AddSingleton<ITypeRepositoryFactory, MetadataTypeRepositoryFactory>();
         services.AddSingleton<IFieldRepositoryFactory, MetadataFieldRepositoryFactory>();

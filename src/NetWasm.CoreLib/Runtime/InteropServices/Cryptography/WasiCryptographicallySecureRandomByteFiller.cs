@@ -30,10 +30,7 @@ namespace System.Runtime.InteropServices.Cryptography
                         throw new CryptographicException(
                             "WASI random returned an invalid byte sequence.");
                     }
-                    for (var index = 0; index < length; index++)
-                    {
-                        destination[index] = CanonicalAbi.ReadByte(bytes, unchecked((nuint)index));
-                    }
+                    CanonicalAbi.ReadBytes(bytes, destination);
                 }
                 finally
                 {

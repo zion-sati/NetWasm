@@ -64,9 +64,10 @@ internal sealed class EditRunner(
         var isChanged = false;
         try
         {
-            var rewritten = _rewriter.Rewrite(state.Built, edit.Output);
-            _libraries.Check(state.Built.Result, rewritten);
-            var printed = await _handOver.HandOverAsync(state.Build, rewritten, MayPlaceAsync, cancellationToken).ConfigureAwait(false);
+            // Without a step after the C# compiler its output is the program, whatever changed in it.
+            var program = state.XamlTask is null ? edit.Output : _rewriter.Rewrite(state.Built, edit.Output);
+            _libraries.Check(state.Built.Result, program);
+            var printed = await _handOver.HandOverAsync(state.Build, program, MayPlaceAsync, cancellationToken).ConfigureAwait(false);
             if (isChanged) return null;
             return printed is { } lines
                 ? new(now with { Shown = edit.Output }, EditOutcome.Placed, [.. Lines(findings), .. lines])

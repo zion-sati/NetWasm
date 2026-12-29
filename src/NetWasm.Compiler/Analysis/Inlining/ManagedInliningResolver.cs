@@ -226,6 +226,8 @@ internal sealed class ManagedInliningResolver(
         // A wrapper that counts as small once the next round composes its priority callees into it does so only for a
         // call in the caller's own body (see IsSmall).
         var small = request.Nested ? candidate.Small : candidate.ComposesSmall;
+        var loopBody = candidate.Leaf || candidate.LoopBody ||
+            candidate.DelegateLoopBody && IsMadeForDelegateOf(request.Caller, method);
         // The priority shapes are unbounded in size, so calls exposed by an
         // earlier round take only small and explicitly aggressive callees, and
         // not allocating ones: a lazily initialized getter inlined through its
@@ -244,11 +246,10 @@ internal sealed class ManagedInliningResolver(
                 ? candidate.Requested || candidate.Accessor || candidate.Always ||
                   small && candidate.ReceivesAnAddress && !(request.Nested && candidate.Allocates) ||
                   request.ReceiverCalls is { } receiverCalls && FreesTheLocal(request.Caller, receiverCalls) ||
-                  request.InLoop && (small && !(request.Nested && candidate.Allocates) ||
-                                     candidate.Leaf || candidate.LoopBody)
+                  request.InLoop && (small && !(request.Nested && candidate.Allocates) || loopBody)
                 : chosen ||
                   small && !(request.Nested && candidate.Allocates) ||
-                  (candidate.Leaf || candidate.LoopBody) && request.InLoop ||
+                  loopBody && request.InLoop ||
                   candidate.ReceiverLoopBody && request.InLoop && request.LocalAddressArguments.Contains(0) ||
                   candidate.LoopCondition && request.InLoop && request.ConditionsLoop && request.LocalAddressArguments.Contains(0) ||
                   request.ReceiverCalls is { AnyInLoop: true } received && FreesTheLocal(request.Caller, received) ||
@@ -318,6 +319,12 @@ internal sealed class ManagedInliningResolver(
         callee.Definition.IsStatic && callee.DeclaringType.Equals(caller.DeclaringType) &&
         OwnTypeInitialization.InitializedOnEntry(caller.Definition, caller.DeclaringType.IsValueType);
 
+    // Whether the caller is a known-argument copy made for a delegate of the method, as a sort's is for its comparison.
+    // The copy is there for that call to be direct, and only the calls that pass this delegate reach it.
+    private static bool IsMadeForDelegateOf(MethodInstanceModel caller, MethodInstanceModel method) =>
+        caller.KnownArguments?.Arguments.Any(argument => argument.Value is KnownDelegateObject { Method: var target } &&
+            target.CanonicalName == method.CanonicalName) == true;
+
     // A callee the program chose is a candidate whatever its shape; the others only in the shapes the policies take.
     private Candidate? Examine(MethodInstanceModel method, bool chosen = false)
     {
@@ -353,7 +360,8 @@ internal sealed class ManagedInliningResolver(
             : small;
         var ilBytes = RemainingILBytes(read, body);
         var leaf = IsLeaf(body, ilBytes);
-        var loopBody = !leaf && IsLoopBody(body);
+        var loopBody = !leaf && IsLoopBody(body, _leafBodyInstructionLimit);
+        var delegateLoopBody = !leaf && IsLoopBody(body, _smallBodyInstructionLimit);
         var allocates = Enumerable.Range(0, body.Instructions.Length).Any(index => Allocates(body, index));
         var always = !allocates && ilBytes <= AlwaysInlineILBytes &&
             !body.Instructions.Any(static instruction => instruction.Operation is CilOperation.Throw or CilOperation.Rethrow);
@@ -366,7 +374,7 @@ internal sealed class ManagedInliningResolver(
             ilBytes <= LoopConditionBodyILBytes && IsReceiverLoopBody(body, loops: true);
         var forwardsTo = requested || _policy != ManagedMethodInliningPolicy.Speed ? null : ForwardTarget(method, body);
         var callsInlineNextRound = always && _policy == ManagedMethodInliningPolicy.Speed && CallsInlineNextRound(body);
-        return chosen || priority || takesAnAddress || composesSmall || leaf || loopBody || forwardsTo is not null ||
+        return chosen || priority || takesAnAddress || composesSmall || leaf || delegateLoopBody || forwardsTo is not null ||
             callsInlineNextRound || receiverLoopBody || loopCondition
             ? new(new(method, body) { InstructionEntryStacks = stacks.Value, ILBytes = ilBytes }, requested, forwardsTo, priority,
                 accessor, small, composesSmall, leaf, loopBody, allocates, always, callsInlineNextRound,
@@ -376,6 +384,7 @@ internal sealed class ManagedInliningResolver(
                 WithinByReferenceBudget = withinByReferenceBudget,
                 ReceiverLoopBody = receiverLoopBody,
                 LoopCondition = loopCondition,
+                DelegateLoopBody = delegateLoopBody,
                 TailCallsItself = !_tailCalls.Find(body).IsEmpty,
             }
             : null;
@@ -421,6 +430,10 @@ internal sealed class ManagedInliningResolver(
     {
         // Within the JIT's 100 bytes, so a later round may take it where a call passes a local's address.
         public bool WithinByReferenceBudget { get; init; }
+
+        // A loop body, or one no larger than a leaf that is none, for it branches or makes a call: a loop takes such a
+        // body only in a copy made for a delegate of it (see IsMadeForDelegateOf).
+        public bool DelegateLoopBody { get; init; }
 
         // A value type's instance method that a loop takes where it calls it on a local's address (see
         // ReceiverLoopBodyILBytes).
@@ -507,13 +520,13 @@ internal sealed class ManagedInliningResolver(
             !Allocates(body, index) &&
             instruction.Operand is not CilOperand.BranchTarget);
 
-    // A loop body is larger than a leaf and may branch forward but not loop,
-    // and neither allocates nor throws; each call it makes is to an aggressive
-    // callee or to a small one that does not allocate, which the next round
-    // inlines.
-    private bool IsLoopBody(CilMethodBody body) =>
+    // A loop body is larger than a leaf, or than a small body, and may branch
+    // forward but not loop, and neither allocates nor throws; each call it makes
+    // is to an aggressive callee or to a small one that does not allocate, which
+    // the next round inlines.
+    private bool IsLoopBody(CilMethodBody body, int smallerLimit) =>
         body.NonNopInstructionCount is var size &&
-        size > _leafBodyInstructionLimit && size <= _loopBodyInstructionLimit &&
+        size > smallerLimit && size <= _loopBodyInstructionLimit &&
         body.Instructions.Count(static instruction => instruction.Operand is CilOperand.BranchTarget) <=
             LoopBodyBranchLimit &&
         Enumerable.Range(0, body.Instructions.Length).All(index =>

@@ -26,7 +26,7 @@ public sealed class HeldCompileCompilationTests : IDisposable
     private const string Alone = """public static int Run(int value) => value.ToString().Length;""";
     private const string AloneWithMore = """public static int Run(int value) => value.ToString().Length + More(value); private static int More(int value) => value + 4;""";
     // Its body needs a function that the program had not.
-    private const string Called = """public static int Run(int value) => Text(value).Length + System.Math.Clamp(value, 1, 9); private static string Text(int value) => "first" + value;""";
+    private const string Called = """public static int Run(int value) => Text(value).Length + System.Math.Clamp(value, 1, 9) + ((object)Text(value)).GetHashCode(); private static string Text(int value) => "first" + value;""";
     // The compile a kept file is of, at its end.
     private const int CompileId = 16;
     private static readonly Regex InFolder = new("^(|-[a-z]+:)(bin|obj)/");
@@ -77,7 +77,7 @@ public sealed class HeldCompileCompilationTests : IDisposable
         var slot = new HeldCompileSlot();
         var first = Read(held, slot)!.Plans!;
         var plans = first.Plans;
-        List<bool> carried = [];
+        List<bool> carried = [], keysFound = [];
         // An edit parses its own assembly, and no other one.
         var others = slot.Assemblies.ByPath.Values.Where(static assembly => assembly.Assembly.Identity.Name != "App").ToArray();
         Assert.Contains(others, static assembly => assembly.Assembly.Identity.Name == "NetWasm.CoreLib");
@@ -90,7 +90,7 @@ public sealed class HeldCompileCompilationTests : IDisposable
             Build(plain);
             foreach (var (project, state) in new[] { (held, slot), (anew, other) })
             {
-                Assert.Equal(0, ServedCompileComposition.Run(Arguments(project), new RecordingConsole(), new Free(), new(Read(project, state), state, _work)));
+                Assert.Equal(0, ServedCompileComposition.Run(Arguments(project), new RecordingConsole(), new Free(), new(state.Compile ?? Read(project, state), state, _work)));
                 while (_work.Steps.TryDequeue(out var step)) step();
             }
 
@@ -103,12 +103,14 @@ public sealed class HeldCompileCompilationTests : IDisposable
             Assert.Same(first, slot.Plans);
             Assert.Same(plans, slot.Plans.Plans);
             // The keys that types were found by in the edits before are those that this one alone finds.
-            Assert.NotEmpty(other.Plans!.Keys.Keys);
+            keysFound.Add(!other.Plans!.Keys.Keys.IsEmpty);
             foreach (var (type, keys) in other.Plans.Keys.Keys) Assert.Equal(ModelText.Of(keys), ModelText.Of(slot.Plans.Keys.Keys[type]));
         }
         // An edit that adds a method has them decoded over the definitions there are from then on. One that takes some away does not, and
         // neither does one that brings those back as they were.
         Assert.Equal([true, true, true, false, false, true, true, true, true, false], carried);
+        // Only an edit whose methods make a virtual call looks for the types it may be made on.
+        Assert.Equal([false, false, true, false, false, false, false, false, false, false], keysFound);
     }
 
     // The held plans serve an edit that removes a method, unless they name it: a host's way into the app would stay.
@@ -148,8 +150,14 @@ public sealed class HeldCompileCompilationTests : IDisposable
     // What the next edit starts from passes from this one to it in memory, and is what a new nwc would read.
     private static void AssertHeldAsOnTheDisk(WatchedProject project, HeldCompileSlot slot)
     {
+        var kept = slot.Compile!;
+        Assert.Equal(slot.Plans!.Compile, slot.Read);
         var next = Read(project, slot)!;
         var read = Read(project)!;
+        Assert.Equal(ModelText.Of(read.Kept), ModelText.Of(kept.Kept));
+        Assert.Same(next.Inputs, kept.Inputs);
+        Assert.Same(next.Functions, kept.Functions);
+        Assert.Same(next.Plans, kept.Plans);
         Assert.Equal(ModelText.Of(read.Plans!.Plans), ModelText.Of(next.Plans!.Plans));
         Assert.Same(slot.Inputs.Last, next.Inputs);
         Assert.NotEmpty(next.Inputs.Inputs.Contributions);
@@ -211,7 +219,7 @@ public sealed class HeldCompileCompilationTests : IDisposable
 
             Assert.Equal(after.Order(ByPath), slot.Assemblies.ByPath.Order(ByPath));
             Assert.Equal(others.ToHashSet(), after.Select(static assembly => assembly.Value).Where(static assembly => assembly.Assembly.Identity.Name != "App").ToHashSet());
-            Assert.Equal(Path.Combine(held.EditFolder(name), "App.dll"), Assert.Single(after, static assembly => assembly.Value.Assembly.Identity.Name == "App").Key);
+            Assert.Equal(Path.Combine(held.EditFolder(name), "App.dll"), Path.GetFullPath(Assert.Single(after, static assembly => assembly.Value.Assembly.Identity.Name == "App").Key));
             plain.Edit(assembly);
             Build(plain, "-loadpatch+");
             var (expected, outputs) = (plain.Outputs(), held.EditOutputs(name));

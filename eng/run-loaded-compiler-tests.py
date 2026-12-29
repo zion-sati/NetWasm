@@ -287,6 +287,8 @@ def run_suites(suites: tuple[Suite, ...], output: Path, coverage: bool) -> bool:
 
 
 def main() -> int:
+    # A test's message has arrows, which the character set of a Windows console lacks.
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("part", choices=PARTS)
     parser.add_argument("output", type=Path, help="a directory that does not exist yet")

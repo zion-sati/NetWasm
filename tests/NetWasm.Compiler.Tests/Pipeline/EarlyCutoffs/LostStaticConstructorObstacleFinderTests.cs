@@ -23,7 +23,20 @@ public sealed class LostStaticConstructorObstacleFinderTests
         Assert.Equal("C::.cctor is gone", Find(1));
         // Of an assembly that was read without its bodies, nothing is known to be gone.
         Assert.Null(Find());
-        Assert.Null(Find("Other", 1));
+        Assert.Null(Find("Another", 1));
+    }
+
+    // As in a compiler that reads the last compile from its files, where no assembly's detail is the last one's own.
+    [Fact]
+    public void EveryChangedAssemblyIsLookedAtAndTheFirstByNameIsNamed()
+    {
+        var own = Detail(1);
+
+        Assert.Equal("A::.cctor is gone", Find([new("App", default, own)], [new("App", default, Detail(1)), new("Other", default, Detail(4))]));
+        Assert.Equal("C::.cctor is gone", Find([new("App", default, own)], [new("App", default, Detail(1)), new("Other", default, Detail(3, 4))]));
+        // The last compile's own detail has lost nothing.
+        Assert.Equal("A::.cctor is gone", Find([new("App", default, own)], [new("App", default, own), new("Other", default, Detail(4))]));
+        Assert.Null(Find([new("App", default, own)], [new("App", default, own)]));
     }
 
     [Fact]
@@ -38,14 +51,24 @@ public sealed class LostStaticConstructorObstacleFinderTests
     // The program has a method 1 and a static constructor 2.
     private static string? Find(params int[] bodies) => Find("App", bodies);
 
-    private static string? Find(string assembly, params int[] bodies) => new LostStaticConstructorObstacleFinder().Find(new(EmissionFixtures.Options, null!, null!,
+    private static string? Find(string assembly, params int[] bodies) => Find([], [new(assembly, default, bodies.Length == 0 ? null : Detail(bodies))]);
+
+    // Another assembly has a static constructor 3 and a method 4.
+    private static string? Find(AssemblyInputs[] last, AssemblyInputs[] now) => new LostStaticConstructorObstacleFinder().Find(new(EmissionFixtures.Options, null!, null!,
         StageFixtures.Inputs with
         {
-            Previous = CompilationInputs.Empty with
+            Previous = new([.. last])
             {
-                Contributions = new Dictionary<string, MethodContributionRecord> { ["C::Read"] = new("App", 1, default), ["C::.cctor"] = new("App", 2, default) }
-                    .ToFrozenDictionary(StringComparer.Ordinal),
+                Contributions = new Dictionary<string, MethodContributionRecord>
+                {
+                    ["C::Read"] = new("App", 1, default),
+                    ["C::.cctor"] = new("App", 2, default),
+                    ["A::.cctor"] = new("Other", 3, default),
+                    ["A::Read"] = new("Other", 4, default),
+                }.ToFrozenDictionary(StringComparer.Ordinal),
             },
-            Current = new([new(assembly, default, bodies.Length == 0 ? null : new(default, bodies.ToFrozenDictionary(static token => token, static _ => default(InputFingerprint))))]),
+            Current = new([.. now]),
         }), EditedMethodFixtures.Metadata());
+
+    private static AssemblyInputDetail Detail(params int[] bodies) => new(default, bodies.ToFrozenDictionary(static token => token, static _ => default(InputFingerprint)));
 }

@@ -151,6 +151,9 @@ public static class JavaScriptAsyncAbiNames
     public static string ExportResult(string exportName) =>
         $"netwasm.async.export.result.{exportName}";
 
+    public static string ExportWatch(string exportName) =>
+        $"netwasm.async.export.watch.{exportName}";
+
     public static string ExportComplete(string exportName) =>
         $"netwasm.async.export.complete.{exportName}";
 }
@@ -168,6 +171,7 @@ public sealed record JavaScriptAsyncMethodBinding(
     public FieldInstanceModel StatusField { get; init; } = null!;
     public FieldInstanceModel? ResultField { get; init; }
     public MethodInstanceModel? GetVoidResult { get; init; }
+    public MethodInstanceModel? NotifyCompletion { get; init; }
     public CommandEntryBinding? CommandEntry { get; init; }
 }
 
@@ -503,6 +507,7 @@ public sealed record HostInteropExport(
     public string? AsyncReturn { get; init; }
     public string? StatusExport { get; init; }
     public string? ResultExport { get; init; }
+    public string? WatchExport { get; init; }
     public string? CompleteExport { get; init; }
     public string? CompletionResult { get; init; }
 }
@@ -550,6 +555,11 @@ public static class JavaScriptDirectImport
             (method.Signature.ReturnSignatureType.CanonicalName == "primitive:void" ||
                 IsScalar(method.Signature.ReturnSignatureType));
     }
+
+    // The host's own service that only takes note of something. Its call has no failure to raise, so a program that makes
+    // it keeps nothing of JSException.
+    public static bool NeverFails(MethodDefinitionModel method) =>
+        Applies(method) && method.JSImport is { ModuleName: RuntimeAbi.HostModule, FunctionName: RuntimeAbi.HostTaskCompleted };
 }
 
 // Whether a JavaScript host binds the program's [JSImport] methods. With one, NetWasm's own import is a host import; a

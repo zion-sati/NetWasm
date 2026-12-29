@@ -38,7 +38,7 @@ public sealed class AsyncHostExportWriter : IHostExportWriter
         HostExpression Body(string call)
         {
             var result = exported.Result == "void" ? new HostExpression("null") : LiftFunction();
-            var helpers = $"{{ status: {Quote(exported.StatusExport)}, {(exported.Result == "void" ? "" : $"result: {Quote(exported.ResultExport)}, ")}complete: {Quote(exported.CompleteExport)} }}";
+            var helpers = $"{{ status: {Quote(exported.StatusExport)}, {(exported.Result == "void" ? "" : $"result: {Quote(exported.ResultExport)}, ")}watch: {Quote(exported.WatchExport)}, complete: {Quote(exported.CompleteExport)} }}";
             return new($"return observeTask(host, {Quote(exported.Name)}, {helpers}, {call}, signal, {result.Code});",
                 [Observe, TakeSignal, .. result.Helpers]);
         }

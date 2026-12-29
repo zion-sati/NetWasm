@@ -4,26 +4,27 @@
 import { NetWasmHostError, NetWasmManagedError } from "./managed-errors.mjs";
 import { isStackExhaustion } from "./stack-exhaustion.mjs";
 
+// The promise of a managed task's result. A task that still runs is watched: `watch` has the given action run once the task
+// has completed, and returns the action that ends the watch.
 export function observeManagedAsyncExport({
   name,
   readStatus,
   readResult,
   complete,
-  schedule = globalThis.setTimeout.bind(globalThis),
-  cancelScheduled = globalThis.clearTimeout.bind(globalThis),
+  watch,
   registerAbort = () => () => {},
   takeExportFailure = () => null,
 }) {
   if (typeof name !== "string" || name.length === 0
-      || [readStatus, readResult, complete, schedule, cancelScheduled, registerAbort, takeExportFailure]
+      || [readStatus, readResult, complete, watch, registerAbort, takeExportFailure]
         .some(action => typeof action !== "function")) {
     throw new TypeError("managed async export observation actions are invalid");
   }
 
   return new Promise((resolve, reject) => {
     let settled = false;
-    let scheduled = false;
-    let timer;
+    let watching = false;
+    let endWatch = () => {};
     let unregister = () => {};
     let registered = false;
     let abortRequested = false;
@@ -35,7 +36,7 @@ export function observeManagedAsyncExport({
       const failures = [];
       let completion;
       const releaseActions = [
-        ...(scheduled ? [() => cancelScheduled(timer)] : []),
+        endWatch,
         unregister,
         () => { completion = complete(); },
       ];
@@ -63,14 +64,15 @@ export function observeManagedAsyncExport({
       }
     }
 
-    function poll() {
+    function settle() {
       if (settled) return;
-      scheduled = false;
       try {
         const status = readStatus();
         if (status === 0) {
-          timer = schedule(poll, 0);
-          scheduled = true;
+          // A late notice of an earlier task with this handle changes nothing.
+          if (watching) return;
+          watching = true;
+          endWatch = watch(settle);
         } else if (status === 1) {
           finish(true, readResult());
         } else if (status === 2) {
@@ -101,7 +103,7 @@ export function observeManagedAsyncExport({
       unregister = releaseRegistration;
       registered = true;
       if (abortRequested) finish(false, abortReason);
-      else poll();
+      else settle();
     } catch (cause) {
       finish(false, new NetWasmManagedError(name, { cause }));
     }

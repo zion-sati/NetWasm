@@ -1,7 +1,6 @@
 // Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
-using System.Collections.Frozen;
 using System.Collections.Immutable;
 using NetWasm.Compiler.Core;
 
@@ -37,8 +36,8 @@ internal static class MetadataActorTestData
         MethodSignatureModel.Create(CliValueKind.Void),
         0);
 
-    internal static FrozenDictionary<EntityKey, T> One<T>(EntityKey key, T value)
-        where T : notnull => new Dictionary<EntityKey, T> { [key] = value }.ToFrozenDictionary();
+    internal static DefinitionTable<T> One<T>(EntityKey key, T value)
+        where T : class => DefinitionTable<T>.Of([value], _ => key);
 
     internal static MetadataAvailabilityValidator CreateAvailabilityValidator() =>
         new(new MetadataLifetime());

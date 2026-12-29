@@ -25,7 +25,7 @@ public sealed class ReturnedMemberObstacleFinderTests : IDisposable
     public void AMemberThatOnlyCodeNamesIsNoObstacle()
     {
         Assert.Null(Find());
-        Assert.Null(Find(Field("Old"), Field("Own"), Method("Later"), Method(".cctor"), Property));
+        Assert.Null(Find(Field("Old"), Field("Own"), Method("Later"), Property));
     }
 
     [Theory]
@@ -36,6 +36,19 @@ public sealed class ReturnedMemberObstacleFinderTests : IDisposable
 
         Assert.Equal("App:0x02000001::New is back, and a host can call it", new ReturnedMemberObstacleFinder().Find(
             Request(0x06000009), EditedMethodFixtures.Metadata(methods: new Methods(method))));
+    }
+
+    [Fact]
+    public void AStaticConstructorHasNotRun() => Assert.EndsWith(" is back, and has not run", Find(Method(".cctor")));
+
+    // It makes the object that the lambdas without captures share.
+    [Fact]
+    public void TheStaticConstructorOfTheLambdasIsNoObstacle()
+    {
+        using var program = new LoadedFields("public class Plain { public static int Twice(int value) { System.Func<int, int> twice = x => x * 2; return twice(value); } }");
+        var constructor = program.Metadata.Methods.Single(static method => method.Key.Assembly.Name == "App" && method.Name == ".cctor").Key.MetadataToken;
+
+        Assert.Null(new ReturnedMemberObstacleFinder().Find(Request(constructor) with { Metadata = program.Metadata }, program.Services));
     }
 
     [Fact]

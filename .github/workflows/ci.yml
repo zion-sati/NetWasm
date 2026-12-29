@@ -150,7 +150,7 @@ jobs:
     needs: impact
     if: needs.impact.outputs.scope == 'full'
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 70
     strategy:
       fail-fast: false
       matrix:

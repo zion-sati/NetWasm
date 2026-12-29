@@ -619,7 +619,9 @@ internal sealed class StandaloneMethodAnalyzerFactory(
             intrinsics, optimizationSettings, world, inliningExcludedCallers);
         var candidates = new DispatchCandidateIndexFactory(parts.Relationships, parts.RelationshipKeys, parts.RememberedRelationships);
         var sites = new AnalyzedSitePlanner(
-            candidates, parts.DispatchTargets,
+            optimizationSettings.ProgramTypes == ProgramTypesPolicy.Open
+                ? new OpenSlotTargetFinder(candidates, parts.DispatchTargets)
+                : new BoundedSlotTargetFinder(candidates, parts.DispatchTargets),
             new DispatchSiteTargetSelector(parts.Relationships, parts.RelationshipKeys),
             typeTestPlanners.Create(parts.Types, parts.Relationships, parts.RelationshipKeys, optimizationSettings.ProgramTypes),
             new SharedObjectDispatchResolver(typeFinder, methodRepository, methodInstances, symbols),

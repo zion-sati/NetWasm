@@ -28,6 +28,15 @@ namespace System.Reflection
             return assemblies[index] ??= new RuntimeAssembly(index);
         }
 
+        // A patch may bring more assemblies than the program's table had room for when it was first asked for one.
+        internal static void MakeRoomForAdded()
+        {
+            if (s_assemblies is { } known && known.Length < RuntimeTypeTable.AssemblyCapacity())
+            {
+                Array.Resize(ref s_assemblies, RuntimeTypeTable.AssemblyCapacity());
+            }
+        }
+
         // The program's assembly with this simple name, compared as the runtime binder compares it, or null.
         internal static Assembly? Find(string simpleName)
         {

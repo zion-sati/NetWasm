@@ -92,6 +92,10 @@ public sealed class RunningProgramReaderTests
         Assert.Equal("runs code", Blocked(Request(AssemblyInputChange.BodiesChanged), Kept(), initialized: "runs code"));
 
     [Fact]
+    public void AStaticFieldInPlaceOfAnotherStartsAgain() =>
+        Assert.Equal("replaced", Blocked(Request(AssemblyInputChange.BodiesChanged), Kept(), replaced: "replaced"));
+
+    [Fact]
     public void AMethodOfADelegateThatIsGoneStartsAgain() =>
         Assert.Equal("a call is gone", Blocked(Request(AssemblyInputChange.BodiesChanged), Kept(), uncallable: "a call is gone"));
 
@@ -99,6 +103,7 @@ public sealed class RunningProgramReaderTests
     public void NeedsItsCollaboratorsAndRequest()
     {
         var metadata = Fake<IProgramMetadataServicesFactory>(null);
+        var fields = Fake<IReplacedFieldObstacleFinder>(null);
         var kept = Fake<IKeptCompilationReader>(null);
         var constructors = Fake<IStaticConstructorObstacleFinder>(null);
         var given = Fake<IGivenStaticConstructorReader>(null);
@@ -106,17 +111,20 @@ public sealed class RunningProgramReaderTests
         var types = Fake<IRunningTypeReader>(null);
         var numbers = Fake<IRunningNumbersReader>(null);
         var callables = Fake<IRunningCallableReader>(null);
+        var guards = Fake<IStaticInitializerGuardRemover>(null);
         var names = new TypeSymbolIdReader();
-        Assert.Throws<ArgumentNullException>("metadataServices", () => new RunningProgramReader(null!, kept, given, constructors, identities, types, callables, numbers, names));
-        Assert.Throws<ArgumentNullException>("keptCompilations", () => new RunningProgramReader(metadata, null!, given, constructors, identities, types, callables, numbers, names));
-        Assert.Throws<ArgumentNullException>("givenConstructors", () => new RunningProgramReader(metadata, kept, null!, constructors, identities, types, callables, numbers, names));
-        Assert.Throws<ArgumentNullException>("staticConstructors", () => new RunningProgramReader(metadata, kept, given, null!, identities, types, callables, numbers, names));
-        Assert.Throws<ArgumentNullException>("identities", () => new RunningProgramReader(metadata, kept, given, constructors, null!, types, callables, numbers, names));
-        Assert.Throws<ArgumentNullException>("types", () => new RunningProgramReader(metadata, kept, given, constructors, identities, null!, callables, numbers, names));
-        Assert.Throws<ArgumentNullException>("callables", () => new RunningProgramReader(metadata, kept, given, constructors, identities, types, null!, numbers, names));
-        Assert.Throws<ArgumentNullException>("numbers", () => new RunningProgramReader(metadata, kept, given, constructors, identities, types, callables, null!, names));
-        Assert.Throws<ArgumentNullException>("typeNames", () => new RunningProgramReader(metadata, kept, given, constructors, identities, types, callables, numbers, null!));
-        Assert.Throws<ArgumentNullException>("request", () => new RunningProgramReader(metadata, kept, given, constructors, identities, types, callables, numbers, names).Read(null!));
+        Assert.Throws<ArgumentNullException>("metadataServices", () => new RunningProgramReader(null!, fields, kept, given, constructors, identities, types, callables, numbers, guards, names));
+        Assert.Throws<ArgumentNullException>("replacedFields", () => new RunningProgramReader(metadata, null!, kept, given, constructors, identities, types, callables, numbers, guards, names));
+        Assert.Throws<ArgumentNullException>("keptCompilations", () => new RunningProgramReader(metadata, fields, null!, given, constructors, identities, types, callables, numbers, guards, names));
+        Assert.Throws<ArgumentNullException>("givenConstructors", () => new RunningProgramReader(metadata, fields, kept, null!, constructors, identities, types, callables, numbers, guards, names));
+        Assert.Throws<ArgumentNullException>("staticConstructors", () => new RunningProgramReader(metadata, fields, kept, given, null!, identities, types, callables, numbers, guards, names));
+        Assert.Throws<ArgumentNullException>("identities", () => new RunningProgramReader(metadata, fields, kept, given, constructors, null!, types, callables, numbers, guards, names));
+        Assert.Throws<ArgumentNullException>("types", () => new RunningProgramReader(metadata, fields, kept, given, constructors, identities, null!, callables, numbers, guards, names));
+        Assert.Throws<ArgumentNullException>("callables", () => new RunningProgramReader(metadata, fields, kept, given, constructors, identities, types, null!, numbers, guards, names));
+        Assert.Throws<ArgumentNullException>("numbers", () => new RunningProgramReader(metadata, fields, kept, given, constructors, identities, types, callables, null!, guards, names));
+        Assert.Throws<ArgumentNullException>("guards", () => new RunningProgramReader(metadata, fields, kept, given, constructors, identities, types, callables, numbers, null!, names));
+        Assert.Throws<ArgumentNullException>("typeNames", () => new RunningProgramReader(metadata, fields, kept, given, constructors, identities, types, callables, numbers, guards, null!));
+        Assert.Throws<ArgumentNullException>("request", () => new RunningProgramReader(metadata, fields, kept, given, constructors, identities, types, callables, numbers, guards, names).Read(null!));
     }
 
     private static T Fake<T>(object? result) where T : class => EmissionFixtures.Fake<T>((_, _) => result);
@@ -144,15 +152,15 @@ public sealed class RunningProgramReaderTests
             StageFixtures.Inputs with { Previous = last, Changes = new([new("App", change, [])], removed) });
     }
 
-    private static string? Blocked(EarlyCutoffRequest request, CutoffFinding<KeptCompilation> kept, CliTypeIdentity? gone = null, string? uncallable = null, string? initialized = null)
+    private static string? Blocked(EarlyCutoffRequest request, CutoffFinding<KeptCompilation> kept, CliTypeIdentity? gone = null, string? uncallable = null, string? initialized = null, string? replaced = null)
     {
-        Assert.False(Read(request, kept, gone, uncallable, initialized).Holds(out _, out var obstacle));
+        Assert.False(Read(request, kept, gone, uncallable, initialized, replaced).Holds(out _, out var obstacle));
         return obstacle;
     }
 
     private static CutoffFinding<RunningProgram> Read(EarlyCutoffRequest request, CutoffFinding<KeptCompilation> kept, CliTypeIdentity? gone = null,
-        string? uncallable = null, string? initialized = null) =>
-        new RunningProgramReader(Fake<IProgramMetadataServicesFactory>(EmissionFixtures.Services()), Fake<IKeptCompilationReader>(kept),
+        string? uncallable = null, string? initialized = null, string? replaced = null) =>
+        new RunningProgramReader(Fake<IProgramMetadataServicesFactory>(EmissionFixtures.Services()), Fake<IReplacedFieldObstacleFinder>(replaced), Fake<IKeptCompilationReader>(kept),
             EmissionFixtures.Fake<IGivenStaticConstructorReader>((_, arguments) =>
             {
                 Assert.Equal(Given[..1], (ImmutableArray<GivenStaticConstructor>)arguments[1]!);
@@ -172,5 +180,11 @@ public sealed class RunningProgramReaderTests
                 Assert.Equal([Listed, Added], ((UnitProgramFacts)arguments[0]!).CallableMethods);
                 return uncallable is null ? (CutoffFinding<MethodInstanceModel[]>)new[] { Call } : CutoffFinding<MethodInstanceModel[]>.Blocked(uncallable);
             }),
-            Fake<IRunningNumbersReader>(Numbers), new TypeSymbolIdReader()).Read(request);
+            Fake<IRunningNumbersReader>(Numbers with { NextFunction = 39 }),
+            EmissionFixtures.Fake<IStaticInitializerGuardRemover>((_, arguments) =>
+            {
+                Assert.Equal(39, ((ProgramNumbers)arguments[0]!).NextFunction);
+                Assert.Same(request.Inputs, arguments[1]);
+                return Numbers;
+            }), new TypeSymbolIdReader()).Read(request);
 }

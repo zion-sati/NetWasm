@@ -489,6 +489,7 @@ public sealed class ReachabilityImportClassifierTests
             ValueTaskTaskField = status,
             ValueTaskAsTask = instance,
             GetVoidResult = missingObserver ? null : instance with { Definition = method with { Name = "GetVoidResult" } },
+            NotifyCompletion = instance,
         };
         var classifier = Assert.IsAssignableFrom<IReachabilityImportClassifier>(
             ReachabilityImportClassifierFactory.Compose(
@@ -546,6 +547,7 @@ public sealed class ReachabilityImportClassifierTests
         var setException = Setter(66, "SetException", taskBaseType, CliValueKind.ManagedReference);
         var setCanceled = Setter(67, "SetCanceledForJavaScriptInterop", taskBaseType);
         var getVoidResult = Setter(68, "GetVoidResult", taskBaseType);
+        var notifyCompletion = Setter(69, "NotifyJavaScriptInterop", taskBaseType, CliValueKind.I4);
         var status = new FieldInstanceModel(
             new(new(assembly, 61), new(assembly, 81), "Status", CliValueKind.I4, false),
             taskBaseType, CliTypeIdentity.FromStackKind(CliValueKind.I4));
@@ -559,6 +561,7 @@ public sealed class ReachabilityImportClassifierTests
             StatusField = status,
             ResultField = resultField,
             GetVoidResult = getVoidResult,
+            NotifyCompletion = notifyCompletion,
         };
         var classifier = Assert.IsAssignableFrom<IReachabilityImportClassifier>(ReachabilityImportClassifierFactory.Compose(
             new FixedTypeFinder(), new ConfigurableTypeDefinitionResolver(),
@@ -571,7 +574,7 @@ public sealed class ReachabilityImportClassifierTests
 
         Assert.Same(binding, analysis.JavaScriptAsyncBinding);
         Assert.Equal([status, resultField], analysis.Fields.ToArray());
-        Assert.Equal(outward ? [getVoidResult, setResult, setException, setCanceled] : [setResult, setException, setCanceled],
+        Assert.Equal(outward ? [getVoidResult, notifyCompletion, setResult, setException, setCanceled] : [setResult, setException, setCanceled],
             analysis.EnqueuedMethods.ToArray());
         Assert.Contains(taskType, analysis.ConstructedTypes);
         Assert.Contains(owner, analysis.ConstructedTypes);

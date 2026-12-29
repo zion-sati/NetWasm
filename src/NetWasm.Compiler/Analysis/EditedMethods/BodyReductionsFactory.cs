@@ -81,6 +81,7 @@ internal static class BodyReductionsFactory
             var castable = typeIdentities.GetTypeIdentity(castableType.Key);
             var helpers = new DynamicCastHelperResolver(typeFinder, methodRepository, methodInstances, symbols);
             return new DynamicInterfaceCastableProgramReducer(parts.Relationships, symbols,
+                new DynamicCastUseDetector(parts.Calls, typeDefinitions),
                 new DynamicCastBodyRewriter(parts.Types, parts.Calls, typeDefinitions,
                     new DynamicImplementationInterfaceFinder(metadata, typeIdentities, implementedInterfaces,
                         new CustomAttributeDescriptorReaderFactory().Create(metadata, typeDefinitions, typeIdentities),

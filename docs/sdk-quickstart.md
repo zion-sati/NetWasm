@@ -440,7 +440,9 @@ appears in the terminal, as in a build.
 None of your project's build targets runs for such an edit. A target that runs
 after the build, such as one that copies files, runs again with the next build. If
 a target of yours uses the C# files before NetWasm compiles the app, or runs a
-program there, each edit is a build, and the terminal names the target:
+program there, each edit is a build, and the terminal names the target. So is it
+with a package whose target uses the C# files or the compiled assembly there, as
+one that rewrites the assembly does:
 
 ```text
 NetWasm: Each edit of a C# file is a build. The target ListPages in /work/App/App.csproj uses C# files. If the page does not depend on it, set NetWasmFastEdits to true.

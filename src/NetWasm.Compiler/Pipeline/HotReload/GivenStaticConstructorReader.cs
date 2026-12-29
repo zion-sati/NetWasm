@@ -21,7 +21,9 @@ internal sealed class GivenStaticConstructorReader(IFirstStaticConstructorReader
     {
         ArgumentNullException.ThrowIfNull(inputs);
         ArgumentNullException.ThrowIfNull(metadata);
-        var added = _definitions.Read(inputs.Changes, HandleKind.FieldDefinition).ToHashSet();
+        // A field that an edit took away and this one brings back was none of the class's just before.
+        var added = _definitions.Read(inputs.Changes, HandleKind.FieldDefinition)
+            .Concat(inputs.Changes.Assemblies.SelectMany(static assembly => assembly.Returned.Select(token => new EntityKey(new(assembly.Name), token)))).ToHashSet();
         ImmutableArray<GivenStaticConstructor> given =
         [
             .. _first.Read(inputs, metadata).Select(constructor => new GivenStaticConstructor(constructor.Key,

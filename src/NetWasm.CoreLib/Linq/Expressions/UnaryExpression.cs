@@ -300,7 +300,8 @@ namespace System.Linq.Expressions
         private static UnaryExpression? GetUserDefinedUnaryOperator(ExpressionType unaryType, string name, Expression operand)
         {
             Type nnOperandType = operand.Type.GetNonNullableType();
-            if (DeclaresNoOperators(nnOperandType))
+            // A native integer declares its unary operators only as its interfaces' members, which the lookup doesn't find.
+            if (DeclaresNoOperators(nnOperandType) || NativeIntegerOperators.Declares(nnOperandType))
             {
                 return null;
             }
@@ -521,9 +522,11 @@ namespace System.Linq.Expressions
             else if (!expression.Type.HasIdentityPrimitiveOrNullableConversionTo(type) &&
                 !expression.Type.HasReferenceConversionTo(type))
             {
-                // Decimal's conversions to and from the numeric types, which upstream finds by name. Another type's
+                // The conversions of decimal and the native integers, which upstream finds by name. Another type's
                 // operator can't be looked for, so its absence is known only where neither type can declare one.
-                method = DecimalOperators.Conversion(expression.Type.GetNonNullableType(), type.GetNonNullableType()) ??
+                Type from = expression.Type.GetNonNullableType();
+                Type to = type.GetNonNullableType();
+                method = DecimalOperators.Conversion(from, to) ?? NativeIntegerOperators.Conversion(from, to) ??
                     throw (DeclaresNoConversion(expression.Type) && DeclaresNoConversion(type)
                         ? Error.CoercionOperatorNotDefined(expression.Type, type)
                         : new NotSupportedException(
@@ -551,9 +554,11 @@ namespace System.Linq.Expressions
                 !(parameters[0].ParameterType == source && method.ReturnType == target);
         }
 
-        // Void, the enums and the types with a type code of their own, whose only conversion operators are decimal's.
+        // Void, the enums, the native integers and the types with a type code of their own: their only conversion operators
+        // are decimal's and the native integers'.
         private static bool DeclaresNoConversion(Type type) =>
-            type == typeof(void) || Type.GetTypeCode(type.GetNonNullableType()) != TypeCode.Object;
+            type == typeof(void) || NativeIntegerOperators.Declares(type.GetNonNullableType()) ||
+            Type.GetTypeCode(type.GetNonNullableType()) != TypeCode.Object;
 
         public static UnaryExpression ConvertChecked(Expression expression, Type type)
         {

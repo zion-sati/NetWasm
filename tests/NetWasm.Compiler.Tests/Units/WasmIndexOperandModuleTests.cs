@@ -103,7 +103,7 @@ public sealed class WasmIndexOperandModuleTests
         Assert.Equal(plain, recorded);
     }
 
-    private static List<byte[]> CodeSectionBodies(byte[] module)
+    internal static List<byte[]> CodeSectionBodies(byte[] module)
     {
         var position = 8;
         var bodies = new List<byte[]>();

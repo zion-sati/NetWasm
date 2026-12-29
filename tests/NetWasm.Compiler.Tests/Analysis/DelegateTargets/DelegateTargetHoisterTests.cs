@@ -35,7 +35,7 @@ public sealed class DelegateTargetHoisterTests
         Assert.Equal(Entry + "LoadLocal:1 BranchIfTrue>3 LoadLocal:1 Pop Return", Render(Hoister().Rewrite(body)));
     }
 
-    // Nops inside the load do not go to the entry, and a second local keeps its load, which no loop repeats.
+    // A nop inside the load stays where it is, and a second local keeps its load, which no loop repeats.
     [Fact]
     public void OnlyTheLoopsLocalMoves()
     {
@@ -43,7 +43,41 @@ public sealed class DelegateTargetHoisterTests
             .Op(CilOperation.LoadField, new CilOperand.Entity(Target)).Local(CilOperation.StoreLocal, 1).Local(CilOperation.LoadLocal, 1)
             .Branch(CilOperation.BranchIfTrue, "loop").Local(CilOperation.LoadLocal, 2).Op(CilOperation.Pop).Return(), First);
 
-        Assert.Equal(Entry + "LoadArgument:0 LoadField StoreLocal:2 LoadLocal:1 BranchIfTrue>6 LoadLocal:2 Pop Return",
+        Assert.Equal(Entry + "LoadArgument:0 LoadField StoreLocal:2 Nop LoadLocal:1 BranchIfTrue>6 LoadLocal:2 Pop Return",
+            Render(Hoister().Rewrite(body)));
+    }
+
+    // What stands between the target's load and its store stays in the loop.
+    [Fact]
+    public void ALoadPastACheckMovesAndTheCheckStays()
+    {
+        var body = Body(static code => code.Label("loop").LoadPastACheck(0, 1, "ok").Local(CilOperation.LoadLocal, 1)
+            .Branch(CilOperation.BranchIfTrue, "loop").Return(), First);
+
+        Assert.Equal(Entry + "LoadLocal:3 BranchIfFalse>7 LoadNull Throw LoadLocal:1 BranchIfTrue>3 Return", Render(Hoister().Rewrite(body)));
+    }
+
+    // Two calls of one delegate in a loop read its target from one local, and a call of another delegate from its own.
+    [Fact]
+    public void OneLocalHoldsADelegatesTarget()
+    {
+        var body = Body(static code => code.Label("loop").Load(0, 1).Load(0, 2).Load(1, 0).Local(CilOperation.LoadLocal, 1).Op(CilOperation.Pop)
+            .Local(CilOperation.LoadLocal, 2).Op(CilOperation.Pop).Local(CilOperation.LoadLocal, 0).Branch(CilOperation.BranchIfTrue, "loop").Return(),
+            First, new KnownArgument(1, Delegate()));
+
+        Assert.Equal(Entry + "LoadArgument:1 LoadField StoreLocal:0 LoadLocal:1 Pop LoadLocal:1 Pop LoadLocal:0 BranchIfTrue>6 Return",
+            Render(Hoister().Rewrite(body)));
+    }
+
+    // Locals of two types stay two: each is read as its own type.
+    [Fact]
+    public void LocalsOfTwoTypesStayTwo()
+    {
+        var body = Body(static code => code.Label("loop").Load(0, 1).Load(0, 2).Local(CilOperation.LoadLocal, 1).Op(CilOperation.Pop)
+            .Local(CilOperation.LoadLocal, 2).Branch(CilOperation.BranchIfTrue, "loop").Return(), First);
+        body = body with { LocalSignatureTypes = body.LocalSignatureTypes.SetItem(2, CliTypeIdentity.Named(Program, "Fixture", "Closure", false)) };
+
+        Assert.Equal(Entry + "LoadArgument:0 LoadField StoreLocal:2 LoadLocal:1 Pop LoadLocal:2 BranchIfTrue>6 Return",
             Render(Hoister().Rewrite(body)));
     }
 

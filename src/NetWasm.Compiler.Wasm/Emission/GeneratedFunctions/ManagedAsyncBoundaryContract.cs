@@ -8,6 +8,7 @@ namespace NetWasm.Compiler.Wasm.Emission.GeneratedFunctions;
 internal sealed record ManagedAsyncBoundaryNames(
     string Status,
     string? Result,
+    string Watch,
     string Complete)
 {
     public static ManagedAsyncBoundaryNames ForExport(
@@ -17,6 +18,7 @@ internal sealed record ManagedAsyncBoundaryNames(
         binding.Return.HasResult
             ? JavaScriptAsyncAbiNames.ExportResult(exportName)
             : null,
+        JavaScriptAsyncAbiNames.ExportWatch(exportName),
         JavaScriptAsyncAbiNames.ExportComplete(exportName));
 
 }

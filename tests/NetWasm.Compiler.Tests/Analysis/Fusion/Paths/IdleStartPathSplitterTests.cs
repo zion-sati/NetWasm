@@ -17,12 +17,17 @@ public sealed class IdleStartPathSplitterTests
     private static readonly CilMethodBody Split = Body(new CilBuilder().Op(CilOperation.Nop).Op(CilOperation.Nop).Return());
 
     [Fact]
-    public void ABodyWithAPathToSplitKeepsItsProtectedBlocks() =>
-        Assert.Same(Split, new IdleStartPathSplitter(new Paths(Code), new Starts(null)).Split(Code));
+    public void ABodyWithNoPathOnceTheStartIsOutIsSplitAsItIs() =>
+        Assert.Same(Split, new IdleStartPathSplitter(new Paths(Code), new Starts(Moved)).Split(Code));
 
     [Fact]
-    public void ThePathIsSplitOnceTheStartIsOut() =>
-        Assert.Same(Split, new IdleStartPathSplitter(new Paths(Moved), new Starts(Moved)).Split(Code));
+    public void ThePathIsSplitOnceTheStartIsOut()
+    {
+        var paths = new Paths(Moved);
+
+        Assert.Same(Split, new IdleStartPathSplitter(paths, new Starts(Moved)).Split(Code));
+        Assert.Equal(1, paths.Asked);
+    }
 
     [Fact]
     public void AStartThatMakesNoPathStays() =>
@@ -40,9 +45,9 @@ public sealed class IdleStartPathSplitterTests
     [Fact]
     public void EveryArgumentIsRequired()
     {
-        Assert.Throws<ArgumentNullException>(() => new IdleStartPathSplitter(null!, new Starts(null)));
+        Assert.Throws<ArgumentNullException>(() => new IdleStartPathSplitter(null!, new Starts(Code)));
         Assert.Throws<ArgumentNullException>(() => new IdleStartPathSplitter(new Paths(null), null!));
-        Assert.Throws<ArgumentNullException>(() => new IdleStartPathSplitter(new Paths(null), new Starts(null)).Split(null!));
+        Assert.Throws<ArgumentNullException>(() => new IdleStartPathSplitter(new Paths(null), new Starts(Code)).Split(null!));
     }
 
     // Splits one body.
@@ -57,9 +62,8 @@ public sealed class IdleStartPathSplitterTests
         }
     }
 
-    // Not to be asked without an answer.
-    private sealed class Starts(CilMethodBody? moved) : IMethodRewriteRule
+    private sealed class Starts(CilMethodBody moved) : IMethodRewriteRule
     {
-        public CilMethodBody Rewrite(CilMethodBody body) => moved ?? throw new InvalidOperationException("The block was taken apart.");
+        public CilMethodBody Rewrite(CilMethodBody body) => moved;
     }
 }

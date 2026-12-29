@@ -30,10 +30,13 @@ public sealed class InterruptedCompileTests
         """;
 
     // An edit the early cutoff serves, and one that is laid out again: a method that compiles in the program before it too, and one
-    // that does not. The object of the struct is what a hot-reload build, too, compiles whole.
+    // that does not. The object of the struct is what a hot-reload build, too, compiles whole; it serves an added class.
     private static readonly string NumberEdit = Before.Replace("value * 2", "value * 3", StringComparison.Ordinal);
     private static readonly string TypeEdit = NumberEdit.Replace("value + 1;", "((Added)(object)new Added(value)).Area();", StringComparison.Ordinal) +
         "\npublic readonly struct Added(int side) { public int Area() => side * side; }\n";
+
+    private static readonly string ClassEdit = NumberEdit.Replace("value + 1;", "new Added(value).Area();", StringComparison.Ordinal) +
+        "\npublic sealed class Added(int side) { public int Area() => side * side; }\n";
 
     // An edit elsewhere, whose compile reads no other method again.
     private static readonly string StringEdit = Before.Replace("first", "second", StringComparison.Ordinal);
@@ -43,6 +46,7 @@ public sealed class InterruptedCompileTests
         Served,
         Full,
         InPlace,
+        ServedClass,
     }
 
     public enum Interruption
@@ -57,10 +61,11 @@ public sealed class InterruptedCompileTests
     [InlineData(Edit.Served)]
     [InlineData(Edit.Full)]
     [InlineData(Edit.InPlace)]
+    [InlineData(Edit.ServedClass)]
     public void ACompileStoppedAtAnyWriteLeavesNoOldCode(Edit edit)
     {
-        using var builds = new Builds(edit == Edit.InPlace);
-        var after = edit == Edit.Served ? NumberEdit : TypeEdit;
+        using var builds = new Builds(edit is Edit.InPlace or Edit.ServedClass);
+        var after = edit switch { Edit.Served => NumberEdit, Edit.ServedClass => ClassEdit, _ => TypeEdit };
         var expected = Expected(builds, [Before, StringEdit, after, after.Replace("+ 7", "+ 9", StringComparison.Ordinal)], [Before], [Before, after]);
         builds.Restore([]);
         builds.Compile(Before);
@@ -71,10 +76,16 @@ public sealed class InterruptedCompileTests
         Assert.Equal("delete facts.bin", states[0].Next);
         Assert.Equal("write facts.bin", states[^1].Next);
         Assert.All(states[1..], state => Assert.False(state.Files.ContainsKey("facts.bin"), state.Next));
-        // An edit leaves what it did not change, and a full compile writes everything.
-        Assert.Equal(edit == Edit.Served ? ["stamp functions.bin", "stamp plans.bin", "stamp type-symbols.bin"] : [], states.Select(static state => state.Next).Where(static next => next.StartsWith("stamp", StringComparison.Ordinal)));
+        // An edit leaves what it did not change, and a full compile writes everything. An added class has a name.
+        string[] unchanged = edit switch
+        {
+            Edit.Served => ["stamp functions.bin", "stamp plans.bin", "stamp type-symbols.bin"],
+            Edit.ServedClass => ["stamp functions.bin", "stamp plans.bin"],
+            _ => [],
+        };
+        Assert.Equal(unchanged, states.Select(static state => state.Next).Where(static next => next.StartsWith("stamp", StringComparison.Ordinal)));
         // The manifest and its segment for a compile that is laid out, the inputs, the five files of the compile, and the facts.
-        Assert.InRange(states.Count, edit == Edit.Served ? 8 : 10, 20);
+        Assert.InRange(states.Count, edit is Edit.Served or Edit.ServedClass ? 8 : 10, 20);
         foreach (var (next, files) in states[1..].DistinctBy(static state => string.Join(' ', state.Files
             .Where(static file => file.Key.StartsWith("units", StringComparison.Ordinal))
             .OrderBy(static file => file.Key, StringComparer.Ordinal)

@@ -160,7 +160,7 @@ public sealed class TypeComparisonSiteFinderTests
     }
 
     [Fact]
-    public void OnlyClassesStructsAndInstantiationsAreCandidates()
+    public void OnlyClassesStructsNativeIntegersAndInstantiationsAreCandidates()
     {
         var definition = CliTypeIdentity.Named(Assembly, "Fixture", "List`1", false);
         var instantiation = CliTypeIdentity.GenericInstantiation(definition, [X]);
@@ -169,11 +169,15 @@ public sealed class TypeComparisonSiteFinderTests
             definition,
             CliTypeIdentity.SzArray(X),
             CliTypeIdentity.FromStackKind(CliValueKind.I4),
+            CliTypeIdentity.FromStackKind(CliValueKind.I8),
+            CliTypeIdentity.UnmanagedPointer(X),
             CliTypeIdentity.GenericParameter(false, 0),
             CliTypeIdentity.GenericInstantiation(definition, [CliTypeIdentity.GenericParameter(false, 0)]),
         ];
 
-        Assert.Equal(instantiation, Assert.Single(Finder().Find(Comparison(instantiation))).Type);
+        CliTypeIdentity[] candidates = [instantiation, CliTypeIdentity.FromStackKind(CliValueKind.NativeInt), CliTypeIdentity.Primitive("nativeuint", CliValueKind.NativeInt)];
+
+        Assert.All(candidates, type => Assert.Equal(type, Assert.Single(Finder().Find(Comparison(type))).Type));
         Assert.All(others, type => Assert.Empty(Finder().Find(Comparison(type))));
     }
 

@@ -9,7 +9,9 @@ using NetWasm.Compiler.Core;
 namespace NetWasm.Compiler.Analysis.DelegateTargets;
 
 // The locals a method loads its known delegates' targets into on entry, as DelegateTargetHoister leaves them: a later store
-// to one is another load of the same target (IDelegateTargetLoadFinder).
+// to one is another load of the same target (IDelegateTargetLoadFinder). On entry means before the first branch and outside
+// any protected region, so whatever comes later runs only after the load; other rules put copies of the method's arguments
+// ahead of it.
 internal sealed class EntryDelegateTargetReader(IDelegateTargetLoadFinder loads) : IEntryObjectSlotReader
 {
     private readonly IDelegateTargetLoadFinder _loads = loads ?? throw new ArgumentNullException(nameof(loads));
@@ -17,21 +19,10 @@ internal sealed class EntryDelegateTargetReader(IDelegateTargetLoadFinder loads)
     public ImmutableHashSet<(bool IsArgument, int Index)> Read(CilMethodBody body)
     {
         ArgumentNullException.ThrowIfNull(body);
-        var next = 0;
-        return
-        [
-            .. _loads.Find(body).TakeWhile(load =>
-            {
-                var starts = body.Instructions[next..load.Start].All(CopiesToLocal);
-                next = load.End + 1;
-                return starts;
-            }).Select(static load => (false, load.Local)),
-        ];
+        var loads = _loads.Find(body);
+        if (loads.IsEmpty) return [];
+        var entry = body.Instructions.TakeWhile(instruction => instruction.Operand is not CilOperand.BranchTarget &&
+            !body.ExceptionRegions.Any(region => region.Protects(instruction.Offset))).Count();
+        return [.. loads.Where(load => load.Store < entry).Select(static load => (false, load.Local))];
     }
-
-    // One of the instructions that copy constants and slots to locals, as the rules for loops and known arguments put ahead of
-    // the rest: none can throw, branch or run code.
-    private static bool CopiesToLocal(CilInstruction instruction) => instruction.Operation is CilOperation.Nop or CilOperation.StoreLocal or
-        CilOperation.LoadLocal or CilOperation.LoadArgument or CilOperation.LoadInt32 or CilOperation.LoadInt64 or
-        CilOperation.LoadFloat32 or CilOperation.LoadFloat64 or CilOperation.LoadNull;
 }

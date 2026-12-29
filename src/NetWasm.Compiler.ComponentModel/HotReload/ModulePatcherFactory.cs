@@ -3,7 +3,7 @@
 
 namespace NetWasm.Compiler.ComponentModel.HotReload;
 
-public static class ModuleFunctionAppenderFactory
+public static class ModulePatcherFactory
 {
-    public static IModuleFunctionAppender Create() => new ModuleFunctionAppender();
+    public static IModulePatcher Create() => new ModulePatcher(new AppendedDataWriter(new StaticDataWriter()));
 }

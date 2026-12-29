@@ -73,10 +73,7 @@ internal sealed class WasiStandardInputReader : IStandardInputReader
             var status = _read.Read(_ends.Readable, buffer.Address, unchecked((nuint)destination.Length));
             var progress = status == Blocked ? _awaiter.Await(_ends.Readable) : unchecked((uint)status);
             var count = unchecked((int)(progress >> 4));
-            for (var index = 0; index < count; index++)
-            {
-                destination[index] = CanonicalAbi.ReadByte(buffer.Address, unchecked((nuint)index));
-            }
+            CanonicalAbi.ReadBytes(buffer.Address, destination[..count]);
 
             var copy = progress & 0xF;
             if (copy == Dropped)

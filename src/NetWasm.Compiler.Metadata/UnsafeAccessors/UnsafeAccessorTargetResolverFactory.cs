@@ -20,7 +20,7 @@ internal sealed class UnsafeAccessorTargetResolverFactory(
     public IUnsafeAccessorTargetResolver Create()
     {
         var availability = new MetadataAvailabilityValidator(new MetadataLifetime());
-        var finder = new MetadataTypeFinder([.. metadata.Types.Values], availability, new TypeNamesakeResolver());
+        var finder = new MetadataTypeFinder(metadata.AllTypes, availability, new TypeNamesakeResolver());
         var objectType = CliTypeIdentity.FromDefinition(finder.FindType("System.Object", "an [UnsafeAccessor] method"));
         var valueType = CliTypeIdentity.FromDefinition(finder.FindType("System.ValueType", "an [UnsafeAccessor] method"));
         var signatures = new UnsafeAccessorSignatureReader(metadata.MetadataAssemblies);
@@ -43,7 +43,7 @@ internal sealed class UnsafeAccessorTargetResolverFactory(
             .Add(UnsafeAccessorMemberKind.StaticMethod, methodResolver)
             .Add(UnsafeAccessorMemberKind.Field, fieldResolver)
             .Add(UnsafeAccessorMemberKind.StaticField, fieldResolver);
-        var typeNames = new UnsafeAccessorTypeNameResolver(metadata.Types.Values,
+        var typeNames = new UnsafeAccessorTypeNameResolver(metadata.AllTypes,
             finder.FindType("System.Object",
                 "an [UnsafeAccessor] method").Key.Assembly, new UnsafeAccessorGenericArgumentValidator(constraints, validator),
             metadata.MetadataAssemblies.Values

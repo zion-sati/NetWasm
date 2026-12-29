@@ -143,9 +143,11 @@ public sealed class JSHostModuleImportCompilationTests
 
         var imports = result.InteropManifest.ModuleImports;
         var pairs = imports.Select(import => (import.Module, import.Url)).Distinct().Order().ToArray();
+        // The optimizer calls the method behind a delegate that it knows, so the call names its module there.
+        var knowsTheDelegate = optimization != FinalWasmOptimization.O0;
         Assert.Equal(
         [
-            (null, null),
+            .. knowsTheDelegate ? Array.Empty<(string?, string?)>() : [(null, null)],
             (null, "./chosen.js"),
             (null, "./named.js"),
             ("a", "./a.js"),
@@ -154,6 +156,7 @@ public sealed class JSHostModuleImportCompilationTests
             ("computed", null),
             ("constructed", "./constructed.js"),
             ("deep", "./deep.js"),
+            .. knowsTheDelegate ? [("delegated", "./delegated.js")] : Array.Empty<(string?, string?)>(),
             ("direct", "../_content/Lib/direct.js"),
             ("instance", "./instance.js"),
             ("local", "./local.js"),
@@ -163,8 +166,8 @@ public sealed class JSHostModuleImportCompilationTests
             ("wrapped", null),
         ], pairs);
         Assert.Contains(imports, import => import.Module == "direct" && import.Caller.StartsWith("EntryPoint::", StringComparison.Ordinal));
-        Assert.Contains(imports, import => import.Module is null && import.Url is null &&
-            import.Caller.Contains("delegate", StringComparison.Ordinal));
+        Assert.Equal(!knowsTheDelegate, imports.Any(import => import.Module is null && import.Url is null &&
+            import.Caller.Contains("delegate", StringComparison.Ordinal)));
     }
 
     // An edit elsewhere keeps the modules the last compile found; one to a method that names a module finds them again,
