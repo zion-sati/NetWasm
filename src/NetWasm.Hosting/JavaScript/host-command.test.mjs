@@ -136,7 +136,7 @@ test("a run cancelled before Main starts nothing", async () => {
 
 test("the browser's host loads with the browser's own functions", async () => {
   const { result } = await collectingErrors(createBrowserCommand({
-    arguments: ["App"], baseUrl: "data:,", environment: [], files, modules: {}, program: {},
+    arguments: ["App"], baseUrl: "data:,", environment: [], files, modules: {}, program: { createModules: () => () => ({}) },
   }));
   assert.equal(result.primaryFailure.code, "host.raw-load");
 });

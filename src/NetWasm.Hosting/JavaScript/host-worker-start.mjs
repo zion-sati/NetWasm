@@ -5,19 +5,14 @@
 
 import { createHostWorker } from "./host-worker.mjs";
 import { createPostingNotifier } from "./host-worker-notifier.mjs";
-import { bindModules, snapshotNamespaces } from "./page-modules.mjs";
 
 // `createHostPage` opens the program, `app` is its app, and `fileMounts` those of a program that uses files.
-export function startWorker(createHostPage, { fileMounts, modules, ...app }) {
+export function startWorker(createHostPage, { fileMounts, ...app }) {
   const notify = createPostingNotifier(message => globalThis.postMessage(message));
   const host = createHostWorker({
     files: fileMounts,
-    // The modules are bound here, so that one that fails to give its functions is a failed start.
-    openPage: request => createHostPage({
-      ...app,
-      hostFiles: fileMounts?.hostFiles,
-      modules: bindModules(snapshotNamespaces(modules, "bundled worker module"), [], notify),
-    })(request),
+    // The page is made here, so that a module that fails to give its functions is a failed start.
+    openPage: request => createHostPage({ ...app, hostFiles: fileMounts?.hostFiles, notify })(request),
     post: (message, moved) => globalThis.postMessage(message, moved),
   });
   globalThis.addEventListener("message", event => host.receive(event.data));

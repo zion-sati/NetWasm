@@ -611,6 +611,10 @@ The page, worker and node hosts bind a bundled module with nothing passed to
 to `open()` and those bundled still differ from what the program imports,
 `open()` names each missing and unexpected module.
 
+A program whose reachable code uses no JavaScript module has no code in its host
+to bind one. `open()` still checks its `modules` option, but calls no
+`createWorkerImports` of a module passed there.
+
 A component, such as a WASI executable, a test project or a `Component`, may
 reference such a library too. A component has no JavaScript host, so it imports
 nothing for a `[JSImport]`: calling one throws `PlatformNotSupportedException`,

@@ -8,8 +8,6 @@ import { assertSameInterface } from "./host-interface-check.mjs";
 import { openHostSession } from "./host-session.mjs";
 import { createTypeNameLoader } from "./host-type-names.mjs";
 import { createManagedExceptionOutput } from "./managed-exception-output.mjs";
-import { bindModules, snapshotNamespaces } from "./page-modules.mjs";
-import { createNotifier } from "./page-notifier.mjs";
 import { readOpenOptions } from "./page-open-options.mjs";
 import { createPageSurface } from "./page-surface.mjs";
 import { createSessionCollection } from "./session-collection.mjs";
@@ -19,11 +17,12 @@ const noStackTraceNames = () => [];
 
 // The timers are the idle and quiet ones of the host's collector.
 export function createHostAppFactory({ quietTimer, requestIdle }) {
-  // `program` is the generated module's, `modules` the app's own, and `hostFiles` the file system of a program that uses
-  // one. `readStackTraceNames` and `readTypeNames` read the files of those names, for a build that publishes them.
-  return function createHostApp({ arguments: programArguments, environment, hostFiles, modules, program,
+  // `program` is the generated module's, `modules` the app's own, `notify` what sends their notifications where the host
+  // does not have the page's onNotification, and `hostFiles` the file system of a program that uses one.
+  // `readStackTraceNames` and `readTypeNames` read the files of those names, for a build that publishes them.
+  return function createHostApp({ arguments: programArguments, environment, hostFiles, modules, notify, program,
     readStackTraceNames = noStackTraceNames, readTypeNames }) {
-    const bundled = snapshotNamespaces(modules, "bundled page module");
+    const bindModules = program.createModules(modules, notify);
 
     // Checks what the app was given before anything is loaded, and returns the function that starts it.
     return function prepareApp(given) {
@@ -31,8 +30,7 @@ export function createHostAppFactory({ quietTimer, requestIdle }) {
       let open = true;
       let collection = null;
       const moduleRan = () => collection?.();
-      const consumerModules = bindModules(bundled, snapshotNamespaces(options.modules ?? {}, "page module"),
-        createNotifier(options.onNotification, () => open));
+      const consumerModules = bindModules(options, () => open);
       const variables = mergeVariables(environment, readEnvironmentOverride(options.environment, "page session environment"));
 
       // `files` are the app's other files, by kind and by name, and `pieces` those the program may load later, with `load`,

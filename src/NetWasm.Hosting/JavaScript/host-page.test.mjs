@@ -210,6 +210,6 @@ test("a piece is downloaded and checked when the program asks for it", async () 
 
 test("the page's and Node.js's own platforms make the same page", () => {
   for (const createHostPage of [createBrowserPage, createNodePage]) {
-    assert.equal(typeof createHostPage({ arguments: [], baseUrl: "file:///app/", environment: [], modules: {}, program: {} }), "function");
+    assert.equal(typeof createHostPage({ arguments: [], baseUrl: "file:///app/", environment: [], modules: {}, program: createTestProgram() }), "function");
   }
 });

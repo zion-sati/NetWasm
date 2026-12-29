@@ -58,7 +58,7 @@ public sealed class HostImportTableWriter : IHostTableWriter
         foreach (var import in request.UnchangedImports)
         {
             Add(import.Module, import.Name, $"hostModule(modules, {JavaScriptText.Quote(import.Module)})[{JavaScriptText.Quote(import.Name)}]");
-            helpers.Add(new("host-function.mjs", "hostModule"));
+            helpers.Add(new("host-function.mjs", "hostModule") { ReadsModules = true });
         }
         var code = new StringBuilder("(host, { modules, services, observeImport }) {\n").Append(callees).Append("    return {\n");
         foreach (var (module, lines) in modules) code.Append(CultureInfo.InvariantCulture, $"    [{JavaScriptText.Quote(module)}]: {{\n").Append(lines).Append("    },\n");

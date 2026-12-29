@@ -3,6 +3,8 @@
 
 // Small command programs for the tests of the host that runs them: their functions are the test's.
 
+import { createProgramModules } from "./host-program-modules.mjs";
+
 const module = base64 => Buffer.from(base64, "base64");
 // A synchronous Main that returns an exit code, with a build's interface id, one that returns nothing, and an
 // asynchronous one.
@@ -19,6 +21,7 @@ export function createTestCommand({ functions, seen }) {
   return {
     interfaceId: "test-interface",
     memoryExport: "cm32p2_memory", startArgument: 0, stringLengthOffset: 4, stringDataOffset: 8,
+    createModules: createProgramModules,
     createImports(host, context) {
       Object.assign(seen, { host, context });
       const imports = {};

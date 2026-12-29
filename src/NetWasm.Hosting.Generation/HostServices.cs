@@ -23,7 +23,7 @@ public static class HostServices
         ["task_completed"] = new("taskCompleted(host)", [new HostHelper("host-async-export.mjs", "taskCompleted")]),
         // JSHost and JSObject.
         ["host_global_this"] = Object("globalObject"),
-        ["host_module"] = Object("boundModule") with { Code = "boundModule(modules)" },
+        ["host_module"] = new("boundModule(modules)", [new("host-object-services.mjs", "boundModule") { ReadsModules = true }]),
         ["object_has_property"] = Object("hasProperty"),
         ["object_type_of_property"] = Object("typeOfProperty"),
         ["object_get_boolean"] = Object("getProperty"),

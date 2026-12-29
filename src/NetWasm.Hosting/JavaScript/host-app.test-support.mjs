@@ -4,6 +4,7 @@
 // A small program for the tests of the hosts that start one: its functions are the test's.
 
 import { createProgramEvents } from "./host-program-events.mjs";
+import { createProgramModules } from "./host-program-modules.mjs";
 
 const interfaceId = "test-interface";
 
@@ -22,6 +23,7 @@ export function createTestProgram({ call = value => value, collectors = {}, seen
   return {
     interfaceId,
     createEvents: createProgramEvents, initializeExport: "cm32p2_initialize", memoryExport: "cm32p2_memory", stringLengthOffset: 4, stringDataOffset: 8,
+    createModules: createProgramModules,
     createImports(host, context) {
       Object.assign(seen, { host, context });
       const idle = collectors.idle ?? (() => 0);
