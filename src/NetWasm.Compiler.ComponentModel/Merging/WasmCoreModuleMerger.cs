@@ -4,6 +4,7 @@
 using System.Collections.Generic;
 using System.Collections.Immutable;
 using System;
+using NetWasm.Compiler.ComponentModel.Debugging;
 using NetWasm.Compiler.ComponentModel.Inlining;
 using NetWasm.Compiler.Core;
 
@@ -77,9 +78,15 @@ public sealed class WasmCoreModuleMergeRunner(
     public void Run(ComponentCoreModuleMergeRequest request)
     {
         ArgumentNullException.ThrowIfNull(request);
+        var runtime = _reader.Read(request.RuntimeModulePath);
+        if (!request.KeepComponentTypes)
+        {
+            runtime = WasmCustomSections.Replace(
+                runtime, static name => name.StartsWith("component-type:", StringComparison.Ordinal), []);
+        }
         var inputs = new List<WasmMergeInput>
         {
-            new(RuntimeAbi.RuntimeModule, _reader.Read(request.RuntimeModulePath))
+            new(RuntimeAbi.RuntimeModule, runtime)
             {
                 InlineAnnotations = request.RuntimeInlineAnnotations,
             },

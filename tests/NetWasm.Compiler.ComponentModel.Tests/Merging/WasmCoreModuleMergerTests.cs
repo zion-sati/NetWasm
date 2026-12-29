@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using System.Text;
+using NetWasm.Compiler.ComponentModel.Debugging;
 using NetWasm.Compiler.ComponentModel.Inlining;
 using NetWasm.Compiler.ComponentModel.Merging;
 using NetWasm.Compiler.Core;
@@ -624,6 +625,26 @@ public sealed class WasmCoreModuleMergerTests
         Assert.Throws<ArgumentNullException>(() => new WasmCoreModuleMergeRunner(files, files, null!));
     }
 
+    // Only the runtime's component-type sections go, and only when the request says so.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void TheRunnerLeavesOutTheRuntimesComponentTypesForARawModule(bool keep)
+    {
+        byte[] header = [0, 0x61, 0x73, 0x6d, 1, 0, 0, 0];
+        var plain = WasmCustomSections.Replace(header, _ => false, [new("producers", [1])]);
+        var runtime = WasmCustomSections.Replace(plain, _ => false, [new("component-type:netwasm-runtime", [2, 3])]);
+        var files = new ModuleFiles(new() { ["runtime.wasm"] = runtime, ["application.wasm"] = header, ["environment.wasm"] = header });
+
+        new WasmCoreModuleMergeRunner(files, files, Merger).Run(
+            new("application.wasm", "runtime.wasm", "environment.wasm", "merged.wasm", ComponentTarget.Wasm32Wasi02)
+            {
+                KeepComponentTypes = keep,
+            });
+
+        Assert.Equal(keep ? runtime : plain, files.Written);
+    }
+
     // Every kind of immediate; `move` is how far function, table, memory, global, tag, data and
     // element indices moved, and `types` how far type indices did.
     private static byte[][] Instructions(byte move, uint types)
@@ -654,6 +675,15 @@ public sealed class WasmCoreModuleMergerTests
         public byte[] Read(string path) => Encoding.UTF8.GetBytes(path);
 
         public void Write(string path, byte[] bytes) => Written = (path, Encoding.UTF8.GetString(bytes));
+    }
+
+    private sealed class ModuleFiles(Dictionary<string, byte[]> modules) : IByteFileReader, IByteFileWriter
+    {
+        public byte[]? Written { get; private set; }
+
+        public byte[] Read(string path) => modules[path];
+
+        public void Write(string path, byte[] bytes) => Written = bytes;
     }
 
     private sealed class RecordingMerger : IWasmCoreModuleMerger
