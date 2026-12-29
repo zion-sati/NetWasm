@@ -2285,6 +2285,7 @@ NetWasm.Compiler.Tests.VectorLaneFieldsTests
 NetWasm.Compiler.Tests.VectorLocalLaneStoreRewriterTests
 NetWasm.Compiler.Tests.VectorLoopOperatorTests
 NetWasm.Compiler.Tests.VectorMathFunctionCompilationTests
+NetWasm.Compiler.Tests.WasiPathResolverTests
 NetWasm.Compiler.Tests.WasmEmissionInvariantValidatorTests
 NetWasm.Compiler.Tests.WeakReferenceCompatibilityCompilationTests
 NetWasm.Compiler.Tests.WeakReferenceRuntimeIntrinsicRegistryTests

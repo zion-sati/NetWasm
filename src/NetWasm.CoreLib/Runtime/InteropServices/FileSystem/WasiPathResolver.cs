@@ -22,7 +22,7 @@ internal readonly struct WasiMount
 
 internal interface IWasiMountTable
 {
-    // The mounts, longest mount point first, read from the host once.
+    // The mounts in the host's order, read from the host once.
     WasiMount[] Read();
 }
 
@@ -45,7 +45,6 @@ internal sealed class WasiMountTable(IPreopenedDirectorySource preopens) : IWasi
             mounts[index] = new WasiMount(directories[index].Handle, Normalize(directories[index].Path));
         }
 
-        Array.Sort(mounts, static (left, right) => right.Path.Length.CompareTo(left.Path.Length));
         return _mounts = mounts;
     }
 
@@ -113,23 +112,12 @@ internal sealed class WasiPathResolver(IWasiMountTable mounts) : IWasiPathResolv
         }
 
         var mounts = _mounts.Read();
-        foreach (var mount in mounts)
+        var holder = FindHolder(mounts, path);
+        if (holder >= 0)
         {
-            if (mount.Path == "/")
-            {
-                return new WasiPath(WasiPathKind.Mapped, mount.Directory, path.Length == 1 ? "." : path[1..]);
-            }
-
-            if (path == mount.Path)
-            {
-                return new WasiPath(WasiPathKind.Mapped, mount.Directory, ".");
-            }
-
-            if (path.Length > mount.Path.Length && path[mount.Path.Length] == '/'
-                && path.StartsWith(mount.Path, StringComparison.Ordinal))
-            {
-                return new WasiPath(WasiPathKind.Mapped, mount.Directory, path[(mount.Path.Length + 1)..]);
-            }
+            var mount = mounts[holder];
+            var start = mount.Path == "/" ? 1 : mount.Path.Length + 1;
+            return new WasiPath(WasiPathKind.Mapped, mount.Directory, path.Length <= mount.Path.Length ? "." : path[start..]);
         }
 
         if (path == "/")
@@ -148,4 +136,28 @@ internal sealed class WasiPathResolver(IWasiMountTable mounts) : IWasiPathResolv
 
         return new WasiPath(WasiPathKind.Unmapped, 0, string.Empty);
     }
+
+    // The mount that holds the path, the one with the longest mount point when mounts are nested, or -1. The mounts are
+    // looked through rather than kept in order, because sorting them would bring the sort into every program that uses files.
+    private static int FindHolder(WasiMount[] mounts, string path)
+    {
+        var holder = -1;
+        var length = 0;
+        for (var index = 0; index < mounts.Length; index++)
+        {
+            var mount = mounts[index].Path;
+            if (mount.Length > length && Holds(mount, path))
+            {
+                holder = index;
+                length = mount.Length;
+            }
+        }
+
+        return holder;
+    }
+
+    // "/data" holds "/data" and "/data/a", and not "/database".
+    private static bool Holds(string mount, string path) =>
+        mount == "/" || (path.StartsWith(mount, StringComparison.Ordinal)
+            && (path.Length == mount.Length || path[mount.Length] == '/'));
 }
