@@ -3,7 +3,7 @@
 
 import assert from "node:assert/strict";
 import test from "node:test";
-import { createErrorServices } from "./host-error-services.mjs";
+import { pendingManagedError } from "./host-error-services.mjs";
 import { createManagedValues, managedValues } from "./host-managed-values.mjs";
 import * as services from "./host-value-services.mjs";
 import { createInteropHandleTable } from "./interop-handle-table.mjs";
@@ -51,6 +51,16 @@ test("managed code makes a value and its handle", () => {
   assert.deepEqual(value("makeArray", 2), [null, null]);
 });
 
+test("a held value is copied and released by handle, and 0 is null", () => {
+  const host = createHost(), value = {};
+  const first = host.handles.acquire(value), second = services.copyValue(host)(first);
+  services.releaseValue(host)(first);
+  assert.equal(host.handles.get(second), value);
+  assert.equal(services.copyValue(host)(0), 0);
+  services.releaseValue(host)(0);
+  assert.equal(host.handles.count, 1);
+});
+
 test("an element's handle ends when its array has it", () => {
   const host = createHost();
   const array = services.makeArray(host)(2);
@@ -70,7 +80,7 @@ test("a managed object and exception come back as they were", () => {
 
 test("a failed import's managed exception is known by its handle", () => {
   const host = createHost();
-  const pending = createErrorServices(host).error_pending_managed;
+  const pending = pendingManagedError(host);
   assert.equal(pending(), 0n);
   const error = host.handles.get(services.makeManagedError(host)("why", 6n));
   assert.equal(pending(), 0n);

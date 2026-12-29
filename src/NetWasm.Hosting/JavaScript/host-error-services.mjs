@@ -1,17 +1,14 @@
 // Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
 // SPDX-License-Identifier: MIT
 
-// What managed code asks of the JavaScript error an import failed with, and of a value it holds by handle.
-export function createErrorServices(host) {
-  const { errors, handles } = host;
-  return {
-    ...errors.services,
-    // A failed import's error that is a managed exception coming back: its managed handle, or none. A program that gave
-    // JavaScript no managed value has no such error.
-    error_pending_managed: () => host.managedValues?.errorHandle(errors.pendingValue()) ?? 0n,
-    value_copy: handle => handle === 0 ? 0 : handles.acquire(handles.get(handle)),
-    value_release(handle) {
-      if (handle !== 0) handles.release(handle);
-    },
-  };
+import { interopHandles } from "./host-interop-handles.mjs";
+import { createJavaScriptErrorChannel } from "./javascript-error-channel.mjs";
+
+// A program with imports starts with this: each import's line gives the channel what its function throws.
+export function openErrorChannel(host) {
+  host.errors = createJavaScriptErrorChannel(interopHandles(host));
 }
+
+// A failed import's error that is a managed exception coming back: its managed handle, or none. A program that gave
+// JavaScript no managed value has no such error.
+export const pendingManagedError = host => () => host.managedValues?.errorHandle(host.errors.pendingValue()) ?? 0n;

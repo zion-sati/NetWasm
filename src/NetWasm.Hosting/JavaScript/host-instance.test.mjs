@@ -3,7 +3,9 @@
 
 import assert from "node:assert/strict";
 import test from "node:test";
+import { openErrorChannel } from "./host-error-services.mjs";
 import { createHostInstance } from "./host-instance.mjs";
+import { interopHandles } from "./host-interop-handles.mjs";
 import { NetWasmExitError } from "./managed-errors.mjs";
 
 const crash = () => new WebAssembly.RuntimeError("unreachable");
@@ -42,10 +44,9 @@ test("the lines get the instance's exports and memory once it exists", () => {
   assert.deepEqual(instance.imports, { app: {}, wasi: { host, environment: [] } });
   assert.equal(boundary.exports.run(), 7);
   assert.equal(host.memory, memory);
-  assert.equal(typeof seen.services.interop_string_length, "function");
-  assert.equal(typeof seen.services.error_take, "function");
-  assert.equal(typeof seen.services.capture_managed_exception_v1, "function");
   assert.equal(typeof seen.services.report_terminal_exception_v2, "function");
+  // A program has these only when it uses them.
+  assert.deepEqual([host.handles, host.errors, host.readException], [undefined, undefined, undefined]);
   host.turn();
   assert.equal(seen.turns, 1);
 });
@@ -128,7 +129,7 @@ test("closing cancels waiting imports, ends waiting exports and releases the han
   const calls = [];
   host.pendingImports.set(1, () => calls.push("cancel"));
   host.pendingExports.add(error => calls.push(error));
-  const handle = host.handles.acquire({});
+  const handle = interopHandles(host).acquire({});
   const reason = new Error("why");
   instance.close(reason);
   assert.equal(calls[0], "cancel");
@@ -199,18 +200,11 @@ test("closing does everything before it reports what failed", () => {
 test("an unhandled exception is reported, and one offered back to JavaScript is not", async () => {
   const { host, instance, seen } = open();
   seen.services.report_terminal_exception_v2(5, 0, 0, 0, 0);
-  seen.services.error_offer_export(host.handles.acquire(new Error("offered")));
+  openErrorChannel(host);
+  host.errors.services.error_offer_export(host.handles.acquire(new Error("offered")));
   seen.services.report_terminal_exception_v2(6, 0, 0, 0, 0);
   await instance.drainTerminalReports();
   assert.deepEqual(seen.reports.map(event => event.typeId), [5]);
   assert.deepEqual(seen.enriched.map(event => event.typeId), [5]);
   assert.equal(instance.consumeTerminalEvent().typeId, 6);
-});
-
-test("a captured exception is stored by handle and read once", async () => {
-  const { host, seen } = open();
-  const handle = seen.services.capture_managed_exception_v1(9, 0, 0, 0, 0);
-  const payload = await host.readException(handle);
-  assert.equal(payload.typeId, 9);
-  assert.throws(() => host.handles.get(handle));
 });

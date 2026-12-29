@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import { createHostInstance } from "../../src/NetWasm.Hosting/JavaScript/host-instance.mjs";
+import { interopHandles } from "../../src/NetWasm.Hosting/JavaScript/host-interop-handles.mjs";
 import { endProgram } from "../../src/NetWasm.Hosting/JavaScript/host-program-end.mjs";
 
 const hostModule = "netwasm.host.v1";
@@ -66,5 +67,5 @@ export async function openLinkedModule({
   const running = await WebAssembly.instantiate(module, instance.imports);
   wasi.bindInstance(running);
   const { exports } = instance.bindInstance(running);
-  return Object.freeze({ instance: running, exports, handles: host.handles, dispose: () => instance.close() });
+  return Object.freeze({ instance: running, exports, handles: interopHandles(host), dispose: () => instance.close() });
 }

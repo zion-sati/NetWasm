@@ -10,15 +10,15 @@ public static class HostServices
 {
     public static FrozenDictionary<string, HostExpression> All { get; } = new Dictionary<string, HostExpression>
     {
-        // Those every host has.
-        ["error_offer_export"] = Session("error_offer_export"),
-        ["error_pending_managed"] = Session("error_pending_managed"),
-        ["error_pending_message"] = Session("error_pending_message"),
-        ["error_same"] = Session("error_same"),
-        ["error_stack"] = Session("error_stack"),
-        ["error_take"] = Session("error_take"),
-        ["value_copy"] = Session("value_copy"),
-        ["value_release"] = Session("value_release"),
+        // JavaScript errors.
+        ["error_offer_export"] = Error("error_offer_export"),
+        ["error_pending_managed"] = new("pendingManagedError(host)", [new HostHelper("host-error-services.mjs", "pendingManagedError")]),
+        ["error_pending_message"] = Error("error_pending_message"),
+        ["error_same"] = Error("error_same"),
+        ["error_stack"] = Error("error_stack"),
+        ["error_take"] = Error("error_take"),
+        ["value_copy"] = Value("copyValue"),
+        ["value_release"] = Value("releaseValue"),
         // The task of an async export.
         ["task_completed"] = new("taskCompleted(host)", [new HostHelper("host-async-export.mjs", "taskCompleted")]),
         // JSHost and JSObject.
@@ -72,7 +72,8 @@ public static class HostServices
         ["split_not_loaded"] = Piece("reportPieceNotLoaded"),
     }.ToFrozenDictionary(StringComparer.Ordinal);
 
-    private static HostExpression Session(string name) => new($"services.{name}");
+    // A program that imports one has the channel (HostImportTableWriter).
+    private static HostExpression Error(string name) => new($"host.errors.services.{name}");
 
     private static HostExpression Object(string function) => new(function, [new("host-object-services.mjs", function)]);
 

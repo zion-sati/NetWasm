@@ -37,7 +37,8 @@ export function exportFailure(host, name, thrown) {
 // A JSException that holds a JavaScript error leaves the export's catch having offered that error, which the caller gets
 // in place of the managed failure, as .NET's browser runtime gives the error back.
 export function offeredOr(host, failure) {
-  const offered = host.errors.takeExportFailure();
+  // A program without imports has no JavaScript errors.
+  const offered = host.errors?.takeExportFailure() ?? null;
   return offered === null ? failure : offered.value;
 }
 

@@ -11,14 +11,20 @@ internal static class HostRuntimeFunctions
     /// <summary>Those every host has.</summary>
     public static FrozenSet<string> Shared { get; } = new[]
     {
-        "capture_managed_exception_v1", "interop_copy_string_utf16", "interop_release_handle", "interop_string_length",
         "report_terminal_exception_v2",
     }.ToFrozenSet(StringComparer.Ordinal);
 
     /// <summary>Those a host has when its program imports them.</summary>
     public static FrozenDictionary<string, HostExpression> OnDemand { get; } = new Dictionary<string, HostExpression>
     {
-        ["interop_release_subscription"] = new("host.handles.releaseSubscription"),
+        ["capture_managed_exception_v1"] = Instance("host-exception-payloads.mjs", "captureManagedException"),
+        ["interop_copy_string_utf16"] = Instance("host-string-services.mjs", "copyString"),
+        ["interop_release_handle"] = Instance("host-string-services.mjs", "releaseInteropHandle"),
+        ["interop_release_subscription"] = new("interopHandles(host).releaseSubscription", [new("host-interop-handles.mjs", "interopHandles")]),
+        ["interop_string_length"] = Instance("host-string-services.mjs", "stringLength"),
         ["raise_terminal_exception"] = new("endProgram(host.reporter, host.halt)", [new("host-program-end.mjs", "endProgram")]),
     }.ToFrozenDictionary(StringComparer.Ordinal);
+
+    // The function that serves it belongs to the running instance.
+    private static HostExpression Instance(string module, string function) => new($"{function}(host)", [new(module, function)]);
 }
