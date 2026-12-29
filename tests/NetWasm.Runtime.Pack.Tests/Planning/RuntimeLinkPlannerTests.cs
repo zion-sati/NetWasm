@@ -365,14 +365,15 @@ public sealed class RuntimeLinkPlannerTests
         }));
     }
 
+    // Above O1 the link with the application optimizes the runtime at the level asked for.
     [Theory]
     [InlineData(RuntimeWasmOptimization.None, null)]
     [InlineData(RuntimeWasmOptimization.O0, "-O0")]
     [InlineData(RuntimeWasmOptimization.O1, "-O1")]
-    [InlineData(RuntimeWasmOptimization.O2, "-O2")]
-    [InlineData(RuntimeWasmOptimization.O3, "-O3")]
-    [InlineData(RuntimeWasmOptimization.Os, "-Os")]
-    [InlineData(RuntimeWasmOptimization.Oz, "-Oz")]
+    [InlineData(RuntimeWasmOptimization.O2, "-O1")]
+    [InlineData(RuntimeWasmOptimization.O3, "-O1")]
+    [InlineData(RuntimeWasmOptimization.Os, "-O1")]
+    [InlineData(RuntimeWasmOptimization.Oz, "-O1")]
     public void PlansAuthoritativeOptimizationArguments(
         RuntimeWasmOptimization optimization,
         string? optimizationFlag)

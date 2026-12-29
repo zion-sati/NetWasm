@@ -8,14 +8,15 @@ namespace NetWasm.Runtime.Pack.Tests.Materialization;
 
 public sealed class RuntimeOptimizationPolicyResolverTests
 {
+    // Above O0 the merged module is optimized at the chosen level, so the runtime alone is not.
     [Theory]
     [InlineData(RuntimeWasmOptimization.None, null, false)]
     [InlineData(RuntimeWasmOptimization.O0, "-O0", false)]
     [InlineData(RuntimeWasmOptimization.O1, "-O1", true)]
-    [InlineData(RuntimeWasmOptimization.O2, "-O2", true)]
-    [InlineData(RuntimeWasmOptimization.O3, "-O3", true)]
-    [InlineData(RuntimeWasmOptimization.Os, "-Os", false)]
-    [InlineData(RuntimeWasmOptimization.Oz, "-Oz", false)]
+    [InlineData(RuntimeWasmOptimization.O2, "-O1", true)]
+    [InlineData(RuntimeWasmOptimization.O3, "-O1", true)]
+    [InlineData(RuntimeWasmOptimization.Os, "-O1", false)]
+    [InlineData(RuntimeWasmOptimization.Oz, "-O1", false)]
     public void ResolvesOptimizerFlagAndNativeCapability(
         RuntimeWasmOptimization optimization,
         string? flag,
