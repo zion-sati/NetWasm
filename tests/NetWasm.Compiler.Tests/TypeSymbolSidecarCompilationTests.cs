@@ -168,6 +168,85 @@ public sealed class TypeSymbolSidecarCompilationTests
         Assert.Equal(expectLoader, CarriesLoader(compilation));
     }
 
+    // An optimized program holds as text what ToString() prints for an object of few types, but loads what it reads from
+    // the Type of an object of more than one.
+    private const string Printed = "ToString()";
+    private const string ReadFromType = "GetType().FullName";
+
+    // Reads the name of an object of either type and tests it for an interface.
+    private static string ReadableNames(string name, bool looksUp) => $$"""
+        using System;
+        using System.Runtime.CompilerServices;
+        namespace ReadableNames;
+        public abstract class Shape { }
+        public sealed class Circle : Shape { }
+        public interface ITested { }
+        public sealed class Square : Shape, ITested { }
+        public static class EntryPoint
+        {
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            private static object Make(int input) => input == 0 ? new Circle() : new Square();
+            private static int Length(object value) => value.{{name}}!.Length + (value is ITested ? 1 : 0);
+            public static int Run(int input) => Length(Make(input)){{(looksUp ? " + (Type.GetType(\"A\" + input) == null ? 1 : 0)" : "")}};
+        }
+        """;
+
+    // Whether the program loads the names or knows them, it reads the ones .NET does.
+    [Theory]
+    [InlineData(FinalWasmOptimization.None, Printed, 0, 20)]
+    [InlineData(FinalWasmOptimization.None, Printed, 1, 21)]
+    [InlineData(FinalWasmOptimization.Oz, Printed, 0, 20)]
+    [InlineData(FinalWasmOptimization.Oz, Printed, 1, 21)]
+    [InlineData(FinalWasmOptimization.Oz, ReadFromType, 0, 20)]
+    [InlineData(FinalWasmOptimization.Oz, ReadFromType, 1, 21)]
+    public void TheNamesOfTheObjectsAProgramMakesAreRead(FinalWasmOptimization optimization, string name, int input, int expected)
+    {
+        using var assets = TestAssets.Create();
+        ICompilationScenarioExecutor executor = new CompilationScenarioExecutor(assets);
+
+        Assert.Equal(expected, executor.Execute(new CompilationScenario(
+            "ReadableNames", ReadableNames(name, looksUp: false), "ReadableNames.EntryPoint", false, WasmTarget.Wasm32, input, [])
+        {
+            Exports = [new("run", "ReadableNames.EntryPoint", "Run")],
+            WitPath = Path.Combine(assets.Root, "wit", "netwasm-platform-1.0.0"),
+            WitWorld = "netwasm:platform/platform@1.0.0",
+            EmitTypeNames = true,
+            Optimization = optimization,
+        }));
+    }
+
+    // A program that reads the names of the objects it makes loads those types', their base types' and the exceptions', and none
+    // of an interface it only tests for. One that looks a type up by a name it is given keeps every name.
+    [Theory]
+    [InlineData(FinalWasmOptimization.None, false)]
+    [InlineData(FinalWasmOptimization.Oz, false)]
+    [InlineData(FinalWasmOptimization.None, true)]
+    [InlineData(FinalWasmOptimization.Oz, true)]
+    public void TheSidecarNamesTheTypesWhoseNamesTheProgramCanRead(FinalWasmOptimization optimization, bool looksUp)
+    {
+        using var assets = TestAssets.Create();
+        var assembly = assets.CompileSource("ReadableNames", ReadableNames(ReadFromType, looksUp));
+
+        var compilation = NetWasmCompiler.Compile(new CompilerOptions(
+            assembly,
+            [assets.CoreLib],
+            "ReadableNames.EntryPoint",
+            "Run",
+            [new RequestedExport("run", "ReadableNames.EntryPoint", "Run")],
+            WitPath: Path.Combine(assets.Root, "wit", "netwasm-platform-1.0.0"),
+            WitWorld: "netwasm:platform/platform@1.0.0",
+            EmitTypeNames: true,
+            Optimization: optimization));
+
+        Assert.True(CarriesLoader(compilation));
+        var names = SymbolSidecarContents.Read(compilation.TypeSymbols!.Bytes).Texts;
+        Assert.Contains("ReadableNames.Circle", names);
+        Assert.Contains("ReadableNames.Square", names);
+        Assert.Contains("ReadableNames.Shape", names);
+        Assert.Contains("System.Exception", names);
+        Assert.Equal(looksUp, names.Contains("ReadableNames.ITested"));
+    }
+
     private static bool CarriesLoader(CompilationResult compilation) => compilation.Program.Methods.Values.Any(method =>
         method.Method.Definition.Name == "LoadTypeSymbols" &&
         method.Method.DeclaringType.FullName == "System.Runtime.InteropServices.ProgramSidecars");

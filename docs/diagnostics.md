@@ -10,7 +10,7 @@ The size-first Release profile normally leaves those optional features out.
 | --- | --- | --- | --- |
 | `NetWasmStructuredDiagnostics` | `true` | `false` | Structured managed failure reporting for the selected execution contract |
 | `NetWasmManagedStackTrace` | `true` | `false` | Managed stack instrumentation and the frame names in `<program>.wasm.method-symbols`; also backs `System.Diagnostics.StackTrace` and `StackFrame` |
-| `NetWasmTypeNames` | `Full` | `Full` | Which type names `<program>.wasm.type-symbols` holds. `Full`: every type's, which a program that reads a name loads; a program that reads none carries neither the names nor their loader. `ExceptionTypeNamesOnly`: only the exception types', for the host's crash reports. `None`: no file. Without the names a type reads `type#<id>`, and looking a type up by name (`Type.GetType(string)`, `Assembly.GetType(string)`, `GetNestedType(string)`, `GetInterface(string)`) throws `PlatformNotSupportedException`. An assembly's name does not depend on it: a program that reads one carries its assemblies' names |
+| `NetWasmTypeNames` | `Full` | `Full` | Which type names `<program>.wasm.type-symbols` holds. `Full`: those of every type whose name the program can read, which a program that reads a name loads; a program that reads none carries neither the names nor their loader. `ExceptionTypeNamesOnly`: only the exception types', for the host's crash reports. `None`: no file. Without the names a type reads `type#<id>`, and looking a type up by name (`Type.GetType(string)`, `Assembly.GetType(string)`, `GetNestedType(string)`, `GetInterface(string)`) throws `PlatformNotSupportedException`. An assembly's name does not depend on it: a program that reads one carries its assemblies' names |
 | `NetWasmDebugInfo` | `true` | `false` | Debug information in the output: each managed method's name, and with `NetWasmManagedStackTrace` DWARF lines that map the code to its C# source lines, which debuggers and Wasmtime's trap backtraces read; see [debugging with Wasmtime and LLDB](#debugging-with-wasmtime-and-lldb) |
 
 The switches are independent. Enable the desired features explicitly, for
@@ -55,7 +55,7 @@ program:
 
 | File | Holds | Written |
 | --- | --- | --- |
-| `<program>.wasm.type-symbols` | Type names by runtime type ID | Unless `NetWasmTypeNames=None`: the exception types; with `Full`, the default, every type when the program reads type names |
+| `<program>.wasm.type-symbols` | Type names by runtime type ID | Unless `NetWasmTypeNames=None`: the exception types; with `Full`, the default, also every type whose name the program can read. That is every type when it looks types up by a name or lists them |
 | `<program>.wasm.method-symbols` | Stack frame names by method ID, with file and line in Debug | With `NetWasmManagedStackTrace` |
 | `<program>.wasm.tz-info` | Time zone data | When local time is reachable; see [timezone assets](timezone-assets.md) |
 

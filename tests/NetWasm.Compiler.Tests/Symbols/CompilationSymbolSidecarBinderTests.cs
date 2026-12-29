@@ -39,6 +39,22 @@ public sealed class CompilationSymbolSidecarBinderTests
         Assert.Equal((5, "App.Program::Main"), (method.Id, method.Strings[0]));
     }
 
+    // A host's crash report names an exception type even where the program can never read its name. An assembly's entry, past
+    // the types', always stays.
+    [Fact]
+    public void ATypeTheProgramCanNeverNameIsLeftOutUnlessItIsAnException()
+    {
+        var types = Types with
+        {
+            Symbols = [.. Types.Symbols, new(3, "Tested", "App", "App.Tested", "App.Tested"), new(9, "App", null, null, "App")],
+            UnnamedTypeIds = [2, 3],
+        };
+
+        var result = new CompilationSymbolSidecarBinder(new SymbolSidecarWriter()).Bind(Result(), types, BuildId, [], typeNames: true, stackTraces: false);
+
+        Assert.Equal([1, 2, 9], SymbolSidecarContents.Read(result.TypeSymbols!.Bytes).Entries.Select(entry => entry.Id));
+    }
+
     [Fact]
     public void AStackTraceCompileWithoutSymbolsWritesAnEmptyMethodSidecar() =>
         Assert.Empty(SymbolSidecarContents.Read(new CompilationSymbolSidecarBinder(new SymbolSidecarWriter())

@@ -38,6 +38,6 @@ internal sealed class CompilationEmission(
         throw new ArgumentNullException(nameof(typeSymbols));
 
     // Built with type names and reaching CoreLib's type-symbols loader, which only name readers call: the sidecar
-    // then names every type and the program loads it.
+    // then names every type whose name the program can read, and the program loads it.
     public bool ReadsTypeNames { get; } = readsTypeNames;
 }

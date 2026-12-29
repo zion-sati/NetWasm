@@ -2077,6 +2077,7 @@ NetWasm.Compiler.Tests.Pipeline.ModuleEmission.ProgramEmitterFactoryTests
 NetWasm.Compiler.Tests.Pipeline.ModuleEmission.ProgramLowererTests
 NetWasm.Compiler.Tests.Pipeline.ModuleEmission.SidecarPlannerTests
 NetWasm.Compiler.Tests.Pipeline.ModuleEmission.StartupSnapshotSelectorTests
+NetWasm.Compiler.Tests.Pipeline.ModuleEmission.UnnamedTypeFinderTests
 NetWasm.Compiler.Tests.Pipeline.PipelineReaderTests
 NetWasm.Compiler.Tests.Pipeline.Stages.CompilationAnalysisBuilderTests
 NetWasm.Compiler.Tests.Pipeline.Stages.CompilationAnalysisStageTests

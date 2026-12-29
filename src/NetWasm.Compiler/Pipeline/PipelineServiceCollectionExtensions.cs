@@ -118,6 +118,7 @@ internal static class PipelineServiceCollectionExtensions
         services.TryAddSingleton<IKeptCompileWriter>(static provider => provider.GetRequiredService<KeptCompileWriter>());
         services.AddSingleton<IProgramEmitterFactory, ProgramEmitterFactory>();
         services.AddSingleton<IProgramLowerer, ProgramLowerer>();
+        services.AddSingleton<IUnnamedTypeFinder, UnnamedTypeFinder>();
         services.AddSingleton<ISidecarPlanner, SidecarPlanner>();
         services.AddSingleton<ICompilationEmissionBuilder,
             CompilationEmissionBuilder>();

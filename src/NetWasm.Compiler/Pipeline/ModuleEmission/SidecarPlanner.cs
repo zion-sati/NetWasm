@@ -2,6 +2,10 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using System;
+using System.Buffers.Binary;
+using System.Collections.Immutable;
+using System.Linq;
+using System.Security.Cryptography;
 using NetWasm.Compiler.Analysis;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Layout;
@@ -17,7 +21,8 @@ internal sealed class SidecarPlanner(
     ITypeIdentityResolverFactory typeIdentities,
     IAssemblyIdentityFormatterFactory assemblyNames,
     IRuntimeTypeAssemblyResolverFactory assemblyResolvers,
-    IStaticFieldLayoutProviderFactory staticFields) : ISidecarPlanner
+    IStaticFieldLayoutProviderFactory staticFields,
+    IUnnamedTypeFinder unnamedTypes) : ISidecarPlanner
 {
     private readonly IRuntimeTypeSymbolTableBuilder _typeSymbols =
         typeSymbols ?? throw new ArgumentNullException(nameof(typeSymbols));
@@ -29,6 +34,8 @@ internal sealed class SidecarPlanner(
         assemblyResolvers ?? throw new ArgumentNullException(nameof(assemblyResolvers));
     private readonly IStaticFieldLayoutProviderFactory _staticFields =
         staticFields ?? throw new ArgumentNullException(nameof(staticFields));
+    private readonly IUnnamedTypeFinder _unnamedTypes =
+        unnamedTypes ?? throw new ArgumentNullException(nameof(unnamedTypes));
 
     public PlannedSidecars Plan(MetadataCompilationSnapshot metadata, ProgramMetadataServices services, ReachableProgram program,
         ManagedLayoutSnapshot layouts, CompilerOptions options)
@@ -41,11 +48,35 @@ internal sealed class SidecarPlanner(
         var names = _typeSymbols.Build(layouts, _typeIdentities.Create(metadata), services.TypeDefinitions,
             layouts.StaticData.RuntimeAssemblies, _assemblyNames.Create(metadata.Assemblies),
             _assemblyResolvers.Create(services.TypeDefinitions), layouts.TypeCapacity);
+        var loadsNames = options.EmitTypeNames && ReachesTypeSymbolsLoader(program, services.Types, services.Methods);
+        // An edit of a hot-reload build can make a Type object the program could not, and the running program holds the first
+        // compile's names.
+        if (loadsNames && options.HotReloadAssemblies.IsEmpty)
+        {
+            var unnamed = _unnamedTypes.Find(metadata, program, layouts);
+            if (!unnamed.IsEmpty)
+                names = names with { UnnamedTypeIds = unnamed, Digest = Digest(names.Digest, unnamed) };
+        }
         return new(new WasmSidecarRequest(
             options.ProgramFileName,
-            options.EmitTypeNames && ReachesTypeSymbolsLoader(program, services.Types, services.Methods),
+            loadsNames,
             names.Digest,
             SidecarDescriptorSlot(program, services.Types, services.Fields, _staticFields.Create(layouts))), names);
+    }
+
+    // The digest goes into the build ID by which a program takes its file, so it covers which names the file leaves out: another
+    // build's file, with the same types but without a name this program reads, is not this one's.
+    private static ImmutableArray<byte> Digest(ImmutableArray<byte> names, ImmutableHashSet<int> unnamed)
+    {
+        using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        hash.AppendData(names.AsSpan());
+        var number = new byte[sizeof(int)];
+        foreach (var typeId in unnamed.Order())
+        {
+            BinaryPrimitives.WriteInt32LittleEndian(number, typeId);
+            hash.AppendData(number);
+        }
+        return [.. hash.GetHashAndReset()];
     }
 
     // CoreLib's ProgramSidecars.LoadTypeSymbols, which the name readers call: a program reaches it only when
