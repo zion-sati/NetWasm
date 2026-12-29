@@ -1753,6 +1753,7 @@ public sealed class SdkRoutingTests
             (string?)compilation.Attribute("ManagedLoopStrengthReduction"));
         Assert.Equal("$(NetWasmManagedRangeBranchFolding)",
             (string?)compilation.Attribute("ManagedRangeBranchFolding"));
+        Assert.Equal("$(NetWasmMaxCpuCount)", (string?)compilation.Attribute("MaxCpuCount"));
         Assert.Equal("$(NetWasmManagedUnwrittenStaticFieldFolding)",
             (string?)compilation.Attribute("ManagedUnwrittenStaticFieldFolding"));
         foreach (var value in new[]

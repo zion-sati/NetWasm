@@ -78,6 +78,9 @@ public sealed class NetWasmLinkRawModuleTask : Microsoft.Build.Utilities.Task
     public string Optimization { get; set; } = "Oz";
     public string ManagedInliningHints { get; set; } = "Auto";
 
+    // NetWasmMaxCpuCount: the most threads the native wasm-opt runs on; empty for one per core.
+    public string MaxCpuCount { get; set; } = string.Empty;
+
     // Repeats wasm-opt's preset until the module stops shrinking.
     public bool OptimizerConverge { get; set; }
 
@@ -145,7 +148,8 @@ public sealed class NetWasmLinkRawModuleTask : Microsoft.Build.Utilities.Task
                     BinaryenWasmOptPath,
                     BinaryenWasmMergePath,
                     BinaryenWasmCtorEvalPath,
-                    NullIfEmpty(NativeBinaryenWasmOptPath)),
+                    NullIfEmpty(NativeBinaryenWasmOptPath),
+                    MaxCpuCountParser.Parse(MaxCpuCount, Environment.ProcessorCount)),
                 new MsBuildProgressLoggerProvider(Log));
             session.Link(new(
                 CoreModulePath,

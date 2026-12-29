@@ -136,6 +136,8 @@ public sealed class NetWasmCompileTask : ToolTask
     [Output]
     public string EditArgumentsFailure { get; private set; } = string.Empty;
 
+    // NetWasmMaxCpuCount: the most cores nwc runs on; empty for all of them.
+    public string MaxCpuCount { get; set; } = string.Empty;
     // Cut lazily loaded pieces (NetWasmCodeSplitting; docs/code-splitting.md).
     public bool CodeSplitting { get; set; }
     // Vector operations whose results may depend on the hardware use relaxed SIMD.
@@ -213,6 +215,15 @@ public sealed class NetWasmCompileTask : ToolTask
 
     public override bool Execute()
     {
+        try
+        {
+            LimitCores(Environment.ProcessorCount);
+        }
+        catch (InvalidTaskInputException exception)
+        {
+            Log.LogError(exception.Message);
+            return false;
+        }
         Log.LogMessage(
             MessageImportance.High,
             "NetWasm: Compiling {0} for {1}...",
@@ -228,6 +239,16 @@ public sealed class NetWasmCompileTask : ToolTask
         }
         Log.LogMessage(MessageImportance.High, "NetWasm: Wrote {0}.", Path.GetFullPath(CoreModulePath));
         return true;
+    }
+
+    // The .NET runtime counts this many processors, in decimal, so everything nwc sizes by the processor count
+    // follows, the collector's heaps included.
+    internal void LimitCores(int processorCount)
+    {
+        if (MaxCpuCountParser.Parse(MaxCpuCount, processorCount) is { } count)
+        {
+            EnvironmentVariables = [.. EnvironmentVariables ?? [], $"DOTNET_PROCESSOR_COUNT={count}"];
+        }
     }
 
     internal string FullPathToTool => GenerateFullPathToTool();

@@ -55,6 +55,7 @@ public sealed class RuntimeModuleMaterializerTests
             Optimization = mode,
             InitialHeapSizeBytes = 131_072,
             MaximumMemorySizeBytes = calculatedLayout.MaximumMemorySizeBytes,
+            MaximumThreads = 3,
         };
 
         var capability = Assert.IsAssignableFrom<IRuntimeModuleMaterializer>(materializer);
@@ -95,6 +96,7 @@ public sealed class RuntimeModuleMaterializerTests
         var optimize = commands.Commands[1];
         Assert.Equal(request.WasmOptPath, optimize.ExecutablePath);
         Assert.Equal(["optimize"], optimize.Arguments.ToArray());
+        Assert.Equal(3, optimize.MaximumThreads);
         Assert.EndsWith("runtime-optimize.log", optimize.LogPath, StringComparison.Ordinal);
         var validation = commands.Commands[2];
         Assert.Equal(request.WasmToolsNodePath, validation.ExecutablePath);

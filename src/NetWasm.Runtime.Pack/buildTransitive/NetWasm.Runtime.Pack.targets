@@ -126,6 +126,7 @@
                                 InitialHeapSizeBytes="$(NetWasmInitialHeapSizeBytes)"
                                 GlobalBaseAlignmentBytes="$(_NetWasmRuntimeGlobalBaseAlignment)"
                                 MaximumMemorySizeBytes="$(NetWasmMaximumMemorySizeBytes)"
+                                MaxCpuCount="$(NetWasmMaxCpuCount)"
                                 NativeLibraries="@(NativeLibrary)"
                                 EnvImports="@(NetWasmEnvImport)"
                                 NativeCallbackObjectPath="$(NetWasmNativeCallbackObjectPath)"

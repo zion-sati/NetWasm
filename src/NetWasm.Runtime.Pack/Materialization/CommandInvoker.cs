@@ -3,6 +3,7 @@
 
 using System;
 using System.Diagnostics;
+using System.Globalization;
 using System.IO;
 using System.Threading.Tasks;
 
@@ -10,6 +11,8 @@ namespace NetWasm.Runtime.Pack.Materialization;
 
 internal sealed class CommandInvoker(IToolOutputExcerptFormatter excerpts) : ICommandInvoker
 {
+    private const string BinaryenThreadsVariable = "BINARYEN_CORES";
+
     private readonly IToolOutputExcerptFormatter _excerpts = excerpts ?? throw new ArgumentNullException(nameof(excerpts));
 
     public void Invoke(RuntimeCommand command)
@@ -27,6 +30,13 @@ internal sealed class CommandInvoker(IToolOutputExcerptFormatter excerpts) : ICo
         foreach (var argument in command.Arguments)
         {
             startInfo.ArgumentList.Add(argument);
+        }
+        // A thread count the user set for Binaryen stands.
+        if (command.MaximumThreads is { } threads &&
+            (!startInfo.Environment.TryGetValue(BinaryenThreadsVariable, out var configured) ||
+                string.IsNullOrWhiteSpace(configured)))
+        {
+            startInfo.Environment[BinaryenThreadsVariable] = threads.ToString(CultureInfo.InvariantCulture);
         }
 
         try

@@ -28,6 +28,28 @@ public sealed class RuntimeMaterializationTaskTests
     }
 
     [Fact]
+    public void ForwardsTheCoreLimit()
+    {
+        var actor = new RecordingMaterializer(Materialization());
+        var task = Create(actor, new RecordingBuildEngine());
+        task.MaxCpuCount = "1";
+        Assert.True(task.Execute());
+        Assert.Equal(Environment.ProcessorCount > 1 ? 1 : (int?)null, actor.Request!.MaximumThreads);
+    }
+
+    [Fact]
+    public void RejectsAnInvalidCoreLimitBeforeMaterialization()
+    {
+        var actor = new RecordingMaterializer(Materialization());
+        var build = new RecordingBuildEngine();
+        var task = Create(actor, build);
+        task.MaxCpuCount = "0";
+        Assert.False(task.Execute());
+        Assert.Null(actor.Request);
+        Assert.Single(build.Errors);
+    }
+
+    [Fact]
     public void ForwardsEnvImportsWithTheirModules()
     {
         var actor = new RecordingMaterializer(Materialization());

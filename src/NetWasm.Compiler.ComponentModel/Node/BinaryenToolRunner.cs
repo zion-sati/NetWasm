@@ -23,7 +23,11 @@ public sealed record BinaryenNativeTool(string ToolId, string AbsolutePath);
 public sealed record BinaryenToolRunnerConfiguration(
     string NodePath,
     ImmutableArray<BinaryenToolScript> Scripts,
-    ImmutableArray<BinaryenNativeTool> NativeTools = default);
+    ImmutableArray<BinaryenNativeTool> NativeTools = default)
+{
+    // The most threads the native wasm-opt runs on (NetWasmMaxCpuCount); null for one per core.
+    public int? MaximumThreads { get; init; }
+}
 
 public interface IBinaryenToolRunner
 {

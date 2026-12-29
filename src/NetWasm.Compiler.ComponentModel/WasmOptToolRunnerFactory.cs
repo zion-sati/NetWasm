@@ -7,11 +7,15 @@ namespace NetWasm.Compiler.ComponentModel;
 
 public static class WasmOptToolRunnerFactory
 {
-    /// <summary>A runner for the native wasm-opt that gives it fewer threads when memory is short.</summary>
-    public static IExternalToolRunner Create(IConfiguredExternalToolRunner tools) =>
+    /// <summary>
+    /// A runner for the native wasm-opt that gives it at most <paramref name="maximumThreads"/> threads, or one per
+    /// core without a maximum, and fewer when memory is short.
+    /// </summary>
+    public static IExternalToolRunner Create(IConfiguredExternalToolRunner tools, int? maximumThreads) =>
         new ThreadLimitedToolRunner(tools, new WasmOptThreadLimitSelector(
             new AvailableMemoryReader(),
             Environment.ProcessorCount,
+            maximumThreads,
             // Its name is written out for the test that compares each variable read with the list of a loaded compiler.
             Environment.GetEnvironmentVariable("BINARYEN_CORES")));
 }

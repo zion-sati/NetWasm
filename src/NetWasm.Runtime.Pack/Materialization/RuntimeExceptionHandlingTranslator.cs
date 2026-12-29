@@ -29,6 +29,9 @@ internal sealed class RuntimeExceptionHandlingTranslator(ICommandInvoker command
             "-g",
             "-o",
             request.ModulePath,
-        ], request.LogPath));
+        ], request.LogPath)
+        {
+            MaximumThreads = request.MaximumThreads,
+        });
     }
 }

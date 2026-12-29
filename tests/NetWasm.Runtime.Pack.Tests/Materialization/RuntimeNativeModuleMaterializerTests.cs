@@ -416,10 +416,12 @@ public sealed class RuntimeNativeModuleMaterializerTests
     {
         var fixture = new Fixture { ArchiveUsesLegacyExceptions = true };
         var request = Request(optimization);
+        request = request with { Consumer = request.Consumer with { MaximumThreads = 3 } };
 
         fixture.Create().Materialize(request);
 
         var translation = Assert.Single(fixture.Translations);
+        Assert.Equal(3, translation.MaximumThreads);
         Assert.Equal(request.Consumer.WasmOptPath, translation.WasmOptPath);
         Assert.Equal(fixture.LinkRequests[^1].OutputPath, translation.ModulePath);
         Assert.Equal(request.Target.NativeValidation!.Features, translation.Features);
@@ -428,6 +430,8 @@ public sealed class RuntimeNativeModuleMaterializerTests
         Assert.True(fixture.Events.IndexOf("translate") < fixture.Events.IndexOf("validate"));
         var optimize = fixture.Commands.FindIndex(command => command.LogPath.EndsWith("native-optimize.log", StringComparison.Ordinal));
         Assert.Equal(optimization != RuntimeWasmOptimization.None, optimize >= 0);
+        Assert.All(fixture.Commands, command => Assert.Equal(
+            command.ExecutablePath == request.Consumer.WasmOptPath ? 3 : null, command.MaximumThreads));
     }
 
     [Fact]

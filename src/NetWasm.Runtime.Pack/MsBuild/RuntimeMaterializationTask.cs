@@ -78,6 +78,9 @@ public sealed class RuntimeMaterializationTask : Task
 
     public string MaximumMemorySizeBytes { get; set; } = string.Empty;
 
+    // The most threads wasm-opt runs on (NetWasmMaxCpuCount); empty for one per core.
+    public string MaxCpuCount { get; set; } = string.Empty;
+
     public ITaskItem[] NativeLibraries { get; set; } = [];
 
     public string NativeCallbackObjectPath { get; set; } = string.Empty;
@@ -169,6 +172,7 @@ public sealed class RuntimeMaterializationTask : Task
                 RawWasmOutput = RawWasmOutput,
                 EnvImports = [.. EnvImports.Select(item => new RuntimeEnvImport(item.ItemSpec, item.GetMetadata("Module")))],
                 GlobalBaseAlignmentBytes = ParseOptionalSize(GlobalBaseAlignmentBytes) ?? 0,
+                MaximumThreads = MaxCpuCountParser.Parse(MaxCpuCount, Environment.ProcessorCount),
             });
             RuntimeModules = [CreateRuntimeModule(materialization)];
             LogCacheMetrics(materialization.CacheMetrics);

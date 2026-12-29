@@ -141,7 +141,10 @@ internal sealed class RuntimeModuleMaterializer(
             commands.Invoke(new(
                 request.WasmOptPath,
                 optimizeArguments,
-                Path.Combine(request.LogDirectory, "runtime-optimize.log")));
+                Path.Combine(request.LogDirectory, "runtime-optimize.log"))
+            {
+                MaximumThreads = request.MaximumThreads,
+            });
         }
         var annotated = inlineIntents.Write(
             File.ReadAllBytes(request.OutputPath), manifest.InlineIntents);

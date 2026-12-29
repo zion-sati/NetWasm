@@ -98,7 +98,8 @@ internal static class CompilerTaskComposition
         string wasmOptPath,
         string wasmMergePath,
         string wasmCtorEvalPath,
-        string? nativeWasmOptPath = null) => new(
+        string? nativeWasmOptPath = null,
+        int? maximumThreads = null) => new(
             nodePath,
             [
                 new(BinaryenToolIds.WasmOpt, wasmOptPath),
@@ -107,7 +108,10 @@ internal static class CompilerTaskComposition
             ],
             string.IsNullOrWhiteSpace(nativeWasmOptPath)
                 ? []
-                : [new(BinaryenToolIds.WasmOpt, nativeWasmOptPath)]);
+                : [new(BinaryenToolIds.WasmOpt, nativeWasmOptPath)])
+        {
+            MaximumThreads = maximumThreads,
+        };
 
     public static IHostInteropManifestReader CreateHostInteropManifestReader() =>
         new HostInteropManifestReader();
@@ -202,7 +206,9 @@ internal static class CompilerTaskComposition
                 new BinaryenToolRunner(
                     binaryenConfiguration,
                     serviceProvider.GetRequiredService<ISystemNodeCommandRunner>(),
-                    WasmOptToolRunnerFactory.Create(serviceProvider.GetRequiredService<IConfiguredExternalToolRunner>())));
+                    WasmOptToolRunnerFactory.Create(
+                        serviceProvider.GetRequiredService<IConfiguredExternalToolRunner>(),
+                        binaryenConfiguration.MaximumThreads)));
         }
         return services.BuildServiceProvider();
     }

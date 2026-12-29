@@ -11,9 +11,12 @@ namespace NetWasm.Compiler.ComponentModel;
 //
 // The need is estimated from a 50 MB module, which peaked at about 6 GB with one thread, 9 GB with four and 16 GB with
 // sixteen (docs/gaps.md): 100 bytes for each byte of the module and 20 more for each thread, which is above all three.
+//
+// maximumThreads is the build's own limit (NetWasmMaxCpuCount), which holds for a module of any size.
 internal sealed class WasmOptThreadLimitSelector(
     IAvailableMemoryReader memory,
     int processorCount,
+    int? maximumThreads,
     string? configuredThreads) : IWasmOptThreadLimitSelector
 {
     public const string ThreadsVariable = "BINARYEN_CORES";
@@ -26,17 +29,27 @@ internal sealed class WasmOptThreadLimitSelector(
         ? processorCount
         : throw new ArgumentOutOfRangeException(nameof(processorCount));
 
+    private readonly int? _maximumThreads = maximumThreads is null or > 0
+        ? maximumThreads
+        : throw new ArgumentOutOfRangeException(nameof(maximumThreads));
+
     public int? SelectThreads(long moduleBytes)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(moduleBytes);
-        // The user's own choice stands. A module this small fits whatever the machine has.
-        if (!string.IsNullOrWhiteSpace(configuredThreads) || moduleBytes < 1024 * 1024 || _processorCount == 1 ||
-            _memory.Read() is not { } available)
+        // The user's own choice stands.
+        if (!string.IsNullOrWhiteSpace(configuredThreads))
         {
             return null;
         }
+        var most = Math.Min(_processorCount, _maximumThreads ?? _processorCount);
+        int? unlessShort = most < _processorCount ? most : null;
+        // A module this small fits whatever the machine has.
+        if (moduleBytes < 1024 * 1024 || most == 1 || _memory.Read() is not { } available)
+        {
+            return unlessShort;
+        }
         var forThreads = available - moduleBytes * BytesPerModuleByte;
         var threads = forThreads / (moduleBytes * BytesPerModuleBytePerThread);
-        return threads >= _processorCount ? null : (int)Math.Max(1, threads);
+        return threads >= most ? unlessShort : (int)Math.Max(1, threads);
     }
 }
