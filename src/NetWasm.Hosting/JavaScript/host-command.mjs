@@ -3,7 +3,7 @@
 
 // Runs the command program of one generated host, once for each call of its run().
 
-import { failedExecutionResult } from "./execution-result.mjs";
+import { failedExecutionResult } from "./own-execution-result.mjs";
 import { readCommandRunOptions } from "./command-run-options.mjs";
 import { runHostCommand } from "./host-command-session.mjs";
 import { createHostFileReader, isLazyPiece, loadHostFiles } from "./host-files.mjs";

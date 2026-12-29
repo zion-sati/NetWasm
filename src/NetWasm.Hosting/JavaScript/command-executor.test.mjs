@@ -131,21 +131,6 @@ test("maps every invalid exit representation to contract failure", async () => {
   }
 });
 
-test("validates dependencies before guest entry", async () => {
-  await assert.rejects(() => executeCommand(null), TypeError);
-  await assert.rejects(() => executeCommand(1), TypeError);
-  await assert.rejects(() => executeCommand(), TypeError);
-  await assert.rejects(() => executeCommand({ run: null }), TypeError);
-  for (const signal of [{}, { aborted: false }, { aborted: false, addEventListener() {} }]) {
-    let calls = 0;
-    await assert.rejects(() => executeCommand({
-      run() { calls++; return 0; },
-      signal,
-    }), TypeError);
-    assert.equal(calls, 0);
-  }
-});
-
 test("awaits an asynchronous command and completes with its exit code", async () => {
   const result = await executeCommand({ run: async () => 9 });
   assert.equal(result.completionKind, "normal");

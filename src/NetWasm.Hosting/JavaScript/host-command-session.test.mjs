@@ -128,4 +128,19 @@ test("what cannot be released is a cleanup failure", async () => {
   const { result } = await run("code", { run(host) { host.closing.push(() => { throw new Error("stuck"); }); return 0; } });
   assert.equal(result.completionKind, "hostFailure");
   assert.equal(result.primaryFailure.code, "host.interop-close");
+  assert.equal(result.primaryFailure.phase, "cleanup");
+  assert.equal(result.primaryFailure.detail, "AggregateError: NetWasm interop cleanup failed");
+});
+
+test("what cannot be released after a failed run follows the run's own failure", async () => {
+  const cause = new Error("broken Main");
+  const { result, errors } = await run("code", {
+    run(host) {
+      host.closing.push(() => { throw new Error("stuck"); });
+      throw cause;
+    },
+  });
+  assert.equal(result.primaryFailure.code, "host.command-invoke");
+  assert.deepEqual(result.cleanupFailures.map(failure => failure.code), ["host.interop-close"]);
+  assert.deepEqual(errors.map(([label]) => label), ["NetWasm host.command-invoke:", "NetWasm host.interop-close:"]);
 });

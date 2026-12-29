@@ -4,12 +4,11 @@
 // One run of a command program in a generated host: starts it, runs its event loop until Main has finished, and closes it.
 
 import { executeCommand } from "./command-executor.mjs";
-import { failedExecutionResult } from "./execution-result.mjs";
-import { createExecutionScopeCloser } from "./execution-scope-closer.mjs";
 import { createEventLoop } from "./host-event-loop.mjs";
 import { createHostInstance } from "./host-instance.mjs";
 import { createHostTurn } from "./host-turn.mjs";
 import { NetWasmExitError, NetWasmHostError } from "./managed-errors.mjs";
+import { executionFailure, failedExecutionResult, withCleanupFailures } from "./own-execution-result.mjs";
 import { createTerminalManagedExport } from "./terminal-managed-export.mjs";
 import { reportUnexpectedFailure } from "./unexpected-failure.mjs";
 
@@ -18,14 +17,18 @@ import { reportUnexpectedFailure } from "./unexpected-failure.mjs";
 export async function runHostCommand(program, module, { instantiate, signal, ...options }) {
   const main = createMainRun();
   let instance;
-  const close = createExecutionScopeCloser([{
-    code: "host.interop-close",
-    message: "The execution host could not close managed interop.",
-    async release() {
+  // What cannot be closed is added to the outcome, which stays the run's.
+  const close = async outcome => {
+    try {
       await instance?.drainTerminalReports();
       instance?.close(main.cause());
-    },
-  }]);
+      return outcome;
+    } catch (cause) {
+      reportUnexpectedFailure("host.interop-close", cause);
+      return withCleanupFailures(outcome, [executionFailure("cleanup", "host.interop-close",
+        "The execution host could not close managed interop.", cause)]);
+    }
+  };
   let functions;
   try {
     instance = createHostInstance(program, { ...options, lifetime: main.lifetime });
