@@ -188,6 +188,7 @@ public sealed class DeploymentManifestValidatorTests
             valid with { Artifacts = [application, receipt, methodSymbols, methodSymbols] },
             valid with { Artifacts = [application, receipt, typeSymbols with { RelativePath = "other.wasm.type-symbols" }] },
             valid with { Artifacts = [application, receipt, methodSymbols with { MediaType = "application/octet-stream" }] },
+            valid with { Artifacts = [application, receipt, typeSymbols with { MediaType = "application/vnd.netwasm.type-symbols;version=1" }] },
             valid with { Artifacts = [application, receipt, typeSymbols with { SchemaVersion = null }] },
             valid with { Artifacts = [application, receipt, methodSymbols with { SchemaVersion = 2 }] },
             valid with { RequiredImportModules = default },
@@ -267,7 +268,7 @@ public sealed class DeploymentManifestValidatorTests
     private static DeploymentArtifact SymbolsArtifact(DeploymentManifest manifest, string role) => new(
         manifest.Artifacts.Single(artifact => artifact.Role == "application").RelativePath + "." + role,
         role,
-        $"application/vnd.netwasm.{role};version=1",
+        $"application/vnd.netwasm.{role};version={(role == "type-symbols" ? 2 : 1)}",
         new string('d', 64),
         1);
 
