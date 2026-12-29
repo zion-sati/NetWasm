@@ -2,16 +2,20 @@
 // SPDX-License-Identifier: MIT
 
 export function assertPlainDataObject(value, label) {
-  if (value === null || typeof value !== "object" || Array.isArray(value)
-      || Object.getOwnPropertySymbols(value).length !== 0) {
-    throw new TypeError(`${label} is invalid`);
-  }
+  if (!isObjectWithoutSymbols(value)) throw new TypeError(`${label} is invalid`);
+  if (!hasOnlyPlainData(value)) throw new TypeError(`${label} must be a plain data object`);
+}
+
+export const isPlainDataObject = value => isObjectWithoutSymbols(value) && hasOnlyPlainData(value);
+
+const isObjectWithoutSymbols = value => value !== null && typeof value === "object" && !Array.isArray(value)
+  && Object.getOwnPropertySymbols(value).length === 0;
+
+function hasOnlyPlainData(value) {
   const prototype = Object.getPrototypeOf(value);
-  if (prototype !== null && prototype !== Object.prototype
-      || Object.values(Object.getOwnPropertyDescriptors(value))
-        .some(descriptor => !descriptor.enumerable || !("value" in descriptor))) {
-    throw new TypeError(`${label} must be a plain data object`);
-  }
+  return (prototype === null || prototype === Object.prototype)
+    && Object.values(Object.getOwnPropertyDescriptors(value))
+      .every(descriptor => descriptor.enumerable && "value" in descriptor);
 }
 
 export function assertExactDataObject(value, keys, label) {

@@ -12,7 +12,7 @@ import { fillWithRandom, readSystemTime } from "./host-system-values.mjs";
 import { createTypeNameLoader } from "./host-type-names.mjs";
 import { createManagedExceptionOutput } from "./managed-exception-output.mjs";
 import { bindModules, snapshotNamespaces } from "./page-modules.mjs";
-import { consoleLine, createLineOutput, mergeEnvironment } from "./session-options.mjs";
+import { consoleLine, createLineOutput, mergeVariables } from "./session-options.mjs";
 import { reportUnexpectedFailure } from "./unexpected-failure.mjs";
 
 const noStackTraceNames = () => [];
@@ -28,7 +28,7 @@ export function createHostCommandFactory({ compile, digest, fetch }) {
 
     return async function run(given) {
       const options = readCommandRunOptions(given);
-      const variables = mergeEnvironment({ environment }, options.environment).environment;
+      const variables = mergeVariables(environment, options.environment);
       const stdout = createLineOutput(options.stdout ?? consoleLine("log"));
       const stderr = createLineOutput(options.stderr ?? consoleLine("error"));
       // A command has nobody to notify.

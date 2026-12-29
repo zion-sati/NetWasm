@@ -13,7 +13,7 @@ import { createNotifier } from "./page-notifier.mjs";
 import { readOpenOptions } from "./page-open-options.mjs";
 import { createPageSurface } from "./page-surface.mjs";
 import { createSessionCollection } from "./session-collection.mjs";
-import { consoleLine, createLineOutput, mergeEnvironment, readEnvironmentOverride } from "./session-options.mjs";
+import { consoleLine, createLineOutput, mergeVariables, readEnvironmentOverride } from "./session-options.mjs";
 
 const noStackTraceNames = () => [];
 
@@ -33,8 +33,7 @@ export function createHostAppFactory({ quietTimer, requestIdle }) {
       const moduleRan = () => collection?.();
       const consumerModules = bindModules(bundled, snapshotNamespaces(options.modules ?? {}, "page module"),
         createNotifier(options.onNotification, () => open));
-      const variables = mergeEnvironment({ environment },
-        readEnvironmentOverride(options.environment, "page session environment")).environment;
+      const variables = mergeVariables(environment, readEnvironmentOverride(options.environment, "page session environment"));
 
       // `files` are the app's other files, by kind and by name, and `pieces` those the program may load later, with `load`,
       // which gives the compiled module of one.

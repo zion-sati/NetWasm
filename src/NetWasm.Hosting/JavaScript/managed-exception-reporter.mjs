@@ -23,13 +23,8 @@ export function createManagedExceptionReporter(options) {
       copyManagedString(getMemory(), stackTraceReference, stackTraceLength, stringDataOffset));
   }
 
-  function reportTerminalExceptionV1(typeId, messageReference, messageLength) {
-    reportTerminalException(typeId, messageReference, messageLength);
-  }
-
   return Object.freeze({
     importObject: Object.freeze({
-      report_terminal_exception_v1: reportTerminalExceptionV1,
       report_terminal_exception_v2: reportTerminalException,
     }),
     reportTerminalException,
@@ -125,22 +120,8 @@ export function createManagedExceptionEventReporter(options) {
   });
 }
 
-export function readStackTraceSymbolNames(symbols) {
-  if (!Array.isArray(symbols)) {
-    throw new TypeError("Managed stack-trace symbols must be an array.");
-  }
-  const names = new Map();
-  for (const symbol of symbols) {
-    if (symbol === null || typeof symbol !== "object"
-        || !Number.isSafeInteger(symbol.id) || symbol.id <= 0
-        || typeof symbol.name !== "string" || symbol.name.length === 0
-        || names.has(symbol.id)) {
-      throw new TypeError("Managed stack-trace symbol is invalid.");
-    }
-    names.set(symbol.id, symbol.name);
-  }
-  return names;
-}
+// The names by method ID. parseStackTraceSymbols has checked the symbols.
+export const readStackTraceSymbolNames = symbols => new Map(symbols.map(({ id, name }) => [id, name]));
 
 export function resolveStackTrace(stackTrace, symbols) {
   if (stackTrace === null || symbols.size === 0) return stackTrace;
@@ -159,14 +140,10 @@ export function copyManagedString(memory, reference, length, stringDataOffset) {
   const address = guestUnsigned(reference);
   if (!Number.isSafeInteger(address)) return "<message unavailable>";
 
-  const start = BigInt(address) + BigInt(stringDataOffset);
-  const byteLength = BigInt(length) * 2n;
-  const end = start + byteLength;
-  const memoryLength = BigInt(memory.buffer.byteLength);
-  if (start < 0n || end > memoryLength) return "<message unavailable>";
-
-  if ((start & 1n) !== 0n) return "<message unavailable>";
-  const units = new Uint16Array(memory.buffer, Number(start), length);
+  // A sum too large to be exact is still far beyond the end of any memory.
+  const start = address + stringDataOffset;
+  if (start + length * 2 > memory.buffer.byteLength || start % 2 !== 0) return "<message unavailable>";
+  const units = new Uint16Array(memory.buffer, start, length);
   let result = "";
   for (const unit of units) result += String.fromCharCode(unit);
   return result;

@@ -4,27 +4,29 @@
 // Per-instance session options that page and worker hosts share: an
 // environment merged over the build's, and guest output delivered as lines.
 
+import { isPlainDataObject } from "./plain-data-object.mjs";
+
 export function readEnvironmentOverride(value, label) {
   if (value === undefined) return undefined;
-  if (value === null || typeof value !== "object" || Array.isArray(value)
-      || Object.getOwnPropertySymbols(value).length !== 0
-      || Object.getPrototypeOf(value) !== null && Object.getPrototypeOf(value) !== Object.prototype
-      || Object.values(Object.getOwnPropertyDescriptors(value))
-        .some(descriptor => !descriptor.enumerable || !("value" in descriptor))) {
-    throw new TypeError(`${label} must be a plain object`);
-  }
+  if (!isPlainDataObject(value)) throw new TypeError(`${label} must be a plain object`);
   if (Object.values(value).some(entry => typeof entry !== "string")) {
     throw new TypeError(`${label} values must be strings`);
   }
   return Object.freeze({ ...value });
 }
 
-// Override values win over the build's; the guest may read every name.
+// The build's variables with an override's values, which win.
+export function mergeVariables(variables, override) {
+  if (override === undefined) return variables;
+  const values = new Map(variables.map(variable => [variable.name, variable.value]));
+  for (const [name, value] of Object.entries(override)) values.set(name, value);
+  return Object.freeze([...values].map(([name, value]) => Object.freeze({ name, value })));
+}
+
+// The same for a configuration that also grants variables by name; the guest may read every name.
 export function mergeEnvironment(configuration, environment) {
   if (environment === undefined) return configuration;
-  const values = new Map(configuration.environment.map(variable => [variable.name, variable.value]));
-  for (const [name, value] of Object.entries(environment)) values.set(name, value);
-  const merged = Object.freeze([...values].map(([name, value]) => Object.freeze({ name, value })));
+  const merged = mergeVariables(configuration.environment, environment);
   return Object.freeze({
     ...configuration,
     environment: merged,

@@ -71,7 +71,7 @@ test("reports immediately and enriches lazily with one cached artifact load", as
   assert.deepEqual(enriched.map(event => event.stackTrace), ["at", "at"]);
 });
 
-test("supports the v1 import while preserving null stack-trace semantics", async () => {
+test("an import without a message and a stack trace reports neither", async () => {
   const reports = [];
   const reporter = createManagedExceptionReporter({
     getMemory: () => new WebAssembly.Memory({ initial: 1 }),
@@ -81,7 +81,7 @@ test("supports the v1 import while preserving null stack-trace semantics", async
     loadArtifacts: async () => { throw new Error("not deployed"); },
   });
 
-  reporter.importObject.report_terminal_exception_v1(7, 0, 0);
+  reporter.importObject.report_terminal_exception_v2(7, 0, 0, 0, 0);
 
   assert.equal(reports[0].typeId, 7);
   assert.equal(reports[0].message, null);
@@ -116,20 +116,6 @@ test("resolves exact numeric frames from the deployed symbol sidecar", async () 
     "at EntryPoint.Run in Program.cs:line 12\nat method#8\nnot a managed frame";
   assert.equal(immediate[0].stackTrace, expected);
   assert.equal(enriched[0].stackTrace, expected);
-});
-
-test("rejects malformed stack-trace symbol inputs before reporting", () => {
-  for (const stackTraceSymbols of [null, {}, [{ id: 0, name: "A" }],
-    [{ id: 1, name: "" }], [{ id: 1, name: "A" }, { id: 1, name: "B" }]]) {
-    assert.throws(() => createManagedExceptionReporter({
-      getMemory: () => new WebAssembly.Memory({ initial: 1 }),
-      stringDataOffset: 8,
-      reportImmediate() {},
-      reportEnriched() {},
-      stackTraceSymbols,
-      loadArtifacts: async () => null,
-    }), /stack-trace symbol/u);
-  }
 });
 
 test("drains every scheduled enrichment before host finalization", async () => {
@@ -395,6 +381,11 @@ test("rejects invalid managed string locations without reading memory", () => {
   assert.equal(copyManagedString(memory, -16n, 1, 8), "<message unavailable>");
   assert.equal(copyManagedString(memory, BigInt(Number.MAX_SAFE_INTEGER), 1, 8), "<message unavailable>");
   assert.equal(copyManagedString(memory, 17, 1, 8), "<message unavailable>");
+  assert.equal(copyManagedString(memory, 16, Number.MAX_SAFE_INTEGER, 8), "<message unavailable>");
+  const end = memory.buffer.byteLength - 8;
+  assert.equal(copyManagedString(memory, end - 2, 1, 8), "\0");
+  assert.equal(copyManagedString(memory, end - 2, 2, 8), "<message unavailable>");
+  assert.equal(copyManagedString(memory, end, 0, 8), "");
 });
 
 // NetWasmTypeNames=None deploys no type-symbols sidecar, and a missing one reads the same: the report names the type

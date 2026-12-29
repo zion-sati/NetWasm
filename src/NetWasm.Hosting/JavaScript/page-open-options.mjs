@@ -4,20 +4,11 @@
 import { assertPlainDataObject } from "./plain-data-object.mjs";
 
 const optionNames = new Set(["environment", "modules", "onNotification", "stderr", "stdout"]);
-const platformHookNames = new Set(["now", "random"]);
 
 // The options a program passed to open(), checked.
 export function readOpenOptions(value) {
   if (value === undefined) return Object.freeze({});
   readHandlerOptions(value, optionNames, "open() options");
-  if (value.platform !== undefined) {
-    assertPlainDataObject(value.platform, "page session platform hooks");
-    for (const [name, hook] of Object.entries(value.platform)) {
-      if (!platformHookNames.has(name) || typeof hook !== "function") {
-        throw new TypeError(`page session platform hook '${name}' is unsupported`);
-      }
-    }
-  }
   return value;
 }
 
