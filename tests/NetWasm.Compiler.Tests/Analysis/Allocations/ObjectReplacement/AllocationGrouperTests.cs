@@ -3,11 +3,9 @@
 
 using NetWasm.Compiler.Analysis;
 using NetWasm.Compiler.Analysis.Allocations.ObjectReplacement;
-using NetWasm.Compiler.Analysis.Fusion;
 using NetWasm.Compiler.Core;
-using NetWasm.Compiler.Tests.Analysis.Allocations.ObjectReplacement;
 
-namespace NetWasm.Compiler.Tests.Analysis.Fusion;
+namespace NetWasm.Compiler.Tests.Analysis.Allocations.ObjectReplacement;
 
 using static ObjectReplacementFixtures;
 

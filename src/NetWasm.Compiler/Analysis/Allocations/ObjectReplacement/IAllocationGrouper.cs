@@ -3,9 +3,8 @@
 
 using System.Collections.Generic;
 using System.Collections.Immutable;
-using NetWasm.Compiler.Analysis.Allocations.ObjectReplacement;
 
-namespace NetWasm.Compiler.Analysis.Fusion;
+namespace NetWasm.Compiler.Analysis.Allocations.ObjectReplacement;
 
 internal interface IAllocationGrouper
 {

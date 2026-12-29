@@ -266,7 +266,7 @@ public sealed class EditLoopTests : IEditRunner, IEditReporter, IEditChecker
 
     private static SessionState State(bool isYoung) => new(
         new("", ImmutableDictionary<string, FileState>.Empty, "App", new("", [], "", ImmutableDictionary<string, string>.Empty), new("", "", "", "", "", null, null, "", "", "")),
-        ImmutableDictionary<string, FileState>.Empty, null!, null, new(new(null!, "", null!, null!, null!, [], null!), ImmutableDictionary<string, SourceState>.Empty.Add("a.cs", new(default, isYoung))), new([], [], []));
+        ImmutableDictionary<string, FileState>.Empty, null!, null!, null, new(new(null!, "", null!, null!, null!, [], null!), ImmutableDictionary<string, SourceState>.Empty.Add("a.cs", new(default, isYoung))), new([], [], []));
 
     private void Save() => Assert.True(_saves.Writer.TryWrite(default));
 

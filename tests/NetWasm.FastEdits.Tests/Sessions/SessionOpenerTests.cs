@@ -61,8 +61,10 @@ public sealed class SessionOpenerTests : IDisposable, IGeneratorRunner, IBuiltAs
         var state = Open();
 
         Assert.Equal(_folder.Output("App.dll"), state.Shown.Assembly);
-        Assert.Equal(state.Shown.Assembly, state.Built.Result.Assembly);
-        Assert.Empty(state.Built.Rewritten);
+        Assert.Equal(state.Shown.Assembly, state.Built.Assembly);
+        Assert.Same(state.Built, state.Last.Result);
+        Assert.Same(state.Shown, state.Last.Output);
+        Assert.Empty(state.Last.Rewritten);
         Assert.Same(_note.Build, state.Build);
         // An edit looks at both before it is placed.
         Assert.Equal(new[] { _input, "/sdk/csc.dll" }.Order(), state.Inputs.Keys.Order());

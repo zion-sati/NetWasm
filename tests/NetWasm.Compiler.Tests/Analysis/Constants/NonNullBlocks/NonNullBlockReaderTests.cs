@@ -204,14 +204,14 @@ public sealed class NonNullBlockReaderTests
         // A call that does not resolve has no known effect: the values below the next height less one stay.
         var (unknown, _) = Read([New(Owner), New(Owner), Call(Method(9, name: "Unresolved")),
             Branch(CilOperation.Branch, 4), Pop(), Pop(), Pop(), Ret()]);
-        // A conditional branch ends its block: what stays is as high as its successors start, less the one value a
-        // comparison whose effect the resolver does not say may give.
+        // A comparing branch takes its two operands and gives nothing: the check of an element read as a call's argument leaves
+        // the call's object below it.
         var (compared, _) = Read([New(Owner), New(Owner), Int(1), Int(2), Branch(CilOperation.BranchIfEqual, 8), Pop(), Pop(),
             Ret(), Pop(), Pop(), Ret()]);
 
         Assert.Equal(["", "?"], Stack(known));
         Assert.Equal(["", "", "?"], Stack(unknown));
-        Assert.Equal(["", "?"], Stack(compared));
+        Assert.Equal(["", ""], Stack(compared));
         Assert.Null(Read([New(Owner), Op(CilOperation.Throw)]).Outcome.Exit);
     }
 

@@ -10,9 +10,11 @@ using NetWasm.Compiler.ControlFlow;
 namespace NetWasm.Compiler.Analysis.StateThreading;
 
 // Follows every path from the method's entries, running each block once for each state it is entered with. A state nothing
-// reads again is no part of a point, so paths that differ only in it join.
+// reads again is no part of a point, so paths that differ only in it join. A local that takes more numbers than the maximum
+// counts, and its paths would be a loop's iterations.
 internal sealed class StatePathFinder(
-    IStateEntryFinder entries, IStateLivenessReader liveness, ILostStateFinder lost, IStateBlockEvaluator blocks) : IStatePathFinder
+    IStateEntryFinder entries, IStateLivenessReader liveness, ILostStateFinder lost, IStateBlockEvaluator blocks,
+    int maximumNumbers) : IStatePathFinder
 {
     private readonly IStateEntryFinder _entries = entries ?? throw new ArgumentNullException(nameof(entries));
     private readonly IStateLivenessReader _liveness = liveness ?? throw new ArgumentNullException(nameof(liveness));
@@ -31,11 +33,17 @@ internal sealed class StatePathFinder(
         var pending = new Stack<StatePoint>(starts.Reverse());
         var instructions = 0;
         var decided = false;
+        var numbers = new HashSet<(int Position, int Number)>();
+        var counts = new int[method.Locals.Length];
         while (pending.TryPop(out var point))
         {
             if (paths.ContainsKey(point)) continue;
             if (_blocks.Evaluate(method, point) is not { } step || (instructions += step.Instructions.Length) > instructionLimit) return null;
             decided |= step.Decided;
+            for (var position = 0; position < counts.Length; position++)
+            {
+                if (point.Values[position] is { } number && numbers.Add((position, number)) && ++counts[position] > maximumNumbers) return null;
+            }
             var values = lost[point.Block] ? WithoutStored(method, step.Values) : step.Values;
             var path = new StatePath(step.Instructions,
                 step.Taken is { } taken ? Point(graph, live, taken, values, step.Stack) : null,

@@ -10,10 +10,12 @@ using NetWasm.Compiler.Core;
 namespace NetWasm.Compiler.Analysis.Fusion.Paths;
 
 // The body with a new object's path split from the others it meets, and again where the object made next on that path meets
-// another value. The rounds that expose the objects first take out the paths that never run.
+// another value. The rounds that expose the objects first take out the paths that never run. On a path of its own, a test
+// of the object's type is one the method's rounds decide, which can leave the last thing that hid its uses.
 internal sealed class PathSplitFusions(
     IInliningRounds fusions,
     IInliningRounds exposing,
+    IInliningRounds settling,
     IInliningRounds passing,
     IObjectPathSplitter paths,
     IControlFlowGraphBuilder graphs,
@@ -21,6 +23,7 @@ internal sealed class PathSplitFusions(
 {
     private readonly IInliningRounds _fusions = fusions ?? throw new ArgumentNullException(nameof(fusions));
     private readonly IInliningRounds _exposing = exposing ?? throw new ArgumentNullException(nameof(exposing));
+    private readonly IInliningRounds _settling = settling ?? throw new ArgumentNullException(nameof(settling));
     private readonly IInliningRounds _passing = passing ?? throw new ArgumentNullException(nameof(passing));
     private readonly IObjectPathSplitter _paths = paths ?? throw new ArgumentNullException(nameof(paths));
     private readonly IControlFlowGraphBuilder _graphs = graphs ?? throw new ArgumentNullException(nameof(graphs));
@@ -52,7 +55,7 @@ internal sealed class PathSplitFusions(
             }
 
             // A box is replaced by what exposes objects, which the fusions begin with only where there is an object as well.
-            fused = _fusions.Inline(Validated(method, _exposing.Inline(Validated(method, split))));
+            fused = _fusions.Inline(Validated(method, _settling.Inline(Validated(method, split))));
             yield return fused;
         }
     }

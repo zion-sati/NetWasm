@@ -22,6 +22,6 @@ internal sealed class RewrittenAssemblyReader(IAssemblyOutliner outliner) : IRew
         var after = _outliner.Outline(result.Assembly, result.Symbols);
         var rewritten = before.Methods.Where(method => after.Methods.GetValueOrDefault(method.Key)?.Body != method.Value.Body).Select(static method => method.Key);
         var isUnchanged = result.Assembly.AsSpan().SequenceEqual(source.Assembly.AsSpan()) && result.Symbols.AsSpan().SequenceEqual(source.Symbols.AsSpan());
-        return new(before, result, isUnchanged, rewritten.ToFrozenSet(), after.Tokens);
+        return new(source, before, result, isUnchanged, rewritten.ToFrozenSet(), after.Tokens);
     }
 }

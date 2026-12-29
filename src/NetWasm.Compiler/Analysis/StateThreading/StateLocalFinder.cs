@@ -15,11 +15,13 @@ namespace NetWasm.Compiler.Analysis.StateThreading;
 // taken, or that is pinned, changes or is seen without a load or a store. So is one that tells a catch to let exceptions
 // pass. Those hold no state, nor do the ones left out as a handler uses them, and neither does a local such a local is
 // copied to.
-internal sealed class StateLocalFinder(ISlotAccessReader slots, IHandledLocalFinder leftOut, ICountingStoreFinder counting) : IStateLocalFinder
+internal sealed class StateLocalFinder(ISlotAccessReader slots, IHandledLocalFinder leftOut, ICountingStoreFinder counting,
+    IStoredSourceReader sources) : IStateLocalFinder
 {
     private readonly ISlotAccessReader _slots = slots ?? throw new ArgumentNullException(nameof(slots));
     private readonly IHandledLocalFinder _leftOut = leftOut ?? throw new ArgumentNullException(nameof(leftOut));
     private readonly ICountingStoreFinder _counting = counting ?? throw new ArgumentNullException(nameof(counting));
+    private readonly IStoredSourceReader _sources = sources ?? throw new ArgumentNullException(nameof(sources));
 
     public ImmutableArray<ImmutableArray<int>> Find(CilMethodBody body)
     {
@@ -46,7 +48,7 @@ internal sealed class StateLocalFinder(ISlotAccessReader slots, IHandledLocalFin
             {
                 constants.Add(local);
             }
-            else if (_slots.Read(instructions[index - 1]) is { Slot: (false, var source), Kind: SlotAccessKind.Load })
+            else if (_sources.Read(instructions, index) is { } source)
             {
                 copies.Add((source, local));
             }

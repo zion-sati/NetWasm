@@ -32,11 +32,12 @@ internal sealed class JoinedAllocationFinder(
             if (!graph.ReachableBlocks.Contains(block.Index) || validated.EntryStacks[block.Index].IsEmpty) continue;
             var paths = graph.Predecessors[block.Index].Where(graph.ReachableBlocks.Contains).ToArray();
             if (paths.Length < 2) continue;
-            var fresh = paths.Where(path => EndsWithNewObject(graph.GetBlock(path), held ??= _locals.Find(graph.MethodBody))).ToArray();
-            if (fresh is not [var only]) continue;
-            joins.Add(new(
-                CilInstructionIndex.Of(instructions, graph.GetBlock(only).Terminator),
-                CilInstructionIndex.Of(instructions, block.Instructions[0])));
+            foreach (var path in paths.Where(path => EndsWithNewObject(graph.GetBlock(path), held ??= _locals.Find(graph.MethodBody))))
+            {
+                joins.Add(new(
+                    CilInstructionIndex.Of(instructions, graph.GetBlock(path).Terminator),
+                    CilInstructionIndex.Of(instructions, block.Instructions[0])));
+            }
         }
         return joins.ToImmutable();
     }

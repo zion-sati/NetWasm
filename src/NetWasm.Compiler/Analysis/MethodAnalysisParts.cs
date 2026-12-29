@@ -412,6 +412,7 @@ internal sealed class MethodAnalysisParts
             parts.VectorLoopMethods,
             parts.StaticAccessInitializers,
             new Fusion.ObjectCreationMethodResolver(typeFinder, methodRepository),
+            delegateMethodClassifier,
             optimizationSettings,
             world.NativeIntegerSize,
             inliningExcludedCallers,
@@ -461,7 +462,6 @@ internal sealed class MethodAnalysisParts
                 ],
             // A small barebones module's loops can be most of its bytes.
             computesLoopFinalValues: world.Barebones,
-            delegateMethods: delegateMethodClassifier,
             nonNull: nonNull,
             unusedCachedDelegates: optimizationSettings.ObjectFusionBudget == 0
                 ? null

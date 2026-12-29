@@ -56,9 +56,10 @@ public sealed class JoinedAllocationFinderTests
     public void AnObjectFilledOnItsPathIsFound() =>
         Assert.Equal([new(9, 10)], Find(Null().New(0).Load(0).Load(0).Load(1).Access(CilOperation.StoreField, Field(3, "Link", Pair)).Label("join").Op(CilOperation.Pop).Return()));
 
+    // Each can get a path of its own: once one has it, the other meets no other object.
     [Fact]
-    public void ObjectsOfTwoPathsAreNot() =>
-        Assert.Empty(Find(Made(Made(new CilBuilder().Op(CilOperation.LoadInt32, 1).Branch(CilOperation.BranchIfTrue, "other"))
+    public void ObjectsOfTwoPathsAreEachFound() =>
+        Assert.Equal([new(3, 5), new(4, 5)], Find(Made(Made(new CilBuilder().Op(CilOperation.LoadInt32, 1).Branch(CilOperation.BranchIfTrue, "other"))
             .Branch(CilOperation.Branch, "join").Label("other")).Label("join").Op(CilOperation.Pop).Return()));
 
     [Fact]

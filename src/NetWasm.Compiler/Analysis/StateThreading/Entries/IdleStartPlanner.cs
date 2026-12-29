@@ -1,9 +1,10 @@
 // Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
-using System;
 using System.Collections.Generic;
+using System.Collections.Immutable;
 using System.Linq;
+using System;
 using NetWasm.Compiler.Analysis.Fusion;
 using NetWasm.Compiler.ControlFlow;
 using NetWasm.Compiler.Core;
@@ -16,11 +17,13 @@ namespace NetWasm.Compiler.Analysis.StateThreading.Entries;
 internal sealed class IdleStartPlanner(
     ITypedStackValidator stacks,
     IReadOnlyList<IIdleHandlerReader> handlers,
+    IBusyLocalAnalyzer busy,
     INonThrowingInstructionClassifier quiet,
     IReplaceableObjectTypeReader objects) : IIdleStartPlanner
 {
     private readonly ITypedStackValidator _stacks = stacks ?? throw new ArgumentNullException(nameof(stacks));
     private readonly IReadOnlyList<IIdleHandlerReader> _handlers = handlers ?? throw new ArgumentNullException(nameof(handlers));
+    private readonly IBusyLocalAnalyzer _busy = busy ?? throw new ArgumentNullException(nameof(busy));
     private readonly INonThrowingInstructionClassifier _quiet = quiet ?? throw new ArgumentNullException(nameof(quiet));
     private readonly IReplaceableObjectTypeReader _objects = objects ?? throw new ArgumentNullException(nameof(objects));
 
@@ -30,58 +33,63 @@ internal sealed class IdleStartPlanner(
         return graph.ReachableRegions.Where(static region => region.Kind is CilExceptionRegionKind.Fault or CilExceptionRegionKind.Finally)
             .SelectMany(region => _handlers.Select(reader => reader.Read(graph, region) is { } handler ? Split(graph, region, handler) : null)).OfType<RegionSplit>()
             // A protected block is entered with nothing on the stack.
-            .FirstOrDefault(split => _stacks.Validate(graph).EntryStacks[split.Parts[1].Entry].IsEmpty);
+            .FirstOrDefault(split => Crossings(split).All(block => _stacks.Validate(graph).EntryStacks[block].IsEmpty));
     }
+
+    private static IEnumerable<int> Crossings(RegionSplit split) => split.PartOf.Keys
+        .SelectMany(block => split.Graph.Successors[block].Where(next => split.PartOf.TryGetValue(next, out var part) && part != split.PartOf[block]));
 
     private RegionSplit? Split(ControlFlowGraph graph, CilExceptionRegion region, IdleHandler handler)
     {
         var entry = graph.GetBlockAtOffset(region.TryOffset).Index;
-        if (!IsIdleBefore(graph, entry, handler)) return null;
+        if (StoresInHandler(graph, handler)) return null;
+        var busy = _busy.Analyze(graph, handler);
+        if (busy[entry].Count != 0) return null;
         var blocks = Within(graph, region.TryOffset, region.TryLength).ToHashSet();
-        if (Start(graph, blocks, entry, handler) is not { } start || !MakesObject(graph, start) ||
-            handler.Clears && start.Any(block => !graph.Successors[block].All(blocks.Contains))) return null;
-        blocks.ExceptWith(start);
-        int[] next = [.. start.SelectMany(block => graph.Successors[block]).Where(blocks.Contains).Distinct()];
-        return next is [var rest] && !blocks.SelectMany(block => graph.Successors[block]).Any(start.Contains) && IsApart(graph, region, start)
-            ? new(graph, region, [new(entry, [.. start.Order()], IsProtected: false), new(rest, [.. blocks.Order()], IsProtected: true)],
-                start.Select(static block => (block, Part: 0)).Concat(blocks.Select(static block => (block, Part: 1)))
+        var idle = Leading(graph, entry, blocks.Where(block => busy.TryGetValue(block, out var locals) && locals.Count == 0).ToHashSet());
+        if (!MakesObject(graph, idle) || !idle.All(block => StaysIdle(graph, blocks, block, handler))) return null;
+        blocks.ExceptWith(idle);
+        int[] next = [.. idle.SelectMany(block => graph.Successors[block]).Where(blocks.Contains).Distinct()];
+        var back = blocks.SelectMany(block => graph.Successors[block]).Where(idle.Contains).ToHashSet();
+        return next is [var rest] && (back.Count == 0 || !handler.Clears) && IsApart(graph, region, idle)
+            ? new(graph, region, [new(entry, [.. idle.Order()], IsProtected: false), new(rest, [.. blocks.Order()], IsProtected: true)],
+                idle.Select(static block => (block, Part: 0)).Concat(blocks.Select(static block => (block, Part: 1)))
                     .ToDictionary(static pair => pair.block, static pair => pair.Part))
             : null;
+    }
+
+    // The idle blocks the region starts with. Idle code after the loop stays in the region: out of it, it is
+    // a place to go on at after the region, and the method's loops then keep more values at a time.
+    private static HashSet<int> Leading(ControlFlowGraph graph, int entry, HashSet<int> idle)
+    {
+        var leading = new HashSet<int> { entry };
+        var pending = new Queue<int>(leading);
+        while (pending.TryDequeue(out var block))
+        {
+            foreach (var next in graph.Successors[block].Where(idle.Contains).Where(leading.Add)) pending.Enqueue(next);
+        }
+        return leading;
+    }
+
+    private static bool StoresInHandler(ControlFlowGraph graph, IdleHandler handler) =>
+        graph.MethodBody.Instructions.Any(instruction => Stores(instruction, handler.Locals) && !handler.IdleStores.Contains(instruction.Offset) &&
+            graph.MethodBody.ExceptionRegions.Any(region => instruction.Offset >= (region.FilterOffset ?? region.HandlerOffset) &&
+                instruction.Offset < region.HandlerOffset + region.HandlerLength));
+
+    // Where the block gives the handler something to do it does that last, and goes on inside the region.
+    private bool StaysIdle(ControlFlowGraph graph, HashSet<int> blocks, int block, IdleHandler handler)
+    {
+        var code = graph.Blocks[block].Instructions;
+        var store = Enumerable.Range(0, code.Length).FirstOrDefault(index =>
+            Stores(code[index], handler.Locals) && !handler.IdleStores.Contains(code[index].Offset), code.Length);
+        return store == code.Length
+            ? !handler.Clears || graph.Successors[block].All(blocks.Contains)
+            : code.Skip(store + 1).All(instruction => _quiet.Classify(instruction.Operation)) && graph.Successors[block].All(blocks.Contains);
     }
 
     // One that makes none leaves nothing to know in the loop, which then needs no second copy.
     private bool MakesObject(ControlFlowGraph graph, HashSet<int> start) =>
         start.Any(block => graph.Blocks[block].Instructions.Any(instruction => _objects.Read(instruction) is not null));
-
-    // The code right before the region, the only way in, stores it.
-    private static bool IsIdleBefore(ControlFlowGraph graph, int entry, IdleHandler handler)
-    {
-        if (graph.SolePredecessor(entry) is not { } before || before != entry - 1) return false;
-        return graph.Blocks[before].Instructions.LastOrDefault(instruction => Stores(instruction, handler.Local)) is { } store &&
-            handler.IdleStores.Contains(store.Offset);
-    }
-
-    // The blocks that run while the handler does nothing, with those that end that by a store last, or null where the handler may run after
-    // such a store: the block throws, or leaves the region, which runs a finally.
-    private HashSet<int>? Start(ControlFlowGraph graph, HashSet<int> blocks, int entry, IdleHandler handler)
-    {
-        var start = new HashSet<int> { entry };
-        var pending = new Stack<int>(start);
-        while (pending.TryPop(out var block))
-        {
-            var code = graph.Blocks[block].Instructions;
-            var store = Enumerable.Range(0, code.Length).FirstOrDefault(index =>
-                Stores(code[index], handler.Local) && !handler.IdleStores.Contains(code[index].Offset), code.Length);
-            if (store < code.Length)
-            {
-                if (!code.Skip(store + 1).All(instruction => _quiet.Classify(instruction.Operation)) ||
-                    !graph.Successors[block].All(blocks.Contains)) return null;
-                continue;
-            }
-            foreach (var next in graph.Successors[block].Where(blocks.Contains).Where(start.Add)) pending.Push(next);
-        }
-        return start;
-    }
 
     // A block protected inside this one stays whole, and is entered from the block before it.
     private static bool IsApart(ControlFlowGraph graph, CilExceptionRegion region, HashSet<int> start) =>
@@ -94,6 +102,6 @@ internal sealed class IdleStartPlanner(
 
     private static bool Holds(CilExceptionRegion region, int offset) => offset >= region.TryOffset && offset < region.TryOffset + region.TryLength;
 
-    private static bool Stores(CilInstruction instruction, int local) => instruction.Operation == CilOperation.StoreLocal &&
-        ((CilOperand.Index)instruction.Operand).Value == local;
+    private static bool Stores(CilInstruction instruction, ImmutableHashSet<int> locals) => instruction.Operation == CilOperation.StoreLocal &&
+        locals.Contains(((CilOperand.Index)instruction.Operand).Value);
 }

@@ -40,6 +40,7 @@ internal sealed class HandlerCode
         _producers.ToImmutableDictionary(entry => entry.Key,
             entry => entry.Value.Select(producer => producer is { } index && _merged.Contains(index) ? null : producer).ToImmutableArray()),
         _consumers.ToDictionary(entry => entry.Key, entry => entry.Value.ToHashSet()),
+        new Dictionary<int, HashSet<int>>(),
         _merged);
 
     public HandlerBody Analyzed => new(Body, Stacks, Origins);

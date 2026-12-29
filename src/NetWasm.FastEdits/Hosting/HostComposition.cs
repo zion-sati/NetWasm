@@ -44,15 +44,15 @@ internal static class HostComposition
         var emitter = new AssemblyEmitter(new Win32ResourceFactory(), texts);
         var rewriter = new QuickRewriter(outliner, new MethodReplacer());
         var folders = new AssemblyFolderWriter();
-        var tasks = new XamlTaskRunner(folders, new TaskLoader(first.BuildFolder));
+        var (tasks, rewritten) = (new XamlTaskRunner(folders, new TaskLoader(first.BuildFolder)), new RewrittenAssemblyReader(outliner));
         var opener = new SessionOpener(inputs, arguments, files, new ProjectLoader(arguments, texts, new AnalyzerReader(Loaders(first.CompilerFolder))),
-            generators, emitter, new BuiltAssemblyReader(tasks, outliner, new RewrittenAssemblyReader(outliner)), clock);
+            generators, emitter, new BuiltAssemblyReader(tasks, outliner, rewritten), clock);
         var handOver = new EditHandOver(new FileLocker(new FileLockFactory(), clock), inputs, new EditFolderWriter(folders), new EditFolderCleaner(), new NwcRunner(),
             new EditPlacementPlanner(new HotReloadProgramReader(), new HotReloadRecordUpdater(), new StartupFileUpdater(new HostFileJsonWriter()), new NameDigestReader()),
             new EditPlacer(new ChangedFileWriter()));
         var language = arguments.Read([.. first.CompilerArguments], first.ProjectFolder).PreferredUILang ?? CultureInfo.CurrentUICulture;
         var runner = new EditRunner(inputs, new SourceRefresher(files, new SourceReplacer(texts), new Pauser(), clock), new EditStarter(generators, emitter, new EditFinder()),
-            rewriter, new LibraryChecker(), handOver, new BuildDiagnosticFormatter(language));
+            new ProgramMaker(rewriter, tasks, rewritten), new LibraryChecker(), handOver, new BuildDiagnosticFormatter(language));
         var paths = new ArtifactPathResolver();
         var code = new LoadedCodeReader(NativeModules(), paths, Environment.ProcessPath!);
         var loaded = new LoadedCodeChecker(code, files, paths, code.Read(), DotNetFolder, AppContext.BaseDirectory, SystemFolders);

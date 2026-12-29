@@ -112,8 +112,8 @@ public sealed class ObjectFusionCompilationTests
         // The list's enumerator, which the iterator held, runs in place too, as in a foreach over the list itself.
         Assert.Equal(!fuses, queries[..2].Any(query => Bodies(program, query).Any(static body => body.Body.Instructions.Any(static instruction =>
             instruction.Operand is CilOperand.MethodInstance { Value.Definition.Name: "MoveNext" }))));
-        // Its object could be any of several, so the call that makes it stays one.
-        Assert.True(MakesQuery(program, "Unknown"));
+        // Its object could be any of several, one for each kind of source, and each gets a path of its own.
+        Assert.Equal(!fuses, MakesQuery(program, "Unknown"));
     }
 
     // The iterator is made with the range's two ends and the selector. Once its fields are locals nothing reads the object
@@ -155,14 +155,19 @@ public sealed class ObjectFusionCompilationTests
     // neither the closure nor the delegate over it is made. The size levels inline no other call that is in no loop, so there
     // the call that makes both goes in only because the objects then go.
     [Theory]
-    [InlineData(FinalWasmOptimization.O1)]
-    [InlineData(FinalWasmOptimization.O3)]
-    [InlineData(FinalWasmOptimization.Os)]
-    [InlineData(FinalWasmOptimization.Oz)]
-    public void AQueryOfTwoConditionsKeepsNoClosure(FinalWasmOptimization optimization)
+    [InlineData(FinalWasmOptimization.O1, "Sum")]
+    [InlineData(FinalWasmOptimization.O3, "Sum")]
+    [InlineData(FinalWasmOptimization.Os, "Sum")]
+    [InlineData(FinalWasmOptimization.Oz, "Sum")]
+    // The count runs in a method of LINQ's own, which takes the combined condition.
+    [InlineData(FinalWasmOptimization.O1, "Count")]
+    [InlineData(FinalWasmOptimization.O3, "Count")]
+    [InlineData(FinalWasmOptimization.Os, "Count")]
+    [InlineData(FinalWasmOptimization.Oz, "Count")]
+    public void AQueryOfTwoConditionsKeepsNoClosure(FinalWasmOptimization optimization, string end)
     {
         using var assets = TestAssets.Create();
-        var assembly = assets.CompileOptimizedSource("Fixture", """
+        var assembly = assets.CompileOptimizedSource("Fixture", $$"""
             using System;
             using System.Linq;
 
@@ -176,7 +181,7 @@ public sealed class ObjectFusionCompilationTests
 
                 [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
                 private static int TwoConditions(int[] source) =>
-                    source.Where(static item => item > 3).Where(static item => item % 2 == 0).Sum();
+                    source.Where(static item => item > 3).Where(static item => item % 2 == 0).{{end}}();
             }
             """);
         var options = CompilerTestSupport.CreateReactorOptions(assets, assembly, "EntryPoint", "Print", WasmTarget.Wasm32) with

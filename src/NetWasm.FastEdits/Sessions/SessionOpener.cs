@@ -45,7 +45,8 @@ internal sealed class SessionOpener(
         try
         {
             var (project, output) = Compile(note, states, cancellationToken);
-            return new(note.Build, note.Inputs.SetItems(note.Code), Take(() => _reader.Read(note, output, cancellationToken)), note.XamlTask, new(project, states), output);
+            var built = Take(() => _reader.Read(note, output, cancellationToken));
+            return new(note.Build, note.Inputs.SetItems(note.Code), built.Result, built, note.XamlTask, new(project, states), output);
         }
         finally
         {

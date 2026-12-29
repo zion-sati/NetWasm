@@ -17,6 +17,7 @@ internal sealed class ObjectFusionPlanner(
     IObjectCopyReader copies,
     IObjectUseReader uses,
     IObjectPassageReader passages,
+    IDelegatePassageReader delegates,
     IObjectUseInterruptionDetector interruptions,
     IObjectFreshnessProver freshness) : IObjectFusionPlanner
 {
@@ -24,6 +25,7 @@ internal sealed class ObjectFusionPlanner(
     private readonly IObjectCopyReader _copies = copies ?? throw new ArgumentNullException(nameof(copies));
     private readonly IObjectUseReader _uses = uses ?? throw new ArgumentNullException(nameof(uses));
     private readonly IObjectPassageReader _passages = passages ?? throw new ArgumentNullException(nameof(passages));
+    private readonly IDelegatePassageReader _delegates = delegates ?? throw new ArgumentNullException(nameof(delegates));
     private readonly IObjectUseInterruptionDetector _interruptions = interruptions ?? throw new ArgumentNullException(nameof(interruptions));
     private readonly IObjectFreshnessProver _freshness = freshness ?? throw new ArgumentNullException(nameof(freshness));
 
@@ -48,9 +50,15 @@ internal sealed class ObjectFusionPlanner(
                     uses.Add(use);
                     break;
                 case CilOperation.LoadLocal:
-                    if (_passages.Read(method, index, allocations[0].Type) is not { } call) return default;
-                    calls.Add(call);
-                    uses.Add(new(index, call.Call, ObjectUseKind.Read, null));
+                    if (_passages.Read(method, index, allocations[0].Type) is { } call)
+                    {
+                        calls.Add(call);
+                        uses.Add(new(index, call.Call, ObjectUseKind.Read, null));
+                        break;
+                    }
+                    if (_delegates.Read(method, index) is not { } held) return default;
+                    calls.AddRange(held.Calls);
+                    uses.Add(new(index, held.Creation, ObjectUseKind.Read, null));
                     break;
             }
         }

@@ -11,7 +11,9 @@ namespace NetWasm.Compiler.Tests.Analysis.StateThreading;
 public sealed class StateLocalFinderTests
 {
     private static ImmutableArray<ImmutableArray<int>> Find(CilMethodBody body) =>
-        new StateLocalFinder(new SlotAccessReader(), new HandledLocalFinder(new HandlerCodeReader()), new CountingStoreFinder()).Find(body);
+        new StateLocalFinder(new SlotAccessReader(), new HandledLocalFinder(new HandlerCodeReader()), new CountingStoreFinder(), Copies).Find(body);
+
+    private static CopySourceReader Copies => new(new SlotAccessReader());
 
     private static IntegerCode Read(IntegerCode code, params int[] locals)
     {
@@ -63,6 +65,33 @@ public sealed class StateLocalFinderTests
         Assert.Equal([0], Assert.Single(Find(Read(code, 0, 1, 2, 3).Zeroed(locals: 4))));
     }
 
+    private static StateLocalFinder Moved() => new(new SlotAccessReader(), new NoHandledLocals(), new CountingStoreFinder(), new MovedSourceReader(Copies));
+
+    // Local 1 is worked out from the count in local 0, and local 2 from an argument.
+    [Fact]
+    public void ALocalWorkedOutFromACountIsOfItsState()
+    {
+        var code = new IntegerCode().Ld(4).Store(0).Load(0).Ld(1).Op(CilOperation.Add).Store(0)
+            .Load(0).Ld(-1).Op(CilOperation.Add).Ld(1).Op(CilOperation.Subtract).Store(1).Arg(0).Ld(1).Op(CilOperation.Add).Store(2).Load(1).Ld(2).Op(CilOperation.Multiply).Store(3);
+        var body = Read(code, 0, 1, 2, 3).Zeroed(locals: 4);
+
+        Assert.Equal([0, 1], Assert.Single(Moved().Find(body)));
+        Assert.Empty(Find(body).Where(static state => state.Contains(1)));
+    }
+
+    // Local 1 is a state that does not count.
+    [Fact]
+    public void OnlyStatesThatCountAreCounted()
+    {
+        var plain = Read(new IntegerCode().Ld(1).Store(1), 1).Zeroed();
+        var both = Read(new IntegerCode().Ld(1).Store(1).Ld(4).Store(0).Load(0).Ld(1).Op(CilOperation.Add).Store(0), 0, 1).Zeroed();
+        var counted = new CountedStateLocalFinder(Moved(), new CountingStoreFinder());
+
+        Assert.Empty(counted.Find(plain));
+        Assert.Equal(2, Moved().Find(both).Length);
+        Assert.Equal([0], Assert.Single(counted.Find(both)));
+    }
+
     [Fact]
     public void ALocalSeenWithoutALoadOrAStoreIsNoState()
     {
@@ -110,9 +139,15 @@ public sealed class StateLocalFinderTests
     [Fact]
     public void NothingIsNull()
     {
-        Assert.Throws<ArgumentNullException>(() => new StateLocalFinder(null!, new NoHandledLocals(), new CountingStoreFinder()));
-        Assert.Throws<ArgumentNullException>(() => new StateLocalFinder(new SlotAccessReader(), null!, new CountingStoreFinder()));
-        Assert.Throws<ArgumentNullException>(() => new StateLocalFinder(new SlotAccessReader(), new NoHandledLocals(), null!));
+        Assert.Throws<ArgumentNullException>(() => new StateLocalFinder(null!, new NoHandledLocals(), new CountingStoreFinder(), Copies));
+        Assert.Throws<ArgumentNullException>(() => new StateLocalFinder(new SlotAccessReader(), null!, new CountingStoreFinder(), Copies));
+        Assert.Throws<ArgumentNullException>(() => new StateLocalFinder(new SlotAccessReader(), new NoHandledLocals(), null!, Copies));
+        Assert.Throws<ArgumentNullException>(() => new StateLocalFinder(new SlotAccessReader(), new NoHandledLocals(), new CountingStoreFinder(), null!));
+        Assert.Throws<ArgumentNullException>(() => new CopySourceReader(null!));
+        Assert.Throws<ArgumentNullException>(() => new MovedSourceReader(null!));
+        Assert.Throws<ArgumentNullException>(() => new CountedStateLocalFinder(null!, new CountingStoreFinder()));
+        Assert.Throws<ArgumentNullException>(() => new CountedStateLocalFinder(Moved(), null!));
+        Assert.Throws<ArgumentNullException>(() => new CountedStateLocalFinder(Moved(), new CountingStoreFinder()).Find(null!));
         Assert.Throws<ArgumentNullException>(() => Find(null!));
     }
 }

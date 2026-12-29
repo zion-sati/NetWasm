@@ -76,7 +76,8 @@ public sealed class StateHandlerReaderTests
 
         var handler = Read(body)!.Value;
 
-        Assert.Equal((State, false), (handler.Local, handler.Clears));
+        Assert.Equal(State, Assert.Single(handler.Locals));
+        Assert.False(handler.Clears);
         var stores = body.Instructions.Where((instruction, index) => index > 0 && instruction is { Operation: CilOperation.StoreLocal, Operand: CilOperand.Index { Value: State } } &&
             body.Instructions[index - 1].Operand is CilOperand.ConstantI4 { Value: -1 }).Select(static store => store.Offset).ToArray();
         Assert.Equal(2, stores.Length);
@@ -90,7 +91,7 @@ public sealed class StateHandlerReaderTests
     {
         var body = Loop(Handler(form));
 
-        var written = new IdleStartRewriter(Graphs, new IdleStartPlanner(Stacks(), [new NullHandlerReader(), Reader()], Quiet, new Boxes()), Writer()).Rewrite(body);
+        var written = new IdleStartRewriter(Graphs, new IdleStartPlanner(Stacks(), [new NullHandlerReader(), Reader()], new BusyLocalAnalyzer(), Quiet, new Boxes()), Writer()).Rewrite(body);
 
         IntegerCode.Validate(written);
         var region = Assert.Single(written.ExceptionRegions);

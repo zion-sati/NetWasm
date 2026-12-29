@@ -36,7 +36,11 @@ public sealed class NonEscapingAllocationReplacerTests
     // A constructor whose body references something missing; its own analysis reports that.
     private static readonly MethodInstanceModel Undecodable = Method(4);
 
-    public static TheoryData<string> ReplacedShapes() => ["fields read and the object dropped", "object used in a filtered try"];
+    public static TheoryData<string> ReplacedShapes() =>
+    [
+        "fields read and the object dropped", "object used in a filtered try", "older object read after a newer one",
+        "older object read in a filtered handler",
+    ];
 
     [Theory]
     [MemberData(nameof(ReplacedShapes))]
@@ -88,8 +92,7 @@ public sealed class NonEscapingAllocationReplacerTests
 
     public static TheoryData<string> AllocatedShapes() =>
     [
-        "address of the object's local", "older object read after a newer one", "volatile field read",
-        "object read across a branch", "constructor that throws", "older object read in a filtered handler",
+        "address of the object's local", "volatile field read", "object read across a branch", "constructor that throws",
         "constructor that cannot be decoded", "older object written after a newer one is made",
     ];
 

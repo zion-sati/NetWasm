@@ -9305,23 +9305,23 @@
       "cases": 1,
       "durationSeconds": 0.0007126
     },
-    "NetWasm.Compiler.Tests.Analysis.Fusion.AllocationGrouperTests.AllocationsALocalHoldsTogetherAreOneGroup": {
+    "NetWasm.Compiler.Tests.Analysis.Allocations.ObjectReplacement.AllocationGrouperTests.AllocationsALocalHoldsTogetherAreOneGroup": {
       "cases": 1,
       "durationSeconds": 0.001
     },
-    "NetWasm.Compiler.Tests.Analysis.Fusion.AllocationGrouperTests.AnOnlyAllocationsLocalsAreNotRead": {
+    "NetWasm.Compiler.Tests.Analysis.Allocations.ObjectReplacement.AllocationGrouperTests.AnOnlyAllocationsLocalsAreNotRead": {
       "cases": 1,
       "durationSeconds": 0.002
     },
-    "NetWasm.Compiler.Tests.Analysis.Fusion.AllocationGrouperTests.EveryArgumentIsRequired": {
+    "NetWasm.Compiler.Tests.Analysis.Allocations.ObjectReplacement.AllocationGrouperTests.EveryArgumentIsRequired": {
       "cases": 1,
       "durationSeconds": 0.001
     },
-    "NetWasm.Compiler.Tests.Analysis.Fusion.AllocationGrouperTests.GroupsThatAnAllocationJoinsAreOne": {
+    "NetWasm.Compiler.Tests.Analysis.Allocations.ObjectReplacement.AllocationGrouperTests.GroupsThatAnAllocationJoinsAreOne": {
       "cases": 1,
       "durationSeconds": 0.002
     },
-    "NetWasm.Compiler.Tests.Analysis.Fusion.AllocationGrouperTests.ObjectsOfTwoClassesAreNotGrouped": {
+    "NetWasm.Compiler.Tests.Analysis.Allocations.ObjectReplacement.AllocationGrouperTests.ObjectsOfTwoClassesAreNotGrouped": {
       "cases": 1,
       "durationSeconds": 0.017
     },
@@ -49134,11 +49134,11 @@
     "NetWasm.Compiler.Tests.Analysis.FreshObjects.ReferenceSlotClassifierTests.ASlotOfTheFieldsTypeOrOneAlwaysAssignableToItStandsForTheField": 0.0004676,
     "NetWasm.Compiler.Tests.Analysis.FreshObjects.ReferenceSlotClassifierTests.AnOpenTypeStandsOnlyForItself": 0.0014936,
     "NetWasm.Compiler.Tests.Analysis.FreshObjects.ReferenceSlotClassifierTests.MissingArgumentsAreRefused": 0.0007126,
-    "NetWasm.Compiler.Tests.Analysis.Fusion.AllocationGrouperTests.AllocationsALocalHoldsTogetherAreOneGroup": 0.001,
-    "NetWasm.Compiler.Tests.Analysis.Fusion.AllocationGrouperTests.AnOnlyAllocationsLocalsAreNotRead": 0.002,
-    "NetWasm.Compiler.Tests.Analysis.Fusion.AllocationGrouperTests.EveryArgumentIsRequired": 0.001,
-    "NetWasm.Compiler.Tests.Analysis.Fusion.AllocationGrouperTests.GroupsThatAnAllocationJoinsAreOne": 0.002,
-    "NetWasm.Compiler.Tests.Analysis.Fusion.AllocationGrouperTests.ObjectsOfTwoClassesAreNotGrouped": 0.017,
+    "NetWasm.Compiler.Tests.Analysis.Allocations.ObjectReplacement.AllocationGrouperTests.AllocationsALocalHoldsTogetherAreOneGroup": 0.001,
+    "NetWasm.Compiler.Tests.Analysis.Allocations.ObjectReplacement.AllocationGrouperTests.AnOnlyAllocationsLocalsAreNotRead": 0.002,
+    "NetWasm.Compiler.Tests.Analysis.Allocations.ObjectReplacement.AllocationGrouperTests.EveryArgumentIsRequired": 0.001,
+    "NetWasm.Compiler.Tests.Analysis.Allocations.ObjectReplacement.AllocationGrouperTests.GroupsThatAnAllocationJoinsAreOne": 0.002,
+    "NetWasm.Compiler.Tests.Analysis.Allocations.ObjectReplacement.AllocationGrouperTests.ObjectsOfTwoClassesAreNotGrouped": 0.017,
     "NetWasm.Compiler.Tests.Analysis.Fusion.Cleanups.CleanedObjectReaderTests.ALocalGivenAnObjectInTheRegionHoldsNoKnownObject(nops: 2)": 0.067,
     "NetWasm.Compiler.Tests.Analysis.Fusion.Cleanups.CleanedObjectReaderTests.ALocalGivenAnObjectInTheRegionHoldsNoKnownObject(nops: 4)": 0.001,
     "NetWasm.Compiler.Tests.Analysis.Fusion.Cleanups.CleanedObjectReaderTests.ALocalGivenAnythingElseHoldsNoKnownObject": 0.016,

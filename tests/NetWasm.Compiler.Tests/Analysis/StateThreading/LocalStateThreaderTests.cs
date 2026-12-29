@@ -209,10 +209,10 @@ public sealed class LocalStateThreaderTests
         var dominance = new ControlFlowDominanceAnalyzer(new DominatorTreeBuilder());
 
         Assert.Throws<ArgumentNullException>(() => new LocalStateThreader(
-            Actor<IStateLocalFinder>(0, new StateLocalFinder(new SlotAccessReader(), new NoHandledLocals(), new CountingStoreFinder())),
+            Actor<IStateLocalFinder>(0, new StateLocalFinder(new SlotAccessReader(), new NoHandledLocals(), new CountingStoreFinder(), new CopySourceReader(new SlotAccessReader()))),
             Actor<IStateThreadedMethodReader>(1, new StateThreadedMethodReader(new SwitchCaseReader(), new NoHandledLocals(), new CountingStoreFinder())),
             Actor(2, new ControlFlowGraphBuilderFactory().Create()),
-            Actor<IStatePathFinder>(3, new StatePathFinder(new StateEntryFinder(), new StateLivenessReader(), new LostStateFinder(new HandlerCodeReader()), new StateBlockEvaluator([], new StateNumberEraser()))),
+            Actor<IStatePathFinder>(3, new StatePathFinder(new StateEntryFinder(), new StateLivenessReader(), new LostStateFinder(new HandlerCodeReader()), new StateBlockEvaluator([], new StateNumberEraser()), int.MaxValue)),
             Actor<IRegionPathVerifier>(4, new RegionPathVerifier(new RegionBoundBlockFinder(), new StateDestinationResolver(), new StateLayoutPlanner(new CopyPlaceFinder()))),
             Actor<IUntestedLoopVerifier>(5, new UntestedLoopVerifier(new ControlFlowNaturalLoopAnalyzer(dominance))),
             Actor<IStatePathWriter>(6, new StatePathWriter(new StateDestinationResolver(), new StateLayoutPlanner(new CopyPlaceFinder()))),

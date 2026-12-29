@@ -34,13 +34,14 @@ internal static class NonEscapingAllocationReplacerFactory
         var takers = new StackValueTakerFinder(new StackEffectResolver(calledMethods));
         var consumers = new StackValueConsumerFinder(takers);
         var stores = new FieldLocalStoreBuilder(typeDefinitions);
+        var locals = new ObjectLocalFinder(copies);
         return new NonEscapingAllocationReplacer(
             new NonFallthroughEntryFinder(),
             new ReplaceableAllocationFinder(new ReplaceableConstructionReader(calledMethods, finalizers,
                 new ConstructorFieldStoreReader(methodBodies, calledMethods, initializationTriggers, fields, replaceable, getters))),
             new ObjectReplacementMethodReader(graphs, stacks, new HandlerInstructionFinder()),
             new ReplaceableObjectPlanner(
-                new ObjectLocalFinder(copies),
+                locals,
                 copies,
                 new ObjectUseReader(consumers, fields,
                     FieldAddressUseReaderFactory.Create(takers, fields, calledMethods, keptAddresses, typeDefinitions)),
@@ -48,6 +49,7 @@ internal static class NonEscapingAllocationReplacerFactory
                 replaceable,
                 new ObjectUseInterruptionDetector(),
                 ObjectFreshnessProverFactory.Create()),
+            new AllocationGrouper(locals),
             new ObjectReplacementWriter(new LocalZeroingWriter(), new AllocationReplacementBuilder(stores), new ObjectUseReplacementBuilder(stores),
                 new ReplacedInstructionSplicer()),
             enabled);

@@ -249,12 +249,17 @@ public sealed class GenericMethodDispatchCompilationTests
             "CovariantEnumeratorFixture",
             """
             using System.Collections.Generic;
+            using System.Runtime.CompilerServices;
             namespace CovariantEnumeratorFixture;
             public static class EntryPoint
             {
+                // Out of line, so that the loop does not know which class it goes over.
+                [MethodImpl(MethodImplOptions.NoInlining)]
+                private static IEnumerable<string> Strings() => new List<string> { "value" };
+
                 public static int Run(int input)
                 {
-                    IEnumerable<string> strings = new List<string> { "value" };
+                    IEnumerable<string> strings = Strings();
                     IEnumerable<object> objects = strings;
                     var count = 0;
                     foreach (var value in objects)

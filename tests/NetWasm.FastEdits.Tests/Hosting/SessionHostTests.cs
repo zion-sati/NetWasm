@@ -12,7 +12,7 @@ public sealed class SessionHostTests : ISessionNoteReader, ISessionOpener, IEdit
 {
     private static readonly TimeSpan Limit = TimeSpan.FromSeconds(30);
     private static readonly SessionNote Note = new("one", null!, "", "", [], "", "", default, "", null, null!, ["/app"], "", [], []);
-    private static readonly SessionState State = new(null!, null!, null!, null, null!, null!);
+    private static readonly SessionState State = new(null!, null!, null!, null!, null, null!, null!);
 
     private readonly Channel<ServerMessage> _messages = Channel.CreateUnbounded<ServerMessage>();
     private readonly Channel<Answer> _answers = Channel.CreateUnbounded<Answer>();

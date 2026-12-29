@@ -106,7 +106,8 @@ public sealed class KnownArgumentCopyCompilationTests
 
     // Each Repeat copy fixes its delegate, the two C# caches included: its Invoke calls Tripled or Doubled directly, and
     // each lambda directly. The closure's lambda takes the delegate's target, the closure, as its this. The cache's lambda
-    // never reads its this, so the delegate's target is not read for it, at any setting.
+    // never reads its this, so the delegate's target is not read for it, at any setting. With inlining, the Repeat that is
+    // given the closure's lambda comes into Run instead, and neither the closure nor its delegate is made.
     [Theory]
     [InlineData(FinalWasmOptimization.O1, ManagedMethodInlining.Auto, ManagedDeadValueElimination.Auto)]
     [InlineData(FinalWasmOptimization.O1, ManagedMethodInlining.Disabled, ManagedDeadValueElimination.Auto)]
@@ -124,16 +125,20 @@ public sealed class KnownArgumentCopyCompilationTests
             .Where(static body => body.Method.KnownArguments?.Arguments is [{ Index: 0, Value: KnownDelegateObject }])
             .ToDictionary(static body => (KnownDelegateObject)body.Method.KnownArguments!.Arguments[0].Value, static body => body.Body);
 
-        Assert.Equal(4, copies.Count);
+        var isCopied = inlining == ManagedMethodInlining.Disabled;
+        Assert.Equal(isCopied ? 4 : 3, copies.Count);
         Assert.Single(copies.Keys, static bound => bound.Method.Definition.Name == "Tripled");
         Assert.Single(copies.Keys, static bound => bound.Method.Definition.Name == "Doubled");
         Assert.Single(copies.Keys, static bound => bound.Method.DeclaringType.FullName?.EndsWith("<>c", StringComparison.Ordinal) == true);
-        Assert.Single(copies.Keys, static bound => bound.Method.DeclaringType.FullName?.Contains("DisplayClass", StringComparison.Ordinal) == true);
+        Assert.Equal(isCopied, copies.Keys.Any(static bound => bound.Method.DeclaringType.FullName?.Contains("DisplayClass", StringComparison.Ordinal) == true));
+        var run = Assert.Single(result.Program.Methods.Values, static body => body.Method.Definition.Name == "Run").Body;
+        Assert.Equal(isCopied, run.Instructions.Any(static instruction => instruction.Operation == CilOperation.NewObject &&
+            instruction.Operand is CilOperand.MethodInstance { Value.DeclaringType.FullName: { } made } && made.Contains("DisplayClass", StringComparison.Ordinal)));
         foreach (var (bound, body) in copies)
         {
             Assert.DoesNotContain(body.Instructions, static instruction =>
                 instruction.Operand is CilOperand.MethodInstance { Value.Definition.Name: "Invoke" });
-            Assert.Equal(inlining == ManagedMethodInlining.Disabled, body.Instructions.Any(instruction =>
+            Assert.Equal(isCopied, body.Instructions.Any(instruction =>
                 instruction.Operation == CilOperation.Call &&
                 instruction.Operand is CilOperand.MethodInstance { Value: var method } && method.CanonicalName == bound.Method.CanonicalName));
             var readsTarget = bound.Method.DeclaringType.FullName?.Contains("DisplayClass", StringComparison.Ordinal) == true;

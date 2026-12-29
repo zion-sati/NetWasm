@@ -10,7 +10,7 @@ namespace NetWasm.FastEdits.Tests.Sessions;
 public sealed class MemoryNotingOpenerTests : ISessionOpener, ILastMemoryWriter
 {
     private static readonly SessionNote Note = new("one", null!, "", "", [], "", "", default, "", null, null!, ["/app"], "", [], []);
-    private static readonly SessionState State = new(null!, null!, null!, null, null!, null!);
+    private static readonly SessionState State = new(null!, null!, null!, null!, null, null!, null!);
 
     private readonly List<string> _did = [];
     private Exception? _failure;

@@ -20,7 +20,7 @@ public sealed class ObjectConsumerClassifierTests
     private readonly Parts _parts = new();
     private readonly ObjectConsumerClassifier _classifier;
 
-    public ObjectConsumerClassifierTests() => _classifier = new(new OperandMethodResolver(), _parts, new InstanceFieldReader(), _parts);
+    public ObjectConsumerClassifierTests() => _classifier = new(new OperandMethodResolver(), _parts, _parts, new InstanceFieldReader(), _parts);
 
     private static MethodInstanceModel Virtual(MethodInstanceModel method) =>
         method with { Definition = method.Definition with { IsVirtual = true } };
@@ -146,6 +146,20 @@ public sealed class ObjectConsumerClassifierTests
         Assert.Null(Classify(This().Op(CilOperation.Call)));
     }
 
+    // The delegate is called where it is the receiver; as an argument of a delegate's call it goes on to a method unknown.
+    [Fact]
+    public void ACallOfADelegateInvokesIt()
+    {
+        CilBuilder Code() => This().Local(CilOperation.LoadArgument, 1).Op(CilOperation.CallVirtual, new CilOperand.MethodInstance(Virtual(Next)));
+        _parts.Delegate = DelegateMethodKind.Invoke;
+
+        Assert.Equal(new(ObjectArgumentUseKind.Invoked, 0), Classify(Code(), consumer: 2, load: 0, depth: 2));
+        Assert.Null(Classify(Code(), consumer: 2, load: 1, depth: 2));
+
+        _parts.Delegate = DelegateMethodKind.Constructor;
+        Assert.Null(Classify(Code(), consumer: 2, load: 0, depth: 2));
+    }
+
     // The new object is the constructor's argument 0.
     [Fact]
     public void AConstructionPassesTheObjectToTheConstructor()
@@ -195,17 +209,22 @@ public sealed class ObjectConsumerClassifierTests
         var methods = new OperandMethodResolver();
         var fields = new InstanceFieldReader();
 
-        Assert.Throws<ArgumentNullException>(() => new ObjectConsumerClassifier(null!, _parts, fields, _parts));
-        Assert.Throws<ArgumentNullException>(() => new ObjectConsumerClassifier(methods, null!, fields, _parts));
-        Assert.Throws<ArgumentNullException>(() => new ObjectConsumerClassifier(methods, _parts, null!, _parts));
-        Assert.Throws<ArgumentNullException>(() => new ObjectConsumerClassifier(methods, _parts, fields, null!));
+        Assert.Throws<ArgumentNullException>(() => new ObjectConsumerClassifier(null!, _parts, _parts, fields, _parts));
+        Assert.Throws<ArgumentNullException>(() => new ObjectConsumerClassifier(methods, null!, _parts, fields, _parts));
+        Assert.Throws<ArgumentNullException>(() => new ObjectConsumerClassifier(methods, _parts, null!, fields, _parts));
+        Assert.Throws<ArgumentNullException>(() => new ObjectConsumerClassifier(methods, _parts, _parts, null!, _parts));
+        Assert.Throws<ArgumentNullException>(() => new ObjectConsumerClassifier(methods, _parts, _parts, fields, null!));
         Assert.Throws<ArgumentNullException>(() => _classifier.Classify(null!, 0, 1, Pair));
         Assert.Throws<ArgumentNullException>(() => _classifier.Classify(Facts(Body(new CilBuilder().Return())), 0, 0, null!));
     }
 
     // One dispatch target, and one answer about a field's address.
-    private sealed class Parts : IDispatchTargetResolver, IFieldAddressUseReader
+    private sealed class Parts : IDispatchTargetResolver, IDelegateMethodClassifier, IFieldAddressUseReader
     {
+        public DelegateMethodKind Delegate { get; set; }
+
+        public DelegateMethodKind Classify(MethodInstanceModel method) => Delegate;
+
         public MethodInstanceModel? Target { get; set; }
 
         public CliTypeIdentity? Receiver { get; private set; }

@@ -20,7 +20,8 @@ using Task = System.Threading.Tasks.Task;
 namespace NetWasm.FastEdits.Rewriting;
 
 /// <summary>
-/// Runs Avalonia's own task in this process. Nothing can stop it. Whoever no longer needs a run leaves it to end by itself.
+/// Runs Avalonia's own task in this process, as urgently as whoever asks for it. Nothing can stop it. Whoever no longer needs a
+/// run leaves it to end by itself.
 /// </summary>
 internal sealed class XamlTaskRunner(IAssemblyFolderWriter folders, ITaskLoader tasks) : IXamlTaskRunner
 {
@@ -41,14 +42,15 @@ internal sealed class XamlTaskRunner(IAssemblyFolderWriter folders, ITaskLoader 
         ArgumentNullException.ThrowIfNull(build);
         ArgumentNullException.ThrowIfNull(task);
         ArgumentNullException.ThrowIfNull(source);
-        return Task.Factory.StartNew(() => RunNext(build, task, source, cancellationToken), CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default)
+        var priority = Thread.CurrentThread.Priority;
+        return Task.Factory.StartNew(() => RunNext(build, task, source, priority, cancellationToken), CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default)
             .WaitAsync(cancellationToken).GetAwaiter().GetResult();
     }
 
     // The task is made for a process that runs one at a time.
-    private EmittedAssembly RunNext(EditBuild build, XamlTask task, EmittedAssembly source, CancellationToken cancellationToken)
+    private EmittedAssembly RunNext(EditBuild build, XamlTask task, EmittedAssembly source, ThreadPriority priority, CancellationToken cancellationToken)
     {
-        Thread.CurrentThread.Priority = ThreadPriority.Lowest;
+        Thread.CurrentThread.Priority = priority;
         lock (_running)
         {
             cancellationToken.ThrowIfCancellationRequested();

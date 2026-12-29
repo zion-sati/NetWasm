@@ -190,7 +190,7 @@ public sealed partial class AllocationScalarReplacementCompilationTests
         """;
 
     // The methods whose allocations the pass replaces; without it, each allocates.
-    private static readonly string[] Replaceable = ["ViaInterface", "ViaInterfaceInLoop", "Points", "Guarded", "Narrow"];
+    private static readonly string[] Replaceable = ["ViaInterface", "ViaInterfaceInLoop", "Points", "Guarded", "Narrow", "Filtered"];
 
     // As desktop .NET computes them, each input in a new process.
     public static TheoryData<int, int> Cases => new()
@@ -216,8 +216,8 @@ public sealed partial class AllocationScalarReplacementCompilationTests
             new WasmOptimizationOverrides(AllocationScalarReplacement: ManagedAllocationScalarReplacement.Disabled));
 
         var allocating = Allocating(assets, replaced);
-        Assert.Equal(["Escapes", "Filtered", "Final", "Precise"], allocating
-            .Intersect([.. Replaceable, "Escapes", "Final", "Precise", "Filtered"]).Order());
+        Assert.Equal(["Escapes", "Final", "Precise"], allocating
+            .Intersect([.. Replaceable, "Escapes", "Final", "Precise"]).Order());
         Assert.Empty(Replaceable.Except(Allocating(assets, kept)));
         foreach (var (input, expected) in Cases.Select(row => row.Data))
         {

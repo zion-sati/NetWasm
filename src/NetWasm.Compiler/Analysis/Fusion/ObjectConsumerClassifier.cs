@@ -14,11 +14,13 @@ namespace NetWasm.Compiler.Analysis.Fusion;
 internal sealed class ObjectConsumerClassifier(
     ICalledMethodResolver calledMethods,
     IDispatchTargetResolver dispatchTargets,
+    IDelegateMethodClassifier delegateMethods,
     IAccessedFieldReader fields,
     IFieldAddressUseReader addresses) : IObjectConsumerClassifier
 {
     private readonly ICalledMethodResolver _calledMethods = calledMethods ?? throw new ArgumentNullException(nameof(calledMethods));
     private readonly IDispatchTargetResolver _dispatchTargets = dispatchTargets ?? throw new ArgumentNullException(nameof(dispatchTargets));
+    private readonly IDelegateMethodClassifier _delegateMethods = delegateMethods ?? throw new ArgumentNullException(nameof(delegateMethods));
     private readonly IAccessedFieldReader _fields = fields ?? throw new ArgumentNullException(nameof(fields));
     private readonly IFieldAddressUseReader _addresses = addresses ?? throw new ArgumentNullException(nameof(addresses));
 
@@ -69,6 +71,7 @@ internal sealed class ObjectConsumerClassifier(
         {
             return null;
         }
+        if (argument == 0 && _delegateMethods.Classify(called) == DelegateMethodKind.Invoke) return new(ObjectArgumentUseKind.Invoked, load);
         var reached = call.Operation != CilOperation.CallVirtual || !called.Definition.IsVirtual ? called
             : argument == 0 ? _dispatchTargets.Resolve(called, exactType)?.Method
             : null;

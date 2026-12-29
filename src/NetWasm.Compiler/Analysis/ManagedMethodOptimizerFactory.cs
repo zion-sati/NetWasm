@@ -70,13 +70,13 @@ internal sealed class ManagedMethodOptimizerFactory(
         IVectorLoopMethodResolver vectorLoopMethods,
         IStaticAccessInitializerClassifier staticInitializers,
         Fusion.IObjectCreationMethodResolver objectCreations,
+        IDelegateMethodClassifier delegateMethods,
         WasmOptimizationSettings settings,
         int nativeIntegerSize,
         ImmutableHashSet<EntityKey>? inliningExcludedCallers = null,
         IMembership<(string Caller, string Callee)>? programInlining = null,
         IMethodRewriteRule[]? heldValues = null,
         bool computesLoopFinalValues = false,
-        IDelegateMethodClassifier? delegateMethods = null,
         Constants.INonNullBodyFlow? nonNull = null,
         IMethodRewriteRule? unusedCachedDelegates = null)
     {
@@ -97,6 +97,7 @@ internal sealed class ManagedMethodOptimizerFactory(
         ArgumentNullException.ThrowIfNull(vectorLoopMethods);
         ArgumentNullException.ThrowIfNull(staticInitializers);
         ArgumentNullException.ThrowIfNull(objectCreations);
+        ArgumentNullException.ThrowIfNull(delegateMethods);
         ArgumentNullException.ThrowIfNull(settings);
         var graphBuilder = _graphBuilders.Create();
         var stackValidator = _stackValidators.Create(types, fields, methods);
@@ -253,7 +254,7 @@ internal sealed class ManagedMethodOptimizerFactory(
             new NonFallthroughEntryFinder(),
             settings.AllocationElimination == AllocationEliminationPolicy.Unused);
         var nonNullValues = nonNull ?? NonNullBodyFlowFactory.Create(graphBuilder, stackValidator, calledMethods);
-        if (delegateMethods is not null && unusedCachedDelegates is not null && settings.AllocationElimination == AllocationEliminationPolicy.Unused)
+        if (unusedCachedDelegates is not null && settings.AllocationElimination == AllocationEliminationPolicy.Unused)
         {
             // A delegate dropped leaves its target unused.
             unusedValues = new MethodSpecializer([unusedValues, new Delegates.UnusedDelegateRule(calledMethods, delegateMethods, new NonFallthroughEntryFinder(),
@@ -296,6 +297,7 @@ internal sealed class ManagedMethodOptimizerFactory(
                 inlinedBodies,
                 calledMethods,
                 dispatchTargets,
+                delegateMethods,
                 types,
                 fields,
                 typeDefinitions,

@@ -20,9 +20,10 @@ internal sealed class XamlStepChecker(IQuickRewriter rewriter, IXamlTaskRunner t
     public void Check(SessionState state, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(state);
-        if (state.XamlTask is not { } task) return;
+        // What the page has may be the task's own work.
+        if (state.XamlTask is not { } task || ReferenceEquals(state.Last.Output, state.Shown)) return;
         var built = Outline(_tasks.Run(state.Build, task, state.Shown, cancellationToken));
-        var placed = Outline(_rewriter.Rewrite(state.Built, state.Shown));
+        var placed = Outline(_rewriter.Rewrite(state.Last, state.Shown));
         if (built.FindDifference(placed) is { } difference) throw new NoFastEditsException($"Avalonia's step makes something else in a build: {difference}.");
     }
 

@@ -42,6 +42,7 @@ internal static class FusionRoundsFactory
         IMethodSpecializer specializer,
         ICalledMethodResolver calledMethods,
         IDispatchTargetResolver dispatchTargets,
+        IDelegateMethodClassifier delegateMethods,
         ITypeRepository types,
         IFieldRepository fieldRepository,
         ITypeDefinitionResolver typeDefinitions,
@@ -74,6 +75,7 @@ internal static class FusionRoundsFactory
         IMethodRewriteRule[] arrangements =
         [
             new DuplicatedLoadRewriter(entries, new StackEffectResolver(calledMethods), new AddressTakenVariableFinder()),
+            new TestedLoadRewriter(new BranchEntryCounter()),
             new LocalCopyRewriter(entries, consumers, uses),
             new StackHeldLoadRewriter(entries, consumers, uses, graphs, stacks, new StackValueOriginAnalysis()),
             new StackHeldObjectRewriter(entries, new StackHoldReader(new StackEffectResolver(calledMethods)), constructions, uses, graphs, stacks,
@@ -83,7 +85,7 @@ internal static class FusionRoundsFactory
                 new NullOrObjectLocalReader(entries, uses, constructions), graphs, dominance, new StoreReachDecider(), new ReachingStores(StoredSlots.LocalsAndTheirStart),
                 new MadeWhileHeldDecider()), new HeldObjectCallReader(entries, calledMethods, new ExactTargetResolver(dispatchTargets, methodBodies))),
         ];
-        var classifier = new ObjectConsumerClassifier(calledMethods, dispatchTargets, fields, addresses);
+        var classifier = new ObjectConsumerClassifier(calledMethods, dispatchTargets, delegateMethods, fields, addresses);
         var nullTests = new ConstantCallFoldingRule(
             new NonNullTestRewriter(nonNull),
             new MethodSpecializer([ConstantBranchFoldingFactory.Create(graphs)]));
@@ -120,6 +122,7 @@ internal static class FusionRoundsFactory
                     copies,
                     new ObjectUseReader(consumers, fields, addresses),
                     passages,
+                    new DelegatePassageReader(calledMethods, delegateMethods, takers, classifier, passages),
                     new ObjectUseInterruptionDetector(),
                     ObjectFreshnessProverFactory.Create()),
                 new PlannedCallMeasurer(resolver, summarizer)),
@@ -156,6 +159,7 @@ internal static class FusionRoundsFactory
         var splits = new PathSplitFusions(
             Fusions(budget, isChanged: true),
             exposing,
+            settling,
             new PassedObjectRounds(passed, constructions, budget),
             new IdleStartPathSplitter(
                 new ObjectPathSplitter(
@@ -167,7 +171,11 @@ internal static class FusionRoundsFactory
                     new PathLocalFinder(),
                     new PathCopier(),
                     BlockLayoutRewriterFactory.Create(graphs, dominance)),
-                IdleStartRewriterFactory.Create(graphs, stacks, new NonThrowingInstructionClassifier(), objectTypes)),
+                new MethodRewriteSequence(
+                [
+                    IdleStartRewriterFactory.Create(graphs, stacks, new NonThrowingInstructionClassifier(), objectTypes),
+                    new JoinedStoreSinker(new BranchEntryCounter()),
+                ])),
             graphs,
             stacks);
         var madeObjects = new DelegateObjectFinder(filled);
@@ -190,7 +198,13 @@ internal static class FusionRoundsFactory
         var known = new KnownClassRounds(
             new MethodSpecializer([new KnownClassArgumentRewriter(new CopyArgumentTypeReader(), valueRules), new MadeObjectCallRewriter(calledMethods, valueRules)]),
             exposing,
-            new JoinedObjectRounds(factories, graphs, stacks, joins, splits, gains),
+            // What no path of its own could be made for.
+            new SettlingRounds(
+                new JoinedObjectRounds(factories, graphs, stacks, joins, splits, gains),
+                new LeftoverObjectRounds(
+                    BoxedLocalRulesFactory.Chosen(graphs, calledMethods, dispatchTargets, methodBodies, typeDefinitions), settling, finisher, graphs, stacks, isFused: false),
+                graphs,
+                stacks),
             graphs,
             stacks);
         return classTests == MadeObjectClassTestPolicy.Disabled

@@ -13,6 +13,23 @@ internal static class LocalStateThreaderFactory
     public static LocalStateThreader Create(IControlFlowGraphBuilder graphs, IControlFlowDominanceAnalyzer dominance,
         ICalledMethodResolver calledMethods, int growth, IHandledLocalFinder leftOut, ICountingStoreFinder counting)
     {
+        var copies = new CopySourceReader(new SlotAccessReader());
+        return Create(graphs, dominance, calledMethods, growth, new StateLocalFinder(new SlotAccessReader(), leftOut, counting, copies), counting, int.MaxValue);
+    }
+
+    // The most numbers one that counts takes: Concat's state goes from 1 to 4.
+    private const int MaximumCount = 4;
+
+    // For a state that counts through a few numbers: each is a state of its own, and so are those worked out from it.
+    public static LocalStateThreader CreateForCounts(IControlFlowGraphBuilder graphs, IControlFlowDominanceAnalyzer dominance,
+        ICalledMethodResolver calledMethods, int growth, IHandledLocalFinder leftOut, ICountingStoreFinder counting) =>
+        Create(graphs, dominance, calledMethods, growth, new CountedStateLocalFinder(new StateLocalFinder(new SlotAccessReader(), leftOut, counting,
+            new MovedSourceReader(new CopySourceReader(new SlotAccessReader()))), counting), new NoCountingStores(), MaximumCount);
+
+    // The stores of `unsettled` leave their local's number unknown.
+    private static LocalStateThreader Create(IControlFlowGraphBuilder graphs, IControlFlowDominanceAnalyzer dominance, ICalledMethodResolver calledMethods,
+        int growth, IStateLocalFinder states, ICountingStoreFinder unsettled, int maximumNumbers)
+    {
         var slots = new SlotAccessReader();
         var handlers = new HandlerCodeReader();
         var numbers = new StateNumberWriter();
@@ -20,8 +37,8 @@ internal static class LocalStateThreaderFactory
         var destinations = new StateDestinationResolver();
         var layouts = new StateLayoutPlanner(new CopyPlaceFinder());
         var operations = new StateOperationEvaluator(new IntegerComparisonOperationDecider());
-        return new(new StateLocalFinder(slots, leftOut, counting),
-            new StateThreadedMethodReader(new SwitchCaseReader(), new HandledLocalFinder(handlers), counting), graphs,
+        return new(states,
+            new StateThreadedMethodReader(new SwitchCaseReader(), new HandledLocalFinder(handlers), unsettled), graphs,
             new StatePathFinder(new StateEntryFinder(), new StateLivenessReader(), new LostStateFinder(handlers), new SwitchCaseStateEvaluator(new StateBlockEvaluator(
             [
                 new StoredStateRunner(slots, numbers),
@@ -31,7 +48,7 @@ internal static class LocalStateThreaderFactory
                 new StateBranchRunner(operations, erased),
                 new StateExitRunner(),
                 new KeptInstructionRunner(new StackEffectResolver(calledMethods)),
-            ], erased))),
+            ], erased)), maximumNumbers),
             new RegionPathVerifier(new RegionBoundBlockFinder(), destinations, layouts),
             new UntestedLoopVerifier(new ControlFlowNaturalLoopAnalyzer(dominance)),
             new StatePathWriter(destinations, layouts), new SingleEntryLoopProver(dominance), growth);

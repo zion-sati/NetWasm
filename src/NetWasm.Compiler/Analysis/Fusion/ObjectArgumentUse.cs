@@ -9,6 +9,8 @@ internal enum ObjectArgumentUseKind
     Field,
     // Tested for null, or dropped.
     Looked,
+    // A delegate called.
+    Invoked,
     // Returned to the caller.
     Returned,
     // Passed to Call.

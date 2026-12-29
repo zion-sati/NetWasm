@@ -20,6 +20,7 @@ internal interface IStackSlotOriginAnalyzer
 internal sealed class StackSlotOrigins(
     IReadOnlyDictionary<int, ImmutableArray<int?>> producers,
     IReadOnlyDictionary<int, HashSet<int>> consumers,
+    IReadOnlyDictionary<int, HashSet<int>> throws,
     IReadOnlySet<int> merged)
 {
     // The index of the instruction that pushed the value in `slot`, counted from the bottom of the entry stack of the
@@ -29,14 +30,18 @@ internal sealed class StackSlotOrigins(
 
     // Whether every instruction that reads the value the producer pushed is the consumer: no other pops it, dup
     // copies it, or path meets it with another value. Leaving it on a stack that a throw or leave empties reads it.
-    internal bool IsOnlyReadBy(int producer, int consumer) =>
+    internal bool IsOnlyReadBy(int producer, int consumer) => !throws.ContainsKey(producer) && IsOnlyUsedBy(producer, consumer);
+
+    // The same, but for the throws that leave the value under their exception: they drop it unused, so another value may
+    // take its place on the stack.
+    internal bool IsOnlyUsedBy(int producer, int consumer) =>
         !merged.Contains(producer) &&
         consumers.TryGetValue(producer, out var readers) && readers.Count == 1 && readers.Contains(consumer);
 
     // The instructions that read what the producer pushed, when no path meets it with another value: dup's two
     // copies are both its own, read where each is consumed.
     internal ImmutableHashSet<int> ReadersOf(int producer) =>
-        !merged.Contains(producer) && consumers.TryGetValue(producer, out var readers) ? [.. readers] : [];
+        merged.Contains(producer) ? [] : [.. consumers.GetValueOrDefault(producer, []), .. throws.GetValueOrDefault(producer, [])];
 }
 
 // Strategy: a forward analysis of the instruction that pushed each stack value, over the graph's blocks as
@@ -61,6 +66,7 @@ internal sealed class StackSlotOriginAnalyzer(IPushedValueCounter pushes) : ISta
         var pending = new Queue<int>();
         var producers = new Dictionary<int, ImmutableArray<int?>>();
         var consumers = new Dictionary<int, HashSet<int>>();
+        var throws = new Dictionary<int, HashSet<int>>();
         var merged = new HashSet<int>();
         Merge(graph.Entry.Index, []);
         foreach (var region in body.ExceptionRegions)
@@ -85,14 +91,14 @@ internal sealed class StackSlotOriginAnalyzer(IPushedValueCounter pushes) : ISta
                     : graph.Successors[blockIndex].IsEmpty
                         ? 0
                         : controlFlow.EntryStacks[graph.Successors[blockIndex][0]].Length;
-                Transfer(instruction, index, outgoing, stack, consumers);
+                Transfer(instruction, index, outgoing, stack, consumers, throws);
             }
             foreach (var successor in graph.Successors[blockIndex])
             {
                 Merge(successor, [.. stack]);
             }
         }
-        return new StackSlotOrigins(producers, consumers, merged);
+        return new StackSlotOrigins(producers, consumers, throws, merged);
 
         void Enter(int offset)
         {
@@ -139,7 +145,8 @@ internal sealed class StackSlotOriginAnalyzer(IPushedValueCounter pushes) : ISta
     // The instruction pushes one value or none (two for dup), and reads every value the stack after it lacks: what it
     // pops, and what a throw or leave discards.
     private void Transfer(
-        CilInstruction instruction, int index, int outgoing, List<int?> stack, Dictionary<int, HashSet<int>> consumers)
+        CilInstruction instruction, int index, int outgoing, List<int?> stack, Dictionary<int, HashSet<int>> consumers,
+        Dictionary<int, HashSet<int>> throws)
     {
         var pushed = _pushes.Count(instruction);
         var remaining = Math.Max(0, outgoing - pushed);
@@ -147,9 +154,10 @@ internal sealed class StackSlotOriginAnalyzer(IPushedValueCounter pushes) : ISta
         {
             if (stack[slot] is { } producer)
             {
-                if (!consumers.TryGetValue(producer, out var readers))
+                var kind = instruction.Operation == CilOperation.Throw && slot < stack.Count - 1 ? throws : consumers;
+                if (!kind.TryGetValue(producer, out var readers))
                 {
-                    consumers.Add(producer, readers = []);
+                    kind.Add(producer, readers = []);
                 }
                 readers.Add(index);
             }

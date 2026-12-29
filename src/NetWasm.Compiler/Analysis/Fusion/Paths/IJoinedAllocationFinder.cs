@@ -8,6 +8,7 @@ namespace NetWasm.Compiler.Analysis.Fusion.Paths;
 
 internal interface IJoinedAllocationFinder
 {
-    // The joins that one path brings a new object to, which locals can replace, and the others something else.
+    // The joins a path brings a new object to, which locals can replace, and another path something else, a new object of
+    // its own among it: one for each such path.
     ImmutableArray<JoinedAllocation> Find(ValidatedControlFlowGraph validated);
 }

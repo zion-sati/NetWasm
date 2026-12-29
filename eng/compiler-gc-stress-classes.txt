@@ -268,6 +268,7 @@ NetWasm.Compiler.Tests.Correctness.NativeLayoutStructureMarshallingCompilationTe
 NetWasm.Compiler.Tests.Correctness.NativeLongAndExceptionMarshallerCompilationTests
 NetWasm.Compiler.Tests.Correctness.NativeMemoryBulkCompatibilityTests
 NetWasm.Compiler.Tests.Correctness.NativeWidthCorpusTests
+NetWasm.Compiler.Tests.Correctness.NestedCollectionCorpusTests
 NetWasm.Compiler.Tests.Correctness.NestedIteratorCorpusTests
 NetWasm.Compiler.Tests.Correctness.NestedStructLocalDifferentialTests
 NetWasm.Compiler.Tests.Correctness.NeverNullFieldCorpusTests
@@ -533,3 +534,4 @@ NetWasm.Compiler.Tests.Correctness.IteratorConstructorCorpusTests
 NetWasm.Compiler.Tests.Correctness.JoinedObjectCorpusTests
 NetWasm.Compiler.Tests.Correctness.UnsignedIndexGuardCorpusTests
 NetWasm.Compiler.Tests.Correctness.ObjectFieldLoopCorpusTests
+NetWasm.Compiler.Tests.Correctness.SequenceCleanupCorpusTests

@@ -2,11 +2,15 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using NetWasm.Compiler.Analysis.AddressLifetimes;
+using NetWasm.Compiler.Analysis.Arrays;
 using NetWasm.Compiler.Analysis.Constants;
 using NetWasm.Compiler.Analysis.Devirtualization.ExactReceivers;
+using NetWasm.Compiler.Analysis.Loops.FlagVersioning;
+using NetWasm.Compiler.Analysis.Loops.InvariantSlots;
+using NetWasm.Compiler.Analysis.Loops;
 using NetWasm.Compiler.ControlFlow;
-using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Core.Types;
+using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Metadata;
 
 namespace NetWasm.Compiler.Analysis.Allocations.BoxedLocals;
@@ -27,14 +31,38 @@ internal static class BoxedLocalRulesFactory
         [
             new PassedBoxRewriter(boxes, entries, uses),
             new BoxStoreRewriter(boxes, entries),
-            new BoxedLocalRewriter(new BoxedLocalFinder(
-                calledMethods,
-                new ReceiverReferenceClassifier(new AddressCarrierClassifier(typeDefinitions)),
-                boxes,
-                new ExactTargetResolver(dispatchTargets, methodBodies),
-                entries,
-                uses,
-                nonNull)),
+            new CopiedBoxRewriter(boxes, entries, uses),
+            new BoxedLocalRewriter(new BoxedLocalFinder(Reader(calledMethods, dispatchTargets, methodBodies, typeDefinitions, boxes), entries, uses, nonNull)),
         ];
     }
+
+    // For a box one path makes where another has an object of its own. Splitting the paths comes first, as it asks nothing.
+    public static INonEscapingAllocationReplacer Chosen(
+        IControlFlowGraphBuilder graphs,
+        ICalledMethodResolver calledMethods,
+        IDispatchTargetResolver dispatchTargets,
+        ICalleeMethodBodyReader methodBodies,
+        ITypeDefinitionResolver typeDefinitions)
+    {
+        var boxes = new BoxedStructReader(new NullableTypeResolver());
+        var uses = new LocalUseReader();
+        return new StoredBoxReplacer(
+            new JoinedBoxStoreRewriter(boxes, new BranchEntryCounter(), uses),
+            new ChosenBoxRewriter(new ChosenBoxFinder(Reader(calledMethods, dispatchTargets, methodBodies, typeDefinitions, boxes), new NonFallthroughEntryFinder(), uses)),
+            new MethodRewriteSequence(
+            [
+                // Which box there is may be known all through a loop.
+                ConstantBranchFoldingFactory.Create(graphs),
+                new FlagLoopVersioner(new FlagLocalFinder(new NonFallthroughEntryFinder(), uses), new VersionedLoopFinder(new JumpEnteredLoopFinder()),
+                    ArrayLoopVersioner.LoopInstructionBudget),
+            ]));
+    }
+
+    private static BoxedLocalReader Reader(
+        ICalledMethodResolver calledMethods,
+        IDispatchTargetResolver dispatchTargets,
+        ICalleeMethodBodyReader methodBodies,
+        ITypeDefinitionResolver typeDefinitions,
+        BoxedStructReader boxes) =>
+        new(calledMethods, new ReceiverReferenceClassifier(new AddressCarrierClassifier(typeDefinitions)), boxes, new ExactTargetResolver(dispatchTargets, methodBodies));
 }

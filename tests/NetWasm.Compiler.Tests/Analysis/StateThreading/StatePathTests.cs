@@ -48,8 +48,8 @@ public sealed class StatePathTests
             ]);
         var blocks = new Blocks();
 
-        var paths = new StatePathFinder(new StateEntryFinder(), new StateLivenessReader(), Lost, blocks).Find(Method(body with { InitializesLocals = true }, 0), 100)!;
-        var unset = new StatePathFinder(new StateEntryFinder(), new StateLivenessReader(), Lost, blocks).Find(Method(body, 0), 100)!;
+        var paths = new StatePathFinder(new StateEntryFinder(), new StateLivenessReader(), Lost, blocks, int.MaxValue).Find(Method(body with { InitializesLocals = true }, 0), 100)!;
+        var unset = new StatePathFinder(new StateEntryFinder(), new StateLivenessReader(), Lost, blocks, int.MaxValue).Find(Method(body, 0), 100)!;
 
         Assert.Equal(["0", "", "", "", ""], paths.Entries.Select(static entry => string.Join(",", entry.Values)));
         Assert.Equal([0, 1, 1, 0, 1], paths.Entries.Select(static entry => entry.Stack.Length));
@@ -95,7 +95,7 @@ public sealed class StatePathTests
             .Ld(0).Go(CilOperation.BranchIfTrue, "b").Label("a").Op(CilOperation.Nop).Label("b").Load(0).Op(CilOperation.Return).Zeroed(locals: 2);
         var blocks = new Blocks((0, new(3, 2, [5, 7])), (1, new(null, 3, [5, 8])));
 
-        var paths = new StatePathFinder(new StateEntryFinder(), new StateLivenessReader(), Lost, blocks).Find(Method(body, 0, 1), 100)!;
+        var paths = new StatePathFinder(new StateEntryFinder(), new StateLivenessReader(), Lost, blocks, int.MaxValue).Find(Method(body, 0, 1), 100)!;
 
         Assert.Equal([0, 1, 2], paths.Order.Select(static point => point.Block));
         Assert.Equal([5, null], paths.Order[2].Values);
@@ -111,7 +111,7 @@ public sealed class StatePathTests
         var method = Method(body, 0, 1) with { Stored = [0] };
         var blocks = new Blocks((0, new(null, method.Graph.Blocks[1].StartOffset, [5, 7])));
 
-        StatePaths Find(ILostStateFinder lost) => new StatePathFinder(new StateEntryFinder(), new StateLivenessReader(), lost, blocks).Find(method, 100)!;
+        StatePaths Find(ILostStateFinder lost) => new StatePathFinder(new StateEntryFinder(), new StateLivenessReader(), lost, blocks, int.MaxValue).Find(method, 100)!;
 
         Assert.Equal([null, 7], Find(new LostIn(0)).Order[1].Values);
         Assert.Equal([5, 7], Find(new LostIn(1)).Order[1].Values);
@@ -121,18 +121,18 @@ public sealed class StatePathTests
     public void AMethodThatCannotBeFollowedOrIsTooLongHasNoPaths()
     {
         var body = new IntegerCode().Ld(1).Op(CilOperation.Return).Zeroed();
-        StatePaths? Find(Blocks blocks, int limit) => new StatePathFinder(new StateEntryFinder(), new StateLivenessReader(), Lost, blocks).Find(Method(body, 0), limit);
+        StatePaths? Find(Blocks blocks, int limit) => new StatePathFinder(new StateEntryFinder(), new StateLivenessReader(), Lost, blocks, int.MaxValue).Find(Method(body, 0), limit);
 
         Assert.NotNull(Find(new Blocks { Length = 2 }, 2));
         Assert.Null(Find(new Blocks { Length = 2 }, 1));
         Assert.Null(Find(new Blocks { Refuses = true }, 100));
         Assert.Null(Find(new Blocks { Decides = false }, 100));
         Assert.Throws<ArgumentNullException>(() => Find(null!, 1));
-        Assert.Throws<ArgumentNullException>(() => new StatePathFinder(null!, new StateLivenessReader(), Lost, new Blocks()));
-        Assert.Throws<ArgumentNullException>(() => new StatePathFinder(new StateEntryFinder(), null!, Lost, new Blocks()));
-        Assert.Throws<ArgumentNullException>(() => new StatePathFinder(new StateEntryFinder(), new StateLivenessReader(), null!, new Blocks()));
+        Assert.Throws<ArgumentNullException>(() => new StatePathFinder(null!, new StateLivenessReader(), Lost, new Blocks(), int.MaxValue));
+        Assert.Throws<ArgumentNullException>(() => new StatePathFinder(new StateEntryFinder(), null!, Lost, new Blocks(), int.MaxValue));
+        Assert.Throws<ArgumentNullException>(() => new StatePathFinder(new StateEntryFinder(), new StateLivenessReader(), null!, new Blocks(), int.MaxValue));
         Assert.Throws<ArgumentNullException>(() => new StateEntryFinder().Find(null!));
-        Assert.Throws<ArgumentNullException>(() => new StatePathFinder(new StateEntryFinder(), new StateLivenessReader(), Lost, new Blocks()).Find(null!, 1));
+        Assert.Throws<ArgumentNullException>(() => new StatePathFinder(new StateEntryFinder(), new StateLivenessReader(), Lost, new Blocks(), int.MaxValue).Find(null!, 1));
     }
 
     private static StatePaths Reached(params StatePoint[] points) =>

@@ -14,7 +14,7 @@ public sealed class EnvironmentOpenerTests : ISessionOpener, IEnvironmentDescrib
 {
     private const string First = "NETWASM_TEST_EDITS_FIRST";
     private const string Second = "NETWASM_TEST_EDITS_SECOND";
-    private static readonly SessionState State = new(null!, null!, null!, null, null!, null!);
+    private static readonly SessionState State = new(null!, null!, null!, null!, null, null!, null!);
 
     private SessionNote? _opened;
 

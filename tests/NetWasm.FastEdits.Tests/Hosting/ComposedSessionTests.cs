@@ -12,7 +12,7 @@ namespace NetWasm.FastEdits.Tests.Hosting;
 public sealed class ComposedSessionTests : ISessionComposer, ISessionOpener, IEditLoop
 {
     private static readonly SessionNote First = new("one", null!, "", "", [], "", "", default, "", null, null!, [], "", [], []), Second = First with { Identity = "two" };
-    private static readonly SessionState State = new(null!, null!, null!, null, null!, null!);
+    private static readonly SessionState State = new(null!, null!, null!, null!, null, null!, null!);
 
     private readonly List<SessionNote> _composed = [], _opened = [];
     private bool _fails;

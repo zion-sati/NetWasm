@@ -23,7 +23,7 @@ public sealed class LoadedCodeCheckerTests : ILoadedCodeReader, IFileStateReader
 
     private LoadedCodeChecker Checker(LoadedCode? before = null) => new(this, this, new ArtifactPathResolver(), before ?? Nothing, "/dotnet", "/program/", ["/usr"]);
 
-    private static SessionState State(params string[] inputs) => new(null!, inputs.ToImmutableDictionary(static path => path, static _ => Noted), null!, null, null!, null!);
+    private static SessionState State(params string[] inputs) => new(null!, inputs.ToImmutableDictionary(static path => path, static _ => Noted), null!, null!, null, null!, null!);
 
     private static string? Refused(LoadedCodeChecker checker, params string[] inputs) =>
         (Record.Exception(() => checker.Check(State(inputs), TestContext.Current.CancellationToken)) is { } failure ? Assert.IsType<NoFastEditsException>(failure) : null)?.Message;

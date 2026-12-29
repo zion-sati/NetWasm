@@ -143,7 +143,7 @@ internal sealed class NonNullBlockReader(
                     var height = position + 1 < instructions.Length
                         ? stacks[instructions[position + 1].Offset].Length
                         : successors.IsEmpty ? 0 : body.Height(graph.Blocks[successors[0]]);
-                    var kept = Math.Min(height, _effects.Resolve(instruction) is { } effect
+                    var kept = Math.Min(height, (_effects.Resolve(instruction) ?? CilStackEffects.OfControlTransfer(instruction)) is { } effect
                         ? stack.Count - effect.Pops
                         : Math.Max(0, Math.Min(stack.Count, height - 1)));
                     stack.RemoveRange(kept, stack.Count - kept);

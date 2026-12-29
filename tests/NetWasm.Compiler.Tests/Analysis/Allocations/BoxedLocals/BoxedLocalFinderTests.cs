@@ -25,7 +25,7 @@ public sealed class BoxedLocalFinderTests
     private readonly References _references = new();
 
     private BoxedLocalFinder Finder(params CliTypeIdentity[] nullable) =>
-        new(new Calls(), _references, new BoxedStructReader(new Nullables(nullable)), _targets, new NonFallthroughEntryFinder(), new LocalUseReader(), Flows());
+        new(new BoxedLocalReader(new Calls(), _references, new BoxedStructReader(new Nullables(nullable)), _targets), new NonFallthroughEntryFinder(), new LocalUseReader(), Flows());
 
     private static NonNullBodyFlow Flows() => new(
         new ControlFlowGraphBuilderFactory().Create(),
@@ -42,7 +42,7 @@ public sealed class BoxedLocalFinderTests
         [Null(), StoreLocal(1), LoadLocal(0), Box(), StoreLocal(1), LoadLocal(1), CallVirtual(), LoadLocal(1), Branch(CilOperation.BranchIfFalse, 11),
             LoadLocal(1), CallVirtual(), Ret()]);
 
-    private static CilMethodBody Boxing((CilOperation, CilOperand?)[] code, params CliTypeIdentity[] more) =>
+    internal static CilMethodBody Boxing((CilOperation, CilOperand?)[] code, params CliTypeIdentity[] more) =>
         Body(Method(1, returns: Void, parameters: [Object]), code, locals: [Pair, Object, .. more]).Body;
 
     [Fact]
@@ -53,6 +53,7 @@ public sealed class BoxedLocalFinderTests
         Assert.Equal((1, Pair), (found.Local, found.Type));
         Assert.Equal([3], found.Boxes);
         Assert.Equal([0], found.Nulls);
+        Assert.Empty(found.Others);
         Assert.Equal([(5, Own.CanonicalName), (9, Own.CanonicalName)], found.Calls.Select(static call => (call.Load, call.Method.CanonicalName)));
         Assert.Equal([7], found.Tests);
     }
@@ -116,19 +117,99 @@ public sealed class BoxedLocalFinderTests
         [Null(), Arg(0), Branch(CilOperation.BranchIfFalse, 6), Pop(), LoadLocal(0), Box(), StoreLocal(1), LoadLocal(1), Branch(CilOperation.BranchIfFalse, 9), Ret()])));
 
     [Fact]
-    public void ABodyWithNoBoxHasNone() => Assert.Empty(Finder().Find(Boxing([Null(), StoreLocal(1), Ret()])));
+    public void ABodyWithNoBoxHasNone()
+    {
+        var body = Boxing([Null(), StoreLocal(1), Ret()]);
+
+        Assert.Empty(Finder().Find(body));
+        Assert.Empty(Chosen().Find(body));
+    }
+
+    private ChosenBoxFinder Chosen() =>
+        new(new BoxedLocalReader(new Calls(), _references, new BoxedStructReader(new Nullables([])), _targets), new NonFallthroughEntryFinder(), new LocalUseReader());
+
+    // Local 1 is a box, the argument or null, and is called on without a test, as the call throws where it is null.
+    internal static CilMethodBody ChosenThenCalled() => Boxing(
+        [Null(), StoreLocal(1), Arg(0), Branch(CilOperation.BranchIfFalse, 8), LoadLocal(0), Box(), StoreLocal(1), Branch(CilOperation.Branch, 10),
+            Arg(0), StoreLocal(1), LoadLocal(1), CallVirtual(), LoadLocal(1), Branch(CilOperation.BranchIfFalse, 14), Ret()]);
+
+    [Fact]
+    public void ALocalThatHoldsABoxOrAnotherObjectIsFoundByTheOther()
+    {
+        var found = Assert.Single(Chosen().Find(ChosenThenCalled()));
+
+        Assert.Equal((1, Pair), (found.Local, found.Type));
+        Assert.Equal([5], found.Boxes);
+        Assert.Equal([0], found.Nulls);
+        Assert.Equal([9], found.Others);
+        Assert.Equal([10], found.Calls.Select(static call => call.Load));
+        Assert.Equal([12], found.Tests);
+        Assert.Empty(Finder().Find(ChosenThenCalled()));
+    }
+
+    // What a jump leads to stores what either path made, a box or not.
+    [Fact]
+    public void AStoreThatTwoPathsShareIsOneOfTheOthers()
+    {
+        var found = Assert.Single(Chosen().Find(Boxing(
+            [LoadLocal(0), Box(), StoreLocal(1), Arg(0), Branch(CilOperation.BranchIfFalse, 8), LoadLocal(0), Box(), Branch(CilOperation.Branch, 9), Arg(0), StoreLocal(1),
+                LoadLocal(1), Branch(CilOperation.BranchIfFalse, 12), Ret()])));
+
+        Assert.Equal([1], found.Boxes);
+        Assert.Equal([9], found.Others);
+    }
+
+    // Each type is found in its turn, and goes for good.
+    [Fact]
+    public void BoxesOfTwoTypesGoOneAfterTheOther()
+    {
+        var body = Boxing([LoadLocal(0), Box(), StoreLocal(1), LoadLocal(1), CallVirtual(), LoadLocal(2), Box(Other), StoreLocal(1), LoadLocal(1), Branch(CilOperation.BranchIfFalse, 10), Ret()], Other);
+
+        var found = Assert.Single(Chosen().Find(body));
+        var rewritten = new ChosenBoxRewriter(Chosen()).Rewrite(body);
+
+        Assert.Equal((Pair, 7), (found.Type, Assert.Single(found.Others)));
+        Assert.Single(rewritten.Instructions, static instruction => instruction.Operation == CilOperation.Box);
+        Assert.Equal([Pair, Object, Other, Pair, Int32], rewritten.LocalSignatureTypes);
+    }
+
+    [Theory]
+    [InlineData("nothing but boxes")]
+    [InlineData("used in another way")]
+    [InlineData("its address is taken")]
+    [InlineData("pinned")]
+    public void NoOtherLocalIsAChoice(string why)
+    {
+        var body = why switch
+        {
+            "nothing but boxes" => BoxedThenTested(),
+            "used in another way" => Boxing([LoadLocal(0), Box(), StoreLocal(1), Arg(0), StoreLocal(1), LoadLocal(1), Pop(), Ret()]),
+            "its address is taken" => Boxing([LoadLocal(0), Box(), StoreLocal(1), Arg(0), StoreLocal(1), (CilOperation.LoadLocalAddress, new CilOperand.Index(1)), Pop(), Ret()]),
+            _ => ChosenThenCalled() with { PinnedLocals = [1] },
+        };
+
+        Assert.Empty(Chosen().Find(body));
+    }
 
     [Fact]
     public void EveryArgumentIsRequired()
     {
         var (calls, boxes, entries, uses, flows) = (new Calls(), new BoxedStructReader(new Nullables([])), new NonFallthroughEntryFinder(), new LocalUseReader(), Flows());
-        Assert.Throws<ArgumentNullException>(() => new BoxedLocalFinder(null!, _references, boxes, _targets, entries, uses, flows));
-        Assert.Throws<ArgumentNullException>(() => new BoxedLocalFinder(calls, null!, boxes, _targets, entries, uses, flows));
-        Assert.Throws<ArgumentNullException>(() => new BoxedLocalFinder(calls, _references, null!, _targets, entries, uses, flows));
-        Assert.Throws<ArgumentNullException>(() => new BoxedLocalFinder(calls, _references, boxes, null!, entries, uses, flows));
-        Assert.Throws<ArgumentNullException>(() => new BoxedLocalFinder(calls, _references, boxes, _targets, null!, uses, flows));
-        Assert.Throws<ArgumentNullException>(() => new BoxedLocalFinder(calls, _references, boxes, _targets, entries, null!, flows));
-        Assert.Throws<ArgumentNullException>(() => new BoxedLocalFinder(calls, _references, boxes, _targets, entries, uses, null!));
+        var reader = new BoxedLocalReader(calls, _references, boxes, _targets);
+        Assert.Throws<ArgumentNullException>(() => new BoxedLocalFinder(null!, entries, uses, flows));
+        Assert.Throws<ArgumentNullException>(() => new BoxedLocalFinder(reader, null!, uses, flows));
+        Assert.Throws<ArgumentNullException>(() => new BoxedLocalFinder(reader, entries, null!, flows));
+        Assert.Throws<ArgumentNullException>(() => new BoxedLocalFinder(reader, entries, uses, null!));
+        Assert.Throws<ArgumentNullException>(() => new BoxedLocalReader(null!, _references, boxes, _targets));
+        Assert.Throws<ArgumentNullException>(() => new BoxedLocalReader(calls, null!, boxes, _targets));
+        Assert.Throws<ArgumentNullException>(() => new BoxedLocalReader(calls, _references, null!, _targets));
+        Assert.Throws<ArgumentNullException>(() => new BoxedLocalReader(calls, _references, boxes, null!));
+        Assert.Throws<ArgumentNullException>(() => reader.Read([], null!, 0, new([], [], [])));
+        Assert.Throws<ArgumentNullException>(() => reader.Read([], new HashSet<int>(), 0, null!));
+        Assert.Throws<ArgumentNullException>(() => new ChosenBoxFinder(null!, entries, uses));
+        Assert.Throws<ArgumentNullException>(() => new ChosenBoxFinder(reader, null!, uses));
+        Assert.Throws<ArgumentNullException>(() => new ChosenBoxFinder(reader, entries, null!));
+        Assert.Throws<ArgumentNullException>(() => new ChosenBoxFinder(reader, entries, uses).Find(null!));
         Assert.Throws<ArgumentNullException>(() => Finder().Find(null!));
     }
 

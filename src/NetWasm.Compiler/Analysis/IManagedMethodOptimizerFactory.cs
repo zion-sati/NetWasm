@@ -31,6 +31,7 @@ internal interface IManagedMethodOptimizerFactory
         IStaticAccessInitializerClassifier staticInitializers,
         // The method that creates an object whose constructor the optimizer inlines.
         Fusion.IObjectCreationMethodResolver objectCreations,
+        IDelegateMethodClassifier delegateMethods,
         WasmOptimizationSettings settings,
         // The target's native int size, 4 or 8 bytes.
         int nativeIntegerSize,
@@ -43,7 +44,6 @@ internal interface IManagedMethodOptimizerFactory
         // Whether a counted loop that only adds up becomes the values it leaves.
         bool computesLoopFinalValues = false,
         // Tells a delegate's constructor, so that a delegate nothing uses is not made.
-        IDelegateMethodClassifier? delegateMethods = null,
         Constants.INonNullBodyFlow? nonNull = null,
         // Drops the caching of a delegate nothing uses (UnusedCachedDelegateRuleFactory).
         IMethodRewriteRule? unusedCachedDelegates = null);

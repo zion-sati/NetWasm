@@ -34,7 +34,8 @@ public sealed class XamlStepCheckerTests : IXamlTaskRunner, IDisposable
     private SessionState State(bool hasStep = true)
     {
         var first = Emit(1);
-        return new(null!, null!, new RewrittenAssemblyReader(Outliner).Read(first, TestStep.Run(first)), hasStep ? new("", [], []) : null, null!, Emit(2));
+        var built = TestStep.Run(first);
+        return new(null!, null!, built, new RewrittenAssemblyReader(Outliner).Read(first, built), hasStep ? new("", [], []) : null, null!, Emit(2));
     }
 
     private EmittedAssembly Emit(int number)
@@ -73,6 +74,16 @@ public sealed class XamlStepCheckerTests : IXamlTaskRunner, IDisposable
     public void AProjectWithoutTheStepNeedsNoCheck()
     {
         _checker.Check(State(hasStep: false), TestContext.Current.CancellationToken);
+
+        Assert.Null(_ran);
+    }
+
+    [Fact]
+    public void WhatTheTaskItselfMadeNeedsNoCheck()
+    {
+        var state = State();
+
+        _checker.Check(state with { Shown = state.Last.Output }, TestContext.Current.CancellationToken);
 
         Assert.Null(_ran);
     }

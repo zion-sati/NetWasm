@@ -43,6 +43,8 @@ internal static class FusedBodyRulesFactory
         var counters = new CounterRebaser(new LocalMethodReader(new AddressTakenVariableFinder()), new NonFallthroughEntryFinder(), new LocalUseReader(),
             new CounterReader(), graphs, new ReachingStores(StoredSlots.LocalsAndTheirStart));
         var states = new CountedStateDetector(new CountingStoreFinder());
+        var followed = LocalStateThreaderFactory.CreateForCounts(graphs, dominance, calledMethods, stateGrowth, new HandledLocalFinder(new HandlerCodeReader()),
+            new StateCountingStoreFinder(new CountingStoreFinder()));
         IMethodRewriteRule[] Rules(params IMethodRewriteRule[] threading) =>
         [
             unusedValues,
@@ -50,6 +52,8 @@ internal static class FusedBodyRulesFactory
             new BranchValueThreader(graphs, stacks, dominance, new PureInstructionEffectReader(new ArgumentKindReader()), new BranchEntryCounter()),
             // What the ranges settle first is a test less in each state's copy.
             new CountedStateRules(states, [settled]),
+            new StoredNullThreader(new BranchEntryCounter()),
+            followed,
             .. threading,
             // The switch reads a copy of the state, and the count is another local.
             new CountedStateRules(states, [.. LocalValueRulesFactory.Create(graphs, unreadCode), counters]),

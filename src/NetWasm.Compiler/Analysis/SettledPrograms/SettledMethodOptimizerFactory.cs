@@ -30,13 +30,13 @@ internal sealed class SettledMethodOptimizerFactory : IManagedMethodOptimizerFac
         Loops.IVectorLoopMethodResolver vectorLoopMethods,
         IStaticAccessInitializerClassifier staticInitializers,
         Fusion.IObjectCreationMethodResolver objectCreations,
+        IDelegateMethodClassifier delegateMethods,
         WasmOptimizationSettings settings,
         int nativeIntegerSize,
         ImmutableHashSet<EntityKey>? inliningExcludedCallers = null,
         IMembership<(string Caller, string Callee)>? programInlining = null,
         IMethodRewriteRule[]? heldValues = null,
         bool computesLoopFinalValues = false,
-        IDelegateMethodClassifier? delegateMethods = null,
         Constants.INonNullBodyFlow? nonNull = null,
         IMethodRewriteRule? unusedCachedDelegates = null) => new SettledMethodOptimizer();
 }

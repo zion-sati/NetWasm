@@ -5,10 +5,9 @@ using System;
 using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Linq;
-using NetWasm.Compiler.Analysis.Allocations.ObjectReplacement;
 using NetWasm.Compiler.Core;
 
-namespace NetWasm.Compiler.Analysis.Fusion;
+namespace NetWasm.Compiler.Analysis.Allocations.ObjectReplacement;
 
 // Two paths may each make an object of a class and leave it in one local, or the second be made from the first, as a query's
 // Take is of what its Skip gave. Each local's first allocation stands for the others that reach it.

@@ -50,7 +50,7 @@ public sealed class GeneratorCheckerTests : IDisposable
     [Fact]
     public void NeedsAState() => Assert.Throws<ArgumentNullException>("state", static () => new GeneratorChecker().Check(null!, TestContext.Current.CancellationToken));
 
-    private static SessionState State(LoadedProject project) => new(null!, null!, null!, null, new(project, null!), null!);
+    private static SessionState State(LoadedProject project) => new(null!, null!, null!, null!, null, new(project, null!), null!);
 
     // After its generators ran once.
     private LoadedProject Edited(string output)

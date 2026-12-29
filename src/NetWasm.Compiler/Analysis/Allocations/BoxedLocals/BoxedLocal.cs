@@ -6,13 +6,13 @@ using NetWasm.Compiler.Core;
 
 namespace NetWasm.Compiler.Analysis.Allocations.BoxedLocals;
 
-// A local that holds null or a box of the struct type nobody else has. By index in the body: the boxes made for it, each
-// right before its store, the nulls stored to it, and its loads: those a call takes as its receiver, with the struct's own
-// method it reaches, and those a branch tests.
+// A local that holds boxes of one struct type, by where they are made, null, by where it is loaded, or what the other stores
+// store, with the calls on it and the tests of it for null, by their loads.
 internal sealed record BoxedLocal(
     int Local,
     CliTypeIdentity Type,
     ImmutableArray<int> Boxes,
     ImmutableArray<int> Nulls,
+    ImmutableArray<int> Others,
     ImmutableArray<(int Load, MethodInstanceModel Method)> Calls,
     ImmutableArray<int> Tests);

@@ -69,7 +69,7 @@ public sealed class StackSlotOriginAnalyzerTests
         Assert.False(origins.IsOnlyReadBy(1, 3));
     }
 
-    // A path that throws with a value still on the stack reads it there, so the value has another reader than the
+    // A path that throws with a value still on the stack takes it off there, so the value has another reader than the
     // call the other path reaches.
     [Fact]
     public void AThrowReadsWhatItLeavesOnTheStack()
@@ -87,6 +87,11 @@ public sealed class StackSlotOriginAnalyzerTests
 
         Assert.Equal(0, origins.Producer(5, 0));
         Assert.False(origins.IsOnlyReadBy(0, 5));
+        Assert.Equal([4, 5], origins.ReadersOf(0).Order());
+        // It is dropped there, not used; the exception thrown is.
+        Assert.True(origins.IsOnlyUsedBy(0, 5));
+        Assert.False(origins.IsOnlyUsedBy(0, 4));
+        Assert.True(origins.IsOnlyReadBy(3, 4));
     }
 
     // Each call at the given offsets takes all the values its entry stack holds and returns one.

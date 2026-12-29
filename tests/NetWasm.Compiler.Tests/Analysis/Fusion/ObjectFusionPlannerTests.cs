@@ -18,7 +18,7 @@ public sealed class ObjectFusionPlannerTests
     private readonly ObjectFusionPlanner _planner;
 
     public ObjectFusionPlannerTests() =>
-        _planner = new(new ObjectLocalFinder(new ObjectCopyReader()), new ObjectCopyReader(), _parts, _parts, _parts, _parts);
+        _planner = new(new ObjectLocalFinder(new ObjectCopyReader()), new ObjectCopyReader(), _parts, _parts, _parts, _parts, _parts);
 
     // The new object in local 0, then the code.
     private ImmutableArray<ObjectCall> Plan(CilBuilder code, params CilExceptionRegion[] regions) =>
@@ -48,6 +48,19 @@ public sealed class ObjectFusionPlannerTests
 
         Assert.Equal([(2, 3), (4, 5)], _parts.Proven);
         Assert.Equal([(2, 3), (4, 5)], _parts.Checked);
+    }
+
+    // The delegate's creation takes the object, and the calls that take the delegate are planned with the object's own.
+    [Fact]
+    public void AnObjectADelegateHoldsHasTheDelegatesCalls()
+    {
+        _parts.Calls.Add(2);
+        _parts.Held.Add(4, new(5, [new(8, Next, 1), new(9, Next, 1)]));
+
+        var calls = Plan(Drop(Drop(New(), 0), 0));
+
+        Assert.Equal([new(3, Next, 0), new(8, Next, 1), new ObjectCall(9, Next, 1)], calls.ToArray());
+        Assert.Equal([(2, 3), (4, 5)], _parts.Proven);
     }
 
     [Fact]
@@ -127,21 +140,24 @@ public sealed class ObjectFusionPlannerTests
         var copies = new ObjectCopyReader();
         var locals = new ObjectLocalFinder(copies);
 
-        Assert.Throws<ArgumentNullException>(() => new ObjectFusionPlanner(null!, copies, _parts, _parts, _parts, _parts));
-        Assert.Throws<ArgumentNullException>(() => new ObjectFusionPlanner(locals, null!, _parts, _parts, _parts, _parts));
-        Assert.Throws<ArgumentNullException>(() => new ObjectFusionPlanner(locals, copies, null!, _parts, _parts, _parts));
-        Assert.Throws<ArgumentNullException>(() => new ObjectFusionPlanner(locals, copies, _parts, null!, _parts, _parts));
-        Assert.Throws<ArgumentNullException>(() => new ObjectFusionPlanner(locals, copies, _parts, _parts, null!, _parts));
-        Assert.Throws<ArgumentNullException>(() => new ObjectFusionPlanner(locals, copies, _parts, _parts, _parts, null!));
+        Assert.Throws<ArgumentNullException>(() => new ObjectFusionPlanner(null!, copies, _parts, _parts, _parts, _parts, _parts));
+        Assert.Throws<ArgumentNullException>(() => new ObjectFusionPlanner(locals, null!, _parts, _parts, _parts, _parts, _parts));
+        Assert.Throws<ArgumentNullException>(() => new ObjectFusionPlanner(locals, copies, null!, _parts, _parts, _parts, _parts));
+        Assert.Throws<ArgumentNullException>(() => new ObjectFusionPlanner(locals, copies, _parts, null!, _parts, _parts, _parts));
+        Assert.Throws<ArgumentNullException>(() => new ObjectFusionPlanner(locals, copies, _parts, _parts, null!, _parts, _parts));
+        Assert.Throws<ArgumentNullException>(() => new ObjectFusionPlanner(locals, copies, _parts, _parts, _parts, null!, _parts));
+        Assert.Throws<ArgumentNullException>(() => new ObjectFusionPlanner(locals, copies, _parts, _parts, _parts, _parts, null!));
         Assert.Throws<ArgumentNullException>(() => _planner.Plan(null!, [Allocation(0, 0)]));
     }
 
     // Uses replacement takes, but for the loads that are calls and the ones nothing knows.
-    private sealed class Parts : IObjectUseReader, IObjectPassageReader, IObjectUseInterruptionDetector, IObjectFreshnessProver
+    private sealed class Parts : IObjectUseReader, IObjectPassageReader, IDelegatePassageReader, IObjectUseInterruptionDetector, IObjectFreshnessProver
     {
         public HashSet<int> Calls { get; } = [];
 
         public HashSet<int> Unknown { get; } = [];
+
+        public Dictionary<int, DelegatePassage> Held { get; } = [];
 
         public bool Proves { get; set; } = true;
 
@@ -154,10 +170,12 @@ public sealed class ObjectFusionPlannerTests
         public int[] Made { get; private set; } = [];
 
         public ObjectUse? Read(ObjectReplacementMethod method, IReadOnlySet<int> locals, int load) =>
-            Calls.Contains(load) || Unknown.Contains(load) ? null : new(load, load + 1, ObjectUseKind.Drop, null);
+            Calls.Contains(load) || Unknown.Contains(load) || Held.ContainsKey(load) ? null : new(load, load + 1, ObjectUseKind.Drop, null);
 
         public ObjectCall? Read(ObjectReplacementMethod method, int load, CliTypeIdentity exactType) =>
             Calls.Contains(load) && exactType == Pair ? new(load + 1, Next, 0) : null;
+
+        public DelegatePassage? Read(ObjectReplacementMethod method, int load) => Held.TryGetValue(load, out var held) ? held : null;
 
         public bool Detect(ImmutableArray<ReplaceableAllocation> allocations, IEnumerable<ObjectUse> uses)
         {

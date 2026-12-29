@@ -18,16 +18,17 @@ public sealed class PathSplitFusionsTests
     private readonly List<string> _steps = [];
     private readonly Rounds _fusions;
     private readonly Rounds _exposing;
+    private readonly Rounds _settling;
     private readonly Rounds _passing;
     private readonly Paths _paths;
 
-    public PathSplitFusionsTests() => (_fusions, _exposing, _passing, _paths) =
-        (new("fuse", _steps), new("expose", _steps), new("pass", _steps), new(_steps));
+    public PathSplitFusionsTests() => (_fusions, _exposing, _settling, _passing, _paths) =
+        (new("fuse", _steps), new("expose", _steps), new("settle", _steps), new("pass", _steps), new(_steps));
 
     private static CilMethodBody Code() => Body(new CilBuilder().Return()) with { MethodInstance = Root };
 
     private IEnumerable<CilMethodBody> Attempt() =>
-        new PathSplitFusions(_fusions, _exposing, _passing, _paths, Graphs, ValidatedStacks.Create()).Attempt(Root, Code());
+        new PathSplitFusions(_fusions, _exposing, _settling, _passing, _paths, Graphs, ValidatedStacks.Create()).Attempt(Root, Code());
 
     [Fact]
     public void ABodyWithNothingToSplitIsNotFused()
@@ -52,7 +53,7 @@ public sealed class PathSplitFusionsTests
         _paths.Splits = 2;
 
         Assert.Equal(2, Attempt().Count());
-        Assert.Equal(["expose", "split", "expose", "fuse", "expose", "split", "expose", "fuse", "expose", "split", "pass"], _steps);
+        Assert.Equal(["expose", "split", "settle", "fuse", "expose", "split", "settle", "fuse", "expose", "split", "pass"], _steps);
     }
 
     // Where nothing meets yet, the calls an object is passed to may bring what does.
@@ -64,7 +65,7 @@ public sealed class PathSplitFusionsTests
         _passing.Changes = true;
 
         Assert.NotNull(Attempt().First());
-        Assert.Equal(["expose", "split", "pass", "split", "expose", "fuse"], _steps);
+        Assert.Equal(["expose", "split", "pass", "split", "settle", "fuse"], _steps);
     }
 
     [Fact]
@@ -73,7 +74,7 @@ public sealed class PathSplitFusionsTests
         _paths.Splits = 2;
 
         Assert.NotNull(Attempt().First());
-        Assert.Equal(["expose", "split", "expose", "fuse"], _steps);
+        Assert.Equal(["expose", "split", "settle", "fuse"], _steps);
     }
 
     [Fact]
@@ -89,13 +90,14 @@ public sealed class PathSplitFusionsTests
     public void EveryArgumentIsRequired()
     {
         var stacks = ValidatedStacks.Create();
-        Assert.Throws<ArgumentNullException>(() => new PathSplitFusions(null!, _exposing, _passing, _paths, Graphs, stacks));
-        Assert.Throws<ArgumentNullException>(() => new PathSplitFusions(_fusions, null!, _passing, _paths, Graphs, stacks));
-        Assert.Throws<ArgumentNullException>(() => new PathSplitFusions(_fusions, _exposing, null!, _paths, Graphs, stacks));
-        Assert.Throws<ArgumentNullException>(() => new PathSplitFusions(_fusions, _exposing, _passing, null!, Graphs, stacks));
-        Assert.Throws<ArgumentNullException>(() => new PathSplitFusions(_fusions, _exposing, _passing, _paths, null!, stacks));
-        Assert.Throws<ArgumentNullException>(() => new PathSplitFusions(_fusions, _exposing, _passing, _paths, Graphs, null!));
-        var fusions = new PathSplitFusions(_fusions, _exposing, _passing, _paths, Graphs, stacks);
+        Assert.Throws<ArgumentNullException>(() => new PathSplitFusions(null!, _exposing, _settling, _passing, _paths, Graphs, stacks));
+        Assert.Throws<ArgumentNullException>(() => new PathSplitFusions(_fusions, null!, _settling, _passing, _paths, Graphs, stacks));
+        Assert.Throws<ArgumentNullException>(() => new PathSplitFusions(_fusions, _exposing, null!, _passing, _paths, Graphs, stacks));
+        Assert.Throws<ArgumentNullException>(() => new PathSplitFusions(_fusions, _exposing, _settling, null!, _paths, Graphs, stacks));
+        Assert.Throws<ArgumentNullException>(() => new PathSplitFusions(_fusions, _exposing, _settling, _passing, null!, Graphs, stacks));
+        Assert.Throws<ArgumentNullException>(() => new PathSplitFusions(_fusions, _exposing, _settling, _passing, _paths, null!, stacks));
+        Assert.Throws<ArgumentNullException>(() => new PathSplitFusions(_fusions, _exposing, _settling, _passing, _paths, Graphs, null!));
+        var fusions = new PathSplitFusions(_fusions, _exposing, _settling, _passing, _paths, Graphs, stacks);
         Assert.Throws<ArgumentNullException>(() => fusions.Attempt(null!, Code()));
         Assert.Throws<ArgumentNullException>(() => fusions.Attempt(Root, null!));
     }

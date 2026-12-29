@@ -18,7 +18,7 @@ public sealed class ObjectReplacementStepTests
     private readonly Steps _steps = new();
 
     private CilMethodBody Rewrite(CilMethodBody body, bool enabled = true) =>
-        new NonEscapingAllocationReplacer(new NonFallthroughEntryFinder(), _steps, _steps, _steps, _steps, enabled).Rewrite(body);
+        new NonEscapingAllocationReplacer(new NonFallthroughEntryFinder(), _steps, _steps, _steps, _steps, _steps, enabled).Rewrite(body);
 
     [Fact]
     public void ABodyWithoutAllocationsOrWithTheRewriteOffIsLeft()
@@ -64,11 +64,38 @@ public sealed class ObjectReplacementStepTests
         Assert.Empty(_steps.Written);
     }
 
-    private sealed class Steps : IReplaceableAllocationFinder, IObjectReplacementMethodReader, IReplaceableObjectPlanner, IObjectReplacementWriter
+    // Two that no local shares go each for itself where they do not go together; one that is refused then stays.
+    [Fact]
+    public void AllocationsOfOneTypeArePlannedApartWhereTheyDoNotGoTogether()
+    {
+        _steps.Found = [Allocation(0, 0), Allocation(2, 1), Allocation(4, 2), Allocation(6, 2)];
+        (_steps.Refused, _steps.RefusedTogether) = (Pair, true);
+        _steps.Separate = static allocations => [[allocations[0]], [allocations[1]], [allocations[2], allocations[3]]];
+
+        Assert.Same(_steps.Result, Rewrite(Allocating));
+
+        Assert.Equal(["0,2,4,6", "0", "2", "4,6"], _steps.Planned);
+        Assert.Equal([0, 2], _steps.Written.Select(static replaced => replaced.Allocations[0].Index));
+
+        // All of them in one group are not planned again.
+        _steps.Planned.Clear();
+        _steps.Separate = static allocations => [[.. allocations]];
+        Assert.Same(Allocating, Rewrite(Allocating));
+        Assert.Equal(["0,2,4,6"], _steps.Planned);
+    }
+
+    private sealed class Steps : IReplaceableAllocationFinder, IObjectReplacementMethodReader, IReplaceableObjectPlanner,
+        IAllocationGrouper, IObjectReplacementWriter
     {
         public IReadOnlyList<ReplaceableAllocation> Found { get; set; } = [];
 
         public CliTypeIdentity? Refused { get; set; }
+
+        // Refused only where they are planned with others.
+        public bool RefusedTogether { get; set; }
+
+        public Func<IReadOnlyList<ReplaceableAllocation>, IReadOnlyList<ImmutableArray<ReplaceableAllocation>>> Separate { get; set; } =
+            static allocations => [[.. allocations]];
 
         public int Searches { get; private set; }
 
@@ -95,8 +122,11 @@ public sealed class ObjectReplacementStepTests
         public ReplaceableObject? Plan(ObjectReplacementMethod method, ImmutableArray<ReplaceableAllocation> allocations)
         {
             Planned.Add(string.Join(',', allocations.Select(static allocation => allocation.Index)));
-            return allocations[0].Type == Refused ? null : new(allocations, [], ImmutableDictionary<EntityKey, CliTypeIdentity>.Empty);
+            return allocations[0].Type == Refused && !(RefusedTogether && allocations.Length == 1) ? null : new(allocations, [], ImmutableDictionary<EntityKey, CliTypeIdentity>.Empty);
         }
+
+        public IReadOnlyList<ImmutableArray<ReplaceableAllocation>> Group(ObjectReplacementMethod method, IReadOnlyList<ReplaceableAllocation> allocations) =>
+            Separate(allocations);
 
         public CilMethodBody Write(CilMethodBody body, IReadOnlyList<ReplaceableObject> objects)
         {

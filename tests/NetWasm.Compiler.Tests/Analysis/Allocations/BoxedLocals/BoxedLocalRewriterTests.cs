@@ -17,7 +17,7 @@ public sealed class BoxedLocalRewriterTests
     {
         var body = BoxedLocalFinderTests.BoxedThenTested();
 
-        var rewritten = new BoxedLocalRewriter(new Found(new BoxedLocal(1, Pair, [3], [0], [(5, BoxedLocalFinderTests.Own), (9, BoxedLocalFinderTests.Own)], [7]))).Rewrite(body);
+        var rewritten = new BoxedLocalRewriter(new Found(new BoxedLocal(1, Pair, [3], [0], [], [(5, BoxedLocalFinderTests.Own), (9, BoxedLocalFinderTests.Own)], [7]))).Rewrite(body);
 
         var call = (CilOperation.Call, (CilOperand?)new CilOperand.MethodInstance(BoxedLocalFinderTests.Own));
         var address = (CilOperation.LoadLocalAddress, (CilOperand?)new CilOperand.Index(2));

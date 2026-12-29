@@ -42,7 +42,7 @@ internal sealed class StateHandlerReader(IStateOperationEvaluator operations) : 
             }
         }
 
-        return stores.Count == 0 ? null : new(local, stores.ToImmutable(), Clears: false);
+        return stores.Count == 0 ? null : new([local], stores.ToImmutable(), Clears: false);
     }
 
     private bool IsIdle(CilInstruction[] handler, int local, int number)

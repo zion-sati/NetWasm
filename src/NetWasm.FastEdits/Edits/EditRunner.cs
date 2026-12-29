@@ -23,7 +23,7 @@ internal sealed class EditRunner(
     IInputChecker inputs,
     ISourceRefresher sources,
     IEditStarter starter,
-    IQuickRewriter rewriter,
+    IProgramMaker programs,
     ILibraryChecker libraries,
     IEditHandOver handOver,
     IDiagnosticFormatter formatter) : IEditRunner
@@ -31,7 +31,7 @@ internal sealed class EditRunner(
     private readonly IInputChecker _inputs = inputs ?? throw new ArgumentNullException(nameof(inputs));
     private readonly ISourceRefresher _sources = sources ?? throw new ArgumentNullException(nameof(sources));
     private readonly IEditStarter _starter = starter ?? throw new ArgumentNullException(nameof(starter));
-    private readonly IQuickRewriter _rewriter = rewriter ?? throw new ArgumentNullException(nameof(rewriter));
+    private readonly IProgramMaker _programs = programs ?? throw new ArgumentNullException(nameof(programs));
     private readonly ILibraryChecker _libraries = libraries ?? throw new ArgumentNullException(nameof(libraries));
     private readonly IEditHandOver _handOver = handOver ?? throw new ArgumentNullException(nameof(handOver));
     private readonly IDiagnosticFormatter _formatter = formatter ?? throw new ArgumentNullException(nameof(formatter));
@@ -64,13 +64,12 @@ internal sealed class EditRunner(
         var isChanged = false;
         try
         {
-            // Without a step after the C# compiler its output is the program, whatever changed in it.
-            var program = state.XamlTask is null ? edit.Output : _rewriter.Rewrite(state.Built, edit.Output);
-            _libraries.Check(state.Built.Result, program);
-            var printed = await _handOver.HandOverAsync(state.Build, program, MayPlaceAsync, cancellationToken).ConfigureAwait(false);
+            var program = _programs.Make(state.Build, state.XamlTask, state.Last, edit.Output, cancellationToken);
+            _libraries.Check(state.Built, program.Assembly);
+            var printed = await _handOver.HandOverAsync(state.Build, program.Assembly, MayPlaceAsync, cancellationToken).ConfigureAwait(false);
             if (isChanged) return null;
             return printed is { } lines
-                ? new(now with { Shown = edit.Output }, EditOutcome.Placed, [.. Lines(findings), .. lines])
+                ? new(now with { Last = program.Last, Shown = edit.Output }, EditOutcome.Placed, [.. Lines(findings), .. lines])
                 : new(now, EditOutcome.Held, Lines(findings));
         }
         catch (BuildNeededException)

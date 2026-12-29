@@ -95,6 +95,21 @@ public sealed class HeldDelegateCallFinderTests
         Assert.Empty(Finder([8], new Validator { Unreached = { 5, 6, 7, 8, 9 } }, (Target, null)).Find(unreached));
     }
 
+    // The check of an element that is the call's argument throws with the delegate still on the stack.
+    [Fact]
+    public void AThrowUnderWhichTheDelegateLiesKeepsNoCall()
+    {
+        var body = Holding(Body(Method("Owner", 1, 1, returns: false),
+        [
+            .. New(Target), Row(CilOperation.StoreLocal, 1, new CilOperand.Index(0)),
+            Row(CilOperation.LoadLocal, 0, new CilOperand.Index(0)), Argument(0, 1),
+            Row(CilOperation.BranchIfTrue, 2, new CilOperand.BranchTarget(12)), .. Invoked()[1..],
+            Row(CilOperation.LoadNull, 1), Row(CilOperation.Throw, 2),
+        ]), Comparison);
+
+        Assert.Equal([new HeldDelegateCall(4, 9, new(Target, null, null))], Finder([9], (Target, null)).Find(body));
+    }
+
     // A body that calls no delegate, or that is no method's, is not analyzed.
     [Fact]
     public void ABodyWithoutADelegatesCallIsNotAnalyzed()

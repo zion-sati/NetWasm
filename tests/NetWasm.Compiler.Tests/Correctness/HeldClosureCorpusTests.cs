@@ -16,7 +16,7 @@ public sealed class HeldClosureCorpusTests(CorrectnessTestRunner runner)
     [InlineData(FinalWasmOptimization.O3)]
     [InlineData(FinalWasmOptimization.Oz)]
     public void DelegatesOverNewObjectsMatchDesktop(FinalWasmOptimization optimization) =>
-        runner.Run(new("HeldClosures", "NetWasm.Correctness.HeldClosures", Source, [.. Enumerable.Range(0, 21)])
+        runner.Run(new("HeldClosures", "NetWasm.Correctness.HeldClosures", Source, [.. Enumerable.Range(0, 32)])
         {
             Optimization = optimization,
             ExecuteOptimizedWasm = true,
@@ -95,7 +95,18 @@ public sealed class HeldClosureCorpusTests(CorrectnessTestRunner runner)
                         17 => WrittenAfter(input),
                         18 => Escaping(6),
                         19 => UnusedOverEither(values, true),
-                        _ => UnusedOverEither(values, false),
+                        20 => UnusedOverEither(values, false),
+                        21 => PassedOn(values),
+                        22 => CalleeChangesWhatIsCaptured(values),
+                        23 => CalleeReplacesIt(values, true),
+                        24 => CalleeReplacesIt(values, false),
+                        25 => CalleeKeepsIt(values),
+                        26 => CalleeReturnsIt(values),
+                        27 => CalleeThrowsInTheMiddle(values),
+                        28 => PassedTwice(values),
+                        29 => PassedInALoop(values),
+                        30 => PassedToAConstructor(values),
+                        _ => CountedConditions(values),
                     };
                 }
                 catch (Exception exception)
@@ -323,6 +334,145 @@ public sealed class HeldClosureCorpusTests(CorrectnessTestRunner runner)
                 var first = plus(1);
                 Raise(1000);
                 return $"{first},{plus(1)},{box.Value}";
+            }
+
+            private static int CountIf(int[] values, Func<int, bool> condition)
+            {
+                var count = 0;
+                foreach (var value in values)
+                {
+                    if (condition(value)) count++;
+                }
+                return count;
+            }
+
+            private static int CountBoth(int[] values, Func<int, bool> first, Func<int, bool> second) => CountIf(values, first) * 100 + CountIf(values, second);
+
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            private static string PassedOn(int[] values)
+            {
+                var (low, high) = (8, 20);
+                return $"{CountBoth(values, value => value > low, value => value < high)},{CountIf(values, value => value > low && value < high)}";
+            }
+
+            // Both sides see what the other wrote, each time.
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            private static string CalleeChangesWhatIsCaptured(int[] values)
+            {
+                var (limit, calls) = (4, 0);
+                var first = CountIf(values, value => { calls++; return value > limit++; });
+                var second = CountIf(values, value => { calls++; return value > limit; });
+                return $"{first},{second},{limit},{calls}";
+            }
+
+            private static int CountOr(int[] values, Func<int, bool> condition, bool replace)
+            {
+                condition ??= static value => value > 100;
+                if (replace) condition = static value => value % 3 == 0;
+                return CountIf(values, condition);
+            }
+
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            private static string CalleeReplacesIt(int[] values, bool replace)
+            {
+                var low = 9;
+                return $"{CountOr(values, value => value > low, replace)},{CountOr(values, null, replace)}";
+            }
+
+            private static Func<int, bool> keptCondition;
+
+            private static int CountAndKeep(int[] values, Func<int, bool> condition)
+            {
+                keptCondition = condition;
+                return CountIf(values, condition);
+            }
+
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            private static string CalleeKeepsIt(int[] values)
+            {
+                var low = 9;
+                var first = CountAndKeep(values, value => value > low);
+                low = 20;
+                return $"{first},{CountIf(values, keptCondition)},{keptCondition.Target is null}";
+            }
+
+            private static Func<int, bool> Same(Func<int, bool> condition) => condition;
+
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            private static string CalleeReturnsIt(int[] values)
+            {
+                var low = 9;
+                Func<int, bool> condition = value => value > low;
+                var same = Same(condition);
+                low = 15;
+                return $"{CountIf(values, same)},{ReferenceEquals(condition, same)},{CountIf(values, condition)}";
+            }
+
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            private static string CalleeThrowsInTheMiddle(int[] values)
+            {
+                var (seen, zero) = (0, 18);
+                try
+                {
+                    return $"{CountIf(values, value => { seen++; return 100 / (value - zero) > 0; })}";
+                }
+                catch (DivideByZeroException)
+                {
+                    return $"thrown after {seen}";
+                }
+                finally
+                {
+                    log += seen;
+                }
+            }
+
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            private static string PassedTwice(int[] values)
+            {
+                var calls = 0;
+                Func<int, bool> condition = value => ++calls % 3 == 0 && value > 1;
+                return $"{CountBoth(values, condition, condition)},{condition(5)},{calls}";
+            }
+
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            private static string PassedInALoop(int[] values)
+            {
+                var text = "";
+                Func<int, bool> last = null;
+                for (var index = 0; index < 4; index++)
+                {
+                    var limit = index * 7;
+                    if (last != null) text += CountIf(values, last) + ";";
+                    last = value => value > limit;
+                    limit++;
+                    text += CountIf(values, last) + ",";
+                }
+                return text;
+            }
+
+            private sealed class Counting(Func<int, bool> condition)
+            {
+                public int Count(int[] values) => CountIf(values, condition);
+            }
+
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            private static string PassedToAConstructor(int[] values)
+            {
+                var low = 6;
+                var counting = new Counting(value => value > low);
+                var first = counting.Count(values);
+                low = 12;
+                return $"{first},{counting.Count(values)}";
+            }
+
+            // The queries whose count runs in a method that takes the combined condition.
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            private static string CountedConditions(int[] values)
+            {
+                var (low, list) = (6, values.ToList());
+                return $"{values.Where(value => value > low).Where(value => value % 2 == 0).Count()},{list.Where(value => value > low).Where(value => value < 25).Count()}," +
+                    $"{values.Any(value => value > low * 4)},{list.All(value => value < low)},{values.Count(value => value < low)},{list.Exists(value => value == low)}," +
+                    $"{Array.FindIndex(values, value => value > low * 3)},{list.FindLast(value => value < low)},{list.RemoveAll(value => value > low)}";
             }
 
             [MethodImpl(MethodImplOptions.NoInlining)]

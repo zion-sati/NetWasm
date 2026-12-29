@@ -53,14 +53,15 @@ internal sealed class HeldDelegateCallFinder(
         return calls.ToImmutable();
     }
 
-    // The load of the local the call takes its delegate from, when the call alone reads it.
+    // The load of the local the call takes its delegate from, when the call alone uses it: a check of the arguments that
+    // throws drops it.
     private static int? Receiver(KnownValueBody body, InvokeCall invoke)
     {
         var offset = body.Body.Instructions[invoke.Call].Offset;
         return body.Validated.InstructionEntryStacks.TryGetValue(offset, out var stack) &&
             body.Origins.Producer(offset, stack.Length - invoke.Method.ArgumentCount) is { } producer &&
             body.Body.Instructions[producer].Operation == CilOperation.LoadLocal &&
-            body.Origins.IsOnlyReadBy(producer, invoke.Call)
+            body.Origins.IsOnlyUsedBy(producer, invoke.Call)
                 ? producer
                 : null;
     }

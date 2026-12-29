@@ -11,7 +11,7 @@ namespace NetWasm.FastEdits.Tests.Sessions;
 
 public sealed class LoadedCodeOpenerTests : ISessionOpener, IInputChecker, IEditChecker
 {
-    private static readonly SessionState State = new(null!, null!, null!, null, null!, null!);
+    private static readonly SessionState State = new(null!, null!, null!, null!, null, null!, null!);
     private static readonly FileState Old = new(1, new(2026, 1, 2, 3, 4, 5, DateTimeKind.Utc));
     private static readonly FileState New = Old with { Written = Old.Written.AddTicks(1) };
 
