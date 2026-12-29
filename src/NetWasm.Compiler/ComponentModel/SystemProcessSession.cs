@@ -12,6 +12,7 @@ internal sealed class SystemProcessSession : IProcessSession
     private readonly SystemProcess _process;
 
     public IProcessEnvironmentTarget Environment { get; }
+    public IProcessVariableTarget Variables { get; }
     public IProcessArgumentTarget Arguments { get; }
     public IProcessStartTarget Starter { get; }
     public IProcessStandardOutputTarget StandardOutput { get; }
@@ -24,6 +25,7 @@ internal sealed class SystemProcessSession : IProcessSession
         ArgumentNullException.ThrowIfNull(process);
         _process = process;
         Environment = new SystemProcessEnvironmentTarget(process.StartInfo.Environment);
+        Variables = new ProcessVariableTarget(process);
         Arguments = new ProcessArgumentTarget(process);
         Starter = new ProcessStartTarget(process);
         StandardOutput = new ProcessStandardOutputTarget(process);
@@ -33,6 +35,11 @@ internal sealed class SystemProcessSession : IProcessSession
     }
 
     public void Dispose() => _process.Dispose();
+
+    private sealed class ProcessVariableTarget(SystemProcess process) : IProcessVariableTarget
+    {
+        public void Assign(string name, string value) => process.StartInfo.Environment[name] = value;
+    }
 
     private sealed class ProcessArgumentTarget(SystemProcess process) :
         IProcessArgumentTarget

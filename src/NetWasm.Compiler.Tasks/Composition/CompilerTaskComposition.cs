@@ -202,7 +202,7 @@ internal static class CompilerTaskComposition
                 new BinaryenToolRunner(
                     binaryenConfiguration,
                     serviceProvider.GetRequiredService<ISystemNodeCommandRunner>(),
-                    serviceProvider.GetRequiredService<IExternalToolRunner>()));
+                    WasmOptToolRunnerFactory.Create(serviceProvider.GetRequiredService<IConfiguredExternalToolRunner>())));
         }
         return services.BuildServiceProvider();
     }

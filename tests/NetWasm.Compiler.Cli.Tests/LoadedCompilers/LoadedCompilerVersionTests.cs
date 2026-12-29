@@ -141,6 +141,7 @@ public sealed partial class LoadedCompilerVersionTests : IDisposable
     [InlineData("TMPDIR", true)]
     [InlineData("XDG_DATA_HOME", true)]
     [InlineData("Path", true)]
+    [InlineData("BINARYEN_CORES", true)]
     [InlineData("DOTNET_WATCH_ITERATION", false)]
     [InlineData("DOTNET_CLI_TELEMETRY_SESSIONID", false)]
     [InlineData("DOTNET_LAUNCH_PROFILE", false)]

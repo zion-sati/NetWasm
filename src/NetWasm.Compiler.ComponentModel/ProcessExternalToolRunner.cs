@@ -26,6 +26,7 @@ public interface IProcessFactory
 public interface IProcessSession : IDisposable
 {
     IProcessEnvironmentTarget Environment { get; }
+    IProcessVariableTarget Variables { get; }
     IProcessArgumentTarget Arguments { get; }
     IProcessStartTarget Starter { get; }
     IProcessStandardOutputTarget StandardOutput { get; }
@@ -126,6 +127,7 @@ public sealed class ProcessExternalToolRunner : IExternalToolRunner, IConfigured
                     nameof(invocation));
             }
         }
+        RequireExplicit(invocation.EnvironmentVariables, "environment variables");
         var prefixes = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var prefix in invocation.EnvironmentVariablePrefixesToRemove)
         {

@@ -30,9 +30,10 @@ default runs one thread per CPU core. Most programs peak well under 2 GB, but on
 need much more: a program whose core module is about 50 MB peaks at about 16 GB on a 16-thread machine. Debug builds
 skip this optimization.
 
-If a Release build runs out of memory, give `wasm-opt` fewer threads with `BINARYEN_CORES`. With four threads the
-same program peaks at about 9 GB, and the optimization takes about 60% longer. With one thread it peaks at about
-6 GB, and the whole build takes about five times as long.
+A build gives `wasm-opt` fewer threads when a program this large would not fit in the memory that is free as it
+starts, which takes longer and writes the same module. To choose the number yourself, set `BINARYEN_CORES`.
+With four threads the same program peaks at about 9 GB, and the optimization takes about 60% longer. With one thread
+it peaks at about 6 GB, and the whole build takes about five times as long.
 
 ```bash
 BINARYEN_CORES=4 dotnet build -c Release
