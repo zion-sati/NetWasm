@@ -59,7 +59,7 @@ program:
 | `<program>.wasm.method-symbols` | Stack frame names by method ID, with file and line in Debug | With `NetWasmManagedStackTrace` |
 | `<program>.wasm.tz-info` | Time zone data | When local time is reachable; see [timezone assets](timezone-assets.md) |
 
-The host of a program that opens no files reads only its exception types' names, so
+The host of a program that opens no files and reads no names itself reads only its exception types' names, so
 the site of a page, worker, command, Node.js or custom host then has them as JSON, in
 `<program>.wasm.type-names.json`, instead of `type-symbols`. A hot-reload build
 always has `type-symbols`.
@@ -70,7 +70,8 @@ code that reads `method-symbols` only when the build writes that file.
 The deployment manifest records each file. The program opens them read-only
 from one guest directory, `/netwasm-sidecars/`, under the names the build gave
 them: `App.wasm` opens `/netwasm-sidecars/App.wasm.type-symbols`. NetWasm's
-JavaScript hosts mount them there. Under Wasmtime, mount the folder that holds
+JavaScript hosts mount them there, and hand a JavaScript module's symbols files
+to the program themselves. Under Wasmtime, mount the folder that holds
 the program:
 
 ```sh

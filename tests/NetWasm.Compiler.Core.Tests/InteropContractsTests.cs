@@ -341,13 +341,15 @@ public sealed class InteropContractsTests
         Assert.Equal(expected, JavaScriptDirectImport.Applies(method));
         Assert.False(JavaScriptDirectImport.Applies(method with { JSImport = null }));
         Assert.False(JavaScriptDirectImport.NeverFails(method));
-        Assert.Equal(expected, JavaScriptDirectImport.NeverFails(method with
+        Assert.All(HostServicesThatNeverFail, service => Assert.Equal(expected, JavaScriptDirectImport.NeverFails(method with
         {
-            JSImport = new InteropImportDeclaration("task_completed", "netwasm.host.v1") { IsPromise = isPromise },
-        }));
+            JSImport = new InteropImportDeclaration(service, "netwasm.host.v1") { IsPromise = isPromise },
+        })));
         Assert.False(JavaScriptDirectImport.NeverFails(method with { JSImport = new("task_completed", "host") }));
         Assert.False(JavaScriptDirectImport.NeverFails(method with { JSImport = new("error_take", "netwasm.host.v1") }));
     }
+
+    private static readonly string[] HostServicesThatNeverFail = ["task_completed", "symbols_read"];
 
     private static CliTypeIdentity Primitive(string name) =>
         CliTypeIdentity.Primitive(name, name == "void" ? CliValueKind.Void : CliValueKind.I4);

@@ -138,7 +138,7 @@ internal sealed class JSImportInvocationEmitter(
         if (JavaScriptDirectImport.NeverFails(invocation.Method.Definition))
         {
             EmitCall(invocation, code, functionIndices);
-            invocation.Stack.RemoveRange(invocation.ArgumentBase, invocation.Consumed);
+            StoreDirectResult(invocation, code);
             return;
         }
         code.Write(WasmInstruction.WithOperand(WasmOpcodes.Block, WasmInstructionOperand.BlockType(resultType)));
@@ -151,12 +151,17 @@ internal sealed class JSImportInvocationEmitter(
         exceptions.Emit(code, ManagedExceptionKind.JSImportFailure, context.ManagedThrowFunction);
         code.Write(WasmInstruction.NoOperand(WasmOpcodes.Unreachable));
         code.Write(WasmInstruction.NoOperand(WasmOpcodes.End));
+        StoreDirectResult(invocation, code);
+    }
+
+    // The result, on Wasm's stack, takes the place of the arguments on the evaluation stack.
+    private void StoreDirectResult(JSImportInvocation invocation, IWasmInstructionWriter code)
+    {
+        var result = invocation.Method.Signature.ReturnType;
         invocation.Stack.RemoveRange(invocation.ArgumentBase, invocation.Consumed);
-        if (signature.ReturnType != CliValueKind.Void)
-        {
-            code.Write(WasmInstruction.WithOperand(WasmOpcodes.LocalSet, WasmInstructionOperand.Unsigned((uint)stackLocals.Resolve(
-                context, invocation.ArgumentBase, signature.ReturnType))));
-            invocation.Stack.Add(signature.ReturnType);
-        }
+        if (result == CliValueKind.Void) return;
+        code.Write(WasmInstruction.WithOperand(WasmOpcodes.LocalSet, WasmInstructionOperand.Unsigned((uint)stackLocals.Resolve(
+            invocation.Context, invocation.ArgumentBase, result))));
+        invocation.Stack.Add(result);
     }
 }

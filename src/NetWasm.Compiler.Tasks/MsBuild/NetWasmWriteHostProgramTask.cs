@@ -53,7 +53,7 @@ public sealed class NetWasmWriteHostProgramTask : Microsoft.Build.Utilities.Task
     public bool UsesAdapter { get; set; }
 
     // The type-symbols sidecar, or empty for a host that reads the sidecar itself, and where its names go as JSON for the
-    // host of a program that opens no files.
+    // host of a program that does not read the sidecar itself.
     public string TypeSymbolsPath { get; set; } = string.Empty;
     public string TypeNamesOutputPath { get; set; } = string.Empty;
 
@@ -92,7 +92,7 @@ public sealed class NetWasmWriteHostProgramTask : Microsoft.Build.Utilities.Task
                 Log.LogError($"NWSDK133: No JavaScript host can run this app: {unsupported}.");
                 return false;
             }
-            if (TypeSymbolsPath.Length != 0 && !written.OpensFiles)
+            if (TypeSymbolsPath.Length != 0 && !written.ReadsSymbols)
             {
                 var names = Path.GetFullPath(TypeNamesOutputPath);
                 _names.Write(TypeSymbolsPath, names);

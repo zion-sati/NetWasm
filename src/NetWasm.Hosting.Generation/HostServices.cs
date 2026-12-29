@@ -21,6 +21,8 @@ public static class HostServices
         ["value_release"] = Value("releaseValue"),
         // The task of an async export.
         ["task_completed"] = new("taskCompleted(host)", [new HostHelper("host-async-export.mjs", "taskCompleted")]),
+        // The program's names of its types and methods.
+        ["symbols_read"] = new("readSymbols(host)", [new HostHelper("host-symbol-files.mjs", "readSymbols")]),
         // JSHost and JSObject.
         ["host_global_this"] = Object("globalObject"),
         ["host_module"] = new("boundModule(modules)", [new("host-object-services.mjs", "boundModule") { ReadsModules = true }]),

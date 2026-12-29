@@ -51,7 +51,14 @@ public sealed class HostProgramFileWriterTests
     public void AProgramThatUsesFilesIsReported()
     {
         var parts = new Parts { Module = new([new("wasi:filesystem/types@0.3.2", "[resource-drop]descriptor")], "the-id", false) };
-        Assert.Equal(new(null, true) { OpensFiles = true }, parts.Writer().Write(Request));
+        Assert.Equal(new(null, true) { ReadsSymbols = true }, parts.Writer().Write(Request));
+    }
+
+    [Fact]
+    public void AProgramThatTakesItsNamesFromTheHostIsReported()
+    {
+        var parts = new Parts { Module = new([new("netwasm.host.v1", "symbols_read")], "the-id", false) };
+        Assert.Equal(new(null, false) { ReadsSymbols = true }, parts.Writer().Write(Request));
     }
 
     [Fact]

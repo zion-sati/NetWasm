@@ -37,13 +37,16 @@ export function createHostApp({ arguments: programArguments, environment, hostFi
       assertSameInterface(module, program);
       const stdout = createLineOutput(options.stdout ?? consoleLine("log"));
       const stderr = createLineOutput(options.stderr ?? consoleLine("error"));
+      const typeNames = files.byKind.get("type-names");
+      const stackTraceNames = files.byKind.get("stack-trace-names");
       const session = await openHostSession(program, module, {
-        loadArtifacts: createTypeNameLoader(files.byKind.get("type-names"), readTypeNames),
+        loadArtifacts: createTypeNameLoader(typeNames, readTypeNames),
         modules: consumerModules,
         observeImport: moduleRan,
         output: createManagedExceptionOutput(stderr.sink),
         pieceSource: { ...pieces, main: module },
-        stackTraceSymbols: readStackTraceNames(files.byKind.get("stack-trace-names")),
+        stackTraceSymbols: readStackTraceNames(stackTraceNames),
+        symbolFiles: { typeNames, stackTraceNames },
         wasi: {
           arguments: programArguments,
           environment: variables,

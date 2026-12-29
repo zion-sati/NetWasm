@@ -115,6 +115,9 @@ public sealed record JavaScriptHostRequest(
     /// <summary>Whether the program opens files, if only its own.</summary>
     public bool OpensFiles => Imports.Any(import => import.IsFileSystem);
 
+    /// <summary>Whether the program may read its own symbols files, which it opens or takes from its host.</summary>
+    public bool ReadsSymbols => OpensFiles || Imports.Any(import => import is { Module: HostModuleName.Host, Name: "symbols_read" });
+
     /// <summary>Whether the program does more with files than read its own.</summary>
     public bool UsesFileSystem => Imports.Any(import => import.IsFileSystem && !OwnFileFunctions.Contains(import.Name));
 

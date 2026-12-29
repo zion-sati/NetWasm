@@ -749,6 +749,7 @@ NetWasm.Compiler.Tests.HashCollectionCompilationTests
 NetWasm.Compiler.Tests.HashCollectionForeachInliningCompilationTests
 NetWasm.Compiler.Tests.HexFloatCompilationTests
 NetWasm.Compiler.Tests.HostFilesAnswerCompilationTests
+NetWasm.Compiler.Tests.HostSymbolFilesCompilationTests
 NetWasm.Compiler.Tests.HotReloadAddedFieldTests
 NetWasm.Compiler.Tests.HotReloadAddedInstantiationTests
 NetWasm.Compiler.Tests.HotReloadChangedFieldTests

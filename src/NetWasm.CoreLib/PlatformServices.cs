@@ -93,16 +93,22 @@ namespace System.Runtime.InteropServices
             ushort kind,
             string consequence) =>
             new Sidecars.SymbolSidecarLoader(
-                new Sidecars.WasiSidecarFileReader(
-                    new WasiPreopenedDirectorySource(new WasiPreopensInvoker()),
-                    CreateReadOnlyFileOpener(),
-                    CreateReadOnlyFileReader()),
+                CreateSymbolSidecarReader(kind),
                 new Sidecars.SymbolSidecarParser(),
                 installer,
                 new Sidecars.ProgramStandardErrorWriter(),
                 suffix,
                 kind,
                 consequence);
+
+        // The JavaScript host of a raw module already has the file; any other host only mounts it.
+        private static Sidecars.ISidecarFileReader CreateSymbolSidecarReader(ushort kind) =>
+            PlatformWorld.HasHostEventLoop()
+                ? new Sidecars.HostSidecarFileReader(kind)
+                : new Sidecars.WasiSidecarFileReader(
+                    new WasiPreopenedDirectorySource(new WasiPreopensInvoker()),
+                    CreateReadOnlyFileOpener(),
+                    CreateReadOnlyFileReader());
 
         private static IReadOnlyFileOpener CreateReadOnlyFileOpener() =>
             new WasiReadOnlyFileOpener(new WasiDescriptorOpenInvoker(

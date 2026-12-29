@@ -1324,7 +1324,7 @@ public sealed class SdkRoutingTests
             Assert.Contains($"$(OutputPath)$(AssemblyName).wasm.{role}", compilerTargets, StringComparison.Ordinal);
         }
 
-        // A site whose program opens no files has the names as JSON in place of the sidecar.
+        // A site whose program reads no names itself has the names as JSON in place of the sidecar.
         foreach (var (artifact, host) in new[] { ("Browser", "Command"), ("Worker", "Host") })
         {
             Assert.Contains($"<_NetWasm{artifact}DeploymentArtifact Remove=\"$(NetWasmTypeSymbolsPath)\" />", toolchainTargets, StringComparison.Ordinal);

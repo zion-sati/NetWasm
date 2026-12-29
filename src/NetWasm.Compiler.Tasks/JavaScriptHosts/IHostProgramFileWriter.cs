@@ -6,8 +6,8 @@ namespace NetWasm.Compiler.Tasks.JavaScriptHosts;
 /// <summary>What was written: what a generated host does not serve, or null, and whether the program uses files.</summary>
 internal sealed record HostProgramResult(string? Unsupported, bool MountsFiles)
 {
-    /// <summary>Whether the program opens files, if only its own, such as its type names.</summary>
-    public bool OpensFiles { get; init; }
+    /// <summary>Whether the program may read its own symbols files, such as its type names.</summary>
+    public bool ReadsSymbols { get; init; }
 }
 
 internal interface IHostProgramFileWriter

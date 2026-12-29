@@ -49,7 +49,7 @@ The publish directory is a static site:
 | `index.html` and your other content | Your page, from the project's content items |
 | `browser/<AssemblyName>.mjs` and `.d.mts` | The module your page imports (`open()` or `run()`), and its TypeScript declarations |
 | `browser/<AssemblyName>.wasm` | The program |
-| `browser/<AssemblyName>.wasm.type-symbols`, `.wasm.method-symbols` | Type names (as `.wasm.type-names.json` for a program that opens no files; none with `NetWasmTypeNames=None`) and stack-trace names, when the program uses them ([program sidecars](diagnostics.md#program-sidecars)) |
+| `browser/<AssemblyName>.wasm.type-symbols`, `.wasm.method-symbols` | Type names (as `.wasm.type-names.json` for a program that opens no files and reads no names itself; none with `NetWasmTypeNames=None`) and stack-trace names, when the program uses them ([program sidecars](diagnostics.md#program-sidecars)) |
 | `browser/<AssemblyName>.<piece>.lazy.wasm` | Each piece of a [split](code-splitting.md) program, fetched the first time its code runs |
 | `browser/deployment.json` | A list of the deployment's files with their digests, for your own tools. Only the page of a component loads it |
 | `browser/netwasm.page.mjs` | The JavaScript host of a module that a page opens with `open()`: written for the program, with only what it uses |

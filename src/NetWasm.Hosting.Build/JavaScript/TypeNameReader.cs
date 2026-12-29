@@ -6,7 +6,7 @@ namespace NetWasm.Hosting.Build.JavaScript;
 /// <summary>The function with which a host reads the type names its build publishes, and the hosting module that has it.</summary>
 public sealed record TypeNameReader(string Function, string Module)
 {
-    /// <summary>For the exception types' names as JSON, which a host reads for a program that opens no files.</summary>
+    /// <summary>For the exception types' names as JSON, which a host reads for a program that does not read them itself.</summary>
     public static TypeNameReader Json { get; } = new("readTypeNames", "type-name-reader.mjs");
 
     /// <summary>For the type-symbols sidecar, which a program may open itself.</summary>

@@ -475,6 +475,7 @@
     <Compile Include="Runtime/InteropServices/TimeZones/ITimeZoneAssetFileOpener.cs" />
     <Compile Include="Runtime/InteropServices/TimeZones/TimeZoneAssetFileOpener.cs" />
     <Compile Include="Runtime/InteropServices/ProgramSidecars.cs" />
+    <Compile Include="Runtime/InteropServices/Sidecars/HostSidecarFileReader.cs" />
     <Compile Include="Runtime/InteropServices/Sidecars/ISidecarFileReader.cs" />
     <Compile Include="Runtime/InteropServices/Sidecars/ISymbolSidecarInstaller.cs" />
     <Compile Include="Runtime/InteropServices/Sidecars/ISymbolSidecarParser.cs" />

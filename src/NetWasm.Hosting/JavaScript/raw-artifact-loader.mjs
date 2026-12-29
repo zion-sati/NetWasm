@@ -152,6 +152,8 @@ export async function loadRawArtifacts(request = {}) {
     pieces: Object.freeze(lazyPieces.map(({ artifact }) => Object.freeze({ artifact, name: artifact.relativePath }))),
     runtimeLayout,
     stackTraceSymbols,
+    // What the program itself asks for by name.
+    symbolFiles: Object.freeze({ typeNames: typeSymbolsArtifact?.bytes, stackTraceNames: methodSymbolsArtifact?.bytes }),
   });
 }
 

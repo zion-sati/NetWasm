@@ -76,6 +76,8 @@ test("an exception JavaScript catches has the name of an added type too", async 
   await site.edits[0]();
   assert.deepEqual([await resolve(5), await resolve(6)], ["App.Broken", "App.Added"]);
   assert.equal(files.byKind.get("type-names").buildId, "b".repeat(32));
+  // The program itself asks for the file, which the host has read.
+  assert.deepEqual(files.byKind.get("type-names").bytes, new Uint8Array(names([5, "App.Broken"])));
 });
 
 test("only an exception of a type without a name downloads the names again, once for each edit", async () => {

@@ -49,15 +49,18 @@ export function createHostCommandFactory({ compile: compileFor, createDownload, 
       }
       if (isCancelled()) return cancelledRun();
 
+      const typeNames = loaded.files.byKind.get("type-names");
+      const stackTraceNames = loaded.files.byKind.get("stack-trace-names");
       try {
         return await runHostCommand(program, loaded.module, {
           instantiate: WebAssembly.instantiate,
-          loadArtifacts: createTypeNameLoader(loaded.files.byKind.get("type-names"), readTypeNames),
+          loadArtifacts: createTypeNameLoader(typeNames, readTypeNames),
           modules: bound,
           output: createManagedExceptionOutput(stderr.sink),
           pieceSource: { files: files.filter(isLazyPiece), load: file => read(file).then(compile), main: loaded.module },
           signal: options.signal,
-          stackTraceSymbols: readStackTraceNames(loaded.files.byKind.get("stack-trace-names")),
+          stackTraceSymbols: readStackTraceNames(stackTraceNames),
+          symbolFiles: { typeNames, stackTraceNames },
           wasi: {
             arguments: [programName, ...options.arguments ?? programArguments],
             environment: variables,

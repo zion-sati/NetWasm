@@ -126,15 +126,15 @@ public sealed class NetWasmWriteHostProgramTaskTests
         Assert.Throws<ArgumentNullException>("names", () => new NetWasmWriteHostProgramTask(new FailingWriter(), new HostGrantReader(), null!));
     }
 
-    // A program that opens files may read the sidecar itself, and a host without a sidecar path reads it as it is.
+    // A program may read the sidecar itself, and a host without a sidecar path reads it as it is.
     [Theory]
     [InlineData(false, "App.wasm.type-symbols", true)]
     [InlineData(true, "App.wasm.type-symbols", false)]
     [InlineData(false, "", false)]
-    public void OnlyTheHostOfAProgramThatOpensNoFilesGetsItsNamesAsJson(bool opensFiles, string symbols, bool written)
+    public void OnlyTheHostOfAProgramThatReadsNoNamesGetsThemAsJson(bool readsSymbols, string symbols, bool written)
     {
         var names = new RecordingNames();
-        var (task, _) = Create(new RecordingWriter(null) { OpensFiles = opensFiles }, names);
+        var (task, _) = Create(new RecordingWriter(null) { ReadsSymbols = readsSymbols }, names);
         task.TypeSymbolsPath = symbols;
         task.TypeNamesOutputPath = "names.json";
         Assert.True(task.Execute());
@@ -172,12 +172,12 @@ public sealed class NetWasmWriteHostProgramTaskTests
 
         public bool MountsFiles { get; init; }
 
-        public bool OpensFiles { get; init; }
+        public bool ReadsSymbols { get; init; }
 
         public HostProgramResult Write(HostProgramRequest request)
         {
             Request = request;
-            return new(unsupported, MountsFiles) { OpensFiles = OpensFiles };
+            return new(unsupported, MountsFiles) { ReadsSymbols = ReadsSymbols };
         }
     }
 

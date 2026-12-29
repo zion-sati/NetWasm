@@ -1296,7 +1296,7 @@
       <_NetWasmCommandHostEntryPath>$([System.IO.Path]::Combine('$(NetWasmIntermediateOutputPath)', '$(AssemblyName).command-entry.mjs'))</_NetWasmCommandHostEntryPath>
       <_NetWasmCommandHostBundlePath>$([System.IO.Path]::Combine('$(NetWasmIntermediateOutputPath)', '$(AssemblyName).command-bundle.mjs'))</_NetWasmCommandHostBundlePath>
       <_NetWasmCommandProgramPath />
-      <!-- The host of a program that opens no files reads only its exception types' names, as JSON. An edit's names are
+      <!-- The host of a program that does not read its own names reads only its exception types', as JSON. An edit's names are
            those of the sidecar. -->
       <_NetWasmCommandTypeSymbolsPath />
       <_NetWasmCommandTypeSymbolsPath Condition="'$(NetWasmHotReload)' != 'true'">$(NetWasmTypeSymbolsPath)</_NetWasmCommandTypeSymbolsPath>
@@ -1559,7 +1559,7 @@
     </NetWasmReadRawBindingManifestTask>
 
     <PropertyGroup>
-      <!-- The host of a program that opens no files reads only its exception types' names, as JSON. An edit's names are
+      <!-- The host of a program that does not read its own names reads only its exception types', as JSON. An edit's names are
            those of the sidecar. -->
       <_NetWasmHostTypeSymbolsPath />
       <_NetWasmHostTypeSymbolsPath Condition="'$(NetWasmHotReload)' != 'true'">$(NetWasmTypeSymbolsPath)</_NetWasmHostTypeSymbolsPath>

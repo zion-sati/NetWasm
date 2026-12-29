@@ -1422,6 +1422,16 @@ var hotReloadPatches = await Promise.all(
 var host = createDeclaredOracleImports("netwasm.host.v1", {
   ...splitHostValues,
   write_i32: zero,
+  // A raw module takes its symbols files from its host (host-symbol-files.mjs).
+  symbols_read(kind, address) {
+    var suffix = kind === 1 ? ".type-symbols" : ".method-symbols";
+    var file = sidecarFiles.get(suffix);
+    if (file === undefined) return -1;
+    var start = asNumber(address) >>> 0;
+    if (start === 0) sidecarOpens.push(suffix);
+    else new Uint8Array(memory.buffer, start, file.length).set(file);
+    return file.length;
+  },
   // Report through the oracle observation, not an ignored host callback.
   raise_terminal_exception() {},
   report_terminal_exception_v2(
