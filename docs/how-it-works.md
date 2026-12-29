@@ -82,3 +82,8 @@ Debug builds compile at `O0`, keep managed stack traces, and keep each method's
 compiled code under `obj/`. The next build recompiles only the methods an edit
 affects, and when an edit changes only method bodies, it patches the last
 module instead of compiling the program again.
+
+The linked runtime is kept as well, under `obj/` and in a cache all of your
+projects share (`NetWasm/runtime-cache` in your user's local application data,
+at most 128 MB). A clean build, or another project that needs the same runtime,
+takes it from there. The folder is safe to delete.

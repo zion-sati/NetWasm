@@ -187,7 +187,12 @@ internal sealed record RuntimeBuildIdentity(
     string WasmLdVersion,
     string WasmOptVersion,
     string WasmToolsVersion,
-    string NodeVersion);
+    string NodeVersion)
+{
+    // Tells apart tools that report the same versions (IRuntimeToolStampReader); a cache other projects share would
+    // otherwise keep one build of them after another replaced it.
+    public string? ToolStamps { get; init; }
+}
 
 internal sealed record RuntimeMaterializationRequest(
     string ManifestPath,

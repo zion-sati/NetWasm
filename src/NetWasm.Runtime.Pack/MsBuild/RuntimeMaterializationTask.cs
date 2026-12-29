@@ -18,16 +18,24 @@ public sealed class RuntimeMaterializationTask : Task
 {
     private readonly IRuntimeModuleMaterializer _materializer;
     private readonly INativeLibraryItemReader _nativeLibraries;
+    private readonly IRuntimeToolStampReader _toolStamps;
 
     public RuntimeMaterializationTask()
-        : this(RuntimeMaterializationComposition.Create(), RuntimeMaterializationComposition.CreateNativeLibraryItemReader())
+        : this(
+            RuntimeMaterializationComposition.Create(RuntimeMaterializationSharedCachePaths.DefaultDirectory()),
+            RuntimeMaterializationComposition.CreateNativeLibraryItemReader(),
+            RuntimeMaterializationComposition.CreateToolStampReader())
     {
     }
 
-    internal RuntimeMaterializationTask(IRuntimeModuleMaterializer materializer, INativeLibraryItemReader nativeLibraries)
+    internal RuntimeMaterializationTask(
+        IRuntimeModuleMaterializer materializer,
+        INativeLibraryItemReader nativeLibraries,
+        IRuntimeToolStampReader toolStamps)
     {
         _materializer = materializer ?? throw new ArgumentNullException(nameof(materializer));
         _nativeLibraries = nativeLibraries ?? throw new ArgumentNullException(nameof(nativeLibraries));
+        _toolStamps = toolStamps ?? throw new ArgumentNullException(nameof(toolStamps));
     }
 
     [Required]
@@ -162,7 +170,10 @@ public sealed class RuntimeMaterializationTask : Task
                     WasmLdVersion,
                     WasmOptVersion,
                     WasmToolsVersion,
-                    NodeVersion))
+                    NodeVersion)
+                {
+                    ToolStamps = _toolStamps.Read([WasmLdPath, WasmOptPath]),
+                })
             {
                 GarbageCollector = garbageCollector,
                 NativeLibraries = _nativeLibraries.Read(NativeLibraries),

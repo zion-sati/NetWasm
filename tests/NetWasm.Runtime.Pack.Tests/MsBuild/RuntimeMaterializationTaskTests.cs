@@ -283,13 +283,32 @@ public sealed class RuntimeMaterializationTaskTests
     [Fact]
     public void ConstructorRejectsMissingCapability()
     {
-        Assert.Throws<ArgumentNullException>(() => new RuntimeMaterializationTask(null!, new NativeLibraryItemReader()));
-        Assert.Throws<ArgumentNullException>(() => new RuntimeMaterializationTask(new RecordingMaterializer(Materialization()), null!));
+        Assert.Throws<ArgumentNullException>(() => new RuntimeMaterializationTask(
+            null!, new NativeLibraryItemReader(), new RuntimeToolStampReader()));
+        Assert.Throws<ArgumentNullException>(() => new RuntimeMaterializationTask(
+            new RecordingMaterializer(Materialization()), null!, new RuntimeToolStampReader()));
+        Assert.Throws<ArgumentNullException>(() => new RuntimeMaterializationTask(
+            new RecordingMaterializer(Materialization()), new NativeLibraryItemReader(), null!));
+    }
+
+    [Fact]
+    public void TheIdentityTellsBuildsOfTheLinkerAndOptimizerApart()
+    {
+        var actor = new RecordingMaterializer(Materialization());
+
+        Assert.True(Create(actor, new RecordingBuildEngine()).Execute());
+
+        Assert.Equal("/tools/wasm-ld|/tools/wasm-opt", actor.Request!.BuildIdentity.ToolStamps);
+    }
+
+    private sealed class PathStampReader : IRuntimeToolStampReader
+    {
+        public string Read(IEnumerable<string> toolPaths) => string.Join('|', toolPaths);
     }
 
     private static RuntimeMaterializationTask Create(
         IRuntimeModuleMaterializer materializer,
-        IBuildEngine buildEngine) => new(materializer, new NativeLibraryItemReader())
+        IBuildEngine buildEngine) => new(materializer, new NativeLibraryItemReader(), new PathStampReader())
         {
             BuildEngine = buildEngine,
             ManifestPath = "/runtime/runtime-pack.json",
