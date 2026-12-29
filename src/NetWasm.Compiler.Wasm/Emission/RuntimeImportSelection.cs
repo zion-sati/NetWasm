@@ -39,6 +39,8 @@ internal readonly record struct RuntimeImportSelection(
     bool IncludeStackTraceRenaming = false,
     // The program is a hot-reload build, whose patches register the types they add.
     bool IncludeTypeExtension = false,
+    // The program can finalize a failed task whose exception nothing read (TaskScheduler.UnobservedTaskException).
+    bool IncludeUnobservedTaskReport = false,
     // JavaScript calls the module, and learns from the call it made that a C# exception was not handled.
     bool HasJavaScriptHost = false)
 {
@@ -94,6 +96,7 @@ internal readonly record struct RuntimeImportSelection(
             (RuntimeImportSymbol.StartupSnapshotBegin or RuntimeImportSymbol.StartupSnapshotResume)) &&
         (IncludeDispatchMissReport || symbol != RuntimeImportSymbol.ReportDispatchMiss) &&
         (IncludeCheckedAccess || symbol != RuntimeImportSymbol.CheckedAccess) &&
+        (IncludeUnobservedTaskReport || symbol != RuntimeImportSymbol.ReportUnobservedTaskException) &&
         (IncludeTypeExtension || symbol != RuntimeImportSymbol.ExtendTypes) &&
         (IncludeStackTraceRenaming || symbol != RuntimeImportSymbol.StackTraceRenameSymbol) &&
         (IncludeTerminalExceptionRaise ||

@@ -144,8 +144,8 @@ internal sealed record UnitRuntimeObjectLayout(
 internal static class UnitPlanCodec
 {
     private const uint Magic = 0x4C504E4E; // "NNPL"
-    // 52: the code that lists arrays, delegates or nullable types, and added types by their whole identity.
-    private const int Version = 52;
+    // 53: whether the program reports an unobserved task exception.
+    private const int Version = 53;
 
     // The plans in pieces, of which none is longer than UnitPlanRoom.PieceLength unless one value of the plans is.
     public static ImmutableArray<ReadOnlyMemory<byte>> Encode(InstructionModuleTarget target, IRuntimeObjectLayout runtimeObjects,
@@ -833,6 +833,7 @@ internal static class UnitPlanCodec
         writer.Bool(selection.IncludeCheckedAccess);
         writer.Bool(selection.IncludeStackTraceRenaming);
         writer.Bool(selection.IncludeTypeExtension);
+        writer.Bool(selection.IncludeUnobservedTaskReport);
         writer.Bool(selection.HasJavaScriptHost);
     }
 
@@ -840,7 +841,7 @@ internal static class UnitPlanCodec
         (WasmModuleProfile)reader.Byte(), reader.Bool(), reader.Bool(), reader.Bool(), reader.Bool(), reader.Bool(),
         reader.Bool(), reader.Bool(), reader.Bool(), reader.Bool(), reader.Bool(), reader.Bool(), reader.Bool(),
         reader.Bool(), reader.Bool(), reader.Bool(), reader.Bool(), reader.Bool(), reader.Bool(), reader.Bool(),
-        reader.Bool(), reader.Bool(), reader.Bool(), reader.Bool());
+        reader.Bool(), reader.Bool(), reader.Bool(), reader.Bool(), reader.Bool());
 
     private static void Adapters(UnitModelWriter writer, ImmutableDictionary<string, ObjectArrayDelegateAdapterPlan> adapters)
     {

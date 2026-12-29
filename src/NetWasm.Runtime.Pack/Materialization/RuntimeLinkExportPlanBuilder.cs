@@ -10,6 +10,9 @@ namespace NetWasm.Runtime.Pack.Materialization;
 internal sealed class RuntimeLinkExportPlanBuilder : IRuntimeLinkExportPlanBuilder
 {
     private const string ArraySetValueFeature = "array-set-value";
+    private const string DispatchMissReportFeature = "dispatch-miss-report";
+    private const string UnhandledExceptionReportFeature = "unhandled-exception-report";
+    private const string UnobservedTaskReportFeature = "unobserved-task-report";
     private const string ObjectCloneFeature = "object-clone";
     private const string ObjectGenerationFeature = "object-generation";
     private const string YoungCollectionFeature = "young-collection";
@@ -194,6 +197,19 @@ internal sealed class RuntimeLinkExportPlanBuilder : IRuntimeLinkExportPlanBuild
         if (!request.RuntimeFeatures.Contains(StackTraceRenamingFeature))
         {
             exports = exports.Remove("stack_trace_rename_symbol");
+        }
+        // The optimizer removes a report nothing calls, but not its text: only the linker leaves both out.
+        if (!request.RuntimeFeatures.Contains(DispatchMissReportFeature))
+        {
+            exports = exports.Remove("report_dispatch_miss");
+        }
+        if (!request.RuntimeFeatures.Contains(UnhandledExceptionReportFeature))
+        {
+            exports = exports.Remove("report_unhandled_exception");
+        }
+        if (!request.RuntimeFeatures.Contains(UnobservedTaskReportFeature))
+        {
+            exports = exports.Remove("report_unobserved_task_exception");
         }
         return exports;
     }

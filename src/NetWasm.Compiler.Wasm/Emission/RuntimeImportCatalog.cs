@@ -25,7 +25,6 @@ internal enum RuntimeImportSymbol
     BeginRethrow,
     AllocateReferenceArray,
     AllocateString,
-    ReportUnobservedTaskException,
     IsAssignable,
     EndCatch,
     ExceptionFrameEnter,
@@ -129,6 +128,7 @@ internal enum RuntimeImportSymbol
     CheckedAccess,
     StackTraceRenameSymbol,
     ExtendTypes,
+    ReportUnobservedTaskException,
 }
 
 internal readonly record struct RuntimeImportBinding(
@@ -219,5 +219,6 @@ internal sealed class RuntimeImportCatalog : IRuntimeImportResolver
             IncludeStartupSnapshot: true,
             IncludeCheckedAccess: true,
             IncludeStackTraceRenaming: true,
-            IncludeTypeExtension: true);
+            IncludeTypeExtension: true,
+            IncludeUnobservedTaskReport: true);
 }

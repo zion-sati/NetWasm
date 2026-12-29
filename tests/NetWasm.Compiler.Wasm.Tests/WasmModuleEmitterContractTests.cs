@@ -33,11 +33,18 @@ public sealed class WasmModuleEmitterContractTests
     [InlineData(WasmTarget.Wasm64, 7)]
     [InlineData(WasmTarget.Wasm32, 8)]
     [InlineData(WasmTarget.Wasm64, 8)]
+    [InlineData(WasmTarget.Wasm32, 9)]
+    [InlineData(WasmTarget.Wasm64, 9)]
+    [InlineData(WasmTarget.Wasm32, 10)]
+    [InlineData(WasmTarget.Wasm64, 10)]
+    [InlineData(WasmTarget.Wasm32, 11)]
+    [InlineData(WasmTarget.Wasm64, 11)]
     public void PublishesOnlyTheSelectedOptionalRuntimeFeature(WasmTarget width, int feature)
     {
         var fixture = new Fixture(width, false, ephemerons: feature == 0,
             weakHandles: feature == 1, diagnostics: feature == 2, randomSeed: feature == 3, objectClone: feature == 4,
-            objectGeneration: feature == 5, youngCollection: feature == 6, typeExtension: feature == 7, stackTraceRenaming: feature == 8);
+            objectGeneration: feature == 5, youngCollection: feature == 6, typeExtension: feature == 7, stackTraceRenaming: feature == 8,
+            dispatchMissReport: feature == 9, unhandledExceptionHint: feature == 10, unobservedTaskReport: feature == 11);
         var expected = feature switch
         {
             0 => NetWasmRuntimeFeatureIds.EphemeronHandles,
@@ -52,6 +59,10 @@ public sealed class WasmModuleEmitterContractTests
             // What a hot-reload build's patches tell the runtime.
             7 => NetWasmRuntimeFeatureIds.TypeExtension,
             8 => NetWasmRuntimeFeatureIds.StackTraceRenaming,
+            // The runtime's own lines on standard error, only where the program can cause what they report.
+            9 => NetWasmRuntimeFeatureIds.DispatchMissReport,
+            10 => NetWasmRuntimeFeatureIds.UnhandledExceptionReport,
+            11 => NetWasmRuntimeFeatureIds.UnobservedTaskReport,
             _ => NetWasmRuntimeFeatureIds.StructuredCommandDiagnostics,
         };
 
@@ -267,7 +278,10 @@ public sealed class WasmModuleEmitterContractTests
             bool? outlines = null,
             bool startupSnapshot = false,
             bool typeExtension = false,
-            bool stackTraceRenaming = false)
+            bool stackTraceRenaming = false,
+            bool dispatchMissReport = false,
+            bool unhandledExceptionHint = false,
+            bool unobservedTaskReport = false)
         {
             var (request, plan) = WasmModulePlanInvariantValidatorTests.CreateNativePlan();
             plan = plan with
@@ -284,6 +298,9 @@ public sealed class WasmModuleEmitterContractTests
                     IncludeYoungCollection = youngCollection,
                     IncludeTypeExtension = typeExtension,
                     IncludeStackTraceRenaming = stackTraceRenaming,
+                    IncludeDispatchMissReport = dispatchMissReport,
+                    IncludeUnhandledExceptionHint = unhandledExceptionHint,
+                    IncludeUnobservedTaskReport = unobservedTaskReport,
                 },
             };
             request = request with { StructuredDiagnostics = diagnostics, OutlineSuspendPaths = outlines is not null };

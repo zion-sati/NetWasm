@@ -48,8 +48,17 @@ public sealed class AsyncTaskCompletionEmitterTests
         // Captured from the export completion when the process completion it shared
         // the emitter with was removed; the export path's instructions did not
         // change. All encoded instructions, including operands and exception
-        // handlers, must remain unchanged.
-        var snapshot = System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(instructions, WithoutNumbers);
+        // handlers, must remain unchanged. Every program then still imported the
+        // unobserved-task report, right before IsAssignable, so each later import had
+        // the next index; nothing else differs. The plan's own two functions, 900 and
+        // 901, are no imports and stay.
+        var firstMoved = (uint)imports.Resolve(RuntimeImportSymbol.IsAssignable);
+        var captured = instructions.Select(i =>
+            i.Opcode == WasmOpcodes.Call && i.Operand.UnsignedValue >= firstMoved &&
+            i.Operand.UnsignedValue < plan.ObserveFunctionIndex
+                ? WasmInstruction.WithOperand(WasmOpcodes.Call, WasmInstructionOperand.Unsigned(i.Operand.UnsignedValue + 1))
+                : i).ToList();
+        var snapshot = System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(captured, WithoutNumbers);
         Assert.Equal(target == WasmTarget.Wasm32
                 ? "ffd1c932ad2bda2d759a4ea17237cd04498ab900c1196a19876a4e5a148a756a"
                 : "d8584a8c0ecf58e7372ba0b5fdcda4444018924ebbd17b8873bb286bd85049b2",

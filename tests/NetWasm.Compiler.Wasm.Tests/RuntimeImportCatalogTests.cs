@@ -30,7 +30,6 @@ public sealed class RuntimeImportCatalogTests
             RuntimeAbi.RuntimeBeginRethrow,
             RuntimeAbi.RuntimeAllocateReferenceArray,
             RuntimeAbi.RuntimeAllocateString,
-            RuntimeAbi.RuntimeReportUnobservedTaskException,
             RuntimeAbi.RuntimeIsAssignable,
             RuntimeAbi.RuntimeEndCatch,
             RuntimeAbi.RuntimeExceptionFrameEnter,
@@ -134,6 +133,7 @@ public sealed class RuntimeImportCatalogTests
             RuntimeAbi.RuntimeCheckedAccess,
             RuntimeAbi.RuntimeStackTraceRenameSymbol,
             RuntimeAbi.RuntimeExtendTypes,
+            RuntimeAbi.RuntimeReportUnobservedTaskException,
         };
 
         Assert.Equal(expectedNames, catalog.Imports.Select(import => import.Name));
@@ -275,6 +275,43 @@ public sealed class RuntimeImportCatalogTests
         Assert.Equal(
             RuntimeAbi.RuntimeReportDispatchMiss,
             catalog.Resolve(enabled)[catalog.Resolve(RuntimeImportSymbol.ReportDispatchMiss, enabled)].Name);
+    }
+
+    // Much of the compiler resolves an import that every program has without the program's selection, so none that a
+    // program can lack comes before one of those: leaving it out would make their calls name other functions.
+    [Fact]
+    public void NoImportThatAProgramCanLackChangesTheIndexOfOneThatEveryProgramHas()
+    {
+        var catalog = WasmRuntimeImports.CreateCatalog();
+        var least = new RuntimeImportSelection(
+            WasmModuleProfile.ComponentCoreModule, IncludeTerminalExceptionReporter: false, IncludeTerminalExceptionRaise: false);
+        var core = catalog.Resolve(RuntimeImportSymbol.ComponentFree) + 1;
+
+        Assert.Equal(catalog.Imports.Take(core), catalog.Resolve(least).Take(core));
+        // Only the two at their end are a component's alone.
+        Assert.Equal(
+            catalog.Imports.Take(core - 2),
+            catalog.Resolve(least with { ModuleProfile = WasmModuleProfile.CoreApplication }).Take(core - 2));
+    }
+
+    // A program that finalizes no failed task imports no report for one.
+    [Theory]
+    [InlineData(WasmModuleProfile.CoreApplication)]
+    [InlineData(WasmModuleProfile.ComponentCoreModule)]
+    public void UnobservedTaskReportImportIsIncludedOnlyWhenSelected(WasmModuleProfile profile)
+    {
+        var catalog = WasmRuntimeImports.CreateCatalog();
+        var disabled = new RuntimeImportSelection(profile, IncludeTerminalExceptionReporter: false);
+        var enabled = disabled with { IncludeUnobservedTaskReport = true };
+
+        Assert.DoesNotContain(
+            catalog.Resolve(disabled),
+            import => import.Name == RuntimeAbi.RuntimeReportUnobservedTaskException);
+        Assert.Throws<InvalidOperationException>(() =>
+            catalog.Resolve(RuntimeImportSymbol.ReportUnobservedTaskException, disabled));
+        Assert.Equal(
+            RuntimeAbi.RuntimeReportUnobservedTaskException,
+            catalog.Resolve(enabled)[catalog.Resolve(RuntimeImportSymbol.ReportUnobservedTaskException, enabled)].Name);
     }
 
     // Only a module that starts from a snapshot imports the runtime's two snapshot functions.
