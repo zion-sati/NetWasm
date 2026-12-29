@@ -53,6 +53,20 @@ internal sealed class RuntimeLinkExportPlanBuilder : IRuntimeLinkExportPlanBuild
         ["emscripten_stack_get_current", "_emscripten_stack_restore"];
     private static readonly ImmutableArray<string> OptionalRuntimeExports =
         ["__start_em_asm", "__stop_em_asm", "__start_em_lib_deps", "__stop_em_lib_deps", "__start_em_js", "__stop_em_js"];
+    // The runtime functions NetWasm's JavaScript host calls by name (NetWasm.Hosting/JavaScript), of which
+    // docs/cli-build-deployment.md documents the two collections for any host. An export is a root for the optimizer,
+    // so every other one would keep its code in a program that never calls it.
+    private static readonly ImmutableArray<string> JavaScriptHostExports =
+    [
+        "collect_when_idle",
+        "collect_when_quiet",
+        "exception_clear_active",
+        "exception_get_active",
+        "exception_get_active_type_id",
+        "handle_release",
+        "native_alloc",
+        "native_free",
+    ];
     private static readonly ImmutableArray<RuntimeLinkExport> InspectionExports =
         [new("__global_base", 3), new("__data_end", 3), new("__stack_low", 3), new("__stack_high", 3), new("__heap_base", 3)];
 
@@ -79,8 +93,14 @@ internal sealed class RuntimeLinkExportPlanBuilder : IRuntimeLinkExportPlanBuild
         // program only, and they are internal: the linked program drops the exports again.
         var systemExports = request.SystemExports.Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)
             .Select(name => new RuntimeLinkExport(name, 0)).ToImmutableArray();
+        // The runtime still exports these for the program to import; the linked program drops them.
+        var unusedByHost = request.JavaScriptHost
+            ? required.Where(name => !JavaScriptHostExports.Contains(name)).Distinct(StringComparer.Ordinal)
+                .Select(name => new RuntimeLinkExport(name, 0)).ToImmutableArray()
+            : [];
         if (request.NativeBindings.IsEmpty && request.NativeCallbackSupport is null)
-            return new(arguments.AddRange(systemExports.Select(export => "--export=" + export.Name)), systemExports);
+            return new(arguments.AddRange(systemExports.Select(export => "--export=" + export.Name)),
+                systemExports.AddRange(unusedByHost));
         var callbackExports = request.NativeCallbackSupport?.TemporaryRuntimeExports ?? [];
         if (callbackExports.Any(publicNames.Contains))
             throw new InvalidOperationException("A native callback getter collides with a public runtime export.");
@@ -97,7 +117,7 @@ internal sealed class RuntimeLinkExportPlanBuilder : IRuntimeLinkExportPlanBuild
             .Any(group => group.Select(export => export.Kind).Distinct().Count() != 1))
             throw new InvalidOperationException("The runtime export plan contains conflicting native export kinds.");
         return new(arguments.AddRange(added.Select(export => "--export=" + export.Name)),
-            added.Where(export => !publicNames.Contains(export.Name)).ToImmutableArray());
+            added.Where(export => !publicNames.Contains(export.Name)).Concat(unusedByHost).ToImmutableArray());
     }
 
     private static ImmutableArray<string> SelectPublicExports(

@@ -18,6 +18,8 @@ internal sealed record RuntimeLinkExportPlanRequest(
     public RuntimeNativeCallbackSupport? NativeCallbackSupport { get; init; }
     // Entry points of the C library functions the program imports (RuntimeSystemImportPartitioner).
     public ImmutableArray<string> SystemExports { get; init; } = [];
+    // NetWasm's JavaScript host runs the linked module, so the program keeps only the runtime exports that host calls.
+    public bool JavaScriptHost { get; init; }
 }
 
 internal sealed record RuntimeLinkExport(string Name, byte Kind);

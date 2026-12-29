@@ -54,6 +54,38 @@ public sealed class RuntimeLinkExportPlanBuilderTests
     }
 
     [Fact]
+    public void AJavaScriptHostKeepsOnlyTheRuntimeExportsItCalls()
+    {
+        var builder = new RuntimeLinkExportPlanBuilder();
+        var request = new RuntimeLinkExportPlanRequest(["initialize", "handle_release", "collect_when_idle"], [])
+        {
+            SystemExports = ["sin"],
+        };
+        var otherHost = builder.Build(request);
+        var javaScriptHost = builder.Build(request with { JavaScriptHost = true });
+
+        // The program imports the runtime's functions by these exports, so the runtime links the same way.
+        Assert.Equal(otherHost.Arguments.ToArray(), javaScriptHost.Arguments.ToArray());
+        Assert.Equal([new("sin", 0)], otherHost.InternalExports.ToArray());
+        Assert.Equal([new("sin", 0), new("emscripten_stack_get_current", 0), new("_emscripten_stack_restore", 0),
+            new RuntimeLinkExport("initialize", 0)], javaScriptHost.InternalExports.ToArray());
+    }
+
+    [Fact]
+    public void AJavaScriptHostDropsANativeLibrarysRuntimeImportOnce()
+    {
+        var plan = new RuntimeLinkExportPlanBuilder().Build(new(["initialize", "native_free"],
+            [Binding("initialize"), Binding("native_free"), Binding("other")])
+        {
+            JavaScriptHost = true,
+        });
+        Assert.Single(plan.InternalExports, export => export.Name == "initialize");
+        Assert.Single(plan.InternalExports, export => export.Name == "other");
+        Assert.DoesNotContain(plan.InternalExports, export => export.Name == "native_free");
+        Assert.Equal(plan.InternalExports.Length, plan.InternalExports.DistinctBy(export => export.Name).Count());
+    }
+
+    [Fact]
     public void SelectsOptionalExportsFromCompilerRuntimeFeatures()
     {
         var builder = new RuntimeLinkExportPlanBuilder();
