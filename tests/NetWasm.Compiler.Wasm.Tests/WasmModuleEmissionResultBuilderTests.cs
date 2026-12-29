@@ -58,6 +58,30 @@ public sealed class WasmModuleEmissionResultBuilderTests
         Assert.Null(result.NativeCallbackSupport);
     }
 
+    // The module keeps an import for each number its calls use; what links it is told of each import once. Two imports
+    // that only look the same are the program's own, and stay for the link to reject.
+    [Fact]
+    public void ListsAnImportThatStandsInForAnotherOnce()
+    {
+        var modules = new RecordingModuleBuilder();
+        var initialize = new WasmFunctionImport("runtime", "initialize", WasmFunctionType.Create(CliValueKind.Void));
+        var first = new WasmFunctionImport("host", "call", WasmFunctionType.Create(CliValueKind.Void));
+        var second = new WasmFunctionImport("host", "call", WasmFunctionType.Create(CliValueKind.Void));
+        var function = new WasmFunctionDefinition("run", WasmFunctionType.Create(CliValueKind.Void), [1]);
+        var request = new WasmModuleEmissionBuildRequest(
+            new([initialize, initialize, first, second], "runtime", "memory", [function], [], [], false, WasmTarget.Wasm32, false),
+            512, [], [], []);
+
+        var result = CreateBuilder(modules, new RecordingMetricProjector()).Build(request);
+
+        Assert.Equal(4, modules.Imports.Count);
+        Assert.Equal(5, result.FunctionCount);
+        Assert.Collection(result.FunctionImports,
+            import => Assert.Same(initialize, import),
+            import => Assert.Same(first, import),
+            import => Assert.Same(second, import));
+    }
+
     [Theory]
     [InlineData(WasmTarget.Wasm32, WasmValueType.I32)]
     [InlineData(WasmTarget.Wasm64, WasmValueType.I64)]

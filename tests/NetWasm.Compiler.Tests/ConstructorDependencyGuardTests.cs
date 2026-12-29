@@ -1361,6 +1361,7 @@ public sealed class ConstructorDependencyGuardTests
         { "NetWasm.Compiler.Pipeline.KeptPrograms.KeptMethodBodySource", "analyzer" },
         { "NetWasm.Compiler.Pipeline.KeptPrograms.KeptProgramWriter", "models" },
         { "NetWasm.Compiler.Wasm.Emission.WasmModuleEmitter", "exportMethods" },
+        { "NetWasm.Compiler.Wasm.Emission.WasmModuleEmitter", "unusedImports" },
         { "NetWasm.Compiler.Wasm.Emission.WasmModuleEmitter", "parts" },
         { "NetWasm.Compiler.Wasm.Emission.Planning.StackTraceMethodPlanBuilder", "shown" },
         { "NetWasm.Compiler.Wasm.Emission.Planning.StackTraceMethodPlanBuilder", "tables" },

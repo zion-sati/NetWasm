@@ -17,11 +17,13 @@ export const runtimeFeatureIds = Object.freeze([
   "stack-trace",
   "stack-trace-renaming",
   "startup-snapshot",
+  "strong-handles",
   "structured-command-diagnostics",
   "type-extension",
   "unhandled-exception-report",
   "uninitialized-arrays",
   "unobserved-task-report",
+  "value-frames",
   "weak-handles",
   "young-collection",
 ]);

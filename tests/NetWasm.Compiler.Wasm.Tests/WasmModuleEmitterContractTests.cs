@@ -254,6 +254,35 @@ public sealed class WasmModuleEmitterContractTests
         Assert.Equal(["feature", NetWasmRuntimeFeatureIds.StartupSnapshot], built.RuntimeFeatures.ToArray());
     }
 
+    // The link leaves out what no function of the module calls; an edit of the running program may be the first to call it.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AModuleThatTakesEditsKeepsTheImportsNothingCalls(bool takesEdits)
+    {
+        var type = WasmFunctionType.Create(CliValueKind.Void);
+        ImmutableArray<WasmFunctionImport> imports =
+        [
+            new(RuntimeAbi.RuntimeModule, RuntimeAbi.RuntimeInitialize, type),
+            new(RuntimeAbi.RuntimeModule, RuntimeAbi.RuntimeValueFrameEnter, type),
+            new(RuntimeAbi.RuntimeModule, RuntimeAbi.RuntimeHandleNew, type),
+        ];
+        var fixture = new Fixture(WasmTarget.Wasm32, initializes: false, imports: imports);
+
+        fixture.Emitter.Emit(fixture.Target with
+        {
+            Request = fixture.Target.Request with { PatchReserve = takesEdits ? PatchReserve.HotReload : PatchReserve.None },
+        });
+
+        var built = Assert.IsType<WasmModuleEmissionBuildRequest>(fixture.Arguments("result")[0]);
+        ImmutableArray<WasmFunctionImport> kept = takesEdits ? imports : [imports[0], imports[0], imports[0]];
+        ImmutableArray<string> features = takesEdits
+            ? ["feature", NetWasmRuntimeFeatureIds.StrongHandles, NetWasmRuntimeFeatureIds.ValueFrames]
+            : ["feature"];
+        Assert.Equal(kept, built.Module.FunctionImports);
+        Assert.Equal(features, built.RuntimeFeatures);
+    }
+
     [Fact]
     public void EmitRejectsNamedCallbackCollidingWithAComponentExport()
     {
@@ -301,8 +330,10 @@ public sealed class WasmModuleEmitterContractTests
             bool dispatchMissReport = false,
             bool unhandledExceptionHint = false,
             bool unobservedTaskReport = false,
-            bool stackTrace = false)
+            bool stackTrace = false,
+            ImmutableArray<WasmFunctionImport>? imports = null)
         {
+            if (imports is { } given) Imports = given;
             var (request, plan) = WasmModulePlanInvariantValidatorTests.CreateNativePlan();
             plan = plan with
             {
@@ -381,7 +412,10 @@ public sealed class WasmModuleEmitterContractTests
                 new RequestedExportMethodSelector(),
                 Capability<NetWasm.Compiler.Wasm.Emission.CheckedAccesses.IMemoryAccessInstrumenter>("checkedAccesses"),
                 WasmRuntimeImports.CreateCatalog(),
-                Capability<IModulePartsReader>("parts"));
+                new NetWasm.Compiler.Wasm.Emission.UnusedImports.UnusedRuntimeImportReplacer(
+                    new NetWasm.Compiler.Wasm.Units.WasmIndexOperandScanner()),
+                Capability<IModulePartsReader>("parts", new ModuleParts(
+                    ImmutableDictionary<string, int>.Empty, [], [], 0)));
         }
 
         public WasmModuleEmitter Emitter { get; }

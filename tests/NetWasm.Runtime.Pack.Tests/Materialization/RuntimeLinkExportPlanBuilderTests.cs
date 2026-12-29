@@ -269,6 +269,34 @@ public sealed class RuntimeLinkExportPlanBuilderTests
         return directory?.FullName ?? throw new InvalidOperationException("This test requires the source checkout.");
     }
 
+    // The state of value frames and handles is written only through these functions, so a link without them drops what
+    // reads it.
+    [Theory]
+    [InlineData(RuntimeAbi.RuntimeHandleGet, NetWasmRuntimeFeatureIds.StrongHandles)]
+    [InlineData(RuntimeAbi.RuntimeHandleNew, NetWasmRuntimeFeatureIds.StrongHandles)]
+    [InlineData(RuntimeAbi.RuntimeFramesUnwind, NetWasmRuntimeFeatureIds.ValueFrames)]
+    [InlineData(RuntimeAbi.RuntimeValueFrameEnter, NetWasmRuntimeFeatureIds.ValueFrames)]
+    [InlineData(RuntimeAbi.RuntimeValueFrameEnterMapped, NetWasmRuntimeFeatureIds.ValueFrames)]
+    [InlineData(RuntimeAbi.RuntimeValueFrameLeave, NetWasmRuntimeFeatureIds.ValueFrames)]
+    [InlineData(RuntimeAbi.RuntimeValueFrameLeaveMapped, NetWasmRuntimeFeatureIds.ValueFrames)]
+    public void ExportsValueFramesAndHandlesOnlyForAProgramThatUsesThem(string export, string feature)
+    {
+        var builder = new RuntimeLinkExportPlanBuilder();
+        ImmutableArray<string> exports = ["initialize", export, "handle_release", "frame_marks_rewind"];
+
+        var without = builder.Build(new(exports, []) { RuntimeFeatures = NetWasmRuntimeFeatureIds.All.Remove(feature) });
+        var with = builder.Build(new(exports, []) { RuntimeFeatures = [feature] });
+
+        Assert.DoesNotContain("--export=" + export, without.Arguments);
+        Assert.Contains("--export=" + export, with.Arguments);
+        // A host releases handles and every landing pad rewinds, whatever the program uses.
+        Assert.All([without, with], plan =>
+        {
+            Assert.Contains("--export=handle_release", plan.Arguments);
+            Assert.Contains("--export=frame_marks_rewind", plan.Arguments);
+        });
+    }
+
     [Fact]
     public void SelectsOptionalExportsFromCompilerRuntimeFeatures()
     {

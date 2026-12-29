@@ -1679,16 +1679,25 @@ static void *frame_arena_allocate_slow(
     return (void *)start;
 }
 
-static inline __attribute__((always_inline)) void *frame_arena_allocate(
-    FrameArena *arena,
-    size_t size)
+/* Whether the value arena ever had a chunk: only entering a value frame gives it one. Unwinding asks this before it
+   writes the arena or the list, so a link without the functions that enter value frames drops everything that handles
+   them. The arena's own fields cannot tell the link that, since unwinding writes marks it read from memory to them. */
+static bool value_arena_started;
+
+static __attribute__((noinline)) void *value_frame_allocate_slow(size_t size)
 {
-    uintptr_t cursor = arena->cursor;
-    if (size <= arena->limit - cursor) {
-        arena->cursor = cursor + size;
+    value_arena_started = true;
+    return frame_arena_allocate_slow(&value_frame_arena, size);
+}
+
+static inline __attribute__((always_inline)) void *value_frame_allocate(size_t size)
+{
+    uintptr_t cursor = value_frame_arena.cursor;
+    if (size <= value_frame_arena.limit - cursor) {
+        value_frame_arena.cursor = cursor + size;
         return (void *)cursor;
     }
-    return frame_arena_allocate_slow(arena, size);
+    return value_frame_allocate_slow(size);
 }
 
 static inline __attribute__((always_inline)) void frame_arena_rewind(
@@ -1839,8 +1848,7 @@ static inline __attribute__((always_inline)) unsigned char *value_frame_push(
     if ((size_t)aligned_count > SIZE_MAX - sizeof(ValueFrame) - extra) {
         frame_arena_exhausted();
     }
-    frame = (ValueFrame *)frame_arena_allocate(
-        &value_frame_arena,
+    frame = (ValueFrame *)value_frame_allocate(
         sizeof(ValueFrame) + (size_t)aligned_count + extra);
     frame->previous = value_frame;
     frame->chunk = value_frame_arena.current;
@@ -2022,6 +2030,12 @@ static void root_frame_rewind(uintptr_t mark)
    then. A mark taken before the arena had a chunk rewinds to its first. */
 static void value_frame_rewind(const FrameMarks *marks)
 {
+    if (!value_arena_started) {
+        if (marks->value != NULL || marks->value_chunk != NULL) {
+            __builtin_trap();
+        }
+        return;
+    }
     for (ValueFrame *frame = value_frame; frame != marks->value; frame = frame->previous) {
         if (frame == NULL) {
             __builtin_trap();
@@ -2051,6 +2065,12 @@ static void value_frame_rewind(const FrameMarks *marks)
    frames enter the list in arena order. */
 static void value_frame_rewind_to_cursor(uintptr_t cursor)
 {
+    if (!value_arena_started) {
+        if (cursor != 0) {
+            __builtin_trap();
+        }
+        return;
+    }
     FrameArenaChunk *current = value_frame_arena.current;
     if (cursor == 0) {
         value_frame = NULL;

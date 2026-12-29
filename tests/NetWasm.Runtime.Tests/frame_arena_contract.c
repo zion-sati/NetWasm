@@ -323,12 +323,45 @@ static void root_frame_leave_checks(void)
     release_arena(&root_frame_arena);
 }
 
+/* A program that enters no value frame unwinds without one: the value arena stays as it started, and a mark that names
+   a frame it never held traps. */
+static void rewind_to_a_value_cursor_never_given(void)
+{
+    frame_marks_rewind(frame_mark_root(), 16, UINT32_MAX);
+}
+
+static void unwind_to_a_value_frame_never_entered(void)
+{
+    u32 token = exception_frame_enter(0, 0);
+    exception_frames[token - 1].marks.value = (ValueFrame *)(uintptr_t)16;
+    exception_frame_unwind(token);
+}
+
+static void unwinds_without_value_frames(void)
+{
+    netwasm_address_t outer = root_frame_enter(3);
+    netwasm_address_t mark = frame_mark_root();
+    u32 token = exception_frame_enter(0, 0);
+    assert(root_frame_enter(600) != 0);
+    exception_frame_unwind(token);
+    assert(root_slot_count() == 3);
+    assert(root_frame_enter(600) != 0 && frame_mark_value_cursor() == 0);
+    frame_marks_rewind(mark, frame_mark_value_cursor(), UINT32_MAX);
+    assert(root_slot_count() == 3);
+    assert(!value_arena_started && value_frame == NULL && value_frame_arena.current == NULL);
+    assert(traps(rewind_to_a_value_cursor_never_given));
+    assert(traps(unwind_to_a_value_frame_never_entered));
+    root_frame_leave(outer);
+    release_arena(&root_frame_arena);
+}
+
 static void value_frames(void)
 {
     fail_metadata = true;
     assert(value_entry_traps(1) && value_frame == NULL && value_frame_arena.current == NULL);
     fail_metadata = false;
     netwasm_address_t outer = value_frame_enter(32);
+    assert(value_arena_started);
     /* A frame without references stays off the list a collection traces. */
     assert(outer != 0 && outer % 16 == 0 && value_frame == NULL);
     memset((void *)(uintptr_t)outer, 0x5a, 32);
@@ -545,6 +578,7 @@ int main(void)
     root_chunk_transitions();
     root_frame_capacity_boundary();
     root_frame_leave_checks();
+    unwinds_without_value_frames();
     value_frames();
     mapped_value_frames();
     plain_frames_leave_mapped_frames_above();

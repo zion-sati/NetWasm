@@ -1220,6 +1220,7 @@ NetWasm.Compiler.Tests.UnsafeCompilationTests
 NetWasm.Compiler.Tests.UnsafeIntrinsicCompilationTests
 NetWasm.Compiler.Tests.UnseenAmbientContextWriterCompilationTests
 NetWasm.Compiler.Tests.UntypedDelegateMarshallingCompilationTests
+NetWasm.Compiler.Tests.UnusedRuntimeImportCompilationTests
 NetWasm.Compiler.Tests.UnwrittenReferenceFieldBranchFoldingTests
 NetWasm.Compiler.Tests.UriTypeConverterCompilationTests
 NetWasm.Compiler.Tests.Utf8DecodingPayForUseCompilationTests

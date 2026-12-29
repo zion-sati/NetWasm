@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using System;
+using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Linq;
 using System.Security.Cryptography;
@@ -78,7 +79,9 @@ internal sealed class WasmModuleEmissionResultBuilder(
             metrics.Project(request.ManagedMethodEmissions),
             request.StackTraceSymbols)
         {
-            FunctionImports = [.. module.FunctionImports],
+            // In place of an import nothing calls stands another one of the list (UnusedRuntimeImportReplacer); what
+            // links the module names each once. Two imports of one name are still both listed, and the link rejects them.
+            FunctionImports = [.. module.FunctionImports.Distinct(ReferenceEqualityComparer.Instance).Cast<WasmFunctionImport>()],
             NativeImports = nativeImports,
             UnchangedImports = request.NativeImports.UnchangedImports,
             RuntimeFeatures = request.RuntimeFeatures,
