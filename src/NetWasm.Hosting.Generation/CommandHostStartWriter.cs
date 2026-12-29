@@ -1,6 +1,8 @@
 // Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
+using System.Collections.Immutable;
+
 namespace NetWasm.Hosting.Generation;
 
 /// <summary>
@@ -18,5 +20,11 @@ public sealed class CommandHostStartWriter : IHostStartWriter
         ArgumentNullException.ThrowIfNull(request);
         if (request.Command is null) return _others.Write(request);
         return request.Interop.TargetLayout.ManagedReferenceSize == 8 ? "startArgument: 0n" : "startArgument: 0";
+    }
+
+    public ImmutableArray<HostHelper> FindHelpers(JavaScriptHostRequest request)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        return request.Command is null ? _others.FindHelpers(request) : [];
     }
 }

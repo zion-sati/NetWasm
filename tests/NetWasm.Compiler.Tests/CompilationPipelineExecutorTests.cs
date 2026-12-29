@@ -557,6 +557,7 @@ public sealed class CompilationPipelineExecutorTests
                     progress,
                     new CompilationStageStarter(),
                     new CompilationRunCounter()),
+                new UnusedEventLoopRemover(Capability<IFieldRepositoryFactory>("fields")),
                 new CompilationLayoutStage(
                     Capability<ICompilationLayoutBuilder>("layouts", Layouts),
                     Capability<ICompilerLayoutDiagnosticArtifactWriter>("layout-artifact"),

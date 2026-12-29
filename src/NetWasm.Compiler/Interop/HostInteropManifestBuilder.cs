@@ -8,6 +8,7 @@ using NetWasm.Compiler;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Core.JavaScriptInterop;
 using NetWasm.Compiler.Core.NativeInterop;
+using NetWasm.Compiler.EntryPoints;
 using NetWasm.Compiler.Layout;
 
 namespace NetWasm.Compiler.Interop;
@@ -111,6 +112,7 @@ internal sealed class HostInteropManifestBuilder(
             WitImports = witImports,
             ImportModules = [.. importModules.Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)],
             ModuleImports = _moduleImports.Find(program).Imports,
+            WithoutEventLoop = !exports.Any(static export => export.Name == HostEventLoopExportResolver.RunExport),
         };
     }
 

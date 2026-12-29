@@ -4,6 +4,7 @@
 using System;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Diagnostics;
+using NetWasm.Compiler.EntryPoints;
 using NetWasm.Compiler.Pipeline.HotReload;
 using NetWasm.Compiler.Pipeline.KeptPrograms;
 using NetWasm.Compiler.Pipeline.Stages;
@@ -24,6 +25,7 @@ internal sealed class CompilationPipelineExecutor(
     IRunningProgramPreparer running,
     IPatchedCompilationKeeper patched,
     ICompilationAnalysisStage analysis,
+    IUnusedEventLoopRemover eventLoops,
     ICompilationLayoutStage layouts,
     ICompiledUnitStateFactory unitStates,
     ICompilationRootMapStage rootMaps,
@@ -57,6 +59,7 @@ internal sealed class CompilationPipelineExecutor(
     private readonly IRunningProgramPreparer _running = running ?? throw new ArgumentNullException(nameof(running));
     private readonly IPatchedCompilationKeeper _patched = patched ?? throw new ArgumentNullException(nameof(patched));
     private readonly ICompilationAnalysisStage _analysis = analysis ?? throw new ArgumentNullException(nameof(analysis));
+    private readonly IUnusedEventLoopRemover _eventLoops = eventLoops ?? throw new ArgumentNullException(nameof(eventLoops));
     private readonly ICompilationLayoutStage _layouts = layouts ?? throw new ArgumentNullException(nameof(layouts));
     private readonly ICompiledUnitStateFactory _unitStates =
         unitStates ?? throw new ArgumentNullException(nameof(unitStates));
@@ -188,6 +191,7 @@ internal sealed class CompilationPipelineExecutor(
     {
         var options = run.Options;
         var analyzed = _analysis.Analyze(run, metadata, prepared);
+        prepared = _eventLoops.Remove(prepared, metadata.Snapshot, analyzed.Program);
         var warnings = _warnings.Collect(analyzed.Program, metadata.Symbols, prepared);
         // A compile that starts from the kept program may start over, so it tells of them once nothing more can fail.
         if (!run.StartsFromKeptProgram) _warningReports.Report(warnings);

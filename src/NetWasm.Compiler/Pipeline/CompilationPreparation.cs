@@ -39,7 +39,7 @@ internal sealed record CompilationPreparation
 
     public CompilationEntry Entry { get; }
 
-    public ImmutableArray<ProgramExport> Exports { get; }
+    public ImmutableArray<ProgramExport> Exports { get; init; }
 
     public ReachabilityRoots ReachabilityRoots { get; init; }
 

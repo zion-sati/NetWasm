@@ -442,6 +442,9 @@ public sealed record HostInteropManifest(
     // The JSHost.ImportAsync calls the program reaches. A host binds each named module before the program starts, so
     // the build supplies it: from the project's modules or, by its URL, from a static web asset.
     public ImmutableArray<HostInteropModuleImport> ModuleImports { get; init; } = [];
+
+    // Whether the program exports no event loop, as one that never schedules work does. A manifest that does not say has one.
+    public bool WithoutEventLoop { get; init; }
 }
 
 // One reachable JSHost.ImportAsync call: its module name and URL where each is a constant (null where the program
