@@ -17,8 +17,13 @@ internal sealed class TypeSymbolIdReader : ITypeSymbolIdReader
         var ids = ImmutableHashSet.CreateBuilder<int>();
         if (typeSymbols.IsEmpty) return ids.ToImmutable();
         var count = BinaryPrimitives.ReadInt32LittleEndian(typeSymbols[(SymbolSidecarWriter.HeaderSize - sizeof(int) * 2)..]);
+        // Each entry has the step from the ID before.
+        var id = 0;
         for (var index = 0; index < count; index++)
-            ids.Add(BinaryPrimitives.ReadInt32LittleEndian(typeSymbols[(SymbolSidecarWriter.HeaderSize + index * EntrySize)..]));
+        {
+            id += BinaryPrimitives.ReadInt32LittleEndian(typeSymbols[(SymbolSidecarWriter.HeaderSize + index * EntrySize)..]);
+            ids.Add(id);
+        }
         return ids.ToImmutable();
     }
 }

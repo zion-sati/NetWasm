@@ -14,7 +14,7 @@ public sealed class DeploymentManifestValidator : IDeploymentManifestValidator
     private static readonly Dictionary<string, string> SymbolSidecarMediaTypes =
         new Dictionary<string, string>(StringComparer.Ordinal)
         {
-            ["type-symbols"] = "application/vnd.netwasm.type-symbols;version=1",
+            ["type-symbols"] = "application/vnd.netwasm.type-symbols;version=2",
             ["method-symbols"] = "application/vnd.netwasm.method-symbols;version=1",
         };
 

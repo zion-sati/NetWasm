@@ -27,10 +27,12 @@ public sealed class TypeNameFileWriterTests
     public void MissingValuesAreRejected()
     {
         var files = new Files([]);
-        Assert.Throws<ArgumentNullException>("reader", () => new TypeNameFileWriter(null!, files));
-        Assert.Throws<ArgumentNullException>("files", () => new TypeNameFileWriter(files, null!));
-        Assert.Throws<ArgumentException>("typeSymbolsPath", () => new TypeNameFileWriter(files, files).Write(" ", "names.json"));
-        Assert.Throws<ArgumentException>("outputPath", () => new TypeNameFileWriter(files, files).Write("App.wasm.type-symbols", " "));
+        var symbols = new TypeSymbolReader();
+        Assert.Throws<ArgumentNullException>("reader", () => new TypeNameFileWriter(null!, symbols, files));
+        Assert.Throws<ArgumentNullException>("symbols", () => new TypeNameFileWriter(files, null!, files));
+        Assert.Throws<ArgumentNullException>("files", () => new TypeNameFileWriter(files, symbols, null!));
+        Assert.Throws<ArgumentException>("typeSymbolsPath", () => new TypeNameFileWriter(files, symbols, files).Write(" ", "names.json"));
+        Assert.Throws<ArgumentException>("outputPath", () => new TypeNameFileWriter(files, symbols, files).Write("App.wasm.type-symbols", " "));
     }
 
     private static SymbolSidecarEntry Type(int id, string? displayText) => new(id, ["Name", null, "Full.Name", displayText]);
@@ -38,7 +40,7 @@ public sealed class TypeNameFileWriterTests
     private static string Write(ImmutableArray<SymbolSidecarEntry> types)
     {
         var files = new Files(new SymbolSidecarWriter().Write(SymbolSidecarKind.Type, new('a', 32), types).Bytes);
-        new TypeNameFileWriter(files, files).Write("App.wasm.type-symbols", "names.json");
+        new TypeNameFileWriter(files, new TypeSymbolReader(), files).Write("App.wasm.type-symbols", "names.json");
         Assert.Equal(("App.wasm.type-symbols", "names.json"), (files.ReadPath, files.WrittenPath));
         return Encoding.UTF8.GetString(files.Written!);
     }

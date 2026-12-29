@@ -17,7 +17,7 @@ const artifacts = () => [
   artifact("publish/app.wasm", "application", "application/wasm", digest("1")),
   artifact("publish/app.raw-adapter.mjs", "raw-adapter", "text/javascript", digest("2")),
   artifact("publish/app.wasm.type-symbols", "type-symbols",
-    "application/vnd.netwasm.type-symbols;version=1", digest("6"), 1),
+    "application/vnd.netwasm.type-symbols;version=2", digest("6"), 1),
   artifact("publish/app.wasm.method-symbols", "method-symbols",
     "application/vnd.netwasm.method-symbols;version=1", digest("7"), 1),
   artifact("publish/runtime-layout.json", "runtime-layout", "application/json", digest("3"), 2),
@@ -72,7 +72,7 @@ test("requires every raw role exactly once with its exact media type", () => {
       role === "application" ? "application/wasm"
         : role === "raw-adapter" ? "text/javascript"
           : role === "type-symbols"
-            ? "application/vnd.netwasm.type-symbols;version=1"
+            ? "application/vnd.netwasm.type-symbols;version=2"
             : "application/json")];
     assert.throws(
       () => createRawArtifactPlan({ deploymentKind: "raw", artifacts: duplicate }),

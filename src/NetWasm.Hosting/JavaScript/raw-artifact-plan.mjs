@@ -6,7 +6,7 @@ import { snapshotDeploymentArtifact } from "./deployment-artifact.mjs";
 const requestKeys = ["artifacts", "deploymentKind"];
 const roleMediaTypes = Object.freeze({
   application: "application/wasm",
-  "type-symbols": "application/vnd.netwasm.type-symbols;version=1",
+  "type-symbols": "application/vnd.netwasm.type-symbols;version=2",
   "interop-manifest": "application/json",
   "raw-adapter": "text/javascript",
   "runtime-layout": "application/json",

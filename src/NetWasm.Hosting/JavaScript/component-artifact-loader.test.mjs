@@ -24,7 +24,7 @@ const artifacts = () => [
   artifact("publish/app-component.core2.wasm", "component-core-module", "application/wasm", digest("4")),
   artifact("publish/app-component.core.wasm", "component-core-module", "application/wasm", digest("5")),
   artifact("publish/app.wasm.type-symbols", "type-symbols",
-    "application/vnd.netwasm.type-symbols;version=1", digest("6"), 1),
+    "application/vnd.netwasm.type-symbols;version=2", digest("6"), 1),
   artifact("publish/app.wasm.method-symbols", "method-symbols",
     "application/vnd.netwasm.method-symbols;version=1", digest("6"), 1),
 ];

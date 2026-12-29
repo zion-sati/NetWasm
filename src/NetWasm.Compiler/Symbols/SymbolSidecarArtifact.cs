@@ -16,7 +16,7 @@ public enum SymbolSidecarKind
 // One symbols sidecar's bytes (format: SymbolSidecarWriter).
 public sealed record SymbolSidecarArtifact(SymbolSidecarKind Kind, byte[] Bytes)
 {
-    public const string TypeSymbolsMediaType = "application/vnd.netwasm.type-symbols;version=1";
+    public const string TypeSymbolsMediaType = "application/vnd.netwasm.type-symbols;version=2";
     public const string MethodSymbolsMediaType = "application/vnd.netwasm.method-symbols;version=1";
 
     // Whether the compile this one started from had the same bytes.

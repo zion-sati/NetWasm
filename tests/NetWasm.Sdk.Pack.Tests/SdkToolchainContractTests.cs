@@ -125,7 +125,7 @@ public sealed partial class SdkToolchainContractTests
         Assert.Contains("NetWasmWriteWorkerClientEntryTask", source, StringComparison.Ordinal);
         Assert.Contains(".worker-client.d.mts", source, StringComparison.Ordinal);
         Assert.Contains("type-symbols", source, StringComparison.Ordinal);
-        Assert.Contains("application/vnd.netwasm.type-symbols;version=1", source,
+        Assert.Contains("application/vnd.netwasm.type-symbols;version=2", source,
             StringComparison.Ordinal);
         Assert.Contains("MSBuildProjectDirectory", source, StringComparison.Ordinal);
     }

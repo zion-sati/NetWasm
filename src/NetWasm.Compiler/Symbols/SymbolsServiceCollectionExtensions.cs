@@ -17,6 +17,7 @@ internal static class SymbolsServiceCollectionExtensions
         services.AddSingleton<IRuntimeTypeSymbolTableBuilder, RuntimeTypeSymbolTableBuilder>();
         services.AddSingleton<IRuntimeTypeAssemblyResolverFactory, RuntimeTypeAssemblyResolverFactory>();
         services.AddSingleton<ISymbolSidecarWriter, SymbolSidecarWriter>();
+        services.AddSingleton<ITypeSymbolReader, TypeSymbolReader>();
         services.AddSingleton<ITypeSymbolSidecarExtender, TypeSymbolSidecarExtender>();
         services.AddSingleton<ICompilationSymbolSidecarBinder, CompilationSymbolSidecarBinder>();
         return services;

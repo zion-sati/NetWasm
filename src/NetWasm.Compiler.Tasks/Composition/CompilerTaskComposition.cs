@@ -8,6 +8,7 @@ using NetWasm.Compiler.ComponentModel.Snapshots;
 using NetWasm.Compiler.ComponentModel.Worlds;
 using NetWasm.Compiler.LoadedCompilers;
 using NetWasm.Compiler.Metadata.ManagedExecutables;
+using NetWasm.Compiler.Symbols;
 using NetWasm.Compiler.Tasks.Artifacts;
 using NetWasm.Compiler.Tasks.Compilation;
 using NetWasm.Compiler.Tasks.ComponentModel;
@@ -125,7 +126,7 @@ internal static class CompilerTaskComposition
     }
 
     public static ITypeNameFileWriter CreateTypeNameFileWriter() =>
-        new TypeNameFileWriter(new SystemByteFileReader(), CreateByteArtifactWriter());
+        new TypeNameFileWriter(new SystemByteFileReader(), new TypeSymbolReader(), CreateByteArtifactWriter());
 
     private static ComponentBuildSession CreateComponentBuildSession(
         ExternalToolCommand wasmToolsCommand,

@@ -23,7 +23,7 @@ const digestPattern = /^[0-9a-f]{64}$/u;
 // Every sidecar is mounted read-only under one directory, by its own file name (issue 225).
 const mountPath = "/netwasm-sidecars";
 const symbolSidecars = Object.freeze({
-  "type-symbols": "application/vnd.netwasm.type-symbols;version=1",
+  "type-symbols": "application/vnd.netwasm.type-symbols;version=2",
   "method-symbols": "application/vnd.netwasm.method-symbols;version=1",
 });
 

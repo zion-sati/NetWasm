@@ -21,7 +21,8 @@ namespace System.Runtime.InteropServices.Sidecars
             {
                 throw new FormatException("it is not a NetWasm symbols file");
             }
-            if (BinaryPrimitives.ReadUInt16LittleEndian(span[4..]) != SymbolSidecar.Version ||
+            if (BinaryPrimitives.ReadUInt16LittleEndian(span[4..]) !=
+                    (kind == SymbolSidecar.TypeKind ? SymbolSidecar.TypeVersion : SymbolSidecar.MethodVersion) ||
                 BinaryPrimitives.ReadUInt16LittleEndian(span[6..]) != kind)
             {
                 throw new FormatException("it is another version or kind of symbols file");
@@ -40,6 +41,10 @@ namespace System.Runtime.InteropServices.Sidecars
                 (span.Length - (SymbolSidecar.HeaderSize + count * entrySize)) % sizeof(char) != 0)
             {
                 throw new FormatException("its entries do not fit the file");
+            }
+            if (kind == SymbolSidecar.TypeKind)
+            {
+                SymbolSidecar.PlaceTypes(bytes, count, stringsPerEntry);
             }
             // The entries fit the file, so the sidecar reads their IDs and string fields without checking each read.
             var sidecar = new SymbolSidecar(bytes, count, stringsPerEntry);

@@ -5,7 +5,7 @@ namespace System.Runtime.InteropServices.Sidecars
 {
     using System.Buffers.Binary;
 
-    // One file with the entries of a program's symbols and of those an edit adds, which the compiler wrote. An entry both
+    // One file with the entries of a program's type symbols and of those an edit adds, which the compiler wrote. An entry both
     // have is the added one's.
     internal sealed class SymbolSidecarMerger
     {
@@ -15,8 +15,10 @@ namespace System.Runtime.InteropServices.Sidecars
             {
                 throw new ArgumentNullException();
             }
-            var other = new SymbolSidecar(added.ToArray(),
-                BinaryPrimitives.ReadInt32LittleEndian(added[(SymbolSidecar.HeaderSize - sizeof(int) * 2)..]), installed.StringsPerEntry);
+            var file = added.ToArray();
+            var addedCount = BinaryPrimitives.ReadInt32LittleEndian(added[(SymbolSidecar.HeaderSize - sizeof(int) * 2)..]);
+            SymbolSidecar.PlaceTypes(file, addedCount, installed.StringsPerEntry);
+            var other = new SymbolSidecar(file, addedCount, installed.StringsPerEntry);
             var count = CountMerged(installed, other);
             var entrySize = sizeof(int) + installed.StringsPerEntry * sizeof(int) * 2;
             var characters = SymbolSidecar.HeaderSize + count * entrySize;
