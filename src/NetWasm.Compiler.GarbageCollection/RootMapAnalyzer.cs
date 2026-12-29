@@ -115,7 +115,7 @@ public sealed class RootMapAnalyzer(
         var storage = selected.Count == 0
             ? StackStorageAnalysis.Empty
             : _stackStorage.Analyze(method);
-        // A null an ldnull pushed is no root: the collector never needs to see it.
+        // A null an ldnull pushed or a literal an ldstr pushed is no root: the collector never needs to see it.
         var points = selected.Select(static point => point.Instruction.Offset).ToHashSet();
         var nulls = _nullStackValues.Find(method, points);
         var copies = _variableCopies.Find(method, points);

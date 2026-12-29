@@ -854,6 +854,7 @@ NetWasm.Compiler.Tests.ListDictionaryContractCompilationTests
 NetWasm.Compiler.Tests.ListForeachInliningCompilationTests
 NetWasm.Compiler.Tests.ListSourceCompilationTests
 NetWasm.Compiler.Tests.LiteralStringLengthCompilationTests
+NetWasm.Compiler.Tests.LiteralsBeneathCollectionsGcTests
 NetWasm.Compiler.Tests.LoadedCompilers.HeldAssemblyLoaderTests
 NetWasm.Compiler.Tests.LoadedCompilers.HeldMaterializationTests
 NetWasm.Compiler.Tests.LoadsAroundProtectedBlocksCompilationTests
