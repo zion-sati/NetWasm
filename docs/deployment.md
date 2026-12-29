@@ -53,12 +53,14 @@ The publish directory is a static site:
 | `browser/<AssemblyName>.<piece>.lazy.wasm` | Each piece of a [split](code-splitting.md) program, fetched the first time its code runs |
 | `browser/deployment.json` | A list of the deployment's files with their digests, for your own tools. Only the page of a component loads it |
 | `browser/netwasm.page.mjs` | The JavaScript host of a module that a page opens with `open()`: written for the program, with only what it uses |
+| `browser/netwasm.file-mounting.mjs` | What puts picked files into the program's file system, when the program uses files. The host loads it at the first `mount` |
 | `browser/netwasm.*.mjs` of a component | NetWasm's JavaScript host for components, split into chunks |
 | `browser/workers/<Name>/` | Each worker's own files |
 
 Deploy the whole directory. Some files load only when a page needs them, such as
-the lazy pieces, and for a component the JavaScript SHA-256 used on a page served
-over plain HTTP, so a directory missing one works until that moment.
+the lazy pieces, the code behind `mount`, and for a component the JavaScript
+SHA-256 used on a page served over plain HTTP, so a directory missing one works
+until that moment.
 
 During development, `dotnet run` serves the published site on localhost; see
 [run a browser project](sdk-quickstart.md#run-a-browser-project).

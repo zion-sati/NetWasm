@@ -26,16 +26,3 @@ export function memoryContents(data) {
     truncate: resize,
   };
 }
-
-// What the user picked, read where it is.
-export function blobContents(blob, readBlobSync) {
-  return {
-    size: () => blob.size,
-    read(target, position) {
-      const start = Math.min(position, blob.size);
-      const bytes = readBlobSync(blob, start, Math.min(start + target.byteLength, blob.size));
-      target.set(bytes);
-      return bytes.byteLength;
-    },
-  };
-}

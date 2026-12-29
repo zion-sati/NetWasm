@@ -10,6 +10,8 @@ namespace NetWasm.Hosting.Build.JavaScript;
 /// <param name="Worker">Whether the host runs in a Web Worker, whose page mounts the files.</param>
 /// <param name="StackTraceNames">Whether the host reads the stack traces' names, from a file the build publishes.</param>
 /// <param name="TypeNames">What reads the type names the build publishes, or null when it publishes none.</param>
+/// <param name="LoadsMounting">Whether the host loads the code that mounts files when it first needs it, from the file the build
+/// publishes beside it. A host that is one file has it inside.</param>
 internal sealed record HostProgramSource(
     string HostingJavaScriptRoot, string ProgramPath, bool FileMounts, bool Worker, bool StackTraceNames,
-    TypeNameReader? TypeNames);
+    TypeNameReader? TypeNames, bool LoadsMounting);

@@ -21,7 +21,7 @@ internal sealed class CustomHostSourceWriter : IPageHostSourceWriter
         var modules = request.Modules.OrderBy(module => module.Module, StringComparer.Ordinal).ToArray();
         var source = new StringBuilder();
         BrowserHostSource.AppendProgramImports(source, "createCustomHost", "host-custom.mjs",
-            new(request.HostingJavaScriptRoot, request.ProgramPath, request.FileMounts, Worker: false, request.StackTraceNames, request.TypeNames), modules);
+            new(request.HostingJavaScriptRoot, request.ProgramPath, request.FileMounts, Worker: false, request.StackTraceNames, request.TypeNames, LoadsMounting: false), modules);
         if (request.LazyPieces)
         {
             source.Append("import { takePieceLoader } from ").Append(BrowserHostSource.ModuleSpecifier(

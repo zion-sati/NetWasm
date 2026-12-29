@@ -6,7 +6,9 @@ using System.Text;
 namespace NetWasm.Hosting.Build.JavaScript;
 
 /// <summary>The entry of a host built around the program's own import and export lines, for the hosting module it runs on.</summary>
-internal sealed class GeneratedPageHostWriter(string root) : IPageHostSourceWriter
+/// <param name="root">The hosting module.</param>
+/// <param name="loadsMounting">Whether the host is on a site, beside the file that mounts files.</param>
+internal sealed class GeneratedPageHostWriter(string root, bool loadsMounting) : IPageHostSourceWriter
 {
     private readonly string _root = root ?? throw new ArgumentNullException(nameof(root));
 
@@ -16,7 +18,7 @@ internal sealed class GeneratedPageHostWriter(string root) : IPageHostSourceWrit
         var modules = request.Modules.OrderBy(module => module.Module, StringComparer.Ordinal).ToArray();
         var source = new StringBuilder();
         BrowserHostSource.AppendProgramImports(source, "createHostPage", _root,
-            new(request.HostingJavaScriptRoot, request.ProgramPath, request.FileMounts, Worker: false, request.StackTraceNames, request.TypeNames), modules);
+            new(request.HostingJavaScriptRoot, request.ProgramPath, request.FileMounts, Worker: false, request.StackTraceNames, request.TypeNames, LoadsMounting: loadsMounting), modules);
         source.AppendLine("export const openPage = createHostPage({");
         BrowserHostSource.AppendArgumentsAndEnvironment(source, "  ", request.Arguments, request.Environment);
         source.AppendLine("  baseUrl: import.meta.url,");

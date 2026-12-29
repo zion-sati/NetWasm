@@ -1392,6 +1392,13 @@
       </_NetWasmBrowserDeploymentArtifact>
       <_NetWasmBrowserDeploymentArtifact Include="@(_NetWasmComponentDeploymentArtifact)" />
       <_NetWasmBrowserDeploymentArtifact Include="@(_NetWasmTimeZoneSidecar)" />
+      <!-- The host loads it when JavaScript first mounts a file. -->
+      <_NetWasmBrowserDeploymentArtifact Include="$([System.IO.Path]::Combine('$(NetWasmHostingJavaScriptRoot)', 'netwasm.file-mounting.mjs'))"
+          Condition="'$(_NetWasmCommandMountsFiles)' == 'true'">
+        <RelativePath>netwasm.file-mounting.mjs</RelativePath>
+        <Role>hosting-javascript</Role>
+        <MediaType>text/javascript</MediaType>
+      </_NetWasmBrowserDeploymentArtifact>
       <_NetWasmBrowserDeploymentArtifact Include="$(_NetWasmBrowserBundlePath)" Condition="'$(_NetWasmCommandProgramPath)' == ''">
         <RelativePath>netwasm.browser.mjs</RelativePath>
         <Role>hosting-javascript</Role>
@@ -1706,6 +1713,13 @@
       <_NetWasmWorkerDeploymentArtifact Include="$(_NetWasmPageHostBundlePath)"
                                         Condition="'$(_NetWasmJavaScriptPageHost)' == 'true'">
         <RelativePath>netwasm.page.mjs</RelativePath>
+        <Role>hosting-javascript</Role>
+        <MediaType>text/javascript</MediaType>
+      </_NetWasmWorkerDeploymentArtifact>
+      <!-- The host loads it when JavaScript first mounts a file. -->
+      <_NetWasmWorkerDeploymentArtifact Include="$([System.IO.Path]::Combine('$(NetWasmHostingJavaScriptRoot)', 'netwasm.file-mounting.mjs'))"
+          Condition="'$(_NetWasmHostMountsFiles)' == 'true' AND ('$(_NetWasmJavaScriptPageHost)' == 'true' OR '$(_NetWasmJavaScriptWorkerHost)' == 'true')">
+        <RelativePath>netwasm.file-mounting.mjs</RelativePath>
         <Role>hosting-javascript</Role>
         <MediaType>text/javascript</MediaType>
       </_NetWasmWorkerDeploymentArtifact>

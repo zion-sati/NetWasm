@@ -101,9 +101,9 @@ public sealed class PageEntryWriter : IPageEntryWriter
                 new PageUnsupportedJavaScriptExportDescriber()),
             new PlatformHostSourceWriter(new Dictionary<PageHostPlatform, IPageHostSourceWriter>
             {
-                [PageHostPlatform.Browser] = new GeneratedPageHostWriter("host-page-browser.mjs"),
-                [PageHostPlatform.BrowserHotReload] = new GeneratedPageHostWriter("host-page-hot-reload.mjs"),
-                [PageHostPlatform.Node] = new GeneratedPageHostWriter("host-page-node.mjs"),
+                [PageHostPlatform.Browser] = new GeneratedPageHostWriter("host-page-browser.mjs", loadsMounting: true),
+                [PageHostPlatform.BrowserHotReload] = new GeneratedPageHostWriter("host-page-hot-reload.mjs", loadsMounting: true),
+                [PageHostPlatform.Node] = new GeneratedPageHostWriter("host-page-node.mjs", loadsMounting: false),
                 [PageHostPlatform.Custom] = new CustomHostSourceWriter(),
                 [PageHostPlatform.Command] = new CommandHostSourceWriter(),
                 [PageHostPlatform.Local] = new LocalHostSourceWriter(),
