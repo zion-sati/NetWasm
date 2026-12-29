@@ -281,6 +281,11 @@ public sealed class WasmModuleEmitterContractTests
             : ["feature"];
         Assert.Equal(kept, built.Module.FunctionImports);
         Assert.Equal(features, built.RuntimeFeatures);
+        // Only code and exports are searched for a use, so nothing else in the module may name a function.
+        Assert.Null(built.Module.Table);
+        Assert.Null(built.Module.SharedStorage);
+        Assert.Null(built.Module.DefinedMemory);
+        Assert.Null(built.Module.StartFunction);
     }
 
     [Fact]

@@ -337,6 +337,13 @@ static void unwind_to_a_value_frame_never_entered(void)
     exception_frame_unwind(token);
 }
 
+static void unwind_to_a_value_chunk_never_made(void)
+{
+    u32 token = exception_frame_enter(0, 0);
+    exception_frames[token - 1].marks.value_chunk = (FrameArenaChunk *)(uintptr_t)16;
+    exception_frame_unwind(token);
+}
+
 static void unwinds_without_value_frames(void)
 {
     netwasm_address_t outer = root_frame_enter(3);
@@ -351,6 +358,7 @@ static void unwinds_without_value_frames(void)
     assert(!value_arena_started && value_frame == NULL && value_frame_arena.current == NULL);
     assert(traps(rewind_to_a_value_cursor_never_given));
     assert(traps(unwind_to_a_value_frame_never_entered));
+    assert(traps(unwind_to_a_value_chunk_never_made));
     root_frame_leave(outer);
     release_arena(&root_frame_arena);
 }

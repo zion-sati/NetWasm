@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using System.Collections.Immutable;
+using NetWasm.Compiler.ComponentModel;
 using NetWasm.Compiler.Core;
 using NetWasm.TestInfrastructure;
 
@@ -51,19 +52,25 @@ public sealed class UnusedRuntimeImportCompilationTests
 
         public static class EntryPoint
         {
+            private static int given;
+
             private static class Broken
             {
                 public static int Value;
-                static Broken() { if (Environment.TickCount64 != -1) throw new InvalidOperationException(); }
+                static Broken() { if (given != -1) throw new InvalidOperationException(); }
             }
 
             public static int Run(int value)
             {
+                given = value;
                 try { return Broken.Value + value; }
                 catch (InvalidOperationException) { return value + 1; }
             }
         }
         """;
+
+    // The sections other than code and exports that can name a function: globals, the start function and elements.
+    private static readonly ImmutableArray<int> OtherSectionsNamingFunctions = [6, 8, 9];
 
     private static readonly ImmutableDictionary<string, string> FeatureOfImport = ImmutableDictionary<string, string>.Empty
         .Add(RuntimeAbi.RuntimeHandleGet, NetWasmRuntimeFeatureIds.StrongHandles)
@@ -104,15 +111,40 @@ public sealed class UnusedRuntimeImportCompilationTests
         Assert.Contains(NetWasmRuntimeFeatureIds.ValueFrames, features);
     }
 
+    // An import that stands in for others has a type of its own, and the module names it more than once.
+    [Theory]
+    [InlineData(Plain, 10, WasmTarget.Wasm32)]
+    [InlineData(Plain, 10, WasmTarget.Wasm64)]
+    [InlineData(AddressTaken, 5, WasmTarget.Wasm32)]
+    [InlineData(AddressTaken, 5, WasmTarget.Wasm64)]
+    [InlineData(FailedInitializer, 4, WasmTarget.Wasm32)]
+    [InlineData(FailedInitializer, 4, WasmTarget.Wasm64)]
+    public void TheModuleIsValidAndRuns(string source, int expected, WasmTarget target)
+    {
+        using var assets = TestAssets.Create();
+        var result = Compile(assets, source, target, edits: false);
+
+        CompilerTestSupport.ValidateWithNode(result.ApplicationModule, assets.Directory);
+        Assert.DoesNotContain(WasmModuleInspection.ReadSectionIds(result.ApplicationModule),
+            static section => OtherSectionsNamingFunctions.Contains(section));
+        Assert.Equal(expected, CompilerTestSupport.ExecuteWithStandardWasiNode(
+            result.ApplicationModule, assets.Directory, 3, target, result.StaticDataEnd));
+    }
+
+    private static CompilationResult Compile(TestAssets assets, string source, WasmTarget target, bool edits)
+    {
+        var assembly = assets.CompileSource("ImportFixture", source);
+        var options = new CompilerOptions(assembly, [assets.CoreLib], "EntryPoint", "Run", [], Target: target);
+        // Hot reload is only for unoptimized builds.
+        var reloading = options with { HotReloadAssemblies = ["ImportFixture"], Optimization = FinalWasmOptimization.O0 };
+        return NetWasmCompiler.Compile(edits ? reloading : options);
+    }
+
     // The features the module lists, which are those of the runtime's functions it imports.
     private static ImmutableArray<string> Features(string source, WasmTarget target, bool edits)
     {
         using var assets = TestAssets.Create();
-        var assembly = assets.CompileSource("ImportFixture", source);
-        var options = new CompilerOptions(assembly, [assets.CoreLib], "EntryPoint", "Run", [], Target: target);
-        if (edits) options = options with { HotReloadAssemblies = ["ImportFixture"] };
-
-        var result = NetWasmCompiler.Compile(options);
+        var result = Compile(assets, source, target, edits);
 
         var imported = WasmModuleInspection.ReadFunctionImports(result.ApplicationModule)
             .Select(static import => FeatureOfImport.GetValueOrDefault(import.Name))
