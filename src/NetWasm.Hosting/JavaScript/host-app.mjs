@@ -6,6 +6,7 @@
 import { fillWithRandom, readSystemTime } from "./host-system-values.mjs";
 import { assertSameInterface } from "./host-interface-check.mjs";
 import { openHostSession } from "./host-session.mjs";
+import { createTypeNameLoader } from "./host-type-names.mjs";
 import { createManagedExceptionOutput } from "./managed-exception-output.mjs";
 import { bindModules, snapshotNamespaces } from "./page-modules.mjs";
 import { createNotifier } from "./page-notifier.mjs";
@@ -19,9 +20,9 @@ const noStackTraceNames = () => [];
 // The timers are the idle and quiet ones of the host's collector.
 export function createHostAppFactory({ quietTimer, requestIdle }) {
   // `program` is the generated module's, `modules` the app's own, and `hostFiles` the file system of a program that uses
-  // one. `readStackTraceNames` reads the file of the stack traces' names, for a build that publishes one.
+  // one. `readStackTraceNames` and `readTypeNames` read the files of those names, for a build that publishes them.
   return function createHostApp({ arguments: programArguments, environment, hostFiles, modules, program,
-    readStackTraceNames = noStackTraceNames }) {
+    readStackTraceNames = noStackTraceNames, readTypeNames }) {
     const bundled = snapshotNamespaces(modules, "bundled page module");
 
     // Checks what the app was given before anything is loaded, and returns the function that starts it.
@@ -42,7 +43,7 @@ export function createHostAppFactory({ quietTimer, requestIdle }) {
         const stdout = createLineOutput(options.stdout ?? consoleLine("log"));
         const stderr = createLineOutput(options.stderr ?? consoleLine("error"));
         const session = await openHostSession(program, module, {
-          loadArtifacts: async () => ({ typeSymbols: files.byKind.get("type-names") }),
+          loadArtifacts: createTypeNameLoader(files.byKind.get("type-names"), readTypeNames),
           modules: consumerModules,
           observeImport: moduleRan,
           output: createManagedExceptionOutput(stderr.sink),

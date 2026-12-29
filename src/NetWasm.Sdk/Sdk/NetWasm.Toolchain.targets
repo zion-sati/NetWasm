@@ -1296,6 +1296,12 @@
       <_NetWasmCommandHostEntryPath>$([System.IO.Path]::Combine('$(NetWasmIntermediateOutputPath)', '$(AssemblyName).command-entry.mjs'))</_NetWasmCommandHostEntryPath>
       <_NetWasmCommandHostBundlePath>$([System.IO.Path]::Combine('$(NetWasmIntermediateOutputPath)', '$(AssemblyName).command-bundle.mjs'))</_NetWasmCommandHostBundlePath>
       <_NetWasmCommandProgramPath />
+      <!-- The host of a program that opens no files reads only its exception types' names, as JSON. An edit's names are
+           those of the sidecar. -->
+      <_NetWasmCommandTypeSymbolsPath />
+      <_NetWasmCommandTypeSymbolsPath Condition="'$(NetWasmHotReload)' != 'true'">$(NetWasmTypeSymbolsPath)</_NetWasmCommandTypeSymbolsPath>
+      <_NetWasmCommandTypeNamesPath />
+      <_NetWasmCommandTypeNames />
       <!-- Only a host whose build publishes the stack traces' names carries the code that reads them. -->
       <_NetWasmCommandStackTraceNames>false</_NetWasmCommandStackTraceNames>
       <_NetWasmCommandStackTraceNames Condition="'$(NetWasmMethodSymbolsPath)' != '' AND Exists('$(NetWasmMethodSymbolsPath)')">true</_NetWasmCommandStackTraceNames>
@@ -1321,10 +1327,17 @@
                                  Clocks="@(NetWasmClockGrant)"
                                  Randomness="$(NetWasmRandomness)"
                                  Network="$(NetWasmNetworkPolicy)"
+                                 TypeSymbolsPath="$(_NetWasmCommandTypeSymbolsPath)"
+                                 TypeNamesOutputPath="$([System.IO.Path]::Combine('$(NetWasmIntermediateOutputPath)', '$(AssemblyName).type-names.json'))"
                                  IsCommand="true">
       <Output TaskParameter="ProgramPath" PropertyName="_NetWasmCommandProgramPath" />
       <Output TaskParameter="MountsFiles" PropertyName="_NetWasmCommandMountsFiles" />
+      <Output TaskParameter="TypeNamesPath" PropertyName="_NetWasmCommandTypeNamesPath" />
     </NetWasmWriteHostProgramTask>
+    <PropertyGroup>
+      <_NetWasmCommandTypeNames Condition="'$(NetWasmTypeSymbolsPath)' != ''">symbols</_NetWasmCommandTypeNames>
+      <_NetWasmCommandTypeNames Condition="'$(_NetWasmCommandTypeNamesPath)' != ''">json</_NetWasmCommandTypeNames>
+    </PropertyGroup>
     <NetWasmWritePageHostEntryTask Condition="'$(_NetWasmCommandProgramPath)' != ''"
                                    Platform="command"
                                    HostingJavaScriptRoot="$(NetWasmHostingJavaScriptRoot)"
@@ -1332,6 +1345,7 @@
                                    ProgramPath="$(_NetWasmCommandProgramPath)"
                                    FileMounts="$(_NetWasmCommandMountsFiles)"
                                    StackTraceNames="$(_NetWasmCommandStackTraceNames)"
+                                   TypeNames="$(_NetWasmCommandTypeNames)"
                                    Imports="@(_NetWasmCommandJavaScriptImport)"
                                    ImportModules="@(_NetWasmCommandImportModule)"
                                    ModuleImports="@(_NetWasmCommandModuleImport)"
@@ -1386,6 +1400,15 @@
         <RelativePath>$(AssemblyName).wasm.method-symbols</RelativePath>
         <Role>method-symbols</Role>
         <MediaType>application/vnd.netwasm.method-symbols;version=1</MediaType>
+        <SchemaVersion>1</SchemaVersion>
+      </_NetWasmBrowserDeploymentArtifact>
+    </ItemGroup>
+    <ItemGroup Condition="'$(_NetWasmCommandTypeNamesPath)' != ''">
+      <_NetWasmBrowserDeploymentArtifact Remove="$(NetWasmTypeSymbolsPath)" />
+      <_NetWasmBrowserDeploymentArtifact Include="$(_NetWasmCommandTypeNamesPath)">
+        <RelativePath>$(AssemblyName).wasm.type-names.json</RelativePath>
+        <Role>type-names</Role>
+        <MediaType>application/json</MediaType>
         <SchemaVersion>1</SchemaVersion>
       </_NetWasmBrowserDeploymentArtifact>
     </ItemGroup>
@@ -1534,6 +1557,14 @@
       <Output TaskParameter="ImportModules" ItemName="_NetWasmJavaScriptImportModule" />
     </NetWasmReadRawBindingManifestTask>
 
+    <PropertyGroup>
+      <!-- The host of a program that opens no files reads only its exception types' names, as JSON. An edit's names are
+           those of the sidecar. -->
+      <_NetWasmHostTypeSymbolsPath />
+      <_NetWasmHostTypeSymbolsPath Condition="'$(NetWasmHotReload)' != 'true'">$(NetWasmTypeSymbolsPath)</_NetWasmHostTypeSymbolsPath>
+      <_NetWasmHostTypeNamesPath />
+      <_NetWasmHostTypeNames />
+    </PropertyGroup>
     <!-- A page's, a worker's, Node.js code's and a custom host is generated for the program: its own import and export lines, and the hosting
          helpers they use.
          The task fails for a program that no host can start. -->
@@ -1546,11 +1577,16 @@
                                  Clocks="@(NetWasmClockGrant)"
                                  Randomness="$(NetWasmRandomness)"
                                  Network="$(NetWasmNetworkPolicy)"
+                                 TypeSymbolsPath="$(_NetWasmHostTypeSymbolsPath)"
+                                 TypeNamesOutputPath="$([System.IO.Path]::Combine('$(NetWasmIntermediateOutputPath)', '$(AssemblyName).type-names.json'))"
                                  ServedInterfaces="@(_NetWasmServedWasiInterface)">
       <Output TaskParameter="ProgramPath" PropertyName="_NetWasmHostProgramPath" />
       <Output TaskParameter="MountsFiles" PropertyName="_NetWasmHostMountsFiles" />
+      <Output TaskParameter="TypeNamesPath" PropertyName="_NetWasmHostTypeNamesPath" />
     </NetWasmWriteHostProgramTask>
     <PropertyGroup>
+      <_NetWasmHostTypeNames Condition="'$(NetWasmTypeSymbolsPath)' != ''">symbols</_NetWasmHostTypeNames>
+      <_NetWasmHostTypeNames Condition="'$(_NetWasmHostTypeNamesPath)' != ''">json</_NetWasmHostTypeNames>
       <!-- Only a host whose build publishes the stack traces' names carries the code that reads them. -->
       <_NetWasmHostStackTraceNames>false</_NetWasmHostStackTraceNames>
       <_NetWasmHostStackTraceNames Condition="'$(NetWasmMethodSymbolsPath)' != '' AND Exists('$(NetWasmMethodSymbolsPath)')">true</_NetWasmHostStackTraceNames>
@@ -1564,6 +1600,7 @@
                                    ProgramPath="$(_NetWasmHostProgramPath)"
                                    FileMounts="$(_NetWasmHostMountsFiles)"
                                    StackTraceNames="$(_NetWasmHostStackTraceNames)"
+                                   TypeNames="$(_NetWasmHostTypeNames)"
                                    Imports="@(_NetWasmWorkerJavaScriptImport)"
                                    ImportModules="@(_NetWasmJavaScriptImportModule)"
                                    ModuleImports="@(_NetWasmJavaScriptModuleImport)"
@@ -1585,6 +1622,7 @@
                                    ProgramPath="$(_NetWasmHostProgramPath)"
                                    FileMounts="$(_NetWasmHostMountsFiles)"
                                    StackTraceNames="$(_NetWasmHostStackTraceNames)"
+                                   TypeNames="$(_NetWasmHostTypeNames)"
                                    Imports="@(_NetWasmWorkerJavaScriptImport)"
                                    ImportModules="@(_NetWasmJavaScriptImportModule)"
                                    ModuleImports="@(_NetWasmJavaScriptModuleImport)"
@@ -1607,6 +1645,7 @@
                                    ProgramPath="$(_NetWasmHostProgramPath)"
                                    FileMounts="$(_NetWasmHostMountsFiles)"
                                    StackTraceNames="$(_NetWasmHostStackTraceNames)"
+                                   TypeNames="$(_NetWasmHostTypeNames)"
                                    LazyPieces="@(_NetWasmLazyPieceFile)"
                                    Imports="@(_NetWasmWorkerJavaScriptImport)"
                                    ImportModules="@(_NetWasmJavaScriptImportModule)"
@@ -1628,6 +1667,7 @@
                                      ProgramPath="$(_NetWasmHostProgramPath)"
                                      FileMounts="$(_NetWasmHostMountsFiles)"
                                      StackTraceNames="$(_NetWasmHostStackTraceNames)"
+                                     TypeNames="$(_NetWasmHostTypeNames)"
                                      Imports="@(_NetWasmWorkerJavaScriptImport)"
                                      ImportModules="@(_NetWasmJavaScriptImportModule)"
                                      ModuleImports="@(_NetWasmJavaScriptModuleImport)"
@@ -1682,6 +1722,15 @@
         <RelativePath>$(AssemblyName).wasm.method-symbols</RelativePath>
         <Role>method-symbols</Role>
         <MediaType>application/vnd.netwasm.method-symbols;version=1</MediaType>
+        <SchemaVersion>1</SchemaVersion>
+      </_NetWasmWorkerDeploymentArtifact>
+    </ItemGroup>
+    <ItemGroup Condition="'$(_NetWasmHostTypeNamesPath)' != ''">
+      <_NetWasmWorkerDeploymentArtifact Remove="$(NetWasmTypeSymbolsPath)" />
+      <_NetWasmWorkerDeploymentArtifact Include="$(_NetWasmHostTypeNamesPath)">
+        <RelativePath>$(AssemblyName).wasm.type-names.json</RelativePath>
+        <Role>type-names</Role>
+        <MediaType>application/json</MediaType>
         <SchemaVersion>1</SchemaVersion>
       </_NetWasmWorkerDeploymentArtifact>
     </ItemGroup>

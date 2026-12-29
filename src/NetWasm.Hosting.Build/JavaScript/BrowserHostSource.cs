@@ -167,6 +167,11 @@ internal static class BrowserHostSource
             source.Append("import { readOptionalStackTraceSymbols as readStackTraceNames } from ")
                 .Append(ModuleSpecifier(Path.Combine(host.HostingJavaScriptRoot, "optional-symbol-sidecars.mjs"))).AppendLine(";");
         }
+        if (host.TypeNames is { } names)
+        {
+            source.Append("import { ").Append(names.Function).Append(" as readTypeNames } from ")
+                .Append(ModuleSpecifier(Path.Combine(host.HostingJavaScriptRoot, names.Module))).AppendLine(";");
+        }
         AppendModuleImports(source, modules);
         source.AppendLine();
         if (host.FileMounts) AppendFileMounts(source, host.HostingJavaScriptRoot, host.Worker);

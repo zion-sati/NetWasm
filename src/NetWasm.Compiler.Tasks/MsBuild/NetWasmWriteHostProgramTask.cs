@@ -14,13 +14,17 @@ public sealed class NetWasmWriteHostProgramTask : Microsoft.Build.Utilities.Task
 {
     private readonly IHostProgramFileWriter _programs;
     private readonly IHostGrantReader _grants;
+    private readonly ITypeNameFileWriter _names;
 
-    public NetWasmWriteHostProgramTask() : this(CompilerTaskComposition.CreateHostProgramFileWriter(), new HostGrantReader()) { }
+    public NetWasmWriteHostProgramTask() : this(
+        CompilerTaskComposition.CreateHostProgramFileWriter(), new HostGrantReader(), CompilerTaskComposition.CreateTypeNameFileWriter())
+    { }
 
-    internal NetWasmWriteHostProgramTask(IHostProgramFileWriter programs, IHostGrantReader grants)
+    internal NetWasmWriteHostProgramTask(IHostProgramFileWriter programs, IHostGrantReader grants, ITypeNameFileWriter names)
     {
         _programs = programs ?? throw new ArgumentNullException(nameof(programs));
         _grants = grants ?? throw new ArgumentNullException(nameof(grants));
+        _names = names ?? throw new ArgumentNullException(nameof(names));
     }
 
     [Required] public string InteropManifestPath { get; set; } = string.Empty;
@@ -40,14 +44,22 @@ public sealed class NetWasmWriteHostProgramTask : Microsoft.Build.Utilities.Task
     // Whether the host takes the program's WASI imports from its raw adapter, over what the host's caller provides.
     public bool UsesAdapter { get; set; }
 
+    // The type-symbols sidecar, or empty for a host that reads the sidecar itself, and where its names go as JSON for the
+    // host of a program that opens no files.
+    public string TypeSymbolsPath { get; set; } = string.Empty;
+    public string TypeNamesOutputPath { get; set; } = string.Empty;
+
     [Output] public string ProgramPath { get; private set; } = string.Empty;
     // Whether the generated host has a file system, which its module then lets JavaScript mount files into.
     [Output] public bool MountsFiles { get; private set; }
+    // The JSON file of type names, or empty when none was written.
+    [Output] public string TypeNamesPath { get; private set; } = string.Empty;
 
     public override bool Execute()
     {
         ProgramPath = string.Empty;
         MountsFiles = false;
+        TypeNamesPath = string.Empty;
         try
         {
             var output = Path.GetFullPath(OutputPath);
@@ -69,6 +81,12 @@ public sealed class NetWasmWriteHostProgramTask : Microsoft.Build.Utilities.Task
             {
                 Log.LogError($"NWSDK133: No JavaScript host can run this app: {unsupported}.");
                 return false;
+            }
+            if (TypeSymbolsPath.Length != 0 && !written.OpensFiles)
+            {
+                var names = Path.GetFullPath(TypeNamesOutputPath);
+                _names.Write(TypeSymbolsPath, names);
+                TypeNamesPath = names;
             }
             ProgramPath = output;
             MountsFiles = written.MountsFiles;

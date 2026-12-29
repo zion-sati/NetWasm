@@ -56,6 +56,16 @@ public sealed class ServedFilesTests
         Assert.False(Request(null, Open).MountsFiles);
     }
 
+    // Opening counts whoever has the files and whatever is opened, even only the program's own type names.
+    [Fact]
+    public void AProgramOpensFilesOnlyThroughTheFileInterfaces()
+    {
+        Assert.True(Request(null, Open).OpensFiles);
+        Assert.True(Request(new(Preopens, null), ReadFile).OpensFiles);
+        Assert.False(Request(null, Read).OpensFiles);
+        Assert.False(Request(null).OpensFiles);
+    }
+
     // What the app serves may be done later, so the program needs what it waits with.
     [Fact]
     public void AProgramWaitsForWhatTheAppServes()

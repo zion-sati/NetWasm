@@ -303,9 +303,11 @@ public sealed class NetWasmWriteWorkerEntriesTaskTests
             ProgramPath = "program.mjs",
             FileMounts = true,
             StackTraceNames = true,
+            TypeNames = "symbols",
         }.Execute());
+        Assert.Equal(TypeNameReader.Symbols, writer.Host!.TypeNames);
         Assert.Equal((Path.GetFullPath("program.mjs"), true, true),
-            (writer.Host!.ProgramPath, writer.Host.FileMounts, writer.Host.StackTraceNames));
+            (writer.Host.ProgramPath, writer.Host.FileMounts, writer.Host.StackTraceNames));
 
         Assert.True(new NetWasmWriteWorkerClientEntryTask(writer, new PageHostFileSelector())
         {

@@ -59,6 +59,11 @@ program:
 | `<program>.wasm.method-symbols` | Stack frame names by method ID, with file and line in Debug | With `NetWasmManagedStackTrace` |
 | `<program>.wasm.tz-info` | Time zone data | When local time is reachable; see [timezone assets](timezone-assets.md) |
 
+The host of a program that opens no files reads only its exception types' names, so
+the site of a page, worker, command, Node.js or custom host then has them as JSON, in
+`<program>.wasm.type-names.json`, instead of `type-symbols`. A hot-reload build
+always has `type-symbols`.
+
 A generated page, worker, command, Node.js or custom host contains the
 code that reads `method-symbols` only when the build writes that file.
 

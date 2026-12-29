@@ -38,6 +38,8 @@ public sealed class NetWasmWriteWorkerHostEntryTask : Microsoft.Build.Utilities.
     public bool HotReload { get; set; }
     // Whether the build publishes the stack traces' names, which the host then reads.
     public bool StackTraceNames { get; set; }
+    // The type names the build publishes, which the host then reads: json, symbols for the type-symbols sidecar, or empty.
+    public string TypeNames { get; set; } = string.Empty;
 
     public override bool Execute()
     {
@@ -69,6 +71,7 @@ public sealed class NetWasmWriteWorkerHostEntryTask : Microsoft.Build.Utilities.
                 FileMounts = FileMounts,
                 HotReload = HotReload,
                 StackTraceNames = StackTraceNames,
+                TypeNames = TypeNameReader.For(TypeNames),
             });
             return true;
         }

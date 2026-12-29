@@ -9,6 +9,7 @@ import { createManagedExceptionCapture } from "./managed-exception-capture.mjs";
 import { createManagedExceptionPayloadConsumer } from "./managed-exception-payload-consumer.mjs";
 import { createManagedExceptionTypeResolver } from "./managed-exception-type-resolver.mjs";
 import { symbolSidecar, typeSymbol } from "./symbol-sidecar-reader.test.mjs";
+import { readTypeSymbolArtifacts } from "./type-symbol-artifacts.mjs";
 
 const details = (overrides = {}) => ({ typeId: 7, typeName: null, message: "message", stackTrace: null, ...overrides });
 
@@ -135,7 +136,7 @@ test("type resolution reads the type-symbols sidecar once and preserves numeric 
   let loads = 0;
   const resolve = createManagedExceptionTypeResolver({ loadArtifacts: async () => {
     loads++;
-    return { typeSymbols: symbolSidecar(1, [typeSymbol(7, "System.FormatException")]) };
+    return readTypeSymbolArtifacts({ typeSymbols: symbolSidecar(1, [typeSymbol(7, "System.FormatException")]) });
   } });
   assert.deepEqual(await Promise.all([resolve(7), resolve(8)]), ["System.FormatException", null]);
   assert.equal(await resolve(7), "System.FormatException");

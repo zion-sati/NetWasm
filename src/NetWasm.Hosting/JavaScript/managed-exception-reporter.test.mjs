@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { createManagedExceptionReporter, copyManagedString } from "./managed-exception-reporter.mjs";
 import { symbolSidecar, typeSymbol } from "./symbol-sidecar-reader.test.mjs";
+import { readTypeSymbolArtifacts } from "./type-symbol-artifacts.mjs";
 
 const buildId = "b".repeat(32);
 const typeSymbols = (entries, options) => symbolSidecar(options?.kind ?? 1, entries, options);
@@ -22,7 +23,7 @@ async function reportArtifactOutcome(artifacts) {
       enriched = event;
       resolveEnriched();
     },
-    loadArtifacts: async () => artifacts,
+    loadArtifacts: () => readTypeSymbolArtifacts(artifacts),
   });
   reporter.reportTerminalException(7, 0, 0);
   await enrichment;
@@ -55,7 +56,7 @@ test("reports immediately and enriches lazily with one cached artifact load", as
     },
     loadArtifacts: async () => {
       loads++;
-      return { typeSymbols: typeSymbols([typeSymbol(7, "BoomException")]) };
+      return readTypeSymbolArtifacts({ typeSymbols: typeSymbols([typeSymbol(7, "BoomException")]) });
     },
   });
 
@@ -135,7 +136,7 @@ test("drains every scheduled enrichment before host finalization", async () => {
   let resolveArtifacts;
   const artifactsReady = new Promise(resolve => { resolveArtifacts = resolve; });
   const enriched = [];
-  const artifacts = { typeSymbols: typeSymbols([typeSymbol(7, "System.FormatException")]) };
+  const artifacts = await readTypeSymbolArtifacts({ typeSymbols: typeSymbols([typeSymbol(7, "System.FormatException")]) });
   const reporter = createManagedExceptionReporter({
     getMemory: () => new WebAssembly.Memory({ initial: 1 }),
     stringDataOffset: 8,
@@ -364,7 +365,7 @@ test("drain preserves an enrichment output failure", async () => {
     stringDataOffset: 8,
     reportImmediate() {},
     reportEnriched: () => { throw hostFailure; },
-    loadArtifacts: async () => ({ typeSymbols: typeSymbols([]) }),
+    loadArtifacts: () => readTypeSymbolArtifacts({ typeSymbols: typeSymbols([]) }),
   });
 
   reporter.reportTerminalEvent(7, "message");

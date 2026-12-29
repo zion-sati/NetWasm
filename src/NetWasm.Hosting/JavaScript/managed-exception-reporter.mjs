@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: MIT
 
 import { guestUnsigned } from "./guest-unsigned.mjs";
-import { readTypeSymbols } from "./symbol-sidecar-reader.mjs";
 
 export function createManagedExceptionReporter(options) {
   const {
@@ -92,7 +91,7 @@ export function createManagedExceptionEventReporter(options) {
     terminalEvents.push(terminalEvent);
     reportImmediate(terminalEvent);
 
-    artifactsPromise ??= loadAndValidateArtifacts(loadArtifacts);
+    artifactsPromise ??= loadTypeNames(loadArtifacts);
     let enrichment;
     // The program's type-symbols sidecar names every exception type it can throw (issue 225). A deployment built
     // with NetWasmTypeNames None, or whose host could not read the file, has none: the type reads as its ID, as in
@@ -181,13 +180,8 @@ export function copyManagedString(memory, reference, length, stringDataOffset) {
   return result;
 }
 
-// The deployment's type-symbols sidecar, which its loader has checked against the deployment manifest; null when
-// the deployment has none or its host could not read it.
-export async function loadAndValidateArtifacts(loadArtifacts) {
-  const artifacts = await loadArtifacts();
-  if (artifacts == null || artifacts.typeSymbols === undefined) return null;
-  // A host whose program takes edits gives the names already read, and findAddedType for a type that has none among them.
-  if (artifacts.typeSymbols?.types !== undefined) return artifacts.typeSymbols;
-  if (!(artifacts.typeSymbols instanceof Uint8Array)) throw new Error("the type-symbols sidecar must be bytes");
-  return readTypeSymbols(artifacts.typeSymbols);
+// The deployment's type names, which its loader has read; null when the deployment has none or its host could not read
+// them. A host whose program takes edits gives findAddedType too, for a type that has none among them.
+export async function loadTypeNames(loadArtifacts) {
+  return (await loadArtifacts())?.typeSymbols ?? null;
 }

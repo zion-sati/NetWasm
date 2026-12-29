@@ -103,6 +103,9 @@ public sealed record JavaScriptHostRequest(
         || (import.WasiInterface == ServedInput && FindServed(ServedInput) is not null)
         || (import.IsFileSystem && FindServed(FileSystemWasiFunctions.Preopens) is not null));
 
+    /// <summary>Whether the program opens files, if only its own.</summary>
+    public bool OpensFiles => Imports.Any(import => import.IsFileSystem);
+
     /// <summary>Whether the program does more with files than read its own.</summary>
     public bool UsesFileSystem => Imports.Any(import => import.IsFileSystem && !OwnFileFunctions.Contains(import.Name));
 

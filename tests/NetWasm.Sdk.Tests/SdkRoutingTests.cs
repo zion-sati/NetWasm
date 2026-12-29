@@ -1324,6 +1324,13 @@ public sealed class SdkRoutingTests
             Assert.Contains($"$(OutputPath)$(AssemblyName).wasm.{role}", compilerTargets, StringComparison.Ordinal);
         }
 
+        // A site whose program opens no files has the names as JSON in place of the sidecar.
+        foreach (var (artifact, host) in new[] { ("Browser", "Command"), ("Worker", "Host") })
+        {
+            Assert.Contains($"<_NetWasm{artifact}DeploymentArtifact Remove=\"$(NetWasmTypeSymbolsPath)\" />", toolchainTargets, StringComparison.Ordinal);
+            Assert.Contains($"<_NetWasm{artifact}DeploymentArtifact Include=\"$(_NetWasm{host}TypeNamesPath)\">", toolchainTargets, StringComparison.Ordinal);
+        }
+
         // Each deployment mode lists the type-symbols file only where the build writes one (#390): with
         // NetWasmTypeNames=None the path is empty, and an item for it would deploy a file that is not there.
         const string listedWhenWritten =

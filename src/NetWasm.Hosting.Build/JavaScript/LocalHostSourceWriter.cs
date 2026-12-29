@@ -20,7 +20,7 @@ internal sealed class LocalHostSourceWriter : IPageHostSourceWriter
             : ("createLocalModulesNetWasmExecution", "local-modules-execution-root.mjs");
         var source = new StringBuilder("#!/usr/bin/env node\n");
         BrowserHostSource.AppendProgramImports(source, execution, root,
-            new(request.HostingJavaScriptRoot, request.ProgramPath, FileMounts: false, Worker: false, StackTraceNames: false), []);
+            new(request.HostingJavaScriptRoot, request.ProgramPath, FileMounts: false, Worker: false, StackTraceNames: false, TypeNames: null), []);
         source.AppendLine("import { fileURLToPath } from \"node:url\";");
         source.Append("import { runLocalNetWasmLauncher } from ")
             .Append(BrowserHostSource.ModuleSpecifier(Path.Combine(request.HostingJavaScriptRoot, "local-launcher-bootstrap.mjs")))

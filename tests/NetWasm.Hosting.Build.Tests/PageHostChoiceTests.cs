@@ -62,10 +62,36 @@ public sealed class PageHostChoiceTests
         });
     }
 
+    [Theory]
+    [InlineData("")]
+    [InlineData("json")]
+    [InlineData("symbols")]
+    public void AHostGetsTheReaderOfTheTypeNamesItsBuildPublishes(string published)
+    {
+        IPageHostSourceWriter[] writers = [new GeneratedPageHostWriter("host-page-browser.mjs"), new CustomHostSourceWriter(), new CommandHostSourceWriter()];
+        Assert.All(writers, writer =>
+        {
+            var source = writer.Write(Host with { TypeNames = TypeNameReader.For(published) });
+            Assert.Equal(published == "json", source.Contains("import { readTypeNames as readTypeNames } from ", StringComparison.Ordinal));
+            Assert.Equal(published == "json", source.Contains("/type-name-reader.mjs\";", StringComparison.Ordinal));
+            Assert.Equal(published == "symbols", source.Contains("import { readTypeSymbols as readTypeNames } from ", StringComparison.Ordinal));
+            Assert.Equal(published == "symbols", source.Contains("/symbol-sidecar-reader.mjs\";", StringComparison.Ordinal));
+            Assert.Equal(published.Length != 0, source.Contains("  readTypeNames,", StringComparison.Ordinal));
+        });
+    }
+
+    [Fact]
+    public void OtherTypeNamesAreRejected() =>
+        Assert.Throws<InvalidTaskInputException>(() => TypeNameReader.For("xml"));
+
     // Its loader reads the names itself.
     [Fact]
     public void ALocalHostGetsNoReaderOfStackTraceNames() =>
         Assert.DoesNotContain("readStackTraceNames", new LocalHostSourceWriter().Write(Host with { StackTraceNames = true }), StringComparison.Ordinal);
+
+    [Fact]
+    public void ALocalHostGetsNoReaderOfTypeNames() =>
+        Assert.DoesNotContain("readTypeNames", new LocalHostSourceWriter().Write(Host with { TypeNames = TypeNameReader.Symbols }), StringComparison.Ordinal);
 
     [Fact]
     public void APieceIsListedButNotDownloadedAtTheStart()

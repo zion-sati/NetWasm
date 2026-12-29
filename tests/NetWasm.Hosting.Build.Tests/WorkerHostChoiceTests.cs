@@ -49,6 +49,17 @@ public sealed class WorkerHostChoiceTests
     }
 
     [Theory]
+    [InlineData("", "")]
+    [InlineData("json", "import { readTypeNames as readTypeNames } from ")]
+    [InlineData("symbols", "import { readTypeSymbols as readTypeNames } from ")]
+    public void AWorkerGetsTheReaderOfTheTypeNamesItsBuildPublishes(string published, string import)
+    {
+        var source = new GeneratedWorkerHostWriter("host-worker-browser.mjs").Write(Host with { TypeNames = TypeNameReader.For(published) });
+        Assert.Contains(import, source, StringComparison.Ordinal);
+        Assert.Equal(published.Length != 0, source.Contains("  readTypeNames,", StringComparison.Ordinal));
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public void TheGeneratedClientGivesTheFilesAndExports(bool fileMounts)

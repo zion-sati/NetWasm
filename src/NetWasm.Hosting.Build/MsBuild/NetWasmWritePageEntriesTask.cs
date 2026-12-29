@@ -40,6 +40,8 @@ public sealed class NetWasmWritePageHostEntryTask : Microsoft.Build.Utilities.Ta
     public ITaskItem[] LazyPieces { get; set; } = [];
     // Whether the build publishes the stack traces' names, which the host then reads.
     public bool StackTraceNames { get; set; }
+    // The type names the build publishes, which the host then reads: json, symbols for the type-symbols sidecar, or empty.
+    public string TypeNames { get; set; } = string.Empty;
 
     public override bool Execute()
     {
@@ -82,6 +84,7 @@ public sealed class NetWasmWritePageHostEntryTask : Microsoft.Build.Utilities.Ta
                 FileMounts = FileMounts,
                 LazyPieces = LazyPieces.Length != 0,
                 StackTraceNames = StackTraceNames,
+                TypeNames = TypeNameReader.For(TypeNames),
             });
             return true;
         }

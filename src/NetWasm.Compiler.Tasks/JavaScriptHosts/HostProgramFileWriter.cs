@@ -41,6 +41,6 @@ internal sealed class HostProgramFileWriter : IHostProgramFileWriter
         var program = _programs.Generate(host, request.HelperFolder);
         if (program.Source is null) return new(program.Unsupported, false);
         _files.Write(request.OutputPath, Encoding.UTF8.GetBytes(program.Source));
-        return new(null, host.MountsFiles);
+        return new(null, host.MountsFiles) { OpensFiles = host.OpensFiles };
     }
 }
