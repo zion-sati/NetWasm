@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
 // SPDX-License-Identifier: MIT
 
-import { readManagedExceptionDetails } from "./managed-exception-details.mjs";
+import { copyManagedExceptionDetails } from "./managed-exception-details.mjs";
 import {
   copyManagedString, readStackTraceSymbolNames, resolveStackTrace,
 } from "./managed-exception-reporter.mjs";
@@ -14,7 +14,7 @@ export function createManagedExceptionCapture({
     const memory = getMemory();
     // Copy while the generated completion still roots the managed exception.
     // The host handle owns strings only, never a borrowed Wasm pointer.
-    const details = readManagedExceptionDetails({
+    const details = copyManagedExceptionDetails({
       typeId, typeName: null,
       message: copyManagedString(memory, messageReference, messageLength, stringDataOffset),
       stackTrace: resolveStackTrace(

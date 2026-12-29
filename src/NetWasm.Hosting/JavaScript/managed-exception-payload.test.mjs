@@ -4,7 +4,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createInteropHandleTable } from "./interop-handle-table.mjs";
-import { readManagedExceptionDetails } from "./managed-exception-details.mjs";
+import { copyManagedExceptionDetails, readManagedExceptionDetails } from "./managed-exception-details.mjs";
 import { createManagedExceptionCapture } from "./managed-exception-capture.mjs";
 import { createManagedExceptionPayloadConsumer } from "./managed-exception-payload-consumer.mjs";
 import { createManagedExceptionTypeResolver } from "./managed-exception-type-resolver.mjs";
@@ -27,6 +27,19 @@ test("snapshots clone-safe managed details while preserving null, empty and Unic
   const source = Object.assign(Object.create(null), details());
   assert.deepEqual(readManagedExceptionDetails(source), details());
   assert.equal(readManagedExceptionDetails(details({ typeId: 0x7fffffff })).typeId, 0x7fffffff);
+});
+
+test("a value the host made is copied, frozen and checked for what it holds", () => {
+  const source = details({ message: "", typeName: "System.FormatException", stackTrace: "at Program.Run" });
+  const result = copyManagedExceptionDetails({ ...source, extra: true });
+  assert.deepEqual(result, source);
+  assert.equal(Object.isFrozen(result), true);
+  assert.equal(copyManagedExceptionDetails(details({ typeId: 0x7fffffff })).typeId, 0x7fffffff);
+  for (const value of [
+    null, undefined, {}, details({ typeId: 0 }), details({ typeId: 1.5 }), details({ typeId: 0x80000000 }),
+    details({ typeId: "7" }), details({ typeName: "" }), details({ typeName: 1 }), details({ message: 1 }),
+    details({ message: undefined }), details({ stackTrace: 1 }),
+  ]) assert.throws(() => copyManagedExceptionDetails(value), TypeError);
 });
 
 test("rejects malformed managed details without invoking accessors", () => {
