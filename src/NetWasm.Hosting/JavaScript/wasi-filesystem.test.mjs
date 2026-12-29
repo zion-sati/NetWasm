@@ -268,15 +268,41 @@ test("a component's descriptor has every operation, and a view has only those it
     "metadataHashAt", "readlinkAt", "removeDirectoryAt", "renameAt", "setSize", "setTimes", "setTimesAt", "symlinkAt",
     "syncData", "unlinkFileAt",
   ].sort());
-  assert.deepEqual(namesOf(createFileView(request, {}).filesystem), own);
+  const settings = { grants: [], hostFiles: null, refusesNames: () => false };
+  assert.deepEqual(namesOf(createFileView(settings, {}).filesystem), own);
 
   const given = [];
-  const { actions, filesystem } = createFileView(request, { getType: (...values) => given.push(values) });
+  const { actions, filesystem } = createFileView(settings, { getType: (...values) => given.push(values) });
   filesystem.mountReadOnlyFile({ guestPath: "/zones/data.bin", bytes: Uint8Array.of(1) });
   const [[directory]] = filesystem.preopens.getDirectories();
   directory.getType("a", 2);
   assert.deepEqual(given, [[actions, directory, "a", 2]]);
   assert.equal(given[0][0], actions);
+  await filesystem.dispose();
+});
+
+test("a view asks its host about names and lets nothing through a directory without a root", async () => {
+  const asked = [];
+  const { filesystem } = createFileView({
+    grants: [
+      { guestPath: "/", hostPath: "/data", readOnly: false, root: "/data" },
+      { guestPath: "/none", hostPath: "/data", readOnly: false, root: null },
+    ],
+    hostFiles: fakeHost({
+      lstatSync: () => ({ isDirectory: () => false, isFile: () => true, isSymbolicLink: () => false }),
+      realpathSync: path => path,
+      statSync: () => ({ isDirectory: () => false, isFile: () => true, isSymbolicLink: () => false }),
+    }),
+    refusesNames(root, names) {
+      asked.push([root, names]);
+      return names.includes("refused");
+    },
+  }, {});
+  const [[directory], [without]] = filesystem.preopens.getDirectories();
+  assert.equal(directory.openAt(noFlags, "a/b", noFlags, read).tag, "ok");
+  assert.deepEqual(directory.openAt(noFlags, "a/refused", noFlags, read), error("not-permitted"));
+  assert.deepEqual(asked, [["/data", ["a", "b"]], ["/data", ["a", "refused"]]]);
+  assert.deepEqual(without.openAt(noFlags, "a", noFlags, read), error("not-permitted"));
   await filesystem.dispose();
 });
 

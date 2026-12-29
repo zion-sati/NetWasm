@@ -13,7 +13,7 @@ export const read = 1;
 export const write = 2;
 export const create = 1;
 // The error-code cases the tests meet.
-export const errors = { badDescriptor: 2, exist: 6, noEntry: 19, notEmpty: 24, readOnly: 32 };
+export const errors = { badDescriptor: 2, exist: 6, io: 12, noEntry: 19, notEmpty: 24, notPermitted: 30, readOnly: 32 };
 
 // A program with files, as its C# calls the host: numbers and addresses in memory. `createFiles` makes what the functions
 // of `helpers`, one an import, work on.

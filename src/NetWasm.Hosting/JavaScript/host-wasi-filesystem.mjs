@@ -16,10 +16,12 @@ const returned = 2;
 
 // `files` are the program's own, by name, and `hostFiles` the file system in memory.
 export function createFileSystem(host, canonical, { files, hostFiles }) {
-  const { actions, filesystem: system } = createFileView(Object.freeze({
+  const { actions, filesystem: system } = createFileView({
+    grants: [{ guestPath: "/", hostPath: "/", readOnly: false, root: "/" }],
     hostFiles,
-    preopens: Object.freeze([Object.freeze({ access: "readWrite", guestPath: "/", hostPath: "/" })]),
-  }), {});
+    // Windows' special names are plain ones in memory, where a path with a backslash is refused.
+    refusesNames: () => false,
+  }, {});
   for (const [name, bytes] of files) system.mountReadOnlyFile({ guestPath: `${programDirectory}/${name}`, bytes });
   host.closing.push(system.dispose);
   // What the program holds by number: descriptors, streams and futures.

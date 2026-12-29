@@ -14,17 +14,10 @@
 
 import { blobContents, memoryContents } from "./browser-file-contents.mjs";
 
-const optionKeys = ["openInPlace", "readBlobSync"];
 const now = () => Date.now();
 
+// The build writes the options: a function each, or null for a page that has none.
 export function createBrowserFileMounts(options) {
-  assertExactDataObject(options, optionKeys, "browser file mount options");
-  if (options.readBlobSync !== null && typeof options.readBlobSync !== "function") {
-    throw new TypeError("browser file mount readBlobSync must be a function or null");
-  }
-  if (options.openInPlace !== null && typeof options.openInPlace !== "function") {
-    throw new TypeError("browser file mount openInPlace must be a function or null");
-  }
   const root = directory();
   const temporary = directory();
   temporary.parentNode = root;
@@ -407,22 +400,5 @@ function assertMountOptions(value) {
   if (value === null || typeof value !== "object" || Object.keys(value).some(key => key !== "inPlace")
       || !["boolean", "undefined"].includes(typeof value.inPlace)) {
     throw new TypeError("the options of a mount are { inPlace?: boolean }");
-  }
-}
-
-function assertExactDataObject(value, keys, label) {
-  if (value === null || typeof value !== "object" || Array.isArray(value)
-      || Object.getOwnPropertySymbols(value).length !== 0) {
-    throw new TypeError(`${label} is invalid`);
-  }
-  const prototype = Object.getPrototypeOf(value);
-  const descriptors = Object.getOwnPropertyDescriptors(value);
-  const actualKeys = Object.keys(descriptors).sort();
-  if (prototype !== null && prototype !== Object.prototype
-      || actualKeys.length !== keys.length
-      || actualKeys.some((key, index) => key !== keys[index])
-      || Object.values(descriptors).some(
-        descriptor => !descriptor.enumerable || !("value" in descriptor))) {
-    throw new TypeError(`${label} shape is invalid`);
   }
 }

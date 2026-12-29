@@ -36,7 +36,11 @@ const constructionKey = Symbol("filesystem descriptor");
 
 // The view with every operation of wasi:filesystem, for a component, which may call any of them.
 export function createWasiFilesystem(request) {
-  return createFileView(request, {
+  assertExactDataObject(request, requestKeys, "WASI filesystem request");
+  const hostFiles = readHostFiles(request.hostFiles);
+  const grants = readPreopens(request.preopens, hostFiles).map(({ access, guestPath, hostPath }) =>
+    ({ guestPath, hostPath, readOnly: access === "readOnly", root: grantedRoot(hostFiles, hostPath) }));
+  return createFileView({ grants, hostFiles, refusesNames: refusesWindowsSyntax }, {
     advise, appendViaStream, createDirectoryAt, getFlags, getType, isSameObject, linkAt: unsupported,
     metadataHash: unsupported, metadataHashAt: unsupported, readlinkAt, removeDirectoryAt, renameAt, setSize, setTimes,
     setTimesAt, symlinkAt, syncData, unlinkFileAt,
@@ -45,18 +49,13 @@ export function createWasiFilesystem(request) {
 
 // The view whose descriptors open, read, write, list, sync and tell the status of files, and do `operations`, by name.
 // A generated host names none: it calls the operations its program imports on the view's `actions`, so its page carries
-// no other.
-export function createFileView(request, operations) {
-  assertExactDataObject(request, requestKeys, "WASI filesystem request");
-  const hostFiles = readHostFiles(request.hostFiles);
+// no other. The host vouches for what it gives, which nothing checks here: the `grants`, each with the real path of its
+// directory as `root` (null for one that has none, which lets nothing through), and `refusesNames`, which tells whether
+// one of a path's names means more than a name to the file system of a root.
+export function createFileView({ grants, hostFiles, refusesNames }, operations) {
   const entries = new Map();
-  for (const preopen of readPreopens(request.preopens, hostFiles)) {
-    entries.set(preopen.guestPath, Object.freeze({
-      kind: "directory",
-      host: preopen.hostPath,
-      root: grantedRoot(preopen.hostPath),
-      readOnly: preopen.access === "readOnly",
-    }));
+  for (const { guestPath, hostPath, readOnly, root } of grants) {
+    entries.set(guestPath, Object.freeze({ kind: "directory", host: hostPath, root, readOnly }));
   }
   const states = new WeakMap();
   const openFiles = new Set();
@@ -352,21 +351,6 @@ export function createFileView(request, operations) {
     }
   }
 
-  // The real path of a granted directory, taken once: a grant is for one directory while it lasts. One
-  // that is not there yet is the directory made later where the grant names it, not a link there.
-  function grantedRoot(hostPath) {
-    try {
-      return hostFiles.realpathSync(hostPath);
-    } catch (error) {
-      const [, above, name] = lastSegment(hostPath);
-      if (error.code !== "ENOENT" || above === "" || name === "" || name === "..") return null;
-      const parent = grantedRoot(above);
-      if (parent === null || name === ".") return parent;
-      const separator = separatorOf(parent);
-      return parent.endsWith(separator) ? `${parent}${name}` : `${parent}${separator}${name}`;
-    }
-  }
-
   // The real path of what a descriptor names now, inside its root.
   function currentPath(node) {
     return realPathInside(node.host, node.root);
@@ -418,13 +402,8 @@ export function createFileView(request, operations) {
     throw failure("ELOOP");
   }
 
-  // A guest's segment is one name. On Windows that leaves out a backslash, a colon, a device's name and
-  // a dot or a space at the end.
   function refuseHostSyntax(directory, segments) {
-    if (directory.root !== null && separatorOf(directory.root) === "\\"
-        && segments.some(segment => windowsSyntax.test(segment))) {
-      throw failure("EPERM");
-    }
+    if (directory.root !== null && refusesNames(directory.root, segments)) throw failure("EPERM");
   }
 
   // Both are real paths the host gives, in its own separator: a slash on POSIX, where a backslash is a character a name
@@ -587,6 +566,27 @@ function failure(code) {
 function lastSegment(hostPath) {
   const pattern = hostPath.startsWith("/") ? /^(.*?\/?)([^/]*)\/*$/su : /^(.*?[\\/]?)([^\\/]*)[\\/]*$/su;
   return pattern.exec(hostPath);
+}
+
+// The real path of a granted directory, taken once: a grant is for one directory while it lasts. One
+// that is not there yet is the directory made later where the grant names it, not a link there.
+function grantedRoot(hostFiles, hostPath) {
+  try {
+    return hostFiles.realpathSync(hostPath);
+  } catch (error) {
+    const [, above, name] = lastSegment(hostPath);
+    if (error.code !== "ENOENT" || above === "" || name === "" || name === "..") return null;
+    const parent = grantedRoot(hostFiles, above);
+    if (parent === null || name === ".") return parent;
+    const separator = separatorOf(parent);
+    return parent.endsWith(separator) ? `${parent}${name}` : `${parent}${separator}${name}`;
+  }
+}
+
+// A guest's segment is one name. On Windows that leaves out a backslash, a colon, a device's name and
+// a dot or a space at the end.
+function refusesWindowsSyntax(root, segments) {
+  return separatorOf(root) === "\\" && segments.some(segment => windowsSyntax.test(segment));
 }
 
 function separatorOf(realPath) {

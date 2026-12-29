@@ -374,10 +374,6 @@ test("only a private file, in a worker, is used in place", async () => {
 });
 
 test("mounts and the host file system reject what they cannot take", async () => {
-  assert.throws(() => createBrowserFileMounts(null), /options is invalid/);
-  assert.throws(() => createBrowserFileMounts({}), /shape is invalid/);
-  assert.throws(() => createBrowserFileMounts({ readBlobSync: 1, openInPlace: null }), /readBlobSync must be a function or null/);
-  assert.throws(() => createBrowserFileMounts({ readBlobSync: null, openInPlace: 1 }), /openInPlace must be a function or null/);
   const mounts = createBrowserFileMounts({ readBlobSync: null, openInPlace: null });
   const root = view(mounts);
   await mounts.mount("/a/file", blob("x"));

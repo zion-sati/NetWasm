@@ -80,6 +80,18 @@ onEachPointerSize("the program's own files are beside the others, and read-only"
   assert.deepEqual(app.open("new", { directory, flags: create, access: write }), { error: errors.readOnly });
 });
 
+test("a name in memory may be one Windows keeps for itself, and no path leaves the root", () => {
+  const app = program(32);
+  for (const name of ["c:d", "con", "end."]) {
+    assert.equal(typeof app.open(name, { flags: create, access: write }), "number");
+    assert.equal(app.change("unlinkFileAt", name), "ok");
+  }
+  assert.deepEqual(app.open("a\\b", { flags: create, access: write }), { error: errors.io });
+  for (const path of ["../a", "/a", "tmp/../../a"]) {
+    assert.deepEqual(app.open(path, { flags: create, access: write }), { error: errors.notPermitted });
+  }
+});
+
 test("a program sees what JavaScript mounts", async () => {
   const app = program(32);
   await app.mounts.mount("/input/notes.txt", new Blob(["hello"]));
