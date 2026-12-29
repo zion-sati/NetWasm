@@ -19,7 +19,7 @@ internal sealed class AppendedInitializerPlacer(IAppendedInitializerJoiner joine
         ArgumentNullException.ThrowIfNull(metadata);
         // Only an edit of a hot-reload build adds a method, and a generic type's constructor is an instantiation's.
         if (kept.Facts.PatchLedger is not { } ledger) return kept;
-        var known = ledger.Initializers.Select(static initializer => initializer.Constructor).ToHashSet();
+        var known = ledger.Initializers.Select(static initializer => initializer.Constructor.Definition).ToHashSet();
         var constructors = written.Appended.Values.Where(static method => method.Constructed is null).Select(static method => method.Definition)
             .Where(method => metadata.Methods.GetMethod(method).Name == ".cctor" && !known.Contains(method)).OrderBy(static method => method.MetadataToken).ToArray();
         if (constructors.Length == 0) return kept;
@@ -31,7 +31,7 @@ internal sealed class AppendedInitializerPlacer(IAppendedInitializerJoiner joine
         if (next > ledger.EndFunction) return Blocked("the room for the functions of edits is full");
         var functions = kept.Plans.Target.FunctionIndices.DirectMethods;
         // The room is zero: no constructor has run.
-        var added = constructors.Select((constructor, position) => new AppendedInitializer(constructor, functions[constructor].Value,
+        var added = constructors.Select((constructor, position) => new AppendedInitializer(new(constructor), functions[constructor].Value,
             ledger.NextFunction + position, first + position * sizeof(int))).ToArray();
         var plans = _joiner.Join(kept.Plans, [.. added]);
         return kept with

@@ -28,8 +28,8 @@ public sealed class AppendedTypeJoinerTests
             Layouts = new(new Dictionary<(UnitQueryKind Kind, string Key), ReadOnlyMemory<byte>> { [(UnitQueryKind.ObjectLayout, "had")] = new byte[] { 1 } }),
         };
         var types = ImmutableArray.Create(
-            new AppendedType(new(App, 0x02000005), "Some", "First", false, 7, [new(UnitQueryKind.ObjectLayout, "first", [2]), new(UnitQueryKind.ValueLayout, "first", [3])]) { IsAbstract = false },
-            new AppendedType(new(App, 0x02000006), "", "Second", true, 8, [new(UnitQueryKind.ObjectLayout, "second", [4])]));
+            new AppendedType(CliTypeIdentity.Named(App, "Some", "First", false), 7, [new(UnitQueryKind.ObjectLayout, "first", [2]), new(UnitQueryKind.ValueLayout, "first", [3])]) { Definition = new(App, 0x02000005), IsAbstract = false },
+            new AppendedType(CliTypeIdentity.Named(App, "", "Second", true), 8, [new(UnitQueryKind.ObjectLayout, "second", [4])]) { Definition = new(App, 0x02000006) });
         var (first, second) = (CliTypeIdentity.Named(App, "Some", "First", false), CliTypeIdentity.Named(App, "", "Second", true));
 
         var joined = new AppendedTypeJoiner().Join(plans, types);
@@ -45,11 +45,23 @@ public sealed class AppendedTypeJoinerTests
         Assert.Equal([Had, first, second], joined.Program.RuntimeTypes);
         Assert.Equal([0x02000005, 0x02000006], joined.Program.AppendedTypes.Select(static type => type.MetadataToken).Order());
         // Those of a later edit join them.
-        var later = new AppendedTypeJoiner().Join(joined, [new(new(App, 0x02000007), "", "Third", false, 9, []) { IsAbstract = true }]).Program;
+        var later = new AppendedTypeJoiner().Join(joined, [new(CliTypeIdentity.Named(App, "", "Third", false), 9, []) { Definition = new(App, 0x02000007), IsAbstract = true }]).Program;
         Assert.Equal(3, later.AppendedTypes.Count);
         Assert.Equal([Had, first], later.AllocatedTypes);
         Assert.Equal([first], later.AddedLists.Uninitialized);
         Assert.Equal([7, 8, 9], later.AddedLists.Described.Select(static type => type.TypeId.Value));
+    }
+
+    // An array has no definition that an edit could change.
+    [Fact]
+    public void OnlyADeclaredTypeIsAmongTheDefinitionsEditsAdded()
+    {
+        var array = CliTypeIdentity.SzArray(Had);
+
+        var joined = new AppendedTypeJoiner().Join(Plans(Program()), [new(array, 7, [])]).Program;
+
+        Assert.Empty(joined.AppendedTypes);
+        Assert.Equal([array], joined.RuntimeTypes);
     }
 
     [Fact]

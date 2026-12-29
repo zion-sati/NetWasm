@@ -7,6 +7,7 @@ using System.Collections.Immutable;
 using System.Linq;
 using System.Reflection.Metadata;
 using System.Reflection.PortableExecutable;
+using System.Runtime.InteropServices;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Metadata.Assemblies;
 using NetWasm.Compiler.Metadata.Assemblies.StructStubs;
@@ -64,6 +65,7 @@ public sealed class ManagedAssembly : IDisposable
     internal DefinitionNames Names => _definitions.Names;
     // The assembly file's bytes, as loaded.
     internal ReadOnlySpan<byte> Image => _image;
+    internal ImmutableArray<byte> Bytes => ImmutableCollectionsMarshal.AsImmutableArray(_image);
     internal PEReader PortableExecutableReader
     {
         get

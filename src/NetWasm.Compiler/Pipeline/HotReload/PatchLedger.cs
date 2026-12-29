@@ -79,5 +79,5 @@ internal sealed record AppendedString(ImmutableArray<ushort> CodeUnits, int Addr
 /// <summary>What the clauses of an exception group an edit added catch, in order, and where the table of their type IDs is.</summary>
 internal sealed record AppendedClauseTable(ImmutableArray<int> TypeIds, int Address);
 
-/// <summary>A static field an edit gave storage, and the addresses of the references in it, which the collector reads.</summary>
-internal sealed record AppendedStaticField(EntityKey Field, int Address, int Size, ImmutableArray<int> Roots);
+/// <summary>A static field an edit gave storage, for a field of an instantiation its name with the type arguments, and the addresses of the references in it, which the collector reads.</summary>
+internal sealed record AppendedStaticField(EntityKey Field, string? Constructed, int Address, int Size, ImmutableArray<int> Roots);

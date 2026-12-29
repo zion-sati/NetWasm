@@ -1,10 +1,12 @@
 // Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
+using System.Collections.Immutable;
 using NetWasm.Compiler.ComponentModel;
 using NetWasm.Compiler.ComponentModel.Optimization;
 using NetWasm.Compiler.Metadata.Inputs;
 using NetWasm.Compiler.Pipeline;
+using NetWasm.Compiler.Pipeline.HotReload;
 using NetWasm.Compiler.Tests.Pipeline.ModuleEmission;
 
 namespace NetWasm.Compiler.Tests.Pipeline.Stages;
@@ -26,6 +28,8 @@ public sealed class CompilationInputDetectorTests
 
     private static readonly CompilationInputChanges Changes = new([], 1);
 
+    private static readonly ImmutableArray<OlderImage> Older = [new("App", new(1, 2), [3], [0x02000004])];
+
     private readonly StageCapabilities _capabilities = new();
 
     [Fact]
@@ -36,7 +40,8 @@ public sealed class CompilationInputDetectorTests
         Assert.Equal("obj", observation.Directory);
         Assert.Equal((Compile, Last.Compile), (observation.Compile, observation.LastCompile));
         Assert.Same(Last.Inputs, observation.Previous);
-        Assert.Same(Current, observation.Current);
+        Assert.Equal(Current with { OlderImages = Older }, observation.Current);
+        Assert.Equal([Last.Inputs, Current], _capabilities.ArgumentsOf<IOlderImageKeeper>());
         Assert.Same(Changes, observation.Changes);
         var read = _capabilities.ArgumentsOf<ICompilationInputReader>();
         Assert.Equal([EmissionFixtures.Snapshot, Last.Inputs], read[..2]);
@@ -84,6 +89,6 @@ public sealed class CompilationInputDetectorTests
     }
 
     private CompilationInputDetector Detector(ManagedOptimizationMode mode = ManagedOptimizationMode.Development) =>
-        new(_capabilities.Of<ICompilationInputReader>(Current), _capabilities.Of<ICompilationInputComparer>(Changes), _capabilities.Of<IInputChangeReportWriter>("one removed\n"),
+        new(_capabilities.Of<ICompilationInputReader>(Current), _capabilities.Of<ICompilationInputComparer>(Changes), _capabilities.Of<IOlderImageKeeper>(Older), _capabilities.Of<IInputChangeReportWriter>("one removed\n"),
             _capabilities.Of<IManagedOptimizationModeResolver>(mode), _capabilities.Of<ICompileIdSource>(Compile));
 }

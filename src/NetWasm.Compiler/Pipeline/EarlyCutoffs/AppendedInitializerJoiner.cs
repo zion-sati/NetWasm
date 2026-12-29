@@ -30,7 +30,7 @@ internal sealed class AppendedInitializerJoiner : IAppendedInitializerJoiner
                     StaticInitializerFunctions = functions with
                     {
                         Initializers = [.. functions.Initializers, .. initializers.Select(static added =>
-                            new StaticInitializerFunction(StaticInitializerGuard.KeyFor(added.Constructor), added.Function, added.ConstructorFunction, added.Guard))],
+                            new StaticInitializerFunction(StaticInitializerGuard.KeyFor(added.Constructor.Definition), added.Function, added.ConstructorFunction, added.Guard))],
                     },
                 },
             },
@@ -40,11 +40,11 @@ internal sealed class AppendedInitializerJoiner : IAppendedInitializerJoiner
     // Code that uses the type may run the constructor, which may collect. No unit of the last compile asked about it.
     private static AppendedLayout[] Answers(AppendedInitializer added)
     {
-        var key = StaticInitializerGuard.KeyFor(added.Constructor);
+        var key = StaticInitializerGuard.KeyFor(added.Constructor.Definition);
         return
         [
-            AppendedLayout.Of(UnitQueryKind.StaticInitializerGuard, key, new UnitLookup<StaticInitializerGuard>(true, new(added.Guard, added.Constructor, null))),
-            AppendedLayout.Of(UnitQueryKind.AllocatingMethod, UnitQueryKeys.Of(added.Constructor), true),
+            AppendedLayout.Of(UnitQueryKind.StaticInitializerGuard, key, new UnitLookup<StaticInitializerGuard>(true, new(added.Guard, added.Constructor.Definition, null))),
+            AppendedLayout.Of(UnitQueryKind.AllocatingMethod, UnitQueryKeys.Of(added.Constructor.Definition), true),
         ];
     }
 }

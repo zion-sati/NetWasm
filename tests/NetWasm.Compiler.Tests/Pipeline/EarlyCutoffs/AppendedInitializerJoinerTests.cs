@@ -19,18 +19,18 @@ public sealed class AppendedInitializerJoinerTests
     {
         var plans = Plans(Program());
         plans = plans with { Target = plans.Target with { ModuleData = plans.Target.ModuleData with { StaticInitializerFunctions = new([new("had", 5, 4, 60)], new(70, 6)) } } };
-        var added = new AppendedInitializer(new(App, 0x06000009), 11, 12, 104);
-        var key = StaticInitializerGuard.KeyFor(added.Constructor);
+        var added = new AppendedInitializer(new(new(App, 0x06000009)), 11, 12, 104);
+        var key = StaticInitializerGuard.KeyFor(added.Constructor.Definition);
 
         var joined = new AppendedInitializerJoiner().Join(plans, [added]);
 
         var functions = joined.Target.ModuleData.StaticInitializerFunctions!;
         Assert.Equal([new("had", 5, 4, 60), new(key, 12, 11, 104)], functions.Initializers);
         Assert.Equal(new(70, 6), functions.Failure);
-        Assert.True(Last().With(joined.Layouts).Get<bool>(UnitQueryKind.AllocatingMethod, UnitQueryKeys.Of(added.Constructor)));
+        Assert.True(Last().With(joined.Layouts).Get<bool>(UnitQueryKind.AllocatingMethod, UnitQueryKeys.Of(added.Constructor.Definition)));
         var guard = Last().With(joined.Layouts).Get<UnitLookup<StaticInitializerGuard>>(UnitQueryKind.StaticInitializerGuard, key);
         Assert.True(guard.Found);
-        Assert.Equal((104, added.Constructor), (guard.Value!.Address.Value, guard.Value.Direct!.Value));
+        Assert.Equal((104, added.Constructor.Definition), (guard.Value!.Address.Value, guard.Value.Direct!.Value));
     }
 
     [Fact]

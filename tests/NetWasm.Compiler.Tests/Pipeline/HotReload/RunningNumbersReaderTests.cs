@@ -29,11 +29,11 @@ public sealed class RunningNumbersReaderTests
         var ledger = new PatchLedger(500, 900, 12, 40, 90)
         {
             Strings = [new([.. "hi".Select(static unit => (ushort)unit)], 480)],
-            StaticFields = [new(Field, 440, 24, [448, 456])],
+            StaticFields = [new(Field, null, 440, 24, [448, 456])],
             Functions = [new(new(SymbolNumberingFixtures.New), 38), new(new(SymbolNumberingFixtures.Generic, "G<int>"), 39)],
             Dispatches = [new("Object::ToString", 36)],
-            Initializers = [new(SymbolNumberingFixtures.New, 38, 37, 476), new(new(new("App"), 0x060000FF), 38, 37, 472)],
-            Types = [new(new(new("App"), 0x02000005), "Some", "Added", false, 7, []) { TypeObject = 484 }, new(new(new("App"), 0x02000006), "Some", "Plain", false, 8, [])],
+            Initializers = [new(new(SymbolNumberingFixtures.New), 38, 37, 476), new(new(new(new("App"), 0x060000FF)), 38, 37, 472)],
+            Types = [new(CliTypeIdentity.Named(new("App"), "Some", "Added", false), 7, []) { TypeObject = 484 }, new(CliTypeIdentity.Named(new("App"), "Some", "Plain", false), 8, [])],
         };
 
         var numbers = Read(ledger, new() { Functions = ImmutableDictionary<string, int>.Empty.Add("method:A", 3), NextFunction = 37, StaticRoots = [16] });

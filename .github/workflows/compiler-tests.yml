@@ -64,27 +64,27 @@ on:
         required: true
 
 jobs:
-  shard:
-    name: compiler ${{ matrix.shard }} of ${{ strategy.job-total }}
+  # Every shard tests the same binaries, so they are built once.
+  build:
+    name: compiler build
     runs-on: ubuntu-24.04
-    timeout-minutes: ${{ inputs.timeout-minutes }}
-    strategy:
-      fail-fast: false
-      matrix:
-        shard: ${{ fromJSON(inputs.shards) }}
+    timeout-minutes: 60
     steps:
-      - name: Check out source
+      - &checkout
+        name: Check out source
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           ref: ${{ inputs.ref }}
           fetch-depth: 0
 
-      - name: Install .NET SDK
+      - &dotnet
+        name: Install .NET SDK
         uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6
         with:
           global-json-file: global.json
 
-      - name: Read pinned .NET SDKs
+      - &sdks-read
+        name: Read pinned .NET SDKs
         id: csharp15
         shell: bash
         run: |
@@ -96,14 +96,16 @@ jobs:
           print(f"sdk10={toolchain['sdk10BuildVersion']}")
           PY
 
-      - name: Install pinned .NET SDKs for C# 14 and C# 15 fixtures
+      - &sdks
+        name: Install pinned .NET SDKs for C# 14 and C# 15 fixtures
         uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6
         with:
           dotnet-version: |
             ${{ steps.csharp15.outputs.sdk10 }}
             ${{ steps.csharp15.outputs.sdk }}
 
-      - name: Read pinned Node.js version
+      - &tools-read
+        name: Read pinned Node.js version
         id: toolchain
         shell: bash
         run: |
@@ -116,20 +118,23 @@ jobs:
           print(f"emscripten={manifest['emscripten']}")
           PY
 
-      - name: Install Node.js
+      - &node
+        name: Install Node.js
         uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: ${{ steps.toolchain.outputs.node }}
           package-manager-cache: false
 
-      - name: Install pinned Emscripten
+      - &emscripten
+        name: Install pinned Emscripten
         shell: bash
         run: |
           git clone --depth 1 --branch "${{ steps.toolchain.outputs.emscripten }}" https://github.com/emscripten-core/emsdk.git "$RUNNER_TEMP/emsdk"
           "$RUNNER_TEMP/emsdk/emsdk" install "${{ steps.toolchain.outputs.emscripten }}"
           "$RUNNER_TEMP/emsdk/emsdk" activate "${{ steps.toolchain.outputs.emscripten }}"
 
-      - name: Install pinned wasm-tools
+      - &wasm-tools
+        name: Install pinned wasm-tools
         shell: bash
         run: |
           archive="$RUNNER_TEMP/wasm-tools-1.256.0-x86_64-linux.tar.gz"
@@ -146,7 +151,8 @@ jobs:
             --strip-components=1
           echo "$RUNNER_TEMP/wasm-tools" >> "$GITHUB_PATH"
 
-      - name: Install pinned Wasmtime
+      - &wasmtime
+        name: Install pinned Wasmtime
         shell: bash
         run: |
           archive="$RUNNER_TEMP/wasmtime-v50.0.1-x86_64-linux.tar.xz"
@@ -163,7 +169,8 @@ jobs:
             --strip-components=1
           echo "$RUNNER_TEMP/wasmtime" >> "$GITHUB_PATH"
 
-      - name: Prepare compiler qualification inputs
+      - &inputs
+        name: Prepare compiler qualification inputs
         shell: bash
         run: bash eng/prepare-compiler-qualification-inputs.sh "$RUNNER_TEMP/compiler-qualification"
 
@@ -197,10 +204,59 @@ jobs:
             --disable-build-servers --nologo
           dotnet build "$timezone_project" -c Release --no-restore \
             --disable-build-servers --nologo
-          NETWASM_TIMEZONE_ASSET_PATH="$(
-            bash eng/prepare-timezone-test-asset.sh "$RUNNER_TEMP/timezone-assets"
-          )"
-          echo "NETWASM_TIMEZONE_ASSET_PATH=$NETWASM_TIMEZONE_ASSET_PATH" >> "$GITHUB_ENV"
+          bash eng/prepare-timezone-test-asset.sh artifacts/timezone-assets
+
+      - name: Pack compiler test binaries
+        shell: bash
+        run: bash eng/compiler-test-binaries.sh pack "$RUNNER_TEMP/compiler-test-binaries.tar.zst"
+
+      - name: Hand the binaries to the shards
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: compiler-test-binaries-${{ inputs.artifact-prefix }}
+          path: ${{ runner.temp }}/compiler-test-binaries.tar.zst
+          if-no-files-found: error
+          compression-level: 0
+          # A shard may be run again later on its own.
+          retention-days: 7
+
+  shard:
+    needs: build
+    name: compiler ${{ matrix.shard }} of ${{ strategy.job-total }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: ${{ inputs.timeout-minutes }}
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ${{ fromJSON(inputs.shards) }}
+    steps:
+      - *checkout
+      - *dotnet
+      - *sdks-read
+      - *sdks
+      - *tools-read
+      - *node
+      - *emscripten
+      - *wasm-tools
+      - *wasmtime
+      - *inputs
+
+      - name: Take the compiler test binaries
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: compiler-test-binaries-${{ inputs.artifact-prefix }}
+          path: ${{ runner.temp }}/compiler-test-binaries
+
+      - name: Prepare compiler test binaries
+        shell: bash
+        run: |
+          bash eng/compiler-test-binaries.sh unpack "$RUNNER_TEMP/compiler-test-binaries/compiler-test-binaries.tar.zst"
+          npm ci --ignore-scripts --no-audit --no-fund
+          for project in tests/NetWasm.Compiler.Tests src/NetWasm.CoreLib tools/NetWasm.TimeZones; do
+            dotnet restore "$project" --disable-build-servers --nologo
+          done
+          echo "NETWASM_TIMEZONE_ASSET_PATH=$PWD/artifacts/timezone-assets/timezones.nwtz" >> "$GITHUB_ENV"
+
       - name: Execute compiler shard
         shell: bash
         env:

@@ -8,6 +8,7 @@ using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.IO;
 using System.Linq;
+using System.Runtime.InteropServices;
 using System.Text;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Metadata.Inputs.Definitions;
@@ -72,6 +73,9 @@ public sealed record CompilationInputs(ImmutableArray<AssemblyInputs> Assemblies
     public FrozenDictionary<string, ImmutableArray<SuspensionPoint>> Suspensions { get; init; } =
         FrozenDictionary<string, ImmutableArray<SuspensionPoint>>.Empty;
 
+    // What the program's types were that edits took away from the assemblies it may be patched from.
+    public ImmutableArray<OlderImage> OlderImages { get; init; } = [];
+
     public AssemblyInputs? Find(string name)
     {
         foreach (var assembly in Assemblies)
@@ -125,7 +129,7 @@ public sealed record CompilationInputChanges(ImmutableArray<AssemblyInputDelta> 
 public static class CompilationInputsFormat
 {
     private const uint Magic = 0x4E49574E; // "NWIN"
-    private const int Version = 10;
+    private const int Version = 11;
 
     public static byte[] Write(CompilationInputs inputs)
     {
@@ -197,6 +201,16 @@ public static class CompilationInputsFormat
                     writer.Write(point.Place);
                     writer.Write(point.Kept);
                 }
+            }
+            writer.Write(inputs.OlderImages.Length);
+            foreach (var image in inputs.OlderImages)
+            {
+                writer.Write(image.Assembly);
+                Write(writer, image.Content);
+                writer.Write(image.Types.Length);
+                foreach (var type in image.Types) writer.Write(type);
+                writer.Write(image.Bytes.Length);
+                writer.Write(image.Bytes.AsSpan());
             }
         }
         return stream.ToArray();
@@ -287,11 +301,29 @@ public static class CompilationInputsFormat
                 for (var point = 0; point < pointCount; point++) points.Add(new(reader.ReadInt32(), reader.ReadString(), reader.ReadString()));
                 suspensions[name] = points.ToImmutable();
             }
+            var imageCount = reader.ReadInt32();
+            if (imageCount < 0) return CompilationInputs.Empty;
+            var images = ImmutableArray.CreateBuilder<OlderImage>();
+            for (var index = 0; index < imageCount; index++)
+            {
+                var (name, content) = (reader.ReadString(), ReadFingerprint(reader));
+                var typeCount = reader.ReadInt32();
+                if (typeCount < 0) return CompilationInputs.Empty;
+                var types = ImmutableArray.CreateBuilder<int>();
+                for (var type = 0; type < typeCount; type++) types.Add(reader.ReadInt32());
+                var length = reader.ReadInt32();
+                if (length < 0 || length > stream.Length - stream.Position) return CompilationInputs.Empty;
+                var image = reader.ReadBytes(length);
+                // Another file would say something else of the types.
+                if (ContentFingerprint.Of(image) != content) return CompilationInputs.Empty;
+                images.Add(new(name, content, ImmutableCollectionsMarshal.AsImmutableArray(image), types.ToImmutable()));
+            }
             return new(assemblies.MoveToImmutable())
             {
                 Contributions = contributions.ToFrozenDictionary(StringComparer.Ordinal),
                 Items = items.ToFrozenSet(),
                 Suspensions = suspensions.ToFrozenDictionary(StringComparer.Ordinal),
+                OlderImages = images.ToImmutable(),
             };
         }
         catch (EndOfStreamException)

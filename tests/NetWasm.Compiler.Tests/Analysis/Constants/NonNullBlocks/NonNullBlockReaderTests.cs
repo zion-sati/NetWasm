@@ -31,8 +31,9 @@ public sealed class NonNullBlockReaderTests
         var method = Body(Method(1, returns ?? NonNullTestSupport.Void, parameters), code, locals);
         var graph = method.ControlFlow.Graph;
         var kinds = graph.MethodBody.Locals;
-        var values = new BlockLocalValues<ImmutableHashSet<string>?>(graph.Blocks, kinds.Length,
-            local => kinds[local] == CliValueKind.ManagedReference);
+        var values = new BlockLocalValues<ImmutableHashSet<string>?>(graph.Blocks, kinds.Length + (parameters?.Length ?? 0),
+            variable => variable >= kinds.Length || kinds[variable] == CliValueKind.ManagedReference,
+            instruction => BlockLocalValues<ImmutableHashSet<string>?>.VariableAccess(instruction, kinds.Length));
         var body = new NonNullBody(method, ImmutableDictionary<string, DispatchCallSiteModel>.Empty, values,
             new([.. unfollowed ?? []], [.. arguments ?? []]));
         var entry = new NonNullBlockEntry(stack ?? [], LocalValueTrie<ImmutableHashSet<string>?>.Empty(values.Crossing));
@@ -118,6 +119,20 @@ public sealed class NonNullBlockReaderTests
             parameters: [NonNullTestSupport.Object, NonNullTestSupport.Object], arguments: [0]);
 
         Assert.Equal(["", "?"], Stack(outcome));
+    }
+
+    // The arguments are numbered after the one local.
+    [Fact]
+    public void AnArgumentHoldsWhatItIsGivenAndAnUnfollowedOneNothing()
+    {
+        (CilOperation, CilOperand?) Store(int argument) => Op(CilOperation.StoreArgument, new CilOperand.Index(argument));
+        var (outcome, body) = Read(
+            [New(Owner), Store(0), New(Owner), Store(1), Null(), StoreLocal(0), Arg(0), Arg(1), Branch(CilOperation.Branch, 9), Pop(), Pop(), Arg(0), Pop(), LoadLocal(0), Pop(), Ret()],
+            locals: [NonNullTestSupport.Object], parameters: [NonNullTestSupport.Object, NonNullTestSupport.Object], unfollowed: [2]);
+
+        Assert.Equal(["", "?"], Stack(outcome));
+        Assert.Empty(body.Values.Read(outcome.Exit!.Locals, 1)!);
+        Assert.Null(body.Values.Read(outcome.Exit.Locals, 0));
     }
 
     [Fact]

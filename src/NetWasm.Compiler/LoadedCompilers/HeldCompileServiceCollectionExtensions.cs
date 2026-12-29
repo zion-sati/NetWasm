@@ -5,6 +5,7 @@ using System;
 using NetWasm.Compiler.Metadata;
 using NetWasm.Compiler.Pipeline;
 using NetWasm.Compiler.Pipeline.EarlyCutoffs;
+using NetWasm.Compiler.Pipeline.HotReload;
 using NetWasm.Compiler.Validation;
 using NetWasm.Compiler.Wasm.Units;
 using NetWasm.Extensions.DependencyInjection;
@@ -33,6 +34,7 @@ internal static class HeldCompileServiceCollectionExtensions
         ArgumentNullException.ThrowIfNull(services);
         ArgumentNullException.ThrowIfNull(last);
         ArgumentNullException.ThrowIfNull(next);
+        services.AddSingleton<ILastAssemblyFileReader>(new HeldAssemblyFileReader(last));
         services.AddSingleton<ManagedAssemblyLoader>();
         services.AddSingleton<TypeForwarderReader>();
         services.AddSingleton<INotingVariadicCallPlannerFactory, NotingVariadicCallPlannerFactory>();

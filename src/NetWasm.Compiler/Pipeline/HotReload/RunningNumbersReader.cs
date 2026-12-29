@@ -46,15 +46,15 @@ internal sealed class RunningNumbersReader(ISymbolSidecarReader sidecars, IManag
                 .SetItems(ledger.Types.Where(static type => type.TypeObject is not null).Select(type => KeyValuePair.Create(
                     new StaticDataKey(StaticDataKind.TypeObject, type.Identity.CanonicalName), new StaticDataPlacement(type.TypeObject!.Value, ledger.NextAddress - type.TypeObject.Value))))
                 .SetItems(ledger.Initializers.Select(static added => KeyValuePair.Create(
-                    new StaticDataKey(StaticDataKind.StaticInitializerGuard, StaticInitializerGuard.KeyFor(added.Constructor)), new StaticDataPlacement(added.Guard, sizeof(int))))),
+                    new StaticDataKey(StaticDataKind.StaticInitializerGuard, StaticInitializerGuard.KeyFor(added.Constructor.Definition)), new StaticDataPlacement(added.Guard, sizeof(int))))),
             StaticRoots = [.. numbers.StaticRoots, .. ledger.StaticFields.SelectMany(static field => field.Roots)],
             NextFunction = ledger.NextFunction,
             Functions = numbers.Functions
                 .SetItems(ledger.Functions.Where(function => defined.ContainsKey(function.Method.Definition)).Select(function => KeyValuePair.Create(
                     WasmFunctionSymbolBuilder.MethodSymbol(function.Method.Constructed ?? defined[function.Method.Definition]), function.Index)))
                 .SetItems(ledger.Dispatches.Select(static dispatch => KeyValuePair.Create(SharedVirtualDispatch.Symbol(dispatch.Declaration), dispatch.Index)))
-                .SetItems(ledger.Initializers.Where(initializer => defined.ContainsKey(initializer.Constructor)).Select(initializer => KeyValuePair.Create(
-                    StaticInitializerGuard.SymbolFor(defined[initializer.Constructor]), initializer.Function))),
+                .SetItems(ledger.Initializers.Where(initializer => defined.ContainsKey(initializer.Constructor.Definition)).Select(initializer => KeyValuePair.Create(
+                    StaticInitializerGuard.SymbolFor(defined[initializer.Constructor.Definition]), initializer.Function))),
             StackTraces = numbers.StackTraces is { } symbols ? Named(symbols, ledger.Symbols, kept.Facts.MethodSymbols!) : null,
         };
 

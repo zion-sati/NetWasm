@@ -99,6 +99,9 @@ internal static class FusionRoundsFactory
         [
             new NewObjectLocalRewriter(entries, constructions),
             new MetObjectLocalRewriter(new MetObjectFinder(entries, objectLocals)),
+            new UndisposedObjectRewriter(new UndisposedObjectFinder(uses, objectLocals, entries,
+                new EmptyCleanupClassifier(calledMethods, new ExactTargetResolver(dispatchTargets, methodBodies), methodBodies), graphs,
+                new ReachingStores(StoredSlots.LocalsAndTheirStart))),
             .. arrangements,
             nullTests,
             new NonNullReceiverCallRewriter(nonNull, calledMethods),

@@ -17,9 +17,9 @@ internal sealed class StructMarshallingRule : IListedTypeRule
     // The program has no description of the type's fields for native code.
     public string? Obstacle => "the marshalling of structs lists those it can marshal";
 
-    public bool Lists(TypeDefinitionModel type, ProgramMetadataServices metadata)
+    public bool Lists(ListedType type, ProgramMetadataServices metadata)
     {
         ArgumentNullException.ThrowIfNull(type);
-        return type is { IsValueType: false, LayoutKind: not CliTypeLayoutKind.Auto };
+        return type.Definition is { IsValueType: false, LayoutKind: not CliTypeLayoutKind.Auto };
     }
 }

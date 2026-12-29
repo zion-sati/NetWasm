@@ -77,6 +77,7 @@ public sealed class PatchedCompilationKeeperTests
         Assert.Equal((Compile, LastUnits, Analyzed), (compile.Compile, compile.Units, compile.Analyzed));
         Assert.Equal(StageFixtures.Inputs.Report + "patched\n",
             Assert.IsType<CompilationInputObservation>(Assert.Single(_recorded)[0]).Report);
+        Assert.False(Assert.IsType<CompilationInputObservation>(Assert.Single(_recorded)[0]).StartsAgain);
         Assert.Equal([9], Assert.Single(_written.Modules));
     }
 
@@ -119,6 +120,7 @@ public sealed class PatchedCompilationKeeperTests
         Assert.Same(ledger, module.PatchLedger);
         Assert.Equal("served", module.HotReloadId);
         Assert.Equal("again", module.RestartReason);
+        Assert.True(Assert.IsType<CompilationInputObservation>(Assert.Single(_recorded)[0]).StartsAgain);
     }
 
     private ModuleCompilationResult? Keep(EarlyCutoffEmission served) => new PatchedCompilationKeeper(

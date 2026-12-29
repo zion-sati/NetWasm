@@ -1,12 +1,14 @@
 // Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
+using System.Collections.Immutable;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using NetWasm.Compiler.Cli.LoadedCompilers;
 using NetWasm.Compiler.Cli.Tests.TestSupport;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.LoadedCompilers;
+using NetWasm.Compiler.Metadata.Inputs;
 using NetWasm.Compiler.Pipeline;
 using NetWasm.Compiler.Tests.Pipeline.KeptPrograms;
 using NetWasm.Extensions.DependencyInjection;
@@ -111,6 +113,82 @@ public sealed class HeldCompileCompilationTests : IDisposable
         Assert.Equal([true, true, true, false, false, true, true, true, true, false], carried);
         // Only an edit whose methods make a virtual call looks for the types it may be made on.
         Assert.Equal([false, false, true, false, false, false, false, false, false, false], keysFound);
+    }
+
+    // The class is not in the edited assembly any more, and the running program may have objects of it. The file from before is kept for as long.
+    [Theory]
+    [InlineData("wasm32")]
+    [InlineData("wasm64")]
+    public void TheFileOfTheLastBuildIsKeptWhileAClassOfItIsGone(string platform)
+    {
+        const string Shape = """ public sealed class Shape { public int Sides; }""";
+        using var held = new WatchedProject(_assets, platform, loads: false, "held");
+        held.Edit(Compile(First + Shape));
+        Build(held);
+        var slot = new HeldCompileSlot();
+        Assert.Empty(Serve(Body + Shape));
+        var size = new FileInfo(Kept(held, "inputs.bin")).Length;
+        var before = File.ReadAllBytes(Path.Combine(held.Folder, "obj", "App.dll"));
+        for (var edit = 0; edit < 10; edit++)
+        {
+            var image = Assert.Single(Serve(Body));
+            Assert.Equal("App", image.Assembly);
+            Assert.Equal(before, image.Bytes);
+            Assert.Single(image.Types);
+            if (edit == 0)
+            {
+                // It stays the same file when more edits follow, and another process reads it.
+                Assert.Equal(before, Assert.Single(Serve(First)).Bytes);
+                AssertHeldAsOnTheDisk(held, slot);
+            }
+
+            Assert.Empty(Serve(Body + Shape));
+            Assert.Equal(size, new FileInfo(Kept(held, "inputs.bin")).Length);
+        }
+
+        ImmutableArray<OlderImage> Serve(string edit)
+        {
+            var last = slot.Compile ?? Read(held, slot);
+            held.Edit(Compile(edit));
+            Assert.Equal(0, ServedCompileComposition.Run(Arguments(held), new RecordingConsole(), new Free(), new(last, slot, _work)));
+            while (_work.Steps.TryDequeue(out var step)) step();
+            return slot.Inputs.Last!.Inputs.OlderImages;
+        }
+    }
+
+    // Without the right one, what is gone can't be told, so nothing of the last compile is used.
+    [Theory]
+    [InlineData("cut off")]
+    [InlineData("another build's")]
+    public void ADamagedFileOfTheLastBuildLeadsToANormalBuild(string damage)
+    {
+        const string Shape = """ public sealed class Shape { public int Sides; }""";
+        using var held = new WatchedProject(_assets, "wasm32", loads: false, "held");
+        held.Edit(Compile(First + Shape));
+        Build(held);
+        var last = Read(held)!;
+        var slot = new HeldCompileSlot();
+        Assert.NotNull(Read(held, slot));
+        held.Edit(Compile(First));
+        Assert.Equal(0, ServedCompileComposition.Run(Arguments(held), new RecordingConsole(), new Free(), new(last, slot, _work)));
+        while (_work.Steps.TryDequeue(out var step)) step();
+        var image = Assert.Single(slot.Inputs.Last!.Inputs.OlderImages);
+        var inputs = File.ReadAllBytes(Kept(held, "inputs.bin"));
+        var at = inputs.AsSpan().IndexOf(image.Bytes.AsSpan());
+        Assert.True(at > 0);
+        // The compile's own number follows it.
+        if (damage == "cut off") inputs = [.. inputs[..(at + image.Bytes.Length / 2)], .. inputs[^CompileId..]];
+        else inputs[at + image.Bytes.Length / 2] ^= 0xFF;
+        File.WriteAllBytes(Kept(held, "inputs.bin"), inputs);
+
+        held.Edit(Compile(Body));
+        Assert.Throws<FullCompileNeededException>(() => ServedCompileComposition.Run(Arguments(held), new RecordingConsole(), new Free(), new(Read(held), new(), _work)));
+        Build(held);
+
+        using var clean = new WatchedProject(_assets, "wasm32", loads: false, "clean");
+        clean.Edit(Compile(Body));
+        Build(clean);
+        Assert.Equal(clean.Outputs()["app.wasm"], held.Outputs()["app.wasm"]);
     }
 
     // The held plans serve an edit that removes a method, unless they name it: a host's way into the app would stay.

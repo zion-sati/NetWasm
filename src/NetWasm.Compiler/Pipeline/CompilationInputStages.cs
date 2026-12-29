@@ -68,12 +68,14 @@ internal interface ICompilationInputRecorder
 internal sealed class CompilationInputDetector(
     ICompilationInputReader inputs,
     ICompilationInputComparer comparer,
+    IOlderImageKeeper olderImages,
     IInputChangeReportWriter reports,
     IManagedOptimizationModeResolver optimizationModes,
     ICompileIdSource ids) : ICompilationInputDetector
 {
     private readonly ICompilationInputReader _inputs = inputs ?? throw new ArgumentNullException(nameof(inputs));
     private readonly ICompilationInputComparer _comparer = comparer ?? throw new ArgumentNullException(nameof(comparer));
+    private readonly IOlderImageKeeper _olderImages = olderImages ?? throw new ArgumentNullException(nameof(olderImages));
     private readonly IInputChangeReportWriter _reports = reports ?? throw new ArgumentNullException(nameof(reports));
     private readonly IManagedOptimizationModeResolver _optimizationModes =
         optimizationModes ?? throw new ArgumentNullException(nameof(optimizationModes));
@@ -95,7 +97,7 @@ internal sealed class CompilationInputDetector(
         var current = _inputs.Read(metadata, last.Inputs, options.HotReloadAssemblies.ToHashSet(StringComparer.Ordinal));
         var changes = _comparer.Compare(last.Inputs, current);
         var elapsed = Stopwatch.GetElapsedTime(started);
-        return new(last.Directory, last.Inputs, current, changes)
+        return new(last.Directory, last.Inputs, current with { OlderImages = _olderImages.Keep(last.Inputs, current) }, changes)
         {
             Compile = _ids.Next(),
             LastCompile = last.Compile,
@@ -156,6 +158,7 @@ internal sealed class CompilationInputRecorder(
     private void Commit(CompilationInputObservation observation, CompilationInputs inputs, string report)
     {
         _keptCompiles.Invalidate(observation.Directory);
-        _committer.Commit(new(observation.Directory, inputs) { Compile = observation.Compile }, report);
+        // A program that starts again has no objects of the types that are gone.
+        _committer.Commit(new(observation.Directory, observation.StartsAgain ? inputs with { OlderImages = [] } : inputs) { Compile = observation.Compile }, report);
     }
 }

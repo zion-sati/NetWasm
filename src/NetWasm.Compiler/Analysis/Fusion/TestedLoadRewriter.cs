@@ -35,7 +35,8 @@ internal sealed class TestedLoadRewriter(IBranchEntryCounter entries) : IMethodR
             var used = indices[((CilOperand.BranchTarget)instructions[test].Operand).Offset];
             if (entered!.GetValueOrDefault(instructions[used].Offset) != 1 || ControlTransfers.FallsThrough(instructions[used - 1])) continue;
             replacements ??= [.. instructions.Select(static instruction => new List<CilInstruction> { instruction })];
-            replacements[index].Clear();
+            // Where another test's use starts with this load, that test's object was put in front of it and stays.
+            replacements[index].Remove(instructions[index]);
             replacements[dropped].Clear();
             replacements[used].Insert(0, instructions[index]);
         }

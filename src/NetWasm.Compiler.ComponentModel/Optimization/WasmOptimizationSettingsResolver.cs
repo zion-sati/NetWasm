@@ -649,9 +649,10 @@ public sealed class WasmOptimizationSettingsResolver(IManagedOptimizationModeRes
 
         // A method grows by whole callees to be rid of an object, up to this many instructions: a query it makes and
         // enumerates itself then runs as a loop. The size mode takes the ones that cost little, an iterator method with a
-        // few yields among them.
+        // few yields among them. Where no callee may come into its caller, none does so for this either.
         var objectFusionBudget = mode switch
         {
+            _ when managedMethodInlining == ManagedMethodInliningPolicy.Disabled => 0,
             ManagedOptimizationMode.Speed => 512,
             ManagedOptimizationMode.Size => 96,
             _ => 0,

@@ -37,7 +37,8 @@ internal sealed class JoinedBoxStoreRewriter(IBoxedStructReader boxes, IBranchEn
             replacements ??= [.. code.Select(static instruction => new List<CilInstruction> { instruction })];
             foreach (var way in ways) replacements[way].Insert(0, code[last]);
             if (ControlTransfers.FallsThrough(code[join - 1])) replacements[join - 1].Add(code[last]);
-            for (var index = join; index <= last; index++) replacements[index].Clear();
+            // Only its own instruction goes: the store of a join right after this one may have come here.
+            for (var index = join; index <= last; index++) replacements[index].Remove(code[index]);
         }
         return replacements is null ? body : RenumberedInstructions.Splice(body, replacements);
 

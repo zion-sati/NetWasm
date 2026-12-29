@@ -91,7 +91,7 @@ internal sealed class ConstantValueFlow(IStackEffectResolver effects, IStaticArr
         var blocks = graph.Blocks;
         var localCount = body.Locals.Length;
         var locals = new BlockLocalValues<KnownConstant?>(blocks, tracked.Length, variable => tracked[variable],
-            instruction => Access(instruction, localCount));
+            instruction => BlockLocalValues<KnownConstant?>.VariableAccess(instruction, localCount));
         var handlerStarts = HandlerStarts(body);
         bool IsUnknownEntry(int index) => IsHandlerEntry(graph, index) || handlerStarts.Contains(blocks[index].StartOffset);
         var entries = new State?[blocks.Length];
@@ -193,14 +193,6 @@ internal sealed class ConstantValueFlow(IStackEffectResolver effects, IStaticArr
         return parameter >= 0 ? body.Method.Signature.ParameterTypes[parameter] : null;
     }
 
-    // A load or store of a local or an argument, as the variable the flow numbers it: the locals, then the arguments.
-    private static (int Variable, bool Stores)? Access(CilInstruction instruction, int localCount) => instruction switch
-    {
-        { Operation: CilOperation.StoreArgument, Operand: CilOperand.Index argument } => (localCount + argument.Value, true),
-        { Operation: CilOperation.LoadArgument, Operand: CilOperand.Index argument } => (localCount + argument.Value, false),
-        _ => BlockLocalValues<KnownConstant?>.LocalAccess(instruction),
-    };
-
     // The offsets finally and fault handlers cover, as sorted ranges that neither overlap nor touch, so whether a
     // handler holds a store is a binary search: a scan of every region for each store made a method with N protected
     // blocks cost N squared.
@@ -299,13 +291,15 @@ internal sealed class ConstantValueFlow(IStackEffectResolver effects, IStaticArr
                 case CilOperation.ConvertInt32:
                     state.Push(state.Pop() is { IsInt32: true } converted ? converted : null);
                     break;
-                case CilOperation.LoadLocal or CilOperation.LoadArgument when Access(instruction, body.Locals.Length) is { } load &&
+                case CilOperation.LoadLocal or CilOperation.LoadArgument when
+                    BlockLocalValues<KnownConstant?>.VariableAccess(instruction, body.Locals.Length) is { } load &&
                     (uint)load.Variable < (uint)tracked.Length:
                     var value = tracked[load.Variable] ? locals.Read(state.Locals, load.Variable) : null;
                     if (value is { } known && loads is not null) loads[instruction.Offset] = known;
                     state.Push(value);
                     break;
-                case CilOperation.StoreLocal or CilOperation.StoreArgument when Access(instruction, body.Locals.Length) is { } store &&
+                case CilOperation.StoreLocal or CilOperation.StoreArgument when
+                    BlockLocalValues<KnownConstant?>.VariableAccess(instruction, body.Locals.Length) is { } store &&
                     (uint)store.Variable < (uint)tracked.Length:
                     var stored = state.Pop();
                     if (tracked[store.Variable]) state.Locals = locals.Write(state.Locals, store.Variable, Accepts(Kind(body, store.Variable), stored));

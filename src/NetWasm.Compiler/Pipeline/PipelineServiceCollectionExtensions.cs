@@ -195,6 +195,7 @@ internal static class PipelineServiceCollectionExtensions
         services.AddSingleton<IRunningMethodFinder, RunningMethodFinder>();
         services.AddSingleton<IUncompiledMethodSelector, UncompiledMethodSelector>();
         services.AddSingleton<IEditedCodeReadLedger, EditedCodeReadLedger>();
+        services.AddSingleton<ILambdaClassClassifier, LambdaClassClassifier>();
         services.AddSingleton<IRunningTypeReader, RunningTypeReader>();
         services.AddSingleton<IRemovedTypeFinderFactory, RemovedTypeFinderFactory>();
         services.AddSingleton<IHeldDeclarationReader, HeldDeclarationReader>();
@@ -202,6 +203,11 @@ internal static class PipelineServiceCollectionExtensions
         services.AddSingleton<IListedTypeRule, UninitializedObjectRule>();
         services.AddSingleton<IListedTypeRule, StaticConstructorRule>();
         services.AddSingleton<IListedTypeRule, StructMarshallingRule>();
+        services.AddSingleton<IListedTypeRule, ValueArrayRule>();
+        services.AddSingleton<IListedTypeRule, SharedArrayRule>();
+        services.AddSingleton<IListedTypeRule, NullableTypeRule>();
+        services.AddSingleton<IListedTypeRule, ArrayElementRule>();
+        services.AddSingleton<IListedTypeRule, DelegateTypeRule>();
         services.AddSingleton<IConcernedCodeFinder, ConcernedCodeFinder>();
         services.AddSingleton<IRunningNumbersReader, RunningNumbersReader>();
         services.AddSingleton<IStaticInitializerGuardRemover, StaticInitializerGuardRemover>();
@@ -344,6 +350,8 @@ internal static class PipelineServiceCollectionExtensions
         services.TryAddSingleton<ICompilationInputLoader, CompilationInputLoader>();
         services.TryAddSingleton<ILastCompilationInputReader, LastCompilationInputReader>();
         services.AddSingleton<IKeptDefinitionSelector, KeptDefinitionSelector>();
+        services.TryAddSingleton<ILastAssemblyFileReader, OverwrittenAssemblyFileReader>();
+        services.AddSingleton<IOlderImageKeeper, OlderImageKeeper>();
         services.AddSingleton<ICompilationInputDetector, CompilationInputDetector>();
         services.AddSingleton<IEarlyCutoffPreconditions, EarlyCutoffPreconditions>();
         services.AddSingleton<IEarlyCutoffJudge, EarlyCutoffJudge>();

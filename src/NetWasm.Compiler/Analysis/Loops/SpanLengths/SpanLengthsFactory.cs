@@ -6,11 +6,10 @@ using NetWasm.Compiler.Core;
 
 namespace NetWasm.Compiler.Analysis.Loops.SpanLengths;
 
-internal sealed class SpanLengthsFactory(ISpanStoreReader stores, IBranchTargetFinder targets, IAddressTakenVariableFinder addresses) : ISpanLengthsFactory
+internal sealed class SpanLengthsFactory(ISpanStoreReader stores, IAddressTakenVariableFinder addresses) : ISpanLengthsFactory
 {
     private readonly ISpanStoreReader _stores = stores ?? throw new ArgumentNullException(nameof(stores));
-    private readonly IBranchTargetFinder _targets = targets ?? throw new ArgumentNullException(nameof(targets));
     private readonly IAddressTakenVariableFinder _addresses = addresses ?? throw new ArgumentNullException(nameof(addresses));
 
-    public ISpanLengths Create(CilMethodBody method) => new SpanLengths(method, _stores, _targets, _addresses);
+    public ISpanLengths Create(CilMethodBody method) => new SpanLengths(method, _stores, _addresses);
 }

@@ -53,5 +53,17 @@ public sealed class BlockLocalValuesTests
         Assert.Equal(0, values.Read(written, 1));
     }
 
+    // The arguments come after the three locals.
+    [Theory]
+    [InlineData(CilOperation.StoreLocal, 2, true)]
+    [InlineData(CilOperation.LoadLocal, 2, false)]
+    [InlineData(CilOperation.StoreArgument, 5, true)]
+    [InlineData(CilOperation.LoadArgument, 5, false)]
+    public void AVariableIsALocalOrAnArgument(CilOperation operation, int variable, bool stores)
+    {
+        Assert.Equal((variable, stores), BlockLocalValues<int>.VariableAccess(I(0, operation, new CilOperand.Index(2)), 3));
+        Assert.Null(BlockLocalValues<int>.VariableAccess(I(0, CilOperation.LoadLocalAddress, new CilOperand.Index(2)), 3));
+    }
+
     private static CilInstruction I(int offset, CilOperation operation, CilOperand operand) => new(offset, offset + 1, operation, operand);
 }

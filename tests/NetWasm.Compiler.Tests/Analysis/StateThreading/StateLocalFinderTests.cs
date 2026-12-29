@@ -136,6 +136,14 @@ public sealed class StateLocalFinderTests
         }));
     }
 
+    // to = from + 1
+    [Theory]
+    [InlineData(0, 1, 0)]
+    [InlineData(0, 0, null)]
+    public void ALocalMovedOnFromItselfHasNoOtherSource(int from, int to, int? source) =>
+        Assert.Equal(source, new MovedSourceReader(Copies).Read(
+            new IntegerCode().Ld(0).Store(0).Load(from).Ld(1).Op(CilOperation.Add).Store(to).Op(CilOperation.Return).Body([CliValueKind.I4, CliValueKind.I4]).Instructions, 5));
+
     [Fact]
     public void NothingIsNull()
     {

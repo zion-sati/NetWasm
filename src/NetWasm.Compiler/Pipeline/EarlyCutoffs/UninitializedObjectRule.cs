@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using System;
-using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Metadata;
 using NetWasm.Compiler.Wasm.Units;
 
@@ -14,9 +13,9 @@ internal sealed class UninitializedObjectRule : IListedTypeRule
 {
     public UnitTypeCaseReason Reason => UnitTypeCaseReason.UninitializedObjects;
 
-    public bool Lists(TypeDefinitionModel type, ProgramMetadataServices metadata)
+    public bool Lists(ListedType type, ProgramMetadataServices metadata)
     {
         ArgumentNullException.ThrowIfNull(type);
-        return type is { IsAbstract: false, IsValueType: false };
+        return type.Definition is { IsAbstract: false, IsValueType: false };
     }
 }

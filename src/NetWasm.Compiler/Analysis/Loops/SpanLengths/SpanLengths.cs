@@ -15,12 +15,10 @@ namespace NetWasm.Compiler.Analysis.Loops.SpanLengths;
 internal sealed class SpanLengths(
     CilMethodBody method,
     ISpanStoreReader stores,
-    IBranchTargetFinder targets,
     IAddressTakenVariableFinder addresses) : ISpanLengths
 {
     private readonly CilMethodBody _method = method ?? throw new ArgumentNullException(nameof(method));
     private readonly ISpanStoreReader _stores = stores ?? throw new ArgumentNullException(nameof(stores));
-    private readonly IBranchTargetFinder _targets = targets ?? throw new ArgumentNullException(nameof(targets));
     private readonly IAddressTakenVariableFinder _addresses = addresses ?? throw new ArgumentNullException(nameof(addresses));
     private readonly Dictionary<int, SpanLocals?> _spans = [];
     private Stores? _all;
@@ -66,19 +64,27 @@ internal sealed class SpanLengths(
         CilInstruction[] code = [.. _method.Instructions.Where(static instruction => instruction.Operation != CilOperation.Nop)];
         return new(code, Enumerable.Range(0, code.Length).Where(index => code[index].Operation == CilOperation.StoreLocal)
                 .ToLookup(index => ((CilOperand.Index)code[index].Operand).Value),
-            _targets.Find(_method.Instructions), _addresses.Find(_method.Instructions));
+            Entries(_method.Instructions), _addresses.Find(_method.Instructions));
     }
 
-    // The method without its nops, and where it stores each local.
-    private sealed record Stores(CilInstruction[] Code, ILookup<int, int> ByLocal, IReadOnlySet<int> Targets, HashSet<(bool Argument, int Index)> Addressed)
+    // How many branches go to each offset.
+    private static Dictionary<int, int> Entries(IEnumerable<CilInstruction> code) =>
+        code.Select(static instruction => instruction.Operand).OfType<CilOperand.BranchTarget>().CountBy(static target => target.Offset).ToDictionary();
+
+    // The method without its nops, where it stores each local, and how many branches go to each offset.
+    private sealed record Stores(CilInstruction[] Code, ILookup<int, int> ByLocal, Dictionary<int, int> Branches, HashSet<(bool Argument, int Index)> Addressed)
     {
         public int[] To(int local) => [.. ByLocal[local]];
 
         public bool IsAddressed(int local) => Addressed.Contains((false, local));
 
-        // Whether a branch goes past the first of the instructions, to one of them or a nop between.
-        public bool IsEntered(IReadOnlyList<CilInstruction> code) =>
-            Enumerable.Range(code[0].Offset + 1, code[^1].Offset - code[0].Offset).Any(Targets.Contains);
+        // Whether a branch that is none of the instructions goes past the first of them, to one of them or a nop between.
+        public bool IsEntered(IReadOnlyList<CilInstruction> code)
+        {
+            var own = Entries(code);
+            return Enumerable.Range(code[0].Offset + 1, code[^1].Offset - code[0].Offset)
+                .Any(offset => Branches.GetValueOrDefault(offset) > own.GetValueOrDefault(offset));
+        }
     }
 
     // The local with the length, and the element types of the spans the two locals may hold.

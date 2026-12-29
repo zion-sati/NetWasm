@@ -22,6 +22,8 @@ public sealed class SpanStoreReaderTests
     [InlineData("a swapped copy", null, false, 4)]
     [InlineData("an array's start and length", "f4", true, 7)]
     [InlineData("an array local's start and length", "f4", true, 7)]
+    [InlineData("a list's array and size", "i8", true, 15)]
+    [InlineData("a list local's array and size", "i4", true, 15)]
     [InlineData("nothing", null, false, 4)]
     public void ASpansTwoStoresAreRead(string stored, string? type, bool mayThrow, int size)
     {
@@ -34,17 +36,60 @@ public sealed class SpanStoreReaderTests
             "a swapped copy" => SwappedCopyOf(3, 4, 5, 6),
             "an array's start and length" => OfArray(Arg(1), F4, 5, 6),
             "an array local's start and length" => OfArray(Local(1), F4, 5, 6),
+            "a list's array and size" => OfList(Arg(0), I8, 5, 6, 7, before: 2),
+            "a list local's array and size" => OfList(Local(2), I4, 5, 6, 7, before: 2),
             _ => Empty(5, 6),
         };
 
-        var store = Read([Int(1), Store(0), .. code, I(CilOperation.Return)]);
+        var store = Read([.. ((CilInstruction[])[Int(1), Store(0), .. code, I(CilOperation.Return)]).Select(static (instruction, index) => instruction with { Offset = index })]);
 
         Assert.NotNull(store);
         Assert.Equal(6, store.Length);
         Assert.Equal(type, store.Type?.CanonicalName.Split(':')[^1]);
         Assert.Equal(mayThrow, store.MayThrow);
         Assert.Equal(stored.EndsWith("copy", StringComparison.Ordinal) ? (3, 4) : null, store.Copied);
-        Assert.Equal(code[^size..], store.Code);
+        Assert.Equal(code[^size..], store.Code.Select(static instruction => instruction with { Offset = 0 }));
+    }
+
+    // One instruction of a list's array and size is another: at its place, what it becomes.
+    [Theory]
+    [InlineData(0, "another size is stored")]
+    [InlineData(1, "the list is made")]
+    [InlineData(3, "another array is stored")]
+    [InlineData(4, "another size is compared")]
+    [InlineData(5, "another array's length is compared")]
+    [InlineData(8, "the size may be more")]
+    [InlineData(8, "the size may be more where the test goes on")]
+    [InlineData(8, "the test goes past the array")]
+    [InlineData(11, "the code goes on")]
+    [InlineData(12, "another array's start is taken")]
+    [InlineData(13, "another method's result is taken")]
+    public void AListsSizeThatIsNotCheckedIsNoSpans(int at, string becomes)
+    {
+        var code = OfList(Arg(0), I4, 5, 6, 7);
+        code[at] = becomes switch
+        {
+            "another size is stored" or "another array is stored" => Store(8),
+            "the list is made" => I(CilOperation.LoadNull),
+            "another size is compared" or "another array's length is compared" or "another array's start is taken" => Local(8),
+            "the size may be more" => To(CilOperation.BranchIfGreaterThanOrEqualUnsigned, 12),
+            "the size may be more where the test goes on" => To(CilOperation.BranchIfLessThanOrEqualUnsigned, 11),
+            "the test goes past the array" => To(CilOperation.BranchIfLessThanOrEqualUnsigned, 13),
+            "the code goes on" => I(CilOperation.Pop),
+            _ => ArrayStart(I4, name: "Other"),
+        };
+
+        Assert.Null(Read([.. code.Append(I(CilOperation.Return)).Select(static (instruction, index) => instruction with { Offset = index })]));
+    }
+
+    // The code before it may be cut off, and a nop may be left in front of where the test goes.
+    [Fact]
+    public void AListsSizeIsReadAsAWholeAndUpToANop()
+    {
+        var code = OfList(Arg(0), I4, 5, 6, 7).Select(static (instruction, index) => instruction with { Offset = index < 12 ? index : index + 1 }).ToArray();
+
+        Assert.NotNull(Read(code));
+        Assert.Null(Read(code[1..]));
     }
 
     [Theory]
@@ -126,5 +171,5 @@ public sealed class SpanStoreReaderTests
         Assert.Null(Read([.. code, I(CilOperation.Return)]));
     }
 
-    private SpanStore? Read(CilInstruction[] code) => _reader.Read(code, Array.FindIndex(code, static instruction => instruction == Store(5)));
+    private SpanStore? Read(CilInstruction[] code) => _reader.Read(code, Array.FindIndex(code, static instruction => instruction with { Offset = 0 } == Store(5)));
 }

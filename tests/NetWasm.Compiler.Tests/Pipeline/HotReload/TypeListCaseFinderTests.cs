@@ -13,14 +13,11 @@ namespace NetWasm.Compiler.Tests.Pipeline.HotReload;
 
 public sealed class TypeListCaseFinderTests
 {
-    // These list enums, arrays and other instantiations, delegates and the members that reflection was seen to ask for. An edit
-    // that adds one of them is compiled whole.
+    // The first three list the members that code asks for by name, which no type brings by itself. The others list enums, and an edit
+    // that adds one is compiled whole.
     private static readonly RuntimeIntrinsic[] OfOtherTypes =
     [
-        RuntimeIntrinsic.ArrayPrimitiveElementType, RuntimeIntrinsic.ArrayGetValue, RuntimeIntrinsic.ArraySetValue, RuntimeIntrinsic.ArrayCreateInstance,
-        RuntimeIntrinsic.ArrayCreateRectangularInstance, RuntimeIntrinsic.ArrayCreateBoundedInstance, RuntimeIntrinsic.ArrayCreateSharedInstance,
-        RuntimeIntrinsic.DelegateClone, RuntimeIntrinsic.DelegateDynamicInvoke, RuntimeIntrinsic.ObjectArrayDelegateAdapterCreate,
-        RuntimeIntrinsic.MemberExecuteMethod, RuntimeIntrinsic.MemberReadField, RuntimeIntrinsic.MemberWriteField, RuntimeIntrinsic.NullableGetUnderlyingType,
+        RuntimeIntrinsic.MemberExecuteMethod, RuntimeIntrinsic.MemberReadField, RuntimeIntrinsic.MemberWriteField,
         RuntimeIntrinsic.EnumEquals, RuntimeIntrinsic.EnumGetHashCode, RuntimeIntrinsic.EnumCompareTo, RuntimeIntrinsic.EnumGetTypeCode,
         RuntimeIntrinsic.EnumHasFlag, RuntimeIntrinsic.EnumGetNames, RuntimeIntrinsic.EnumGetName, RuntimeIntrinsic.EnumGetValues,
         RuntimeIntrinsic.EnumIsDefined, RuntimeIntrinsic.EnumGetMetadata, RuntimeIntrinsic.EnumGetUnderlyingType, RuntimeIntrinsic.EnumToString,

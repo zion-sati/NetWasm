@@ -172,9 +172,13 @@ public sealed class FlagLoopVersionerTests
     public void FlagsComeInTheOrderOfTheirNumbers() =>
         Assert.Equal([0, 1], Flags().Find(Code(Int(1), StoreLocal(1), Int(0), StoreLocal(0), LoadLocal(1), Pop(), LoadLocal(0), Pop(), Ret())).Select(static flag => flag.Local));
 
-    [Fact]
-    public void ALocalOfAnotherKindIsNoFlag() =>
-        Assert.Empty(Flags().Find(Body(Method(1, returns: Void, parameters: [Object]), [Null(), StoreLocal(0), LoadLocal(0), Pop(), Ret()], locals: [Object]).Body));
+    // Nor one that nothing is stored to.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ALocalOfAnotherKindIsNoFlag(bool stored) =>
+        Assert.Empty(Flags().Find(Body(Method(1, returns: Void, parameters: [Object]),
+            [.. stored ? [Null(), StoreLocal(0)] : Array.Empty<(CilOperation, CilOperand?)>(), LoadLocal(0), Pop(), Ret()], locals: [Object]).Body));
 
     [Fact]
     public void EveryArgumentIsRequired()

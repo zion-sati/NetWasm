@@ -27,7 +27,7 @@ public sealed class AppendedTypePlacerTests
 {
     private static readonly TypeDefinitionModel Definition = new(new(App, 0x02000005), "", "Added", true, [], []);
     private static readonly AddedType Added = new(Definition, CliTypeIdentity.Named(App, "", "Added", true), 1, new(8, 24, [8]));
-    private static readonly AppendedType Earlier = new(new(App, 0x02000004), "", "Earlier", false, 7, []);
+    private static readonly AppendedType Earlier = new(CliTypeIdentity.Named(App, "", "Earlier", false), 7, []) { Definition = new(App, 0x02000004) };
     private static readonly EntityKey Receiver = new(new("Library"), 0x06000009);
     private static readonly ImmutableArray<DataSegment> Table = [new(300, [1])];
     private static readonly DataSegment Objects = new(100, [2]);

@@ -52,6 +52,29 @@ public sealed class NonNullValueFlowTests
             nonNullArguments: [0]), NoSites).Returns);
     }
 
+    // if (item == null) return; and then another test of it, in a loop too. An instance method's object comes before it.
+    [Theory]
+    [InlineData("nothing", true, true)]
+    [InlineData("nothing", false, true)]
+    [InlineData("null", true, false)]
+    [InlineData("an object", true, true)]
+    [InlineData("its address", true, false)]
+    public void AnArgumentThatWasTestedIsNotNull(string stored, bool isStatic, bool isProven)
+    {
+        var item = isStatic ? 1 : 2;
+        (CilOperation, CilOperand?)[] between = stored switch
+        {
+            "null" => [Null(), (CilOperation.StoreArgument, new CilOperand.Index(item))],
+            "an object" => [New(Owner), (CilOperation.StoreArgument, new CilOperand.Index(item))],
+            "its address" => [(CilOperation.LoadArgumentAddress, new CilOperand.Index(item)), Pop()],
+            _ => [Null(), Pop()],
+        };
+        var body = Body(Method(1, returns: Void, parameters: [Int32, Object], isStatic: isStatic),
+            [Arg(item), Branch(CilOperation.BranchIfTrue, 3), Ret(), .. between, Arg(item), Branch(CilOperation.BranchIfFalse, 9), Arg(item - 1), Branch(CilOperation.BranchIfTrue, 5), Ret()]);
+
+        Assert.Equal(isProven ? [6] : [], Flow().Solve(body, NoSites).ProvenTests);
+    }
+
     // Only references are followed: a number that crosses blocks in a local has nothing to hold.
     [Fact]
     public void ALocalThatIsNoReferenceIsNotFollowed()

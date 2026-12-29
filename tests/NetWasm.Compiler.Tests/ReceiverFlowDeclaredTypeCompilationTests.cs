@@ -35,9 +35,13 @@ public sealed class ReceiverFlowDeclaredTypeCompilationTests
 
         public static class EntryPoint
         {
+            // An object only this method uses is replaced by its fields, and no virtual call on it is left.
+            private static object? s_kept;
+
             public static int Run(int input)
             {
                 object value = input > 0 ? new Big() : new Small();
+                s_kept = value;
                 var text = value.ToString();
                 object reflected = LOADED;
                 var name = reflected.ToString();

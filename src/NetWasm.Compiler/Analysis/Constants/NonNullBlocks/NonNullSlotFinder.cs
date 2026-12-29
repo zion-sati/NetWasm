@@ -27,7 +27,7 @@ internal sealed class NonNullSlotFinder : INonNullSlotFinder
         return arguments;
     }
 
-    // The locals not followed: those whose address the body takes, and those a finally or fault handler stores. The
+    // The variables not followed: those whose address the body takes, and those a finally or fault handler stores. The
     // handlers are swept in offset order beside the instructions.
     private static HashSet<int> Unfollowed(CilMethodBody body)
     {
@@ -38,7 +38,7 @@ internal sealed class NonNullSlotFinder : INonNullSlotFinder
         {
             foreach (var instruction in body.Instructions)
             {
-                if (instruction is { Operation: CilOperation.LoadLocalAddress, Operand: CilOperand.Index local }) unfollowed.Add(local.Value);
+                if (Address(body, instruction) is { } addressed) unfollowed.Add(addressed);
             }
             return unfollowed;
         }
@@ -49,12 +49,20 @@ internal sealed class NonNullSlotFinder : INonNullSlotFinder
         {
             while (started < starts.Length && starts[started] <= instruction.Offset) started++;
             while (ended < ends.Length && ends[ended] <= instruction.Offset) ended++;
-            if (instruction is { Operation: CilOperation.LoadLocalAddress or CilOperation.StoreLocal, Operand: CilOperand.Index local } &&
-                (instruction.Operation == CilOperation.LoadLocalAddress || started > ended))
+            if (Address(body, instruction) is { } addressed) unfollowed.Add(addressed);
+            else if (started > ended &&
+                BlockLocalValues<bool>.VariableAccess(instruction, body.Locals.Length) is { Stores: true, Variable: var stored })
             {
-                unfollowed.Add(local.Value);
+                unfollowed.Add(stored);
             }
         }
         return unfollowed;
     }
+
+    private static int? Address(CilMethodBody body, CilInstruction instruction) => instruction switch
+    {
+        { Operation: CilOperation.LoadLocalAddress, Operand: CilOperand.Index { Value: var local } } => local,
+        { Operation: CilOperation.LoadArgumentAddress, Operand: CilOperand.Index { Value: var argument } } => body.Locals.Length + argument,
+        _ => null,
+    };
 }

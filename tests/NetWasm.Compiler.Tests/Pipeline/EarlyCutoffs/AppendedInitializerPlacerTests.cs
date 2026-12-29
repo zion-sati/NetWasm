@@ -21,7 +21,7 @@ namespace NetWasm.Compiler.Tests.Pipeline.EarlyCutoffs;
 public sealed class AppendedInitializerPlacerTests
 {
     private static readonly MethodInstanceModel Ordinary = Method(0x06000003), Known = Method(0x06000007), First = Method(0x06000008), Second = Method(0x06000009);
-    private static readonly AppendedInitializer Earlier = new(Known.Definition.Key, 5, 6, 96);
+    private static readonly AppendedInitializer Earlier = new(new(Known.Definition.Key), 5, 6, 96);
     private static readonly PatchLedger Ledger = new(101, 112, 1, 10, 12) { Initializers = [Earlier] };
 
     [Fact]
@@ -29,12 +29,12 @@ public sealed class AppendedInitializerPlacerTests
     {
         Assert.True(Place(Kept(Ledger), Second, Ordinary, Known, First).Holds(out var placed, out var obstacle), obstacle);
 
-        AppendedInitializer[] added = [new(First.Definition.Key, 8, 10, 104), new(Second.Definition.Key, 9, 11, 108)];
+        AppendedInitializer[] added = [new(new(First.Definition.Key), 8, 10, 104), new(new(Second.Definition.Key), 9, 11, 108)];
         Assert.Equal(Ledger with { NextAddress = 112, NextFunction = 12, Initializers = default }, placed.Facts.PatchLedger! with { Initializers = default });
         Assert.Equal([Earlier, .. added], placed.Facts.PatchLedger!.Initializers);
         Assert.Equal([3, 10, 11], placed.Facts.SlottedFunctions);
         Assert.Equal([10, 11], placed.Plans.Target.ModuleData.StaticInitializerFunctions!.Initializers.Select(static function => function.FunctionIndex));
-        Assert.All(added, initializer => Assert.True(placed.Units.Answers.Get<bool>(UnitQueryKind.AllocatingMethod, UnitQueryKeys.Of(initializer.Constructor))));
+        Assert.All(added, initializer => Assert.True(placed.Units.Answers.Get<bool>(UnitQueryKind.AllocatingMethod, UnitQueryKeys.Of(initializer.Constructor.Definition))));
     }
 
     [Fact]

@@ -33,7 +33,7 @@ internal sealed class PatchedCompilationKeeper(
             return null;
         var carried = Carry(kept, facts);
         // The inputs first: a compile is kept once everything that belongs to it is.
-        _inputRecorder.Record(inputs with { Report = inputs.Report + served.Account });
+        _inputRecorder.Record(inputs with { Report = inputs.Report + served.Account, StartsAgain = served.RestartReason is not null });
         _keptCompiles.Write(inputs.Directory, () => facts.In(kept with { Module = patched, Compile = inputs.Compile, Carried = carried }));
         _emissionArtifacts.WriteEmission(options, patched);
         return new ModuleCompilationResult(patched, facts.InteropManifest, facts.StaticDataEnd)

@@ -19,6 +19,9 @@ public sealed class CompilationInputRecorderTests
 {
     private static readonly Guid Compile = Guid.NewGuid();
 
+    // Of no bytes, whose fingerprint is XXH3-128's for them.
+    private static readonly OlderImage Older = new("App", new(0x99AA06D3014798D8, 0x6001C324468D497F), [], [0x02000004]);
+
     private readonly List<string> _writes = [];
     private readonly Committer _committer;
     private readonly Attacher _attacher = new();
@@ -66,6 +69,22 @@ public sealed class CompilationInputRecorderTests
         Assert.Equal(Compile, commit.Inputs.Compile);
         Assert.Equal(0, _attacher.Asked);
         Assert.Equal(["invalidate units", "commit units"], _writes);
+    }
+
+    // The objects of a type that is gone went with the program that had them.
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void AnOlderFileIsKeptUntilTheProgramStartsAgain(bool served, bool startsAgain)
+    {
+        var observation = Observation(Inputs(10), Inputs(11) with { OlderImages = [Older] }) with { StartsAgain = startsAgain };
+
+        if (served) Recorder().Record(observation);
+        else Recorder().Record(observation, Program());
+
+        Assert.Equal(startsAgain ? [] : [Older.Content], CompilationInputsFormat.Read(Assert.Single(_committer.Commits).Inputs.Bytes).OlderImages.Select(static image => image.Content));
     }
 
     [Fact]

@@ -58,9 +58,12 @@ internal sealed class TopTestedLoopReader(ILoopPathTracer paths, IInvariantField
                     return null;
                 }
                 var header = new ElementwiseLoopHeader(counter, body, [.. end.Code], [.. written.Keys]);
+                // A search that the code runs into and then goes on from, as `Where` followed by `Take` does from each match to
+                // the next, is a start of the loop behind it, which a loop of vectors would only hold up.
+                if (entries.Written.Contains(jump) && steps.Count(step => Loads(step.Instruction, counter)) < entries.Loads[counter]) return null;
                 return _counts.Read(method.Instructions, jump, header) is <= ConstantTripLoopUnroller.MaximumTrips
                     ? null
-                    : new ConditionalLoop(((CilOperand.BranchTarget)method.Instructions[jump].Operand).Offset, header,
+                    : new ConditionalLoop(Target(method.Instructions[jump]), header,
                         new LoopPreparation(loads.ToImmutable(), [.. elements, .. tests, .. unsigned ? NotNegative(counter) : []], locals.ToImmutable()));
             }
             if (!Unchanged(operands, written) || fields.Replace(operands) is not { } values || Leaving(steps[test]) is not { } leaving) return null;
@@ -75,6 +78,11 @@ internal sealed class TopTestedLoopReader(ILoopPathTracer paths, IInvariantField
             return replacement.Code;
         }
     }
+
+    private static int Target(CilInstruction jump) => ((CilOperand.BranchTarget)jump.Operand).Offset;
+
+    private static bool Loads(CilInstruction instruction, int local) =>
+        instruction is { Operation: CilOperation.LoadLocal, Operand: CilOperand.Index { Value: var loaded } } && loaded == local;
 
     // The copies of values the loop does not change that it starts with, x to y: y reads as x.
     private static int Copies(IReadOnlyList<LoopStep> steps, Dictionary<int, int> written, out Dictionary<int, CilInstruction> copies)

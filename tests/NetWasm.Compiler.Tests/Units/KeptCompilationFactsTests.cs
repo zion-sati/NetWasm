@@ -5,6 +5,7 @@ using System.Linq;
 using System.Reflection;
 using System.Text;
 using System.Text.Json.Nodes;
+using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Pipeline;
 using NetWasm.Compiler.Pipeline.HotReload;
 using NetWasm.Compiler.Pipeline.Warnings;
@@ -55,6 +56,30 @@ public sealed class KeptCompilationFactsTests
             Assert.True(facts[nameof(KeptCompilationFacts.PatchLedger)]!.AsObject().Remove(entry), entry);
             Assert.True(KeptCompilationFacts.Read(kept with { Facts = Encoding.UTF8.GetBytes(facts.ToJsonString()) }) is null, entry);
         });
+    }
+
+    // An added type may be made of others, so it is kept with all of them, and an instantiation's constructor with its arguments.
+    [Fact]
+    public void TheLedgerKeepsWhatEditsAddedByItsWholeName()
+    {
+        var app = new AssemblyIdentity("App");
+        var added = CliTypeIdentity.Named(app, "Some", "Added", false);
+        var list = CliTypeIdentity.GenericInstantiation(CliTypeIdentity.Named(app, "", "List`1", false), [CliTypeIdentity.SzArray(added)]);
+        var constructor = new CompiledMethodKey(new(app, 0x06000003), "List<Added>..cctor");
+        var ledger = new PatchLedger(1, 2, 3, 4, 5)
+        {
+            Types = [new(added, 7, []) { Definition = new(app, 0x02000005), IsAbstract = true }, new(list, 8, []) { TypeObject = 96 }],
+            Initializers = [new(constructor, 9, 10, 104)],
+            StaticFields = [new(new(app, 0x04000001), "List<Added>.Empty", 108, 4, [108]), new(new(app, 0x04000002), null, 112, 4, [])],
+        };
+
+        var read = Read(KeptCompilationFacts.Of("options", new ModuleCompilationResult([], null!, 64) { PatchLedger = ledger })).PatchLedger!;
+
+        Assert.Equal([(added, new(app, 0x02000005), true, null), (list, null, false, 96)],
+            read.Types.Select(static type => (type.Identity, type.Definition, type.IsAbstract, type.TypeObject)));
+        Assert.Equal(list.CanonicalName, read.Types[1].Identity.CanonicalName);
+        Assert.Equal(ledger.Initializers, read.Initializers);
+        Assert.Equal(["List<Added>.Empty", null], read.StaticFields.Select(static field => field.Constructed));
     }
 
     // A compile served from the facts tells its build what this one told.

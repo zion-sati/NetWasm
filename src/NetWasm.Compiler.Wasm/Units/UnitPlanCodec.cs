@@ -141,8 +141,8 @@ internal sealed record UnitRuntimeObjectLayout(
 internal static class UnitPlanCodec
 {
     private const uint Magic = 0x4C504E4E; // "NNPL"
-    // 50: the members that the program looks up by their names.
-    private const int Version = 51;
+    // 52: the code that lists arrays, delegates or nullable types, and added types by their whole identity.
+    private const int Version = 52;
 
     // The plans in pieces, of which none is longer than UnitPlanRoom.PieceLength unless one value of the plans is.
     public static ImmutableArray<ReadOnlyMemory<byte>> Encode(InstructionModuleTarget target, IRuntimeObjectLayout runtimeObjects,

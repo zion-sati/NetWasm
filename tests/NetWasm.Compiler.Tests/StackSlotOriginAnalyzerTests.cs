@@ -94,6 +94,28 @@ public sealed class StackSlotOriginAnalyzerTests
         Assert.True(origins.IsOnlyReadBy(3, 4));
     }
 
+    // One path pops the value; on the other it meets another, which came there first.
+    [Fact]
+    public void AValueThatMeetsAnotherIsUsedThereToo()
+    {
+        var origins = Analyze(
+            [],
+            (CilOperation.LoadString, new CilOperand.UserString("{0}"), 0),
+            (CilOperation.LoadArgument, new CilOperand.Index(0), 1),
+            (CilOperation.BranchIfTrue, new CilOperand.BranchTarget(6), 2),
+            (CilOperation.Pop, new CilOperand.None(), 1),
+            (CilOperation.LoadNull, new CilOperand.None(), 0),
+            (CilOperation.Branch, new CilOperand.BranchTarget(9), 1),
+            (CilOperation.LoadArgument, new CilOperand.Index(0), 1),
+            (CilOperation.BranchIfTrue, new CilOperand.BranchTarget(9), 2),
+            (CilOperation.Nop, new CilOperand.None(), 1),
+            (CilOperation.Pop, new CilOperand.None(), 1),
+            (CilOperation.Return, new CilOperand.None(), 0));
+
+        Assert.False(origins.IsOnlyUsedBy(0, 3));
+        Assert.Empty(origins.ReadersOf(0));
+    }
+
     // Each call at the given offsets takes all the values its entry stack holds and returns one.
     private static StackSlotOrigins Analyze(
         int[] calls, params (CilOperation Operation, CilOperand Operand, int Height)[] instructions)

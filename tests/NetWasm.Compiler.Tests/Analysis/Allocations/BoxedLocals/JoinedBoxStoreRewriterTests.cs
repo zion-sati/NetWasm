@@ -49,6 +49,7 @@ public sealed class JoinedBoxStoreRewriterTests
     [InlineData("loaded once more")]
     [InlineData("loaded for something else")]
     [InlineData("another local")]
+    [InlineData("another local, and it later")]
     [InlineData("the load has another way")]
     [InlineData("the store has another way")]
     public void ALocalUsedOtherwiseKeepsTheValue(string why)
@@ -58,6 +59,7 @@ public sealed class JoinedBoxStoreRewriterTests
             "loaded once more" => Chosen(StoreLocal(1), LoadLocal(1), StoreLocal(2), LoadLocal(1), Pop()),
             "loaded for something else" => Chosen(StoreLocal(1), LoadLocal(1), Pop()),
             "another local" => Chosen(StoreLocal(1), LoadLocal(2), StoreLocal(2)),
+            "another local, and it later" => Chosen(StoreLocal(1), LoadLocal(2), StoreLocal(2), LoadLocal(1), Pop()),
             "the load has another way" => Chosen(StoreLocal(1), LoadLocal(1), StoreLocal(2), Arg(0), Branch(CilOperation.BranchIfTrue, 7)),
             _ => Chosen(StoreLocal(1), LoadLocal(1), StoreLocal(2), Arg(0), Arg(0), Branch(CilOperation.BranchIfTrue, 8), Pop()),
         };
@@ -78,6 +80,15 @@ public sealed class JoinedBoxStoreRewriterTests
         Assert.Equal("LoadArgument:0 BranchIfTrue->5 LoadArgument:0 StoreLocal:1 Branch->8 LoadLocal:0 Box StoreLocal:1 Return",
             Show(Rewriter().Rewrite(Joining(Arg(0), Branch(CilOperation.BranchIfTrue, 4), Arg(0), Branch(CilOperation.Branch, 6), LoadLocal(0), BoxedLocalFinderTests.Box(),
                 StoreLocal(1), Ret()))));
+
+    // The value below waits at the first join for the second, which the first runs into.
+    [Fact]
+    public void AJoinMayRunIntoTheNext() =>
+        Assert.Equal("LoadArgument:0 BranchIfTrue->6 LoadLocal:0 Box StoreLocal:2 Branch->16 LoadArgument:0 LoadArgument:0 BranchIfTrue->13 LoadLocal:0 Box " +
+            "StoreLocal:1 Branch->15 LoadArgument:0 StoreLocal:1 StoreLocal:2 Return",
+            Show(Rewriter().Rewrite(Joining(Arg(0), Branch(CilOperation.BranchIfTrue, 5), LoadLocal(0), BoxedLocalFinderTests.Box(), Branch(CilOperation.Branch, 13),
+                Arg(0), Arg(0), Branch(CilOperation.BranchIfTrue, 11), LoadLocal(0), BoxedLocalFinderTests.Box(), Branch(CilOperation.Branch, 12), Arg(0),
+                StoreLocal(1), StoreLocal(2), Ret()))));
 
     [Theory]
     [InlineData("no box")]

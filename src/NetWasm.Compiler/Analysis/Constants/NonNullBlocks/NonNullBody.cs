@@ -9,8 +9,9 @@ using NetWasm.Compiler.Analysis;
 
 namespace NetWasm.Compiler.Analysis.Constants.NonNullBlocks;
 
-// The locals the flow does not follow, and the arguments no caller passes null that stay what the caller passed.
-internal sealed record NonNullSlots(HashSet<int> UnfollowedLocals, HashSet<int> NonNullArguments);
+// The variables the flow does not follow, the locals and after them the arguments, and the arguments no caller passes null
+// that stay what the caller passed.
+internal sealed record NonNullSlots(HashSet<int> Unfollowed, HashSet<int> NonNullArguments);
 
 // One method body being solved.
 internal sealed record NonNullBody(
@@ -19,6 +20,10 @@ internal sealed record NonNullBody(
     BlockLocalValues<ImmutableHashSet<string>?> Values,
     NonNullSlots Slots)
 {
+    // The local or argument the instruction names, as the flow numbers it.
+    public int Variable(CilInstruction instruction) => ((CilOperand.Index)instruction.Operand).Value +
+        (instruction.Operation is CilOperation.LoadArgument or CilOperation.StoreArgument ? Method.ControlFlow.Graph.MethodBody.Locals.Length : 0);
+
     // How many values the stack holds where the block starts.
     public int Height(BasicBlock block) => Method.ControlFlow.InstructionEntryStacks[block.Instructions[0].Offset].Length;
 }

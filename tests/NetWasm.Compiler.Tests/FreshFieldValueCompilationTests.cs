@@ -411,8 +411,16 @@ public sealed class FreshFieldValueCompilationTests
         Assert.True(MayCopy(result, "EnumerateShared"));
     }
 
-    // Whether the entry point's method calls the copy, or the method that may make one.
-    private static bool MayCopy(CompilationResult result, string method) =>
-        result.Program.Methods.Values.Single(body => body.Method.DeclaringType.FullName == "EntryPoint" && body.Method.Definition.Name == method)
-            .Body.Instructions.Any(static instruction => instruction.Operand is CilOperand.MethodInstance { Value.Definition.Name: "Clone" or "GetEnumerator" });
+    // Whether the entry point's method calls the copy, or the method that may make one, or makes one itself where both are inlined:
+    // a second object beside the sequence.
+    private static bool MayCopy(CompilationResult result, string method)
+    {
+        var body = result.Program.Methods.Values.Single(body => body.Method.DeclaringType.FullName == "EntryPoint" && body.Method.Definition.Name == method).Body;
+        return body.Instructions.Any(static instruction => instruction.Operand is CilOperand.MethodInstance { Value.Definition.Name: "Clone" or "GetEnumerator" }) ||
+            body.Instructions.Count(static instruction => instruction is
+            {
+                Operation: CilOperation.NewObject,
+                Operand: CilOperand.MethodInstance { Value.DeclaringType.FullName: "Upto" },
+            }) > 1;
+    }
 }

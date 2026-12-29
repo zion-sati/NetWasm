@@ -504,7 +504,7 @@ public sealed partial class CompilerArchitectureTests
     }
 
     private static readonly Type[] FrameworkContracts = [typeof(object), typeof(System.Text.Json.Serialization.JsonConverter<ProgramNumber>),
-        typeof(System.Text.Json.Serialization.JsonConverter<UnitDeclaration>)];
+        typeof(System.Text.Json.Serialization.JsonConverter<UnitDeclaration>), typeof(System.Text.Json.Serialization.JsonConverter<CliTypeIdentity>)];
 
     private static IEnumerable<Type> GetProductionTypes() =>
         typeof(ManagedWasmEmitter).Assembly.GetTypes()

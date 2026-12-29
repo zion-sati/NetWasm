@@ -61,6 +61,14 @@ internal sealed class BlockLocalValues<T>
         _ => null,
     };
 
+    // A load or store of a local or an argument, as the variable a flow that follows both numbers it: the locals, then the arguments.
+    internal static (int Variable, bool Stores)? VariableAccess(CilInstruction instruction, int localCount) => instruction switch
+    {
+        { Operation: CilOperation.StoreArgument, Operand: CilOperand.Index argument } => (localCount + argument.Value, true),
+        { Operation: CilOperation.LoadArgument, Operand: CilOperand.Index argument } => (localCount + argument.Value, false),
+        _ => LocalAccess(instruction),
+    };
+
     // The locals the state from block to block holds, and so the length of its array.
     internal int Crossing { get; }
 

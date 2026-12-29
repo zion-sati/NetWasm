@@ -42,6 +42,12 @@ internal static class SpanLengthFixtures
     public static CilInstruction[] OfArray(CilInstruction array, CliTypeIdentity element, int reference, int length) =>
         [array, ArrayStart(element), Store(reference), array, I(CilOperation.LoadArrayLength), I(CilOperation.ConvertInt32), Store(length)];
 
+    // A list's array and its size, which is no more than the array holds; the code stands behind `before` others.
+    public static CilInstruction[] OfList(CilInstruction list, CliTypeIdentity element, int reference, int length, int array, int before = 0) =>
+        [Store(length), list, Field(Span(element), "_items"), Store(array), Local(length), Local(array), I(CilOperation.LoadArrayLength), I(CilOperation.ConvertInt32),
+            To(CilOperation.BranchIfLessThanOrEqualUnsigned, before + 12), I(CilOperation.Call), I(CilOperation.LoadNull), I(CilOperation.Throw),
+            Local(array), ArrayStart(element), Store(reference)];
+
     public static CilInstruction[] Empty(int reference, int length) =>
         [Int(0), I(CilOperation.ConvertNativeInt), Store(reference), Int(0), Store(length)];
 

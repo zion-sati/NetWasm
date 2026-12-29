@@ -33,6 +33,7 @@ internal sealed class ConcernedCodeFinder(IRemovedTypeFinderFactory removed, IHe
         var gone = _removed.Create(request);
         var definitions = added.Select(metadata.Types.GetTypeDefinition).ToArray();
         // An edit that makes an object of a struct it adds is compiled whole (AddedStructObstacleFinder).
+        var listed = definitions.Select(static type => new ListedType(CliTypeIdentity.FromDefinition(type), type)).ToArray();
         var receivers = definitions.Where(static type => type is { IsAbstract: false, IsValueType: false }).Select(CliTypeIdentity.FromDefinition).ToArray();
         var declarations = new Dictionary<UnitTypeCases, MethodInstanceModel>();
         foreach (var held in cases.Where(static held => held.Declaration is not null))
@@ -44,7 +45,7 @@ internal sealed class ConcernedCodeFinder(IRemovedTypeFinderFactory removed, IHe
         var names = answers.Select(static answer => answer.Declaration.CanonicalName).ToHashSet(StringComparer.Ordinal);
         var concerned = cases.Where(held => declarations.TryGetValue(held, out var declaration)
             ? names.Contains(declaration.CanonicalName)
-            : definitions.Any(type => _lists[held.Reason].Lists(type, metadata))).ToArray();
+            : listed.Any(type => _lists[held.Reason].Lists(type, metadata))).ToArray();
         var obstacle = concerned.Where(static held => held.Declaration is null).Select(held => _lists[held.Reason].Obstacle).FirstOrDefault(static found => found is not null);
         if (obstacle is not null) return Blocked(obstacle);
         var methods = ImmutableArray.CreateBuilder<WrittenMethod>();

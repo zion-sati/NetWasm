@@ -19,7 +19,7 @@ internal sealed class AppendedTypeJoiner : IAppendedTypeJoiner
         ArgumentNullException.ThrowIfNull(plans);
         if (types.IsEmpty) return plans;
         var identities = types.Select(static type => type.Identity).ToArray();
-        var classes = types.Where(static type => type is { IsAbstract: false, IsValueType: false }).Select(static type => type.Identity).ToArray();
+        var classes = types.Where(static type => type is { IsAbstract: false, Identity.IsValueType: false }).Select(static type => type.Identity).ToArray();
         var program = plans.Program;
         return plans with
         {
@@ -36,7 +36,7 @@ internal sealed class AppendedTypeJoiner : IAppendedTypeJoiner
             {
                 AllocatedTypes = [.. program.AllocatedTypes, .. classes],
                 RuntimeTypes = [.. program.RuntimeTypes, .. identities],
-                AppendedTypes = program.AppendedTypes.Union(types.Select(static type => type.Definition)),
+                AppendedTypes = program.AppendedTypes.Union(types.Select(static type => type.Definition).OfType<EntityKey>()),
                 AddedLists = new([.. program.AddedLists.Uninitialized, .. classes],
                     [.. program.AddedLists.Described, .. types.Select(static type => new MetadataTypeDescriptorLayout(type.Identity, type.TypeId))]),
             },

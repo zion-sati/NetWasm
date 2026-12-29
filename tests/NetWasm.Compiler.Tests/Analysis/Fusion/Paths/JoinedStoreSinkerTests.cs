@@ -50,6 +50,7 @@ public sealed class JoinedStoreSinkerTests
     [InlineData("only loaded")]
     [InlineData("nothing before it")]
     [InlineData("a conditional way")]
+    [InlineData("a conditional way and another")]
     [InlineData("one way")]
     [InlineData("the branch has another way")]
     [InlineData("the load has another way")]
@@ -65,6 +66,8 @@ public sealed class JoinedStoreSinkerTests
             "only loaded" => code.Load(2).Branch(CilOperation.BranchIfFalse, "other").Op(CilOperation.Nop).Load(0).Branch(CilOperation.Branch, "join").Label("other").Load(0),
             "nothing before it" => code.Load(0).Branch(CilOperation.Branch, "join").Load(0),
             "a conditional way" => Kept(Kept(code.Load(1), 0).Load(2).Branch(CilOperation.BranchIfTrue, "join").Op(CilOperation.Pop).Load(1), 0),
+            "a conditional way and another" => Kept(Kept(code.Load(2).Branch(CilOperation.BranchIfFalse, "other").Load(1), 0).Branch(CilOperation.Branch, "join")
+                .Label("other").Load(1).Load(2).Branch(CilOperation.BranchIfTrue, "join").Op(CilOperation.Pop).Load(2), 0),
             "one way" => Kept(code.Load(1), 0).Branch(CilOperation.Branch, "join"),
             "the branch has another way" => Kept(Kept(code.Load(1).Load(2).Branch(CilOperation.BranchIfTrue, "on").Op(CilOperation.Pop).Load(1), 0).Label("on")
                 .Branch(CilOperation.Branch, "join").Load(2), 0),

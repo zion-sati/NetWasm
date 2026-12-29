@@ -24,7 +24,7 @@ internal sealed class AppendedTypeEncoder : IAppendedTypeEncoder
     }
 
     private static AppendedType Encoded(AddedType type, ImmutableArray<AppendedLayout> layouts) =>
-        new(type.Definition.Key, type.Definition.Namespace, type.Definition.Name, type.Definition.IsValueType, type.Layout.TypeId.Value, layouts) { IsAbstract = type.Definition.IsAbstract };
+        new(type.Identity, type.Layout.TypeId.Value, layouts) { Definition = type.Definition.Key, IsAbstract = type.Definition.IsAbstract };
 
     private static IEnumerable<AppendedLayout> Of(AddedType type) =>
     [

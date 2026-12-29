@@ -23,6 +23,7 @@ namespace NetWasm.Compiler.Analysis.Loops;
 // or an entry check fails. The rest of the iterations behind the vectors, the vector with a search's first match, and all of
 // them when an addition may have overflowed run in a copy without checks or, for a loop tested at its top, in the loop.
 internal sealed class ConditionalLoopVectorizer(
+    ILoopEntryBranchWriter loopEntries,
     IReadOnlyList<IConditionalLoopReader> loops,
     IGuardedBodyReader bodies,
     ISpanLengthsFactory spanLengths,
@@ -32,6 +33,7 @@ internal sealed class ConditionalLoopVectorizer(
     IIterationLimitReaderFactory limits,
     bool enabled) : IConditionalLoopVectorizer
 {
+    private readonly ILoopEntryBranchWriter _loopEntries = loopEntries ?? throw new ArgumentNullException(nameof(loopEntries));
     private readonly IReadOnlyList<IConditionalLoopReader> _loops = loops ?? throw new ArgumentNullException(nameof(loops));
     private readonly IGuardedBodyReader _bodies = bodies ?? throw new ArgumentNullException(nameof(bodies));
     private readonly ISpanLengthsFactory _spanLengths = spanLengths ?? throw new ArgumentNullException(nameof(spanLengths));
@@ -40,19 +42,22 @@ internal sealed class ConditionalLoopVectorizer(
     private readonly IIterationValuesFactory _iterationValues = iterationValues ?? throw new ArgumentNullException(nameof(iterationValues));
     private readonly IIterationLimitReaderFactory _limits = limits ?? throw new ArgumentNullException(nameof(limits));
 
-    public CilMethodBody Rewrite(CilMethodBody body)
+    public CilMethodBody Rewrite(CilMethodBody method)
     {
-        ArgumentNullException.ThrowIfNull(body);
-        var instructions = body.Instructions;
-        if (!enabled || !instructions.Any(static instruction => instruction.Operation is CilOperation.LoadArrayElement or CilOperation.LoadObject))
+        ArgumentNullException.ThrowIfNull(method);
+        if (!enabled || !method.Instructions.Any(static instruction => instruction.Operation is CilOperation.LoadArrayElement or CilOperation.LoadObject))
         {
-            return body;
+            return method;
         }
 
+        var (body, written) = _loopEntries.Write(method);
+        var instructions = body.Instructions;
         var entries = new BranchEntries(
             Enumerable.Range(0, instructions.Length).ToDictionary(index => instructions[index].Offset),
-            instructions.Select(static instruction => instruction.Operand).OfType<CilOperand.BranchTarget>()
-                .GroupBy(static target => target.Offset).ToDictionary(static group => group.Key, static group => group.Count()));
+            instructions.Select(static instruction => instruction.Operand).OfType<CilOperand.BranchTarget>().CountBy(static target => target.Offset).ToDictionary(),
+            instructions.Where(static instruction => instruction.Operation == CilOperation.LoadLocal)
+                .CountBy(static load => ((CilOperand.Index)load.Operand).Value).ToDictionary(),
+            written);
         var locals = body.Locals.ToBuilder();
         var localTypes = body.LocalSignatureTypes.ToBuilder();
         var values = _iterationValues.Create(body, entries.Indices);
@@ -80,7 +85,7 @@ internal sealed class ConditionalLoopVectorizer(
             }
         }
         return replacements is null
-            ? body
+            ? method
             : RenumberedInstructions.Splice(body, replacements) with
             {
                 MaxStack = body.MaxStack + depth,

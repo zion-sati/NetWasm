@@ -51,7 +51,7 @@ internal sealed class EditedStaticFieldPlanner(IAppendableStaticFieldReader fiel
                 var storage = last.Get<ValueLayout>(UnitQueryKind.ValueLayout, type);
                 var address = ManagedTypeLayoutCompiler.Align(ledger.NextAddress, storage.Alignment);
                 if (storage.Size > ledger.EndAddress - address) return Blocked("the room for the static data of edits is full");
-                placed = new(key, address, storage.Size, [.. storage.ReferenceOffsets.Select(offset => address + offset)]);
+                placed = new(key, null, address, storage.Size, [.. storage.ReferenceOffsets.Select(offset => address + offset)]);
                 var count = plans.Numbers.StaticRoots.Length + ledger.StaticFields.Sum(static added => added.Roots.Length);
                 if (placed.Roots.Length > plans.Numbers.StaticRootCapacity!.Value - count) return Blocked("the room for the static fields of edits is full");
                 var table = plans.Numbers.StaticData[new(StaticDataKind.StaticRootTable, "")].Address;

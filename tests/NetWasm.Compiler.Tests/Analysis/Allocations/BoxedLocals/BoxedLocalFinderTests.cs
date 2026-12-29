@@ -80,6 +80,7 @@ public sealed class BoxedLocalFinderTests
     [InlineData("a method of an interface")]
     [InlineData("no method known")]
     [InlineData("a call with an argument")]
+    [InlineData("passed to a call")]
     [InlineData("a call that hands out a reference")]
     [InlineData("a method that is not virtual")]
     [InlineData("a direct call")]
@@ -99,6 +100,7 @@ public sealed class BoxedLocalFinderTests
             "another object is stored" => Boxing([LoadLocal(0), Box(), StoreLocal(1), Arg(0), StoreLocal(1), Ret()]),
             "boxes of two types" => Boxing([LoadLocal(0), Box(), StoreLocal(1), LoadLocal(2), Box(Other), StoreLocal(1), Ret()], Other),
             "a call with an argument" => Boxing([LoadLocal(0), Box(), StoreLocal(1), LoadLocal(1), Arg(0), CallVirtual(argument), Ret()]),
+            "passed to a call" => Boxing([LoadLocal(0), Box(), StoreLocal(1), LoadLocal(0), Box(), LoadLocal(1), CallVirtual(argument), Ret()]),
             "a method that is not virtual" => Boxing(
                 [LoadLocal(0), Box(), StoreLocal(1), LoadLocal(1), CallVirtual(Method(5, returns: Void, isStatic: false)), Ret()]),
             "a direct call" => Boxing([LoadLocal(0), Box(), StoreLocal(1), LoadLocal(1), Call(Declared), Ret()]),

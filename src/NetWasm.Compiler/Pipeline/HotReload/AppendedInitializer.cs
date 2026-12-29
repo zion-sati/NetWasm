@@ -9,4 +9,4 @@ namespace NetWasm.Compiler.Pipeline.HotReload;
 /// The static constructor of a type an edit added: its function, the function that runs it once, and where the word is that says
 /// whether it ran.
 /// </summary>
-internal sealed record AppendedInitializer(EntityKey Constructor, int ConstructorFunction, int Function, int Guard);
+internal sealed record AppendedInitializer(CompiledMethodKey Constructor, int ConstructorFunction, int Function, int Guard);

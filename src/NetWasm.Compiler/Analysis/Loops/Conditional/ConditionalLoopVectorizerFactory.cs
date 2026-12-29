@@ -31,6 +31,7 @@ internal static class ConditionalLoopVectorizerFactory
         var steps = new IntCounterStepReader();
         var counts = new FixedIterationCountReader();
         return new ConditionalLoopVectorizer(
+            new LoopEntryBranchWriter(),
             [
                 new BottomTestedLoopReader(new ElementwiseLoopHeaderReader(steps), counts),
                 new TopTestedLoopReader(new LoopPathTracer(), new InvariantFieldLoadsFactory(), steps, counts),
@@ -40,7 +41,7 @@ internal static class ConditionalLoopVectorizerFactory
                 new GuardedBodyReader(new LoopGuardFinder(), new GuardStatementWriter(new MergedConditionReader(tests, new GuardComparisonReader(tests))), additions, parser, reads, lanes),
                 new UnguardedBodyReader(additions, parser, reads, lanes),
             ]),
-            new SpanLengthsFactory(new SpanStoreReader(calledMethods), new BranchTargetFinder(), new AddressTakenVariableFinder()),
+            new SpanLengthsFactory(new SpanStoreReader(calledMethods), new AddressTakenVariableFinder()),
             new UncertainReadChecker(),
             new GuardedLoopPrefixEmitter(
                 methods,

@@ -30,6 +30,8 @@ public sealed class TopTestedLoopReaderTests
     [InlineData("a search that goes back on the version")]
     [InlineData("value tests, a sum that goes back on the index")]
     [InlineData("value tests, a search that goes back on the index")]
+    [InlineData("a search the code before it runs into")]
+    [InlineData("a sum the code before it runs into")]
     public void ListsReadAsTheyDid(string name)
     {
         var (original, rewritten) = Compile(Source(name));
@@ -119,11 +121,16 @@ public sealed class TopTestedLoopReaderTests
         "a search that goes back on the version" => Entry + ":body; " + SizeTest + Element + "ldloc 0; ldc 1; add; stloc 0; " + SearchTested + Copy + BackOnTheVersion,
         "value tests, a sum that goes back on the index" => Entry + ":body; " + ElementOfTheList + "ldloc 0; ldc 1; add; stloc 0; " + SumTested + BackOnTheIndex,
         "value tests, a search that goes back on the index" => Entry + ":body; " + ElementOfTheList + "ldloc 0; ldc 1; add; stloc 0; " + SearchTested + BackOnTheIndex,
+        "a search the code before it runs into" => RunInto + "ldloc 3; ldarg 3; ble start; :end; ldloc 3; ret",
+        "a sum the code before it runs into" => RunInto + "ldloc 3; ldarg 3; ble start; ldloc 4; ldloc 3; add; stloc 4; br start; :end; ldloc 4; ret",
         "a sum that goes back by way of nothing" => Entry + ":body; ldloc 3; ldarg 3; ble less; ldloc 4; ldloc 3; add; stloc 4; br start; :less; nop; br start; " +
             Copy + VersionTest + SizeTest + Element + Next + Exits,
         _ => Entry + ":start; ldarg 2; brfalse zero; ldc -7; ret; :zero; ldloc 0; ldloc 1; ldfld Size; blt inside; ldc -1; ret; :inside; ldloc 1; ldfld Items; ldloc 0; " +
             "ldelem; ldarg 3; bgt found; ldloc 0; ldc 1; add; stloc 0; br start; :found; ldloc 0; ret",
     };
+
+    // Loops no branch enters.
+    private const string RunInto = "ldarg 0; stloc 1; ldarg 1; stloc 0; " + Copy + VersionTest + SizeTest + Element + "ldloc 0; ldc 1; add; stloc 0; ";
 
     // The same loops with their start at the bottom, whose last test goes back.
     private const string SumTested = "ldloc 3; ldarg 3; ble start; ldloc 4; ldloc 3; add; stloc 4; ";
@@ -147,6 +154,7 @@ public sealed class TopTestedLoopReaderTests
     [InlineData("no test before the condition", Entry + ":start; " + "ldloc 1; ldfld Items; ldloc 0; ldelem; ldarg 3; bgt end; " + "ldloc 0; ldc 1; add; stloc 0; br start; " + Exits)]
     [InlineData("a copy written again", Entry + ":body; ldloc 3; ldloc 4; add; ldarg 3; ble start; br found; " + Copy + "ldloc 5; stloc 4; " + SizeTest + Element + "ldloc 3; stloc 4; " + Next + Exits)]
     [InlineData("a loop with no test", Entry + ":start; ldloc 1; ldfld Items; ldloc 0; ldelem; stloc 3; br start; " + Exits)]
+    [InlineData("a search the code goes on from", RunInto + "ldloc 3; ldarg 3; ble start; br found; :end; ldloc 4; ret; :found; ldloc 0; ret")]
     [InlineData("a condition before the size", Entry + ":start; ldloc 1; ldfld Items; ldloc 0; ldelem; ldarg 3; ble start; " + SizeTest + "br start; " + Exits)]
     [InlineData("two steps", Entry + SearchBody + Copy + SizeTest + Element + "ldloc 0; ldc 1; add; stloc 0; " + Next + Exits)]
     [InlineData("no step", Entry + SearchBody + Copy + SizeTest + Element + "br body; " + Exits)]

@@ -23,4 +23,19 @@ internal enum UnitTypeCaseReason
 
     // It lists the structs that can be marshaled.
     StructMarshalling,
+
+    // It lists the arrays of values that Array.CreateInstance can make, or what their elements are.
+    ValueArrays,
+
+    // It lists the shared arrays of references.
+    SharedArrays,
+
+    // It lists the Nullable<T> types.
+    NullableTypes,
+
+    // It lists the types of array elements that Array.GetValue treats in a way of their own.
+    ArrayElements,
+
+    // It lists the types of delegates.
+    DelegateTypes,
 }

@@ -33,7 +33,7 @@ internal sealed class NonNullBlockReader(
         var stacks = body.Method.ControlFlow.InstructionEntryStacks;
         var instructions = graph.Blocks[block].Instructions;
         var stack = new List<Value>();
-        // The locals the block reads or writes, with the values they hold as it goes.
+        // The locals and arguments the block reads or writes, with the values they hold as it goes.
         var touched = new Dictionary<int, Value>();
         var fieldStores = new List<NonNullFieldStore>();
         // Few blocks have one.
@@ -104,19 +104,19 @@ internal sealed class NonNullBlockReader(
                 case CilOperation.Pop:
                     stack.RemoveAt(stack.Count - 1);
                     break;
-                case CilOperation.StoreLocal:
-                    var stored = ((CilOperand.Index)instruction.Operand).Value;
-                    if (!body.Slots.UnfollowedLocals.Contains(stored)) touched[stored] = stack[^1];
+                case CilOperation.StoreLocal or CilOperation.StoreArgument:
+                    var stored = body.Variable(instruction);
+                    if (!body.Slots.Unfollowed.Contains(stored)) touched[stored] = stack[^1];
                     stack.RemoveAt(stack.Count - 1);
                     break;
-                case CilOperation.LoadLocal:
-                    var local = ((CilOperand.Index)instruction.Operand).Value;
-                    if (body.Slots.UnfollowedLocals.Contains(local))
+                case CilOperation.LoadLocal or CilOperation.LoadArgument:
+                    var local = body.Variable(instruction);
+                    if (body.Slots.Unfollowed.Contains(local))
                     {
                         stack.Add(new(null, identities++));
                         break;
                     }
-                    // A local loaded keeps the value it gave, so a test of it says what the local holds.
+                    // One loaded keeps the value it gave, so a test of it says what it holds.
                     if (!touched.TryGetValue(local, out var loaded))
                     {
                         touched[local] = loaded = new(body.Values.Read(entry.Locals, local), identities++);

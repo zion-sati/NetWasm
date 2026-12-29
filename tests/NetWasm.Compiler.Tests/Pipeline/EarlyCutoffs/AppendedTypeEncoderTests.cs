@@ -25,7 +25,7 @@ public sealed class AppendedTypeEncoderTests
         var value = new ValueLayout(Second.Identity, 8, 8, [0]);
         var types = new AppendedTypeEncoder().Encode(new([First, Second], [(FirstField, new(8) { Type = Number }), (SecondField, new(0) { Type = Number })], [value]));
 
-        Assert.Equal([("Some", "First", false, 40), ("Some", "Second", true, 41)], types.Select(static type => (type.Namespace, type.Name, type.IsValueType, type.TypeId)));
+        Assert.Equal([(First.Identity, 40), (Second.Identity, 41)], types.Select(static type => (type.Identity, type.TypeId)));
         Assert.Equal([First.Definition.Key, Second.Definition.Key], types.Select(static type => type.Definition));
         Assert.Equal([6, 5], types.Select(static type => type.Layouts.Length));
         var last = Last().With(new(types.SelectMany(static type => type.Layouts).ToDictionary(static layout => (layout.Kind, layout.Key), static layout => new ReadOnlyMemory<byte>(layout.Answer))));

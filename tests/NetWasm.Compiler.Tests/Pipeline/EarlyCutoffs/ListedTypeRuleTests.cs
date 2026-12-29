@@ -4,6 +4,7 @@
 using System;
 using System.Linq;
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Core.Types;
 using NetWasm.Compiler.Pipeline.EarlyCutoffs;
 using NetWasm.Compiler.Wasm.Units;
 using Xunit;
@@ -59,6 +60,10 @@ public sealed class ListedTypeRuleTests : IDisposable
         (UnitQueryKind.StructMarshalling, new StructMarshallingRule()),
     ];
 
+    // These go through the descriptors or the delegates of the program (OfOtherTypes) for the types of their kind.
+    private static readonly IListedTypeRule[] OtherLists =
+        [new ValueArrayRule(), new SharedArrayRule(), new NullableTypeRule(new NullableTypeResolver()), new ArrayElementRule(new NullableTypeResolver()), new DelegateTypeRule()];
+
     public void Dispose() => _program.Dispose();
 
     // What an added type changes in each kind of answer the program's functions were compiled from. A new kind belongs in one of the lists.
@@ -66,8 +71,8 @@ public sealed class ListedTypeRuleTests : IDisposable
     public void EveryKindOfAnswerIsDecided()
     {
         Assert.Equal(Enum.GetValues<UnitQueryKind>(), [.. OfOneThing.Concat(OfOtherTypes).Concat(OfTheStart).Concat(Lists.Select(static list => list.Kind)).Order()]);
-        Assert.Equal([UnitTypeCaseReason.UninitializedObjects, UnitTypeCaseReason.StaticConstructors, UnitTypeCaseReason.StructMarshalling],
-            Lists.Select(static list => list.Rule.Reason).Order());
+        // The first three are the calls of virtual methods.
+        Assert.Equal(Enum.GetValues<UnitTypeCaseReason>().Skip(3), Lists.Select(static list => list.Rule).Concat(OtherLists).Select(static rule => rule.Reason).Order());
     }
 
     [Fact]
@@ -76,7 +81,56 @@ public sealed class ListedTypeRuleTests : IDisposable
         Assert.Equal((UnitTypeCaseReason.UninitializedObjects, "Laid Plain Started"), Listed(new UninitializedObjectRule()));
         Assert.Equal((UnitTypeCaseReason.StaticConstructors, "Shared Started"), Listed(new StaticConstructorRule()));
         Assert.Equal((UnitTypeCaseReason.StructMarshalling, "Laid"), Listed(new StructMarshallingRule()));
+        Assert.All(OtherLists, rule => Assert.Equal("", Listed(rule).Names));
     }
+
+    public static TheoryData<string, int[]> Kinds() => new()
+    {
+        { "class", [] },
+        { "Pair[]", [(int)UnitTypeCaseReason.ValueArrays] },
+        { "Pair[,]", [(int)UnitTypeCaseReason.ValueArrays] },
+        { "Pair*[]", [(int)UnitTypeCaseReason.ValueArrays] },
+        { "class[]", [(int)UnitTypeCaseReason.SharedArrays] },
+        { "class[,]", [(int)UnitTypeCaseReason.SharedArrays] },
+        { "Pair?", [(int)UnitTypeCaseReason.NullableTypes, (int)UnitTypeCaseReason.ArrayElements] },
+        { "Pair?[]", [(int)UnitTypeCaseReason.ValueArrays] },
+        { "Pair*", [(int)UnitTypeCaseReason.ArrayElements] },
+        { "delegate*", [(int)UnitTypeCaseReason.ArrayElements] },
+        { "delegate", [(int)UnitTypeCaseReason.DelegateTypes] },
+    };
+
+    [Theory]
+    [MemberData(nameof(Kinds))]
+    public void TheListsOfArraysNullableTypesAndDelegatesTakeTheirs(string kind, int[] reasons)
+    {
+        var app = new AssemblyIdentity("App");
+        var pair = CliTypeIdentity.Named(app, "", "Pair", true);
+        var plain = CliTypeIdentity.Named(app, "", "Plain", false);
+        var nullable = CliTypeIdentity.GenericInstantiation(CliTypeIdentity.Named(new(CoreLibrary.Name), "System", "Nullable`1", true), [pair]);
+        var definition = new TypeDefinitionModel(new(app, 0x02000009), "", "Changed", false, [], []);
+        var type = kind switch
+        {
+            "class" => new ListedType(plain, definition),
+            "Pair[]" => new(CliTypeIdentity.SzArray(pair), null),
+            "Pair[,]" => new(CliTypeIdentity.Array(pair, 2), null),
+            "Pair*[]" => new(CliTypeIdentity.SzArray(CliTypeIdentity.UnmanagedPointer(pair)), null),
+            "class[]" => new(CliTypeIdentity.SzArray(plain), null),
+            "class[,]" => new(CliTypeIdentity.Array(plain, 2), null),
+            "Pair?" => new(nullable, definition),
+            "Pair?[]" => new(CliTypeIdentity.SzArray(nullable), null),
+            "Pair*" => new(CliTypeIdentity.UnmanagedPointer(pair), null),
+            "delegate*" => new(CliTypeIdentity.FunctionPointer(new(0, 0, 0, MethodSignatureModel.Create(CliValueKind.I4))), null),
+            _ => new ListedType(plain, definition with { IsDelegate = true }),
+        };
+
+        Assert.Equal(reasons, OtherLists.Where(rule => rule.Lists(type, _program.Services)).Select(static rule => (int)rule.Reason));
+        Assert.All(OtherLists, static rule => Assert.Null(rule.Obstacle));
+    }
+
+    // An array or a pointer has no definition of its own for these to look at.
+    [Fact]
+    public void TheListsOfClassesTakeNoArray() =>
+        Assert.All(Lists, list => Assert.False(list.Rule.Lists(new(CliTypeIdentity.SzArray(CliTypeIdentity.FromStackKind(CliValueKind.ManagedReference)), null), _program.Services)));
 
     // One more type in the marshalling's lists needs a description that the program does not have.
     [Fact]
@@ -92,10 +146,13 @@ public sealed class ListedTypeRuleTests : IDisposable
     {
         Assert.Throws<ArgumentNullException>("type", () => new UninitializedObjectRule().Lists(null!, _program.Services));
         Assert.Throws<ArgumentNullException>("type", () => new StaticConstructorRule().Lists(null!, _program.Services));
-        Assert.Throws<ArgumentNullException>("metadata", () => new StaticConstructorRule().Lists(_program.Metadata.Types.First(), null!));
+        Assert.Throws<ArgumentNullException>("metadata", () => new StaticConstructorRule().Lists(new(CliTypeIdentity.FromStackKind(CliValueKind.ManagedReference), _program.Metadata.Types.First()), null!));
         Assert.Throws<ArgumentNullException>("type", () => new StructMarshallingRule().Lists(null!, _program.Services));
+        Assert.All(OtherLists, rule => Assert.Throws<ArgumentNullException>("type", () => rule.Lists(null!, _program.Services)));
+        Assert.Throws<ArgumentNullException>("nullableTypes", () => new NullableTypeRule(null!));
+        Assert.Throws<ArgumentNullException>("nullableTypes", () => new ArrayElementRule(null!));
     }
 
     private (UnitTypeCaseReason Reason, string Names) Listed(IListedTypeRule rule) => (rule.Reason, string.Join(' ', _program.Metadata.Types
-        .Where(type => type.Key.Assembly.Name == "App" && type.Name != "<Module>" && rule.Lists(type, _program.Services)).Select(static type => type.Name).Order(StringComparer.Ordinal)));
+        .Where(type => type.Key.Assembly.Name == "App" && type.Name != "<Module>" && rule.Lists(new(CliTypeIdentity.FromDefinition(type), type), _program.Services)).Select(static type => type.Name).Order(StringComparer.Ordinal)));
 }

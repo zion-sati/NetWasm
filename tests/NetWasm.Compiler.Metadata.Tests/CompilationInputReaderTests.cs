@@ -273,7 +273,8 @@ public sealed class CompilationInputsTests
         // shape (16), then the body count.
         var bodies = 12 + 4 + 16 + 1 + 16;
         // Their count (4), the name "A" (2), its place count (4), and the place: its state (4) and two empty texts.
-        const int Waiting = 4 + 2 + 4 + 4 + 1 + 1;
+        // The count of older files (4) is last.
+        const int Waiting = 4 + 2 + 4 + 4 + 1 + 1 + 4;
         bytes = damage switch
         {
             "short" => bytes[..8],
@@ -295,6 +296,65 @@ public sealed class CompilationInputsTests
         };
 
         Assert.Empty(CompilationInputsFormat.Read(bytes).Assemblies);
+    }
+
+    private static readonly byte[] OldDll = [.. Enumerable.Range(0, 300).Select(static value => (byte)value)];
+
+    private static CompilationInputs WithOlderImage() => new([Assembly("App", 1, (0x06000001, 5))])
+    {
+        OlderImages = [new("App", ContentFingerprint.Of(OldDll), [.. OldDll], [0x02000004, 0x02000009])],
+    };
+
+    [Fact]
+    public void AnOlderFileReadsBackWithTheTypesItIsKeptFor()
+    {
+        var read = Assert.Single(CompilationInputsFormat.Read(CompilationInputsFormat.Write(WithOlderImage())).OlderImages);
+
+        Assert.Equal(("App", ContentFingerprint.Of(OldDll)), (read.Assembly, read.Content));
+        Assert.Equal(OldDll, read.Bytes);
+        Assert.Equal([0x02000004, 0x02000009], read.Types);
+    }
+
+    // The place for them is their count, and nothing else.
+    [Fact]
+    public void InputsWithoutAnOlderFileHaveOnlyTheirCount()
+    {
+        var with = CompilationInputsFormat.Write(WithOlderImage());
+        var without = CompilationInputsFormat.Write(WithOlderImage() with { OlderImages = [] });
+
+        // The name, the fingerprint, the types and the bytes, each with its length.
+        Assert.Equal(4 + 16 + 4 + 2 * 4 + 4 + OldDll.Length, with.Length - without.Length);
+        Assert.Equal([0, 0, 0, 0], without[^4..]);
+    }
+
+    // The definitions say what is gone, and only the right file says what it was, so without it nothing of the inputs is used.
+    [Theory]
+    [InlineData("missing")]
+    [InlineData("cut off")]
+    [InlineData("of another build")]
+    [InlineData("images")]
+    [InlineData("types")]
+    [InlineData("length")]
+    [InlineData("longer than the file")]
+    public void InputsWhoseOlderFileIsNotTheOneReadAsNone(string damage)
+    {
+        var bytes = CompilationInputsFormat.Write(WithOlderImage());
+        var image = bytes.Length - OldDll.Length;
+        bytes = damage switch
+        {
+            "missing" => bytes[..image],
+            "cut off" => bytes[..^1],
+            "of another build" => [.. bytes[..image], .. OldDll.Reverse()],
+            "images" => Patched(bytes, image - 4 - 2 * 4 - 4 - 16 - 4 - 4, -1),
+            "types" => Patched(bytes, image - 4 - 2 * 4 - 4, -1),
+            "length" => Patched(bytes, image - 4, -1),
+            _ => Patched(bytes, image - 4, OldDll.Length + 1),
+        };
+
+        var read = CompilationInputsFormat.Read(bytes);
+
+        Assert.Empty(read.Assemblies);
+        Assert.Empty(read.OlderImages);
     }
 
     private static byte[] Patched(byte[] bytes, int at, int value)

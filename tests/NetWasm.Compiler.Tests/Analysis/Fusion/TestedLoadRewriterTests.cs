@@ -33,6 +33,14 @@ public sealed class TestedLoadRewriterTests
             .Op(CilOperation.Nop).Branch(CilOperation.BranchIfTrue, "use").Op(CilOperation.Nop).Op(CilOperation.Pop).Return()
             .Label("use").Op(CilOperation.Pop).Return()))));
 
+    // held?.Use(other ?? throw ...): where the first object is used, the second is tested.
+    [Fact]
+    public void AUseMayBeginWithTheNextTest() =>
+        Assert.Equal("LoadLocal:1 BranchIfTrue->3 Return LoadLocal:1 LoadLocal:0 BranchIfTrue->8 Pop Return LoadLocal:0 Pop Pop Return", Show(Rewrite(Body(new CilBuilder()
+            .Load(1).Load(1).Branch(CilOperation.BranchIfTrue, "use").Op(CilOperation.Pop).Return()
+            .Label("use").Load(0).Load(0).Branch(CilOperation.BranchIfTrue, "both").Op(CilOperation.Pop).Op(CilOperation.Pop).Return()
+            .Label("both").Op(CilOperation.Pop).Op(CilOperation.Pop).Return()))));
+
     [Theory]
     [InlineData("another local")]
     [InlineData("a local and an argument")]

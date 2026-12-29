@@ -46,7 +46,7 @@ public sealed class MissingInitializerFinderTests
         var kept = Kept(new(100, 200, 1, 10, 20));
 
         Assert.Equal([new WrittenMethod(constructor.Key)], finder.Find(methods, kept, program.Metadata, program.Services));
-        Assert.Empty(finder.Find(methods, Kept(new(100, 200, 1, 10, 20) { Initializers = [new(constructor.Key, 11, 12, 104)] }), program.Metadata, program.Services));
+        Assert.Empty(finder.Find(methods, Kept(new(100, 200, 1, 10, 20) { Initializers = [new(new(constructor.Key), 11, 12, 104)] }), program.Metadata, program.Services));
         Assert.Empty(finder.Find(methods, kept with { Plans = Plans(kept.Plans.Program with { DirectMethods = new Dictionary<EntityKey, string> { [constructor.Key] = "has" } }) }, program.Metadata, program.Services));
     }
 

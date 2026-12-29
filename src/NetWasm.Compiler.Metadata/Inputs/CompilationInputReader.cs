@@ -6,7 +6,6 @@ using System.Buffers;
 using System.Collections.Frozen;
 using System.Collections.Generic;
 using System.Collections.Immutable;
-using System.IO.Hashing;
 using System.Linq;
 using System.Reflection.Metadata;
 using System.Reflection.Metadata.Ecma335;
@@ -64,7 +63,7 @@ public sealed class CompilationInputReader : ICompilationInputReader
         {
             var assembly = snapshot.Assemblies[index];
             var name = assembly.Identity.Name;
-            var content = Fingerprint(assembly.Image);
+            var content = ContentFingerprint.Of(assembly.Image);
             var before = previous.Find(name);
             var detail = patchable.Contains(name) ? ReadPatchable(assembly, content, before)
                 : before is not null && before.Content == content && before.Detail is not null
@@ -87,12 +86,6 @@ public sealed class CompilationInputReader : ICompilationInputReader
 
     private static bool AreEqual(FrozenDictionary<DefinitionIdentity, KeptDefinition> one, FrozenDictionary<DefinitionIdentity, KeptDefinition> other) =>
         one.Count == other.Count && one.All(definition => other.TryGetValue(definition.Key, out var found) && found == definition.Value);
-
-    private static InputFingerprint Fingerprint(ReadOnlySpan<byte> bytes)
-    {
-        var digest = XxHash128.HashToUInt128(bytes);
-        return new((ulong)(digest >> 64), (ulong)digest);
-    }
 
     private AssemblyInputDetail ReadDetail(ManagedAssembly assembly)
     {
@@ -119,7 +112,7 @@ public sealed class CompilationInputReader : ICompilationInputReader
             {
                 _bodies.Write(body, reader, assembly.PortableExecutableReader.GetMethodBody(moveNext), entities);
             }
-            bodies[assembly.Tokens.Of(handle)] = Fingerprint(body.WrittenSpan);
+            bodies[assembly.Tokens.Of(handle)] = ContentFingerprint.Of(body.WrittenSpan);
         }
         var shape = _shapes.Fingerprint(assembly, entities);
         return new(shape.Whole, bodies.ToFrozenDictionary()) { ModuleShape = shape.Module };

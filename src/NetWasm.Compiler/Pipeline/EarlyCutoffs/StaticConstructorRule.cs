@@ -13,10 +13,10 @@ internal sealed class StaticConstructorRule : IListedTypeRule
 {
     public UnitTypeCaseReason Reason => UnitTypeCaseReason.StaticConstructors;
 
-    public bool Lists(TypeDefinitionModel type, ProgramMetadataServices metadata)
+    public bool Lists(ListedType type, ProgramMetadataServices metadata)
     {
         ArgumentNullException.ThrowIfNull(type);
         ArgumentNullException.ThrowIfNull(metadata);
-        return type.FindStaticConstructor(metadata.Methods) is not null;
+        return type.Definition?.FindStaticConstructor(metadata.Methods) is not null;
     }
 }

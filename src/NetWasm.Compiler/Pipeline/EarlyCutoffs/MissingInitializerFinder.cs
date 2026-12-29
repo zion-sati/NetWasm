@@ -24,7 +24,7 @@ internal sealed class MissingInitializerFinder(IAddedTypeReader types) : IMissin
         ArgumentNullException.ThrowIfNull(metadata);
         // Only an edit of a hot-reload build may add a type.
         if (kept.Facts.PatchLedger is not { } ledger) return [];
-        var added = ledger.Initializers.Select(static initializer => initializer.Constructor).ToHashSet();
+        var added = ledger.Initializers.Select(static initializer => initializer.Constructor.Definition).ToHashSet();
         return [.. _types.Read(methods.Methods, kept.Plans.Numbers, snapshot, metadata).Concat(StaticFieldOwners(methods, metadata)).Distinct().Select(metadata.Types.GetTypeDefinition)
             .Where(static type => type.GenericArity == 0).Select(type => type.FindStaticConstructor(metadata.Methods)).OfType<EntityKey>()
             .Where(constructor => !kept.Plans.Program.DirectMethods.ContainsKey(constructor) && !added.Contains(constructor))

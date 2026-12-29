@@ -10,8 +10,8 @@ using NetWasm.Compiler.Wasm.Units;
 
 namespace NetWasm.Compiler.Pipeline.HotReload;
 
-// The intrinsics that expand to a list of types an edit can add to. Those that list enums, arrays, instantiations or delegates
-// are not among them, since an edit that adds one of these is compiled whole.
+// The intrinsics that expand to a list of types an edit can add to. Those that list enums are not among them, since an edit that
+// adds one is compiled whole, nor those that list members, which code asks for by name (AskedMember).
 internal sealed class TypeListCaseFinder : ITypeCaseFinder
 {
     public static FrozenDictionary<RuntimeIntrinsic, UnitTypeCaseReason> Reasons { get; } = new Dictionary<RuntimeIntrinsic, UnitTypeCaseReason>
@@ -21,6 +21,17 @@ internal sealed class TypeListCaseFinder : ITypeCaseFinder
         [RuntimeIntrinsic.StructMarshallingData] = UnitTypeCaseReason.StructMarshalling,
         [RuntimeIntrinsic.StructMarshallingFieldNames] = UnitTypeCaseReason.StructMarshalling,
         [RuntimeIntrinsic.StructMarshallingConstruct] = UnitTypeCaseReason.StructMarshalling,
+        [RuntimeIntrinsic.ArrayCreateInstance] = UnitTypeCaseReason.ValueArrays,
+        [RuntimeIntrinsic.ArrayCreateRectangularInstance] = UnitTypeCaseReason.ValueArrays,
+        [RuntimeIntrinsic.ArrayCreateBoundedInstance] = UnitTypeCaseReason.ValueArrays,
+        [RuntimeIntrinsic.ArrayPrimitiveElementType] = UnitTypeCaseReason.ValueArrays,
+        [RuntimeIntrinsic.ArrayCreateSharedInstance] = UnitTypeCaseReason.SharedArrays,
+        [RuntimeIntrinsic.NullableGetUnderlyingType] = UnitTypeCaseReason.NullableTypes,
+        [RuntimeIntrinsic.ArraySetValue] = UnitTypeCaseReason.NullableTypes,
+        [RuntimeIntrinsic.ArrayGetValue] = UnitTypeCaseReason.ArrayElements,
+        [RuntimeIntrinsic.DelegateClone] = UnitTypeCaseReason.DelegateTypes,
+        [RuntimeIntrinsic.DelegateDynamicInvoke] = UnitTypeCaseReason.DelegateTypes,
+        [RuntimeIntrinsic.ObjectArrayDelegateAdapterCreate] = UnitTypeCaseReason.DelegateTypes,
     }.ToFrozenDictionary();
 
     public IEnumerable<TypeCase> Find(IReadOnlyList<ManagedMethodBody> methods, IReadOnlyDictionary<string, DispatchCallSiteModel> sites, IRuntimeIntrinsicRegistry intrinsics)

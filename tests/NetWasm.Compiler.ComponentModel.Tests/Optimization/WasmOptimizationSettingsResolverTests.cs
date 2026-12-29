@@ -1419,6 +1419,21 @@ public sealed class WasmOptimizationSettingsResolverTests
         }
     }
 
+    // Replacing an object by its fields brings callees into the method too, so it goes with the switch.
+    [Theory]
+    [InlineData(ManagedMethodInlining.Disabled, false)]
+    [InlineData(ManagedMethodInlining.Enabled, true)]
+    [InlineData(ManagedMethodInlining.Loops, true)]
+    public void NoCalleeComesIntoAMethodForItsObjectsWhereInliningIsOff(ManagedMethodInlining option, bool fuses)
+    {
+        foreach (var preset in new[] { FinalWasmOptimization.O1, FinalWasmOptimization.O3, FinalWasmOptimization.Oz })
+        {
+            var settings = Create().Resolve(preset, new(ManagedMethodInlining: option));
+            Assert.Equal(fuses ? (ObjectFusionBudget(preset), ObjectFusionTrialBudget(preset)) : (0, 0),
+                (settings.ObjectFusionBudget, settings.ObjectFusionTrialBudget));
+        }
+    }
+
     [Fact]
     public void DisabledManagedMethodInliningIsAcceptedWithoutFinalOptimization()
     {

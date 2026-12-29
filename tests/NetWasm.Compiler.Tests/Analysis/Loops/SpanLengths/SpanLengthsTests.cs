@@ -26,6 +26,8 @@ public sealed class SpanLengthsTests
     [InlineData("an array or nothing")]
     [InlineData("one of two spans")]
     [InlineData("a try elsewhere")]
+    [InlineData("a list")]
+    [InlineData("a copy of a list's")]
     public void ASpansLengthIsKnownByItsStores(string stored)
     {
         var method = stored switch
@@ -38,6 +40,8 @@ public sealed class SpanLengthsTests
             "a swapped copy" => Method([.. FieldsOf(ArgumentAddress(0), Span(I4), 1, 2), .. SwappedCopyOf(1, 2, 5, 6)]),
             "an array or nothing" => Method([.. Empty(5, 6), .. OfArray(Arg(0), I4, 5, 6)]),
             "one of two spans" => Method([.. Parameter, .. FieldsOfEach(LocalAddress(9), Span(U4), 5, 6)]),
+            "a list" => Method(OfList(Arg(0), I4, 5, 6, 7)),
+            "a copy of a list's" => Method([.. OfList(Arg(0), I4, 1, 2, 7), .. CopyOf(1, 2, 5, 6)]),
             _ => WithTry(Method(Parameter)),
         };
         var lengths = Lengths(method);
@@ -58,6 +62,10 @@ public sealed class SpanLengthsTests
     [InlineData("a branch to a nop between")]
     [InlineData("a branch to the last of them")]
     [InlineData("an array where an exception is caught")]
+    [InlineData("a list where an exception is caught")]
+    [InlineData("a list's size stored again")]
+    [InlineData("a branch past a list's size")]
+    [InlineData("a branch past the check of a list's size")]
     [InlineData("a copy of two spans' parts")]
     [InlineData("a copy of no span")]
     [InlineData("a copy of itself")]
@@ -77,6 +85,10 @@ public sealed class SpanLengthsTests
             "a branch to a nop between" => Method([.. Parameter[..4], I(CilOperation.Nop), .. Parameter[4..], To(CilOperation.Branch, 4)]),
             "a branch to the last of them" => Method([.. Parameter, To(CilOperation.Branch, 5)]),
             "an array where an exception is caught" => WithTry(Method(OfArray(Arg(0), I4, 5, 6))),
+            "a list where an exception is caught" => WithTry(Method(OfList(Arg(0), I4, 5, 6, 7))),
+            "a list's size stored again" => Method([.. OfList(Arg(0), I4, 5, 6, 7), Int(9), Store(6)]),
+            "a branch past a list's size" => Method([.. OfList(Arg(0), I4, 5, 6, 7), To(CilOperation.Branch, 1)]),
+            "a branch past the check of a list's size" => Method([.. OfList(Arg(0), I4, 5, 6, 7), To(CilOperation.Branch, 12)]),
             "a copy of two spans' parts" => Method([.. FieldsOf(ArgumentAddress(0), Span(I4), 1, 2), .. FieldsOf(ArgumentAddress(1), Span(I4), 3, 4), .. CopyOf(1, 4, 5, 6)]),
             "a copy of no span" => Method([Arg(0), Store(1), Arg(1), Store(2), .. CopyOf(1, 2, 5, 6)]),
             "a copy of itself" => Method(CopyOf(5, 6, 5, 6)),
@@ -105,7 +117,7 @@ public sealed class SpanLengthsTests
     public void AnArgumentIsNoSpansReference() => Assert.Null(Lengths(Method(Parameter)).Of(Item(Arg(5), I4)));
 
     private static ISpanLengths Lengths(CilMethodBody method) =>
-        new SpanLengthsFactory(new SpanStoreReader(new OperandCalledMethods()), new BranchTargetFinder(), new AddressTakenVariableFinder()).Create(method);
+        new SpanLengthsFactory(new SpanStoreReader(new OperandCalledMethods()), new AddressTakenVariableFinder()).Create(method);
 
     private static Element Item(CilInstruction reference, CliTypeIdentity type) => new(reference, 0, type, Span: new(I(CilOperation.Call), null));
 

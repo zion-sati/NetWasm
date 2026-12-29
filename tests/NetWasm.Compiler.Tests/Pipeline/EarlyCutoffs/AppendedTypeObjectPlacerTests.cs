@@ -21,8 +21,8 @@ namespace NetWasm.Compiler.Tests.Pipeline.EarlyCutoffs;
 public sealed class AppendedTypeObjectPlacerTests
 {
     private static readonly TypeDefinitionModel Facade = new(new(new("Library"), 0x02000040), "System", "RuntimeTypeObject", false, [], []);
-    private static readonly AppendedType First = new(new(App, 0x02000005), "", "First", false, 8, []);
-    private static readonly AppendedType Second = new(new(App, 0x02000006), "Some", "Second", true, 9, []);
+    private static readonly AppendedType First = new(CliTypeIdentity.Named(App, "", "First", false), 8, []);
+    private static readonly AppendedType Second = new(CliTypeIdentity.Named(App, "Some", "Second", true), 9, []);
     private static readonly UnitAnswers WithFacade = Last((UnitQueryKind.ObjectLayoutOfDefinition, UnitQueryKeys.Of(Facade.Key), new ObjectLayout(3, 16, [])));
 
     [Fact]
