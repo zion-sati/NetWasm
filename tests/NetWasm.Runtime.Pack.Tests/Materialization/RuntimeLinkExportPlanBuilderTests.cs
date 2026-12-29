@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 using System.Collections.Immutable;
+using System.Text.RegularExpressions;
 using NetWasm.Runtime.Pack.Materialization;
 using NetWasm.Runtime.Pack.Tests.TestSupport;
 
@@ -83,6 +84,76 @@ public sealed class RuntimeLinkExportPlanBuilderTests
         Assert.Single(plan.InternalExports, export => export.Name == "other");
         Assert.DoesNotContain(plan.InternalExports, export => export.Name == "native_free");
         Assert.Equal(plan.InternalExports.Length, plan.InternalExports.DistinctBy(export => export.Name).Count());
+    }
+
+    // Each name the linked program drops must be one the runtime was asked to export: the raw link refuses a
+    // selection that names a missing export.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AJavaScriptHostDropsOnlyExportsTheRuntimeLinkAsksFor(bool everyFeature)
+    {
+        var plan = new RuntimeLinkExportPlanBuilder().Build(new(
+            ["initialize", "initialize", "startup_snapshot_begin", "allocate_finalizable", "random_seed", "handle_release"],
+            [])
+        {
+            RuntimeFeatures = everyFeature ? [.. NetWasm.Compiler.Core.NetWasmRuntimeFeatureIds.All] : [],
+            JavaScriptHost = true,
+        });
+
+        Assert.All(plan.InternalExports, export => Assert.Contains("--export=" + export.Name, plan.Arguments));
+        Assert.Equal(plan.InternalExports.Length, plan.InternalExports.Distinct().Count());
+        Assert.All(plan.InternalExports, export => Assert.Equal(0, export.Kind));
+        var names = plan.InternalExports.Select(export => export.Name).ToHashSet();
+        Assert.DoesNotContain("handle_release", names);
+        Assert.Equal(everyFeature, names.Contains("startup_snapshot_begin"));
+        Assert.Equal(everyFeature, names.Contains("allocate_finalizable"));
+        Assert.Equal(everyFeature, names.Contains("random_seed"));
+    }
+
+    // The kept list is what NetWasm's hosts call by name. A host that starts calling another runtime function
+    // would otherwise find it missing only when a built program runs.
+    [Fact]
+    public void AJavaScriptHostKeepsExactlyTheRuntimeExportsTheHostsNameInSource()
+    {
+        var root = RepositoryRoot();
+        var runtime = Directory.GetFiles(Path.Combine(root, "src", "NetWasm.Runtime"), "*.c", SearchOption.AllDirectories)
+            .SelectMany(path => Regex.Matches(File.ReadAllText(path),
+                "(?:export_name|NETWASM_EXPORT|NETWASM_FINALIZATION_EXPORT)\\(\"(\\w+)\"\\)"))
+            .Select(match => match.Groups[1].Value)
+            .ToHashSet();
+        // The bundled hosts, and the writers that generate a program's host.
+        var hosts = new[] { "NetWasm.Hosting", "NetWasm.Hosting.Build", "NetWasm.Hosting.Generation" }
+            .SelectMany(project => Directory.GetFiles(Path.Combine(root, "src", project), "*", SearchOption.AllDirectories))
+            .Where(path => (path.EndsWith(".mjs", StringComparison.Ordinal) || path.EndsWith(".cs", StringComparison.Ordinal)) &&
+                !Path.GetFileName(path).Contains(".test", StringComparison.Ordinal) &&
+                !path.Contains(Path.DirectorySeparatorChar + "obj" + Path.DirectorySeparatorChar, StringComparison.Ordinal))
+            .SelectMany(path => Regex.Matches(File.ReadAllText(path), @"\b(?:exports|functions)\??\.(\w+)"))
+            .Select(match => match.Groups[1].Value)
+            .Where(runtime.Contains)
+            .ToHashSet();
+
+        var plan = new RuntimeLinkExportPlanBuilder().Build(new([.. runtime], [])
+        {
+            RuntimeFeatures = [.. NetWasm.Compiler.Core.NetWasmRuntimeFeatureIds.All],
+            JavaScriptHost = true,
+        });
+
+        Assert.Contains("handle_release", hosts);
+        Assert.Equal(
+            hosts.Order(StringComparer.Ordinal),
+            runtime.Except(plan.InternalExports.Select(export => export.Name)).Order(StringComparer.Ordinal));
+    }
+
+    private static string RepositoryRoot()
+    {
+        var directory = new DirectoryInfo(AppContext.BaseDirectory);
+        while (directory is not null &&
+            !Directory.Exists(Path.Combine(directory.FullName, "src", "NetWasm.Runtime")))
+        {
+            directory = directory.Parent;
+        }
+        return directory?.FullName ?? throw new InvalidOperationException("This test requires the source checkout.");
     }
 
     [Fact]

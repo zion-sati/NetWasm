@@ -88,7 +88,7 @@ internal sealed class RuntimeModuleMaterializer(
         {
             RuntimeFeatures = sourceLayout.RuntimeFeatures,
             SystemExports = imports.SystemExports,
-            JavaScriptHost = request.RawWasmOutput && !request.PlainCoreModule,
+            JavaScriptHost = request.RunsOnJavaScriptHost,
         }).InternalExports;
         var optimizeArguments = request.Optimization == RuntimeWasmOptimization.None
             ? ImmutableArray<string>.Empty
