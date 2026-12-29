@@ -7,7 +7,8 @@ namespace NetWasm.Hosting.Generation;
 
 /// <summary>
 /// The functions of a program that uses files, by interface and import. They work on the <c>files</c> of the program, which
-/// are the host's own or the app's: only what C# reads and writes through streams differs between the two.
+/// are the host's own or the app's: what C# reads and writes through streams differs between the two, and so does what changes
+/// the files, which brings the host's own operations only for the host's own files.
 /// </summary>
 public static class FileSystemWasiFunctions
 {
@@ -23,28 +24,28 @@ public static class FileSystemWasiFunctions
     private const string ListMethod = "[method]descriptor.read-directory";
 
     /// <summary>The functions on the files the host has.</summary>
-    public static FrozenDictionary<string, HostExpression> BuiltIn { get; } = Create("host-wasi-file-streams.mjs");
+    public static FrozenDictionary<string, HostExpression> BuiltIn { get; } = Create("host-wasi-file-streams.mjs", "host-wasi-file-changes.mjs");
 
     /// <summary>The functions on the files the app has.</summary>
-    public static FrozenDictionary<string, HostExpression> Served { get; } = Create("host-served-file-streams.mjs");
+    public static FrozenDictionary<string, HostExpression> Served { get; } = Create("host-served-file-streams.mjs", Paths);
 
-    private static FrozenDictionary<string, HostExpression> Create(string streamsModule) =>
+    private static FrozenDictionary<string, HostExpression> Create(string streamsModule, string changesModule) =>
         new Dictionary<string, HostExpression>(StringComparer.Ordinal)
         {
             [Preopens + "#get-directories"] = Call(Paths, "getDirectories"),
             [Type("descriptor_drop")] = Call(Paths, "dropDescriptor"),
-            [Method("create-directory-at")] = Call(Paths, "createDirectoryAt"),
+            [Method("create-directory-at")] = Call(changesModule, "createDirectoryAt"),
             [Method("open-at")] = Call(Paths, "openAt"),
-            [Method("readlink-at")] = Call(Paths, "readlinkAt"),
-            [Method("remove-directory-at")] = Call(Paths, "removeDirectoryAt"),
-            [Method("rename-at")] = Call(Paths, "renameAt"),
-            [Method("set-size")] = Call(Paths, "setSize"),
-            [Method("set-times-at")] = Call(Paths, "setTimesAt"),
+            [Method("readlink-at")] = Call(changesModule, "readlinkAt"),
+            [Method("remove-directory-at")] = Call(changesModule, "removeDirectoryAt"),
+            [Method("rename-at")] = Call(changesModule, "renameAt"),
+            [Method("set-size")] = Call(changesModule, "setSize"),
+            [Method("set-times-at")] = Call(changesModule, "setTimesAt"),
             [Method("stat")] = Call(Paths, "stat"),
             [Method("stat-at")] = Call(Paths, "statAt"),
-            [Method("symlink-at")] = Call(Paths, "symlinkAt"),
+            [Method("symlink-at")] = Call(changesModule, "symlinkAt"),
             [Method("sync")] = Call(Paths, "sync"),
-            [Method("unlink-file-at")] = Call(Paths, "unlinkFileAt"),
+            [Method("unlink-file-at")] = Call(changesModule, "unlinkFileAt"),
             [Type(ReadMethod)] = Call(streamsModule, "readFile"),
             [Type("[async-lower][stream-read-0]" + ReadMethod)] = Call(streamsModule, "readFileStream"),
             [Type("[stream-cancel-read-0]" + ReadMethod)] = Call(streamsModule, "cancelReadStream"),

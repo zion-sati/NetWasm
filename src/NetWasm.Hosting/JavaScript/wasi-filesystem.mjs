@@ -3,6 +3,11 @@
 
 import { createGuestByteReader, dropGuestStream } from "./output-sink-stream.mjs";
 import { createSyncFuture, createSyncStream, readSyncDrain } from "./sync-values.mjs";
+import {
+  advise, appendViaStream, createDirectoryAt, getFlags, getType, isSameObject, readlinkAt, removeDirectoryAt, renameAt,
+  setSize, setTimes, setTimesAt, symlinkAt, syncData, unlinkFileAt, unsupported,
+} from "./wasi-file-operations.mjs";
+import { err, flagSet, ok, readRelativePath, typeOf } from "./wasi-file-values.mjs";
 
 // One execution's wasi:filesystem 0.3 view: the directories the request grants (on hosts
 // with a file system) and the read-only files the host mounts, such as time-zone data. A
@@ -29,7 +34,19 @@ const maximumLinks = 40;
 const windowsSyntax = /[\\:]|[. ]$|^(?:aux|con|conin\$|conout\$|nul|prn|(?:com|lpt)[0-9\u00b9\u00b2\u00b3])[ ]*(?:\.|$)/iu;
 const constructionKey = Symbol("filesystem descriptor");
 
+// The view with every operation of wasi:filesystem, for a component, which may call any of them.
 export function createWasiFilesystem(request) {
+  return createFileView(request, {
+    advise, appendViaStream, createDirectoryAt, getFlags, getType, isSameObject, linkAt: unsupported,
+    metadataHash: unsupported, metadataHashAt: unsupported, readlinkAt, removeDirectoryAt, renameAt, setSize, setTimes,
+    setTimesAt, symlinkAt, syncData, unlinkFileAt,
+  }).filesystem;
+}
+
+// The view whose descriptors open, read, write, list, sync and tell the status of files, and do `operations`, by name.
+// A generated host names none: it calls the operations its program imports on the view's `actions`, so its page carries
+// no other.
+export function createFileView(request, operations) {
   assertExactDataObject(request, requestKeys, "WASI filesystem request");
   const hostFiles = readHostFiles(request.hostFiles);
   const entries = new Map();
@@ -68,27 +85,12 @@ export function createWasiFilesystem(request) {
       return writeStream(this, data, Number(BigInt.asUintN(64, offset)));
     }
 
-    appendViaStream(data) {
-      return writeStream(this, data, null);
-    }
-
     readDirectory() {
       const node = readNode(this);
       if (node === null) return [[], settled(err("bad-descriptor"))];
       if (node.kind !== "directory") return [[], settled(err("not-directory"))];
       const outcome = { result: ok(undefined) };
       return [createSyncStream(listDirectory(node, outcome)), createSyncFuture(() => outcome.result)];
-    }
-
-    getType() {
-      const node = readNode(this);
-      return node === null ? err("bad-descriptor") : ok(typeOf(node));
-    }
-
-    getFlags() {
-      const state = readState(this);
-      if (state === null) return err("bad-descriptor");
-      return ok(Object.freeze(state.writable ? { read: true, write: true } : { read: true }));
     }
 
     stat() {
@@ -148,100 +150,21 @@ export function createWasiFilesystem(request) {
       return ok(wrap(target, writable));
     }
 
-    setSize(size) {
-      return withWritableFile(this, node => {
-        withHandle(currentPath(node), "r+", file => hostFiles.ftruncateSync(file, Number(BigInt.asUintN(64, size))));
-      });
-    }
-
     sync() {
       return readNode(this) === null ? err("bad-descriptor") : ok(undefined);
     }
-
-    syncData() {
-      return this.sync();
-    }
-
-    advise() {
-      return this.sync();
-    }
-
-    setTimes(dataAccessTimestamp, dataModificationTimestamp) {
-      const node = readNode(this);
-      if (node === null) return err("bad-descriptor");
-      if (node.host === undefined || node.readOnly) return err("read-only");
-      return hostCall(() => setHostTimes(currentPath(node), dataAccessTimestamp, dataModificationTimestamp));
-    }
-
-    setTimesAt(pathFlags, path, dataAccessTimestamp, dataModificationTimestamp) {
-      return withPath(this, path, true, (directory, segments) => {
-        const target = openHost(directory, segments, flagSet(pathFlags, "symlinkFollow"));
-        if (typeof target === "string") return err(target);
-        setHostTimes(target.host, dataAccessTimestamp, dataModificationTimestamp);
-        return ok(undefined);
-      });
-    }
-
-    createDirectoryAt(path) {
-      return withPath(this, path, true, (directory, segments) => {
-        hostFiles.mkdirSync(hostChild(directory, segments));
-        return ok(undefined);
-      });
-    }
-
-    removeDirectoryAt(path) {
-      return withPath(this, path, true, (directory, segments) => {
-        hostFiles.rmdirSync(hostChild(directory, segments));
-        return ok(undefined);
-      });
-    }
-
-    unlinkFileAt(path) {
-      return withPath(this, path, true, (directory, segments) => {
-        const child = hostChild(directory, segments);
-        if (hostFiles.lstatSync(child).isDirectory()) return err("is-directory");
-        hostFiles.unlinkSync(child);
-        return ok(undefined);
-      });
-    }
-
-    renameAt(oldPath, newDescriptor, newPath) {
-      const destination = readNode(newDescriptor);
-      if (destination === null) return err("bad-descriptor");
-      if (destination.kind !== "directory") return err("not-directory");
-      if (destination.host === undefined || destination.readOnly) return err("read-only");
-      const newSegments = readRelativePath(newPath);
-      if (newSegments === null || newSegments.length === 0) return err("not-permitted");
-      return withPath(this, oldPath, true, (directory, segments) => {
-        hostFiles.renameSync(hostChild(directory, segments), hostChild(destination, newSegments));
-        return ok(undefined);
-      });
-    }
-
-    symlinkAt(oldPath, newPath) {
-      if (typeof oldPath !== "string" || oldPath.includes("\0")) return err("invalid");
-      return withPath(this, newPath, true, (directory, segments) => {
-        hostFiles.symlinkSync(oldPath, hostChild(directory, segments));
-        return ok(undefined);
-      });
-    }
-
-    readlinkAt(path) {
-      return withPath(this, path, false, (directory, segments) => {
-        if (directory.host === undefined || segments.length === 0) return err("invalid");
-        return ok(hostFiles.readlinkSync(hostChild(directory, segments)));
-      });
-    }
-
-    isSameObject(other) {
-      const node = readNode(this);
-      return node !== null && node === states.get(other)?.node;
-    }
   }
-  for (const name of ["linkAt", "metadataHash", "metadataHashAt"]) {
+  // What the operations of wasi-file-operations.mjs work with.
+  const actions = Object.freeze({
+    currentPath, hostCall, hostChild, hostFiles, openHost, readNode, readState, withHandle, withPath, withWritableFile,
+    writeStream,
+  });
+  for (const [name, operate] of Object.entries(operations)) {
     Object.defineProperty(Descriptor.prototype, name, {
-      value: function unsupported() {
-        return readNode(this) === null ? err("bad-descriptor") : err("unsupported");
+      configurable: true,
+      writable: true,
+      value(...given) {
+        return operate(actions, this, ...given);
       },
     });
   }
@@ -552,14 +475,7 @@ export function createWasiFilesystem(request) {
     return target;
   }
 
-  function setHostTimes(path, access, modification) {
-    const current = access.tag === "no-change" || modification.tag === "no-change"
-      ? hostFiles.statSync(path)
-      : null;
-    hostFiles.utimesSync(path, newTime(access, current?.atimeMs), newTime(modification, current?.mtimeMs));
-  }
-
-  return Object.freeze({
+  const filesystem = Object.freeze({
     types: Object.freeze({ Descriptor }),
     preopens: Object.freeze({
       getDirectories() {
@@ -607,16 +523,13 @@ export function createWasiFilesystem(request) {
       openFiles.clear();
     },
   });
+  return Object.freeze({ actions, filesystem });
 }
 
 function openMemory(directory, segments) {
   if (segments.length === 0) return directory;
   if (segments.length !== 1) return "no-entry";
   return directory.files.get(segments[0]) ?? "no-entry";
-}
-
-function typeOf(node) {
-  return Object.freeze({ tag: node.kind === "directory" ? "directory" : "regular-file" });
 }
 
 function entryType(entry) {
@@ -658,18 +571,6 @@ function instant(milliseconds) {
   });
 }
 
-// A new-timestamp as the seconds utimes takes: unchanged keeps the current time.
-function newTime(timestamp, currentMilliseconds) {
-  switch (timestamp.tag) {
-    case "no-change":
-      return currentMilliseconds / 1000;
-    case "now":
-      return Date.now() / 1000;
-    default:
-      return Number(timestamp.val.seconds) + timestamp.val.nanoseconds / 1_000_000_000;
-  }
-}
-
 const errorCodes = new Map([
   ["EACCES", "access"], ["EPERM", "not-permitted"], ["EEXIST", "exist"],
   ["EISDIR", "is-directory"], ["ELOOP", "loop"], ["ENAMETOOLONG", "name-too-long"],
@@ -700,14 +601,6 @@ function errorCode(error) {
   return errorCodes.get(error?.code) ?? "io";
 }
 
-function ok(val) {
-  return Object.freeze({ tag: "ok", val });
-}
-
-function err(code) {
-  return Object.freeze({ tag: "err", val: Object.freeze({ tag: code }) });
-}
-
 // A result the guest can read at once.
 function settled(value) {
   return createSyncFuture(() => value);
@@ -721,27 +614,6 @@ function requestsMutation(openFlags, descriptorFlags) {
   return flagSet(openFlags, "create") || flagSet(openFlags, "truncate")
     || flagSet(openFlags, "exclusive") || flagSet(descriptorFlags, "write")
     || flagSet(descriptorFlags, "mutateDirectory");
-}
-
-function flagSet(value, name) {
-  return value !== null && typeof value === "object" && value[name] === true;
-}
-
-// A guest path relative to its directory: "." segments drop, ".." may not leave the
-// directory, and an absolute path is not permitted.
-function readRelativePath(path) {
-  if (typeof path !== "string" || path.startsWith("/") || path.includes("\0")) return null;
-  const segments = [];
-  for (const segment of path.split("/")) {
-    if (segment === "" || segment === ".") continue;
-    if (segment === "..") {
-      if (segments.length === 0) return null;
-      segments.pop();
-    } else {
-      segments.push(segment);
-    }
-  }
-  return segments;
 }
 
 function assertAbsolutePath(path) {

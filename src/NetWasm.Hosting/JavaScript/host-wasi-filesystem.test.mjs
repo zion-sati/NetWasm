@@ -5,13 +5,14 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { createBrowserFileMounts } from "./browser-file-mounts.mjs";
 import { pointerSizes } from "./host-canonical-memory.test-support.mjs";
+import * as changes from "./host-wasi-file-changes.mjs";
 import * as paths from "./host-wasi-file-paths.mjs";
 import * as streams from "./host-wasi-file-streams.mjs";
 import { buffer, create, errors, fileProgram, read, write } from "./host-wasi-files.test-support.mjs";
 import { createFileSystem } from "./host-wasi-filesystem.mjs";
 
 function program(bits, { files = new Map(), mounts = createBrowserFileMounts({ readBlobSync: null, openInPlace: null }) } = {}) {
-  const app = fileProgram(bits, { ...paths, ...streams },
+  const app = fileProgram(bits, { ...paths, ...changes, ...streams },
     (host, canonical) => createFileSystem(host, canonical, { files, hostFiles: mounts.hostFiles }));
   return { ...app, mounts };
 }

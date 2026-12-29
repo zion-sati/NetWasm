@@ -12,7 +12,7 @@ import { join } from "node:path";
 import test from "node:test";
 
 import { readSyncFuture, syncDrainKey } from "./sync-values.mjs";
-import { createWasiFilesystem } from "./wasi-filesystem.mjs";
+import { createFileView, createWasiFilesystem } from "./wasi-filesystem.mjs";
 
 const hostFiles = Object.freeze({
   closeSync, ftruncateSync, lstatSync, mkdirSync, openSync, readdirSync, readlinkSync, readSync, realpathSync,
@@ -257,6 +257,27 @@ test("a read-only grant and mounted files refuse every change", async () => {
     assert.deepEqual(await listed, { tag: "ok", val: undefined });
     await filesystem.dispose();
   });
+});
+
+test("a component's descriptor has every operation, and a view has only those it is given", async () => {
+  const request = Object.freeze({ hostFiles: null, preopens: Object.freeze([]) });
+  const own = ["constructor", "openAt", "readDirectory", "readViaStream", "stat", "statAt", "sync", "writeViaStream"];
+  const namesOf = filesystem => Object.getOwnPropertyNames(filesystem.types.Descriptor.prototype).sort();
+  assert.deepEqual(namesOf(createWasiFilesystem(request)), [
+    ...own, "advise", "appendViaStream", "createDirectoryAt", "getFlags", "getType", "isSameObject", "linkAt", "metadataHash",
+    "metadataHashAt", "readlinkAt", "removeDirectoryAt", "renameAt", "setSize", "setTimes", "setTimesAt", "symlinkAt",
+    "syncData", "unlinkFileAt",
+  ].sort());
+  assert.deepEqual(namesOf(createFileView(request, {}).filesystem), own);
+
+  const given = [];
+  const { actions, filesystem } = createFileView(request, { getType: (...values) => given.push(values) });
+  filesystem.mountReadOnlyFile({ guestPath: "/zones/data.bin", bytes: Uint8Array.of(1) });
+  const [[directory]] = filesystem.preopens.getDirectories();
+  directory.getType("a", 2);
+  assert.deepEqual(given, [[actions, directory, "a", 2]]);
+  assert.equal(given[0][0], actions);
+  await filesystem.dispose();
 });
 
 test("mounts read-only files until the guest first lists its directories", async () => {
