@@ -106,23 +106,6 @@ test("enforces the configured nonzero i32 allocation space", () => {
   assert.throws(() => table.release(-1), /stale.*4294967295/);
 });
 
-test("rejects malformed handle-table options", () => {
-  for (const value of [
-    null,
-    [],
-    {},
-    { maximumHandle: 0 },
-    { maximumHandle: 0x1_0000_0000 },
-    { maximumHandle: 1.5 },
-    { maximumHandle: 1, extra: true },
-    { maximumHandle: 1, [Symbol("invalid")]: true },
-    Object.create({ maximumHandle: 1 }),
-    Object.defineProperty({}, "maximumHandle", { enumerable: true, get: () => 1 }),
-  ]) {
-    assert.throws(() => createInteropHandleTable(value), TypeError);
-  }
-});
-
 // Released handles are reused before a new one is issued, so the table never grows past the most handles live at
 // once, and a reused handle carries none of its former kind.
 test("reuses released handles before issuing new ones and keeps no former kind", () => {

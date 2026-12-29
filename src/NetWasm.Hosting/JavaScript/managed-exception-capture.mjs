@@ -9,10 +9,6 @@ import {
 export function createManagedExceptionCapture({
   getMemory, stringDataOffset, acquireHandle, stackTraceSymbols,
 }) {
-  if (typeof getMemory !== "function" || typeof acquireHandle !== "function"
-      || !Number.isSafeInteger(stringDataOffset) || stringDataOffset < 0) {
-    throw new TypeError("managed exception capture actions are invalid");
-  }
   const symbols = readStackTraceSymbolNames(stackTraceSymbols);
   return Object.freeze(function capture(typeId, messageReference, messageLength, traceReference, traceLength) {
     const memory = getMemory();

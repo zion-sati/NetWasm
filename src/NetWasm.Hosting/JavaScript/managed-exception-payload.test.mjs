@@ -73,14 +73,11 @@ test("copies rooted managed data before acquiring its call-owned host handle", (
   }
 });
 
-test("capture validates composition and preserves acquisition failures", () => {
+test("capture rejects malformed names and preserves acquisition failures", () => {
   const cause = new Error("capture failed");
   const options = { getMemory: () => new WebAssembly.Memory({ initial: 1 }), stringDataOffset: 8,
     acquireHandle() { throw cause; }, stackTraceSymbols: [] };
-  for (const override of [{ getMemory: null }, { acquireHandle: null },
-    { stringDataOffset: -1 }, { stringDataOffset: 0.5 }, { stackTraceSymbols: null }]) {
-    assert.throws(() => createManagedExceptionCapture({ ...options, ...override }), TypeError);
-  }
+  assert.throws(() => createManagedExceptionCapture({ ...options, stackTraceSymbols: null }), TypeError);
   assert.throws(() => createManagedExceptionCapture(options)(7, 0, 0, 0, 0), error => error === cause);
 });
 
@@ -126,10 +123,6 @@ test("consumption releases malformed payloads and propagates owned release or lo
     assert.equal(calls.includes("releaseHandle"), true);
     assert.equal(calls.includes("resolveType"), operation === "resolveType");
   }
-  const valid = { getHandle() {}, releaseHandle() {}, resolveType() {} };
-  for (const key of Object.keys(valid)) {
-    assert.throws(() => createManagedExceptionPayloadConsumer({ ...valid, [key]: null }), TypeError);
-  }
 });
 
 test("type resolution reads the type-symbols sidecar once and preserves numeric fallback", async () => {
@@ -147,5 +140,4 @@ test("type resolution reads the type-symbols sidecar once and preserves numeric 
     assert.equal(await fallback(7), null);
     assert.equal(await fallback(8), null);
   }
-  assert.throws(() => createManagedExceptionTypeResolver({ loadArtifacts: null }), TypeError);
 });

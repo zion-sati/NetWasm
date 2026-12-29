@@ -9,8 +9,6 @@ export function createManagedExceptionReporter(options) {
     stringDataOffset,
   } = options;
 
-  if (typeof getMemory !== "function") throw new TypeError("getMemory must be a function");
-  if (!Number.isSafeInteger(stringDataOffset) || stringDataOffset < 0) throw new RangeError("stringDataOffset must be a non-negative safe integer");
   const reporter = createManagedExceptionEventReporter(options);
 
   function reportTerminalException(
@@ -50,12 +48,6 @@ export function createManagedExceptionEventReporter(options) {
     maximumReportedMessageLength = Number.POSITIVE_INFINITY,
   } = options;
 
-  if (typeof reportImmediate !== "function") throw new TypeError("reportImmediate must be a function");
-  if (typeof reportEnriched !== "function") throw new TypeError("reportEnriched must be a function");
-  if (typeof loadArtifacts !== "function") throw new TypeError("loadArtifacts must be a function");
-  if (maximumReportedMessageLength !== Number.POSITIVE_INFINITY &&
-      (!Number.isSafeInteger(maximumReportedMessageLength) || maximumReportedMessageLength < 0))
-    throw new RangeError("maximumReportedMessageLength must be a non-negative safe integer or Infinity");
   const stackTraceSymbolNames = readStackTraceSymbolNames(stackTraceSymbols);
 
   let nextEventId = 1;

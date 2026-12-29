@@ -5,12 +5,7 @@
 // host asks for the next idle period and then calls the runtime's idle entry, which collects when the heap has
 // grown enough for a collection to be worth its while. The collection the program was heading for then does
 // not happen during its next call. Requests made before the idle period arrives are one request.
-export function createIdleCollection(options) {
-  if (options === null || typeof options !== "object"
-      || typeof options.collect !== "function" || typeof options.requestIdle !== "function") {
-    throw new TypeError("idle collection requires a collect action and an idle scheduler");
-  }
-  const { collect, requestIdle } = options;
+export function createIdleCollection({ collect, requestIdle }) {
   let requested = false;
   const run = () => {
     requested = false;

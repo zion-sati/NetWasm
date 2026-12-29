@@ -4,9 +4,6 @@
 import { loadTypeNames } from "./managed-exception-reporter.mjs";
 
 export function createManagedExceptionTypeResolver({ loadArtifacts }) {
-  if (typeof loadArtifacts !== "function") {
-    throw new TypeError("managed exception artifact loader is required");
-  }
   let artifacts;
   return Object.freeze(async function resolve(typeId) {
     if (!Number.isSafeInteger(typeId) || typeId <= 0 || typeId > 0x7fffffff) {

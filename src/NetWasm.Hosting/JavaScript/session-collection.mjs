@@ -11,9 +11,6 @@ import { createQuietCollection } from "./quiet-collection.mjs";
 // outlives its sessions gives `ended`, a promise that the session's end settles: a timer or an idle request still
 // pending then keeps nothing of the session, whose memory can be collected at once.
 export function createSessionCollection(options) {
-  if (options === null || typeof options !== "object") {
-    throw new TypeError("session collection options are invalid");
-  }
   const { ended, requestIdle, quietTimer } = options;
   let collectors = { idle: options.collectWhenIdle, quiet: options.collectWhenQuiet };
   const quiet = quietTimer !== null && typeof collectors.quiet === "function"

@@ -25,10 +25,3 @@ test("collects once in the next idle period, however often the module ran before
   idle.shift()();
   assert.equal(collections, 2);
 });
-
-test("requires a collect action and an idle scheduler", () => {
-  for (const options of [null, "idle", {}, { collect() {} }, { requestIdle() {} },
-    { collect: 1, requestIdle() {} }, { collect() {}, requestIdle: 1 }]) {
-    assert.throws(() => createIdleCollection(options), /requires a collect action and an idle scheduler/u);
-  }
-});

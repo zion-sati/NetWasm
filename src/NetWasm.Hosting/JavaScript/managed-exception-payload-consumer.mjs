@@ -5,9 +5,6 @@ import { readManagedExceptionDetails } from "./managed-exception-details.mjs";
 import { normalizeInteropHandle } from "./interop-handle-table.mjs";
 
 export function createManagedExceptionPayloadConsumer({ getHandle, releaseHandle, resolveType }) {
-  if ([getHandle, releaseHandle, resolveType].some(action => typeof action !== "function")) {
-    throw new TypeError("managed exception payload consumer actions are invalid");
-  }
   return Object.freeze(async function consume(handle) {
     const normalized = normalizeInteropHandle(handle);
     if (normalized === 0) return null;

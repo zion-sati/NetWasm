@@ -372,30 +372,6 @@ test("drain preserves an enrichment output failure", async () => {
   await assert.rejects(() => reporter.drain(), error => error === hostFailure);
 });
 
-test("rejects every invalid reporter dependency before accepting reports", () => {
-  const valid = {
-    getMemory: () => new WebAssembly.Memory({ initial: 1 }),
-    stringDataOffset: 8,
-    reportImmediate: () => {},
-    reportEnriched: () => {},
-    loadArtifacts: async () => ({}),
-  };
-  const invalid = [
-    ["getMemory", null, TypeError],
-    ["stringDataOffset", -1, RangeError],
-    ["stringDataOffset", 1.5, RangeError],
-    ["reportImmediate", null, TypeError],
-    ["reportEnriched", null, TypeError],
-    ["loadArtifacts", null, TypeError],
-    ["maximumReportedMessageLength", -1, RangeError],
-    ["maximumReportedMessageLength", 1.5, RangeError],
-  ];
-
-  for (const [name, value, error] of invalid) {
-    assert.throws(() => createManagedExceptionReporter({ ...valid, [name]: value }), error);
-  }
-});
-
 test("rejects unsafe exception type IDs", () => {
   const reporter = createManagedExceptionReporter({
     getMemory: () => new WebAssembly.Memory({ initial: 1 }),

@@ -25,6 +25,9 @@ export function createWorkerSessionHost(options) {
   if (options.files !== null && ["mount", "unmount", "sync"].some(name => typeof options.files?.[name] !== "function")) {
     throw new TypeError("worker session host files must be file mounts or null");
   }
+  if (options.scope === null || typeof options.scope !== "object") {
+    throw new TypeError("worker session host scope is invalid");
+  }
   const fileOperations = options.files === null ? {} : {
     [`${filePrefix}mount`]: options.files.mount,
     [`${filePrefix}unmount`]: options.files.unmount,
