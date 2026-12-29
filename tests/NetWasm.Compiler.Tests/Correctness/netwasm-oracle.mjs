@@ -1432,6 +1432,10 @@ var host = createDeclaredOracleImports("netwasm.host.v1", {
     else new Uint8Array(memory.buffer, start, file.length).set(file);
     return file.length;
   },
+  // What a host that takes output has instead of wasi:cli's streams (host-output.mjs).
+  output_write(stream, address, length) {
+    (stream === 1 ? capturedStdout : capturedStderr).push(new Uint8Array(memory.buffer, asNumber(address), length).slice());
+  },
   // Report through the oracle observation, not an ignored host callback.
   raise_terminal_exception() {},
   report_terminal_exception_v2(

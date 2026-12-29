@@ -247,7 +247,9 @@ export async function writeViaStream(data) {
 - C# never waits for your output: the bytes arrive after it wrote them, in
   order. Return `{ tag: "err", val: "pipe" }`, or stop reading, and C# writes
   into nothing from then on. The options `stdout` and `stderr` of `open()` have no
-  effect on output you serve.
+  effect on output you serve. An app that serves neither stream hands NetWasm's host
+  its output with one call, which takes less code. `nwc -hosttakesoutput+` does so
+  for a module that a host NetWasm wrote runs; a host of your own may lack the call.
 - C# cannot wait in a JavaScript host, so `data` for `wasi:cli/stdin` must have its
   bytes at hand. Reading from a `ReadableStream` or another async iterable
   throws `PlatformNotSupportedException` in C#.

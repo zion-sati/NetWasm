@@ -109,6 +109,7 @@ internal static class NwcHelp
         "                              then needs an engine with relaxed SIMD (default -)",
         "-jsexportboundary[+|-]        Export through the JavaScript boundary",
         "-hostfilesatonce[+|-]         The JavaScript host's files answer at once, so no code waits for them",
+        "-hosttakesoutput[+|-]         The JavaScript host is NetWasm's and takes console output with one call",
         "-structureddiagnostics[+|-]   Report unhandled exceptions in structured form",
         "-managed<optimization>:<value>",
         "                              Override one managed optimization, such as",

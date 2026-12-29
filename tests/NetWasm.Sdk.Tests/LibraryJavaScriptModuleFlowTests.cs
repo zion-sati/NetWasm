@@ -156,6 +156,29 @@ public sealed class LibraryJavaScriptModuleFlowTests : IDisposable
         Assert.Equal([expected ? "true" : "false"], Lines(output, "__AT_ONCE__"));
     }
 
+    // The host that the build writes for an app takes console output with one call. A module that serves an output stream
+    // gets it as a stream, and so does a command, which runs outside that host too.
+    [Theory]
+    [InlineData("JsModule", "", "", true)]
+    [InlineData("JsModule", "", "<NetWasmJavaScriptHosts>custom</NetWasmJavaScriptHosts>", true)]
+    [InlineData("JsModule", "", "<NetWasmJavaScriptHosts>page;worker;node</NetWasmJavaScriptHosts>", true)]
+    [InlineData("JsModule", "<NetWasmJavaScriptModule Include=\"own.mjs\" Module=\"wasi:cli/stdin\" />", "", true)]
+    [InlineData("JsModule", "<NetWasmJavaScriptModule Include=\"own.mjs\" Module=\"wasi:cli/stdout\" />", "", false)]
+    [InlineData("JsModule", "<NetWasmJavaScriptModule Include=\"own.mjs\" Module=\"wasi:cli/stderr@0.3\" />", "", false)]
+    [InlineData("JsModule", "<NetWasmJavaScriptModule Include=\"wasi:cli/stdout\" HostSupplied=\"true\" />", "", false)]
+    [InlineData("Exe", "", "<NetWasmRawWasm>true</NetWasmRawWasm><NetWasmPublishTarget>browser</NetWasmPublishTarget>", false)]
+    [InlineData("Library", "", "<NetWasmRawWasm>true</NetWasmRawWasm>", false)]
+    [InlineData("Exe", "", "", false)]
+    public void OnlyAGeneratedHostOfAnAppTakesItsOutput(string outputType, string item, string properties, bool expected)
+    {
+        Project("App", outputType, item, properties, files: ["own.mjs"]);
+
+        var (exit, output) = Run("App", "ProbeModules");
+
+        Assert.True(exit == 0, output);
+        Assert.Equal([expected ? "true" : "false"], Lines(output, "__TAKES_OUTPUT__"));
+    }
+
     [Fact]
     public void AHostSuppliedDeclarationDoesNotFlowToConsumers()
     {
@@ -209,6 +232,7 @@ public sealed class LibraryJavaScriptModuleFlowTests : IDisposable
                 <Message Importance="High" Text="__SERVED__%(_NetWasmServedWasiInterface.Identity)|%(_NetWasmServedWasiInterface.Path)"
                          Condition="'@(_NetWasmServedWasiInterface)' != ''" />
                 <Message Importance="High" Text="__AT_ONCE__$(_NetWasmHostFilesAnswerAtOnce)" />
+                <Message Importance="High" Text="__TAKES_OUTPUT__$(_NetWasmHostTakesOutput)" />
               </Target>
               <Target Name="ProbeFlowed" DependsOnTargets="GetNetWasmJavaScriptModules">
                 <Message Importance="High" Text="__FLOWED__%(_NetWasmFlowedJavaScriptModule.Module)|%(_NetWasmFlowedJavaScriptModule.NetWasmJavaScriptModuleOwner)|%(_NetWasmFlowedJavaScriptModule.Identity)"

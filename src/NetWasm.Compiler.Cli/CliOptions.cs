@@ -75,7 +75,7 @@ internal sealed record CompileCliOptions(
         "typesymbols", "methodsymbols", "typenames", "gc", "callbackobject", "wit", "world", "importmodule",
         "nativelibrary", "nativearchive", "callreplacements", "linkednativeonly", "missingapierror", "javascriptinteroperror",
         "receiverflowaudit", "valuesetaudit", "hotreloadassembly", "loadpatch", "loadedcompiler", "loadedcompilerserver", "loadedcompilerended", "editfolder", "edit", "featureswitch", "runtimeproperty", "barebones",
-        "diagnostictrace", "diagnosticlog", "diagnosticloglevel", "jsexportboundary", "hostfilesatonce", "structureddiagnostics",
+        "diagnostictrace", "diagnosticlog", "diagnosticloglevel", "jsexportboundary", "hostfilesatonce", "hosttakesoutput", "structureddiagnostics",
         "compiledunits", "verifycompiledunits", "codesplitting", "relaxedsimd", "timings",
         "projectdirectory", "intermediatedirectory", "wasmtools", "wasmtoolsnode", "wasmtoolscommand",
         "wasmtoolsmodule", "managedloopinvariantfieldhoisting", "managedstaticdataviewelimination",
@@ -157,6 +157,7 @@ internal sealed record CompileCliOptions(
     public LogLevel? DiagnosticLogLevel { get; init; }
     public bool UseJavaScriptExportBoundary { get; init; }
     public bool HostFilesAnswerAtOnce { get; init; }
+    public bool HostTakesOutput { get; init; }
     public bool StructuredDiagnostics { get; init; }
     // Keep and reuse compiled units in the intermediate directory; on by default.
     // Absent: on at O0 (and no optimization), off at the optimizing levels.
@@ -298,6 +299,7 @@ internal sealed record CompileCliOptions(
             DiagnosticLogLevel = ParseLogLevel(arguments.Single("diagnosticloglevel")),
             UseJavaScriptExportBoundary = arguments.Toggle("jsexportboundary"),
             HostFilesAnswerAtOnce = arguments.Toggle("hostfilesatonce"),
+            HostTakesOutput = arguments.Toggle("hosttakesoutput"),
             StructuredDiagnostics = arguments.Toggle("structureddiagnostics"),
             CompiledUnits = arguments.Toggle("compiledunits", absent: null),
             VerifyCompiledUnits = arguments.Toggle("verifycompiledunits"),

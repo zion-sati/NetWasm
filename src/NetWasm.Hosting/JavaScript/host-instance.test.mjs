@@ -44,6 +44,7 @@ test("the lines get the instance's exports and memory once it exists", () => {
   assert.deepEqual(instance.imports, { app: {}, wasi: { host, environment: [] } });
   assert.equal(boundary.exports.run(), 7);
   assert.equal(host.memory, memory);
+  assert.deepEqual(host.wasi, { environment: [] });
   assert.equal(typeof seen.services.report_terminal_exception_v2, "function");
   // A program has these only when it uses them.
   assert.deepEqual([host.handles, host.errors, host.readException], [undefined, undefined, undefined]);

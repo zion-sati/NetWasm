@@ -9,6 +9,7 @@ namespace NetWasm.Compiler.Pipeline.HotReload;
 
 internal interface IEditHostImportFinder
 {
-    // CoreLib's imports of what the world has that an ordinary edit may be the first to use.
-    ImmutableArray<EntityKey> Find(MetadataCompilationSnapshot metadata, ComponentBoundaryContract world);
+    // CoreLib's imports of what the world has that an ordinary edit may be the first to use. A host that takes output with
+    // one call has that instead of the streams.
+    ImmutableArray<EntityKey> Find(MetadataCompilationSnapshot metadata, ComponentBoundaryContract world, bool hostTakesOutput);
 }

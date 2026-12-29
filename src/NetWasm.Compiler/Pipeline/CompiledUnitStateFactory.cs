@@ -77,7 +77,7 @@ internal sealed class CompiledUnitStateFactory(
                 bodies,
                 $"{options.Target}/{branchPrefixDuplication}/{dispatcherElimination}/{NativeBindingPolicy(options)}" +
                 // Replaced calls change the bodies that make them: units serve only compiles with the same list.
-                $"/{FeatureSwitchPolicy(options)};{HostFilesPolicy(options)};calls:{_callReplacements.Fingerprint(options.CallReplacements)}",
+                $"/{FeatureSwitchPolicy(options)};{HostFilesPolicy(options)};{HostOutputPolicy(options)};calls:{_callReplacements.Fingerprint(options.CallReplacements)}",
                 UnitAssemblyShapes.Of(
                     metadata.Assemblies.ToDictionary(assembly => assembly.Identity.Name, assembly => assembly.References,
                         StringComparer.Ordinal),
@@ -121,6 +121,10 @@ internal sealed class CompiledUnitStateFactory(
     // Whether the host's files can come later decides how CoreLib's file methods wait.
     internal static string HostFilesPolicy(CompilerOptions options) =>
         options.HostFilesAnswerAtOnce ? "files:at-once" : "files:later";
+
+    // Whether the host takes output with one call decides how CoreLib writes to the console.
+    internal static string HostOutputPolicy(CompilerOptions options) =>
+        options.HostTakesOutput ? "output:call" : "output:stream";
 
     // The units of a compile that links every native library never serve one that links some, nor the reverse.
     internal static string NativeBindingPolicy(CompilerOptions options) =>

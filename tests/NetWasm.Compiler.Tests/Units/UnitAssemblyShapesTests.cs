@@ -100,6 +100,15 @@ public sealed class CompiledUnitStateFactoryTests
     }
 
     [Fact]
+    public void TheHostOutputPolicyTellsHowTheProgramWrites()
+    {
+        var options = new CompilerOptions("app.dll", [], "Program", "Main", []);
+
+        Assert.Equal("output:stream", CompiledUnitStateFactory.HostOutputPolicy(options));
+        Assert.Equal("output:call", CompiledUnitStateFactory.HostOutputPolicy(options with { HostTakesOutput = true }));
+    }
+
+    [Fact]
     public void TheNativeBindingPolicyNamesEachLinkedLibraryOnceInOrderOrEveryLibrary()
     {
         var options = new CompilerOptions("app.dll", [], "Program", "Main", []);

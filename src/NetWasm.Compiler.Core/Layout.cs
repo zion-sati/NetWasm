@@ -294,6 +294,8 @@ public static class RuntimeAbi
     public const string HostTaskCompleted = "task_completed";
     // Gives a program the symbols file its host has read, or says that there is none.
     public const string HostSymbolsRead = "symbols_read";
+    // Takes what a program writes to standard output or standard error.
+    public const string HostOutputWrite = "output_write";
     public const string HostInteropStringLength = "interop_string_length";
     public const string HostInteropCopyStringUtf16 = "interop_copy_string_utf16";
     public const string HostInteropReleaseHandle = "interop_release_handle";

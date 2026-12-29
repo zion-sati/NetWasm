@@ -54,8 +54,12 @@ internal sealed class HotReloadPreparationBuilder(
         {
             ReachabilityRoots = prepared.ReachabilityRoots with
             {
-                Methods = [.. prepared.ReachabilityRoots.Methods, .. _hostImports.Find(metadata, prepared.ComponentContract),
-                    .. _addedFields.Find(metadata)],
+                Methods =
+                [
+                    .. prepared.ReachabilityRoots.Methods,
+                    .. _hostImports.Find(metadata, prepared.ComponentContract, options.UseJavaScriptExportBoundary && options.HostTakesOutput),
+                    .. _addedFields.Find(metadata),
+                ],
                 InvokedMethods = receiver is { } method ? [.. prepared.ReachabilityRoots.InvokedMethods, method] : prepared.ReachabilityRoots.InvokedMethods,
             },
             TypeNameReceiver = receiver,

@@ -483,6 +483,7 @@
       <_NetWasmCompilationIdentityLine Include="worker=$(_NetWasmWorkerKind)" />
       <_NetWasmCompilationIdentityLine Include="javascriptExportBoundary=$(NetWasmRawWasm)" />
       <_NetWasmCompilationIdentityLine Include="hostFilesAnswerAtOnce=$(_NetWasmHostFilesAnswerAtOnce)" />
+      <_NetWasmCompilationIdentityLine Include="hostTakesOutput=$(_NetWasmHostTakesOutput)" />
       <_NetWasmCompilationIdentityLine Include="target=$(NetWasmTarget)" />
       <_NetWasmCompilationIdentityLine Include="compiler=$(NetWasmCompilerVersion)" />
       <_NetWasmCompilationIdentityLine Include="wit=$(_NetWasmCompilerWitPath)" />
@@ -725,6 +726,7 @@
                         PlainCoreModule="$(_NetWasmPlainCoreModule)"
                         UseJavaScriptExportBoundary="$(NetWasmRawWasm)"
                         HostFilesAnswerAtOnce="$(_NetWasmHostFilesAnswerAtOnce)"
+                        HostTakesOutput="$(_NetWasmHostTakesOutput)"
                         Target="$(NetWasmTarget)"
                         CoreModulePath="$(NetWasmCoreModuleOutputPath)"
                         RuntimeLayoutPath="$(NetWasmRuntimeLayoutPath)"

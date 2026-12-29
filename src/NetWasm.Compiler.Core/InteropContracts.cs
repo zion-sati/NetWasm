@@ -559,10 +559,14 @@ public static class JavaScriptDirectImport
                 IsScalar(method.Signature.ReturnSignatureType));
     }
 
-    // The host's own services that only take note of something or say in their result what they could not do. Their calls
-    // have no failure to raise, so a program that makes them keeps nothing of JSException.
+    // The host's own services that only take something from the program, or say in their result what they could not do.
+    // Their calls have no failure to raise, so a program that makes them keeps nothing of JSException.
     public static bool NeverFails(MethodDefinitionModel method) =>
-        Applies(method) && method.JSImport is { ModuleName: RuntimeAbi.HostModule, FunctionName: RuntimeAbi.HostTaskCompleted or RuntimeAbi.HostSymbolsRead };
+        Applies(method) && method.JSImport is
+        {
+            ModuleName: RuntimeAbi.HostModule,
+            FunctionName: RuntimeAbi.HostTaskCompleted or RuntimeAbi.HostSymbolsRead or RuntimeAbi.HostOutputWrite,
+        };
 }
 
 // Whether a JavaScript host binds the program's [JSImport] methods. With one, NetWasm's own import is a host import; a

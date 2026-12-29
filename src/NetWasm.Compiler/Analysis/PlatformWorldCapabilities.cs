@@ -35,6 +35,9 @@ public sealed record PlatformWorldCapabilities(bool EventLoop, bool MonotonicClo
     // Whether that host may answer a call about a file after the call: CompilerOptions.HostFilesAnswerAtOnce rules it out.
     public bool HostFilesCanComeLater { get; init; }
 
+    // Whether that host takes standard output and standard error with one call (CompilerOptions.HostTakesOutput).
+    public bool HostTakesOutput { get; init; }
+
     // Whether the program has WASI, so that NetWasm's WASI 0.3 platform services are the
     // defaults; a plain core module has none.
     public bool Wasi { get; init; } = true;

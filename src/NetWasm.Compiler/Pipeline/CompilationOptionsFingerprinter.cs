@@ -60,6 +60,7 @@ internal sealed class CompilationOptionsFingerprinter : ICompilationOptionsFinge
         Add("plain-core-module", options.PlainCoreModule);
         Add("javascript-boundary", options.UseJavaScriptExportBoundary);
         Add("host-files-at-once", options.HostFilesAnswerAtOnce);
+        Add("host-takes-output", options.HostTakesOutput);
         Add("project", options.ProjectDirectory);
         Add("path-map", options.PathMap);
         Add("structured-diagnostics", options.StructuredDiagnostics);

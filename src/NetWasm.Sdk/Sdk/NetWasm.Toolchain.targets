@@ -419,10 +419,17 @@
       <_NetWasmServedFileInterface Remove="@(_NetWasmServedFileInterface)" />
       <_NetWasmServedFileInterface Include="@(_NetWasmServedWasiInterface)"
                                    Condition="$([System.String]::Copy('%(Identity)').StartsWith('wasi:filesystem/'))" />
+      <_NetWasmServedOutputInterface Remove="@(_NetWasmServedOutputInterface)" />
+      <_NetWasmServedOutputInterface Include="@(_NetWasmServedWasiInterface)"
+                                     Condition="$([System.String]::Copy('%(Identity)').StartsWith('wasi:cli/stdout')) OR $([System.String]::Copy('%(Identity)').StartsWith('wasi:cli/stderr'))" />
     </ItemGroup>
     <PropertyGroup>
       <_NetWasmHostFilesAnswerAtOnce>false</_NetWasmHostFilesAnswerAtOnce>
       <_NetWasmHostFilesAnswerAtOnce Condition="'$(NetWasmRawWasm)' == 'true' AND ('$(_NetWasmJavaScriptGeneratedHost)' == 'true' OR '$(OutputType)' == 'Exe') AND '@(_NetWasmServedFileInterface)' == ''">true</_NetWasmHostFilesAnswerAtOnce>
+      <!-- That host also takes console output with one call, unless a module serves one of its streams. A command writes to
+           the streams it is given, wherever it runs. -->
+      <_NetWasmHostTakesOutput>false</_NetWasmHostTakesOutput>
+      <_NetWasmHostTakesOutput Condition="'$(NetWasmRawWasm)' == 'true' AND '$(_NetWasmJavaScriptGeneratedHost)' == 'true' AND '$(OutputType)' != 'Exe' AND '@(_NetWasmServedOutputInterface)' == ''">true</_NetWasmHostTakesOutput>
     </PropertyGroup>
     <Error Code="NWSDK124"
            Condition="'@(_NetWasmServedWasiInterface)' != '' AND '$(_NetWasmJavaScriptGeneratedHost)' != 'true'"

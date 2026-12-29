@@ -10,8 +10,8 @@ import { NetWasmHostError } from "./managed-errors.mjs";
 import { createManagedExceptionReporter } from "./managed-exception-reporter.mjs";
 
 // `program` is what the generator wrote: createImports, createWasiImports, createExports, the memory export's name and the
-// string layout. `wasi` is what its WASI imports work on. `symbolFiles` has the bytes of the program's typeNames and
-// stackTraceNames, each undefined without one.
+// string layout. `wasi` is what its WASI imports work on, and the services the program calls in their place. `symbolFiles` has
+// the bytes of the program's typeNames and stackTraceNames, each undefined without one.
 // `lifetime` is the session's: whether the instance may be called, and who hears of a failure and of outside work done.
 export function createHostInstance(program, { modules, wasi, lifetime, output, observeImport, loadArtifacts, pieceSource, stackTraceSymbols,
   symbolFiles = {} }) {
@@ -64,6 +64,7 @@ export function createHostInstance(program, { modules, wasi, lifetime, output, o
     pieces: undefined,
     pieceSource,
     symbolFiles,
+    wasi,
     assertAvailable() {
       // The session knows why it ended, so its answer comes first.
       lifetime.assertAvailable();

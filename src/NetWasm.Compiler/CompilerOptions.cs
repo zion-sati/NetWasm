@@ -66,6 +66,10 @@ public sealed record CompilerOptions(
     // answer. A module whose host may have other files, or is not known, needs that code.
     public bool HostFilesAnswerAtOnce { get; init; }
 
+    // The JavaScript host is one that NetWasm writes, and the app serves neither standard output nor standard error, so
+    // CoreLib hands the host what it writes with one call instead of a WASI stream. Another host may not have that call.
+    public bool HostTakesOutput { get; init; }
+
     // The collector the program runs with, which decides what its code does around a store of a reference.
     // None is the runtime's default collector, which asks nothing of compiled code.
     public RuntimeCollector? Collector { get; init; }

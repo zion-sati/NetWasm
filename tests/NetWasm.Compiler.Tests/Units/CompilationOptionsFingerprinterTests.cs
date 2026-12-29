@@ -20,7 +20,7 @@ public sealed class CompilationOptionsFingerprinterTests
     {
         "export", "entry token", "diagnostic trace", "world", "alias", "import module", "stack trace",
         "feature switch", "runtime property", "native library", "collector with generations", "call replacement", "hot-reload assembly", "reference",
-        "host files", "plain core module", "missing API as error", "JavaScript interop as error", "receiver flow audit", "value set audit", "metadata reference", "original contract",
+        "host files", "host output", "plain core module", "missing API as error", "JavaScript interop as error", "receiver flow audit", "value set audit", "metadata reference", "original contract",
     };
 
     [Fact]
@@ -49,6 +49,7 @@ public sealed class CompilationOptionsFingerprinterTests
             "hot-reload assembly" => Base with { HotReloadAssemblies = ["app"] },
             "reference" => Base with { ReferencePaths = ["corelib.dll", "library.dll"] },
             "host files" => Base with { HostFilesAnswerAtOnce = true },
+            "host output" => Base with { HostTakesOutput = true },
             "plain core module" => Base with { PlainCoreModule = true },
             "missing API as error" => Base with { MissingApiAsError = true },
             "JavaScript interop as error" => Base with { JavaScriptInteropAsError = true },
@@ -134,7 +135,7 @@ public sealed class CompilationOptionsFingerprinterTests
             "EntryAssemblyPath", "ReferencePaths", "MetadataReferencePaths", "OriginalContractReferencePaths", "EntryTypeName", "EntryMethodName", "EntryMethodToken",
             "EntryPointKind", "Exports", "Target", "DiagnosticTracePath", "WitPath", "WitWorld", "ReferenceAssemblyAliases", "EmitTypeNames", "Collector",
             "EmitStackTrace", "MissingApiAsError", "JavaScriptInteropAsError", "ReceiverFlowAudit", "ValueSetAudit", "PlainCoreModule", "UseJavaScriptExportBoundary",
-            "HostFilesAnswerAtOnce", "ProjectDirectory", "PathMap", "StructuredDiagnostics", "Optimization", "OptimizationOverrides", "ImportModules",
+            "HostFilesAnswerAtOnce", "HostTakesOutput", "ProjectDirectory", "PathMap", "StructuredDiagnostics", "Optimization", "OptimizationOverrides", "ImportModules",
             "HotReloadAssemblies", "LinkedNativeLibraries", "FeatureSwitches", "RuntimeProperties", "NativeArchives", "CallReplacements",
         ];
 

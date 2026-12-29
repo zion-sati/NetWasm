@@ -23,6 +23,8 @@ public static class HostServices
         ["task_completed"] = new("taskCompleted(host)", [new HostHelper("host-async-export.mjs", "taskCompleted")]),
         // The program's names of its types and methods.
         ["symbols_read"] = new("readSymbols(host)", [new HostHelper("host-symbol-files.mjs", "readSymbols")]),
+        // Console output, unless the app serves it.
+        ["output_write"] = new("writeOutput(host)", [new HostHelper("host-output.mjs", "writeOutput")]),
         // JSHost and JSObject.
         ["host_global_this"] = Object("globalObject"),
         ["host_module"] = new("boundModule(modules)", [new("host-object-services.mjs", "boundModule") { ReadsModules = true }]),

@@ -28,6 +28,7 @@ public sealed class CompileCliOptionsTests
         Assert.Empty(options.ImportModules);
         Assert.False(options.UseJavaScriptExportBoundary);
         Assert.False(options.HostFilesAnswerAtOnce);
+        Assert.False(options.HostTakesOutput);
         Assert.Null(options.DiagnosticLogLevel);
         Assert.False(options.StructuredDiagnostics);
         Assert.Null(options.CompiledUnits);
@@ -55,7 +56,7 @@ public sealed class CompileCliOptionsTests
             "-typesymbols:app.wasm.type-symbols", "-methodsymbols:app.wasm.method-symbols", "-typenames:Full",
             "-gc:NetWasmGen", "-callbackobject:callbacks.o", "-wit:contract.wit", "-world:example:test/test",
             "-importmodule:host_ui", "-importmodule:host_gl", "-diagnostictrace:trace.json",
-            "-diagnosticlog:compiler.jsonl", "-diagnosticloglevel:Information", "-jsexportboundary+", "-hostfilesatonce+",
+            "-diagnosticlog:compiler.jsonl", "-diagnosticloglevel:Information", "-jsexportboundary+", "-hostfilesatonce+", "-hosttakesoutput+",
             "-structureddiagnostics", "-compiledunits-", "-verifycompiledunits+",
             "-projectdirectory:/project", "-intermediatedirectory:/project/obj",
             "-wasmtoolsnode:node", "-wasmtoolscommand:run.mjs", "-wasmtoolsmodule:wasm-tools.wasm",
@@ -131,6 +132,7 @@ public sealed class CompileCliOptionsTests
         Assert.Equal(NetWasm.Extensions.Logging.LogLevel.Information, options.DiagnosticLogLevel);
         Assert.True(options.UseJavaScriptExportBoundary);
         Assert.True(options.HostFilesAnswerAtOnce);
+        Assert.True(options.HostTakesOutput);
         Assert.True(options.StructuredDiagnostics);
         Assert.False(options.CompiledUnits);
         Assert.True(options.VerifyCompiledUnits);

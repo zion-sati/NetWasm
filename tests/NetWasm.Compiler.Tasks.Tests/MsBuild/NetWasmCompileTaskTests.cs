@@ -50,6 +50,7 @@ public sealed class NetWasmCompileTaskTests
         task.DiagnosticLogLevel = "Information";
         task.UseJavaScriptExportBoundary = true;
         task.HostFilesAnswerAtOnce = true;
+        task.HostTakesOutput = true;
         task.StructuredDiagnostics = true;
         task.CompiledUnits = "false";
         task.VerifyCompiledUnits = true;
@@ -94,7 +95,7 @@ public sealed class NetWasmCompileTaskTests
                 "-typesymbols:app.wasm.type-symbols", "-methodsymbols:app.wasm.method-symbols", "-typenames:Full",
                 "-gc:NetWasmGen", "-wit:app.wit",
                 "-world:example:app/app", "-importmodule:host_ui", "-diagnostictrace:trace.json",
-                "-diagnosticlog:compiler.jsonl", "-diagnosticloglevel:Information", "-jsexportboundary+", "-hostfilesatonce+",
+                "-diagnosticlog:compiler.jsonl", "-diagnosticloglevel:Information", "-jsexportboundary+", "-hostfilesatonce+", "-hosttakesoutput+",
                 "-structureddiagnostics+", "-compiledunits-", "-verifycompiledunits+",
                 "-loadpatch+", "-loadedcompiler:obj/loaded-compiler.json", "-loadedcompilerserver:site.json.server.json", "-codesplitting+", "-relaxedsimd+", "-projectdirectory:/project", "-pathmap:/project=/_/", "-intermediatedirectory:obj/netwasm/",
                 "-wasmtoolsnode:node", "-wasmtoolscommand:run.mjs", "-wasmtoolsmodule:wasm-tools.wasm",

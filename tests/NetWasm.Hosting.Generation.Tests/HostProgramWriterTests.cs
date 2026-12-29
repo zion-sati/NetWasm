@@ -25,6 +25,7 @@ public sealed class HostProgramWriterTests
     [InlineData("value_kind", "valueKind(host)", "host-value-services.mjs#valueKind")]
     [InlineData("value_release", "releaseValue(host)", "host-value-services.mjs#releaseValue")]
     [InlineData("object_get_bytes", "getProperty", "host-object-services.mjs#getProperty")]
+    [InlineData("output_write", "writeOutput(host)", "host-output.mjs#writeOutput")]
     [InlineData("host_module", "boundModule(modules)", "host-object-services.mjs#boundModule")]
     public void FindsAServiceOfTheRuntime(string name, string code, string helper) =>
         ExpressionAssert.Equal(code, [helper], HostCallees.Create().Write(new(HostModule, name, [], "void")));

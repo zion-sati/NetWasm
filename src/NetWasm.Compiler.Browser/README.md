@@ -28,7 +28,10 @@ const app = await createHost(await WebAssembly.compile(module), { modules: { pag
 the program's exports as its methods, and `close()`.
 
 This host's files answer at once. Set `CompilerOptions.HostFilesAnswerAtOnce` for a
-program that it runs, and the module leaves out the code that waits for files.
+program that it runs, and the module leaves out the code that waits for files. It
+also takes console output with one call: set `CompilerOptions.HostTakesOutput`
+unless `modules` serves `wasi:cli/stdout` or `wasi:cli/stderr`, and the module
+leaves out the code that writes to WASI's streams.
 
 A page with a Content Security Policy needs `blob:` in `script-src` for this
 import, beside `'wasm-unsafe-eval'` and the origin of the hosting folder. The

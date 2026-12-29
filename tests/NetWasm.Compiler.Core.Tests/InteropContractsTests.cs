@@ -349,7 +349,7 @@ public sealed class InteropContractsTests
         Assert.False(JavaScriptDirectImport.NeverFails(method with { JSImport = new("error_take", "netwasm.host.v1") }));
     }
 
-    private static readonly string[] HostServicesThatNeverFail = ["task_completed", "symbols_read"];
+    private static readonly string[] HostServicesThatNeverFail = ["task_completed", "symbols_read", "output_write"];
 
     private static CliTypeIdentity Primitive(string name) =>
         CliTypeIdentity.Primitive(name, name == "void" ? CliValueKind.Void : CliValueKind.I4);
