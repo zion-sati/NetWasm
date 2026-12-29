@@ -111,6 +111,9 @@ public sealed class RuntimeLinkExportPlanBuilderTests
         Assert.Equal(everyFeature, names.Contains("random_seed"));
     }
 
+    private static readonly string[] HostProjects =
+        ["NetWasm.Hosting", "NetWasm.Hosting.Build", "NetWasm.Hosting.Generation"];
+
     // The kept list is what NetWasm's hosts call by name. A host that starts calling another runtime function
     // would otherwise find it missing only when a built program runs.
     [Fact]
@@ -123,7 +126,7 @@ public sealed class RuntimeLinkExportPlanBuilderTests
             .Select(match => match.Groups[1].Value)
             .ToHashSet();
         // The bundled hosts, and the writers that generate a program's host.
-        var hosts = new[] { "NetWasm.Hosting", "NetWasm.Hosting.Build", "NetWasm.Hosting.Generation" }
+        var hosts = HostProjects
             .SelectMany(project => Directory.GetFiles(Path.Combine(root, "src", project), "*", SearchOption.AllDirectories))
             .Where(path => (path.EndsWith(".mjs", StringComparison.Ordinal) || path.EndsWith(".cs", StringComparison.Ordinal)) &&
                 !Path.GetFileName(path).Contains(".test", StringComparison.Ordinal) &&
