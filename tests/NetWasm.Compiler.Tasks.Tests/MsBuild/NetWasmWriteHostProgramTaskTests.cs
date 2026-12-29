@@ -56,6 +56,22 @@ public sealed class NetWasmWriteHostProgramTaskTests
         Assert.Equal((command, command, !command), (writer.Request!.IsCommand, writer.Request.RelaxedSimd, writer.Request.UsesAdapter));
     }
 
+    [Theory]
+    [InlineData("Bump", true)]
+    [InlineData("", false)]
+    [InlineData("Compact", false)]
+    [InlineData("NetWasm", false)]
+    [InlineData("NetWasmGen", false)]
+    [InlineData("bump", false)]
+    public void OnlyBumpNeverCollects(string collector, bool never)
+    {
+        var writer = new RecordingWriter(null);
+        var (task, _) = Create(writer);
+        task.GarbageCollector = collector;
+        Assert.True(task.Execute());
+        Assert.Equal(never, writer.Request!.NeverCollects);
+    }
+
     [Fact]
     public void AGrantThatDoesNotExistIsABuildError()
     {

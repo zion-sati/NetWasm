@@ -1581,6 +1581,7 @@
                                  TypeSymbolsPath="$(_NetWasmHostTypeSymbolsPath)"
                                  TypeNamesOutputPath="$([System.IO.Path]::Combine('$(NetWasmIntermediateOutputPath)', '$(AssemblyName).type-names.json'))"
                                  RelaxedSimd="$(NetWasmRelaxedSimd)"
+                                 GarbageCollector="$(NetWasmGarbageCollector)"
                                  ServedInterfaces="@(_NetWasmServedWasiInterface)">
       <Output TaskParameter="ProgramPath" PropertyName="_NetWasmHostProgramPath" />
       <Output TaskParameter="MountsFiles" PropertyName="_NetWasmHostMountsFiles" />

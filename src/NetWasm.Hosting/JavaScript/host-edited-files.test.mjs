@@ -47,8 +47,6 @@ test("a patched page names a type added after the first unhandled exception", as
     digest: (algorithm, bytes) => crypto.subtle.digest(algorithm, bytes),
     fetch: async url => new Response(url.endsWith("/App.wasm?load-patch") ? moduleBytes : site.names),
     loadFiles: createEditedFileLoader(site),
-    quietTimer: null,
-    requestIdle() {},
   });
   const openPage = createHostPage({ arguments: [], baseUrl, environment: [], modules: {}, program: createTestProgram({ seen }) });
   const lines = [];

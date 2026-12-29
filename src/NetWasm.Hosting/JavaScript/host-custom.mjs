@@ -3,17 +3,11 @@
 
 // The host for an app whose module and files the caller loads: it fetches nothing and checks no digests.
 
-import { createHostAppFactory } from "./host-app.mjs";
+import { createHostApp } from "./host-app.mjs";
 import { isLazyPiece } from "./host-files.mjs";
 import { readGivenFiles } from "./host-given-files.mjs";
-import { selectIdleScheduler, selectQuietTimer } from "./host-idle-scheduler.mjs";
 import { objectKind } from "./object-kind.mjs";
 import { assertPlainDataObject } from "./plain-data-object.mjs";
-
-const createHostApp = createHostAppFactory({
-  quietTimer: selectQuietTimer(globalThis),
-  requestIdle: selectIdleScheduler(globalThis),
-});
 
 const withoutPieces = appOptions => ({ appOptions });
 

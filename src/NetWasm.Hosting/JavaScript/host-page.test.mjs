@@ -11,6 +11,7 @@ import { createHostPage as createBrowserPage } from "./host-page-browser.mjs";
 import { createHostPage as createNodePage } from "./host-page-node.mjs";
 import { readOptionalStackTraceSymbols } from "./optional-symbol-sidecars.mjs";
 import { readTypeSymbols } from "./symbol-sidecar-reader.mjs";
+import { createSessionCollection } from "./session-collection.mjs";
 import { symbolSidecar, typeSymbol } from "./symbol-sidecar-reader.test.mjs";
 import { readTypeNames } from "./type-name-reader.mjs";
 
@@ -18,9 +19,17 @@ const bytes = moduleBytes;
 const wasm = { name: "App.wasm", kind: "program", sha256: createHash("sha256").update(bytes).digest("hex") };
 
 // A page of a program whose `call` runs the test's function, and what the page and the program saw.
-function page({ browserFeatures = [], call = value => value, collectors = {}, factory, modules = {}, readStackTraceNames, readTypeNames: readNames } = {}) {
+function page({ browserFeatures = [], call = value => value, collectors = {}, factory, modules = {}, neverCollects = false, readStackTraceNames,
+  readTypeNames: readNames } = {}) {
   const seen = { fetched: [], idle: [] };
-  const program = { ...createTestProgram({ call, collectors, seen }), browserFeatures };
+  const createCollection = neverCollects ? undefined : session => createSessionCollection({
+    collectWhenIdle: session.collectWhenIdle,
+    collectWhenQuiet: session.collectWhenQuiet,
+    ended: session.failure,
+    quietTimer: null,
+    requestIdle: callback => { seen.idle.push(callback); },
+  });
+  const program = { ...createTestProgram({ call, collectors, createCollection, seen }), browserFeatures };
   const createHostPage = createHostPageFactory({
     compile: value => WebAssembly.compile(value),
     digest: (algorithm, value) => crypto.subtle.digest(algorithm, value),
@@ -28,8 +37,6 @@ function page({ browserFeatures = [], call = value => value, collectors = {}, fa
       seen.fetched.push(url);
       return url.endsWith("App.wasm") ? new Response(bytes) : new Response(null, { status: 404 });
     },
-    quietTimer: null,
-    requestIdle: callback => { seen.idle.push(callback); },
     ...factory,
   });
   const openPage = createHostPage({
@@ -120,6 +127,18 @@ test("the collector gets the host's idle time after the program ran", async () =
   seen.context.observeImport();
   assert.equal(seen.idle.length, 1);
   await app.close();
+});
+
+test("a program whose collector never collects is asked for no collection", async context => {
+  const timer = context.mock.method(globalThis, "setTimeout", () => assert.fail("the host set a timer"));
+  let collections = 0;
+  const { seen, open } = page({ collectors: { idle: () => { collections++; return 0; } }, neverCollects: true });
+  const app = await open();
+  assert.equal(app.call(3), 3);
+  seen.context.observeImport();
+  await app.close();
+  assert.equal(await app.failure, null);
+  assert.deepEqual([seen.idle.length, collections, timer.mock.callCount()], [0, 0, 0]);
 });
 
 test("responses the generated module asked for are used", async () => {

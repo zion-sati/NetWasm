@@ -23,6 +23,9 @@ internal sealed record HostProgramRequest(
     /// <summary>Whether the build lets the program use relaxed SIMD.</summary>
     public bool RelaxedSimd { get; init; }
 
+    /// <summary>Whether the program's collector never collects.</summary>
+    public bool NeverCollects { get; init; }
+
     /// <summary>Whether the host takes the program's WASI imports from its raw adapter.</summary>
     public bool UsesAdapter { get; init; }
 }

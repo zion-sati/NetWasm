@@ -90,6 +90,12 @@ public sealed record JavaScriptHostRequest(
     /// <summary>The program's Main, or null for a program whose exports JavaScript calls.</summary>
     public HostCommand? Command { get; init; }
 
+    /// <summary>
+    /// Whether the program's collector never collects, as Bump. The host of any other program asks for a collection when it is idle
+    /// or quiet.
+    /// </summary>
+    public bool NeverCollects { get; init; }
+
     // The calls that return before their work is done: a timer and an HTTP request.
     private static readonly FrozenSet<(string? Interface, string Name)> WaitingFunctions = FrozenSet.ToFrozenSet<(string?, string)>(
     [

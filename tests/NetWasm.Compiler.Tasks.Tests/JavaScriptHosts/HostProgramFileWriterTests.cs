@@ -37,6 +37,16 @@ public sealed class HostProgramFileWriterTests
         Assert.Equal(new HostCommand(asynchronous), parts.Written!.Command);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ACollectorThatNeverCollectsReachesTheGenerator(bool never)
+    {
+        var parts = new Parts();
+        parts.Writer().Write(Request with { NeverCollects = never });
+        Assert.Equal(never, parts.Written!.NeverCollects);
+    }
+
     [Fact]
     public void AProgramThatUsesFilesIsReported()
     {

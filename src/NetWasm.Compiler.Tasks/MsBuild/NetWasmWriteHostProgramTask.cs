@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using Microsoft.Build.Framework;
+using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Tasks.Composition;
 using NetWasm.Compiler.Tasks.JavaScriptHosts;
 using NetWasm.Hosting.Build.JavaScript;
@@ -44,6 +45,10 @@ public sealed class NetWasmWriteHostProgramTask : Microsoft.Build.Utilities.Task
     // Whether the build lets the program use relaxed SIMD, which not every browser has.
     public bool RelaxedSimd { get; set; }
 
+    // The project's NetWasmGarbageCollector, or empty for the runtime pack's default. Only a named one is known here, so a host
+    // asks an unnamed collector for collections; one that never collects answers that it did not.
+    public string GarbageCollector { get; set; } = string.Empty;
+
     // Whether the host takes the program's WASI imports from its raw adapter, over what the host's caller provides.
     public bool UsesAdapter { get; set; }
 
@@ -76,6 +81,7 @@ public sealed class NetWasmWriteHostProgramTask : Microsoft.Build.Utilities.Task
             {
                 IsCommand = IsCommand,
                 RelaxedSimd = RelaxedSimd,
+                NeverCollects = string.Equals(GarbageCollector, RuntimeCollector.Bump.Name, StringComparison.Ordinal),
                 UsesAdapter = UsesAdapter,
                 ServedInterfaces = [.. ServedInterfaces.Select(item => new ServedWasiInterface(
                     item.ItemSpec,

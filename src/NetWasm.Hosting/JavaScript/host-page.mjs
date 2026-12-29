@@ -3,15 +3,13 @@
 
 // Opens the sessions of one generated host: a page's, or those of Node.js code that imports it.
 
-import { createHostAppFactory } from "./host-app.mjs";
+import { createHostApp } from "./host-app.mjs";
 import { createHostFileReader, isLazyPiece, loadHostFiles } from "./host-files.mjs";
 import { createPrefetchedFetch } from "./prefetched-fetch.mjs";
 
-// `platform` is what the host runs on: compile, which gets the browser features the program needs too, digest, fetch, and
-// the timers of createHostAppFactory. A host whose
-// program takes edits loads its files in its own way.
-export function createHostPageFactory({ compile: compileFor, digest, fetch, loadFiles = loadHostFiles, ...timers }) {
-  const createHostApp = createHostAppFactory(timers);
+// `platform` is what the host runs on: compile, which gets the browser features the program needs too, digest and fetch. A
+// host whose program takes edits loads its files in its own way.
+export function createHostPageFactory({ compile: compileFor, digest, fetch, loadFiles = loadHostFiles }) {
   // `app` is createHostApp's, and `baseUrl` where the app's files are published.
   return function createHostPage({ baseUrl, ...app }) {
     const prepareApp = createHostApp(app);

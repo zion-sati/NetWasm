@@ -10,15 +10,32 @@ public sealed class HostStartWriterTests
     [Theory]
     [InlineData(4, "initializeExport: \"cm32p2_initialize\"")]
     [InlineData(8, "initializeExport: \"cm64p2_initialize\"")]
-    public void ALibraryNamesItsInitializeExportAndItsEventLoop(int referenceSize, string initialize)
+    public void ALibraryNamesItsInitializeExportItsEventLoopAndItsCollections(int referenceSize, string initialize)
     {
         var writer = new LibraryHostStartWriter();
         var request = Request(referenceSize);
-        Assert.Equal($"{initialize},\n  createEvents: createProgramEvents", writer.Write(request));
-        Assert.Equal([new HostHelper("host-program-events.mjs", "createProgramEvents")], writer.FindHelpers(request));
-        var without = request with { Interop = request.Interop with { WithoutEventLoop = true } };
-        Assert.Equal(initialize, writer.Write(without));
-        Assert.Empty(writer.FindHelpers(without));
+        var events = new HostHelper("host-program-events.mjs", "createProgramEvents");
+        var collection = new HostHelper("host-collection.mjs", "createHostCollection");
+        Assert.Equal($"{initialize},\n  createEvents: createProgramEvents,\n  createCollection: createHostCollection", writer.Write(request));
+        Assert.Equal([events, collection], writer.FindHelpers(request));
+        var neverCollects = request with { NeverCollects = true };
+        Assert.Equal($"{initialize},\n  createEvents: createProgramEvents", writer.Write(neverCollects));
+        Assert.Equal([events], writer.FindHelpers(neverCollects));
+        var withoutEvents = request with { Interop = request.Interop with { WithoutEventLoop = true } };
+        Assert.Equal($"{initialize},\n  createCollection: createHostCollection", writer.Write(withoutEvents));
+        Assert.Equal([collection], writer.FindHelpers(withoutEvents));
+        var neither = withoutEvents with { NeverCollects = true };
+        Assert.Equal(initialize, writer.Write(neither));
+        Assert.Empty(writer.FindHelpers(neither));
+    }
+
+    [Fact]
+    public void ACommandHasNeitherAndAnotherWriterNamesNoHelpers()
+    {
+        Assert.Empty(new CommandHostStartWriter(new LibraryHostStartWriter()).FindHelpers(Request(4) with { Command = new(false) }));
+        Assert.Equal(2, new CommandHostStartWriter(new LibraryHostStartWriter()).FindHelpers(Request(4)).Length);
+        IHostStartWriter without = new Named("other");
+        Assert.Empty(without.FindHelpers(Request(4)));
     }
 
     [Fact]
@@ -50,9 +67,12 @@ public sealed class HostStartWriterTests
         var request = Request(4);
         var writer = new HostProgramWriterFactory(new HostWasiFunctionWriter(), HostCallees.Create()).Create(request.Interop, "./js");
         Assert.Contains("  initializeExport: \"cm32p2_initialize\",\n", writer.Write(request), StringComparison.Ordinal);
+        Assert.Contains("import { createHostCollection } from \"./js/host-collection.mjs\";\n", writer.Write(request), StringComparison.Ordinal);
+        Assert.DoesNotContain("Collection", writer.Write(request with { NeverCollects = true }), StringComparison.Ordinal);
         var command = writer.Write(request with { Command = new(false) });
         Assert.Contains("  startArgument: 0,\n", command, StringComparison.Ordinal);
         Assert.DoesNotContain("initializeExport", command, StringComparison.Ordinal);
+        Assert.DoesNotContain("Collection", command, StringComparison.Ordinal);
     }
 
     [Fact]
