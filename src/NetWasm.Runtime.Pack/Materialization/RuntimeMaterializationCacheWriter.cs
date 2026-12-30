@@ -7,11 +7,22 @@ using System.Linq;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Threading;
 
 namespace NetWasm.Runtime.Pack.Materialization;
 
-internal sealed class RuntimeMaterializationCacheWriter : IRuntimeMaterializationCacheWriter
+internal sealed class RuntimeMaterializationCacheWriter(
+    Action<string, string>? replace = null,
+    Action<TimeSpan>? pause = null) : IRuntimeMaterializationCacheWriter
 {
+    // Windows refuses to replace a file while another build reads or replaces it, which takes a moment. The pauses grow
+    // by this much and are a quarter of a second in all.
+    public const int Attempts = 10;
+    private static readonly TimeSpan PauseStep = TimeSpan.FromMilliseconds(5);
+
+    private readonly Action<string, string> _replace = replace ?? ((from, to) => File.Move(from, to, overwrite: true));
+    private readonly Action<TimeSpan> _pause = pause ?? Thread.Sleep;
+
     private static readonly byte[] Magic = "NWRCACHE"u8.ToArray();
     private const int SchemaVersion = 3;
 
@@ -67,13 +78,30 @@ internal sealed class RuntimeMaterializationCacheWriter : IRuntimeMaterializatio
                 stream.Flush(flushToDisk: true);
             }
 
-            File.Move(temporaryPath, path, overwrite: true);
+            Replace(temporaryPath, path);
         }
         finally
         {
             if (File.Exists(temporaryPath))
             {
                 File.Delete(temporaryPath);
+            }
+        }
+    }
+
+    private void Replace(string temporaryPath, string path)
+    {
+        for (var attempt = 1; ; attempt++)
+        {
+            try
+            {
+                _replace(temporaryPath, path);
+                return;
+            }
+            catch (Exception exception) when (
+                attempt < Attempts && exception is (IOException or UnauthorizedAccessException))
+            {
+                _pause(PauseStep * attempt);
             }
         }
     }
