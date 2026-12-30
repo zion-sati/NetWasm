@@ -2224,6 +2224,7 @@ NetWasm.Compiler.Tests.Symbols.RuntimeTypeNameReaderTests
 NetWasm.Compiler.Tests.Symbols.RuntimeTypeSymbolTableBuilderTests
 NetWasm.Compiler.Tests.Symbols.SidecarSymbolNamesTests
 NetWasm.Compiler.Tests.Symbols.SymbolSidecarEditorTests
+NetWasm.Compiler.Tests.Symbols.SymbolSidecarParserTests
 NetWasm.Compiler.Tests.Symbols.SymbolSidecarReaderTests
 NetWasm.Compiler.Tests.Symbols.SymbolSidecarWriterTests
 NetWasm.Compiler.Tests.Symbols.TypeSymbolIdReaderTests

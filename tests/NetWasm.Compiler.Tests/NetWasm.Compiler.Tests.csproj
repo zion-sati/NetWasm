@@ -70,6 +70,12 @@
              Link="CoreLib/FileSystem/IPreopenedDirectorySource.cs" />
     <Compile Include="../../src/NetWasm.CoreLib/Runtime/InteropServices/TimeZones/PreopenedDirectory.cs"
              Link="CoreLib/FileSystem/PreopenedDirectory.cs" />
+    <Compile Include="../../src/NetWasm.CoreLib/Runtime/InteropServices/Sidecars/ISymbolSidecarParser.cs"
+             Link="CoreLib/Sidecars/ISymbolSidecarParser.cs" />
+    <Compile Include="../../src/NetWasm.CoreLib/Runtime/InteropServices/Sidecars/SymbolSidecar.cs"
+             Link="CoreLib/Sidecars/SymbolSidecar.cs" />
+    <Compile Include="../../src/NetWasm.CoreLib/Runtime/InteropServices/Sidecars/SymbolSidecarParser.cs"
+             Link="CoreLib/Sidecars/SymbolSidecarParser.cs" />
     <Compile Include="../TestInfrastructure/WasmModuleInspection.cs"
              Link="WasmModuleInspection.cs" />
   </ItemGroup>
