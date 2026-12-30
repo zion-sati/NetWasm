@@ -15,8 +15,8 @@ namespace NetWasm.Compiler.Tests.Analysis.ReceiverFlow;
 
 // A dispatched call whose receivers all run one method names it where only its own type's objects run it (a final
 // method, or a sealed type's), keeping callvirt; everything else keeps its declaration. A final method, which the
-// inliner may take, is named only where no call whose targets depend on its receivers stays in the method and the
-// method named has none of its own, and the body then asks to be optimized again.
+// inliner may take, is named only where no call an inlined body brought has targets that depend on its receivers and the
+// method named has no such call of its own, and the body then asks to be optimized again.
 public sealed class OneMethodCallProgramReducerTests
 {
     private static readonly AssemblyIdentity Assembly = new("OneMethodCalls");
@@ -44,15 +44,18 @@ public sealed class OneMethodCallProgramReducerTests
     [Theory]
     [InlineData("every kind", new[] { 120 })]
     [InlineData("final", new[] { 130 })]
+    [InlineData("final beside the method's own calls", new[] { 120, 130 })]
+    [InlineData("final beside an inlined body's call", new int[0])]
+    [InlineData("final beside an inlined body's named call", new[] { 120 })]
     [InlineData("final with calls of its own", new int[0])]
     public void ACallNamesItsOneMethodOnlyWhereOnlyItsTypeRunsIt(string calls, int[] renamed)
     {
         var body = new List<CilInstruction>();
         var sites = new Dictionary<string, DispatchCallSiteModel>(StringComparer.Ordinal);
         void Dispatch(int offset, MethodInstanceModel declaration, MethodInstanceModel? target, bool precise = true,
-            CliTypeIdentity? receiver = null, CilOperation operation = CilOperation.CallVirtual)
+            CliTypeIdentity? receiver = null, CilOperation operation = CilOperation.CallVirtual, long key = 0)
         {
-            body.Add(Instruction(offset, operation, new CilOperand.MethodInstance(declaration)));
+            body.Add(Instruction(offset, operation, new CilOperand.MethodInstance(declaration)) with { CallSite = key });
             if (target is null) return;
             var site = new DispatchCallSiteModel(Caller.CanonicalName, offset, declaration,
                 [new(receiver ?? Sealed, target)])
@@ -88,6 +91,20 @@ public sealed class OneMethodCallProgramReducerTests
                 // A call of a final method waits for no receivers.
                 Dispatch(60, FinalApply, FinalApply);
                 Dispatch(130, Apply, FinalApply);
+                break;
+            // The later builds find the receivers of the method's own calls by their keys.
+            case "final beside the method's own calls":
+                Dispatch(100, Apply, OpenApply, key: 1);
+                Dispatch(120, Apply, SealedOverride, key: 2);
+                Dispatch(130, Apply, FinalApply, key: 3);
+                break;
+            case "final beside an inlined body's call":
+                Dispatch(100, Apply, OpenApply, key: -1);
+                Dispatch(130, Apply, FinalApply, key: 3);
+                break;
+            case "final beside an inlined body's named call":
+                Dispatch(120, Apply, SealedOverride, key: -1);
+                Dispatch(130, Apply, FinalApply, key: 3);
                 break;
             default:
                 Dispatch(130, Apply, Wrapper);
@@ -134,7 +151,7 @@ public sealed class OneMethodCallProgramReducerTests
                 : ((CilOperand.MethodInstance)original.Operand).Value, method);
         }
         // Only a final method's rename lets the inliner take the call.
-        Assert.Equal(calls == "final", rewritten.OptimizesAgain);
+        Assert.Equal(renamed.Contains(130), rewritten.OptimizesAgain);
         var recorded = renames.Of(Caller.CanonicalName);
         Assert.NotNull(recorded);
         Assert.Equal(renamed, recorded.Keys.Order());

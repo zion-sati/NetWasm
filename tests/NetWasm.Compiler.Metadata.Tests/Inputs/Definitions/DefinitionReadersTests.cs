@@ -3,6 +3,7 @@
 
 using System.Reflection.Metadata;
 using System.Reflection.Metadata.Ecma335;
+using NetWasm.Compiler.Metadata.Assemblies.Types;
 using NetWasm.Compiler.Metadata.Inputs;
 using NetWasm.Compiler.Metadata.Inputs.Definitions;
 using NetWasm.Compiler.Metadata.Tests.Assemblies;
@@ -33,7 +34,8 @@ public sealed class DefinitionReadersTests
 
         Assert.Throws<ArgumentException>("definition", () => new DefinitionNameReader().Read(compiled.Reader, parameter));
         Assert.Throws<ArgumentException>("definition", () => namer.Name(parameter));
-        Assert.Throws<ArgumentException>("definition", () => new DefinitionShapeFingerprinter().Fingerprint(compiled.Reader, parameter,
+        Assert.Throws<ArgumentNullException>("valueTypes", () => new DefinitionShapeFingerprinter(null!));
+        Assert.Throws<ArgumentException>("definition", () => new DefinitionShapeFingerprinter(new ValueTypeBaseChecker()).Fingerprint(compiled.Reader, parameter,
             new ShapeHash(compiled.Reader, Signatures, Entities.Create(compiled.Reader, namer, DefinitionNames.Image))));
     }
 

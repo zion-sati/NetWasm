@@ -11,6 +11,6 @@ internal sealed class LambdaClassClassifier : ILambdaClassClassifier
     public bool IsLambdaClass(string name)
     {
         ArgumentNullException.ThrowIfNull(name);
-        return name.StartsWith("<>c", StringComparison.Ordinal);
+        return name.AsSpan(name.LastIndexOfAny(['+', '.']) + 1).StartsWith("<>c", StringComparison.Ordinal);
     }
 }

@@ -33,7 +33,7 @@ public sealed class HotReloadCreatedArrayTests(HotReloadProgramRunner programs)
         ("Resized<Own>()", "whole, last"),
         ("Copied<Own>()", "whole, last"),
         ("Activated<Own?>()", "whole, last"),
-        ("Under(Argument(typeof(IHas<Own?>)))", "whole, last"));
+        ("Under(Argument(typeof(IHas<Own?>)))", "last, last"));
 
     [Theory]
     [MemberData(nameof(Named))]
@@ -45,12 +45,12 @@ public sealed class HotReloadCreatedArrayTests(HotReloadProgramRunner programs)
         ("Table(typeof(New))", "whole, last"),
         ("Vector(Argument(typeof(IHas<New>)))", "whole, last"),
         ("Vector(((object)new New()).GetType())", "whole, last"),
-        ("ArrayOf(typeof(New))", "whole, last"),
+        ("ArrayOf(typeof(New))", "last, last"),
         ("Resized<New>()", "whole, last"),
         ("Copied<New>()", "whole, last"),
         ("Activated<New>()", "last, last"),
-        ("Activated<New?>()", "whole, last"),
-        ("Under(typeof(New?))", "whole, last"));
+        ("Activated<New?>()", "last, last"),
+        ("Under(typeof(New?))", "last, last"));
 
     [Theory]
     [MemberData(nameof(Added))]
@@ -78,6 +78,8 @@ public sealed class HotReloadCreatedArrayTests(HotReloadProgramRunner programs)
             using System.Collections.Generic;
             public struct Own { public int X; }
             public struct Kept { public int X; }
+            // An object of a struct, which gives the calls of Equals and GetHashCode a place for the comparison of one.
+            public struct Seen { public int X; }
             public interface IHas<T> { }
             public class Box<T> { public T Value; }
             public static class EntryPoint
@@ -91,7 +93,7 @@ public sealed class HotReloadCreatedArrayTests(HotReloadProgramRunner programs)
                 {
                     s_own.X = value;
                     var kept = new Kept[value];
-                    return Edit(value) * 1000 + kept.Length + s_own.X + Argument(typeof(IHas<long>)).Name.Length + {{string.Join(" + ", uses.Select(static use => use.Known).Prepend("0"))}};
+                    return Edit(value) * 1000 + (((object)new Seen { X = value }).Equals(new Seen { X = value }) ? 0 : 1) + kept.Length + s_own.X + Argument(typeof(IHas<long>)).Name.Length + {{string.Join(" + ", uses.Select(static use => use.Known).Prepend("0"))}};
                 }
             }
             """;

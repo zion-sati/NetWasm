@@ -203,6 +203,7 @@ public sealed class LocalStateThreaderTests
     [InlineData(5)]
     [InlineData(6)]
     [InlineData(7)]
+    [InlineData(8)]
     public void ItNeedsEachOfItsActors(int missing)
     {
         T Actor<T>(int position, T actor) where T : class => position == missing ? null! : actor;
@@ -210,13 +211,14 @@ public sealed class LocalStateThreaderTests
 
         Assert.Throws<ArgumentNullException>(() => new LocalStateThreader(
             Actor<IStateLocalFinder>(0, new StateLocalFinder(new SlotAccessReader(), new NoHandledLocals(), new CountingStoreFinder(), new CopySourceReader(new SlotAccessReader()))),
-            Actor<IStateThreadedMethodReader>(1, new StateThreadedMethodReader(new SwitchCaseReader(), new NoHandledLocals(), new CountingStoreFinder())),
-            Actor(2, new ControlFlowGraphBuilderFactory().Create()),
-            Actor<IStatePathFinder>(3, new StatePathFinder(new StateEntryFinder(), new StateLivenessReader(), new LostStateFinder(new HandlerCodeReader()), new StateBlockEvaluator([], new StateNumberEraser()), int.MaxValue)),
-            Actor<IRegionPathVerifier>(4, new RegionPathVerifier(new RegionBoundBlockFinder(), new StateDestinationResolver(), new StateLayoutPlanner(new CopyPlaceFinder()))),
-            Actor<IUntestedLoopVerifier>(5, new UntestedLoopVerifier(new ControlFlowNaturalLoopAnalyzer(dominance))),
-            Actor<IStatePathWriter>(6, new StatePathWriter(new StateDestinationResolver(), new StateLayoutPlanner(new CopyPlaceFinder()))),
-            Actor<ISingleEntryLoopProver>(7, new SingleEntryLoopProver(dominance)), 64));
+            Actor<IThreadableCodeReader>(1, new ThreadableCodeReader(new SwitchCaseReader(), new CountingStoreFinder())),
+            Actor<IStateThreadedMethodReader>(2, new StateThreadedMethodReader(new NoHandledLocals())),
+            Actor(3, new ControlFlowGraphBuilderFactory().Create()),
+            Actor<IStatePathFinder>(4, new StatePathFinder(new StateEntryFinder(), new StateLivenessReader(), new LostStateFinder(new HandlerCodeReader()), new StateBlockEvaluator([], new StateNumberEraser()), int.MaxValue)),
+            Actor<IRegionPathVerifier>(5, new RegionPathVerifier(new RegionBoundBlockFinder(), new StateDestinationResolver(), new StateLayoutPlanner(new CopyPlaceFinder()))),
+            Actor<IUntestedLoopVerifier>(6, new UntestedLoopVerifier(new ControlFlowNaturalLoopAnalyzer(dominance))),
+            Actor<IStatePathWriter>(7, new StatePathWriter(new StateDestinationResolver(), new StateLayoutPlanner(new CopyPlaceFinder()))),
+            Actor<ISingleEntryLoopProver>(8, new SingleEntryLoopProver(dominance)), 64));
     }
 
     // Two machines, each with a body to copy: with the budget for one copy, the second keeps its tests.

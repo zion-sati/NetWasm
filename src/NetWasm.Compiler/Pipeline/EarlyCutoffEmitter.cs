@@ -31,6 +31,7 @@ internal sealed class EarlyCutoffEmitter(
     ILookedUpMemberObstacleFinder lookedUpMembers,
     IWrittenLookupPlacer writtenLookups,
     IKeptCompilationReader keptCompilations,
+    IGivenStaticConstructorJoiner givenConstructors,
     IEditedMethodCollector editedMethods,
     IAppendedMethodPlacer appended,
     IWrittenCasePlacer writtenCases,
@@ -41,6 +42,7 @@ internal sealed class EarlyCutoffEmitter(
     IServedPatchPlanner servedPatches,
     IEditedModuleWriter modules,
     IBuildIdReplacer buildIds,
+    ISuspensionCollector suspensions,
     IEditedMethodDescriber describer) : IEarlyCutoffEmitter
 {
     private const string NoRoom = "the running app has no room left for more edits";
@@ -55,6 +57,7 @@ internal sealed class EarlyCutoffEmitter(
     private readonly IWrittenLookupPlacer _writtenLookups = writtenLookups ?? throw new ArgumentNullException(nameof(writtenLookups));
     private readonly IKeptCompilationReader _keptCompilations =
         keptCompilations ?? throw new ArgumentNullException(nameof(keptCompilations));
+    private readonly IGivenStaticConstructorJoiner _givenConstructors = givenConstructors ?? throw new ArgumentNullException(nameof(givenConstructors));
     private readonly IEditedMethodCollector _editedMethods = editedMethods ?? throw new ArgumentNullException(nameof(editedMethods));
     private readonly IAppendedMethodPlacer _appended = appended ?? throw new ArgumentNullException(nameof(appended));
     private readonly IWrittenCasePlacer _writtenCases = writtenCases ?? throw new ArgumentNullException(nameof(writtenCases));
@@ -65,6 +68,7 @@ internal sealed class EarlyCutoffEmitter(
     private readonly IServedPatchPlanner _servedPatches = servedPatches ?? throw new ArgumentNullException(nameof(servedPatches));
     private readonly IEditedModuleWriter _modules = modules ?? throw new ArgumentNullException(nameof(modules));
     private readonly IBuildIdReplacer _buildIds = buildIds ?? throw new ArgumentNullException(nameof(buildIds));
+    private readonly ISuspensionCollector _suspensions = suspensions ?? throw new ArgumentNullException(nameof(suspensions));
     private readonly IEditedMethodDescriber _describer = describer ?? throw new ArgumentNullException(nameof(describer));
 
     public EarlyCutoffEmission Emit(EarlyCutoffRequest request)
@@ -78,6 +82,7 @@ internal sealed class EarlyCutoffEmitter(
         if (!_keptCompilations.Read(request, metadata.Methods, metadata.Fields).Holds(out var kept, out var unread))
             return Declined(unread, "the last build left nothing that an edit can start from");
         using var units = kept.Units;
+        kept = _givenConstructors.Join(kept, request, metadata);
         if (_lookedUpMembers.Find(request, kept, metadata) is { } answered) return Declined(answered, answered);
         var edited = request.Inputs.Changes.Assemblies
             .SelectMany(assembly => assembly.ChangedBodies.Select(token => new EntityKey(new AssemblyIdentity(assembly.Name), token)))
@@ -88,7 +93,7 @@ internal sealed class EarlyCutoffEmitter(
         if (!_appendedTypes.Place(request, placed, written, metadata).Holds(out placed, out var unadded)) return Declined(unadded, $"{_describer.Describe(edited, metadata)} adds a type that the running app has no place for");
         if (!_symbolNames.Name(request, placed, metadata.Methods, metadata.Symbols, edited, written).Holds(out var names, out var unnamed))
             return Declined(unnamed, $"{_describer.Describe(edited, metadata)} moves lines that stack traces show");
-        if (written.Analyzed is { Methods.IsEmpty: true, Unanalyzed.IsEmpty: true } && placed.AppendedTypes is null)
+        if (written is { Analyzed: { Methods.IsEmpty: true, Unanalyzed.IsEmpty: true }, Dispatches.IsEmpty: true } && placed.AppendedTypes is null)
         {
             return Served(request.Options, kept, names, kept.Compile.Module, new(new Dictionary<int, byte[]>(), new([], [])) { Ledger = kept.Facts.PatchLedger }, edited,
                 names.Renaming.BuildId is null
@@ -102,7 +107,10 @@ internal sealed class EarlyCutoffEmitter(
         return Served(request.Options, placed, names, module, patch, edited, string.Create(CultureInfo.InvariantCulture,
             $"early cutoff: patched {patch.Bodies.Count} of the last compile's functions" +
             $"{(patch.Appended.IsEmpty ? "" : $", and added {patch.Appended.Length}")}" +
-            $"{(names.Renaming.BuildId is null ? "" : ", and named the lines stack traces name again")}\n"));
+            $"{(names.Renaming.BuildId is null ? "" : ", and named the lines stack traces name again")}\n")) with
+        {
+            Suspensions = _suspensions.Collect(written.Analyzed.Methods.Select(static method => method.Body), request.Options.HotReloadAssemblies.ToHashSet(StringComparer.Ordinal), metadata.Fields),
+        };
     }
 
     private EarlyCutoffEmission Served(CompilerOptions options, KeptCompilation kept, KeptSymbolNames names, byte[] module, EditedMethodPatch patch,

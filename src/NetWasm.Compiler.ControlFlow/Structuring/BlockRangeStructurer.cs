@@ -41,14 +41,14 @@ internal sealed class BlockRangeStructurer(
 
     // A protected block's continuation, whose code may lie before its entry as well as after it (a bottom-tested loop's
     // body before its condition): never a whole protected block or handler, so its blocks are structured as they come,
-    // from those its entry reaches in the range.
-    public StructuredSequenceDraft Structure(ControlFlowStructuringState state, int entry, int start, int end)
+    // from those its entry reaches in the range. At the join it stops, as an arm of a branch does where the arms meet.
+    public StructuredSequenceDraft Structure(ControlFlowStructuringState state, int entry, int start, int end, int? join)
     {
         var entryBlock = state.Graph.GetBlockAtOffset(entry).Index;
         return InOwnLabelScope(state, () => _structuredControlFlow.Build(state,
             entryBlock,
-            stop: null,
-            BlocksStarting.ReachedBetween(state.Graph, entryBlock, start, end),
+            stop: join,
+            BlocksStarting.ReachedBetween(state.Graph, [entryBlock], start, end, join is int met ? [met] : null),
             new HashSet<int>()));
     }
 

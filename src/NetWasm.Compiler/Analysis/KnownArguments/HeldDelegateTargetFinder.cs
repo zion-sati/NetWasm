@@ -86,11 +86,11 @@ internal sealed class HeldDelegateTargetFinder(
         return _closureCaches.Find(body).Where(cache => sequence.Next(cache.Start) == cache.Read).ToDictionary(cache => sequence.Next(cache.Next - 1), static cache => cache.Start);
     }
 
-    // The first load of `ldloc; ldftn; newobj; stloc` that makes a delegate and that nothing enters part way, or that of the
-    // closure that keeps it.
+    // The first load of `ldloc; ldftn; newobj; stloc` that makes a delegate and that nothing enters part way, a second copy of
+    // which the closure may keep, or that of the closure that kept it before.
     private int? Target(ImmutableArray<CilInstruction> instructions, IReadOnlySet<int> entered, Dictionary<int, int> closures, int store) =>
         closures.TryGetValue(store, out var closure) ? closure :
-        Before(instructions, entered, store) is { } creation && instructions[creation].Operation == CilOperation.NewObject &&
+        Creation(instructions, entered, store) is { } creation && instructions[creation].Operation == CilOperation.NewObject &&
         _calledMethods.Resolve(instructions[creation]) is { } constructor &&
         _delegateMethods.Classify(constructor) == DelegateMethodKind.Constructor &&
         Before(instructions, entered, creation) is { } function && instructions[function].Operation == CilOperation.LoadFunction &&
@@ -98,6 +98,11 @@ internal sealed class HeldDelegateTargetFinder(
         instructions[target].Operation is CilOperation.LoadLocal or CilOperation.LoadArgument
             ? target
             : null;
+
+    private static int? Creation(ImmutableArray<CilInstruction> instructions, IReadOnlySet<int> entered, int store) =>
+        Before(instructions, entered, store) is { } stored && instructions[stored].Operation == CilOperation.Duplicate
+            ? Before(instructions, entered, stored)
+            : Before(instructions, entered, store);
 
     // The instruction that runs before another on every path to it, past nops, or null.
     private static int? Before(ImmutableArray<CilInstruction> instructions, IReadOnlySet<int> entered, int index)

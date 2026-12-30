@@ -9,21 +9,31 @@ using NetWasm.Compiler.Core;
 
 namespace NetWasm.Compiler.Analysis.CalleeFacts;
 
-// The constants that take the place of loads of the type's fields (ConstantStaticFieldRewriter).
-internal sealed class ConstructorStoreFactReader(IStaticConstructorStoreReader stores, ITypeRepository types) : ICalleeFactReader
+// The constants that take the place of loads of the type's read-only fields (ConstantStaticFieldRewriter). What it stores in another
+// field no caller holds. A class that the user gave a static constructor also has to run it where such a load no longer does.
+internal sealed class ConstructorStoreFactReader(IStaticConstructorStoreReader stores, ITypeRepository types, IFieldRepository fields) : ICalleeFactReader
 {
     private readonly IStaticConstructorStoreReader _stores = stores ?? throw new ArgumentNullException(nameof(stores));
     private readonly ITypeRepository _types = types ?? throw new ArgumentNullException(nameof(types));
+    private readonly IFieldRepository _fields = fields ?? throw new ArgumentNullException(nameof(fields));
 
     public string? Read(MethodInstanceModel method)
     {
         ArgumentNullException.ThrowIfNull(method);
         if (method.Definition.Name != ".cctor") return null;
-        var stored = _stores.Read(_types.GetTypeDefinition(method.Definition.DeclaringType));
-        // A literal comes last with its length, so that no text in it reads as another field's store.
-        return string.Join('\n', stored.Constants.OrderBy(static pair => pair.Key.MetadataToken).Select(static pair => string.Create(CultureInfo.InvariantCulture,
-                $"{pair.Key.MetadataToken:x8} {pair.Value.Kind} {pair.Value.Integer} {BitConverter.DoubleToInt64Bits(pair.Value.Real)} {pair.Value.Literal?.Length ?? -1} {pair.Value.Literal}"))
-            .Concat(stored.ZeroFields.Select(static field => field.MetadataToken).Order().Select(static token => string.Create(CultureInfo.InvariantCulture, $"{token:x8} zero")))
-            .Append(stored.Complete ? "complete" : "more"));
+        var owner = _types.GetTypeDefinition(method.Definition.DeclaringType);
+        var stored = _stores.Read(owner);
+        var held = owner.Fields.Where(field => _fields.GetField(field) is { IsStatic: true, IsInitOnly: true }).OrderBy(static field => field.MetadataToken)
+            .Select(field => Value(field, stored)).OfType<string>().ToList();
+        if (held.Count == 0) return null;
+        if (!owner.IsBeforeFieldInit) held.Add(stored.Complete ? "complete" : "more");
+        return string.Join('\n', held);
     }
+
+    // A literal comes last with its length, so that no text in it reads as another field's store.
+    private static string? Value(EntityKey field, StaticConstructorStores stored) =>
+        stored.Constants.TryGetValue(field, out var value)
+            ? string.Create(CultureInfo.InvariantCulture,
+                $"{field.MetadataToken:x8} {value.Kind} {value.Integer} {BitConverter.DoubleToInt64Bits(value.Real)} {value.Literal?.Length ?? -1} {value.Literal}")
+            : stored.Complete || stored.ZeroFields.Contains(field) ? string.Create(CultureInfo.InvariantCulture, $"{field.MetadataToken:x8} zero") : null;
 }

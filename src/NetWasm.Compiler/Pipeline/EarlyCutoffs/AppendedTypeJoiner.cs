@@ -7,19 +7,24 @@ using System.Collections.Immutable;
 using System.Linq;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Core.Numbering;
+using NetWasm.Compiler.Core.Types;
 using NetWasm.Compiler.Pipeline.HotReload;
 using NetWasm.Compiler.Wasm.Units;
 
 namespace NetWasm.Compiler.Pipeline.EarlyCutoffs;
 
-internal sealed class AppendedTypeJoiner : IAppendedTypeJoiner
+internal sealed class AppendedTypeJoiner(INullableTypeResolver nullableTypes) : IAppendedTypeJoiner
 {
+    private readonly INullableTypeResolver _nullableTypes = nullableTypes ?? throw new ArgumentNullException(nameof(nullableTypes));
+
     public UnitPlans Join(UnitPlans plans, ImmutableArray<AppendedType> types)
     {
         ArgumentNullException.ThrowIfNull(plans);
         if (types.IsEmpty) return plans;
         var identities = types.Select(static type => type.Identity).ToArray();
-        var classes = types.Where(static type => type is { IsAbstract: false, Identity.IsValueType: false }).Select(static type => type.Identity).ToArray();
+        // An object of a nullable is one of the value in it.
+        var objects = types.Where(type => !type.IsAbstract && _nullableTypes.Resolve(type.Identity) is null).Select(static type => type.Identity).ToArray();
+        var numbered = types.ToLookup(static type => type.Identity.Shape != CliTypeShape.Named, static type => new MetadataTypeDescriptorLayout(type.Identity, type.TypeId));
         var program = plans.Program;
         return plans with
         {
@@ -34,12 +39,12 @@ internal sealed class AppendedTypeJoiner : IAppendedTypeJoiner
                     static layout => (ReadOnlyMemory<byte>)layout.Answer))),
             Program = program with
             {
-                AllocatedTypes = [.. program.AllocatedTypes, .. classes],
+                AllocatedTypes = [.. program.AllocatedTypes, .. objects],
                 RuntimeTypes = [.. program.RuntimeTypes, .. identities],
                 AppendedTypes = program.AppendedTypes.Union(identities),
                 AppendedDefinitions = program.AppendedDefinitions.Union(types.Select(static type => type.Definition).OfType<EntityKey>()),
-                AddedLists = new([.. program.AddedLists.Uninitialized, .. classes],
-                    [.. program.AddedLists.Described, .. types.Select(static type => new MetadataTypeDescriptorLayout(type.Identity, type.TypeId))]),
+                AddedLists = new([.. program.AddedLists.Uninitialized, .. objects], [.. program.AddedLists.Constructed, .. numbered[true]],
+                    [.. program.AddedLists.Described, .. numbered[false]]),
             },
         };
     }

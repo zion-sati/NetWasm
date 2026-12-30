@@ -13,12 +13,13 @@ using NetWasm.Compiler.Metadata;
 namespace NetWasm.Compiler.Pipeline.EarlyCutoffs;
 
 internal sealed class AddedTypeReader(ITypeIdentityResolverFactory identities, IMetadataIdentityBaseTypeResolverFactory bases,
-    IRuntimeTypeTableFactReader facts, IRuntimeTypeFactsClosurePlannerFactory closures) : IAddedTypeReader
+    IRuntimeTypeTableFactReader facts, IRuntimeTypeFactsClosurePlannerFactory closures, IProgramItemHasher hasher) : IAddedTypeReader
 {
     private readonly ITypeIdentityResolverFactory _identities = identities ?? throw new ArgumentNullException(nameof(identities));
     private readonly IMetadataIdentityBaseTypeResolverFactory _bases = bases ?? throw new ArgumentNullException(nameof(bases));
     private readonly IRuntimeTypeTableFactReader _facts = facts ?? throw new ArgumentNullException(nameof(facts));
     private readonly IRuntimeTypeFactsClosurePlannerFactory _closures = closures ?? throw new ArgumentNullException(nameof(closures));
+    private readonly IProgramItemHasher _hasher = hasher ?? throw new ArgumentNullException(nameof(hasher));
 
     public ImmutableArray<CliTypeIdentity> Read(IEnumerable<ReachableMethodAnalysis> methods, ProgramNumbers numbers, EarlyCutoffRequest request,
         ProgramMetadataServices metadata)
@@ -39,9 +40,18 @@ internal sealed class AddedTypeReader(ITypeIdentityResolverFactory identities, I
 
         // A generic definition has no objects and no values.
         IEnumerable<CliTypeIdentity> Named(ReachabilityInstructionAnalysis facts) => facts.Types.Select(identities.GetTypeIdentity)
-            .Concat(facts.ConstructedTypes).Concat(facts.AllocatedTypes).Concat(facts.RuntimeTypes)
+            .Concat(facts.ConstructedTypes).Concat(facts.AllocatedTypes).Concat(facts.RuntimeTypes).Concat(Used(facts))
             .Where(type => type.Shape == CliTypeShape.GenericInstantiation && !type.ContainsGenericParameters ||
                 type.Shape == CliTypeShape.Named && metadata.TypeDefinitions.ResolveTypeIdentity(type).GenericArity == 0);
+
+        // Code that makes a value of a struct by its constructor, and calls it, names only the fields.
+        IEnumerable<CliTypeIdentity> Used(ReachabilityInstructionAnalysis facts) => facts.Entities
+            .Where(static entity => entity.Operation is CilOperation.LoadField or CilOperation.LoadFieldAddress or CilOperation.StoreField)
+            .Where(entity => !request.Inputs.Previous.Items.Contains(_hasher.Hash(ProgramItemKinds.NamedEntities, ProgramItemNames.Of(entity))))
+            .Select(entity => identities.GetTypeIdentity(metadata.Fields.GetField(entity.Entity).DeclaringType))
+            .Concat(facts.Fields.Where(field => !field.Definition.IsStatic && !request.Inputs.Previous.Items.Contains(_hasher.Hash(ProgramItemKinds.Fields, field.CanonicalName)))
+                .Select(static field => field.DeclaringType))
+            .Where(static type => type.IsValueType);
 
         bool IsMissing(CliTypeIdentity type) => !numbers.Types.ContainsKey(type.CanonicalName);
 

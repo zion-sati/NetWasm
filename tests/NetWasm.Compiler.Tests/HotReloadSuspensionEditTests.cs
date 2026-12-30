@@ -80,6 +80,53 @@ public sealed class HotReloadSuspensionEditTests(HotReloadProgramRunner programs
         Check(name, Items(before, First), Items(after, Second), edited, name == "kept closure holds one more" ? "changed a type or member" : "EntryPoint.Items",
             "runtime-async=on");
 
+    // No whole compile has recorded where one waits that an edit adds, so the edit itself has to, or a later one would move its places unseen.
+    [Theory]
+    [InlineData("yield return 1; yield return 102;", 102)]
+    [InlineData("yield return 1; yield return 2; yield return 3;", 2)]
+    [InlineData("yield return 0; yield return 1; yield return 2;", null)]
+    public void AnIteratorThatAnEditAddsGoesOnOrTheProgramStartsAgain(string later, int? edited)
+    {
+        const string Known = "static IEnumerable<int> Known() { yield return 5; } ";
+        static string Added(string items) => $"{Known} static IEnumerable<int> Items() {{ {items} }}";
+        foreach (var target in new[] { WasmTarget.Wasm32, WasmTarget.Wasm64 })
+        {
+            using var assets = TestAssets.Create();
+            var memory = new UnitStoreMemory();
+            var running = Compile(assets, memory, target, Source(Known, "s_items = Known().GetEnumerator(); s_items.MoveNext(); return s_items.Current;"), []);
+            var added = Compile(assets, memory, target, Source(Added("yield return 1; yield return 2;"), "s_items = Items().GetEnumerator(); s_items.MoveNext(); return s_items.Current;"), []);
+            var edit = Compile(assets, memory, target, Source(Added(later), Second), []);
+
+            Assert.True(added is { Patch: not null, PatchedLastCompile: true }, added.RestartReason ?? "compiled whole");
+            Assert.True((edit.Patch is null) == (edited is null), edit.RestartReason ?? "patched");
+            if (edit.Patch is null) Assert.Contains("EntryPoint.Items", edit.RestartReason, StringComparison.Ordinal);
+            else Assert.Equal([5, 1, edited ?? 0], programs.Run(assets.Directory, target, running, [added.Patch, edit.Patch], 3));
+        }
+    }
+
+    // A call goes on in a method that an edit took out, so its places stay known, and a method that comes back with others starts the program
+    // again. One that stays and waits no more does so at once (the rows "last await removed"), as does an iterator that goes, for its class
+    // goes with it (HotReloadReturnedTypeTests).
+    [Theory]
+    [InlineData("")]
+    [InlineData("runtime-async=on")]
+    public void AMethodThatComesBackDoesNotGetOtherPlacesUnderACall(string feature)
+    {
+        foreach (var target in new[] { WasmTarget.Wasm32, WasmTarget.Wasm64 })
+        {
+            using var assets = TestAssets.Create();
+            var memory = new UnitStoreMemory();
+            string[] features = feature.Length == 0 ? [] : [feature];
+            string[] versions = [Waits(Got, Start), Source("", "return 1;"), Waits(Ready + Got, Finish)];
+
+            var compiled = versions.Select(source => Compile(assets, memory, target, source, features)).ToArray();
+
+            Assert.True(compiled[1].Patch is not null, compiled[1].RestartReason);
+            Assert.Null(compiled[2].Patch);
+            Assert.StartsWith("the edit changes where EntryPoint.Work waits", compiled[2].RestartReason, StringComparison.Ordinal);
+        }
+    }
+
     // The same for an async iterator, which waits at its yields and at its awaits.
     public static TheoryData<string, string, string, int?> AsyncYields { get; } = new()
     {

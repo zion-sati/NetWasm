@@ -5,15 +5,16 @@ using System;
 using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Linq;
+using NetWasm.Compiler.Analysis.RuntimeAsync;
 using NetWasm.Compiler.ControlFlow;
 using NetWasm.Compiler.Core;
 
 namespace NetWasm.Compiler.Analysis.Fusion;
 
-// Of the methods an instruction is sure to call: a call of a virtual method through callvirt may reach another. A call whose
-// object the next one takes belongs with it, as in a chain of operators, where only the last one's object is used here. The
-// object waits on the stack while the next call's other arguments are made, across the branches of a delegate that is made
-// once.
+// Of the methods an instruction is sure to call: a call of a virtual method through callvirt may reach another, unless it is
+// final. A call whose object the next one takes belongs with it, as in a chain of operators, where only the last one's object
+// is used here. The object waits on the stack while the next call's other arguments are made, across the branches of a
+// delegate that is made once.
 internal sealed class ObjectFactoryCallFinder(
     ICalledMethodResolver calledMethods,
     IObjectFactoryClassifier factories,
@@ -31,7 +32,7 @@ internal sealed class ObjectFactoryCallFinder(
     {
         ArgumentNullException.ThrowIfNull(body);
         var instructions = body.Instructions;
-        var calls = Enumerable.Range(0, instructions.Length).Where(index => IsFactoryCall(instructions[index])).ToArray();
+        var calls = Enumerable.Range(0, instructions.Length).Where(index => StandsAlone(instructions, index) && IsFactoryCall(instructions[index])).ToArray();
         if (calls.Length < 2) return [.. calls.Select(call => ImmutableHashSet.Create(instructions[call].Offset))];
 
         var origins = _origins.Analyze(_stacks.Validate(_graphs.Build(body)));
@@ -51,8 +52,12 @@ internal sealed class ObjectFactoryCallFinder(
         return [.. groups.Values.Select(static group => group.ToImmutable())];
     }
 
+    // Nothing may come between a call and its prefix, which passes the receiver by address, or the request that is for it.
+    private static bool StandsAlone(ImmutableArray<CilInstruction> instructions, int index) =>
+        CilPrefixes.FirstOf(instructions, index) == index && !(index > 0 && RuntimeAsyncVirtualRequest.Is(instructions[index - 1]));
+
     private bool IsFactoryCall(CilInstruction instruction) =>
         instruction.Operation is CilOperation.Call or CilOperation.CallVirtual && _calledMethods.Resolve(instruction) is { } method &&
-        (instruction.Operation == CilOperation.Call || method is { Definition.IsVirtual: false, DeclaringType.IsValueType: false }) &&
+        (instruction.Operation == CilOperation.Call || method is { Definition: { IsVirtual: false } or { IsFinal: true }, DeclaringType.IsValueType: false }) &&
         _factories.Makes(method);
 }

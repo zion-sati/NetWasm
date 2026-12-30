@@ -1,8 +1,10 @@
 // Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
+using System.Collections.Frozen;
 using System.Collections.Immutable;
 using NetWasm.Compiler.ComponentModel.HotReload;
+using NetWasm.Compiler.ControlFlow;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Core.Numbering;
 using NetWasm.Compiler.Metadata;
@@ -27,6 +29,8 @@ public sealed class EarlyCutoffEmitterTests
     // The program with the types that are gone and that it still has objects of.
     private static readonly MetadataCompilationSnapshot Joined = EmissionFixtures.Snapshot with { };
     private static readonly PatchLedger Ledger = new(100, 200, 1, 10, 20);
+    private static readonly FrozenDictionary<string, ImmutableArray<SuspensionPoint>> Places =
+        new Dictionary<string, ImmutableArray<SuspensionPoint>> { ["App::Added"] = [new(1, "yield", "")] }.ToFrozenDictionary();
     private static readonly PatchContent Content = new([3], []);
     private static readonly ServedPatch Served = new(Ledger with { NextAddress = 120 })
     {
@@ -78,6 +82,7 @@ public sealed class EarlyCutoffEmitterTests
         Assert.Same(Served.BaseChanges, emission.Facts.BaseChanges);
         Assert.Same(Served.Content, emission.Content);
         Assert.Equal("again", emission.RestartReason);
+        Assert.Same(Places, emission.Suspensions);
     }
 
     // Only a hot-reload build leaves room for what edits add.
@@ -99,6 +104,9 @@ public sealed class EarlyCutoffEmitterTests
         var emission = new Steps { Written = Written(Edited()) }.Emit();
         Assert.Equal("early cutoff: nothing changed\n", emission.Account);
         Assert.Equal(0, emission.Patched);
+
+        // An override changed what a call finds, and no method.
+        Assert.StartsWith("early cutoff: patched 1", new Steps { Written = Written(Edited()) with { Dispatches = [new(EditedMethodFixtures.Method(0x06000007), [])] } }.Emit().Account, StringComparison.Ordinal);
 
         // The class that it took away was named in the type table.
         Assert.Equal("early cutoff: patched 1 of the last compile's functions, and added 1\n", new Steps { Written = Written(Edited()), Marks = new([new(300, [1])], [], []) }.Emit().Account);
@@ -154,9 +162,11 @@ public sealed class EarlyCutoffEmitterTests
                 Assert.Same(Written, arguments[1]);
                 return Noted;
             }),
-            Fake<IKeptCompilationReader>(_ => Found("kept", _kept = Kept)),
+            Fake<IKeptCompilationReader>(_ => Found("kept", Kept)),
+            Fake<IGivenStaticConstructorJoiner>(_ => _kept = Kept),
             Fake<IEditedMethodCollector>(arguments =>
             {
+                Assert.Same(_kept, arguments[1]);
                 Assert.Equal([Edit.Definition.Key], (IReadOnlyCollection<EntityKey>)arguments[2]!);
                 return Found("collected", Written);
             }),
@@ -174,7 +184,7 @@ public sealed class EarlyCutoffEmitterTests
             Fake<IServedPatchPlanner>(arguments =>
             {
                 Assert.Same(EmissionFixtures.Options, arguments[0]);
-                if (Written.Analyzed.Methods.IsEmpty && Marks is null)
+                if (Written.Analyzed.Methods.IsEmpty && Written.Dispatches.IsEmpty && Marks is null)
                 {
                     Assert.Same(_kept, arguments[1]);
                     Assert.Empty(((EditedMethodPatch)arguments[3]!).Content.Functions);
@@ -193,6 +203,12 @@ public sealed class EarlyCutoffEmitterTests
             {
                 Assert.Equal(42, arguments[2]);
                 return Identified;
+            }),
+            Fake<ISuspensionCollector>(arguments =>
+            {
+                Assert.Equal(Written.Analyzed.Methods.Select(static method => method.Body), (IEnumerable<ManagedMethodBody>)arguments[0]!);
+                Assert.Equal(EmissionFixtures.Options.HotReloadAssemblies.Order(), ((IReadOnlySet<string>)arguments[1]!).Order());
+                return Places;
             }),
             Fake<IEditedMethodDescriber>(arguments =>
             {

@@ -43,6 +43,7 @@ internal sealed class KeptDefinitionReader : IKeptDefinitionReader
             {
                 Annotations = definition.Shape.Annotations,
                 Owner = assembly.Tokens.OfImage(MetadataTokens.GetToken(type)),
+                IsVirtual = assembly.Methods.TryGetValue(token, out var method) && method.IsVirtual,
                 IsBesideObject = assembly.Fields.TryGetValue(token, out var field) && field.IsBesideObject,
             };
         }

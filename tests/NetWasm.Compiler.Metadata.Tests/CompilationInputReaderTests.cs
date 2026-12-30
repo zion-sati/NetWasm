@@ -211,7 +211,7 @@ public sealed class CompilationInputsTests
         var definitions = new Dictionary<DefinitionIdentity, KeptDefinition>
         {
             [new(new(1, 2), 0)] = new(0x06000001, "Run", new(3, 4)) { Annotations = new(5, 6), Owner = 0x02000002 },
-            [new(new(1, 2), 1)] = new(0x06000007, "<Run>b__4_0", new(7, 8)),
+            [new(new(1, 2), 1)] = new(0x06000007, "<Run>b__4_0", new(7, 8)) { IsVirtual = true },
             [new(new(1, 2), 2)] = new(0x04000003, "Old", new(9, 8)) { IsBesideObject = true, IsGone = true },
         };
         var app = Assembly("App", 1, (0x06000001, 5));

@@ -34,7 +34,7 @@ public sealed class ReturnedMemberObstacleFinderTests : IDisposable
     {
         var method = EditedMethodFixtures.Enter(EditedMethodFixtures.Method(0x06000009).Definition with { Name = "New" }, entry);
 
-        Assert.Equal("App:0x02000001::New is back, and a host can call it", new ReturnedMemberObstacleFinder().Find(
+        Assert.Equal("App:0x02000001::New is back, and a host can call it", new ReturnedMemberObstacleFinder(new LambdaClassClassifier()).Find(
             Request(0x06000009), EditedMethodFixtures.Metadata(methods: new Methods(method))));
     }
 
@@ -48,7 +48,7 @@ public sealed class ReturnedMemberObstacleFinderTests : IDisposable
         using var program = new LoadedFields("public class Plain { public static int Twice(int value) { System.Func<int, int> twice = x => x * 2; return twice(value); } }");
         var constructor = program.Metadata.Methods.Single(static method => method.Key.Assembly.Name == "App" && method.Name == ".cctor").Key.MetadataToken;
 
-        Assert.Null(new ReturnedMemberObstacleFinder().Find(Request(constructor) with { Metadata = program.Metadata }, program.Services));
+        Assert.Null(new ReturnedMemberObstacleFinder(new LambdaClassClassifier()).Find(Request(constructor) with { Metadata = program.Metadata }, program.Services));
     }
 
     [Fact]
@@ -57,8 +57,9 @@ public sealed class ReturnedMemberObstacleFinderTests : IDisposable
     [Fact]
     public void NeedsItsInputs()
     {
-        var finder = new ReturnedMemberObstacleFinder();
+        var finder = new ReturnedMemberObstacleFinder(new LambdaClassClassifier());
 
+        Assert.Throws<ArgumentNullException>("lambdas", () => new ReturnedMemberObstacleFinder(null!));
         Assert.Throws<ArgumentNullException>("request", () => finder.Find(null!, EditedMethodFixtures.Metadata()));
         Assert.Throws<ArgumentNullException>("metadata", () => finder.Find(Request(), null!));
     }
@@ -69,7 +70,7 @@ public sealed class ReturnedMemberObstacleFinderTests : IDisposable
 
     private int Method(string name) => _program.Metadata.Methods.Single(method => method.Key.Assembly.Name == "App" && method.Name == name).Key.MetadataToken;
 
-    private string? Find(params int[] returned) => new ReturnedMemberObstacleFinder().Find(Request(returned), _program.Services);
+    private string? Find(params int[] returned) => new ReturnedMemberObstacleFinder(new LambdaClassClassifier()).Find(Request(returned), _program.Services);
 
     private EarlyCutoffRequest Request(params int[] returned) => new(EmissionFixtures.Options, _program.Metadata, null!, StageFixtures.Inputs with
     {

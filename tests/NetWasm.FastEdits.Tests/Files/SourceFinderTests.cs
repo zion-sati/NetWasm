@@ -100,7 +100,7 @@ public sealed class SourceFinderTests : IDisposable
     [InlineData("", new[] { "y.cs", "sub/m.cs", "sub/keep/m.cs" }, new string[0])]
     // Renamed, with another place or in the same one.
     [InlineData("", new[] { "m.cs" }, new[] { "a.cs" })]
-    [InlineData("", new[] { "m.cs", "y.cs" }, new[] { "M.cs", "n.cs", "sub/y.cs" })]
+    [InlineData("", new[] { "m.cs", "y.cs" }, new[] { "K.cs", "n.cs", "sub/y.cs" })]
     [InlineData(Shared, new[] { "../shared/m.cs", "b.cs" }, new[] { "../shared/n.cs" })]
     public async Task WithoutADeletedFileTheAssemblyIsThatOfABuildToo(string content, string[] deleted, string[] added)
     {
@@ -122,6 +122,26 @@ public sealed class SourceFinderTests : IDisposable
         now = Refresh(await Find(project, now));
         AssertIsThatOfABuild(project, now);
         Assert.Equal(added.Length, now.Gone.Count);
+    }
+
+    // Where the file system takes both names for one file, as on macOS, the old one still seems to be there, and a build decides.
+    [Fact]
+    public async Task ARenameThatOnlyChangesCaseIsServedWhereTheNamesDiffer()
+    {
+        Project();
+        Write("b.cs", "m.cs");
+        var areOne = File.Exists(At("M.cs"));
+        var project = Evaluation();
+        var loaded = Load(Build(project));
+        File.Delete(At("m.cs"));
+        Write("M.cs");
+
+        if (areOne)
+        {
+            Assert.EndsWith("m.cs any more.", (await Assert.ThrowsAsync<BuildNeededException>(() => Find(project, loaded))).Message, StringComparison.Ordinal);
+            return;
+        }
+        AssertIsThatOfABuild(project, Refresh(await Find(project, loaded)));
     }
 
     private void AssertIsThatOfABuild(ProjectEvaluation project, ProjectSources now)
@@ -255,10 +275,11 @@ public sealed class SourceFinderTests : IDisposable
         checker.Check(inputs);
         var path = _folder.Write(name, name.EndsWith(".json", StringComparison.Ordinal) ? "{}" : name.EndsWith(".rsp", StringComparison.Ordinal) || name[0] == '.' ? "" : name.StartsWith('n') || name.StartsWith('N') ? "<configuration />" : "<Project />");
 
-        Assert.Equal($"{path} is there now.", Assert.Throws<BuildNeededException>(() => checker.Check(inputs)).Message);
+        // Where the file system takes them for one file, it may be named as another way to write it.
+        Assert.Equal($"{path} is there now.", Assert.Throws<BuildNeededException>(() => checker.Check(inputs)).Message, ignoreCase: true);
         Write("a.cs");
         var found = await Find(Evaluation(), loaded, inputs);
-        Assert.Equal($"{path} is there now.", Assert.Throws<BuildNeededException>(() => checker.Check(found.Inputs)).Message);
+        Assert.Equal($"{path} is there now.", Assert.Throws<BuildNeededException>(() => checker.Check(found.Inputs)).Message, ignoreCase: true);
         File.Delete(path);
         checker.Check(found.Inputs);
     }

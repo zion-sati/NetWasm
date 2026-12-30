@@ -51,6 +51,23 @@ public sealed class RunningNumbersReaderTests
     }
 
     [Fact]
+    public void WhatAnInstantiationWasGivenIsFoundByItsOwnName()
+    {
+        var ledger = new PatchLedger(500, 900, 12, 40, 90)
+        {
+            StaticFields = [new(Field, "Each<int>::One", 440, 4, [])],
+            Functions = [new(new(SymbolNumberingFixtures.Generic, "Each<int>::.cctor"), 38)],
+            Initializers = [new(new(SymbolNumberingFixtures.Generic, "Each<int>::.cctor"), 38, 37, 476)],
+        };
+
+        var numbers = Read(ledger, new());
+
+        Assert.Equal([(new(StaticDataKind.ConstructedStaticField, "Each<int>::One"), new(440, 4)), (new(StaticDataKind.StaticInitializerGuard, "Each<int>::.cctor"), new(476, 4))],
+            numbers.StaticData.OrderBy(static piece => piece.Value.Address).Select(static piece => (piece.Key, piece.Value)));
+        Assert.Equal(37, numbers.Functions["static-initializer:Each<int>::.cctor"]);
+    }
+
+    [Fact]
     public void TheNamesOfAProgramWithStackTracesAreThoseItsSymbolsHave()
     {
         var symbols = new StackTraceNumbers(ImmutableDictionary<int, string>.Empty.Add(1, "before"),

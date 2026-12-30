@@ -1,11 +1,13 @@
 // Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
+using System.Collections.Frozen;
 using System.Collections.Immutable;
 using NetWasm.Compiler.Analysis;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Core.Numbering;
 using NetWasm.Compiler.LoadedCompilers;
+using NetWasm.Compiler.Metadata;
 using NetWasm.Compiler.Metadata.Inputs;
 using NetWasm.Compiler.Pipeline;
 using NetWasm.Compiler.Pipeline.EarlyCutoffs;
@@ -95,19 +97,20 @@ public sealed class HeldCompileTests
         var recorder = new DeferredCompilationInputRecorder(StageFixtures.Recording<ICompilationInputRecorder>(recorded), work);
         Func<UnitKeptCompile> compile = static () => Held.Kept;
 
-        recorder.Record(StageFixtures.Inputs);
+        var suspensions = FrozenDictionary<string, ImmutableArray<SuspensionPoint>>.Empty;
+        recorder.Record(StageFixtures.Inputs, suspensions);
         new DeferredKeptCompileWriter(StageFixtures.Recording<IKeptCompileWriter>(written), work).Write("units", compile);
         recorder.Record(StageFixtures.Inputs, StageFixtures.Program);
         Assert.Empty(recorded);
         Assert.Empty(written);
 
         work.Steps.Dequeue()();
-        Assert.Equal([[StageFixtures.Inputs]], recorded);
+        Assert.Equal([[StageFixtures.Inputs, suspensions]], recorded);
         Assert.Empty(written);
         work.Steps.Dequeue()();
         Assert.Equal([["units", compile]], written);
         work.Steps.Dequeue()();
-        Assert.Equal([[StageFixtures.Inputs], [StageFixtures.Inputs, StageFixtures.Program]], recorded);
+        Assert.Equal([[StageFixtures.Inputs, suspensions], [StageFixtures.Inputs, StageFixtures.Program]], recorded);
         Assert.Empty(work.Steps);
     }
 

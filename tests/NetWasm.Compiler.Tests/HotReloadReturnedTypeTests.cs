@@ -36,7 +36,7 @@ public sealed class HotReloadReturnedTypeTests(HotReloadProgramRunner programs)
         ("an iterator", "public static class Told { public static System.Collections.Generic.IEnumerable<int> Numbers(int x) { yield return x; yield return 2; } }",
             "Sum(Told.Numbers(value))",
             "public static class Told { public static System.Collections.Generic.IEnumerable<int> Numbers(int x) { yield return x; int kept = x * 2; yield return 30; yield return kept; } }",
-            "Sum(Told.Numbers(value))", "restart, whole"));
+            "Sum(Told.Numbers(value))", "restart, last"));
 
     // A program that takes edits always has a static constructor, that of what keeps the fields edits add (AddedFields).
     public static TheoryData<WasmTarget, string, string, string, string, string, string> EditsOfAnAddedType { get; } = Rows(
@@ -45,7 +45,7 @@ public sealed class HotReloadReturnedTypeTests(HotReloadProgramRunner programs)
         ("a static constructor's other value", "public static class Told { public static int Made; static Told() { Made = 6; } }", "Told.Made",
             "public static class Told { public static int Made; static Told() { Made = 8; } }", "Told.Made", "last, last, whole"),
         ("a structure's field more", "public struct Spot { public int X; }", "new Spot { X = value }.X",
-            "public struct Spot { public int X; public int Y; }", "new Spot { X = value, Y = 5 }.Y", "last, last, restart"),
+            "public struct Spot { public int X; public int Y; }", "new Spot { X = value, Y = 5 }.Y", "last, restart, last"),
         ("an object's field more", "public class Held { public int First = 4; }", "new Held().First",
             "public class Held { public int First = 4; public int Second = 5; }", "new Held().Second", "last, restart, last"),
         ("another base", "public class Held { public virtual int Size() => 4; } public class More : Held { }", "((Held)new More()).Size()",

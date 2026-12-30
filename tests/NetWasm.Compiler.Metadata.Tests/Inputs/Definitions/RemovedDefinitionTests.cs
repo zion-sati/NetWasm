@@ -26,6 +26,7 @@ public sealed class RemovedDefinitionTests
         var removed = edited.Edit(Less);
         Assert.Equal(AssemblyInputChange.BodiesChanged, removed.Change);
         Assert.Equal(["Kind.Two", "Lost", "Lost..ctor", "Lost.Own", "Plain.Later", "Plain.Old"], removed.Removed.Select(static one => one.ToString()).Order(StringComparer.Ordinal));
+        Assert.DoesNotContain(removed.Removed, static one => one.IsVirtual);
         Assert.Empty(removed.Returned);
 
         var next = edited.Edit(Less.Replace("=> 1", "=> 2", StringComparison.Ordinal));
@@ -48,6 +49,18 @@ public sealed class RemovedDefinitionTests
 
         Assert.Empty(edited.Edit(Whole.Replace("public class Lost { public static int Own() => 2; }", "public class New { }", StringComparison.Ordinal)
             .Replace("=> 1", "=> 3", StringComparison.Ordinal)).Returned);
+    }
+
+    // The class's objects had it, and the edit that took both away said nothing of what a class without it does.
+    [Fact]
+    public void WhatWentWithItsClassIsRemovedAgainWhenTheClassComesBackWithoutIt()
+    {
+        using var edited = new EditedAssembly(Whole);
+        edited.Edit(Less);
+
+        var back = edited.Edit(Whole.Replace("public static int Own() => 2;", "", StringComparison.Ordinal));
+
+        Assert.Equal(["Lost.Own"], back.Removed.Select(static one => one.ToString()));
     }
 
     [Fact]

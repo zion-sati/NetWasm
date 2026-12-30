@@ -54,6 +54,32 @@ public sealed class MissingInitializerFinderTests
         Assert.Empty(finder.Find(methods, kept with { Plans = Plans(kept.Plans.Program with { DirectMethods = new Dictionary<EntityKey, string> { [constructor.Key] = "has" } }) }, Request(program), program.Services));
     }
 
+    // Each instantiation runs one of its own, and an open one none.
+    [Fact]
+    public void AnInstantiationBringsAStaticConstructorOfItsOwn()
+    {
+        using var program = new LoadedFields("public class Each<T> { public static T One; public T Own; static Each() { One = default; } } public class Plain<T> { public static T None; }");
+        var number = CliTypeIdentity.FromStackKind(CliValueKind.I4);
+        CliTypeIdentity Of(string name, CliTypeIdentity argument) => CliTypeIdentity.GenericInstantiation(CliTypeIdentity.FromDefinition(program.Metadata.Types.Single(type => type.Name == name)), [argument]);
+        var (each, other) = (Of("Each`1", number), Of("Each`1", CliTypeIdentity.FromStackKind(CliValueKind.I8)));
+        var analysis = EditedMethodFixtures.Analysis(EditedMethodFixtures.Method(0x06000001));
+        var methods = Edited() with
+        {
+            Methods = [analysis with { Instructions = analysis.Instructions with { Fields = [new(program.Field("One"), each, number), new(program.Field("Own"), other, number), new(program.Field("None"), Of("Plain`1", number), number)] } }],
+        };
+        var kept = Kept(new(100, 200, 1, 10, 20));
+        var silent = new MissingInitializerFinder(EmissionFixtures.Fake<IAddedTypeReader>(static (_, _) => ImmutableArray<CliTypeIdentity>.Empty));
+
+        var constructor = Assert.Single(silent.Find(methods, kept, Request(program), program.Services));
+
+        Assert.Equal((program.StaticConstructor("Each`1").Key, each), (constructor.Definition, constructor.Constructed!.DeclaringType));
+        Assert.Equal(CompiledMethodKey.Of(constructor.Constructed), constructor.Key);
+        // An added type of the program's needs one too, and an edit before may have brought it.
+        var added = new MissingInitializerFinder(EmissionFixtures.Fake<IAddedTypeReader>((_, _) => ImmutableArray.Create(each, other, CliTypeIdentity.FromDefinition(program.Metadata.Types.Single(static type => type.Name == "Each`1")))));
+        Assert.Equal([each, other], added.Find(methods, kept, Request(program), program.Services).Select(static found => found.Constructed!.DeclaringType));
+        Assert.Equal([other], added.Find(methods, Kept(new(100, 200, 1, 10, 20) { Initializers = [new(constructor.Key, 11, 12, 104)] }), Request(program), program.Services).Select(static found => found.Constructed!.DeclaringType));
+    }
+
     [Fact]
     public void NeedsItsInputs()
     {

@@ -26,22 +26,27 @@ public sealed class BlockRangeStructurerTests
 
         Assert.Same(StructuredSequenceDraft.Empty, sequence);
         Assert.Equal(Block(state, 0), builder.Start);
+        Assert.Null(builder.Stop);
         Assert.Equal([0, 2, 3], Offsets(state, builder.Allowed));
         Assert.NotEqual(scope, builder.Scope);
         Assert.Equal(scope, state.LabelScope);
     }
 
-    [Fact]
-    public void AContinuationsBlocksAreThoseItsEntryReachesInTheRange()
+    [Theory]
+    [InlineData(null, new[] { 2, 3 })]
+    [InlineData(3, new[] { 2 })]
+    public void AContinuationsBlocksAreThoseItsEntryReachesInTheRangeBeforeTheJoin(int? join, int[] blocks)
     {
         var state = State();
         var builder = new Builder(StructuredSequenceDraft.Empty);
         var scope = state.LabelScope;
 
-        new BlockRangeStructurer(builder, new Reducible(Labeled)).Structure(state, entry: 2, start: 0, end: 4);
+        new BlockRangeStructurer(builder, new Reducible(Labeled)).Structure(state, entry: 2, start: 0, end: 4,
+            join is int met ? Block(state, met) : null);
 
         Assert.Equal(Block(state, 2), builder.Start);
-        Assert.Equal([2, 3], Offsets(state, builder.Allowed));
+        Assert.Equal(join is int stop ? Block(state, stop) : null, builder.Stop);
+        Assert.Equal(blocks, Offsets(state, builder.Allowed));
         Assert.NotEqual(scope, builder.Scope);
         Assert.Equal(scope, state.LabelScope);
     }
@@ -124,13 +129,13 @@ public sealed class BlockRangeStructurerTests
         public int? Start { get; private set; }
         public ImmutableHashSet<int> Allowed { get; private set; } = [];
         public int Scope { get; private set; }
+        public int? Stop { get; private set; }
 
         public override StructuredSequenceDraft Build(ControlFlowStructuringState state, int? start, int? stop,
             ImmutableHashSet<int> allowed, HashSet<int> path)
         {
-            Assert.Null(stop);
             Assert.Empty(path);
-            (Start, Allowed, Scope) = (start, allowed, state.LabelScope);
+            (Start, Allowed, Scope, Stop) = (start, allowed, state.LabelScope, stop);
             return sequence ?? throw new InvalidOperationException();
         }
 

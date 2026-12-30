@@ -557,17 +557,17 @@ public sealed class HotReloadPatchTests(HotReloadProgramRunner programs)
     public void StackTracesAnEditMovedOutliveCollections(WasmTarget target) =>
         ReloadsUnderGcStress(target, Throws, TracedSource, "Edit(int value)", stackTraces: true);
 
-    // An edit that boxes a struct it adds takes a whole compile. Its module holds the build ID that names the lines as the running program
-    // has it, and over it as it is now.
+    // An edit that adds an enum takes a whole compile, and always will: every array of integers of its size converts to one of it. Its
+    // module holds the build ID that names the lines as the running program has it, and over it as it is now.
     [Theory]
     [InlineData(WasmTarget.Wasm32)]
     [InlineData(WasmTarget.Wasm64)]
     public void AnEditAfterAWholeCompileIsServedFromIt(WasmTarget target)
     {
-        const string First = "\n    private struct First { public int Size; }", Second = "\n    private struct Second { public int Size; }";
+        const string First = "\n    private enum First { None }", Second = "\n    private enum Second { None }";
         using var assets = TestAssets.Create();
 
-        var compiles = CompileEdits(assets, target, [Throws[0], Boxes("First") + First, Throws[2] + First, Boxes("Second") + First + Second, Throws[2] + First + Second],
+        var compiles = CompileEdits(assets, target, [Throws[0], Boxes("First.None") + First, Throws[2] + First, Boxes("Second.None") + First + Second, Throws[2] + First + Second],
             TracedSource, "Edit(int value)", stackTraces: true, fromLastCompile: false, hasWorld: true);
         Assert.True(compiles[0].ApplicationModule.AsSpan().IndexOf(compiles[0].MethodSymbols!.Bytes.AsSpan(8, SymbolSidecarWriter.BuildIdLength * sizeof(char))) > 0);
 
@@ -575,7 +575,7 @@ public sealed class HotReloadPatchTests(HotReloadProgramRunner programs)
         AssertPatchedAsFresh(assets, target, compiles, ExecutePatchedWithStandardWasiNode(compiles[0].ApplicationModule,
             [.. compiles[1..].Select(static compile => compile.Patch!)], assets.Directory, 3, target, compiles[0].StaticDataEnd, compiles[0].MethodSymbols?.Bytes), []);
 
-        static string Boxes(string type) => $"\n    {{\n        if (value > 0) throw new InvalidOperationException();\n        return value < -9 ? ((object)new {type}()).GetHashCode() : value;\n    }}";
+        static string Boxes(string value) => $"\n    {{\n        if (value > 0) throw new InvalidOperationException();\n        return value < -9 ? ((object){value}).GetHashCode() : value;\n    }}";
     }
 
     // A method that throws added below the edited one, then moved with it, then written again.
@@ -888,12 +888,14 @@ public sealed class HotReloadPatchTests(HotReloadProgramRunner programs)
     private static string Added(int times) => "\n    private sealed class Added(int value) { private readonly string[] _names = Names(value); private long _count;" +
         $" public string First => _names[0]; public int Sum() {{ _count = {times}; return _names[2].Length * (int)_count; }} }}";
 
+    // It boxes a struct: an edit that brings the first one is compiled whole.
     private static readonly string AddedTypeSource = OrdinarySource.Replace("Edit(int value) => value;", "Edit(int value)" + AddedTypes[0] + """
 
             private static object s_object;
             private static Func<int, int> s_delegate;
+            private struct Seen { public int X; }
             private static string[] Names(int value) => [value.ToString(), value + "ab", value + "abc"];
-        """, StringComparison.Ordinal).Replace("Edit(value) * 10", "(Edit(value) + (value < 0 ? Names(1).Length + (s_delegate = x => x)(1) : 0)) * 10", StringComparison.Ordinal);
+        """, StringComparison.Ordinal).Replace("Edit(value) * 10", "(Edit(value) + (value < 0 ? Names(1).Length + (s_delegate = x => x)(1) + (((object)new Seen { X = value }).Equals(new Seen { X = 1 }) ? 1 : 0) : 0)) * 10", StringComparison.Ordinal);
 
     [Theory]
     [InlineData(WasmTarget.Wasm32)]
@@ -1050,10 +1052,6 @@ public sealed class HotReloadPatchTests(HotReloadProgramRunner programs)
             private class Earlier : Shape { public override int Area() => 5; public sealed override int Sides() => 6; public override string ToString() => "earlier"; }
         """;
 
-    // What the whole compile writes and the edit may leave: a delegate's function calls a target that it has no case for through the
-    // function's index, and the cases for a struct are for its objects, which only an edit compiled whole can make.
-    private static readonly string[] ToObjects = ["RuntimeHelpers::", "SharedObjectDispatch::", "StructureMarshallingData::", "virtual-dispatch:primitive:object::"];
-
     // Where the code of the two differs: an edit registers its Type objects itself, and each compile has its own place for a text or a
     // static constructor's state that the edit adds, which the methods of the added class and those that start it name.
     private static readonly string[] OwnPlaces = ["runtime.register-added-type-objects", "EntryPoint+Added::"];
@@ -1079,7 +1077,8 @@ public sealed class HotReloadPatchTests(HotReloadProgramRunner programs)
     };
 
     // What the reasons leave out, the comparison finds: a method that the whole compile writes again for the edit and the fast one does not. What
-    // both write is the same code.
+    // both write is the same code. The edit may leave a delegate's function, which calls a target that it has no case for through the function's
+    // index. A program that marshals structs has an edit that adds one compiled whole.
     [Theory]
     [MemberData(nameof(AddsCases))]
     public void AnEditWritesEveryMethodThatAWholeCompileWrites(string name, string body)
@@ -1092,8 +1091,7 @@ public sealed class HotReloadPatchTests(HotReloadProgramRunner programs)
             Assert.True(fast.Edit.Module.PatchedLastCompile, $"{name}: {fast.Edit.Report}");
             Assert.False(whole.Edit.Module.PatchedLastCompile);
             string[] left = [.. whole.Edit.Module.PatchContent!.Functions.Except(fast.Edit.Module.PatchContent!.Functions).Select(index => $"{index} {whole.Functions.GetValueOrDefault(index)}")
-                .Where(function => !function.Contains("delegate-invoke:", StringComparison.Ordinal) &&
-                    !(name == "a struct" && ToObjects.Any(cases => function.Contains(cases, StringComparison.Ordinal))))];
+                .Where(function => !function.Contains("delegate-invoke:", StringComparison.Ordinal))];
             Assert.True(left.Length == 0, $"{name}: {string.Join("; ", left)}\n{whole.Edit.Report}");
             var (fastCode, wholeCode) = (Code(fast.Edit.Module), Code(whole.Edit.Module));
             string[] other = [.. whole.Edit.Module.PatchContent!.Functions.Intersect(fast.Edit.Module.PatchContent!.Functions)
@@ -1123,9 +1121,13 @@ public sealed class HotReloadPatchTests(HotReloadProgramRunner programs)
             var edit = Compiled(also, body, numbers);
             return (running, first.Module.Patch!, edit, numbers?.Compiles[^1].Numbers.Functions.ToDictionary(static function => function.Value, static function => function.Key) ?? []);
 
-            (ModuleCompilationResult Module, string Report) Compiled(string added, string edited, TakenProgramNumbers? whole = null) =>
-                CompileProgram(assets.CompileSourceWithPortablePdb(Program, CaseSource.Replace("Also(int value) => value;", "Also(int value)" + added, StringComparison.Ordinal)
-                    .Replace("Edit(int value) => value;", "Edit(int value)" + edited, StringComparison.Ordinal)), assets, memory, WasmTarget.Wasm32, whole: whole);
+            (ModuleCompilationResult Module, string Report) Compiled(string added, string edited, TakenProgramNumbers? whole = null)
+            {
+                var source = CaseSource.Replace("Also(int value) => value;", "Also(int value)" + added, StringComparison.Ordinal)
+                    .Replace("Edit(int value) => value;", "Edit(int value)" + edited, StringComparison.Ordinal);
+                if (name == "a struct") source = source.Replace("Marshal.SizeOf(item)", "4", StringComparison.Ordinal);
+                return CompileProgram(assets.CompileSourceWithPortablePdb(Program, source), assets, memory, WasmTarget.Wasm32, whole: whole);
+            }
         }
     }
 
@@ -1294,46 +1296,32 @@ public sealed class HotReloadPatchTests(HotReloadProgramRunner programs)
     [InlineData(WasmTarget.Wasm64)]
     public void AnAddedTypeThatIsNamedFirstAnswersOnceItIsMade(WasmTarget target) => Reloads(target, NamedBeforeMade, RelationSource, "Edit(int value)");
 
-    // A type an edit added is like any other once it is there: an override that a later edit gives it would not answer for its objects.
-    [Fact]
-    public void AnOverrideThatALaterEditGivesAnAddedTypeStartsTheApplicationAgain()
-    {
-        using var assets = TestAssets.Create();
-        var memory = new UnitStoreMemory();
-        string[] bodies =
-        [
-            " => value;",
-            " { Names(value); return s_shapes[0] is Late ? 1 : 4; }" + Late(""),
-            " { Show(new Late()); return Sides(s_shapes[^1]) + 20; }" + Late(""),
-            " => Sides(s_shapes[^1]) + 30;" + Late(" public override int Sides => 6;"),
-        ];
+    // A type an edit added is like any other once it is there: its objects answer with an override that a later edit gives it, and
+    // with the base's method once that one is gone. A fresh start has no object from before, so it makes one.
+    [Theory]
+    [InlineData(WasmTarget.Wasm32)]
+    [InlineData(WasmTarget.Wasm64)]
+    public void AnAddedTypeAnswersWithAnOverrideOfALaterEdit(WasmTarget target) => Reloads(target,
+    [
+        " => value;",
+        " { Names(value); return s_shapes[0] is Late ? 1 : 4; }" + Late(""),
+        " { Show(new Late()); return Sides(s_shapes[^1]) + 20; }" + Late(""),
+        OldAndNew + Late(" public override int Sides => 6;"),
+        OldAndNew + Late(" public override int Sides => 7;"),
+        OldAndNew + Late(""),
+    ], RelationSource, "Edit(int value)");
 
-        var compiles = bodies.Select(body => Compile(assets, memory, WasmTarget.Wasm32, Edited(RelationSource, "Edit(int value)", bodies, body))).ToArray();
-
-        Assert.All(compiles[1..3], static compile => Assert.True(compile.Module.PatchedLastCompile, compile.Report));
-        Assert.Null(compiles[3].Module.Patch);
-        Assert.StartsWith(Program + " changed a type or member it had", compiles[3].Module.RestartReason, StringComparison.Ordinal);
-    }
+    private const string OldAndNew =
+        " { var old = s_shapes[^1] as Late ?? new Late(); Show(old); return Sides(old) * 10 + Sides(new Late()); }";
 
     private static string Late(string added) => "\n    private sealed class Late : Shape {" + added + " }";
 
-    // Equality and hash codes have a case for each struct that an object can be of, and call the methods of its fields. The code that
-    // makes the object is the edited method's, or a generic method's or type's that it gives the struct.
+    // What such code does with the struct it is given is as in the whole program.
     [Theory]
-    [InlineData(" { object boxed = new Added { At = value }; return Sides(boxed); }", "a struct that an edit added")]
-    [InlineData(" => Sides(new Added { At = value });", "a struct that an edit added")]
-    [InlineData(" { Added? maybe = new Added { At = value }; return Sides(maybe); }", "a struct that an edit added")]
-    [InlineData(" => typeof(Added).Name.Length;", "a struct that an edit added")]
-    [InlineData(" => new Added { At = value }.GetType().Name.Length;", "a struct that an edit added")]
-    [InlineData(" => new Added { At = value }.ToString().Length;", "a struct that an edit added")]
-    [InlineData(" => new Added { At = value }.GetHashCode() == new Added { At = value }.GetHashCode() ? 1 : 2;", "a struct that an edit added")]
-    [InlineData(" => new Added { At = value }.Equals(new Added { At = value }) ? 1 : 2;", "a struct that an edit added")]
-    [InlineData(" => Sides(Boxed(new Added { At = value }));\n    private static object Boxed<T>(T value) => value;", "a struct that an edit added")]
-    [InlineData(" => $\"{new Added { At = value }}\".Length;", "a struct that an edit added")]
-    [InlineData(" => new List<Added> { new Added { At = value } }.Contains(new Added { At = value }) ? 1 : 2;", "is new and has static fields or a static constructor")]
-    [InlineData(" => new Dictionary<Added, int> { [new Added { At = value }] = 5 }[new Added { At = value }];", "is new and has static fields or a static constructor")]
+    [InlineData(" => new List<Added> { new Added { At = value } }.Contains(new Added { At = value }) ? 1 : 2;", "is new and is a ref struct")]
+    [InlineData(" => new Dictionary<Added, int> { [new Added { At = value }] = 5 }[new Added { At = value }];", "is new and is a ref struct")]
     [InlineData(" => Mark.Second.ToString().Length;\n    private enum Mark { First, Second }", "Mark is new and is an enum")]
-    public void AnEditThatCanMakeAnObjectOfAnAddedStructIsCompiledWhole(string body, string reason)
+    public void AnEditWithATypeOfAKindTheProgramCannotTakeIsCompiledWhole(string body, string reason)
     {
         using var assets = TestAssets.Create();
         string[] bodies = [" => value + 50;", body + "\n    private struct Added : IShape { public int At; public int Sides => At; }"];
@@ -1397,8 +1385,8 @@ public sealed class HotReloadPatchTests(HotReloadProgramRunner programs)
         string[] bodies =
         [
             " => Asks(new Plain()) + value;",
-            " { object boxed = new Small { At = value }; return Asks(boxed) + value * 2; }\n    private struct Small { public int At; }",
-            " { object boxed = new Small { At = value }; return Asks(boxed) + Asks(new Added()); }\n    private struct Small { public int At; }\n    [Mark] private class Added { }",
+            " { object boxed = Small.One; return Asks(boxed) + value * 2; }\n    private enum Small { One }",
+            " { object boxed = Small.One; return Asks(boxed) + Asks(new Added()); }\n    private enum Small { One }\n    [Mark] private class Added { }",
         ];
         var source = $$"""
             using System;
@@ -1674,6 +1662,22 @@ public sealed class HotReloadPatchTests(HotReloadProgramRunner programs)
     [InlineData(WasmTarget.Wasm32)]
     [InlineData(WasmTarget.Wasm64)]
     public void ALambdaThatAnEditTookAwayMayComeBack(WasmTarget target) => Reloads(target, ReturningLambda, LambdaSource, "Edit(int value)");
+
+    // An enum that an edit adds has it compiled whole.
+    [Theory]
+    [InlineData(WasmTarget.Wasm32)]
+    [InlineData(WasmTarget.Wasm64)]
+    public void ALambdaMayComeBackInAWholeCompile(WasmTarget target)
+    {
+        using var assets = TestAssets.Create();
+        string[] bodies = [.. ReturningLambda[..3], " { s_delegate = x => x * 11; return s_delegate(value) + 300 + ((object)Kind.None).GetHashCode(); }" + Scale(7) + "\n    private enum Kind { None }"];
+
+        var compiles = CompileEdits(assets, target, bodies, LambdaSource, "Edit(int value)", stackTraces: false, fromLastCompile: false);
+
+        Assert.Equal([false, true, true, false], compiles.Select(static compile => compile.PatchedLastCompile));
+        AssertPatchedAsFresh(assets, target, compiles, ExecutePatchedWithStandardWasiNode(compiles[0].ApplicationModule,
+            [.. compiles[1..].Select(static compile => compile.Patch!)], assets.Directory, 3, target, compiles[0].StaticDataEnd, compiles[0].MethodSymbols?.Bytes), []);
+    }
 
     // Expressions of delegate types the program did not have. A compiled expression's delegate holds the table slot of the method
     // it calls, and the running program has that method in another place than a build of the edited source alone.

@@ -25,10 +25,12 @@ internal sealed class AppendableStaticFieldItemReader(IAppendableStaticFieldRead
         ArgumentNullException.ThrowIfNull(sites);
         ArgumentNullException.ThrowIfNull(program);
         ArgumentNullException.ThrowIfNull(metadata);
-        var fields = _fields.Read(analysis, metadata).Select(static field => field.Key).GroupBy(static field => field.Assembly)
-            .Where(assembly => program.HasCodeOf(assembly.Key)).SelectMany(static assembly => assembly).ToHashSet();
-        return fields.Select(field => _hasher.Hash(ProgramItemKinds.FieldWrites, field.ToString()))
-            .Concat(analysis.Instructions.Entities.Where(entity => fields.Contains(entity.Entity))
+        var fields = _fields.Read(analysis, metadata).GroupBy(static field => field.Definition.Key.Assembly)
+            .Where(assembly => program.HasCodeOf(assembly.Key)).SelectMany(static assembly => assembly).ToArray();
+        var definitions = fields.Select(static field => field.Definition.Key).ToHashSet();
+        return definitions.Select(field => _hasher.Hash(ProgramItemKinds.FieldWrites, field.ToString()))
+            .Concat(fields.Where(static field => field.IsConstructed).Select(field => _hasher.Hash(ProgramItemKinds.Fields, field.CanonicalName)))
+            .Concat(analysis.Instructions.Entities.Where(entity => definitions.Contains(entity.Entity))
                 .Select(entity => _hasher.Hash(ProgramItemKinds.NamedEntities, ProgramItemNames.Of(entity))));
     }
 }

@@ -28,18 +28,17 @@ public sealed class IteratorConstructorCorpusTests(CorrectnessTestRunner runner)
         });
 
     // The iterator is gone where the constructor does nothing with it but run it: the method neither makes one nor calls the
-    // iterator method that does. A second iterator inside the first stays at Oz, where both together are too much code.
+    // iterator method that does, not for a second iterator inside the first either.
     [Theory]
     [InlineData(FinalWasmOptimization.O3)]
     [InlineData(FinalWasmOptimization.Oz)]
     public void AnIteratorAConstructorOnlyRunsIsNotMade(FinalWasmOptimization optimization)
     {
-        string[] small =
+        string[] running =
         [
-            "BaseField", "EitherOne", "FromBase", "InALoop", "Initializers", "IteratorThrows", "NewList", "NewListOfTwo", "NewSet", "StopsEarly",
-            "ToList", "TwoConstructors", "WithItemsOnTheStack",
+            "BaseField", "EitherOne", "FromBase", "InALoop", "Initializers", "IteratorThrows", "NewList", "NewListOfTwo", "NewSet",
+            "OtherCollections", "StopsEarly", "ToList", "TwoArguments", "TwoConstructors", "WithItemsOnTheStack",
         ];
-        string[] running = optimization == FinalWasmOptimization.Oz ? small : [.. small, "OtherCollections"];
         using var assets = TestAssets.Create();
         var result = NetWasmCompiler.Compile(new CompilerOptions(assets.CompileOptimizedSource("IteratorConstructors" + optimization, Source),
             [.. assets.Framework], "NetWasm.Correctness.IteratorConstructors.EntryPoint", "Run", [], Optimization: optimization));

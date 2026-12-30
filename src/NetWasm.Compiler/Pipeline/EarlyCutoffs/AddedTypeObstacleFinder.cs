@@ -36,13 +36,12 @@ internal sealed class AddedTypeObstacleFinder(IFinalizerResolverFactory finalize
         var definition = metadata.TypeDefinitions.ResolveTypeIdentity(type);
         var reason = definition switch
         {
-            { GenericArity: > 0 } when type.Shape == CliTypeShape.Named => "is a generic type, which the program can ask for",
+            { GenericArity: > 0 } when type.Shape == CliTypeShape.Named || type.ContainsGenericParameters => "is a generic type, which the program can ask for",
             { IsEnum: true } => "is an enum",
             { IsDelegate: true } => "is a delegate",
             { IsByRefLike: true } => "is a ref struct",
             // Every array of the program converts to one.
             { IsInterface: true } when s_ofArrays.Contains(definition.FullName) => "is an interface that arrays have",
-            _ when type.Shape == CliTypeShape.GenericInstantiation && HasStaticState(definition, metadata) => "has static fields or a static constructor",
             { IsValueType: false, IsInterface: false } when _finalizers.Create(request.Metadata, metadata).Resolve(type) is not null => "has a finalizer",
             // An assembly the program has no code of may have a module initializer, and is in none of the program's lists of assemblies.
             _ when !kept.Plans.Program.HasCodeOf(definition.Key.Assembly) => "is the first use of its assembly",
@@ -50,7 +49,4 @@ internal sealed class AddedTypeObstacleFinder(IFinalizerResolverFactory finalize
         };
         return reason is null ? null : $"{type} is new and {reason}";
     }
-
-    private static bool HasStaticState(TypeDefinitionModel type, ProgramMetadataServices metadata) =>
-        type.FindStaticConstructor(metadata.Methods) is not null || type.Fields.Any(field => metadata.Fields.GetField(field) is { IsStatic: true, IsLiteral: false });
 }

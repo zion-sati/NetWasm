@@ -130,7 +130,7 @@ public sealed record CompilationInputChanges(ImmutableArray<AssemblyInputDelta> 
 public static class CompilationInputsFormat
 {
     private const uint Magic = 0x4E49574E; // "NWIN"
-    private const int Version = 12;
+    private const int Version = 13;
 
     public static byte[] Write(CompilationInputs inputs)
     {
@@ -165,6 +165,7 @@ public static class CompilationInputsFormat
                     Write(writer, definition.Shape);
                     Write(writer, definition.Annotations);
                     writer.Write(definition.IsBesideObject);
+                    writer.Write(definition.IsVirtual);
                     writer.Write(definition.Owner);
                     writer.Write(definition.IsGone);
                 }
@@ -261,6 +262,7 @@ public static class CompilationInputsFormat
                         {
                             Annotations = ReadFingerprint(reader),
                             IsBesideObject = reader.ReadBoolean(),
+                            IsVirtual = reader.ReadBoolean(),
                             Owner = reader.ReadInt32(),
                             IsGone = reader.ReadBoolean(),
                         };

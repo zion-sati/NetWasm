@@ -60,22 +60,33 @@ public sealed class StaticConstructorObstacleFinderTests
         Assert.Equal("asked", Finder(static _ => "asked").Find(Request(program, [constructor.MetadataToken]), [new(constructor, [])], program.Services));
     }
 
+    // It makes the object that the lambdas without captures share, which the program has had since they were there first.
+    [Fact]
+    public void ThatOfTheLambdasIsNotLookedAt()
+    {
+        using var program = new LoadedFields("public class Plain { public static int Twice(int value) { System.Func<int, int> twice = x => x * 2; return twice(value); } }");
+        var constructor = program.Metadata.Methods.Single(static method => method.Key.Assembly.Name == "App" && method.Name == ".cctor").Key;
+
+        Assert.Null(Finder(static _ => "asked").Find(Request(program, [constructor.MetadataToken]), [new(constructor, [])], program.Services));
+    }
+
     [Fact]
     public void NeedsItsInputs()
     {
-        var (definitions, code, values) = (new AddedDefinitionReader(), Fake<IInitialValueCodeReaderFactory>(static _ => null), new InitialValueObstacleFinder([]));
+        var (definitions, lambdas, code, values) = (new AddedDefinitionReader(), new LambdaClassClassifier(), Fake<IInitialValueCodeReaderFactory>(static _ => null), new InitialValueObstacleFinder([]));
         using var program = new LoadedFields(Source);
-        var finder = new StaticConstructorObstacleFinder(definitions, code, values);
+        var finder = new StaticConstructorObstacleFinder(definitions, lambdas, code, values);
 
-        Assert.Throws<ArgumentNullException>("definitions", () => new StaticConstructorObstacleFinder(null!, code, values));
-        Assert.Throws<ArgumentNullException>("code", () => new StaticConstructorObstacleFinder(definitions, null!, values));
-        Assert.Throws<ArgumentNullException>("initialValues", () => new StaticConstructorObstacleFinder(definitions, code, null!));
+        Assert.Throws<ArgumentNullException>("definitions", () => new StaticConstructorObstacleFinder(null!, lambdas, code, values));
+        Assert.Throws<ArgumentNullException>("lambdas", () => new StaticConstructorObstacleFinder(definitions, null!, code, values));
+        Assert.Throws<ArgumentNullException>("code", () => new StaticConstructorObstacleFinder(definitions, lambdas, null!, values));
+        Assert.Throws<ArgumentNullException>("initialValues", () => new StaticConstructorObstacleFinder(definitions, lambdas, code, null!));
         Assert.Throws<ArgumentNullException>("request", () => finder.Find(null!, [], program.Services));
         Assert.Throws<ArgumentNullException>("metadata", () => finder.Find(Request(program, []), [], null!));
     }
 
     private static StaticConstructorObstacleFinder Finder(Func<object?[], object?> judge) =>
-        new(new AddedDefinitionReader(), Fake<IInitialValueCodeReaderFactory>(static _ => Fake<IInitialValueCodeReader>(static _ => Code)), Fake<IInitialValueObstacleFinder>(judge));
+        new(new AddedDefinitionReader(), new LambdaClassClassifier(), Fake<IInitialValueCodeReaderFactory>(static _ => Fake<IInitialValueCodeReader>(static _ => Code)), Fake<IInitialValueObstacleFinder>(judge));
 
     private static EarlyCutoffRequest Request(LoadedFields program, int[] changed, params int[] added) => new(EmissionFixtures.Options with { HotReloadAssemblies = ["App"] },
         program.Metadata, null!, StageFixtures.Inputs with { Changes = new([new("App", AssemblyInputChange.Extended, [.. changed]) { Added = [.. added] }], 0) });

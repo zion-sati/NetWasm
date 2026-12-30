@@ -3,6 +3,7 @@
 
 using System.Collections.Immutable;
 using NetWasm.Compiler.Analysis.Reachability;
+using NetWasm.Compiler.Analysis.StructComparisons;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Core.StructComparisons;
 using NetWasm.Compiler.Tests.Analysis.Reachability.Expansion;
@@ -72,31 +73,15 @@ public sealed class StructComparisonReacherTests
         Assert.Throws<ArgumentNullException>(() => reacher.Reach(null!, _equals, Value));
         Assert.Throws<ArgumentNullException>(() => reacher.Reach(_closure.Session, null!, Value));
         Assert.Throws<ArgumentNullException>(() => reacher.Reach(_closure.Session, _equals, null!));
-        Assert.Throws<ArgumentNullException>(() => new StructComparisonReacher(null!, _comparisons, _comparisons));
-        Assert.Throws<ArgumentNullException>(() => new StructComparisonReacher(new Intrinsics(), null!, _comparisons));
-        Assert.Throws<ArgumentNullException>(() => new StructComparisonReacher(new Intrinsics(), _comparisons, null!));
+        Assert.Throws<ArgumentNullException>(() => new StructComparisonReacher(null!, _comparisons));
+        Assert.Throws<ArgumentNullException>(() => new StructComparisonReacher(_comparisons, null!));
     }
 
     private void Reach(MethodInstanceModel method, CliTypeIdentity receiver) => Reacher().Reach(_closure.Session, method, receiver);
 
-    private StructComparisonReacher Reacher() => new(new Intrinsics(), _comparisons, _comparisons);
+    private StructComparisonReacher Reacher() => new(_comparisons, _comparisons);
 
-    private sealed class Intrinsics : IRuntimeIntrinsicRegistry
-    {
-        public bool TryGetIntrinsic(EntityKey method, out RuntimeIntrinsic intrinsic)
-        {
-            intrinsic = method.MetadataToken switch
-            {
-                0x06000001 => RuntimeIntrinsic.ValueTypeEquals,
-                0x06000002 => RuntimeIntrinsic.ValueTypeGetHashCode,
-                _ => RuntimeIntrinsic.StringLength,
-            };
-            return method.MetadataToken <= 0x06000003;
-        }
-    }
-
-    // One field that answers for itself and one that is asked.
-    private sealed class Comparisons : IStructComparisonPlanner, IStructFieldMethodResolver
+    private sealed class Comparisons : IStructComparisonResolver, IComparedFieldMethodReader
     {
         public MethodInstanceModel Asking { get; set; } = null!;
 
@@ -104,16 +89,17 @@ public sealed class StructComparisonReacherTests
 
         public List<(CliTypeIdentity, StructComparison)> Planned { get; } = [];
 
-        public ImmutableArray<ComparedStructField> Plan(CliTypeIdentity type, StructComparison comparison)
+        public StructComparison? Resolve(MethodInstanceModel method) => method.Definition.Name switch
+        {
+            "Equals" => StructComparison.Equality,
+            "GetHashCode" => StructComparison.HashCode,
+            _ => null,
+        };
+
+        public IEnumerable<MethodInstanceModel> Read(CliTypeIdentity type, StructComparison comparison)
         {
             Planned.Add((type, comparison));
-            return [new([], type, FieldAnswer.Value), new([], type, FieldAnswer.OwnMethod)];
-        }
-
-        public MethodInstanceModel Resolve(ComparedStructField field, StructComparison comparison)
-        {
-            Assert.Equal(FieldAnswer.OwnMethod, field.Answer);
-            return comparison == StructComparison.Equality ? Asking : Hashing;
+            return [comparison == StructComparison.Equality ? Asking : Hashing];
         }
     }
 }

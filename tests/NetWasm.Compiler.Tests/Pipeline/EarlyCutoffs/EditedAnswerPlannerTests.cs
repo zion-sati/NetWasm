@@ -68,7 +68,7 @@ public sealed class EditedAnswerPlannerTests
         var data = EditedStaticData.None with
         {
             Strings = ImmutableDictionary<string, StringLayout>.Empty.Add("new", new(64, 3, 8)),
-            Fields = ImmutableDictionary<EntityKey, StaticFieldLayout>.Empty.Add(field, new(80)),
+            Fields = EditedStaticData.None.Fields.Add((UnitQueryKind.StaticFieldOfDefinition, UnitQueryKeys.Of(field)), new(80)).Add((UnitQueryKind.StaticField, "Each<int>::One"), new(84)),
         };
 
         Assert.True(Planner().Plan(new(EditedMethodFixtures.Edited(), new([]), Effects()), Program, NoMethods, null, data, EditedMethodFixtures.Last())
@@ -76,6 +76,7 @@ public sealed class EditedAnswerPlannerTests
 
         Assert.Equal(new StringLayout(64, 3, 8), answers.ByQuery[(UnitQueryKind.StringLayout, "new")]);
         Assert.Equal(new StaticFieldLayout(80), answers.ByQuery[(UnitQueryKind.StaticFieldOfDefinition, UnitQueryKeys.Of(field))]);
+        Assert.Equal(new StaticFieldLayout(84), answers.ByQuery[(UnitQueryKind.StaticField, "Each<int>::One")]);
     }
 
     [Fact]

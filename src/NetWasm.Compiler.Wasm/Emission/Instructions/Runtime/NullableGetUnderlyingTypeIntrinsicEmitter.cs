@@ -32,7 +32,7 @@ internal sealed class NullableGetUnderlyingTypeIntrinsicEmitter(
 
         // The type's id picks the Nullable<T> whose T it returns, searched among the program's nullables.
         var cases = new List<(ProgramNumber Key, Action Emit)>();
-        foreach (var descriptor in descriptors.ConstructedTypeDescriptors)
+        foreach (var descriptor in descriptors.ConstructedTypes)
         {
             var underlyingType = nullableTypes.Resolve(descriptor.Type);
             if (underlyingType is null)

@@ -23,14 +23,49 @@ public sealed class AppendedMethodPlacerTests
     private static readonly MethodInstanceModel Newer = Method(0x06000004);
     private static readonly ManagedByRefMethodEffects Effects = new([0], [], []);
 
-    [Fact]
-    public void AnEditThatAddsNoMethodLeavesTheLastCompileAsItIs()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AnEditThatAddsNoMethodLeavesTheLastCompileAsItIs(bool takesEdits)
     {
-        var kept = Kept(20);
+        var last = Kept(20);
+        var kept = last with { Facts = last.Facts with { PatchLedger = takesEdits ? last.Facts.PatchLedger! with { Functions = [], Dispatches = [] } : null } };
 
         Assert.True(new AppendedMethodPlacer(new Reader()).Place(kept, Written(Edited(EditedMethodFixtures.Analysis(Own))), EditedMethodFixtures.Metadata()).Holds(out var placed, out _));
         Assert.Same(kept, placed);
         Assert.Equal(int.MaxValue, placed!.AppendedFrom);
+    }
+
+    // What it writes again may call them.
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public void AnEditThatAddsNoMethodKnowsTheFunctionsOfEarlierEdits(bool hasMethod, bool hasDispatch)
+    {
+        var last = Kept(20);
+        var ledger = last.Facts.PatchLedger!;
+        ledger = ledger with { Functions = hasMethod ? ledger.Functions : [], Dispatches = hasDispatch ? ledger.Dispatches : [] };
+
+        Assert.True(new AppendedMethodPlacer(new Reader()).Place(last with { Facts = last.Facts with { PatchLedger = ledger } },
+            Written(Edited(EditedMethodFixtures.Analysis(Own))), EditedMethodFixtures.Metadata()).Holds(out var placed, out _));
+        Assert.Equal(hasMethod, placed!.Plans.Target.FunctionIndices.DirectMethods.TryGetValue(Earlier.Definition.Key, out var method) && method == new WasmFunctionIndex(10));
+        Assert.Equal(hasDispatch, placed.Plans.Target.FunctionIndices.SharedVirtualDispatches.TryGetValue(Earlier.CanonicalName, out var dispatch) && dispatch == new WasmFunctionIndex(8));
+        Assert.Equal((11, 11), (placed.AppendedFrom, placed.Facts.PatchLedger!.NextFunction));
+        Assert.Equal([3, 10], placed.Facts.SlottedFunctions);
+    }
+
+    // A method, or a function that calls share.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void TheFirstFunctionOfTheEditsIsPlaced(bool isMethod)
+    {
+        var last = Kept(20);
+        var kept = last with { Facts = last.Facts with { PatchLedger = last.Facts.PatchLedger! with { Functions = [], Dispatches = [] } } };
+        var written = isMethod ? Written(Edited(EditedMethodFixtures.Analysis(New)), New) : Written(Edited(EditedMethodFixtures.Analysis(Own))) with { Dispatches = [new(New, [])] };
+
+        Assert.True(new AppendedMethodPlacer(new Reader()).Place(kept, written, EditedMethodFixtures.Metadata()).Holds(out var placed, out _));
+        Assert.Equal(12, placed!.Facts.PatchLedger!.NextFunction);
     }
 
     // Written in any order, they are placed by token.

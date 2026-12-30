@@ -62,7 +62,12 @@ public sealed class NativeFieldPlannerTests
         var shade = _structs.Add("Shade", []);
         _structs.Change(shade, definition => definition with { IsEnum = true, EnumUnderlyingType = CliTypeIdentity.Primitive(underlying, CliValueKind.I4) });
 
-        Assert.Equal(size, Plan(shade)?.Field.Size ?? 0);
+        var planned = Plan(shade);
+        Assert.Equal(size, planned?.Field.Size ?? 0);
+        // The enum's own name doesn't say what it is stored as; the field a stub's body names does.
+        Assert.Null(shade.StackStorageType);
+        Assert.Equal(size == 0 ? null : $"{shade.CanonicalName} primitive:{underlying} I4",
+            planned is { Field.Type: var type } ? $"{type.CanonicalName} {type.StackStorageType?.CanonicalName} {type.StackKind}" : null);
     }
 
     [Fact]

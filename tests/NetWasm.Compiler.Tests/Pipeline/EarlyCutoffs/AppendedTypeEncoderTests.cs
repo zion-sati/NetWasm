@@ -16,7 +16,7 @@ namespace NetWasm.Compiler.Tests.Pipeline.EarlyCutoffs;
 
 public sealed class AppendedTypeEncoderTests
 {
-    private static readonly EntityKey FirstField = new(App, 0x04000001), SecondField = new(App, 0x04000002);
+    private static readonly EntityKey FirstField = new(App, 0x04000001), SecondField = new(App, 0x04000002), NestedField = new(App, 0x04000003);
     private static readonly AddedType First = Added(0x02000005, "First", false, 40, FirstField), Second = Added(0x02000006, "Second", true, 41, SecondField);
     private static readonly CliTypeIdentity Number = CliTypeIdentity.Primitive("System.Int32", CliValueKind.I4, true);
 
@@ -25,11 +25,11 @@ public sealed class AppendedTypeEncoderTests
     public void TheLedgerKeepsHowTheTypesLie()
     {
         var value = new ValueLayout(Second.Identity, 8, 8, [0]);
-        var types = new AppendedTypeEncoder().Encode(new([First, Second], [(FirstField, new(8) { Type = Number }), (SecondField, new(0) { Type = Number })], [], [value]), ProgramNumbers.None);
+        var types = new AppendedTypeEncoder().Encode(new([First, Second], [(FirstField, new(8) { Type = Number }), (SecondField, new(0) { Type = Number }), (NestedField, new(12) { Type = Number })], [], [value]), ProgramNumbers.None);
 
         Assert.Equal([(First.Identity, 40), (Second.Identity, 41)], types.Select(static type => (type.Identity, type.TypeId)));
         Assert.Equal([First.Definition.Key, Second.Definition.Key], types.Select(static type => type.Definition));
-        Assert.Equal([6, 5], types.Select(static type => type.Layouts.Length));
+        Assert.Equal([7, 5], types.Select(static type => type.Layouts.Length));
         var last = Last().With(new(types.SelectMany(static type => type.Layouts).ToDictionary(static layout => (layout.Kind, layout.Key), static layout => new ReadOnlyMemory<byte>(layout.Answer))));
         foreach (var type in new[] { First, Second })
         {
@@ -41,6 +41,7 @@ public sealed class AppendedTypeEncoderTests
         }
         Assert.Equal(8, last.Get<FieldLayout>(UnitQueryKind.InstanceFieldOfDefinition, UnitQueryKeys.Of(FirstField)).Offset);
         Assert.Equal(0, last.Get<FieldLayout>(UnitQueryKind.InstanceFieldOfDefinition, UnitQueryKeys.Of(SecondField)).Offset);
+        Assert.Equal(12, last.Get<FieldLayout>(UnitQueryKind.InstanceFieldOfDefinition, UnitQueryKeys.Of(NestedField)).Offset);
         Assert.Equal([0], last.Get<ValueLayout>(UnitQueryKind.ValueLayout, Second.Identity.CanonicalName).ReferenceOffsets);
         Assert.Throws<ArgumentNullException>("layouts", () => new AppendedTypeEncoder().Encode(null!, ProgramNumbers.None));
         Assert.Throws<ArgumentNullException>("numbers", () => new AppendedTypeEncoder().Encode(new([], [], [], []), null!));

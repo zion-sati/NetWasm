@@ -37,13 +37,16 @@ public sealed class AssemblyInputComparer : IAssemblyInputComparer
         now.Definitions.All(definition => !old.Definitions.TryGetValue(definition.Key, out var before) ||
             before == definition.Value with { Annotations = before.Annotations, IsGone = before.IsGone });
 
+    // One that went with its class is removed once more when the class comes back without it, for the class's objects had it.
     private static ImmutableArray<RemovedDefinition> Removed(AssemblyInputDetail old, AssemblyInputDetail now)
     {
-        var removed = now.Definitions.Where(definition => definition.Value.IsGone && old.Definitions.TryGetValue(definition.Key, out var before) && !before.IsGone)
+        var gone = old.Definitions.Values.Where(static definition => definition.IsGone).Select(static definition => definition.Token).ToHashSet();
+        var back = now.Definitions.Values.Where(definition => !definition.IsGone && gone.Contains(definition.Token)).Select(static definition => definition.Token).ToHashSet();
+        var removed = now.Definitions.Where(definition => definition.Value.IsGone && old.Definitions.TryGetValue(definition.Key, out var before) && (!before.IsGone || back.Contains(definition.Value.Owner)))
             .Select(static definition => definition.Value).OrderBy(static definition => definition.Token).ToArray();
         if (removed.Length == 0) return [];
         var names = now.Definitions.Values.ToDictionary(static definition => definition.Token, static definition => definition.Name);
-        return [.. removed.Select(definition => new RemovedDefinition(definition.Token, definition.Name, definition.Owner, names[definition.Owner]))];
+        return [.. removed.Select(definition => new RemovedDefinition(definition.Token, definition.Name, definition.Owner, names[definition.Owner]) { IsVirtual = definition.IsVirtual })];
     }
 
     private static ImmutableArray<int> ChangedBodies(AssemblyInputDetail old, AssemblyInputDetail now, ImmutableArray<int> added) =>

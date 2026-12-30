@@ -1,23 +1,14 @@
 // Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
-using NetWasm.Compiler.ComponentModel;
 using NetWasm.Compiler.Core;
-using NetWasm.Compiler.Pipeline;
-using NetWasm.Compiler.Wasm.Units;
-using NetWasm.Extensions.DependencyInjection;
-using NetWasm.Extensions.DependencyInjection.Extensions;
-using NetWasm.TestInfrastructure;
-using static NetWasm.Compiler.Tests.CompilerTestSupport;
 
 namespace NetWasm.Compiler.Tests;
 
 // An edit's own types with interfaces of their own, and instantiations that the program does not have.
 public sealed class HotReloadAddedInstantiationTests(HotReloadProgramRunner programs)
 {
-    private const string Program = "HotReloadAddedInstantiations";
-    private const string Names = $"{Program}.wasm.type-symbols";
-    private readonly WholeCompileRecorder _wholeCompiles = new();
+    private readonly HotReloadEditFollower _edits = new(programs, "HotReloadAddedInstantiations");
 
     public static TheoryData<WasmTarget, string, string, string> Edits { get; } = Rows(
         ("records", "public record One(int Side); public record Shape(int Side); public sealed record Square(int Side, int Depth) : Shape(Side);",
@@ -40,7 +31,7 @@ public sealed class HotReloadAddedInstantiationTests(HotReloadProgramRunner prog
     [Theory]
     [MemberData(nameof(Edits))]
     public void IsServedFromTheLastCompile(WasmTarget target, string name, string type, string asked) =>
-        Follow(target, name, "last, last", Source("", "0"), Source(type, asked), Source(type, $"100 + ({asked})"));
+        _edits.Follow(target, name, "last, last", Source("", "0"), Source(type, asked), Source(type, $"100 + ({asked})"));
 
     // What the program asks of its types, it can ask of those an edit adds.
     [Theory]
@@ -53,7 +44,21 @@ public sealed class HotReloadAddedInstantiationTests(HotReloadProgramRunner prog
         var asked = Together("Ask(typeof(One))", "Ask(typeof(Box<Item>))", "typeof(Box<Item>).FullName.Length", "typeof(Box<Item>).ToString().Length", "Ask(typeof(IAdded))",
             "Ask(typeof(Added))", "typeof(ITake<Item>).IsAssignableFrom(typeof(Taker)) ? typeof(Taker).GetInterfaces().Length : 0");
 
-        Follow(target, "questions", "last, last", Source("", "0", Asks), Source(Types, asked, Asks), Source(Types, $"100 + ({asked})", Asks));
+        _edits.Follow(target, "questions", "last, last", Source("", "0", Asks), Source(Types, asked, Asks), Source(Types, $"100 + ({asked})", Asks));
+    }
+
+    // The program can ask for the generic type itself, which has the edit compiled whole. Its interface has a type parameter in it.
+    [Theory]
+    [InlineData(WasmTarget.Wasm32, "class")]
+    [InlineData(WasmTarget.Wasm64, "class")]
+    [InlineData(WasmTarget.Wasm32, "struct")]
+    [InlineData(WasmTarget.Wasm64, "struct")]
+    public void AGenericTypeThatTheProgramCanAskForIsCompiledWhole(WasmTarget target, string kind)
+    {
+        var type = $"public {kind} Chain<T> : ITake<T> {{ public int Take(T value) => 12; }}";
+        const string Asked = "((ITake<string>)new Chain<string>()).Take(null) + Ask(typeof(Chain<string>))";
+
+        _edits.Follow(target, "a generic type", "whole, last", Source("", "0"), Source(type, Asked), Source(type, "100 + " + Asked));
     }
 
     // The second edit knows of the first one's types what it knows of the program's.
@@ -65,38 +70,9 @@ public sealed class HotReloadAddedInstantiationTests(HotReloadProgramRunner prog
         const string First = "public class Added { public int Side = 5; }";
         const string Second = First + "public sealed class More : Added, ITake<Added> { public int Take(Added value) => value.Side; }";
 
-        Follow(target, "a type of the edit before", "last, last, last", Source("", "0"), Source(First, "((ITake<Added>)s_taker).Take(new Added())"),
+        _edits.Follow(target, "a type of the edit before", "last, last, last", Source("", "0"), Source(First, "((ITake<Added>)s_taker).Take(new Added())"),
             Source(Second, "((ITake<Added>)new More()).Take(new Added()) * 10 + ((ITake<Added>)s_taker).Take(new More())"),
             Source(Second, "((ITake<More>)(object)new More()).Take(new More()) * 10 + new Box<More> { Value = new More() }.Value.Side"));
-    }
-
-    private void Follow(WasmTarget target, string name, string served, params string[] versions)
-    {
-        using var assets = TestAssets.Create();
-        var memory = new UnitStoreMemory();
-        var running = Compile(assets, memory, target, versions[0]);
-        List<byte[]> patches = [];
-        List<int> fresh = [programs.Run(assets.Directory, target, running, [], 3, Names)[0]];
-        List<string> outcomes = [], restarts = [];
-        foreach (var version in versions.Skip(1))
-        {
-            var edit = Compile(assets, memory, target, version);
-            outcomes.Add(edit.Patch is null ? "restart" : edit.PatchedLastCompile ? "last" : "whole");
-            var started = programs.Run(assets.Directory, target, Compile(assets, new(), target, version), [], 3, Names)[0];
-            if (edit.Patch is { } patch)
-            {
-                patches.Add(patch);
-                fresh.Add(started);
-            }
-            else
-            {
-                restarts.Add(edit.RestartReason!);
-                (running, patches, fresh) = (edit, [], [started]);
-            }
-        }
-
-        Assert.Equal(fresh, programs.Run(assets.Directory, target, running, patches, 3, Names));
-        Assert.True(served == string.Join(", ", outcomes), $"{name}: {string.Join(", ", outcomes)}; {string.Join("", _wholeCompiles.Declined.Select(static declined => declined.Account))}{string.Join("; ", restarts)}");
     }
 
     private static TheoryData<WasmTarget, string, string, string> Rows(params (string Name, string Type, string[] Asked)[] edits)
@@ -133,14 +109,4 @@ public sealed class HotReloadAddedInstantiationTests(HotReloadProgramRunner prog
             private static int Text(Known known) => known == new Known(4, "it") ? 0 : known.ToString().Length + known.GetHashCode() % 1;
         }
         """;
-
-    private ModuleCompilationResult Compile(TestAssets assets, UnitStoreMemory memory, WasmTarget target, string source)
-    {
-        using var services = new ServiceCollection().AddNetWasmCompiler().UseUnitMemory(memory)
-            .Replace(ServiceDescriptor.Singleton<IWholeCompileReporter>(_wholeCompiles)).BuildServiceProvider();
-        return services.GetRequiredService<INetWasmModuleCompiler>().Compile(new(assets.CompileSourceWithPortablePdb(Program, source), [assets.CoreLib],
-            "EntryPoint", "Run", [new("run", "EntryPoint", "Run")], Target: target, Optimization: FinalWasmOptimization.O0, EmitTypeNames: true,
-            WitPath: Path.Combine(assets.Root, "wit", "netwasm-platform-1.0.0"), WitWorld: "netwasm:platform/platform@1.0.0")
-        { HotReloadAssemblies = [Program], Collector = programs.Collector, IntermediateOutputPath = Program, CompiledUnits = true });
-    }
 }

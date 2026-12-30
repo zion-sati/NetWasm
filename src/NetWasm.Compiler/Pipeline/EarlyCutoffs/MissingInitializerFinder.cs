@@ -24,17 +24,26 @@ internal sealed class MissingInitializerFinder(IAddedTypeReader types) : IMissin
         ArgumentNullException.ThrowIfNull(metadata);
         // Only an edit of a hot-reload build may add a type.
         if (kept.Facts.PatchLedger is not { } ledger) return [];
-        var added = ledger.Initializers.Select(static initializer => initializer.Constructor.Definition).ToHashSet();
-        return [.. _types.Read(methods.Methods, kept.Plans.Numbers, request, metadata)
-            .Where(static type => type.Shape == CliTypeShape.Named).Select(type => metadata.TypeDefinitions.ResolveTypeIdentity(type).Key)
-            .Concat(StaticFieldOwners(methods, metadata)).Distinct().Select(metadata.Types.GetTypeDefinition)
-            .Where(static type => type.GenericArity == 0).Select(type => type.FindStaticConstructor(metadata.Methods)).OfType<EntityKey>()
-            .Where(constructor => !kept.Plans.Program.DirectMethods.ContainsKey(constructor) && !added.Contains(constructor))
-            .Select(static constructor => new WrittenMethod(constructor))];
+        var added = ledger.Initializers.Select(static initializer => initializer.Constructor).ToHashSet();
+        return [.. _types.Read(methods.Methods, kept.Plans.Numbers, request, metadata).Concat(StaticFieldOwners(methods, metadata)).Distinct()
+            .Select(type => Constructor(type, metadata)).OfType<WrittenMethod>()
+            .Where(constructor => !kept.Plans.Program.Has(constructor.Definition, constructor.Constructed) && !added.Contains(constructor.Key))];
     }
 
-    private static IEnumerable<EntityKey> StaticFieldOwners(EditedMethods methods, ProgramMetadataServices metadata) =>
+    // An open generic type has none that runs, and neither has an array or a pointer.
+    private static WrittenMethod? Constructor(CliTypeIdentity type, ProgramMetadataServices metadata)
+    {
+        if (type.Shape is not (CliTypeShape.Named or CliTypeShape.GenericInstantiation)) return null;
+        var definition = metadata.TypeDefinitions.ResolveTypeIdentity(type);
+        if (definition.FindStaticConstructor(metadata.Methods) is not { } constructor) return null;
+        if (type.Shape == CliTypeShape.Named) return definition.GenericArity == 0 ? new(constructor) : null;
+        var method = metadata.Methods.GetMethod(constructor);
+        return new(constructor, new(method, type, [], method.Signature.Substitute(type.TypeArguments, [])));
+    }
+
+    private static IEnumerable<CliTypeIdentity> StaticFieldOwners(EditedMethods methods, ProgramMetadataServices metadata) =>
         methods.Methods.SelectMany(static method => method.Instructions.Entities)
             .Where(static entity => entity.Operation is CilOperation.LoadStaticField or CilOperation.LoadStaticFieldAddress or CilOperation.StoreStaticField)
-            .Select(entity => metadata.Fields.GetField(entity.Entity).DeclaringType);
+            .Select(entity => CliTypeIdentity.FromDefinition(metadata.Types.GetTypeDefinition(metadata.Fields.GetField(entity.Entity).DeclaringType)))
+            .Concat(methods.Methods.SelectMany(static method => method.Instructions.Fields).Where(static field => field.Definition.IsStatic).Select(static field => field.DeclaringType));
 }

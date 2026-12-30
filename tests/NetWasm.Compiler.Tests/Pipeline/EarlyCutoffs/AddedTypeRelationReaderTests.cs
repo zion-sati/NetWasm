@@ -137,6 +137,9 @@ public sealed class AddedTypeRelationReaderTests : IDisposable
         var reader = Made(Parts(new Facts(false), new Gone(pair)));
         Assert.False(reader.Read([added], Having(program => program with { RuntimeTypes = [pair] }), Request(), _program.Services).Holds(out _, out var obstacle));
         Assert.Equal($"{pair} is gone", obstacle);
+        // Nothing converts to a class without one below it, so none of the program's types is looked at.
+        Assert.True(reader.Read([Added("Marked")], Having(program => program with { RuntimeTypes = [pair] }), Request(), _program.Services).Holds(out var relations, out _));
+        Assert.Empty(relations.Converted);
     }
 
     // What the edit before added is no longer new, and is not among the types of the last full compile.

@@ -320,7 +320,8 @@ internal sealed class ManagedMethodOptimizerFactory(
                     new PureCallReuser(calledMethods, pureCalls, depths, new StackEffectResolver(calledMethods), new AddressTakenVariableFinder(), settings.PureCallReuse == PureCallReusePolicy.RepeatedArguments),
                     LoopInvariantCallHoisterFactory.Create(calledMethods, pureCalls, new MethodBranchLayoutReader(new NonFallthroughEntryFinder()), new RoslynLoopFinder(),
                         writtenSlots, settings.LoopVectorization == LoopVectorizationPolicy.CountedLoops),
-                    new ConstructedLocalStoreFolder()),
+                    new ConstructedLocalStoreFolder(),
+                    new NamedLocals.UnusedLocalDropper(new NamedLocals.NamedLocalFinder(), new NamedLocals.LocalRenumberer())),
                 Inliner(plannedResolver),
                 plannedResolver,
                 objects,
@@ -479,7 +480,7 @@ internal sealed class ManagedMethodOptimizerFactory(
             new LoopArgumentLocalizer(settings.ArrayBoundsCheckElimination == ArrayBoundsCheckEliminationPolicy.Conservative ||
                 settings.ByRefNullCheckElimination == ByRefNullCheckEliminationPolicy.VersionedLoops),
             new BlockLocalSlotSharer(new ShareableLocalFinder(), new BlockLocalAppearanceReader(graphBuilder),
-                new BlockLocalSlotAssigner(), settings.LocalSlotSharing == LocalSlotSharingPolicy.BlockLocals),
+                new BlockLocalSlotAssigner(), new NamedLocals.LocalRenumberer(), settings.LocalSlotSharing == LocalSlotSharingPolicy.BlockLocals),
             new MethodSpecializer([
                 new ConstantVectorRewriter(new IntrinsicCallReader(calledMethods, intrinsics), new NonFallthroughEntryFinder()),
                 new ConstantVectorArithmeticRewriter(

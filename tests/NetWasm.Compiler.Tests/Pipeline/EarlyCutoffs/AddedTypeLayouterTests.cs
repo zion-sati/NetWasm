@@ -87,6 +87,21 @@ public sealed class AddedTypeLayouterTests
             value => value.Type.Equals(pair));
     }
 
+    // Code that compares a struct reads the fields of one in it, which it need not name.
+    [Fact]
+    public void TheFieldsOfAStructInAnAddedTypeAreGivenOnce()
+    {
+        using var program = new LoadedFields(Source);
+        var (text, small) = (program.Fields.Single(field => field.Name == "Text" && field.DeclaringType == Type(program, "Pair")).Key, program.Fields.Single(field => field.Name == "Small" && field.DeclaringType == Type(program, "Holder")).Key);
+        (UnitQueryKind Kind, string Key, object Answer) Had(EntityKey field) => (UnitQueryKind.InstanceFieldOfDefinition, UnitQueryKeys.Of(field), new FieldLayout(0));
+
+        Assert.Contains(Layout(program, WasmTarget.Wasm32, "Holder").Fields, field => field.Field == text);
+        var fields = Layout(program, WasmTarget.Wasm32, [Had(text), Had(small)], "Holder").Fields;
+        Assert.DoesNotContain(fields, field => field.Field == text);
+        // One of the added type itself may have been another in an edit before.
+        Assert.Contains(fields, field => field.Field == small);
+    }
+
     [Fact]
     public void ABaseTypeTheProgramLacksIsAnObstacle()
     {

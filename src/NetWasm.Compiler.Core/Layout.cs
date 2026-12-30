@@ -4,6 +4,7 @@
 using System;
 using System.Collections.Generic;
 using System.Collections.Immutable;
+using System.Linq;
 using NetWasm.Compiler.Core.Numbering;
 
 namespace NetWasm.Compiler.Core;
@@ -271,6 +272,10 @@ public interface ITypeDescriptorSource
 {
     ImmutableArray<TypeDescriptorLayout> TypeDescriptors { get; }
     ImmutableArray<ConstructedTypeDescriptorLayout> ConstructedTypeDescriptors { get; }
+
+    // The same types with their numbers. Code that only lists them reads these: of a type that an edit added, a list has no more.
+    ImmutableArray<MetadataTypeDescriptorLayout> ConstructedTypes =>
+        [.. ConstructedTypeDescriptors.Select(static type => new MetadataTypeDescriptorLayout(type.Type, type.TypeId))];
     ImmutableArray<ValueTypeDescriptorLayout> ValueTypeDescriptors { get; }
     ImmutableArray<MetadataTypeDescriptorLayout> MetadataTypeDescriptors => [];
 }

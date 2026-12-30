@@ -253,13 +253,14 @@ public sealed class GenericMethodDispatchCompilationTests
             namespace CovariantEnumeratorFixture;
             public static class EntryPoint
             {
-                // Out of line, so that the loop does not know which class it goes over.
+                // Out of line and of two classes, so that the loop does not know which one it goes over.
                 [MethodImpl(MethodImplOptions.NoInlining)]
-                private static IEnumerable<string> Strings() => new List<string> { "value" };
+                private static IEnumerable<string> Strings(int input) =>
+                    input == 0 ? new List<string> { "value" } : new HashSet<string> { "one", "two" };
 
                 public static int Run(int input)
                 {
-                    IEnumerable<string> strings = Strings();
+                    IEnumerable<string> strings = Strings(input);
                     IEnumerable<object> objects = strings;
                     var count = 0;
                     foreach (var value in objects)
@@ -287,6 +288,7 @@ public sealed class GenericMethodDispatchCompilationTests
 
         Assert.Equal(CliValueKind.ManagedReference, currentTarget.Method.Signature.ReturnType);
         Assert.Equal(1, ExecuteWithNode(result.ApplicationModule, assets.Directory, 0));
+        Assert.Equal(2, ExecuteWithNode(result.ApplicationModule, assets.Directory, 1));
     }
 
     // A variant interface instantiation is assignable to its variant target (IEnumerator<string> to

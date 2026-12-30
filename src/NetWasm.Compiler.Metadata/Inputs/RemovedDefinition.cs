@@ -9,5 +9,7 @@ namespace NetWasm.Compiler.Metadata.Inputs;
 /// </summary>
 public sealed record RemovedDefinition(int Token, string Name, int Owner, string OwnerName)
 {
+    public bool IsVirtual { get; init; }
+
     public override string ToString() => Owner == Token ? Name : $"{OwnerName}.{Name}";
 }

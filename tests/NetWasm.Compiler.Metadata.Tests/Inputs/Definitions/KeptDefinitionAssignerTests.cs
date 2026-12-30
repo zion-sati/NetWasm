@@ -129,8 +129,9 @@ public sealed class KeptDefinitionAssignerTests
     [Theory]
     [InlineData("private readonly Func<int> _made = () => 3;", "")]
     [InlineData("private readonly Func<int> _made = () => 3;", "private readonly Func<int, int> _made = x => 3;")]
-    [InlineData("private static int s_count;", "private static int s_count; public virtual void More() { }")]
-    [InlineData("private static int s_count;", "private static int s_count; public override string ToString() => \"\";")]
+    [InlineData("private static int s_count;", "private static int s_count; ~Program() { }")]
+    // C# also writes which method a finalizer overrides, and other languages only the name.
+    [InlineData("private static int s_count;", "private static int s_count; protected virtual void Finalize() { }")]
     [InlineData("private static int s_count;", "private static int s_count; static Program() { }")]
     [InlineData("private static int s_count;", "private static int s_count; [System.Runtime.CompilerServices.ModuleInitializer] internal static void Start() { }")]
     [InlineData("class Program : IShape", "abstract class Program : IShape")]
@@ -153,6 +154,24 @@ public sealed class KeptDefinitionAssignerTests
         var delta = assembly.Edit(Edited(from, to));
 
         Assert.Equal((AssemblyInputChange.ShapeChanged, 0, 0), (delta.Change, delta.ChangedBodies.Length, delta.Added.Length));
+    }
+
+    // An object of a class has no table of methods, so this is an edit of members (ChangedVirtualMethodReader). The callers of a struct's
+    // methods know which one answers.
+    [Theory]
+    [InlineData("class", AssemblyInputChange.Extended)]
+    [InlineData("struct", AssemblyInputChange.ShapeChanged)]
+    public void AVirtualMethodIsAMemberOfAClassAndTheShapeOfAStruct(string kind, AssemblyInputChange change)
+    {
+        string plain = $"public {kind} Part {{ public int A; }}", given = $"public {kind} Part {{ public int A; public override string ToString() => \"\"; }}";
+        using var assembly = new EditedAssembly(plain);
+
+        var added = assembly.Edit(given);
+        Assert.Equal(change, added.Change);
+        Assert.Equal(change == AssemblyInputChange.Extended ? [assembly.Token("::ToString(")] : [], added.Added);
+
+        var removed = assembly.Edit(plain);
+        Assert.Equal(change == AssemblyInputChange.Extended ? [true] : [], removed.Removed.Select(static method => method.IsVirtual));
     }
 
     // A closure that holds something else is to a running program another type of another name, with its members. The method it is

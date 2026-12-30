@@ -30,10 +30,10 @@ public sealed class InterruptedCompileTests
         """;
 
     // An edit the early cutoff serves, and one that is laid out again: a method that compiles in the program before it too, and one
-    // that does not. The object of the struct is what a hot-reload build, too, compiles whole; it serves an added class.
+    // that does not. The object of the enum is what a hot-reload build, too, compiles whole; it serves an added class.
     private static readonly string NumberEdit = Before.Replace("value * 2", "value * 3", StringComparison.Ordinal);
-    private static readonly string TypeEdit = NumberEdit.Replace("value + 1;", "((Added)(object)new Added(value)).Area();", StringComparison.Ordinal) +
-        "\npublic readonly struct Added(int side) { public int Area() => side * side; }\n";
+    private static readonly string TypeEdit = NumberEdit.Replace("value + 1;", "((object)(Added)value).GetHashCode();", StringComparison.Ordinal) +
+        "\npublic enum Added { None }\n";
 
     private static readonly string ClassEdit = NumberEdit.Replace("value + 1;", "new Added(value).Area();", StringComparison.Ordinal) +
         "\npublic sealed class Added(int side) { public int Area() => side * side; }\n";

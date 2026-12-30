@@ -7,7 +7,7 @@ namespace NetWasm.Compiler.Tests.Correctness;
 
 // What follows a loop belongs to the code around it, however the loop is left: by a break, a return, a goto, a throw, out
 // of a using block, out of nested protected blocks, out of one of several handlers, out of two loops at once or out of an
-// awaited loop. Every preset against desktop, with the lists and arrays that take each way.
+// awaited loop, and whatever is around it all. Every preset against desktop, with the lists and arrays that take each way.
 public sealed class LoopWaysThatNeverMeetCorpusTests(CorrectnessTestRunner runner)
 {
     [Theory]

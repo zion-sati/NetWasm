@@ -8,9 +8,9 @@ using NetWasm.Compiler.Core;
 namespace NetWasm.Compiler.Pipeline.EarlyCutoffs;
 
 /// <summary>
-/// The code of a program that has cases for types and needs one more for a type an edit adds: methods, and the virtual methods
-/// whose shared dispatch functions do. Answers are what the added types answer, whichever code has the cases, and Receivers
-/// those of them that objects can be of.
+/// The code of a program that has cases for types and needs one more for a type an edit adds, or another one for an override: methods,
+/// and the virtual methods whose shared dispatch functions do. Answers are what those types answer, whichever code has the cases, and
+/// Receivers those of the added types that objects can be of.
 /// </summary>
 internal sealed record ConcernedCode(ImmutableArray<WrittenMethod> Methods, ImmutableArray<MethodInstanceModel> Shared, ImmutableArray<AnsweredDeclaration> Answers,
     ImmutableArray<CliTypeIdentity> Receivers);

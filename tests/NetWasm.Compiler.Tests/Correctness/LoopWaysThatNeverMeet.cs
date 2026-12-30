@@ -8,7 +8,8 @@ namespace NetWasm.Compiler.Tests.Correctness;
 
 // C# methods of several statements in a row, each a loop (or a switch, or a loop entered in the middle) left by ways that
 // never all meet, one of them often a throw, in one arm of an if whose other arm has a protected block. A form is how the
-// loop is left; N in it is the statement's number.
+// loop is left; N in it is the statement's number. Some forms are inside a loop, a protected block or a handler as well, all
+// their statements together.
 internal static partial class LoopWaysThatNeverMeet
 {
     private static readonly Dictionary<string, string> InAnArm = new(StringComparer.Ordinal)
@@ -88,6 +89,102 @@ internal static partial class LoopWaysThatNeverMeet
             }
             else { try { sum++; Risk(sum); } finally { Closed++; } }
             """,
+        ["LoopsAfter"] = """
+            if (numbers.Length == N)
+            {
+                try
+                {
+                    if ((sum & 3) == 0) goto firstN;
+                    if ((sum & 3) == 1) goto secondN;
+                    Risk(sum);
+                }
+                catch (InvalidOperationException) { sum += 4; goto secondN; }
+                sum += 2;
+                firstN:
+                for (var i = 0; i < 6; i++)
+                {
+                    for (var j = 0; j < 4; j++)
+                    {
+                        if ((sum + j) % 7 == 3) goto metN;
+                        if (j == i) break;
+                        sum += j + 1;
+                    }
+                    sum += 10;
+                }
+                secondN: sum ^= 5;
+                metN: sum++;
+            }
+            else { try { sum++; Risk(sum); } finally { Closed++; } }
+            """,
+        ["TriesAfter"] = """
+            if (numbers.Length == N)
+            {
+                try
+                {
+                    if ((sum & 3) == 0) goto firstN;
+                    if ((sum & 3) == 1) goto secondN;
+                    Risk(sum);
+                }
+                catch (InvalidOperationException) { sum += 4; goto secondN; }
+                sum += 2;
+                firstN:
+                for (var i = 0; i < 6; i++)
+                {
+                    for (var j = 0; j < 4; j++)
+                    {
+                        try { Risk(sum + j); }
+                        catch (ArgumentException) { goto metN; }
+                        catch (InvalidOperationException) { sum++; }
+                        if (j == i) break;
+                        sum += j + 1;
+                    }
+                    sum += 10;
+                }
+                secondN: sum ^= 5;
+                metN: sum++;
+            }
+            else { try { sum++; Risk(sum); } finally { Closed++; } }
+            """,
+        ["Filtered"] = """
+            if (numbers.Length == N)
+            {
+                for (var j = 0; j < 4; j++)
+                {
+                    try { Risk(sum + j); }
+                    catch (ArgumentException) when (++Closed % 2 == 0) { goto metN; }
+                    catch (InvalidOperationException) { sum++; }
+                    if (sum % 11 == 3) goto secondN;
+                    sum += j + 1;
+                }
+                sum += 10;
+                secondN:
+                try { Risk(sum); }
+                catch (InvalidOperationException) { sum *= 3; }
+                metN: sum++;
+            }
+            else { try { sum++; Risk(sum); } finally { Closed++; } }
+            """,
+        ["FilteredAndCaught"] = """
+            if (numbers.Length == N)
+            {
+                try {
+                for (var j = 0; j < 4; j++)
+                {
+                    try { Risk(sum + j); }
+                    catch (ArgumentException) when (++Closed % 2 == 0) { goto metN; }
+                    catch (InvalidOperationException) { sum++; }
+                    if (sum % 11 == 3) goto secondN;
+                    sum += j + 1;
+                }
+                sum += 10;
+                secondN:
+                try { Risk(sum); }
+                catch (InvalidOperationException) { sum *= 3; }
+                metN: sum++;
+                } catch (ArgumentException) { sum += 7; }
+            }
+            else { try { sum++; Risk(sum); } finally { Closed++; } }
+            """,
         ["AfterAFinally"] = """
             for (var passN = 0; passN < 2; passN++)
             {
@@ -100,6 +197,21 @@ internal static partial class LoopWaysThatNeverMeet
                 }
                 while (++Closed % 5 != 0);
             }
+            """,
+        ["TriesInARow"] = """
+            if (sum != N)
+            {
+                try { Risk(sum); if (sum > 4) goto secondN; }
+                catch (InvalidOperationException) { sum -= N; goto thirdN; }
+                sum++;
+                secondN:
+                try { Risk(sum + 1); }
+                catch (InvalidOperationException) { sum += 100; }
+                thirdN:
+                try { if (sum > 3) sum += 2; }
+                finally { Closed++; }
+            }
+            else { try { Closed++; Risk(sum); } finally { Closed++; } }
             """,
         ["Entered"] = """
             if (sum != N)
@@ -133,13 +245,33 @@ internal static partial class LoopWaysThatNeverMeet
         else { foreach (var x in source) { if (x == N) break; sum += x; } }
         """;
 
-    internal static IReadOnlyList<string> Forms { get; } = [.. InAnArm.Keys, .. Whole.Keys];
+    // What a method's statements are inside of, all of them.
+    private static readonly Dictionary<string, string> Around = new(StringComparer.Ordinal)
+    {
+        ["InALoop"] = "foreach (var outer in numbers) { STATEMENTS }",
+        ["InATry"] = "try { STATEMENTS } finally { Closed++; }",
+        ["InACatch"] = "try { if (Closed >= 0) throw new TimeoutException(); } catch (TimeoutException) { STATEMENTS }",
+        ["InALoopInATry"] = "try { foreach (var outer in numbers) { STATEMENTS } } finally { Closed++; }",
+        ["InATryInALoop"] = "foreach (var outer in numbers) { try { STATEMENTS } finally { Closed++; } }",
+    };
+
+    private static readonly string[] Inside = ["Catch", "Loops", "TriesAfter", "Filtered", "TriesInARow"];
+
+    // The forms inside something: what is around the statements and the form they have.
+    private static readonly Dictionary<string, (string Form, string Around)> Surrounded =
+        (from form in Inside from around in Around select (Name: form + around.Key, Form: form, Around: around.Value))
+        .ToDictionary(surrounded => surrounded.Name, surrounded => (surrounded.Form, surrounded.Around), StringComparer.Ordinal);
+
+    internal static IReadOnlyList<string> Forms { get; } = [.. InAnArm.Keys, .. Whole.Keys, .. Surrounded.Keys];
+
+    internal static bool IsSurrounded(string form) => Surrounded.ContainsKey(form);
 
     internal static string Methods(int statements) => string.Join('\n', Forms.Select(form => Method(form, statements)));
 
     internal static string Method(string form, int statements)
     {
-        var statement = Whole.TryGetValue(form, out var whole) ? whole : Arm.Replace("LOOP", InAnArm[form], StringComparison.Ordinal);
+        var (inner, around) = Surrounded.GetValueOrDefault(form, (form, "STATEMENTS"));
+        var statement = Whole.TryGetValue(inner, out var whole) ? whole : Arm.Replace("LOOP", InAnArm[inner], StringComparison.Ordinal);
         var numbered = Enumerable.Range(0, statements)
             .Select(number => NumberInName().Replace(statement, number.ToString(CultureInfo.InvariantCulture)));
         var result = form == "Awaited" ? "async Task<int>" : "int";
@@ -147,7 +279,7 @@ internal static partial class LoopWaysThatNeverMeet
             [MethodImpl(MethodImplOptions.NoInlining)]
             private static {{result}} {{form}}(List<int> list, int[] numbers, IEnumerable<int> source, int sum)
             {
-            {{string.Join('\n', numbered)}}
+            {{around.Replace("STATEMENTS", string.Join('\n', numbered), StringComparison.Ordinal)}}
                 return sum;
             }
             """;

@@ -3,8 +3,10 @@
 
 using NetWasm.Compiler.ComponentModel;
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Pipeline;
 using NetWasm.Compiler.Wasm.Units;
 using NetWasm.Extensions.DependencyInjection;
+using NetWasm.Extensions.DependencyInjection.Extensions;
 using NetWasm.TestInfrastructure;
 using static NetWasm.Compiler.Tests.CompilerTestSupport;
 
@@ -16,91 +18,139 @@ namespace NetWasm.Compiler.Tests;
 public sealed class HotReloadInitialValueTests(HotReloadProgramRunner programs)
 {
     private const string Program = "HotReloadInitialValueProgram";
+    private readonly WholeCompileRecorder _wholeCompiles = new();
 
-    public static TheoryData<string, string[], int> Edits { get; } = new()
+    // What the last edit gives, and whether each edit is served from the last compile or compiled whole.
+    public static TheoryData<string, string[], int, string> Edits { get; } = new()
     {
-        { "of a class in use", [Source("", "return Plain.Read();"), Source("public static int Count = 5;", "return ++Plain.Count * 100 + Plain.Read();")], 601 },
-        { "of a class not used yet", [Source("", "return value;"), Source("public static int Count = 5;", "return Plain.Count * 100;")], 500 },
+        { "of a class in use", [Source("", "return Plain.Read();"), Source("public static int Count = 5;", "return ++Plain.Count * 100 + Plain.Read();")], 601, "last" },
+        { "of a class not used yet", [Source("", "return value;"), Source("public static int Count = 5;", "return Plain.Count * 100;")], 500, "last" },
         { "that a method of the class reads", [Source("", "return Plain.Read();"),
-            Source("public static int Count = 5; public static int Twice() => Count * 2;", "return Plain.Twice() + 100;")], 110 },
+            Source("public static int Count = 5; public static int Twice() => Count * 2;", "return Plain.Twice() + 100;")], 110, "last" },
         { "beside a field the class has", [Source("public static int Old;", "return Plain.Old = 7;"),
-            Source("public static int Old; public static int Count = 5;", "return Plain.Old * 100 + Plain.Count;")], 705 },
+            Source("public static int Old; public static int Count = 5;", "return Plain.Old * 100 + Plain.Count;")], 705, "last" },
+        // Whole: its code is the first of the program to use a ReadOnlySpan<long>, and a ref struct that is new is compiled whole.
         { "of a library's class", [Source("", "return Plain.Read();"),
-            Source("public static readonly List<string> All = [];", "Plain.All.Add(Text(value)); GC.Collect(); Text(7); return Plain.All[0].Length * 100 + Plain.All.Count;")], 201 },
+            Source("public static readonly List<string> All = [];", "Plain.All.Add(Text(value)); GC.Collect(); Text(7); return Plain.All[0].Length * 100 + Plain.All.Count;")], 201, "whole" },
+        // Whole for the same reason.
         { "an array of constants, across collections", [Source("", "return Plain.Read();"),
-            Source("public static readonly int[] All = [4, 5, 6, 7];", "GC.Collect(); Text(7); return Plain.All[3] * 100 + Plain.All.Length;")], 704 },
+            Source("public static readonly int[] All = [4, 5, 6, 7];", "GC.Collect(); Text(7); return Plain.All[3] * 100 + Plain.All.Length;")], 704, "whole" },
         { "of a struct", [Source("", "return new Part().Read();"),
-            Source("", "return Part.Count * 100 + new Part().Read();", part: "public static int Count = 5;")], 502 },
+            Source("", "return Part.Count * 100 + new Part().Read();", part: "public static int Count = 5;")], 502, "last" },
         { "of a class whose static constructor has not run", [Source("public static int First = 3;", "return value > 100 ? Plain.First : value;"),
-            Source("public static int First = 3; public static int Count = 5;", "return Plain.Count * 100 + Plain.First;")], 503 },
+            Source("public static int First = 3; public static int Count = 5;", "return Plain.Count * 100 + Plain.First;")], 503, "last" },
         { "of a class whose static constructor ran", [Source("public static int First = 3;", "return Plain.First;"),
-            Source("public static int First = 3; public static int Count = 5;", "return Plain.Count * 100 + Plain.First;")], 3 },
+            Source("public static int First = 3; public static int Count = 5;", "return Plain.Count * 100 + Plain.First;")], 3, "last" },
         { "another, once the first one's constructor ran", [Source("", "return Plain.Read();"), Source("public static int Count = 5;", "return Plain.Count;"),
-            Source("public static int Count = 5; public static int More = 6;", "return Plain.Count * 100 + Plain.More;")], 500 },
+            Source("public static int Count = 5; public static int More = 6;", "return Plain.Count * 100 + Plain.More;")], 500, "last, last" },
         { "changed once it ran", [Source("", "return Plain.Read();"), Source("public static int Count = 5;", "return Plain.Count;"),
-            Source("public static int Count = 9;", "return Plain.Count * 100;")], 500 },
+            Source("public static int Count = 9;", "return Plain.Count * 100;")], 500, "last, last" },
         { "changed before it ran", [Source("", "return Plain.Read();"), Source("public static int Count = 5;", "return value > 100 ? Plain.Count : value;"),
-            Source("public static int Count = 9;", "return Plain.Count * 100;")], 900 },
+            Source("public static int Count = 9;", "return Plain.Count * 100;")], 900, "last, last" },
         { "taken away once it ran", [Source("", "return Plain.Read();"), Source("public static int Count = 5;", "return Plain.Count;"),
-            Source("public static int Count;", "return Plain.Count * 100;")], 500 },
+            Source("public static int Count;", "return Plain.Count * 100;")], 500, "last, last" },
         { "taken away before it ran", [Source("", "return Plain.Read();"), Source("public static int Count = 5;", "return value > 100 ? Plain.Count : value;"),
-            Source("public static int Count;", "return Plain.Count * 100 + 1;")], 1 },
+            Source("public static int Count;", "return Plain.Count * 100 + 1;")], 1, "last, last" },
         { "another, before the first one's constructor ran", [Source("", "return Plain.Read();"), Source("public static int Count = 5;", "return value > 100 ? Plain.Count : value;"),
             Source("public static int Count = 6; public static int More = 7;", "return value > 100 ? Plain.Count : value;"),
-            Source("public static int Count = 6; public static int More = 8;", "return Plain.Count * 100 + Plain.More;")], 608 },
+            Source("public static int Count = 6; public static int More = 8;", "return Plain.Count * 100 + Plain.More;")], 608, "last, last, last" },
+        // Whole: it is the first use of a Span<int>, a ref struct.
         { "a list of constants", [Source("", "return Plain.Read();"),
-            Source("public static List<int> All = [4, 5, 6];", "return Plain.All[2] * 100 + Plain.All.Count;")], 603 },
+            Source("public static List<int> All = [4, 5, 6];", "return Plain.All[2] * 100 + Plain.All.Count;")], 603, "whole" },
+        // Whole: no code of the program sets a Part to its default, which the constructor does first.
         { "a struct that differs from one the class has", [Source("public static Part Old;", "Plain.Old.Own = 4; return 1;"),
-            Source("public static Part Old; public static Part Next = new() { Own = 5 };", "return Plain.Next.Own * 100 + Plain.Old.Own;")], 504 },
+            Source("public static Part Old; public static Part Next = new() { Own = 5 };", "return Plain.Next.Own * 100 + Plain.Old.Own;")], 504, "whole" },
         { "from an element of an array the class has", [Source("public static int[] Ids;", "Plain.Ids = [7]; return 1;"),
-            Source("public static int[] Ids; public static int[] Twice = [Ids[0], Ids[0] * 2];", "return Plain.Twice[1] * 100 + Plain.Twice[0];")], 1407 },
+            Source("public static int[] Ids; public static int[] Twice = [Ids[0], Ids[0] * 2];", "return Plain.Twice[1] * 100 + Plain.Twice[0];")], 1407, "last" },
         // The app's first method uses the array's members, so the edit leaves their rows where they are: one that moves them starts the app again (ModuleShapeFingerprinter).
         { "a rectangular array", [Source(Grids, "return Plain.Used();"),
-            Source(Grids + "public static int[,] Grid = new int[2, 3]; public static int Last = Grid[1, 1] + 6;", "return Plain.Used() + Plain.Grid[1, 2] * 100 + Plain.Last;")], 6 },
-        { "an array of constants", [Source("", "return Plain.Read();"), Source("public static int[] Ids = [1, 2, 3, 4, 5];", "return Plain.Ids[4] * 100 + Plain.Ids[0];")], 501 },
+            Source(Grids + "public static int[,] Grid = new int[2, 3]; public static int Last = Grid[1, 1] + 6;", "return Plain.Used() + Plain.Grid[1, 2] * 100 + Plain.Last;")], 6, "last" },
+        // Whole: the constants are in a field of the compiler's own class, which the program does not have.
+        { "an array of constants", [Source("", "return Plain.Read();"), Source("public static int[] Ids = [1, 2, 3, 4, 5];", "return Plain.Ids[4] * 100 + Plain.Ids[0];")], 501, "whole" },
         { "from a field that the app changed", [Source("public static int Old = 3;", "return Plain.Old = 7;"),
-            Source("public static int Old = 3; public static int Twice = Old * 2;", "return Plain.Twice * 100 + Plain.Old;")], 7 },
+            Source("public static int Old = 3; public static int Twice = Old * 2;", "return Plain.Twice * 100 + Plain.Old;")], 7, "last" },
         { "from a field without a value that the app changed", [Source("public static int Old;", "return Plain.Old = 7;"),
-            Source("public static int Old; public static int Twice = Old * 2;", "return Plain.Twice * 100 + Plain.Old;")], 1407 },
-        { "of a thread", [Source("", "return Plain.Read();"), Source("[ThreadStatic] public static int Count = 5;", "return Plain.Count * 100;")], 500 },
-        { "of a property", [Source("", "return Plain.Read();"), Source("public static string Added { get; set; } = \"p\";", "return (Plain.Added ?? \"\").Length * 100;")], 100 },
+            Source("public static int Old; public static int Twice = Old * 2;", "return Plain.Twice * 100 + Plain.Old;")], 1407, "last" },
+        { "of a thread", [Source("", "return Plain.Read();"), Source("[ThreadStatic] public static int Count = 5;", "return Plain.Count * 100;")], 500, "last" },
+        { "of a property", [Source("", "return Plain.Read();"), Source("public static string Added { get; set; } = \"p\";", "return (Plain.Added ?? \"\").Length * 100;")], 100, "last" },
         { "of a property that a later edit reads first", [Source("", "return Plain.Read();"), Source("public static string Added { get; set; } = \"p\";", "return Plain.Read();"),
-            Source("public static string Added { get; set; } = \"p\";", "return (Plain.Added ?? \"\").Length * 100;")], 100 },
-        { "of a property the edit writes", [Source("", "return Plain.Read();"), Source("public static string Added { get; set; } = \"p\";", "Plain.Added += \"qr\"; return Plain.Added.Length * 100;")], 300 },
+            Source("public static string Added { get; set; } = \"p\";", "return (Plain.Added ?? \"\").Length * 100;")], 100, "last, last" },
+        // Whole: String.Concat of two strings calls a method in a way in which nothing of the program does.
+        { "of a property the edit writes", [Source("", "return Plain.Read();"), Source("public static string Added { get; set; } = \"p\";", "Plain.Added += \"qr\"; return Plain.Added.Length * 100;")], 300, "whole" },
         { "of a property, once a field's constructor ran", [Source("", "return Plain.Read();"), Source("public static int Count = 5;", "return Plain.Count;"),
-            Source("public static int Count = 5; public static string Added { get; set; } = \"p\";", "return Plain.Count * 100 + (Plain.Added ?? \"\").Length;")], 500 },
+            Source("public static int Count = 5; public static string Added { get; set; } = \"p\";", "return Plain.Count * 100 + (Plain.Added ?? \"\").Length;")], 500, "last, last" },
+        // Whole: the class has its static constructor back, a new one that has not run.
         { "another, once the first one that ran is gone", [Source("", "return Plain.Read();"), Source("public static int Count = 5;", "return Plain.Count;"),
-            Source("", "return Plain.Read();"), Source("public static string Added { get; set; } = \"p\";", "return (Plain.Added ?? \"\").Length * 100;")], 100 },
+            Source("", "return Plain.Read();"), Source("public static string Added { get; set; } = \"p\";", "return (Plain.Added ?? \"\").Length * 100;")], 100, "last, last, whole" },
+        // Whole for the same reason, as are the next two.
         { "given again, once it ran and was gone", [Source("", "return Plain.Read();"), Source("public static int Count = 5;", "return ++Plain.Count;"),
-            Source("", "return Plain.Read();"), Source("public static int Count = 5;", "return Plain.Count * 100;")], 500 },
+            Source("", "return Plain.Read();"), Source("public static int Count = 5;", "return Plain.Count * 100;")], 500, "last, last, whole" },
         { "of a generic class, once the first one that ran is gone", [Source("", "return Box<int>.Read();"), Source("", "return Box<int>.Count;", box: "public static int Count = 5;"),
-            Source("", "return Box<int>.Read();"), Source("", "return Box<int>.More * 100 + Box<string>.More;", box: "public static int More = 6;")], 606 },
+            Source("", "return Box<int>.Read();"), Source("", "return Box<int>.More * 100 + Box<string>.More;", box: "public static int More = 6;")], 606, "last, last, whole" },
         { "of a class whose own is gone, once it ran", [Source("public static int Count = 5;", "return Plain.Count;"), Source("", "return Plain.Read();"),
-            Source("public static int More = 6;", "return Plain.More * 100;")], 600 },
-        { "a lambda", [Source("", "return Plain.Read();"), Source("public static Func<int, int> Add = x => x + 5;", "return Plain.Add(value) * 100;")], 800 },
+            Source("public static int More = 6;", "return Plain.More * 100;")], 600, "last, whole" },
+        // The second edit is whole: a method that reads such a field holds the constant itself.
+        { "a constant that a later edit changes", [Source("", "return Plain.Read();"),
+            Source("public static readonly int Count = 5; public static int Held() => Count;", "return Plain.Held();"),
+            Source("public static readonly int Count = 9; public static int Held() => Count;", "return Plain.Held() * 100;")], 900, "last, whole" },
+        { "a constant that a later edit makes", [Source("", "return Plain.Read();"),
+            Source("public static readonly int Count = 5; public static int Held() => Count;", "return Plain.Held();"),
+            Source("public static readonly int Count = Math.Abs(-9); public static int Held() => Count;", "return Plain.Held() * 100;")], 900, "last, whole" },
+        // Its constructor has code for the other field, so the last compile could serve the edit.
+        { "a constant that a later edit changes, of a constructor with code", [Source("", "return Plain.Read();"),
+            Source("public static readonly int Count = 5; public static int Other = 6; public static int Held() => Count;", "return Plain.Held() + Plain.Other;"),
+            Source("public static readonly int Count = 9; public static int Other = 6; public static int Held() => Count;", "return Plain.Held() * 100 + Plain.Other;")], 906, "last, whole" },
+        { "a constant of an added class that a later edit changes", [Source("", "return Plain.Read();"),
+            Source("public static class Inner { public static readonly int Count = 5; public static int Other = 6; public static int Held() => Count; }", "return Plain.Inner.Held() + Plain.Inner.Other;"),
+            Source("public static class Inner { public static readonly int Count = 9; public static int Other = 6; public static int Held() => Count; }", "return Plain.Inner.Held() * 100 + Plain.Inner.Other;")], 906, "last, whole" },
+        { "a second value beside a constant", [Source("public static readonly int First = 3; public static int Second = 4; public static int Held() => First;", "return Plain.Held() + Plain.Second;"),
+            Source("public static readonly int First = 3; public static int Second = 4; public static int Count = 5; public static int Held() => First;", "return Plain.Held() * 100 + Plain.Count;")], 300, "last" },
+        // Whole both times: the constructor, which the edit brought, sets a read-only field, and code may hold the value of one.
+        { "a constant beside others", [Source("public static readonly int First = 3; public static int Held() => First;", "return Plain.Held();"),
+            Source("public static readonly int First = 3; public static readonly int Count = 5; public static int Held() => First;", "return Plain.Held() * 100 + Plain.Count;"),
+            Source("public static readonly int First = 4; public static readonly int Count = 5; public static int Held() => First;", "return Plain.Held() * 100 + Plain.Count;")], 405, "whole, whole" },
+        // Whole: a delegate type that is new is compiled whole.
+        { "a lambda", [Source("", "return Plain.Read();"), Source("public static Func<int, int> Add = x => x + 5;", "return Plain.Add(value) * 100;")], 800, "whole" },
         { "of a generic class", [Source("", "return Box<int>.Read();"),
-            Source("", "return Box<int>.Count * 100 + Box<string>.Count;", box: "public static int Count = 5;")], 505 },
+            Source("", "return Box<int>.Count * 100 + Box<string>.Count;", box: "public static int Count = 5;")], 505, "last" },
     };
 
     [Theory]
     [MemberData(nameof(Edits))]
-    public void IsWhatTheSourceSays(string name, string[] versions, int edited)
+    public void IsWhatTheSourceSays(string name, string[] versions, int edited, string served)
     {
         foreach (var target in new[] { WasmTarget.Wasm32, WasmTarget.Wasm64 })
         {
             using var assets = TestAssets.Create();
             var memory = new UnitStoreMemory();
             var running = Compile(assets, memory, target, versions[0]);
-            var patches = new List<byte[]>();
+            var (patches, outcomes) = (new List<byte[]>(), new List<string>());
             foreach (var version in versions.Skip(1))
             {
                 var edit = Compile(assets, memory, target, version);
                 Assert.True(edit.Patch is not null, $"{name}: {edit.RestartReason}");
                 patches.Add(edit.Patch!);
+                outcomes.Add(edit.PatchedLastCompile ? "last" : "whole");
             }
+            Assert.True(served == string.Join(", ", outcomes), $"{name}: {string.Join(", ", outcomes)}; {string.Join("", _wholeCompiles.Declined.Select(static declined => declined.Account))}");
 
             Assert.Equal(edited, programs.Run(assets.Directory, target, running, patches, 3)[^1]);
         }
+    }
+
+    // Every program that takes edits has what keeps an exception of a static constructor, since the fields that edits add have one.
+    [Fact]
+    public void TheFirstStaticConstructorOfTheAppIsServed()
+    {
+        const string Start = " + Started.Value - 6";
+        using var assets = TestAssets.Create();
+        var memory = new UnitStoreMemory();
+        var running = Compile(assets, memory, WasmTarget.Wasm32, Source("", "return Plain.Read();").Replace(Start, "", StringComparison.Ordinal));
+
+        var edit = Compile(assets, memory, WasmTarget.Wasm32, Source("public static int Count = 5;", "return Plain.Count;").Replace(Start, "", StringComparison.Ordinal));
+
+        Assert.True(edit.PatchedLastCompile);
+        Assert.Equal([1, 5], programs.Run(assets.Directory, WasmTarget.Wasm32, running, [edit.Patch!], 3));
     }
 
     // The message goes to the build's output.
@@ -246,7 +296,8 @@ public sealed class HotReloadInitialValueTests(HotReloadProgramRunner programs)
         public static class EntryPoint
         {
             public static int Total;
-            public static int Run(int value) => Edit(value) + Total;
+            // The program has a static constructor, as every one but the smallest does.
+            public static int Run(int value) => Edit(value) + Total + Started.Value - 6;
             private static string Text(int value) => value + "a";
             private static int Edit(int value) { {{edit}} }
         }
@@ -262,7 +313,8 @@ public sealed class HotReloadInitialValueTests(HotReloadProgramRunner programs)
             IntermediateOutputPath = Program,
             CompiledUnits = true,
         };
-        using var services = new ServiceCollection().AddNetWasmCompiler().UseUnitMemory(memory).BuildServiceProvider();
+        using var services = new ServiceCollection().AddNetWasmCompiler().UseUnitMemory(memory)
+            .Replace(ServiceDescriptor.Singleton<IWholeCompileReporter>(_wholeCompiles)).BuildServiceProvider();
         return services.GetRequiredService<INetWasmModuleCompiler>().Compile(options);
     }
 }

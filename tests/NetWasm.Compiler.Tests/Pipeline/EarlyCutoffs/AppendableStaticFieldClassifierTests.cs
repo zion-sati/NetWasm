@@ -26,13 +26,13 @@ public sealed class AppendableStaticFieldClassifierTests
     [InlineData("Shared", true)]
     [InlineData("Names", true)]
     [InlineData("Own", false)]
-    [InlineData("Each", false)]
+    [InlineData("Each", true)]
     [InlineData("Started", true)]
     public void AFieldThatNeedsOnlyStorageIs(string name, bool expected)
     {
         using var program = new LoadedFields(Source);
 
-        Assert.Equal(expected, new AppendableStaticFieldClassifier().IsAppendable(program.Field(name), program.Services));
+        Assert.Equal(expected, new AppendableStaticFieldClassifier().IsAppendable(program.Field(name)));
     }
 
     [Fact]
@@ -41,17 +41,12 @@ public sealed class AppendableStaticFieldClassifierTests
         using var program = new LoadedFields(Source);
         var field = program.Field("Shared");
 
-        Assert.False(new AppendableStaticFieldClassifier().IsAppendable(field with { InitialData = [1, 0, 0, 0] },
-            program.Services));
+        Assert.False(new AppendableStaticFieldClassifier().IsAppendable(field with { InitialData = [1, 0, 0, 0] }));
     }
 
     [Fact]
     public void NeedsItsInputs()
     {
-        using var program = new LoadedFields(Source);
-        var classifier = new AppendableStaticFieldClassifier();
-
-        Assert.Throws<ArgumentNullException>("field", () => classifier.IsAppendable(null!, program.Services));
-        Assert.Throws<ArgumentNullException>("metadata", () => classifier.IsAppendable(program.Field("Shared"), null!));
+        Assert.Throws<ArgumentNullException>("field", () => new AppendableStaticFieldClassifier().IsAppendable(null!));
     }
 }

@@ -83,18 +83,16 @@ internal abstract class SynchronousSequenceStepExecutor : IStructuredSequenceSte
 
 internal abstract class SynchronousContinuationDispatcherBuilder : IContinuationDispatcherBuilder
 {
-    public abstract StructuredDispatcherDraft Build(
+    public abstract ContinuationDispatch Build(
         IStructuredControlFlowBuilder structuredControlFlow,
         ControlFlowStructuringState state,
-        IEnumerable<int> targets,
-        int end);
+        PendingContinuationDispatcher pending);
 
     public IEnumerable<HeapCall<object?>> Structure(
         IStructuredControlFlowBuilder structuredControlFlow,
         ControlFlowStructuringState state,
-        IEnumerable<int> targets,
-        int end)
+        PendingContinuationDispatcher pending)
     {
-        yield return HeapCall.Return<object?>(Build(structuredControlFlow, state, targets, end));
+        yield return HeapCall.Return<object?>(Build(structuredControlFlow, state, pending));
     }
 }

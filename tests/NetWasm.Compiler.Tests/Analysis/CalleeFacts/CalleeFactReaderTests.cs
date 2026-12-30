@@ -106,17 +106,44 @@ public sealed class CalleeFactReaderTests
         var text = new StoredConstant(CliValueKind.ManagedReference, 0, 0, "a");
         string?[] facts =
         [
-            Stored([]), Stores([], complete: false).Read(Initializer), Stored([(1, number)]), Stored([(2, number)]), Stored([(1, number with { Integer = 6 })]),
-            Stored([(1, number with { Kind = CliValueKind.I8 })]), Stored([(1, number with { Real = 0.0 })], 1), Stored([(1, number with { Real = -0.0 })]),
+            Stored([]), Stores([], complete: false).Read(Initializer), Stores([(1, number)], complete: false).Read(Initializer), Stored([(1, number)]), Stored([(2, number)]), Stored([(1, number with { Integer = 6 })]),
+            Stored([(1, number with { Kind = CliValueKind.I8 })]), Stored([(1, number with { Real = -0.0 })]),
             Stored([(1, text)]), Stored([(1, text with { Literal = null })]), Stored([(1, text with { Literal = "" })]),
-            Stored([(1, text), (2, text)]), Stored([(1, text with { Literal = "a\n04000002 ManagedReference 0 0 1 a" })]), Stored([], 1), Stored([], 1, 2),
+            Stored([(1, text), (2, text)]), Stored([(1, text with { Literal = "a\n04000002 ManagedReference 0 0 1 a" })]),
+            Stores([], complete: false, held: 4, zero: [1]).Read(Initializer), Stores([], complete: false, held: 4, zero: [1, 2]).Read(Initializer),
         ];
 
         Assert.Equal(facts.Length, facts.Distinct().Count());
         Assert.Equal(Stored([(1, number), (2, text)], 4, 3), Stored([(2, text), (1, number)], 3, 4));
+        // Where every store is known, a field without one is zero.
+        Assert.Equal(Stored([]), Stored([], 1, 2));
         Assert.Null(Stores([]).Read(Plain));
 
         static string? Stored((int Field, StoredConstant Value)[] constants, params int[] zero) => Stores(constants, true, zero).Read(Initializer);
+    }
+
+    // Only the load of a static read-only field becomes the constant (its fields 1 to 4; 5 is not read-only, and 6 is an object's).
+    [Fact]
+    public void WhatAStaticConstructorStoresInAnotherFieldIsNoFact()
+    {
+        var number = new StoredConstant(CliValueKind.I4, 5, 0);
+
+        Assert.Equal(Stores([]).Read(Initializer), Stores([(5, number), (6, number)]).Read(Initializer));
+        Assert.Null(Stores([(5, number)], held: 0).Read(Initializer));
+        Assert.Null(Stores([(5, number)], complete: false, held: 0).Read(Initializer));
+    }
+
+    // Where the compiler wrote the constructor, no reader of a constant relies on when it runs, only on the value of each field.
+    [Fact]
+    public void OnlyAConstructorOfTheUserSaysWhetherItDoesMore()
+    {
+        var number = new StoredConstant(CliValueKind.I4, 5, 0);
+        ConstructorStoreFactReader Own(bool complete, params int[] zero) => Stores([(1, number)], complete, held: 2, user: false, zero: zero);
+
+        Assert.Equal(Own(true).Read(Initializer), Own(false, 2).Read(Initializer));
+        Assert.NotEqual(Own(true).Read(Initializer), Own(false).Read(Initializer));
+        Assert.NotEqual(Stores([(1, number)], held: 1).Read(Initializer), Stores([(1, number)], complete: false, held: 1).Read(Initializer));
+        Assert.Null(Stores([], complete: false, held: 1, user: false).Read(Initializer));
     }
 
     [Fact]
@@ -131,8 +158,9 @@ public sealed class CalleeFactReaderTests
         Assert.Throws<ArgumentNullException>("initializers", () => new EffectFreeInitializerFactReader(null!));
         Assert.Throws<ArgumentNullException>("parameters", () => new NamedParameterFactReader(null!));
         Assert.Throws<ArgumentNullException>("vectors", () => new AcceleratedVectorFactReader(null!));
-        Assert.Throws<ArgumentNullException>("stores", () => new ConstructorStoreFactReader(null!, Fake<ITypeRepository>(null)));
-        Assert.Throws<ArgumentNullException>("types", () => new ConstructorStoreFactReader(Fake<IStaticConstructorStoreReader>(null), null!));
+        Assert.Throws<ArgumentNullException>("stores", () => new ConstructorStoreFactReader(null!, Fake<ITypeRepository>(null), ValidationTestData.Fields()));
+        Assert.Throws<ArgumentNullException>("types", () => new ConstructorStoreFactReader(Fake<IStaticConstructorStoreReader>(null), null!, ValidationTestData.Fields()));
+        Assert.Throws<ArgumentNullException>("fields", () => new ConstructorStoreFactReader(Fake<IStaticConstructorStoreReader>(null), Fake<ITypeRepository>(null), null!));
         ICalleeFactReader[] readers =
         [
             new NonReturningFactReader(Fake<IReturningMethodClassifier>(true)), new ConstantStringFactReader(Fake<IConstantStringMethodReader>(null)),
@@ -144,10 +172,14 @@ public sealed class CalleeFactReaderTests
         Assert.All(readers, static reader => Assert.Throws<ArgumentNullException>("method", () => reader.Read(null!)));
     }
 
-    private static ConstructorStoreFactReader Stores((int Field, StoredConstant Value)[] constants, bool complete = true, params int[] zero) => new(
+    private static ConstructorStoreFactReader Stores((int Field, StoredConstant Value)[] constants, bool complete, params int[] zero) => Stores(constants, complete, 4, true, zero);
+
+    private static ConstructorStoreFactReader Stores((int Field, StoredConstant Value)[] constants, bool complete = true, int held = 4, bool user = true, int[]? zero = null) => new(
         Fake<IStaticConstructorStoreReader>(new StaticConstructorStores(constants.ToDictionary(static store => Field(store.Field), static store => store.Value),
-            zero.Select(Field).ToHashSet(), complete)),
-        Fake<ITypeRepository>(new TypeDefinitionModel(TypeKey, "Fixture", "Helpers", false, [], [])));
+            (zero ?? []).Select(Field).ToHashSet(), complete)),
+        Fake<ITypeRepository>(new TypeDefinitionModel(TypeKey, "Fixture", "Helpers", false, [.. Enumerable.Range(1, 6).Select(Field)], []) { IsBeforeFieldInit = !user }),
+        EmissionFixtures.Fake<IFieldRepository>((_, given) => (EntityKey)given![0]! is var field ? new FieldDefinitionModel(field, TypeKey, "Value", CliValueKind.I4, field != Field(6))
+        { IsInitOnly = field == Field(6) || field.MetadataToken <= Field(held).MetadataToken } : null));
 
     private static EntityKey Field(int row) => new(Assembly, 0x04000000 + row);
 

@@ -4,11 +4,17 @@
 using System;
 using System.Reflection;
 using System.Reflection.Metadata;
+using NetWasm.Compiler.Metadata.Assemblies.Types;
 
 namespace NetWasm.Compiler.Metadata.Inputs.Definitions;
 
 internal sealed class DefinitionShapeFingerprinter : IDefinitionShapeFingerprinter
 {
+    private readonly IValueTypeBaseChecker _valueTypes;
+
+    public DefinitionShapeFingerprinter(IValueTypeBaseChecker valueTypes) =>
+        _valueTypes = valueTypes ?? throw new ArgumentNullException(nameof(valueTypes));
+
     public ShapeFingerprint Fingerprint(MetadataReader reader, EntityHandle definition, ShapeHash hash)
     {
         ArgumentNullException.ThrowIfNull(reader);
@@ -36,7 +42,7 @@ internal sealed class DefinitionShapeFingerprinter : IDefinitionShapeFingerprint
         return hash.Finish();
     }
 
-    private static void Type(MetadataReader reader, TypeDefinition type, ShapeHash hash)
+    private void Type(MetadataReader reader, TypeDefinition type, ShapeHash hash)
     {
         hash.Int((int)type.Attributes);
         hash.Token(type.BaseType);
@@ -44,14 +50,21 @@ internal sealed class DefinitionShapeFingerprinter : IDefinitionShapeFingerprint
         var layout = type.GetLayout();
         hash.Int(layout.PackingSize);
         hash.Int(layout.Size);
-        // Every method table holds the virtual methods, in order. Code that uses the type was compiled with or without a call
-        // of its static constructor, except of one that only an access to a static field runs. The module's own type has none until
-        // the first module initializer. The fields its objects hold are ObjectFieldFingerprinter's.
+        // An object has its type's number and no table of methods, so an override may come and go (KeptDefinition.IsVirtual). But callers know
+        // which method of a struct answers, what implements an interface may have no answer for a new method of it, and only an object made
+        // with a finalizer is registered for it. Code that uses the type was compiled with or without a call of its static constructor, except
+        // of one that only an access to a static field runs. The module's own type has none until the first module initializer. The fields
+        // its objects hold are ObjectFieldFingerprinter's.
         var runsAnywhere = (type.Attributes & TypeAttributes.BeforeFieldInit) == 0;
+        var isFixed = (type.Attributes & TypeAttributes.Interface) != 0 || _valueTypes.Check(reader, type.BaseType);
         foreach (var handle in type.GetMethods())
         {
             var method = reader.GetMethodDefinition(handle);
-            if ((method.Attributes & MethodAttributes.Virtual) != 0 || runsAnywhere && reader.StringComparer.Equals(method.Name, ".cctor")) hash.Token(handle);
+            if ((method.Attributes & MethodAttributes.Virtual) != 0 && (isFixed || reader.StringComparer.Equals(method.Name, "Finalize")) ||
+                runsAnywhere && reader.StringComparer.Equals(method.Name, ".cctor"))
+            {
+                hash.Token(handle);
+            }
         }
         hash.Tag(0);
         foreach (var handle in type.GetInterfaceImplementations())

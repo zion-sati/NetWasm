@@ -15,13 +15,16 @@ internal sealed class AppendableStaticFieldReader(IAppendableStaticFieldClassifi
 {
     private readonly IAppendableStaticFieldClassifier _appendable = appendable ?? throw new ArgumentNullException(nameof(appendable));
 
-    public IEnumerable<FieldDefinitionModel> Read(ReachableMethodAnalysis analysis, ProgramMetadataServices metadata)
+    public IEnumerable<FieldInstanceModel> Read(ReachableMethodAnalysis analysis, ProgramMetadataServices metadata)
     {
         ArgumentNullException.ThrowIfNull(analysis);
         ArgumentNullException.ThrowIfNull(metadata);
         return analysis.Instructions.Entities
             .Where(static entity => entity.Operation is CilOperation.LoadStaticField or CilOperation.LoadStaticFieldAddress or CilOperation.StoreStaticField)
             .Select(static entity => entity.Entity).Distinct().Select(metadata.Fields.GetField)
-            .Where(field => _appendable.IsAppendable(field, metadata));
+            .Select(field => (Field: field, Owner: metadata.Types.GetTypeDefinition(field.DeclaringType))).Where(static named => named.Owner.GenericArity == 0)
+            .Select(static named => new FieldInstanceModel(named.Field, CliTypeIdentity.FromDefinition(named.Owner), named.Field.SignatureType))
+            .Concat(analysis.Instructions.Fields.Where(static field => field is { IsConstructed: true, Definition.IsStatic: true }))
+            .Where(field => _appendable.IsAppendable(field.Definition));
     }
 }

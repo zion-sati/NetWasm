@@ -12,4 +12,11 @@ internal sealed record ExceptionGroupInputs(
     ExceptionGroupTree Tree,
     IReadOnlySet<ExceptionGroupSource> OneRangeGroups,
     IReadOnlyDictionary<ExceptionGroupSource, int[]> LeaveTargets,
-    int MethodEnd);
+    int MethodEnd)
+{
+    // Whether the group is laid out as a part of its parent's protected code, not in a sequence with the code after it.
+    public bool IsPart(ExceptionGroupSource group) =>
+        Tree.Placements.TryGetValue(group, out var placement) &&
+        placement.Scope.Kind == ExceptionScopeKind.Protected &&
+        !OneRangeGroups.Contains(placement.Parent);
+}

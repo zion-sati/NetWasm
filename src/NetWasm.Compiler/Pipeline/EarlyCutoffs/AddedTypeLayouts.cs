@@ -6,7 +6,7 @@ using NetWasm.Compiler.Core;
 
 namespace NetWasm.Compiler.Pipeline.EarlyCutoffs;
 
-// The types an edit adds in the order of their numbers, with their fields and the values the program had no layout of.
+// The types an edit adds in the order of their numbers, with their fields, and the values and the fields of those that the program had no layout of.
 internal sealed record AddedTypeLayouts(
     ImmutableArray<AddedType> Types,
     ImmutableArray<(EntityKey Field, FieldLayout Layout)> Fields,

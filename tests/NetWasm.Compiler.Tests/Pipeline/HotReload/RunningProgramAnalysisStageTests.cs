@@ -6,6 +6,7 @@ using System.Collections.Frozen;
 using System.Collections.Generic;
 using System.Collections.Immutable;
 using NetWasm.Compiler.Analysis;
+using NetWasm.Compiler.ControlFlow;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Metadata;
 using NetWasm.Compiler.Metadata.Inputs;
@@ -84,9 +85,9 @@ public sealed class RunningProgramAnalysisStageTests
             return _fields;
         }
 
-        public FrozenDictionary<string, ImmutableArray<SuspensionPoint>> Collect(ReachableProgram program, IReadOnlySet<string> assemblies, IFieldRepository fields)
+        public FrozenDictionary<string, ImmutableArray<SuspensionPoint>> Collect(IEnumerable<ManagedMethodBody> methods, IReadOnlySet<string> assemblies, IFieldRepository fields)
         {
-            Assert.Same(StageFixtures.Program, program);
+            Assert.Equal(StageFixtures.Program.Methods.Values.Concat(StageFixtures.Program.ConstructedMethods.Values), methods);
             Assert.Equal(["App"], assemblies);
             Assert.Same(_fields, fields);
             return Places;

@@ -42,6 +42,19 @@ public sealed class AddedTypeObstacleFinderTests
         Assert.Equal(reason is null ? null : $"{Identity(program, type)} is new and {reason}", found);
     }
 
+    // The closed ones of it are no obstacle.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AnOpenInstantiationIsAnObstacle(bool isOpen)
+    {
+        using var program = new LoadedFields("public class Added<T> { }");
+        var definition = program.Metadata.Types.Single(static type => type.Key.Assembly.Name == "App" && type.Name.StartsWith("Added", StringComparison.Ordinal));
+        var type = CliTypeIdentity.GenericInstantiation(Identity(program, definition), [isOpen ? CliTypeIdentity.GenericParameter(method: false, 0) : CliTypeIdentity.FromStackKind(CliValueKind.I4)]);
+
+        Assert.Equal(isOpen, Finder(program).Find(type, Kept(definition), Request(program), program.Services) is not null);
+    }
+
     // Its module initializer has not run, for one.
     [Fact]
     public void ATypeOfAnAssemblyTheProgramHasNoCodeOfIsAnObstacle()
@@ -57,8 +70,8 @@ public sealed class AddedTypeObstacleFinderTests
     [Theory]
     [InlineData("Plain", null)]
     [InlineData("IPlain", null)]
-    [InlineData("Counted", "has static fields or a static constructor")]
-    [InlineData("Started", "has static fields or a static constructor")]
+    [InlineData("Counted", null)]
+    [InlineData("Started", null)]
     [InlineData("Constant", null)]
     [InlineData("Closed", "has a finalizer")]
     [InlineData("Asked", "is a delegate")]

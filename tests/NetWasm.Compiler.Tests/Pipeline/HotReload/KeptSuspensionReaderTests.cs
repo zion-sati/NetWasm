@@ -24,11 +24,9 @@ public sealed class KeptSuspensionReaderTests
     [InlineData(true)]
     public void ARunningProgramKeepsThePlacesOfMethodsItLost(bool startsAgain)
     {
-        var program = SoleAllocatedTypeFixtures.Program(SoleAllocatedTypeFixtures.Trivial()) with { Suspensions = Points(New, "Load") };
-
         var kept = new KeptSuspensionReader().Read(new("units", CompilationInputs.Empty with { Suspensions = Points(Old, "Load", "Gone") },
             CompilationInputs.Empty, null!)
-        { StartsAgain = startsAgain }, program);
+        { StartsAgain = startsAgain }, Points(New, "Load"));
 
         Assert.Equal(startsAgain ? ["Load"] : ["Gone", "Load"], kept.Keys.Order(StringComparer.Ordinal));
         Assert.Equal([New], kept["Load"]);
@@ -38,7 +36,7 @@ public sealed class KeptSuspensionReaderTests
     [Fact]
     public void RequiresInputsAndAProgram()
     {
-        Assert.Throws<ArgumentNullException>(() => new KeptSuspensionReader().Read(null!, SoleAllocatedTypeFixtures.Program(SoleAllocatedTypeFixtures.Trivial())));
+        Assert.Throws<ArgumentNullException>(() => new KeptSuspensionReader().Read(null!, Points(New)));
         Assert.Throws<ArgumentNullException>(() => new KeptSuspensionReader().Read(new("units", CompilationInputs.Empty, CompilationInputs.Empty, null!), null!));
     }
 

@@ -9,7 +9,7 @@ namespace NetWasm.Compiler.Pipeline.HotReload;
 
 internal interface IKeptSuspensionReader
 {
-    // Where calls may wait once a compile's program runs: in its own methods, and in those an edit took away while the
-    // program ran on.
-    FrozenDictionary<string, ImmutableArray<SuspensionPoint>> Read(CompilationInputObservation inputs, ReachableProgram program);
+    // Where calls may wait once a compile's program runs: in the methods it wrote, and in those the last compile's had, which an
+    // edit may have left alone or taken away while the program ran on.
+    FrozenDictionary<string, ImmutableArray<SuspensionPoint>> Read(CompilationInputObservation inputs, FrozenDictionary<string, ImmutableArray<SuspensionPoint>> written);
 }

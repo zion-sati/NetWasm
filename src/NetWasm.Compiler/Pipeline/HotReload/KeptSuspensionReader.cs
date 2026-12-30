@@ -11,13 +11,13 @@ namespace NetWasm.Compiler.Pipeline.HotReload;
 
 internal sealed class KeptSuspensionReader : IKeptSuspensionReader
 {
-    public FrozenDictionary<string, ImmutableArray<SuspensionPoint>> Read(CompilationInputObservation inputs, ReachableProgram program)
+    public FrozenDictionary<string, ImmutableArray<SuspensionPoint>> Read(CompilationInputObservation inputs, FrozenDictionary<string, ImmutableArray<SuspensionPoint>> written)
     {
         ArgumentNullException.ThrowIfNull(inputs);
-        ArgumentNullException.ThrowIfNull(program);
-        if (inputs.StartsAgain) return program.Suspensions;
+        ArgumentNullException.ThrowIfNull(written);
+        if (inputs.StartsAgain) return written;
         var suspensions = new Dictionary<string, ImmutableArray<SuspensionPoint>>(inputs.Previous.Suspensions, StringComparer.Ordinal);
-        foreach (var (method, points) in program.Suspensions) suspensions[method] = points;
+        foreach (var (method, points) in written) suspensions[method] = points;
         return suspensions.ToFrozenDictionary(StringComparer.Ordinal);
     }
 }

@@ -40,7 +40,7 @@ public sealed class ContinuationDispatchPlannerTests
         var dispatcher = Plan(_parent, [6, 7, 8]);
 
         Assert.Equal([6, 7, 8], dispatcher!.Targets);
-        Assert.Equal(106, dispatcher.End);
+        Assert.Equal((6, 106), (dispatcher.Extent, dispatcher.End));
         // The group's code ends at 6 and the boundary is 9.
         Assert.Equal([("6,7,8", 6, 9, MethodEnd)], _extents.Asked);
         Assert.Empty(_state.ContinuationOwnedBlocks);

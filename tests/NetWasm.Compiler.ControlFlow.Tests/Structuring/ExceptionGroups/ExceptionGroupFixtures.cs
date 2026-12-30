@@ -14,7 +14,10 @@ internal static class ExceptionGroupFixtures
 {
     internal const int MethodEnd = 10;
 
-    internal static ControlFlowStructuringState State(params int[] unreachable)
+    internal static ControlFlowStructuringState State(params int[] unreachable) => State([], unreachable);
+
+    // The same blocks with edges between them.
+    internal static ControlFlowStructuringState State((int From, int To)[] flow, params int[] unreachable)
     {
         ImmutableArray<CilInstruction> instructions = [.. Enumerable.Range(0, MethodEnd).Select(offset => new CilInstruction(
             offset, offset + 1, offset == MethodEnd - 1 ? CilOperation.Return : CilOperation.Nop, new CilOperand.None()))];
@@ -22,8 +25,12 @@ internal static class ExceptionGroupFixtures
             MethodSignatureModel.Create(CliValueKind.Void), 1);
         ImmutableArray<BasicBlock> blocks = [.. instructions.Select((instruction, index) => new BasicBlock(index, index, [instruction]))];
         var edges = blocks.ToImmutableDictionary(block => block.Index, _ => ImmutableArray<int>.Empty);
+        var successors = blocks.ToImmutableDictionary(block => block.Index,
+            block => flow.Where(edge => edge.From == block.Index).Select(edge => edge.To).ToImmutableArray());
+        var predecessors = blocks.ToImmutableDictionary(block => block.Index,
+            block => flow.Where(edge => edge.To == block.Index).Select(edge => edge.From).ToImmutableArray());
         return new(new ValidatedControlFlowGraph(
-            new ControlFlowGraph(new CilMethodBody(method, 0, [], instructions), blocks, edges, edges, edges, edges,
+            new ControlFlowGraph(new CilMethodBody(method, 0, [], instructions), blocks, successors, predecessors, edges, edges,
                 [.. blocks.Select(block => block.Index).Except(unreachable)]),
             ImmutableDictionary<int, ImmutableArray<CliValueKind>>.Empty,
             ImmutableDictionary<int, ImmutableArray<CliValueKind>>.Empty));

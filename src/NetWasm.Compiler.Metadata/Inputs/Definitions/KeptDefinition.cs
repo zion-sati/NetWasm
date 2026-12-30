@@ -21,6 +21,9 @@ public readonly record struct KeptDefinition(int Token, string Name, InputFinger
     // Its nullability annotations, which the C# compiler may move without an edit of it.
     public InputFingerprint Annotations { get; init; }
 
+    // A method that calls of another one can reach.
+    public bool IsVirtual { get; init; }
+
     // A field whose type had objects before an edit added it (FieldDefinitionModel.IsBesideObject).
     public bool IsBesideObject { get; init; }
 }

@@ -27,6 +27,18 @@ public sealed class HeldDelegateTargetFinderTests
     public void ADelegatesTargetIsWhereItWasTakenFrom() =>
         Assert.Equal(new Dictionary<int, int> { [7] = 2, [10] = 2 }, Find([.. Closure(), .. Made(), .. Read(), .. Read(), End()]));
 
+    // `closure.<>9 = made` keeps the delegate as well: a copy of it is stored in the local. What makes the copy may be entered
+    // with another object.
+    [Fact]
+    public void ADelegateStoredTwiceIsFollowed()
+    {
+        Code[] kept = [.. Made()[..3], new(CilOperation.Duplicate, null, 1), Local(CilOperation.StoreLocal, 1, 2), new(CilOperation.Pop, null, 1)];
+
+        Assert.Equal(new Dictionary<int, int> { [9] = 2 }, Find([.. Closure(), .. kept, .. Read(), End()]));
+        Assert.Empty(Find([.. Closure(), .. kept, .. Read(), End()], 5));
+        Assert.Empty(Find([.. Closure(), .. kept, .. Read(), End()], 6));
+    }
+
     [Fact]
     public void NopsBetweenThePartsAreSteppedOver() =>
         Assert.Equal(new Dictionary<int, int> { [10] = 2 }, Find(

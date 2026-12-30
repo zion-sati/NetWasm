@@ -60,6 +60,34 @@ public sealed class ExitJoinCandidateRankerTests
         Assert.Equal([15, 13, 16], Offsets(graph, ranked));
     }
 
+    // An exit can be the nearest itself: the one at 10 is 3 and 0 steps away, 14 is 2 and 2, so it is found first and comes
+    // second.
+    [Fact]
+    public void ABlockFoundLaterComesFirstWhereItIsNearer()
+    {
+        var graph = ControlFlowGraphBuilder.Build(Body(CliValueKind.Void, 1, [],
+            I(0, CilOperation.LoadArgument, new CilOperand.Index(0)),
+            I(1, CilOperation.BranchIfFalse, new CilOperand.BranchTarget(10)),
+            I(2, CilOperation.LoadArgument, new CilOperand.Index(0)),
+            I(3, CilOperation.BranchIfTrue, new CilOperand.BranchTarget(8)),
+            I(4, CilOperation.Nop),
+            I(5, CilOperation.Branch, new CilOperand.BranchTarget(6)),
+            I(6, CilOperation.Nop),
+            I(7, CilOperation.Branch, new CilOperand.BranchTarget(10)),
+            I(8, CilOperation.Nop),
+            I(9, CilOperation.Branch, new CilOperand.BranchTarget(14)),
+            I(10, CilOperation.Nop),
+            I(11, CilOperation.Branch, new CilOperand.BranchTarget(12)),
+            I(12, CilOperation.Nop),
+            I(13, CilOperation.Branch, new CilOperand.BranchTarget(14)),
+            I(14, CilOperation.Return)));
+        int Block(int offset) => graph.GetBlockAtOffset(offset).Index;
+
+        var ranked = _ranker.Rank(graph, [Block(2), Block(10)], [], graph.ReachableBlocks);
+
+        Assert.Equal([10, 14, 12], Offsets(graph, ranked));
+    }
+
     // Blocks at the same total and greatest distance are ordered by block. Exit 2 reaches 10 in one step and 8 in two;
     // exit 5 reaches 8 in one step and 10 in two, so the exits find them in opposite orders.
     [Fact]
@@ -85,6 +113,29 @@ public sealed class ExitJoinCandidateRankerTests
         Assert.Equal([8, 10, 11], Offsets(graph, ranked));
     }
 
+    // Block 30 of the row leads to a block that isn't there: following an exit past it fails.
+    [Fact]
+    public void ExitsAreFollowedNoFartherThanTheBlockAskedForNeeds()
+    {
+        const int Missing = 9_999;
+        ImmutableArray<CilInstruction> instructions =
+        [
+            I(0, CilOperation.LoadArgument, new CilOperand.Index(0)),
+            I(1, CilOperation.BranchIfFalse, new CilOperand.BranchTarget(3)),
+            .. Enumerable.Range(2, 38).Select(at => I(at, CilOperation.Branch, new CilOperand.BranchTarget(at + 1))),
+            I(40, CilOperation.Return),
+        ];
+        var whole = ControlFlowGraphBuilder.Build(Body(CliValueKind.Void, 1, [], [.. instructions]));
+        var graph = new ControlFlowGraph(whole.MethodBody, whole.Blocks,
+            new Dictionary<int, ImmutableArray<int>>(whole.Successors) { [whole.GetBlockAtOffset(30).Index] = [Missing] },
+            whole.Predecessors, whole.ExceptionalSuccessors, whole.ExceptionalPredecessors, whole.ReachableBlocks.Add(Missing));
+        int Block(int offset) => graph.GetBlockAtOffset(offset).Index;
+        var exits = new[] { Block(2), Block(3) };
+
+        Assert.Equal(3, graph.GetBlock(_ranker.Rank(graph, exits, [], graph.ReachableBlocks).First()).StartOffset);
+        Assert.Throws<KeyNotFoundException>(() => _ranker.Rank(graph, exits, [], graph.ReachableBlocks).Last());
+    }
+
     [Fact]
     public void AtMostTheNearestSixtyFourAreRanked()
     {
@@ -104,9 +155,9 @@ public sealed class ExitJoinCandidateRankerTests
         var graph = ControlFlowGraphBuilder.Build(Body(CliValueKind.Void, 1, [], [.. instructions]));
         int Block(int offset) => graph.GetBlockAtOffset(offset).Index;
 
-        var ranked = _ranker.Rank(graph, [Block(2), Block(3)], [], graph.ReachableBlocks);
+        var ranked = _ranker.Rank(graph, [Block(2), Block(3)], [], graph.ReachableBlocks).ToArray();
 
-        Assert.Equal(64, ranked.Count);
+        Assert.Equal(64, ranked.Length);
         Assert.Equal(4, graph.GetBlock(ranked[0]).StartOffset);
         Assert.Equal(67, graph.GetBlock(ranked[^1]).StartOffset);
     }

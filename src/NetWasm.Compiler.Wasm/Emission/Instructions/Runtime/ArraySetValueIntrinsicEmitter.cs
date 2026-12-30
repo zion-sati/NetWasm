@@ -35,7 +35,7 @@ internal sealed class ArraySetValueIntrinsicEmitter(
         addresses.Emit(code, 0); Set(code, offset);
         // The element type's id picks the Nullable<T> whose boxes the array's elements unbox, searched among them.
         var cases = new List<(ProgramNumber Key, Action Emit)>();
-        foreach (var descriptor in descriptors.ConstructedTypeDescriptors)
+        foreach (var descriptor in descriptors.ConstructedTypes)
         {
             // A Nullable<T> that no array holds has no boxed layout and cannot be an element here.
             var type = nullableTypes.Resolve(descriptor.Type);

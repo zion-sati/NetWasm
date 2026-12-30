@@ -3,6 +3,7 @@
 
 using System.Collections.Immutable;
 using NetWasm.Compiler.Analysis;
+using NetWasm.Compiler.Analysis.NamedLocals;
 using NetWasm.Compiler.ControlFlow;
 using NetWasm.Compiler.Core;
 using static NetWasm.Compiler.Tests.SlotSharingFixtures;
@@ -118,19 +119,21 @@ public sealed class BlockLocalSlotSharerTests
         var checks = chain with { IntegerCheckProof = new(chain.Instructions, [], []) };
         Assert.Same(checks, sharer.Rewrite(checks));
         Assert.Throws<ArgumentNullException>(() => sharer.Rewrite(null!));
-        var (finder, reader, assigner) = (new ShareableLocalFinder(), new BlockLocalAppearanceReader(Graphs), new BlockLocalSlotAssigner());
-        Assert.Throws<ArgumentNullException>(() => new BlockLocalSlotSharer(null!, reader, assigner, enabled: true));
-        Assert.Throws<ArgumentNullException>(() => new BlockLocalSlotSharer(finder, null!, assigner, enabled: true));
-        Assert.Throws<ArgumentNullException>(() => new BlockLocalSlotSharer(finder, reader, null!, enabled: true));
+        var (finder, reader, assigner, renumberer) =
+            (new ShareableLocalFinder(), new BlockLocalAppearanceReader(Graphs), new BlockLocalSlotAssigner(), new LocalRenumberer());
+        Assert.Throws<ArgumentNullException>(() => new BlockLocalSlotSharer(null!, reader, assigner, renumberer, enabled: true));
+        Assert.Throws<ArgumentNullException>(() => new BlockLocalSlotSharer(finder, null!, assigner, renumberer, enabled: true));
+        Assert.Throws<ArgumentNullException>(() => new BlockLocalSlotSharer(finder, reader, null!, renumberer, enabled: true));
+        Assert.Throws<ArgumentNullException>(() => new BlockLocalSlotSharer(finder, reader, assigner, null!, enabled: true));
     }
 
     // The sharer's own work over collaborators that answer as told: nothing to share reads no blocks, slots that keep
-    // every local change nothing, and the slots rename the locals the instructions, regions and pins name.
+    // every local change nothing, and other slots renumber the body.
     [Fact]
     public void ABodyNothingCanShareIsNotRead()
     {
         var body = Body([IntType, IntType], new CilBuilder().Return().Build());
-        var sharer = new BlockLocalSlotSharer(new FixedFinder(null), new UnusedReader(), new FixedAssigner(null!), enabled: true);
+        var sharer = new BlockLocalSlotSharer(new FixedFinder(null), new UnusedReader(), new FixedAssigner(null!), new UnusedRenumberer(), enabled: true);
 
         Assert.Same(body, sharer.Rewrite(body));
     }
@@ -140,42 +143,25 @@ public sealed class BlockLocalSlotSharerTests
     {
         var body = Body([IntType, IntType], new CilBuilder().Return().Build());
         var sharer = new BlockLocalSlotSharer(new FixedFinder(Locals(2)), new FixedReader(Appearances(2)),
-            new FixedAssigner(new([0, 1], [0, 1])), enabled: true);
+            new FixedAssigner(new([0, 1], [0, 1])), new UnusedRenumberer(), enabled: true);
 
         Assert.Same(body, sharer.Rewrite(body));
     }
 
     [Fact]
-    public void TheSlotsRenameTheLocalsInstructionsRegionsAndPinsName()
+    public void TheBodyIsRenumberedByTheAssignedSlots()
     {
-        var code = new CilBuilder()
-            .Op(CilOperation.LoadInt32, 1).Local(CilOperation.StoreLocal, 2)
-            .Local(CilOperation.LoadLocalAddress, 1).Op(CilOperation.Pop)
-            .Local(CilOperation.LoadLocal, 2).Return()
-            .Build();
-        var body = Body([IntType, BoolType, IntType], code) with
-        {
-            PinnedLocals = [1],
-            ExceptionRegions =
-            [
-                new(CilExceptionRegionKind.Catch, 0, 1, 1, 1, new EntityKey(Assembly, 0x02000009), null) { PassThroughLocal = 2 },
-                new(CilExceptionRegionKind.Finally, 2, 1, 3, 1, null, null),
-            ],
-        };
-        var sharer = new BlockLocalSlotSharer(new FixedFinder(Locals(3)), new FixedReader(Appearances(3)),
-            new FixedAssigner(new([0, 1, 0], [0, 1])), enabled: true);
+        var body = Body([IntType, IntType], new CilBuilder().Return().Build());
+        var shared = body with { MaxStack = body.MaxStack + 1 };
+        var slots = new LocalSlots([0, 0], [0]);
+        var sharer = new BlockLocalSlotSharer(new FixedFinder(Locals(2)), new FixedReader(Appearances(2)),
+            new FixedAssigner(slots), new FixedRenumberer(body, slots, shared), enabled: true);
 
-        var rewritten = sharer.Rewrite(body);
-
-        Assert.Equal([IntType, BoolType], rewritten.LocalSignatureTypes);
-        Assert.Equal([CliValueKind.I4, CliValueKind.I4], rewritten.Locals);
-        Assert.Equal([0, 1, 0], rewritten.Instructions.Where(IsLocal).Select(Local));
-        Assert.Equal([1], rewritten.PinnedLocals);
-        Assert.Equal([0, null], rewritten.ExceptionRegions.Select(region => region.PassThroughLocal));
+        Assert.Same(shared, sharer.Rewrite(body));
     }
 
     private static BlockLocalSlotSharer Sharer(IControlFlowGraphBuilder graphs, bool enabled) =>
-        new(new ShareableLocalFinder(), new BlockLocalAppearanceReader(graphs), new BlockLocalSlotAssigner(), enabled);
+        new(new ShareableLocalFinder(), new BlockLocalAppearanceReader(graphs), new BlockLocalSlotAssigner(), new LocalRenumberer(), enabled);
 
     private static ImmutableArray<CilInstruction> DebugChain(int conditions)
     {
@@ -218,6 +204,22 @@ public sealed class BlockLocalSlotSharerTests
     private sealed class FixedAssigner(LocalSlots slots) : IBlockLocalSlotAssigner
     {
         public LocalSlots Assign(ShareableLocals locals, BlockLocalAppearances appearances) => slots;
+    }
+
+    private sealed class UnusedRenumberer : ILocalRenumberer
+    {
+        public CilMethodBody Renumber(CilMethodBody body, LocalSlots slots) =>
+            throw new InvalidOperationException("No local moves.");
+    }
+
+    private sealed class FixedRenumberer(CilMethodBody expected, LocalSlots by, CilMethodBody renumbered) : ILocalRenumberer
+    {
+        public CilMethodBody Renumber(CilMethodBody body, LocalSlots slots)
+        {
+            Assert.Same(expected, body);
+            Assert.Same(by, slots);
+            return renumbered;
+        }
     }
 
     private sealed class UnusedGraphs : IControlFlowGraphBuilder

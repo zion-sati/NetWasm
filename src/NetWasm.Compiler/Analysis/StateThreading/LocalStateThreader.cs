@@ -18,6 +18,7 @@ namespace NetWasm.Compiler.Analysis.StateThreading;
 // dispatcher that costs what the switch did, or when a protected region would have to be copied.
 internal sealed class LocalStateThreader(
     IStateLocalFinder locals,
+    IThreadableCodeReader code,
     IStateThreadedMethodReader methods,
     IControlFlowGraphBuilder graphs,
     IStatePathFinder paths,
@@ -28,6 +29,7 @@ internal sealed class LocalStateThreader(
     int growth) : IMethodRewriteRule
 {
     private readonly IStateLocalFinder _locals = locals ?? throw new ArgumentNullException(nameof(locals));
+    private readonly IThreadableCodeReader _code = code ?? throw new ArgumentNullException(nameof(code));
     private readonly IStateThreadedMethodReader _methods = methods ?? throw new ArgumentNullException(nameof(methods));
     private readonly IControlFlowGraphBuilder _graphs = graphs ?? throw new ArgumentNullException(nameof(graphs));
     private readonly IStatePathFinder _paths = paths ?? throw new ArgumentNullException(nameof(paths));
@@ -49,12 +51,14 @@ internal sealed class LocalStateThreader(
         if (states.IsEmpty) return body;
         // The budget is the method's: each machine may use what the ones before it left or gave back.
         var limit = body.Instructions.Length + growth;
-        return states.Take(MaximumMachines).Aggregate(_graphs.Build(body), (graph, state) => Thread(graph, state, limit) ?? graph).MethodBody;
+        return states.Take(MaximumMachines).Aggregate(
+            _code.Read(_graphs.Build(body)), (code, state) => Thread(code, state, limit) is { } threaded ? _code.Read(threaded) : code).Graph.MethodBody;
     }
 
-    private ControlFlowGraph? Thread(ControlFlowGraph graph, ImmutableArray<int> state, int limit)
+    private ControlFlowGraph? Thread(ThreadableCode code, ImmutableArray<int> state, int limit)
     {
-        if (_paths.Find(_methods.Read(graph, state), limit) is not { } found ||
+        var graph = code.Graph;
+        if (_paths.Find(_methods.Read(code, state), limit) is not { } found ||
             !_regions.Verify(graph, found) || !_untested.Verify(graph, found))
         {
             return null;

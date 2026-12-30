@@ -87,6 +87,9 @@ public sealed class ValidatedStructuredMethodBuilderFactory : IValidatedStructur
         var switchTables = new SwitchTablePolicy(16, 16384);
         var entryTargets = new LoopEntryTargetFinder();
         var continuations = new CatchContinuationFinder();
+        var exitJoins = new TerminatingExitJoinFinder(new ExitJoinCandidateRanker(), new ExitJoinPathVerifier());
+        var continuationJoins = new ContinuationJoinFinder(new ExitJoinCandidateRanker(), new ExitJoinPathVerifier(),
+            new ContinuationJoinVerifier());
         var loops = new SwitchLoopRegionFactory(
             new LoopRegionFactory(
                 _reachableSetOverlaps,
@@ -97,7 +100,7 @@ public sealed class ValidatedStructuredMethodBuilderFactory : IValidatedStructur
                 exitPartitions,
                 new LoopContinueTargetFinder(joins, reachableBlocks),
                 loopEligibility,
-                new TerminatingExitJoinFinder(new ExitJoinCandidateRanker(), new ExitJoinPathVerifier()),
+                exitJoins,
                 entryTargets,
                 new LoopExitTargetFinder(continuations),
                 branchPrefixDuplication),
@@ -127,8 +130,9 @@ public sealed class ValidatedStructuredMethodBuilderFactory : IValidatedStructur
                         joins,
                         reachableBlocks,
                         new DispatcherFallthroughExitClassifier(),
-                        new ContinuationDispatcherBuilder(reachableBlocks),
-                        new ExceptionGroupEntryFinder()),
+                        new ContinuationDispatcherBuilder(reachableBlocks, continuationJoins),
+                        new ExceptionGroupEntryFinder(),
+                        new DispatcherExitFinder()),
                     new DispatcherSequenceStepExecutor(
                         new ActiveControlFlowBlockClipper(),
                         activeBlockRetention),

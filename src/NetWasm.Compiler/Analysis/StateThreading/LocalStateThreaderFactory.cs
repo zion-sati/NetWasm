@@ -38,7 +38,7 @@ internal static class LocalStateThreaderFactory
         var layouts = new StateLayoutPlanner(new CopyPlaceFinder());
         var operations = new StateOperationEvaluator(new IntegerComparisonOperationDecider());
         return new(states,
-            new StateThreadedMethodReader(new SwitchCaseReader(), new HandledLocalFinder(handlers), unsettled), graphs,
+            new ThreadableCodeReader(new SwitchCaseReader(), unsettled), new StateThreadedMethodReader(new HandledLocalFinder(handlers)), graphs,
             new StatePathFinder(new StateEntryFinder(), new StateLivenessReader(), new LostStateFinder(handlers), new SwitchCaseStateEvaluator(new StateBlockEvaluator(
             [
                 new StoredStateRunner(slots, numbers),

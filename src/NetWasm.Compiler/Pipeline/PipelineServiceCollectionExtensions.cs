@@ -7,6 +7,7 @@ using NetWasm.Compiler.Analysis.Arrays;
 using NetWasm.Compiler.Analysis.Attributes;
 using NetWasm.Compiler.Analysis.IntrinsicTypeRoots;
 using NetWasm.Compiler.Analysis.SettledPrograms;
+using NetWasm.Compiler.Analysis.StructComparisons;
 using NetWasm.Compiler.Analysis.Suspensions;
 using NetWasm.Compiler.ComponentModel.HotReload;
 using NetWasm.Compiler.Core;
@@ -180,6 +181,7 @@ internal static class PipelineServiceCollectionExtensions
         services.AddSingleton<IRemovedMemberObstacleFinder, RemovedMemberObstacleFinder>();
         services.AddSingleton<IAddedDefinitionObstacleFinder, LostStaticConstructorObstacleFinder>();
         services.AddSingleton<IAddedDefinitionObstacleFinder, ReannotatedExportObstacleFinder>();
+        services.AddSingleton<IAddedDefinitionObstacleFinder, HeldConstantObstacleFinder>();
         services.AddSingleton<IReplacedFieldObstacleFinder, ReplacedFieldObstacleFinder>();
         services.AddSingleton<IAddedDefinitionObstacleFinder>(static provider => provider.GetRequiredService<IReplacedFieldObstacleFinder>());
         services.AddSingleton<IFirstStaticConstructorReader, FirstStaticConstructorReader>();
@@ -212,6 +214,9 @@ internal static class PipelineServiceCollectionExtensions
         services.AddSingleton<IListedTypeRule, ArrayElementRule>();
         services.AddSingleton<IListedTypeRule, DelegateTypeRule>();
         services.AddSingleton<IConcernedCodeFinder, ConcernedCodeFinder>();
+        services.AddSingleton<IStructComparisonResolverFactory, StructComparisonResolverFactory>();
+        services.AddSingleton<IStructComparisonCallReaderFactory, StructComparisonCallReaderFactory>();
+        services.AddSingleton<IAnsweringMethodFinder, AnsweringMethodFinder>();
         services.AddSingleton<IRunningNumbersReader, RunningNumbersReader>();
         services.AddSingleton<IStaticInitializerGuardRemover, StaticInitializerGuardRemover>();
         services.AddSingleton<RunningProgramReader>();
@@ -243,10 +248,14 @@ internal static class PipelineServiceCollectionExtensions
         services.AddSingleton<IWrittenCasePlacer, WrittenCasePlacer>();
         services.AddSingleton<IEditRoundRunner>(static provider => new NewReceiverRoundRunner(
             new NeededMethodRoundRunner(provider.GetRequiredService<IMissingMethodFinder>(), provider.GetRequiredService<IMissingInitializerFinder>()),
-            provider.GetRequiredService<IAddedTypeReader>(), provider.GetRequiredService<IConcernedCodeFinder>(), provider.GetRequiredService<IAppendableMethodClassifier>()));
+            provider.GetRequiredService<IAddedTypeReader>(), provider.GetRequiredService<IChangedOverrideReader>(),
+            provider.GetRequiredService<IConcernedCodeFinder>(), provider.GetRequiredService<IAnsweringMethodFinder>()));
         services.AddSingleton<IAppendedInitializerJoiner, AppendedInitializerJoiner>();
+        services.AddSingleton<IGivenStaticConstructorJoiner, GivenStaticConstructorJoiner>();
         services.AddSingleton<IAppendedInitializerPlacer, AppendedInitializerPlacer>();
         services.AddSingleton<IAddedTypeReader, AddedTypeReader>();
+        services.AddSingleton<IChangedVirtualMethodReader, ChangedVirtualMethodReader>();
+        services.AddSingleton<IChangedOverrideReader, ChangedOverrideReader>();
         services.AddSingleton<IRuntimeTypeFactsClosurePlannerFactory, RuntimeTypeFactsClosurePlannerFactory>();
         services.AddSingleton<IFinalizerResolverFactory, FinalizerResolverFactory>();
         services.AddSingleton<IAddedTypeObstacleFinder, AddedTypeObstacleFinder>();
@@ -282,11 +291,14 @@ internal static class PipelineServiceCollectionExtensions
         services.AddSingleton<IHeldItemReader, AppendableStaticFieldItemReader>();
         services.AddSingleton<IHeldItemReader, InstanceFieldItemReader>();
         services.AddSingleton<IHeldItemReader, AppendedTypeItemReader>();
-        services.AddSingleton<IAddedStructObstacleFinder, AddedStructObstacleFinder>();
+        services.AddSingleton<IHeldItemReader, StructComparisonItemReader>();
+        services.AddSingleton<IHeldItemReader, ComparedDispatchItemReader>();
         services.AddSingleton<IIntrinsicDemandReader, IntrinsicDemandReader>();
         services.AddSingleton<ICreatedArrayContributorFactory, CreatedArrayContributorFactory>();
         services.AddSingleton<IArrayDemandReader, ArrayDemandReader>();
         services.AddSingleton<ICreatedArrayObstacleFinder, CreatedArrayObstacleFinder>();
+        services.AddSingleton<IStructMarshallingTypeFinderFactory, StructMarshallingTypeFinderFactory>();
+        services.AddSingleton<IMarshalledTypeObstacleFinder, MarshalledTypeObstacleFinder>();
         services.AddSingleton<IContributionObstacleFinder, ContributionObstacleFinder>();
         services.AddSingleton<NetWasm.Compiler.Analysis.Constants.IFoldedFieldReadFinderFactory,
             NetWasm.Compiler.Analysis.Constants.FoldedFieldReadFinderFactory>();

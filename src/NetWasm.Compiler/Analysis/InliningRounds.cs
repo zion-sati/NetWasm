@@ -7,6 +7,7 @@ using NetWasm.Compiler.Analysis.AddressTakenValues;
 using NetWasm.Compiler.Analysis.Devirtualization;
 using NetWasm.Compiler.Analysis.Inlining;
 using NetWasm.Compiler.Analysis.Loops;
+using NetWasm.Compiler.Analysis.NamedLocals;
 using NetWasm.Compiler.ControlFlow;
 using NetWasm.Compiler.Core;
 
@@ -23,7 +24,8 @@ internal sealed class InliningRounds(
     IReductionLoopRewriter reductionLoops,
     IPureCallReuser pureCalls,
     ILoopInvariantCallHoister invariantCalls,
-    IConstructedLocalStoreFolder constructedStores) : IInliningRounds
+    IConstructedLocalStoreFolder constructedStores,
+    IUnusedLocalDropper unusedLocals) : IInliningRounds
 {
     private readonly IManagedMethodOptimizer _staticDataViews = staticDataViews ??
         throw new ArgumentNullException(nameof(staticDataViews));
@@ -46,6 +48,7 @@ internal sealed class InliningRounds(
         throw new ArgumentNullException(nameof(invariantCalls));
     private readonly IConstructedLocalStoreFolder _constructedStores =
         constructedStores ?? throw new ArgumentNullException(nameof(constructedStores));
+    private readonly IUnusedLocalDropper _unusedLocals = unusedLocals ?? throw new ArgumentNullException(nameof(unusedLocals));
 
     // Inlined callees bring their own calls, so a few rounds reach helpers of
     // helpers. Each round revalidates the body and re-enters static data view
@@ -68,6 +71,8 @@ internal sealed class InliningRounds(
         var settled = false;
         for (var depth = 0; depth < MaximumInliningDepth; depth++)
         {
+            // The inliner counts the locals. The same values are on the stack, so the entry stacks still hold.
+            optimized = _unusedLocals.Drop(optimized);
             // A loop that folds span elements is found while the indexer is a
             // call, before inlining and accessor canonicalization replace it,
             // and a pure call of values a loop does not change leaves the loop

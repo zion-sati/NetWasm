@@ -5,34 +5,45 @@ using NetWasm.Compiler.Analysis;
 using NetWasm.Compiler.Analysis.Fusion.Paths;
 using NetWasm.Compiler.ControlFlow;
 using NetWasm.Compiler.Core;
-using NetWasm.Compiler.Tests.Analysis.Allocations.ObjectReplacement;
+using NetWasm.Compiler.Tests.Analysis.Fusion.Queries;
 using System.Collections.Immutable;
 
 namespace NetWasm.Compiler.Tests.Analysis.Fusion.Paths;
 
-using static ObjectReplacementFixtures;
+using static QueryBodies;
 using static ShownBodies;
-using static JoinedBodies;
 
+// Each copy adds a nop at the front, and the objects are where the bodies' lines say.
 public sealed class ObjectPathSplitterTests
 {
     private static readonly IControlFlowGraphBuilder Graphs = new ControlFlowGraphBuilderFactory().Create();
     private readonly Parts _parts = new();
 
-    private CilMethodBody Split(CilMethodBody body) =>
-        new ObjectPathSplitter(Graphs, ValidatedStacks.Create(), _parts, _parts, _parts, _parts, _parts, _parts).Split(body);
+    private CilMethodBody Split(CilMethodBody body, params ImmutableHashSet<int>[] owners) =>
+        new ObjectPathSplitter(Graphs, ValidatedStacks.Create(), _parts, _parts, _parts, [.. owners]).Split(body);
 
-    private static CilMethodBody Code() => Body(Joined().Op(CilOperation.Pop).Return());
+    private static CilMethodBody Code() => Lined(new CilBuilder().Op(CilOperation.Nop).Op(CilOperation.Nop).Op(CilOperation.Nop).Return(), 40, 50, 60);
 
     [Fact]
-    public void TheFirstRunWithAnEndIsCopiedAndTheBlocksPutInOrder()
+    public void TheFirstRunThatCanBeCopiedIsAndTheBlocksPutInOrder()
     {
-        _parts.Joins = [new(1, 2), new(4, 5)];
-        _parts.Ends[5] = 6;
-        var body = Code();
+        _parts.Lines = [40, 50, 60];
+        _parts.Long = [40];
 
-        Assert.Equal("Nop Return", Show(Split(body)));
-        Assert.Equal(["last 2 7", "end 2 3 7", "last 5 7", "end 5 6 7", "locals 5 6", "copy 5 6 2", "layout"], _parts.Steps);
+        Assert.Equal("Return", Show(Split(Code(), [40, 50, 60])));
+        Assert.Equal(["40", "50", "layout"], _parts.Steps);
+    }
+
+    // The second is looked for in the body the first split left.
+    [Fact]
+    public void EachQueryHasOnePathSplit()
+    {
+        _parts.Lines = [40, 50, 60];
+
+        Split(Code(), [60], [40, 50]);
+
+        Assert.Equal(["60", "40", "layout"], _parts.Steps);
+        Assert.Equal([4, 5], _parts.Lengths);
     }
 
     [Fact]
@@ -40,76 +51,56 @@ public sealed class ObjectPathSplitterTests
     {
         var body = Code();
 
-        Assert.Same(body, Split(body));
-        _parts.Joins = [new(4, 5)];
-        Assert.Same(body, Split(body));
-    }
-
-    [Fact]
-    public void ALongBodyIsReadUpToTheLimit()
-    {
-        var code = Joined().Op(CilOperation.Pop);
-        for (var index = 0; index < ObjectPathSplitter.MaximumLength; index++) code.Op(CilOperation.Nop);
-        _parts.Joins = [new(4, 5)];
-        Split(Body(code.Return()));
-
-        Assert.Equal($"last 5 {5 + ObjectPathSplitter.MaximumLength}", _parts.Steps[0]);
+        Assert.Same(body, Split(body, [40]));
+        _parts.Lines = [40, 50];
+        _parts.Long = [40];
+        Assert.Same(body, Split(body, [40]));
+        Assert.Equal(["40"], _parts.Steps);
     }
 
     [Fact]
     public void EveryArgumentIsRequired()
     {
         var stacks = ValidatedStacks.Create();
-        Assert.Throws<ArgumentNullException>(() => new ObjectPathSplitter(null!, stacks, _parts, _parts, _parts, _parts, _parts, _parts));
-        Assert.Throws<ArgumentNullException>(() => new ObjectPathSplitter(Graphs, null!, _parts, _parts, _parts, _parts, _parts, _parts));
-        Assert.Throws<ArgumentNullException>(() => new ObjectPathSplitter(Graphs, stacks, null!, _parts, _parts, _parts, _parts, _parts));
-        Assert.Throws<ArgumentNullException>(() => new ObjectPathSplitter(Graphs, stacks, _parts, null!, _parts, _parts, _parts, _parts));
-        Assert.Throws<ArgumentNullException>(() => new ObjectPathSplitter(Graphs, stacks, _parts, _parts, null!, _parts, _parts, _parts));
-        Assert.Throws<ArgumentNullException>(() => new ObjectPathSplitter(Graphs, stacks, _parts, _parts, _parts, null!, _parts, _parts));
-        Assert.Throws<ArgumentNullException>(() => new ObjectPathSplitter(Graphs, stacks, _parts, _parts, _parts, _parts, null!, _parts));
-        Assert.Throws<ArgumentNullException>(() => new ObjectPathSplitter(Graphs, stacks, _parts, _parts, _parts, _parts, _parts, null!));
-        Assert.Throws<ArgumentNullException>(() => Split(null!));
+        Assert.Throws<ArgumentNullException>("graphs", () => new ObjectPathSplitter(null!, stacks, _parts, _parts, _parts, []));
+        Assert.Throws<ArgumentNullException>("stacks", () => new ObjectPathSplitter(Graphs, null!, _parts, _parts, _parts, []));
+        Assert.Throws<ArgumentNullException>("joins", () => new ObjectPathSplitter(Graphs, stacks, null!, _parts, _parts, []));
+        Assert.Throws<ArgumentNullException>("paths", () => new ObjectPathSplitter(Graphs, stacks, _parts, null!, _parts, []));
+        Assert.Throws<ArgumentNullException>("layout", () => new ObjectPathSplitter(Graphs, stacks, _parts, _parts, null!, []));
+        Assert.Throws<ArgumentNullException>("body", () => Split(null!));
     }
 
-    private sealed class Parts : IJoinedAllocationFinder, IJoinedValueUseFinder, IPathEndFinder, IPathLocalFinder, IPathCopier, IMethodRewriteRule
+    private sealed class Parts : IJoinedAllocationFinder, IAllocationPathCopier, IMethodRewriteRule
     {
-        public ImmutableArray<JoinedAllocation> Joins { get; set; } = [];
+        // The lines of the objects that meet another value, and of those whose path is too long.
+        public int[] Lines { get; set; } = [];
 
-        public Dictionary<int, int> Ends { get; } = [];
+        public int[] Long { get; set; } = [];
 
         public List<string> Steps { get; } = [];
 
-        public ImmutableArray<JoinedAllocation> Find(ValidatedControlFlowGraph validated) => Joins;
+        public List<int> Lengths { get; } = [];
 
-        public int FindLast(ValidatedControlFlowGraph validated, int join, int limit)
+        public ImmutableArray<JoinedAllocation> Find(ValidatedControlFlowGraph validated)
         {
-            Steps.Add($"last {join} {limit}");
-            return join + 1;
+            var instructions = validated.Graph.MethodBody.Instructions;
+            return [.. Lines.Select(line => new JoinedAllocation(instructions.IndexOf(instructions.First(instruction => instruction.LineOffset == line)), 0))];
         }
 
-        public int? Find(CilMethodBody body, int first, int last, int limit)
+        public CilMethodBody? Copy(ValidatedControlFlowGraph validated, JoinedAllocation allocation)
         {
-            Steps.Add($"end {first} {last} {limit}");
-            return Ends.TryGetValue(first, out var end) ? end : null;
-        }
-
-        public ImmutableArray<int> Find(ControlFlowGraph graph, int join, int end)
-        {
-            Steps.Add($"locals {join} {end}");
-            return [2];
-        }
-
-        public CilMethodBody Copy(CilMethodBody body, JoinedAllocation allocation, int end, ImmutableArray<int> own)
-        {
-            Steps.Add($"copy {allocation.Join} {end} {string.Join(',', own)}");
-            return Body(new CilBuilder().Return());
+            var body = validated.Graph.MethodBody;
+            var line = body.Instructions[allocation.End].LineOffset;
+            Steps.Add($"{line}");
+            Lengths.Add(body.Instructions.Length);
+            return Long.Contains(line) ? null : Lined(
+                new CilBuilder().Op(CilOperation.Nop).Op(CilOperation.Nop).Op(CilOperation.Nop).Op(CilOperation.Nop).Return(), 0, 40, 50, 60);
         }
 
         public CilMethodBody Rewrite(CilMethodBody body)
         {
             Steps.Add("layout");
-            Assert.Equal("Return", Show(body));
-            return Body(new CilBuilder().Op(CilOperation.Nop).Return());
+            return Lined(new CilBuilder().Return(), 0);
         }
     }
 }

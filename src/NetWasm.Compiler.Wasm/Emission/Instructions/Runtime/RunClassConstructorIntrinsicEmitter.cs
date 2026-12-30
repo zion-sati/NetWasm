@@ -62,7 +62,7 @@ internal sealed class RunClassConstructorIntrinsicEmitter(
     private IEnumerable<CliTypeIdentity> Candidates() =>
         descriptors.TypeDescriptors.Select(descriptor =>
                 CliTypeIdentity.FromDefinition(types.GetTypeDefinition(descriptor.Type)))
-            .Concat(descriptors.ConstructedTypeDescriptors.Select(descriptor => descriptor.Type))
+            .Concat(descriptors.ConstructedTypes.Select(descriptor => descriptor.Type))
             .Concat(descriptors.ValueTypeDescriptors.Select(descriptor => descriptor.Type))
             .Concat(descriptors.MetadataTypeDescriptors.Select(descriptor => descriptor.Type))
             .Where(type => !type.ContainsGenericParameters &&

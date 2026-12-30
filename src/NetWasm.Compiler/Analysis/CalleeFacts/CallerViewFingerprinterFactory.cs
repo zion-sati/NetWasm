@@ -10,7 +10,7 @@ namespace NetWasm.Compiler.Analysis.CalleeFacts;
 internal static class CallerViewFingerprinterFactory
 {
     // Only a compile of the development mode takes edits, so another has nothing to tell its next one.
-    internal static CallerViewFingerprinter Create(CalleeReaders readers, ITypeRepository types, ManagedOptimizationMode mode)
+    internal static CallerViewFingerprinter Create(CalleeReaders readers, ITypeRepository types, IFieldRepository fields, ManagedOptimizationMode mode)
     {
         ArgumentNullException.ThrowIfNull(readers);
         return mode != ManagedOptimizationMode.Development
@@ -23,7 +23,7 @@ internal static class CallerViewFingerprinterFactory
                 new ResourceTableFactReader(readers.ResourceTables),
                 new CompositeFormatFactReader(readers.Formats),
                 new ReferenceComparisonFactReader(readers.Comparisons),
-                new ConstructorStoreFactReader(readers.ConstructorStores, types),
+                new ConstructorStoreFactReader(readers.ConstructorStores, types, fields),
                 new EffectFreeInitializerFactReader(readers.EffectFreeInitializers),
                 new NamedParameterFactReader(readers.NamedParameters),
                 new AcceleratedVectorFactReader(readers.VectorAnswers),

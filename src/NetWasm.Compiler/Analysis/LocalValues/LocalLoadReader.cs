@@ -8,7 +8,8 @@ using NetWasm.Compiler.Core;
 
 namespace NetWasm.Compiler.Analysis.LocalValues;
 
-// Walks each block with what its locals hold, keeping the locals of each class, so a load only sees those of its own.
+// Walks each block with what its locals hold, keeping the locals of each class, so a load only sees those of its own. The
+// classes are made at the block's first load that needs them: most blocks have none, and a method has many locals.
 internal sealed class LocalLoadReader(ILocalValueFlow flow, IHeldValueRunner runner) : ILocalLoadReader
 {
     private readonly ILocalValueFlow _flow = flow ?? throw new ArgumentNullException(nameof(flow));
@@ -24,7 +25,7 @@ internal sealed class LocalLoadReader(ILocalValueFlow flow, IHeldValueRunner run
         for (var number = 0; number < blocks.Length; number++)
         {
             var (code, held) = (blocks[number].Code, blocks[number].Held.ToArray());
-            var classes = locals.GroupBy(local => held[local].Class).ToDictionary(static group => group.Key, static group => group.ToHashSet());
+            Dictionary<int, HashSet<int>>? classes = null;
             for (var index = 0; index < code.Length; index++)
             {
                 if (code[index].Operand is not CilOperand.Index { Value: var local }) continue;
@@ -33,13 +34,13 @@ internal sealed class LocalLoadReader(ILocalValueFlow flow, IHeldValueRunner run
                     var value = held[local];
                     read.Add(new(code[index].Offset, number, value, value.Class == HeldValue.Constant
                         ? []
-                        : [.. classes[value.Class].Where(other => other != local)
+                        : [.. (classes ??= Classes(locals, held))[value.Class].Where(other => other != local)
                             .Select(other => new DerivedLoad(other, unchecked(value.Offset - held[other].Offset)))]));
                 }
                 else if (code[index].Operation == CilOperation.StoreLocal)
                 {
                     var stored = _runner.Run(method, code, index, held);
-                    if (locals.Contains(local))
+                    if (classes is not null && locals.Contains(local))
                     {
                         classes[held[local].Class].Remove(local);
                         if (!classes.TryGetValue(stored.Class, out var named)) classes.Add(stored.Class, named = []);
@@ -52,4 +53,7 @@ internal sealed class LocalLoadReader(ILocalValueFlow flow, IHeldValueRunner run
         }
         return new(loads, stores);
     }
+
+    private static Dictionary<int, HashSet<int>> Classes(IReadOnlySet<int> locals, HeldValue[] held) =>
+        locals.GroupBy(local => held[local].Class).ToDictionary(static group => group.Key, static group => group.ToHashSet());
 }

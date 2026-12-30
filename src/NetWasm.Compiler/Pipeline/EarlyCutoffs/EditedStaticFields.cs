@@ -4,9 +4,10 @@
 using System.Collections.Immutable;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Pipeline.HotReload;
+using NetWasm.Compiler.Wasm.Units;
 
 namespace NetWasm.Compiler.Pipeline.EarlyCutoffs;
 
-// The static fields of the edited methods that the last full compile laid out nowhere: where each is, the entries this
+// The static fields of the edited methods that the last full compile laid out nowhere: where each is, by what the code asks for it, the entries this
 // edit adds to the table of those the collector reads, and the ledger with them.
-internal sealed record EditedStaticFields(ImmutableDictionary<EntityKey, StaticFieldLayout> Layouts, ImmutableArray<DataSegment> Added, PatchLedger Ledger);
+internal sealed record EditedStaticFields(ImmutableDictionary<(UnitQueryKind Kind, string Key), StaticFieldLayout> Layouts, ImmutableArray<DataSegment> Added, PatchLedger Ledger);

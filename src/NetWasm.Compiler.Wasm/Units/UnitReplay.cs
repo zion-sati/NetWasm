@@ -4,7 +4,10 @@
 using System.Globalization;
 using System.Threading;
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Core.StructComparisons;
+using NetWasm.Compiler.Core.Types;
 using NetWasm.Compiler.Wasm.Emission;
+using NetWasm.Compiler.Wasm.Emission.Instructions.Runtime;
 using NetWasm.Compiler.Wasm.Emission.Methods;
 using NetWasm.Compiler.Wasm.Emission.Planning;
 
@@ -51,7 +54,9 @@ internal sealed class UnitReplay(UnitAnswers answers, UnitPlans plans, IFunction
         new ReplayTypeDescriptorSource(answers, plans.Program.AddedLists), logger)
         {
             Structuring = structuring,
-            ComparedFields = new ReplayValueTypeEqualityFieldPlanner(answers),
+            ComparedFields = new ReplayValueTypeEqualityFieldPlanner(answers, new ValueTypeEqualityFieldPlanner(
+                new StructComparisonPlanner(typeDefinitions, fields, methods, new NullableTypeResolver()),
+                new StructFieldMethodResolver(typeDefinitions, methods, new NullableTypeResolver()), Fork.Fields, Fork.Values)),
         };
 
     internal void Replayed() => Interlocked.Increment(ref _replayed);

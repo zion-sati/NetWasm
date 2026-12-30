@@ -16,6 +16,7 @@ internal sealed class EditedMethodCollector(
     IRunningTypeReader types,
     IEditedMethodAnalyzerFactory analyzers,
     IEditRoundRunner rounds,
+    IChangedVirtualMethodReader overrides,
     IEnumerable<IAddedDefinitionObstacleFinder> added,
     IStaticConstructorObstacleFinder staticConstructors,
     IWrittenDispatchPlanner dispatches) : IEditedMethodCollector
@@ -24,6 +25,7 @@ internal sealed class EditedMethodCollector(
     private readonly IRunningTypeReader _types = types ?? throw new ArgumentNullException(nameof(types));
     private readonly IEditedMethodAnalyzerFactory _analyzers = analyzers ?? throw new ArgumentNullException(nameof(analyzers));
     private readonly IEditRoundRunner _rounds = rounds ?? throw new ArgumentNullException(nameof(rounds));
+    private readonly IChangedVirtualMethodReader _overrides = overrides ?? throw new ArgumentNullException(nameof(overrides));
     private readonly IAddedDefinitionObstacleFinder[] _added = [.. added ?? throw new ArgumentNullException(nameof(added))];
     private readonly IStaticConstructorObstacleFinder _staticConstructors = staticConstructors ?? throw new ArgumentNullException(nameof(staticConstructors));
     private readonly IWrittenDispatchPlanner _dispatches = dispatches ?? throw new ArgumentNullException(nameof(dispatches));
@@ -41,7 +43,8 @@ internal sealed class EditedMethodCollector(
         var previous = request.Inputs.Previous;
         if (!_running.Find(edited, kept, request, metadata).Holds(out var running, out var absent)) return CutoffFinding<WrittenMethods>.Blocked(absent);
         var round = running.ToImmutableArray();
-        if (round.IsEmpty) return new WrittenMethods(Combined([]), ImmutableDictionary<string, CompiledMethodKey>.Empty);
+        // An override changes what code does that is as it was.
+        if (round.IsEmpty && _overrides.Read(request, metadata).IsEmpty) return new WrittenMethods(Combined([]), ImmutableDictionary<string, CompiledMethodKey>.Empty);
 
         if (!_types.Read(program, request).Holds(out var allocated, out var gone)) return CutoffFinding<WrittenMethods>.Blocked(gone);
         if (!_rounds.Run(round, new EditedProgram(allocated, program.DirectMethods), _analyzers.Create(request.Metadata, request.Preparation), request, kept, metadata)

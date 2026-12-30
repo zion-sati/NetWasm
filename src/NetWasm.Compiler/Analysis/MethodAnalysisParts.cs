@@ -302,7 +302,7 @@ internal sealed class MethodAnalysisParts
             InstructionAnalyzer = instructionAnalyzer,
             Specializer = specializer,
             CalleeReaders = calleeReaders,
-            CallerViews = CalleeFacts.CallerViewFingerprinterFactory.Create(calleeReaders, typeRepository, optimizationSettings.Mode),
+            CallerViews = CalleeFacts.CallerViewFingerprinterFactory.Create(calleeReaders, typeRepository, fieldRepository, optimizationSettings.Mode),
             FlowFingerprints = new ReceiverFlow.ReceiverFlowFingerprinter(new ReceiverFlow.ReceiverFlowSummarizerFactory(calls,
                 types, fieldRepository, delegateTypeRecognizer, factories.DispatchSiteKeys,
                 new ReceiverFlow.RuntimeWrittenFields(typeRepository), new ReceiverFlow.ReflectionObjectBounds(typeFinder, typeIdentities),

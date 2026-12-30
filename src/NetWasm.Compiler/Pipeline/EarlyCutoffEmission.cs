@@ -1,6 +1,9 @@
 // Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
+using System.Collections.Frozen;
+using System.Collections.Immutable;
+using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Pipeline.HotReload;
 using NetWasm.Compiler.Wasm.Units;
 
@@ -21,6 +24,9 @@ internal sealed record EarlyCutoffEmission(byte[]? Module, int Patched, string A
 
     public UnitKeptCompile? Kept { get; init; }
     public KeptCompilationFacts? Facts { get; init; }
+
+    // Where calls of the methods it wrote can wait, by the method.
+    public FrozenDictionary<string, ImmutableArray<SuspensionPoint>> Suspensions { get; init; } = FrozenDictionary<string, ImmutableArray<SuspensionPoint>>.Empty;
 
     // What the edit wrote into the module, for a program that runs the last compile's.
     public PatchContent? Content { get; init; }

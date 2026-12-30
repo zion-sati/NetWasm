@@ -30,7 +30,29 @@ public sealed class AppendableStaticFieldReaderTests
             },
         };
 
-        Assert.Equal(["A", "B", "D"], new AppendableStaticFieldReader(new Appendable()).Read(analysis, program.Services).Select(static field => field.Name));
+        Assert.Equal(["A", "B", "D"], new AppendableStaticFieldReader(new Appendable()).Read(analysis, program.Services).Select(static field => field.Definition.Name));
+    }
+
+    // Each instantiation has one of its own. The generic type itself has none, though code of it names the field.
+    [Fact]
+    public void TheFieldsOfAnInstantiationAreReadAsItsOwn()
+    {
+        using var program = new LoadedFields("public class Each<T> { public static T One, Not; public T Own; }");
+        var analysis = EditedMethodFixtures.Analysis(Method(0x06000001));
+        var (number, large) = (CliTypeIdentity.FromStackKind(CliValueKind.I4), CliTypeIdentity.FromStackKind(CliValueKind.I8));
+        var each = program.Metadata.Types.Single(static type => type.Name == "Each`1");
+        FieldInstanceModel Of(string name, CliTypeIdentity argument) => new(program.Field(name), CliTypeIdentity.GenericInstantiation(CliTypeIdentity.FromDefinition(each), [argument]), argument);
+        analysis = analysis with
+        {
+            Instructions = analysis.Instructions with
+            {
+                Entities = [new(CilOperation.LoadStaticField, program.Field("One").Key)],
+                Fields = [Of("One", number), Of("Not", number), Of("Own", number), Of("One", large), new(program.Field("One"), CliTypeIdentity.FromDefinition(each), number)],
+            },
+        };
+
+        Assert.Equal([Of("One", number).CanonicalName, Of("One", large).CanonicalName],
+            new AppendableStaticFieldReader(new Appendable()).Read(analysis, program.Services).Select(static field => field.CanonicalName));
     }
 
     [Fact]
@@ -46,6 +68,6 @@ public sealed class AppendableStaticFieldReaderTests
 
     private sealed class Appendable : IAppendableStaticFieldClassifier
     {
-        public bool IsAppendable(FieldDefinitionModel field, ProgramMetadataServices metadata) => field.Name != "Not";
+        public bool IsAppendable(FieldDefinitionModel field) => field.Name != "Not";
     }
 }

@@ -119,11 +119,32 @@ public sealed class HotReloadRemovedClassTests(HotReloadProgramRunner programs)
         }
     }
 
-    // The objects of the class have the fields and the methods that it had.
+    // The object made before answers as the class does now.
+    [Theory]
+    [InlineData("public override int Twice() => 1;", "", 1, 40)]
+    [InlineData("", "public override int Twice() => 1;", 20, 2)]
+    public void AClassThatComesBackWithOtherOverridesHasThem(string before, string after, int first, int last)
+    {
+        foreach (var target in new[] { WasmTarget.Wasm32, WasmTarget.Wasm64 })
+        {
+            using var assets = TestAssets.Create();
+            var app = new App(programs, assets, target);
+            var running = app.Compile(Source(Add + "return Sum() - 10 + Kept[0].Twice();", With(before)));
+            var removed = app.Compile(Source("return Sum();"));
+            Assert.True(removed.Patch is not null, removed.RestartReason);
+            var back = app.Compile(Source(Add + "return Kept[0].Twice() + Kept[1].Twice();", With(after)));
+            Assert.True(back.Patch is not null, back.RestartReason);
+
+            Assert.Equal([first, 10, last], programs.Run(assets.Directory, target, running, [removed.Patch!, back.Patch!], 3));
+        }
+
+        static string With(string twice) => Circle.Replace("public override int Twice() => R + R;", twice, StringComparison.Ordinal);
+    }
+
+    // The objects of the class have the fields and the interfaces that it had.
     [Theory]
     [InlineData("public int R = 10; public override int Area() => R; public override int Twice() => R + R;",
         "public long R = 10; public override int Area() => (int)R; public override int Twice() => 1;")]
-    [InlineData("public override int Twice() => R + R;", "")]
     [InlineData("public sealed class Circle : Shape", "public sealed class Circle : Shape, INamed")]
     public void AClassThatComesBackAsAnotherIsNotTheOldOne(string before, string after)
     {

@@ -21,7 +21,8 @@ internal sealed class LoopContinuationBuilder(IBlockRangeStructurer ranges) : IL
         int entry,
         int start,
         int end,
-        LoopRegion loop)
+        LoopRegion loop,
+        int? join)
     {
         if (state.Graph.GetBlockAtOffset(entry).Index == loop.Continue)
         {
@@ -31,7 +32,7 @@ internal sealed class LoopContinuationBuilder(IBlockRangeStructurer ranges) : IL
         state.LoopContinueTargets.Push(loop.Continue);
         try
         {
-            return _ranges.Structure(state, entry, start, end);
+            return _ranges.Structure(state, entry, start, end, join);
         }
         finally
         {

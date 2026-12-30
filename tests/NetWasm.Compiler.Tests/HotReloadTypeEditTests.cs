@@ -31,8 +31,8 @@ public sealed class HotReloadTypeEditTests(HotReloadProgramRunner programs)
         { "instance fields reordered", Class(TwoFields), Class("class Item { public int Second = 2; public int First = 1; }", "return s_item.First + 100;"), 101 },
         { "interface added", Class(Item), Class("class Item : IDisposable { public int First = 1; public void Dispose() { } }", "return s_item is IDisposable ? 101 : 102;"), null },
         { "base type changed", Class(Item + " class Base { }"), Class("class Item : Base { public int First = 1; } class Base { }", "return ((object)s_item) is Base ? 101 : 102;"), null },
-        { "virtual method added", Class(Item), Class("class Item { public int First = 1; public virtual int Get() => 1; }", "return s_item.Get() + 100;"), null },
-        { "override added", Class(Item), Class("class Item { public int First = 1; public override string ToString() => \"text\"; }", "return s_item.ToString().Length + 100;"), null },
+        { "virtual method added", Class(Item), Class("class Item { public int First = 1; public virtual int Get() => 1; }", "return s_item.Get() + 100;"), 101 },
+        { "override added", Class(Item), Class("class Item { public int First = 1; public override string ToString() => \"text\"; }", "return s_item.ToString().Length + 100;"), 104 },
         // CoreLib's sort makes a delegate of the comparer's method.
         { "comparer added", Class(Item + Up, Sorted("Up")), Class(Item + Up + Up.Replace("Up", "Down", StringComparison.Ordinal).Replace("a.C", "-a.C", StringComparison.Ordinal), Sorted("Down")), 3 },
         { "enum member added", Class(Item + " enum Kind { A }", "return Kind.A.ToString().Length;"), Class(Item + " enum Kind { A, Blue }", "return Kind.Blue.ToString().Length + 100;"), 104 },

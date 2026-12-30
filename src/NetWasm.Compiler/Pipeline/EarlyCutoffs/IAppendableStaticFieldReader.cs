@@ -11,5 +11,5 @@ namespace NetWasm.Compiler.Pipeline.EarlyCutoffs;
 internal interface IAppendableStaticFieldReader
 {
     // The static fields a method reads, writes or takes the address of that need nothing but storage where the program has none.
-    IEnumerable<FieldDefinitionModel> Read(ReachableMethodAnalysis analysis, ProgramMetadataServices metadata);
+    IEnumerable<FieldInstanceModel> Read(ReachableMethodAnalysis analysis, ProgramMetadataServices metadata);
 }

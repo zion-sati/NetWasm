@@ -9,9 +9,9 @@ using NetWasm.Compiler.Core;
 
 namespace NetWasm.Compiler.Analysis.Fusion;
 
-// A callvirt of a method that is not virtual only checks its receiver, once the arguments are made. A body that doesn't
-// touch the receiver first, as an iterator's maker, which only keeps it, would lose that check when it is inlined. So the
-// arguments and the receiver go to locals, a null receiver throws null, which is a NullReferenceException, and the call
+// A callvirt of a method that is not virtual, or is final, only checks its receiver, once the arguments are made. A body that
+// doesn't touch the receiver first, as an iterator's maker, which only keeps it, would lose that check when it is inlined. So
+// the arguments and the receiver go to locals, a null receiver throws null, which is a NullReferenceException, and the call
 // needs no check of its own. What is proven not null loses the check again like any other test.
 internal sealed class ReceiverCheckWriter(ICalledMethodResolver calledMethods) : IReceiverCheckWriter
 {

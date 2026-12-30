@@ -41,12 +41,13 @@ internal sealed class RunningNumbersReader(ISymbolSidecarReader sidecars, IManag
             StaticData = numbers.StaticData.SetItems(ledger.Strings.Select(text => KeyValuePair.Create(
                 new StaticDataKey(StaticDataKind.StringLiteral, new string(ImmutableCollectionsMarshal.AsArray(text.CodeUnits)!.Select(static unit => (char)unit).ToArray())),
                 new StaticDataPlacement(text.Address, ledger.NextAddress - text.Address))))
-                .SetItems(ledger.StaticFields.Select(static field => KeyValuePair.Create(
-                    new StaticDataKey(StaticDataKind.StaticField, field.Field.ToString()), new StaticDataPlacement(field.Address, field.Size))))
+                .SetItems(ledger.StaticFields.Select(static field => KeyValuePair.Create(field.Constructed is { } constructed
+                    ? new StaticDataKey(StaticDataKind.ConstructedStaticField, constructed)
+                    : new(StaticDataKind.StaticField, field.Field.ToString()), new StaticDataPlacement(field.Address, field.Size))))
                 .SetItems(ledger.Types.Where(static type => type.TypeObject is not null).Select(type => KeyValuePair.Create(
                     new StaticDataKey(StaticDataKind.TypeObject, type.Identity.CanonicalName), new StaticDataPlacement(type.TypeObject!.Value, ledger.NextAddress - type.TypeObject.Value))))
                 .SetItems(ledger.Initializers.Select(static added => KeyValuePair.Create(
-                    new StaticDataKey(StaticDataKind.StaticInitializerGuard, StaticInitializerGuard.KeyFor(added.Constructor.Definition)), new StaticDataPlacement(added.Guard, sizeof(int))))),
+                    new StaticDataKey(StaticDataKind.StaticInitializerGuard, added.GuardKey), new StaticDataPlacement(added.Guard, sizeof(int))))),
             StaticRoots = [.. numbers.StaticRoots, .. ledger.StaticFields.SelectMany(static field => field.Roots)],
             NextFunction = ledger.NextFunction,
             Functions = numbers.Functions
@@ -54,7 +55,7 @@ internal sealed class RunningNumbersReader(ISymbolSidecarReader sidecars, IManag
                     WasmFunctionSymbolBuilder.MethodSymbol(function.Method.Constructed ?? defined[function.Method.Definition]), function.Index)))
                 .SetItems(ledger.Dispatches.Select(static dispatch => KeyValuePair.Create(SharedVirtualDispatch.Symbol(dispatch.Declaration), dispatch.Index)))
                 .SetItems(ledger.Initializers.Where(initializer => defined.ContainsKey(initializer.Constructor.Definition)).Select(initializer => KeyValuePair.Create(
-                    StaticInitializerGuard.SymbolFor(defined[initializer.Constructor.Definition]), initializer.Function))),
+                    StaticInitializerGuard.SymbolFor(initializer.Constructor.Constructed ?? defined[initializer.Constructor.Definition]), initializer.Function))),
             StackTraces = numbers.StackTraces is { } symbols ? Named(symbols, ledger.Symbols, kept.Facts.MethodSymbols!) : null,
         };
 

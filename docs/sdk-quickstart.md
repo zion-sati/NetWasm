@@ -349,10 +349,10 @@ after a save updates the site it serves.
 
 Hot reload is a preview feature. In a Debug build under `dotnet watch`, an edit
 of C# replaces the changed code in the pages that are open. Their state stays: static fields, objects, what the
-user typed. An edit may change method bodies and add methods, lambdas, classes,
-enums, fields and properties, or be the first to use a library.
+user typed. An edit may change method bodies and add methods, overrides, lambdas,
+classes, enums, fields and properties, or be the first to use a library.
 
-Four things differ from an app that starts with the edited code:
+Five things differ from an app that starts with the edited code:
 
 - A field added to a class has its default value in the objects that already
   exist, and `MemberwiseClone` does not copy it.
@@ -365,6 +365,9 @@ Four things differ from an app that starts with the edited code:
   `static bool added = Names.Add("x");`.
 - A delegate made before its lambda was changed to capture another variable, or
   taken away, goes on running the lambda's old code.
+- An added `GetHashCode` applies to objects that are in a dictionary or a set
+  already, which keeps the hash codes it has. It may no longer find them, as
+  after an edit of the body of `GetHashCode`.
 - An `async` method or iterator that waits while you edit it may run its old
   code to its end.
 
@@ -382,15 +385,17 @@ Some edits start the app again, and the terminal says why:
 NetWasm: Hot reload starts the app again: App changed a type or member it had, an attribute, a reference, a resource or its first module initializer.
 ```
 
-These are a base type, interface or virtual method added to or removed from a
-type, a field added to a struct, a field taken away or given another type, the
-first static constructor you write for a class, the first initial value of a
-static field in a class if it calls code of the app, changes an object or array
-the app has, or the field was there before, a changed constant, a class, or an iterator or anonymous type in use,
-taken away, an `await` or `yield` that is removed, moved or added before another
-one, another form of `Main`, a first module initializer, a `JSHost.ImportAsync`
-of a module the app did not name when it started, and the first use of files,
-sockets, standard input, local time or another type of multi-dimensional array.
+These are a base type or interface added to or removed from a type, a virtual
+method added to or removed from a struct or an interface, a finalizer, a field
+added to a struct, a field taken away or given another type, the first static
+constructor you write for a class, the first initial value of a static field in
+a class if it calls code of the app, changes an object or array the app has, or
+the field was there before, a changed constant, a class, or an iterator or
+anonymous type in use, taken away, an `await` or `yield` that is removed, moved
+or added before another one, another form of `Main`, a first module initializer,
+a `JSHost.ImportAsync` of a module the app did not name when it started, and the
+first use of files, sockets, standard input, local time or another type of
+multi-dimensional array.
 A change of the project file, the page's own JavaScript or its other files
 reloads the page. So does every edit in a project with a
 [custom host](configuration.md).

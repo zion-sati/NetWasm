@@ -31,27 +31,29 @@ internal sealed class EditedStaticFieldPlanner(IAppendableStaticFieldReader fiel
         ArgumentNullException.ThrowIfNull(plans);
         ArgumentNullException.ThrowIfNull(last);
         ArgumentNullException.ThrowIfNull(metadata);
-        var missing = analyzed.Methods.SelectMany(method => _fields.Read(method, metadata)).DistinctBy(static field => field.Key)
-            .Where(field => !last.Holds(UnitQueryKind.StaticFieldOfDefinition, UnitQueryKeys.Of(field.Key)))
-            .OrderBy(static field => field.Key.Assembly.Name, StringComparer.Ordinal).ThenBy(static field => field.Key.MetadataToken);
-        var layouts = ImmutableDictionary.CreateBuilder<EntityKey, StaticFieldLayout>();
+        var missing = analyzed.Methods.SelectMany(method => _fields.Read(method, metadata)).DistinctBy(Asked)
+            .Where(field => !last.Holds(Asked(field).Kind, Asked(field).Key))
+            .OrderBy(static field => field.Definition.Key.Assembly.Name, StringComparer.Ordinal).ThenBy(static field => field.Definition.Key.MetadataToken)
+            .ThenBy(static field => field.CanonicalName, StringComparer.Ordinal);
+        var layouts = ImmutableDictionary.CreateBuilder<(UnitQueryKind, string), StaticFieldLayout>();
         var entries = ImmutableArray.CreateBuilder<DataSegment>();
         foreach (var field in missing)
         {
-            var key = field.Key;
-            if (plans.Numbers.StaticData.TryGetValue(new(StaticDataKind.StaticField, key.ToString()), out var had))
+            var (key, constructed) = (field.Definition.Key, field.IsConstructed ? field.CanonicalName : null);
+            var place = constructed is null ? new StaticDataKey(StaticDataKind.StaticField, key.ToString()) : new(StaticDataKind.ConstructedStaticField, constructed);
+            if (plans.Numbers.StaticData.TryGetValue(place, out var had))
             {
-                layouts.Add(key, new(had.Address));
+                layouts.Add(Asked(field), new(had.Address));
                 continue;
             }
-            if (ledger.StaticFields.FirstOrDefault(added => added.Field == key) is not { } placed)
+            if (ledger.StaticFields.FirstOrDefault(added => added.Field == key && added.Constructed == constructed) is not { } placed)
             {
-                var type = field.SignatureType.CanonicalName;
-                if (!last.Holds(UnitQueryKind.ValueLayout, type)) return Blocked($"{field.Name} is of {type}, which the program does not have");
+                var type = field.FieldType.CanonicalName;
+                if (!last.Holds(UnitQueryKind.ValueLayout, type)) return Blocked($"{field.Definition.Name} is of {type}, which the program does not have");
                 var storage = last.Get<ValueLayout>(UnitQueryKind.ValueLayout, type);
                 var address = ManagedTypeLayoutCompiler.Align(ledger.NextAddress, storage.Alignment);
                 if (storage.Size > ledger.EndAddress - address) return Blocked("the room for the static data of edits is full");
-                placed = new(key, null, address, storage.Size, [.. storage.ReferenceOffsets.Select(offset => address + offset)]);
+                placed = new(key, constructed, address, storage.Size, [.. storage.ReferenceOffsets.Select(offset => address + offset)]);
                 var count = plans.Numbers.StaticRoots.Length + ledger.StaticFields.Sum(static added => added.Roots.Length);
                 if (placed.Roots.Length > plans.Numbers.StaticRootCapacity!.Value - count) return Blocked("the room for the static fields of edits is full");
                 var table = plans.Numbers.StaticData[new(StaticDataKind.StaticRootTable, "")].Address;
@@ -59,10 +61,14 @@ internal sealed class EditedStaticFieldPlanner(IAppendableStaticFieldReader fiel
                 entries.AddRange(placed.Roots.Select((root, index) => new DataSegment(table + (1 + count + index) * sizeof(int), Entry(root))));
                 ledger = ledger with { NextAddress = address + storage.Size, StaticFields = ledger.StaticFields.Add(placed) };
             }
-            layouts.Add(key, new(placed.Address));
+            layouts.Add(Asked(field), new(placed.Address));
         }
         return new EditedStaticFields(layouts.ToImmutable(), entries.ToImmutable(), ledger);
     }
+
+    private static (UnitQueryKind Kind, string Key) Asked(FieldInstanceModel field) => field.IsConstructed
+        ? (UnitQueryKind.StaticField, field.CanonicalName)
+        : (UnitQueryKind.StaticFieldOfDefinition, UnitQueryKeys.Of(field.Definition.Key));
 
     private static ImmutableArray<byte> Entry(int root)
     {

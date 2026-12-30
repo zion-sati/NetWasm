@@ -7,6 +7,7 @@ using System.Collections.Immutable;
 using System.Linq;
 using NetWasm.Compiler.Analysis;
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Core.Types;
 using NetWasm.Compiler.Metadata;
 using NetWasm.Compiler.Pipeline;
 using NetWasm.Compiler.Pipeline.EarlyCutoffs;
@@ -26,6 +27,8 @@ public sealed class ConcernedCodeFinderTests : IDisposable
             public sealed class Square : IShape { public int Sides() => 4; }
             public sealed class Started { public static int Value; static Started() => Value = 1; }
             public struct Pair { public int First; }
+            public ref struct Passing { public int First; }
+            public enum Kind { One }
             public abstract class Part : IShape { public int Sides() => 5; }
             [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)] public sealed class Laid { public int First; }
             public static class EntryPoint
@@ -64,9 +67,62 @@ public sealed class ConcernedCodeFinderTests : IDisposable
         Assert.Empty(Find(cases).Methods);
         Assert.Equal([Type("Started")], started.Receivers);
 
-        // No object is of an abstract class, and an edit that makes one of a struct is compiled whole.
-        Assert.Empty(Find(cases, "Pair", "Part").Methods);
-        Assert.Empty(Find(cases, "Pair", "Part").Receivers);
+        // Any struct can be boxed later. No object is of an abstract class or a ref struct, an edit that adds an enum is compiled whole, and a box of a nullable is one of its value.
+        var pair = Find(cases, "Pair", "Part", "Passing", "Kind");
+        Assert.Equal([lists.Definition.Key, calls.Definition.Key], pair.Methods.Select(static method => method.Definition));
+        Assert.Equal([Type("Pair")], pair.Receivers);
+        var nullable = CliTypeIdentity.GenericInstantiation(CliTypeIdentity.Named(new(CoreLibrary.Name), "System", "Nullable`1", true), [Type("Pair")]);
+        Assert.True(Finder().Find(cases, [nullable], ChangedOverrides.None, new Answers(), RoundFixtures.Request(), _program.Services).Holds(out var code, out _));
+        Assert.Empty(code!.Receivers);
+        // An array, a generic type itself and one with a type parameter in it are no types that calls have cases for.
+        var box = CliTypeIdentity.Named(new(CoreLibrary.Name), "System", "ValueTuple`1", true);
+        Assert.True(Finder().Find(cases, [CliTypeIdentity.SzArray(Type("Square")), box], ChangedOverrides.None, new Answers(), RoundFixtures.Request(), _program.Services).Holds(out var others, out _));
+        Assert.Empty(others!.Receivers);
+        var open = CliTypeIdentity.GenericInstantiation(box, [CliTypeIdentity.GenericParameter(method: false, 0)]);
+        Assert.True(Finder().Find(cases, [open], ChangedOverrides.None, new Answers(), RoundFixtures.Request(), _program.Services).Holds(out var none, out _));
+        Assert.Empty(none!.Receivers);
+    }
+
+    // Lists of types stay as they are, and so do the calls of a method that no edit gave a class.
+    [Theory]
+    [InlineData("Sides", true)]
+    [InlineData("Corners", false)]
+    public void TheCodeThatPicksAnOverrideIsFound(string name, bool isConcerned)
+    {
+        var (shape, calls) = (Method("Sides", "IShape"), Method("Calls"));
+        ImmutableArray<UnitTypeCases> cases = [new(UnitTypeCaseReason.SharedVirtualCall, UnitDeclarationCodec.Of(shape), []), new(UnitTypeCaseReason.VirtualCall, UnitDeclarationCodec.Of(shape), [new(calls.Definition.Key, [])]),
+            new(UnitTypeCaseReason.UninitializedObjects, null, [Encode(Instantiation("Lists"))])];
+
+        Assert.True(Finder().Find(cases, [], new(new HashSet<string> { name }, [Type("Square")]), new Answers(), RoundFixtures.Request() with { Metadata = _program.Metadata }, _program.Services).Holds(out var code, out _));
+
+        Assert.Equal(isConcerned ? [calls.Definition.Key] : [], code.Methods.Select(static method => method.Definition));
+        Assert.Equal(isConcerned ? [shape] : [], code.Shared);
+        Assert.Empty(code.Receivers);
+    }
+
+    // Nothing calls it, and the program's function for it stays as it is.
+    [Fact]
+    public void AVirtualMethodThatAnEditTookAwayHasNoCases()
+    {
+        var taken = UnitDeclarationCodec.Of(Method("Sides", "IShape")) with { Definition = new(Key("IShape").Assembly, 0x06000FFF) };
+
+        Assert.True(Finder().Find([new(UnitTypeCaseReason.SharedVirtualCall, taken, [])], [Type("Square")], ChangedOverrides.None, new Answers(),
+            RoundFixtures.Request() with { Metadata = _program.Metadata }, _program.Services).Holds(out var code, out _));
+
+        Assert.Empty(code.Shared);
+    }
+
+    // Its class may come back, and then the calls are there again.
+    [Fact]
+    public void AVirtualMethodThatWentWithItsClassIsAnObstacle()
+    {
+        var shape = UnitDeclarationCodec.Of(Method("Sides", "IShape"));
+        var lost = shape with { DeclaringType = CliTypeIdentity.Named(Key("IShape").Assembly, "App", "Lost", isValueType: false), Definition = new(Key("IShape").Assembly, 0x06000FFF) };
+
+        Assert.False(Finder().Find([new(UnitTypeCaseReason.SharedVirtualCall, lost, [])], [Type("Square")], ChangedOverrides.None, new Answers(),
+            RoundFixtures.Request("App") with { Metadata = _program.Metadata }, _program.Services).Holds(out _, out var obstacle));
+
+        Assert.Equal("App.Lost is gone", obstacle);
     }
 
     [Fact]
@@ -77,34 +133,56 @@ public sealed class ConcernedCodeFinderTests : IDisposable
         Assert.Equal("Lists is gone", Blocked(new(UnitTypeCaseReason.UninitializedObjects, null, [Encode(Instantiation("Lists"))]), "Lists"));
     }
 
+    // The code that calls the method has it in place, and its cases can be written.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AComparisonThatCallsShareAFunctionForIsAnObstacle(bool isShared)
+    {
+        var shape = Method("Sides", "IShape");
+        var comparison = _program.Metadata.Methods.Single(method => method.Name == "Equals" && _program.Services.Types.GetTypeDefinition(method.DeclaringType).FullName == "System.ValueType");
+        var target = new MethodInstanceModel(comparison, CliTypeIdentity.FromDefinition(_program.Services.Types.GetTypeDefinition(comparison.DeclaringType)), [], comparison.Signature);
+        UnitTypeCases held = isShared ? new(UnitTypeCaseReason.SharedVirtualCall, UnitDeclarationCodec.Of(shape), [])
+            : new(UnitTypeCaseReason.VirtualCall, UnitDeclarationCodec.Of(shape), [new(Method("Calls").Definition.Key, [])]);
+        var request = RoundFixtures.Request() with { Metadata = _program.Metadata };
+
+        var found = Finder().Find([held], [Type("Square")], ChangedOverrides.None, new Answers(target), request, _program.Services);
+
+        Assert.Equal(!isShared, found.Holds(out _, out var obstacle));
+        Assert.Equal(isShared ? $"{target.CanonicalName} answers for {Type("Square")}, and the program's calls share a function that has no place for it" : null, obstacle);
+        Assert.True(Finder().Find([held], [Type("Square")], ChangedOverrides.None, new Answers(shape), request, _program.Services).Holds(out _, out _));
+    }
+
     [Fact]
     public void NeedsItsInputs()
     {
         var finder = Finder();
         var (answers, request) = (new Answers(), RoundFixtures.Request());
 
-        Assert.Throws<ArgumentNullException>("removed", () => new ConcernedCodeFinder(null!, new HeldDeclarations(null), new Held(null), []));
-        Assert.Throws<ArgumentNullException>("held", () => new ConcernedCodeFinder(new RemovedTypeFinderFactory(), new HeldDeclarations(null), null!, []));
-        Assert.Throws<ArgumentNullException>("declarations", () => new ConcernedCodeFinder(new RemovedTypeFinderFactory(), null!, new Held(null), []));
-        Assert.Throws<ArgumentNullException>("lists", () => new ConcernedCodeFinder(new RemovedTypeFinderFactory(), new HeldDeclarations(null), new Held(null), null!));
-        Assert.Throws<ArgumentNullException>("added", () => finder.Find([], null!, answers, request, _program.Services));
-        Assert.Throws<ArgumentNullException>("answered", () => finder.Find([], [], null!, request, _program.Services));
-        Assert.Throws<ArgumentNullException>("request", () => finder.Find([], [], answers, null!, _program.Services));
-        Assert.Throws<ArgumentNullException>("metadata", () => finder.Find([], [], answers, request, null!));
+        Assert.Throws<ArgumentNullException>("removed", () => new ConcernedCodeFinder(null!, new HeldDeclarations(null), new Held(null), new NullableTypeResolver(), []));
+        Assert.Throws<ArgumentNullException>("held", () => new ConcernedCodeFinder(new RemovedTypeFinderFactory(), new HeldDeclarations(null), null!, new NullableTypeResolver(), []));
+        Assert.Throws<ArgumentNullException>("declarations", () => new ConcernedCodeFinder(new RemovedTypeFinderFactory(), null!, new Held(null), new NullableTypeResolver(), []));
+        Assert.Throws<ArgumentNullException>("lists", () => new ConcernedCodeFinder(new RemovedTypeFinderFactory(), new HeldDeclarations(null), new Held(null), new NullableTypeResolver(), null!));
+        Assert.Throws<ArgumentNullException>("nullables", () => new ConcernedCodeFinder(new RemovedTypeFinderFactory(), new HeldDeclarations(null), new Held(null), null!, []));
+        Assert.Throws<ArgumentNullException>("added", () => finder.Find([], null!, ChangedOverrides.None, answers, request, _program.Services));
+        Assert.Throws<ArgumentNullException>("overrides", () => finder.Find([], [], null!, answers, request, _program.Services));
+        Assert.Throws<ArgumentNullException>("answered", () => finder.Find([], [], ChangedOverrides.None, null!, request, _program.Services));
+        Assert.Throws<ArgumentNullException>("request", () => finder.Find([], [], ChangedOverrides.None, answers, null!, _program.Services));
+        Assert.Throws<ArgumentNullException>("metadata", () => finder.Find([], [], ChangedOverrides.None, answers, request, null!));
     }
 
-    private static ConcernedCodeFinder Finder(string? gone = null) => new(new RemovedTypeFinderFactory(), new HeldDeclarations(gone), new Held(gone),
-        [new UninitializedObjectRule(), new StaticConstructorRule(), new StructMarshallingRule()]);
+    private static ConcernedCodeFinder Finder(string? gone = null) => new(new RemovedTypeFinderFactory(), new HeldDeclarations(gone), new Held(gone), new NullableTypeResolver(),
+        [new UninitializedObjectRule(new NullableTypeResolver()), new StaticConstructorRule(), new StructMarshallingRule()]);
 
     private ConcernedCode Find(ImmutableArray<UnitTypeCases> cases, params string[] added)
     {
-        Assert.True(Finder().Find(cases, [.. added.Select(Type)], new Answers(), RoundFixtures.Request(), _program.Services).Holds(out var code, out _));
+        Assert.True(Finder().Find(cases, [.. added.Select(Type)], ChangedOverrides.None, new Answers(), RoundFixtures.Request() with { Metadata = _program.Metadata }, _program.Services).Holds(out var code, out _));
         return code!;
     }
 
     private string? Blocked(UnitTypeCases cases, string gone, string added = "Square")
     {
-        Assert.False(Finder(gone).Find([cases], [Type(added)], new Answers(), RoundFixtures.Request(), _program.Services).Holds(out _, out var obstacle));
+        Assert.False(Finder(gone).Find([cases], [Type(added)], ChangedOverrides.None, new Answers(), RoundFixtures.Request() with { Metadata = _program.Metadata }, _program.Services).Holds(out _, out var obstacle));
         return obstacle;
     }
 
@@ -126,7 +204,8 @@ public sealed class ConcernedCodeFinderTests : IDisposable
     private sealed class HeldDeclarations(string? gone) : IHeldDeclarationReader
     {
         public CutoffFinding<MethodInstanceModel> Read(UnitDeclaration held, IRemovedTypeFinder removed, MetadataCompilationSnapshot program, ProgramMetadataServices metadata) =>
-            metadata.Methods.GetMethod(held.Definition) is var method && method.Name == gone
+            removed.Find(held.DeclaringType) is { } type ? CutoffFinding<MethodInstanceModel>.Blocked($"{type.FullName} is gone")
+            : metadata.Methods.GetMethod(held.Definition) is var method && method.Name == gone
                 ? CutoffFinding<MethodInstanceModel>.Blocked($"{gone} is gone")
                 : new MethodInstanceModel(method, held.DeclaringType, held.MethodArguments, held.Signature);
     }
@@ -140,10 +219,10 @@ public sealed class ConcernedCodeFinderTests : IDisposable
     }
 
     // Square is a shape, and nothing else answers anything.
-    private sealed class Answers : IAnsweredDeclarationFinder
+    private sealed class Answers(MethodInstanceModel? target = null) : IAnsweredDeclarationFinder
     {
         public ImmutableArray<AnsweredDeclaration> Find(IReadOnlyCollection<MethodInstanceModel> declarations, IReadOnlyCollection<CliTypeIdentity> types) =>
             [.. declarations.Where(declaration => declaration.DeclaringType.FullName == "App.IShape" && types.Any(static type => type.FullName == "App.Square"))
-                .Select(static declaration => new AnsweredDeclaration(declaration, []))];
+                .Select(declaration => new AnsweredDeclaration(declaration, target is null ? [] : [new(types.First(), target)]))];
     }
 }

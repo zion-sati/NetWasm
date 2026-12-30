@@ -39,7 +39,7 @@ public sealed class CalleeReaderCollaboratorTests
     }
 
     [Fact]
-    public void TheFactoryNeedsTheReaders() => Assert.Throws<ArgumentNullException>("readers", () => CallerViewFingerprinterFactory.Create(null!, null!, default));
+    public void TheFactoryNeedsTheReaders() => Assert.Throws<ArgumentNullException>("readers", () => CallerViewFingerprinterFactory.Create(null!, null!, null!, default));
 
     private static object? Unused(Type type) => typeof(EmissionFixtures).GetMethod(nameof(EmissionFixtures.Fake))!.MakeGenericMethod(type)
         .Invoke(null, [(Func<MethodInfo, object?[], object?>)(static (_, _) => null)]);

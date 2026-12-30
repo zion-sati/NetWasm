@@ -34,7 +34,8 @@ internal sealed class RunningProgramAnalysisStage(
         if (run.Options.HotReloadAssemblies.IsEmpty) return analyzed;
         var program = analyzed.Program with
         {
-            Suspensions = _suspensions.Collect(analyzed.Program, run.Options.HotReloadAssemblies.ToFrozenSet(StringComparer.Ordinal),
+            Suspensions = _suspensions.Collect(analyzed.Program.Methods.Values.Concat(analyzed.Program.ConstructedMethods.Values),
+                run.Options.HotReloadAssemblies.ToFrozenSet(StringComparer.Ordinal),
                 _fields.Create(metadata.Snapshot)),
         };
         if (prepared.Running is { } running &&

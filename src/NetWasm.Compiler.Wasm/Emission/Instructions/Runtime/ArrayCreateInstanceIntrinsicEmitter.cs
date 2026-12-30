@@ -32,7 +32,7 @@ internal sealed class ArrayCreateInstanceIntrinsicEmitter(
         Set(code, result);
         // The element's type id picks the vector type to allocate, searched among the program's vectors' elements.
         var cases = new List<(ProgramNumber Key, Action Emit)>();
-        foreach (var descriptor in descriptors.ConstructedTypeDescriptors)
+        foreach (var descriptor in descriptors.ConstructedTypes)
         {
             if (descriptor.Type.Shape != CliTypeShape.SzArray || descriptor.Type.ContainsGenericParameters)
                 continue;

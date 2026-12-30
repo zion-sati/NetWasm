@@ -12,6 +12,7 @@ public sealed class HandledStateTests
 {
     private static readonly HandlerCodeReader Handlers = new();
     private static readonly HandledLocalFinder Handled = new(Handlers);
+    private static readonly ThreadableCodeReader Code = new(new SwitchCaseReader(), new CountingStoreFinder());
     private static readonly StoredStateRunner Runner = new(new SlotAccessReader(), new StateNumberWriter());
 
     // Local 0 is used outside, 1 by the filter, 2 by its handler, 3 by a finally in that handler, and 4 between the two.
@@ -53,16 +54,16 @@ public sealed class HandledStateTests
     public void AStateIsLostInAHandlerAndThroughAFinally()
     {
         var graph = StateMachines.Graph(Body());
-        var reader = new StateThreadedMethodReader(new SwitchCaseReader(), Handled, new CountingStoreFinder());
+        var reader = new StateThreadedMethodReader(Handled);
 
-        var method = reader.Read(graph, [1, 4]);
+        var method = reader.Read(Code.Read(graph), [1, 4]);
         var lost = new LostStateFinder(Handlers).Find(method);
 
         Assert.Equal([1], method.Stored);
         Assert.Equal([1, 4], method.Locals.AsEnumerable());
         Assert.Equal(graph.Blocks.Where(static block => block.StartOffset is >= 3 and < 13 or 15 or 16).Select(static block => block.Index),
             graph.Blocks.Select(static block => block.Index).Where(block => lost[block]));
-        Assert.DoesNotContain(true, new LostStateFinder(Handlers).Find(reader.Read(graph, [0, 4])));
+        Assert.DoesNotContain(true, new LostStateFinder(Handlers).Find(reader.Read(Code.Read(graph), [0, 4])));
     }
 
     private static StateWalk Walk(int? value, params int?[] stack) =>
@@ -114,8 +115,7 @@ public sealed class HandledStateTests
     {
         var body = new IntegerCode().Ld(4).Store(0).Load(counted).Ld(1).Op(CilOperation.Add).Store(counted).Load(1).Op(CilOperation.Return).Zeroed();
 
-        var method = new StateThreadedMethodReader(new SwitchCaseReader(), new NoHandledLocals(), new CountingStoreFinder())
-            .Read(StateMachines.Graph(body), [0, 1]);
+        var method = new StateThreadedMethodReader(new NoHandledLocals()).Read(Code.Read(StateMachines.Graph(body)), [0, 1]);
 
         Assert.Equal(stored, method.Stored.Order());
         Assert.Equal([5], method.Counting);
@@ -198,10 +198,11 @@ public sealed class HandledStateTests
         Assert.Throws<ArgumentNullException>(() => Handled.Find(null!));
         Assert.Throws<ArgumentNullException>(() => new LostStateFinder(null!));
         Assert.Throws<ArgumentNullException>(() => new LostStateFinder(Handlers).Find(null!));
-        Assert.Throws<ArgumentNullException>(() => new StateThreadedMethodReader(null!, Handled, new CountingStoreFinder()));
-        Assert.Throws<ArgumentNullException>(() => new StateThreadedMethodReader(new SwitchCaseReader(), null!, new CountingStoreFinder()));
-        Assert.Throws<ArgumentNullException>(() => new StateThreadedMethodReader(new SwitchCaseReader(), Handled, null!));
-        Assert.Throws<ArgumentNullException>(() => new StateThreadedMethodReader(new SwitchCaseReader(), Handled, new CountingStoreFinder()).Read(null!, []));
+        Assert.Throws<ArgumentNullException>(() => new ThreadableCodeReader(null!, new CountingStoreFinder()));
+        Assert.Throws<ArgumentNullException>(() => new ThreadableCodeReader(new SwitchCaseReader(), null!));
+        Assert.Throws<ArgumentNullException>(() => new StateThreadedMethodReader(null!));
+        Assert.Throws<ArgumentNullException>(() => new StateThreadedMethodReader(Handled).Read(null!, []));
+        Assert.Throws<ArgumentNullException>(() => Code.Read(null!));
         Assert.Throws<ArgumentNullException>(() => new StoredStateRunner(null!, new StateNumberWriter()));
         Assert.Throws<ArgumentNullException>(() => new StoredStateRunner(new SlotAccessReader(), null!));
         Assert.Throws<ArgumentNullException>(() => Runner.Run(null!, Access(CilOperation.LoadLocal, 5)));

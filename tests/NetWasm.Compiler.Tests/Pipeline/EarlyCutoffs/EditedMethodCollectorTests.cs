@@ -96,7 +96,7 @@ public sealed class EditedMethodCollectorTests
     [Fact]
     public void TheStaticConstructorsOfNewTypesAreWrittenOnce()
     {
-        Assert.True(new EditedMethodCollector(new Running(), new Types(), new Analyzers(), Needed(new() { [Second] = [First] }, Second), [new Added(null)], Judge(null), new Dispatches())
+        Assert.True(new EditedMethodCollector(new Running(), new Types(), new Analyzers(), Needed(new() { [Second] = [First] }, Second), new Overridden(), [new Added(null)], Judge(null), new Dispatches())
             .Collect(Request(), Kept(), [Reached.Definition.Key], EditedMethodFixtures.Metadata()).Holds(out var written, out _));
 
         Assert.Equal([Reached, Second, First], written.Analyzed.Methods.Select(static method => method.Method), static (one, other) => one.CanonicalName == other.CanonicalName);
@@ -106,7 +106,7 @@ public sealed class EditedMethodCollectorTests
     [Fact]
     public void AnAddedMethodThatRunsUncalledIsAnObstacle()
     {
-        Assert.False(new EditedMethodCollector(new Running(), new Types(), new Analyzers(), Needed([]), [new Added(null), new Added("runs")], Judge(null), new Dispatches()).Collect(Request(), Kept(), [], EditedMethodFixtures.Metadata())
+        Assert.False(new EditedMethodCollector(new Running(), new Types(), new Analyzers(), Needed([]), new Overridden(), [new Added(null), new Added("runs")], Judge(null), new Dispatches()).Collect(Request(), Kept(), [], EditedMethodFixtures.Metadata())
             .Holds(out _, out var obstacle));
         Assert.Equal("runs", obstacle);
     }
@@ -114,7 +114,7 @@ public sealed class EditedMethodCollectorTests
     [Fact]
     public void AMethodTheProgramDoesNotHaveIsReported()
     {
-        Assert.False(new EditedMethodCollector(new Running("absent"), new Types(), new Analyzers(), Needed([]), [new Added(null)], Judge(null), new Dispatches())
+        Assert.False(new EditedMethodCollector(new Running("absent"), new Types(), new Analyzers(), Needed([]), new Overridden(), [new Added(null)], Judge(null), new Dispatches())
             .Collect(Request(), Kept(), [Reached.Definition.Key], EditedMethodFixtures.Metadata()).Holds(out _, out var obstacle));
         Assert.Equal("absent", obstacle);
     }
@@ -122,7 +122,7 @@ public sealed class EditedMethodCollectorTests
     [Fact]
     public void ATypeTheProgramMayHaveInstancesOfMustBeThere()
     {
-        Assert.False(new EditedMethodCollector(new Running(), new Types("gone"), new Analyzers(), Needed([]), [new Added(null)], Judge(null), new Dispatches())
+        Assert.False(new EditedMethodCollector(new Running(), new Types("gone"), new Analyzers(), Needed([]), new Overridden(), [new Added(null)], Judge(null), new Dispatches())
             .Collect(Request(), Kept(), [Reached.Definition.Key], EditedMethodFixtures.Metadata()).Holds(out _, out var obstacle));
         Assert.Equal("gone", obstacle);
     }
@@ -138,6 +138,21 @@ public sealed class EditedMethodCollectorTests
             .Collect(Request(), Kept(), [Reached.Definition.Key], EditedMethodFixtures.Metadata()).Holds(out _, out _));
 
         Assert.Equal(declarations, dispatches.Concerned);
+    }
+
+    // An override changes what the code that is there calls.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AnEditOfNoMethodWritesWhatAnOverrideConcerns(bool isOverride)
+    {
+        var declarations = ImmutableArray.Create(new AnsweredDeclaration(Second, []));
+
+        Assert.True(Collector(new Rounds(new([Edited(EditedMethodFixtures.Analysis(First))], []) { Declarations = declarations }), overrides: isOverride)
+            .Collect(Request(), Kept(), [], EditedMethodFixtures.Metadata()).Holds(out var written, out _));
+
+        Assert.Equal(isOverride ? [First] : [], written.Analyzed.Methods.Select(static method => method.Method));
+        Assert.Equal(isOverride, !written.Dispatches.IsEmpty);
     }
 
     // Its module initializer would have to run first.
@@ -166,17 +181,18 @@ public sealed class EditedMethodCollectorTests
         Assert.Throws<ArgumentNullException>("kept", () => collector.Collect(Request(), null!, [], EditedMethodFixtures.Metadata()));
         Assert.Throws<ArgumentNullException>("edited", () => collector.Collect(Request(), Kept(), null!, EditedMethodFixtures.Metadata()));
         Assert.Throws<ArgumentNullException>("metadata", () => collector.Collect(Request(), Kept(), [], null!));
-        Assert.Throws<ArgumentNullException>("running", () => new EditedMethodCollector(null!, new Types(), new Analyzers(), rounds, [], Judge(null), new Dispatches()));
-        Assert.Throws<ArgumentNullException>("types", () => new EditedMethodCollector(new Running(), null!, new Analyzers(), rounds, [], Judge(null), new Dispatches()));
-        Assert.Throws<ArgumentNullException>("analyzers", () => new EditedMethodCollector(new Running(), new Types(), null!, rounds, [], Judge(null), new Dispatches()));
-        Assert.Throws<ArgumentNullException>("rounds", () => new EditedMethodCollector(new Running(), new Types(), new Analyzers(), null!, [], Judge(null), new Dispatches()));
-        Assert.Throws<ArgumentNullException>("added", () => new EditedMethodCollector(new Running(), new Types(), new Analyzers(), rounds, null!, Judge(null), new Dispatches()));
-        Assert.Throws<ArgumentNullException>("staticConstructors", () => new EditedMethodCollector(new Running(), new Types(), new Analyzers(), rounds, [], null!, new Dispatches()));
-        Assert.Throws<ArgumentNullException>("dispatches", () => new EditedMethodCollector(new Running(), new Types(), new Analyzers(), rounds, [], Judge(null), null!));
+        Assert.Throws<ArgumentNullException>("running", () => new EditedMethodCollector(null!, new Types(), new Analyzers(), rounds, new Overridden(), [], Judge(null), new Dispatches()));
+        Assert.Throws<ArgumentNullException>("types", () => new EditedMethodCollector(new Running(), null!, new Analyzers(), rounds, new Overridden(), [], Judge(null), new Dispatches()));
+        Assert.Throws<ArgumentNullException>("analyzers", () => new EditedMethodCollector(new Running(), new Types(), null!, rounds, new Overridden(), [], Judge(null), new Dispatches()));
+        Assert.Throws<ArgumentNullException>("rounds", () => new EditedMethodCollector(new Running(), new Types(), new Analyzers(), null!, new Overridden(), [], Judge(null), new Dispatches()));
+        Assert.Throws<ArgumentNullException>("overrides", () => new EditedMethodCollector(new Running(), new Types(), new Analyzers(), rounds, null!, [], Judge(null), new Dispatches()));
+        Assert.Throws<ArgumentNullException>("added", () => new EditedMethodCollector(new Running(), new Types(), new Analyzers(), rounds, new Overridden(), null!, Judge(null), new Dispatches()));
+        Assert.Throws<ArgumentNullException>("staticConstructors", () => new EditedMethodCollector(new Running(), new Types(), new Analyzers(), rounds, new Overridden(), [], null!, new Dispatches()));
+        Assert.Throws<ArgumentNullException>("dispatches", () => new EditedMethodCollector(new Running(), new Types(), new Analyzers(), rounds, new Overridden(), [], Judge(null), null!));
     }
 
-    private static EditedMethodCollector Collector(IEditRoundRunner rounds, Analyzers? analyzers = null, Dispatches? dispatches = null) =>
-        new(new Running(), new Types(), analyzers ?? new(), rounds, [new Added(null)], Judge(null), dispatches ?? new());
+    private static EditedMethodCollector Collector(IEditRoundRunner rounds, Analyzers? analyzers = null, Dispatches? dispatches = null, bool overrides = false) =>
+        new(new Running(), new Types(), analyzers ?? new(), rounds, new Overridden(overrides), [new Added(null)], Judge(null), dispatches ?? new());
 
     private static NeededMethodRoundRunner Needed(Dictionary<MethodInstanceModel, MethodInstanceModel[]> needs, params MethodInstanceModel[] constructors) =>
         new(new Missing(needs), new Initializers(constructors));
@@ -187,7 +203,7 @@ public sealed class EditedMethodCollectorTests
     private static WrittenMethods Collect(MethodInstanceModel[] edited, Dictionary<MethodInstanceModel, MethodInstanceModel[]> needs,
         Analyzers analyzers, params MethodInstanceModel[] earlier)
     {
-        Assert.True(new EditedMethodCollector(new Running(), new Types(), analyzers, Needed(needs), [new Added(null)], Judge(null), new Dispatches()).Collect(Request(), Kept(earlier),
+        Assert.True(new EditedMethodCollector(new Running(), new Types(), analyzers, Needed(needs), new Overridden(), [new Added(null)], Judge(null), new Dispatches()).Collect(Request(), Kept(earlier),
             [.. edited.Select(static method => method.Definition.Key)], EditedMethodFixtures.Metadata()).Holds(out var written, out _));
         return written!;
     }
@@ -248,6 +264,11 @@ public sealed class EditedMethodCollectorTests
     }
 
     // One for each function.
+    private sealed class Overridden(bool hasAny = false) : IChangedVirtualMethodReader
+    {
+        public ImmutableArray<ChangedVirtualMethod> Read(EarlyCutoffRequest request, ProgramMetadataServices metadata) => hasAny ? [new(First.Definition.Key, "Answer")] : [];
+    }
+
     private sealed class Dispatches : IWrittenDispatchPlanner
     {
         public ImmutableArray<AnsweredDeclaration> Concerned { get; private set; }
@@ -282,7 +303,7 @@ public sealed class EditedMethodCollectorTests
         Assert.True(Collector(null).Collect(Request(), kept with { Facts = kept.Facts with { PatchLedger = null } }, [], EditedMethodFixtures.Metadata()).Holds(out _, out _));
         Assert.Equal([given, []], asked);
 
-        EditedMethodCollector Collector(string? found) => new(new Running(), new Types(), new Analyzers(), Needed([]), [new Added(null)], Judge(found, asked), new Dispatches());
+        EditedMethodCollector Collector(string? found) => new(new Running(), new Types(), new Analyzers(), Needed([]), new Overridden(), [new Added(null)], Judge(found, asked), new Dispatches());
     }
 
     private static IStaticConstructorObstacleFinder Judge(string? obstacle, List<ImmutableArray<GivenStaticConstructor>>? asked = null) =>

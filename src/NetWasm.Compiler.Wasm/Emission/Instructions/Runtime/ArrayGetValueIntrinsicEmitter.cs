@@ -41,7 +41,7 @@ internal sealed class ArrayGetValueIntrinsicEmitter(
         // The element type's id picks what reading it needs, searched among the element types that need something: a
         // pointer or function pointer element is not supported, and a Nullable<T> element unboxes to T.
         var cases = new List<(ProgramNumber Key, Action Emit)>();
-        foreach (var descriptor in descriptors.ConstructedTypeDescriptors)
+        foreach (var descriptor in descriptors.ConstructedTypes)
         {
             if (descriptor.Type.Shape is CliTypeShape.UnmanagedPointer or CliTypeShape.FunctionPointer)
             {

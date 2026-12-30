@@ -66,16 +66,29 @@ public sealed class ObjectFactoryCallFinderTests
             Find(Call(Call(Call(Call(Call(new CilBuilder().Load(0), Where).Op(CilOperation.LoadInt32, 1).Branch(CilOperation.BranchIfTrue, "other"),
                 Where), Use).Return().Label("other"), Where), Use).Return()));
 
-    // A callvirt of a method that is not virtual only checks its receiver.
+    // A callvirt of a method that is not virtual, or is final, only checks its receiver.
     [Fact]
     public void ACallvirtCountsWhereItReachesOneMethod()
     {
         Assert.Equal(["1"], Find(Virtually(Where)));
         Assert.Empty(Find(Virtually(Where with { Definition = Where.Definition with { IsVirtual = true } })));
+        Assert.Equal(["1"], Find(Virtually(Where with { Definition = Where.Definition with { IsVirtual = true, IsFinal = true } })));
         Assert.Empty(Find(Virtually(Where with { DeclaringType = Point })));
 
         static CilBuilder Virtually(MethodInstanceModel method) =>
             Call(Call(new CilBuilder().Load(0), method, CilOperation.CallVirtual), Use).Return();
+    }
+
+    // The one is called on an address, the other is the call that the request is for: no code may come before either.
+    [Fact]
+    public void ACallThatBelongsWithTheInstructionBeforeItIsNone()
+    {
+        var request = Taking("CallDirectVirtual", CliValueKind.Void);
+        request = request with { DeclaringType = CliTypeIdentity.Named(ObjectReplacementFixtures.Assembly, "System.Runtime.CompilerServices", "RuntimeAsync", false) };
+
+        Assert.Empty(Find(Call(Call(new CilBuilder().Load(0).Op(CilOperation.Constrained, new CilOperand.TypeIdentity(Pair)), Where, CilOperation.CallVirtual), Use).Return()));
+        Assert.Equal(["3"], Find(Call(Call(Call(new CilBuilder().Load(0).Load(0), Use), Where, CilOperation.CallVirtual), Use).Return()));
+        Assert.Empty(Find(Call(Call(Call(new CilBuilder().Load(0).Load(0), request), Where, CilOperation.CallVirtual), Use).Return()));
     }
 
     [Fact]

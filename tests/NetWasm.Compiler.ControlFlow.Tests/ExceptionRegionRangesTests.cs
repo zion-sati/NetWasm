@@ -51,6 +51,31 @@ public sealed class ExceptionRegionRangesTests
         Assert.True(answers[0] > 1000 && answers[1] > 1000, $"false {answers[0]}, true {answers[1]}");
     }
 
+    // Handlers at 4 to 6, 9 to 12 behind the filter at 7, 14 of no length, and 20 to 21 behind the filter at 18.
+    [Theory]
+    [InlineData(4, 4, 6)]
+    [InlineData(9, 9, 12)]
+    [InlineData(7, 9, 12)]
+    [InlineData(18, 20, 21)]
+    [InlineData(14, 14, 14)]
+    public void SaysWhichHandlerAnExceptionReachesAtAnOffset(int offset, int start, int end) =>
+        Assert.Equal((start, end), s_ranges.HandlerEnteredAt(offset));
+
+    [Theory]
+    [InlineData(5)]
+    [InlineData(8)]
+    [InlineData(15)]
+    [InlineData(21)]
+    public void NoHandlerIsReachedWhereNoneAndNoFilterStarts(int offset) => Assert.Null(s_ranges.HandlerEnteredAt(offset));
+
+    private static readonly ExceptionRegionRanges s_ranges = new(
+    [
+        new(CilExceptionRegionKind.Filter, 0, 4, 20, 1, null, 18),
+        new(CilExceptionRegionKind.Filter, 0, 4, 9, 3, null, 7),
+        new(CilExceptionRegionKind.Finally, 0, 4, 4, 2, null, null),
+        new(CilExceptionRegionKind.Fault, 0, 4, 14, 0, null, null),
+    ]);
+
     private static bool HoldsNoOtherRegion(ImmutableArray<CilExceptionRegion> regions, int offset, int length)
     {
         var end = offset + length;

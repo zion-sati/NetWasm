@@ -40,7 +40,10 @@ public sealed class ValueTypeEqualityFieldRecordTests
         var recorded = Recorded(Fields, comparison);
 
         Assert.Equal((kind, Unit.CanonicalName), (recorded.Kind.ToString(), recorded.Key));
-        Assert.Equal(Fields, new ReplayValueTypeEqualityFieldPlanner(Last((recorded.Kind, Unit.CanonicalName, Fields))).Plan(Unit, comparison));
+        Assert.Equal(Fields, new ReplayValueTypeEqualityFieldPlanner(Last((recorded.Kind, Unit.CanonicalName, Fields)), new Planned([])).Plan(Unit, comparison));
+        // The other comparison of it, and another struct, no unit asked about.
+        Assert.Equal([Fields[0]], new ReplayValueTypeEqualityFieldPlanner(Last((recorded.Kind, Unit.CanonicalName, Fields)), new Planned([Fields[0]])).Plan(Unit, 1 - comparison));
+        Assert.Equal([Fields[0]], new ReplayValueTypeEqualityFieldPlanner(Last(), new Planned([Fields[0]])).Plan(Unit, comparison));
     }
 
     [Fact]
@@ -51,8 +54,9 @@ public sealed class ValueTypeEqualityFieldRecordTests
         Assert.Throws<ArgumentNullException>(() => new RecordingValueTypeEqualityFieldPlanner(new Planned(Fields), null!));
         Assert.Throws<ArgumentNullException>(() =>
             new RecordingValueTypeEqualityFieldPlanner(new Planned(Fields), log).Plan(null!, StructComparison.Equality));
-        Assert.Throws<ArgumentNullException>(() => new ReplayValueTypeEqualityFieldPlanner(null!));
-        Assert.Throws<ArgumentNullException>(() => new ReplayValueTypeEqualityFieldPlanner(Last()).Plan(null!, StructComparison.Equality));
+        Assert.Throws<ArgumentNullException>(() => new ReplayValueTypeEqualityFieldPlanner(null!, new Planned(Fields)));
+        Assert.Throws<ArgumentNullException>(() => new ReplayValueTypeEqualityFieldPlanner(Last(), null!));
+        Assert.Throws<ArgumentNullException>(() => new ReplayValueTypeEqualityFieldPlanner(Last(), new Planned(Fields)).Plan(null!, StructComparison.Equality));
     }
 
     private static UnitDependency Recorded(ImmutableArray<ValueTypeEqualityField> fields, StructComparison comparison)

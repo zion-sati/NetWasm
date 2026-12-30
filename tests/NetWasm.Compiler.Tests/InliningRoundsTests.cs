@@ -8,6 +8,7 @@ using NetWasm.Compiler.Analysis.Inlining;
 using NetWasm.Compiler.Analysis.Arrays;
 using NetWasm.Compiler.Analysis.Devirtualization;
 using NetWasm.Compiler.Analysis.Loops;
+using NetWasm.Compiler.Analysis.NamedLocals;
 using NetWasm.Compiler.ControlFlow;
 using NetWasm.Compiler.Core;
 
@@ -45,7 +46,7 @@ public sealed class InliningRoundsTests
             final,
             events);
 
-        var result = new InliningRounds(optimizer, new NoFolding(), inliner, graphBuilder, stackValidator, accessors, new IdentityDevirtualizer(), new IdentityLoops(), new IdentityLoops(), new IdentityLoops(), new ConstructedLocalStoreFolder())
+        var result = new InliningRounds(optimizer, new NoFolding(), inliner, graphBuilder, stackValidator, accessors, new IdentityDevirtualizer(), new IdentityLoops(), new IdentityLoops(), new IdentityLoops(), new ConstructedLocalStoreFolder(), new KeptLocals())
             .Inline(method);
 
         Assert.Same(final, result);
@@ -81,7 +82,7 @@ public sealed class InliningRoundsTests
             method.ControlFlow.Graph,
             method.ControlFlow);
 
-        var result = new InliningRounds(new RecordingOptimizer(method.Body), new NoFolding(), inliner, graphBuilder, stackValidator, new RecordingCanonicalizer(method.Body, method.Body), new IdentityDevirtualizer(), new IdentityLoops(), new IdentityLoops(), new IdentityLoops(), new ConstructedLocalStoreFolder())
+        var result = new InliningRounds(new RecordingOptimizer(method.Body), new NoFolding(), inliner, graphBuilder, stackValidator, new RecordingCanonicalizer(method.Body, method.Body), new IdentityDevirtualizer(), new IdentityLoops(), new IdentityLoops(), new IdentityLoops(), new ConstructedLocalStoreFolder(), new KeptLocals())
             .Inline(method);
 
         Assert.Same(method.Body, result);
@@ -103,7 +104,7 @@ public sealed class InliningRoundsTests
         var devirtualizer = new IdentityDevirtualizer();
         var stackValidator = new PassThroughStackValidator(method.ControlFlow);
 
-        var result = new InliningRounds(optimizer, new NoFolding(), inliner, new ControlFlowGraphBuilderFactory().Create(), stackValidator, new IdentityCanonicalizer(), devirtualizer, new IdentityLoops(), new IdentityLoops(), new IdentityLoops(), new ConstructedLocalStoreFolder())
+        var result = new InliningRounds(optimizer, new NoFolding(), inliner, new ControlFlowGraphBuilderFactory().Create(), stackValidator, new IdentityCanonicalizer(), devirtualizer, new IdentityLoops(), new IdentityLoops(), new IdentityLoops(), new ConstructedLocalStoreFolder(), new KeptLocals())
             .Inline(method);
 
         // Each round devirtualizes before inlining, and the last round's inlined
@@ -132,7 +133,7 @@ public sealed class InliningRoundsTests
         var inliner = new RecordingInliner(method.Method, folded, folded);
         var graphBuilder = new RecordingGraphBuilder(method.ControlFlow.Graph);
 
-        var result = new InliningRounds(new RecordingOptimizer(method.Body), new FixedFolding(method.Body, folded), inliner, graphBuilder, new RecordingStackValidator(method.ControlFlow.Graph, method.ControlFlow), new RecordingCanonicalizer(folded, folded), new IdentityDevirtualizer(), new IdentityLoops(), new IdentityLoops(), new IdentityLoops(), new ConstructedLocalStoreFolder())
+        var result = new InliningRounds(new RecordingOptimizer(method.Body), new FixedFolding(method.Body, folded), inliner, graphBuilder, new RecordingStackValidator(method.ControlFlow.Graph, method.ControlFlow), new RecordingCanonicalizer(folded, folded), new IdentityDevirtualizer(), new IdentityLoops(), new IdentityLoops(), new IdentityLoops(), new ConstructedLocalStoreFolder(), new KeptLocals())
             .Inline(method);
 
         Assert.Same(folded, result);
@@ -152,7 +153,7 @@ public sealed class InliningRoundsTests
         var accessors = new RecordingCanonicalizer(method.Body, method.Body);
 
         Assert.Throws<InvalidOperationException>(() =>
-            new InliningRounds(optimizer, new NoFolding(), inliner, new RecordingGraphBuilder(graph), new ThrowingStackValidator(), accessors, new IdentityDevirtualizer(), new IdentityLoops(), new IdentityLoops(), new IdentityLoops(), new ConstructedLocalStoreFolder())
+            new InliningRounds(optimizer, new NoFolding(), inliner, new RecordingGraphBuilder(graph), new ThrowingStackValidator(), accessors, new IdentityDevirtualizer(), new IdentityLoops(), new IdentityLoops(), new IdentityLoops(), new ConstructedLocalStoreFolder(), new KeptLocals())
                 .Inline(method));
 
         Assert.Single(optimizer.Received);
@@ -289,7 +290,7 @@ public sealed class InliningRoundsTests
     {
         var identity = new IdentityLoops();
         return new(staticDataViews, constantCalls ?? new NoFolding(), inliner, graphBuilder, stackValidator, new IdentityCanonicalizer(),
-            devirtualizer, identity, pureCalls ?? identity, identity, new ConstructedLocalStoreFolder());
+            devirtualizer, identity, pureCalls ?? identity, identity, new ConstructedLocalStoreFolder(), new KeptLocals());
     }
 
     // The constructed-store body's instruction offsets.
@@ -447,6 +448,37 @@ public sealed class InliningRoundsTests
         IMethodSpecializer, IPureCallReuser
     {
         public CilMethodBody Rewrite(CilMethodBody body) => ReferenceEquals(body, expected) ? result : body;
+    }
+
+    // The unused locals go before each round, so the inliner counts only the used ones, and the stacks need no second look.
+    [Fact]
+    public void EachRoundDropsTheUnusedLocalsBeforeItInlines()
+    {
+        var method = ValidationTestData.ManagedMethodBody();
+        var dropped = method.Body with { MaxStack = method.Body.MaxStack + 3 };
+        var inliner = new RecordingInliner(method.Method, dropped, dropped);
+        var graphBuilder = new RecordingGraphBuilder(method.ControlFlow.Graph);
+
+        var result = new InliningRounds(new RecordingOptimizer(method.Body), new NoFolding(), inliner, graphBuilder, new RecordingStackValidator(method.ControlFlow.Graph, method.ControlFlow), new RecordingCanonicalizer(dropped, dropped), new IdentityDevirtualizer(), new IdentityLoops(), new IdentityLoops(), new IdentityLoops(), new ConstructedLocalStoreFolder(), new FixedDropper(method.Body, dropped))
+            .Inline(method);
+
+        Assert.Same(dropped, result);
+        Assert.Empty(graphBuilder.Received);
+        Assert.Same(method.ControlFlow.InstructionEntryStacks, inliner.ReceivedInstructionEntryStacks);
+    }
+
+    private sealed class KeptLocals : IUnusedLocalDropper
+    {
+        public CilMethodBody Drop(CilMethodBody body) => body;
+    }
+
+    private sealed class FixedDropper(CilMethodBody expected, CilMethodBody dropped) : IUnusedLocalDropper
+    {
+        public CilMethodBody Drop(CilMethodBody body)
+        {
+            Assert.Same(expected, body);
+            return dropped;
+        }
     }
 
     private sealed class GrowingInliner : IManagedMethodInliner

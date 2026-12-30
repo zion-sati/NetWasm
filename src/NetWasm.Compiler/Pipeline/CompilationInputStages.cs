@@ -2,12 +2,15 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using System;
+using System.Collections.Frozen;
+using System.Collections.Immutable;
 using System.Diagnostics;
 using System.Globalization;
 using System.IO;
 using System.Linq;
 using NetWasm.Compiler.ComponentModel;
 using NetWasm.Compiler.ComponentModel.Optimization;
+using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Metadata;
 using NetWasm.Compiler.Metadata.Inputs;
 using NetWasm.Compiler.Pipeline.HotReload;
@@ -61,8 +64,8 @@ internal interface ICompilationInputRecorder
     void Record(CompilationInputObservation? observation, ReachableProgram program);
 
     // Keeps the inputs of a compile the early cutoff served from the last one, whose
-    // methods each contributed what they did then.
-    void Record(CompilationInputObservation observation);
+    // methods each contributed what they did then. Calls of those it wrote can wait at the given places.
+    void Record(CompilationInputObservation observation, FrozenDictionary<string, ImmutableArray<SuspensionPoint>> suspensions);
 }
 
 internal sealed class CompilationInputDetector(
@@ -127,14 +130,16 @@ internal sealed class CompilationInputRecorder(
     private readonly IEarlyCutoffJudge _cutoffs = cutoffs ?? throw new ArgumentNullException(nameof(cutoffs));
     private readonly IKeptSuspensionReader _suspensions = suspensions ?? throw new ArgumentNullException(nameof(suspensions));
 
-    public void Record(CompilationInputObservation observation)
+    public void Record(CompilationInputObservation observation, FrozenDictionary<string, ImmutableArray<SuspensionPoint>> suspensions)
     {
         ArgumentNullException.ThrowIfNull(observation);
+        ArgumentNullException.ThrowIfNull(suspensions);
         var current = observation.Current with
         {
             Contributions = observation.Previous.Contributions,
             Items = observation.Previous.Items,
-            Suspensions = observation.Previous.Suspensions,
+            // Those of the methods it left alone stay, also where the program starts again.
+            Suspensions = _suspensions.Read(observation with { StartsAgain = false }, suspensions),
         };
         Commit(observation, current, observation.Report);
     }
@@ -146,7 +151,7 @@ internal sealed class CompilationInputRecorder(
             return;
         var current = _contributions.Attach(observation.Current, program) with
         {
-            Suspensions = _suspensions.Read(observation, program),
+            Suspensions = _suspensions.Read(observation, program.Suspensions),
         };
         Commit(observation, current, observation.Report +
             _contributionReports.Describe(observation.Previous, current, observation.Changes) +

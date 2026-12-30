@@ -22,15 +22,17 @@ public sealed class ExceptionRegionSequenceStepExecutorBranchTests
         var fallthroughExits = new FixedDispatcherFallthroughExitClassifier(false);
         var dispatchers = new RecordingContinuationDispatcherBuilder();
         var entries = new ExceptionGroupEntryFinder();
+        var exits = new DispatcherExitFinder();
         var factories = new (string Parameter, Func<ExceptionRegionSequenceStepExecutor> Create)[]
         {
-            ("reachableSetOverlaps", () => new(null!, boundaries, joins, reachableBlocks, fallthroughExits, dispatchers, entries)),
-            ("dispatcherBoundaries", () => new(overlaps, null!, joins, reachableBlocks, fallthroughExits, dispatchers, entries)),
-            ("joins", () => new(overlaps, boundaries, null!, reachableBlocks, fallthroughExits, dispatchers, entries)),
-            ("reachableBlocks", () => new(overlaps, boundaries, joins, null!, fallthroughExits, dispatchers, entries)),
-            ("fallthroughExits", () => new(overlaps, boundaries, joins, reachableBlocks, null!, dispatchers, entries)),
-            ("continuationDispatchers", () => new(overlaps, boundaries, joins, reachableBlocks, fallthroughExits, null!, entries)),
-            ("exceptionGroupEntries", () => new(overlaps, boundaries, joins, reachableBlocks, fallthroughExits, dispatchers, null!)),
+            ("reachableSetOverlaps", () => new(null!, boundaries, joins, reachableBlocks, fallthroughExits, dispatchers, entries, exits)),
+            ("dispatcherBoundaries", () => new(overlaps, null!, joins, reachableBlocks, fallthroughExits, dispatchers, entries, exits)),
+            ("joins", () => new(overlaps, boundaries, null!, reachableBlocks, fallthroughExits, dispatchers, entries, exits)),
+            ("reachableBlocks", () => new(overlaps, boundaries, joins, null!, fallthroughExits, dispatchers, entries, exits)),
+            ("fallthroughExits", () => new(overlaps, boundaries, joins, reachableBlocks, null!, dispatchers, entries, exits)),
+            ("continuationDispatchers", () => new(overlaps, boundaries, joins, reachableBlocks, fallthroughExits, null!, entries, exits)),
+            ("exceptionGroupEntries", () => new(overlaps, boundaries, joins, reachableBlocks, fallthroughExits, dispatchers, null!, exits)),
+            ("dispatcherExits", () => new(overlaps, boundaries, joins, reachableBlocks, fallthroughExits, dispatchers, entries, null!)),
         };
 
         foreach (var (parameter, create) in factories)
@@ -150,8 +152,7 @@ public sealed class ExceptionRegionSequenceStepExecutorBranchTests
 
         var call = Assert.Single(dispatchers.Calls);
         Assert.Same(builder, call.StructuredControlFlow);
-        Assert.Equal(group.PendingContinuationDispatcher!.Targets, call.Targets);
-        Assert.Equal(group.PendingContinuationDispatcher.End, call.End);
+        Assert.Same(group.PendingContinuationDispatcher, call.Pending);
         var placed = Assert.IsType<StructuredExceptionRegionDraft>(first[0]).Group;
         Assert.NotSame(group, placed);
         Assert.Same(call.Result, placed.ContinuationDispatcher);
@@ -163,11 +164,53 @@ public sealed class ExceptionRegionSequenceStepExecutorBranchTests
         Assert.Empty(state.EnclosedExceptionGroups);
     }
 
+    // A group whose continuations meet has code for each, the first too, and goes on where they do. Inside a dispatcher that
+    // holds every one of them none comes there.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ExecuteGoesOnWhereTheContinuationsMeet(bool insideTheirDispatcher)
+    {
+        var state = ControlFlowStructuringStateTestFactory.CreateSingleReturnBlock();
+        var entry = state.Graph.Entry;
+        state.ExceptionGroupsByEntry[entry.StartOffset] = PendingGroup(entry) with
+        {
+            PendingContinuationDispatcher = null,
+            ContinuationJoinBlock = entry.Index + 7,
+        };
+        if (insideTheirDispatcher) state.ActiveDispatchers.Push([entry.Index]);
+        var actor = Assert.IsAssignableFrom<IStructuredSequenceStepExecutor>(CreateExecutor());
+
+        var region = Assert.IsType<StructuredExceptionRegionDraft>(Assert.Single(Place(actor, state, entry, out var next)));
+
+        Assert.Equal(insideTheirDispatcher ? null : entry.Index + 7, next);
+        Assert.Null(region.FallthroughContinuationIndex);
+        Assert.Equal(insideTheirDispatcher ? [0] : [], region.DispatcherContinuations);
+    }
+
+    // A continuation that starts where the sequence stops has no code in it: what is around the sequence goes on there. Elsewhere
+    // outside the sequence's blocks it needs its own.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ExecuteGoesOnToItsStopWhenTheContinuationIsThere(bool stopsThere)
+    {
+        var state = ControlFlowStructuringStateTestFactory.CreateSingleReturnBlock();
+        var entry = state.Graph.Entry;
+        state.ExceptionGroupsByEntry[entry.StartOffset] = PendingGroup(entry) with { PendingContinuationDispatcher = null };
+        var regions = ImmutableArray.CreateBuilder<StructuredRegionDraft>();
+
+        var result = CreateExecutor().Execute(new StructuredControlFlowBuilderProbe(), state, entry.StartOffset,
+            stopsThere ? entry.Index : entry.Index + 1, ImmutableHashSet<int>.Empty, [], regions);
+
+        Assert.Equal(stopsThere ? entry.Index : null, result.NextBlockOffset);
+        Assert.Equal(stopsThere ? 0 : null, Assert.IsType<StructuredExceptionRegionDraft>(Assert.Single(regions)).FallthroughContinuationIndex);
+    }
+
     private static StructuredExceptionGroupDraft PendingGroup(BasicBlock entry) =>
         new(0, 1, [], [], [new StructuredExceptionContinuationDraft(entry.StartOffset, StructuredSequenceDraft.Empty)])
         {
-            PendingContinuationDispatcher = new PendingContinuationDispatcher([entry.StartOffset], entry.StartOffset + 1),
-            ContinuationJoinBlock = entry.Index,
+            PendingContinuationDispatcher = new PendingContinuationDispatcher([entry.StartOffset], entry.StartOffset, entry.StartOffset + 1),
         };
 
     private static ImmutableArray<StructuredRegionDraft> Place(
@@ -397,7 +440,7 @@ public sealed class ExceptionRegionSequenceStepExecutorBranchTests
                 joins,
                 reachableBlocks,
                 new FixedDispatcherFallthroughExitClassifier(false),
-                new RecordingContinuationDispatcherBuilder(), new ExceptionGroupEntryFinder()));
+                new RecordingContinuationDispatcherBuilder(), new ExceptionGroupEntryFinder(), new DispatcherExitFinder()));
         var builder = new StructuredControlFlowBuilderProbe();
         var regions = ImmutableArray.CreateBuilder<StructuredRegionDraft>();
         var path = new HashSet<int> { -1 };
@@ -443,7 +486,7 @@ public sealed class ExceptionRegionSequenceStepExecutorBranchTests
                 joins,
                 new RecordingReachableBlockFinder(),
                 fallthroughExits,
-                new RecordingContinuationDispatcherBuilder(), new ExceptionGroupEntryFinder()));
+                new RecordingContinuationDispatcherBuilder(), new ExceptionGroupEntryFinder(), new DispatcherExitFinder()));
         var builder = new StructuredControlFlowBuilderProbe();
         var regions = ImmutableArray.CreateBuilder<StructuredRegionDraft>();
         const int stop = 1;
@@ -485,7 +528,7 @@ public sealed class ExceptionRegionSequenceStepExecutorBranchTests
                 new FixedCommonReachableBlockFinder(null),
                 reachableBlocks,
                 new FixedDispatcherFallthroughExitClassifier(false),
-                new RecordingContinuationDispatcherBuilder(), new ExceptionGroupEntryFinder()));
+                new RecordingContinuationDispatcherBuilder(), new ExceptionGroupEntryFinder(), new DispatcherExitFinder()));
 
         var result = actor.Execute(
             builder,
@@ -531,7 +574,7 @@ public sealed class ExceptionRegionSequenceStepExecutorBranchTests
                     new FixedCommonReachableBlockFinder(null),
                     new RecordingReachableBlockFinder(),
                 new FixedDispatcherFallthroughExitClassifier(false),
-                new RecordingContinuationDispatcherBuilder(), new ExceptionGroupEntryFinder()));
+                new RecordingContinuationDispatcherBuilder(), new ExceptionGroupEntryFinder(), new DispatcherExitFinder()));
 
             var result = actor.Execute(
                 builder,
@@ -568,7 +611,7 @@ public sealed class ExceptionRegionSequenceStepExecutorBranchTests
                 joins,
                 reachableBlocks,
                 new FixedDispatcherFallthroughExitClassifier(false),
-                new RecordingContinuationDispatcherBuilder(), new ExceptionGroupEntryFinder()));
+                new RecordingContinuationDispatcherBuilder(), new ExceptionGroupEntryFinder(), new DispatcherExitFinder()));
 
         var result = actor.Execute(
             builder,
@@ -610,7 +653,7 @@ public sealed class ExceptionRegionSequenceStepExecutorBranchTests
                 joins,
                 new RecordingReachableBlockFinder(),
                 new FixedDispatcherFallthroughExitClassifier(false),
-                new RecordingContinuationDispatcherBuilder(), new ExceptionGroupEntryFinder()));
+                new RecordingContinuationDispatcherBuilder(), new ExceptionGroupEntryFinder(), new DispatcherExitFinder()));
 
         var result = actor.Execute(
             builder,
@@ -650,7 +693,7 @@ public sealed class ExceptionRegionSequenceStepExecutorBranchTests
                 new FixedCommonReachableBlockFinder(null),
                 reachableBlocks,
                 new FixedDispatcherFallthroughExitClassifier(false),
-                new RecordingContinuationDispatcherBuilder(), new ExceptionGroupEntryFinder()));
+                new RecordingContinuationDispatcherBuilder(), new ExceptionGroupEntryFinder(), new DispatcherExitFinder()));
 
         var result = actor.Execute(
             builder,
@@ -691,7 +734,7 @@ public sealed class ExceptionRegionSequenceStepExecutorBranchTests
                 new FixedCommonReachableBlockFinder(join),
                 reachableBlocks,
                 new FixedDispatcherFallthroughExitClassifier(false),
-                new RecordingContinuationDispatcherBuilder(), new ExceptionGroupEntryFinder()));
+                new RecordingContinuationDispatcherBuilder(), new ExceptionGroupEntryFinder(), new DispatcherExitFinder()));
 
         var result = actor.Execute(
             builder,
@@ -718,7 +761,7 @@ public sealed class ExceptionRegionSequenceStepExecutorBranchTests
                 distances),
             new ReachableBlockFinder(distances),
             new DispatcherFallthroughExitClassifier(),
-            dispatchers ?? new RecordingContinuationDispatcherBuilder(), new ExceptionGroupEntryFinder());
+            dispatchers ?? new RecordingContinuationDispatcherBuilder(), new ExceptionGroupEntryFinder(), new DispatcherExitFinder());
     }
 
     private static ControlFlowStructuringState CreateUnconditionalBranchState()
@@ -862,21 +905,19 @@ public sealed class ExceptionRegionSequenceStepExecutorBranchTests
     {
         public List<Call> Calls { get; } = [];
 
-        public override StructuredDispatcherDraft Build(
+        public override ContinuationDispatch Build(
             IStructuredControlFlowBuilder structuredControlFlow,
             ControlFlowStructuringState state,
-            IEnumerable<int> targets,
-            int end)
+            PendingContinuationDispatcher pending)
         {
             var result = new StructuredDispatcherDraft(null, [], []);
-            Calls.Add(new(structuredControlFlow, [.. targets], end, result));
-            return result;
+            Calls.Add(new(structuredControlFlow, pending, result));
+            return new(result, state.Graph.Entry.Index);
         }
 
         public sealed record Call(
             IStructuredControlFlowBuilder StructuredControlFlow,
-            ImmutableArray<int> Targets,
-            int End,
+            PendingContinuationDispatcher Pending,
             StructuredDispatcherDraft Result);
     }
 

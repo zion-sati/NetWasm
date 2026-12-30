@@ -12,12 +12,13 @@ namespace NetWasm.Compiler.ControlFlow.Tests.Structuring;
 // returned, compares each branch and leave with the method's graph, so a method that is laid out at all runs as written.
 public sealed class DispatchedLayoutTests
 {
-    // while (more) { try { if (a) goto Second; } catch { } first; Second: second; try { } catch { } }
+    // while (more) { try { if (a) goto Second; } catch { } First: first; Second: try { } catch { } if (b) goto First; }
+    // The two ways out of the first try enter the cycle after it at different blocks, so they meet nowhere in the loop.
     [Fact]
-    public void TwoLeavesThatMeetBeforeTheNextTryOfALoop()
+    public void TwoLeavesIntoACycleInALoop()
     {
         var method = Structurize(Body(CliValueKind.Void, 1, [],
-            I(0, CilOperation.Branch, new CilOperand.BranchTarget(14)),
+            I(0, CilOperation.Branch, new CilOperand.BranchTarget(15)),
             I(1, CilOperation.Nop),
             I(2, CilOperation.LoadInt32, new CilOperand.ConstantI4(1)),
             I(3, CilOperation.BranchIfFalse, new CilOperand.BranchTarget(5)),
@@ -30,10 +31,11 @@ public sealed class DispatchedLayoutTests
             I(10, CilOperation.Leave, new CilOperand.BranchTarget(13)),
             I(11, CilOperation.Pop),
             I(12, CilOperation.Leave, new CilOperand.BranchTarget(13)),
-            I(13, CilOperation.Nop),
-            I(14, CilOperation.LoadInt32, new CilOperand.ConstantI4(1)),
-            I(15, CilOperation.BranchIfTrue, new CilOperand.BranchTarget(1)),
-            I(16, CilOperation.Return)) with
+            I(13, CilOperation.LoadInt32, new CilOperand.ConstantI4(1)),
+            I(14, CilOperation.BranchIfTrue, new CilOperand.BranchTarget(8)),
+            I(15, CilOperation.LoadInt32, new CilOperand.ConstantI4(1)),
+            I(16, CilOperation.BranchIfTrue, new CilOperand.BranchTarget(1)),
+            I(17, CilOperation.Return)) with
         {
             ExceptionRegions = [Catch(2, 6, 8), Catch(10, 11, 13)],
         });
@@ -51,7 +53,7 @@ public sealed class DispatchedLayoutTests
             I(0, CilOperation.Leave, new CilOperand.BranchTarget(3)),
             I(1, CilOperation.Pop),
             I(2, CilOperation.Leave, new CilOperand.BranchTarget(3)),
-            I(3, CilOperation.Branch, new CilOperand.BranchTarget(17)),
+            I(3, CilOperation.Branch, new CilOperand.BranchTarget(18)),
             I(4, CilOperation.Nop),
             I(5, CilOperation.LoadInt32, new CilOperand.ConstantI4(1)),
             I(6, CilOperation.BranchIfFalse, new CilOperand.BranchTarget(8)),
@@ -64,10 +66,11 @@ public sealed class DispatchedLayoutTests
             I(13, CilOperation.Leave, new CilOperand.BranchTarget(16)),
             I(14, CilOperation.Pop),
             I(15, CilOperation.Leave, new CilOperand.BranchTarget(16)),
-            I(16, CilOperation.Nop),
-            I(17, CilOperation.LoadInt32, new CilOperand.ConstantI4(1)),
-            I(18, CilOperation.BranchIfTrue, new CilOperand.BranchTarget(4)),
-            I(19, CilOperation.Return)) with
+            I(16, CilOperation.LoadInt32, new CilOperand.ConstantI4(1)),
+            I(17, CilOperation.BranchIfTrue, new CilOperand.BranchTarget(11)),
+            I(18, CilOperation.LoadInt32, new CilOperand.ConstantI4(1)),
+            I(19, CilOperation.BranchIfTrue, new CilOperand.BranchTarget(4)),
+            I(20, CilOperation.Return)) with
         {
             ExceptionRegions = [Catch(0, 1, 3), Catch(5, 9, 11), Catch(13, 14, 16)],
         });

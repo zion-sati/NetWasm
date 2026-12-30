@@ -19,7 +19,7 @@ public sealed class LoopContinuationBuilderTests
         var state = ControlFlowStructuringStateTestFactory.Create();
         var ranges = new RecordingBlockRangeStructurer();
 
-        var body = new LoopContinuationBuilder(ranges).Build(state, 9, 9, 10, Loop);
+        var body = new LoopContinuationBuilder(ranges).Build(state, 9, 9, 10, Loop, null);
 
         Assert.IsType<StructuredLoopContinueDraft>(Assert.Single(body.Regions));
         Assert.Null(ranges.Continue);
@@ -33,10 +33,10 @@ public sealed class LoopContinuationBuilderTests
         var state = ControlFlowStructuringStateTestFactory.Create();
         var ranges = new RecordingBlockRangeStructurer();
 
-        new LoopContinuationBuilder(ranges).Build(state, 7, 6, 9, Loop);
+        new LoopContinuationBuilder(ranges).Build(state, 7, 6, 9, Loop, 8);
 
         Assert.Equal(9, ranges.Continue);
-        Assert.Equal((7, 6, 9), ranges.Range);
+        Assert.Equal((7, 6, 9, 8), ranges.Range);
         Assert.Equal(10, ranges.Exit);
         Assert.Empty(state.LoopContinueTargets);
         Assert.Empty(state.LoopExitTargets);
@@ -48,16 +48,16 @@ public sealed class LoopContinuationBuilderTests
 
         public int? Exit { get; private set; }
 
-        public (int Entry, int Start, int End)? Range { get; private set; }
+        public (int Entry, int Start, int End, int? Join)? Range { get; private set; }
 
         public StructuredSequenceDraft Structure(ControlFlowStructuringState state, int offset, int length) =>
             throw new InvalidOperationException("A continuation is structured from its entry over its range.");
 
-        public StructuredSequenceDraft Structure(ControlFlowStructuringState state, int entry, int start, int end)
+        public StructuredSequenceDraft Structure(ControlFlowStructuringState state, int entry, int start, int end, int? join)
         {
             Continue = state.LoopContinueTargets.Peek();
             Exit = state.LoopExitTargets.Peek();
-            Range = (entry, start, end);
+            Range = (entry, start, end, join);
             return StructuredSequenceDraft.Empty;
         }
     }

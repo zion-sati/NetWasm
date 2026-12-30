@@ -120,7 +120,7 @@ public sealed class CutCodeBackCompilationTests
         }
         """;
 
-    // First's tool only ever is a Saw, which Make's own constant argument tells, a round after Shape's.
+    // First's tool only ever is a Saw, which Make's own constant argument tells: a second copy, in another method, that the same round leaves out.
     private const string TwoCopies = """
         public sealed class Entry
         {
@@ -262,6 +262,6 @@ public sealed class CutCodeBackCompilationTests
         ["a lock's owner"] = (Shapes + MonitorOwnership, 1, 2616035, 1826028),
         ["a type comparison"] = (Shapes + TypeComparison, 1, 2616021, 1826016),
         ["a changed struct"] = (Shapes + StructChange, 1, 2616008, 1826007),
-        ["two copies, one after the other"] = (Shapes + TwoCopies, 2, 2616074, 1826052),
+        ["two copies, left out together"] = (Shapes + TwoCopies, 1, 2616074, 1826052),
     };
 }

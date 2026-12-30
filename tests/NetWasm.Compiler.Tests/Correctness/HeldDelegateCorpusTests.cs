@@ -16,7 +16,7 @@ public sealed class HeldDelegateCorpusTests(CorrectnessTestRunner runner)
     [InlineData(FinalWasmOptimization.O3)]
     [InlineData(FinalWasmOptimization.Oz)]
     public void CallsOfHeldDelegatesMatchDesktop(FinalWasmOptimization optimization) =>
-        runner.Run(new("HeldDelegates", "NetWasm.Correctness.HeldDelegates", Source, [.. Enumerable.Range(0, 13)])
+        runner.Run(new("HeldDelegates", "NetWasm.Correctness.HeldDelegates", Source, [.. Enumerable.Range(0, 16)])
         {
             Optimization = optimization,
             ExecuteOptimizedWasm = true,
@@ -75,6 +75,9 @@ public sealed class HeldDelegateCorpusTests(CorrectnessTestRunner runner)
                         9 => Reassigned(list),
                         10 => Variant(list),
                         11 => Throwing(list),
+                        13 => Kept(list, new int[] { 4, 0, 9, 1, 8, 2 }),
+                        14 => Kept(list, new int[] { 4, 0, 9 }),
+                        15 => KeptInALoop(list, new int[] { 4, 0, 9, 1, 8, 2 }),
                         _ => Allocating(list),
                     };
                 }
@@ -177,6 +180,37 @@ public sealed class HeldDelegateCorpusTests(CorrectnessTestRunner runner)
                 {
                     text += item;
                     least++;
+                }
+                return text + "," + seen;
+            }
+
+            // The object with what the condition captures keeps the delegate as well.
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            private static string Kept(List<int> list, ReadOnlyMemory<int> other)
+            {
+                var text = "";
+                try
+                {
+                    foreach (var item in list.Where((item, at) => other.Span[at] + 3 > item)) text += item;
+                }
+                catch (IndexOutOfRangeException)
+                {
+                    text += "end";
+                }
+                return text;
+            }
+
+            // The second round takes the kept one, and finds what the first left.
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            private static string KeptInALoop(List<int> list, ReadOnlyMemory<int> other)
+            {
+                var text = "";
+                var seen = 0;
+                for (var round = 0; round < 3; round++)
+                {
+                    foreach (var item in list.Where((item, at) => { seen += round; return other.Span[at] + seen % 4 > item; })) text += item;
+                    other = other.Slice(0, 6 - round);
+                    list.RemoveAt(0);
                 }
                 return text + "," + seen;
             }

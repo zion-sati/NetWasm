@@ -20,16 +20,19 @@ public sealed class AddedMethodObstacleFinderTests
     public void AMethodOnlyItsCallersRunIsNoObstacle() => Assert.Null(Find(static method => method));
 
     [Fact]
-    public void AnEditThatAddsNothingIsNotLookedAt() => Assert.Null(Find(static method => method with { IsVirtual = true }, added: []));
+    public void AnEditThatAddsNothingIsNotLookedAt() => Assert.Null(Find(static method => method with { Name = ".cctor" }, added: [], type: ("", "<Module>")));
 
+    // ChangedOverrideReader looks at it.
     [Fact]
-    public void AMethodMoreThanItsCallersRunIsOne()
-    {
-        const string obstacle = "App:0x02000001::New is new, and more than the calls that name it run it";
+    public void AnOverrideIsNone() => Assert.Null(Find(static method => method with { IsVirtual = true }));
 
-        Assert.Equal(obstacle, Find(static method => method with { IsVirtual = true }));
-        Assert.Equal("App:0x02000001::.cctor is new, and more than the calls that name it run it", Find(static method => method with { Name = ".cctor" }));
-    }
+    // Of a class it runs when new code uses a field it gives a value; the module's runs as the program starts.
+    [Theory]
+    [InlineData("", "Plain", null)]
+    [InlineData("App", "<Module>", null)]
+    [InlineData("", "<Module>", "App:0x02000001::.cctor is new, and more than the calls that name it run it")]
+    public void AStaticConstructorIsOneOnlyOfTheModule(string space, string type, string? obstacle) =>
+        Assert.Equal(obstacle, Find(static method => method with { Name = ".cctor" }, type: (space, type)));
 
     [Theory]
     [MemberData(nameof(EditedMethodFixtures.HostEntries), MemberType = typeof(EditedMethodFixtures))]
@@ -41,7 +44,6 @@ public sealed class AddedMethodObstacleFinderTests
     {
         Assert.Null(Find(static method => method, added: [Added, 0x02000001]));
         Assert.Null(Find(static method => method with { Name = ".cctor" }, added: [Added, 0x02000001]));
-        Assert.Null(Find(static method => method with { IsVirtual = true }, added: [Added, 0x02000001]));
         Assert.NotNull(Find(method => EditedMethodFixtures.Enter(method, "JSExport"), added: [Added, 0x02000001]));
     }
 
@@ -55,13 +57,14 @@ public sealed class AddedMethodObstacleFinderTests
         Assert.Throws<ArgumentNullException>("definitions", () => new AddedMethodObstacleFinder(null!));
     }
 
-    private static string? Find(Func<MethodDefinitionModel, MethodDefinitionModel> change, int[]? added = null)
+    private static string? Find(Func<MethodDefinitionModel, MethodDefinitionModel> change, int[]? added = null, (string Space, string Name)? type = null)
     {
         var changes = new CompilationInputChanges([new("App", AssemblyInputChange.Extended, []) { Added = [.. added ?? [Added]] }], 0);
         var method = EditedMethodFixtures.Method(Added).Definition with { Name = "New" };
         return new AddedMethodObstacleFinder(new AddedDefinitionReader()).Find(
             new(EmissionFixtures.Options, EmissionFixtures.Snapshot, null!, StageFixtures.Inputs with { Changes = changes }),
-            EditedMethodFixtures.Metadata(methods: new Methods(change(method))));
+            EditedMethodFixtures.Metadata(EmissionFixtures.Fake<ITypeRepository>((_, given) => new TypeDefinitionModel((EntityKey)given![0]!, type?.Space ?? "", type?.Name ?? "Plain", false, [], [])),
+                new Methods(change(method))));
     }
 
     private sealed class Methods(MethodDefinitionModel method) : IMethodRepository

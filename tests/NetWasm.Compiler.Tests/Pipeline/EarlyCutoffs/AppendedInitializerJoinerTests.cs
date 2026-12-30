@@ -34,6 +34,22 @@ public sealed class AppendedInitializerJoinerTests
     }
 
     [Fact]
+    public void AnInstantiationIsFoundByItsOwnConstructor()
+    {
+        var plans = Plans(Program());
+        plans = plans with { Target = plans.Target with { ModuleData = plans.Target.ModuleData with { StaticInitializerFunctions = new([], new(70, 6)) } } };
+        var added = new AppendedInitializer(new(new(App, 0x06000009), "Each<int>::.cctor"), 11, 12, 104);
+
+        var layouts = new AppendedInitializerJoiner().Join(plans, [added]).Layouts;
+
+        var answers = Last().With(layouts);
+        Assert.True(answers.Get<bool>(UnitQueryKind.AllocatingConstructedMethod, "Each<int>::.cctor"));
+        Assert.False(answers.Holds(UnitQueryKind.AllocatingMethod, UnitQueryKeys.Of(added.Constructor.Definition)));
+        var guard = answers.Get<UnitLookup<StaticInitializerGuard>>(UnitQueryKind.StaticInitializerGuard, "Each<int>::.cctor").Value!;
+        Assert.Equal((104, null, "Each<int>::.cctor"), (guard.Address.Value, guard.Direct, guard.Constructed));
+    }
+
+    [Fact]
     public void PlansWithoutAnyStayTheSame()
     {
         var plans = Plans(Program());

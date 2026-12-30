@@ -4,6 +4,7 @@
 using NetWasm.Compiler.Analysis;
 using NetWasm.Compiler.ComponentModel;
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Core.Types;
 using NetWasm.Compiler.Metadata;
 using NetWasm.Compiler.Metadata.Inputs;
 using NetWasm.Compiler.Pipeline;
@@ -31,7 +32,7 @@ public sealed class KeptCompilationReaderTests
         bool hasIndices = true)
     {
         var reader = new KeptCompilationReader(new Loader(wasKept ? new([1], hasIndices ? UnitFunctionIndices.Write(new Dictionary<string, int> { ["M"] = 3 }, 0) : [], [], hasFacts ? Facts : []) : null), new Fingerprinter(options),
-            new KeptFunctionIndexReader(), new KeptPlanReader(new RecordingDefinitionsFactory()), new Stores(), new RemainingDefinitionsFactory(), new AppendedTypeJoiner(), new AppendedInitializerJoiner());
+            new KeptFunctionIndexReader(), new KeptPlanReader(new RecordingDefinitionsFactory()), new Stores(), new RemainingDefinitionsFactory(), new AppendedTypeJoiner(new NullableTypeResolver()), new AppendedInitializerJoiner());
 
         Assert.False(reader.Read(new(EmissionFixtures.Options, null!, Prepared(entry), StageFixtures.Inputs), ValidationTestData.Methods(),
             ValidationTestData.Fields()).Holds(out _, out var found));
@@ -43,7 +44,7 @@ public sealed class KeptCompilationReaderTests
     [Fact]
     public void ACompileOfOtherInputsIsNotRead()
     {
-        var reader = new KeptCompilationReader(new Loader(new([1], [], [], Facts) { Compile = Guid.NewGuid() }), new Fingerprinter("these options"), new KeptFunctionIndexReader(), new KeptPlanReader(new RecordingDefinitionsFactory()), new Stores(), new RemainingDefinitionsFactory(), new AppendedTypeJoiner(), new AppendedInitializerJoiner());
+        var reader = new KeptCompilationReader(new Loader(new([1], [], [], Facts) { Compile = Guid.NewGuid() }), new Fingerprinter("these options"), new KeptFunctionIndexReader(), new KeptPlanReader(new RecordingDefinitionsFactory()), new Stores(), new RemainingDefinitionsFactory(), new AppendedTypeJoiner(new NullableTypeResolver()), new AppendedInitializerJoiner());
 
         Assert.False(reader.Read(new(EmissionFixtures.Options, null!, Prepared(0x06000001), StageFixtures.Inputs), ValidationTestData.Methods(),
             ValidationTestData.Fields()).Holds(out _, out var found));
@@ -99,26 +100,26 @@ public sealed class KeptCompilationReaderTests
     [Fact]
     public void NeedsEveryInput()
     {
-        var reader = new KeptCompilationReader(new Loader(null), new Fingerprinter(""), new KeptFunctionIndexReader(), new KeptPlanReader(new RecordingDefinitionsFactory()), new Stores(), new RemainingDefinitionsFactory(), new AppendedTypeJoiner(), new AppendedInitializerJoiner());
+        var reader = new KeptCompilationReader(new Loader(null), new Fingerprinter(""), new KeptFunctionIndexReader(), new KeptPlanReader(new RecordingDefinitionsFactory()), new Stores(), new RemainingDefinitionsFactory(), new AppendedTypeJoiner(new NullableTypeResolver()), new AppendedInitializerJoiner());
         var request = new EarlyCutoffRequest(EmissionFixtures.Options, null!, null!, StageFixtures.Inputs);
 
         Assert.Throws<ArgumentNullException>(() => reader.Read(null!, ValidationTestData.Methods(), ValidationTestData.Fields()));
         Assert.Throws<ArgumentNullException>(() => reader.Read(request, null!, ValidationTestData.Fields()));
         Assert.Throws<ArgumentNullException>(() => reader.Read(request, ValidationTestData.Methods(), null!));
-        Assert.Throws<ArgumentNullException>("keptCompiles", () => new KeptCompilationReader(null!, new Fingerprinter(""), new KeptFunctionIndexReader(), new KeptPlanReader(new RecordingDefinitionsFactory()), new Stores(), new RemainingDefinitionsFactory(), new AppendedTypeJoiner(), new AppendedInitializerJoiner()));
-        Assert.Throws<ArgumentNullException>("optionFingerprints", () => new KeptCompilationReader(new Loader(null), null!, new KeptFunctionIndexReader(), new KeptPlanReader(new RecordingDefinitionsFactory()), new Stores(), new RemainingDefinitionsFactory(), new AppendedTypeJoiner(), new AppendedInitializerJoiner()));
-        Assert.Throws<ArgumentNullException>("functionIndices", () => new KeptCompilationReader(new Loader(null), new Fingerprinter(""), null!, new KeptPlanReader(new RecordingDefinitionsFactory()), new Stores(), new RemainingDefinitionsFactory(), new AppendedTypeJoiner(), new AppendedInitializerJoiner()));
-        Assert.Throws<ArgumentNullException>("plans", () => new KeptCompilationReader(new Loader(null), new Fingerprinter(""), new KeptFunctionIndexReader(), null!, new Stores(), new RemainingDefinitionsFactory(), new AppendedTypeJoiner(), new AppendedInitializerJoiner()));
-        Assert.Throws<ArgumentNullException>("units", () => new KeptCompilationReader(new Loader(null), new Fingerprinter(""), new KeptFunctionIndexReader(), new KeptPlanReader(new RecordingDefinitionsFactory()), null!, new RemainingDefinitionsFactory(), new AppendedTypeJoiner(), new AppendedInitializerJoiner()));
-        Assert.Throws<ArgumentNullException>("remaining", () => new KeptCompilationReader(new Loader(null), new Fingerprinter(""), new KeptFunctionIndexReader(), new KeptPlanReader(new RecordingDefinitionsFactory()), new Stores(), null!, new AppendedTypeJoiner(), new AppendedInitializerJoiner()));
+        Assert.Throws<ArgumentNullException>("keptCompiles", () => new KeptCompilationReader(null!, new Fingerprinter(""), new KeptFunctionIndexReader(), new KeptPlanReader(new RecordingDefinitionsFactory()), new Stores(), new RemainingDefinitionsFactory(), new AppendedTypeJoiner(new NullableTypeResolver()), new AppendedInitializerJoiner()));
+        Assert.Throws<ArgumentNullException>("optionFingerprints", () => new KeptCompilationReader(new Loader(null), null!, new KeptFunctionIndexReader(), new KeptPlanReader(new RecordingDefinitionsFactory()), new Stores(), new RemainingDefinitionsFactory(), new AppendedTypeJoiner(new NullableTypeResolver()), new AppendedInitializerJoiner()));
+        Assert.Throws<ArgumentNullException>("functionIndices", () => new KeptCompilationReader(new Loader(null), new Fingerprinter(""), null!, new KeptPlanReader(new RecordingDefinitionsFactory()), new Stores(), new RemainingDefinitionsFactory(), new AppendedTypeJoiner(new NullableTypeResolver()), new AppendedInitializerJoiner()));
+        Assert.Throws<ArgumentNullException>("plans", () => new KeptCompilationReader(new Loader(null), new Fingerprinter(""), new KeptFunctionIndexReader(), null!, new Stores(), new RemainingDefinitionsFactory(), new AppendedTypeJoiner(new NullableTypeResolver()), new AppendedInitializerJoiner()));
+        Assert.Throws<ArgumentNullException>("units", () => new KeptCompilationReader(new Loader(null), new Fingerprinter(""), new KeptFunctionIndexReader(), new KeptPlanReader(new RecordingDefinitionsFactory()), null!, new RemainingDefinitionsFactory(), new AppendedTypeJoiner(new NullableTypeResolver()), new AppendedInitializerJoiner()));
+        Assert.Throws<ArgumentNullException>("remaining", () => new KeptCompilationReader(new Loader(null), new Fingerprinter(""), new KeptFunctionIndexReader(), new KeptPlanReader(new RecordingDefinitionsFactory()), new Stores(), null!, new AppendedTypeJoiner(new NullableTypeResolver()), new AppendedInitializerJoiner()));
         Assert.Throws<ArgumentNullException>("types", () => new KeptCompilationReader(new Loader(null), new Fingerprinter(""), new KeptFunctionIndexReader(), new KeptPlanReader(new RecordingDefinitionsFactory()), new Stores(), new RemainingDefinitionsFactory(), null!, new AppendedInitializerJoiner()));
-        Assert.Throws<ArgumentNullException>("initializers", () => new KeptCompilationReader(new Loader(null), new Fingerprinter(""), new KeptFunctionIndexReader(), new KeptPlanReader(new RecordingDefinitionsFactory()), new Stores(), new RemainingDefinitionsFactory(), new AppendedTypeJoiner(), null!));
+        Assert.Throws<ArgumentNullException>("initializers", () => new KeptCompilationReader(new Loader(null), new Fingerprinter(""), new KeptFunctionIndexReader(), new KeptPlanReader(new RecordingDefinitionsFactory()), new Stores(), new RemainingDefinitionsFactory(), new AppendedTypeJoiner(new NullableTypeResolver()), null!));
         Assert.Throws<ArgumentNullException>("definitions", () => new KeptPlanReader(null!));
         Assert.Throws<ArgumentNullException>("kept", () => new KeptPlanReader(new RecordingDefinitionsFactory()).Read(null!, StageFixtures.Inputs, ValidationTestData.Methods(), ValidationTestData.Fields()));
     }
 
     private static KeptCompilationReader Reader(UnitKeptCompile kept, IKeptPlanReader plans) =>
-        new(new Loader(kept), new Fingerprinter("these options"), new KeptFunctionIndexReader(), plans, new Stores(), new RemainingDefinitionsFactory(), new AppendedTypeJoiner(), new AppendedInitializerJoiner());
+        new(new Loader(kept), new Fingerprinter("these options"), new KeptFunctionIndexReader(), plans, new Stores(), new RemainingDefinitionsFactory(), new AppendedTypeJoiner(new NullableTypeResolver()), new AppendedInitializerJoiner());
 
     // A program whose entry point has the token, or none at 0.
     private static CompilationPreparation Prepared(int entry)

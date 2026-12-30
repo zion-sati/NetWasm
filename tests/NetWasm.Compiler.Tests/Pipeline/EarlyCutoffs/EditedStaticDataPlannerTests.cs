@@ -7,6 +7,7 @@ using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Pipeline.EarlyCutoffs;
 using NetWasm.Compiler.Pipeline.HotReload;
 using NetWasm.Compiler.Tests.Pipeline.ModuleEmission;
+using NetWasm.Compiler.Wasm.Units;
 using static NetWasm.Compiler.Tests.Pipeline.EarlyCutoffs.EditedMethodFixtures;
 
 namespace NetWasm.Compiler.Tests.Pipeline.EarlyCutoffs;
@@ -15,7 +16,7 @@ public sealed class EditedStaticDataPlannerTests
 {
     private static readonly PatchLedger Before = new(100, 200, 1, 10, 20), WithStrings = Before with { NextAddress = 104 },
         WithFields = WithStrings with { NextAddress = 112 };
-    private static readonly EntityKey Field = new(App, 0x04000002);
+    private static readonly (UnitQueryKind Kind, string Key) Field = (UnitQueryKind.StaticFieldOfDefinition, "field");
 
     private string? _blocked;
 
@@ -68,7 +69,7 @@ public sealed class EditedStaticDataPlannerTests
     private IEditedStaticFieldPlanner Fields() => EmissionFixtures.Fake<IEditedStaticFieldPlanner>((_, arguments) =>
     {
         Assert.Same(WithStrings, arguments[1]);
-        return Found("fields", new EditedStaticFields(ImmutableDictionary<EntityKey, StaticFieldLayout>.Empty.Add(Field, new(104)), [new(12, [2])], WithFields));
+        return Found("fields", new EditedStaticFields(EditedStaticData.None.Fields.Add(Field, new(104)), [new(12, [2])], WithFields));
     });
 
     private CutoffFinding<T> Found<T>(string step, T value) where T : class => _blocked == step ? CutoffFinding<T>.Blocked(step) : value;

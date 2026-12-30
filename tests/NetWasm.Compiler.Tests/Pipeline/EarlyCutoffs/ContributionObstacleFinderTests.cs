@@ -10,6 +10,7 @@ using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Metadata.Inputs;
 using NetWasm.Compiler.Pipeline;
 using NetWasm.Compiler.Pipeline.EarlyCutoffs;
+using NetWasm.Compiler.Pipeline.HotReload;
 using NetWasm.Compiler.Wasm.Units;
 
 namespace NetWasm.Compiler.Tests.Pipeline.EarlyCutoffs;
@@ -47,18 +48,20 @@ public sealed class ContributionObstacleFinderTests
     [Fact]
     public void RejectsAMissingCollaborator()
     {
-        Assert.Equal("missingItems", Assert.Throws<ArgumentNullException>(() => new ContributionObstacleFinder(null!, new Waits([]))).ParamName);
-        Assert.Equal("suspensions", Assert.Throws<ArgumentNullException>(() => new ContributionObstacleFinder(new Missing(null), null!)).ParamName);
+        Assert.Equal("missingItems", Assert.Throws<ArgumentNullException>(() => new ContributionObstacleFinder(null!, new Waits([]), new SuspensionChangeClassifier())).ParamName);
+        Assert.Equal("suspensions", Assert.Throws<ArgumentNullException>(() => new ContributionObstacleFinder(new Missing(null), null!, new SuspensionChangeClassifier())).ParamName);
+        Assert.Equal("changes", Assert.Throws<ArgumentNullException>(() => new ContributionObstacleFinder(new Missing(null), new Waits([]), null!)).ParamName);
     }
 
-    // Whether a call that waits can go on is a full compile's to tell.
+    // A call may wait at a place that the last compile recorded, and at no other.
     [Fact]
     public void AMethodThatWaitsAtOtherPlacesIsNamed()
     {
         var waits = new SuspensionPoint(1, "Call Fetch", "");
 
         Assert.Equal($"{Method.CanonicalName} waits at other places", Find(EditedMethodFixtures.Edited(Analysis), new(7, 7), before: [waits]));
-        Assert.Equal($"{Method.CanonicalName} waits at other places", Find(EditedMethodFixtures.Edited(Analysis), new(7, 7), now: [waits]));
+        Assert.Null(Find(EditedMethodFixtures.Edited(Analysis), new(7, 7), now: [waits]));
+        Assert.Null(Find(EditedMethodFixtures.Edited(Analysis), new(7, 7), before: [waits], now: [waits, waits with { Place = "Call Later" }]));
         Assert.Null(Find(EditedMethodFixtures.Edited(Analysis), new(7, 7), before: [waits], now: [waits]));
     }
 
@@ -88,7 +91,7 @@ public sealed class ContributionObstacleFinderTests
         };
         // A method an edit adds is no body of the last compile's that changed.
         var current = Inputs(appended is null ? 2UL : 1UL);
-        return new ContributionObstacleFinder(new Missing(missing), new Waits([.. now ?? []])).Find(
+        return new ContributionObstacleFinder(new Missing(missing), new Waits([.. now ?? []]), new SuspensionChangeClassifier()).Find(
             EditedMethodFixtures.Written(analyzed, appended is null ? [] : [appended]), Program,
             new("units", previous, current, new CompilationInputComparer(new AssemblyInputComparer()).Compare(previous, current)), EditedMethodFixtures.Metadata());
     }

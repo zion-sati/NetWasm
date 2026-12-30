@@ -10,7 +10,11 @@ public sealed class LambdaClassClassifierTests
     [Theory]
     [InlineData("<>c", true)]
     [InlineData("<>c__DisplayClass5_0", true)]
+    [InlineData("EntryPoint+<>c", true)]
+    [InlineData("App.EntryPoint+<>c__0`1", true)]
+    [InlineData("App.<>c", true)]
     [InlineData("<Run>d__4", false)]
+    [InlineData("App.<>c+Circle", false)]
     [InlineData("Circle", false)]
     public void TellsTheClassesOfLambdas(string name, bool isOne) => Assert.Equal(isOne, new LambdaClassClassifier().IsLambdaClass(name));
 

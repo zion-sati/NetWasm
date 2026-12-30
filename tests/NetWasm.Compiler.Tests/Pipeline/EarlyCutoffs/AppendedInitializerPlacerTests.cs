@@ -45,9 +45,19 @@ public sealed class AppendedInitializerPlacerTests
             Assert.True(Place(kept, written).Holds(out var placed, out _));
             Assert.Same(kept, placed);
         }
+    }
+
+    // Two instantiations have the same definition, and the program may have one of them.
+    [Fact]
+    public void EachInstantiationHasItsOwn()
+    {
         var generic = Instantiation(0x06000008);
-        Assert.True(Place(Kept(Ledger), generic).Holds(out var same, out _));
-        Assert.Equal([Earlier], same.Facts.PatchLedger!.Initializers);
+        AppendedInitializer had = new(new(generic.Definition.Key, "another"), 5, 6, 96), expected = new(CompiledMethodKey.Of(generic), 20, 10, 104);
+
+        Assert.True(Place(Kept(Ledger with { Initializers = [had] }), generic).Holds(out var placed, out var obstacle), obstacle);
+        Assert.Equal([had, expected], placed.Facts.PatchLedger!.Initializers);
+        Assert.True(Place(placed, generic).Holds(out var again, out _));
+        Assert.Same(placed, again);
     }
 
     [Fact]
@@ -88,6 +98,7 @@ public sealed class AppendedInitializerPlacerTests
                 FunctionIndices = plans.Target.FunctionIndices with
                 {
                     DirectMethods = ImmutableDictionary<EntityKey, WasmFunctionIndex>.Empty.Add(First.Definition.Key, new(8)).Add(Second.Definition.Key, new(9)),
+                    ConstructedMethods = ImmutableDictionary<string, WasmFunctionIndex>.Empty.Add(Instantiation(0x06000008).CanonicalName, new(20)),
                 },
                 ModuleData = plans.Target.ModuleData with { StaticInitializerFunctions = hasSome ? new([], new(70, 6)) : null },
             },

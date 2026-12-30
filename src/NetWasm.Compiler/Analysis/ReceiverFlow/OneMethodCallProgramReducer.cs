@@ -21,11 +21,11 @@ namespace NetWasm.Compiler.Analysis.ReceiverFlow;
 // A sealed type's override is named in place: the call keeps its offset and still waits for the flow, so the rename is
 // recorded (RenamedCalls) and the flow's later builds match it to the first build's call and keep its admission. The
 // inliner takes a callvirt only of a final method, so only that rename lets it inline. A body that names a final method
-// asks to be optimized again, and inlining renumbers the whole body, which the flow's later builds do not replay
-// admissions into (ClosureReceiverFlow.SiteAdmissions): a final method is named only where every other call in the
-// method whose targets depend on its receivers is named for a final method too, so no admission is lost; and only a
-// final method that has had no such call of its own in any round, which inlining would move into the caller (the
-// inliner inlines the method's IL, not the body a reduction left it).
+// asks to be optimized again, and inlining renumbers the whole body, where the flow's later builds find only the
+// admissions of the method's own calls, by their keys (ClosureReceiverFlow.ByCallSite): a final method is named only
+// where no call an inlined body brought has targets that depend on its receivers, unless that call is named for a final
+// method too, so no admission is lost; and only a final method that has had no such call of its own in any round, which
+// inlining would move into the caller (the inliner inlines the method's IL, not the body a reduction left it).
 internal sealed class OneMethodCallProgramReducer(
     IDelegateTypeRecognizer delegates,
     ICompilerHandledCallClassifier handledCalls,
@@ -54,7 +54,8 @@ internal sealed class OneMethodCallProgramReducer(
             var caller = method.Method.CanonicalName;
             var instructions = method.Body.Instructions;
             named.Clear();
-            // Whether a call whose targets depend on its receivers stays one: any but a call named for a final method.
+            // Whether a call whose targets depend on its receivers, and that no key of the method's own finds again, stays
+            // one: any but a call named for a final method.
             var dispatches = false;
             for (var index = 0; index < instructions.Length; index++)
             {
@@ -68,11 +69,11 @@ internal sealed class OneMethodCallProgramReducer(
                 if (!program.DispatchCallSites.TryGetValue(site, out var model)) continue;
                 if (Named(instructions, index, model) is not { } target)
                 {
-                    dispatches |= DependsOnReceivers(model.Declaration);
+                    dispatches |= !IsOwn(instructions[index]) && DependsOnReceivers(model.Declaration);
                     continue;
                 }
                 named.Add((index, site, ((CilOperand.MethodInstance)instructions[index].Operand).Value, target));
-                dispatches |= !target.Definition.IsFinal;
+                dispatches |= !IsOwn(instructions[index]) && !target.Definition.IsFinal;
             }
             ImmutableArray<CilInstruction>.Builder? renamed = null;
             var inlinable = false;
@@ -97,6 +98,9 @@ internal sealed class OneMethodCallProgramReducer(
         }
         return result.ToImmutable();
     }
+
+    // A call the method was read with, not one an inlined body brought (CilInstruction.CallSite).
+    private static bool IsOwn(CilInstruction call) => call.CallSite > 0;
 
     // A dispatched call whose targets may depend on what reaches it: any but a final method's (a call the receiver's type
     // decides, such as an intrinsic's, counts too).

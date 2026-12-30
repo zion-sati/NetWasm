@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using System;
+using System.Globalization;
 using System.Linq;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Core.Numbering;
@@ -28,12 +29,30 @@ public sealed class EditedStaticFieldPlannerTests
     {
         var planned = Plan(Ledger, Field(3, Pair), Field(2, Int), Field(1, Int), Field(4, Text), Field(2, Int));
 
-        Assert.Equal([(2, 104), (3, 108), (4, 124)], planned.Layouts.OrderBy(static field => field.Key.MetadataToken)
-            .Select(static field => (field.Key.MetadataToken & 0xff, field.Value.Address.Value)));
+        Assert.Equal([(2, 104), (3, 108), (4, 124)], planned.Layouts.Select(static field => (int.Parse(field.Key.Key[^1..], CultureInfo.InvariantCulture), field.Value.Address.Value)).Order());
         Assert.Equal([(52, 112), (56, 120), (60, 124)], planned.Added.Select(static entry => (entry.Address, BitConverter.ToInt32(entry.Data.AsSpan()))));
         Assert.Equal(128, planned.Ledger.NextAddress);
         Assert.Equal([(104, 4, 0), (108, 16, 2), (124, 4, 1)],
             planned.Ledger.StaticFields.Select(static field => (field.Address, field.Size, field.Roots.Length)));
+    }
+
+    // Each instantiation's is placed by itself, and by what the code asks for it.
+    [Fact]
+    public void AFieldOfAnInstantiationIsPlacedForThatOneAlone()
+    {
+        var (ofInt, ofText) = (Of(Int), Of(Text));
+
+        var planned = Place(Ledger, ofText, ofInt, ofInt);
+
+        Assert.Equal([(UnitQueryKind.StaticField, ofText.CanonicalName), (UnitQueryKind.StaticField, ofInt.CanonicalName)], planned.Layouts.Keys.OrderBy(static field => field.Key, StringComparer.Ordinal));
+        Assert.Equal([ofInt.CanonicalName, ofText.CanonicalName], planned.Ledger.StaticFields.OrderBy(static field => field.Size + field.Roots.Length).Select(static field => field.Constructed));
+        Assert.Single(planned.Added);
+        // The next edit finds both where they are, and one that the last whole compile placed too.
+        var again = Place(planned.Ledger, ofText, ofInt, Of(Pair));
+        Assert.Same(planned.Ledger, again.Ledger);
+        Assert.Equal(planned.Layouts.Add((UnitQueryKind.StaticField, Of(Pair).CanonicalName), new(28)), again.Layouts);
+
+        static FieldInstanceModel Of(CliTypeIdentity argument) => new(Field(7, argument), CliTypeIdentity.GenericInstantiation(CliTypeIdentity.Named(App, "", "Each`1", false), [argument]), argument);
     }
 
     [Fact]
@@ -96,7 +115,8 @@ public sealed class EditedStaticFieldPlannerTests
             StaticRoots = [16, 24],
             StaticRootCapacity = 5,
             StaticData = ProgramNumbers.None.StaticData.Add(new(StaticDataKind.StaticRootTable, ""), new(40, 24))
-                .Add(new(StaticDataKind.StaticField, Field(6, Text).Key.ToString()), new(24, 4)),
+                .Add(new(StaticDataKind.StaticField, Field(6, Text).Key.ToString()), new(24, 4))
+                .Add(new(StaticDataKind.ConstructedStaticField, new FieldInstanceModel(Field(7, Pair), CliTypeIdentity.GenericInstantiation(CliTypeIdentity.Named(App, "", "Each`1", false), [Pair]), Pair).CanonicalName), new(28, 16)),
         },
     };
 
@@ -107,7 +127,9 @@ public sealed class EditedStaticFieldPlannerTests
         (UnitQueryKind.ValueLayout, Text.CanonicalName, new ValueLayout(Text, 4, 4, [0])),
         (UnitQueryKind.ValueLayout, Pair.CanonicalName, new ValueLayout(Pair, 16, 4, [4, 12])));
 
-    private static EditedStaticFields Plan(PatchLedger ledger, params FieldDefinitionModel[] fields)
+    private static EditedStaticFields Plan(PatchLedger ledger, params FieldDefinitionModel[] fields) => Place(ledger, [.. fields.Select(Own)]);
+
+    private static EditedStaticFields Place(PatchLedger ledger, params FieldInstanceModel[] fields)
     {
         Assert.True(Planner(fields).Plan(Edited(EditedMethodFixtures.Analysis(Method(0x06000001))), ledger, Running, LastFields(), EditedMethodFixtures.Metadata()).Holds(out var planned, out var obstacle), obstacle);
         return planned;
@@ -115,13 +137,15 @@ public sealed class EditedStaticFieldPlannerTests
 
     private static string? Obstacle(PatchLedger ledger, params FieldDefinitionModel[] fields)
     {
-        Assert.False(Planner(fields).Plan(Edited(EditedMethodFixtures.Analysis(Method(0x06000001))), ledger, Running, LastFields(), EditedMethodFixtures.Metadata()).Holds(out _, out var obstacle));
+        Assert.False(Planner([.. fields.Select(Own)]).Plan(Edited(EditedMethodFixtures.Analysis(Method(0x06000001))), ledger, Running, LastFields(), EditedMethodFixtures.Metadata()).Holds(out _, out var obstacle));
         return obstacle;
     }
 
     // Each planner reads the fields the edit is given.
-    private static EditedStaticFieldPlanner Planner(params FieldDefinitionModel[] fields) =>
+    private static EditedStaticFieldPlanner Planner(params FieldInstanceModel[] fields) =>
         new(EmissionFixtures.Fake<IAppendableStaticFieldReader>((_, _) => fields));
+
+    private static FieldInstanceModel Own(FieldDefinitionModel field) => new(field, CliTypeIdentity.Named(App, "", "C", false), field.SignatureType);
 
     private static FieldDefinitionModel Field(int number, CliTypeIdentity type) =>
         new(new(App, 0x04000000 + number), new(App, 0x02000001), $"F{number}", type.StackKind, true) { SignatureType = type };

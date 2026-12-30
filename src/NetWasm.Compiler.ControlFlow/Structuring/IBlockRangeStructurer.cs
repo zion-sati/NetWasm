@@ -11,10 +11,12 @@ internal interface IBlockRangeStructurer
         int offset,
         int length);
 
-    // The blocks starting from start to end, entered at entry, which need not be the first of them.
+    // The blocks starting from start to end, entered at entry, which need not be the first of them, up to the join, where
+    // the code goes on after them.
     StructuredSequenceDraft Structure(
         ControlFlowStructuringState state,
         int entry,
         int start,
-        int end);
+        int end,
+        int? join);
 }

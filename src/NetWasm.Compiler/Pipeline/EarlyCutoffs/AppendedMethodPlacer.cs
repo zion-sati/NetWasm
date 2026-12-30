@@ -21,9 +21,9 @@ internal sealed class AppendedMethodPlacer(IAppendedByRefEffectsReader effects) 
         ArgumentNullException.ThrowIfNull(kept);
         ArgumentNullException.ThrowIfNull(written);
         ArgumentNullException.ThrowIfNull(metadata);
-        if (written.Appended.IsEmpty && written.Dispatches.IsEmpty) return kept;
-        // Only an edit of a hot-reload build adds a function (IMissingMethodFinder, IWrittenDispatchPlanner).
-        var ledger = kept.Facts.PatchLedger!;
+        // Only an edit of a hot-reload build adds a function (IMissingMethodFinder, IWrittenDispatchPlanner). One that adds none may write a
+        // method again whose calls reach those of earlier edits.
+        if (kept.Facts.PatchLedger is not { } ledger || written.Appended.IsEmpty && written.Dispatches.IsEmpty && ledger.Functions.IsEmpty && ledger.Dispatches.IsEmpty) return kept;
         var indices = ledger.Functions.ToDictionary(static function => function.Method, static function => function.Index);
         var dispatches = kept.Plans.Target.FunctionIndices.SharedVirtualDispatches.SetItems(ledger.Dispatches.Select(static dispatch =>
             KeyValuePair.Create(dispatch.Declaration, new WasmFunctionIndex(dispatch.Index))));

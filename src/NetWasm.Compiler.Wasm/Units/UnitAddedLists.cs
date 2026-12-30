@@ -7,10 +7,11 @@ using NetWasm.Compiler.Core;
 namespace NetWasm.Compiler.Wasm.Units;
 
 /// <summary>
-/// The types edits have added to the lists that the last compile answered as a whole: those GetUninitializedObject can make, and
-/// those whose static constructor RunClassConstructor can run.
+/// The types edits have added to the lists that the last compile answered as a whole: those GetUninitializedObject can make, and,
+/// with their numbers, those built from others, as an instantiation is, and those declared.
 /// </summary>
-internal sealed record UnitAddedLists(ImmutableArray<CliTypeIdentity> Uninitialized, ImmutableArray<MetadataTypeDescriptorLayout> Described)
+internal sealed record UnitAddedLists(ImmutableArray<CliTypeIdentity> Uninitialized, ImmutableArray<MetadataTypeDescriptorLayout> Constructed,
+    ImmutableArray<MetadataTypeDescriptorLayout> Described)
 {
-    public static UnitAddedLists None { get; } = new([], []);
+    public static UnitAddedLists None { get; } = new([], [], []);
 }

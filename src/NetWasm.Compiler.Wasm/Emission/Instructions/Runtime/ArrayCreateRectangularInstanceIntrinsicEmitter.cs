@@ -56,7 +56,7 @@ internal sealed class ArrayCreateRectangularInstanceIntrinsicEmitter(
         code.Write(WasmInstruction.NoOperand(WasmOpcodes.I64Or));
         Set(code, key);
         var cases = new List<(ProgramNumber ElementType, int Rank, Action Emit)>();
-        foreach (var descriptor in descriptors.ConstructedTypeDescriptors)
+        foreach (var descriptor in descriptors.ConstructedTypes)
         {
             if (descriptor.Type.Shape != CliTypeShape.Array || descriptor.Type.ContainsGenericParameters)
                 continue;
@@ -99,7 +99,7 @@ internal sealed class ArrayCreateRectangularInstanceIntrinsicEmitter(
     private void Allocate(
         RuntimeIntrinsicEmissionRequest request,
         IWasmInstructionWriter code,
-        ConstructedTypeDescriptorLayout descriptor,
+        MetadataTypeDescriptorLayout descriptor,
         CliTypeIdentity element,
         ProgramNumber elementTypeId,
         int rank,

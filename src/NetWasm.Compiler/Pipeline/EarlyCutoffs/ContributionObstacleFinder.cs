@@ -6,14 +6,16 @@ using System.Collections.Generic;
 using System.Linq;
 using NetWasm.Compiler.Analysis.Suspensions;
 using NetWasm.Compiler.Metadata.Inputs;
+using NetWasm.Compiler.Pipeline.HotReload;
 using NetWasm.Compiler.Wasm.Units;
 
 namespace NetWasm.Compiler.Pipeline.EarlyCutoffs;
 
-internal sealed class ContributionObstacleFinder(IMissingProgramItemFinder missingItems, ISuspensionPointReader suspensions) : IContributionObstacleFinder
+internal sealed class ContributionObstacleFinder(IMissingProgramItemFinder missingItems, ISuspensionPointReader suspensions, ISuspensionChangeClassifier changes) : IContributionObstacleFinder
 {
     private readonly IMissingProgramItemFinder _missingItems = missingItems ?? throw new ArgumentNullException(nameof(missingItems));
     private readonly ISuspensionPointReader _suspensions = suspensions ?? throw new ArgumentNullException(nameof(suspensions));
+    private readonly ISuspensionChangeClassifier _changes = changes ?? throw new ArgumentNullException(nameof(changes));
 
     public string? Find(WrittenMethods written, UnitProgramFacts program, CompilationInputObservation inputs, ProgramMetadataServices metadata)
     {
@@ -28,9 +30,9 @@ internal sealed class ContributionObstacleFinder(IMissingProgramItemFinder missi
         // method analyzed alone cannot tell: an edited method that makes one compiles in full.
         if (analyzed.Methods.FirstOrDefault(static method => !method.TypeSwitchGroups.IsEmpty) is { } compares)
             return $"{compares.Method.CanonicalName} compares a Type with typeof, which only a full compile decides";
-        // Only a full compile records where calls can wait, or tells whether those that do can go on.
-        if (analyzed.Methods.FirstOrDefault(method => !_suspensions.Read(method.Body.Body, metadata.Fields)
-            .SequenceEqual(inputs.Previous.Suspensions.GetValueOrDefault(method.Method.CanonicalName, []))) is { } waits)
+        // No call waits in a method that the program lacks, or that had no place to wait at.
+        if (analyzed.Methods.FirstOrDefault(method => inputs.Previous.Suspensions.TryGetValue(method.Method.CanonicalName, out var before) &&
+            !_changes.Keeps(before, _suspensions.Read(method.Body.Body, metadata.Fields))) is { } waits)
             return $"{waits.Method.CanonicalName} waits at other places";
         // A method the last full compile did not have adds only itself, which its callers' code names.
         var contributions = analyzed.Methods.Where(method => !written.Appended.ContainsKey(method.Method.CanonicalName)).ToDictionary(method => method.Method.CanonicalName, method => new MethodContributionRecord(

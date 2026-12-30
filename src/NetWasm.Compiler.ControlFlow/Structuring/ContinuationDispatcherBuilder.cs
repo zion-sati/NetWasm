@@ -11,30 +11,34 @@ using NetWasm.Compiler.Core;
 
 namespace NetWasm.Compiler.ControlFlow.Structuring;
 
-internal sealed class ContinuationDispatcherBuilder(IReachableBlockFinder reachableBlocks) : IContinuationDispatcherBuilder
+internal sealed class ContinuationDispatcherBuilder(
+    IReachableBlockFinder reachableBlocks,
+    IContinuationJoinFinder joins) : IContinuationDispatcherBuilder
 {
     private readonly IReachableBlockFinder _reachableBlocks = reachableBlocks ?? throw new ArgumentNullException(nameof(reachableBlocks));
+    private readonly IContinuationJoinFinder _joins = joins ?? throw new ArgumentNullException(nameof(joins));
 
     public IEnumerable<HeapCall<object?>> Structure(
         IStructuredControlFlowBuilder structuredControlFlow,
         ControlFlowStructuringState state,
-        IEnumerable<int> targets,
-        int end)
+        PendingContinuationDispatcher pending)
     {
         ArgumentNullException.ThrowIfNull(structuredControlFlow);
-        return StructureDispatcher(structuredControlFlow, state, targets, end);
+        ArgumentNullException.ThrowIfNull(pending);
+        return StructureDispatcher(structuredControlFlow, state, pending);
     }
 
     private IEnumerable<HeapCall<object?>> StructureDispatcher(
         IStructuredControlFlowBuilder structuredControlFlow,
         ControlFlowStructuringState state,
-        IEnumerable<int> targets,
-        int end)
+        PendingContinuationDispatcher pending)
     {
-        var targetArray = targets.Distinct().Order().ToArray();
-        var allowed = BlocksStarting.Between(state.Graph, targetArray[0], end);
-        var component = targetArray
-            .Select(target => state.Graph.GetBlockAtOffset(target).Index)
+        var targetArray = pending.Targets.Distinct().Order().ToArray();
+        int[] entries = [.. targetArray.Select(target => state.Graph.GetBlockAtOffset(target).Index)];
+        var join = _joins.Find(state.Graph, pending);
+        var allowed = BlocksStarting.ReachedBetween(state.Graph, entries, targetArray[0], pending.End,
+            join is int met ? [met] : null);
+        var component = entries
             .SelectMany(target => _reachableBlocks.Find(state.Graph, target, allowed))
             .ToImmutableHashSet();
         // Built once for its group, where the group is first placed, and placed as it is wherever else: it takes
@@ -60,13 +64,13 @@ internal sealed class ContinuationDispatcherBuilder(IReachableBlockFinder reacha
             state.FallsOutTo = enclosingFallsOutTo;
             state.EndLabelScope(enclosingScope);
         }
-        yield return HeapCall.Return<object?>(dispatcher with
+        yield return HeapCall.Return<object?>(new ContinuationDispatch(dispatcher with
         {
             Blocks = [.. dispatcher.Blocks.Select(block => block with
             {
                 IsOriginal = MarkContinuationOwnership(block),
             })],
-        });
+        }, join));
 
         bool MarkContinuationOwnership(StructuredDispatcherBlockDraft block)
         {

@@ -272,6 +272,10 @@ jobs:
           NETWASM_CORPUS_RECEIPTS: ${{ runner.temp }}/compiler-qualification/linked-receipts
           NETWASM_EMSDK_ROOT: ${{ runner.temp }}/emsdk
           NETWASM_WASM_TOOLS_PATH: ${{ runner.temp }}/wasm-tools/wasm-tools
+          # A test process that aborts names no test. The runtime writes the stacks of its threads, without a memory dump.
+          DOTNET_DbgEnableMiniDump: 1
+          DOTNET_EnableCrashReportOnly: 1
+          DOTNET_DbgMiniDumpName: ${{ runner.temp }}/compiler-test-results/crash-%e-%p
         run: |
           source "$RUNNER_TEMP/emsdk/emsdk_env.sh"
           export PATH="$RUNNER_TEMP/emsdk/upstream/bin:$PATH"
@@ -351,7 +355,9 @@ jobs:
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: ${{ inputs.artifact-prefix }}-${{ strategy.job-index }}
-          path: ${{ runner.temp }}/compiler-test-results/*.trx
+          path: |
+            ${{ runner.temp }}/compiler-test-results/*.trx
+            ${{ runner.temp }}/compiler-test-results/*.crashreport.json
           if-no-files-found: warn
           retention-days: 14
       - name: Retain compiler test coverage

@@ -485,6 +485,7 @@ NetWasm.Compiler.Tests.Correctness.ReferenceWriteBarrierGcTests
 NetWasm.Compiler.Tests.Correctness.RegexGeneratedConstructTests
 NetWasm.Compiler.Tests.Correctness.RegexReplacementSemanticsTests
 NetWasm.Compiler.Tests.Correctness.ReinterpretedFieldCorpusTests
+NetWasm.Compiler.Tests.Correctness.ReusedLocalCorpusTests
 NetWasm.Compiler.Tests.Correctness.RootFunctionsCorpusTests
 NetWasm.Compiler.Tests.Correctness.RootLifetimeGcTests
 NetWasm.Compiler.Tests.Correctness.RuntimeAllocationSiblingGcTests
@@ -750,11 +751,13 @@ NetWasm.Compiler.Tests.HostFilesAnswerCompilationTests
 NetWasm.Compiler.Tests.HotReloadAddedFieldTests
 NetWasm.Compiler.Tests.HotReloadAddedInstantiationTests
 NetWasm.Compiler.Tests.HotReloadChangedFieldTests
+NetWasm.Compiler.Tests.HotReloadAddedStructTests
 NetWasm.Compiler.Tests.HotReloadCompilationTests
 NetWasm.Compiler.Tests.HotReloadFieldUseTests
 NetWasm.Compiler.Tests.HotReloadCreatedArrayTests
 NetWasm.Compiler.Tests.HotReloadGivenNumberTests
 NetWasm.Compiler.Tests.HotReloadInitialValueTests
+NetWasm.Compiler.Tests.HotReloadInstantiationStateTests
 NetWasm.Compiler.Tests.HotReloadLibraryCodeTests
 NetWasm.Compiler.Tests.HotReloadListedTypeTests
 NetWasm.Compiler.Tests.HotReloadLookedUpMemberTests
@@ -762,6 +765,7 @@ NetWasm.Compiler.Tests.HotReloadMemberMakesTypeTests
 NetWasm.Compiler.Tests.HotReloadNumbersTests
 NetWasm.Compiler.Tests.HotReloadObjectCallTests
 NetWasm.Compiler.Tests.HotReloadOverlappingReferenceTests
+NetWasm.Compiler.Tests.HotReloadOverrideTests
 NetWasm.Compiler.Tests.HotReloadPatchTests
 NetWasm.Compiler.Tests.HotReloadRemovedClassTests
 NetWasm.Compiler.Tests.HotReloadRemovedMemberTests
@@ -882,6 +886,7 @@ NetWasm.Compiler.Tests.ManifestResourceCompilationTests
 NetWasm.Compiler.Tests.ManifestResourceContractCompilationTests
 NetWasm.Compiler.Tests.ManualResetEventSlimContractCompilationTests
 NetWasm.Compiler.Tests.ManyCandidateDispatchCompilationTests
+NetWasm.Compiler.Tests.ManyQueryFusionTests
 NetWasm.Compiler.Tests.MarshalByRefObjectCompilationTests
 NetWasm.Compiler.Tests.MathAccuracyCompilationTests
 NetWasm.Compiler.Tests.MathFExpLogCompilationTests
@@ -961,13 +966,13 @@ NetWasm.Compiler.Tests.PiTrigonometryCompilationTests
 NetWasm.Compiler.Tests.PinnedGCHandleCompatibilityCompilationTests
 NetWasm.Compiler.Tests.Pipeline.EarlyCutoffs.AddedFieldObstacleFinderTests
 NetWasm.Compiler.Tests.Pipeline.EarlyCutoffs.AddedMethodObstacleFinderTests
-NetWasm.Compiler.Tests.Pipeline.EarlyCutoffs.AddedStructObstacleFinderTests
 NetWasm.Compiler.Tests.Pipeline.EarlyCutoffs.AddedTypeLayouterTests
 NetWasm.Compiler.Tests.Pipeline.EarlyCutoffs.AddedTypeObstacleFinderTests
 NetWasm.Compiler.Tests.Pipeline.EarlyCutoffs.AddedTypeRelationReaderTests
 NetWasm.Compiler.Tests.Pipeline.EarlyCutoffs.AppendableStaticFieldClassifierTests
 NetWasm.Compiler.Tests.Pipeline.EarlyCutoffs.AskedAttributeObstacleFinderTests
 NetWasm.Compiler.Tests.Pipeline.EarlyCutoffs.ChangedMemberReaderTests
+NetWasm.Compiler.Tests.Pipeline.EarlyCutoffs.ChangedOverrideReaderTests
 NetWasm.Compiler.Tests.Pipeline.EarlyCutoffs.DeclaredAttributeTypeReaderTests
 NetWasm.Compiler.Tests.Pipeline.EarlyCutoffs.HeldDeclarationReaderTests
 NetWasm.Compiler.Tests.Pipeline.EarlyCutoffs.HeldMethodReaderTests

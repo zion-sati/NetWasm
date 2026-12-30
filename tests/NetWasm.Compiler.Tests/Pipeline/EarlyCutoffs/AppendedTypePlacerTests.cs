@@ -9,6 +9,7 @@ using NetWasm.Compiler.ComponentModel.HotReload;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Core.Numbering;
 using NetWasm.Compiler.Core.StaticData;
+using NetWasm.Compiler.Core.Types;
 using NetWasm.Compiler.Pipeline;
 using NetWasm.Compiler.Pipeline.EarlyCutoffs;
 using NetWasm.Compiler.Pipeline.HotReload;
@@ -126,7 +127,7 @@ public sealed class AppendedTypePlacerTests
         var parts = new object?[]
         {
             StageFixtures.Silent<IAddedTypeReader>(), Array.Empty<IAddedTypeObstacleFinder>(),
-            StageFixtures.Silent<IAddedTypeLayouter>(), StageFixtures.Silent<IAddedTypeRelationReader>(), new AppendedTypeEncoder(), StageFixtures.Silent<IAppendedTypeObjectPlacer>(), new AppendedTypeJoiner(), StageFixtures.Silent<IAppendedTypeTableWriter>(),
+            StageFixtures.Silent<IAddedTypeLayouter>(), StageFixtures.Silent<IAddedTypeRelationReader>(), new AppendedTypeEncoder(), StageFixtures.Silent<IAppendedTypeObjectPlacer>(), new AppendedTypeJoiner(new NullableTypeResolver()), StageFixtures.Silent<IAppendedTypeTableWriter>(),
             StageFixtures.Silent<IAppendedTypeNamer>(), StageFixtures.Silent<ITypeSymbolSidecarExtender>(), StageFixtures.Silent<ITypeRegistrationPlanner>(),
         };
         string[] names = ["types", "obstacles", "layouter", "relations", "encoder", "objects", "joiner", "tables", "namer", "sidecars", "registrations"];
@@ -152,7 +153,7 @@ public sealed class AppendedTypePlacerTests
         EmissionFixtures.Fake<IAddedTypeRelationReader>((_, given) => _related ?? new AddedTypeRelations((ImmutableArray<AddedType>)given![0]!, ImmutableDictionary<int, ImmutableArray<int>>.Empty)),
         new AppendedTypeEncoder(), EmissionFixtures.Fake<IAppendedTypeObjectPlacer>((_, given) => _objects ?? new AppendedTypeObjects(
             ((PatchLedger)given![1]!) with { Types = [Earlier, .. (ImmutableArray<AppendedType>)given[0]!] }, (ImmutableArray<AppendedType>)given[0]!, [Objects], [new(100, 1, 16)])),
-        new AppendedTypeJoiner(), StageFixtures.Recording<IAppendedTypeTableWriter>(_written, _table),
+        new AppendedTypeJoiner(new NullableTypeResolver()), StageFixtures.Recording<IAppendedTypeTableWriter>(_written, _table),
         EmissionFixtures.Fake<IAppendedTypeNamer>((_, _) => Names), StageFixtures.Recording<ITypeSymbolSidecarExtender>(_sidecars, new byte[] { 9 }),
         new TypeRegistrationPlanner(WasmRuntimeImports.CreateCatalog())).Place(Request(takesNames), kept, Written(Edited()),
             EditedMethodFixtures.Metadata(EmissionFixtures.Fake<ITypeRepository>((_, _) => Definition)));

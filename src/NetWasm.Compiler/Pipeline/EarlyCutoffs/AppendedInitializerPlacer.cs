@@ -17,11 +17,11 @@ internal sealed class AppendedInitializerPlacer(IAppendedInitializerJoiner joine
         ArgumentNullException.ThrowIfNull(kept);
         ArgumentNullException.ThrowIfNull(written);
         ArgumentNullException.ThrowIfNull(metadata);
-        // Only an edit of a hot-reload build adds a method, and a generic type's constructor is an instantiation's.
+        // Only an edit of a hot-reload build adds a method. Each instantiation of a generic type has a static constructor of its own.
         if (kept.Facts.PatchLedger is not { } ledger) return kept;
-        var known = ledger.Initializers.Select(static initializer => initializer.Constructor.Definition).ToHashSet();
-        var constructors = written.Appended.Values.Where(static method => method.Constructed is null).Select(static method => method.Definition)
-            .Where(method => metadata.Methods.GetMethod(method).Name == ".cctor" && !known.Contains(method)).OrderBy(static method => method.MetadataToken).ToArray();
+        var known = ledger.Initializers.Select(static initializer => initializer.Constructor).ToHashSet();
+        var constructors = written.Appended.Values.Where(method => metadata.Methods.GetMethod(method.Definition).Name == ".cctor")
+            .Where(constructor => !known.Contains(constructor)).Order().ToArray();
         if (constructors.Length == 0) return kept;
         // Its functions share the one that keeps what a constructor threw.
         if (kept.Plans.Target.ModuleData.StaticInitializerFunctions is null) return Blocked("the program has no static constructor, and the edit adds the first one");
@@ -29,9 +29,10 @@ internal sealed class AppendedInitializerPlacer(IAppendedInitializerJoiner joine
         var end = first + constructors.Length * sizeof(int);
         if (end > ledger.EndAddress) return Blocked("the room for the static data of edits is full");
         if (next > ledger.EndFunction) return Blocked("the room for the functions of edits is full");
-        var functions = kept.Plans.Target.FunctionIndices.DirectMethods;
+        var functions = kept.Plans.Target.FunctionIndices;
         // The room is zero: no constructor has run.
-        var added = constructors.Select((constructor, position) => new AppendedInitializer(new(constructor), functions[constructor].Value,
+        var added = constructors.Select((constructor, position) => new AppendedInitializer(constructor,
+            (constructor.Constructed is { } instance ? functions.ConstructedMethods[instance] : functions.DirectMethods[constructor.Definition]).Value,
             ledger.NextFunction + position, first + position * sizeof(int))).ToArray();
         var plans = _joiner.Join(kept.Plans, [.. added]);
         return kept with

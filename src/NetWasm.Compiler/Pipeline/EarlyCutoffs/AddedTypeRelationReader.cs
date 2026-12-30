@@ -61,7 +61,9 @@ internal sealed class AddedTypeRelationReader(
         {
             if (numbers.TryGetValue(type.CanonicalName, out var number)) registered.TryAdd(type, number.TypeId);
         }
-        if (!Converted(kept.Plans, gone, Builder(targets)).Holds(out var converted, out var unread)) return Blocked(unread);
+        // Only an added type that others convert to has the program's types gone through.
+        Dictionary<int, ImmutableArray<int>>? converted = [];
+        if (targets.Count != 0 && !Converted(kept.Plans, gone, Builder(targets)).Holds(out converted, out var unread)) return Blocked(unread);
         var builder = Builder(registered);
         return new AddedTypeRelations([.. types.Select((type, index) => type with
         {

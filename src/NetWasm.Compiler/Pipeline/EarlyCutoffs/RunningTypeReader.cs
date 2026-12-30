@@ -25,10 +25,8 @@ internal sealed class RunningTypeReader(IRemovedTypeFinderFactory removed, ILamb
         foreach (var type in program.AllocatedTypes)
         {
             if (removed.Find(type) is not { } gone) types.Add(type);
-            else if (!_lambdas.IsLambdaClass(OwnName(gone))) return CutoffFinding<IReadOnlyCollection<CliTypeIdentity>>.Blocked($"{gone} is gone");
+            else if (!_lambdas.IsLambdaClass(gone.FullName!)) return CutoffFinding<IReadOnlyCollection<CliTypeIdentity>>.Blocked($"{gone} is gone");
         }
         return types;
     }
-
-    private static string OwnName(CliTypeIdentity type) => type.FullName![(type.FullName!.LastIndexOfAny(['+', '.']) + 1)..];
 }

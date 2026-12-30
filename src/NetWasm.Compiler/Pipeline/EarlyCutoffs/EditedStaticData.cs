@@ -4,6 +4,7 @@
 using System.Collections.Immutable;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Pipeline.HotReload;
+using NetWasm.Compiler.Wasm.Units;
 
 namespace NetWasm.Compiler.Pipeline.EarlyCutoffs;
 
@@ -11,10 +12,10 @@ namespace NetWasm.Compiler.Pipeline.EarlyCutoffs;
 // them, and the ledger with them; none without a ledger.
 internal sealed record EditedStaticData(
     ImmutableDictionary<string, StringLayout> Strings,
-    ImmutableDictionary<EntityKey, StaticFieldLayout> Fields,
+    ImmutableDictionary<(UnitQueryKind Kind, string Key), StaticFieldLayout> Fields,
     ImmutableArray<DataSegment> Added,
     PatchLedger? Ledger)
 {
     public static EditedStaticData None { get; } =
-        new(ImmutableDictionary<string, StringLayout>.Empty, ImmutableDictionary<EntityKey, StaticFieldLayout>.Empty, [], null);
+        new(ImmutableDictionary<string, StringLayout>.Empty, ImmutableDictionary<(UnitQueryKind, string), StaticFieldLayout>.Empty, [], null);
 }

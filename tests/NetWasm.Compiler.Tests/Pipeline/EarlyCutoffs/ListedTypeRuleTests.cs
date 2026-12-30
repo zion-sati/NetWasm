@@ -17,6 +17,8 @@ public sealed class ListedTypeRuleTests : IDisposable
         public sealed class Plain;
         public sealed class Started { public static int Value; static Started() => Value = 1; }
         public struct Pair { public int First; }
+        [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Auto)] public struct Loose { public int First; }
+        public ref struct Passing { public int First; }
         public static class Shared { public static int Value; static Shared() => Value = 1; }
         [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)] public sealed class Laid { public int First; }
         """);
@@ -56,7 +58,7 @@ public sealed class ListedTypeRuleTests : IDisposable
     // The code that asks for these lists types itself. Each has a rule.
     private static readonly (UnitQueryKind Kind, IListedTypeRule Rule)[] Lists =
     [
-        (UnitQueryKind.MetadataTypeDescriptors, new StaticConstructorRule()), (UnitQueryKind.UninitializedObjectTypes, new UninitializedObjectRule()),
+        (UnitQueryKind.MetadataTypeDescriptors, new StaticConstructorRule()), (UnitQueryKind.UninitializedObjectTypes, new UninitializedObjectRule(new NullableTypeResolver())),
         (UnitQueryKind.StructMarshalling, new StructMarshallingRule()),
     ];
 
@@ -78,10 +80,22 @@ public sealed class ListedTypeRuleTests : IDisposable
     [Fact]
     public void EachListTakesItsKindOfType()
     {
-        Assert.Equal((UnitTypeCaseReason.UninitializedObjects, "Laid Plain Started"), Listed(new UninitializedObjectRule()));
+        Assert.Equal((UnitTypeCaseReason.UninitializedObjects, "Laid Loose Pair Plain Started"), Listed(new UninitializedObjectRule(new NullableTypeResolver())));
         Assert.Equal((UnitTypeCaseReason.StaticConstructors, "Shared Started"), Listed(new StaticConstructorRule()));
-        Assert.Equal((UnitTypeCaseReason.StructMarshalling, "Laid"), Listed(new StructMarshallingRule()));
+        Assert.Equal((UnitTypeCaseReason.StructMarshalling, "Laid Loose Pair"), Listed(new StructMarshallingRule()));
         Assert.All(OtherLists, rule => Assert.Equal("", Listed(rule).Names));
+    }
+
+    // The object it asks for is one of the value.
+    [Fact]
+    public void NoUninitializedObjectIsANullable()
+    {
+        var (app, definition) = (new AssemblyIdentity("App"), new TypeDefinitionModel(new(new("App"), 0x02000009), "", "Changed", true, [], []));
+        var pair = CliTypeIdentity.Named(app, "", "Pair", true);
+        var rule = new UninitializedObjectRule(new NullableTypeResolver());
+
+        Assert.True(rule.Lists(new(pair, definition), _program.Services));
+        Assert.False(rule.Lists(new(CliTypeIdentity.GenericInstantiation(CliTypeIdentity.Named(new(CoreLibrary.Name), "System", "Nullable`1", true), [pair]), definition), _program.Services));
     }
 
     public static TheoryData<string, int[]> Kinds() => new()
@@ -136,7 +150,7 @@ public sealed class ListedTypeRuleTests : IDisposable
     [Fact]
     public void OnlyTheMarshallingCannotBeWrittenAgain()
     {
-        Assert.Null(((IListedTypeRule)new UninitializedObjectRule()).Obstacle);
+        Assert.Null(((IListedTypeRule)new UninitializedObjectRule(new NullableTypeResolver())).Obstacle);
         Assert.Null(((IListedTypeRule)new StaticConstructorRule()).Obstacle);
         Assert.Equal("the marshalling of structs lists those it can marshal", new StructMarshallingRule().Obstacle);
     }
@@ -144,7 +158,8 @@ public sealed class ListedTypeRuleTests : IDisposable
     [Fact]
     public void NeedsItsInputs()
     {
-        Assert.Throws<ArgumentNullException>("type", () => new UninitializedObjectRule().Lists(null!, _program.Services));
+        Assert.Throws<ArgumentNullException>("nullableTypes", () => new UninitializedObjectRule(null!));
+        Assert.Throws<ArgumentNullException>("type", () => new UninitializedObjectRule(new NullableTypeResolver()).Lists(null!, _program.Services));
         Assert.Throws<ArgumentNullException>("type", () => new StaticConstructorRule().Lists(null!, _program.Services));
         Assert.Throws<ArgumentNullException>("metadata", () => new StaticConstructorRule().Lists(new(CliTypeIdentity.FromStackKind(CliValueKind.ManagedReference), _program.Metadata.Types.First()), null!));
         Assert.Throws<ArgumentNullException>("type", () => new StructMarshallingRule().Lists(null!, _program.Services));

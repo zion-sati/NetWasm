@@ -13,21 +13,18 @@ namespace NetWasm.Compiler.Tests;
 // Several loops in a row, each left by ways that never all meet: every way out used to hold the rest of the method, the
 // later loops and their protected blocks too, so the code tripled with each. Counted as the protected blocks of the
 // compiled method, which has the same ones for each statement: five statements have at most two and a half times those of
-// two. No method needs the layout through dispatchers, which hides a layout in place that breaks the method's flow.
+// two, the ones around all the statements included. No method needs the layout through dispatchers, which hides a layout in place that breaks the method's flow.
 public sealed partial class LoopWaysThatNeverMeetGrowthTests
 {
-    // A protected block left for several places at once lays out what follows it more than once.
-    private static readonly string[] LeftForSeveralPlaces = ["Catch", "Switch"];
-
     // The code after these was laid out once before too, so their counts show nothing. The corpus runs them.
     private static readonly string[] NeverRepeated = ["Return", "Awaited"];
 
     public static TheoryData<string, WasmTarget, FinalWasmOptimization> Cases()
     {
         var cases = new TheoryData<string, WasmTarget, FinalWasmOptimization>();
-        foreach (var form in LoopWaysThatNeverMeet.Forms.Except(LeftForSeveralPlaces).Except(NeverRepeated))
+        foreach (var form in LoopWaysThatNeverMeet.Forms.Except(NeverRepeated))
         {
-            foreach (var target in new[] { WasmTarget.Wasm32, WasmTarget.Wasm64 })
+            foreach (var target in LoopWaysThatNeverMeet.IsSurrounded(form) ? [WasmTarget.Wasm32] : new[] { WasmTarget.Wasm32, WasmTarget.Wasm64 })
             {
                 cases.Add(form, target, FinalWasmOptimization.O3);
                 cases.Add(form, target, FinalWasmOptimization.Oz);

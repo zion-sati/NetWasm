@@ -35,7 +35,7 @@ internal sealed class AppendedTypeItemReader(IProgramItemHasher hasher) : IHeldI
             .Concat(Added(facts.RuntimeTypes, ProgramItemKinds.RuntimeTypes))
             .Concat(Added(facts.TypeObjects, ProgramItemKinds.TypeObjects))
             .Concat(Added(facts.ConstructedTypes, ProgramItemKinds.ConstructedTypes))
-            // One of an instantiation; its static fields are an obstacle to the edit (AddedTypeObstacleFinder).
+            // One of an instantiation; its static fields are placed by themselves (EditedStaticFieldPlanner).
             .Concat(facts.Fields.Where(field => program.AppendedTypes.Contains(field.DeclaringType)).Select(field => _hasher.Hash(ProgramItemKinds.Fields, field.CanonicalName)))
             .Concat(facts.Types.Where(added.Contains).Select(type => _hasher.Hash(ProgramItemKinds.Types, type.ToString())))
             .Concat(facts.Entities.Where(entity => Owned(entity.Entity)).Select(entity => _hasher.Hash(ProgramItemKinds.NamedEntities, ProgramItemNames.Of(entity))))

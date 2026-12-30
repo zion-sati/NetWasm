@@ -7,6 +7,7 @@ using System.Linq;
 using NetWasm.Compiler.Analysis;
 using NetWasm.Compiler.Analysis.EditedMethods;
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Core.IntermediateRepresentation.Calls;
 using NetWasm.Compiler.Metadata.Inputs;
 using NetWasm.Compiler.Pipeline;
 using NetWasm.Compiler.Pipeline.EarlyCutoffs;
@@ -27,7 +28,8 @@ internal static class RoundFixtures
     // The code of every method is a return, and none makes an object.
     public static EditedMethodAnalysis Analysis { get; } = Making([]);
 
-    public static EditedMethodAnalysis Making(Dictionary<EntityKey, CliTypeIdentity[]> made, IAnsweredDeclarationFinder? answers = null) => new(new Analyzer(made), answers ?? StageFixtures.Silent<IAnsweredDeclarationFinder>());
+    public static EditedMethodAnalysis Making(Dictionary<EntityKey, CliTypeIdentity[]> made, IAnsweredDeclarationFinder? answers = null,
+        Dictionary<EntityKey, ManagedCallSite>? calls = null) => new(new Analyzer(made, calls ?? []), answers ?? StageFixtures.Silent<IAnsweredDeclarationFinder>());
 
     public static EarlyCutoffRequest Request(params string[] edited) => new(EmissionFixtures.Options with { HotReloadAssemblies = [.. edited] }, EmissionFixtures.Snapshot, Preparation(),
         EarlyCutoffFixtures.Observation(CompilationInputs.Empty, CompilationInputs.Empty));
@@ -38,12 +40,12 @@ internal static class RoundFixtures
 
     public static EntityKey[][] Names(EditRounds ran) => [.. ran.Rounds.Select(static round => round.Methods.Select(static method => method.Method.Definition.Key).ToArray())];
 
-    private sealed class Analyzer(Dictionary<EntityKey, CliTypeIdentity[]> made) : IEditedMethodAnalyzer
+    private sealed class Analyzer(Dictionary<EntityKey, CliTypeIdentity[]> made, Dictionary<EntityKey, ManagedCallSite> calls) : IEditedMethodAnalyzer
     {
         public EditedMethods Analyze(IReadOnlyCollection<WrittenMethod> written, EditedProgram program) => Edited([.. written.Select(method =>
         {
             var analysis = EditedMethodFixtures.Analysis(method.Constructed ?? Method(method.Definition.MetadataToken));
-            return analysis with { Instructions = analysis.Instructions with { AllocatedTypes = [.. made.GetValueOrDefault(method.Definition, [])] } };
+            return analysis with { Instructions = analysis.Instructions with { AllocatedTypes = [.. made.GetValueOrDefault(method.Definition, [])], CallSites = calls.TryGetValue(method.Definition, out var site) ? [site] : [] } };
         })]);
     }
 }

@@ -54,7 +54,7 @@ internal sealed class EditedAnswerPlanner(ICalledMethodReader calls) : IEditedAn
         foreach (var (name, effects) in facts.ByRefEffects.ByMethod)
             answers[(UnitQueryKind.ByRefEffects, name)] = new UnitLookup<ManagedByRefMethodEffects>(true, effects);
         foreach (var (value, layout) in data.Strings) answers[(UnitQueryKind.StringLayout, value)] = layout;
-        foreach (var (field, layout) in data.Fields) answers[(UnitQueryKind.StaticFieldOfDefinition, UnitQueryKeys.Of(field))] = layout;
+        foreach (var (field, layout) in data.Fields) answers[field] = layout;
         foreach (var (method, locations) in stackTraces?.EditedLocations ?? [])
             answers[(UnitQueryKind.StackTraceLocationSymbols, UnitTargetKeys.TracedMethod(method))] = locations;
         foreach (var (method, id) in stackTraces?.AppendedMethods ?? [])

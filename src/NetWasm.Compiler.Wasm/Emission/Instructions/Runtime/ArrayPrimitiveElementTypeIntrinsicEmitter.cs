@@ -40,7 +40,7 @@ internal sealed class ArrayPrimitiveElementTypeIntrinsicEmitter(
         Set(code, result);
         // The element type's id picks its primitive kind, searched among the program's arrays' elements.
         var cases = new List<(ProgramNumber Key, Action Emit)>();
-        foreach (var descriptor in descriptors.ConstructedTypeDescriptors)
+        foreach (var descriptor in descriptors.ConstructedTypes)
         {
             if (descriptor.Type.Shape is not (CliTypeShape.SzArray or CliTypeShape.Array) ||
                 descriptor.Type.ContainsGenericParameters ||

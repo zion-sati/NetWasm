@@ -454,6 +454,7 @@ NetWasm.Compiler.Tests.Correctness.YoungCollectionGcTests
 NetWasm.Compiler.Tests.Correctness.YoungObjectStoreGcTests
 NetWasm.Compiler.Tests.HotReloadMemberMakesTypeTests
 NetWasm.Compiler.Tests.HotReloadOverlappingReferenceTests
+NetWasm.Compiler.Tests.HotReloadOverrideTests
 NetWasm.Compiler.Tests.InPlaceValueArgumentCompilationTests
 NetWasm.Compiler.Tests.LazyRootFrameGcTests
 NetWasm.Compiler.Tests.SharedArrayCompilationTests
@@ -485,6 +486,7 @@ NetWasm.Compiler.Tests.Correctness.YieldFusionCorpusTests
 NetWasm.Compiler.Tests.Correctness.StructFieldLoopAliasCorpusTests
 NetWasm.Compiler.Tests.Correctness.StructFieldLoopCorpusTests
 NetWasm.Compiler.Tests.Correctness.ReinterpretedFieldCorpusTests
+NetWasm.Compiler.Tests.Correctness.ReusedLocalCorpusTests
 NetWasm.Compiler.Tests.Correctness.LoopEntryReadCorpusTests
 NetWasm.Compiler.Tests.Correctness.StructFieldLoopNeighborCorpusTests
 NetWasm.Compiler.Tests.Correctness.ObjectFieldNeighborCorpusTests
@@ -520,9 +522,11 @@ NetWasm.Compiler.Tests.Correctness.FirstElementCorpusTests
 NetWasm.Compiler.Tests.Correctness.ForeignInstantiationStaticsCorpusTests
 NetWasm.Compiler.Tests.HotReloadAddedFieldTests
 NetWasm.Compiler.Tests.HotReloadAddedInstantiationTests
+NetWasm.Compiler.Tests.HotReloadAddedStructTests
 NetWasm.Compiler.Tests.HotReloadChangedFieldTests
 NetWasm.Compiler.Tests.HotReloadFieldUseTests
 NetWasm.Compiler.Tests.HotReloadInitialValueTests
+NetWasm.Compiler.Tests.HotReloadInstantiationStateTests
 NetWasm.Compiler.Tests.HotReloadLibraryCodeTests
 NetWasm.Compiler.Tests.HotReloadListedTypeTests
 NetWasm.Compiler.Tests.HotReloadLookedUpMemberTests

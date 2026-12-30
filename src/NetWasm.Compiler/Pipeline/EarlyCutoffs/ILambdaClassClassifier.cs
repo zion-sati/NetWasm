@@ -5,6 +5,6 @@ namespace NetWasm.Compiler.Pipeline.EarlyCutoffs;
 
 internal interface ILambdaClassClassifier
 {
-    // Whether the C# compiler made the class for the lambdas and local functions of a method, by the class's own name.
+    // Whether the C# compiler made the class for the lambdas and local functions of a method, by the class's name, with or without what it is nested in.
     bool IsLambdaClass(string name);
 }

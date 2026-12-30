@@ -34,6 +34,19 @@ public sealed class AppendableStaticFieldItemReaderTests
             new AppendableStaticFieldItemReader(Appendable, hasher).Read(analysis, NoSites, Program(Method(0x06000009)), EditedMethodFixtures.Metadata()));
     }
 
+    // One write is asked of the field, whichever instantiations have it.
+    [Fact]
+    public void AFieldOfAnInstantiationIsHeldByItsOwnName()
+    {
+        var hasher = new ProgramItemHasher();
+        FieldInstanceModel Of(CliValueKind argument) => new(New, CliTypeIdentity.GenericInstantiation(CliTypeIdentity.Named(App, "", "Each`1", false), [CliTypeIdentity.FromStackKind(argument)]), New.SignatureType);
+        FieldInstanceModel[] fields = [Of(CliValueKind.I4), Of(CliValueKind.I8)];
+
+        Assert.Equal([hasher.Hash(ProgramItemKinds.FieldWrites, New.Key.ToString()), .. fields.Select(field => hasher.Hash(ProgramItemKinds.Fields, field.CanonicalName))],
+            new AppendableStaticFieldItemReader(EmissionFixtures.Fake<IAppendableStaticFieldReader>((_, _) => fields), hasher)
+                .Read(EditedMethodFixtures.Analysis(Method(0x06000001)), NoSites, Program(Method(0x06000009)), EditedMethodFixtures.Metadata()));
+    }
+
     [Fact]
     public void TheFirstUseOfAnAssemblyMayBringItsInitializer()
     {
@@ -59,5 +72,5 @@ public sealed class AppendableStaticFieldItemReaderTests
 
     private static FieldDefinitionModel Field(int token) => new(new(App, token), new(App, 0x02000001), $"F{token:x}", CliValueKind.I4, true);
 
-    private static IAppendableStaticFieldReader Appendable => EmissionFixtures.Fake<IAppendableStaticFieldReader>(static (_, _) => new[] { New });
+    private static IAppendableStaticFieldReader Appendable => EmissionFixtures.Fake<IAppendableStaticFieldReader>(static (_, _) => new[] { new FieldInstanceModel(New, CliTypeIdentity.Named(App, "", "C", false), New.SignatureType) });
 }

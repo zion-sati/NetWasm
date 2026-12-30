@@ -4,6 +4,7 @@
 using System;
 using System.Collections.Generic;
 using System.Collections.Immutable;
+using System.Linq;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Core.Numbering;
 
@@ -113,8 +114,12 @@ internal sealed class ReplayTypeDescriptorSource(UnitAnswers answers, UnitAddedL
     public ImmutableArray<TypeDescriptorLayout> TypeDescriptors =>
         answers.Get<ImmutableArray<TypeDescriptorLayout>>(UnitQueryKind.TypeDescriptors, "");
 
-    public ImmutableArray<ConstructedTypeDescriptorLayout> ConstructedTypeDescriptors =>
-        answers.Get<ImmutableArray<ConstructedTypeDescriptorLayout>>(UnitQueryKind.ConstructedTypeDescriptors, "");
+    public ImmutableArray<ConstructedTypeDescriptorLayout> ConstructedTypeDescriptors => added.Constructed.IsEmpty
+        ? AskedConstructedTypeDescriptors
+        : throw new UnitReplayMissException("The descriptors of the constructed types that edits added are not kept.");
+
+    public ImmutableArray<MetadataTypeDescriptorLayout> ConstructedTypes =>
+        [.. AskedConstructedTypeDescriptors.Select(static type => new MetadataTypeDescriptorLayout(type.Type, type.TypeId)), .. added.Constructed];
 
     public ImmutableArray<ValueTypeDescriptorLayout> ValueTypeDescriptors =>
         answers.Get<ImmutableArray<ValueTypeDescriptorLayout>>(UnitQueryKind.ValueTypeDescriptors, "");
@@ -130,6 +135,9 @@ internal sealed class ReplayTypeDescriptorSource(UnitAnswers answers, UnitAddedL
 
     public ImmutableArray<CliTypeIdentity> UninitializedObjectTypes =>
         answers.Get<ImmutableArray<CliTypeIdentity>>(UnitQueryKind.UninitializedObjectTypes, "").AddRange(added.Uninitialized);
+
+    private ImmutableArray<ConstructedTypeDescriptorLayout> AskedConstructedTypeDescriptors =>
+        answers.Get<ImmutableArray<ConstructedTypeDescriptorLayout>>(UnitQueryKind.ConstructedTypeDescriptors, "");
 }
 
 /// <summary>The target layout of a compile that lays nothing out itself.</summary>

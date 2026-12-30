@@ -75,7 +75,9 @@ internal sealed class AddedTypeLayouter(
         }).ToImmutableArray();
         // One more number than types is a type nobody asked for, such as a base of a base.
         if (state.NextTypeId != firstTypeId + types.Length) return Blocked("an added type needs another the program does not have");
-        return new AddedTypeLayouts(added, [.. laidOut.Fields.Select(static field => (field.Key, field.Value))],
+        var own = added.SelectMany(static type => type.Definition.Fields).ToHashSet();
+        return new AddedTypeLayouts(added,
+            [.. laidOut.Fields.Where(field => own.Contains(field.Key) || !last.Holds(UnitQueryKind.InstanceFieldOfDefinition, UnitQueryKeys.Of(field.Key))).Select(static field => (field.Key, field.Value))],
             [.. laidOut.ConstructedFields.Select(static field => (field.Key, field.Value))],
             [.. laidOut.Values.Values.Where(value => !last.Holds(UnitQueryKind.ValueLayout, value.Type.CanonicalName))]);
     }

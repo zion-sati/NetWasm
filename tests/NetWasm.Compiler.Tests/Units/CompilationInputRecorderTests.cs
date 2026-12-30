@@ -50,23 +50,29 @@ public sealed class CompilationInputRecorderTests
     [Fact]
     public void RejectsAMissingObservationOrProgram()
     {
-        Assert.Throws<ArgumentNullException>(() => Recorder().Record(null!));
-        Assert.Throws<ArgumentNullException>(() => Recorder().Record(Observation(Inputs(10), Inputs(11)), null!));
+        Assert.Throws<ArgumentNullException>("observation", () => Recorder().Record(null!, Written));
+        Assert.Throws<ArgumentNullException>("suspensions", () => Recorder().Record(Observation(Inputs(10), Inputs(11)), (FrozenDictionary<string, ImmutableArray<SuspensionPoint>>)null!));
+        Assert.Throws<ArgumentNullException>(() => Recorder().Record(Observation(Inputs(10), Inputs(11)), (ReachableProgram)null!));
     }
 
     // A compile the early cutoff served keeps its inputs with the contributions the last compile recorded.
-    [Fact]
-    public void ACutoffCompileKeepsItsInputsWithTheLastCompilesContributions()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ACutoffCompileKeepsItsInputsWithTheLastCompilesContributions(bool startsAgain)
     {
-        var observation = Observation(Inputs(10, contribution: 5) with { Suspensions = _suspensions.Collected }, Inputs(11)) with { Compile = Compile };
+        var observation = Observation(Inputs(10, contribution: 5), Inputs(11)) with { Compile = Compile, StartsAgain = startsAgain };
 
-        Recorder().Record(observation);
+        Recorder().Record(observation, Written);
 
         var commit = Assert.Single(_committer.Commits);
         Assert.Equal("units", commit.Location);
         Assert.Equal(observation.Report, commit.Report);
         Assert.Equal(CompilationInputsFormat.Write(observation.Current with { Contributions = observation.Previous.Contributions, Items = observation.Previous.Items, Suspensions = _suspensions.Collected }), commit.Inputs.Bytes);
         Assert.Equal(Compile, commit.Inputs.Compile);
+        // It wrote some of the methods, so it knows where calls wait in those alone.
+        Assert.Equal(observation with { StartsAgain = false }, _suspensions.AskedInputs);
+        Assert.Same(Written, _suspensions.AskedWritten);
         Assert.Equal(0, _attacher.Asked);
         Assert.Equal(["invalidate units", "commit units"], _writes);
     }
@@ -81,7 +87,7 @@ public sealed class CompilationInputRecorderTests
     {
         var observation = Observation(Inputs(10), Inputs(11) with { OlderImages = [Older] }) with { StartsAgain = startsAgain };
 
-        if (served) Recorder().Record(observation);
+        if (served) Recorder().Record(observation, Written);
         else Recorder().Record(observation, Program());
 
         Assert.Equal(startsAgain ? [] : [Older.Content], CompilationInputsFormat.Read(Assert.Single(_committer.Commits).Inputs.Bytes).OlderImages.Select(static image => image.Content));
@@ -100,7 +106,7 @@ public sealed class CompilationInputRecorderTests
     public void ACompileKeepsItsInputsWithWhatEachMethodContributedAndTheReports()
     {
         var observation = Observation(Inputs(10), Inputs(11)) with { Compile = Compile };
-        var program = Program();
+        var program = Program() with { Suspensions = Written };
 
         Recorder().Record(observation, program);
 
@@ -110,7 +116,7 @@ public sealed class CompilationInputRecorderTests
         Assert.Equal(CompilationInputsFormat.Write(kept), commit.Inputs.Bytes);
         Assert.Equal(Compile, commit.Inputs.Compile);
         Assert.Same(observation, _suspensions.AskedInputs);
-        Assert.Same(program, _suspensions.AskedProgram);
+        Assert.Same(Written, _suspensions.AskedWritten);
         Assert.Equal(observation.Report + "contribution report\n" + "early cutoff: yes (judged)\n", commit.Report);
         Assert.Same(observation.Current, _attacher.AskedCurrent);
         Assert.Same(program, _attacher.AskedProgram);
@@ -135,6 +141,9 @@ public sealed class CompilationInputRecorderTests
         Assert.Null(_judge.AskedObservation);
     }
 
+    private static readonly FrozenDictionary<string, ImmutableArray<SuspensionPoint>> Written =
+        new Dictionary<string, ImmutableArray<SuspensionPoint>> { ["App::Added"] = [new(1, "yield", "")] }.ToFrozenDictionary();
+
     private CompilationInputRecorder Recorder() => new(new Invalidator(_writes), new CompilationInputCommitter(_committer), _attacher, _reports, _judge, _suspensions);
 
     private static ReachableProgram Program() => SoleAllocatedTypeFixtures.Program(SoleAllocatedTypeFixtures.Trivial());
@@ -146,12 +155,12 @@ public sealed class CompilationInputRecorderTests
 
         public CompilationInputObservation? AskedInputs { get; private set; }
 
-        public ReachableProgram? AskedProgram { get; private set; }
+        public FrozenDictionary<string, ImmutableArray<SuspensionPoint>>? AskedWritten { get; private set; }
 
-        public FrozenDictionary<string, ImmutableArray<SuspensionPoint>> Read(CompilationInputObservation inputs, ReachableProgram program)
+        public FrozenDictionary<string, ImmutableArray<SuspensionPoint>> Read(CompilationInputObservation inputs, FrozenDictionary<string, ImmutableArray<SuspensionPoint>> written)
         {
             AskedInputs = inputs;
-            AskedProgram = program;
+            AskedWritten = written;
             return Collected;
         }
     }

@@ -22,6 +22,18 @@ public sealed class ExceptionGroupBuilderTests
     private readonly Actors _actors = new();
 
     [Fact]
+    public void EveryActorIsNeeded()
+    {
+        Assert.Throws<ArgumentNullException>("boundaries", () => new ExceptionGroupBuilder(null!, _actors, _actors, _actors, _actors, _actors, _actors));
+        Assert.Throws<ArgumentNullException>("parts", () => new ExceptionGroupBuilder(_actors, null!, _actors, _actors, _actors, _actors, _actors));
+        Assert.Throws<ArgumentNullException>("targets", () => new ExceptionGroupBuilder(_actors, _actors, null!, _actors, _actors, _actors, _actors));
+        Assert.Throws<ArgumentNullException>("joins", () => new ExceptionGroupBuilder(_actors, _actors, _actors, null!, _actors, _actors, _actors));
+        Assert.Throws<ArgumentNullException>("continuations", () => new ExceptionGroupBuilder(_actors, _actors, _actors, _actors, null!, _actors, _actors));
+        Assert.Throws<ArgumentNullException>("dispatch", () => new ExceptionGroupBuilder(_actors, _actors, _actors, _actors, _actors, null!, _actors));
+        Assert.Throws<ArgumentNullException>("clauses", () => new ExceptionGroupBuilder(_actors, _actors, _actors, _actors, _actors, _actors, null!));
+    }
+
+    [Fact]
     public void ChildrenAreBuiltLastFirstEachSeeingTheLaterOnes()
     {
         var draft = Build();
@@ -44,20 +56,24 @@ public sealed class ExceptionGroupBuilderTests
         Assert.Null(draft.ContinuationJoinBlock);
     }
 
-    // The dispatcher joins the code at the boundary (8) unless it ends with the method.
-    [Theory]
-    [InlineData(MethodEnd - 1, 8)]
-    [InlineData(MethodEnd, null)]
-    public void ADispatcherTakesTheContinuationsCode(int end, int? join)
+    [Fact]
+    public void TheGroupGoesOnWhereItsContinuationsMeet()
     {
-        _actors.Dispatcher = new([7], end);
+        _actors.Joined = 9;
+
+        Assert.Equal(9, Build().ContinuationJoinBlock);
+    }
+
+    [Fact]
+    public void ADispatcherTakesTheContinuationsCode()
+    {
+        _actors.Dispatcher = new([7], 7, 9);
 
         var draft = Build();
 
         Assert.Same(_actors.Dispatcher, draft.PendingContinuationDispatcher);
         Assert.Equal(7, Assert.Single(draft.NormalContinuations).TargetOffset);
         Assert.Empty(draft.NormalContinuations[0].Body.Regions);
-        Assert.Equal(join, draft.ContinuationJoinBlock);
     }
 
     [Fact]
@@ -74,14 +90,15 @@ public sealed class ExceptionGroupBuilderTests
     {
         var recursion = new HeapRecursion<StructuredExceptionGroupDraft>();
         var inputs = Inputs(Tree(_parent, (_first, Protected(_parent)), (_second, Protected(_parent))), _state);
-        return recursion.Run(new ExceptionGroupBuilder(_actors, _actors, _actors, _actors, _actors, _actors)
+        return recursion.Run(new ExceptionGroupBuilder(_actors, _actors, _actors, _actors, _actors, _actors, _actors)
             .Build(inputs, _parent, 8, recursion));
     }
 
     // Each actor's fixed answer; the children of the parent end ten past their trys.
-    private sealed class Actors : IContinuationBoundaryFinder, IProtectedPartBuilder, IContinuationTargetPlanner, IContinuationBuilder,
+    private sealed class Actors : IContinuationBoundaryFinder, IProtectedPartBuilder, IContinuationTargetPlanner, IContinuationJoiner, IContinuationBuilder,
         IContinuationDispatchPlanner, IExceptionClauseBuilder
     {
+        private readonly ContinuationTarget[] _planned = [new(7, null, 10)];
         private readonly ContinuationTarget[] _targets = [new(7, null, 9)];
 
         public List<string> Built { get; } = [];
@@ -97,6 +114,14 @@ public sealed class ExceptionGroupBuilderTests
         public PendingContinuationDispatcher? Dispatcher { get; set; }
 
         public int Fails { get; set; }
+
+        public int? Joined { get; set; }
+
+        public JoinedContinuations Join(ExceptionGroupInputs inputs, ExceptionGroupSource group, ContinuationTarget[] targets)
+        {
+            Assert.Same(_planned, targets);
+            return new(_targets, group.TryOffset == 1 ? Joined : null);
+        }
 
         public int[] Find(ExceptionGroupTree tree, ExceptionGroupSource[] children)
         {
@@ -116,7 +141,7 @@ public sealed class ExceptionGroupBuilderTests
         public ContinuationTarget[] Plan(ExceptionGroupInputs inputs, ExceptionGroupSource group, int continuationBoundary)
         {
             Built.Add($"{group.TryOffset} to {continuationBoundary} sees {string.Join(",", inputs.State.ExceptionGroupsByEntry.Keys)}");
-            return _targets;
+            return _planned;
         }
 
         public ImmutableArray<StructuredExceptionContinuationDraft> Build(ControlFlowStructuringState state, ExceptionGroupSource group,

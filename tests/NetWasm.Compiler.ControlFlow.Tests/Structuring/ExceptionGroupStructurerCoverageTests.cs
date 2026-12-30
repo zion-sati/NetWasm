@@ -85,13 +85,13 @@ public sealed class ExceptionGroupStructurerCoverageTests
         Assert.Equal(targets, parent.PendingContinuationDispatcher!.Targets);
         Assert.All(parent.NormalContinuations, continuation =>
             Assert.Empty(continuation.Body.Regions));
-        Assert.Equal(targetAfterBoundary, parent.ContinuationJoinBlock is null);
+        Assert.Equal(targetAfterBoundary, parent.PendingContinuationDispatcher.End == state.Graph.MethodBody.Instructions[^1].NextOffset);
     }
 
-    // Continuations that run past the boundary give the dispatcher the method's blocks up to its end and join nothing:
-    // the code after the dispatcher is not where all of them go.
+    // Continuations that run past the boundary give the dispatcher the method's blocks up to its end: the code at the
+    // boundary is not where all of them go.
     [Fact]
-    public void ContinuationsRunningPastTheBoundaryDispatchToTheMethodEndWithoutAJoin()
+    public void ContinuationsRunningPastTheBoundaryDispatchToTheMethodEnd()
     {
         var regions = ImmutableArray.Create(
             new CilExceptionRegion(CilExceptionRegionKind.Finally, 0, 4, 4, 1, null, null),
@@ -111,7 +111,6 @@ public sealed class ExceptionGroupStructurerCoverageTests
         var parent = structurer.Structure(state, regions)[0];
 
         Assert.Equal(state.Graph.MethodBody.Instructions[^1].NextOffset, parent.PendingContinuationDispatcher!.End);
-        Assert.Null(parent.ContinuationJoinBlock);
     }
 
     [Theory]
@@ -317,7 +316,7 @@ public sealed class ExceptionGroupStructurerCoverageTests
         public StructuredSequenceDraft Structure(ControlFlowStructuringState state, int offset, int length) =>
             StructuredSequenceDraft.Empty;
 
-        public StructuredSequenceDraft Structure(ControlFlowStructuringState state, int entry, int start, int end)
+        public StructuredSequenceDraft Structure(ControlFlowStructuringState state, int entry, int start, int end, int? join)
         {
             NamedGroups[entry] = new Dictionary<int, StructuredExceptionGroupDraft>(state.ExceptionGroupsByEntry);
             return StructuredSequenceDraft.Empty;
@@ -329,7 +328,7 @@ public sealed class ExceptionGroupStructurerCoverageTests
         public List<int> Targets { get; } = [];
 
         public StructuredSequenceDraft Build(
-            ControlFlowStructuringState state, int entry, int start, int end, LoopRegion loop)
+            ControlFlowStructuringState state, int entry, int start, int end, LoopRegion loop, int? join)
         {
             Targets.Add(entry);
             return new StructuredSequenceDraft([new StructuredLoopBreakDraft()]);
@@ -343,7 +342,8 @@ public sealed class ExceptionGroupStructurerCoverageTests
             int entry,
             int start,
             int end,
-            LoopRegion loop) => throw new InvalidOperationException();
+            LoopRegion loop,
+            int? join) => throw new InvalidOperationException();
     }
 
     private sealed class NonNestedFlowClassifier : INestedFlowClassifier
@@ -366,7 +366,7 @@ public sealed class ExceptionGroupStructurerCoverageTests
             return StructuredSequenceDraft.Empty;
         }
 
-        public StructuredSequenceDraft Structure(ControlFlowStructuringState state, int entry, int start, int end)
+        public StructuredSequenceDraft Structure(ControlFlowStructuringState state, int entry, int start, int end, int? join)
         {
             Starts.Add(entry);
             return StructuredSequenceDraft.Empty;

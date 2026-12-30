@@ -5,28 +5,28 @@ using System;
 using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Linq;
+using NetWasm.Compiler.Analysis.Attributes;
+using NetWasm.Compiler.Analysis.Constants;
+using NetWasm.Compiler.Analysis.Constants.ArgumentPropagation;
 using NetWasm.Compiler.Analysis.Constants.SpanLengths;
 using NetWasm.Compiler.Analysis.Constants.SpanParameters;
+using NetWasm.Compiler.Analysis.Delegates;
+using NetWasm.Compiler.Analysis.DynamicCasts;
+using NetWasm.Compiler.Analysis.Inlining;
+using NetWasm.Compiler.Analysis.ManagedCallSites;
+using NetWasm.Compiler.Analysis.Reachability;
+using NetWasm.Compiler.Analysis.StaticArrays;
+using NetWasm.Compiler.Analysis.StructComparisons;
+using NetWasm.Compiler.ControlFlow;
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Core.StructComparisons;
 using NetWasm.Compiler.Core.Types;
 using NetWasm.Compiler.ComponentModel.Optimization;
+using NetWasm.Compiler.Diagnostics;
 using NetWasm.Compiler.GarbageCollection;
 using NetWasm.Compiler.Interop;
 using NetWasm.Compiler.Metadata;
 using NetWasm.Compiler.Metadata.RuntimeProvidedMembers;
-
-using NetWasm.Compiler.Analysis.ManagedCallSites;
-using NetWasm.Compiler.Analysis.Delegates;
-using NetWasm.Compiler.Analysis.Attributes;
-using NetWasm.Compiler.Analysis.Constants;
-using NetWasm.Compiler.Analysis.Constants.ArgumentPropagation;
-using NetWasm.Compiler.Analysis.Inlining;
-using NetWasm.Compiler.Analysis.StaticArrays;
-using NetWasm.Compiler.Analysis.DynamicCasts;
-using NetWasm.Compiler.Analysis.Reachability;
-using NetWasm.Compiler.ControlFlow;
-using NetWasm.Compiler.Core.StructComparisons;
-using NetWasm.Compiler.Diagnostics;
 
 namespace NetWasm.Compiler.Analysis;
 
@@ -510,9 +510,9 @@ internal sealed class WholeProgramAnalyzerFactory(
                 ? new ReceiverFlow.ReceiverFlowSummaryFingerprints()
                 : null;
         // What a body's instructions reach, applied for the body and for each comparison's group as it opens.
-        var structComparisons = new StructComparisonReacher(intrinsics,
+        var structComparisons = new StructComparisonReacher(new StructComparisonResolver(intrinsics), new ComparedFieldMethodReader(
             new StructComparisonPlanner(typeDefinitions, fieldRepository, methodRepository, nullableTypes),
-            new StructFieldMethodResolver(typeDefinitions, methodRepository, nullableTypes));
+            new StructFieldMethodResolver(typeDefinitions, methodRepository, nullableTypes)));
         var instructionApplier = new ReachabilityInstructionApplier(typeIdentities, structComparisons);
         IReachabilityClosureBuilder closure = new ReachabilityClosureBuilder(
             new ReachabilitySessionFactory(

@@ -9,16 +9,21 @@ using NetWasm.Compiler.Wasm.Emission.Instructions.Runtime;
 
 namespace NetWasm.Compiler.Wasm.Units;
 
-/// <summary>A struct's compared fields as the last compile's units recorded them.</summary>
-internal sealed class ReplayValueTypeEqualityFieldPlanner(UnitAnswers answers) : IValueTypeEqualityFieldPlanner
+/// <summary>
+/// A struct's compared fields as the last compile's units recorded them. One that no unit asked about, as a struct that an edit adds,
+/// is planned from the layouts the last compile answers with.
+/// </summary>
+internal sealed class ReplayValueTypeEqualityFieldPlanner(UnitAnswers answers, IValueTypeEqualityFieldPlanner unasked) : IValueTypeEqualityFieldPlanner
 {
     private readonly UnitAnswers _answers = answers ?? throw new ArgumentNullException(nameof(answers));
+    private readonly IValueTypeEqualityFieldPlanner _unasked = unasked ?? throw new ArgumentNullException(nameof(unasked));
 
     public ImmutableArray<ValueTypeEqualityField> Plan(CliTypeIdentity type, StructComparison comparison)
     {
         ArgumentNullException.ThrowIfNull(type);
-        return _answers.Get<ImmutableArray<ValueTypeEqualityField>>(
-            comparison == StructComparison.Equality ? UnitQueryKind.StructEquality : UnitQueryKind.StructHashCode,
-            type.CanonicalName);
+        var asked = comparison == StructComparison.Equality ? UnitQueryKind.StructEquality : UnitQueryKind.StructHashCode;
+        return _answers.Holds(asked, type.CanonicalName)
+            ? _answers.Get<ImmutableArray<ValueTypeEqualityField>>(asked, type.CanonicalName)
+            : _unasked.Plan(type, comparison);
     }
 }

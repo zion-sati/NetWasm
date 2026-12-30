@@ -51,6 +51,6 @@ internal sealed class ContinuationDispatchPlanner(
         // The dispatcher takes the code of all the continuations, which ends at the boundary, where it joins the code
         // after it, only if none of them runs past the boundary.
         ImmutableArray<int> offsets = [.. targets.Select(target => target.Offset)];
-        return new(offsets, _continuationExtents.End(graph, offsets, group.Extent, continuationBoundary, inputs.MethodEnd));
+        return new(offsets, group.Extent, _continuationExtents.End(graph, offsets, group.Extent, continuationBoundary, inputs.MethodEnd));
     }
 }

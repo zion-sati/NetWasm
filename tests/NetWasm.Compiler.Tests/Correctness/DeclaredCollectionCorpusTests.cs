@@ -31,7 +31,8 @@ public sealed class DeclaredCollectionCorpusTests(CorrectnessTestRunner runner)
             FeatureSwitches = Switches,
         });
 
-    // The enumerator is in the method's locals where the list is a List, and the call stays for one that extends it.
+    // The enumerator is in the method's locals where the list is a List. The call stays where a list that extends it may have one of its
+    // own; Odd has a copy for each class its callers pass, so in the general one all lists have the List's.
     [Fact]
     public void AListIsReadWithoutABoxAndADerivedOneThroughTheInterface()
     {
@@ -45,19 +46,22 @@ public sealed class DeclaredCollectionCorpusTests(CorrectnessTestRunner runner)
         });
         var methods = compilation.Program.Methods.Values.ToLookup(static method => method.Method.Definition.Name);
 
-        Assert.All(["Odd", "FilteredSum"], name =>
+        Assert.Equal(0, CallsOf("Odd"));
+        Assert.Equal(1, CallsOf("FilteredSum"));
+
+        int CallsOf(string name)
         {
             var code = Assert.Single(methods[name]).Body.Instructions;
             Assert.DoesNotContain(code, static instruction => instruction.Operation == CilOperation.Box);
-            Assert.Single(code, static instruction =>
+            return code.Count(static instruction =>
                 instruction is { Operation: CilOperation.CallVirtual, Operand: CilOperand.MethodInstance { Value.Definition.Name: "GetEnumerator" } });
-        });
+        }
     }
 
     private static readonly ImmutableDictionary<string, bool> Switches =
         ImmutableDictionary<string, bool>.Empty.Add("System.Linq.Enumerable.IsSizeOptimized", false);
 
-    private const int Shapes = 25;
+    private const int Shapes = 26;
 
     private const string Source = """
         #nullable disable
@@ -211,8 +215,17 @@ public sealed class DeclaredCollectionCorpusTests(CorrectnessTestRunner runner)
                 21 => OneInAnother(Numbers(count), Numbers(count / 2), -1) + OneInAnother(Numbers(count), Numbers(3), 7) + OneInAnother(new Doubled { 1, 9 }, Numbers(count), 0) + Unread(Numbers(count)),
                 22 => InHandlers(Numbers(count)) + InHandlers(new Doubled { 3, count }),
                 23 => AsObjects([.. Numbers(count).Select(static number => number == 7 ? null : "n" + number)]),
-                _ => Awaited(Numbers(count)) + Awaited(new Doubled { 2, count }),
+                24 => Awaited(Numbers(count)) + Awaited(new Doubled { 2, count }),
+                _ => OfATypeParameter(new Doubled { 1, count }, 4) + OfATypeParameter(new Steps(count), 5) + OfATypeParameter(count == 2 ? null : new Backwards(count), 3),
             };
+
+            // The call for the enumerator takes the address of the collection.
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            private static string OfATypeParameter<T>(T source, int salt) where T : IEnumerable<int>
+            {
+                foreach (var number in source) salt = unchecked(salt * 7 + number);
+                return salt + ",";
+            }
 
             [MethodImpl(MethodImplOptions.NoInlining)]
             private static List<int> Numbers(int count)

@@ -38,9 +38,9 @@ internal sealed class ContinuationBuilder(
         using var claims = state.BoundaryClaimedBlockBodies.Scope();
         if (target.Loop is { } loop)
         {
-            return _loopContinuations.Build(state, target.Offset, start, end, loop);
+            return _loopContinuations.Build(state, target.Offset, start, end, loop, target.Join);
         }
-        var body = _ranges.Structure(state, target.Offset, start, end);
+        var body = _ranges.Structure(state, target.Offset, start, end, target.Join);
         if (_returnContinuations.Classify(body))
         {
             state.ContinuationOwnedBlocks.UnionWith(body.Regions.Cast<StructuredBlockDraft>().Select(block => block.Block.Index));

@@ -8,8 +8,7 @@ using NetWasm.Compiler.Wasm.Units;
 
 namespace NetWasm.Compiler.Pipeline.EarlyCutoffs;
 
-// Marshal.StructureToPtr and its like take an object of a class with a layout as they take a boxed struct. An edit that boxes a struct
-// it adds is compiled whole (AddedStructObstacleFinder).
+// Marshal.StructureToPtr and its like take a boxed struct, and an object of a class with a layout. None of a generic type.
 internal sealed class StructMarshallingRule : IListedTypeRule
 {
     public UnitTypeCaseReason Reason => UnitTypeCaseReason.StructMarshalling;
@@ -20,6 +19,7 @@ internal sealed class StructMarshallingRule : IListedTypeRule
     public bool Lists(ListedType type, ProgramMetadataServices metadata)
     {
         ArgumentNullException.ThrowIfNull(type);
-        return type.Definition is { IsValueType: false, LayoutKind: not CliTypeLayoutKind.Auto };
+        return type.Identity.Shape == CliTypeShape.Named && type.Definition is { IsByRefLike: false } definition &&
+            (definition.IsValueType || definition.LayoutKind != CliTypeLayoutKind.Auto);
     }
 }

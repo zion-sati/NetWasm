@@ -21,7 +21,7 @@ internal sealed class AppendedTypeEncoder : IAppendedTypeEncoder
         var fields = layouts.Fields.ToLookup(static field => field.Field, static field => field.Layout);
         return [.. layouts.Types.Select((type, position) => Encoded(type, IsNew(type),
             [.. Of(type), .. type.Definition.Fields.SelectMany(field => fields[field].Select(layout => AppendedLayout.Of(UnitQueryKind.InstanceFieldOfDefinition, UnitQueryKeys.Of(field), layout))),
-                // The first type brings the values and the instantiations' fields of them all, since several may hold one.
+                // The first type brings the values with their fields, and the instantiations' fields of them all, since several may hold one.
                 .. position == 0 ? Shared(layouts) : []]))];
 
         // Of a generic type the program may have another instantiation, whose methods and fields it has too.
@@ -31,6 +31,8 @@ internal sealed class AppendedTypeEncoder : IAppendedTypeEncoder
 
     private static IEnumerable<AppendedLayout> Shared(AddedTypeLayouts layouts) =>
         layouts.Values.Select(static value => AppendedLayout.Of(UnitQueryKind.ValueLayout, value.Type.CanonicalName, value))
+            .Concat(layouts.Fields.ExceptBy(layouts.Types.SelectMany(static type => type.Definition.Fields), static field => field.Field)
+                .Select(static field => AppendedLayout.Of(UnitQueryKind.InstanceFieldOfDefinition, UnitQueryKeys.Of(field.Field), field.Layout)))
             .Concat(layouts.InstantiatedFields.Select(static field => AppendedLayout.Of(UnitQueryKind.InstanceField, field.Field, field.Layout)));
 
     private static AppendedType Encoded(AddedType type, bool isNew, ImmutableArray<AppendedLayout> layouts) =>

@@ -147,6 +147,7 @@ public sealed class UnitProviderTests
             ((UnitQueryKind.MemberDescriptorOffsets, "declaring-type-id"), 4),
             ((UnitQueryKind.MemberDescriptorOffsets, "requires-declaring-type"), 8),
             ((UnitQueryKind.ValueTypeDescriptors, ""), Values),
+            ((UnitQueryKind.ConstructedTypeDescriptors, ""), ImmutableArray.Create(new ConstructedTypeDescriptorLayout(Point, 9, 1, 24, [8], null))),
             ((UnitQueryKind.MetadataTypeDescriptors, ""), Metadata),
             ((UnitQueryKind.StructMarshalling, ""), Marshalled),
             ((UnitQueryKind.UninitializedObjectTypes, ""), ImmutableArray.Create(Point)));
@@ -167,13 +168,18 @@ public sealed class UnitProviderTests
         Assert.Equal(8, members.RequiresDeclaringTypeOffset);
         Assert.Equal(Values, descriptors.ValueTypeDescriptors);
         Assert.Equal(Metadata, descriptors.MetadataTypeDescriptors);
+        Assert.Equal(24, Assert.Single(descriptors.ConstructedTypeDescriptors).ObjectSize);
+        Assert.Equal([new(Point, 9)], descriptors.ConstructedTypes);
         Assert.Equal(Marshalled, descriptors.StructMarshalling);
         Assert.Equal([Point], descriptors.UninitializedObjectTypes);
         // What edits added since comes last.
         var added = CliTypeIdentity.Named(new AssemblyIdentity("Program"), "", "Added", false);
-        var edited = new ReplayTypeDescriptorSource(answers, new([added], [new(added, 77)]));
+        var edited = new ReplayTypeDescriptorSource(answers, new([added], [new(added, 78)], [new(added, 77)]));
         Assert.Equal([.. Metadata, new(added, 77)], edited.MetadataTypeDescriptors);
         Assert.Equal([Point, added], edited.UninitializedObjectTypes);
+        Assert.Equal([new(Point, 9), new(added, 78)], edited.ConstructedTypes);
+        // An edit keeps no descriptor of what it adds, so code that reads one more than the type and the number needs a whole compile.
+        Assert.Throws<UnitReplayMissException>(() => edited.ConstructedTypeDescriptors);
     }
 
     [Fact]

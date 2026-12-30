@@ -1,6 +1,10 @@
 // Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
+using System.Collections.Frozen;
+using System.Collections.Immutable;
+using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Metadata;
 using NetWasm.Compiler.Pipeline;
 using NetWasm.Compiler.Pipeline.HotReload;
 using NetWasm.Compiler.Pipeline.Keeping;
@@ -111,15 +115,17 @@ public sealed class PatchedCompilationKeeperTests
     public void TheResultSaysWhatTheEditIsToARunningProgram()
     {
         var (content, changes, ledger) = (new PatchContent([3], []), new BaseModuleChanges("base", [3], [], null), new PatchLedger(8, 16, 1, 4, 5));
+        var places = new Dictionary<string, ImmutableArray<SuspensionPoint>> { ["App::Added"] = [new(1, "yield", "")] }.ToFrozenDictionary();
         var served = Served();
 
-        var module = Keep(served with { Content = content, RestartReason = "again", Facts = served.Facts! with { BaseChanges = changes, PatchLedger = ledger, HotReloadId = "served" } })!;
+        var module = Keep(served with { Content = content, Suspensions = places, RestartReason = "again", Facts = served.Facts! with { BaseChanges = changes, PatchLedger = ledger, HotReloadId = "served" } })!;
 
         Assert.Same(content, module.PatchContent);
         Assert.Same(changes, module.BaseChanges);
         Assert.Same(ledger, module.PatchLedger);
         Assert.Equal("served", module.HotReloadId);
         Assert.Equal("again", module.RestartReason);
+        Assert.Same(places, _recorded[0][1]);
         Assert.True(Assert.IsType<CompilationInputObservation>(Assert.Single(_recorded)[0]).StartsAgain);
     }
 
