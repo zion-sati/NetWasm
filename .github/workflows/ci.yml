@@ -441,6 +441,8 @@ jobs:
           # NetWasm.App.Runtime builds the compression and cryptography native archives with it.
           NETWASM_EMSDK_ROOT: ${{ runner.temp }}/emsdk
           NETWASM_COMPILE_JOBS: 4
+          # An MSBuild property. The test jobs build every project here with the analyzers on.
+          RunAnalyzers: false
         run: |
           base_version="$(tr -d '[:space:]' < eng/NetWasm.ReleaseVersion.txt)"
           # Partial reruns reuse successful packages from this immutable run.
@@ -531,6 +533,8 @@ jobs:
         shell: bash
         env:
           NETWASM_GITHUB_TOKEN: ${{ github.token }}
+          # An MSBuild property. The test jobs build every project here with the analyzers on.
+          RunAnalyzers: false
         run: |
           base_version="$(tr -d '[:space:]' < eng/NetWasm.ReleaseVersion.txt)"
           # Match retained neutral packages when only this host is retried.

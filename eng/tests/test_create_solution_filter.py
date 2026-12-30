@@ -78,6 +78,17 @@ class WorkflowTests(unittest.TestCase):
         self.assertIn('for project in $COMPANIONS; do\n            dotnet restore "$project"', workflow)
         self.assertEqual(2, workflow.count("COMPANIONS: ${{ inputs.companions }}"))
 
+    def test_the_jobs_that_test_the_projects_analyze_them(self):
+        """The package jobs build the same projects without the analyzers, so the test jobs must keep them on."""
+        jobs = dict(re.findall(r"^  ([\w-]+):\n((?:(?:    .*)?\n)+)", self.ci, re.M))
+        self.assertEqual({"package", "host-tools"}, {name for name, body in jobs.items() if "RunAnalyzers: false" in body})
+        self.assertEqual(2, self.ci.count("RunAnalyzers"))
+        workflow = (ROOT / ".github" / "workflows" / "compiler-tests.yml").read_text(encoding="utf-8")
+        self.assertNotIn("RunAnalyzers", workflow)
+        self.assertNotIn("RunAnalyzers", (ROOT / ".github" / "workflows" / "release.yml").read_text(encoding="utf-8"))
+        for properties in ("Directory.Build.props", "src/Directory.Build.props", "tests/Directory.Build.props"):
+            self.assertNotIn("RunAnalyzers", (ROOT / properties).read_text(encoding="utf-8"))
+
 
 if __name__ == "__main__":
     unittest.main()

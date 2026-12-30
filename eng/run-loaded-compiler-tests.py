@@ -210,7 +210,9 @@ class Runner:
             raise TestsFailed(f"{name} failed" if code is not None else f"{name} did not end in {minutes} minutes")
 
     def build(self, name: str, project: str, *more: str) -> None:
-        self.run(name, BUILD_MINUTES, "dotnet", "build", project, "-c", "Release", "-nologo", "-v:minimal", "-nodeReuse:false", *more)
+        # CI's other test jobs build these projects with the analyzers on.
+        self.run(name, BUILD_MINUTES, "dotnet", "build", project, "-c", "Release", "-nologo", "-v:minimal", "-nodeReuse:false",
+                 "-p:RunAnalyzers=false", *more)
 
     def test(self, suite: Suite, coverage: bool) -> str:
         report = self._output / suite.project / "coverage.json"
