@@ -58,9 +58,11 @@ python3 eng/package-contents.py check --contents netwasm-0.19.0.contents.json ne
 
 ## What startup checks
 
-The page module carries the SHA-256 digest of every file the program loads.
-Startup checks each file against its digest before using it, so a modified or
-mismatched file stops startup instead of running. The browser does this as it
+The page module carries the SHA-256 digest of the program and of every data file it
+loads. Startup checks each against its digest before using it, so a modified or
+mismatched file stops startup instead of running. NetWasm's own JavaScript files are
+modules the browser imports, like the page module itself, so nothing checks those:
+their digests are in `deployment.json` for your own tools. The browser does this as it
 downloads a file, through the `integrity` option of `fetch`, also on a page
 served over plain HTTP.
 
