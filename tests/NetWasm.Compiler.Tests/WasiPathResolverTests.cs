@@ -19,6 +19,8 @@ public sealed class WasiPathResolverTests
     [InlineData("/data", "/data/a.txt", "a.txt")]
     [InlineData("/data", "/data/deep/a.txt", "deep/a.txt")]
     [InlineData("/data", "/data/deep/", "deep")]
+    // The mount's host resolves "..", and refuses one that leaves the directory.
+    [InlineData("/data", "/data/../other/a.txt", "../other/a.txt")]
     [InlineData("/", "/", ".")]
     [InlineData("/", "//", ".")]
     [InlineData("/", "/a.txt", "a.txt")]
