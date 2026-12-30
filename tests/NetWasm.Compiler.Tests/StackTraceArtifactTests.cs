@@ -171,6 +171,15 @@ public sealed class StackTraceArtifactTests
             isWindows: true));
     }
 
+    // A trace shows only the name of a source on another drive or share than the project, never its directories.
+    [Theory]
+    [InlineData("R:/work/developer/File.cs")]
+    [InlineData("R:\\work\\developer\\File.cs")]
+    [InlineData("//server/share/developer/File.cs")]
+    public void ASourceOnAnotherDriveThanTheProjectKeepsOnlyItsName(string document) =>
+        Assert.Equal("File.cs", new SourceDocumentIdentityFormatter().Format(
+            document, Options(false) with { ProjectDirectory = "Q:/project" }));
+
     [Fact]
     [Trait("Issue", "64")]
     public void PortablePdbDoesNotTreatForeignWindowsPathAsProjectRelative()
