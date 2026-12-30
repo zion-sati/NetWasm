@@ -30,9 +30,10 @@ internal static class BrowserHostSource
     private const string WorkerBlobReader =
         "(blob, start, end) => new Uint8Array(new FileReaderSync().readAsArrayBuffer(blob.slice(start, end)))";
 
-    // NetWasm.Toolchain.targets publishes the file beside the host.
+    // NetWasm.Toolchain.targets publishes the file beside the host. A browser may keep a failed import of an address, so
+    // each attempt after the first has an address of its own.
     private const string LoadMounting =
-        "() => import(new URL(\"./netwasm.file-mounting.mjs\", import.meta.url).href)";
+        "attempt => import(new URL(\"./netwasm.file-mounting.mjs\", import.meta.url).href + (attempt === 0 ? \"\" : `?${attempt}`))";
 
     private const string FetchNetwork =
         "Object.freeze({ modules: createWasiHttpFetch(Object.freeze({ fetch: webPlatform.fetch })) })";

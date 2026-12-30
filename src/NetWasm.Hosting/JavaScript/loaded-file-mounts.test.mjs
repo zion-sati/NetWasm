@@ -12,8 +12,8 @@ const page = Object.freeze({ readBlobSync: null, openInPlace: null });
 const importMounting = () => import("./netwasm.file-mounting.mjs");
 
 function counted(load = importMounting) {
-  const calls = { count: 0 };
-  const mounts = createLoadedFileMounts(page, () => { calls.count++; return load(); });
+  const calls = { count: 0, attempts: [] };
+  const mounts = createLoadedFileMounts(page, attempt => { calls.count++; calls.attempts.push(attempt); return load(); });
   return { calls, mounts };
 }
 
@@ -71,7 +71,16 @@ test("a failed load fails its calls, and the next call loads again", async () =>
   online = true;
   await mounts.mount("/a", new Blob(["a"]));
   assert.equal(read(mounts.hostFiles, "/a"), "a");
-  assert.equal(calls.count, 2);
+  // The host asks for another address each time, since a browser may keep a failed import.
+  assert.deepEqual(calls.attempts, [0, 1]);
+});
+
+test("a file that is not the mounting code fails its call, and the next call loads again", async () => {
+  const { calls, mounts } = counted(() => calls.count === 1 ? Promise.resolve({}) : importMounting());
+  await assert.rejects(mounts.mount("/a", new Blob(["a"])), TypeError);
+  await mounts.mount("/a", new Blob(["a"]));
+  assert.equal(read(mounts.hostFiles, "/a"), "a");
+  assert.deepEqual(calls.attempts, [0, 1]);
 });
 
 test("what cannot be mounted is refused as by a host that has the code inside", async () => {

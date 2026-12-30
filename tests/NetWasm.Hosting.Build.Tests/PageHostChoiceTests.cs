@@ -43,7 +43,7 @@ public sealed class PageHostChoiceTests
     [Fact]
     public void OnlyAHostOnASiteLoadsTheCodeThatMounts()
     {
-        const string load = "() => import(new URL(\"./netwasm.file-mounting.mjs\", import.meta.url).href));";
+        const string load = "attempt => import(new URL(\"./netwasm.file-mounting.mjs\", import.meta.url).href + (attempt === 0 ? \"\" : `?${attempt}`)));";
         var request = Host with { FileMounts = true };
         IPageHostSourceWriter[] onASite = [new GeneratedPageHostWriter("host-page-browser.mjs", loadsMounting: true), new CommandHostSourceWriter()];
         Assert.All(onASite, writer =>
