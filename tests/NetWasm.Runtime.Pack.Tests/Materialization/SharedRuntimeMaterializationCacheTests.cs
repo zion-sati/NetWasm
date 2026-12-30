@@ -82,6 +82,33 @@ public sealed class SharedRuntimeMaterializationCacheTests
             Reader(shared).Read(directory.PathTo("third"), Slot, Key).Outcome);
     }
 
+    // Builds that run at once write and read one entry: each sees all of it or none, and keeps its own copy.
+    [Fact]
+    public void BuildsAtOnceShareAnEntryWithoutReadingAnUnfinishedOne()
+    {
+        using var directory = new TemporaryDirectory();
+        var shared = directory.PathTo("shared");
+        var module = new byte[256 * 1024];
+        new Random(1).NextBytes(module);
+        var digest = Digest(module);
+
+        Parallel.For(0, 8, new ParallelOptions { MaxDegreeOfParallelism = 4 }, build =>
+        {
+            for (var round = 0; round < 8; round++)
+            {
+                Writer(shared).Write(directory.PathTo($"writer{build}"), Slot, Key, module, digest);
+                var read = Reader(shared).Read(directory.PathTo($"reader{build}"), Slot, Key);
+                Assert.NotEqual(RuntimeMaterializationCacheOutcome.Corrupt, read.Outcome);
+                if (read.Outcome == RuntimeMaterializationCacheOutcome.Hit)
+                    Assert.Equal(module, read.Bytes);
+                Assert.Equal(module, Reader(shared).Read(directory.PathTo($"writer{build}"), Slot, Key).Bytes);
+            }
+        });
+
+        Assert.Equal(module, Reader(shared).Read(directory.PathTo("last"), Slot, Key).Bytes);
+        Assert.Empty(Directory.EnumerateFiles(shared, "*.tmp", SearchOption.AllDirectories));
+    }
+
     [Fact]
     public void ADamagedOwnEntryIsReplacedByTheSharedOne()
     {
