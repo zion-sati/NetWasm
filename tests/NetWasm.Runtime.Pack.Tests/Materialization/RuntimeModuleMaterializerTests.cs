@@ -81,7 +81,7 @@ public sealed class RuntimeModuleMaterializerTests
         Assert.Equal(request.RuntimeLayoutPath, layouts.Path);
         Assert.Equal(request.InitialHeapSizeBytes, calculator.Request?.InitialHeapSizeBytes);
         Assert.Equal(request.MaximumMemorySizeBytes, calculator.Request?.MaximumMemorySizeBytes);
-        Assert.Equal(8, assets.Verifications.Count);
+        Assert.Equal(9, assets.Verifications.Count);
         Assert.EndsWith($"{target}/system-libraries/libc.a", assets.Verifications[3].Path,
             StringComparison.Ordinal);
         Assert.EndsWith($"{target}/system-libraries/libc++-wasmexcept.a", assets.Verifications[4].Path, StringComparison.Ordinal);
@@ -321,6 +321,33 @@ public sealed class RuntimeModuleMaterializerTests
         Assert.Same(native.Result, result);
         Assert.Equal([sample], native.Request!.SourceLayout.NativeImports.ToArray());
         Assert.Equal(["cbrt"], native.Request.SystemExports.ToArray());
+    }
+
+    // Every archive of a link is checked, also the one that differs between a plain core module and the others.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ADamagedPlatformArchiveIsNotLinked(bool plainCoreModule)
+    {
+        using var directory = new TemporaryDirectory();
+        var platform = RuntimePackTestData.Manifest().TargetLookup[("wasm32", "Compact")].PlatformArchives!;
+        var linked = plainCoreModule ? platform.NoWasi : platform.Wasi;
+        var commands = new RecordingCommandInvoker();
+        var materializer = Materializer(
+            new RecordingManifestReader(RuntimePackTestData.Manifest()),
+            new RecordingLayoutReader(new RuntimeLayout(4, "wasm32", 65_537)),
+            new RecordingLayoutCalculator(RuntimePackTestData.Layout()),
+            new RejectingAssetVerifier(Path.GetFileName(linked.Path)),
+            new RecordingArgumentBuilder(["link"]),
+            new RecordingOptimizationArgumentBuilder(["optimize"]),
+            commands,
+            new Sha256ArtifactDigestCalculator());
+
+        Assert.Throws<InvalidOperationException>(() =>
+            materializer.Materialize(Request(directory, "wasm32") with { PlainCoreModule = plainCoreModule }));
+
+        Assert.NotEqual(platform.NoWasi.Path, platform.Wasi.Path);
+        Assert.Empty(commands.Commands);
     }
 
     // Only raw output that NetWasm's JavaScript host runs gives up runtime exports.
@@ -853,6 +880,14 @@ public sealed class RuntimeModuleMaterializerTests
 
         public void Verify(string path, string expectedSha256) =>
             Verifications.Add((path, expectedSha256));
+    }
+
+    private sealed class RejectingAssetVerifier(string damaged) : IRuntimeAssetDigestVerifier
+    {
+        public void Verify(string path, string expectedSha256)
+        {
+            if (Path.GetFileName(path) == damaged) throw new InvalidOperationException("digest");
+        }
     }
 
     private sealed class RecordingArgumentBuilder(ImmutableArray<string> result) : IRuntimeLinkArgumentBuilder
