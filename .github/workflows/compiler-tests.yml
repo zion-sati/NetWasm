@@ -255,17 +255,8 @@ jobs:
           COMPANIONS: ${{ inputs.companions }}
         run: |
           bash eng/compiler-test-binaries.sh unpack "$RUNNER_TEMP/compiler-test-binaries/compiler-test-binaries.tar.zst"
-          failed=()
-          # One after the other, each with the whole machine; a failure does not hide what the next one says.
-          for project in $COMPANIONS; do
-            dotnet restore "$project" --disable-build-servers --nologo
-            dotnet test "$project" -c Release --no-build --no-restore --disable-build-servers --nologo \
-              --filter 'Category!=Performance' --blame-hang-timeout 20m --blame-hang-dump-type none || failed+=("$project")
-          done
-          if (( ${#failed[@]} > 0 )); then
-            printf 'Failed: %s\n' "${failed[@]}"
-            exit 1
-          fi
+          read -ra companions <<< "$COMPANIONS"
+          python3 eng/run-companion-tests.py "$RUNNER_TEMP/companion-tests" "${companions[@]}"
 
   shard:
     needs: build
