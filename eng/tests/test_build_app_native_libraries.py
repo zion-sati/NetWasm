@@ -7,6 +7,7 @@ import re
 import shutil
 import subprocess
 import tempfile
+import time
 import unittest
 
 
@@ -25,7 +26,7 @@ echo "-" >> "$NOTES"
 
 
 class BuildAppNativeLibrariesTests(unittest.TestCase):
-    def build(self, *arguments: str, jobs: str | None = None, fails: str = ""):
+    def build(self, *arguments: str, jobs: str | None = None, fails: str = "", store: Path | None = None):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             (root / "eng").mkdir()
@@ -37,6 +38,7 @@ class BuildAppNativeLibrariesTests(unittest.TestCase):
             notes.touch()
             environment = {**os.environ, "NOTES": notes.as_posix(), "FAILS": fails}
             environment.pop("NETWASM_COMPILE_JOBS", None)
+            environment["NETWASM_NATIVE_LIBRARY_STORE"] = store.as_posix() if store else ""
             if jobs is not None:
                 environment["NETWASM_COMPILE_JOBS"] = jobs
             result = subprocess.run(
@@ -46,6 +48,7 @@ class BuildAppNativeLibrariesTests(unittest.TestCase):
             for note in notes.read_text(encoding="utf-8").split():
                 running += 1 if note == "+" else -1
                 most = max(most, running)
+            self.times = {path: path.stat().st_mtime for path in root.rglob("*.a")}
             archives = {path.relative_to(root).as_posix(): path.read_text(encoding="utf-8").strip()
                         for path in root.rglob("*.a")}
             return result, archives, most
@@ -77,6 +80,53 @@ class BuildAppNativeLibrariesTests(unittest.TestCase):
             with self.subTest(jobs):
                 result, archives, _ = self.build(jobs=jobs)
                 self.assertEqual((2, {}), (result.returncode, archives))
+
+    def test_takes_all_archives_from_the_store_or_builds_them_and_fills_it(self):
+        with tempfile.TemporaryDirectory() as directory:
+            store = Path(directory) / "store"
+            result, built, most = self.build(store=store)
+            self.assertEqual((0, 1), (result.returncode, most), result.stderr)
+            kept = {path.relative_to(store).as_posix(): path.read_text(encoding="utf-8").strip() for path in store.rglob("*.a")}
+            output = "src/NetWasm.App.Runtime/bin/Release/net10.0/native/"
+            self.assertEqual(built, {output + name: text for name, text in kept.items()})
+
+            for path in store.rglob("*.a"):
+                os.utime(path, (1, 1))
+            started = time.time()
+            result, taken, most = self.build(store=store)
+            self.assertEqual((0, 0, built), (result.returncode, most, taken), result.stderr)
+            self.assertGreaterEqual(min(self.times.values()), started - 2)
+
+            for damage in (Path.unlink, lambda path: path.write_bytes(b"")):
+                damage(store / "wasm64" / "libSystem.IO.Compression.Native.a")
+                result, rebuilt, most = self.build(store=store)
+                self.assertEqual((0, 1, built), (result.returncode, most, rebuilt), result.stderr)
+                self.assertEqual(4, sum(path.stat().st_size > 0 for path in store.rglob("*.a")))
+
+    def test_a_failed_build_leaves_nothing_in_the_store(self):
+        with tempfile.TemporaryDirectory() as directory:
+            store = Path(directory) / "store"
+            self.assertEqual(3, self.build(jobs="4", fails="build-crypto-native.sh wasm64", store=store)[0].returncode)
+            self.assertFalse(store.exists())
+
+    def test_the_store_is_named_by_everything_the_archives_are_made_from_and_used_by_ci_only(self):
+        project = (ROOT / "src/NetWasm.App.Runtime/NetWasm.App.Runtime.csproj").read_text(encoding="utf-8")
+        inputs = re.findall(r'<_NetWasmApp(?:Compression|Crypto)Input Include="\$\(MSBuildProjectDirectory\)/\.\./([^"]+)"', project)
+        self.assertGreaterEqual(len(inputs), 7)
+        keys = []
+        for path in (".github/workflows/ci.yml", ".github/workflows/compiler-tests.yml"):
+            text = (ROOT / path).read_text(encoding="utf-8")
+            keys += re.findall(r"native-libraries-\$\{\{ runner\.os \}\}-\$\{\{ runner\.arch \}\}-\$\{\{\s*hashFiles\((.+?)\) \}\}", text, re.S)
+            for step in re.findall(r"      - name: (?:Take|Keep) the built native libraries\n(?:        .*\n)+", text):
+                self.assertIn("if: github.workflow == 'CI'", step)
+            stores = re.findall(r"NETWASM_NATIVE_LIBRARY_STORE: (.+)", text)
+            self.assertEqual({"${{ github.workflow == 'CI' && format('{0}/native-libraries', runner.temp) || '' }}"}, set(stores))
+        self.assertEqual((4, 1), (len(keys), len({re.sub(r"\s+", " ", key) for key in keys})))
+        hashed = re.findall(r"'([^']+)'", keys[0])
+        self.assertIn("eng/build-app-native-libraries.sh", hashed)
+        for item in inputs:
+            path = item.removeprefix("../") if item.startswith("../") else "src/" + item
+            self.assertTrue(path in hashed or path.startswith("src/native/") and "src/native/**" in hashed, path)
 
     def test_every_job_that_starts_it_waits_for_it_before_its_build(self):
         for path, step in ((".github/workflows/ci.yml", "dotnet build"), ("eng/build-packages.sh", "dotnet build"),

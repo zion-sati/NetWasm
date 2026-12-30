@@ -249,6 +249,17 @@ jobs:
             --strip-components=1
           echo "$RUNNER_TEMP/wasm-tools" >> "$GITHUB_PATH"
 
+      - name: Take the built native libraries
+        # Only what CI tests, as above: a release and its validation build them.
+        if: github.workflow == 'CI'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: ${{ runner.temp }}/native-libraries
+          key: >-
+            native-libraries-${{ runner.os }}-${{ runner.arch }}-${{
+            hashFiles('eng/toolchain.json', 'eng/build-app-native-libraries.sh', 'eng/build-crypto-native.sh',
+            'eng/build-compression-native.sh', 'src/native/**') }}
+
       - name: Prepare compiler qualification inputs
         shell: bash
         run: bash eng/prepare-compiler-qualification-inputs.sh "$RUNNER_TEMP/compiler-qualification"
@@ -258,6 +269,7 @@ jobs:
         env:
           NETWASM_COMPILE_JOBS: 4
           NETWASM_CORPUS_PROFILE: Fast
+          NETWASM_NATIVE_LIBRARY_STORE: ${{ github.workflow == 'CI' && format('{0}/native-libraries', runner.temp) || '' }}
           NETWASM_CORPUS_RECEIPTS: ${{ runner.temp }}/compiler-qualification/linked-receipts
           NETWASM_EMSDK_ROOT: ${{ runner.temp }}/emsdk
           NETWASM_NATIVE_INTEROP_HOST_TOOLS_ROOT: ${{ runner.temp }}/native-interop-tools/host-tools
@@ -484,12 +496,24 @@ jobs:
             emscripten-libraries-${{ runner.os }}-${{ runner.arch }}-${{
             hashFiles('eng/toolchain.json', 'eng/prepare-emscripten-system-libraries.sh',
             'src/NetWasm.Runtime.Pack/runtime/runtime-policy.json') }}
+      - name: Take the built native libraries
+        # Only what CI tests, as above: a release and its validation build them.
+        if: github.workflow == 'CI'
+        id: native-libraries
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: ${{ runner.temp }}/native-libraries
+          key: >-
+            native-libraries-${{ runner.os }}-${{ runner.arch }}-${{
+            hashFiles('eng/toolchain.json', 'eng/build-app-native-libraries.sh', 'eng/build-crypto-native.sh',
+            'eng/build-compression-native.sh', 'src/native/**') }}
       - name: Build candidate package graph
         id: version
         shell: bash
         env:
           # NetWasm.App.Runtime builds the compression and cryptography native archives with it.
           NETWASM_EMSDK_ROOT: ${{ runner.temp }}/emsdk
+          NETWASM_NATIVE_LIBRARY_STORE: ${{ github.workflow == 'CI' && format('{0}/native-libraries', runner.temp) || '' }}
           NETWASM_COMPILE_JOBS: 4
         run: |
           base_version="$(tr -d '[:space:]' < eng/NetWasm.ReleaseVersion.txt)"
@@ -498,6 +522,16 @@ jobs:
           echo "value=$version" >> "$GITHUB_OUTPUT"
           source "$RUNNER_TEMP/emsdk/emsdk_env.sh"
           bash eng/build-packages.sh --version "$version" --output "$RUNNER_TEMP/packages"
+      - name: Keep the built native libraries
+        # One job does, and the others find them in the next run.
+        if: github.workflow == 'CI' && steps.native-libraries.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: ${{ runner.temp }}/native-libraries
+          key: >-
+            native-libraries-${{ runner.os }}-${{ runner.arch }}-${{
+            hashFiles('eng/toolchain.json', 'eng/build-app-native-libraries.sh', 'eng/build-crypto-native.sh',
+            'eng/build-compression-native.sh', 'src/native/**') }}
       - name: Retain candidate packages
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
