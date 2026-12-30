@@ -42,27 +42,9 @@ public static class EntryPoint
         _ => -2000,
     };
 
-    // These entry points are run by the deployment-negative tests with the
-    // corresponding asset deliberately absent or corrupted, TZ naming a zone:
-    // local time is then UTC, as on desktop .NET when it cannot read TZ's zone.
-    public static int RunMissingAsset(int input)
-    {
-        _ = input;
-        return TimeZoneInfo.Local
-            .GetUtcOffset(new DateTime(2024, 1, 15, 0, 0, 0, DateTimeKind.Utc))
-            .Hours;
-    }
-
-    public static int RunCorruptAsset(int input)
-    {
-        _ = input;
-        return TimeZoneInfo.Local
-            .GetUtcOffset(new DateTime(2024, 7, 15, 0, 0, 0, DateTimeKind.Utc))
-            .Hours;
-    }
-
     // Lookups with no asset deployed, or one that cannot be read, the exceptions left uncaught: other zones are not
-    // found (invalid, when the asset cannot be read), the system zones are UTC alone, and UTC's aliases are UTC.
+    // found (invalid, when the asset cannot be read), the system zones are UTC alone, and UTC's aliases are UTC. Local time,
+    // TZ naming a zone, is then UTC (5 and 6), as on desktop .NET when it cannot read TZ's zone.
     public static int RunWithoutAsset(int input) => input switch
     {
         0 => TimeZoneInfo.TryFindSystemTimeZoneById("America/New_York", out _) ? 1 : 0,
@@ -70,6 +52,8 @@ public static class EntryPoint
         2 => UtcAliasWithoutAsset(),
         3 => TimeZoneInfo.GetSystemTimeZones().Count,
         4 => ReferenceEquals(TimeZoneInfo.FindSystemTimeZoneById("utc"), TimeZoneInfo.Utc) ? 1 : 0,
+        5 => TimeZoneInfo.Local.GetUtcOffset(new DateTime(2024, 1, 15, 0, 0, 0, DateTimeKind.Utc)).Hours,
+        6 => TimeZoneInfo.Local.GetUtcOffset(new DateTime(2024, 7, 15, 0, 0, 0, DateTimeKind.Utc)).Hours,
         _ => -300,
     };
 

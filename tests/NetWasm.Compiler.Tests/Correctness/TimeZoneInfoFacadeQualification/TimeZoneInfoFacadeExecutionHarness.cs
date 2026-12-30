@@ -28,6 +28,16 @@ internal sealed class TimeZoneInfoFacadeExecutionHarness(
     {
         ArgumentNullException.ThrowIfNull(compilation);
         ArgumentNullException.ThrowIfNull(configuration);
+        return Assert.Single(Run(compilation, target, [new(configuration, compilation.Fixture.Inputs)]));
+    }
+
+    // Compiles once and runs the module in a process of its own for each of the runs.
+    internal ImmutableArray<TimeZoneInfoFacadeExecution> Run(
+        CorpusCompilation compilation,
+        WasmTarget target,
+        ImmutableArray<TimeZoneInfoFacadeRun> runs)
+    {
+        ArgumentNullException.ThrowIfNull(compilation);
         var targetName = target == WasmTarget.Wasm64 ? "wasm64" : "wasm32";
         var modulePath = Path.Combine(
             compilation.Directory,
@@ -46,22 +56,29 @@ internal sealed class TimeZoneInfoFacadeExecutionHarness(
             modulePath,
             requestPath,
             sourcePath);
-        WriteHostConfiguration(hostPath, configuration);
-        File.WriteAllText(
-            inputsPath,
-            JsonSerializer.Serialize(compilation.Fixture.Inputs));
         Compile(requestPath, responsePath);
         Validate(modulePath);
 
         var response = ReadResponse(responsePath);
-        var (observations, output) = RunNode(
-            modulePath,
-            inputsPath,
-            hostPath,
-            response,
-            target,
-            compilation.Fixture.Inputs);
-        return new(observations, modulePath, target) { StandardOutput = output, TypeNames = response.TypeNames };
+        var executions = ImmutableArray.CreateBuilder<TimeZoneInfoFacadeExecution>(runs.Length);
+        foreach (var run in runs)
+        {
+            WriteHostConfiguration(hostPath, run.Configuration);
+            File.WriteAllText(inputsPath, JsonSerializer.Serialize(run.Inputs));
+            var (observations, output) = RunNode(
+                modulePath,
+                inputsPath,
+                hostPath,
+                response,
+                target,
+                run.Inputs);
+            executions.Add(new(observations, modulePath, target)
+            {
+                StandardOutput = output,
+                TypeNames = response.TypeNames,
+            });
+        }
+        return executions.MoveToImmutable();
     }
 
     private void WriteRequest(
@@ -261,3 +278,8 @@ internal sealed record TimeZoneInfoFacadeExecution(
 
     internal ImmutableDictionary<int, string> TypeNames { get; init; } = ImmutableDictionary<int, string>.Empty;
 }
+
+// One run of a compiled module: the time zone data and TZ its host has, and its inputs.
+internal sealed record TimeZoneInfoFacadeRun(
+    TimeZoneInfoFacadeAssetConfiguration Configuration,
+    ImmutableArray<int> Inputs);
