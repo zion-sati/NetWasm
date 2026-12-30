@@ -5,6 +5,7 @@
 
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import tempfile
@@ -90,7 +91,14 @@ class LibrarySuitesTests(unittest.TestCase):
                 result, notes, summary = self.run_suites(*arguments)
                 self.assertEqual(0, result.returncode, result.stderr)
                 self.assertEqual(self.lanes(), summary)
-                self.assertEqual(self.lanes(), sorted(x for x in result.stdout.splitlines() if x.startswith("PASS ")))
+                told = [re.fullmatch(r"\[(\d+)/13\] (PASS .+) after \d+ s", line) for line in result.stdout.splitlines()]
+                told = [line for line in told if line]
+                self.assertEqual(self.lanes(), sorted(line.group(2) for line in told))
+                numbers = [int(line.group(1)) for line in told]
+                # Two that end together may both count the other.
+                self.assertEqual(13, numbers[-1])
+                if most == 1:
+                    self.assertEqual(list(range(1, 14)), numbers)
                 self.assertEqual(13, sum(note.startswith("+") for note in notes))
                 self.assertEqual(most, self.most_at_once(notes))
 

@@ -5,6 +5,8 @@
 set -euo pipefail
 
 REPOSITORY_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
+# shellcheck source=progress.sh
+source "${REPOSITORY_ROOT}/eng/progress.sh"
 OUTPUT_DIR="${REPOSITORY_ROOT}/artifacts/packages"
 RELEASE_VERSION="$(tr -d '[:space:]' < "${REPOSITORY_ROOT}/eng/NetWasm.ReleaseVersion.txt")"
 output_was_set=false
@@ -84,6 +86,7 @@ build_root="$(cd "${build_root}" && pwd -P)"
 source_root="${build_root}/source"
 native_libraries=""
 cleanup() {
+  progress_end "$1"
   # They write into the directories removed here.
   if [[ -n "${native_libraries}" ]]; then wait "${native_libraries}" || true; fi
   if [[ -d "${source_root}" ]]; then
@@ -91,7 +94,8 @@ cleanup() {
   fi
   rm -rf "${build_root}"
 }
-trap cleanup EXIT
+trap 'cleanup "$?"' EXIT
+progress_start "Build the packages" 6
 
 asset_root="${build_root}/toolchain-assets"
 repository_commit="$(git -C "${REPOSITORY_ROOT}" rev-parse HEAD)"
@@ -100,6 +104,7 @@ python3 "${source_root}/eng/project-release-version.py" \
   --source-root "${source_root}" \
   --version "${RELEASE_VERSION}" \
   --receipt "${OUTPUT_DIR}/NetWasm.release-version-projection.json"
+progress "Start the native libraries and regenerate the runtime pack"
 # The build below finds them ready.
 bash "${source_root}/eng/build-app-native-libraries.sh" &
 native_libraries=$!
@@ -111,6 +116,7 @@ cd "${source_root}"
 export SOURCE_DATE_EPOCH="${SOURCE_DATE_EPOCH:-$(git -C "${source_root}" show -s --format='%ct' HEAD)}"
 export NUGET_PACKAGES="${NUGET_PACKAGES:-${build_root}/packages}"
 
+progress "Restore and clean"
 dotnet restore "${source_root}/NetWasm.slnx" \
   --disable-build-servers \
   --nologo
@@ -124,6 +130,7 @@ dotnet clean "${source_root}/NetWasm.slnx" \
   --disable-build-servers \
   --nologo
 
+progress "Fetch the toolchain and wait for the native libraries"
 "${source_root}/eng/stage-toolchain-assets.sh" \
   --output "${asset_root}" \
   --cache "${NETWASM_TOOLCHAIN_CACHE:-${build_root}/toolchain-cache}"
@@ -139,6 +146,7 @@ package_solution="${build_root}/packages.slnf"
 python3 "${source_root}/eng/create-package-solution-filter.py" \
   "${source_root}/NetWasm.slnx" "${package_solution}"
 wait "${native_libraries}"
+progress "Build the projects"
 dotnet build "${package_solution}" \
   -c Release \
   --no-restore \
@@ -163,6 +171,7 @@ projects=(
   src/NetWasm.Templates/NetWasm.Templates.csproj
 )
 
+progress "Pack ${#projects[@]} projects"
 for project in "${projects[@]}"; do
   dotnet pack "${source_root}/${project}" \
     -c Release \
@@ -179,6 +188,7 @@ for project in "${projects[@]}"; do
     -p:NetWasmToolchainWasmToolsAssetRoot="${wasm_tools_root}"
 done
 
+progress "Verify the packages"
 expected_count="$(python3 -c 'import json,sys; packages=json.load(open(sys.argv[1], encoding="utf-8"))["packages"]; print(sum(not item.startswith("NetWasm.HostTools.") for item in packages))' "${source_root}/eng/release-manifest.json")"
 package_count="$(find "${OUTPUT_DIR}" -maxdepth 1 -type f -name 'NetWasm.*.nupkg' | wc -l | tr -d ' ')"
 if [[ "${package_count}" -ne "${expected_count}" ]]; then

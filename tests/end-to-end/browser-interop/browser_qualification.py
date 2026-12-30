@@ -29,6 +29,9 @@ import time
 from xml.sax.saxutils import escape
 
 ENG = Path(__file__).resolve().parents[3] / 'eng'
+sys.path.insert(0, str(ENG))
+from progress import Progress  # noqa: E402
+
 FIXTURES = Path(__file__).resolve().parent
 ISLANDS_SAMPLE = FIXTURES.parents[2] / 'samples' / 'code-splitting-islands'
 KINDS = ['command', 'command-runs', 'worker', 'component', 'wit', 'page', 'hosts', 'behavior', 'timezone',
@@ -104,7 +107,10 @@ def run_cells(*, root, env, feed, version, sdk_version, node, kinds, profiles, c
             summary['cells'] = [kept for kept in rows if kept is not None]
             save()
 
+    progress = Progress(len(selected))
+
     def run_cell(index, kind, collector, variant, variant_properties, profile):
+        began = time.monotonic()
         prefix = f'{collector.lower()}-' if collector else ''
         suffix = f'-{variant}' if variant else ''
         cell = root / f'{prefix}{kind}{suffix}-{profile.lower()}'
@@ -139,8 +145,10 @@ def run_cells(*, root, env, feed, version, sdk_version, node, kinds, profiles, c
         keep(index, row)
 
         def run(name, command, cell=cell, row=row, kind=kind, profile=profile):
+            started = time.monotonic()
             with (cell / (name + '.stdout')).open('x') as out, (cell / (name + '.stderr')).open('x') as err:
                 code = subprocess.run(command, cwd=cell, env=env, stdout=out, stderr=err).returncode
+            print(f'{cell.name} {name}: exit {code}, {time.monotonic() - started:.1f} s', flush=True)
             row['stages'][name] = code
             keep(index, row)
             if code != 0:
@@ -233,6 +241,7 @@ def run_cells(*, root, env, feed, version, sdk_version, node, kinds, profiles, c
         row['outputsUnchanged'] = row['outputs'] == built_outputs
         row['passed'] = behavior_passed and row['inputsUnchanged'] and row['outputsUnchanged']
         keep(index, row)
+        progress.finish(cell.name, time.monotonic() - began, 'done' if row['passed'] else 'FAILED')
         assert row['passed']
 
     with concurrent.futures.ThreadPoolExecutor(parallel) as executor:

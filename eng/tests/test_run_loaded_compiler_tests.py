@@ -95,6 +95,36 @@ class ResultTests(unittest.TestCase):
             MODULE.check_results(Path("no-such-file.trx"), {"ATests"}, {})
 
 
+class RunnerTests(unittest.TestCase):
+    def run_command(self, body: str, minutes: float = 1) -> tuple[str, Exception | None]:
+        output = io.StringIO()
+        failure = None
+        with tempfile.TemporaryDirectory() as directory, contextlib.redirect_stdout(output):
+            runner = MODULE.Runner(Path(directory))
+            runner._told_every = 0.4
+            try:
+                runner.run("tests", minutes, sys.executable, "-u", "-c", "import time, sys\n" + body)
+            except MODULE.TestsFailed as error:
+                failure = error
+        return output.getvalue(), failure
+
+    def test_tells_how_many_tests_ended_while_they_run(self):
+        output, failure = self.run_command("print('  Passed A.B [1 ms]\\n  Failed A.C [1 ms]'); time.sleep(1.5)")
+        self.assertIsNone(failure)
+        self.assertRegex(output, r"tests: still running, \d+ s, 2 tests ended, 1 failed\n")
+        self.assertRegex(output, r"tests: exit 0, \d+ s\n$")
+
+    def test_a_failure_shows_the_log_and_fails(self):
+        output, failure = self.run_command("print('what went wrong'); sys.exit(3)")
+        self.assertIn("tests failed", str(failure))
+        self.assertIn("what went wrong", output)
+
+    def test_a_command_that_does_not_end_is_ended_in_time(self):
+        output, failure = self.run_command("time.sleep(60)", 0.02)
+        self.assertIn("did not end in 0.02 minutes", str(failure))
+        self.assertIn("tests: exit None, ", output)
+
+
 class SuiteTests(unittest.TestCase):
     def test_the_classes_are_those_of_the_folders(self) -> None:
         with tempfile.TemporaryDirectory() as directory:

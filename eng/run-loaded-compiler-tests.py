@@ -30,6 +30,7 @@ import importlib.util
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
@@ -219,6 +220,7 @@ class Runner:
 
     def __init__(self, output: Path) -> None:
         self._output = output
+        self._told_every = 60.0
 
     def run(self, name: str, minutes: int, *command: str, **environment: str) -> None:
         log = self._output / f"{name}.txt"
@@ -226,10 +228,13 @@ class Runner:
         with log.open("wb") as stream:
             process = subprocess.Popen(command, cwd=ROOT, stdout=stream, stderr=subprocess.STDOUT,
                                        env={**os.environ, **environment}, **processes.OWN_GROUP)
-            try:
-                code: int | None = process.wait(minutes * 60)
-            except subprocess.TimeoutExpired:
-                code = None
+            code: int | None = None
+            while code is None and time.monotonic() - start < minutes * 60:
+                try:
+                    code = process.wait(min(self._told_every, max(0, minutes * 60 - (time.monotonic() - start))))
+                except subprocess.TimeoutExpired:
+                    print(f"{name}: still running, {time.monotonic() - start:.0f} s{count_ended(log)}", flush=True)
+            if code is None:
                 processes.end(process)
         print(f"{name}: exit {code}, {time.monotonic() - start:.0f} s", flush=True)
         if code != 0:
@@ -265,6 +270,12 @@ class Runner:
         if coverage:
             name_from_root(report)
         return counts
+
+
+def count_ended(log: Path) -> str:
+    """How many tests a log of dotnet test has seen end; nothing for the log of a build."""
+    ended = re.findall(r"^  (Passed|Failed|Skipped) ", log.read_text(encoding="utf-8", errors="replace"), re.M)
+    return f", {len(ended)} tests ended, {ended.count('Failed')} failed" if ended else ""
 
 
 def name_from_root(report: Path) -> None:

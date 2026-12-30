@@ -164,7 +164,7 @@ mkdir "${results}"
 run_lane() {
   local project="$1" lane="$2"
   shift 2
-  local name
+  local name began="${SECONDS}"
   name="$(basename "${project}" .csproj)"
   local log="${log_directory}/${name}.${lane}.log"
   local artifacts="${test_root}/artifacts/${name}/${lane}"
@@ -179,7 +179,9 @@ run_lane() {
   if [[ "${status}" -ne 0 ]]; then
     result="FAIL ${name} ${lane} (exit ${status}, ${log})"
   fi
-  echo "${result}" | tee "${results}/${name}.${lane}"
+  echo "${result}" > "${results}/${name}.${lane}"
+  # Counted from the files, since other lanes end in processes of their own.
+  echo "[$(ls "${results}" | wc -l | tr -d ' ')/${expected}] ${result} after $(( SECONDS - began )) s"
   # The log stays on the machine that ran the suite, so its reason goes to the output.
   if [[ "${status}" -ne 0 ]]; then
     { grep -E 'error [A-Z]+[0-9]+:|^failed ' "${log}" || tail -n 20 "${log}"; } | sort -u | head -n 20
@@ -205,15 +207,19 @@ run_tunit_project() {
   done
 }
 
+# Counted before the first starts, so each can say how many there are.
+for lane in "${lanes[@]}"; do
+  if [[ "${lane}" == desktop ]]; then
+    expected=$(( expected + ${#tunit_projects[@]} + ${#desktop_projects[@]} ))
+  else
+    expected=$(( expected + 2 * ${#tunit_projects[@]} ))
+  fi
+done
 for project in ${tunit_projects[@]+"${tunit_projects[@]}"}; do
-  for lane in "${lanes[@]}"; do
-    if [[ "${lane}" == desktop ]]; then expected=$(( expected + 1 )); else expected=$(( expected + 2 )); fi
-  done
   start_side_by_side run_tunit_project "${project}"
 done
 if printf '%s\n' "${lanes[@]}" | grep -qx desktop; then
   for project in ${desktop_projects[@]+"${desktop_projects[@]}"}; do
-    expected=$(( expected + 1 ))
     start_side_by_side run_lane "${project}" desktop-net11.0 \
       dotnet test "${project}" --configuration Release --no-restore --disable-build-servers --nologo
   done
