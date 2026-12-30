@@ -1180,6 +1180,7 @@ jobs:
             --packages "$RUNNER_TEMP/packages" \
             --version "${{ needs.verify-packages.outputs.version }}" \
             --output "$RUNNER_TEMP/browser-hosts" \
+            --parallel 2 \
             --kinds ${{ matrix.kinds }} \
             --profiles ${{ matrix.profiles || 'Debug Release' }} ${{ matrix.properties }}
       # The Node.js hosts (a raw-module command and a JavaScript module), and a WASI command that must refuse to split.
