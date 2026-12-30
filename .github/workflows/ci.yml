@@ -484,7 +484,13 @@ jobs:
     if: needs.impact.outputs.scope == 'full'
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 45
-    strategy:
+    outputs:
+      linux-x64: ${{ steps.image.outputs.linux-x64 }}
+      linux-arm64: ${{ steps.image.outputs.linux-arm64 }}
+      osx-arm64: ${{ steps.image.outputs.osx-arm64 }}
+      win-x64: ${{ steps.image.outputs.win-x64 }}
+      win-arm64: ${{ steps.image.outputs.win-arm64 }}
+    strategy: &hosts
       fail-fast: false
       matrix:
         include:
@@ -499,29 +505,34 @@ jobs:
           - runner: windows-11-vs2026-arm
             rid: win-arm64
     steps:
-      - name: Check out source
+      - &host-checkout
+        name: Check out source
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           fetch-depth: 0
-      - name: Install .NET SDK
+      - &host-dotnet
+        name: Install .NET SDK
         uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6
         with:
           global-json-file: global.json
-      - name: Install Python
+      - &host-python
+        name: Install Python
         uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
         with:
           python-version: '3.13'
-      - name: Install pinned Linux Node patcher
+      - &host-patcher
+        name: Install pinned Linux Node patcher
         if: startsWith(matrix.rid, 'linux-')
         shell: bash
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y patchelf=0.18.0-1.1build1
-      - name: Install Native AOT prerequisites
+      - &host-aot
+        name: Install Native AOT prerequisites
         if: startsWith(matrix.rid, 'linux-')
         shell: bash
         run: sudo apt-get install -y clang zlib1g-dev
-      - name: Build and verify native host package
+      - name: Build native host package
         shell: bash
         env:
           NETWASM_GITHUB_TOKEN: ${{ github.token }}
@@ -534,10 +545,6 @@ jobs:
             --version "$version" \
             --output "$RUNNER_TEMP/host-packages" \
             --cache "$RUNNER_TEMP/host-tools-inputs"
-          bash eng/verify-host-tools-repeatability.sh \
-            "${{ matrix.rid }}" "$version" \
-            "$RUNNER_TEMP/host-tools-inputs" \
-            "$RUNNER_TEMP/host-packages/NetWasm.HostTools.${{ matrix.rid }}.$version.nupkg"
       - name: Retain native host package
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
@@ -545,6 +552,44 @@ jobs:
           path: ${{ runner.temp }}/host-packages/*.nupkg
           if-no-files-found: error
           retention-days: 14
+      - name: Name the image it was built on
+        id: image
+        shell: bash
+        run: echo "${{ matrix.rid }}=$ImageOS $ImageVersion" >> "$GITHUB_OUTPUT"
+
+  # Builds each host package again and requires the same bytes. The jobs that use the packages start beside it; the last
+  # job requires it as well.
+  host-tools-repeat:
+    needs: [impact, host-tools]
+    if: needs.impact.outputs.scope == 'full'
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    strategy: *hosts
+    steps:
+      - *host-checkout
+      - *host-dotnet
+      - *host-python
+      - *host-patcher
+      - *host-aot
+      - name: Take the native host package
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: host-tools-${{ matrix.rid }}
+          path: ${{ runner.temp }}/host-packages
+      - name: Build it again and compare
+        shell: bash
+        env:
+          FIRST_IMAGE: ${{ needs.host-tools.outputs[matrix.rid] }}
+          NETWASM_GITHUB_TOKEN: ${{ github.token }}
+          # An MSBuild property, as for the first.
+          RunAnalyzers: false
+        run: |
+          version="$(tr -d '[:space:]' < eng/NetWasm.ReleaseVersion.txt)-ci.${GITHUB_RUN_ID}"
+          bash eng/repeat-host-tools-package.sh \
+            "${{ matrix.rid }}" "$version" \
+            "$RUNNER_TEMP/host-tools-inputs" \
+            "$RUNNER_TEMP/host-packages/NetWasm.HostTools.${{ matrix.rid }}.$version.nupkg" \
+            "$FIRST_IMAGE"
 
   verify-packages:
     needs: [impact, package, host-tools]
@@ -1291,7 +1336,7 @@ jobs:
   ci:
     name: CI
     if: always()
-    needs: [impact, docs, ci-infrastructure, test, compiler, javascript-contracts, timings, package, host-tools, verify-packages, runtime-pack-hosts, loaded-compiler, browser-hosts, browser-hosts-short, doomsharp, open-source-suts, open-source-suts-o3, library-suites]
+    needs: [impact, docs, ci-infrastructure, test, compiler, javascript-contracts, timings, package, host-tools, host-tools-repeat, verify-packages, runtime-pack-hosts, loaded-compiler, browser-hosts, browser-hosts-short, doomsharp, open-source-suts, open-source-suts-o3, library-suites]
     runs-on: ubuntu-24.04
     steps:
       - name: Check out source
@@ -1309,6 +1354,7 @@ jobs:
           TIMINGS_RESULT: ${{ needs.timings.result }}
           PACKAGE_RESULT: ${{ needs.package.result }}
           HOST_TOOLS_RESULT: ${{ needs.host-tools.result }}
+          HOST_TOOLS_REPEAT_RESULT: ${{ needs.host-tools-repeat.result }}
           VERIFY_PACKAGES_RESULT: ${{ needs.verify-packages.result }}
           RUNTIME_PACK_HOSTS_RESULT: ${{ needs.runtime-pack-hosts.result }}
           LOADED_COMPILER_RESULT: ${{ needs.loaded-compiler.result }}
@@ -1330,6 +1376,7 @@ jobs:
             --timings "$TIMINGS_RESULT" \
             --package "$PACKAGE_RESULT" \
             --host-tools "$HOST_TOOLS_RESULT" \
+            --host-tools-repeat "$HOST_TOOLS_REPEAT_RESULT" \
             --verify-packages "$VERIFY_PACKAGES_RESULT" \
             --runtime-pack-hosts "$RUNTIME_PACK_HOSTS_RESULT" \
             --loaded-compiler "$LOADED_COMPILER_RESULT" \
