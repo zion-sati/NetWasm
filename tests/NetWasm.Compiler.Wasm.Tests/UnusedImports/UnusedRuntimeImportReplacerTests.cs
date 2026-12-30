@@ -85,6 +85,16 @@ public sealed class UnusedRuntimeImportReplacerTests
     }
 
     [Fact]
+    public void ATailCallKeepsItsFeature()
+    {
+        // No locals; return_call 8, end.
+        var result = Replacer().Replace(Imports, [Function([0x00, 0x12, 0x08, 0x0B])], []);
+
+        Assert.Equal(NetWasmRuntimeFeatureIds.StrongHandles, Assert.Single(result.Features));
+        Assert.Same(Imports[8], result.Imports[8]);
+    }
+
+    [Fact]
     public void AnExportedImportKeepsItsFeature()
     {
         var result = Replacer().Replace(Imports, [], [new("run", Imports.Length), new("make", 8)]);
