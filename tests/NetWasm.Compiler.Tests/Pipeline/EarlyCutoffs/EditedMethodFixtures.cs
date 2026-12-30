@@ -90,9 +90,10 @@ internal static class EditedMethodFixtures
     };
 
     public static ProgramMetadataServices Metadata(ITypeRepository? types = null, IMethodRepository? methods = null,
-        IRuntimeIntrinsicRegistry? intrinsics = null) => new(types ?? ValidationTestData.Types(), ValidationTestData.Fields(),
+        IRuntimeIntrinsicRegistry? intrinsics = null, IReadOnlySet<EntityKey>? remaining = null) => new(types ?? ValidationTestData.Types(), ValidationTestData.Fields(),
         methods ?? ValidationTestData.Methods(), ValidationTestData.Symbols(), ValidationTestData.TypeClassifier(), null!,
-        new(() => intrinsics!));
+        new(() => intrinsics!))
+        { RemainingTypes = remaining ?? new HashSet<EntityKey>() };
 
     // The answers of a last compile that kept only the given ones.
     public static UnitAnswers Last(params (UnitQueryKind Kind, string Key, object Answer)[] answers) =>

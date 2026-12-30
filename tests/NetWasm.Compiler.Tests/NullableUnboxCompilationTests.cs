@@ -25,7 +25,7 @@ public sealed partial class NullableUnboxCompilationTests
     // Values read through Nullable's accessors, whose locals split once the accessors inline.
     private static readonly string[] ReadInPlace =
     [
-        "UnboxInt", "UnboxEnum", "UnboxLong", "UnboxCoalesce", "UnboxVector", "UnboxTwoSites", "UnboxLoop", "UnboxCaught",
+        "UnboxInt", "UnboxEnum", "UnboxDay", "UnboxLong", "UnboxCoalesce", "UnboxVector", "UnboxTwoSites", "UnboxLoop", "UnboxCaught",
         "UnboxPair", "UnboxNamed",
     ];
 

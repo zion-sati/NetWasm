@@ -186,10 +186,12 @@ internal sealed class ValidatedPropertyTableCilBuilder(
     {
         private readonly ImmutableArray<CilInstruction>.Builder _instructions = ImmutableArray.CreateBuilder<CilInstruction>();
         private readonly ImmutableArray<CliTypeIdentity>.Builder _locals = ImmutableArray.CreateBuilder<CliTypeIdentity>();
+        private readonly ImmutableArray<AskedMember>.Builder _asked = ImmutableArray.CreateBuilder<AskedMember>();
         private int _stack = arguments;
         private int _maxStack = arguments;
 
-        internal AttributeCilFragment Build() => new(_instructions.ToImmutable(), _locals.ToImmutable(), _maxStack);
+        internal AttributeCilFragment Build() =>
+            new(_instructions.ToImmutable(), _locals.ToImmutable(), _maxStack) { AskedMembers = _asked.ToImmutable() };
 
         internal int Local(CliTypeIdentity type)
         {
@@ -262,6 +264,7 @@ internal sealed class ValidatedPropertyTableCilBuilder(
                     });
                 }
                 _locals.AddRange(construction.LocalTypes);
+                _asked.AddRange(construction.AskedMembers);
                 _maxStack = Math.Max(_maxStack, _stack + construction.MaxStack);
                 _stack++;
                 Emit(CilOperation.StoreArrayElementReference, new CilOperand.None(), 3, 0);

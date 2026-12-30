@@ -23,13 +23,13 @@ public sealed class ConstantArgumentProgramReducerTests
         var body = Managed();
         var calls = new FixedArguments([new(body.Method, []), new(body.Method, [new ScalarConstant.Int32(1)])]);
         var rewrites = new RecordingRewrites();
-        Assert.Throws<ArgumentNullException>(() => ConstantArgumentProgramReducerFactory.Create(null!, new NoReturns(), rewrites, new GraphAnalyzer(), new MethodFacts(), new ReachingStores(StoredSlots.Arguments), _contradictions));
-        Assert.Throws<ArgumentNullException>(() => ConstantArgumentProgramReducerFactory.Create(calls, null!, rewrites, new GraphAnalyzer(), new MethodFacts(), new ReachingStores(StoredSlots.Arguments), _contradictions));
-        Assert.Throws<ArgumentNullException>(() => ConstantArgumentProgramReducerFactory.Create(calls, new NoReturns(), null!, new GraphAnalyzer(), new MethodFacts(), new ReachingStores(StoredSlots.Arguments), _contradictions));
-        Assert.Throws<ArgumentNullException>(() => ConstantArgumentProgramReducerFactory.Create(calls, new NoReturns(), rewrites, null!, new MethodFacts(), new ReachingStores(StoredSlots.Arguments), _contradictions));
-        Assert.Throws<ArgumentNullException>(() => ConstantArgumentProgramReducerFactory.Create(calls, new NoReturns(), rewrites, new GraphAnalyzer(), null!, new ReachingStores(StoredSlots.Arguments), _contradictions));
-        Assert.Throws<ArgumentNullException>(() => ConstantArgumentProgramReducerFactory.Create(calls, new NoReturns(), rewrites, new GraphAnalyzer(), new MethodFacts(), null!, _contradictions));
-        var reducer = AsReducer(ConstantArgumentProgramReducerFactory.Create(calls, new NoReturns(), rewrites, new GraphAnalyzer(), new MethodFacts(), new ReachingStores(StoredSlots.Arguments), _contradictions));
+        Assert.Throws<ArgumentNullException>(() => ConstantArgumentProgramReducerFactory.Create(null!, new NoReturns(), rewrites, new GraphAnalyzer(), new MethodFacts(), new ReachingStores(StoredSlots.Arguments), _contradictions, new()));
+        Assert.Throws<ArgumentNullException>(() => ConstantArgumentProgramReducerFactory.Create(calls, null!, rewrites, new GraphAnalyzer(), new MethodFacts(), new ReachingStores(StoredSlots.Arguments), _contradictions, new()));
+        Assert.Throws<ArgumentNullException>(() => ConstantArgumentProgramReducerFactory.Create(calls, new NoReturns(), null!, new GraphAnalyzer(), new MethodFacts(), new ReachingStores(StoredSlots.Arguments), _contradictions, new()));
+        Assert.Throws<ArgumentNullException>(() => ConstantArgumentProgramReducerFactory.Create(calls, new NoReturns(), rewrites, null!, new MethodFacts(), new ReachingStores(StoredSlots.Arguments), _contradictions, new()));
+        Assert.Throws<ArgumentNullException>(() => ConstantArgumentProgramReducerFactory.Create(calls, new NoReturns(), rewrites, new GraphAnalyzer(), null!, new ReachingStores(StoredSlots.Arguments), _contradictions, new()));
+        Assert.Throws<ArgumentNullException>(() => ConstantArgumentProgramReducerFactory.Create(calls, new NoReturns(), rewrites, new GraphAnalyzer(), new MethodFacts(), null!, _contradictions, new()));
+        var reducer = AsReducer(ConstantArgumentProgramReducerFactory.Create(calls, new NoReturns(), rewrites, new GraphAnalyzer(), new MethodFacts(), new ReachingStores(StoredSlots.Arguments), _contradictions, new()));
         Assert.Throws<ArgumentNullException>(() => reducer.Reduce(null!, ReachabilityRoots.Empty));
         Assert.Throws<ArgumentNullException>(() => reducer.Reduce(Program(body), null!));
         Assert.Throws<InvalidOperationException>(() => reducer.Reduce(Program(body), ReachabilityRoots.Empty));
@@ -50,7 +50,7 @@ public sealed class ConstantArgumentProgramReducerTests
             ImmutableDictionary<int, ImmutableArray<CliValueKind>>.Empty,
             ImmutableDictionary<int, ImmutableArray<CliValueKind>>.Empty));
         var rewrites = new RecordingRewrites();
-        var reducer = AsReducer(ConstantArgumentProgramReducerFactory.Create(new FixedArguments([new(method, [new ScalarConstant.Null()])]), new NoReturns(), rewrites, new GraphAnalyzer(), new MethodFacts(), new ReachingStores(StoredSlots.Arguments), _contradictions));
+        var reducer = AsReducer(ConstantArgumentProgramReducerFactory.Create(new FixedArguments([new(method, [new ScalarConstant.Null()])]), new NoReturns(), rewrites, new GraphAnalyzer(), new MethodFacts(), new ReachingStores(StoredSlots.Arguments), _contradictions, new()));
 
         var result = reducer.Reduce(Program(managed), ReachabilityRoots.Empty);
 
@@ -97,7 +97,7 @@ public sealed class ConstantArgumentProgramReducerTests
             ImmutableDictionary<int, ImmutableArray<CliValueKind>>.Empty));
         var reducer = AsReducer(ConstantArgumentProgramReducerFactory.Create(
             new FixedArguments([new(method, [new ScalarConstant.NonNull(), new ScalarConstant.NonNull()])]), new NoReturns(),
-            new RecordingRewrites(), new GraphAnalyzer(), new MethodFacts(), new ReachingStores(StoredSlots.Arguments), _contradictions));
+            new RecordingRewrites(), new GraphAnalyzer(), new MethodFacts(), new ReachingStores(StoredSlots.Arguments), _contradictions, new()));
 
         var result = reducer.Reduce(Program(managed), ReachabilityRoots.Empty).Single().Value;
 
@@ -143,7 +143,7 @@ public sealed class ConstantArgumentProgramReducerTests
         };
         var reducer = AsReducer(ConstantArgumentProgramReducerFactory.Create(
             new FixedArguments([new(method, [argument])]), new NoReturns(),
-            new RecordingRewrites(), new GraphAnalyzer(), new MethodFacts(), new ReachingStores(StoredSlots.Arguments), _contradictions));
+            new RecordingRewrites(), new GraphAnalyzer(), new MethodFacts(), new ReachingStores(StoredSlots.Arguments), _contradictions, new()));
 
         Assert.Empty(reducer.Reduce(Program(managed), ReachabilityRoots.Empty));
     }
@@ -160,7 +160,7 @@ public sealed class ConstantArgumentProgramReducerTests
             new(body.Method, [second is { } value ? new ScalarConstant.Int32(value) : null]),
         ]);
         var rewrites = new RecordingRewrites();
-        var reducer = AsReducer(ConstantArgumentProgramReducerFactory.Create(collector, new NoReturns(), rewrites, new GraphAnalyzer(), new MethodFacts(), new ReachingStores(StoredSlots.Arguments), _contradictions));
+        var reducer = AsReducer(ConstantArgumentProgramReducerFactory.Create(collector, new NoReturns(), rewrites, new GraphAnalyzer(), new MethodFacts(), new ReachingStores(StoredSlots.Arguments), _contradictions, new()));
 
         var result = reducer.Reduce(Program(body), ReachabilityRoots.Empty);
 
@@ -207,7 +207,7 @@ public sealed class ConstantArgumentProgramReducerTests
                 break;
         }
         var rewrites = new RecordingRewrites();
-        var reducer = AsReducer(ConstantArgumentProgramReducerFactory.Create(new FixedArguments([new(body.Method, [new ScalarConstant.Int32(7)])]), new NoReturns(), rewrites, new GraphAnalyzer(), new MethodFacts(), new ReachingStores(StoredSlots.Arguments), _contradictions));
+        var reducer = AsReducer(ConstantArgumentProgramReducerFactory.Create(new FixedArguments([new(body.Method, [new ScalarConstant.Int32(7)])]), new NoReturns(), rewrites, new GraphAnalyzer(), new MethodFacts(), new ReachingStores(StoredSlots.Arguments), _contradictions, new()));
 
         Assert.Empty(reducer.Reduce(program, roots));
         Assert.Null(rewrites.Body);
@@ -233,7 +233,7 @@ public sealed class ConstantArgumentProgramReducerTests
             default: roots = roots with { InvokedMethods = [body.Method.Definition.Key] }; break;
         }
         var reducer = AsReducer(ConstantArgumentProgramReducerFactory.Create(new FixedArguments([new(body.Method, [new ScalarConstant.Int32(7)])]),
-            new NoReturns(), new RecordingRewrites(), new GraphAnalyzer(), new MethodFacts(), new ReachingStores(StoredSlots.Arguments), _contradictions));
+            new NoReturns(), new RecordingRewrites(), new GraphAnalyzer(), new MethodFacts(), new ReachingStores(StoredSlots.Arguments), _contradictions, new()));
 
         Assert.Equal(new CilOperand.ConstantI4(7), Assert.Single(reducer.Reduce(program, roots)).Value.Instructions[0].Operand);
     }
@@ -273,7 +273,7 @@ public sealed class ConstantArgumentProgramReducerTests
             DispatchSite = shape == "unlisted" ? "elsewhere@00000000" : site.Key,
         };
         var rewrites = new RecordingRewrites();
-        var reducer = AsReducer(ConstantArgumentProgramReducerFactory.Create(new FixedArguments([call]), new NoReturns(), rewrites, new GraphAnalyzer(), new MethodFacts(), new ReachingStores(StoredSlots.Arguments), _contradictions));
+        var reducer = AsReducer(ConstantArgumentProgramReducerFactory.Create(new FixedArguments([call]), new NoReturns(), rewrites, new GraphAnalyzer(), new MethodFacts(), new ReachingStores(StoredSlots.Arguments), _contradictions, new()));
 
         var result = reducer.Reduce(Program(body) with { DispatchCallSites = sites.ToProgramDictionary() }, ReachabilityRoots.Empty);
 
@@ -302,7 +302,7 @@ public sealed class ConstantArgumentProgramReducerTests
             new(declaration, [new ScalarConstant.Int32(7)]) { DispatchSite = first.Key },
             new(declaration, [new ScalarConstant.Int32(second)]) { DispatchSite = other.Key },
         ];
-        var reducer = AsReducer(ConstantArgumentProgramReducerFactory.Create(new FixedArguments(calls), new NoReturns(), new RecordingRewrites(), new GraphAnalyzer(), new MethodFacts(), new ReachingStores(StoredSlots.Arguments), _contradictions));
+        var reducer = AsReducer(ConstantArgumentProgramReducerFactory.Create(new FixedArguments(calls), new NoReturns(), new RecordingRewrites(), new GraphAnalyzer(), new MethodFacts(), new ReachingStores(StoredSlots.Arguments), _contradictions, new()));
 
         var result = reducer.Reduce(Program(body) with { DispatchCallSites = sites.ToProgramDictionary() }, ReachabilityRoots.Empty);
 
@@ -347,7 +347,7 @@ public sealed class ConstantArgumentProgramReducerTests
             ImmutableDictionary<int, ImmutableArray<CliValueKind>>.Empty));
         var reducer = AsReducer(ConstantArgumentProgramReducerFactory.Create(
             new FixedArguments([new(method, [new ScalarConstant.SpanLength(first)]), new(method, [second is { } other ? new ScalarConstant.SpanLength(other) : null])]), new NoReturns(), new RecordingRewrites(),
-            new GraphAnalyzer(), new MethodFacts(), new ReachingStores(StoredSlots.Arguments), _contradictions));
+            new GraphAnalyzer(), new MethodFacts(), new ReachingStores(StoredSlots.Arguments), _contradictions, new()));
 
         var result = reducer.Reduce(Program(managed), ReachabilityRoots.Empty);
 
@@ -391,7 +391,7 @@ public sealed class ConstantArgumentProgramReducerTests
             ImmutableDictionary<int, ImmutableArray<CliValueKind>>.Empty));
         var reducer = AsReducer(ConstantArgumentProgramReducerFactory.Create(
             new FixedArguments([new(method, [new ScalarConstant.SpanLength(3), null])]), new NoReturns(), new RecordingRewrites(),
-            new GraphAnalyzer(), new MethodFacts(), new ReachingStores(StoredSlots.Arguments), _contradictions));
+            new GraphAnalyzer(), new MethodFacts(), new ReachingStores(StoredSlots.Arguments), _contradictions, new()));
 
         Assert.Empty(reducer.Reduce(Program(managed), ReachabilityRoots.Empty));
     }
@@ -414,7 +414,7 @@ public sealed class ConstantArgumentProgramReducerTests
         var graph = new ControlFlowGraphBuilderFactory().Create().Build(body);
         var method = new ManagedMethodBody(original.Method, new(graph, ImmutableDictionary<int, ImmutableArray<CliValueKind>>.Empty,
             ImmutableDictionary<int, ImmutableArray<CliValueKind>>.Empty));
-        var reducer = AsReducer(ConstantArgumentProgramReducerFactory.Create(new FixedArguments([new(method.Method, [new ScalarConstant.Int32(7)])]), new NoReturns(), new RecordingRewrites(), new GraphAnalyzer(), new MethodFacts(), new ReachingStores(StoredSlots.Arguments), _contradictions));
+        var reducer = AsReducer(ConstantArgumentProgramReducerFactory.Create(new FixedArguments([new(method.Method, [new ScalarConstant.Int32(7)])]), new NoReturns(), new RecordingRewrites(), new GraphAnalyzer(), new MethodFacts(), new ReachingStores(StoredSlots.Arguments), _contradictions, new()));
 
         Assert.Empty(reducer.Reduce(Program(method), ReachabilityRoots.Empty));
     }
@@ -449,7 +449,7 @@ public sealed class ConstantArgumentProgramReducerTests
             ? [new(method.Method, [new ScalarConstant.Int32(7)]), new(method.Method, [new ScalarConstant.Int32(8)])]
             : [new(method.Method, [new ScalarConstant.Int32(7)])];
         var reducer = AsReducer(ConstantArgumentProgramReducerFactory.Create(new FixedArguments(calls), new NoReturns(), new RecordingRewrites(),
-            new GraphAnalyzer(), new MethodFacts(), shape == "too large" ? new UnfollowedStores() : new ReachingStores(StoredSlots.Arguments), _contradictions));
+            new GraphAnalyzer(), new MethodFacts(), shape == "too large" ? new UnfollowedStores() : new ReachingStores(StoredSlots.Arguments), _contradictions, new()));
 
         var result = reducer.Reduce(Program(method), ReachabilityRoots.Empty);
 
@@ -485,7 +485,7 @@ public sealed class ConstantArgumentProgramReducerTests
         var found = new NonNullCalls(ImmutableHashSet<string>.Empty, ImmutableDictionary<string, DispatchCallSiteModel>.Empty
             .Add("site", new DispatchCallSiteModel(outer.Method.CanonicalName, 0, callee.Method, [])));
         var reducer = AsReducer(ConstantArgumentProgramReducerFactory.Create(collector, new KnownReturns(found), new RecordingRewrites(), analyzer,
-            new MethodFacts(), new ReachingStores(StoredSlots.Arguments), _contradictions));
+            new MethodFacts(), new ReachingStores(StoredSlots.Arguments), _contradictions, new()));
         var program = Program(outer) with
         {
             Methods = Program(outer).Methods.Add(caller.Method.Definition.Key, caller).Add(callee.Method.Definition.Key, callee),
@@ -516,7 +516,7 @@ public sealed class ConstantArgumentProgramReducerTests
         var collector = new BodyArguments(body =>
             body.Method == caller.Method ? [new(callee.Method, [new ScalarConstant.Int32(7)])] : []);
         var reducer = AsReducer(ConstantArgumentProgramReducerFactory.Create(collector, new NoReturns(), new RecordingRewrites(),
-            new GraphAnalyzer(), new MethodFacts(), new ReachingStores(StoredSlots.Arguments), _contradictions));
+            new GraphAnalyzer(), new MethodFacts(), new ReachingStores(StoredSlots.Arguments), _contradictions, new()));
         var program = Program(callee) with { Methods = Program(callee).Methods.Add(caller.Method.Definition.Key, caller) };
 
         var result = reducer.Reduce(program, ReachabilityRoots.Empty);
@@ -540,7 +540,7 @@ public sealed class ConstantArgumentProgramReducerTests
                 ? [new(callee.Method, [body.Body.Instructions[0].Operation == CilOperation.LoadInt32 ? new ScalarConstant.Int32(7) : null])]
                 : []);
         var reducer = AsReducer(ConstantArgumentProgramReducerFactory.Create(collector, new NoReturns(), new RecordingRewrites(),
-            new GraphAnalyzer(inlines ? callee.Method.CanonicalName : null), new MethodFacts(), new ReachingStores(StoredSlots.Arguments), _contradictions));
+            new GraphAnalyzer(inlines ? callee.Method.CanonicalName : null), new MethodFacts(), new ReachingStores(StoredSlots.Arguments), _contradictions, new()));
         var program = Program(outer) with
         {
             Methods = Program(outer).Methods.Add(caller.Method.Definition.Key, caller).Add(callee.Method.Definition.Key, callee),
@@ -568,7 +568,7 @@ public sealed class ConstantArgumentProgramReducerTests
             ? [new(callee.Method, [passed is { } value ? new ScalarConstant.Int32(value) : null])]
             : []);
         var reducer = AsReducer(ConstantArgumentProgramReducerFactory.Create(collector, new NoReturns(), new RecordingRewrites(),
-            new GraphAnalyzer(), new MethodFacts(), new ReachingStores(StoredSlots.Arguments), _contradictions));
+            new GraphAnalyzer(), new MethodFacts(), new ReachingStores(StoredSlots.Arguments), _contradictions, new()));
         var program = Program(callee) with { Methods = Program(callee).Methods.Add(caller.Method.Definition.Key, caller) };
         Assert.True(reducer.Reduce(program, ReachabilityRoots.Empty).ContainsKey(callee.Method.CanonicalName));
 
@@ -605,7 +605,7 @@ public sealed class ConstantArgumentProgramReducerTests
             : first ? ReferenceEquals(body, rewritten) ? [] : [new(callee.Method, [new ScalarConstant.Int32(8)])]
             : stays ? [new(callee.Method, [null])] : []);
         var reducer = AsReducer(ConstantArgumentProgramReducerFactory.Create(collector, new NoReturns(), new RecordingRewrites(),
-            new GraphAnalyzer(), new MethodFacts(), new ReachingStores(StoredSlots.Arguments), _contradictions));
+            new GraphAnalyzer(), new MethodFacts(), new ReachingStores(StoredSlots.Arguments), _contradictions, new()));
         var program = Program(callee) with
         {
             Methods = Program(callee).Methods.Add(caller.Method.Definition.Key, caller).Add(rewritten.Method.Definition.Key, rewritten),
@@ -639,7 +639,7 @@ public sealed class ConstantArgumentProgramReducerTests
             : body.Method == direct.Method && passes ? [new(callee.Method, [new ScalarConstant.Int32(8)])]
             : []);
         var reducer = AsReducer(ConstantArgumentProgramReducerFactory.Create(collector, new NoReturns(), new RecordingRewrites(),
-            new GraphAnalyzer(), new MethodFacts(), new ReachingStores(StoredSlots.Arguments), _contradictions));
+            new GraphAnalyzer(), new MethodFacts(), new ReachingStores(StoredSlots.Arguments), _contradictions, new()));
         var program = Program(outer) with
         {
             Methods = new[] { forwarder, direct, callee }.Concat(chain)
@@ -670,7 +670,7 @@ public sealed class ConstantArgumentProgramReducerTests
         ScalarConstant?[] passed = [new ScalarConstant.Int32(7), null];
         var collector = new BodyArguments(body => body.Method == caller.Method ? [new(callee.Method, [.. passed])] : []);
         var reducer = AsReducer(ConstantArgumentProgramReducerFactory.Create(collector, new NoReturns(), new RecordingRewrites(),
-            new GraphAnalyzer(), new MethodFacts(), new ReachingStores(StoredSlots.Arguments), _contradictions));
+            new GraphAnalyzer(), new MethodFacts(), new ReachingStores(StoredSlots.Arguments), _contradictions, new()));
         var program = Program(callee) with { Methods = Program(callee).Methods.Add(caller.Method.Definition.Key, caller) };
         Assert.True(reducer.Reduce(program, ReachabilityRoots.Empty).ContainsKey(callee.Method.CanonicalName));
         passed = [null, new ScalarConstant.Int32(5)];
@@ -706,7 +706,7 @@ public sealed class ConstantArgumentProgramReducerTests
             : copiesIn ? [new(callee.Method, [new ScalarConstant.Int32(0)])]
             : []);
         var reducer = AsReducer(ConstantArgumentProgramReducerFactory.Create(collector, new NoReturns(), new RecordingRewrites(),
-            new GraphAnalyzer(copiesIn ? "copied" : null), new MethodFacts(), new ReachingStores(StoredSlots.Arguments), _contradictions));
+            new GraphAnalyzer(copiesIn ? "copied" : null), new MethodFacts(), new ReachingStores(StoredSlots.Arguments), _contradictions, new()));
         var program = Program(outer) with
         {
             Methods = Program(outer).Methods.Add(caller.Method.Definition.Key, caller).Add(callee.Method.Definition.Key, callee)
@@ -735,7 +735,7 @@ public sealed class ConstantArgumentProgramReducerTests
         var method = SwitchMethod(3);
         var calls = passed.Select(value => new ConstantCallEvaluation(method.Method, [new ScalarConstant.Int32(value)]))
             .ToImmutableArray();
-        var reducer = AsReducer(ConstantArgumentProgramReducerFactory.Create(new FixedArguments(calls), new NoReturns(), new RecordingRewrites(), new GraphAnalyzer(), new MethodFacts(), new ReachingStores(StoredSlots.Arguments), _contradictions));
+        var reducer = AsReducer(ConstantArgumentProgramReducerFactory.Create(new FixedArguments(calls), new NoReturns(), new RecordingRewrites(), new GraphAnalyzer(), new MethodFacts(), new ReachingStores(StoredSlots.Arguments), _contradictions, new()));
 
         var result = reducer.Reduce(Program(method), ReachabilityRoots.Empty);
 
@@ -776,7 +776,7 @@ public sealed class ConstantArgumentProgramReducerTests
                 CallableMethods = ImmutableDictionary<string, MethodInstanceModel>.Empty.Add(caller.Method.CanonicalName, caller.Method),
             };
         }
-        var reducer = AsReducer(ConstantArgumentProgramReducerFactory.Create(collector, new NoReturns(), new RecordingRewrites(), new GraphAnalyzer(), new MethodFacts(), new ReachingStores(StoredSlots.Arguments), _contradictions));
+        var reducer = AsReducer(ConstantArgumentProgramReducerFactory.Create(collector, new NoReturns(), new RecordingRewrites(), new GraphAnalyzer(), new MethodFacts(), new ReachingStores(StoredSlots.Arguments), _contradictions, new()));
 
         var result = reducer.Reduce(program, ReachabilityRoots.Empty);
 

@@ -557,23 +557,25 @@ public sealed class HotReloadPatchTests(HotReloadProgramRunner programs)
     public void StackTracesAnEditMovedOutliveCollections(WasmTarget target) =>
         ReloadsUnderGcStress(target, Throws, TracedSource, "Edit(int value)", stackTraces: true);
 
-    // An edit that adds a property takes a whole compile. Its module holds the build ID that names the lines as the running program
+    // An edit that boxes a struct it adds takes a whole compile. Its module holds the build ID that names the lines as the running program
     // has it, and over it as it is now.
     [Theory]
     [InlineData(WasmTarget.Wasm32)]
     [InlineData(WasmTarget.Wasm64)]
     public void AnEditAfterAWholeCompileIsServedFromIt(WasmTarget target)
     {
-        const string First = "\n    private static int First => 3;", Second = "\n    private static int Second => 4;";
+        const string First = "\n    private struct First { public int Size; }", Second = "\n    private struct Second { public int Size; }";
         using var assets = TestAssets.Create();
 
-        var compiles = CompileEdits(assets, target, [Throws[0], Throws[1] + First, Throws[2] + First, Throws[1] + First + Second, Throws[2] + First + Second],
+        var compiles = CompileEdits(assets, target, [Throws[0], Boxes("First") + First, Throws[2] + First, Boxes("Second") + First + Second, Throws[2] + First + Second],
             TracedSource, "Edit(int value)", stackTraces: true, fromLastCompile: false, hasWorld: true);
         Assert.True(compiles[0].ApplicationModule.AsSpan().IndexOf(compiles[0].MethodSymbols!.Bytes.AsSpan(8, SymbolSidecarWriter.BuildIdLength * sizeof(char))) > 0);
 
         Assert.Equal([false, false, true, false, true], compiles.Select(static compile => compile.PatchedLastCompile));
         AssertPatchedAsFresh(assets, target, compiles, ExecutePatchedWithStandardWasiNode(compiles[0].ApplicationModule,
             [.. compiles[1..].Select(static compile => compile.Patch!)], assets.Directory, 3, target, compiles[0].StaticDataEnd, compiles[0].MethodSymbols?.Bytes), []);
+
+        static string Boxes(string type) => $"\n    {{\n        if (value > 0) throw new InvalidOperationException();\n        return value < -9 ? ((object)new {type}()).GetHashCode() : value;\n    }}";
     }
 
     // A method that throws added below the edited one, then moved with it, then written again.

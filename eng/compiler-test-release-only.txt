@@ -178,6 +178,7 @@ NetWasm.Compiler.Tests.Correctness.ArrayCopyBoxingCompatibilityCorpusTests
 NetWasm.Compiler.Tests.Correctness.ArrayElementAccessCorpusTests
 NetWasm.Compiler.Tests.Correctness.ArrayEmptyAndStringTrimCompatibilityTests
 NetWasm.Compiler.Tests.Correctness.ArrayEnumeratorCorpusTests
+NetWasm.Compiler.Tests.Correctness.ArrayQueryLoopCorpusTests
 NetWasm.Compiler.Tests.Correctness.ArrayIndexOfCompatibilityCorpusTests
 NetWasm.Compiler.Tests.Correctness.ArrayInitializerCorpusTests
 NetWasm.Compiler.Tests.Correctness.ArrayLengthRunCompilationTests
@@ -756,11 +757,13 @@ NetWasm.Compiler.Tests.HotReloadNumbersTests
 NetWasm.Compiler.Tests.HotReloadObjectCallTests
 NetWasm.Compiler.Tests.HotReloadOverlappingReferenceTests
 NetWasm.Compiler.Tests.HotReloadPatchTests
+NetWasm.Compiler.Tests.HotReloadRemovedClassTests
 NetWasm.Compiler.Tests.HotReloadRemovedMemberTests
 NetWasm.Compiler.Tests.HotReloadReturnedTypeTests
 NetWasm.Compiler.Tests.HotReloadStartEditTests
 NetWasm.Compiler.Tests.HotReloadSuspensionEditTests
 NetWasm.Compiler.Tests.HotReloadTypeEditTests
+NetWasm.Compiler.Tests.HotReloadUnmadeTypeTests
 NetWasm.Compiler.Tests.HotReloadTypeFieldTests
 NetWasm.Compiler.Tests.HotReloadTypeNameTests
 NetWasm.Compiler.Tests.HybridDictionaryContractCompilationTests
@@ -951,7 +954,6 @@ NetWasm.Compiler.Tests.PiTrigonometryCompilationTests
 NetWasm.Compiler.Tests.PinnedGCHandleCompatibilityCompilationTests
 NetWasm.Compiler.Tests.Pipeline.EarlyCutoffs.AddedFieldObstacleFinderTests
 NetWasm.Compiler.Tests.Pipeline.EarlyCutoffs.AddedMethodObstacleFinderTests
-NetWasm.Compiler.Tests.Pipeline.EarlyCutoffs.AddedPropertyObstacleFinderTests
 NetWasm.Compiler.Tests.Pipeline.EarlyCutoffs.AddedStructObstacleFinderTests
 NetWasm.Compiler.Tests.Pipeline.EarlyCutoffs.AddedTypeLayouterTests
 NetWasm.Compiler.Tests.Pipeline.EarlyCutoffs.AddedTypeObstacleFinderTests
@@ -964,10 +966,12 @@ NetWasm.Compiler.Tests.Pipeline.EarlyCutoffs.HeldDeclarationReaderTests
 NetWasm.Compiler.Tests.Pipeline.EarlyCutoffs.HeldMethodReaderTests
 NetWasm.Compiler.Tests.Pipeline.EarlyCutoffs.ListedTypeRuleTests
 NetWasm.Compiler.Tests.Pipeline.EarlyCutoffs.MissingInitializerFinderTests
+NetWasm.Compiler.Tests.Pipeline.EarlyCutoffs.ReannotatedExportObstacleFinderTests
 NetWasm.Compiler.Tests.Pipeline.EarlyCutoffs.RemovedMemberObstacleFinderTests
 NetWasm.Compiler.Tests.Pipeline.EarlyCutoffs.ReplacedFieldObstacleFinderTests
 NetWasm.Compiler.Tests.Pipeline.EarlyCutoffs.ReturnedMemberObstacleFinderTests
 NetWasm.Compiler.Tests.Pipeline.EarlyCutoffs.SelfAnsweringTypeObstacleFinderTests
+NetWasm.Compiler.Tests.Pipeline.EarlyCutoffs.FoldedTypeObstacleFinderTests
 NetWasm.Compiler.Tests.Pipeline.HotReload.InitialValueObstacleFinderTests
 NetWasm.Compiler.Tests.Pipeline.KeptPrograms.KeptProgramCompilationTests
 NetWasm.Compiler.Tests.PlainCoreModuleCompilationTests

@@ -59,7 +59,7 @@ public sealed class KeptCompilationReaderTests
     public void PlansThatNameARemovedDefinitionAreNotUsed(int? removed, bool isNamed)
     {
         var plans = new UnitPlans(null!, null!, null!) { NamedDefinitions = new HashSet<EntityKey> { new(new("App"), 0x06000009) } };
-        var request = new EarlyCutoffRequest(EmissionFixtures.Options, null!, Prepared(0x06000001), StageFixtures.Inputs with
+        var request = new EarlyCutoffRequest(EmissionFixtures.Options, EmissionFixtures.Snapshot, Prepared(0x06000001), StageFixtures.Inputs with
         {
             Changes = new([new("App", AssemblyInputChange.BodiesChanged, []) { Removed = removed is { } token ? [new(token, "Old", 0x02000001, "Plain")] : [] }], 0),
         });
@@ -76,6 +76,24 @@ public sealed class KeptCompilationReaderTests
         Assert.Same(plans, kept.Plans);
         // The answers are read when the first is asked for.
         Assert.Throws<InvalidOperationException>(() => kept.Units.Answers);
+    }
+
+    // The program still has the members of a type that is gone, and answers for them.
+    [Fact]
+    public void PlansMayNameAMemberOfATypeTheProgramStillHas()
+    {
+        using var program = new LoadedFields("public class Circle { public int Old() => 1; }");
+        var old = program.Metadata.Methods.Single(static method => method.Name == "Old");
+        var plans = new UnitPlans(null!, null!, null!) { NamedDefinitions = new HashSet<EntityKey> { old.Key } };
+        var request = new EarlyCutoffRequest(EmissionFixtures.Options, program.Without("Circle"), Prepared(0x06000001), StageFixtures.Inputs with
+        {
+            Changes = new([new("App", AssemblyInputChange.BodiesChanged, []) { Removed = [new(old.Key.MetadataToken, "Old", old.DeclaringType.MetadataToken, "Circle")] }], 0),
+        });
+        // The definitions are the program's own.
+        var reader = Reader(new([1], UnitFunctionIndices.Write(new Dictionary<string, int> { ["M"] = 3 }, 0), [], Facts), new Plans(plans, false));
+
+        Assert.True(reader.Read(request, ValidationTestData.Methods(), ValidationTestData.Fields()).Holds(out var kept, out var obstacle), obstacle);
+        Assert.Same(plans, kept.Plans);
     }
 
     [Fact]

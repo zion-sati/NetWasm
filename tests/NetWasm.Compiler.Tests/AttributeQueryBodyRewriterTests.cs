@@ -108,6 +108,19 @@ public sealed class AttributeQueryBodyRewriterTests
         Assert.Equal(body.MaxStack + 5, actual.MaxStack);
     }
 
+    // In the order of the instructions, each once, after the body's own.
+    [Fact]
+    public void KeepsTheMembersTheAnswersAskedFor()
+    {
+        AskedMember own = new(MemberLookupKind.Method, "Own"), first = new(MemberLookupKind.Property, "First"), second = new(MemberLookupKind.Field, "Second");
+        var body = Body(I(10, CilOperation.Call), I(20, CilOperation.Call), I(30, CilOperation.Return)) with { AskedMembers = [own] };
+        AttributeCilFragment Asking(params AskedMember[] asked) => new([I(0, CilOperation.LoadNull)], [], 1) { AskedMembers = [.. asked] };
+
+        var actual = Rewrite(new AttributeQueryBodyRewriter(), body, ImmutableDictionary<int, AttributeCilFragment>.Empty.Add(20, Asking(second, own)).Add(10, Asking(first)));
+
+        Assert.Equal([own, first, second], actual.AskedMembers);
+    }
+
     [Fact]
     public void RejectsReplacementOutsideTheMethod()
     {

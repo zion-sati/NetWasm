@@ -27,10 +27,7 @@ public sealed class MetadataImplementedInterfaceResolverFactory(
         var metadataTypes = new MetadataTypeResolver(definitions);
         return new MetadataImplementedInterfaceResolver(
             definitions,
-            new MetadataAssemblyResolver(
-                materialized.MetadataAssemblies,
-                materialized.ReferenceAssemblyAliases,
-                availability),
+            MetadataDefinitionSourceResolverFactory.Create(materialized, availability),
             new MetadataSignatureTypeResolver(
                 metadataTypes,
                 _identities.Create(snapshot)));

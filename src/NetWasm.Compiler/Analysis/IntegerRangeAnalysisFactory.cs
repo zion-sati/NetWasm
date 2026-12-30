@@ -12,13 +12,21 @@ internal static class IntegerRangeAnalysisFactory
     public static IntegerRangeAnalysis Create(IStackEffectResolver effects, IDeclaredValueRanges declared) =>
         Create(effects, declared, NoSlotSums.Instance);
 
-    public static IntegerRangeAnalysis Create(IStackEffectResolver effects, IDeclaredValueRanges declared, ISlotSumReader sums) => new(
+    // Follows what unsigned tests say of the values they compare as well.
+    public static IntegerRangeAnalysis CreateForUnsignedTests(IStackEffectResolver effects, IDeclaredValueRanges declared) =>
+        Create(effects, declared, NoSlotSums.Instance, new UnsignedBranchNarrower(new BranchNarrower()));
+
+    public static IntegerRangeAnalysis Create(IStackEffectResolver effects, IDeclaredValueRanges declared, ISlotSumReader sums) =>
+        Create(effects, declared, sums, new BranchNarrower());
+
+    private static IntegerRangeAnalysis Create(
+        IStackEffectResolver effects, IDeclaredValueRanges declared, ISlotSumReader sums, IBranchNarrower narrower) => new(
         new RangeSlotPlanner(new UntrackedSlotFinder()),
         new BlockWalker(),
         new RangeBlockOrderer(new LoopHeaderFinder()),
         new RangeBlockRunner(
-            new RangeInstructionStepper(effects, declared, new RangeCalculator(new BranchDecider(new BranchNarrower())), new IdentityOperandReader(),
+            new RangeInstructionStepper(effects, declared, new RangeCalculator(new BranchDecider(narrower)), new IdentityOperandReader(),
                 new ComparisonTestReader(), sums),
-            new BranchNarrower()),
+            narrower),
         new RangeStateJoiner());
 }

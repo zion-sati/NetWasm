@@ -96,6 +96,8 @@ internal sealed class AttributeQueryBodyRewriter : IAttributeQueryBodyRewriter
             Instructions = instructions.MoveToImmutable(),
             LocalSignatureTypes = localTypes.ToImmutable(),
             Locals = [.. localTypes.Select(type => type.StackKind)],
+            AskedMembers = [.. body.AskedMembers.Concat(replacements.OrderBy(static replacement => replacement.Key)
+                .SelectMany(static replacement => replacement.Value.AskedMembers)).Distinct()],
             // Existing stack values can survive beneath the evaluated query
             // arguments. Reserve room for those as well as fragment temporaries.
             MaxStack = checked(body.MaxStack + additionalStack),

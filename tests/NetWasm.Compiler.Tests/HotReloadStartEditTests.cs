@@ -140,6 +140,34 @@ public sealed class HotReloadStartEditTests
         }
     }
 
+    // The C# compiler says which strings may be null in an attribute, and so does the page's own declaration of the method.
+    [Fact]
+    public void AnExportHasTheAnnotationsOfTheEdit()
+    {
+        using var assets = TestAssets.Create();
+        var memory = new UnitStoreMemory();
+
+        Assert.True(Export("string", 1).Parameter);
+        Assert.Equal((false, true), Export("string", 2));
+        Assert.Equal((true, false), Export("string?", 2));
+
+        (bool Whole, bool Parameter) Export(string type, int result)
+        {
+            var compiled = CompileReactor(assets, memory, $$"""
+                #nullable enable
+                using System.Runtime.InteropServices.JavaScript;
+                public static class EntryPoint
+                {
+                    public static int Run(int input) => {{result}};
+                    [JSExport("shout")]
+                    public static string Shout({{type}} text) => "a";
+                }
+                """);
+            Assert.Null(compiled.RestartReason);
+            return (!compiled.PatchedLastCompile, Assert.Single(Assert.Single(compiled.InteropManifest.Exports).NonNullableParameters));
+        }
+    }
+
     private static string Source(string main, string added, string uses) => $$"""
         public static class EntryPoint
         {
@@ -149,25 +177,27 @@ public sealed class HotReloadStartEditTests
         }
         """;
 
-    private static ModuleCompilationResult CompileImport(TestAssets assets, UnitStoreMemory memory, string module, string text)
+    private static ModuleCompilationResult CompileImport(TestAssets assets, UnitStoreMemory memory, string module, string text) => CompileReactor(assets, memory, $$"""
+        using System.Runtime.InteropServices.JavaScript;
+        using System.Threading.Tasks;
+        public static class EntryPoint
+        {
+            private static string s_text = "";
+            public static int Run(int input) => s_text.Length + input;
+            [JSExport("load")]
+            public static Task Load()
+            {
+                s_text = "{{text}}";
+                return JSHost.ImportAsync("{{module}}", "./module.js");
+            }
+        }
+        """);
+
+    private static ModuleCompilationResult CompileReactor(TestAssets assets, UnitStoreMemory memory, string source)
     {
         using var services = new ServiceCollection().AddNetWasmCompiler().UseUnitMemory(memory).BuildServiceProvider();
         return services.GetRequiredService<INetWasmModuleCompiler>().Compile(CompilerTestSupport.CreateReactorOptions(assets,
-            assets.CompileSourceWithPortablePdb(Program, $$"""
-                using System.Runtime.InteropServices.JavaScript;
-                using System.Threading.Tasks;
-                public static class EntryPoint
-                {
-                    private static string s_text = "";
-                    public static int Run(int input) => s_text.Length + input;
-                    [JSExport("load")]
-                    public static Task Load()
-                    {
-                        s_text = "{{text}}";
-                        return JSHost.ImportAsync("{{module}}", "./module.js");
-                    }
-                }
-                """), "EntryPoint", "Run", WasmTarget.Wasm32) with
+            assets.CompileSourceWithPortablePdb(Program, source), "EntryPoint", "Run", WasmTarget.Wasm32) with
         {
             UseJavaScriptExportBoundary = true,
             Optimization = FinalWasmOptimization.O0,

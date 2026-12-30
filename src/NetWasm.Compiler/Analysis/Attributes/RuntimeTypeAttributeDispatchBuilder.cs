@@ -32,6 +32,7 @@ internal sealed class RuntimeTypeAttributeDispatchBuilder(IAttributeQueryCilBuil
         var instructions = ImmutableArray.CreateBuilder<CilInstruction>();
         var locals = ImmutableArray.CreateBuilder<CliTypeIdentity>();
         locals.AddRange(request.ArgumentTypes);
+        var asked = ImmutableArray.CreateBuilder<AskedMember>();
         var shared = new SharedLocals(request.FirstLocal, locals);
         var arguments = request.Call.ArgumentCount;
         var maxStack = arguments;
@@ -68,7 +69,7 @@ internal sealed class RuntimeTypeAttributeDispatchBuilder(IAttributeQueryCilBuil
             Target(branch);
         }
         Emit(CilOperation.Nop, new CilOperand.None());
-        return new(instructions.ToImmutable(), locals.ToImmutable(), maxStack);
+        return new(instructions.ToImmutable(), locals.ToImmutable(), maxStack) { AskedMembers = asked.ToImmutable() };
 
         void Answer(AttributeQueryEntry selection)
         {
@@ -95,6 +96,7 @@ internal sealed class RuntimeTypeAttributeDispatchBuilder(IAttributeQueryCilBuil
             }
             // The fragment starts from the reloaded arguments, which it consumes.
             maxStack = Math.Max(maxStack, fragment.MaxStack);
+            asked.AddRange(fragment.AskedMembers);
         }
 
         int Emit(CilOperation operation, CilOperand operand)

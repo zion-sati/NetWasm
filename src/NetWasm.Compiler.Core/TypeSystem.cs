@@ -276,13 +276,6 @@ public sealed class CliTypeIdentity : IEquatable<CliTypeIdentity>
                 isValueType,
                 assembly: assembly,
                 fullName: fullName),
-            "System.StringComparison" => new(
-                $"[{assembly.Name}]{fullName}",
-                CliTypeShape.Named,
-                CliValueKind.I4,
-                isValueType,
-                assembly: assembly,
-                fullName: fullName),
             // Vector128<T> and Vector<T> are 16 bytes that move as one Wasm v128
             // value; their instantiations take this kind from the definition.
             // So do Vector64<T> and System.Numerics' float vectors, as RyuJIT's
@@ -825,6 +818,9 @@ public sealed record FieldDefinitionModel(
     // An instance field an edit added to a class the running program already had. The class's objects have no room for it:
     // each one's value lives beside it (System.Runtime.CompilerServices.AddedFields), and no layout holds the field.
     public bool IsBesideObject { get; init; }
+
+    // Which of its object's fields it is there.
+    public string BesideObjectName => Key.ToString();
     public CliTypeIdentity SignatureType { get; init; } =
         CliTypeIdentity.FromStackKind(FieldType);
 

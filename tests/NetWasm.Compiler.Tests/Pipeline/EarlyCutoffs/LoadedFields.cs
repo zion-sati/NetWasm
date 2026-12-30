@@ -43,6 +43,13 @@ internal sealed class LoadedFields : IDisposable
 
     public IInitialValueCodeReaderFactory CodeReaders => _services.GetRequiredService<IInitialValueCodeReaderFactory>();
 
+    // The program after an edit that took these types away.
+    public MetadataCompilationSnapshot Without(params string[] types)
+    {
+        var app = Metadata.Assemblies.Single(static assembly => assembly.Identity.Name == "App");
+        return Metadata with { Remaining = new(Metadata, [(app, [.. types.Select(name => app.Types.Values.Single(type => type.Name == name).Key.MetadataToken)])]) };
+    }
+
     // One of the compiler's own services.
     public T Service<T>() where T : notnull => _services.GetRequiredService<T>();
 

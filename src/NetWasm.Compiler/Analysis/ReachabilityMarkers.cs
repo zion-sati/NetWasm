@@ -70,10 +70,12 @@ internal static class ReachabilityMarkers
     // Reachability reads a scan by the method reached, so the inliner keeps its calls as it keeps a [NoInlining]
     // method's. It is not a marker: its body is its own IL, so a call with known arguments reaches a copy, which keeps
     // the method's definition and so still reads as a scan.
-    public static bool ScansTypeTable(MethodInstanceModel method) => method.DeclaringType.FullName switch
+    public static bool ScansTypeTable(MethodInstanceModel method) => ScansTypeTable(method.DeclaringType.FullName, method.Definition);
+
+    public static bool ScansTypeTable(string? declaringType, MethodDefinitionModel method) => declaringType switch
     {
-        "System.Type" => method.Definition.Name is "FindByName" or "FindConstructedType" or "GetNestedTypes",
-        "System.Reflection.RuntimeAssembly" => method.Definition.Name == "Types",
+        "System.Type" => method.Name is "FindByName" or "FindConstructedType" or "GetNestedTypes",
+        "System.Reflection.RuntimeAssembly" => method.Name == "Types",
         _ => false,
     };
 

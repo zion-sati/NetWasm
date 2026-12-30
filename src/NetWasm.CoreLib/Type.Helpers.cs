@@ -90,7 +90,7 @@ public partial class Type
         int capacity = RuntimeTypeTable.Capacity();
         for (int id = 1; id < capacity; id++)
         {
-            if (!RuntimeTypeTable.IsRegistered(id))
+            if (!RuntimeTypeTable.IsRegistered(id) || RuntimeTypeTable.TakesEdits && RuntimeTypeTable.IsRemoved(id))
             {
                 continue;
             }
@@ -137,9 +137,13 @@ public partial class Type
         [Intrinsic]
         get => HasFlag(RuntimeTypeFactsFlags.ByRefLike);
     }
-    public virtual bool IsGenericParameter => HasFlag(RuntimeTypeFactsFlags.GenericTypeParameter | RuntimeTypeFactsFlags.GenericMethodParameter);
-    public virtual bool IsGenericTypeParameter => HasFlag(RuntimeTypeFactsFlags.GenericTypeParameter);
-    public virtual bool IsGenericMethodParameter => HasFlag(RuntimeTypeFactsFlags.GenericMethodParameter);
+    // A removed type has both flags of a parameter and is none.
+    public virtual bool IsGenericParameter => HasFlag(RuntimeTypeFactsFlags.GenericTypeParameter | RuntimeTypeFactsFlags.GenericMethodParameter) &&
+        !(RuntimeTypeTable.TakesEdits && RuntimeTypeTable.IsRemoved(SemanticTypeId));
+    public virtual bool IsGenericTypeParameter => HasFlag(RuntimeTypeFactsFlags.GenericTypeParameter) &&
+        !(RuntimeTypeTable.TakesEdits && RuntimeTypeTable.IsRemoved(SemanticTypeId));
+    public virtual bool IsGenericMethodParameter => HasFlag(RuntimeTypeFactsFlags.GenericMethodParameter) &&
+        !(RuntimeTypeTable.TakesEdits && RuntimeTypeTable.IsRemoved(SemanticTypeId));
 
     public bool IsMarshalByRef => IsMarshalByRefImpl();
     protected virtual bool IsMarshalByRefImpl() => false;

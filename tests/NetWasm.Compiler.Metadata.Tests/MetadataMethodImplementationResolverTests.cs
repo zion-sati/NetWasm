@@ -15,7 +15,7 @@ public sealed class MetadataMethodImplementationResolverTests
         Action<IMethodImplementationResolver> contract = AssertTypeResolutionFailure;
         contract(
             new MetadataMethodImplementationResolver(
-                new UnusedAssemblyResolver(),
+                new UnusedSourceResolver(),
                 new UnusedMethodReferenceResolver(),
                 new FailingTypeDefinitionResolver()));
     }
@@ -69,7 +69,7 @@ public sealed class MetadataMethodImplementationResolverTests
             [],
             method.Signature);
         var resolver = new MetadataMethodImplementationResolver(
-            new FixedAssemblyResolver(source),
+            new FixedSourceResolver(source),
             new FixedMethodReferenceResolver(methodInstance),
             new FixedTypeDefinitionResolver(definition));
         var identity = CliTypeIdentity.Named(
@@ -87,10 +87,10 @@ public sealed class MetadataMethodImplementationResolverTests
         Assert.Equal(implementations.Length, constructedImplementations.Length);
     }
 
-    private sealed class UnusedAssemblyResolver : IMetadataAssemblyResolver
+    private sealed class UnusedSourceResolver : IMetadataDefinitionSourceResolver
     {
-        public MetadataAssemblySnapshot Resolve(AssemblyIdentity identity) =>
-            throw new InvalidOperationException("Assembly resolution must follow type resolution.");
+        public MetadataAssemblySnapshot Resolve(EntityKey definition) =>
+            throw new InvalidOperationException("Source resolution must follow type resolution.");
     }
 
     private sealed class UnusedMethodReferenceResolver : IMetadataMethodReferenceResolver
@@ -110,10 +110,10 @@ public sealed class MetadataMethodImplementationResolverTests
             throw new InvalidOperationException("type-resolution");
     }
 
-    private sealed class FixedAssemblyResolver(MetadataAssemblySnapshot source) :
-        IMetadataAssemblyResolver
+    private sealed class FixedSourceResolver(MetadataAssemblySnapshot source) :
+        IMetadataDefinitionSourceResolver
     {
-        public MetadataAssemblySnapshot Resolve(AssemblyIdentity identity) => source;
+        public MetadataAssemblySnapshot Resolve(EntityKey definition) => source;
     }
 
     private sealed class FixedMethodReferenceResolver(MethodInstanceModel result) :

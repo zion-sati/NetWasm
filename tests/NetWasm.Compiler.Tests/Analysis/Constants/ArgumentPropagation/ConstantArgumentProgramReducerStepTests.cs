@@ -76,21 +76,31 @@ public sealed class ConstantArgumentProgramReducerStepTests
     }
 
     [Fact]
+    public void AMethodWhoseSpecializationWasTakenBackGetsNoOther()
+    {
+        ManagedMethodBody[] bodies = [Echo(1), Echo(2), Echo(3), Echo(4)];
+        _reliances.Withdrawn.Add(bodies[1].Method.CanonicalName);
+
+        Assert.Empty(Reducer(new(bodies[0].Method, bodies[1].Method, bodies[2].Method, bodies[3].Method)).Reduce(Program(bodies), ReachabilityRoots.Empty));
+    }
+
+    [Fact]
     public void RejectsMissingStepsAndInputs()
     {
         var s = new Steps(Static(1), Static(2), Static(3), Static(4));
-        Assert.Throws<ArgumentNullException>(() => new ConstantArgumentProgramReducer(null!, s, s, s, s, s, s, s, _contradictions, s, s, s));
-        Assert.Throws<ArgumentNullException>(() => new ConstantArgumentProgramReducer(s, null!, s, s, s, s, s, s, _contradictions, s, s, s));
-        Assert.Throws<ArgumentNullException>(() => new ConstantArgumentProgramReducer(s, s, null!, s, s, s, s, s, _contradictions, s, s, s));
-        Assert.Throws<ArgumentNullException>(() => new ConstantArgumentProgramReducer(s, s, s, null!, s, s, s, s, _contradictions, s, s, s));
-        Assert.Throws<ArgumentNullException>(() => new ConstantArgumentProgramReducer(s, s, s, s, null!, s, s, s, _contradictions, s, s, s));
-        Assert.Throws<ArgumentNullException>(() => new ConstantArgumentProgramReducer(s, s, s, s, s, null!, s, s, _contradictions, s, s, s));
-        Assert.Throws<ArgumentNullException>(() => new ConstantArgumentProgramReducer(s, s, s, s, s, s, null!, s, _contradictions, s, s, s));
-        Assert.Throws<ArgumentNullException>(() => new ConstantArgumentProgramReducer(s, s, s, s, s, s, s, null!, _contradictions, s, s, s));
-        Assert.Throws<ArgumentNullException>(() => new ConstantArgumentProgramReducer(s, s, s, s, s, s, s, s, null!, s, s, s));
-        Assert.Throws<ArgumentNullException>(() => new ConstantArgumentProgramReducer(s, s, s, s, s, s, s, s, _contradictions, null!, s, s));
-        Assert.Throws<ArgumentNullException>(() => new ConstantArgumentProgramReducer(s, s, s, s, s, s, s, s, _contradictions, s, null!, s));
-        Assert.Throws<ArgumentNullException>(() => new ConstantArgumentProgramReducer(s, s, s, s, s, s, s, s, _contradictions, s, s, null!));
+        Assert.Throws<ArgumentNullException>(() => new ConstantArgumentProgramReducer(null!, s, s, s, s, s, s, s, _contradictions, s, s, s, _reliances));
+        Assert.Throws<ArgumentNullException>(() => new ConstantArgumentProgramReducer(s, null!, s, s, s, s, s, s, _contradictions, s, s, s, _reliances));
+        Assert.Throws<ArgumentNullException>(() => new ConstantArgumentProgramReducer(s, s, null!, s, s, s, s, s, _contradictions, s, s, s, _reliances));
+        Assert.Throws<ArgumentNullException>(() => new ConstantArgumentProgramReducer(s, s, s, null!, s, s, s, s, _contradictions, s, s, s, _reliances));
+        Assert.Throws<ArgumentNullException>(() => new ConstantArgumentProgramReducer(s, s, s, s, null!, s, s, s, _contradictions, s, s, s, _reliances));
+        Assert.Throws<ArgumentNullException>(() => new ConstantArgumentProgramReducer(s, s, s, s, s, null!, s, s, _contradictions, s, s, s, _reliances));
+        Assert.Throws<ArgumentNullException>(() => new ConstantArgumentProgramReducer(s, s, s, s, s, s, null!, s, _contradictions, s, s, s, _reliances));
+        Assert.Throws<ArgumentNullException>(() => new ConstantArgumentProgramReducer(s, s, s, s, s, s, s, null!, _contradictions, s, s, s, _reliances));
+        Assert.Throws<ArgumentNullException>(() => new ConstantArgumentProgramReducer(s, s, s, s, s, s, s, s, null!, s, s, s, _reliances));
+        Assert.Throws<ArgumentNullException>(() => new ConstantArgumentProgramReducer(s, s, s, s, s, s, s, s, _contradictions, null!, s, s, _reliances));
+        Assert.Throws<ArgumentNullException>(() => new ConstantArgumentProgramReducer(s, s, s, s, s, s, s, s, _contradictions, s, null!, s, _reliances));
+        Assert.Throws<ArgumentNullException>(() => new ConstantArgumentProgramReducer(s, s, s, s, s, s, s, s, _contradictions, s, s, null!, _reliances));
+        Assert.Throws<ArgumentNullException>(() => new ConstantArgumentProgramReducer(s, s, s, s, s, s, s, s, _contradictions, s, s, s, null!));
         var reducer = Reducer(s);
         Assert.Throws<ArgumentNullException>(() => reducer.Reduce(null!, ReachabilityRoots.Empty));
         Assert.Throws<ArgumentNullException>(() => reducer.Reduce(ConstantArgumentProgramReducerTests.Program(Echo(1)), null!));
@@ -103,9 +113,10 @@ public sealed class ConstantArgumentProgramReducerStepTests
     private static readonly BrokenReliance Broken = new("callee", 0, [], ImmutableDictionary<string, ImmutableHashSet<string>>.Empty, "a call it did not see");
 
     private readonly RecordingContradictions _contradictions = new();
+    private readonly ConstantReliances _reliances = new();
 
     private ConstantArgumentProgramReducer Reducer(Steps s) =>
-        new(s, s, s, s, s, s, s, s, _contradictions, s, s, s);
+        new(s, s, s, s, s, s, s, s, _contradictions, s, s, s, _reliances);
 
     private sealed class Steps(MethodInstanceModel opened, MethodInstanceModel specialized, MethodInstanceModel uncalled,
         MethodInstanceModel unchanged) : ICallArgumentConstantCollector,

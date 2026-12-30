@@ -93,8 +93,6 @@ public enum AssemblyInputChange
     BodiesChanged,
     // Definitions were added, and perhaps bodies changed; both are listed. Every other definition kept its shape or is gone.
     Extended,
-    // As Extended or BodiesChanged, and the C# compiler moved the nullability annotations of definitions that were there.
-    Reannotated,
     // Types, members, signatures, references, attributes or data changed.
     ShapeChanged,
     // Changed without a recorded detail to compare with.
@@ -112,6 +110,9 @@ public sealed record AssemblyInputDelta(string Name, AssemblyInputChange Change,
     public ImmutableArray<int> Returned { get; init; } = [];
 
     public ImmutableArray<RemovedDefinition> Removed { get; init; } = [];
+
+    // The tokens of the definitions that were there and whose nullability annotations the C# compiler moved.
+    public ImmutableArray<int> Reannotated { get; init; } = [];
 }
 
 /// <summary>How a compile's inputs differ from the last compile's.</summary>
@@ -129,7 +130,7 @@ public sealed record CompilationInputChanges(ImmutableArray<AssemblyInputDelta> 
 public static class CompilationInputsFormat
 {
     private const uint Magic = 0x4E49574E; // "NWIN"
-    private const int Version = 11;
+    private const int Version = 12;
 
     public static byte[] Write(CompilationInputs inputs)
     {

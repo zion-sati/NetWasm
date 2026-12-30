@@ -21,10 +21,7 @@ public sealed class MetadataEntityBaseTypeResolverFactory(
         var materialized = _materializations.Create(snapshot);
         var availability = new MetadataAvailabilityValidator(new MetadataLifetime());
         return new MetadataBaseTypeResolver(
-            new MetadataAssemblyResolver(
-                materialized.MetadataAssemblies,
-                materialized.ReferenceAssemblyAliases,
-                availability),
+            MetadataDefinitionSourceResolverFactory.Create(materialized, availability),
             new MetadataTypeResolver(_definitions.Create(snapshot)));
     }
 }

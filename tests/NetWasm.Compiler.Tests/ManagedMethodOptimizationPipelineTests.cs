@@ -67,7 +67,7 @@ public sealed class ManagedMethodOptimizationPipelineTests
         IElementwiseLoopVectorizer, ILoopStoreForwarder, IConditionalStoreMerger, IFieldLoadReuser, IQuotientReuser, IIntegerCheckEliminator,
         IBeforeFieldInitEntryInitializer, IInitializedStaticAccessProver, IDeadLoopEliminator, IEmptyFinallyRemover, IFinallyCloner, IWalkLoopUnroller, IConstantTripLoopUnroller, ILoopInvariantExpressionHoister, IByRefLoopVersioner, IAddressInductionRewriter, IWholeLocalBlockCopyFolder, IRangeBranchRewriter,
         IStructLocalScalarReplacer, ILoopArgumentLocalizer, IBlockLocalSlotSharer, NetWasm.Compiler.Analysis.NullChecks.IByRefNullCheckEliminator, NetWasm.Compiler.Analysis.Allocations.INonEscapingAllocationReplacer,
-        NetWasm.Compiler.Analysis.NullChecks.IObjectNullCheckEliminator, INextIndexLoopNormalizer, ILoopInvariantSlotVersioner,
+        NetWasm.Compiler.Analysis.NullChecks.IObjectNullCheckEliminator, ILoopInvariantSlotVersioner,
         ISelfTailCallLooper, NetWasm.Compiler.Analysis.DeadValues.IDeadValueEliminator, IMethodRewriteRule
     {
         public CilMethodBody Rewrite(CilMethodBody body) => body;

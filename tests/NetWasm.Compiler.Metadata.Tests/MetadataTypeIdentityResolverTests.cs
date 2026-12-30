@@ -21,7 +21,7 @@ public sealed class MetadataTypeIdentityResolverTests
                 EnumUnderlyingType = CliTypeIdentity.FromStackKind(CliValueKind.I8),
             },
             Type(4, "System", "RuntimeTypeHandle", true),
-            Type(5, "System", "StringComparison", true),
+            Type(5, "System", "StringComparison", true) with { IsEnum = true, EnumUnderlyingType = CliTypeIdentity.FromStackKind(CliValueKind.I4) },
             Type(6, "System", "IntPtr", true),
             Type(7, "System", "UIntPtr", true),
         ];

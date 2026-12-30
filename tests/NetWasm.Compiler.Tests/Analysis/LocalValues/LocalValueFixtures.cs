@@ -12,8 +12,10 @@ namespace NetWasm.Compiler.Tests.Analysis.LocalValues;
 internal static class LocalValueFixtures
 {
     internal static readonly IControlFlowGraphBuilder Graphs = new ControlFlowGraphBuilderFactory().Create();
+    internal static readonly ITypedStackValidator Stacks = new TypedStackValidatorFactory(new StackTypeCompatibilityValidator())
+        .Create(new IntegerCode.EmptyProgram(), new IntegerCode.EmptyProgram(), new IntegerCode.EmptyProgram());
     internal static readonly LocalMethodReader Methods = new(new AddressTakenVariableFinder());
-    internal static readonly StoredLocalValueReader Stores = new();
+    internal static readonly StoredLocalValueReader Stores = new(new PlainSumSignReader());
     internal static readonly HeldValueRunner Runner = new(Stores);
     internal static readonly LocalValueFlow Flow = new(Graphs, Runner, new HeldValueJoiner());
 

@@ -30,7 +30,7 @@ public sealed class AttributeQueryCilBuilderTests
             InheritConstant = inherit,
         };
 
-        var fragment = Build(new AttributeQueryCilBuilder(constructions), request);
+        var fragment = Build(new AttributeQueryCilBuilder(constructions, new Annotations()), request);
 
         Assert.Empty(constructions.Requests);
         Assert.Empty(fragment.LocalTypes);
@@ -44,7 +44,7 @@ public sealed class AttributeQueryCilBuilderTests
     public void SingularAbsenceReturnsNullAfterConsumingArguments()
     {
         var constructions = new RecordingConstructions();
-        var fragment = Build(new AttributeQueryCilBuilder(constructions), Request(AttributeQueryOperation.GetOne, []));
+        var fragment = Build(new AttributeQueryCilBuilder(constructions, new Annotations()), Request(AttributeQueryOperation.GetOne, []));
 
         Assert.Empty(constructions.Requests);
         Assert.Equal(CilOperation.LoadNull, fragment.Instructions[^1].Operation);
@@ -65,7 +65,7 @@ public sealed class AttributeQueryCilBuilderTests
             FirstLocal = 7,
         };
 
-        var fragment = Build(new AttributeQueryCilBuilder(constructions), request);
+        var fragment = Build(new AttributeQueryCilBuilder(constructions, new Annotations()), request);
 
         Assert.Equal((inherit ? inherited : direct, 7), Assert.Single(constructions.Requests));
         Assert.Equal(AttributeType, Assert.Single(fragment.LocalTypes));
@@ -87,7 +87,7 @@ public sealed class AttributeQueryCilBuilderTests
             FirstLocal = 4,
         };
 
-        var fragment = Build(new AttributeQueryCilBuilder(constructions), request);
+        var fragment = Build(new AttributeQueryCilBuilder(constructions, new Annotations()), request);
 
         Assert.Equal(CilOperation.Pop, fragment.Instructions[0].Operation);
         Assert.Equal(CilOperation.StoreLocal, fragment.Instructions[1].Operation);
@@ -117,7 +117,7 @@ public sealed class AttributeQueryCilBuilderTests
     {
         var constructions = new RecordingConstructions();
         var attributes = Enumerable.Range(1, count).Select(Attribute).ToImmutableArray();
-        var fragment = Build(new AttributeQueryCilBuilder(constructions),
+        var fragment = Build(new AttributeQueryCilBuilder(constructions, new Annotations()),
             Request(AttributeQueryOperation.GetMany, attributes));
 
         Assert.Equal(new CilOperand.TypeIdentity(AttributeType),
@@ -127,6 +127,7 @@ public sealed class AttributeQueryCilBuilderTests
         Assert.Equal(attributes, constructions.Requests.Select(request => request.Attribute));
         Assert.Equal(ResultArray, fragment.LocalTypes[0]);
         Assert.Equal(new CilOperand.Index(0), fragment.Instructions[^1].Operand);
+        Assert.Equal(Enumerable.Repeat(RecordingConstructions.Asked, count), fragment.AskedMembers);
     }
 
     [Fact]
@@ -140,7 +141,7 @@ public sealed class AttributeQueryCilBuilderTests
             AmbiguityConstructor = exceptionConstructor,
         };
 
-        var fragment = Build(new AttributeQueryCilBuilder(constructions), request);
+        var fragment = Build(new AttributeQueryCilBuilder(constructions, new Annotations()), request);
 
         Assert.Equal(attributes, constructions.Requests.Select(item => item.Attribute));
         Assert.Equal(2, fragment.Instructions.Count(item => item.Operation == CilOperation.StoreArrayElementReference));
@@ -154,10 +155,11 @@ public sealed class AttributeQueryCilBuilderTests
     public void InvalidRequestsFailBeforeMaterialization()
     {
         var constructions = new RecordingConstructions();
-        var builder = new AttributeQueryCilBuilder(constructions);
+        var builder = new AttributeQueryCilBuilder(constructions, new Annotations());
         var valid = Request(AttributeQueryOperation.GetOne, [Attribute(1)]);
 
-        Assert.Throws<ArgumentNullException>(() => new AttributeQueryCilBuilder(null!));
+        Assert.Throws<ArgumentNullException>(() => new AttributeQueryCilBuilder(null!, new Annotations()));
+        Assert.Throws<ArgumentNullException>("annotations", () => new AttributeQueryCilBuilder(constructions, null!));
         Assert.Throws<ArgumentNullException>(() => Build(builder, null!));
         Assert.Throws<ArgumentNullException>(() => Build(builder, valid with { Selection = null! }));
         Assert.Throws<ArgumentNullException>(() => Build(builder, valid with { ResultArrayType = null! }));
@@ -181,6 +183,22 @@ public sealed class AttributeQueryCilBuilderTests
         Assert.Empty(constructions.Requests);
     }
 
+    [Fact]
+    public void NotesTheAnnotationsItsAnswerHas()
+    {
+        var asked = new AskedMember(MemberLookupKind.Annotations, "Decorated");
+        var request = Request(AttributeQueryOperation.GetMany, [Attribute(1)]);
+
+        var fragment = Build(new AttributeQueryCilBuilder(new RecordingConstructions(), new Annotations(request.Selection, asked)), request);
+
+        Assert.Equal([asked, RecordingConstructions.Asked], fragment.AskedMembers);
+    }
+
+    private sealed class Annotations(AttributeQueryEntry? query = null, AskedMember? asked = null) : IAskedAnnotationReader
+    {
+        public AskedMember? Read(AttributeQueryEntry read) => read == query ? asked : null;
+    }
+
     private static AttributeQueryCilRequest Request(AttributeQueryOperation operation,
         ImmutableArray<AttributeConstructionPlan> attributes)
     {
@@ -202,6 +220,8 @@ public sealed class AttributeQueryCilBuilderTests
 
     private sealed class RecordingConstructions : IAttributeConstructionCilBuilder
     {
+        internal static readonly AskedMember Asked = new(MemberLookupKind.Property, "Set");
+
         public List<(AttributeConstructionPlan Attribute, int FirstLocal)> Requests { get; } = [];
 
         public AttributeCilFragment Build(AttributeConstructionPlan attribute, int firstLocal)
@@ -211,7 +231,8 @@ public sealed class AttributeQueryCilBuilderTests
                 new(0, 1, CilOperation.NewObject, new CilOperand.MethodInstance(attribute.Constructor)),
                 new(1, 2, CilOperation.StoreLocal, new CilOperand.Index(firstLocal)),
                 new(2, 3, CilOperation.LoadLocal, new CilOperand.Index(firstLocal)),
-            ], [attribute.AttributeType], 1);
+            ], [attribute.AttributeType], 1)
+            { AskedMembers = [Asked] };
         }
     }
 }

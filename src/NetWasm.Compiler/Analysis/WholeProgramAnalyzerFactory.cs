@@ -141,6 +141,7 @@ internal sealed class WholeProgramAnalyzerFactory(
         var baseTypes = parts.BaseTypes;
         var typeFactsClosure = new RuntimeTypeFactsClosurePlanner(
             baseTypes, typeDefinitions, typeIdentities, implementedInterfaces, nullableTypes);
+        var foldedTypes = new TypeSwitches.FoldedTypeLedger(typeSwitchFolds);
         var constructionFacts = new TypeSwitches.ConstructionFactsReader(baseTypes, implementedInterfaces, typeDefinitions, typeIdentities);
         var relationships = parts.Relationships;
         var relationshipKeys = parts.RelationshipKeys;
@@ -188,6 +189,8 @@ internal sealed class WholeProgramAnalyzerFactory(
         // The checks of what earlier rounds changed the program by share one recorder, which the rounds' reducer answers.
         var pendingContradiction = new Contradictions.PendingContradiction();
         var contradictions = new Contradictions.ProgramContradictionRecorder(pendingContradiction);
+        var reliances = new ConstantReliances();
+        IReachableProgramReducer withdrawal = Attributes.EmptyProgramReducer.Instance;
         ReceiverFlow.ReceiverFlowRestartingReducer Restarting(IReachableProgramReducer reducer) =>
             new(Recorded(reducer), receiverFlowRestart);
         // These lowerings share a round: each finds what is left to lower in the program it is given.
@@ -213,6 +216,8 @@ internal sealed class WholeProgramAnalyzerFactory(
             var referenceCalls = new ReferenceCallSourceReader(calls);
             var nonNullValues = new RememberingNonNullValueFlow(NonNullValueFlowFactory.Create(calls, effects), referenceCalls,
                 verifiesRoundReuse);
+            var specializedMethods = new MemoizingReachableMethodAnalyzer(parts.CreateAnalyzer(), reducerMemo);
+            withdrawal = Recorded(new WithdrawnSpecializationReducer(reliances, specializedMethods));
             reducers.Add(ConstantArgumentProgramReducerFactory.Create(
                 new RememberingCallArgumentConstantCollector(new CallArgumentConstantCollector(calls, nonNullValues, new ConstantValueFlow(effects, UnreadStaticArrayLengths.Instance), effects,
                     new SpanAddressReadDecider(new SpanPropertyReadReader(calls), new SpanFieldReadReader()),
@@ -232,10 +237,11 @@ internal sealed class WholeProgramAnalyzerFactory(
                     new KnownSizeRewriter(calls, world.NativeIntegerSize),
                     ConstantBranchFoldingFactory.Create(graphBuilders.Create()),
                 ]),
-                new MemoizingReachableMethodAnalyzer(parts.CreateAnalyzer(), reducerMemo),
+                specializedMethods,
                 calls,
                 new ReachingStores(StoredSlots.Arguments),
-                contradictions));
+                contradictions,
+                reliances));
             // The fields every store fills with a reference that is not null, whose loads then need no null check
             // (List<T>._items in a loop over a list), from the same value flow as the calls that return no null.
             var runtimeFields = new ReceiverFlow.RuntimeWrittenFields(typeRepository);
@@ -631,7 +637,7 @@ internal sealed class WholeProgramAnalyzerFactory(
                     stackValidators.Create(typeRepository, fieldRepository, methodRepository),
                     new TypeSwitches.TypeComparisonRewriter(new TypeSwitches.TypeComparisonBranchDecider()),
                     new TypeSwitches.BodyProofCarrier(), new UnreachableCodeEraser(new UnreachableInstructionEraser())),
-                typeSwitchFolds),
+                foldedTypes),
             new TypeSwitches.TypeObjectProducibilityAnalyzer(typeFactsClosure,
                 new TypeSwitches.TypeTableScanReader(calls, new TypeSwitches.ConstructedTypeLookupReader(new NonFallthroughEntryFinder())),
                 constructionFacts));
@@ -691,7 +697,7 @@ internal sealed class WholeProgramAnalyzerFactory(
                 _reductions.Select(
                     new ReachableProgramReductionChain(newReferences, Recorded(growing), Recorded(reducers)),
                     new ReachableProgramReductionChain(newReferences, Recorded(growingCuts), Recorded(cuts))),
-                pendingContradiction, repeatedCut),
+                pendingContradiction, new BrokenRelianceReducer(reliances, repeatedCut, withdrawal)),
             steps,
             memory,
             reachabilityRoundObserver,
@@ -720,6 +726,9 @@ internal sealed class WholeProgramAnalyzerFactory(
             reduced = new WrittenFieldRecordingClosureBuilder(reduced, new FieldWriteCollector(fieldRepository, new FieldWriteFinder(new ControlTargetFinder(), new StoredValueFinder())),
                 new InstantiationFieldWriteCollector(fieldRepository, new FieldWriteFinder(new ControlTargetFinder(), new StoredValueFinder())));
         reduced = new CalleeFacts.EvaluatedMethodRecordingClosureBuilder(reduced, parts.EvaluatedMethods);
+        // Only a compile that may append keeps the program's items as a set (MethodContributionComposition).
+        if (optimizationSettings.PatchAppends == PatchAppendPolicy.Missing)
+            reduced = new TypeSwitches.FoldedTypeRecordingClosureBuilder(reduced, foldedTypes, new ProgramItemHasher());
         // The queries the reductions leave to their run-time paths are known once the program settles.
         reduced = new Attributes.UnplannedAttributeQueryClosureBuilder(reduced, parts.UnplannedAttributeQueries);
         if (reportsReceiverFlow || receiverFlowAuditFailure is not null)

@@ -7,13 +7,13 @@ namespace NetWasm.Compiler.Metadata;
 
 internal sealed class MetadataBaseTypeIdentityResolver(
     ITypeDefinitionResolver typeDefinitions,
-    IMetadataAssemblyResolver assemblies,
+    IMetadataDefinitionSourceResolver sources,
     IMetadataSignatureTypeResolver signatureTypes) : IBaseTypeIdentityResolver
 {
     public CliTypeIdentity? GetBaseTypeIdentity(CliTypeIdentity type)
     {
         var definition = typeDefinitions.ResolveTypeIdentity(type);
-        var source = assemblies.Resolve(definition.Key.Assembly);
+        var source = sources.Resolve(definition.Key);
         var handle = source.BaseTypes[definition.Key.MetadataToken];
         if (handle.IsNil)
         {

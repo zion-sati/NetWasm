@@ -41,6 +41,7 @@ public sealed class ClassTestWriterTests
         // The receiver has a local of its own, and every new instruction is the call's line.
         Assert.All([code[3], code[4], code[10], code[13]], static use => Assert.Equal(new CilOperand.Index(1), use.Operand));
         Assert.Equal([Int32, Owner], written.LocalSignatureTypes);
+        Assert.Equal(Calling().MaxStack + 1, written.MaxStack);
         Assert.Equal([CliValueKind.I4, CliValueKind.ManagedReference], written.Locals);
         Assert.All(code[3..16], static instruction => Assert.Equal(40, instruction.LineOffset));
     }

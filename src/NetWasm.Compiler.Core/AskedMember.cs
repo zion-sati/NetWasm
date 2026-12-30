@@ -9,6 +9,9 @@ public enum MemberLookupKind
     Property,
     Field,
     Type,
+
+    // The nullability annotations of a type, by the type's name, which code that lists the type's attributes gets with them.
+    Annotations,
 }
 
 /// <summary>

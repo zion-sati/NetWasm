@@ -5,7 +5,9 @@ using System.Collections.Immutable;
 using NetWasm.Compiler.ComponentModel.HotReload;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Core.Numbering;
+using NetWasm.Compiler.Metadata;
 using NetWasm.Compiler.Metadata.Inputs;
+using NetWasm.Compiler.Metadata.RemainingTypes;
 using NetWasm.Compiler.Pipeline;
 using NetWasm.Compiler.Pipeline.EarlyCutoffs;
 using NetWasm.Compiler.Pipeline.HotReload;
@@ -22,6 +24,8 @@ public sealed class EarlyCutoffEmitterTests
 {
     private static readonly MethodInstanceModel Edit = Method(0x06000001);
     private static readonly byte[] Running = [1], Patched = [2];
+    // The program with the types that are gone and that it still has objects of.
+    private static readonly MetadataCompilationSnapshot Joined = EmissionFixtures.Snapshot with { };
     private static readonly PatchLedger Ledger = new(100, 200, 1, 10, 20);
     private static readonly PatchContent Content = new([3], []);
     private static readonly ServedPatch Served = new(Ledger with { NextAddress = 120 })
@@ -96,6 +100,9 @@ public sealed class EarlyCutoffEmitterTests
         Assert.Equal("early cutoff: nothing changed\n", emission.Account);
         Assert.Equal(0, emission.Patched);
 
+        // The class that it took away was named in the type table.
+        Assert.Equal("early cutoff: patched 1 of the last compile's functions, and added 1\n", new Steps { Written = Written(Edited()), Marks = new([new(300, [1])], [], []) }.Emit().Account);
+
         var identified = new BuildIdChange([1], [2]);
         Assert.Equal("early cutoff: nothing changed but the lines stack traces name\n", new Steps { Written = Written(Edited()), BuildId = identified }.Emit().Account);
         Assert.Equal("early cutoff: patched 1 of the last compile's functions, and added 1, and named the lines stack traces name again\n",
@@ -114,6 +121,7 @@ public sealed class EarlyCutoffEmitterTests
         public BuildIdChange? BuildId { get; init; }
         public byte[]? Module { get; init; } = Patched;
         public bool Identified { get; init; } = true;
+        public AppendedTypeData? Marks { get; init; }
 
         private KeptCompilation Kept => new(new(Running, [], [], []), new("", 96, StageFixtures.Manifest, [], [], null, false, null, null) { PatchLedger = Room },
             EditedMethodFixtures.Plans(Program(Edit)), new(new(UnitStore.Empty), new(Last())), UnitFunctionIndices.Empty);
@@ -128,7 +136,17 @@ public sealed class EarlyCutoffEmitterTests
 
         public EarlyCutoffEmitter Emitter() => new(
             Fake<IEarlyCutoffPreconditions>(_ => Blocked == "precondition" ? Blocked : null),
-            Fake<IProgramMetadataServicesFactory>(static _ => EditedMethodFixtures.Metadata()),
+            Fake<IRemainingTypeJoiner>(static arguments =>
+            {
+                Assert.Same(EmissionFixtures.Snapshot, arguments[0]);
+                Assert.Same(StageFixtures.Inputs.Current, arguments[1]);
+                return Joined;
+            }),
+            Fake<IProgramMetadataServicesFactory>(static arguments =>
+            {
+                Assert.Same(Joined, arguments[0]);
+                return EditedMethodFixtures.Metadata();
+            }),
             Fake<IRemovedMemberObstacleFinder>(_ => Blocked == "shown" ? Blocked : null),
             Fake<ILookedUpMemberObstacleFinder>(_ => Blocked == "answered" ? Blocked : null),
             Fake<IWrittenLookupPlacer>(arguments =>
@@ -149,14 +167,14 @@ public sealed class EarlyCutoffEmitterTests
             }),
             Fake<IWrittenCasePlacer>(static arguments => arguments[0]),
             Fake<IAppendedInitializerPlacer>(_ => Found("initialized", Kept)),
-            Fake<IAppendedTypePlacer>(_ => Found("typed", _placed = Kept)),
+            Fake<IAppendedTypePlacer>(_ => Found("typed", _placed = Kept with { AppendedTypes = Marks })),
             Fake<IKeptSymbolNamer>(_ => Found("named", new KeptSymbolNames(new(Kept.Facts, BuildId), null))),
             Fake<IEditedMethodPatcher>(_ => Found("patched", new EditedMethodPatch(new Dictionary<int, byte[]> { [0] = [0x0b] }, Content)
             { Appended = [new([0x60, 0, 0], [0x0b])], Ledger = Room })),
             Fake<IServedPatchPlanner>(arguments =>
             {
                 Assert.Same(EmissionFixtures.Options, arguments[0]);
-                if (Written.Analyzed.Methods.IsEmpty)
+                if (Written.Analyzed.Methods.IsEmpty && Marks is null)
                 {
                     Assert.Same(_kept, arguments[1]);
                     Assert.Empty(((EditedMethodPatch)arguments[3]!).Content.Functions);

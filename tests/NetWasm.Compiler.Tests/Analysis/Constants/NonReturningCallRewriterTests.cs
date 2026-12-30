@@ -24,6 +24,7 @@ public sealed class NonReturningCallRewriterTests
         Assert.Equal([CilOperation.Call, .. added, CilOperation.LoadNull, CilOperation.Throw, CilOperation.Return],
             rewritten.Instructions.Select(static instruction => instruction.Operation));
         Assert.IsType<CilOperand.NeverRuns>(rewritten.Instructions[^2].Operand);
+        Assert.Equal(Calling(called).MaxStack + 1, rewritten.MaxStack);
     }
 
     [Fact]

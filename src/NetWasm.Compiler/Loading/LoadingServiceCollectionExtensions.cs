@@ -3,6 +3,7 @@
 
 using System;
 using NetWasm.Compiler.Metadata;
+using NetWasm.Compiler.Metadata.RemainingTypes;
 using NetWasm.Compiler.Metadata.CallReplacements;
 using NetWasm.Extensions.DependencyInjection;
 using NetWasm.Extensions.DependencyInjection.Extensions;
@@ -23,8 +24,10 @@ internal static class LoadingServiceCollectionExtensions
         services.AddSingleton<INativeCallbackDeclarationReader,
             NativeCallbackDeclarationReader>();
         services.AddSingleton<IValueTypeDefinitionStackKindResolver, ValueTypeDefinitionStackKindResolver>();
-        services.TryAddSingleton<IMetadataCompilationMaterializationFactory,
-            MetadataCompilationMaterializationFactory>();
+        services.TryAddSingleton<IMetadataCompilationMaterializationFactory>(static _ =>
+            new RemainingTypeMaterializationFactory(new MetadataCompilationMaterializationFactory()));
+        services.AddSingleton<IOlderAssemblyReader, OlderAssemblyReader>();
+        services.AddSingleton<IRemainingTypeJoiner, RemainingTypeJoiner>();
         services.AddSingleton<ITypeRepositoryFactory, MetadataTypeRepositoryFactory>();
         services.AddSingleton<IFieldRepositoryFactory, MetadataFieldRepositoryFactory>();
         services.AddSingleton<IFieldAttributeDescriptorReaderFactory, FieldAttributeDescriptorReaderFactory>();

@@ -16,7 +16,8 @@ internal static class ConstantArgumentProgramReducerFactory
         IReachableMethodAnalyzer analyzer,
         ICalledMethodResolver calls,
         IReachingStores argumentStores,
-        IProgramContradictionRecorder contradictions)
+        IProgramContradictionRecorder contradictions,
+        ConstantReliances reliances)
     {
         var inlined = new InlinedMethodOpener();
         var reaches = new CallReachResolver();
@@ -40,6 +41,7 @@ internal static class ConstantArgumentProgramReducerFactory
                 new ParameterTypeReadFinder(new BranchTargetFinder(), new TypeComparisonFolder()),
                 new SpanLengthReadFinder(new SpanPropertyReadReader(calls), new SpanFieldReadReader(), new BranchTargetFinder()),
                 rewrites),
-            new RewrittenCallReader(analyzer, inlined, arguments, reaches, new RemovedCallKeeper()));
+            new RewrittenCallReader(analyzer, inlined, arguments, reaches, new RemovedCallKeeper()),
+            reliances);
     }
 }

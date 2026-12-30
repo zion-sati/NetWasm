@@ -231,12 +231,16 @@ public sealed class OutwardMethodFunctionAppenderTests
             AsyncNames = ManagedAsyncBoundaryNames.ForExport(binding, "run"),
             AsyncKinds = ManagedAsyncBoundaryKinds.Export,
         }));
-        Assert.Throws<InvalidOperationException>(() => appender.Append(valid with
+        // The runtime has its exception capture here, so it is the missing method that is refused.
+        var refused = Assert.Throws<InvalidOperationException>(() => appender.Append(valid with
         {
             AsyncBinding = binding with { NotifyCompletion = null },
             AsyncNames = ManagedAsyncBoundaryNames.ForExport(binding, "run"),
             AsyncKinds = ManagedAsyncBoundaryKinds.Export,
+            Initialization = TestRuntimeInitialization.Create(64, new RuntimeImportSelection(
+                WasmModuleProfile.CoreApplication, false, IncludeExceptionCapture: true)),
         }));
+        Assert.Equal("An asynchronous boundary requires task completion notification.", refused.Message);
         Assert.Empty(valid.Functions);
     }
 

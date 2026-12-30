@@ -46,6 +46,7 @@ public sealed class ValidatedPropertyTableCilBuilderTests
         Assert.Equal(["Display"], Assert.IsType<object?[]>(properties[1].Arguments[2]));
         Assert.Empty(Assert.IsType<object?[]>(Assert.IsType<Made>(Run(fragment, Other)).Arguments[1]));
         Assert.Null(Run(fragment, Structure));
+        Assert.Equal([new(MemberLookupKind.Property, "Custom"), new(MemberLookupKind.Property, "Range"), new(MemberLookupKind.Property, "Display")], fragment.AskedMembers);
     }
 
     [Fact]
@@ -276,6 +277,7 @@ public sealed class ValidatedPropertyTableCilBuilderTests
             new CilInstruction(0, 1, CilOperation.LoadString, new CilOperand.UserString(attribute.AttributeType.FullName!.Split('.')[^1])),
             new CilInstruction(1, 2, CilOperation.StoreLocal, new CilOperand.Index(firstLocal)),
             new CilInstruction(2, 3, CilOperation.LoadLocal, new CilOperand.Index(firstLocal)),
-        ], [attribute.AttributeType], 1);
+        ], [attribute.AttributeType], 1)
+        { AskedMembers = [new(MemberLookupKind.Property, attribute.AttributeType.FullName!.Split('.')[^1])] };
     }
 }

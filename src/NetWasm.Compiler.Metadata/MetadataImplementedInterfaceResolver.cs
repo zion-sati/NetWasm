@@ -10,7 +10,7 @@ namespace NetWasm.Compiler.Metadata;
 
 internal sealed class MetadataImplementedInterfaceResolver(
     ITypeDefinitionResolver typeDefinitions,
-    IMetadataAssemblyResolver assemblies,
+    IMetadataDefinitionSourceResolver sources,
     IMetadataSignatureTypeResolver signatureTypes) : IImplementedInterfaceResolver
 {
     private readonly ConcurrentDictionary<CliTypeIdentity, ImmutableArray<CliTypeIdentity>> _interfaces = [];
@@ -29,7 +29,7 @@ internal sealed class MetadataImplementedInterfaceResolver(
     private ImmutableArray<CliTypeIdentity> GetInterfacesUncached(CliTypeIdentity type)
     {
         var definition = typeDefinitions.ResolveTypeIdentity(type);
-        var source = assemblies.Resolve(definition.Key.Assembly);
+        var source = sources.Resolve(definition.Key);
         var context = new CliGenericContext(
             type.Shape == CliTypeShape.GenericInstantiation ? type.TypeArguments : [],
             []);

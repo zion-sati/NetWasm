@@ -10,6 +10,13 @@ namespace NetWasm.Compiler.Wasm.Tests;
 
 public sealed class AsyncJSExportHelperAppenderTests
 {
+    [Fact]
+    public void TheWatchEmitterNeedsItsCollaborators()
+    {
+        Assert.Throws<ArgumentNullException>("runtimeImports", () => new AsyncJSExportWatchEmitter(null!, new GeneratedFunctionWriterFactory()));
+        Assert.Throws<ArgumentNullException>("writers", () => new AsyncJSExportWatchEmitter(WasmRuntimeImports.CreateCatalog(), null!));
+    }
+
     [Theory]
     [InlineData(null)]
     [InlineData(-1)]

@@ -17,8 +17,6 @@ internal sealed class EarlyCutoffPreconditions : IEarlyCutoffPreconditions
         if (observation.Previous.Assemblies.IsEmpty)
             return "no earlier compile";
         // Only a hot-reload build tells added definitions from a changed shape.
-        if (observation.Changes.Assemblies.FirstOrDefault(static assembly => assembly.Change == AssemblyInputChange.Reannotated) is { } moved)
-            return $"nullability annotations moved in {moved.Name}";
         if (observation.Changes.Removed != 0 || !observation.Changes.Assemblies.All(static assembly =>
             assembly.Change is AssemblyInputChange.Unchanged or AssemblyInputChange.BodiesChanged or AssemblyInputChange.Extended))
         {

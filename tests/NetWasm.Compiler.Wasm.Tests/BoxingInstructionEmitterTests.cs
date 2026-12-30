@@ -231,7 +231,8 @@ public sealed class BoxingInstructionEmitterTests
                 layouts,
                 layouts,
                 allocationCalls,
-                exceptions),
+                exceptions,
+                new FakeProgram()),
             unboxes);
     }
 

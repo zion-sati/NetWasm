@@ -37,7 +37,7 @@ public sealed class ValidatedPropertyTableReducerTests
         Assert.Equal(caller.Method.CanonicalName, body.Key);
         Assert.True(body.Value.OptimizesAgain);
         Assert.Equal([Type("Earlier"), Type("Validation"), Type("Display")], body.Value.AskedAttributes);
-        Assert.Equal([new(MemberLookupKind.Method, "Earlier"), new(MemberLookupKind.Property, null)], body.Value.AskedMembers);
+        Assert.Equal([new(MemberLookupKind.Method, "Earlier"), new(MemberLookupKind.Field, "Set"), new(MemberLookupKind.Property, null)], body.Value.AskedMembers);
         Assert.Equal(
         [
             (ValidatedPropertyTableCall.Of, 1, 0),
@@ -166,7 +166,7 @@ public sealed class ValidatedPropertyTableReducerTests
         {
             Rewritten.Add(body);
             Replaced.Add(replacements.Keys);
-            return body with { };
+            return body with { AskedMembers = [.. body.AskedMembers, new(MemberLookupKind.Field, "Set")] };
         }
     }
 }

@@ -55,6 +55,8 @@ internal sealed class PlannedCallWriter(IConstructionExpander constructions) : I
         {
             Locals = [.. body.Locals, .. added.Select(static type => type.StackKind)],
             LocalSignatureTypes = [.. body.LocalSignatureTypes, .. added],
+            // A constructor's call takes the object beside the arguments that the newobj took.
+            MaxStack = body.MaxStack + 1,
         }, offsets.ToImmutable());
     }
 }

@@ -42,7 +42,9 @@ internal sealed class KeptCompilationReader(IUnitKeptCompileLoader keptCompiles,
         var functions = _functionIndices.Read(kept);
         if (functions.Functions.Count == 0) return Blocked("the last compile kept no function indices");
         var removed = request.Inputs.Changes.Assemblies.SelectMany(static assembly => assembly.Removed.Select(definition =>
-            KeyValuePair.Create(new EntityKey(new AssemblyIdentity(assembly.Name), definition.Token), definition))).ToDictionary();
+            (Assembly: new AssemblyIdentity(assembly.Name), Definition: definition)))
+            .Where(removed => !request.Metadata.RemainingTypes.Contains(new(removed.Assembly, removed.Definition.Owner)))
+            .ToDictionary(static removed => new EntityKey(removed.Assembly, removed.Definition.Token), static removed => removed.Definition);
         if (removed.Count != 0) (methods, fields) = _remaining.Create(methods, fields, removed);
         if (_plans.Read(kept, request.Inputs, methods, fields) is not { } compiled) return Blocked("the last compile's plans cannot be replayed");
         // Plans that were read for an earlier edit are not read again.

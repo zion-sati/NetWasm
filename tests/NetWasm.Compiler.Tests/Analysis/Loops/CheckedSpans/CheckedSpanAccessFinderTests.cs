@@ -69,7 +69,7 @@ public sealed class CheckedSpanAccessFinderTests
     public void RejectsMissingInputs()
     {
         var body = Loop();
-        var values = new HeldValueRunner(new StoredLocalValueReader());
+        var values = new HeldValueRunner(new StoredLocalValueReader(new PlainSumSignReader()));
         var methods = new LocalMethodReader(new AddressTakenVariableFinder());
         var loads = new LocalLoadReader(new LocalValueFlow(Graphs, values, new HeldValueJoiner()), values);
 

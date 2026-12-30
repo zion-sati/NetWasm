@@ -96,6 +96,7 @@ public sealed class WasmCodeReaderTests
     [InlineData("long section")]
     [InlineData("no data")]
     [InlineData("count")]
+    [InlineData("overlong count")]
     [InlineData("flags")]
     [InlineData("unknown flags")]
     [InlineData("memory index")]
@@ -128,6 +129,7 @@ public sealed class WasmCodeReaderTests
             "long section" => [.. Header, 0x0B, 0x7F],
             "no data" => [.. Header, .. Section(0x00, 0x01, 0x61)],
             "count" => Data(),
+            "overlong count" => Data(0x81, 0x80, 0x80, 0x80, 0x80, 0x00, 0x00, 0x41, 0x10, 0x0B, 0x04, 1, 2, 3, 4),
             "flags" => Data(0x01),
             "unknown flags" => Data(0x01, 0x03),
             "memory index" => Data(0x01, 0x02),

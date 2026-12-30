@@ -7,6 +7,7 @@ using System.Globalization;
 using System.Linq;
 using NetWasm.Compiler.ComponentModel.HotReload;
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Metadata.RemainingTypes;
 using NetWasm.Compiler.Pipeline.EarlyCutoffs;
 using NetWasm.Compiler.Pipeline.HotReload;
 using NetWasm.Compiler.Wasm.Units;
@@ -24,6 +25,7 @@ namespace NetWasm.Compiler.Pipeline;
 /// </summary>
 internal sealed class EarlyCutoffEmitter(
     IEarlyCutoffPreconditions preconditions,
+    IRemainingTypeJoiner remaining,
     IProgramMetadataServicesFactory metadataServices,
     IRemovedMemberObstacleFinder removedMembers,
     ILookedUpMemberObstacleFinder lookedUpMembers,
@@ -45,6 +47,7 @@ internal sealed class EarlyCutoffEmitter(
 
     private readonly IEarlyCutoffPreconditions _preconditions =
         preconditions ?? throw new ArgumentNullException(nameof(preconditions));
+    private readonly IRemainingTypeJoiner _remaining = remaining ?? throw new ArgumentNullException(nameof(remaining));
     private readonly IProgramMetadataServicesFactory _metadataServices =
         metadataServices ?? throw new ArgumentNullException(nameof(metadataServices));
     private readonly IRemovedMemberObstacleFinder _removedMembers = removedMembers ?? throw new ArgumentNullException(nameof(removedMembers));
@@ -68,6 +71,8 @@ internal sealed class EarlyCutoffEmitter(
     {
         ArgumentNullException.ThrowIfNull(request);
         if (_preconditions.Unmet(request.Inputs) is { } unmet) return Declined(unmet, "it changes more than the code of methods");
+        // The running program keeps the objects of a type that an edit took away, and what they do.
+        request = request with { Metadata = _remaining.Join(request.Metadata, request.Inputs.Current) };
         var metadata = _metadataServices.Create(request.Metadata, request.Preparation.OptimizationSettings.RelaxedSimd);
         if (_removedMembers.Find(request, metadata) is { } shown) return Declined(shown, shown);
         if (!_keptCompilations.Read(request, metadata.Methods, metadata.Fields).Holds(out var kept, out var unread))
@@ -83,7 +88,7 @@ internal sealed class EarlyCutoffEmitter(
         if (!_appendedTypes.Place(request, placed, written, metadata).Holds(out placed, out var unadded)) return Declined(unadded, $"{_describer.Describe(edited, metadata)} adds a type that the running app has no place for");
         if (!_symbolNames.Name(request, placed, metadata.Methods, metadata.Symbols, edited, written).Holds(out var names, out var unnamed))
             return Declined(unnamed, $"{_describer.Describe(edited, metadata)} moves lines that stack traces show");
-        if (written.Analyzed is { Methods.IsEmpty: true, Unanalyzed.IsEmpty: true })
+        if (written.Analyzed is { Methods.IsEmpty: true, Unanalyzed.IsEmpty: true } && placed.AppendedTypes is null)
         {
             return Served(request.Options, kept, names, kept.Compile.Module, new(new Dictionary<int, byte[]>(), new([], [])) { Ledger = kept.Facts.PatchLedger }, edited,
                 names.Renaming.BuildId is null

@@ -44,6 +44,11 @@ public sealed class ChangedMemberReaderTests : IDisposable
         Assert.Equal([new(new(MemberLookupKind.Type, "Lost"), "Lost was removed")], Read(new() { Removed = [new(Gone, "Lost", Gone, "Lost"), new(0x04000009, "One", Gone, "Lost")] }));
     }
 
+    // A member's own are asked by nothing.
+    [Fact]
+    public void ATypeThatIsAnnotatedAnewIsNamed() => Assert.Equal([new(new(MemberLookupKind.Annotations, "Plain"), "the nullability annotations of Plain moved")],
+        Read(new() { Reannotated = [Type, Field, Method, Property] }));
+
     [Fact]
     public void NeedsItsInputs()
     {
@@ -70,10 +75,11 @@ public sealed class ChangedMemberReaderTests : IDisposable
         public ImmutableArray<int> Added { get; init; } = [];
         public ImmutableArray<int> Returned { get; init; } = [];
         public ImmutableArray<RemovedDefinition> Removed { get; init; } = [];
+        public ImmutableArray<int> Reannotated { get; init; } = [];
     }
 
     private ChangedMember[] Read(Delta delta) => [.. new ChangedMemberReader().Read(new(EmissionFixtures.Options, _program.Metadata, null!, StageFixtures.Inputs with
     {
-        Changes = new([new("App", AssemblyInputChange.Extended, []) { Added = delta.Added, Returned = delta.Returned, Removed = delta.Removed }], 0),
+        Changes = new([new("App", AssemblyInputChange.Extended, []) { Added = delta.Added, Returned = delta.Returned, Removed = delta.Removed, Reannotated = delta.Reannotated }], 0),
     }), _program.Services)];
 }

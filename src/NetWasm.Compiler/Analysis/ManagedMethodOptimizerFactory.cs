@@ -270,6 +270,35 @@ internal sealed class ManagedMethodOptimizerFactory(
                 // A length less the elements of a vector is no lower than what was taken off.
                 IntegerRangeAnalysisFactory.Create(new StackEffectResolver(calledMethods), ArrayLengthRanges.Instance)),
             new NonFallthroughEntryFinder(), new AddressTakenVariableFinder());
+        var rangeBranches = new RangeBranchRewriter(graphBuilder, stackValidator,
+            KindRanges(calledMethods),
+            new BranchDecider(new BranchNarrower()),
+            new ThreeWayCompareTestFolder(graphBuilder, stackValidator, dominance,
+            [
+                new SelectChainComparisonReader(),
+                new DifferenceComparisonReader(KindRanges(calledMethods)),
+            ], new ThreeWayTests.ThreeWayTestReader(), new ThreeWayTests.ThreeWayTestDecider(comparisons)),
+            new MethodRewriteSequence(
+            [
+                new BranchValueThreader(graphBuilder, stackValidator, dominance,
+                    new PureInstructionEffectReader(new ArgumentKindReader()), new BranchEntryCounter()),
+                .. settings.LocalStateThreadingGrowth is { } growth
+                    ? [StateThreading.LocalStateThreaderFactory.Create(graphBuilder, dominance, calledMethods, growth,
+                        new StateThreading.HandledLocalFinder(new StateThreading.HandlerCodeReader()), new StateThreading.NoCountingStores())]
+                    : Array.Empty<IMethodRewriteRule>(),
+                new RepeatedTestRewriter(graphBuilder, stackValidator, new BlockTestReader(new BranchOrderReader()), new TestImplication(),
+                    writtenSlots, new AddressTakenVariableFinder()),
+            ]),
+            Constants.ConstantBranchFoldingFactory.Create(graphBuilder),
+            settings.RangeBranchFolding == RangeBranchFoldingPolicy.ProvenRanges);
+        var enumeratorLoops = Loops.EnumeratorLoopRulesFactory.Create(graphBuilder, stackValidator, calledMethods, rangeBranches,
+            [
+                new Allocations.UnreachedStoreRewriter(graphBuilder, new ReachingStores(StoredSlots.Locals), new AddressTakenVariableFinder()),
+                unusedValues,
+                new PoppedValueRule(deadValues),
+            ],
+            settings.ArrayBoundsCheckElimination == ArrayBoundsCheckEliminationPolicy.Conservative ||
+                settings.ByRefNullCheckElimination == ByRefNullCheckEliminationPolicy.VersionedLoops);
         return new ManagedMethodOptimizationPipeline(
             Fusion.FusionRoundsFactory.Create(
                 new InliningRounds(
@@ -440,27 +469,7 @@ internal sealed class ManagedMethodOptimizerFactory(
                 settings.AddressTakenValuePromotion != AddressTakenValuePromotionPolicy.Disabled),
             _constructedObjects.Create(graphBuilder, stackValidator, dominance, calledMethods, intrinsics, settings),
             _byRefNullChecks.Create(graphBuilder, stackValidator, dominance, calledMethods, intrinsics, settings, nativeIntegerSize),
-            new RangeBranchRewriter(graphBuilder, stackValidator,
-                KindRanges(calledMethods),
-                new BranchDecider(new BranchNarrower()),
-                new ThreeWayCompareTestFolder(graphBuilder, stackValidator, dominance,
-                [
-                    new SelectChainComparisonReader(),
-                    new DifferenceComparisonReader(KindRanges(calledMethods)),
-                ], new ThreeWayTests.ThreeWayTestReader(), new ThreeWayTests.ThreeWayTestDecider(comparisons)),
-                new MethodRewriteSequence(
-                [
-                    new BranchValueThreader(graphBuilder, stackValidator, dominance,
-                        new PureInstructionEffectReader(new ArgumentKindReader()), new BranchEntryCounter()),
-                    .. settings.LocalStateThreadingGrowth is { } growth
-                        ? [StateThreading.LocalStateThreaderFactory.Create(graphBuilder, dominance, calledMethods, growth,
-                            new StateThreading.HandledLocalFinder(new StateThreading.HandlerCodeReader()), new StateThreading.NoCountingStores())]
-                        : Array.Empty<IMethodRewriteRule>(),
-                    new RepeatedTestRewriter(graphBuilder, stackValidator, new BlockTestReader(new BranchOrderReader()), new TestImplication(),
-                        writtenSlots, new AddressTakenVariableFinder()),
-                ]),
-                Constants.ConstantBranchFoldingFactory.Create(graphBuilder),
-                settings.RangeBranchFolding == RangeBranchFoldingPolicy.ProvenRanges),
+            rangeBranches,
             // The loops whose bounds the array passes prove, and whose counters the by-reference versioners read, gain from it.
             new LoopArgumentLocalizer(settings.ArrayBoundsCheckElimination == ArrayBoundsCheckEliminationPolicy.Conservative ||
                 settings.ByRefNullCheckElimination == ByRefNullCheckEliminationPolicy.VersionedLoops),
@@ -483,8 +492,7 @@ internal sealed class ManagedMethodOptimizerFactory(
             ]),
             // A foreach over an enumerator whose fields the struct replacer left in locals counts as a counted loop, which
             // the same loop rules read.
-            new NextIndexLoopNormalizer(new NonFallthroughEntryFinder(), settings.ArrayBoundsCheckElimination == ArrayBoundsCheckEliminationPolicy.Conservative ||
-                settings.ByRefNullCheckElimination == ByRefNullCheckEliminationPolicy.VersionedLoops),
+            enumeratorLoops,
             InitializedStaticAccessProver.Create(graphBuilder, dominance, staticAccesses, staticOwners, settings),
             CreateLoopInvariantSlotVersioner(graphBuilder, stackValidator, dominance, calledMethods, intrinsics, vectorLoopMethods,
                 settings, nativeIntegerSize, slotTypes),

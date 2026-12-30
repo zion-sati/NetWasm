@@ -19,21 +19,22 @@ internal sealed class AppendedTypeTableWriter(
     IRuntimeTypeTableFactReader facts,
     IAddedTypeEntryReader entries,
     IStaticImageReader images,
+    IRemovedTypeNumberReader removed,
     IRuntimeTypeTableExtender tables,
     IDataDifferenceFinder differences) : IAppendedTypeTableWriter
 {
     private readonly IRuntimeTypeTableFactReader _facts = facts ?? throw new ArgumentNullException(nameof(facts));
     private readonly IAddedTypeEntryReader _entries = entries ?? throw new ArgumentNullException(nameof(entries));
     private readonly IStaticImageReader _images = images ?? throw new ArgumentNullException(nameof(images));
+    private readonly IRemovedTypeNumberReader _removed = removed ?? throw new ArgumentNullException(nameof(removed));
     private readonly IRuntimeTypeTableExtender _tables = tables ?? throw new ArgumentNullException(nameof(tables));
     private readonly IDataDifferenceFinder _differences = differences ?? throw new ArgumentNullException(nameof(differences));
 
-    public CutoffFinding<DataSegment[]> Write(ImmutableArray<AddedType> types, KeptCompilation kept,
-        IReadOnlySet<InputFingerprint> items, WasmTarget target)
+    public CutoffFinding<DataSegment[]> Write(ImmutableArray<AddedType> types, KeptCompilation kept, EarlyCutoffRequest request)
     {
         ArgumentNullException.ThrowIfNull(kept);
-        ArgumentNullException.ThrowIfNull(items);
-        var (numbers, facts) = (kept.Plans.Numbers, _facts.Read(items));
+        ArgumentNullException.ThrowIfNull(request);
+        var (numbers, facts) = (kept.Plans.Numbers, _facts.Read(request.Inputs.Previous.Items));
         var added = ImmutableArray.CreateBuilder<RuntimeTypeTableEntry>(types.Length);
         foreach (var type in types)
         {
@@ -42,9 +43,10 @@ internal sealed class AppendedTypeTableWriter(
         }
         var place = numbers.StaticData[new(StaticDataKind.TypeTable, "")];
         var image = _images.Read(kept.Compile.Module, kept.Facts.PatchLedger!.EndAddress);
-        var form = new RuntimeTypeTableForm(WasmTargetLayout.For(target).ObjectReferenceSize, RuntimeTypeTableForm.EditedSectionMultiple,
+        var form = new RuntimeTypeTableForm(WasmTargetLayout.For(request.Options.Target).ObjectReferenceSize, RuntimeTypeTableForm.EditedSectionMultiple,
             facts.Attributes, facts.Interfaces);
-        if (_tables.Extend(image.AsSpan(place.Address, place.Size), form, added.MoveToImmutable()) is not { } table)
+        if (_tables.Extend(image.AsSpan(place.Address, place.Size), form, added.MoveToImmutable(),
+            _removed.Read(request.Metadata, kept.Plans.Program, numbers)) is not { } table)
             return Blocked("the type table has no room for the types the edit adds");
         return _differences.Find(new(place.Address, table), image).ToArray();
     }

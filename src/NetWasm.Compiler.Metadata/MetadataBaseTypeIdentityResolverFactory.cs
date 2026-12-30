@@ -23,10 +23,7 @@ public sealed class MetadataBaseTypeIdentityResolverFactory(
         ArgumentNullException.ThrowIfNull(snapshot);
         var materialized = _materializations.Create(snapshot);
         var availability = new MetadataAvailabilityValidator(new MetadataLifetime());
-        var assemblies = new MetadataAssemblyResolver(
-            materialized.MetadataAssemblies,
-            materialized.ReferenceAssemblyAliases,
-            availability);
+        var sources = MetadataDefinitionSourceResolverFactory.Create(materialized, availability);
         var definitions = _definitions.Create(snapshot);
         var metadataTypes = new MetadataTypeResolver(definitions);
         var signatures = new MetadataSignatureTypeResolver(
@@ -34,7 +31,7 @@ public sealed class MetadataBaseTypeIdentityResolverFactory(
             _identities.Create(snapshot));
         return new CachingBaseTypeIdentityResolver(new MetadataBaseTypeIdentityResolver(
             definitions,
-            assemblies,
+            sources,
             signatures));
     }
 }

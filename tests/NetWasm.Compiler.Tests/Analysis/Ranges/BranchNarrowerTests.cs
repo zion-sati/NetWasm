@@ -38,7 +38,10 @@ public sealed class BranchNarrowerTests
     [InlineData(0, 4, 4, 12, RangeComparison.Greater, "no")]
     [InlineData(0, 9, 4, 12, RangeComparison.GreaterOrEqual, "[4,9] [4,9]")]
     [InlineData(0, 3, 4, 12, RangeComparison.GreaterOrEqual, "no")]
-    [InlineData(0, 3, 4, 12, RangeComparison.Unsigned, "[0,3] [4,12]")]
+    [InlineData(-9, 3, 4, 12, RangeComparison.LessUnsigned, "[-9,3] [4,12]")]
+    [InlineData(-9, 3, 4, 12, RangeComparison.LessOrEqualUnsigned, "[-9,3] [4,12]")]
+    [InlineData(-9, 3, 4, 12, RangeComparison.GreaterUnsigned, "[-9,3] [4,12]")]
+    [InlineData(-9, 3, 4, 12, RangeComparison.GreaterOrEqualUnsigned, "[-9,3] [4,12]")]
     public void NarrowsTheSlotsTheComparedValuesCameFrom(long low, long high, long otherLow, long otherHigh, object relation,
         string expected) => Assert.Equal(expected, Narrow(R(low, high), R(otherLow, otherHigh), relation));
 

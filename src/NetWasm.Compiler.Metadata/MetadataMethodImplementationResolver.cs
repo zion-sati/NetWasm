@@ -12,7 +12,7 @@ using NetWasm.Compiler.Core;
 namespace NetWasm.Compiler.Metadata;
 
 internal sealed class MetadataMethodImplementationResolver(
-    IMetadataAssemblyResolver assemblies,
+    IMetadataDefinitionSourceResolver sources,
     IMetadataMethodReferenceResolver methodReferences,
     ITypeDefinitionResolver typeDefinitions) : IMethodImplementationResolver
 {
@@ -20,7 +20,7 @@ internal sealed class MetadataMethodImplementationResolver(
         CliTypeIdentity type)
     {
         var definition = ResolveTypeIdentity(type);
-        var source = assemblies.Resolve(definition.Key.Assembly);
+        var source = sources.Resolve(definition.Key);
         var metadata = source.Reader.GetTypeDefinition(
             (TypeDefinitionHandle)source.Tokens.Handle(definition.Key.MetadataToken));
         var context = new CliGenericContext(

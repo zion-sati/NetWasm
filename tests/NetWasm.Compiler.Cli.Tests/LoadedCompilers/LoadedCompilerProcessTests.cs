@@ -86,11 +86,21 @@ public sealed class LoadedCompilerProcessTests : IDisposable
         AssertNoOpenFiles(watched);
 
         // And through nwc, as a build does.
-        watched.Edit(Compile(5));
-        plain.Edit(Compile(5));
+        var last = _assets.CompileSource("App", Source(Edits.Length - 1).Replace("fourth", "fifth", StringComparison.Ordinal));
+        watched.Edit(last);
+        plain.Edit(last);
         watched.Build();
         plain.Build();
         Assert.Equal(plain.Outputs(), watched.Outputs());
+
+        // A class that an edit takes away is read from the assembly before the edit, which only the one that stays has.
+        watched.Edit(Compile(6));
+        plain.Edit(Compile(6));
+        watched.Build();
+        plain.Build();
+        Assert.Contains(watched.Outputs().Keys, static name => name.EndsWith(".patch.wasm", StringComparison.Ordinal));
+        Assert.DoesNotContain(plain.Outputs().Keys, static name => name.EndsWith(".patch.wasm", StringComparison.Ordinal));
+        Assert.True(watched.Runs, watched.Missing);
     }
 
     // What an edit in a folder of its own gets there is what a build of it gets, and the project's own files stay the last

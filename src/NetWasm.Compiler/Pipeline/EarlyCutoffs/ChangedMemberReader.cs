@@ -41,6 +41,8 @@ internal sealed class ChangedMemberReader : IChangedMemberReader
                     if (!added.Contains(owner.MetadataToken)) yield return new(new(kind, name), $"{metadata.Symbols.Format(owner)}.{name} {change}");
                 }
             }
+            foreach (var type in assembly.Reannotated.Where(static token => KindOf(token) == MemberLookupKind.Type).Select(token => new EntityKey(new(assembly.Name), token)))
+                yield return new(new(MemberLookupKind.Annotations, metadata.Types.GetTypeDefinition(type).Name), $"the nullability annotations of {metadata.Symbols.Format(type)} moved");
         }
     }
 

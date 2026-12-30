@@ -19,16 +19,18 @@ public sealed class DefinitionTable<T>
 {
     private readonly FrozenDictionary<EntityKey, T> _all;
     private readonly ReplacedDefinitions? _replaced;
+    private readonly Dictionary<EntityKey, T>? _remaining;
 
-    public DefinitionTable(FrozenDictionary<EntityKey, T> all) : this(all, null)
+    public DefinitionTable(FrozenDictionary<EntityKey, T> all) : this(all, null, null)
     {
     }
 
-    private DefinitionTable(FrozenDictionary<EntityKey, T> all, ReplacedDefinitions? replaced)
+    private DefinitionTable(FrozenDictionary<EntityKey, T> all, ReplacedDefinitions? replaced, Dictionary<EntityKey, T>? remaining)
     {
         ArgumentNullException.ThrowIfNull(all);
         _all = all;
         _replaced = replaced;
+        _remaining = remaining;
     }
 
     internal static DefinitionTable<T> Empty { get; } = new(FrozenDictionary<EntityKey, T>.Empty);
@@ -38,9 +40,12 @@ public sealed class DefinitionTable<T>
     internal static DefinitionTable<T> Of(IEnumerable<T> definitions, Func<T, EntityKey> key) =>
         new(Index(definitions, key).ToFrozenDictionary());
 
-    internal bool TryGetValue(EntityKey key, [MaybeNullWhen(false)] out T definition) => _replaced is { } replaced && replaced.Has(key.Assembly.Name)
+    internal bool TryGetValue(EntityKey key, [MaybeNullWhen(false)] out T definition) => (_replaced is { } replaced && replaced.Has(key.Assembly.Name)
         ? replaced.Definitions.TryGetValue(key, out definition)
-        : _all.TryGetValue(key, out definition);
+        : _all.TryGetValue(key, out definition)) || _remaining is not null && _remaining.TryGetValue(key, out definition);
+
+    // This table with definitions that no assembly has any more.
+    internal DefinitionTable<T> And(IEnumerable<T> definitions, Func<T, EntityKey> key) => new(_all, _replaced, Index(definitions, key));
 
     // The table this one was made with, but for the assemblies, which have the given definitions and no others. One with the key of
     // another assembly is a duplicate of that one's, or names nothing.
@@ -49,7 +54,7 @@ public sealed class DefinitionTable<T>
         var replaced = new ReplacedDefinitions([.. assemblies], Index(definitions, key));
         return replaced.Definitions.Keys.FirstOrDefault(own => !replaced.Has(own.Assembly.Name)) is { Assembly.Name: not null } foreign
             ? throw new ArgumentException($"'{foreign}' is a definition of an assembly that was not replaced", nameof(definitions))
-            : new(_all, replaced);
+            : new(_all, replaced, null);
     }
 
     private static Dictionary<EntityKey, T> Index(IEnumerable<T> definitions, Func<T, EntityKey> key)

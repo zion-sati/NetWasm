@@ -31,6 +31,30 @@ public sealed class EndingConditionTests : IDisposable
         Assert.Throws<LoadedCompilerReplacedException>(new ProjectFilesGuard(condition).Check);
     }
 
+    // Whoever deleted the lock's file has the project now, so nobody is told a reason.
+    [Fact]
+    public void HoldsOnceTheLocksFileIsAnothers()
+    {
+        var taken = new TakenLock();
+        var condition = new LockLostCondition(taken);
+        Assert.False(condition.Holds());
+        new LockGuardFactory().Create(taken).Check();
+
+        taken.Lost = true;
+
+        Assert.True(condition.Holds());
+        Assert.Null(condition.Reason);
+        Assert.Throws<LoadedCompilerReplacedException>(new LockGuardFactory().Create(taken).Check);
+        Assert.Throws<ArgumentNullException>("taken", () => new LockLostCondition(null!));
+    }
+
+    private sealed class TakenLock : IFileLock
+    {
+        public bool Lost { get; set; }
+        public bool Holds() => !Lost;
+        public void Dispose() { }
+    }
+
     [Fact]
     public void KnowsWhetherItIsStillInTheProject()
     {

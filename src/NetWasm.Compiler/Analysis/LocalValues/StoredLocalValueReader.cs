@@ -9,8 +9,10 @@ namespace NetWasm.Compiler.Analysis.LocalValues;
 
 // `x = 5`, `x = y`, `x = y + 5` and `x = y - 5`. A store into anything smaller than an int may cut the value off, so there
 // only a local of the same type gives it.
-internal sealed class StoredLocalValueReader : IStoredLocalValueReader
+internal sealed class StoredLocalValueReader(ISumSignReader sums) : IStoredLocalValueReader
 {
+    private readonly ISumSignReader _sums = sums ?? throw new ArgumentNullException(nameof(sums));
+
     public StoredLocalValue? Read(LocalMethod method, ImmutableArray<CilInstruction> code, int index)
     {
         ArgumentNullException.ThrowIfNull(method);
@@ -22,9 +24,9 @@ internal sealed class StoredLocalValueReader : IStoredLocalValueReader
         }
         if (!method.Ints.Contains(stored)) return null;
         if (Constant(code[index - 1]) is { } constant) return new(null, constant, index - 1);
-        return index >= 3 && code[index - 1].Operation is CilOperation.Add or CilOperation.Subtract &&
+        return index >= 3 && _sums.Read(code[index - 1].Operation) is { } sign &&
             Constant(code[index - 2]) is { } added && Local(code[index - 3]) is { } source && method.Ints.Contains(source)
-            ? new(source, code[index - 1].Operation == CilOperation.Add ? added : unchecked(-added), index - 3)
+            ? new(source, unchecked(sign * added), index - 3)
             : null;
     }
 

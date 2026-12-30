@@ -6,7 +6,7 @@ using NetWasm.Compiler.ComponentModel;
 namespace NetWasm.Compiler.Tests.Correctness;
 
 // Unboxing to a value type, run against desktop .NET over every kind of object: null, a boxed T, T's underlying
-// primitive or an enum of it, another enum, a wider or narrower integer, a string and boxed structs. unbox.any
+// primitive or an enum of it, another enum, an enum of another assembly, a wider or narrower integer, a string and boxed structs. unbox.any
 // Nullable<T> takes a null object as no value and otherwise only a boxed T exactly, where unbox.any T also takes an
 // enum for its underlying type and that type for the enum. The speed and size levels build a Nullable<T> a local holds
 // field by field, and a struct unboxed into a local that splits is read field by field out of its box
@@ -17,8 +17,8 @@ namespace NetWasm.Compiler.Tests.Correctness;
 // of a static, a virtual and a generic method.
 public sealed class NullableUnboxCorpusTests(CorrectnessTestRunner runner)
 {
-    // Two inputs for each of the 32 cases Run dispatches.
-    private const int Inputs = 64;
+    // Two inputs for each of the 33 cases Run dispatches.
+    private const int Inputs = 66;
 
     public static TheoryData<FinalWasmOptimization> Levels =>
     [
@@ -105,10 +105,11 @@ public sealed class NullableUnboxCorpusTests(CorrectnessTestRunner runner)
                 11 => new Named { Text = new string('n', input + 1), Count = input },
                 12 => new Wide { A = 1, I = input },
                 13 => new Vector4(input, 2, 3, 4),
+                14 => DayOfWeek.Friday,
                 _ => (byte)1,
             };
 
-            private const int Objects = 15;
+            private const int Objects = 16;
 
             // Each object's outcome folded into one number: the case's value, or which exception it threw.
             private static int Fold(int input, Func<object, int> unbox)
@@ -136,6 +137,8 @@ public sealed class NullableUnboxCorpusTests(CorrectnessTestRunner runner)
 
             [MethodImpl(MethodImplOptions.NoInlining)] public static int UnboxInt(object o) { var n = (int?)o; return n.HasValue ? n.Value + 1 : -100; }
             [MethodImpl(MethodImplOptions.NoInlining)] public static int UnboxEnum(object o) { var n = (Mode?)o; return n.HasValue ? (int)n.Value + 10 : -100; }
+            // An enum of another assembly.
+            [MethodImpl(MethodImplOptions.NoInlining)] public static int UnboxDay(object o) { var n = (DayOfWeek?)o; return n.HasValue ? (int)n.Value + 20 : -100; }
             [MethodImpl(MethodImplOptions.NoInlining)] public static int UnboxLong(object o) => (int)(((long?)o) ?? -3L);
             [MethodImpl(MethodImplOptions.NoInlining)] public static int UnboxCoalesce(object o) => (int)((((double?)o) ?? 1.25) * 4);
             [MethodImpl(MethodImplOptions.NoInlining)] public static int UnboxPair(object o) { var n = (Pair?)o; return n.HasValue ? n.Value.A * 10 + n.Value.B : -100; }
@@ -215,6 +218,7 @@ public sealed class NullableUnboxCorpusTests(CorrectnessTestRunner runner)
 
             public static int Int(int input) => Fold(input, UnboxInt);
             public static int Enum(int input) => Fold(input, UnboxEnum);
+            public static int Day(int input) => Fold(input, UnboxDay);
             public static int Long(int input) => Fold(input, UnboxLong);
             public static int Coalesce(int input) => Fold(input, UnboxCoalesce);
             public static int Struct(int input) => Fold(input, UnboxPair);
@@ -265,7 +269,7 @@ public sealed class NullableUnboxCorpusTests(CorrectnessTestRunner runner)
                 21 => Returned(input % 2 * 3), 22 => Field(input % 2 * 3), 23 => Element(input % 2 * 3),
                 24 => Boxed(input % 2 * 3), 25 => Argument(input % 2 * 3), 26 => Virtual(input % 2 * 3),
                 27 => GenericArgument(input % 2 * 3), 28 => Mixed(input % 2 * 3), 29 => PlainLocal(input % 2 * 3),
-                30 => PlainNamed(input % 2 * 3), _ => PlainUnread(input % 2 * 3),
+                30 => PlainNamed(input % 2 * 3), 31 => Day(input % 2 * 3), _ => PlainUnread(input % 2 * 3),
             };
 
             // Every case in one program, for its code.
@@ -274,7 +278,7 @@ public sealed class NullableUnboxCorpusTests(CorrectnessTestRunner runner)
                 TwoSites(input) + Loop(input) + Caught(input) + Generic(input) + Escaped(input) + Inlined(input) +
                 PlainInt(input) + PlainEnum(input) + PlainDouble(input) + PlainVector(input) + PlainPair(input) +
                 Returned(input) + Field(input) + Element(input) + Boxed(input) + Argument(input) + Virtual(input) +
-                GenericArgument(input) + Mixed(input) + PlainLocal(input) + PlainNamed(input) + PlainUnread(input));
+                GenericArgument(input) + Mixed(input) + PlainLocal(input) + PlainNamed(input) + PlainUnread(input) + Day(input));
         }
         """;
 }

@@ -52,7 +52,7 @@ internal static class CheckedSpanKit
 
     internal static CheckedSpanAccessFinder Finder()
     {
-        var values = new HeldValueRunner(new StoredLocalValueReader());
+        var values = new HeldValueRunner(new StoredLocalValueReader(new PlainSumSignReader()));
         return new(new ByRefFixtures.Intrinsics(), new LocalMethodReader(new AddressTakenVariableFinder()),
             new LocalLoadReader(new LocalValueFlow(Graphs, values, new HeldValueJoiner()), values));
     }

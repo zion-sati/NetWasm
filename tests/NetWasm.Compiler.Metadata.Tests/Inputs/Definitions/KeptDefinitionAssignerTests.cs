@@ -195,16 +195,17 @@ public sealed class KeptDefinitionAssignerTests
     // The C# compiler puts one annotation on the type once most of its members would have the same, so a second method takes the
     // first one's away.
     [Theory]
-    [InlineData("", "public string Other() => \"b\";", 1)]
-    [InlineData("public string? Other() => null;", "public string Other() => \"b\";", 0)]
-    public void AnnotationsMoveWithoutAChangeOfShape(string before, string after, int added)
+    [InlineData("", "public string Other() => \"b\";", AssemblyInputChange.Extended, new[] { 0x02000002, 0x06000001 })]
+    [InlineData("public string? Other() => null;", "public string Other() => \"b\";", AssemblyInputChange.BodiesChanged, new[] { 0x02000002, 0x06000001, 0x06000002 })]
+    public void AnnotationsMoveWithoutAChangeOfShape(string before, string after, AssemblyInputChange change, int[] moved)
     {
         static string Annotated(string member) => $"#nullable enable\npublic class Program {{ public string Text() => \"a\"; {member} }}";
         using var assembly = new EditedAssembly(Annotated(before));
 
         var delta = assembly.Edit(Annotated(after));
 
-        Assert.Equal((AssemblyInputChange.Reannotated, added), (delta.Change, delta.Added.Length));
+        Assert.Equal(change, delta.Change);
+        Assert.Equal(moved, delta.Reannotated);
     }
 
     // The C# compiler knows a generic attribute by a constructed type, which has no name of its own.

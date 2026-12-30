@@ -64,7 +64,7 @@ internal sealed class AppendedTypePlacer(
             Units = new(kept.Units.Loaded, new(() => last.With(plans.Layouts))),
             Facts = kept.Facts with { PatchLedger = objects.Ledger },
         };
-        if (!_tables.Write([.. related], joined, request.Inputs.Previous.Items, request.Options.Target).Holds(out var table, out var full)) return Blocked(full);
+        if (!_tables.Write([.. related], joined, request).Holds(out var table, out var full)) return Blocked(full);
         var names = _namer.Name(layouts.Types, metadata);
         return joined with
         {

@@ -44,7 +44,8 @@ internal sealed class ConstantArgumentProgramReducer(
     IProgramContradictionRecorder contradictions,
     IConstantRelianceRecorder recorder,
     IConstantArgumentSpecializer specializer,
-    IRewrittenCallReader rewrittenCalls) : IReachableProgramReducer
+    IRewrittenCallReader rewrittenCalls,
+    ConstantReliances reliances) : IReachableProgramReducer
 {
     private readonly ICallArgumentConstantCollector _arguments = arguments ?? throw new ArgumentNullException(nameof(arguments));
     private readonly INonNullReturnFinder _returns = returns ?? throw new ArgumentNullException(nameof(returns));
@@ -59,14 +60,7 @@ internal sealed class ConstantArgumentProgramReducer(
     private readonly IConstantRelianceRecorder _recorder = recorder ?? throw new ArgumentNullException(nameof(recorder));
     private readonly IConstantArgumentSpecializer _specializer = specializer ?? throw new ArgumentNullException(nameof(specializer));
     private readonly IRewrittenCallReader _rewrittenCalls = rewrittenCalls ?? throw new ArgumentNullException(nameof(rewrittenCalls));
-
-    // What each method this reducer specialized relied on its callers passing, by parameter (null where it relied on
-    // nothing), across every specialization of it this compile: a later call passing another value is one none of them
-    // saw, and the specialized body would read the wrong value (IBrokenRelianceFinder).
-    private readonly Dictionary<string, HashSet<ScalarConstant>?[]> _relied = new(StringComparer.Ordinal);
-
-    // What was found broken, until a reduction's program shows that it holds.
-    private ImmutableArray<BrokenReliance> _brokenEarlier = [];
+    private readonly ConstantReliances _reliances = reliances ?? throw new ArgumentNullException(nameof(reliances));
 
     public ImmutableDictionary<string, CilMethodBody> Reduce(ReachableProgram program, ReachabilityRoots roots)
     {
@@ -104,15 +98,15 @@ internal sealed class ConstantArgumentProgramReducer(
         {
             var open = _unseen.Open(boundary, calls, sites, declarations, places);
             var inputs = _solver.Solve(calls, callTargets, open);
-            var broken = _broken.Find(_relied, bodies, open, inputs, calls, callTargets);
+            var broken = _broken.Find(_reliances.Relied, bodies, open, inputs, calls, callTargets);
             if (result.Count == 0)
             {
-                broken = broken.AddRange(_unsettled.Find(_brokenEarlier, _relied, bodies, open, inputs, calls, callTargets));
+                broken = broken.AddRange(_unsettled.Find(_reliances.Broken, _reliances.Relied, bodies, open, inputs, calls, callTargets));
                 foreach (var reliance in broken) _contradictions.Record(reliance.Text);
             }
             // What this reduction specialized relied on the calls as they were then: the next round's program tells whether the
             // call is still in it.
-            _brokenEarlier = broken;
+            _reliances.Broken = broken;
             if (!broken.IsEmpty) return result.ToImmutable();
             var changed = false;
             for (var position = 0; position < bodies.Length; position++)
@@ -120,9 +114,10 @@ internal sealed class ConstantArgumentProgramReducer(
                 var method = bodies[position];
                 // The generic cycle cutoff's body of an instance only throws, and each round's closure makes it again.
                 if (open[position] || method.Body.GenericRecursion is not null || inputs[position] is not { } known) continue;
+                if (_reliances.Withdrawn.Contains(method.Method.CanonicalName)) continue;
                 if (_specializer.Specialize(method, known) is not { } specialization) continue;
                 result[method.Method.CanonicalName] = specialization.Body;
-                _recorder.Record(_relied, method.Method.CanonicalName, specialization.Relied);
+                _recorder.Record(_reliances.Relied, method.Method.CanonicalName, specialization.Relied);
                 var read = _rewrittenCalls.Read(started[position], specialization.Body, reach, rewrittenNonNull);
                 (bodies[position], calls[position], callTargets[position]) = (read.Body, read.Calls, read.Targets);
                 changed = true;

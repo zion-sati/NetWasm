@@ -53,7 +53,7 @@ internal sealed class ManagedMethodOptimizationPipeline(
     ILoopArgumentLocalizer loopArguments,
     IBlockLocalSlotSharer localSlots,
     IMethodSpecializer constantVectors,
-    INextIndexLoopNormalizer nextIndexLoops,
+    IMethodRewriteRule nextIndexLoops,
     IInitializedStaticAccessProver initializedAccesses,
     ILoopInvariantSlotVersioner invariantSlots,
     IDeadLoopEliminator deadLoops,
@@ -118,7 +118,7 @@ internal sealed class ManagedMethodOptimizationPipeline(
         throw new ArgumentNullException(nameof(structLocals));
     private readonly ILoopArgumentLocalizer _loopArguments = loopArguments ??
         throw new ArgumentNullException(nameof(loopArguments));
-    private readonly INextIndexLoopNormalizer _nextIndexLoops = nextIndexLoops ??
+    private readonly IMethodRewriteRule _nextIndexLoops = nextIndexLoops ??
         throw new ArgumentNullException(nameof(nextIndexLoops));
     private readonly IBlockLocalSlotSharer _localSlots = localSlots ?? throw new ArgumentNullException(nameof(localSlots));
     private readonly IMethodSpecializer _constantVectors = constantVectors ??

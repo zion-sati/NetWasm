@@ -50,13 +50,9 @@ public sealed class MetadataMethodImplementationResolverFactory(
             new MetadataCrossAssemblyPrivateAccessValidator(new MetadataAssemblyResolver(
                 materialized.MetadataAssemblies, ImmutableDictionary<string, string>.Empty, availability)),
             new MetadataBaseTypeIdentityResolver(definitions,
-                new MetadataAssemblyResolver(materialized.MetadataAssemblies,
-                    materialized.ReferenceAssemblyAliases, availability), signatures));
+                MetadataDefinitionSourceResolverFactory.Create(materialized, availability), signatures));
         return new MetadataMethodImplementationResolver(
-            new MetadataAssemblyResolver(
-                materialized.MetadataAssemblies,
-                materialized.ReferenceAssemblyAliases,
-                availability),
+            MetadataDefinitionSourceResolverFactory.Create(materialized, availability),
             references,
             definitions);
     }

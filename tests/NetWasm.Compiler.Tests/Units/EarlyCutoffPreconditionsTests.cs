@@ -50,14 +50,6 @@ public sealed class EarlyCutoffPreconditionsTests
         }));
     }
 
-    // The last compile's answers have the annotations where they were.
-    [Fact]
-    public void MovedAnnotationsRuleItOut() =>
-        Assert.Equal("nullability annotations moved in App", _preconditions.Unmet(Observation(Inputs(10), Inputs(11)) with
-        {
-            Changes = new([new("App", AssemblyInputChange.Reannotated, [])], 0),
-        }));
-
     [Fact]
     public void AnalysisAcrossMethodsRulesItOut() =>
         Assert.Equal("managed optimizations analyze across methods",

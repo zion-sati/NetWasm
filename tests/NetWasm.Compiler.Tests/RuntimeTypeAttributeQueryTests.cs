@@ -163,6 +163,7 @@ public sealed class RuntimeTypeAttributeQueryTests
             instruction.Operand is CilOperand.BranchTarget { Offset: var target } &&
             fragment.Instructions[target].Operation == CilOperation.Return).ToArray();
         Assert.Equal(3, spliced.Length);
+        Assert.Equal([new(MemberLookupKind.Field, "1"), new(MemberLookupKind.Field, "2"), new(MemberLookupKind.Field, "3")], fragment.AskedMembers);
     }
 
     // Cases share a local of a type when each writes it before reading it: its first use a store, no branch landing
@@ -478,7 +479,8 @@ public sealed class RuntimeTypeAttributeQueryTests
                 new(1, 2, CilOperation.Pop, new CilOperand.None()),
                 new(2, 3, CilOperation.BranchIfFalse, new CilOperand.BranchTarget(4)),
                 new(3, 4, CilOperation.LoadNull, new CilOperand.None()),
-                new(4, 5, CilOperation.Return, new CilOperand.None())], [Plain], 5);
+                new(4, 5, CilOperation.Return, new CilOperand.None())], [Plain], 5)
+            { AskedMembers = [new(MemberLookupKind.Field, $"{Requests.Count}")] };
         }
     }
 

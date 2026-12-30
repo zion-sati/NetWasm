@@ -27,7 +27,7 @@ public sealed class InterlockedTests(CorrectnessTestRunner runner)
     public void EveryWidthAndGenericFormMatchesDesktop() =>
         runner.Run(new("InterlockedWidths", "InterlockedWidths", WidthsSource, [3])
         {
-            ExpectedReturnValue = (1 << 22) - 1,
+            ExpectedReturnValue = (1 << 23) - 1,
             Matrix = new(CorpusMatrixProfile.Extended, Backend: CorpusExecutionBackend.Linked),
         });
 
@@ -84,6 +84,9 @@ public sealed class InterlockedTests(CorrectnessTestRunner runner)
                 var number = input;
                 Volatile.Write(ref number, input + 1);
                 if (Volatile.Read(ref text) == "b" && Volatile.Read(ref number) == input + 1) result |= 1 << 21;
+                // An enum of another assembly.
+                var day = DayOfWeek.Friday;
+                if (Interlocked.Exchange(ref day, DayOfWeek.Monday) == DayOfWeek.Friday && Interlocked.Or(ref day, DayOfWeek.Tuesday) == DayOfWeek.Monday && day == DayOfWeek.Wednesday) result |= 1 << 22;
                 return result;
             }
         }

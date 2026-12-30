@@ -175,8 +175,8 @@ internal static class PipelineServiceCollectionExtensions
         services.AddSingleton<IAddedDefinitionObstacleFinder, AddedFieldObstacleFinder>();
         services.AddSingleton<IAddedDefinitionObstacleFinder, ReturnedMemberObstacleFinder>();
         services.AddSingleton<IRemovedMemberObstacleFinder, RemovedMemberObstacleFinder>();
-        services.AddSingleton<IAddedDefinitionObstacleFinder, AddedPropertyObstacleFinder>();
         services.AddSingleton<IAddedDefinitionObstacleFinder, LostStaticConstructorObstacleFinder>();
+        services.AddSingleton<IAddedDefinitionObstacleFinder, ReannotatedExportObstacleFinder>();
         services.AddSingleton<IReplacedFieldObstacleFinder, ReplacedFieldObstacleFinder>();
         services.AddSingleton<IAddedDefinitionObstacleFinder>(static provider => provider.GetRequiredService<IReplacedFieldObstacleFinder>());
         services.AddSingleton<IFirstStaticConstructorReader, FirstStaticConstructorReader>();
@@ -245,6 +245,7 @@ internal static class PipelineServiceCollectionExtensions
         services.AddSingleton<IAppendedInitializerPlacer, AppendedInitializerPlacer>();
         services.AddSingleton<IAddedTypeReader, AddedTypeReader>();
         services.AddSingleton<IFinalizerResolverFactory, FinalizerResolverFactory>();
+        services.AddSingleton<IRuntimeTypeFactsClosurePlannerFactory, RuntimeTypeFactsClosurePlannerFactory>();
         services.AddSingleton<IAddedTypeObstacleFinder, AddedTypeObstacleFinder>();
         services.AddSingleton<IDeclaredAttributeTypeReader>(static provider => new DeclaredAttributeTypeReader(new CustomAttributeDescriptorReaderFactory(),
             new PropertyAttributeDescriptorReaderFactory(), provider.GetRequiredService<IMetadataIdentityBaseTypeResolverFactory>(),
@@ -252,6 +253,7 @@ internal static class PipelineServiceCollectionExtensions
         services.AddSingleton<IAttributeTypeFilterFactory, AttributeTypeFilterFactory>();
         services.AddSingleton<IAddedTypeObstacleFinder, AskedAttributeObstacleFinder>();
         services.AddSingleton<IAddedTypeObstacleFinder, SelfAnsweringTypeObstacleFinder>();
+        services.AddSingleton<IAddedTypeObstacleFinder, FoldedTypeObstacleFinder>();
         services.AddSingleton<IAddedTypeLayouter, AddedTypeLayouter>();
         services.AddSingleton<IAddedTypeRelationReader, AddedTypeRelationReader>();
         services.AddSingleton<IAppendedTypeEncoder, AppendedTypeEncoder>();
@@ -266,7 +268,10 @@ internal static class PipelineServiceCollectionExtensions
         services.AddSingleton<NetWasm.Compiler.Layout.IRuntimeTypeTableExtender, NetWasm.Compiler.Layout.RuntimeTypeTableExtender>();
         services.AddSingleton<IAppendedTypeTableWriter, AppendedTypeTableWriter>();
         services.AddSingleton<IAppendedTypeNamer, AppendedTypeNamer>();
-        services.AddSingleton<IAppendedTypePlacer, AppendedTypePlacer>();
+        services.AddSingleton<AppendedTypePlacer>();
+        services.AddSingleton<IRemovedTypeNumberReader, RemovedTypeNumberReader>();
+        services.AddSingleton<IAppendedTypePlacer>(static provider => new RemovedTypePlacer(provider.GetRequiredService<AppendedTypePlacer>(),
+            provider.GetRequiredService<IAppendedTypeTableWriter>(), provider.GetRequiredService<ITypeRegistrationPlanner>()));
         services.AddSingleton<IHeldItemReader, CalledFunctionItemReader>();
         services.AddSingleton<IHeldItemReader, InlinedCallItemReader>();
         services.AddSingleton<IHeldItemReader, AllocatedTypeItemReader>();

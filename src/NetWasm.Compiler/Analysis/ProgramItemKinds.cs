@@ -21,4 +21,5 @@ internal static class ProgramItemKinds
     public const int Facts = 22;
     public const int TypeObjects = 23;
     public const int TypeFieldInitializers = 24;
+    public const int FoldedTypes = 25;
 }

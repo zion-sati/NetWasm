@@ -101,7 +101,7 @@ public sealed class MethodSpecializerTests
         var rewritten = Rewrite(
             new InterlockedCallRewriter(
                 new FixedCalledMethodResolver(target),
-                new FixedSymbolFormatter("System.Threading.Interlocked")),
+                new FixedSymbolFormatter("System.Threading.Interlocked"), Enums),
             Body(new CilInstruction(
                 0,
                 1,
@@ -130,7 +130,7 @@ public sealed class MethodSpecializerTests
         var rewritten = Rewrite(
             new InterlockedCallRewriter(
                 new FixedCalledMethodResolver(target),
-                new FixedSymbolFormatter("System.Threading.Interlocked")),
+                new FixedSymbolFormatter("System.Threading.Interlocked"), Enums),
             body);
 
         Assert.Same(body, rewritten);
@@ -157,6 +157,9 @@ public sealed class MethodSpecializerTests
         data.Add("System.Threading.Interlocked", "CompareExchange", false, "struct", false);
         data.Add("System.Threading.Interlocked", "CompareExchange", false, "type parameter", false);
         data.Add("System.Threading.Interlocked", "Or", true, "enum", true);
+        data.Add("System.Threading.Interlocked", "Or", true, "enum of another assembly", true);
+        data.Add("System.Threading.Interlocked", "Exchange", true, "enum of another assembly", true);
+        data.Add("System.Threading.Interlocked", "Exchange", true, "struct", false);
         data.Add("System.Threading.Interlocked", "And", true, "handle", false);
         data.Add("System.Threading.Volatile", "Read", false, "i4", true);
         data.Add("System.Threading.Volatile", "Write", false, "i4", true);
@@ -177,6 +180,8 @@ public sealed class MethodSpecializerTests
             "struct" => CliTypeIdentity.Named(assembly, "Fixtures", "Pair", true),
             "type parameter" => CliTypeIdentity.GenericParameter(false, 0),
             "enum" => CliTypeIdentity.Named(assembly, "Fixtures", "Flags", true, CliValueKind.I8),
+            // A type reference does not say what an enum is stored as.
+            "enum of another assembly" => CliTypeIdentity.Named(assembly, "Fixtures", "Flags", true),
             "handle" => CliTypeIdentity.Named(assembly, "System", "RuntimeMethodHandle", true, CliValueKind.NativeInt),
             "no location" or "i4" => CliTypeIdentity.Primitive("i4", CliValueKind.I4),
             "f4" => CliTypeIdentity.Primitive("f4", CliValueKind.F4),
@@ -195,7 +200,7 @@ public sealed class MethodSpecializerTests
         var body = Body(new CilInstruction(0, 1, CilOperation.Call, new CilOperand.Entity(target.Definition.Key)));
 
         var rewritten = Rewrite(
-            new InterlockedCallRewriter(new FixedCalledMethodResolver(target), new FixedSymbolFormatter(type)),
+            new InterlockedCallRewriter(new FixedCalledMethodResolver(target), new FixedSymbolFormatter(type), Enums),
             body);
 
         Assert.Equal(lowered, !ReferenceEquals(body, rewritten));
@@ -214,7 +219,7 @@ public sealed class MethodSpecializerTests
         var rewritten = Rewrite(
             new InterlockedCallRewriter(
                 new FixedCalledMethodResolver(target),
-                new FixedSymbolFormatter("System.Threading.Interlocked")),
+                new FixedSymbolFormatter("System.Threading.Interlocked"), Enums),
             Body(new CilInstruction(
                 0,
                 1,
@@ -239,7 +244,7 @@ public sealed class MethodSpecializerTests
         var rewritten = Rewrite(
             new InterlockedCallRewriter(
                 new FixedCalledMethodResolver(target),
-                new FixedSymbolFormatter("System.Threading.Interlocked")),
+                new FixedSymbolFormatter("System.Threading.Interlocked"), Enums),
             body);
 
         Assert.Same(body, rewritten);
@@ -560,7 +565,7 @@ public sealed class MethodSpecializerTests
         var error = Assert.Throws<CompilerException>(() => Rewrite(
             new InterlockedCallRewriter(
                 new FixedCalledMethodResolver(target),
-                new FixedSymbolFormatter("System.Threading.Interlocked")),
+                new FixedSymbolFormatter("System.Threading.Interlocked"), Enums),
             Body(new CilInstruction(
                 0,
                 1,
@@ -2164,6 +2169,19 @@ public sealed class MethodSpecializerTests
         public string Format(EntityKey key) => declaringType;
 
         public string Format(MethodDefinitionModel method) => method.Name;
+    }
+
+    // Flags is an enum of int64 and every other type a struct.
+    private static ITypeDefinitionResolver Enums { get; } = new FlagsResolver();
+
+    private sealed class FlagsResolver : ITypeDefinitionResolver
+    {
+        public TypeDefinitionModel ResolveTypeIdentity(CliTypeIdentity identity) =>
+            new(new(new("in-memory"), 0x02000001), "Fixtures", "Location", true, [], [])
+            {
+                IsEnum = identity.FullName == "Fixtures.Flags",
+                EnumUnderlyingType = CliTypeIdentity.Primitive("i8", CliValueKind.I8),
+            };
     }
 
     private sealed class FixedTypeDefinitionResolver(TypeDefinitionModel definition) :

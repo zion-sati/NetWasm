@@ -42,7 +42,7 @@ internal sealed class AddedFieldAccessRewriter : IMethodRewriteRule
             replaced ??= [];
             replaced.Add(index,
             [
-                (CilOperation.LoadString, new CilOperand.UserString(field.Key.ToString())),
+                (CilOperation.LoadString, new CilOperand.UserString(field.BesideObjectName)),
                 (CilOperation.Call, new CilOperand.MethodInstance(accessor)),
             ]);
             // A prefix, as volatile's, would now stand before the name.

@@ -2,13 +2,16 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using System;
+using System.Collections.Generic;
 using System.Collections.Immutable;
 
 namespace NetWasm.Compiler.Layout;
 
 internal interface IRuntimeTypeTableExtender
 {
-    // The table with the types added, given its place in memory with the zeros after it; null where that has no room for them or
-    // holds no table the encoder writes.
-    ImmutableArray<byte>? Extend(ReadOnlySpan<byte> place, RuntimeTypeTableForm form, ImmutableArray<RuntimeTypeTableEntry> added);
+    // The table given its place in memory with the zeros after it, with the types added and with the mark of a removed type on the
+    // types named and on no other. Null where the place has no room for them or holds no
+    // table the encoder writes.
+    ImmutableArray<byte>? Extend(ReadOnlySpan<byte> place, RuntimeTypeTableForm form, ImmutableArray<RuntimeTypeTableEntry> added,
+        IReadOnlySet<int> removed);
 }

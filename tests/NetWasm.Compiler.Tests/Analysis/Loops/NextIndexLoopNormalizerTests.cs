@@ -40,7 +40,7 @@ public sealed class NextIndexLoopNormalizerTests
     [Fact]
     public void AnEnumeratorsLoopCountsAsACountedLoopEnteredAtItsTest()
     {
-        var normalized = new NextIndexLoopNormalizer(new NonFallthroughEntryFinder(), true).Rewrite(Body(Base()));
+        var normalized = Normalizer().Rewrite(Body(Base()));
 
         // The constant start is stepped in place, the test reads the stepped counter, and the way out falls through.
         Assert.Equal(
@@ -66,7 +66,7 @@ public sealed class NextIndexLoopNormalizerTests
             "LoadLocal 0", "LoadLocal 2", "BranchIfLessThanSigned -> 5",
             "LoadLocal 0", "LoadInt32 1", "Subtract", "StoreLocal 0",
             "LoadLocal 0", "Return",
-        ], Text(new NextIndexLoopNormalizer(new NonFallthroughEntryFinder(), true).Rewrite(Body(code)))[13..]);
+        ], Text(Normalizer().Rewrite(Body(code)))[13..]);
     }
 
     // A counter started from anything but a constant steps before the entry's jump; so does a native int counter, whose
@@ -85,7 +85,7 @@ public sealed class NextIndexLoopNormalizerTests
         if (native) Retarget(widened, from: 11);
         var kind = native ? CliValueKind.NativeInt : CliValueKind.I4;
 
-        var text = Text(new NextIndexLoopNormalizer(new NonFallthroughEntryFinder(), true).Rewrite(Body(widened, kind)));
+        var text = Text(Normalizer().Rewrite(Body(widened, kind)));
 
         string[] step = native
             ? ["LoadLocal 0", "LoadInt32 1", "ConvertNativeInt", "Add", "StoreLocal 0"]
@@ -102,7 +102,7 @@ public sealed class NextIndexLoopNormalizerTests
         code[0] = Constant(-2);
         code[10] = Constant(2);
 
-        var text = Text(new NextIndexLoopNormalizer(new NonFallthroughEntryFinder(), true).Rewrite(Body(code)));
+        var text = Text(Normalizer().Rewrite(Body(code)));
 
         Assert.Equal("LoadInt32 0", text[0]);
         Assert.Equal(["LoadLocal 0", "LoadInt32 2", "Add", "StoreLocal 0"], text[9..13]);
@@ -115,16 +115,16 @@ public sealed class NextIndexLoopNormalizerTests
         var code = Base();
         code[15] = Jump(CilOperation.BranchIfGreaterThanOrEqualSigned, 20);
 
-        var text = Text(new NextIndexLoopNormalizer(new NonFallthroughEntryFinder(), true).Rewrite(Body(code)));
+        var text = Text(Normalizer().Rewrite(Body(code)));
 
         Assert.Equal(["BranchIfLessThanSigned -> 5", "Branch -> 18", "LoadLocal 3", "Return"], text[15..]);
     }
 
     public static TheoryData<string> Unproven() =>
     [
-        "disabled", "the next value read elsewhere", "the next value stored elsewhere", "a bound reading the counter",
+        "the next value read elsewhere", "the next value stored elsewhere", "a bound reading the counter",
         "a bound that branches", "an empty bound", "a bound pushing two values",
-        "a bound reading a field of nothing", "a test without a way out", "an unsigned test", "a test branching back", "a conditional back edge",
+        "a bound reading a field of nothing", "a test without a way out", "a test branching back", "a conditional back edge",
         "a back edge to the first instruction", "a forward jump", "no jump before the head", "a jump past the test",
         "another way into the test", "a jump into the test", "the counter's address taken", "a step of 0", "a step subtracted",
         "a long counter", "a native counter stepped by an int", "a test reading another local", "the next value in the counter",
@@ -142,10 +142,8 @@ public sealed class NextIndexLoopNormalizerTests
         var code = Base();
         var locals = ImmutableArray.Create(CliValueKind.I4, CliValueKind.I4, CliValueKind.I4, CliValueKind.I4, CliValueKind.I8);
         ImmutableArray<CilExceptionRegion> regions = [];
-        var enabled = true;
         switch (shape)
         {
-            case "disabled": enabled = false; break;
             case "the next value read elsewhere": code[19] = Load(NextValue); break;
             case "the next value stored elsewhere": code[3] = Store(NextValue); break;
             case "a bound reading the counter": code[14] = Load(Counter); break;
@@ -157,7 +155,6 @@ public sealed class NextIndexLoopNormalizerTests
                 code[15] = Simple(CilOperation.Nop); code[16] = Simple(CilOperation.Nop); code[17] = Simple(CilOperation.Nop);
                 code[19] = Load(NextValue);
                 break;
-            case "an unsigned test": code[15] = Jump(CilOperation.BranchIfGreaterThanOrEqualUnsigned, 19); break;
             case "a test branching back": code[15] = Jump(CilOperation.BranchIfGreaterThanOrEqualSigned, 5); break;
             case "a conditional back edge": code[18] = Jump(CilOperation.BranchIfTrue, 5); break;
             case "a back edge to the first instruction": code[18] = Jump(CilOperation.Branch, 0); break;
@@ -194,7 +191,7 @@ public sealed class NextIndexLoopNormalizerTests
         }
         var body = Body(code) with { Locals = locals, ExceptionRegions = regions };
 
-        Assert.Same(body, new NextIndexLoopNormalizer(new NonFallthroughEntryFinder(), enabled).Rewrite(body));
+        Assert.Same(body, Normalizer().Rewrite(body));
     }
 
     // The start is stepped in place only when nothing between it and the jump touches the counter or joins the path, and
@@ -221,7 +218,7 @@ public sealed class NextIndexLoopNormalizerTests
             case "no constant start": code[0] = Load(Sum); break;
         }
 
-        var text = Text(new NextIndexLoopNormalizer(new NonFallthroughEntryFinder(), true).Rewrite(Body(code)));
+        var text = Text(Normalizer().Rewrite(Body(code)));
 
         // Past the first instruction, which is a join's jump in two of the shapes.
         var entry = Array.FindIndex(text, 1, static line => line.StartsWith("Branch -> ", StringComparison.Ordinal));
@@ -251,7 +248,7 @@ public sealed class NextIndexLoopNormalizerTests
         code = [.. code[..14], .. bound, .. code[15..]];
         Retarget(code, from: 15, by: bound.Length - 1);
 
-        var text = Text(new NextIndexLoopNormalizer(new NonFallthroughEntryFinder(), true).Rewrite(Body(code)));
+        var text = Text(Normalizer().Rewrite(Body(code)));
 
         Assert.Equal(["LoadLocal 0", "LoadInt32 1", "Add", "StoreLocal 0", "LoadLocal 0"], text[9..14]);
         Assert.Equal("BranchIfLessThanSigned -> 5", text[14 + bound.Length]);
@@ -265,7 +262,7 @@ public sealed class NextIndexLoopNormalizerTests
         code = [.. code[..5], Load(Sum), Jump(CilOperation.BranchIfTrue, 9), .. code[5..]];
         Retarget(code, from: 6, by: 2);
 
-        var text = Text(new NextIndexLoopNormalizer(new NonFallthroughEntryFinder(), true).Rewrite(Body(code)));
+        var text = Text(Normalizer().Rewrite(Body(code)));
 
         Assert.Equal("BranchIfTrue -> 11", text[6]);
         Assert.Equal(["LoadLocal 0", "LoadInt32 1", "Add", "StoreLocal 0"], text[11..15]);
@@ -289,7 +286,7 @@ public sealed class NextIndexLoopNormalizerTests
         (CilOperation, CilOperand)[] code = [.. first, .. second, Load(Sum), Simple(CilOperation.Return)];
         var body = Body(code) with { Locals = [.. Enumerable.Repeat(CliValueKind.I4, 6)] };
 
-        var text = Text(new NextIndexLoopNormalizer(new NonFallthroughEntryFinder(), true).Rewrite(body));
+        var text = Text(Normalizer().Rewrite(body));
 
         Assert.Equal(["BranchIfLessThanSigned -> 5", "BranchIfLessThanSigned -> 23"],
             text.Where(static line => line.StartsWith("BranchIfLessThanSigned", StringComparison.Ordinal)));
@@ -297,7 +294,126 @@ public sealed class NextIndexLoopNormalizerTests
 
     [Fact]
     public void ABodyIsRequired() =>
-        Assert.Throws<ArgumentNullException>(() => new NextIndexLoopNormalizer(new NonFallthroughEntryFinder(), true).Rewrite(null!));
+        Assert.Throws<ArgumentNullException>(() => Normalizer().Rewrite(null!));
+
+    // The loop an inlined iterator over an array leaves: the test has no sign, the counter takes the next value first thing in the
+    // loop, and the loop reads the next value.
+    private static (CilOperation, CilOperand)[] StoredFirst() =>
+    [
+        Constant(-1), Store(Counter), // 0, 1
+        Constant(0), Store(Sum), // 2, 3
+        Jump(CilOperation.Branch, 11), // 4: the entry
+        Load(NextValue), Store(Counter), // 5, 6: the head
+        Load(Sum), Load(NextValue), Simple(CilOperation.Add), Store(Sum), // 7-10
+        Load(Counter), Constant(1), Simple(CilOperation.Add), Store(NextValue), // 11-14: the test
+        Load(NextValue), Load(BoundLocal), Jump(CilOperation.BranchIfGreaterThanOrEqualUnsigned, 19), // 15-17
+        Jump(CilOperation.Branch, 5), // 18
+        Load(Sum), Simple(CilOperation.Return), // 19, 20: the exit
+    ];
+
+    [Fact]
+    public void ALoopThatStoresItsCounterFirstThingCountsAsACountedLoop() =>
+        Assert.Equal(
+        [
+            "LoadInt32 0", "StoreLocal 0", "LoadInt32 0", "StoreLocal 3", "Branch -> 13",
+            "LoadLocal 3", "LoadLocal 0", "Add", "StoreLocal 3",
+            "LoadLocal 0", "LoadInt32 1", "Add", "StoreLocal 0",
+            "LoadLocal 0", "LoadLocal 2", "BranchIfLessThanUnsigned -> 5",
+            "LoadLocal 3", "Return",
+        ], Text(Normalizer().Rewrite(Body(StoredFirst()))));
+
+    // Where the counter starts, even after the loop in the code, only has to be outside it.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ALoopWhoseCounterStartsAnywhereReadsItForTheNextValue(bool after)
+    {
+        var code = StoredFirst();
+        code[0] = (CilOperation.LoadArgument, new CilOperand.Index(0));
+        if (after)
+        {
+            code[0] = Jump(CilOperation.Branch, 21);
+            code[1] = Simple(CilOperation.Nop);
+            code = [.. code, Constant(-1), Store(Counter), Jump(CilOperation.Branch, 2)];
+        }
+
+        var text = Text(Normalizer().Rewrite(Body(code)));
+
+        Assert.Equal(["LoadLocal 0", "LoadInt32 1", "Add", "StoreLocal 0"], text[4..8]);
+        Assert.Equal(["LoadLocal 3", "LoadLocal 0", "Add", "StoreLocal 3"], text[9..13]);
+    }
+
+    // The step back comes before the jump of a way out that lies elsewhere.
+    [Fact]
+    public void ACounterReadAfterALoopThatStoresItFirstStepsBackOnTheWayOut()
+    {
+        var code = StoredFirst();
+        code[17] = Jump(CilOperation.BranchIfGreaterThanOrEqualUnsigned, 20);
+        code = [.. code[..19], Simple(CilOperation.Nop), Load(Counter), Simple(CilOperation.Return)];
+
+        Assert.Equal(
+            ["BranchIfLessThanUnsigned -> 5", "LoadLocal 0", "LoadInt32 1", "Subtract", "StoreLocal 0", "Branch -> 22", "Nop", "LoadLocal 0", "Return"],
+            Text(Normalizer().Rewrite(Body(code)))[15..]);
+    }
+
+    // The body reads the next value past a store on the way back as well.
+    [Fact]
+    public void ALoopThatReadsTheNextValueReadsTheCounter()
+    {
+        var code = Base();
+        code[6] = Load(NextValue);
+
+        Assert.Equal(Text(Normalizer().Rewrite(Body(Base()))), Text(Normalizer().Rewrite(Body(code))));
+    }
+
+    public static TheoryData<string> UnprovenCopies() =>
+    [
+        "the next value read before the loop", "the next value read after the loop", "the counter stored in the loop", "the counter stored only in the loop",
+        "a loop entered past the head", "another way back to the head", "a branch to the store",
+    ];
+
+    [Theory]
+    [MemberData(nameof(UnprovenCopies))]
+    public void ALoopWhoseNextValueMayDifferFromTheCounterStaysAsItIs(string shape)
+    {
+        var code = StoredFirst();
+        switch (shape)
+        {
+            case "the next value read before the loop": code[2] = Load(NextValue); break;
+            case "the next value read after the loop": code[19] = Load(NextValue); break;
+            case "the counter stored in the loop": code[10] = Store(Counter); break;
+            case "the counter stored only in the loop": code[1] = Simple(CilOperation.Pop); code[10] = Store(Counter); break;
+            case "a loop entered past the head":
+                code = [(CilOperation.LoadArgument, new CilOperand.Index(0)), Jump(CilOperation.BranchIfTrue, 7), .. code];
+                Retarget(code, from: 0, by: 2);
+                break;
+            case "another way back to the head":
+                code = [.. code[..9], Simple(CilOperation.Pop), Jump(CilOperation.BranchIfTrue, 5), .. code[11..]];
+                break;
+            case "a branch to the store":
+                code = [.. code[..7], Load(Sum), Jump(CilOperation.BranchIfTrue, 6), Load(NextValue), Store(Sum), .. code[11..]];
+                break;
+        }
+        var body = Body(code);
+
+        Assert.Same(body, Normalizer().Rewrite(body));
+    }
+
+    // With the counter's store on the way back, entering at the head finds another next value than the counter.
+    [Fact]
+    public void ALoopEnteredAtItsHeadKeepsTheNextValue()
+    {
+        var code = Base();
+        code[6] = Load(NextValue);
+        code = [(CilOperation.LoadArgument, new CilOperand.Index(0)), Jump(CilOperation.BranchIfTrue, 5), .. code];
+        Retarget(code, from: 0, by: 2);
+        var body = Body(code);
+
+        Assert.Same(body, Normalizer().Rewrite(body));
+    }
+
+    private static NextIndexLoopNormalizer Normalizer() =>
+        new(new NonFallthroughEntryFinder(), new BranchLandingReader(), new RangeEntryChecker());
 
     // Every branch from index on moves by that many instructions.
     private static void Retarget((CilOperation Operation, CilOperand Operand)[] code, int from, int by = 1)

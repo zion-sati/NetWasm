@@ -35,12 +35,10 @@ public sealed class InputChangeReportWriterTests
         Assert.EndsWith(bodiesOnly ? "; bodies only\n" : "; shape changed\n", _writer.Write(changes), StringComparison.Ordinal);
     }
 
-    [Theory]
-    [InlineData(AssemblyInputChange.Extended)]
-    [InlineData(AssemblyInputChange.Reannotated)]
-    public void WhatAnAssemblyGainedIsListed(AssemblyInputChange change) =>
-        Assert.Equal($"App: {change} 1 (0x06000001), added 1 (0x06000002)\n0 unchanged, 0 removed; extended\n",
-            _writer.Write(new([new("App", change, [0x06000001]) { Added = [0x06000002] }], 0)));
+    [Fact]
+    public void WhatAnAssemblyGainedIsListed() =>
+        Assert.Equal("App: Extended 1 (0x06000001), added 1 (0x06000002), annotated anew 1 (0x02000002)\n0 unchanged, 0 removed; extended\n",
+            _writer.Write(new([new("App", AssemblyInputChange.Extended, [0x06000001]) { Added = [0x06000002], Reannotated = [0x02000002] }], 0)));
 
     [Fact]
     public void WhatAnAssemblyLostAndGotBackIsListed() =>

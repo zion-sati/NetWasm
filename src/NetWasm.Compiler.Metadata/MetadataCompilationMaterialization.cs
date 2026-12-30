@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
+using System.Collections.Frozen;
 using System.Collections.Immutable;
 using NetWasm.Compiler.Core;
 
@@ -19,6 +20,9 @@ public sealed record MetadataCompilationMaterialization(
 
     public DefinitionTable<PropertyDefinitionModel> Properties { get; init; } =
         DefinitionTable<PropertyDefinitionModel>.Empty;
+
+    // The older file of each definition that is not in its assembly any more (RemainingDefinitions).
+    internal FrozenDictionary<EntityKey, MetadataAssemblySnapshot> OlderSources { get; init; } = FrozenDictionary<EntityKey, MetadataAssemblySnapshot>.Empty;
 
     // Types by assembly and full name, and by full name alone: built once per compile for
     // every resolver and finder.

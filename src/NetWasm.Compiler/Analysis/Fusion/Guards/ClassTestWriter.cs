@@ -40,6 +40,8 @@ internal sealed class ClassTestWriter : IClassTestWriter
         {
             Locals = body.Locals.Add(call.Class.StackKind),
             LocalSignatureTypes = body.LocalSignatureTypes.Add(call.Class),
+            // The test holds two values where the call may have taken the receiver alone.
+            MaxStack = body.MaxStack + 1,
         };
 
         CilInstruction Written(CilOperation operation, CilOperand? operand = null) =>

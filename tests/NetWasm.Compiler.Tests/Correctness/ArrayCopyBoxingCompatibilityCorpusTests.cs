@@ -48,7 +48,9 @@ public sealed class ArrayCopyBoxingCompatibilityCorpusTests(CorrectnessTestRunne
                     8 => PreserveReferenceOverlap(),
                     9 => PreserveValueOverlap(),
                     10 => CopyThroughReferencedEnumArrays(),
-                    _ => CastReferencedEnumArrays(),
+                    11 => CastReferencedEnumArrays(),
+                    12 => CastComparisonArrays(),
+                    _ => CopyComparisonArrays(),
                 };
 
                 // Arrays of an enum from another assembly (CoreLib's DayOfWeek), made in a generic method so their
@@ -75,6 +77,29 @@ public sealed class ArrayCopyBoxingCompatibilityCorpusTests(CorrectnessTestRunne
                     return (days is int[] ? 1000 : 0) + (days is StringComparison[] ? 100 : 0)
                         + (modes is DayOfWeek[] ? 10 : 0) + (integers is DayOfWeek[] ? 1 : 0)
                         + (days is long[] ? 10000 : 0);
+                }
+
+                // The same with an enum that this program names itself.
+                private static int CastComparisonArrays()
+                {
+                    object comparisons = new StringComparison[2];
+                    object integers = new int[2];
+                    object unsigned = new uint[2];
+                    StringComparison? comparison = StringComparison.Ordinal;
+                    object boxed = comparison;
+                    return (comparisons is int[] ? 100000 : 0) + (comparisons is uint[] ? 10000 : 0) + (integers is StringComparison[] ? 1000 : 0)
+                        + (unsigned is StringComparison[] ? 100 : 0) + (comparisons is long[] ? 900000 : 0) + (boxed is StringComparison ? 10 : 0)
+                        + (int)(StringComparison)boxed;
+                }
+
+                private static int CopyComparisonArrays()
+                {
+                    var comparisons = new[] { StringComparison.Ordinal, StringComparison.CurrentCulture, StringComparison.OrdinalIgnoreCase };
+                    var integers = new int[3];
+                    Array.Copy(comparisons, integers, 3);
+                    var back = new StringComparison[3];
+                    Array.Copy(integers, back, 3);
+                    return Checksum(integers) * 10 + (int)back[2];
                 }
 
                 private static int BoxIntegers()
@@ -191,7 +216,7 @@ public sealed class ArrayCopyBoxingCompatibilityCorpusTests(CorrectnessTestRunne
                 public static int Trace() => 0;
             }
             """,
-            [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11])
+            [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13])
         {
             CaptureCompilerDiagnostics = true,
             ExecuteWasm64 = true,

@@ -3,6 +3,7 @@
 
 using System;
 using NetWasm.Compiler.Metadata;
+using NetWasm.Compiler.Metadata.RemainingTypes;
 using NetWasm.Compiler.Pipeline;
 using NetWasm.Compiler.Pipeline.EarlyCutoffs;
 using NetWasm.Compiler.Pipeline.HotReload;
@@ -46,8 +47,8 @@ internal static class HeldCompileServiceCollectionExtensions
             next));
         services.AddSingleton<ITypeForwarderReader>(provider => new HeldTypeForwarderReader(provider.GetRequiredService<TypeForwarderReader>(), last, next));
         services.AddSingleton<MetadataCompilationMaterializationFactory>();
-        services.AddSingleton<IMetadataCompilationMaterializationFactory>(provider => new HeldMaterializationFactory(
-            provider.GetRequiredService<MetadataCompilationMaterializationFactory>(), new MaterializationRenewer(), last, next));
+        services.AddSingleton<IMetadataCompilationMaterializationFactory>(provider => new RemainingTypeMaterializationFactory(new HeldMaterializationFactory(
+            provider.GetRequiredService<MetadataCompilationMaterializationFactory>(), new MaterializationRenewer(), last, next)));
         services.AddSingleton<MetadataInvariantValidator>();
         services.AddSingleton<IMetadataInvariantValidator>(provider => new HeldMetadataInvariantValidator(
             provider.GetRequiredService<MetadataInvariantValidator>(), provider.GetRequiredService<ICompilerInvariantExceptionFactory>(), last, next));

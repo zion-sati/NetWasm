@@ -91,8 +91,30 @@ public sealed class HotReloadLookedUpMemberTests(HotReloadProgramRunner programs
             Source(Asks(OfStatic), "public static int Old() => 4;")], "WW", "2 1 2" },
         { "a type that an accessor names", [Source(Accessor, entry: AccessingType), Source(Accessor, entry: AccessingType) + "public class Later { private static int Old() => 4; }",
             Source(Accessor, entry: AccessingType)], "WW", "9 4 9" },
+        // What a named argument of an attribute sets, the compiler finds by the name. (The app starts again where such a property goes: a delegate calls its setter.)
+        { "a property that hides the one an attribute's argument sets", [Marked(Levels), Marked(Levels, Hiding)], "W", "3 0" },
+        { "the same, asked of an object's type", [Marked(OfObject), Marked(OfObject, Hiding)], "W", "3 0" },
+        { "a field that hides the one an attribute's argument sets", [Marked(Levels, level: ";"), Marked(Levels, "public new int Level;", ";")], "W", "3 0" },
+        { "a hiding property of an attribute on a validated property", [Validating(), Validating(Hiding)], "W", "3 0" },
+        // As System.Text.Json's generated code asks.
+        { "a property with its type and flags", Comes("GetProperty(\"Old\", (System.Reflection.BindingFlags)52, null, typeof(int), Type.EmptyTypes, null)", "public int Old => 4;"), "WWW", "1 2 1 2" },
+        // As a binding by a path asks, whose name only the running program knows. It throws, in a fresh start too.
+        { "a name that nobody knows before it runs", [Source(ByPath), Source(ByPath, "public int Old => 4;"), Source(ByPath)], "FF", "3 3 3" },
+        { "every property", [Source(Every), Source(Every, "public int Old => 4;"), Source(Every)], "FF", "3 3 3" },
+        { "an event", [Source(OfEvent), Source(OfEvent, "public event Action Old { add { } remove { } }"), Source(OfEvent)], "FF", "3 3 3" },
+        { "a property that an expression tree names", [Source("return 1;"), Source(Tree, "public int Old => 4;"), Source(Tree, "public int Old => 5;"), Source("return 1;")], "WFF", "1 3 3 1" },
+        { "a property and an event nothing asks for", [Source("return 1;"), Source("var plain = new Plain(); plain.Old = 4; plain.Came += null; return plain.Old;",
+            "private static int s_old; public int Old { get => s_old; set => s_old = value; } public event Action Came { add { } remove { } }"), Source("return 1;")], "FF", "1 4 1" },
+        { "nullability annotations of a type whose attributes are listed", [Annotated(), Annotated(Nullables), Annotated(), Annotated(Nullables)], "WWW", "1 3 1 3" },
+        { "nullability annotations of another type", [Annotated(), Annotated(other: Nullables), Annotated(), Annotated(other: Nullables)], "FFF", "1 1 1 1" },
         { "a name nothing asks for", [Source(Asks("GetField(\"Number\")")), Source(Asks("GetField(\"Number\")"), "public static int Old;"), Source(Asks("GetField(\"Number\")"))], "FF", "2 2 2" },
     };
+
+    private const string Levels = "return ((BaseMark)typeof(Marked).GetCustomAttributes(typeof(Mark), false)[0]).Level;", OfObject = "return ((BaseMark)new Marked().GetType().GetCustomAttributes(typeof(Mark), false)[0]).Level;",
+        Hiding = "public new int Level { get => 1; set { } }", ByPath = "try { return new Plain().GetType().GetProperty(Plain.Number > 5 ? \"Old\" : \"Other\") is null ? 1 : 2; } catch (Exception) { return 3; }",
+        Every = "try { return new Plain().GetType().GetProperties().Length; } catch (Exception) { return 3; }", OfEvent = "try { return typeof(Plain).GetEvent(\"Old\") is null ? 1 : 2; } catch (Exception) { return 3; }",
+        Tree = "System.Linq.Expressions.Expression<Func<Plain, int>> read = plain => plain.Old; return ((System.Linq.Expressions.MemberExpression)read.Body).Member.Name.Length;",
+        Nullables = "public string? Old { get => null; set { } } public string? Other { get => null; set { } }";
 
     private const string OfStatic = "GetMethod(Library.Name(), (System.Reflection.BindingFlags)24, null, Type.EmptyTypes, null)";
     private const string Required = "[System.ComponentModel.DataAnnotations.Required] public string Old => \"text\"; ",
@@ -182,6 +204,22 @@ public sealed class HotReloadLookedUpMemberTests(HotReloadProgramRunner programs
         }
 
         """;
+
+    private static string Marked(string ask, string member = "", string level = " { get; set; }") => Source(ask) + $$"""
+        public class BaseMark : Attribute { public int Level{{level}} }
+        public class Mark : BaseMark { {{member}} }
+        [Mark(Level = 3)] public class Marked { }
+        """;
+
+    // The C# compiler annotates the members, and the type instead where most are alike.
+    private static string Annotated(string members = "", string other = "") => "#nullable enable\n" + Source("return typeof(Noted).GetCustomAttributes(false).Length;", other) + $$"""
+        [Obsolete] public class Noted { {{members}} }
+        """;
+
+    // The table's own note is of every property.
+    private static string Validating(string member = "") => Marked("return System.ComponentModel.DataAnnotations.ValidatedPropertyTable.Of(new Validated().GetType()) is { } table ? ((BaseMark)table.Properties[0].Attributes[0]).Level : 9;", member)
+        .Replace("class BaseMark : Attribute", "class BaseMark : System.ComponentModel.DataAnnotations.ValidationAttribute", StringComparison.Ordinal)
+        + "public class Validated { [Mark(Level = 3)] public string Text => \"\"; }" + Table;
 
     // The edit's number is in what the program returns.
     private ModuleCompilationResult Compile(TestAssets assets, string library, UnitStoreMemory memory, WasmTarget target, string source, int edit)

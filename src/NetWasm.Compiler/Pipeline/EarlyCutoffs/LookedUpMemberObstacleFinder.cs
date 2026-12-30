@@ -23,7 +23,15 @@ internal sealed class LookedUpMemberObstacleFinder(IChangedMemberReader changed)
         var asked = kept.Plans.Program.AskedMembers.Concat(kept.Facts.PatchLedger?.AskedMembers ?? []).ToHashSet();
         if (asked.Count == 0) return null;
         return _changed.Read(request, metadata).FirstOrDefault(member => asked.Contains(member.Member) || asked.Contains(member.Member with { Name = null })) is { } found
-            ? $"{found.Change}, and the app looks for {(!asked.Contains(found.Member) ? "every member of that kind" : found.Member.Kind == MemberLookupKind.Type ? "a type by that name" : "a member by that name")}"
+            ? $"{found.Change}, and the app {Asks(found.Member.Kind, byName: asked.Contains(found.Member))}"
             : null;
     }
+
+    private static string Asks(MemberLookupKind kind, bool byName) => kind switch
+    {
+        MemberLookupKind.Annotations => "asks a type for them",
+        _ when !byName => "looks for every member of that kind",
+        MemberLookupKind.Type => "looks for a type by that name",
+        _ => "looks for a member by that name",
+    };
 }

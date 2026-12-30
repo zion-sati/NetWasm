@@ -1,6 +1,9 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <!-- An assembly holds at most 16 MB of string literals, and the tests' C# programs are more. The compiler stores each one
+         longer than this many characters as data, read when it is first used. -->
+    <Features>$(Features);experimental-data-section-string-literals=1000</Features>
   </PropertyGroup>
   <ItemGroup>
     <!-- Hundreds of compiles in one process allocate far more than they keep, and the default collector stops every thread for

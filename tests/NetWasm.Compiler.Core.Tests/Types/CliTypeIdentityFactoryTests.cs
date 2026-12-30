@@ -31,8 +31,17 @@ public sealed class CliTypeIdentityFactoryTests
         { "RuntimeTypeHandle", CliValueKind.I4, true },
         { "RuntimeMethodHandle", CliValueKind.NativeInt, true },
         { "RuntimeFieldHandle", CliValueKind.NativeInt, true },
-        { "StringComparison", CliValueKind.I4, true },
     };
+
+    // A name says nothing of how an enum is stored: its definition does.
+    [Fact]
+    public void AnEnumOfTheCoreLibraryIsNamedAsAnyOtherValueType()
+    {
+        var comparison = CliTypeIdentity.Named(CoreLibrary, "System", "StringComparison", isValueType: true);
+
+        Assert.Equal(CliValueKind.ValueType, comparison.StackKind);
+        Assert.Null(comparison.StackStorageType);
+    }
 
     // An enum read from its definition carries its storage, one named by a signature may not.
     [Fact]

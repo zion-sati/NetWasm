@@ -9,27 +9,28 @@ using NetWasm.Compiler.Core;
 
 namespace NetWasm.Compiler.Analysis.Loops;
 
-internal interface INextIndexLoopNormalizer
-{
-    // The body with each loop that stores its counter's next value only after testing it counting as the loop passes
-    // read a counted loop.
-    CilMethodBody Rewrite(CilMethodBody body);
-}
-
 // An enumerator's inlined MoveNext advances its index after testing the next value (`int index = _index + 1; if (index
 // < _length) { _index = index; return true; }`), so a foreach over it ends in `next = i + c; if (next >= bound) leave;
 // i = next;` and a branch back to the head, entered at that test by a branch just before the head. The loop passes read
 // a counted loop, `i = i + c; if (i < bound) goto head`, entered at the test with the counter already stepped, so this
-// becomes one: the entry steps the counter before its jump (a constant stored just before it is stepped in place), and
-// the test reads the stepped counter. Both compute the same values modulo 2^32 and test them alike, so the loop runs the
-// same iterations with the same counter; only its way out past the test leaves the counter one step further, which a
-// step back on that edge undoes where the counter is read outside the loop (and the loop is not inside a protected
-// block, whose handler could read it after the bound throws). The next value must be read only by the test and the
-// store, the counter's address never taken, and the bound a short computation that neither reads the counter nor
-// branches. Nothing else may enter the test, so the work is linear in the body.
-internal sealed class NextIndexLoopNormalizer(INonFallthroughEntryFinder entries, bool enabled) : INextIndexLoopNormalizer
+// becomes one. The store may also come first thing in the loop, where an inlined iterator's blocks leave it. The entry
+// steps the counter before its jump (a constant stored just before it is stepped in place), and the test reads the
+// stepped counter. Both compute the same values modulo 2^32 and test them alike, so the loop runs the same iterations
+// with the same counter; only its way out past the test leaves the counter one step further, which a step back on that
+// edge undoes where the counter is read outside the loop (and the loop is not inside a protected block, whose handler
+// could read it after the bound throws). The next value must be read only by the test and the store, or by the loop past
+// the store where nothing else stores the counter; the counter's address never taken, and the bound a short computation
+// that neither reads the counter nor branches. Nothing else may enter the test, so the work is linear in the body.
+//
+// An array's enumerator tests without a sign, `(uint)index < (uint)length`, and the test keeps reading its values so here. With a
+// sign it says the same only where neither is negative: a length never is, nor is a counter that starts at 0 and only rises while
+// it is below one. That has to be proven of each loop before its test may change.
+internal sealed class NextIndexLoopNormalizer(
+    INonFallthroughEntryFinder entries, IBranchLandingReader landings, IRangeEntryChecker ranges) : IMethodRewriteRule
 {
     private readonly INonFallthroughEntryFinder _entries = entries ?? throw new ArgumentNullException(nameof(entries));
+    private readonly IBranchLandingReader _landings = landings ?? throw new ArgumentNullException(nameof(landings));
+    private readonly IRangeEntryChecker _ranges = ranges ?? throw new ArgumentNullException(nameof(ranges));
 
     // A test longer than this is not an enumerator's, which bounds the work per loop.
     private const int MaximumTestLength = 32;
@@ -40,19 +41,11 @@ internal sealed class NextIndexLoopNormalizer(INonFallthroughEntryFinder entries
     public CilMethodBody Rewrite(CilMethodBody body)
     {
         ArgumentNullException.ThrowIfNull(body);
-        if (!enabled) return body;
         var instructions = body.Instructions;
         var indices = new Dictionary<int, int>(instructions.Length);
         for (var index = 0; index < instructions.Length; index++) indices[instructions[index].Offset] = index;
         var uses = LocalUses.Of(body);
-        // Each branch target's branches.
-        var branches = new Dictionary<int, List<int>>();
-        for (var index = 0; index < instructions.Length; index++)
-        {
-            if (instructions[index].Operand is not CilOperand.BranchTarget { Offset: var target }) continue;
-            if (!branches.TryGetValue(target, out var sources)) branches[target] = sources = [];
-            sources.Add(index);
-        }
+        var landings = _landings.Read(instructions, indices);
         // Where a branch lands or a protected region starts or ends: no rewrite may move one.
         var targets = _entries.Find(body);
 
@@ -60,11 +53,23 @@ internal sealed class NextIndexLoopNormalizer(INonFallthroughEntryFinder entries
         // entry's jump branches forward, a test's only unconditional jump branches back, and the start's search stops at
         // any branch.
         List<CilInstruction>[]? replacements = null;
+        // The next values a loop reads for its counter, each with that counter.
+        var copies = new Dictionary<int, CilOperand>();
         for (var back = 0; back < instructions.Length; back++)
         {
-            if (Match(body, indices, uses, branches, targets, back) is not { } match) continue;
+            if (Match(body, indices, uses, landings, targets, back) is not { } match) continue;
             replacements ??= [.. instructions.Select(static instruction => new List<CilInstruction> { instruction })];
             Rewrite(instructions, replacements, match);
+            copies.Add(match.Copy, new CilOperand.Index(match.Counter));
+        }
+        for (var index = 0; copies.Count > 0 && index < instructions.Length; index++)
+        {
+            // The test's load reads the counter by now, and the store's is gone.
+            if (replacements![index] is [{ Operation: CilOperation.LoadLocal, Operand: CilOperand.Index { Value: var local } } load] &&
+                copies.TryGetValue(local, out var counter))
+            {
+                replacements[index] = [load with { Operand = counter }];
+            }
         }
         return replacements is null
             ? body
@@ -73,11 +78,11 @@ internal sealed class NextIndexLoopNormalizer(INonFallthroughEntryFinder entries
 
     private sealed record Loop(
         int Entry, int Head, int Next, int Tested, int Exit, int Reload, int Store, int Back,
-        int Counter, int Step, bool Native, int? Folded, bool StepBack);
+        int Counter, int Copy, int Step, bool Native, int? Folded, bool StepBack);
 
     // The loop whose branch back is at back, when it has the shape above.
-    private static Loop? Match(
-        CilMethodBody body, Dictionary<int, int> indices, LocalUses uses, Dictionary<int, List<int>> branches,
+    private Loop? Match(
+        CilMethodBody body, Dictionary<int, int> indices, LocalUses uses, BranchLandings landings,
         IReadOnlySet<int> targets, int back)
     {
         var instructions = body.Instructions;
@@ -115,22 +120,36 @@ internal sealed class NextIndexLoopNormalizer(INonFallthroughEntryFinder entries
             instructions[stored] is not { Operation: CilOperation.StoreLocal, Operand: CilOperand.Index { Value: var next } } ||
             next == counter || (uint)next >= (uint)body.Locals.Length || body.Locals[next] != kind ||
             !Loads(instructions[tested], next) ||
-            uses.Addressed[next] || uses.Stores[next] != 1 || uses.Loads[next] != 2)
+            uses.Addressed[next] || uses.Stores[next] != 1)
         {
             return null;
         }
         var exit = Bound(instructions, tested + 1, back, counter, next);
         if (exit < 0 ||
-            instructions[exit] is not { Operation: CilOperation.BranchIfGreaterThanOrEqualSigned, Operand: CilOperand.BranchTarget { Offset: var exitOffset } } ||
+            instructions[exit] is not
+            {
+                Operation: CilOperation.BranchIfGreaterThanOrEqualSigned or CilOperation.BranchIfGreaterThanOrEqualUnsigned,
+                Operand: CilOperand.BranchTarget { Offset: var exitOffset },
+            } ||
             exitOffset >= instructions[head].Offset && exitOffset <= instructions[back].Offset)
         {
             return null;
         }
-        var reload = sequence.Next(exit, back);
+        // The store comes on the way back or first thing in the loop, which then only the way back enters.
+        var first = sequence.Next(exit, back) == back;
+        var reload = first ? sequence.Next(head - 1, test) : sequence.Next(exit, back);
         var store = sequence.Next(reload, back);
         if (!Loads(instructions[reload], next) ||
             instructions[store] is not { Operation: CilOperation.StoreLocal, Operand: CilOperand.Index { Value: var restored } } ||
-            restored != counter || sequence.Next(store, back) != back)
+            restored != counter ||
+            (first ? landings.ByLanding[head].Length != 1 || targets.Contains(instructions[store].Offset) : sequence.Next(store, back) != back))
+        {
+            return null;
+        }
+        // The rest of the loop reads the same in the next value as in the counter: it comes after a test that set the first,
+        // and the one other store of the counter is not in the loop.
+        if (uses.Loads[next] > 2 && (uses.Stores[counter] != 2 || uses.FirstStore[counter] >= head && uses.LastStore[counter] <= back ||
+            uses.FirstLoad[next] < head || uses.LastLoad[next] > back || _ranges.IsEnteredFromOutside(landings, head - 1, back + 1)))
         {
             return null;
         }
@@ -139,13 +158,13 @@ internal sealed class NextIndexLoopNormalizer(INonFallthroughEntryFinder entries
         {
             if (targets.Contains(instructions[index].Offset)) return null;
         }
-        if (branches[testOffset].Exists(source => source != head - 1 && (source < head || source > back))) return null;
+        if (landings.ByLanding[test].Any(source => source < head - 1 || source > back)) return null;
         // The counter read outside the loop must see the value it had on the way out.
         var readOutside = uses.FirstLoad[counter] < head || uses.LastLoad[counter] > back;
         if (readOutside && Protected(body, instructions[test].Offset)) return null;
         var entry = head - 1;
         var folded = native ? null : Initialization(instructions, targets, entry, counter, step);
-        return new(entry, head, stored, tested, exit, reload, store, back, counter, step, native, folded, readOutside);
+        return new(entry, head, stored, tested, exit, reload, store, back, counter, next, step, native, folded, readOutside);
     }
 
     // The `ldc.i4 k` of `ldc.i4 k; stloc i` that a short straight run with no other access to the counter leads from to
@@ -247,16 +266,20 @@ internal sealed class NextIndexLoopNormalizer(INonFallthroughEntryFinder entries
         [
             instructions[loop.Exit] with
             {
-                Operation = CilOperation.BranchIfLessThanSigned,
+                Operation = instructions[loop.Exit].Operation == CilOperation.BranchIfGreaterThanOrEqualSigned
+                    ? CilOperation.BranchIfLessThanSigned
+                    : CilOperation.BranchIfLessThanUnsigned,
                 Operand = new CilOperand.BranchTarget(instructions[loop.Head].Offset),
             },
         ];
-        replacements[loop.Reload] = loop.StepBack ? Step(CilOperation.Subtract) : [];
+        replacements[loop.Reload] = [];
         replacements[loop.Store] = [];
         var exitOffset = ((CilOperand.BranchTarget)instructions[loop.Exit].Operand).Offset;
-        replacements[loop.Back] = exitOffset == instructions[loop.Back].NextOffset
-            ? []
-            : [instructions[loop.Back] with { Operand = new CilOperand.BranchTarget(exitOffset) }];
+        replacements[loop.Back] = loop.StepBack ? Step(CilOperation.Subtract) : [];
+        if (exitOffset != instructions[loop.Back].NextOffset)
+        {
+            replacements[loop.Back].Add(instructions[loop.Back] with { Operand = new CilOperand.BranchTarget(exitOffset) });
+        }
     }
 
     // An ldloc always names its local by index.
@@ -265,16 +288,19 @@ internal sealed class NextIndexLoopNormalizer(INonFallthroughEntryFinder entries
 
     private static CilInstruction Instruction(CilOperation operation, CilOperand operand) => new(0, 1, operation, operand);
 
-    // How often each local is loaded and stored, whether its address is taken, and where its first and last loads are,
-    // counted once over the body.
-    private sealed record LocalUses(int[] Loads, int[] Stores, bool[] Addressed, int[] FirstLoad, int[] LastLoad)
+    // How often each local is loaded and stored, whether its address is taken, and where its first and last loads and stores
+    // are, counted once over the body.
+    private sealed record LocalUses(
+        int[] Loads, int[] Stores, bool[] Addressed, int[] FirstLoad, int[] LastLoad, int[] FirstStore, int[] LastStore)
     {
         public static LocalUses Of(CilMethodBody body)
         {
             var count = body.Locals.Length;
-            var uses = new LocalUses(new int[count], new int[count], new bool[count], new int[count], new int[count]);
+            var uses = new LocalUses(new int[count], new int[count], new bool[count], new int[count], new int[count], new int[count], new int[count]);
             Array.Fill(uses.FirstLoad, int.MaxValue);
             Array.Fill(uses.LastLoad, -1);
+            Array.Fill(uses.FirstStore, int.MaxValue);
+            Array.Fill(uses.LastStore, -1);
             for (var index = 0; index < body.Instructions.Length; index++)
             {
                 if (body.Instructions[index] is not { Operand: CilOperand.Index { Value: var local } } instruction ||
@@ -291,6 +317,8 @@ internal sealed class NextIndexLoopNormalizer(INonFallthroughEntryFinder entries
                         break;
                     case CilOperation.StoreLocal:
                         uses.Stores[local]++;
+                        uses.FirstStore[local] = Math.Min(uses.FirstStore[local], index);
+                        uses.LastStore[local] = index;
                         break;
                     case CilOperation.LoadLocalAddress:
                         uses.Addressed[local] = true;

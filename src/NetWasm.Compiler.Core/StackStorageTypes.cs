@@ -12,10 +12,15 @@ namespace NetWasm.Compiler.Core;
 public static class StackStorageTypes
 {
     // The identity's own storage type, else an enum's underlying type from its definition; null for any other type.
+    // A vector is no enum, and one made from its kind alone has no definition.
     public static CliTypeIdentity? Of(CliTypeIdentity type, ITypeDefinitionResolver definitions) =>
         type.StackStorageType ??
-        (type is { IsValueType: true, Shape: CliTypeShape.Named or CliTypeShape.GenericInstantiation } &&
+        (type is { IsValueType: true, StackKind: not CliValueKind.V128, Shape: CliTypeShape.Named or CliTypeShape.GenericInstantiation } &&
          definitions.ResolveTypeIdentity(type) is { IsEnum: true } definition
             ? definition.EnumUnderlyingType
             : null);
+
+    // The type with its storage type, the same identity whichever of the two is held.
+    public static CliTypeIdentity Settle(CliTypeIdentity type, ITypeDefinitionResolver definitions) =>
+        Of(type, definitions) is { } storage ? type.WithStackStorageType(storage) : type;
 }

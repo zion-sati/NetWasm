@@ -51,7 +51,8 @@ internal sealed class NonReturningCallRewriter(
             replacements[index].Add(new(0, 1, CilOperation.Throw, new CilOperand.NeverRuns()));
         }
 
-        return replacements is null ? body : RenumberedInstructions.Splice(body, replacements);
+        // The null is there where the call may have left nothing.
+        return replacements is null ? body : RenumberedInstructions.Splice(body, replacements) with { MaxStack = body.MaxStack + 1 };
     }
 
     private static CilInstruction Synthetic(CilOperation operation) => new(0, 1, operation, new CilOperand.None());

@@ -24,11 +24,12 @@ public sealed class InputChangeReportWriter : IInputChangeReportWriter
                 continue;
             }
             text.Append(assembly.Name).Append(": ").Append(assembly.Change);
-            if (assembly.Change is AssemblyInputChange.BodiesChanged or AssemblyInputChange.Extended or AssemblyInputChange.Reannotated)
+            if (assembly.Change is AssemblyInputChange.BodiesChanged or AssemblyInputChange.Extended)
                 text.Append(' ').Append(List(assembly.ChangedBodies));
-            if (assembly.Change is AssemblyInputChange.Extended or AssemblyInputChange.Reannotated) text.Append(", added ").Append(List(assembly.Added));
+            if (assembly.Change == AssemblyInputChange.Extended) text.Append(", added ").Append(List(assembly.Added));
             if (!assembly.Returned.IsEmpty) text.Append(", back ").Append(List(assembly.Returned));
             if (!assembly.Removed.IsEmpty) text.Append(", removed ").AppendJoin(", ", assembly.Removed);
+            if (!assembly.Reannotated.IsEmpty) text.Append(", annotated anew ").Append(List(assembly.Reannotated));
             text.Append('\n');
         }
         text.Append(unchanged).Append(" unchanged, ").Append(changes.Removed).Append(" removed; ")

@@ -62,7 +62,8 @@ internal sealed class StructSplitShapes(ITypeDefinitionResolver typeDefinitions,
         {
             var field = _fields.GetField(key);
             if (field.IsStatic || field.IsLiteral) continue;
-            var fieldType = field.SignatureType.Substitute(typeArguments, []);
+            // An enum is a scalar whichever name of the struct the program met first.
+            var fieldType = StackStorageTypes.Settle(field.SignatureType.Substitute(typeArguments, []), _typeDefinitions);
             var fieldLeaves = Leaves(fieldType);
             if (fieldLeaves == 0 || (leaves += fieldLeaves) > MaximumFields) return null;
             result.Add(new(new(field, type, fieldType)));

@@ -20,7 +20,7 @@ internal static class RareBlockOutlinerFactory
         var layouts = new MethodBranchLayoutReader(new NonFallthroughEntryFinder());
         var loads = new LocalFieldLoadReader(push);
         var proofs = new MovedProofCarrier();
-        var values = new HeldValueRunner(new StoredLocalValueReader());
+        var values = new HeldValueRunner(new StoredLocalValueReader(new PlainSumSignReader()));
         var accesses = new CheckedSpanAccessFinder(intrinsics, new LocalMethodReader(new AddressTakenVariableFinder()),
             new LocalLoadReader(new LocalValueFlow(graphs, values, new HeldValueJoiner()), values));
         return new(loops, new RareBlockMover(), proofs,

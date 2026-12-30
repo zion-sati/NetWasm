@@ -95,7 +95,7 @@ namespace System.Reflection
             for (int id = 1; id < ids.Length; id++)
             {
                 if ((RuntimeTypeTable.Flags(id) & RuntimeTypeFactsFlags.TypeDefinition) != 0 && RuntimeTypeTable.Assembly(id) == _index &&
-                    (!visibleOnly || Type.GetTypeFromSemanticId(id).IsVisible))
+                    !(RuntimeTypeTable.TakesEdits && RuntimeTypeTable.IsRemoved(id)) && (!visibleOnly || Type.GetTypeFromSemanticId(id).IsVisible))
                 {
                     ids[count++] = id;
                 }

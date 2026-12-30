@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using System;
+using NetWasm.Compiler.Analysis.Arrays.GuardedIndexes;
 using NetWasm.Compiler.ComponentModel.Optimization;
 using NetWasm.Compiler.ControlFlow;
 using NetWasm.Compiler.Core;
@@ -19,7 +20,12 @@ internal sealed class ArrayBoundsCheckEliminatorFactory : IArrayBoundsCheckElimi
     private static ArrayBoundsCheckEliminationPlanners Planner(
         IArrayLoopInductionAnalyzer induction, IControlFlowDominanceAnalyzer dominance, IRuntimeIntrinsicRegistry intrinsics) =>
         new([
-            new ArrayBoundsCheckEliminationPlanner(induction, dominance, new ValueOriginTracker()), new FreshArrayIndexPlanner(new AddressTakenLocalFinder(), new FreshArrayStackReconciler(), new FreshArrayAccessChecker(),
+            new ArrayBoundsCheckEliminationPlanner(induction, dominance,
+                new LoopBoundArrayFinder(
+                    new HeldSlotsReader(new StackValueOriginAnalysis(), new StoredSlotReader(new SlotAccessReader()), new AddressTakenVariableFinder()),
+                    new ArrayLengthLocalFinder(new HeldSlotResolver())),
+                new ValueOriginTracker()),
+            new FreshArrayIndexPlanner(new AddressTakenLocalFinder(), new FreshArrayStackReconciler(), new FreshArrayAccessChecker(),
                 new FreshArrayInstructionTracker()),
             new InBoundsIndexAccessPlanner(new StackValueOriginAnalysis(), intrinsics, new AddressTakenVariableFinder()),
         ]);

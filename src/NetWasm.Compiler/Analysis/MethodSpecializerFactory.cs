@@ -227,7 +227,7 @@ internal sealed class MethodSpecializerFactory(
             new ClosedTypeAssignabilityRewriter(_graphBuilders.Create(), calledMethods, symbols, typeDefinitions,
                 relationships, new ClosedTypeIdentityComparer(typeDefinitions), nullableTypes),
             new ClosedTypeContainsReferencesCallRewriter(calledMethods, typeDefinitions, fields),
-            new InterlockedCallRewriter(calledMethods, symbols),
+            new InterlockedCallRewriter(calledMethods, symbols, typeDefinitions),
             new ActivatorCallRewriter(
                 typeDefinitions,
                 methods,

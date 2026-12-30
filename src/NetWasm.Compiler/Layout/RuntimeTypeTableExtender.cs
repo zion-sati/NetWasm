@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using System;
+using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Linq;
 
@@ -16,16 +17,25 @@ internal sealed class RuntimeTypeTableExtender(IRuntimeTypeTableDecoder decoder,
     private readonly IRuntimeTypeTableDecoder _decoder = decoder ?? throw new ArgumentNullException(nameof(decoder));
     private readonly IRuntimeTypeTableEncoder _encoder = encoder ?? throw new ArgumentNullException(nameof(encoder));
 
-    public ImmutableArray<byte>? Extend(ReadOnlySpan<byte> place, RuntimeTypeTableForm form, ImmutableArray<RuntimeTypeTableEntry> added)
+    public ImmutableArray<byte>? Extend(ReadOnlySpan<byte> place, RuntimeTypeTableForm form, ImmutableArray<RuntimeTypeTableEntry> added, IReadOnlySet<int> removed)
     {
         ArgumentNullException.ThrowIfNull(form);
+        ArgumentNullException.ThrowIfNull(removed);
         var decoded = _decoder.Decode(place, form);
         // The assemblies' part is the last one and does not say how long it is. Zeros at its end are zeros of the place too.
         var described = decoded with { AssemblyTable = [.. decoded.AssemblyTable.AsSpan().TrimEnd((byte)0)] };
         var written = _encoder.Encode(described).AsSpan();
         if (!place.StartsWith(written) || place[written.Length..].ContainsAnyExcept((byte)0)) return null;
         if (added.Any(entry => entry.TypeId >= described.Capacity)) return null;
-        var extended = _encoder.Encode(described with { Entries = described.Entries.AddRange(added) });
+        var extended = _encoder.Encode(described with { Entries = [.. described.Entries.AddRange(added).Select(entry => Marked(entry, removed.Contains(entry.TypeId)))] });
         return extended.Length > place.Length ? null : extended;
+    }
+
+    private static RuntimeTypeTableEntry Marked(RuntimeTypeTableEntry entry, bool removed)
+    {
+        const uint mark = (uint)RuntimeTypeFactsFlags.Removed;
+        // A generic parameter has one of the two flags.
+        var marked = (entry.Flags & mark) == mark;
+        return marked == removed ? entry : entry with { Flags = entry.Flags ^ mark };
     }
 }

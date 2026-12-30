@@ -7,6 +7,7 @@ using System.Linq;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Metadata.Assemblies.Attributes;
 using NetWasm.Compiler.Metadata.CallReplacements;
+using NetWasm.Compiler.Metadata.RemainingTypes;
 using NetWasm.Compiler.Metadata.RuntimeProvidedMembers.RuntimeAsync.Awaits;
 using NetWasm.Compiler.Metadata.NativeStubs;
 using NetWasm.Compiler.Metadata.NativeStructs;
@@ -74,10 +75,9 @@ public sealed class MetadataMethodBodyReaderFactory(
             new MetadataCrossAssemblyPrivateAccessValidator(new MetadataAssemblyResolver(
                 materialized.MetadataAssemblies, ImmutableDictionary<string, string>.Empty, availability)),
             new MetadataBaseTypeIdentityResolver(typeDefinitions,
-                new MetadataAssemblyResolver(materialized.MetadataAssemblies,
-                    materialized.ReferenceAssemblyAliases, availability), signatureTypes));
+                MetadataDefinitionSourceResolverFactory.Create(materialized, availability), signatureTypes));
         var symbols = _symbols.Create(snapshot);
-        var methodBodies = new MetadataMethodBodyBlockReader(symbols, snapshot.ReadMethods);
+        var methodBodies = new RemainingMethodBodyBlockReader(new MetadataMethodBodyBlockReader(symbols, snapshot.ReadMethods), snapshot.RemainingTypes, symbols);
         var fieldReferences = new MetadataFieldReferenceResolver(
             new MetadataEntityHandleReader(),
             signatureTypes,
@@ -161,8 +161,7 @@ public sealed class MetadataMethodBodyReaderFactory(
             new NativeMarshallingStubBodyBuilder(methods, () => NativeMarshallingClassifierFactory.Create(
                 typeDefinitions,
                 new MetadataBaseTypeIdentityResolver(typeDefinitions,
-                    new MetadataAssemblyResolver(materialized.MetadataAssemblies,
-                        materialized.ReferenceAssemblyAliases, availability), signatureTypes),
+                    MetadataDefinitionSourceResolverFactory.Create(materialized, availability), signatureTypes),
                 methods,
                 blittable,
                 new NativeMarshallingMembers(new MetadataTypeFinderFactory(_materializations), snapshot, marshallingMethods, fields),

@@ -136,8 +136,9 @@ internal sealed class AttributeQueryMethodSpecializerFactory(
             new AssemblyAttributeDescriptorReaderFactory().Create(metadata, typeDefinitions, typeIdentities), attributeTypes,
             pseudoAttributes, new ModuleAttributeDescriptorReaderFactory().Create(metadata, typeDefinitions, typeIdentities));
         var constructionCil = new AttributeConstructionCilBuilder(
-            new AttributeSetterBindingResolver(methodInstances, setterDelegate.Key, setterInvoke.Key));
-        var fragments = new AttributeQueryCilBuilder(constructionCil);
+            new AttributeSetterBindingResolver(methodInstances, setterDelegate.Key, setterInvoke.Key),
+            new AddedFields.AddedFieldAccessorResolver(typeFinder, methodRepository, methodInstances, symbols));
+        var fragments = new AttributeQueryCilBuilder(constructionCil, new AskedAnnotationReader(typeDefinitions, objectIdentity, attributeIdentity));
         var bodies = new AttributeQueryBodyRewriter();
         var nullReference = Constructor("System.NullReferenceException", 0);
         var argumentNull = Constructor("System.ArgumentNullException", 1);

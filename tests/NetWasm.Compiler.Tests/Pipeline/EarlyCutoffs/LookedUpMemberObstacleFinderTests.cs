@@ -33,6 +33,18 @@ public sealed class LookedUpMemberObstacleFinderTests
         Assert.Equal("Later is new, and the app looks for a type by that name", Find(Kept([type], []), new ChangedMember(type, "Later is new")));
     }
 
+    // Of one type, or of any that the running program has.
+    [Theory]
+    [InlineData("Plain")]
+    [InlineData(null)]
+    public void AnnotationsThatTheAppAsksForAreOne(string? type)
+    {
+        var moved = new ChangedMember(new(MemberLookupKind.Annotations, "Plain"), "the nullability annotations of Plain moved");
+
+        Assert.Equal("the nullability annotations of Plain moved, and the app asks a type for them", Find(Kept([new(MemberLookupKind.Annotations, type)], []), moved));
+        Assert.Null(Find(Kept([new(MemberLookupKind.Annotations, "Other")], []), moved));
+    }
+
     [Fact]
     public void AnyMemberOfAKindThatIsListedIsOne()
     {

@@ -99,12 +99,13 @@ internal sealed class ValidatedPropertyTableReducer(
             replacements.Add(instruction.Offset, fragment);
             nextLocal += fragment.LocalTypes.Length;
         }
-        return _bodies.Rewrite(body, replacements.ToImmutable()) with
+        var answered = _bodies.Rewrite(body, replacements.ToImmutable());
+        return answered with
         {
             OptimizesAgain = true,
             AskedAttributes = [.. body.AskedAttributes, .. listed],
             // The table lists the properties of its types, so any property more or less may change it.
-            AskedMembers = [.. body.AskedMembers, new(MemberLookupKind.Property, null)],
+            AskedMembers = [.. answered.AskedMembers, new(MemberLookupKind.Property, null)],
         };
     }
 

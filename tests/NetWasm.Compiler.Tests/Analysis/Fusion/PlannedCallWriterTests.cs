@@ -56,6 +56,7 @@ public sealed class PlannedCallWriterTests
         Assert.Equal([new CilOperand.MethodInstance(Override), new CilOperand.MethodInstance(constructor), new CilOperand.MethodInstance(Override)],
             offsets.Order().Select(offset => written.Instructions.Single(instruction => instruction.Offset == offset).Operand));
         Assert.Equal([.. body.LocalSignatureTypes, Pair], written.LocalSignatureTypes);
+        Assert.Equal(body.MaxStack + 1, written.MaxStack);
     }
 
     [Fact]

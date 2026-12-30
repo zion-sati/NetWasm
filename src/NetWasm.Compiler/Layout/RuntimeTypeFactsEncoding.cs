@@ -31,6 +31,9 @@ internal enum RuntimeTypeFactsFlags
     // No type is both a pointer and a by-reference type, so the two together mark a function pointer type, which the
     // word has no bit of its own for; its rank field is 1 when its calling convention is unmanaged.
     FunctionPointer = ByReference | Pointer,
+    // No generic parameter is both a type's and a method's, so the two together mark a type that an edit of the running
+    // program took away. CoreLib's Type says that such a type is neither.
+    Removed = GenericTypeParameter | GenericMethodParameter,
 }
 
 // The flag word of a type's runtime type table entry: CoreLib's flags, the array rank (a generic

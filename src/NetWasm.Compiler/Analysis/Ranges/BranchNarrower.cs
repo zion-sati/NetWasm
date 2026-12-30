@@ -6,12 +6,13 @@ using System.Linq;
 
 namespace NetWasm.Compiler.Analysis.Ranges;
 
+// Follows comparisons with a sign. One without a sign narrows nothing here; UnsignedBranchNarrower reads those.
 internal sealed class BranchNarrower : IBranchNarrower
 {
     // Narrows the compared slots to what the edge's comparison allows; false when no values allow it.
     public bool Narrow(RangeSlotsBuilder slots, RangeValue[] compared, RangeComparison relation)
     {
-        if (relation == RangeComparison.Unsigned || compared.Any(static value => value.Range is null)) return true;
+        if (relation >= RangeComparison.LessUnsigned || compared.Any(static value => value.Range is null)) return true;
         var a = compared[0].Range!.Value;
         // A branch on one value compares it with zero.
         var b = compared.Length == 2 ? compared[1].Range!.Value : new IntegerRange(0, 0);

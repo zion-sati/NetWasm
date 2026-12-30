@@ -31,6 +31,7 @@ internal sealed class ProgramMetadataServicesFactory(
         var symbols = _symbols.Create(metadata);
         return new(_types.Create(metadata), _fields.Create(metadata), _methods.Create(metadata), symbols,
             _typeClassifiers.Create(metadata), _typeDefinitions.Create(metadata),
-            new(() => _intrinsics.Create(symbols, metadata.Methods, relaxedSimd)));
+            new(() => _intrinsics.Create(symbols, metadata.Methods, relaxedSimd)))
+        { RemainingTypes = metadata.RemainingTypes };
     }
 }

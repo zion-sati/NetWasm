@@ -36,7 +36,6 @@ public sealed class RunningProgramReaderTests
     [InlineData(AssemblyInputChange.Unchanged)]
     [InlineData(AssemblyInputChange.BodiesChanged)]
     [InlineData(AssemblyInputChange.Extended)]
-    [InlineData(AssemblyInputChange.Reannotated)]
     [InlineData(AssemblyInputChange.Joined)]
     public void TheLastCompilesProgramIsTheOneThatRuns(AssemblyInputChange change)
     {

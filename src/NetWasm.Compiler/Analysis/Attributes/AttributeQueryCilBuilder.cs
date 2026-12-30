@@ -8,11 +8,12 @@ using NetWasm.Compiler.Core.IntermediateRepresentation.Attributes;
 
 namespace NetWasm.Compiler.Analysis.Attributes;
 
-internal sealed class AttributeQueryCilBuilder(IAttributeConstructionCilBuilder constructions) :
+internal sealed class AttributeQueryCilBuilder(IAttributeConstructionCilBuilder constructions, IAskedAnnotationReader annotations) :
     IAttributeQueryCilBuilder
 {
     private readonly IAttributeConstructionCilBuilder _constructions = constructions ??
         throw new ArgumentNullException(nameof(constructions));
+    private readonly IAskedAnnotationReader _annotations = annotations ?? throw new ArgumentNullException(nameof(annotations));
 
     public AttributeCilFragment Build(AttributeQueryCilRequest request)
     {
@@ -51,6 +52,8 @@ internal sealed class AttributeQueryCilBuilder(IAttributeConstructionCilBuilder 
 
         var instructions = ImmutableArray.CreateBuilder<CilInstruction>();
         var locals = ImmutableArray.CreateBuilder<CliTypeIdentity>();
+        var asked = ImmutableArray.CreateBuilder<AskedMember>();
+        if (_annotations.Read(request.Selection) is { } annotated) asked.Add(annotated);
         var stack = request.ArgumentCount;
         var maxStack = stack;
         var inheritLocal = request.InheritConstant is null
@@ -84,7 +87,7 @@ internal sealed class AttributeQueryCilBuilder(IAttributeConstructionCilBuilder 
             SetTarget(toEnd, instructions.Count);
             Emit(CilOperation.Nop, new CilOperand.None(), 0, 0);
         }
-        return new(instructions.ToImmutable(), locals.ToImmutable(), maxStack);
+        return new(instructions.ToImmutable(), locals.ToImmutable(), maxStack) { AskedMembers = asked.ToImmutable() };
 
         bool ValidResult(AttributeQueryResult result) => request.Operation == AttributeQueryOperation.IsDefined
             ? result is AttributeExistenceResult : result is AttributeRetrievalResult;
@@ -152,6 +155,7 @@ internal sealed class AttributeQueryCilBuilder(IAttributeConstructionCilBuilder 
                 });
             }
             locals.AddRange(fragment.LocalTypes);
+            asked.AddRange(fragment.AskedMembers);
             maxStack = Math.Max(maxStack, stack + fragment.MaxStack);
             stack++;
         }

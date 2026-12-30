@@ -19,7 +19,8 @@ namespace NetWasm.Compiler.Analysis;
 // NotSupportedException), and a generic CompareExchange of a value type keeps the body that compares its bits.
 internal sealed class InterlockedCallRewriter(
     ICalledMethodResolver calledMethods,
-    ISymbolFormatter symbols) : IMethodRewriteRule
+    ISymbolFormatter symbols,
+    ITypeDefinitionResolver typeDefinitions) : IMethodRewriteRule
 {
     private static readonly FrozenSet<string> Primitives = new[]
     {
@@ -116,7 +117,7 @@ internal sealed class InterlockedCallRewriter(
 
     // The type of the location the call reads or writes: a generic method's one type argument, which a reached call
     // has closed, or what a method's first parameter points to.
-    private static CliTypeIdentity? Location(MethodInstanceModel target, bool generic)
+    private CliTypeIdentity? Location(MethodInstanceModel target, bool generic)
     {
         if (!generic)
         {
@@ -132,7 +133,8 @@ internal sealed class InterlockedCallRewriter(
                 DiagnosticCode.UnsupportedMetadata,
                 $"{target.Definition.Name} requires one closed type argument"));
         }
-        return argument;
+        // An enum of another assembly is one as well.
+        return StackStorageTypes.Settle(argument, typeDefinitions);
     }
 
     private static List<CilInstruction> Read(CilInstruction call, CliTypeIdentity value) =>

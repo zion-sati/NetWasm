@@ -20,14 +20,14 @@ public sealed class AssemblyInputComparer : IAssemblyInputComparer
         if (!Extends(old, now)) return new(current.Name, AssemblyInputChange.ShapeChanged, []);
         ImmutableArray<int> added = [.. now.Definitions.Where(definition => !old.Definitions.ContainsKey(definition.Key))
             .Select(static definition => definition.Value.Token).Order()];
-        return new(current.Name, Reannotates(old, now) ? AssemblyInputChange.Reannotated
-            : added.IsEmpty ? AssemblyInputChange.BodiesChanged : AssemblyInputChange.Extended,
-            ChangedBodies(old, now, added))
+        return new(current.Name, added.IsEmpty ? AssemblyInputChange.BodiesChanged : AssemblyInputChange.Extended, ChangedBodies(old, now, added))
         {
             Added = added,
             Returned = [.. now.Definitions.Where(definition => !definition.Value.IsGone && old.Definitions.TryGetValue(definition.Key, out var before) && before.IsGone)
                 .Select(static definition => definition.Value.Token).Order()],
             Removed = Removed(old, now),
+            Reannotated = [.. now.Definitions.Where(definition => old.Definitions.TryGetValue(definition.Key, out var before) && before.Annotations != definition.Value.Annotations)
+                .Select(static definition => definition.Value.Token).Order()],
         };
     }
 
@@ -36,9 +36,6 @@ public sealed class AssemblyInputComparer : IAssemblyInputComparer
         old.Definitions.Count != 0 && old.ModuleShape == now.ModuleShape &&
         now.Definitions.All(definition => !old.Definitions.TryGetValue(definition.Key, out var before) ||
             before == definition.Value with { Annotations = before.Annotations, IsGone = before.IsGone });
-
-    private static bool Reannotates(AssemblyInputDetail old, AssemblyInputDetail now) =>
-        now.Definitions.Any(definition => old.Definitions.TryGetValue(definition.Key, out var before) && before.Annotations != definition.Value.Annotations);
 
     private static ImmutableArray<RemovedDefinition> Removed(AssemblyInputDetail old, AssemblyInputDetail now)
     {

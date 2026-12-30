@@ -233,6 +233,9 @@ namespace System
         // No type is both a pointer and a by-reference type: the two together mark a function pointer type, whose
         // rank field is 1 when its calling convention is unmanaged.
         internal const int FunctionPointer = ByReference | Pointer;
+        // No generic parameter is both a type's and a method's: the two together mark a type that an edit of the running
+        // program took away (RuntimeTypeTable.IsRemoved).
+        internal const int Removed = GenericTypeParameter | GenericMethodParameter;
         internal const int ArrayRankShift = 17;
         internal const int ArrayRankMask = 0x3f;
     }

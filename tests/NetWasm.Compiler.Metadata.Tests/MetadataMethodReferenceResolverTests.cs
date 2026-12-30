@@ -7,6 +7,7 @@ using System.Reflection.Metadata;
 using System.Reflection.Metadata.Ecma335;
 using System.Runtime.CompilerServices;
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Metadata.Tests.Assemblies;
 using NetWasm.Compiler.Metadata.RuntimeProvidedMembers;
 using NetWasm.TestInfrastructure;
 
@@ -18,19 +19,22 @@ public sealed class MetadataMethodReferenceResolverTests
     private static readonly IRuntimeTypeDefinitions NoRuntimeTypes =
         new RuntimeTypeDefinitions(new Dictionary<string, MetadataAssemblySnapshot>());
 
-    // A resolution is kept by its key: the same token of another assembly, or with other
+    // A resolution is kept by its key: the same token of another file, or with other
     // type or method arguments, is another resolution.
     [Fact]
-    public void AResolutionIsKeptByItsTokenAssemblyAndArguments()
+    public void AResolutionIsKeptByItsTokenFileAndArguments()
     {
+        using var one = CompiledAssembly.Of("public class Empty;");
+        using var other = CompiledAssembly.Of("public class Empty;");
+        var (app, lib) = (one.Reader, other.Reader);
         var int32 = CliTypeIdentity.Primitive("i4", CliValueKind.I4);
-        var key = new MetadataMethodReferenceResolver.ResolutionKey("App", 0x0A000001, [int32], []);
+        var key = new MetadataMethodReferenceResolver.ResolutionKey(app, 0x0A000001, [int32], []);
 
-        Assert.True(key.Equals(new MetadataMethodReferenceResolver.ResolutionKey("App", 0x0A000001, [int32], [])));
-        Assert.False(key.Equals(new MetadataMethodReferenceResolver.ResolutionKey("Lib", 0x0A000001, [int32], [])));
-        Assert.False(key.Equals(new MetadataMethodReferenceResolver.ResolutionKey("App", 0x0A000002, [int32], [])));
-        Assert.False(key.Equals(new MetadataMethodReferenceResolver.ResolutionKey("App", 0x0A000001, [], [])));
-        Assert.False(key.Equals(new MetadataMethodReferenceResolver.ResolutionKey("App", 0x0A000001, [int32], [int32])));
+        Assert.True(key.Equals(new MetadataMethodReferenceResolver.ResolutionKey(app, 0x0A000001, [int32], [])));
+        Assert.False(key.Equals(new MetadataMethodReferenceResolver.ResolutionKey(lib, 0x0A000001, [int32], [])));
+        Assert.False(key.Equals(new MetadataMethodReferenceResolver.ResolutionKey(app, 0x0A000002, [int32], [])));
+        Assert.False(key.Equals(new MetadataMethodReferenceResolver.ResolutionKey(app, 0x0A000001, [], [])));
+        Assert.False(key.Equals(new MetadataMethodReferenceResolver.ResolutionKey(app, 0x0A000001, [int32], [int32])));
     }
 
     [Theory]
@@ -469,7 +473,7 @@ public sealed class MetadataMethodReferenceResolverTests
     [Theory]
     [InlineData("Regular", false, CliValueKind.ValueType)]
     [InlineData("RuntimeTypeHandle", false, CliValueKind.I4)]
-    [InlineData("StringComparison", false, CliValueKind.I4)]
+    [InlineData("StringComparison", true, CliValueKind.I4)]
     [InlineData("IntPtr", false, CliValueKind.NativeInt)]
     [InlineData("UIntPtr", false, CliValueKind.NativeInt)]
     [InlineData("EnumLike", true, CliValueKind.I4)]

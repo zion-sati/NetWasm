@@ -128,15 +128,15 @@ public sealed class MetadataImplementedInterfaceResolverTests
         MetadataAssemblySnapshot snapshot,
         IMetadataSignatureTypeResolver signatures)
     {
-        var assemblies = new MetadataAssemblyResolver(
+        var sources = new MetadataDefinitionSourceResolver(new MetadataAssemblyResolver(
             ImmutableDictionary<string, MetadataAssemblySnapshot>.Empty.Add(
                 snapshot.Identity.Name,
                 snapshot),
             ImmutableDictionary<string, string>.Empty,
-            MetadataActorTestData.CreateAvailabilityValidator());
+            MetadataActorTestData.CreateAvailabilityValidator()), ImmutableDictionary<EntityKey, MetadataAssemblySnapshot>.Empty);
         return new(
             new StubTypeDefinitionResolver(definition),
-            assemblies,
+            sources,
             signatures);
     }
 

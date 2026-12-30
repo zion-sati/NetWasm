@@ -15,26 +15,26 @@ public sealed class MetadataMethodInstanceResolverTests
         using var compiled = CompiledAssembly.Of("public class Empty;");
         using var assembly = ManagedAssemblyTestFactory.Parse("memory/fixture.dll", compiled.Bytes, AssemblyIdentityAliases.Empty,
             new ValueTypeDefinitionStackKindResolver(), NativeImportReaders.Create());
-        var assemblies = new OneAssembly(assembly);
+        var sources = new OneSource(assembly.Metadata);
         var references = new RecordingReferences();
         var context = new CliGenericContext([LoweringFixtures.Integer], []);
 
-        var resolved = new MetadataMethodInstanceResolver(assemblies, references)
+        var resolved = new MetadataMethodInstanceResolver(sources, references)
             .ResolveMethodInstance(compiled.Identity, 0x0A000001, "Caller", 7, context);
 
         Assert.Same(references.Method, resolved);
-        Assert.Equal(compiled.Identity, assemblies.Asked);
+        Assert.Equal(new(compiled.Identity, 0x0A000001), sources.Asked);
         Assert.Equal((assembly.Metadata, 0x0A000001, "Caller", 7, context), references.Asked);
     }
 
-    private sealed class OneAssembly(ManagedAssembly assembly) : IManagedAssemblyResolver
+    private sealed class OneSource(MetadataAssemblySnapshot source) : IMetadataDefinitionSourceResolver
     {
-        public AssemblyIdentity? Asked { get; private set; }
+        public EntityKey? Asked { get; private set; }
 
-        public ManagedAssembly Resolve(AssemblyIdentity identity)
+        public MetadataAssemblySnapshot Resolve(EntityKey definition)
         {
-            Asked = identity;
-            return assembly;
+            Asked = definition;
+            return source;
         }
     }
 

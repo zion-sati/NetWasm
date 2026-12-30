@@ -13,7 +13,8 @@ public sealed class GcStressClassListTests
     public void TheListNamesEveryClassThatRunsLinkedPrograms()
     {
         var expected = typeof(GcStressClassListTests).Assembly.GetTypes()
-            .Where(static type => type.GetConstructors().Any(static constructor =>
+            // A test class is public and of its own; helpers that are given the runner are not.
+            .Where(static type => type.IsPublic && type.GetConstructors().Any(static constructor =>
                 constructor.GetParameters().Any(static parameter =>
                     parameter.ParameterType == typeof(CorrectnessTestRunner) || parameter.ParameterType == typeof(HotReloadProgramRunner))))
             .Select(static type => type.FullName!)

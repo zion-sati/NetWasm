@@ -43,6 +43,9 @@ internal sealed class CompilationPreparationBuilder(
     // CoreLib's GC.GenerationsSwitch.
     private const string GenerationsSwitch = "NetWasm.Runtime.Generations";
 
+    // CoreLib's RuntimeTypeTable.EditsSwitch.
+    private const string EditsSwitch = "NetWasm.Runtime.TakesEdits";
+
     // The switches decided where a project does not set them. A framework library's messages are then full text, as .NET
     // shows them: Microsoft's assemblies name no default (featuredefault), and an undecided lookup keeps the resource
     // reader, and with it host imports a program without a WIT world cannot have.
@@ -169,6 +172,7 @@ internal sealed class CompilationPreparationBuilder(
                     .Distinct(),
             ],
         };
+        var settings = _optimizationSettings.Resolve(options.Optimization, options.OptimizationOverrides);
         var world = PlatformWorldCapabilities.From(
             componentContract,
             WasmTargetLayout.For(options.Target).AddressSize,
@@ -184,6 +188,8 @@ internal sealed class CompilationPreparationBuilder(
             FeatureSwitches = DefaultSwitches.SetItems(options.FeatureSwitches)
                 .SetItem(Symbols.TypeNamesFeatureSwitch.Name, options.EmitTypeNames)
                 .SetItem(GenerationsSwitch, options.Collector?.HasGenerations ?? false)
+                // Only a program that an edit can change has types that are not to be found any more.
+                .SetItem(EditsSwitch, settings.ProgramTypes == ProgramTypesPolicy.Open)
                 // NetWasm.Splitting.LazyModule asks the host for pieces only in a build that cuts them.
                 .SetItem(Splitting.CodeSplittingPartitioner.FeatureSwitch, options.CodeSplitting),
             RuntimeProperties = options.RuntimeProperties,
@@ -218,9 +224,7 @@ internal sealed class CompilationPreparationBuilder(
             reachabilityRoots,
             argumentFactory,
             exit,
-            _optimizationSettings.Resolve(
-                options.Optimization,
-                options.OptimizationOverrides),
+            settings,
             world with
             {
                 DeclaredPlatform = _platformServices

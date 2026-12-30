@@ -355,6 +355,7 @@ NetWasm.Compiler.Tests.Correctness.SortHelperSelectionCorpusTests
 NetWasm.Compiler.Tests.Correctness.SortedCollectionsCompatibilityCorpusTests
 NetWasm.Compiler.Tests.Correctness.SortedListCompatibilityCorpusTests
 NetWasm.Compiler.Tests.Correctness.ArrayEnumeratorCorpusTests
+NetWasm.Compiler.Tests.Correctness.ArrayQueryLoopCorpusTests
 NetWasm.Compiler.Tests.Correctness.SortedQueryCorpusTests
 NetWasm.Compiler.Tests.Correctness.SpanCopyCompatibilityTests
 NetWasm.Compiler.Tests.Correctness.SpanLengthArgumentCorpusTests
@@ -522,10 +523,12 @@ NetWasm.Compiler.Tests.HotReloadListedTypeTests
 NetWasm.Compiler.Tests.HotReloadLookedUpMemberTests
 NetWasm.Compiler.Tests.HotReloadObjectCallTests
 NetWasm.Compiler.Tests.HotReloadPatchTests
+NetWasm.Compiler.Tests.HotReloadRemovedClassTests
 NetWasm.Compiler.Tests.HotReloadRemovedMemberTests
 NetWasm.Compiler.Tests.HotReloadReturnedTypeTests
 NetWasm.Compiler.Tests.HotReloadSuspensionEditTests
 NetWasm.Compiler.Tests.HotReloadTypeEditTests
+NetWasm.Compiler.Tests.HotReloadUnmadeTypeTests
 NetWasm.Compiler.Tests.HotReloadTypeFieldTests
 NetWasm.Compiler.Tests.HotReloadTypeNameTests
 NetWasm.Compiler.Tests.Units.SourceFileEditTests

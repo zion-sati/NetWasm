@@ -507,7 +507,7 @@ public sealed class ArrayLoopVersionerTests
     {
         var (graphs, stacks) = Collaborators();
         var eliminator = new ArrayBoundsCheckEliminator(graphs, stacks,
-            new ArrayBoundsCheckEliminationPlanner(Induction(), new ControlFlowDominanceAnalyzer(new DominatorTreeBuilder()), new ValueOriginTracker()),
+            new ArrayBoundsCheckEliminationPlanner(Induction(), new ControlFlowDominanceAnalyzer(new DominatorTreeBuilder()), Analysis.Arrays.LoopBoundArrayFinderTests.Arrays(), new ValueOriginTracker()),
             NetWasm.Compiler.Analysis.Arrays.GuardedIndexes.GuardedElementAccessFinderFactory.Create(new NoCalls(), new ControlFlowDominanceAnalyzer(new DominatorTreeBuilder())),
             true, Versioner());
         var body = Body(new());
