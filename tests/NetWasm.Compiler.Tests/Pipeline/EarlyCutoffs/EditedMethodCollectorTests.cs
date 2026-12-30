@@ -243,7 +243,7 @@ public sealed class EditedMethodCollectorTests
     // Every method uses the types of the given static constructors.
     private sealed class Initializers(params MethodInstanceModel[] constructors) : IMissingInitializerFinder
     {
-        public ImmutableArray<WrittenMethod> Find(EditedMethods methods, KeptCompilation kept, MetadataCompilationSnapshot snapshot, ProgramMetadataServices metadata) =>
+        public ImmutableArray<WrittenMethod> Find(EditedMethods methods, KeptCompilation kept, EarlyCutoffRequest request, ProgramMetadataServices metadata) =>
             [.. constructors.Select(static constructor => new WrittenMethod(constructor.Definition.Key))];
     }
 

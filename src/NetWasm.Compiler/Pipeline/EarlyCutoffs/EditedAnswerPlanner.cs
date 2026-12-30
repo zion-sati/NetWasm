@@ -42,13 +42,13 @@ internal sealed class EditedAnswerPlanner(ICalledMethodReader calls) : IEditedAn
         foreach (var called in facts.Analyzed.Methods.Where(static method => !method.Items.IsEmpty)
             .SelectMany(method => _calls.Read(method, facts.Analyzed.Sites, methods)))
         {
-            if (!program.Has(called.Method.Key, called.Constructed)) continue;
-            var name = called.Constructed?.CanonicalName ?? program.DirectMethods[called.Method.Key];
+            // A call whose code is written in its place, as Unsafe.As, has no function. To say that it may collect costs a root at most.
+            var name = called.Constructed?.CanonicalName ?? program.DirectMethods.GetValueOrDefault(called.Method.Key);
             var allocating = called.Constructed is null
                 ? (UnitQueryKind.AllocatingMethod, Key: UnitQueryKeys.Of(called.Method.Key))
-                : (UnitQueryKind.AllocatingConstructedMethod, Key: name);
+                : (UnitQueryKind.AllocatingConstructedMethod, Key: called.Constructed.CanonicalName);
             if (!last.Holds(allocating.Item1, allocating.Key)) answers[allocating] = true;
-            if (!last.Holds(UnitQueryKind.ByRefEffects, name))
+            if (name is not null && !last.Holds(UnitQueryKind.ByRefEffects, name))
                 answers[(UnitQueryKind.ByRefEffects, name)] = new UnitLookup<ManagedByRefMethodEffects>(program.ByRefEffects.TryGetValue(name, out var assumed), assumed);
         }
         foreach (var (name, effects) in facts.ByRefEffects.ByMethod)

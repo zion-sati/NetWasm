@@ -51,6 +51,15 @@ public sealed class EditedMethodFactsDeriverTests
         Assert.Equal("boxed", obstacle);
     }
 
+    [Theory]
+    [InlineData("contribution", "contribution")]
+    [InlineData(null, "array")]
+    public void AnArrayThatTheProgramLacksIsAnObstacleAfterTheItems(string? contribution, string expected)
+    {
+        Assert.False(Derive(contribution, "read", null, Calls, Effects, array: "array").Holds(out _, out var obstacle));
+        Assert.Equal(expected, obstacle);
+    }
+
     [Fact]
     public void AModuleTheEditMayNameIsAnObstacle()
     {
@@ -78,8 +87,8 @@ public sealed class EditedMethodFactsDeriverTests
     }
 
     private static CutoffFinding<EditedMethodFacts> Derive(string? contribution, string? read, string? evaluation, CutoffFinding<EditedFlowCalls> flow,
-        CutoffFinding<EditedByRefEffects> effects, WrittenMethods? written = null, string? module = null, string? warning = null, string? boxed = null) =>
-        new EditedMethodFactsDeriver(new Structs(boxed), new Contributions(contribution, written ?? Written), new Reads(read), new Evaluations(evaluation), new Modules(module), new Warnings(warning), new Pairer(flow), new Reader(effects))
+        CutoffFinding<EditedByRefEffects> effects, WrittenMethods? written = null, string? module = null, string? warning = null, string? boxed = null, string? array = null) =>
+        new EditedMethodFactsDeriver(new Structs(boxed), new Arrays(array), new Contributions(contribution, written ?? Written), new Reads(read), new Evaluations(evaluation), new Modules(module), new Warnings(warning), new Pairer(flow), new Reader(effects))
             .Derive(new(EmissionFixtures.Options, null!, EditedMethodFixtures.Preparation(), new("units", CompilationInputs.Empty, CompilationInputs.Empty,
                     new CompilationInputComparer(new AssemblyInputComparer()).Compare(CompilationInputs.Empty, CompilationInputs.Empty))),
                 Kept, written ?? Written, EditedMethodFixtures.Metadata());
@@ -87,6 +96,12 @@ public sealed class EditedMethodFactsDeriverTests
     private sealed class Structs(string? obstacle) : IAddedStructObstacleFinder
     {
         public string? Find(EditedMethods analyzed, UnitProgramFacts program, ProgramMetadataServices metadata) =>
+            program == Kept.Plans.Program ? obstacle : "given others";
+    }
+
+    private sealed class Arrays(string? obstacle) : ICreatedArrayObstacleFinder
+    {
+        public string? Find(EditedMethods analyzed, UnitProgramFacts program, EarlyCutoffRequest request, ProgramMetadataServices metadata) =>
             program == Kept.Plans.Program ? obstacle : "given others";
     }
 

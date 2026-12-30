@@ -670,7 +670,9 @@ public sealed class ExceptionRegionSequenceStepExecutorBranchTests
         Assert.Equal(3, reachableBlocks.CallCount);
     }
 
-    // Exits that meet are followed to where they meet. Exits that don't are followed to the sequence's stop, not past it.
+    // Exits that meet are followed and laid out to where they meet. Exits that don't go to the sequence's stop, where the
+    // sequence around this one goes on, not past it: laid out farther than they were followed, each would hold the rest of the
+    // method. The code after the dispatcher starts where its exits end.
     [Theory]
     [InlineData(null, 2, 2)]
     [InlineData(3, 2, 3)]
@@ -701,8 +703,8 @@ public sealed class ExceptionRegionSequenceStepExecutorBranchTests
             ImmutableArray.CreateBuilder<StructuredRegionDraft>());
 
         Assert.Equal([expected, expected, expected], reachableBlocks.Stops);
-        Assert.Equal(join, Assert.Single(builder.DispatcherCalls).ExitStop);
-        Assert.Equal(join, result.NextBlockOffset);
+        Assert.Equal(expected, Assert.Single(builder.DispatcherCalls).ExitStop);
+        Assert.Equal(expected, result.NextBlockOffset);
     }
 
     private static ExceptionRegionSequenceStepExecutor CreateExecutor(IContinuationDispatcherBuilder? dispatchers = null)

@@ -20,7 +20,7 @@ internal static class MethodContributionComposition
         CalleeFacts.ICallerViewFingerprinter callerViews, ITypeRepository types, IFieldRepository fields) =>
         new MethodContributionFingerprinter(
             appends == PatchAppendPolicy.Missing ? new NoContributionItems() : Items(new ProgramStringReader(), types, fields),
-            new YoungConstructorChainReader(),
+            appends == PatchAppendPolicy.Missing ? new NoYoungConstructorChains() : new YoungConstructorChainReader(),
             new ReplaceableMethodCollectionFingerprinter(replaceable,
                 new CollectionBehaviorFingerprinter(new CollectionReturnPathAnalyzer(), new UnconditionalSafepointClassifier())),
             appends == PatchAppendPolicy.Missing ? new NoContributedExceptionRegions() : new ContributedExceptionRegionReader(),

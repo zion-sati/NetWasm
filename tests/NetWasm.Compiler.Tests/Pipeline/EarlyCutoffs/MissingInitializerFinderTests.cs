@@ -1,12 +1,14 @@
 // Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
-using System;
 using System.Collections.Immutable;
 using System.Linq;
+using System;
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Metadata;
 using NetWasm.Compiler.Pipeline.EarlyCutoffs;
 using NetWasm.Compiler.Pipeline.HotReload;
+using NetWasm.Compiler.Pipeline;
 using NetWasm.Compiler.Tests.Pipeline.ModuleEmission;
 using NetWasm.Compiler.Tests.Pipeline.Stages;
 using NetWasm.Compiler.Wasm.Units;
@@ -23,11 +25,13 @@ public sealed class MissingInitializerFinderTests
     public void ATypeTheProgramLacksBringsItsStaticConstructor()
     {
         using var program = new LoadedFields(Source);
-        EntityKey[] types = [.. program.Metadata.Types.Where(static type => type.Key.Assembly.Name == "App" && type.Name != "<Module>").Select(static type => type.Key)];
+        var identities = program.Service<ITypeIdentityResolverFactory>().Create(program.Metadata);
+        // An array has no static constructor.
+        CliTypeIdentity[] types = [.. program.Metadata.Types.Where(static type => type.Key.Assembly.Name == "App" && type.Name != "<Module>").Select(type => identities.GetTypeIdentity(type.Key)), CliTypeIdentity.SzArray(CliTypeIdentity.FromStackKind(CliValueKind.I4))];
         var finder = new MissingInitializerFinder(StageFixtures.Recording<IAddedTypeReader>([], types.ToImmutableArray()));
 
-        Assert.Equal([new WrittenMethod(program.StaticConstructor("Has").Key)], finder.Find(Edited(), Kept(new(100, 200, 1, 10, 20)), program.Metadata, program.Services));
-        Assert.Empty(finder.Find(Edited(), Kept(null), program.Metadata, program.Services));
+        Assert.Equal([new WrittenMethod(program.StaticConstructor("Has").Key)], finder.Find(Edited(), Kept(new(100, 200, 1, 10, 20)), Request(program), program.Services));
+        Assert.Empty(finder.Find(Edited(), Kept(null), Request(program), program.Services));
     }
 
     // A static field may be all the code names of its class. The last full compile, or an earlier edit, may have brought the constructor.
@@ -42,12 +46,12 @@ public sealed class MissingInitializerFinderTests
             Methods = [analysis with { Instructions = analysis.Instructions with { Entities = [new(CilOperation.LoadStaticField, program.Field("One").Key),
                 new(CilOperation.StoreStaticField, program.Field("Other").Key), new(CilOperation.LoadStaticFieldAddress, program.Field("None").Key)] } }],
         };
-        var finder = new MissingInitializerFinder(EmissionFixtures.Fake<IAddedTypeReader>(static (_, _) => ImmutableArray<EntityKey>.Empty));
+        var finder = new MissingInitializerFinder(EmissionFixtures.Fake<IAddedTypeReader>(static (_, _) => ImmutableArray<CliTypeIdentity>.Empty));
         var kept = Kept(new(100, 200, 1, 10, 20));
 
-        Assert.Equal([new WrittenMethod(constructor.Key)], finder.Find(methods, kept, program.Metadata, program.Services));
-        Assert.Empty(finder.Find(methods, Kept(new(100, 200, 1, 10, 20) { Initializers = [new(new(constructor.Key), 11, 12, 104)] }), program.Metadata, program.Services));
-        Assert.Empty(finder.Find(methods, kept with { Plans = Plans(kept.Plans.Program with { DirectMethods = new Dictionary<EntityKey, string> { [constructor.Key] = "has" } }) }, program.Metadata, program.Services));
+        Assert.Equal([new WrittenMethod(constructor.Key)], finder.Find(methods, kept, Request(program), program.Services));
+        Assert.Empty(finder.Find(methods, Kept(new(100, 200, 1, 10, 20) { Initializers = [new(new(constructor.Key), 11, 12, 104)] }), Request(program), program.Services));
+        Assert.Empty(finder.Find(methods, kept with { Plans = Plans(kept.Plans.Program with { DirectMethods = new Dictionary<EntityKey, string> { [constructor.Key] = "has" } }) }, Request(program), program.Services));
     }
 
     [Fact]
@@ -57,11 +61,13 @@ public sealed class MissingInitializerFinderTests
         var (finder, kept) = (new MissingInitializerFinder(StageFixtures.Silent<IAddedTypeReader>()), Kept(null));
 
         Assert.Throws<ArgumentNullException>("types", () => new MissingInitializerFinder(null!));
-        Assert.Throws<ArgumentNullException>("methods", () => finder.Find(null!, kept, program.Metadata, program.Services));
-        Assert.Throws<ArgumentNullException>("kept", () => finder.Find(Edited(), null!, program.Metadata, program.Services));
-        Assert.Throws<ArgumentNullException>("snapshot", () => finder.Find(Edited(), kept, null!, program.Services));
-        Assert.Throws<ArgumentNullException>("metadata", () => finder.Find(Edited(), kept, program.Metadata, null!));
+        Assert.Throws<ArgumentNullException>("methods", () => finder.Find(null!, kept, Request(program), program.Services));
+        Assert.Throws<ArgumentNullException>("kept", () => finder.Find(Edited(), null!, Request(program), program.Services));
+        Assert.Throws<ArgumentNullException>("request", () => finder.Find(Edited(), kept, null!, program.Services));
+        Assert.Throws<ArgumentNullException>("metadata", () => finder.Find(Edited(), kept, Request(program), null!));
     }
+
+    private static EarlyCutoffRequest Request(LoadedFields program) => RoundFixtures.Request() with { Metadata = program.Metadata };
 
     private static KeptCompilation Kept(PatchLedger? ledger) => new(new([1], [], [], []),
         new("", 96, StageFixtures.Manifest, [], [], null, false, null, null) { PatchLedger = ledger },

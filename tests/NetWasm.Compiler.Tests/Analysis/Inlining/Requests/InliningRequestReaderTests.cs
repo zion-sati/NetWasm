@@ -143,7 +143,8 @@ public sealed class InliningRequestReaderTests
 
     private sealed class Conditions(bool conditions) : ILoopConditionCallDecider
     {
-        public bool ConditionsLoop(CilMethodBody body, int call) => conditions;
+        public bool ConditionsLoop(CilMethodBody body, ImmutableArray<(int Start, int End)> loops, int call) =>
+            conditions && loops.SequenceEqual(LoopSpans.Of(body));
     }
 
     private sealed class Locals : IReceiverAddressedLocalFinder

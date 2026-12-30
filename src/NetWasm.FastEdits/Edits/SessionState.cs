@@ -23,4 +23,8 @@ internal sealed record SessionState(
     RewrittenAssembly Last,
     XamlTask? XamlTask,
     ProjectSources Sources,
-    EmittedAssembly Shown);
+    EmittedAssembly Shown)
+{
+    /// <summary>A C# file is there that no build knew, and nobody has asked yet whether the project takes it.</summary>
+    public bool HasOtherFiles { get; init; }
+}

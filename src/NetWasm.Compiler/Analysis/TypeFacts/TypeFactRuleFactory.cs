@@ -77,6 +77,9 @@ internal static class TypeFactRuleFactory
         return
         [
             new TypeTestRewriter(analyzer, new TypeTestReader(), facts, decider),
+            // What those tests do not decide by themselves, another test ahead of them can.
+            new PassedTypeTestRewriter(graphs, new NonFallthroughEntryFinder(), new AddressTakenVariableFinder(),
+                new ControlFlowDominanceAnalyzer(new DominatorTreeBuilder()), new TypeTestReader()),
             new ExactTypeComparisonRewriter(analyzer, facts, new TypeComparisonFolder(), new BranchTargetFinder()),
         ];
     }

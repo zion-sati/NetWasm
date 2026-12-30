@@ -1,11 +1,12 @@
 // Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
-using System;
 using System.Collections.Generic;
+using System.Collections.Immutable;
 using System.Linq;
-using NetWasm.Compiler.Core;
+using System;
 using NetWasm.Compiler.Core.StaticData;
+using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Metadata.Inputs;
 using NetWasm.Compiler.Pipeline.HotReload;
 
@@ -24,7 +25,7 @@ internal sealed class RemovedTypePlacer(IAppendedTypePlacer appended, IAppendedT
         // The table is written once, with the added types.
         if (!_appended.Place(request, kept, written, metadata).Holds(out var placed, out var obstacle)) return CutoffFinding<KeptCompilation>.Blocked(obstacle);
         if (placed.AppendedTypes is not null || Gone(request.Inputs.Previous).SetEquals(Gone(request.Inputs.Current))) return placed;
-        if (!_tables.Write([], placed, request).Holds(out var table, out var full)) return CutoffFinding<KeptCompilation>.Blocked(full);
+        if (!_tables.Write(new([], ImmutableDictionary<int, ImmutableArray<int>>.Empty), placed, request).Holds(out var table, out var full)) return CutoffFinding<KeptCompilation>.Blocked(full);
         // The program may have had no use for any of them.
         if (table.Length == 0) return placed;
         return placed with

@@ -16,9 +16,10 @@ public sealed class AppendedTypeItemReaderTests
     [Fact]
     public void OnlyWhatNamesAnAddedTypeIsHeld()
     {
-        using var program = new LoadedFields("public class Added { public int Own; public static int Shared; } public class Had { public int Field; } public struct Boxed { public int Number; }");
+        using var program = new LoadedFields("public class Added { public int Own; public static int Shared; } public class Had { public int Field; } public struct Boxed { public int Number; } public class Box<T> { public T Value; }");
         var (added, had, boxed) = (Type(program, "Added"), Type(program, "Had"), Type(program, "Boxed"));
         CliTypeIdentity Identity(TypeDefinitionModel type) => CliTypeIdentity.FromDefinition(type);
+        FieldInstanceModel Value(TypeDefinitionModel argument) => new(program.Field("Value"), CliTypeIdentity.GenericInstantiation(Identity(Type(program, "Box`1")), [Identity(argument)]), Identity(argument));
         ReachabilityEntityReference Uses(CilOperation operation, EntityKey entity) => new(operation, entity);
         var analysis = EditedMethodFixtures.Analysis(Method(0x06000001));
         analysis = analysis with
@@ -30,6 +31,7 @@ public sealed class AppendedTypeItemReaderTests
                 TypeObjects = [Identity(had), Identity(added)],
                 ConstructedTypes = [Identity(added), Identity(had)],
                 Types = [added.Key, had.Key],
+                Fields = [Value(added), Value(had)],
                 Entities = [Uses(CilOperation.CastClass, added.Key), Uses(CilOperation.CastClass, had.Key), Uses(CilOperation.StoreField, program.Field("Own").Key),
                     Uses(CilOperation.LoadStaticField, program.Field("Shared").Key), Uses(CilOperation.StoreField, program.Field("Field").Key)],
             },
@@ -37,7 +39,7 @@ public sealed class AppendedTypeItemReaderTests
         var hasher = program.Service<IProgramItemHasher>();
         var reader = new AppendedTypeItemReader(hasher);
 
-        var held = reader.Read(analysis, NoSites, Program() with { AppendedTypes = [added.Key, boxed.Key] }, program.Services).ToHashSet();
+        var held = reader.Read(analysis, NoSites, Program() with { AppendedTypes = [Identity(added), Identity(boxed), Value(added).DeclaringType], AppendedDefinitions = [added.Key, boxed.Key] }, program.Services).ToHashSet();
 
         Assert.Equal(new[]
         {
@@ -48,6 +50,7 @@ public sealed class AppendedTypeItemReaderTests
             (ProgramItemKinds.TypeObjects, Identity(added).CanonicalName),
             (ProgramItemKinds.ConstructedTypes, Identity(added).CanonicalName),
             (ProgramItemKinds.Types, added.Key.ToString()),
+            (ProgramItemKinds.Fields, Value(added).CanonicalName),
             (ProgramItemKinds.NamedEntities, $"{(int)CilOperation.CastClass}:{added.Key}"),
             (ProgramItemKinds.NamedEntities, $"{(int)CilOperation.StoreField}:{program.Field("Own").Key}"),
             (ProgramItemKinds.NamedEntities, $"{(int)CilOperation.LoadStaticField}:{program.Field("Shared").Key}"),

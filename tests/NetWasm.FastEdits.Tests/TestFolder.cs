@@ -50,15 +50,17 @@ internal sealed class TestFolder : IDisposable
             .. References.Select(static file => $"/reference:\"{file}\""), .. more];
 
     // What the C# compiler prints, and whether it succeeded. Its output is in the folder "out".
-    public (bool Ok, string Output) Compile(params string[] arguments)
+    public (bool Ok, string Output) Compile(params string[] arguments) => CompileIn(Root, arguments);
+
+    public (bool Ok, string Output) CompileIn(string folder, string[] arguments)
     {
         Directory.CreateDirectory(Path.Combine(Root, "out"));
         // It does not take this one from a file.
-        var response = Write("csc.rsp", string.Join('\n', arguments.Where(static argument => argument != "/noconfig")));
+        var response = Write("csc.rsp", string.Join('\n', arguments.Where(static argument => argument != "/noconfig").Select(static argument => argument.Contains(' ', StringComparison.Ordinal) && !argument.Contains('"', StringComparison.Ordinal) ? $"\"{argument}\"" : argument)));
         using var process = Process.Start(new ProcessStartInfo(Environment.ProcessPath is { } path && Path.GetFileNameWithoutExtension(path) == "dotnet" ? path : "dotnet",
             // On the .NET that runs the tests, since its version goes into the symbols.
             ["exec", "--fx-version", Path.GetFileName(Path.TrimEndingDirectorySeparator(RuntimeEnvironment.GetRuntimeDirectory())), Csc, "/noconfig", "/nologo", "@" + response])
-        { WorkingDirectory = Root, RedirectStandardOutput = true })!;
+        { WorkingDirectory = folder, RedirectStandardOutput = true })!;
         var output = process.StandardOutput.ReadToEnd();
         process.WaitForExit();
         return (process.ExitCode == 0, output);

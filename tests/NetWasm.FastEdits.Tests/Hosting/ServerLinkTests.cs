@@ -42,6 +42,9 @@ public sealed class ServerLinkTests
         Assert.Null(failure);
     }
 
+    [Fact]
+    public async Task HearsOfANewFile() => Assert.Equal([ServerMessage.Files, ServerMessage.Changed], (await Read("files\nchanged\n")).Messages);
+
     // More of them than there is room for at once.
     [Fact]
     public async Task HearsManyAtOnce()

@@ -37,7 +37,7 @@ internal sealed class ManagedMethodOptimizationPipeline(
     IQuotientReuser quotients,
     IIntegerCheckEliminator integerChecks,
     IBeforeFieldInitEntryInitializer entryInitialization,
-    IEmptyFinallyRemover emptyFinallies,
+    IMethodRewriteRule emptyFinallies,
     IFinallyCloner finallyClones,
     IStructLocalScalarReplacer structLocals,
     Allocations.INonEscapingAllocationReplacer objects,
@@ -111,7 +111,7 @@ internal sealed class ManagedMethodOptimizationPipeline(
     private readonly IDeadValueEliminator _deadValues = deadValues ?? throw new ArgumentNullException(nameof(deadValues));
     private readonly ISelfTailCallLooper _selfTailCalls = selfTailCalls ??
         throw new ArgumentNullException(nameof(selfTailCalls));
-    private readonly IEmptyFinallyRemover _emptyFinallies = emptyFinallies ??
+    private readonly IMethodRewriteRule _emptyFinallies = emptyFinallies ??
         throw new ArgumentNullException(nameof(emptyFinallies));
     private readonly IFinallyCloner _finallyClones = finallyClones ?? throw new ArgumentNullException(nameof(finallyClones));
     private readonly IStructLocalScalarReplacer _structLocals = structLocals ??

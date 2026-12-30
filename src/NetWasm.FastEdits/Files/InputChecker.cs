@@ -3,6 +3,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.IO;
 
 namespace NetWasm.FastEdits.Files;
 
@@ -15,6 +16,11 @@ internal sealed class InputChecker(IFileStateReader files) : IInputChecker
         ArgumentNullException.ThrowIfNull(inputs);
         foreach (var (path, state) in inputs)
         {
+            if (state == FileState.Missing)
+            {
+                if (Path.Exists(path)) throw new BuildNeededException($"{path} is there now.");
+                continue;
+            }
             if (_files.Read(path) is not { } now) throw new BuildNeededException($"{path} is gone.");
             if (now != state) throw new BuildNeededException($"{path} changed.");
         }

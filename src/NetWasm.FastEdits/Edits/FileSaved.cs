@@ -4,4 +4,5 @@
 namespace NetWasm.FastEdits.Edits;
 
 /// <summary>Some file was saved. Which one is not said: the disk is looked at anyway.</summary>
-internal readonly record struct FileSaved;
+/// <param name="HasOtherFiles">A C# file is there that no build knew.</param>
+internal readonly record struct FileSaved(bool HasOtherFiles);

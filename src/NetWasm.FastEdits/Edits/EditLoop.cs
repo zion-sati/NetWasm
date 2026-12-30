@@ -31,7 +31,11 @@ internal sealed class EditLoop(IEditRunner runner, IEditReporter reporter, IEdit
             do
             {
                 // Told before this look, so it sees them.
-                while (saves.TryRead(out _)) heard++;
+                while (saves.TryRead(out var save))
+                {
+                    heard++;
+                    if (save.HasOtherFiles) state = state with { HasOtherFiles = true };
+                }
                 EditResult? result = null;
                 if (!await TryAsync(async stop => result = await _runner.RunAsync(state, stop).ConfigureAwait(false), saves).ConfigureAwait(false)) continue;
                 // The page may have the edit, whatever happens to the report. That is no part of the work which a save stops.

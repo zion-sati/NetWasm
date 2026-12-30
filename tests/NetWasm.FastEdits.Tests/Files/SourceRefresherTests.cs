@@ -161,14 +161,18 @@ public sealed class SourceRefresherTests : IDisposable
     }
 
     [Fact]
-    public void AFileThatStaysGoneNeedsABuild()
+    public void AFileThatStaysGoneIsNoneOfTheProjectsAnyMore()
     {
         _world.Seconds = 10;
         var old = Refresh(_loaded);
         File.Delete(_file);
 
-        Assert.Equal($"{_file} is gone.", Assert.Throws<BuildNeededException>(() => Refresh(old)).Message);
+        Assert.Equal($"{_file} is gone.", Assert.Throws<OtherSourcesException>(() => Refresh(old)).Message);
         Assert.Equal(50, _world.Pauses);
+        var without = old with { States = old.States.Clear(), Gone = [_file] };
+        Assert.Same(without, Refresh(without));
+        Write("again", 5);
+        Assert.Equal($"{_file} is there again.", Assert.Throws<OtherSourcesException>(() => Refresh(without)).Message);
     }
 
     [Fact]

@@ -64,7 +64,7 @@ public sealed class AskedAttributeObstacleFinderTests : IDisposable
     public void NeedsItsInputs()
     {
         var parts = Parts(gone: null);
-        string[] names = ["declared", "removed", "filters", "identities"];
+        string[] names = ["declared", "removed", "filters"];
         for (var part = 0; part < parts.Length; part++)
         {
             var some = parts.Select((value, at) => at == part ? null : value).ToArray();
@@ -72,14 +72,14 @@ public sealed class AskedAttributeObstacleFinderTests : IDisposable
         }
         var (finder, kept, request) = (Made(parts), Kept(asked: null), Request());
         Assert.Throws<ArgumentNullException>("type", () => finder.Find(null!, kept, request, _program.Services));
-        Assert.Throws<ArgumentNullException>("kept", () => finder.Find(Type("Marked"), null!, request, _program.Services));
-        Assert.Throws<ArgumentNullException>("request", () => finder.Find(Type("Marked"), kept, null!, _program.Services));
-        Assert.Throws<ArgumentNullException>("metadata", () => finder.Find(Type("Marked"), kept, request, null!));
+        Assert.Throws<ArgumentNullException>("kept", () => finder.Find(Identity("Marked"), null!, request, _program.Services));
+        Assert.Throws<ArgumentNullException>("request", () => finder.Find(Identity("Marked"), kept, null!, _program.Services));
+        Assert.Throws<ArgumentNullException>("metadata", () => finder.Find(Identity("Marked"), kept, request, null!));
     }
 
     public void Dispose() => _program.Dispose();
 
-    private string? Find(string added, string? asked, string? gone) => Made(Parts(gone)).Find(Type(added), Kept(asked), Request(), _program.Services);
+    private string? Find(string added, string? asked, string? gone) => Made(Parts(gone)).Find(Identity(added), Kept(asked), Request(), _program.Services);
 
     private TypeDefinitionModel Type(string name) => _program.Metadata.Types.Single(type => type.Key.Assembly.Name == "App" && type.Name == name);
 
@@ -92,11 +92,10 @@ public sealed class AskedAttributeObstacleFinderTests : IDisposable
     private object?[] Parts(string? gone) =>
     [
         _program.Service<IDeclaredAttributeTypeReader>(), new Gone(gone is null ? null : Identity(gone)), _program.Service<IAttributeTypeFilterFactory>(),
-        _program.Service<ITypeIdentityResolverFactory>(),
     ];
 
     private static AskedAttributeObstacleFinder Made(object?[] part) => new((IDeclaredAttributeTypeReader)part[0]!, (IRemovedTypeFinderFactory)part[1]!,
-        (IAttributeTypeFilterFactory)part[2]!, (ITypeIdentityResolverFactory)part[3]!);
+        (IAttributeTypeFilterFactory)part[2]!);
 
     private sealed class Gone(CliTypeIdentity? gone) : IRemovedTypeFinderFactory, IRemovedTypeFinder
     {

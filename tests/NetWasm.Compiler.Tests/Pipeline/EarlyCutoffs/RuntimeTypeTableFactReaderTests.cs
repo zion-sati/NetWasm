@@ -12,18 +12,26 @@ namespace NetWasm.Compiler.Tests.Pipeline.EarlyCutoffs;
 
 public sealed class RuntimeTypeTableFactReaderTests
 {
+    public static TheoryData<string, object> Facts { get; } = new()
+    {
+        { "RequiresTypeFacts", new RuntimeTypeTableFacts(true, false, default) },
+        { "RequiresTypeAttributes", new RuntimeTypeTableFacts(false, true, default) },
+        { "RequiresGenericArguments", new RuntimeTypeTableFacts(false, false, new(GenericArguments: true)) },
+        { "RequiresDeclaringTypes", new RuntimeTypeTableFacts(false, false, new(DeclaringTypes: true)) },
+        { "RequiresGenericDefinitions", new RuntimeTypeTableFacts(false, false, new(GenericDefinitions: true)) },
+        { "RequiresElementTypes", new RuntimeTypeTableFacts(false, false, new(ElementTypes: true)) },
+        { "RequiresInterfaces", new RuntimeTypeTableFacts(false, false, new(Interfaces: true)) },
+        { "RequiresNullableUnderlyingTypes", new RuntimeTypeTableFacts(false, false, new(NullableUnderlyingTypes: true)) },
+        { "RequiresMemberNames", new RuntimeTypeTableFacts(false, false, default) },
+    };
+
     [Theory]
-    [InlineData("RequiresTypeFacts", true, false, false, false)]
-    [InlineData("RequiresDeclaringTypes", false, true, false, false)]
-    [InlineData("RequiresTypeAttributes", false, false, true, false)]
-    [InlineData("RequiresInterfaces", false, false, false, true)]
-    [InlineData("RequiresMemberNames", false, false, false, false)]
-    public void AFactIsWhatSomeMethodAsksFor(string item, bool types, bool declaring, bool attributes, bool interfaces) =>
-        Assert.Equal(new RuntimeTypeTableFacts(types, declaring, attributes, interfaces), Read(ProgramItemKinds.Facts, item));
+    [MemberData(nameof(Facts))]
+    public void AFactIsWhatSomeMethodAsksFor(string item, object facts) => Assert.Equal(facts, Read(ProgramItemKinds.Facts, item));
 
     [Fact]
     public void ANameOfAnotherKindIsNoFact() =>
-        Assert.Equal(new RuntimeTypeTableFacts(false, false, false, false), Read(ProgramItemKinds.CalledMethods, "RequiresTypeFacts"));
+        Assert.Equal(new RuntimeTypeTableFacts(false, false, default), Read(ProgramItemKinds.CalledMethods, "RequiresTypeFacts"));
 
     [Fact]
     public void NeedsItsInputs()

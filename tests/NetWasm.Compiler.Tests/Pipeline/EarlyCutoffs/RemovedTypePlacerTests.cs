@@ -44,7 +44,8 @@ public sealed class RemovedTypePlacerTests
         var call = Assert.Single(placed.AppendedTypes.Registrations);
         Assert.Equal(WasmRuntimeImports.CreateCatalog().Resolve(RuntimeImportSymbol.ExtendTypes, kept.Plans.Target.RuntimeImportSelection), call.Function);
         Assert.Equal([new PatchStartArgument(300, IsAddress: true)], call.Arguments);
-        Assert.Equal([ImmutableArray<AddedType>.Empty, kept, request], _written[0]);
+        Assert.Equal((0, 0), (((AddedTypeRelations)_written[0][0]!).Types.Length, ((AddedTypeRelations)_written[0][0]!).Converted.Count));
+        Assert.Equal([kept, request], _written[0][1..]);
         Assert.Same(request, _placed[0][0]);
     }
 

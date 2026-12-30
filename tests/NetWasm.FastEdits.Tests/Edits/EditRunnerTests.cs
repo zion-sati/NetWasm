@@ -4,18 +4,20 @@
 using System.Collections.Immutable;
 using System.Globalization;
 using System.Reflection;
+using Microsoft.CodeAnalysis.CSharp;
 using NetWasm.FastEdits.Compilation;
 using NetWasm.FastEdits.Diagnostics;
 using NetWasm.FastEdits.Edits;
 using NetWasm.FastEdits.Files;
 using NetWasm.FastEdits.HandOvers;
 using NetWasm.FastEdits.Outlines;
+using NetWasm.FastEdits.Projects;
 using NetWasm.FastEdits.Rewriting;
 
 namespace NetWasm.FastEdits.Tests.Edits;
 
 /// <summary>What the page gets of an edit, with real files and the real C# compiler. Only nwc is a stand-in.</summary>
-public sealed class EditRunnerTests : IDisposable
+public sealed class EditRunnerTests : IDisposable, ISourceFinder
 {
     // Another process of a build would find an error wherever a text says so.
     private const string Analyzer = """
@@ -45,6 +47,10 @@ public sealed class EditRunnerTests : IDisposable
     private readonly Compiler _compiler;
     private readonly string _input;
     private SessionState _state;
+    private string? _new;
+    private string? _deleted;
+    private string? _missing;
+    private int _asked;
 
     public EditRunnerTests()
     {
@@ -58,11 +64,30 @@ public sealed class EditRunnerTests : IDisposable
         var built = TestFolder.Emit(new GeneratorRunner().Run(project));
         _state = new(_page.Build, ImmutableDictionary<string, FileState>.Empty.Add(_input, files.Read(_input)!.Value), built, new RewrittenAssemblyReader(outliner).Read(built, built), null, sources, built);
         _compiler = new(new EditStarter(new GeneratorRunner(), new AssemblyEmitter(new Win32ResourceFactory(), texts), new EditFinder()));
-        _runner = new(new InputChecker(files), refresher, _compiler,
+        _runner = new(new InputChecker(files), this, refresher, _compiler,
             new ProgramMaker(new QuickRewriter(outliner, new MethodReplacer()), _step, new RewrittenAssemblyReader(outliner)), new LibraryChecker(), _page, new BuildDiagnosticFormatter(CultureInfo.InvariantCulture));
     }
 
     public void Dispose() => _folder.Dispose();
+
+    // The place of a new file is right for the C# compiler wherever it is.
+    Task<FoundSources> ISourceFinder.FindAsync(ProjectEvaluation? project, ProjectSources sources, ImmutableDictionary<string, FileState> inputs, CancellationToken cancellationToken)
+    {
+        _asked++;
+        Assert.Same(_page.Build.Evaluation, project);
+        if (_deleted is { } deleted)
+        {
+            _deleted = null;
+            return Found(new(sources.Project with { Sources = sources.Project.Sources.RemoveSyntaxTrees(sources.Project.Sources.SyntaxTrees.Where(tree => tree.FilePath == deleted)) },
+                sources.States.Remove(deleted)));
+        }
+        if (_new is not { } path) return Found(sources);
+        _new = null;
+        return Found(new(sources.Project with { Sources = sources.Project.Sources.AddSyntaxTrees(CSharpSyntaxTree.ParseText("", sources.Project.Arguments.ParseOptions, path, cancellationToken: cancellationToken)) },
+            sources.States.Add(path, new(default, IsYoung: true))));
+
+        Task<FoundSources> Found(ProjectSources now) => Task.FromResult<FoundSources>(new(now, _missing is { } missing ? inputs.SetItem(missing, FileState.Missing) : inputs));
+    }
 
     private void Save(string value) => _folder.Write("a.cs", $"public static class C {{ public static string M() => {value}; }}");
 
@@ -83,6 +108,113 @@ public sealed class EditRunnerTests : IDisposable
         Assert.Equal(["two"], _page.Shows);
         Assert.Equal((EditOutcome.Nothing, ""), await Run());
         Assert.Equal(["two"], _page.Shows);
+    }
+
+    // Once it goes, all is as the last build saw it.
+    [Fact]
+    public async Task AFileThatTheBuildLookedForNeedsABuildWhileItIsThere()
+    {
+        var path = Path.Combine(_folder.Root, "Directory.Build.props");
+        _state = _state with { Inputs = _state.Inputs.Add(path, FileState.Missing) };
+        Save("\"two\"");
+        _folder.Write("Directory.Build.props", "<Project />");
+        Assert.Equal($"{path} is there now.", (await Assert.ThrowsAsync<BuildNeededException>(Run)).Message);
+        Assert.Empty(_page.Shows);
+        File.Delete(path);
+
+        Assert.Equal(EditOutcome.Placed, (await Run()).Outcome);
+
+        Assert.Equal(["two"], _page.Shows);
+    }
+
+    // What counts for a new file is an input from then on.
+    [Fact]
+    public async Task ANewFileBringsWhatTheCSharpCompilerLooksForBesideIt()
+    {
+        _new = _folder.Write("sub/b.cs", "static class New { }");
+        _missing = Path.Combine(_folder.Root, "sub", ".editorconfig");
+        _state = _state with { HasOtherFiles = true };
+        Assert.Equal(EditOutcome.Placed, (await Run()).Outcome);
+        _folder.Write("sub/.editorconfig", "");
+        Save("\"two\"");
+
+        Assert.Equal($"{_missing} is there now.", (await Assert.ThrowsAsync<BuildNeededException>(Run)).Message);
+    }
+
+    [Fact]
+    public async Task ThePageGetsANewFileWithTheEditThatUsesIt()
+    {
+        await Run();
+        Assert.Equal(0, _asked);
+        _new = _folder.Write("b.cs", "static class New { public const string Text = \"new\"; }");
+        _state = _state with { HasOtherFiles = true };
+
+        Assert.Equal(EditOutcome.Placed, (await Run()).Outcome);
+        Assert.Equal(["one"], _page.Shows);
+        Save("New.Text");
+        Assert.Equal(EditOutcome.Placed, (await Run()).Outcome);
+        Assert.Equal(["one", "new"], _page.Shows);
+        // A save of a file that is known asks nobody.
+        Assert.Equal(1, _asked);
+        _folder.Write("b.cs", "static class New { public const string Text = \"newer\"; }");
+        Assert.Equal(EditOutcome.Placed, (await Run()).Outcome);
+        Assert.Equal("newer", _page.Shows[^1]);
+
+        // One that is none of the project's is no edit.
+        _state = _state with { HasOtherFiles = true };
+        Assert.Equal(EditOutcome.Nothing, (await Run()).Outcome);
+        Assert.False(_state.HasOtherFiles);
+        Assert.Equal(2, _asked);
+    }
+
+    // A build would find the same.
+    [Fact]
+    public async Task ThePageGetsTheEditThatDoesWithoutADeletedFile()
+    {
+        _new = _folder.Write("b.cs", "static class New { public const string Text = \"new\"; }");
+        _state = _state with { HasOtherFiles = true };
+        Save("New.Text");
+        Assert.Equal(EditOutcome.Placed, (await Run()).Outcome);
+        _deleted = Path.Combine(_folder.Root, "b.cs");
+        File.Delete(_deleted);
+
+        var (outcome, lines) = await Run();
+        Assert.Equal(EditOutcome.Held, outcome);
+        Assert.Contains("error CS0103", lines, StringComparison.Ordinal);
+        Save("\"without\"");
+        Assert.Equal(EditOutcome.Placed, (await Run()).Outcome);
+
+        Assert.Equal(["new", "without"], _page.Shows);
+        Assert.Equal(2, _asked);
+    }
+
+    [Fact]
+    public async Task AFileThatIsDeletedDuringTheWorkIsNotInTheEdit()
+    {
+        _new = _folder.Write("b.cs", "static class New { public const string Text = \"new\"; }");
+        _state = _state with { HasOtherFiles = true };
+        await Run();
+        Save("\"two\"");
+        _page.WhileItWorks = () => File.Delete(_deleted = Path.Combine(_folder.Root, "b.cs"));
+
+        Assert.Equal(EditOutcome.Placed, (await Run()).Outcome);
+
+        Assert.Equal("two", _page.Shows[^1]);
+        Assert.Single(_state.Sources.Project.Sources.SyntaxTrees);
+    }
+
+    // Its first edit was compiled with a file that changed meanwhile. The next one has the new file too.
+    [Fact]
+    public async Task ANewFileIsNotLostWithAnEditThatStartsAgain()
+    {
+        _new = _folder.Write("b.cs", "static class New { public const string Text = \"new\"; }");
+        _state = _state with { HasOtherFiles = true };
+        _compiler.WhenDone = () => Save("New.Text");
+
+        Assert.Equal(EditOutcome.Placed, (await Run()).Outcome);
+
+        Assert.Equal(["new"], _page.Shows);
+        Assert.Equal(1, _asked);
     }
 
     [Fact]

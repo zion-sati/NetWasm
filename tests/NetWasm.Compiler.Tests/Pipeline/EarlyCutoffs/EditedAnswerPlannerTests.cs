@@ -115,13 +115,26 @@ public sealed class EditedAnswerPlannerTests
         }
     }
 
-    // One without a function of its own is asked about in no other way, and only a hot-reload build's edit calls new methods.
+    // The compiler writes its code in its place, so it has no function that says what it does.
+    [Fact]
+    public void ACallWithoutAFunctionMayCollect()
+    {
+        var (callee, instantiation) = (EditedMethodFixtures.Method(0x06000003), EditedMethodFixtures.Instantiation(0x06000004));
+
+        var answers = CallAnswers(EditedMethodFixtures.Analysis(Caller) with { Items = [new(1, 1)] }, Program, [callee, instantiation], []);
+
+        Assert.Equal(true, answers[(UnitQueryKind.AllocatingMethod, UnitQueryKeys.Of(callee.Definition.Key))]);
+        Assert.Equal(true, answers[(UnitQueryKind.AllocatingConstructedMethod, instantiation.CanonicalName)]);
+        Assert.Equal(default(UnitLookup<ManagedByRefMethodEffects>), answers[(UnitQueryKind.ByRefEffects, instantiation.CanonicalName)]);
+        Assert.Equal(3, answers.Count);
+    }
+
+    // Only a hot-reload build's edit calls new methods.
     [Fact]
     public void OnlyCallsAnEditMayAddAreAnsweredFor()
     {
         var callee = EditedMethodFixtures.Method(0x06000003);
 
-        Assert.Empty(CallAnswers(EditedMethodFixtures.Analysis(Caller) with { Items = [new(1, 1)] }, Program, [callee], []));
         Assert.Empty(CallAnswers(EditedMethodFixtures.Analysis(Caller), EditedMethodFixtures.Program(callee), [callee], []));
     }
 

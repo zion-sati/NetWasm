@@ -28,6 +28,14 @@ public sealed class FieldLocalStoreBuilderTests
             ], code);
     }
 
+    // Which takes an int as well, extending its sign.
+    [Theory]
+    [InlineData("nativeint")]
+    [InlineData("nativeuint")]
+    public void ANativeIntegersValueIsMadeOneFirst(string name) => Assert.Equal(
+        [(CilOperation.ConvertNativeInt, new CilOperand.None()), (CilOperation.StoreLocal, new CilOperand.Index(5))],
+        new FieldLocalStoreBuilder(new FakeTypes()).Build(new(5, CliTypeIdentity.Primitive(name, CliValueKind.NativeInt))));
+
     // An enum named by reference has its underlying type in its definition.
     [Fact]
     public void AnEnumIsAsNarrowAsItsUnderlyingType()

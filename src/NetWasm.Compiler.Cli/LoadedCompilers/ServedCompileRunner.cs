@@ -3,6 +3,7 @@
 
 using System;
 using System.Collections.Immutable;
+using System.IO;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.LoadedCompilers;
 using NetWasm.Compiler.Pipeline;
@@ -30,8 +31,15 @@ internal sealed class ServedCompileRunner(IHeldCompileTaker held, HeldCompileSlo
         catch (Exception exception) when (exception is CompilerException or FullCompileNeededException)
         {
         }
+        // Whoever asked for an edit may give it up, as after another save, and delete its folder at any time: a file is then gone, locked or
+        // cut short. A build finds any other reason again, and shows it.
+        catch (Exception exception) when (request.Edit is not null && exception is IOException or UnauthorizedAccessException or BadImageFormatException)
+        {
+        }
         // The asking nwc writes the files now, and nothing of this compile comes after them.
         _work.Steps.Clear();
+        // Nothing comes after an edit. The last compile is still the one before it, and is read again for the next.
+        if (request.Edit is not null) _slot.Read = null;
         return null;
     }
 }

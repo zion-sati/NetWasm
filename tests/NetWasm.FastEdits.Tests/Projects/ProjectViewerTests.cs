@@ -6,10 +6,12 @@ using NetWasm.FastEdits.Projects;
 
 namespace NetWasm.FastEdits.Tests.Projects;
 
-public sealed class ProjectViewerTests : IDisposable, ITargetChecker
+public sealed class ProjectViewerTests : IDisposable, ITargetChecker, IConditionFileFinder, ISearchedFileFinder
 {
     private readonly TestFolder _folder = new();
     private string? _obstacle;
+    private string[] _above = [];
+    private string[] _beside = [];
 
     // Without it the library looks for the program that runs it.
     static ProjectViewerTests() => MSBuildFolder.Use();
@@ -18,10 +20,16 @@ public sealed class ProjectViewerTests : IDisposable, ITargetChecker
 
     string? ITargetChecker.Find(Project project) => _obstacle;
 
+    ConditionFiles IConditionFileFinder.Find(Project project) => new(["awaited", "both"], ["found"], AreAll: true);
+
+    SearchedFiles ISearchedFileFinder.FindForProject(string project) => new([project, .. _above], [Path.Combine(Path.GetDirectoryName(project)!, "none"), "both"]);
+
+    SearchedFiles ISearchedFileFinder.FindForSources(IEnumerable<string> sources) => new([.. _beside], [.. sources.Select(static source => source + "?")]);
+
     private string At(string path) => Path.GetFullPath(Path.Combine(_folder.Root, "app", path));
 
     private ProjectView View(string content, params (string Name, string Value)[] properties) =>
-        new ProjectViewer(this).View(_folder.Write("app/App.csproj", $"<Project>{content}</Project>"), properties.ToDictionary(static property => property.Name, static property => property.Value));
+        new ProjectViewer(this, this, this).View(_folder.Write("app/App.csproj", $"<Project>{content}</Project>"), properties.ToDictionary(static property => property.Name, static property => property.Value));
 
     [Fact]
     public void HasEachImportedFile()
@@ -73,10 +81,24 @@ public sealed class ProjectViewerTests : IDisposable, ITargetChecker
     }
 
     [Fact]
+    public void HasWhatIsLookedForToo()
+    {
+        (_above, _beside) = (["one", "two"], ["two", "three"]);
+
+        var view = View("""<ItemGroup><Compile Include="a.cs" /></ItemGroup>""");
+
+        Assert.Equal([At("App.csproj"), "one", "two", "three"], view.Files);
+        Assert.Equal([At("none"), "both", At("a.cs?"), "awaited"], view.Missing);
+        Assert.Equal(["found"], view.Conditions.Found);
+    }
+
+    [Fact]
     public void NeedsItsInputs()
     {
-        Assert.Throws<ArgumentNullException>("targets", () => new ProjectViewer(null!));
-        Assert.Throws<ArgumentException>("project", () => new ProjectViewer(this).View("", new Dictionary<string, string>()));
-        Assert.Throws<ArgumentNullException>("properties", () => new ProjectViewer(this).View("App.csproj", null!));
+        Assert.Throws<ArgumentNullException>("targets", () => new ProjectViewer(null!, this, this));
+        Assert.Throws<ArgumentNullException>("conditions", () => new ProjectViewer(this, null!, this));
+        Assert.Throws<ArgumentNullException>("searched", () => new ProjectViewer(this, this, null!));
+        Assert.Throws<ArgumentException>("project", () => new ProjectViewer(this, this, this).View("", new Dictionary<string, string>()));
+        Assert.Throws<ArgumentNullException>("properties", () => new ProjectViewer(this, this, this).View("App.csproj", null!));
     }
 }

@@ -125,6 +125,53 @@ public sealed class EditLoopTests : IEditRunner, IEditReporter, IEditChecker
         Assert.Empty(_clock.Waits);
     }
 
+    // Until an edit has taken it, whatever stops the one that began to.
+    [Fact]
+    public async Task ANewFileIsAskedForOnce()
+    {
+        var first = await Next();
+        Assert.False(first.State.HasOtherFiles);
+        Save(isOther: true);
+        await first.Stopped();
+        first.End.SetCanceled(first.Stop);
+        var second = await Next();
+        Assert.True(second.State.HasOtherFiles);
+        Save();
+        await second.Stopped();
+        second.End.SetCanceled(second.Stop);
+        var third = await Next();
+        Assert.True(third.State.HasOtherFiles);
+        third.Ends(third.State with { HasOtherFiles = false }, EditOutcome.Placed);
+        Assert.Equal(EditOutcome.Placed, await Reported());
+        Save();
+
+        var last = await Next();
+
+        Assert.False(last.State.HasOtherFiles);
+        last.Ends(_state, EditOutcome.Nothing);
+        await Reported();
+        await Finish();
+        Assert.Equal([2, 3], _heard);
+    }
+
+    // As a change of the branch brings them. Those that are heard of while the first one stops are looked at together.
+    [Fact]
+    public async Task TwentyFilesAtOnceAreLookedAtOnce()
+    {
+        var first = await Next();
+        for (var file = 0; file < 20; file++) Save(isOther: file % 2 == 0);
+        await first.Stopped();
+        first.End.SetCanceled(first.Stop);
+
+        var next = await Next();
+
+        Assert.True(next.State.HasOtherFiles);
+        next.Ends(_state, EditOutcome.Placed);
+        Assert.Equal(EditOutcome.Placed, await Reported());
+        await Finish();
+        Assert.Equal([20], _heard);
+    }
+
     // The page keeps its state, so the next look has both edits.
     [Fact]
     public async Task ASaveStopsTheEditAndStartsAgain()
@@ -266,9 +313,9 @@ public sealed class EditLoopTests : IEditRunner, IEditReporter, IEditChecker
 
     private static SessionState State(bool isYoung) => new(
         new("", ImmutableDictionary<string, FileState>.Empty, "App", new("", [], "", ImmutableDictionary<string, string>.Empty), new("", "", "", "", "", null, null, "", "", "")),
-        ImmutableDictionary<string, FileState>.Empty, null!, null!, null, new(new(null!, "", null!, null!, null!, [], null!), ImmutableDictionary<string, SourceState>.Empty.Add("a.cs", new(default, isYoung))), new([], [], []));
+        ImmutableDictionary<string, FileState>.Empty, null!, null!, null, new(new(null!, "", null!, null!, null!, [], null!, null!), ImmutableDictionary<string, SourceState>.Empty.Add("a.cs", new(default, isYoung))), new([], [], []));
 
-    private void Save() => Assert.True(_saves.Writer.TryWrite(default));
+    private void Save(bool isOther = false) => Assert.True(_saves.Writer.TryWrite(new(isOther)));
 
     private async Task<Run> Next() => await _runs.Reader.ReadAsync(TestContext.Current.CancellationToken).AsTask().WaitAsync(Limit);
 

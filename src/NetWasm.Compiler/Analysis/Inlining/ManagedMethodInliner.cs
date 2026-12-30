@@ -28,10 +28,6 @@ internal sealed class ManagedMethodInliner(
     private readonly ICallExpander _expander = expander ?? throw new ArgumentNullException(nameof(expander));
     private readonly IInlinedBodyBuilder _bodies = bodies ?? throw new ArgumentNullException(nameof(bodies));
 
-    // Keeps each method far below engine local limits, as .NET's JIT stops inlining into a method once it has 90% of the
-    // 1,024 locals it tracks (lvaHaveManyLocals); ManagedInliningBudget bounds its instructions.
-    internal const int MaximumLocals = 1024;
-
     public CilMethodBody Inline(
         MethodInstanceModel caller,
         CilMethodBody body,
@@ -73,7 +69,6 @@ internal sealed class ManagedMethodInliner(
                     plan,
                     output.Instructions.Instructions + remaining[index] + plan.Instructions,
                     output.Instructions.Count + body.Instructions.Length - index + plan.Body.Instructions.Length) ||
-                output.Locals.Count + plan.Method.GetArgumentTypes().Length + plan.Body.Locals.Length + 1 > MaximumLocals ||
                 _expander.Expand(method, index, plan, output) is not { } expansion)
             {
                 output.Keep(instruction);

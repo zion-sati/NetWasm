@@ -346,6 +346,20 @@ public sealed class ExactReceiverDevirtualizerTests
         Assert.Same(ArrayHelper, Assert.IsType<CilOperand.MethodInstance>(rewritten.Instructions[1].Operand).Value);
     }
 
+    // An interface without a type argument reaches System.Array's own method. It may not touch the array first, so its call goes on
+    // checking for null.
+    [Fact]
+    public void ArrayReceiverNamesTheArraysOwnMethod()
+    {
+        var own = Implementation with { Definition = Implementation.Definition with { IsFinal = true } };
+        var fixture = new Fixture(ArrayReceiver()) { LocalTypes = [Integers], Target = own };
+
+        var rewritten = fixture.Rewrite();
+
+        Assert.Equal(CilOperation.CallVirtual, rewritten.Instructions[1].Operation);
+        Assert.Same(own, Assert.IsType<CilOperand.MethodInstance>(rewritten.Instructions[1].Operand).Value);
+    }
+
     // A helper that might return before touching the array would not throw
     // for null as the interface call does.
     [Fact]
@@ -456,6 +470,7 @@ public sealed class ExactReceiverDevirtualizerTests
     [InlineData(7)]
     [InlineData(8)]
     [InlineData(9)]
+    [InlineData(10)]
     public void RequiresEveryActor(int missing)
     {
         var fixture = new Fixture(Allocated());
@@ -475,6 +490,7 @@ public sealed class ExactReceiverDevirtualizerTests
             missing == 7 ? null! : new ArrayLocalFinder(pushed),
             missing == 8 ? null! : new ExactReceiverTypeReader(pushed, new StoreReachDecider()),
             missing == 9 ? null! : new ExactTargetResolver(fixture, fixture),
+            missing == 10 ? null! : new ArrayMethodResolver(fixture),
             true));
     }
 

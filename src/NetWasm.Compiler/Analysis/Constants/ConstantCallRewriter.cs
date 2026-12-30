@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using NetWasm.Compiler.ControlFlow;
 using NetWasm.Compiler.Core;
@@ -28,17 +29,17 @@ internal sealed class ConstantCallRewriter(
     public CilMethodBody Rewrite(CilMethodBody body)
     {
         ArgumentNullException.ThrowIfNull(body);
-        if (!body.Instructions.Any(instruction => instruction.Operation is CilOperation.Call or CilOperation.CallVirtual)) return body;
+        if (!body.Instructions.Any(IsCall)) return body;
         var graph = _graphs.Build(body);
-        var rewritten = body.Instructions.ToDictionary(instruction => instruction.Offset);
-        var changed = false;
+        Dictionary<int, CilInstruction>? rewritten = null;
         foreach (var block in graph.Blocks)
         {
+            if (!block.Instructions.Any(IsCall)) continue;
             var operations = block.Instructions.Where(instruction => instruction.Operation != CilOperation.Nop).ToArray();
             for (var index = 0; index < operations.Length; index++)
             {
                 var call = operations[index];
-                if (call.Operation is not (CilOperation.Call or CilOperation.CallVirtual) || _calls.Resolve(call) is not { } target ||
+                if (!IsCall(call) || _calls.Resolve(call) is not { } target ||
                     call.Operation == CilOperation.CallVirtual && target.Definition.IsStatic)
                 {
                     continue;
@@ -56,6 +57,7 @@ internal sealed class ConstantCallRewriter(
                 {
                     continue;
                 }
+                rewritten ??= [];
                 for (var argument = start; argument < index; argument++)
                 {
                     var instruction = operations[argument];
@@ -64,11 +66,15 @@ internal sealed class ConstantCallRewriter(
                 }
                 rewritten[call.Offset] = replacement;
                 operations[index] = replacement;
-                changed = true;
             }
         }
-        return changed ? body with { Instructions = [.. body.Instructions.Select(instruction => rewritten[instruction.Offset])] } : body;
+        return rewritten is null ? body : body with
+        {
+            Instructions = [.. body.Instructions.Select(instruction => rewritten.GetValueOrDefault(instruction.Offset, instruction))],
+        };
     }
+
+    private static bool IsCall(CilInstruction instruction) => instruction.Operation is CilOperation.Call or CilOperation.CallVirtual;
 
     // Reads the operand whose producers end just before `end` and moves `end` to their start.
     private ScalarConstant? ReadBackwards(CilInstruction[] operations, ref int end)

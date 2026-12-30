@@ -35,12 +35,12 @@ public sealed class AppendedTypePlacerTests
     private readonly List<object?[]> _laidOut = [];
     private readonly List<object?[]> _written = [];
     private readonly List<object?[]> _sidecars = [];
-    private ImmutableArray<EntityKey> _missing = [Definition.Key];
+    private ImmutableArray<CliTypeIdentity> _missing = [Added.Identity];
     private string? _obstacle;
-    private CutoffFinding<AddedTypeLayouts> _layouts = new AddedTypeLayouts([Added], [], []);
+    private CutoffFinding<AddedTypeLayouts> _layouts = new AddedTypeLayouts([Added], [], [], []);
     private CutoffFinding<DataSegment[]> _table = Table.ToArray();
     private CutoffFinding<AppendedTypeObjects>? _objects;
-    private CutoffFinding<AddedType[]>? _related;
+    private CutoffFinding<AddedTypeRelations>? _related;
 
     [Fact]
     public void TheProgramHasTheTypesFromNowOn()
@@ -106,11 +106,11 @@ public sealed class AppendedTypePlacerTests
         Assert.Equal("is generic", Obstacle());
         (_obstacle, _layouts) = (null, CutoffFinding<AddedTypeLayouts>.Blocked("no base"));
         Assert.Equal("no base", Obstacle());
-        (_layouts, _table) = (new AddedTypeLayouts([Added], [], []), CutoffFinding<DataSegment[]>.Blocked("full"));
+        (_layouts, _table) = (new AddedTypeLayouts([Added], [], [], []), CutoffFinding<DataSegment[]>.Blocked("full"));
         Assert.Equal("full", Obstacle());
         _objects = CutoffFinding<AppendedTypeObjects>.Blocked("crowded");
         Assert.Equal("crowded", Obstacle());
-        _related = CutoffFinding<AddedType[]>.Blocked("an interface is gone");
+        _related = CutoffFinding<AddedTypeRelations>.Blocked("an interface is gone");
         Assert.Equal("an interface is gone", Obstacle());
 
         string Obstacle()
@@ -149,7 +149,7 @@ public sealed class AppendedTypePlacerTests
     private CutoffFinding<KeptCompilation> Place(KeptCompilation kept, bool takesNames) => new AppendedTypePlacer(
         EmissionFixtures.Fake<IAddedTypeReader>((_, _) => _missing), [EmissionFixtures.Fake<IAddedTypeObstacleFinder>((_, _) => null), EmissionFixtures.Fake<IAddedTypeObstacleFinder>((_, _) => _obstacle)],
         StageFixtures.Recording<IAddedTypeLayouter>(_laidOut, _layouts),
-        EmissionFixtures.Fake<IAddedTypeRelationReader>((_, given) => _related ?? ((ImmutableArray<AddedType>)given![0]!).ToArray()),
+        EmissionFixtures.Fake<IAddedTypeRelationReader>((_, given) => _related ?? new AddedTypeRelations((ImmutableArray<AddedType>)given![0]!, ImmutableDictionary<int, ImmutableArray<int>>.Empty)),
         new AppendedTypeEncoder(), EmissionFixtures.Fake<IAppendedTypeObjectPlacer>((_, given) => _objects ?? new AppendedTypeObjects(
             ((PatchLedger)given![1]!) with { Types = [Earlier, .. (ImmutableArray<AppendedType>)given[0]!] }, (ImmutableArray<AppendedType>)given[0]!, [Objects], [new(100, 1, 16)])),
         new AppendedTypeJoiner(), StageFixtures.Recording<IAppendedTypeTableWriter>(_written, _table),

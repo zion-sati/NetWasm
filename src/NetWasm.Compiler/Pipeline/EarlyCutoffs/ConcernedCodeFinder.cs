@@ -22,7 +22,7 @@ internal sealed class ConcernedCodeFinder(IRemovedTypeFinderFactory removed, IHe
     private readonly ImmutableDictionary<UnitTypeCaseReason, IListedTypeRule> _lists =
         (lists ?? throw new ArgumentNullException(nameof(lists))).ToImmutableDictionary(static rule => rule.Reason);
 
-    public CutoffFinding<ConcernedCode> Find(ImmutableArray<UnitTypeCases> cases, IReadOnlyCollection<EntityKey> added, IAnsweredDeclarationFinder answered,
+    public CutoffFinding<ConcernedCode> Find(ImmutableArray<UnitTypeCases> cases, IReadOnlyCollection<CliTypeIdentity> added, IAnsweredDeclarationFinder answered,
         EarlyCutoffRequest request, ProgramMetadataServices metadata)
     {
         ArgumentNullException.ThrowIfNull(added);
@@ -31,10 +31,11 @@ internal sealed class ConcernedCodeFinder(IRemovedTypeFinderFactory removed, IHe
         ArgumentNullException.ThrowIfNull(metadata);
         if (added.Count == 0) return new ConcernedCode([], [], [], []);
         var gone = _removed.Create(request);
-        var definitions = added.Select(metadata.Types.GetTypeDefinition).ToArray();
+        // One of another shape, and an open generic type, is an obstacle to the edit (AddedTypeObstacleFinder).
+        var listed = added.Where(static type => type.Shape is CliTypeShape.Named or CliTypeShape.GenericInstantiation)
+            .Select(type => new ListedType(type, metadata.TypeDefinitions.ResolveTypeIdentity(type))).ToArray();
         // An edit that makes an object of a struct it adds is compiled whole (AddedStructObstacleFinder).
-        var listed = definitions.Select(static type => new ListedType(CliTypeIdentity.FromDefinition(type), type)).ToArray();
-        var receivers = definitions.Where(static type => type is { IsAbstract: false, IsValueType: false }).Select(CliTypeIdentity.FromDefinition).ToArray();
+        var receivers = listed.Where(static type => type.Definition is { IsAbstract: false, IsValueType: false }).Select(static type => type.Identity).ToArray();
         var declarations = new Dictionary<UnitTypeCases, MethodInstanceModel>();
         foreach (var held in cases.Where(static held => held.Declaration is not null))
         {

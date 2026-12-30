@@ -66,9 +66,14 @@ class Project {
     await writeFile(`${this.at(name)}.new`, text);
     await rename(`${this.at(name)}.new`, this.at(name));
   }
-  async build({ folders = [path.join(this.root, "app")], compiled = ["a.cs", "sub/b.cs"], own = path.join(this.root, "obj") + path.sep, during = () => {}, mark = true } = {}) {
+  async build({ folders = [path.join(this.root, "app")], compiled = ["a.cs", "sub/b.cs"], own = path.join(this.root, "obj") + path.sep, during = () => {}, mark = true, behind = 0 } = {}) {
     const identity = `build${++this.builds}`;
-    if (mark) await writeFile(path.join(this.edits, `${identity}.build`), "");
+    if (mark) {
+      const file = path.join(this.edits, `${identity}.build`);
+      await writeFile(file, "");
+      // As on a drive whose clock is that many seconds behind.
+      if (behind > 0) await utimes(file, Date.now() / 1000 - behind, Date.now() / 1000 - behind);
+    }
     await delay(15);
     await during();
     await writeFile(`${this.site}.compiling`, compiled.map(name => this.at(name)).concat(this.at("App.csproj")).join("\n"));
@@ -86,10 +91,12 @@ class Project {
   editor(index = 0) { return until(() => this.editors[index], `process ${index}`); }
   needed() { return read(`${this.site}.needed`); }
   asks(reason) { return until(async () => (await this.needed()).endsWith(reason), `a build because ${reason}`); }
-  async asksOnlyIf(isAsked, reason) {
-    if (isAsked) return this.asks(reason);
+  // Whether the process has heard of a new file since the last build, once. No build is needed for it.
+  async tellsOnlyIf(isNew) {
+    const last = () => this.editors[0].heard.split("load\n").at(-1).split("\n").filter(message => message === "files").length;
+    if (isNew) await until(() => last() > 0, "a new file");
     await delay(80);
-    assert.equal(await this.needed(), "");
+    assert.equal(last(), isNew ? 1 : 0);
   }
   // Until the server knows what the build compiled: it has the process load the project then.
   async buildAndLoad(build) {
@@ -261,7 +268,7 @@ test("a line names no more than one of many files", () => withProject(async proj
   await until(async () => /\nNetWasm: c\.cs updated in /u.test(await project.said()), "one file after a build");
 }));
 
-test("a new C# file needs a build", () => withProject(async project => {
+test("the process hears of a new C# file", () => withProject(async project => {
   await mkdir(path.join(project.root, "shared", "deep"), { recursive: true });
   for (const name of ["bin", "obj", ".hidden"]) await mkdir(project.at(name));
   await project.build({ folders: [path.join(project.root, "app"), path.join(project.root, "shared"), path.join(project.root, "none")] });
@@ -274,17 +281,74 @@ test("a new C# file needs a build", () => withProject(async project => {
   assert.equal(await project.needed(), "");
 
   await project.save("new.cs", "");
-  await project.asks(" new.cs is new.");
+  await editor.hears(["load", "files"]);
   await writeFile(path.join(project.root, "shared", "deep", "c.cs"), "");
-  await delay(60);
-  // One build finds both.
-  await project.asks(" new.cs is new.");
+  await editor.hears(["load", "files", "files"]);
+  editor.answer("Placed", false, ["nwc"]);
+  await until(async () => (await project.said()).startsWith("nwc\nNetWasm: new.cs and 1 other file updated in "), "the edit");
+  // From here on it is a file like any other.
+  await project.save("new.cs", "two");
+  await editor.hears(["load", "files", "files", "changed"]);
+  await rm(project.at("new.cs"));
+  await editor.hears(["load", "files", "files", "changed", "changed"]);
+  assert.equal(await project.needed(), "");
+  editor.answer("Build", true, ["It is gone."]);
+  await project.asks(" It is gone.");
 
-  await project.build({ compiled: ["a.cs", "sub/b.cs", "new.cs", "../shared/deep/c.cs"] });
-  await editor.hears(["load", "load"]);
+  await project.build({ folders: [path.join(project.root, "app"), path.join(project.root, "shared")], compiled: ["a.cs", "sub/b.cs", "../shared/deep/c.cs"] });
+  await editor.hears(["load", "files", "files", "changed", "changed", "load"]);
 }));
 
-test("a new C# file needs a build wherever the .NET SDK takes one", () => withProject(async project => {
+// As a change of the branch does it. A look for new files hears of all that came since the last one, and the process looks at them after the last word.
+test("twenty files that come and go at once are a few words, and the last one is after the last file", () => withProject(async project => {
+  const editor = await project.ready();
+  const names = Array.from({ length: 20 }, (_, number) => `new${number}.cs`);
+  await Promise.all(names.map(name => project.save(name, "")));
+  await until(() => editor.heard.includes("files\n"), "the new files");
+  await delay(150);
+  const added = editor.heard.split("\n").filter(word => word === "files").length;
+  assert.ok(added <= 3, editor.heard);
+
+  await Promise.all([...names, "sub/b.cs"].map(name => rm(project.at(name))));
+  await until(() => editor.heard.endsWith("changed\n"), "the files that went");
+  await delay(150);
+
+  assert.ok(editor.heard.split("\n").filter(word => word === "changed").length <= 3, editor.heard);
+  assert.equal(editor.heard.split("\n").filter(word => word === "files").length, added);
+  assert.equal(await project.needed(), "");
+  editor.answer("Placed");
+  await until(async () => /^NetWasm: \S+ and 20 other files updated in /u.test(await project.said()), "one line for all");
+}, { search: 100 }));
+
+// A build finds the files of the project by itself, and without one the process has to be told again.
+test("a process that starts again hears of the new files", () => withProject(async project => {
+  const editor = await project.ready();
+  await project.save("new.cs", "");
+  await editor.hears(["load", "files"]);
+  editor.answer("Restart");
+  const next = await project.editor(1);
+  await next.hears(["load", "files"]);
+  next.answer("Ready", false, [], 0);
+  next.answer("Placed");
+  await until(async () => (await project.said()).startsWith("NetWasm: new.cs updated in "), "the edit");
+
+  await project.build({ compiled: ["a.cs", "sub/b.cs", "new.cs"] });
+  await next.hears(["load", "files", "load"]);
+  next.answer("Restart");
+  await (await project.editor(2)).hears(["load"]);
+}));
+
+test("without edits a new C# file needs a build", () => withProject(async project => {
+  const editor = await project.ready();
+  editor.answer("Off", false, ["A reason."]);
+  await until(async () => (await project.said()).includes("A reason."), "the end of the edits");
+
+  await project.save("new.cs", "");
+
+  await project.asks(" new.cs is new.");
+}));
+
+test("a C# file is new wherever the .NET SDK takes one", () => withProject(async project => {
   const [elsewhere, own] = [path.join(project.root, "elsewhere"), project.at("artifacts")];
   for (const name of ["Models/bin", "Models/obj", "node_modules", "artifacts/deep"]) await mkdir(project.at(name), { recursive: true });
   await mkdir(path.join(elsewhere, "deep"), { recursive: true });
@@ -295,8 +359,7 @@ test("a new C# file needs a build wherever the .NET SDK takes one", () => withPr
   await symlink(elsewhere, path.join(project.root, "other", "back"), "junction");
   await symlink(project.at("."), path.join(elsewhere, "deep", "back"), "junction");
   await symlink(path.join(project.root, "nowhere"), project.at("broken"), "junction");
-  const compiled = ["a.cs", "sub/b.cs"];
-  await project.build({ compiled, own });
+  await project.build({ own });
   const editor = await project.editor();
   editor.answer("Ready");
   // Its own obj, wherever the project has it.
@@ -304,11 +367,12 @@ test("a new C# file needs a build wherever the .NET SDK takes one", () => withPr
   await delay(60);
   assert.equal(await project.needed(), "");
 
+  const messages = ["load"];
+  await editor.hears(messages);
   for (const name of ["Models/bin/c.cs", "Models/obj/d.cs", "node_modules/e.cs", "linked/deep/f.cs"]) {
     await project.save(name, "");
-    await project.asks(` ${name} is new.`);
-    compiled.push(name);
-    await project.build({ compiled, own });
+    messages.push("files");
+    await editor.hears(messages);
   }
 }));
 
@@ -321,60 +385,68 @@ for (const [what, prepare, file, expected] of [
   }, "obj/App.g.cs", 0],
 ]) {
   for (const [when, builds] of [["once", 1], ["each time", 5]]) {
-    test(`a file ${what} ${when} asks for ${expected === 0 ? "no build" : "one build"}`, () => withProject(async project => {
+    test(`a file ${what} ${when} is new ${expected === 0 ? "never" : "once"}`, () => withProject(async project => {
       await prepare(project);
       await project.save(file, "0");
       await delay(15);
       for (let number = 1; number <= 6; number++) {
-        await rm(`${project.site}.needed`, { force: true });
         await project.buildAndLoad({ during: () => number > builds ? undefined : project.save(file, `${number}`) });
-        await project.asksOnlyIf(number <= expected, ` ${path.normalize(file)} is new.`);
+        await project.tellsOnlyIf(number <= expected);
       }
       // A new file beside it is still one, and so is one that comes back after a build without it.
       await project.save("new.cs", "");
-      await project.asks(" new.cs is new.");
+      await project.tellsOnlyIf(true);
       await rm(project.at("new.cs"));
-      await rm(`${project.site}.needed`);
       await project.buildAndLoad();
-      await project.asksOnlyIf(false);
+      await project.tellsOnlyIf(false);
       await project.save("new.cs", "");
-      await project.asks(" new.cs is new.");
+      await project.tellsOnlyIf(true);
     }));
   }
 }
 
+test("a file is new once, also where the times of files are behind the clock", () => withProject(async project => {
+  await project.buildAndLoad();
+  await project.save("new.cs", "");
+  await project.tellsOnlyIf(true);
+  for (let number = 0; number < 2; number++) {
+    await project.buildAndLoad({ behind: 2 });
+    await project.tellsOnlyIf(false);
+  }
+}));
+
 test("a new file that goes and comes back while its build runs is new once more", () => withProject(async project => {
   await project.buildAndLoad();
   await project.save("new.cs", "");
-  await project.asks(" new.cs is new.");
-  for (const isAsked of [true, false, false]) {
-    await rm(`${project.site}.needed`, { force: true });
+  await project.tellsOnlyIf(true);
+  for (const isNew of [true, false, false]) {
     await project.buildAndLoad({ during: async () => {
       await rm(project.at("new.cs"));
       await delay(300);
       await project.save("new.cs", "");
     } });
-    await project.asksOnlyIf(isAsked, " new.cs is new.");
+    await project.tellsOnlyIf(isNew);
   }
 }));
 
 test("a file that comes while a build runs is new after it", () => withProject(async project => {
-  await project.build({ during: () => project.save("new.cs", "") });
-  await project.asks(" new.cs is new.");
+  await project.buildAndLoad({ during: () => project.save("new.cs", "") });
+  await project.tellsOnlyIf(true);
 
   // Whether that build was asked for here, or is one that dotnet watch began by itself.
-  await project.build({ compiled: ["a.cs", "sub/b.cs", "new.cs"], during: async () => {
+  await project.buildAndLoad({ compiled: ["a.cs", "sub/b.cs", "new.cs"], during: async () => {
     await project.save("second.cs", "");
     await delay(60);
   } });
-  await project.asks(" second.cs is new.");
+  await project.tellsOnlyIf(true);
   await project.buildAndLoad({ compiled: ["a.cs", "sub/b.cs", "new.cs", "second.cs"] });
-  await project.build({ compiled: ["a.cs", "sub/b.cs", "new.cs", "second.cs"], during: async () => {
+  await rm(project.note);
+  await delay(20);
+  await project.buildAndLoad({ compiled: ["a.cs", "sub/b.cs", "new.cs", "second.cs"], during: async () => {
     await project.save("third.cs", "");
     await project.asks(" third.cs is new.");
-    await rm(`${project.site}.needed`);
   } });
-  await project.asks(" third.cs is new.");
+  await project.tellsOnlyIf(true);
 }));
 
 test("a build that the process asks for is asked for once", () => withProject(async project => {

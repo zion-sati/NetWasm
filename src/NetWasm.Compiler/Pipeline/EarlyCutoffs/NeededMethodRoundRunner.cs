@@ -29,7 +29,7 @@ internal sealed class NeededMethodRoundRunner(IMissingMethodFinder missing, IMis
             var analyzed = analysis.Methods.Analyze(round, program);
             rounds.Add(analyzed);
             round = [.. _missing.Find(analyzed, kept.Plans.Program, request.Inputs.Previous.Items, metadata)
-                .Concat(_initializers.Find(analyzed, kept, request.Metadata, metadata)).Where(method => found.Add(method.Key))];
+                .Concat(_initializers.Find(analyzed, kept, request, metadata)).Where(method => found.Add(method.Key))];
             added.AddRange(round);
         }
         return new EditRounds(rounds.ToImmutable(), added.ToImmutable());

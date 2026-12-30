@@ -67,6 +67,6 @@ public sealed class NeededMethodRoundRunnerTests
 
     private sealed class Initializers(params WrittenMethod[] constructors) : IMissingInitializerFinder
     {
-        public ImmutableArray<WrittenMethod> Find(EditedMethods methods, KeptCompilation kept, MetadataCompilationSnapshot snapshot, ProgramMetadataServices metadata) => [.. constructors];
+        public ImmutableArray<WrittenMethod> Find(EditedMethods methods, KeptCompilation kept, EarlyCutoffRequest request, ProgramMetadataServices metadata) => [.. constructors];
     }
 }

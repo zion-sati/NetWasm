@@ -428,10 +428,11 @@ makes it whole too. `dotnet publish --no-build` and `dotnet pack --no-build` can
 so right after an edit they fail with NWSDK146: run `dotnet build` first, or leave
 out `--no-build`.
 
-Saving an existing C# file of the app updates the page without a `dotnet build`:
+Saving a C# file of the app updates the page without a `dotnet build`, and so does
+adding, renaming or deleting one:
 while `dotnet watch` runs, the C# compiler stays loaded and compiles the edit
 with your project's own generators and analyzers. Everything else is still a
-build: XAML, project files, packages, resources, new and deleted C# files,
+build: XAML, project files, packages, resources,
 projects that your app references, and every edit that NetWasm cannot show to
 give what a build gives. The first save after `dotnet watch` starts is a build
 too. An error of the compiler or of an analyzer leaves the page as it is and

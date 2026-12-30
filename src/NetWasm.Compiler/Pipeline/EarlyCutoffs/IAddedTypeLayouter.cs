@@ -11,6 +11,6 @@ namespace NetWasm.Compiler.Pipeline.EarlyCutoffs;
 internal interface IAddedTypeLayouter
 {
     // The layouts of types the program lacks, numbered from the given number on.
-    CutoffFinding<AddedTypeLayouts> Layout(ImmutableArray<EntityKey> types, int firstTypeId, WasmTarget target, UnitAnswers last,
+    CutoffFinding<AddedTypeLayouts> Layout(ImmutableArray<CliTypeIdentity> types, int firstTypeId, WasmTarget target, UnitAnswers last,
         MetadataCompilationSnapshot snapshot, ProgramMetadataServices metadata);
 }

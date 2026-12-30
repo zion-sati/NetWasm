@@ -25,7 +25,7 @@ public sealed class AppendedTypeTableWriterTests
 {
     private const int Table = 64;
     private static readonly HashSet<InputFingerprint> Items = [new(1, 2)];
-    private static readonly RuntimeTypeTableFacts Facts = new(true, false, true, false);
+    private static readonly RuntimeTypeTableFacts Facts = new(true, true, default);
     private static readonly AddedType Added = new(new(new(App, 0x02000005), "", "Added", false, [], []), CliTypeIdentity.Named(App, "", "Added", false), 1, new(2, 24, [8]));
     private readonly List<object?[]> _asked = [];
     private readonly List<object?[]> _askedGone = [];
@@ -41,7 +41,7 @@ public sealed class AppendedTypeTableWriterTests
         var image = new byte[Table + 32768];
         table.CopyTo(image, Table);
 
-        Assert.True(Writer(image).Write([Added], Kept(image.Length - Table), Request(target)).Holds(out var data, out var obstacle), obstacle);
+        Assert.True(Writer(image).Write(Edit(Added), Kept(image.Length - Table), Request(target)).Holds(out var data, out var obstacle), obstacle);
 
         foreach (var piece in data) piece.Data.CopyTo(image, piece.Address);
         Assert.NotEmpty(data);
@@ -61,12 +61,27 @@ public sealed class AppendedTypeTableWriterTests
         _gone.Add(1);
         var (kept, request) = (Kept(image.Length - Table), Request(WasmTarget.Wasm32));
 
-        Assert.True(Writer(image).Write([], kept, request).Holds(out var data, out var obstacle), obstacle);
+        Assert.True(Writer(image).Write(Edit(), kept, request).Holds(out var data, out var obstacle), obstacle);
 
         foreach (var piece in data) piece.Data.CopyTo(image, piece.Address);
         var expected = Encode(4, before with { Flags = before.Flags | (uint)RuntimeTypeFactsFlags.Removed });
         Assert.Equal(expected, image[Table..(Table + expected.Length)]);
         Assert.Equal([request.Metadata, kept.Plans.Program, kept.Plans.Numbers], _askedGone[0]);
+    }
+
+    [Fact]
+    public void ATypeOfTheProgramThatConvertsToAnAddedOneSaysSo()
+    {
+        var before = new RuntimeTypeTableEntry(1, 1, 8, [], 0, []);
+        var image = new byte[Table + 32768];
+        Encode(4, before).CopyTo(image, Table);
+        var edit = Edit(Added) with { Converted = new Dictionary<int, ImmutableArray<int>> { [1] = [2] } };
+
+        Assert.True(Writer(image).Write(edit, Kept(image.Length - Table), Request(WasmTarget.Wasm32)).Holds(out var data, out var obstacle), obstacle);
+
+        foreach (var piece in data) piece.Data.CopyTo(image, piece.Address);
+        var expected = Encode(4, before with { AssignableTypeIds = [2] }, Entry);
+        Assert.Equal(expected, image[Table..(Table + expected.Length)]);
     }
 
     [Fact]
@@ -76,9 +91,9 @@ public sealed class AppendedTypeTableWriterTests
         var image = new byte[Table + table.Length];
         table.CopyTo(image, Table);
 
-        Assert.False(Writer(image, Entry with { TypeId = 90 }).Write([Added], Kept(table.Length), Request(WasmTarget.Wasm32)).Holds(out _, out var full));
+        Assert.False(Writer(image, Entry with { TypeId = 90 }).Write(Edit(Added), Kept(table.Length), Request(WasmTarget.Wasm32)).Holds(out _, out var full));
         Assert.Equal("the type table has no room for the types the edit adds", full);
-        Assert.False(Writer(image, null).Write([Added], Kept(table.Length), Request(WasmTarget.Wasm32)).Holds(out _, out var untold));
+        Assert.False(Writer(image, null).Write(Edit(Added), Kept(table.Length), Request(WasmTarget.Wasm32)).Holds(out _, out var untold));
         Assert.Equal("untold", untold);
     }
 
@@ -95,9 +110,12 @@ public sealed class AppendedTypeTableWriterTests
         Assert.Throws<ArgumentNullException>("tables", () => new AppendedTypeTableWriter(facts, entries, images, removed, null!, differences));
         Assert.Throws<ArgumentNullException>("removed", () => new AppendedTypeTableWriter(facts, entries, images, null!, tables, differences));
         Assert.Throws<ArgumentNullException>("differences", () => new AppendedTypeTableWriter(facts, entries, images, removed, tables, null!));
-        Assert.Throws<ArgumentNullException>("kept", () => Writer([]).Write([], null!, Request(WasmTarget.Wasm32)));
-        Assert.Throws<ArgumentNullException>("request", () => Writer([]).Write([], Kept(1), null!));
+        Assert.Throws<ArgumentNullException>("types", () => Writer([]).Write(null!, Kept(1), Request(WasmTarget.Wasm32)));
+        Assert.Throws<ArgumentNullException>("kept", () => Writer([]).Write(Edit(), null!, Request(WasmTarget.Wasm32)));
+        Assert.Throws<ArgumentNullException>("request", () => Writer([]).Write(Edit(), Kept(1), null!));
     }
+
+    private static AddedTypeRelations Edit(params AddedType[] types) => new([.. types], ImmutableDictionary<int, ImmutableArray<int>>.Empty);
 
     private static readonly RuntimeTypeTableEntry Entry = new(2, 1, 24, [8], 1, []);
 

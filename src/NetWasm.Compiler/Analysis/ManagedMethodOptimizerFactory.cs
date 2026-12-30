@@ -151,7 +151,7 @@ internal sealed class ManagedMethodOptimizerFactory(
         var accessors = new SimpleValueTypeAccessorCanonicalizer(
             calleeBodies,
             calledMethods,
-            fields,
+            new FieldAccessors.FieldAccessorReader(fields),
             settings.AddressTakenValuePromotion,
             initializationTriggers);
         var vectorLanes = new VectorLaneFields(fields, typeDefinitions);
@@ -265,7 +265,13 @@ internal sealed class ManagedMethodOptimizerFactory(
             settings.DeadValueElimination == DeadValueEliminationPolicy.EffectFreeValues);
         var delegateTargets = new DelegateTargets.DelegateTargetLoadFinder(types, fields, new BranchTargetFinder(), graphBuilder, stackValidator);
         var quiet = new NonThrowingInstructionClassifier();
-        var emptyFinallies = new EmptyFinallyRemover(settings.EmptyFinallyRemoval == EmptyFinallyRemovalPolicy.EmptyHandlers, quiet, new ExceptionRegionRemover());
+        var removesFinallies = settings.EmptyFinallyRemoval == EmptyFinallyRemovalPolicy.EmptyHandlers;
+        var emptyFinallies = new EmptyFinallyRemover(removesFinallies, quiet, new ExceptionRegionRemover());
+        // A handler that only tests or moves what nothing else reads, as the one left where an enumerator held as an object became
+        // a local, is empty first.
+        IMethodRewriteRule quietFinallies = removesFinallies
+            ? new MethodRewriteSequence([new StateThreading.Entries.QuietHandlerRemover(new StateThreading.Entries.QuietHandlerFinder(quiet)), emptyFinallies])
+            : emptyFinallies;
         var iterationLimits = new IterationLimitReaderFactory(graphBuilder, stackValidator, new ComparedValueRangesFactory(
                 // A length less the elements of a vector is no lower than what was taken off.
                 IntegerRangeAnalysisFactory.Create(new StackEffectResolver(calledMethods), ArrayLengthRanges.Instance)),
@@ -422,7 +428,7 @@ internal sealed class ManagedMethodOptimizerFactory(
             BeforeFieldInitEntryInitializerFactory.Create(graphBuilder, types, methods, staticAccesses, staticOwners,
                 new EntryStaticAccessReader(staticAccesses),
                 settings.StaticInitializationHoisting == StaticInitializationHoistingPolicy.MethodEntry),
-            emptyFinallies,
+            quietFinallies,
             new FinallyCloner(settings.FinallyCloningBudget, new RuntimeAsync.RuntimeAsyncInterruptedDropClassifier()),
             new HandlerRemovingStructLocalScalarReplacer(
                 new TemporaryForwardingStructLocalScalarReplacer(
@@ -442,8 +448,7 @@ internal sealed class ManagedMethodOptimizerFactory(
                     // A field cleared through its address is a store once it is a local's.
                     addressFolder,
                     new Allocations.UnreachedStoreRewriter(graphBuilder, new ReachingStores(StoredSlots.Locals), new AddressTakenVariableFinder()),
-                    new StateThreading.Entries.QuietHandlerRemover(new StateThreading.Entries.QuietHandlerFinder(quiet)),
-                    emptyFinallies,
+                    quietFinallies,
                 ])),
             objects,
             new WalkLoopUnroller(new CountedWalkFinder(calledMethods), vectorLoopMethods, new IntegerFoldFinder(new AddressTakenVariableFinder()), settings.LoopUnrolling == LoopUnrollingPolicy.Bounded),

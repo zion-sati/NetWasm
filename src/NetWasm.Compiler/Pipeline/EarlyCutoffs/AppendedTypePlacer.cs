@@ -45,18 +45,17 @@ internal sealed class AppendedTypePlacer(
         // Only an edit of a hot-reload build may add a type.
         if (kept.Facts.PatchLedger is not { } ledger) return kept;
         var numbers = kept.Plans.Numbers;
-        var missing = _types.Read(written.Analyzed.Methods, numbers, request.Metadata, metadata);
+        var missing = _types.Read(written.Analyzed.Methods, numbers, request, metadata);
         if (missing.IsEmpty) return kept;
-        var definitions = missing.Select(metadata.Types.GetTypeDefinition).ToArray();
         var last = kept.Units.Answers;
-        if (definitions.SelectMany(type => _obstacles.Select(finder => finder.Find(type, kept, request, metadata))).FirstOrDefault(static found => found is not null) is { } obstacle)
+        if (missing.SelectMany(type => _obstacles.Select(finder => finder.Find(type, kept, request, metadata))).FirstOrDefault(static found => found is not null) is { } obstacle)
         {
             return Blocked(obstacle);
         }
         var next = numbers.Types.Values.Max(static number => number.TypeId) + 1;
         if (!_layouter.Layout(missing, next, request.Options.Target, last, request.Metadata, metadata).Holds(out var layouts, out var unplaced)) return Blocked(unplaced);
         if (!_relations.Read(layouts.Types, kept, request, metadata).Holds(out var related, out var unrelated)) return Blocked(unrelated);
-        if (!_objects.Place(_encoder.Encode(layouts), ledger, last, request.Metadata, request.Options.Target).Holds(out var objects, out var crowded)) return Blocked(crowded);
+        if (!_objects.Place(_encoder.Encode(layouts, numbers), ledger, last, request.Metadata, request.Options.Target).Holds(out var objects, out var crowded)) return Blocked(crowded);
         var plans = _joiner.Join(kept.Plans, objects.Added);
         var joined = kept with
         {
@@ -64,8 +63,8 @@ internal sealed class AppendedTypePlacer(
             Units = new(kept.Units.Loaded, new(() => last.With(plans.Layouts))),
             Facts = kept.Facts with { PatchLedger = objects.Ledger },
         };
-        if (!_tables.Write([.. related], joined, request).Holds(out var table, out var full)) return Blocked(full);
-        var names = _namer.Name(layouts.Types, metadata);
+        if (!_tables.Write(related, joined, request).Holds(out var table, out var full)) return Blocked(full);
+        var names = _namer.Name(layouts.Types, request.Metadata, metadata);
         return joined with
         {
             Facts = joined.Facts with

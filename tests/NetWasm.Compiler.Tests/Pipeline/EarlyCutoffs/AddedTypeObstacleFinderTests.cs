@@ -17,7 +17,8 @@ public sealed class AddedTypeObstacleFinderTests
     [InlineData("class Added { int number; string text; Added(int value) { number = value; } int Twice() => number * 2; static int Zero() => 0; }", null)]
     [InlineData("struct Added { int number; string text; int Twice() => number * 2; }", null)]
     [InlineData("static class Added { static int Zero() => 0; }", null)]
-    [InlineData("interface Added { }", "is an interface")]
+    [InlineData("interface Added { }", null)]
+    [InlineData("interface Added<T> { }", "is a generic type, which the program can ask for")]
     [InlineData("enum Added { One }", "is an enum")]
     [InlineData("delegate void Added();", "is a delegate")]
     [InlineData("ref struct Added { }", "is a ref struct")]
@@ -36,9 +37,9 @@ public sealed class AddedTypeObstacleFinderTests
         using var program = new LoadedFields("public class Known { } public interface IKnown { } " + source);
         var type = program.Metadata.Types.Single(static type => type.Key.Assembly.Name == "App" && type.Name.StartsWith("Added", StringComparison.Ordinal));
 
-        var found = Finder(program).Find(type, Kept(type), Request(program), program.Services);
+        var found = Finder(program).Find(Identity(program, type), Kept(type), Request(program), program.Services);
 
-        Assert.Equal(reason is null ? null : $"{program.Service<ITypeIdentityResolverFactory>().Create(program.Metadata).GetTypeIdentity(type.Key)} is new and {reason}", found);
+        Assert.Equal(reason is null ? null : $"{Identity(program, type)} is new and {reason}", found);
     }
 
     // Its module initializer has not run, for one.
@@ -48,9 +49,38 @@ public sealed class AddedTypeObstacleFinderTests
         using var program = new LoadedFields("public class Added { }");
         var type = program.Metadata.Types.Single(static type => type.Key.Assembly.Name == "App" && type.Name == "Added");
 
-        Assert.EndsWith("is new and is the first use of its assembly", Finder(program).Find(type, RoundFixtures.Kept(EditedMethodFixtures.Program()), Request(program), program.Services),
+        Assert.EndsWith("is new and is the first use of its assembly", Finder(program).Find(Identity(program, type), RoundFixtures.Kept(EditedMethodFixtures.Program()), Request(program), program.Services),
             StringComparison.Ordinal);
     }
+
+    // What an instantiation's own definition says counts, and an array has none.
+    [Theory]
+    [InlineData("Plain", null)]
+    [InlineData("IPlain", null)]
+    [InlineData("Counted", "has static fields or a static constructor")]
+    [InlineData("Started", "has static fields or a static constructor")]
+    [InlineData("Constant", null)]
+    [InlineData("Closed", "has a finalizer")]
+    [InlineData("Asked", "is a delegate")]
+    [InlineData("Array", "is an array or a pointer")]
+    [InlineData("System.Collections.Generic.IEnumerable`1", "is an interface that arrays have")]
+    [InlineData("System.Collections.Generic.IList`1", "is an interface that arrays have")]
+    [InlineData("System.Collections.Generic.IEnumerator`1", null)]
+    public void AnInstantiationHasMoreObstacles(string name, string? reason)
+    {
+        using var program = new LoadedFields("""
+            public class Plain<T> { public T Value; } public interface IPlain<T> { } public class Counted<T> { public static int Count; } public class Started<T> { static Started() { } }
+            public class Constant<T> { public const int One = 1; } public class Closed<T> { ~Closed() { } } public delegate void Asked<T>();
+            """);
+        var argument = CliTypeIdentity.FromStackKind(CliValueKind.I4);
+        var definition = program.Metadata.Types.FirstOrDefault(type => type.FullName == name || type.FullName == name + "`1");
+        var type = name == "Array" ? CliTypeIdentity.SzArray(argument) : CliTypeIdentity.GenericInstantiation(Identity(program, definition!), [argument]);
+        var kept = RoundFixtures.Kept(EditedMethodFixtures.Program() with { DirectMethods = program.Metadata.Assemblies.ToDictionary(static assembly => new EntityKey(assembly.Identity, 0x06000001), static _ => "") });
+
+        Assert.Equal(reason is null ? null : $"{type} is new and {reason}", Finder(program).Find(type, kept, Request(program), program.Services));
+    }
+
+    private static CliTypeIdentity Identity(LoadedFields program, TypeDefinitionModel type) => program.Service<ITypeIdentityResolverFactory>().Create(program.Metadata).GetTypeIdentity(type.Key);
 
     // A program that has a method of the assembly.
     private static KeptCompilation Kept(TypeDefinitionModel type) => RoundFixtures.Kept(EditedMethodFixtures.Program() with
@@ -61,7 +91,7 @@ public sealed class AddedTypeObstacleFinderTests
     private static EarlyCutoffRequest Request(LoadedFields program) => RoundFixtures.Request() with { Metadata = program.Metadata };
 
     private static AddedTypeObstacleFinder Finder(LoadedFields program) =>
-        new(program.Service<IFinalizerResolverFactory>(), program.Service<ITypeIdentityResolverFactory>());
+        new(program.Service<IFinalizerResolverFactory>());
 
     [Fact]
     public void NeedsItsInputs()
@@ -69,14 +99,12 @@ public sealed class AddedTypeObstacleFinderTests
         using var program = new LoadedFields("public class Added { }");
         var type = program.Metadata.Types.First();
 
-        var (finalizers, identities) = (program.Service<IFinalizerResolverFactory>(), program.Service<ITypeIdentityResolverFactory>());
         var (finder, kept, request) = (Finder(program), Kept(type), Request(program));
 
-        Assert.Throws<ArgumentNullException>("finalizers", () => new AddedTypeObstacleFinder(null!, identities));
-        Assert.Throws<ArgumentNullException>("identities", () => new AddedTypeObstacleFinder(finalizers, null!));
+        Assert.Throws<ArgumentNullException>("finalizers", () => new AddedTypeObstacleFinder(null!));
         Assert.Throws<ArgumentNullException>("type", () => finder.Find(null!, kept, request, program.Services));
-        Assert.Throws<ArgumentNullException>("kept", () => finder.Find(type, null!, request, program.Services));
-        Assert.Throws<ArgumentNullException>("request", () => finder.Find(type, kept, null!, program.Services));
-        Assert.Throws<ArgumentNullException>("metadata", () => finder.Find(type, kept, request, null!));
+        Assert.Throws<ArgumentNullException>("kept", () => finder.Find(Identity(program, type), null!, request, program.Services));
+        Assert.Throws<ArgumentNullException>("request", () => finder.Find(Identity(program, type), kept, null!, program.Services));
+        Assert.Throws<ArgumentNullException>("metadata", () => finder.Find(Identity(program, type), kept, request, null!));
     }
 }

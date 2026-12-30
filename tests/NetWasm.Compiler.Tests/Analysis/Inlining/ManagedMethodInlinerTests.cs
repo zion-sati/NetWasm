@@ -4,6 +4,7 @@
 using System.Collections.Immutable;
 using NetWasm.Compiler.Analysis;
 using NetWasm.Compiler.Analysis.Inlining;
+using NetWasm.Compiler.Analysis.Inlining.Expansion;
 using NetWasm.Compiler.Core;
 
 namespace NetWasm.Compiler.Tests.Analysis.Inlining;
@@ -1582,7 +1583,7 @@ public sealed class ManagedMethodInlinerTests
         var lengthy = Body(callee.Definition, [.. Nops(ManagedInliningBudget.MaximumLength),
             new(ManagedInliningBudget.MaximumLength, ManagedInliningBudget.MaximumLength + 1, CilOperation.Return, new CilOperand.None())]);
         var withLocals = Body(callee.Definition, [new(0, 1, CilOperation.Return, new CilOperand.None())],
-            [.. Enumerable.Repeat(Int32, ManagedMethodInliner.MaximumLocals + 1)]);
+            [.. Enumerable.Repeat(Int32, LocalLimitCallExpander.MaximumLocals + 1)]);
         foreach (var calleeBody in new[] { large, lengthy, withLocals })
         {
             var unchanged = Caller(CilOperation.Nop);
@@ -1591,6 +1592,36 @@ public sealed class ManagedMethodInlinerTests
                     TerminalContinuationShapes.Planner(), NoAddresses, Fields, new HeldLocals()),
                 caller, unchanged));
         }
+    }
+
+    // Its load needs no local, so the limit on the caller's does not keep the call.
+    [Fact]
+    public void AnAccessorGoesHoweverManyLocalsTheMethodHas()
+    {
+        var getter = Method("get_Value", MethodSignatureModel.Create(Int32), 2, isStatic: false);
+        var field = new CilOperand.FieldInstance(new(
+            new(new(Assembly, 0x04000001), getter.Definition.DeclaringType, "Value", Int32, isStatic: false), Owner, Int32));
+        var caller = Method("Caller", MethodSignatureModel.Create(Int32), 1);
+        var body = Body(caller.Definition,
+            [
+                new(0, 1, CilOperation.LoadNull, new CilOperand.None()),
+                new(1, 2, CilOperation.CallVirtual, new CilOperand.MethodInstance(getter)),
+                new(2, 3, CilOperation.Return, new CilOperand.None()),
+            ],
+            [.. Enumerable.Repeat(Int32, LocalLimitCallExpander.MaximumLocals + 1)]);
+        var inliner = ManagedMethodInlinerFactory.Create(
+            new RecordingResolver(Plan(getter, Body(getter.Definition,
+                [
+                    new(0, 1, CilOperation.LoadArgument, new CilOperand.Index(0)),
+                    new(1, 2, CilOperation.LoadField, field),
+                    new(2, 3, CilOperation.Return, new CilOperand.None()),
+                ])), 1),
+            TerminalContinuationShapes.Planner(), NoAddresses, Fields, new HeldLocals());
+
+        var result = Inline(inliner, caller, body);
+
+        Assert.Equal([CilOperation.LoadNull, CilOperation.LoadField, CilOperation.Return], result.Instructions.Select(static instruction => instruction.Operation));
+        Assert.Equal(body.Locals.Length, result.Locals.Length);
     }
 
     // A method's IL earns it a budget past the floor, as .NET's JIT's does: a caller already past MinimumInstructions

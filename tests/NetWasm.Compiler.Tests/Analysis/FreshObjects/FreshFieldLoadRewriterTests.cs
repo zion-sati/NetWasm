@@ -24,6 +24,14 @@ public sealed class FreshFieldLoadRewriterTests
         }
     }
 
+    // Every body may have such reads, or none.
+    private sealed class Reads(bool any) : IFreshFieldReadClassifier
+    {
+        public bool Classify(CilMethodBody body) => any;
+    }
+
+    private static readonly Reads Some = new(any: true);
+
     private static readonly FreshFieldLoad Five = new(CilOperation.LoadInt32, new CilOperand.ConstantI4(5));
 
     private static CilMethodBody Code(params CilOperation[] prefixes) => Body(prefixes.Aggregate(new CilBuilder().New(0).Load(0),
@@ -33,7 +41,7 @@ public sealed class FreshFieldLoadRewriterTests
     [Fact]
     public void AReadBecomesTheValue()
     {
-        var rewritten = new FreshFieldLoadRewriter(new Loads((3, Five))).Rewrite(Code());
+        var rewritten = new FreshFieldLoadRewriter(Some, new Loads((3, Five))).Rewrite(Code());
 
         Assert.Equal([CilOperation.NewObject, CilOperation.StoreLocal, CilOperation.LoadLocal, CilOperation.Pop, CilOperation.LoadInt32,
             CilOperation.Pop, CilOperation.Branch, CilOperation.Return], rewritten.Instructions.Select(static instruction => instruction.Operation));
@@ -47,29 +55,26 @@ public sealed class FreshFieldLoadRewriterTests
     {
         var body = Code(CilOperation.Volatile);
 
-        Assert.Same(body, new FreshFieldLoadRewriter(new Loads((4, Five))).Rewrite(body));
+        Assert.Same(body, new FreshFieldLoadRewriter(Some, new Loads((4, Five))).Rewrite(body));
     }
 
     [Fact]
     public void ABodyWithNothingToFindIsNotRead()
     {
         var finder = new Loads();
-        var rewriter = new FreshFieldLoadRewriter(finder);
-        var (noRead, noObject) = (Body(new CilBuilder().New(0).Return()),
-            Body(new CilBuilder().Load(0).Access(CilOperation.LoadField, First).Op(CilOperation.Pop).Return()));
-
-        Assert.Same(noRead, rewriter.Rewrite(noRead));
-        Assert.Same(noObject, rewriter.Rewrite(noObject));
-        Assert.Equal(0, finder.Asked);
         var body = Code();
-        Assert.Same(body, rewriter.Rewrite(body));
+
+        Assert.Same(body, new FreshFieldLoadRewriter(new Reads(any: false), finder).Rewrite(body));
+        Assert.Equal(0, finder.Asked);
+        Assert.Same(body, new FreshFieldLoadRewriter(Some, finder).Rewrite(body));
         Assert.Equal(1, finder.Asked);
     }
 
     [Fact]
     public void MissingArgumentsAreRefused()
     {
-        Assert.Throws<ArgumentNullException>(() => new FreshFieldLoadRewriter(null!));
-        Assert.Throws<ArgumentNullException>(() => new FreshFieldLoadRewriter(new Loads()).Rewrite(null!));
+        Assert.Throws<ArgumentNullException>(() => new FreshFieldLoadRewriter(null!, new Loads()));
+        Assert.Throws<ArgumentNullException>(() => new FreshFieldLoadRewriter(Some, null!));
+        Assert.Throws<ArgumentNullException>(() => new FreshFieldLoadRewriter(Some, new Loads()).Rewrite(null!));
     }
 }

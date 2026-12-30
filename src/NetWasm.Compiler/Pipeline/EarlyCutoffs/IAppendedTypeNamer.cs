@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using System.Collections.Immutable;
+using NetWasm.Compiler.Metadata;
 using NetWasm.Compiler.Symbols;
 
 namespace NetWasm.Compiler.Pipeline.EarlyCutoffs;
@@ -9,5 +10,5 @@ namespace NetWasm.Compiler.Pipeline.EarlyCutoffs;
 internal interface IAppendedTypeNamer
 {
     // The names of types that are no instantiations, as a full compile writes them for the running program.
-    ImmutableArray<RuntimeTypeSymbol> Name(ImmutableArray<AddedType> types, ProgramMetadataServices metadata);
+    ImmutableArray<RuntimeTypeSymbol> Name(ImmutableArray<AddedType> types, MetadataCompilationSnapshot snapshot, ProgramMetadataServices metadata);
 }

@@ -48,7 +48,7 @@ internal sealed class InliningRequestReader(
             Nested = nested,
             SmallOnly = smallOnly,
             InLoop = LoopSpans.Contain(_loops, instruction.Offset),
-            ConditionsLoop = _loopConditions.ConditionsLoop(body, index),
+            ConditionsLoop = _loopConditions.ConditionsLoop(body, _loops, index),
             LocalAddressArguments = instruction.Operand is CilOperand.MethodInstance { Value: var method }
                 ? _localAddresses.Find(_caller.Producers, index, method, _joined)
                 : [],

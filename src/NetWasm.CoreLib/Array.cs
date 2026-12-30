@@ -1687,20 +1687,22 @@ namespace System
         internal static object InternalCloneRange(Array array, int offset, int length) =>
             throw new PlatformNotSupportedException();
 
-        public Collections.IEnumerator GetEnumerator() => new ArrayEnumerator(this);
+        public Collections.IEnumerator GetEnumerator() =>
+            new ArrayEnumerator(this, NativeLength, this as object?[]);
 
         private static object? InternalGetValue(Array array, int offset) =>
             throw new PlatformNotSupportedException();
 
-        private sealed class ArrayEnumerator(Array array) : Collections.IEnumerator, ICloneable
+        private sealed class ArrayEnumerator(Array array, nuint length, object?[]? references) : Collections.IEnumerator, ICloneable
         {
             // Upstream's enumerator counts in nint against NativeLength, so it walks every element of an array whose
             // element count passes int.MaxValue; the runtime reads the index's 32 bits unsigned.
             private nint _index = -1;
             // NetWasm: the length, which never changes, is read once, and an array of references is read as one, without
-            // asking for the kind of its elements at each.
-            private readonly nuint _length = array.NativeLength;
-            private readonly object?[]? _references = array as object?[];
+            // asking for the kind of its elements at each. The creator reads both, so that the constructor only stores what
+            // it is given and an enumerator that stays in one method needs no object.
+            private readonly nuint _length = length;
+            private readonly object?[]? _references = references;
 
             public object Clone() => MemberwiseClone();
 
@@ -1720,7 +1722,9 @@ namespace System
                             ThrowHelper.ThrowInvalidOperationException_InvalidOperation_EnumEnded();
                         }
                     }
-                    return _references is { } references ? references[index] : InternalGetValue(array, unchecked((int)index));
+                    return _references is { } references
+                        ? Unsafe.Add(ref MemoryMarshal.GetArrayDataReference(references), index)
+                        : InternalGetValue(array, unchecked((int)index));
                 }
             }
 

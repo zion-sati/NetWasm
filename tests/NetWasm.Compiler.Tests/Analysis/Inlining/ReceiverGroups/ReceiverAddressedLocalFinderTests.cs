@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
+using System.Collections.Immutable;
 using NetWasm.Compiler.Analysis;
 using NetWasm.Compiler.Analysis.Inlining.ReceiverGroups;
 using NetWasm.Compiler.Analysis.Inlining.Requests;
@@ -110,14 +111,15 @@ public sealed class ReceiverAddressedLocalFinderTests
         Assert.Throws<ArgumentNullException>("loopConditions", () => new ReceiverAddressedLocalFinder(receivers, null!));
     }
 
-    private static System.Collections.Immutable.ImmutableDictionary<int, NetWasm.Compiler.Analysis.Inlining.LocalReceiverCalls> Find(
+    private static ImmutableDictionary<int, NetWasm.Compiler.Analysis.Inlining.LocalReceiverCalls> Find(
         StackSlotProducers producers, params (int Call, int Local)[] receivers) =>
         new ReceiverAddressedLocalFinder(new GivenReceivers(receivers), new Conditions(1)).Find(producers);
 
     // The calls whose result is a loop's condition, by index.
     private sealed class Conditions(params int[] calls) : ILoopConditionCallDecider
     {
-        public bool ConditionsLoop(CilMethodBody body, int call) => calls.Contains(call);
+        public bool ConditionsLoop(CilMethodBody body, ImmutableArray<(int Start, int End)> loops, int call) =>
+            calls.Contains(call) && loops.SequenceEqual(LoopSpans.Of(body));
     }
 
     private sealed class GivenReceivers(params (int Call, int Local)[] receivers) : IReceiverLocalReader

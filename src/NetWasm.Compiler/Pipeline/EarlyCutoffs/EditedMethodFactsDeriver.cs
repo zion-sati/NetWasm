@@ -11,6 +11,7 @@ namespace NetWasm.Compiler.Pipeline.EarlyCutoffs;
 
 internal sealed class EditedMethodFactsDeriver(
     IAddedStructObstacleFinder addedStructs,
+    ICreatedArrayObstacleFinder createdArrays,
     IContributionObstacleFinder contributions,
     IFoldedReadObstacleFinder foldedReads,
     IEvaluatedMethodObstacleFinder evaluations,
@@ -20,6 +21,7 @@ internal sealed class EditedMethodFactsDeriver(
     IEditedByRefEffectsReader byRefEffects) : IEditedMethodFactsDeriver
 {
     private readonly IAddedStructObstacleFinder _addedStructs = addedStructs ?? throw new ArgumentNullException(nameof(addedStructs));
+    private readonly ICreatedArrayObstacleFinder _createdArrays = createdArrays ?? throw new ArgumentNullException(nameof(createdArrays));
     private readonly IContributionObstacleFinder _contributions = contributions ?? throw new ArgumentNullException(nameof(contributions));
     private readonly IFoldedReadObstacleFinder _foldedReads = foldedReads ?? throw new ArgumentNullException(nameof(foldedReads));
     private readonly IEvaluatedMethodObstacleFinder _evaluations = evaluations ?? throw new ArgumentNullException(nameof(evaluations));
@@ -36,7 +38,8 @@ internal sealed class EditedMethodFactsDeriver(
         ArgumentNullException.ThrowIfNull(written);
         var program = kept.Plans.Program;
         var analyzed = written.Analyzed;
-        if ((_addedStructs.Find(analyzed, program, metadata) ?? _contributions.Find(written, program, request.Inputs, metadata) ?? _foldedReads.Find(analyzed, program.FieldWrites, metadata) ??
+        if ((_addedStructs.Find(analyzed, program, metadata) ?? _contributions.Find(written, program, request.Inputs, metadata) ??
+            _createdArrays.Find(analyzed, program, request, metadata) ?? _foldedReads.Find(analyzed, program.FieldWrites, metadata) ??
             _evaluations.Find(analyzed, program.EvaluatedMethods) ?? _moduleImports.Find(analyzed, kept.Facts.ModuleNamingMethods) ??
             _warnings.Find(analyzed, kept.Facts.Warnings, metadata.Symbols, request.Preparation) ??
             (analyzed.Undecided is [var undecided, ..] ? $"{undecided} has code only a full compile decides" : null)) is { } obstacle)

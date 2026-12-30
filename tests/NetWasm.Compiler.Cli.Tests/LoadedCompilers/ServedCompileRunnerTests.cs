@@ -42,13 +42,43 @@ public sealed class ServedCompileRunnerTests
     [Fact]
     public void AnEditThatFailsIsNotServed()
     {
+        var last = Guid.NewGuid();
+        _slot.Read = last;
         Assert.Null(Runner(static (_, _, compile) => Leaves(compile, () => 1)).Run(Arguments, Whole, _guard));
         Assert.Null(Runner(static (_, _, compile) => Leaves(compile, () => throw new FullCompileNeededException())).Run(Arguments, Whole, _guard));
         Assert.Null(Runner(static (_, _, compile) => Leaves(compile, () => throw new CompilerException(new(DiagnosticCode.HostFailure, "error")))).Run(Arguments, Whole, _guard));
 
-        // Nothing of it is written after the files of the asking nwc.
+        // Nothing of it is written after the files of the asking nwc, which are read once they are there.
         Assert.Empty(_work.Steps);
+        Assert.Equal(last, _slot.Read);
     }
+
+    // Whoever asked gave it up and deleted its folder. The last compile is read again, as no build comes.
+    [Theory]
+    [InlineData(typeof(DirectoryNotFoundException))]
+    [InlineData(typeof(FileNotFoundException))]
+    [InlineData(typeof(IOException))]
+    [InlineData(typeof(EndOfStreamException))]
+    [InlineData(typeof(UnauthorizedAccessException))]
+    [InlineData(typeof(BadImageFormatException))]
+    [InlineData(typeof(FullCompileNeededException))]
+    public void AnEditWhoseFilesAreGoneIsNotServed(Type failure)
+    {
+        _slot.Read = Guid.NewGuid();
+
+        Assert.Null(Runner((_, _, compile) => Leaves(compile, () => throw (Exception)Activator.CreateInstance(failure)!)).Run(Arguments, Whole with { Edit = "name" }, _guard));
+
+        Assert.Empty(_work.Steps);
+        Assert.Null(_slot.Read);
+    }
+
+    // The files of a build do not go away while it waits. A fault of the compiler is not hidden behind a build.
+    [Theory]
+    [InlineData(typeof(IOException), null)]
+    [InlineData(typeof(BadImageFormatException), null)]
+    [InlineData(typeof(InvalidOperationException), "name")]
+    public void AnyOtherFailureEndsIt(Type failure, string? edit) =>
+        Assert.Throws(failure, () => Runner((_, _, _) => throw (Exception)Activator.CreateInstance(failure)!).Run(Arguments, Whole with { Edit = edit }, _guard));
 
     // The compile finds what is held, once, and leaves its work for after the answer.
     [Fact]

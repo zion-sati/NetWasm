@@ -404,6 +404,7 @@ NetWasm.Compiler.Tests.Correctness.LoopRootCorpusTests
 NetWasm.Compiler.Tests.Correctness.LoopRotationCompatibilityTests
 NetWasm.Compiler.Tests.Correctness.LoopTwinCorpusTests
 NetWasm.Compiler.Tests.Correctness.LoopWaysOutAroundTryCorpusTests
+NetWasm.Compiler.Tests.Correctness.LoopWaysThatNeverMeetCorpusTests
 NetWasm.Compiler.Tests.Correctness.MalformedInputFuzzTests
 NetWasm.Compiler.Tests.Correctness.ManyEnumDispatchCompilationTests
 NetWasm.Compiler.Tests.Correctness.Matrix4x4CompatibilityCorpusTests
@@ -569,6 +570,7 @@ NetWasm.Compiler.Tests.Correctness.TimeZoneUpstreamCompilationTests
 NetWasm.Compiler.Tests.Correctness.TypeInitializationTriggerCorpusTests
 NetWasm.Compiler.Tests.Correctness.TypeNameCorpusTests
 NetWasm.Compiler.Tests.Correctness.TypeSwitchFoldLookupCorpusTests
+NetWasm.Compiler.Tests.Correctness.TypeTestedTwiceCorpusTests
 NetWasm.Compiler.Tests.Correctness.TypeSwitchFoldMemberCorpusTests
 NetWasm.Compiler.Tests.Correctness.TypeSwitchFoldNamedTypeCorpusTests
 NetWasm.Compiler.Tests.Correctness.TypeSwitchFoldNativeIntegerCorpusTests
@@ -746,13 +748,17 @@ NetWasm.Compiler.Tests.HashCollectionForeachInliningCompilationTests
 NetWasm.Compiler.Tests.HexFloatCompilationTests
 NetWasm.Compiler.Tests.HostFilesAnswerCompilationTests
 NetWasm.Compiler.Tests.HotReloadAddedFieldTests
+NetWasm.Compiler.Tests.HotReloadAddedInstantiationTests
 NetWasm.Compiler.Tests.HotReloadChangedFieldTests
 NetWasm.Compiler.Tests.HotReloadCompilationTests
+NetWasm.Compiler.Tests.HotReloadFieldUseTests
+NetWasm.Compiler.Tests.HotReloadCreatedArrayTests
 NetWasm.Compiler.Tests.HotReloadGivenNumberTests
 NetWasm.Compiler.Tests.HotReloadInitialValueTests
 NetWasm.Compiler.Tests.HotReloadLibraryCodeTests
 NetWasm.Compiler.Tests.HotReloadListedTypeTests
 NetWasm.Compiler.Tests.HotReloadLookedUpMemberTests
+NetWasm.Compiler.Tests.HotReloadMemberMakesTypeTests
 NetWasm.Compiler.Tests.HotReloadNumbersTests
 NetWasm.Compiler.Tests.HotReloadObjectCallTests
 NetWasm.Compiler.Tests.HotReloadOverlappingReferenceTests
@@ -861,6 +867,7 @@ NetWasm.Compiler.Tests.LoopRootCompilationTests
 NetWasm.Compiler.Tests.LoopStoreForwardingAtMaxStackCompilationTests
 NetWasm.Compiler.Tests.LoopStoreForwardingCompilationTests
 NetWasm.Compiler.Tests.LoopTwinCompilationTests
+NetWasm.Compiler.Tests.LoopWaysThatNeverMeetGrowthTests
 NetWasm.Compiler.Tests.LoopsCountedInANativeIntCompilationTests
 NetWasm.Compiler.Tests.LowMemoryLayoutCompilationTests
 NetWasm.Compiler.Tests.ManagedAggregateLocalCompilationTests

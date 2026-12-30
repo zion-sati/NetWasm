@@ -11,4 +11,7 @@ internal enum ServerMessage
 
     /// <summary>A C# file has another time or size.</summary>
     Changed,
+
+    /// <summary>The C# files are others: one is there that no build knew.</summary>
+    Files,
 }

@@ -51,7 +51,7 @@ internal sealed partial class TargetChecker : ITargetChecker
         return null;
     }
 
-    private static bool IsOwn(Project project, string file) => !IsIn(file, project.GetPropertyValue("NetCoreRoot")) && !IsPackage(project, file) && !IsIn(file, Obj(project));
+    public static bool IsOwn(Project project, string file) => !IsIn(file, project.GetPropertyValue("NetCoreRoot")) && !IsPackage(project, file) && !IsIn(file, Obj(project));
 
     private static bool IsPackage(Project project, string file) => IsIn(file, project.GetPropertyValue("NuGetPackageRoot"));
 

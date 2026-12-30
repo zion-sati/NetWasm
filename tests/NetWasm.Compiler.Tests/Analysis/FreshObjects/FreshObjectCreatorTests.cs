@@ -18,7 +18,7 @@ public sealed class FreshObjectCreatorTests
     private static readonly MethodInstanceModel Subject = Constructor(1, Int32, Reference);
 
     // Every constructor leaves the stores given, or is not read.
-    private sealed class Constructors(ImmutableArray<ConstructorFieldStore>? stores) : IConstructorFieldStoreReader
+    private sealed class Constructors(ImmutableArray<ConstructorFieldStore>? stores) : IFollowedConstructorReader
     {
         public ImmutableArray<ConstructorFieldStore>? Read(MethodInstanceModel constructor) => stores;
     }
@@ -29,10 +29,9 @@ public sealed class FreshObjectCreatorTests
     private static CilInstruction Creation(MethodInstanceModel? constructor = null) => new(20, 21, CilOperation.NewObject,
         constructor is null ? new CilOperand.None() : new CilOperand.MethodInstance(constructor));
 
-    private static string Create(FreshObjectState state, ImmutableArray<ConstructorFieldStore>? stores, IFreshFieldValueReader? values = null,
-        MethodInstanceModel? constructor = null) =>
-        new FreshObjectCreator(new OperandMethodResolver(), new Constructors(stores), NoFinalizers, values ?? new FakeFieldValues(), new FreshObjectDropper())
-            .Create(Method(), state, Creation(constructor ?? Subject)).Text();
+    private static string Create(FreshObjectState state, ImmutableArray<ConstructorFieldStore>? stores, IFreshFieldValueReader? values = null) =>
+        new FreshObjectCreator(new OperandMethodResolver(), new Constructors(stores), values ?? new FakeFieldValues(), new FreshObjectDropper())
+            .Create(Method(), state, Creation(Subject)).Text();
 
     [Fact]
     public void ItsFieldsHoldWhatTheConstructorStored()
@@ -77,34 +76,8 @@ public sealed class FreshObjectCreatorTests
     {
         Assert.Equal("? l1=o6 o6{}", Create(State(Zero, Object(5)).In(6, (false, 1)).With(5).With(6), null));
         // One that is not resolved may take any of the stack.
-        var creator = new FreshObjectCreator(new OperandMethodResolver(), new Constructors([]), NoFinalizers, new FakeFieldValues(), new FreshObjectDropper());
+        var creator = new FreshObjectCreator(new OperandMethodResolver(), new Constructors([]), new FakeFieldValues(), new FreshObjectDropper());
         Assert.Equal("? o6{}", creator.Create(Method(), State(Object(5), Zero).With(5).With(6), Creation()).Text());
-    }
-
-    private static readonly FakeFinalizers NoFinalizers = new();
-
-    // Desktop .NET keeps an object with a finalizer alive up to its last read, so its reads stay.
-    [Fact]
-    public void AnObjectWithAFinalizerIsNotFollowed()
-    {
-        var creator = new FreshObjectCreator(new OperandMethodResolver(), new Constructors([]), new FakeFinalizers(Subject.DeclaringType),
-            new FakeFieldValues(), new FreshObjectDropper());
-
-        Assert.Equal("?", creator.Create(Method(), State(), Creation(Subject)).Text());
-    }
-
-    // A string, a delegate's or an array's object is not made of fields, a struct is not one, and an open type's are not known.
-    [Fact]
-    public void OnlyAClosedClassIsFollowed()
-    {
-        Assert.Equal("?", Create(State(), [], constructor: ObjectReplacementFixtures.Method(1, ".ctor", false, Point)));
-        Assert.Equal("?", Create(State(), [], constructor: ObjectReplacementFixtures.Method(1, ".ctor", false,
-            CliTypeIdentity.Primitive("string", CliValueKind.ManagedReference, isValueType: false))));
-        Assert.Equal("?", Create(State(), [], constructor: ObjectReplacementFixtures.Method(1, ".ctor", false,
-            CliTypeIdentity.GenericInstantiation(Pair, [CliTypeIdentity.GenericParameter(false, 0)]))));
-        Assert.Equal("?", Create(State(), [], constructor: Constructor(1, CliTypeIdentity.GenericParameter(false, 0))));
-        Assert.Equal("o20 o20{}", Create(State(), [], constructor: ObjectReplacementFixtures.Method(1, ".ctor", false,
-            CliTypeIdentity.GenericInstantiation(Pair, [Int32]))));
     }
 
     [Fact]
@@ -112,7 +85,7 @@ public sealed class FreshObjectCreatorTests
     {
         var full = Enumerable.Range(30, FreshObjectCreator.MaximumObjects).Aggregate(State(), static (state, site) => state.With(site));
 
-        var created = new FreshObjectCreator(new OperandMethodResolver(), new Constructors([]), NoFinalizers, new FakeFieldValues(), new FreshObjectDropper())
+        var created = new FreshObjectCreator(new OperandMethodResolver(), new Constructors([]), new FakeFieldValues(), new FreshObjectDropper())
             .Create(Method(), full, Creation(Subject));
 
         Assert.Equal(FreshObjectCreator.MaximumObjects, created.Objects.Count);
@@ -124,12 +97,11 @@ public sealed class FreshObjectCreatorTests
     public void MissingArgumentsAreRefused()
     {
         var (calls, constructors, values, dropper) = (new OperandMethodResolver(), new Constructors([]), new FakeFieldValues(), new FreshObjectDropper());
-        Assert.Throws<ArgumentNullException>(() => new FreshObjectCreator(null!, constructors, NoFinalizers, values, dropper));
-        Assert.Throws<ArgumentNullException>(() => new FreshObjectCreator(calls, null!, NoFinalizers, values, dropper));
-        Assert.Throws<ArgumentNullException>(() => new FreshObjectCreator(calls, constructors, null!, values, dropper));
-        Assert.Throws<ArgumentNullException>(() => new FreshObjectCreator(calls, constructors, NoFinalizers, null!, dropper));
-        Assert.Throws<ArgumentNullException>(() => new FreshObjectCreator(calls, constructors, NoFinalizers, values, null!));
-        var creator = new FreshObjectCreator(calls, constructors, NoFinalizers, values, dropper);
+        Assert.Throws<ArgumentNullException>(() => new FreshObjectCreator(null!, constructors, values, dropper));
+        Assert.Throws<ArgumentNullException>(() => new FreshObjectCreator(calls, null!, values, dropper));
+        Assert.Throws<ArgumentNullException>(() => new FreshObjectCreator(calls, constructors, null!, dropper));
+        Assert.Throws<ArgumentNullException>(() => new FreshObjectCreator(calls, constructors, values, null!));
+        var creator = new FreshObjectCreator(calls, constructors, values, dropper);
         Assert.Throws<ArgumentNullException>(() => creator.Create(null!, State(), Creation()));
         Assert.Throws<ArgumentNullException>(() => creator.Create(Method(), null!, Creation()));
         Assert.Throws<ArgumentNullException>(() => creator.Create(Method(), State(), null!));

@@ -10,18 +10,15 @@ namespace NetWasm.Compiler.Analysis.FreshObjects;
 
 // An object a method made is read back: what its constructor or a later store left in a field, which nothing else can have
 // changed, is the value itself. The object is not null, so a read of it does nothing else.
-internal sealed class FreshFieldLoadRewriter(IFreshFieldLoadFinder loads) : IMethodRewriteRule
+internal sealed class FreshFieldLoadRewriter(IFreshFieldReadClassifier reads, IFreshFieldLoadFinder loads) : IMethodRewriteRule
 {
+    private readonly IFreshFieldReadClassifier _reads = reads ?? throw new ArgumentNullException(nameof(reads));
     private readonly IFreshFieldLoadFinder _loads = loads ?? throw new ArgumentNullException(nameof(loads));
 
     public CilMethodBody Rewrite(CilMethodBody body)
     {
         ArgumentNullException.ThrowIfNull(body);
-        if (!body.Instructions.Any(static instruction => instruction.Operation == CilOperation.NewObject) ||
-            !body.Instructions.Any(static instruction => instruction.Operation == CilOperation.LoadField))
-        {
-            return body;
-        }
+        if (!_reads.Classify(body)) return body;
         var loads = _loads.Find(body);
         if (loads.Count == 0) return body;
         var replacements = body.Instructions.Select(static original => new List<CilInstruction> { original }).ToArray();

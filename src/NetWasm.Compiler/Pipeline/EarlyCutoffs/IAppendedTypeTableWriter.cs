@@ -12,5 +12,5 @@ internal interface IAppendedTypeTableWriter
 {
     // The bytes of the running program's type table that change: for the types, and for those that the request says are gone or are
     // back. The numbers of the kept compilation are those of the running program with those of the types.
-    CutoffFinding<DataSegment[]> Write(ImmutableArray<AddedType> types, KeptCompilation kept, EarlyCutoffRequest request);
+    CutoffFinding<DataSegment[]> Write(AddedTypeRelations types, KeptCompilation kept, EarlyCutoffRequest request);
 }

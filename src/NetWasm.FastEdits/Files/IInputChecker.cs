@@ -7,6 +7,6 @@ namespace NetWasm.FastEdits.Files;
 
 internal interface IInputChecker
 {
-    // Fails with a BuildNeededException if one of these is not as it was. They are all that a build reads besides C# sources.
+    // Fails with a BuildNeededException if one of these is not as it was. They are all that a build reads besides C# sources, and what it looks for and did not find.
     void Check(IReadOnlyDictionary<string, FileState> inputs);
 }

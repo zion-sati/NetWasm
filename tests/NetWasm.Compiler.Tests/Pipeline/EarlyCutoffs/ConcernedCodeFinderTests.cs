@@ -98,13 +98,13 @@ public sealed class ConcernedCodeFinderTests : IDisposable
 
     private ConcernedCode Find(ImmutableArray<UnitTypeCases> cases, params string[] added)
     {
-        Assert.True(Finder().Find(cases, [.. added.Select(Key)], new Answers(), RoundFixtures.Request(), _program.Services).Holds(out var code, out _));
+        Assert.True(Finder().Find(cases, [.. added.Select(Type)], new Answers(), RoundFixtures.Request(), _program.Services).Holds(out var code, out _));
         return code!;
     }
 
     private string? Blocked(UnitTypeCases cases, string gone, string added = "Square")
     {
-        Assert.False(Finder(gone).Find([cases], [Key(added)], new Answers(), RoundFixtures.Request(), _program.Services).Holds(out _, out var obstacle));
+        Assert.False(Finder(gone).Find([cases], [Type(added)], new Answers(), RoundFixtures.Request(), _program.Services).Holds(out _, out var obstacle));
         return obstacle;
     }
 

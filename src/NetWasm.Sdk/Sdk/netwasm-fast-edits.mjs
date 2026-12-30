@@ -18,6 +18,8 @@ const saidPath = site => `${site}.said`;
 // How much of that a launcher has printed. The next one goes on there: the server also speaks while a build runs and there is none.
 const printedPath = site => `${site}.said.printed`;
 const note = "fast-edit.json";
+// A build leaves a file of this kind when it starts, with a name of its own, in place of the one of the build before.
+const markKind = ".build";
 const usual = {
   // Between two looks at the files, but at least ten times what a look takes.
   look: 50,
@@ -88,19 +90,21 @@ async function findCSharpFiles(folders, output) {
 }
 
 // The folders that the build found, and the files in them that it did not compile although they were there. A build may write such a
-// file again each time, as in the obj of a project below this one. So `asked` has those that no build compiled so far, with the time
-// at which one was asked for because of them, or 0: a build that began after that has left them out.
+// file again each time, as in the obj of a project below this one. So `asked` has those that no build compiled so far, with the marks
+// that were there when each was found: a build with another mark began after that and has left the file out. Times would not tell, as
+// those of files are not the clock's: they are some milliseconds behind it, and seconds on a drive of another computer.
 async function readBuild(folder, directory, compiled, asked) {
   const { Identity: identity, Folders: folders, OwnFolder: own, Variables: { Names: variables } } = JSON.parse(await readFile(join(folder, note), "utf8"));
   if (typeof own !== "string") throw new Error("The last build has another version of NetWasm.");
-  const { mtimeMs: started } = await stat(join(folder, `${identity}.build`));
+  const mark = identity + markKind;
+  const { mtimeMs: started } = await stat(join(folder, mark));
   const taken = new Set(compiled);
   const left = [];
   const obj = resolve(own);
   const output = [obj, join(directory, "bin"), join(directory, "obj")];
   for (const path of await findCSharpFiles(folders, output)) {
     // A file that came while the build ran may be missing in it.
-    if (!taken.has(path) && (asked.get(path) < started || await stat(path).then(({ ctimeMs }) => ctimeMs < started, nothing))) left.push(path);
+    if (!taken.has(path) && (asked.get(path)?.has(mark) === false || await stat(path).then(({ ctimeMs }) => ctimeMs < started, nothing))) left.push(path);
   }
   return { folders, left, own: obj, output, variables };
 }
@@ -142,6 +146,8 @@ export function startFastEdits(site, editor, start = startEditor, times = usual)
   // How many builds the process has been told of and not begun to load. What it says until then is about the build before.
   let unheard = 0;
   let isSaved = false;
+  // Whether it was told of a file that the last build did not compile.
+  let hasOther = false;
   let searched = 0;
   let isStopped = false;
   let work = Promise.resolve();
@@ -180,6 +186,11 @@ export function startFastEdits(site, editor, start = startEditor, times = usual)
     // It looks at all files by itself first.
     for (const save of saves) save.number = 0;
     tell("load");
+    // It takes from the build what belongs to the project.
+    if (hasOther) {
+      told++;
+      tell("files");
+    }
   };
   const askForBuild = async reason => {
     // A look that still ran at the end has met the next session, which begins with a build.
@@ -259,10 +270,11 @@ export function startFastEdits(site, editor, start = startEditor, times = usual)
     ({ folders, own, output, variables } = found);
     taken = build;
     place = await realpath(dirname(site));
-    left = new Map(found.left.map(path => [path, 0]));
+    left = new Map(found.left.map(path => [path, new Set()]));
     known = new Set([...compiled, ...found.left]);
     saves = [];
     isSaved = false;
+    hasOther = false;
     wanted = null;
     if (phase !== "off") load();
   };
@@ -286,7 +298,11 @@ export function startFastEdits(site, editor, start = startEditor, times = usual)
       known.delete(path);
     }
     const added = [...there].filter(path => !known.has(path));
-    for (const path of added) known.add(path);
+    // Whether the project has it or not: its next save is an edit like any other.
+    await Promise.all(added.map(async path => {
+      known.add(path);
+      files.set(path, await readState(path));
+    }));
     searched = Date.now() + 10 * (Date.now() - from);
     return { saved, added };
   };
@@ -305,17 +321,20 @@ export function startFastEdits(site, editor, start = startEditor, times = usual)
     if (wanted !== null) await askForBuild(wanted);
     const { saved, added } = await findSaved();
     const path = added[0] ?? saved[0];
-    if (path !== undefined) {
-      if (added.length === 0 && (phase === "loading" || phase === "ready")) {
-        saves.push({ number: ++told, files: saved, at: Date.now() });
+    // Where a build is asked for already, it finds this file too.
+    if (path !== undefined && (build === "" || phase !== "waiting")) {
+      // A build can leave out a new one, also a build that the process asks for.
+      if (added.length > 0) {
+        const marks = new Set((await readdir(editor.folder).catch(nothing) ?? []).filter(name => name.endsWith(markKind)));
+        for (const file of added) left.set(file, marks);
+      }
+      if (phase === "loading" || phase === "ready") {
+        saves.push({ number: ++told, files: [...added, ...saved], at: Date.now() });
         isSaved = true;
-        tell("changed");
+        hasOther ||= added.length > 0;
+        tell(added.length === 0 ? "changed" : "files");
       }
-      // Where a build is asked for already, it finds this file too.
-      else if (build === "" || phase !== "waiting") {
-        for (const file of added) left.set(file, Date.now());
-        await askForBuild(`${relative(editor.directory, path)} ${added.length === 0 ? "changed" : "is new"}.`);
-      }
+      else await askForBuild(`${relative(editor.directory, path)} ${added.length === 0 ? "changed" : "is new"}.`);
     }
     if (Date.now() > deadline) throw new Error("The process of the C# compiler does not answer.");
   };

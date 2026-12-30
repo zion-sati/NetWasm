@@ -44,7 +44,7 @@ internal sealed class ReceiverAddressedLocalFinder(IReceiverLocalReader receiver
             received.Add(new(instructions[index], ((CilOperand.MethodInstance)instructions[index].Operand).Value)
             {
                 InLoop = LoopSpans.Contain(loops, instructions[index].Offset),
-                ConditionsLoop = _loopConditions.ConditionsLoop(producers.Body, index),
+                ConditionsLoop = _loopConditions.ConditionsLoop(producers.Body, loops, index),
             });
         }
         var locals = ImmutableDictionary.CreateBuilder<int, LocalReceiverCalls>();

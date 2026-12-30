@@ -80,6 +80,18 @@ public sealed class YoungConstructorChainReaderTests
         Assert.Equal(shape == "other argument" ? 1 : 0, new YoungConstructorChainReader().Read(method, body).Count());
     }
 
+    // It proves no constructor's object young, so what a constructor calls first is nothing an edit must keep.
+    [Fact]
+    public void AHotReloadBuildKeepsNoChain()
+    {
+        var chains = new NoYoungConstructorChains();
+        var body = Body([], [This(0), Number(1), Call(2), I(3, CilOperation.Return)]);
+
+        Assert.Empty(chains.Read(Own, body));
+        Assert.Throws<ArgumentNullException>("method", () => chains.Read(null!, body));
+        Assert.Throws<ArgumentNullException>("body", () => chains.Read(Own, null!));
+    }
+
     private static CilInstruction This(int offset) => I(offset, CilOperation.LoadArgument, Local(0));
 
     private static CilInstruction Number(int offset) => I(offset, CilOperation.LoadInt32, new CilOperand.ConstantI4(1));

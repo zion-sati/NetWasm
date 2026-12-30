@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using System;
+using System.Collections.Immutable;
 using System.Linq;
 using NetWasm.Compiler.Core;
 
@@ -15,11 +16,17 @@ internal sealed class ExactReceiverTypeReader(IPushedArrayTypeReader arrays, ISt
     public CliTypeIdentity? Read(CilMethodBody body, int receiver, bool constrained, ReceiverFacts facts)
     {
         var instruction = body.Instructions[receiver];
-        if (!constrained && _arrays.Read(body, instruction, facts.Arrays) is { } array) return array;
+        // Only a load of a local asks what the stores of locals give.
+        if (!constrained && _arrays.Read(body, instruction, instruction.Operation == CilOperation.LoadLocal
+                ? facts.Arrays.Value
+                : ImmutableDictionary<int, CliTypeIdentity>.Empty) is { } array)
+        {
+            return array;
+        }
         return instruction is { Operand: CilOperand.Index local } &&
             instruction.Operation == (constrained ? CilOperation.LoadLocalAddress : CilOperation.LoadLocal) &&
-            facts.Allocations.TryGetValue(local.Value, out var allocation) &&
-            allocation.Stores.Any(store => _stores.Reaches(body, facts.Blocks, facts.Dominators, store, receiver))
+            facts.Allocations.Value.TryGetValue(local.Value, out var allocation) &&
+            allocation.Stores.Any(store => _stores.Reaches(body, facts.Places.Value.Blocks, facts.Places.Value.Dominators, store, receiver))
                 ? allocation.Type
                 : null;
     }

@@ -30,13 +30,14 @@ internal sealed class AppendedTypeTableWriter(
     private readonly IRuntimeTypeTableExtender _tables = tables ?? throw new ArgumentNullException(nameof(tables));
     private readonly IDataDifferenceFinder _differences = differences ?? throw new ArgumentNullException(nameof(differences));
 
-    public CutoffFinding<DataSegment[]> Write(ImmutableArray<AddedType> types, KeptCompilation kept, EarlyCutoffRequest request)
+    public CutoffFinding<DataSegment[]> Write(AddedTypeRelations types, KeptCompilation kept, EarlyCutoffRequest request)
     {
+        ArgumentNullException.ThrowIfNull(types);
         ArgumentNullException.ThrowIfNull(kept);
         ArgumentNullException.ThrowIfNull(request);
         var (numbers, facts) = (kept.Plans.Numbers, _facts.Read(request.Inputs.Previous.Items));
-        var added = ImmutableArray.CreateBuilder<RuntimeTypeTableEntry>(types.Length);
-        foreach (var type in types)
+        var added = ImmutableArray.CreateBuilder<RuntimeTypeTableEntry>(types.Types.Length);
+        foreach (var type in types.Types)
         {
             if (!_entries.Read(type, facts, numbers).Holds(out var entry, out var untold)) return Blocked(untold);
             added.Add(entry);
@@ -44,9 +45,9 @@ internal sealed class AppendedTypeTableWriter(
         var place = numbers.StaticData[new(StaticDataKind.TypeTable, "")];
         var image = _images.Read(kept.Compile.Module, kept.Facts.PatchLedger!.EndAddress);
         var form = new RuntimeTypeTableForm(WasmTargetLayout.For(request.Options.Target).ObjectReferenceSize, RuntimeTypeTableForm.EditedSectionMultiple,
-            facts.Attributes, facts.Interfaces);
-        if (_tables.Extend(image.AsSpan(place.Address, place.Size), form, added.MoveToImmutable(),
-            _removed.Read(request.Metadata, kept.Plans.Program, numbers)) is not { } table)
+            facts.Attributes, facts.Reads.Interfaces);
+        if (_tables.Extend(image.AsSpan(place.Address, place.Size), form,
+            new(added.MoveToImmutable(), types.Converted, _removed.Read(request.Metadata, kept.Plans.Program, numbers))) is not { } table)
             return Blocked("the type table has no room for the types the edit adds");
         return _differences.Find(new(place.Address, table), image).ToArray();
     }

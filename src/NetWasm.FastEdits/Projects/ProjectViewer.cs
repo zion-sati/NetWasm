@@ -11,9 +11,11 @@ using Microsoft.Build.Evaluation;
 namespace NetWasm.FastEdits.Projects;
 
 /// <summary>Evaluates the project once more, with the MSBuild that runs the build.</summary>
-internal sealed class ProjectViewer(ITargetChecker targets) : IProjectViewer
+internal sealed class ProjectViewer(ITargetChecker targets, IConditionFileFinder conditions, ISearchedFileFinder searched) : IProjectViewer
 {
     private readonly ITargetChecker _targets = targets ?? throw new ArgumentNullException(nameof(targets));
+    private readonly IConditionFileFinder _conditions = conditions ?? throw new ArgumentNullException(nameof(conditions));
+    private readonly ISearchedFileFinder _searched = searched ?? throw new ArgumentNullException(nameof(searched));
 
     public ProjectView View(string project, IReadOnlyDictionary<string, string> properties)
     {
@@ -26,7 +28,9 @@ internal sealed class ProjectViewer(ITargetChecker targets) : IProjectViewer
         var compiled = view.GetItems("Compile").Select(item => Path.GetFullPath(item.EvaluatedInclude, folder)).Distinct().ToImmutableArray();
         var folders = view.GetAllGlobs().SelectMany(static glob => glob.IncludeGlobs).Where(CSharpPattern.Takes).Select(glob => Path.GetFullPath(CSharpPattern.Folder(glob), folder))
             .Concat(compiled.Select(static file => Path.GetDirectoryName(file)!)).Append(folder);
-        return new([.. view.Imports.Select(static import => import.ImportedProject.FullPath).Prepend(view.FullPath).Distinct()], Outermost(folders), compiled, _targets.Find(view));
+        var (above, sources, conditions) = (_searched.FindForProject(view.FullPath), _searched.FindForSources(compiled), _conditions.Find(view));
+        return new([.. view.Imports.Select(static import => import.ImportedProject.FullPath).Prepend(view.FullPath).Concat(above.Found).Concat(sources.Found).Distinct()], Outermost(folders), compiled,
+            _targets.Find(view), conditions, [.. above.Missing.Concat(sources.Missing).Concat(conditions.Awaited).Distinct()]);
     }
 
     private static ImmutableArray<string> Outermost(IEnumerable<string> folders)

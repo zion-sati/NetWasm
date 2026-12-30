@@ -59,6 +59,7 @@ public sealed class HotReloadUnmadeTypeTests(HotReloadProgramRunner programs)
     public static TheoryData<WasmTarget, string> Asked { get; } = Rows(
         "Is(new Unmade())",
         "Is(new Box<Known>())",
+        "Is(new Box<Unmade>())",
         "Of(typeof(Unmade)) * 10 + Of(typeof(Box<Known>))",
         "Test(new Never())",
         "Cast(new Never())",

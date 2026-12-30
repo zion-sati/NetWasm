@@ -37,6 +37,16 @@ public sealed class NonNullReceiverCallRewriterTests
         Assert.Equal(new CilOperand.MethodInstance(called), body.Instructions[1].Operand);
     }
 
+    // No class overrides a final method, as those that implement an interface are unless they are declared virtual.
+    [Fact]
+    public void ACallOfAFinalMethodRunsNoOther()
+    {
+        var called = Method(2, returns: Void, isStatic: false, isVirtual: true);
+        called = called with { Definition = called.Definition with { IsFinal = true } };
+
+        Assert.Equal([CilOperation.Call], Calling(Rewrite(Body(Method(1, returns: Void), [New(Owner), CallVirtual(called), Ret()]).Body)));
+    }
+
     // The receiver is the value below the call's arguments, which say nothing of it.
     [Fact]
     public void TheReceiverIsBelowTheArguments()

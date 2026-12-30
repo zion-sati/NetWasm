@@ -10,4 +10,7 @@ internal readonly record struct FileState(long Size, DateTime Written)
 {
     /// <summary>That of no file, for one of which it is not known what a build read.</summary>
     public static readonly FileState Unknown = new(-1, default);
+
+    /// <summary>That of what is not there and would count.</summary>
+    public static readonly FileState Missing = new(-2, default);
 }

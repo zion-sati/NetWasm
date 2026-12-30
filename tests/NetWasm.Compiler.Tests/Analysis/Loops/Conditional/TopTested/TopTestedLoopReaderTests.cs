@@ -146,6 +146,8 @@ public sealed class TopTestedLoopReaderTests
     [Theory]
     [InlineData("the size is another number each time", Entry + SearchBody + Copy + "ldloc 0; ldloc 3; bge.un end; " + Element + Next + Exits)]
     [InlineData("the size is a product", Entry + SearchBody + Copy + "ldloc 0; ldloc 2; ldfld Size; ldc 2; mul; bge.un end; " + Element + Next + Exits)]
+    [InlineData("the size is compared with the index and a number", Entry + SearchBody + Copy + "ldloc 0; ldarg 2; add; ldloc 2; ldfld Size; bge.un end; " + Element + Next + Exits)]
+    [InlineData("the size is compared with the index, converted", Entry + SearchBody + Copy + "ldloc 0; conv.i4; ldloc 2; ldfld Size; bge.un end; " + Element + Next + Exits)]
     [InlineData("it leaves past the size", Entry + SearchBody + Copy + "ldloc 0; ldloc 2; ldfld Size; bgt end; " + Element + Next + Exits)]
     [InlineData("it leaves before the size", Entry + SearchBody + Copy + "ldloc 0; ldloc 2; ldfld Size; blt end; " + Element + Next + Exits)]
     [InlineData("the version is compared for order", Entry + SearchBody + Copy + "ldarg 2; ldloc 1; ldfld Version; bgt end; " + SizeTest + Element + Next + Exits)]

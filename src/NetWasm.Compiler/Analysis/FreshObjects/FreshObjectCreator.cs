@@ -7,18 +7,14 @@ using System.Collections.Immutable;
 using System.Linq;
 using NetWasm.Compiler.Analysis.Allocations.ObjectReplacement;
 using NetWasm.Compiler.Core;
-using NetWasm.Compiler.Core.Types;
 
 namespace NetWasm.Compiler.Analysis.FreshObjects;
 
-// An object is followed when its constructor only stores its arguments and constants to it, so nothing has seen it. One
-// newobj gives one followed object: the one it made before, which a slot may still hold, is let go first, as is the one of
-// the first newobj in the body while as many are followed as a state keeps. One of a class with a finalizer is not followed:
-// desktop .NET keeps it alive up to its last read, and taking that read away would let its finalizer run before.
+// One newobj gives one followed object: the one it made before, which a slot may still hold, is let go first, as is the one
+// of the first newobj in the body while as many are followed as a state keeps.
 internal sealed class FreshObjectCreator(
     ICalledMethodResolver calledMethods,
-    IConstructorFieldStoreReader constructors,
-    IFinalizerResolver finalizers,
+    IFollowedConstructorReader constructors,
     IFreshFieldValueReader values,
     IFreshObjectDropper dropper) : IFreshObjectCreator
 {
@@ -26,8 +22,7 @@ internal sealed class FreshObjectCreator(
     internal const int MaximumObjects = 32;
 
     private readonly ICalledMethodResolver _calledMethods = calledMethods ?? throw new ArgumentNullException(nameof(calledMethods));
-    private readonly IConstructorFieldStoreReader _constructors = constructors ?? throw new ArgumentNullException(nameof(constructors));
-    private readonly IFinalizerResolver _finalizers = finalizers ?? throw new ArgumentNullException(nameof(finalizers));
+    private readonly IFollowedConstructorReader _constructors = constructors ?? throw new ArgumentNullException(nameof(constructors));
     private readonly IFreshFieldValueReader _values = values ?? throw new ArgumentNullException(nameof(values));
     private readonly IFreshObjectDropper _dropper = dropper ?? throw new ArgumentNullException(nameof(dropper));
 
@@ -49,7 +44,7 @@ internal sealed class FreshObjectCreator(
         var arguments = new FreshValue?[constructor.Signature.ParameterTypes.Length];
         for (var index = arguments.Length - 1; index >= 0; index--) stack = stack.Pop(out arguments[index]);
         state = state with { Stack = stack };
-        if (Stores(constructor) is not { } stores)
+        if (_constructors.Read(constructor) is not { } stores)
         {
             state = arguments.Aggregate(state, _dropper.Drop);
             return state with { Stack = state.Stack.Push(null) };
@@ -69,11 +64,4 @@ internal sealed class FreshObjectCreator(
             .Select(static field => new KeyValuePair<EntityKey, FreshValue?>(field.Key, null)));
         return state with { Stack = state.Stack.Push(created), Objects = state.Objects.Add(created.Site, fields) };
     }
-
-    private ImmutableArray<ConstructorFieldStore>? Stores(MethodInstanceModel constructor) =>
-        constructor.DeclaringType is { IsValueType: false, ContainsGenericParameters: false, Shape: CliTypeShape.Named or CliTypeShape.GenericInstantiation } &&
-        !constructor.Signature.ParameterSignatureTypes.Any(static parameter => parameter.ContainsGenericParameters) &&
-        _finalizers.Resolve(constructor.DeclaringType) is null
-            ? _constructors.Read(constructor)
-            : null;
 }

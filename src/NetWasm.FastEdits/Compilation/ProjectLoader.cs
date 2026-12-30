@@ -24,15 +24,14 @@ internal sealed class ProjectLoader(ICompilerArgumentReader arguments, ISourceTe
         // The C# compiler reads these as UTF-8, whatever the project's code page is.
         AnalyzerConfig[] files = [.. read.AnalyzerConfigPaths.Select(path => Path.GetFullPath(path, folder)).Select(static path => AnalyzerConfig.Parse(File.ReadAllText(path), path))];
         var configuration = AnalyzerConfigSet.Create(files, out var warnings);
-        // An edit would not show what each build does. The C# compiler says some of it of each file.
-        var all = warnings.AsEnumerable().Concat(read.SourceFiles.Concat(read.AdditionalFiles).SelectMany(file => configuration.GetOptionsForSourcePath(file.Path).Diagnostics));
-        if (all.FirstOrDefault() is { } warning) throw new BuildNeededException($"The C# compiler warns about the configuration: {warning.GetMessage(CultureInfo.InvariantCulture)}");
+        if (warnings.FirstOrDefault() is { } warning) throw AnalyzerConfigCheck.Refuse(warning);
+        foreach (var file in read.SourceFiles.Concat(read.AdditionalFiles)) AnalyzerConfigCheck.Check(configuration, file.Path);
         var values = new AnalyzerConfigValuesProvider(configuration);
         ImmutableArray<AdditionalText> additional = [.. read.AdditionalFiles.Select(file => Path.GetFullPath(file.Path, folder)).Select(path => new AdditionalFile(path, _texts.Read(path, read)))];
         var (generators, analyzers) = _analyzers.Read(read, folder);
         var driver = CSharpGeneratorDriver.Create(generators, additional, read.ParseOptions, values, new GeneratorDriverOptions(IncrementalGeneratorOutputKind.Host,
             trackIncrementalGeneratorSteps: false, baseDirectory: read.GeneratedFilesOutputDirectory ?? read.OutputDirectory));
-        return new(read, folder, Compile(read, folder, configuration), driver, driver, analyzers, new(additional, values));
+        return new(read, folder, Compile(read, folder, configuration), driver, driver, analyzers, new(additional, values), configuration);
     }
 
     private SyntaxTree[] Parse(CSharpCommandLineArguments arguments)

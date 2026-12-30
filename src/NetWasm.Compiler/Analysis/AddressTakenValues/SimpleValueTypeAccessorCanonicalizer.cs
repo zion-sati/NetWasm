@@ -3,6 +3,7 @@
 
 using System;
 using System.Linq;
+using NetWasm.Compiler.Analysis.FieldAccessors;
 using NetWasm.Compiler.ComponentModel.Optimization;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Core.Types;
@@ -13,7 +14,7 @@ namespace NetWasm.Compiler.Analysis.AddressTakenValues;
 internal sealed class SimpleValueTypeAccessorCanonicalizer(
     ICalleeMethodBodyReader methodBodies,
     ICalledMethodResolver calledMethods,
-    IFieldRepository fields,
+    IFieldAccessorReader accessors,
     AddressTakenValuePromotionPolicy policy,
     IMethodInitializationTriggerClassifier initializationTriggers) :
     ISimpleValueTypeAccessorCanonicalizer
@@ -22,8 +23,8 @@ internal sealed class SimpleValueTypeAccessorCanonicalizer(
         throw new ArgumentNullException(nameof(methodBodies));
     private readonly ICalledMethodResolver _calledMethods = calledMethods ??
         throw new ArgumentNullException(nameof(calledMethods));
-    private readonly IFieldRepository _fields = fields ??
-        throw new ArgumentNullException(nameof(fields));
+    private readonly IFieldAccessorReader _accessors = accessors ??
+        throw new ArgumentNullException(nameof(accessors));
     private readonly IMethodInitializationTriggerClassifier _initializationTriggers = initializationTriggers ??
         throw new ArgumentNullException(nameof(initializationTriggers));
     private readonly AddressTakenValuePromotionPolicy _policy = policy switch
@@ -56,7 +57,7 @@ internal sealed class SimpleValueTypeAccessorCanonicalizer(
             instructions[index] = instruction with
             {
                 Operation = replacement.Operation,
-                Operand = replacement.Field,
+                Operand = replacement.Operand,
             };
             changed = true;
         }
@@ -64,7 +65,7 @@ internal sealed class SimpleValueTypeAccessorCanonicalizer(
         return changed ? body with { Instructions = [.. instructions] } : body;
     }
 
-    private AccessorReplacement? Resolve(CilInstruction instruction)
+    private CilInstruction? Resolve(CilInstruction instruction)
     {
         var method = _calledMethods.Resolve(instruction);
         if (method is null ||
@@ -78,94 +79,6 @@ internal sealed class SimpleValueTypeAccessorCanonicalizer(
             return null;
         }
 
-        if (!_methodBodies.TryReadMethodBody(method, out var body) || !body.ExceptionRegions.IsEmpty)
-        {
-            return null;
-        }
-
-        var operations = body.Instructions
-            .Where(candidate => candidate.Operation != CilOperation.Nop)
-            .ToArray();
-        return ResolveGetter(method, operations) ?? ResolveSetter(method, operations);
+        return _methodBodies.TryReadMethodBody(method, out var body) ? _accessors.Read(method, body) : null;
     }
-
-    private AccessorReplacement? ResolveGetter(
-        MethodInstanceModel method,
-        CilInstruction[] operations)
-    {
-        if (!method.Signature.ParameterSignatureTypes.IsEmpty ||
-            method.Signature.ReturnType == CliValueKind.Void ||
-            operations is not
-            [
-            { Operation: CilOperation.LoadArgument, Operand: CilOperand.Index { Value: 0 } },
-            { Operation: CilOperation.LoadField } field,
-            { Operation: CilOperation.Return },
-            ] ||
-            !TryResolveField(method, field.Operand, out var fieldType) ||
-            !method.Signature.ReturnSignatureType.Equals(fieldType))
-        {
-            return null;
-        }
-
-        return new(CilOperation.LoadField, field.Operand);
-    }
-
-    private AccessorReplacement? ResolveSetter(
-        MethodInstanceModel method,
-        CilInstruction[] operations)
-    {
-        if (method.Signature.ParameterSignatureTypes is not [var parameter] ||
-            method.Signature.ReturnType != CliValueKind.Void ||
-            operations is not
-            [
-            { Operation: CilOperation.LoadArgument, Operand: CilOperand.Index { Value: 0 } },
-            { Operation: CilOperation.LoadArgument, Operand: CilOperand.Index { Value: 1 } },
-            { Operation: CilOperation.StoreField } field,
-            { Operation: CilOperation.Return },
-            ] ||
-            !TryResolveField(method, field.Operand, out var fieldType) ||
-            !parameter.Equals(fieldType))
-        {
-            return null;
-        }
-
-        return new(CilOperation.StoreField, field.Operand);
-    }
-
-    private bool TryResolveField(
-        MethodInstanceModel method,
-        CilOperand operand,
-        out CliTypeIdentity fieldType)
-    {
-        switch (operand)
-        {
-            case CilOperand.FieldInstance instance
-                when !instance.Value.Definition.IsStatic &&
-                     instance.Value.Definition.DeclaringType ==
-                         method.Definition.DeclaringType &&
-                     instance.Value.DeclaringType.Equals(method.DeclaringType):
-                fieldType = instance.Value.FieldType;
-                return true;
-            case CilOperand.Entity entity
-                when method.DeclaringType.Shape != CliTypeShape.GenericInstantiation:
-                {
-                    var field = _fields.GetField(entity.Key);
-                    if (!field.IsStatic &&
-                        field.DeclaringType == method.Definition.DeclaringType)
-                    {
-                        fieldType = field.SignatureType;
-                        return true;
-                    }
-
-                    break;
-                }
-        }
-
-        fieldType = null!;
-        return false;
-    }
-
-    private sealed record AccessorReplacement(
-        CilOperation Operation,
-        CilOperand Field);
 }

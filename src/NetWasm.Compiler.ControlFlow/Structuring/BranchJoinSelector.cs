@@ -296,7 +296,7 @@ internal sealed class BranchJoinSelector(
             request.First,
             candidate,
             analysisBlocks);
-        if (request.Stop is int stop && firstPrefix.Contains(stop))
+        if (Rejects(request, request.First, candidate, firstPrefix, analysisBlocks, terminalTransfers))
         {
             return null;
         }
@@ -305,7 +305,7 @@ internal sealed class BranchJoinSelector(
             request.Second,
             candidate,
             analysisBlocks);
-        if (request.Stop is int secondStop && secondPrefix.Contains(secondStop))
+        if (Rejects(request, request.Second, candidate, secondPrefix, analysisBlocks, terminalTransfers))
         {
             return null;
         }
@@ -314,22 +314,7 @@ internal sealed class BranchJoinSelector(
             candidate,
             request.Stop,
             analysisBlocks);
-        if (!IsClosedPrefix(
-                request,
-                request.First,
-                candidate,
-                firstPrefix,
-                analysisBlocks,
-                terminalTransfers) ||
-            !IsClosedPrefix(
-                request,
-                request.Second,
-                candidate,
-                secondPrefix,
-                analysisBlocks,
-                terminalTransfers) ||
-            firstPrefix.Overlaps(continuation) ||
-            secondPrefix.Overlaps(continuation))
+        if (firstPrefix.Overlaps(continuation) || secondPrefix.Overlaps(continuation))
         {
             return null;
         }
@@ -349,6 +334,17 @@ internal sealed class BranchJoinSelector(
 
         return new(candidate, analysisBlocks, terminalTransfers, duplicated);
     }
+
+    // Whether what one start reaches before the candidate leaves it another way, or holds the enclosing sequence's stop.
+    private static bool Rejects(
+        BranchJoinSelectionRequest request,
+        int start,
+        int candidate,
+        ImmutableHashSet<int> prefix,
+        ImmutableHashSet<int> analysisBlocks,
+        ImmutableHashSet<int> terminalTransfers) =>
+        request.Stop is int stop && prefix.Contains(stop) ||
+        !IsClosedPrefix(request, start, candidate, prefix, analysisBlocks, terminalTransfers);
 
     private bool CanDuplicate(
         BranchJoinSelectionRequest request,

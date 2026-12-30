@@ -45,6 +45,7 @@ internal sealed class ServerReader(Stream input) : IServerReader
     {
         "load" => ServerMessage.Load,
         "changed" => ServerMessage.Changed,
+        "files" => ServerMessage.Files,
         _ => throw new InvalidDataException("The server says something that this process does not know."),
     };
 }

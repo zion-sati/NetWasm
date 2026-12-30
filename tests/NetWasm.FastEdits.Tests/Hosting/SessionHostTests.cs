@@ -80,8 +80,8 @@ public sealed class SessionHostTests : ISessionNoteReader, ISessionOpener, IEdit
         {
             while (await saves.WaitToReadAsync(CancellationToken.None))
             {
-                saves.TryRead(out _);
-                saved.Writer.TryWrite(true);
+                saves.TryRead(out var save);
+                saved.Writer.TryWrite(save.HasOtherFiles);
             }
             return null;
         };
@@ -90,8 +90,9 @@ public sealed class SessionHostTests : ISessionNoteReader, ISessionOpener, IEdit
 
         for (var i = 0; i < 2; i++)
         {
-            Say(ServerMessage.Changed);
-            Assert.True(await saved.Reader.ReadAsync(TestContext.Current.CancellationToken).AsTask().WaitAsync(Limit, TestContext.Current.CancellationToken));
+            var isOther = i > 0;
+            Say(isOther ? ServerMessage.Files : ServerMessage.Changed);
+            Assert.Equal(isOther, await saved.Reader.ReadAsync(TestContext.Current.CancellationToken).AsTask().WaitAsync(Limit, TestContext.Current.CancellationToken));
         }
 
         await End();

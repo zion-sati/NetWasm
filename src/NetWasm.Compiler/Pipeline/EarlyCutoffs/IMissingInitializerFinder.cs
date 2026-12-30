@@ -9,5 +9,5 @@ namespace NetWasm.Compiler.Pipeline.EarlyCutoffs;
 internal interface IMissingInitializerFinder
 {
     // The static constructors of the types these name that the running program does not have.
-    ImmutableArray<WrittenMethod> Find(EditedMethods methods, KeptCompilation kept, MetadataCompilationSnapshot snapshot, ProgramMetadataServices metadata);
+    ImmutableArray<WrittenMethod> Find(EditedMethods methods, KeptCompilation kept, EarlyCutoffRequest request, ProgramMetadataServices metadata);
 }

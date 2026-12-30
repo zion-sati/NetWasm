@@ -4,6 +4,7 @@
 using System.Collections.Immutable;
 using NetWasm.Compiler.Analysis;
 using NetWasm.Compiler.Analysis.Allocations.ObjectReplacement;
+using NetWasm.Compiler.Analysis.Constants;
 using NetWasm.Compiler.Analysis.FreshObjects;
 using NetWasm.Compiler.ControlFlow;
 using NetWasm.Compiler.Core;
@@ -19,9 +20,14 @@ public sealed class FreshFieldLoadFinderTests
 {
     private static readonly MethodInstanceModel Subject = Constructor(1, Int32);
 
-    private sealed class Constructors : IConstructorFieldStoreReader
+    private sealed class Constructors : IFollowedConstructorReader
     {
         public ImmutableArray<ConstructorFieldStore>? Read(MethodInstanceModel constructor) => [new(FirstKey, Int32, 0, null)];
+    }
+
+    private sealed class OneClass : IBaseTypeChainReader
+    {
+        public IEnumerable<EntityKey> Read(CliTypeIdentity type) => [PairKey];
     }
 
     private static FreshFieldLoadFinder Finder()
@@ -31,7 +37,7 @@ public sealed class FreshFieldLoadFinderTests
         var reader = new FreshFieldStateReader(fields, followed, new FreshFieldDefaultReader());
         var calls = new OperandMethodResolver();
         return new(new ControlFlowGraphBuilderFactory().Create(), new ExceptionalFlowFinder(), new AddressTakenVariableFinder(),
-            new FreshObjectTransfer(new SlotAccessReader(), new StackEffectResolver(calls), new FreshObjectCreator(calls, new Constructors(), new FakeFinalizers(), values, dropper),
+            new FreshObjectTransfer(new SlotAccessReader(), new StackEffectResolver(calls), new FreshObjectCreator(calls, new Constructors(), values, dropper),
                 reader, new FreshFieldWriter(fields, followed, values, dropper), new FreshSlotReader(dropper), new FreshSlotWriter(dropper), dropper),
             new FreshObjectMerger(dropper), reader, new FreshValueLoadReader(fields, new ReferenceSlots(0, 1, 2)));
     }
@@ -46,6 +52,9 @@ public sealed class FreshFieldLoadFinderTests
             LocalSignatureTypes = [Pair, Pair, Pair, Int32, Int32, Int32],
         };
         var found = Finder().Find(body);
+        // The question asked before the finder runs has to let every body through that it finds something in.
+        Assert.True(found.Count == 0 ||
+            new FreshFieldReadClassifier(new InstanceFieldReader(), new OperandMethodResolver(), new Constructors(), new OneClass()).Classify(body));
         return string.Join(" ", body.Instructions.Where(static instruction => instruction.Operation == CilOperation.LoadField)
             .Select(read => !found.TryGetValue(read.Offset, out var load) ? "?"
                 : load.Operand is CilOperand.ConstantI4 { Value: var number } ? $"{number}"

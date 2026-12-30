@@ -17,15 +17,13 @@ namespace NetWasm.Compiler.Pipeline.EarlyCutoffs;
 internal sealed class AskedAttributeObstacleFinder(
     IDeclaredAttributeTypeReader declared,
     IRemovedTypeFinderFactory removed,
-    IAttributeTypeFilterFactory filters,
-    ITypeIdentityResolverFactory identities) : IAddedTypeObstacleFinder
+    IAttributeTypeFilterFactory filters) : IAddedTypeObstacleFinder
 {
     private readonly IDeclaredAttributeTypeReader _declared = declared ?? throw new ArgumentNullException(nameof(declared));
     private readonly IRemovedTypeFinderFactory _removed = removed ?? throw new ArgumentNullException(nameof(removed));
     private readonly IAttributeTypeFilterFactory _filters = filters ?? throw new ArgumentNullException(nameof(filters));
-    private readonly ITypeIdentityResolverFactory _identities = identities ?? throw new ArgumentNullException(nameof(identities));
 
-    public string? Find(TypeDefinitionModel type, KeptCompilation kept, EarlyCutoffRequest request, ProgramMetadataServices metadata)
+    public string? Find(CliTypeIdentity type, KeptCompilation kept, EarlyCutoffRequest request, ProgramMetadataServices metadata)
     {
         ArgumentNullException.ThrowIfNull(type);
         ArgumentNullException.ThrowIfNull(kept);
@@ -36,9 +34,8 @@ internal sealed class AskedAttributeObstacleFinder(
         var gone = _removed.Create(request);
         if (asked.Select(gone.Find).FirstOrDefault(static found => found is not null) is { } missing) return $"{missing} is gone";
         var filter = _filters.Create(request.Metadata, metadata);
-        var identity = _identities.Create(request.Metadata).GetTypeIdentity(type.Key);
-        return _declared.Read(identity, request.Metadata, metadata).FirstOrDefault(attribute => asked.Any(wanted => filter.Matches(attribute, wanted))) is { } found
-            ? $"{identity} is new and has {found}, which the program asks its types for"
+        return _declared.Read(type, request.Metadata, metadata).FirstOrDefault(attribute => asked.Any(wanted => filter.Matches(attribute, wanted))) is { } found
+            ? $"{type} is new and has {found}, which the program asks its types for"
             : null;
     }
 }

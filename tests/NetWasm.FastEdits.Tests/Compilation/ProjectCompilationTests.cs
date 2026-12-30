@@ -47,6 +47,8 @@ public sealed class ProjectCompilationTests
     [InlineData("/nowin32manifest")]
     [InlineData("/win32manifest:app.manifest")]
     [InlineData("/target:exe", "/main:P", "p.cs")]
+    // A build puts no quotes around such a name.
+    [InlineData("/target:exe", "/main:P", "the program.cs", "/additionalfile:\"a note.txt\"")]
     [InlineData("/target:winexe", "/main:P", "p.cs")]
     [InlineData("/analyzerconfig:.editorconfig", "/additionalfile:note.txt")]
     [InlineData("/publicsign+", "/keyfile:key.snk")]
@@ -55,7 +57,9 @@ public sealed class ProjectCompilationTests
         using var folder = new TestFolder();
         folder.Write("a.cs", Source);
         folder.Write("p.cs", "static class P { static void Main() { } }");
+        folder.Write("the program.cs", "static class P { static void Main() { } }");
         folder.Write("note.txt", "a note");
+        folder.Write("a note.txt", "a note");
         folder.Write("link.json", """{"documents":{"/_/*":"https://example.com/*"}}""");
         folder.Write("app.manifest", """<assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0" />""");
         folder.Write(".editorconfig", "[*.cs]\ndotnet_diagnostic.CS0219.severity = none");

@@ -15,6 +15,6 @@ internal sealed class ReplaceableFieldClassifier(ITypeRepository types) : IRepla
     public bool Classify(AccessedField field) =>
         !field.Type.ContainsGenericParameters &&
         field.Type.StackKind is CliValueKind.I4 or CliValueKind.I8 or CliValueKind.F4 or CliValueKind.F8 or
-            CliValueKind.ManagedReference or CliValueKind.ValueType or CliValueKind.V128 &&
+            CliValueKind.NativeInt or CliValueKind.ManagedReference or CliValueKind.ValueType or CliValueKind.V128 &&
         _types.GetTypeDefinition(field.Owner).LayoutKind != CliTypeLayoutKind.Explicit;
 }

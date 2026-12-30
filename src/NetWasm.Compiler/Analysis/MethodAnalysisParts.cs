@@ -505,7 +505,7 @@ internal sealed class MethodAnalysisParts
             new PreciseStaticConstructorClassifier(_methodRepository));
         return FreshObjects.FreshFieldRuleFactory.Create(_factories.GraphBuilders.Create(), methodBodies, Calls, _typeRepository,
             _fieldRepository, typeFinder, delegateMethods, _typeDefinitions, Relationships,
-            new CachingFinalizerResolver(new FinalizerResolver(_typeDefinitions, _methodRepository, BaseTypes)), initializationTriggers,
+            new CachingFinalizerResolver(new FinalizerResolver(_typeDefinitions, _methodRepository, BaseTypes)), BaseTypes, initializationTriggers,
             new Allocations.ConstantGetterReader(methodBodies, runningBodies, initializationTriggers));
     }
 

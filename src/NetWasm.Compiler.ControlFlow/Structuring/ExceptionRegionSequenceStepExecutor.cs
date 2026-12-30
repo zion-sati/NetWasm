@@ -120,18 +120,17 @@ internal sealed class ExceptionRegionSequenceStepExecutor(
             // beyond the protected region. Retain that target as an empty
             // dispatcher exit so emission leaves the dispatcher and allows
             // the exception-region cleanup to run.
-            // An exit that falls out of the allowed blocks ends this sequence,
-            // so the in-region exits continue to the sequence's stop rather
-            // than to a join that the falling exit would also reach.
-            var join = _fallthroughExits.Classify(state, dispatcher, allowed)
-                ? stop
+            // An exit that falls out of the allowed blocks ends this sequence, so the in-region exits continue to the
+            // sequence's stop rather than to a join that the falling exit would also reach. Exits that never meet, as
+            // when one throws, go no farther than the stop either: the sequence around this one goes on from there. Past
+            // it, a loop's back edge would reach the code before the dispatcher and take it in a second time, and each
+            // exit would lay out the rest of the method again, which multiplies with every such loop.
+            var exitsEnd = (_fallthroughExits.Classify(state, dispatcher, allowed)
+                ? null
                 : _joins.Find(state,
                     inRegionExits,
                     stop,
-                    allowed);
-            // Exits that never meet, as when one throws, go no farther than the sequence does: past its stop, a loop's
-            // back edge, they would reach the code before the dispatcher and take it in a second time.
-            var exitsEnd = join ?? stop;
+                    allowed)) ?? stop;
             var dispatcherComponent = _reachableSetOverlaps.Overlaps(
                 [.. inRegionExits.Select(exit =>
                     _reachableBlocks.Find(state, exit, exitsEnd, allowed))])
@@ -142,10 +141,10 @@ internal sealed class ExceptionRegionSequenceStepExecutor(
                 current.Value,
                 dispatcherComponent,
                 allowed,
-                join,
+                exitsEnd,
                 [.. path]));
             regions.Add(state.Returned<StructuredDispatcherDraft>());
-            current = join;
+            current = exitsEnd;
             yield return HeapCall.Return<object?>(new StructuredSequenceStepResult(
                 StructuredSequenceStepDisposition.Continue,
                 current));

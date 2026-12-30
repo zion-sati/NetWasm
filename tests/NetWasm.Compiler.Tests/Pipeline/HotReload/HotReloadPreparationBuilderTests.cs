@@ -19,6 +19,7 @@ public sealed class HotReloadPreparationBuilderTests
     private readonly List<object?[]> _validated = [];
     private readonly List<object?[]> _found = [];
     private static readonly EntityKey Receiver = new(new("NetWasm.CoreLib"), 0x06000778);
+    private static readonly EntityKey FieldStorage = new(new("NetWasm.CoreLib"), 0x06000776);
     private static readonly EntityKey HostImport = new(new("NetWasm.CoreLib"), 0x06000777);
 
     [Fact]
@@ -50,8 +51,8 @@ public sealed class HotReloadPreparationBuilderTests
         Assert.Equal([EmissionFixtures.Snapshot, options], Assert.Single(_validated));
         Assert.Equal(StageFixtures.Prepared, prepared with { ProvesYoungConstructors = StageFixtures.Prepared.ProvesYoungConstructors, TypeNameReceiver = null, Numbers = StageFixtures.Prepared.Numbers, ReachabilityRoots = StageFixtures.Prepared.ReachabilityRoots });
         Assert.False(prepared.ProvesYoungConstructors);
-        // What the program itself roots stays, and what an edit may import of the host joins it.
-        Assert.Equal([.. StageFixtures.Prepared.ReachabilityRoots.Methods, HostImport], prepared.ReachabilityRoots.Methods);
+        // What the program itself roots stays, and what an edit may import of the host and what keeps the fields it adds join it.
+        Assert.Equal([.. StageFixtures.Prepared.ReachabilityRoots.Methods, HostImport, FieldStorage], prepared.ReachabilityRoots.Methods);
         Assert.Equal([EmissionFixtures.Snapshot, StageFixtures.Prepared.ComponentContract], Assert.Single(_found));
         // Edits add types and static fields where the program has its own, whose tables cannot move.
         Assert.Equal((PatchReserve.HotReload.TypeIds, PatchReserve.HotReload.StaticRoots, 128 * 1024),
@@ -82,7 +83,7 @@ public sealed class HotReloadPreparationBuilderTests
     {
         var builder = new HotReloadPreparationBuilder(
             StageFixtures.Recording<ICompilationPreparationBuilder>(_prepared, StageFixtures.Prepared),
-            EmissionFixtures.Fake<IHotReloadRequestValidator>((_, _) => throw new InvalidOperationException("refused")), StageFixtures.Silent<IEditHostImportFinder>(), StageFixtures.Silent<ITypeNameReceiverFinder>());
+            EmissionFixtures.Fake<IHotReloadRequestValidator>((_, _) => throw new InvalidOperationException("refused")), StageFixtures.Silent<IEditHostImportFinder>(), StageFixtures.Silent<ITypeNameReceiverFinder>(), StageFixtures.Silent<IAddedFieldStorageFinder>());
 
         Assert.Throws<InvalidOperationException>(() =>
             builder.Prepare(EmissionFixtures.Snapshot, EmissionFixtures.Options with { HotReloadAssemblies = ["App"] }));
@@ -92,10 +93,11 @@ public sealed class HotReloadPreparationBuilderTests
     [Fact]
     public void NeedsItsInputs()
     {
-        Assert.Throws<ArgumentNullException>("inner", () => new HotReloadPreparationBuilder(null!, StageFixtures.Silent<IHotReloadRequestValidator>(), StageFixtures.Silent<IEditHostImportFinder>(), StageFixtures.Silent<ITypeNameReceiverFinder>()));
-        Assert.Throws<ArgumentNullException>("requests", () => new HotReloadPreparationBuilder(StageFixtures.Silent<ICompilationPreparationBuilder>(), null!, StageFixtures.Silent<IEditHostImportFinder>(), StageFixtures.Silent<ITypeNameReceiverFinder>()));
-        Assert.Throws<ArgumentNullException>("hostImports", () => new HotReloadPreparationBuilder(StageFixtures.Silent<ICompilationPreparationBuilder>(), StageFixtures.Silent<IHotReloadRequestValidator>(), null!, StageFixtures.Silent<ITypeNameReceiverFinder>()));
-        Assert.Throws<ArgumentNullException>("typeNames", () => new HotReloadPreparationBuilder(StageFixtures.Silent<ICompilationPreparationBuilder>(), StageFixtures.Silent<IHotReloadRequestValidator>(), StageFixtures.Silent<IEditHostImportFinder>(), null!));
+        Assert.Throws<ArgumentNullException>("inner", () => new HotReloadPreparationBuilder(null!, StageFixtures.Silent<IHotReloadRequestValidator>(), StageFixtures.Silent<IEditHostImportFinder>(), StageFixtures.Silent<ITypeNameReceiverFinder>(), StageFixtures.Silent<IAddedFieldStorageFinder>()));
+        Assert.Throws<ArgumentNullException>("requests", () => new HotReloadPreparationBuilder(StageFixtures.Silent<ICompilationPreparationBuilder>(), null!, StageFixtures.Silent<IEditHostImportFinder>(), StageFixtures.Silent<ITypeNameReceiverFinder>(), StageFixtures.Silent<IAddedFieldStorageFinder>()));
+        Assert.Throws<ArgumentNullException>("hostImports", () => new HotReloadPreparationBuilder(StageFixtures.Silent<ICompilationPreparationBuilder>(), StageFixtures.Silent<IHotReloadRequestValidator>(), null!, StageFixtures.Silent<ITypeNameReceiverFinder>(), StageFixtures.Silent<IAddedFieldStorageFinder>()));
+        Assert.Throws<ArgumentNullException>("typeNames", () => new HotReloadPreparationBuilder(StageFixtures.Silent<ICompilationPreparationBuilder>(), StageFixtures.Silent<IHotReloadRequestValidator>(), StageFixtures.Silent<IEditHostImportFinder>(), null!, StageFixtures.Silent<IAddedFieldStorageFinder>()));
+        Assert.Throws<ArgumentNullException>("addedFields", () => new HotReloadPreparationBuilder(StageFixtures.Silent<ICompilationPreparationBuilder>(), StageFixtures.Silent<IHotReloadRequestValidator>(), StageFixtures.Silent<IEditHostImportFinder>(), StageFixtures.Silent<ITypeNameReceiverFinder>(), null!));
         Assert.Throws<ArgumentNullException>("options", () => Builder().Prepare(EmissionFixtures.Snapshot, null!));
     }
 
@@ -107,5 +109,10 @@ public sealed class HotReloadPreparationBuilderTests
         {
             Assert.Same(EmissionFixtures.Snapshot, arguments[0]);
             return Receiver;
+        }),
+        EmissionFixtures.Fake<IAddedFieldStorageFinder>((_, arguments) =>
+        {
+            Assert.Same(EmissionFixtures.Snapshot, arguments[0]);
+            return ImmutableArray.Create(FieldStorage);
         }));
 }

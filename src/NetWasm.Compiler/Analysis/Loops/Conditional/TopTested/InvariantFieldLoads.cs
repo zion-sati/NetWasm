@@ -19,9 +19,20 @@ internal sealed class InvariantFieldLoads(ImmutableArray<CliValueKind> methodLoc
         var replaced = ImmutableArray.CreateBuilder<CilInstruction>();
         var loads = ImmutableArray.CreateBuilder<CilInstruction>();
         var locals = ImmutableArray.CreateBuilder<CliTypeIdentity>();
+        // The values the code has pushed and not taken yet. Code that takes one from before it, as what follows i in `i + 1 < n`
+        // does, computes nothing by itself.
+        var values = 0;
         for (var index = 0; index < code.Length; index++)
         {
             var instruction = code[index];
+            var taken = instruction.Operation switch
+            {
+                CilOperation.Add or CilOperation.Subtract => 2,
+                CilOperation.ConvertInt32 => 1,
+                _ => 0,
+            };
+            if (values < taken) return null;
+            values += 1 - taken;
             switch (instruction.Operation)
             {
                 case CilOperation.LoadLocal when index + 1 < code.Length &&

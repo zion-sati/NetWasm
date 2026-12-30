@@ -38,11 +38,12 @@ public sealed class HotReloadReturnedTypeTests(HotReloadProgramRunner programs)
             "public static class Told { public static System.Collections.Generic.IEnumerable<int> Numbers(int x) { yield return x; int kept = x * 2; yield return 30; yield return kept; } }",
             "Sum(Told.Numbers(value))", "restart, whole"));
 
+    // A program that takes edits always has a static constructor, that of what keeps the fields edits add (AddedFields).
     public static TheoryData<WasmTarget, string, string, string, string, string, string> EditsOfAnAddedType { get; } = Rows(
         ("a static field more", "public static class Told { public static int Made = 6; }", "Told.Made",
-            "public static class Told { public static int Made = 6; public static int Later = 7; }", "Told.Made * 10 + Told.Later", "whole, last, whole"),
+            "public static class Told { public static int Made = 6; public static int Later = 7; }", "Told.Made * 10 + Told.Later", "last, last, whole"),
         ("a static constructor's other value", "public static class Told { public static int Made; static Told() { Made = 6; } }", "Told.Made",
-            "public static class Told { public static int Made; static Told() { Made = 8; } }", "Told.Made", "whole, last, whole"),
+            "public static class Told { public static int Made; static Told() { Made = 8; } }", "Told.Made", "last, last, whole"),
         ("a structure's field more", "public struct Spot { public int X; }", "new Spot { X = value }.X",
             "public struct Spot { public int X; public int Y; }", "new Spot { X = value, Y = 5 }.Y", "last, last, restart"),
         ("an object's field more", "public class Held { public int First = 4; }", "new Held().First",
@@ -50,7 +51,10 @@ public sealed class HotReloadReturnedTypeTests(HotReloadProgramRunner programs)
         ("another base", "public class Held { public virtual int Size() => 4; } public class More : Held { }", "((Held)new More()).Size()",
             "public class Held { public virtual int Size() => 4; } public class More : Held { public override int Size() => 9; }", "((Held)new More()).Size()", "last, restart, last"),
         ("another interface", "public class Held : System.IDisposable { public void Dispose() => EntryPoint.Seen += 2; }", "Close(new Held())",
-            "public class Held : System.IDisposable, System.ICloneable { public void Dispose() => EntryPoint.Seen += 5; public object Clone() => this; }", "Close(((System.ICloneable)new Held()).Clone())", "whole, restart, whole"));
+            "public class Held : System.IDisposable, System.ICustomFormatter { public void Dispose() => EntryPoint.Seen += 5; public string Format(string format, object value, System.IFormatProvider provider) => \"abc\"; }", "Close(new Held()) * 10 + ((System.ICustomFormatter)new Held()).Format(null, null, null).Length", "last, restart, last"),
+        // An array answers too, and its Clone is an intrinsic, which no edit can bring.
+        ("another interface that arrays have", "public class Held : System.IDisposable { public void Dispose() => EntryPoint.Seen += 2; }", "Close(new Held())",
+            "public class Held : System.IDisposable, System.ICloneable { public void Dispose() => EntryPoint.Seen += 5; public object Clone() => this; }", "Close(((System.ICloneable)new Held()).Clone())", "last, restart, whole"));
 
     [Theory]
     [MemberData(nameof(Edits))]
@@ -64,6 +68,23 @@ public sealed class HotReloadReturnedTypeTests(HotReloadProgramRunner programs)
     [MemberData(nameof(EditsOfAnAddedType))]
     public void IsNotANewOneWhereAnEditAddedIt(WasmTarget target, string name, string before, string asked, string after, string askedAfter, string served) =>
         Follow(target, name, served, Source("", "0"), Source(before, asked), Source("", "0"), Source(after, askedAfter));
+
+    // The program has no static constructor of its own. The one an edit brings runs once, right before the first access.
+    [Theory]
+    [InlineData(WasmTarget.Wasm32)]
+    [InlineData(WasmTarget.Wasm64)]
+    public void TheFirstStaticConstructorOfTheAppRunsOnceBeforeTheFirstAccess(WasmTarget target)
+    {
+        const string told = "public static class Told { public static int Made; static Told() { EntryPoint.Seen++; Made = 6; } }";
+        using var assets = TestAssets.Create();
+        var memory = new UnitStoreMemory();
+        var running = Compile(assets, memory, target, Source("", "Seen"));
+        string[] edits = ["Seen * 1000 + Told.Made * 100 + Told.Made * 10 + Seen", "Seen * 1000 + Told.Made * 100 + Seen + 1"];
+        ModuleCompilationResult[] compiles = [.. edits.Select(asked => Compile(assets, memory, target, Source(told, asked)))];
+
+        Assert.All(compiles, static compile => Assert.True(compile.PatchedLastCompile));
+        Assert.Equal([0, 661, 1602], programs.Run(assets.Directory, target, running, [.. compiles.Select(static compile => compile.Patch!)], 3));
+    }
 
     private void Follow(WasmTarget target, string name, string served, params string[] versions)
     {

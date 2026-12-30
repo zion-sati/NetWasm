@@ -271,6 +271,28 @@ public sealed class LoadedCompilerProcessTests : IDisposable
         Assert.Equal(["App.dll"], Directory.EnumerateFiles(edited.EditFolder(name)).Select(Path.GetFileName));
     }
 
+    // As after another save, which gives this one up and deletes its folder.
+    [Fact]
+    public void AnEditWhoseFilesAreGoneOrCutShortLeavesTheNextOneToTheSameCompiler()
+    {
+        using var edited = new WatchedProject(_assets, "wasm32", loads: true, "edited");
+        edited.Edit(Compile(0));
+        edited.Build();
+        var loaded = edited.Needed;
+        var gone = edited.EditAlone(Compile(1));
+        Directory.Delete(edited.EditFolder(gone), recursive: true);
+        var cut = edited.EditAlone(Compile(1));
+        using (var assembly = File.OpenWrite(Path.Combine(edited.EditFolder(cut), "App.dll"))) assembly.SetLength(assembly.Length / 4);
+
+        foreach (var name in new[] { gone, cut }) WatchedProject.AssertAnswer(LoadedCompilerAnswerKind.NotServed, Ask(name));
+        WatchedProject.AssertAnswer(LoadedCompilerAnswerKind.Compiled, Ask(edited.EditAlone(Compile(2))));
+
+        Assert.True(edited.Runs, edited.Missing);
+        Assert.Equal(loaded, edited.Needed);
+
+        LoadedCompilerAnswer? Ask(string name) => WatchedProject.Ask(loaded, edited.Request(loaded) with { WholeModule = false, Edit = name });
+    }
+
     [Fact]
     public void WhateverHappensToItABuildIsThere()
     {

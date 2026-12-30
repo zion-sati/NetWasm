@@ -86,7 +86,10 @@ internal sealed record UnitProgramFacts(
     public ImmutableArray<AskedMember> AskedMembers { get; init; } = [];
 
     // The types edits have added since; none in the plans of a compile, which are kept as they were.
-    public ImmutableHashSet<EntityKey> AppendedTypes { get; init; } = [];
+    public ImmutableHashSet<CliTypeIdentity> AppendedTypes { get; init; } = [];
+
+    // The definitions of those of which the program had no type at all, whose fields are new to it too.
+    public ImmutableHashSet<EntityKey> AppendedDefinitions { get; init; } = [];
 
     // What of those types belongs in the lists that code of the program has.
     public UnitAddedLists AddedLists { get; init; } = UnitAddedLists.None;

@@ -13,6 +13,6 @@ namespace NetWasm.Compiler.Pipeline.EarlyCutoffs;
 internal interface IConcernedCodeFinder
 {
     // What of the program's code needs a case for a type of these, or why that cannot be written again.
-    CutoffFinding<ConcernedCode> Find(ImmutableArray<UnitTypeCases> cases, IReadOnlyCollection<EntityKey> added, IAnsweredDeclarationFinder answered,
+    CutoffFinding<ConcernedCode> Find(ImmutableArray<UnitTypeCases> cases, IReadOnlyCollection<CliTypeIdentity> added, IAnsweredDeclarationFinder answered,
         EarlyCutoffRequest request, ProgramMetadataServices metadata);
 }

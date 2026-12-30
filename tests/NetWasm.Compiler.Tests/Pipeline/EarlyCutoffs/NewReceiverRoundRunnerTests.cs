@@ -37,7 +37,7 @@ public sealed class NewReceiverRoundRunnerTests
         Assert.Equal([[Edit.Definition.Key, Calls.Definition.Key, Answer.Definition.Key]], RoundFixtures.Names(ran));
         Assert.Equal([new(Answer.Definition.Key)], ran.Added);
         Assert.Equal([Declared], ran.Declarations.Select(static declaration => declaration.Declaration));
-        Assert.Equal([[Key(Added)], [Key(Added), Key(Second)]], concerned.Asked);
+        Assert.Equal([[Added], [Added, Second]], concerned.Asked);
         Assert.Equal([Added, Known, Second], answers.Asked.OrderBy(static type => type.FullName));
     }
 
@@ -51,7 +51,7 @@ public sealed class NewReceiverRoundRunnerTests
 
         Assert.Equal([[Edit.Definition.Key, Calls.Definition.Key, Brought.Definition.Key]], RoundFixtures.Names(ran));
         Assert.Equal([new(Brought.Definition.Key)], ran.Added);
-        Assert.Equal([[Key(Added)]], concerned.Asked);
+        Assert.Equal([[Added]], concerned.Asked);
     }
 
     [Fact]
@@ -111,8 +111,6 @@ public sealed class NewReceiverRoundRunnerTests
         return obstacle;
     }
 
-    private static EntityKey Key(CliTypeIdentity type) => new(App, 0x02000000 + type.FullName!.Length);
-
     private static CliTypeIdentity Type(string name) => CliTypeIdentity.Named(App, "", name, isValueType: false);
 
     // Analyzes what it is given, and then the method that this brings.
@@ -130,8 +128,8 @@ public sealed class NewReceiverRoundRunnerTests
     // The program has a number for the one it knows.
     private sealed class Types : IAddedTypeReader
     {
-        public ImmutableArray<EntityKey> Read(IEnumerable<ReachableMethodAnalysis> methods, ProgramNumbers numbers, MetadataCompilationSnapshot snapshot, ProgramMetadataServices metadata) =>
-            [.. methods.SelectMany(static method => method.Instructions.AllocatedTypes).Where(static type => type != Known).Distinct().Select(Key).OrderBy(static type => type.MetadataToken)];
+        public ImmutableArray<CliTypeIdentity> Read(IEnumerable<ReachableMethodAnalysis> methods, ProgramNumbers numbers, EarlyCutoffRequest request, ProgramMetadataServices metadata) =>
+            [.. methods.SelectMany(static method => method.Instructions.AllocatedTypes).Where(static type => type != Known).Distinct().OrderBy(static type => type.FullName!.Length)];
     }
 
     private sealed class Stuck : IEditRoundRunner
@@ -143,14 +141,14 @@ public sealed class NewReceiverRoundRunnerTests
     // The methods with a case, and the ones that answer, for each type.
     private sealed class Concerned(Dictionary<CliTypeIdentity, (MethodInstanceModel[] Methods, MethodInstanceModel[] Answers)>? code) : IConcernedCodeFinder
     {
-        public List<EntityKey[]> Asked { get; } = [];
+        public List<CliTypeIdentity[]> Asked { get; } = [];
 
-        public CutoffFinding<ConcernedCode> Find(ImmutableArray<UnitTypeCases> cases, IReadOnlyCollection<EntityKey> added, IAnsweredDeclarationFinder answered,
+        public CutoffFinding<ConcernedCode> Find(ImmutableArray<UnitTypeCases> cases, IReadOnlyCollection<CliTypeIdentity> added, IAnsweredDeclarationFinder answered,
             EarlyCutoffRequest request, ProgramMetadataServices metadata)
         {
             Asked.Add([.. added]);
             if (code is null) return CutoffFinding<ConcernedCode>.Blocked("unread");
-            CliTypeIdentity[] types = [.. new[] { Added, Second }.Where(type => added.Contains(Key(type)))];
+            CliTypeIdentity[] types = [.. new[] { Added, Second }.Where(added.Contains)];
             var found = types.Select(type => code.GetValueOrDefault(type, ([], []))).ToArray();
             return new ConcernedCode([.. found.SelectMany(static one => one.Methods).Select(static method => new WrittenMethod(method.Definition.Key))], [Declared],
                 [new(Declared, [.. found.SelectMany(static one => one.Answers).Select(static method => new DispatchTargetModel(method.DeclaringType, method))])], [.. types]);

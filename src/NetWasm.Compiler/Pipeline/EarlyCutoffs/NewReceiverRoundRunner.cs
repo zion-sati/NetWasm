@@ -33,7 +33,7 @@ internal sealed class NewReceiverRoundRunner(IEditRoundRunner rounds, IAddedType
         ArgumentNullException.ThrowIfNull(kept);
         ArgumentNullException.ThrowIfNull(metadata);
         var receivers = program.AllocatedTypes;
-        ImmutableArray<EntityKey> known = [];
+        ImmutableArray<CliTypeIdentity> known = [];
         var written = first.ToDictionary(static method => method.Key);
         var added = new Dictionary<CompiledMethodKey, WrittenMethod>();
         ImmutableArray<AnsweredDeclaration> declarations = [];
@@ -43,7 +43,7 @@ internal sealed class NewReceiverRoundRunner(IEditRoundRunner rounds, IAddedType
             if (!_rounds.Run([.. written.Values], program with { AllocatedTypes = receivers }, analysis, request, kept, metadata).Holds(out var ran, out var stuck)) return Blocked(stuck);
             foreach (var method in ran.Added) added.TryAdd(method.Key, method);
             // Only a hot-reload build's program takes types.
-            var types = kept.Facts.PatchLedger is null ? [] : _types.Read(ran.Rounds.SelectMany(static round => round.Methods), kept.Plans.Numbers, request.Metadata, metadata);
+            var types = kept.Facts.PatchLedger is null ? [] : _types.Read(ran.Rounds.SelectMany(static round => round.Methods), kept.Plans.Numbers, request, metadata);
             if (types.Length == known.Length) return new EditRounds(ran.Rounds, [.. added.Values]) { Declarations = declarations };
             known = types;
             if (!_concerned.Find(cases, types, analysis.Answers, request, metadata).Holds(out var code, out var unread)) return Blocked(unread);

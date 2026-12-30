@@ -33,7 +33,7 @@ internal sealed class AddedTypeRelationReader(
     private readonly IRemovedTypeFinderFactory _removed = removed ?? throw new ArgumentNullException(nameof(removed));
     private readonly IRuntimeTypeTableFactReader _facts = facts ?? throw new ArgumentNullException(nameof(facts));
 
-    public CutoffFinding<AddedType[]> Read(ImmutableArray<AddedType> types, KeptCompilation kept, EarlyCutoffRequest request,
+    public CutoffFinding<AddedTypeRelations> Read(ImmutableArray<AddedType> types, KeptCompilation kept, EarlyCutoffRequest request,
         ProgramMetadataServices metadata)
     {
         ArgumentNullException.ThrowIfNull(kept);
@@ -41,14 +41,18 @@ internal sealed class AddedTypeRelationReader(
         ArgumentNullException.ThrowIfNull(metadata);
         var (numbers, bases, interfaces) = (kept.Plans.Numbers.Types, _baseTypes.Create(request.Metadata), _interfaces.Create(request.Metadata));
         var declared = types.Select(type => Declared(type.Identity, bases, interfaces)).ToArray();
+        // What a type of the program or of the edit may convert to now.
+        var targets = types.Where(static type => type.Definition.IsInterface || type.Definition.GenericParameterVariances.Any(static variance => variance != CliGenericVariance.Invariant))
+            .ToDictionary(static type => type.Identity, static type => type.Layout.TypeId.Value);
         // One of a type that implements nothing is found by no interface.
-        if (declared.All(static type => type.Count == 0)) return types.ToArray();
-        var listed = _facts.Read(request.Inputs.Previous.Items).Interfaces;
-        if (listed && declared.SelectMany(static type => type).FirstOrDefault(type => !numbers.ContainsKey(type.CanonicalName)) is { } unknown)
+        if (targets.Count == 0 && declared.All(static type => type.Count == 0)) return new AddedTypeRelations(types, ImmutableDictionary<int, ImmutableArray<int>>.Empty);
+        var registered = new Dictionary<CliTypeIdentity, int>(targets);
+        var listed = _facts.Read(request.Inputs.Previous.Items).Reads.Interfaces;
+        if (listed && declared.SelectMany(static type => type).FirstOrDefault(type => !numbers.ContainsKey(type.CanonicalName) && !targets.ContainsKey(type)) is { } unknown)
             return Blocked($"the program can list a type's interfaces and does not have {unknown}");
         var gone = _removed.Create(request);
-        var registered = new Dictionary<CliTypeIdentity, int>();
-        foreach (var type in kept.Plans.Program.VariantInterfaces)
+        // Those of the last full compile, and what edits added since.
+        foreach (var type in kept.Plans.Program.VariantInterfaces.Concat(kept.Plans.Program.AppendedTypes.Where(static type => type.Shape == CliTypeShape.GenericInstantiation)))
         {
             if (gone.Find(type) is { } missing) return Blocked($"{missing} is gone");
             registered.Add(type, numbers[type.CanonicalName].TypeId);
@@ -57,13 +61,35 @@ internal sealed class AddedTypeRelationReader(
         {
             if (numbers.TryGetValue(type.CanonicalName, out var number)) registered.TryAdd(type, number.TypeId);
         }
-        var builder = _assignableTypes.Create(request.Metadata, _finders.Create(request.Metadata), metadata.TypeDefinitions,
-            _identities.Create(request.Metadata), bases, registered.Select(static type => (type.Key, type.Value)));
-        return types.Select((type, index) => type with
+        if (!Converted(kept.Plans, gone, Builder(targets)).Holds(out var converted, out var unread)) return Blocked(unread);
+        var builder = Builder(registered);
+        return new AddedTypeRelations([.. types.Select((type, index) => type with
         {
             AssignableTypeIds = builder.Build(type.Identity),
             ImplementedInterfaceTypeIds = listed ? [.. declared[index].Select(type => registered[type]).Order()] : [],
-        }).ToArray();
+        })], converted);
+
+        IAssignableTypeMetadataBuilder Builder(Dictionary<CliTypeIdentity, int> to) => _assignableTypes.Create(request.Metadata, _finders.Create(request.Metadata),
+            metadata.TypeDefinitions, _identities.Create(request.Metadata), bases, to.Select(static type => (type.Key, type.Value)));
+    }
+
+    // An object of the program may be used as an added type: by variance, or because no code of the program named that interface of its.
+    private static CutoffFinding<Dictionary<int, ImmutableArray<int>>> Converted(UnitPlans plans, IRemovedTypeFinder gone, IAssignableTypeMetadataBuilder targets)
+    {
+        var converted = new Dictionary<int, ImmutableArray<int>>();
+        foreach (var type in plans.Program.RuntimeTypes.Concat(plans.Program.AllocatedTypes).Distinct())
+        {
+            if (gone.Find(type) is { } missing)
+            {
+                // The class of a lambda that is gone, of which no file is kept, implements nothing.
+                if (type.Shape == CliTypeShape.Named) continue;
+                return CutoffFinding<Dictionary<int, ImmutableArray<int>>>.Blocked($"{missing} is gone");
+            }
+
+            if (targets.Build(type) is { IsEmpty: false } added && plans.Numbers.Types.TryGetValue(type.CanonicalName, out var number)) converted.Add(number.TypeId, added);
+        }
+
+        return converted;
     }
 
     private static HashSet<CliTypeIdentity> Declared(CliTypeIdentity type, IMetadataIdentityBaseTypeResolver bases, IImplementedInterfaceResolver interfaces)
@@ -73,5 +99,5 @@ internal sealed class AddedTypeRelationReader(
         return found;
     }
 
-    private static CutoffFinding<AddedType[]> Blocked(string obstacle) => CutoffFinding<AddedType[]>.Blocked(obstacle);
+    private static CutoffFinding<AddedTypeRelations> Blocked(string obstacle) => CutoffFinding<AddedTypeRelations>.Blocked(obstacle);
 }

@@ -4,32 +4,31 @@
 using System;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Core.Types;
-using NetWasm.Compiler.Layout;
 using NetWasm.Compiler.Metadata;
-using NetWasm.Compiler.Pipeline;
 
 namespace NetWasm.Compiler.Analysis;
 
-/// <summary>For a compile that asks about a few types and has no analysis to ask.</summary>
 internal sealed class RuntimeTypeFactsClosurePlannerFactory(
-    ITypeFinderFactory finders,
+    IBaseTypeResolverFactory bases,
+    ITypeFinderFactory types,
+    IBaseTypeIdentityResolverFactory identityBases,
     ITypeIdentityResolverFactory identities,
-    IMetadataIdentityBaseTypeResolverFactory baseTypes,
     IImplementedInterfaceResolverFactory interfaces,
     INullableTypeResolver nullableTypes) : IRuntimeTypeFactsClosurePlannerFactory
 {
-    private readonly ITypeFinderFactory _finders = finders ?? throw new ArgumentNullException(nameof(finders));
+    private readonly IBaseTypeResolverFactory _bases = bases ?? throw new ArgumentNullException(nameof(bases));
+    private readonly ITypeFinderFactory _types = types ?? throw new ArgumentNullException(nameof(types));
+    private readonly IBaseTypeIdentityResolverFactory _identityBases = identityBases ?? throw new ArgumentNullException(nameof(identityBases));
     private readonly ITypeIdentityResolverFactory _identities = identities ?? throw new ArgumentNullException(nameof(identities));
-    private readonly IMetadataIdentityBaseTypeResolverFactory _baseTypes = baseTypes ?? throw new ArgumentNullException(nameof(baseTypes));
     private readonly IImplementedInterfaceResolverFactory _interfaces = interfaces ?? throw new ArgumentNullException(nameof(interfaces));
     private readonly INullableTypeResolver _nullableTypes = nullableTypes ?? throw new ArgumentNullException(nameof(nullableTypes));
 
-    public IRuntimeTypeFactsClosurePlanner Create(MetadataCompilationSnapshot snapshot, ProgramMetadataServices metadata)
+    public IRuntimeTypeFactsClosurePlanner Create(MetadataCompilationSnapshot snapshot, ITypeDefinitionResolver definitions)
     {
         ArgumentNullException.ThrowIfNull(snapshot);
-        ArgumentNullException.ThrowIfNull(metadata);
+        ArgumentNullException.ThrowIfNull(definitions);
         var identities = _identities.Create(snapshot);
-        return new RuntimeTypeFactsClosurePlanner(new LayoutBaseTypeResolver(_finders.Create(snapshot), identities, _baseTypes.Create(snapshot)),
-            metadata.TypeDefinitions, identities, _interfaces.Create(snapshot), _nullableTypes);
+        return new RuntimeTypeFactsClosurePlanner(_bases.Create(_types.Create(snapshot), identities, _identityBases.Create(snapshot)),
+            definitions, identities, _interfaces.Create(snapshot), _nullableTypes);
     }
 }

@@ -1,8 +1,10 @@
 // Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
-using System;
+using System.Collections.Immutable;
 using System.Linq;
+using System;
+using NetWasm.Compiler.Core.Numbering;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Pipeline.EarlyCutoffs;
 using NetWasm.Compiler.Pipeline.HotReload;
@@ -23,7 +25,7 @@ public sealed class AppendedTypeEncoderTests
     public void TheLedgerKeepsHowTheTypesLie()
     {
         var value = new ValueLayout(Second.Identity, 8, 8, [0]);
-        var types = new AppendedTypeEncoder().Encode(new([First, Second], [(FirstField, new(8) { Type = Number }), (SecondField, new(0) { Type = Number })], [value]));
+        var types = new AppendedTypeEncoder().Encode(new([First, Second], [(FirstField, new(8) { Type = Number }), (SecondField, new(0) { Type = Number })], [], [value]), ProgramNumbers.None);
 
         Assert.Equal([(First.Identity, 40), (Second.Identity, 41)], types.Select(static type => (type.Identity, type.TypeId)));
         Assert.Equal([First.Definition.Key, Second.Definition.Key], types.Select(static type => type.Definition));
@@ -40,7 +42,25 @@ public sealed class AppendedTypeEncoderTests
         Assert.Equal(8, last.Get<FieldLayout>(UnitQueryKind.InstanceFieldOfDefinition, UnitQueryKeys.Of(FirstField)).Offset);
         Assert.Equal(0, last.Get<FieldLayout>(UnitQueryKind.InstanceFieldOfDefinition, UnitQueryKeys.Of(SecondField)).Offset);
         Assert.Equal([0], last.Get<ValueLayout>(UnitQueryKind.ValueLayout, Second.Identity.CanonicalName).ReferenceOffsets);
-        Assert.Throws<ArgumentNullException>("layouts", () => new AppendedTypeEncoder().Encode(null!));
+        Assert.Throws<ArgumentNullException>("layouts", () => new AppendedTypeEncoder().Encode(null!, ProgramNumbers.None));
+        Assert.Throws<ArgumentNullException>("numbers", () => new AppendedTypeEncoder().Encode(new([], [], [], []), null!));
+    }
+
+    // The first instantiation of a generic type brings its definition, whose methods and fields the program had no use for.
+    [Fact]
+    public void AnInstantiationHasItsOwnFieldsAndOnlyTheFirstItsDefinition()
+    {
+        var box = Added(0x02000007, "Box`1", false, 42, FirstField);
+        var type = box with { Identity = CliTypeIdentity.GenericInstantiation(box.Identity, [Number]) };
+        var layouts = new AddedTypeLayouts([type], [], [("Box`1<int>::Value", new(8) { Type = Number })], []);
+        ImmutableArray<AppendedType> Encode(params string[] had) =>
+            new AppendedTypeEncoder().Encode(layouts, ProgramNumbers.None with { Types = ProgramNumbers.None.Types.AddRange(had.Select(static name => KeyValuePair.Create(name, new TypeNumber(7, 7)))) });
+
+        var first = Assert.Single(Encode(box.Identity.CanonicalName, box.Identity.CanonicalName + "Other<int>"));
+        Assert.Equal(box.Definition.Key, first.Definition);
+        Assert.Null(Assert.Single(Encode(box.Identity.CanonicalName + "<string>")).Definition);
+        Assert.Equal([UnitQueryKind.ObjectLayout, UnitQueryKind.ObjectLayoutLookup, UnitQueryKind.Finalizable, UnitQueryKind.InstanceField], first.Layouts.Select(static layout => layout.Kind));
+        Assert.Equal("Box`1<int>::Value", first.Layouts[^1].Key);
     }
 
     private static AddedType Added(int token, string name, bool isValueType, int number, EntityKey field) => new(

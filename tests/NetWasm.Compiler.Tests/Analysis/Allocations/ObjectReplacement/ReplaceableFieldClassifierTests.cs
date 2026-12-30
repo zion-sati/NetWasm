@@ -22,7 +22,9 @@ public sealed class ReplaceableFieldClassifierTests
     [InlineData("object", CliValueKind.ManagedReference, true)]
     [InlineData("u1", CliValueKind.I4, true)]
     [InlineData("bool", CliValueKind.I4, true)]
-    [InlineData("i", CliValueKind.NativeInt, false)]
+    [InlineData("nativeint", CliValueKind.NativeInt, true)]
+    [InlineData("nativeuint", CliValueKind.NativeInt, true)]
+    [InlineData("byref", CliValueKind.ManagedAddress, false)]
     public void ALocalStandsForAFieldItCanHold(string name, CliValueKind kind, bool expected) =>
         Assert.Equal(expected, Classify(CliTypeIdentity.Primitive(name, kind, isValueType: kind != CliValueKind.ManagedReference)));
 

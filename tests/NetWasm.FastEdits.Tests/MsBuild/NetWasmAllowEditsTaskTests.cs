@@ -77,6 +77,7 @@ public sealed class NetWasmAllowEditsTaskTests : IDisposable, IBuildEnder, IInpu
         _folder.Write("obj/nwc.rsp", "-target:exe");
         _folder.Write("obj/site.json", JsonSerializer.Serialize(new SiteMap(_site.ToDictionary(static file => file, At))));
         (task.BuildEngine, task.Folder, task.Identity, task.Program) = (_engine, At("obj/edits"), "one", "package/edits.dll");
+        task.Project = "App.csproj";
         (task.ProjectDirectory, task.Assembly, task.CSharpNotePath) = (_folder.Root, "obj/App.dll", At("obj/csharp.json"));
         task.InputsNotePath = At("obj/inputs.json");
         (task.CompilerFolder, task.BuildFolder) = (At("sdk/bincore"), At("sdk"));
@@ -120,6 +121,36 @@ public sealed class NetWasmAllowEditsTaskTests : IDisposable, IBuildEnder, IInpu
         Assert.Equal(new("App.csproj".Length, Started), note.Inputs[At("App.csproj")]);
         Assert.Equal([At("csc.dll")], note.Code.Keys);
         Assert.Empty(_assemblies);
+    }
+
+    [Fact]
+    public void HasWhatANewFileNeeds()
+    {
+        Assert.True(Task().Execute());
+        Assert.Null(_note!.Build.Evaluation);
+        var task = Task();
+        task.TakesNewFiles = true;
+        task.Properties = [new TaskItem("Text", new Dictionary<string, string> { ["Value"] = "a%253Bb" }), new TaskItem("Empty", new Dictionary<string, string> { ["Value"] = "" })];
+        task.Found = [new TaskItem("sub"), new TaskItem("obj/made")];
+
+        Assert.True(task.Execute());
+
+        var evaluation = _note.Build.Evaluation!;
+        Assert.Equal((At("dotnet/dotnet"), At("sdk"), At("App.csproj"), At("obj")), (evaluation.DotNet, evaluation.BuildFolder, evaluation.Project, evaluation.OwnFolder));
+        Assert.Equal([new("Empty", ""), new("Text", "a%3Bb")], evaluation.Properties.OrderBy(static property => property.Key));
+        Assert.Equal([At("sub")], evaluation.Found);
+    }
+
+    // Also where a new C# file needs a build. A build writes what is in its own folders.
+    [Fact]
+    public void WhatTheBuildDidNotFindIsAnInput()
+    {
+        var task = Task();
+        task.Missing = [new TaskItem("Directory.Build.props"), new TaskItem("obj/none.props"), new TaskItem(Path.Combine(task.OutputFolder, "none.json"))];
+
+        Assert.True(task.Execute());
+
+        Assert.Equal([At("Directory.Build.props")], _note!.Inputs.Where(static input => input.Value == FileState.Missing).Select(static input => input.Key));
     }
 
     [Fact]

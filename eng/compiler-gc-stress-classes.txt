@@ -247,6 +247,7 @@ NetWasm.Compiler.Tests.Correctness.LoopInvariantSlotNullCheckCompilationTests
 NetWasm.Compiler.Tests.Correctness.LoopRotationCompatibilityTests
 NetWasm.Compiler.Tests.Correctness.LoopTwinCorpusTests
 NetWasm.Compiler.Tests.Correctness.LoopWaysOutAroundTryCorpusTests
+NetWasm.Compiler.Tests.Correctness.LoopWaysThatNeverMeetCorpusTests
 NetWasm.Compiler.Tests.Correctness.ManagedIoCompatibilityCorpusTests
 NetWasm.Compiler.Tests.Correctness.ManyEnumDispatchCompilationTests
 NetWasm.Compiler.Tests.Correctness.MathDifferentialTests
@@ -405,6 +406,7 @@ NetWasm.Compiler.Tests.Correctness.ThrowOnlyCalleeRootsGcTests
 NetWasm.Compiler.Tests.Correctness.TimeZoneUpstreamCompilationTests
 NetWasm.Compiler.Tests.Correctness.TypeInitializationTriggerCorpusTests
 NetWasm.Compiler.Tests.Correctness.TypeTestCorpusTests
+NetWasm.Compiler.Tests.Correctness.TypeTestedTwiceCorpusTests
 NetWasm.Compiler.Tests.Correctness.TypeSwitchFoldLookupCorpusTests
 NetWasm.Compiler.Tests.Correctness.TypeSwitchFoldMemberCorpusTests
 NetWasm.Compiler.Tests.Correctness.TypeSwitchFoldNamedTypeCorpusTests
@@ -450,6 +452,7 @@ NetWasm.Compiler.Tests.Correctness.WholeStructReadCorpusTests
 NetWasm.Compiler.Tests.Correctness.WideIntegerEdgeTests
 NetWasm.Compiler.Tests.Correctness.YoungCollectionGcTests
 NetWasm.Compiler.Tests.Correctness.YoungObjectStoreGcTests
+NetWasm.Compiler.Tests.HotReloadMemberMakesTypeTests
 NetWasm.Compiler.Tests.HotReloadOverlappingReferenceTests
 NetWasm.Compiler.Tests.InPlaceValueArgumentCompilationTests
 NetWasm.Compiler.Tests.LazyRootFrameGcTests
@@ -516,7 +519,9 @@ NetWasm.Compiler.Tests.Correctness.ExpressionShapes.ExpressionRectangularCreatio
 NetWasm.Compiler.Tests.Correctness.FirstElementCorpusTests
 NetWasm.Compiler.Tests.Correctness.ForeignInstantiationStaticsCorpusTests
 NetWasm.Compiler.Tests.HotReloadAddedFieldTests
+NetWasm.Compiler.Tests.HotReloadAddedInstantiationTests
 NetWasm.Compiler.Tests.HotReloadChangedFieldTests
+NetWasm.Compiler.Tests.HotReloadFieldUseTests
 NetWasm.Compiler.Tests.HotReloadInitialValueTests
 NetWasm.Compiler.Tests.HotReloadLibraryCodeTests
 NetWasm.Compiler.Tests.HotReloadListedTypeTests
@@ -528,6 +533,7 @@ NetWasm.Compiler.Tests.HotReloadRemovedMemberTests
 NetWasm.Compiler.Tests.HotReloadReturnedTypeTests
 NetWasm.Compiler.Tests.HotReloadSuspensionEditTests
 NetWasm.Compiler.Tests.HotReloadTypeEditTests
+NetWasm.Compiler.Tests.HotReloadCreatedArrayTests
 NetWasm.Compiler.Tests.HotReloadUnmadeTypeTests
 NetWasm.Compiler.Tests.HotReloadTypeFieldTests
 NetWasm.Compiler.Tests.HotReloadTypeNameTests

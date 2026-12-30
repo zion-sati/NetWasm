@@ -1235,7 +1235,7 @@ public sealed class HotReloadPatchTests(HotReloadProgramRunner programs)
     {
         using var assets = TestAssets.Create();
         var compiles = CompileEdits(assets, target, AddedInterfaces, AskingSource, "Edit(int value)", stackTraces: false, fromLastCompile: false,
-            served: [true, true, false, true, true]);
+            served: [true, true, true, true, true]);
 
         AssertPatchedAsFresh(assets, target, compiles, programs.Run(assets.Directory, target, compiles[0], [.. compiles[1..].Select(static compile => compile.Patch!)], 3));
     }
@@ -1243,15 +1243,15 @@ public sealed class HotReloadPatchTests(HotReloadProgramRunner programs)
     // The edit's own code only says which instantiation it calls. The methods that this brings ask, also one that another only passes its
     // type argument to. The first object is of the edit before, the second of the first program and the third of this edit.
     [Theory]
-    [InlineData(WasmTarget.Wasm32, "(Has<INew>(item) ? 5 : 6)")]
-    [InlineData(WasmTarget.Wasm32, "Cast<INew>(item)")]
-    [InlineData(WasmTarget.Wasm32, "Named<INew>(item)")]
-    [InlineData(WasmTarget.Wasm32, "Passed<INew>(item)")]
-    [InlineData(WasmTarget.Wasm64, "(Has<INew>(item) ? 5 : 6)")]
-    [InlineData(WasmTarget.Wasm64, "Cast<INew>(item)")]
-    [InlineData(WasmTarget.Wasm64, "Named<INew>(item)")]
-    [InlineData(WasmTarget.Wasm64, "Passed<INew>(item)")]
-    public void AnExistingGenericMethodAsksAboutAnAddedInterface(WasmTarget target, string ask)
+    [InlineData(WasmTarget.Wasm32, "(Has<INew>(item) ? 5 : 6)", true)]
+    [InlineData(WasmTarget.Wasm32, "Cast<INew>(item)", true)]
+    [InlineData(WasmTarget.Wasm32, "Named<INew>(item)", false)]
+    [InlineData(WasmTarget.Wasm32, "Passed<INew>(item)", false)]
+    [InlineData(WasmTarget.Wasm64, "(Has<INew>(item) ? 5 : 6)", true)]
+    [InlineData(WasmTarget.Wasm64, "Cast<INew>(item)", true)]
+    [InlineData(WasmTarget.Wasm64, "Named<INew>(item)", false)]
+    [InlineData(WasmTarget.Wasm64, "Passed<INew>(item)", false)]
+    public void AnExistingGenericMethodAsksAboutAnAddedInterface(WasmTarget target, string ask, bool served)
     {
         using var assets = TestAssets.Create();
         var asks = "\n    private static int Ask(object item) => " + ask + ";";
@@ -1261,8 +1261,8 @@ public sealed class HotReloadPatchTests(HotReloadProgramRunner programs)
             " { s_kept = new First(); return Asked(s_kept); }" + News,
             " { s_kept ??= new First(); return Ask(s_kept) + Ask(s_measured) * 1000 + Ask(new Second()) * 1_000_000; }" + News + asks,
         ];
-        var compiles = CompileEdits(assets, target, bodies, AskingSource, "Edit(int value)", stackTraces: false, fromLastCompile: false, served: [true, false],
-            reason: "INew is new and is an interface");
+        var compiles = CompileEdits(assets, target, bodies, AskingSource, "Edit(int value)", stackTraces: false, fromLastCompile: false, served: [true, served],
+            reason: "compares a Type with typeof");
 
         AssertPatchedAsFresh(assets, target, compiles, programs.Run(assets.Directory, target, compiles[0], [.. compiles[1..].Select(static compile => compile.Patch!)], 3));
     }
@@ -1330,8 +1330,8 @@ public sealed class HotReloadPatchTests(HotReloadProgramRunner programs)
     [InlineData(" => new Added { At = value }.Equals(new Added { At = value }) ? 1 : 2;", "a struct that an edit added")]
     [InlineData(" => Sides(Boxed(new Added { At = value }));\n    private static object Boxed<T>(T value) => value;", "a struct that an edit added")]
     [InlineData(" => $\"{new Added { At = value }}\".Length;", "a struct that an edit added")]
-    [InlineData(" => new List<Added> { new Added { At = value } }.Contains(new Added { At = value }) ? 1 : 2;", "a struct that an edit added")]
-    [InlineData(" => new Dictionary<Added, int> { [new Added { At = value }] = 5 }[new Added { At = value }];", "a struct that an edit added")]
+    [InlineData(" => new List<Added> { new Added { At = value } }.Contains(new Added { At = value }) ? 1 : 2;", "is new and has static fields or a static constructor")]
+    [InlineData(" => new Dictionary<Added, int> { [new Added { At = value }] = 5 }[new Added { At = value }];", "is new and has static fields or a static constructor")]
     [InlineData(" => Mark.Second.ToString().Length;\n    private enum Mark { First, Second }", "Mark is new and is an enum")]
     public void AnEditThatCanMakeAnObjectOfAnAddedStructIsCompiledWhole(string body, string reason)
     {
@@ -1383,6 +1383,7 @@ public sealed class HotReloadPatchTests(HotReloadProgramRunner programs)
 
             Assert.True(served == edit.Module.PatchedLastCompile, edit.Report);
             if (!served) Assert.Contains("MarkAttribute, which the program asks its types for", edit.Report, StringComparison.Ordinal);
+            AssertClean(assets, target, edit.Module, Edited(source, "Edit(int value)", bodies, bodies[1]));
             AssertPatchedAsFresh(assets, target, [Whole(first.Module), Whole(edit.Module)],
                 programs.Run(assets.Directory, target, Whole(first.Module), [edit.Module.Patch!], 3));
         }
@@ -1451,6 +1452,7 @@ public sealed class HotReloadPatchTests(HotReloadProgramRunner programs)
         var compiles = bodies.Select(body => Compile(assets, memory, target, Edited(source, "Edit(int value)", bodies, body))).ToArray();
 
         Assert.False(compiles[2].Module.PatchedLastCompile, compiles[2].Report);
+        Assert.All(compiles.Zip(bodies), pair => AssertClean(assets, target, pair.First.Module, Edited(source, "Edit(int value)", bodies, pair.Second)));
         AssertPatchedAsFresh(assets, target, [.. compiles.Select(static compile => Whole(compile.Module))],
             programs.Run(assets.Directory, target, Whole(compiles[0].Module), [.. compiles[1..].Select(static compile => compile.Module.Patch!)], 3));
     }
@@ -2359,7 +2361,18 @@ public sealed class HotReloadPatchTests(HotReloadProgramRunner programs)
         if (served is not null) Assert.All(compiles[1..].Zip(served), static pair => Assert.True(pair.First.Module.PatchedLastCompile == pair.Second, pair.First.Report));
         Assert.All(compiles[1..].Where(static compile => !compile.Module.PatchedLastCompile), compile => Assert.Contains(reason, compile.Report, StringComparison.Ordinal));
         Assert.All(compiles[1..], compile => Assert.True(compile.Module.Patch is not null, compile.Report));
+        Assert.All(compiles.Zip(bodies), pair => AssertClean(assets, target, pair.First.Module, Edited(source, edited, bodies, pair.Second), stackTraces, hasWorld));
         return [.. compiles.Select(compile => Whole(compile.Module))];
+    }
+
+    // A served build that starts gives what the last compile's facts say, which are the running program's too. Only a compile that
+    // knows no other build tells what the source says.
+    private void AssertClean(TestAssets assets, WasmTarget target, ModuleCompilationResult served, string source, bool stackTraces = false, bool hasWorld = false)
+    {
+        if (!served.PatchedLastCompile) return;
+        var clean = Compile(assets, new(), target, source, stackTraces, hasWorld).Module;
+        Assert.False(clean.PatchedLastCompile);
+        Assert.Equal(Execute(assets, target, Whole(clean)), Execute(assets, target, Whole(served)));
     }
 
     // The module as a build without a base makes it, for a program that starts from it.

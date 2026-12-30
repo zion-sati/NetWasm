@@ -49,6 +49,22 @@ public sealed class InputCheckerTests : IDisposable
         Assert.Equal($"{_file} is gone.", Assert.Throws<BuildNeededException>(() => _checker.Check(_inputs)).Message);
     }
 
+    [Fact]
+    public void NeedsABuildForWhatIsThereNow()
+    {
+        var (file, folder) = (Path.Combine(_folder.Root, "sub", "one"), Path.Combine(_folder.Root, "sub"));
+        _inputs[file] = FileState.Missing;
+        _checker.Check(_inputs);
+        _folder.Write("sub/one", "");
+
+        Assert.Equal($"{file} is there now.", Assert.Throws<BuildNeededException>(() => _checker.Check(_inputs)).Message);
+        File.Delete(file);
+        _checker.Check(_inputs);
+        // A condition of a project may wait for a folder.
+        _inputs[folder] = FileState.Missing;
+        Assert.Equal($"{folder} is there now.", Assert.Throws<BuildNeededException>(() => _checker.Check(_inputs)).Message);
+    }
+
     // The time of a link is not that of the file behind it.
     [Fact]
     public void LooksAtTheFileBehindALink()

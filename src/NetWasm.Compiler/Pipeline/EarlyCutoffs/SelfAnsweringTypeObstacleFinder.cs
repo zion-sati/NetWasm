@@ -15,8 +15,7 @@ namespace NetWasm.Compiler.Pipeline.EarlyCutoffs;
 /// </summary>
 internal sealed class SelfAnsweringTypeObstacleFinder(
     IMetadataIdentityBaseTypeResolverFactory bases,
-    IImplementedInterfaceResolverFactory interfaces,
-    ITypeIdentityResolverFactory identities) : IAddedTypeObstacleFinder
+    IImplementedInterfaceResolverFactory interfaces) : IAddedTypeObstacleFinder
 {
     private static readonly Dictionary<string, string> s_answers = new(StringComparer.Ordinal)
     {
@@ -26,19 +25,17 @@ internal sealed class SelfAnsweringTypeObstacleFinder(
 
     private readonly IMetadataIdentityBaseTypeResolverFactory _bases = bases ?? throw new ArgumentNullException(nameof(bases));
     private readonly IImplementedInterfaceResolverFactory _interfaces = interfaces ?? throw new ArgumentNullException(nameof(interfaces));
-    private readonly ITypeIdentityResolverFactory _identities = identities ?? throw new ArgumentNullException(nameof(identities));
 
-    public string? Find(TypeDefinitionModel type, KeptCompilation kept, EarlyCutoffRequest request, ProgramMetadataServices metadata)
+    public string? Find(CliTypeIdentity type, KeptCompilation kept, EarlyCutoffRequest request, ProgramMetadataServices metadata)
     {
         ArgumentNullException.ThrowIfNull(type);
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(metadata);
-        var identity = _identities.Create(request.Metadata).GetTypeIdentity(type.Key);
         var (bases, interfaces) = (_bases.Create(request.Metadata), _interfaces.Create(request.Metadata));
-        return WithBases(identity, bases).SelectMany(current => interfaces.GetInterfaces(current).Prepend(current))
+        return WithBases(type, bases).SelectMany(current => interfaces.GetInterfaces(current).Prepend(current))
             .Select(answering => s_answers.GetValueOrDefault(metadata.TypeDefinitions.ResolveTypeIdentity(answering).FullName))
             .FirstOrDefault(static answer => answer is not null) is { } answer
-            ? $"{identity} is new and answers {answer} itself"
+            ? $"{type} is new and answers {answer} itself"
             : null;
     }
 

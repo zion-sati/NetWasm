@@ -32,30 +32,39 @@ internal sealed class AddedTypeLayouter(
     private readonly IMetadataEntityBaseTypeResolverFactory _entityBases = entityBases ?? throw new ArgumentNullException(nameof(entityBases));
     private readonly IMetadataIdentityBaseTypeResolverFactory _identityBases = identityBases ?? throw new ArgumentNullException(nameof(identityBases));
 
-    public CutoffFinding<AddedTypeLayouts> Layout(ImmutableArray<EntityKey> types, int firstTypeId, WasmTarget target, UnitAnswers last,
+    public CutoffFinding<AddedTypeLayouts> Layout(ImmutableArray<CliTypeIdentity> types, int firstTypeId, WasmTarget target, UnitAnswers last,
         MetadataCompilationSnapshot snapshot, ProgramMetadataServices metadata)
     {
         ArgumentNullException.ThrowIfNull(last);
         ArgumentNullException.ThrowIfNull(snapshot);
         ArgumentNullException.ThrowIfNull(metadata);
-        var (identities, bases) = (_identities.Create(snapshot), _entityBases.Create(snapshot));
+        var (identities, bases) = (_identities.Create(snapshot), _identityBases.Create(snapshot));
         var laidOut = new ManagedValueLayoutState();
         var state = new ManagedTypeLayoutBuildState(laidOut) { NextTypeId = firstTypeId };
-        foreach (var known in types.Select(bases.GetBaseType).OfType<EntityKey>().Except(types))
+        foreach (var known in types.Select(bases.GetBaseType).OfType<CliTypeIdentity>().Except(types))
         {
-            if (!last.Holds(UnitQueryKind.ObjectLayoutOfDefinition, UnitQueryKeys.Of(known)))
-                return Blocked($"the program does not have {identities.GetTypeIdentity(known)}, the base of an added type");
-            var layout = last.Get<ObjectLayout>(UnitQueryKind.ObjectLayoutOfDefinition, UnitQueryKeys.Of(known));
-            state.Objects.Add(known, layout);
-            state.ObjectIdentities.Add(identities.GetTypeIdentity(known), layout);
+            var instantiated = known.Shape == CliTypeShape.GenericInstantiation;
+            var definition = metadata.TypeDefinitions.ResolveTypeIdentity(known).Key;
+            var (kind, key) = instantiated ? (UnitQueryKind.ObjectLayout, known.CanonicalName) : (UnitQueryKind.ObjectLayoutOfDefinition, UnitQueryKeys.Of(definition));
+            if (!last.Holds(kind, key)) return Blocked($"the program does not have {known}, the base of an added type");
+            var layout = last.Get<ObjectLayout>(kind, key);
+            if (instantiated)
+            {
+                state.ConstructedObjects.Add(known, layout);
+                continue;
+            }
+
+            state.Objects.Add(definition, layout);
+            state.ObjectIdentities.Add(known, layout);
         }
         var layoutTarget = WasmTargetLayout.For(target);
         var values = _values.Create(metadata.TypeDefinitions, metadata.Fields, layoutTarget, laidOut);
-        var builder = _objects.Create(metadata.Types, metadata.Fields, _finders.Create(snapshot), metadata.TypeDefinitions, identities, bases,
-            _identityBases.Create(snapshot), layoutTarget, state, values);
-        var added = types.Select(type =>
+        var builder = _objects.Create(metadata.Types, metadata.Fields, _finders.Create(snapshot), metadata.TypeDefinitions, identities, _entityBases.Create(snapshot),
+            bases, layoutTarget, state, values);
+        var added = types.Select(identity =>
         {
-            var (definition, identity, layout) = (metadata.Types.GetTypeDefinition(type), identities.GetTypeIdentity(type), Alone(builder.Build(type)));
+            var definition = metadata.TypeDefinitions.ResolveTypeIdentity(identity);
+            var layout = Alone(identity.Shape == CliTypeShape.GenericInstantiation ? builder.Build(identity) : builder.Build(definition.Key));
             // A static field or a local may hold it.
             values.Resolve(identity);
             return new AddedType(definition, identity, state.BaseTypeIds.GetValueOrDefault(layout.TypeId.Value), layout)
@@ -67,6 +76,7 @@ internal sealed class AddedTypeLayouter(
         // One more number than types is a type nobody asked for, such as a base of a base.
         if (state.NextTypeId != firstTypeId + types.Length) return Blocked("an added type needs another the program does not have");
         return new AddedTypeLayouts(added, [.. laidOut.Fields.Select(static field => (field.Key, field.Value))],
+            [.. laidOut.ConstructedFields.Select(static field => (field.Key, field.Value))],
             [.. laidOut.Values.Values.Where(value => !last.Holds(UnitQueryKind.ValueLayout, value.Type.CanonicalName))]);
     }
 

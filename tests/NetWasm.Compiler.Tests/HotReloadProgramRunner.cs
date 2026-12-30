@@ -26,12 +26,15 @@ public sealed class HotReloadProgramRunner : IDisposable
     // The collector the programs run with; null for the default.
     internal RuntimeCollector? Collector => _services.GetRequiredService<LinkedCorpusToolEnvironment>().ProgramCollector;
 
+    // Whether every program of this test run collects at every allocation.
+    internal bool GcStress => _services.GetRequiredService<ILinkedCorpusToolPathsProvider>().Get().GcStress;
+
     public void Dispose() => _services.Dispose();
 
     // Runs the program, then again after each patch; returns every run's value. A newer build whose load patch is for the program
     // is what it starts as.
     internal int[] Run(string directory, WasmTarget target, ModuleCompilationResult program, IReadOnlyList<byte[]> patches, int input,
-        string? namesFile = null, ModuleCompilationResult? newer = null)
+        string? namesFile = null, ModuleCompilationResult? newer = null, bool collectsAtEveryAllocation = true)
     {
         Assert.Equal(newer?.LoadPatch!.Base, newer is null ? null : program.HotReloadBuild!.Id);
         // The runtime pack refuses to link the others.
@@ -65,7 +68,7 @@ public sealed class HotReloadProgramRunner : IDisposable
             }, Layout);
         }
         var plan = _services.GetRequiredService<ILinkedCorpusBuildPlanFactory>().Create(new(environment.RepositoryRoot, directory, application,
-            Write("reload.layout.json", JsonSerializer.SerializeToUtf8Bytes(layout)), target, CorpusWasmForm.Direct, tools, environment.ProcessTimeout, CollectsAtEveryAllocation: true));
+            Write("reload.layout.json", JsonSerializer.SerializeToUtf8Bytes(layout)), target, CorpusWasmForm.Direct, tools, environment.ProcessTimeout, CollectsAtEveryAllocation: collectsAtEveryAllocation));
         _services.GetRequiredService<ILinkedCorpusBuildExecutor>().Execute(plan, TestContext.Current.CancellationToken);
 
         var run = _services.GetRequiredService<IQualifiedProcessRunner>().Run(new(tools.Node,

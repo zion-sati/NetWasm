@@ -8,7 +8,7 @@ namespace NetWasm.Compiler.Pipeline.EarlyCutoffs;
 
 internal interface IAddedTypeRelationReader
 {
-    // The added types with the interfaces of the program that each converts to.
-    CutoffFinding<AddedType[]> Read(ImmutableArray<AddedType> types, KeptCompilation kept, EarlyCutoffRequest request,
+    // What each added type converts to, and which types of the program convert to an added one.
+    CutoffFinding<AddedTypeRelations> Read(ImmutableArray<AddedType> types, KeptCompilation kept, EarlyCutoffRequest request,
         ProgramMetadataServices metadata);
 }

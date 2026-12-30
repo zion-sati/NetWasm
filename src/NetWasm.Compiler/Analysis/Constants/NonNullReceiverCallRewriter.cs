@@ -7,7 +7,7 @@ using NetWasm.Compiler.Core;
 
 namespace NetWasm.Compiler.Analysis.Constants;
 
-// A callvirt of a method that is not virtual, on a receiver the flow across blocks proves is not null, is a call: the
+// A callvirt of a method that no class overrides, as it is not virtual or is final, on a receiver the flow across blocks proves is not null, is a call: the
 // callvirt only checked the receiver. A callee whose body does not touch its receiver first then inlines too, as a
 // list's GetEnumerator, which passes it to the enumerator's constructor.
 internal sealed class NonNullReceiverCallRewriter(INonNullBodyFlow flow, ICalledMethodResolver calledMethods) : IMethodRewriteRule
@@ -33,5 +33,6 @@ internal sealed class NonNullReceiverCallRewriter(INonNullBodyFlow flow, ICalled
 
     private bool ChecksItsReceiver(CilInstruction instruction) =>
         instruction.Operation == CilOperation.CallVirtual &&
-        _calledMethods.Resolve(instruction) is { Definition: { IsVirtual: false, HasManagedBody: true } };
+        _calledMethods.Resolve(instruction) is { Definition: { HasManagedBody: true } method } &&
+        (!method.IsVirtual || method.IsFinal);
 }

@@ -57,6 +57,27 @@ public sealed class ConstructorFieldStoreReaderTests
         Assert.Equal(constant, Assert.Single(Assert.NotNull(Read())).Constant!.Operation);
     }
 
+    // The store makes it one again, extending its sign, which is not what a conversion of a number below zero without one does.
+    [Theory]
+    [InlineData(CilOperation.ConvertNativeInt, -1, true)]
+    [InlineData(CilOperation.ConvertNativeUInt, 5, true)]
+    [InlineData(CilOperation.ConvertNativeUInt, -1, false)]
+    [InlineData(CilOperation.ConvertInt32, 5, false)]
+    public void ANumberMadeANativeIntegerIsAConstant(CilOperation conversion, int value, bool isConstant)
+    {
+        _program.Bodies[Subject] = Body(This().Op(CilOperation.LoadInt32, value).Op(conversion).Access(CilOperation.StoreField, First).Return());
+
+        Assert.Equal(isConstant ? new CilOperand.ConstantI4(value) : null, Read()?.Single().Constant!.Operand);
+    }
+
+    [Fact]
+    public void AnArgumentMadeANativeIntegerIsNone()
+    {
+        _program.Bodies[Subject] = Body(This().Local(CilOperation.LoadArgument, 1).Op(CilOperation.ConvertNativeInt).Access(CilOperation.StoreField, First).Return());
+
+        Assert.Null(Read());
+    }
+
     // What a getter returns is stored, or passed on, as the constant written in its place is.
     [Fact]
     public void AGettersConstantIsAConstant()

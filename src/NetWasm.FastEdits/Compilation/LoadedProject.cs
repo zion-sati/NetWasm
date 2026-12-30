@@ -10,7 +10,7 @@ namespace NetWasm.FastEdits.Compilation;
 
 /// <summary>What the C# compiler of a build works with, loaded. An edit makes a new one that shares everything it did not change.</summary>
 /// <remarks>
-/// Only C# sources can be replaced. All else is read once and stays so, whatever happens to the files since: references, generators,
+/// Only C# sources can be replaced or added. All else is read once and stays so, whatever happens to the files since: references, generators,
 /// analyzers, their configuration and additional files. Whoever changes one of them gets a normal build, and a project that is
 /// loaded again.
 /// </remarks>
@@ -20,6 +20,7 @@ namespace NetWasm.FastEdits.Compilation;
 /// <param name="Generators">With what they did for the sources so far, so that they do only what an edit changes.</param>
 /// <param name="UnusedGenerators">The same generators, which have done nothing yet.</param>
 /// <param name="AnalyzerOptions">The additional files and the analyzers' configuration.</param>
+/// <param name="Configuration">What <see cref="AnalyzerOptions"/> were read from.</param>
 internal sealed record LoadedProject(
     CSharpCommandLineArguments Arguments,
     string Folder,
@@ -27,4 +28,5 @@ internal sealed record LoadedProject(
     GeneratorDriver Generators,
     GeneratorDriver UnusedGenerators,
     ImmutableArray<DiagnosticAnalyzer> Analyzers,
-    AnalyzerOptions AnalyzerOptions);
+    AnalyzerOptions AnalyzerOptions,
+    AnalyzerConfigSet Configuration);

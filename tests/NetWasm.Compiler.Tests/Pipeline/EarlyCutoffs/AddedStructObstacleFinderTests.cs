@@ -34,6 +34,8 @@ public sealed class AddedStructObstacleFinderTests : IDisposable
         Assert.Equal(Obstacle, Find(facts => facts with { AllocatedTypes = [CliTypeIdentity.SzArray(Type("Added"))] }));
         Assert.Equal(Obstacle, Find(facts => facts with { TypeObjects = [Pair(CliTypeIdentity.SzArray(Type("Added")))] }, "Added", "Item"));
         Assert.Equal(Obstacle.Replace("Added,", "Pair`1,", StringComparison.Ordinal), Find(facts => facts with { AllocatedTypes = [Pair(Type("Had"))] }));
+        // Another instantiation of it may be one of the program's.
+        Assert.Null(Find(facts => facts with { AllocatedTypes = [Pair(Type("Item"))] }));
     }
 
     [Fact]
@@ -68,7 +70,7 @@ public sealed class AddedStructObstacleFinderTests : IDisposable
     {
         var (first, second) = (EditedMethodFixtures.Analysis(Method(0x06000001)), EditedMethodFixtures.Analysis(Method(0x06000002)));
         return new AddedStructObstacleFinder().Find(Edited(first, second with { Instructions = change(second.Instructions) }),
-            Program() with { AppendedTypes = [.. (added.Length == 0 ? ["Added", "Pair`1", "Item"] : added).Select(Key)] }, _program.Services);
+            Program() with { AppendedTypes = [.. (added.Length == 0 ? ["Added", "Item"] : added).Select(Type), Pair(Type("Had"))] }, _program.Services);
     }
 
     private ManagedCallSite Call(string type, string name, CliTypeIdentity? constrained)

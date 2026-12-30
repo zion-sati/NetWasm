@@ -5,6 +5,7 @@ using System;
 using NetWasm.Compiler.Analysis;
 using NetWasm.Compiler.Analysis.Arrays;
 using NetWasm.Compiler.Analysis.Attributes;
+using NetWasm.Compiler.Analysis.IntrinsicTypeRoots;
 using NetWasm.Compiler.Analysis.SettledPrograms;
 using NetWasm.Compiler.Analysis.Suspensions;
 using NetWasm.Compiler.ComponentModel.HotReload;
@@ -62,10 +63,12 @@ internal static class PipelineServiceCollectionExtensions
         services.AddSingleton<IHotReloadRequestValidator, HotReloadRequestValidator>();
         services.AddSingleton<IEditHostImportFinder, EditHostImportFinder>();
         services.AddSingleton<ITypeNameReceiverFinder, TypeNameReceiverFinder>();
+        services.AddSingleton<IAddedFieldStorageFinder, AddedFieldStorageFinder>();
         services.AddSingleton<IPatchLedgerOpener, PatchLedgerOpener>();
         services.AddSingleton<ICompilationPreparationBuilder>(static provider => new HotReloadPreparationBuilder(
             provider.GetRequiredService<CompilationPreparationBuilder>(), provider.GetRequiredService<IHotReloadRequestValidator>(),
-            provider.GetRequiredService<IEditHostImportFinder>(), provider.GetRequiredService<ITypeNameReceiverFinder>()));
+            provider.GetRequiredService<IEditHostImportFinder>(), provider.GetRequiredService<ITypeNameReceiverFinder>(),
+            provider.GetRequiredService<IAddedFieldStorageFinder>()));
         services.AddSingleton<IEditDependentMethodFinder, InlineDispatchCallerFinder>();
         services.AddSingleton<IEditDependentMethodFinder, TypeListingMethodFinder>();
         services.AddSingleton<ISlottedFunctionSelector, SlottedFunctionSelector>();
@@ -244,8 +247,8 @@ internal static class PipelineServiceCollectionExtensions
         services.AddSingleton<IAppendedInitializerJoiner, AppendedInitializerJoiner>();
         services.AddSingleton<IAppendedInitializerPlacer, AppendedInitializerPlacer>();
         services.AddSingleton<IAddedTypeReader, AddedTypeReader>();
-        services.AddSingleton<IFinalizerResolverFactory, FinalizerResolverFactory>();
         services.AddSingleton<IRuntimeTypeFactsClosurePlannerFactory, RuntimeTypeFactsClosurePlannerFactory>();
+        services.AddSingleton<IFinalizerResolverFactory, FinalizerResolverFactory>();
         services.AddSingleton<IAddedTypeObstacleFinder, AddedTypeObstacleFinder>();
         services.AddSingleton<IDeclaredAttributeTypeReader>(static provider => new DeclaredAttributeTypeReader(new CustomAttributeDescriptorReaderFactory(),
             new PropertyAttributeDescriptorReaderFactory(), provider.GetRequiredService<IMetadataIdentityBaseTypeResolverFactory>(),
@@ -277,8 +280,13 @@ internal static class PipelineServiceCollectionExtensions
         services.AddSingleton<IHeldItemReader, AllocatedTypeItemReader>();
         services.AddSingleton<IHeldItemReader, RuntimeExceptionItemReader>();
         services.AddSingleton<IHeldItemReader, AppendableStaticFieldItemReader>();
+        services.AddSingleton<IHeldItemReader, InstanceFieldItemReader>();
         services.AddSingleton<IHeldItemReader, AppendedTypeItemReader>();
         services.AddSingleton<IAddedStructObstacleFinder, AddedStructObstacleFinder>();
+        services.AddSingleton<IIntrinsicDemandReader, IntrinsicDemandReader>();
+        services.AddSingleton<ICreatedArrayContributorFactory, CreatedArrayContributorFactory>();
+        services.AddSingleton<IArrayDemandReader, ArrayDemandReader>();
+        services.AddSingleton<ICreatedArrayObstacleFinder, CreatedArrayObstacleFinder>();
         services.AddSingleton<IContributionObstacleFinder, ContributionObstacleFinder>();
         services.AddSingleton<NetWasm.Compiler.Analysis.Constants.IFoldedFieldReadFinderFactory,
             NetWasm.Compiler.Analysis.Constants.FoldedFieldReadFinderFactory>();

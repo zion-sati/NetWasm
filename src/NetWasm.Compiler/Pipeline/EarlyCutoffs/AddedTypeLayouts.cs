@@ -10,4 +10,5 @@ namespace NetWasm.Compiler.Pipeline.EarlyCutoffs;
 internal sealed record AddedTypeLayouts(
     ImmutableArray<AddedType> Types,
     ImmutableArray<(EntityKey Field, FieldLayout Layout)> Fields,
+    ImmutableArray<(string Field, FieldLayout Layout)> InstantiatedFields,
     ImmutableArray<ValueLayout> Values);

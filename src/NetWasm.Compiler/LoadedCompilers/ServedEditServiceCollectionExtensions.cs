@@ -69,7 +69,7 @@ internal static class ServedEditServiceCollectionExtensions
         services.AddSingleton<IKeptPlanReader>(provider =>
             new HeldPlanReader(held, provider.GetRequiredService<ServedPlans>(), provider.GetRequiredService<IUnitKeptPlanLoader>(), new KeptPlanReader(provider.GetRequiredService<IRecordingDefinitionsFactory>())));
         services.AddSingleton<IUnitKeptCompileCommitter>(provider => new HoldingUnitKeptCompileCommitter(
-            new HeldUnitKeptCompileCommitter(provider.GetRequiredService<GuardedUnitKeptCompileCommitter>(), held, provider.GetRequiredService<ServedPlans>()),
+            new HeldUnitKeptCompileCommitter(provider.GetRequiredService<GuardedUnitKeptCompileCommitter>(), held, provider.GetRequiredService<ServedPlans>(), slot),
             new CarriedFunctionIndexReader(slot, new KeptFunctionIndexReader()),
             slot));
         return services;

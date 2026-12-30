@@ -8,5 +8,5 @@ namespace NetWasm.Compiler.Pipeline.EarlyCutoffs;
 internal interface IAddedTypeObstacleFinder
 {
     // Why a type the program lacks changes more of it than what names the type, or null where it does not.
-    string? Find(TypeDefinitionModel type, KeptCompilation kept, EarlyCutoffRequest request, ProgramMetadataServices metadata);
+    string? Find(CliTypeIdentity type, KeptCompilation kept, EarlyCutoffRequest request, ProgramMetadataServices metadata);
 }

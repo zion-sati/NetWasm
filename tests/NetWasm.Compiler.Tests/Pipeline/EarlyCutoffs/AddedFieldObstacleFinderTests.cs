@@ -28,6 +28,10 @@ public sealed class AddedFieldObstacleFinderTests
     [InlineData("Constant")]
     public void AStaticFieldIsNoObstacle(string name) => Assert.Null(Find(name));
 
+    // Its accesses find the value beside the object.
+    [Fact]
+    public void AFieldBesideTheObjectsIsNoObstacle() => Assert.Null(Find("Own", isBesideObject: true));
+
     [Theory]
     [InlineData("Own", "C")]
     [InlineData("One", "E")]
@@ -58,7 +62,7 @@ public sealed class AddedFieldObstacleFinderTests
         Assert.Throws<ArgumentNullException>("definitions", () => new AddedFieldObstacleFinder(null!));
     }
 
-    private static string? Find(string? name, string? addedType = null, string? returnedType = null)
+    private static string? Find(string? name, string? addedType = null, string? returnedType = null, bool isBesideObject = false)
     {
         using var program = new LoadedFields(Source);
         var changes = new CompilationInputChanges([new("App", AssemblyInputChange.Extended, [])
@@ -68,6 +72,13 @@ public sealed class AddedFieldObstacleFinderTests
             Returned = [.. program.Metadata.Types.Where(type => type.Key.Assembly.Name == "App" && type.Name == returnedType).Select(static type => type.Key.MetadataToken)],
         }], 0);
         return new AddedFieldObstacleFinder(new AddedDefinitionReader()).Find(
-            new(EmissionFixtures.Options, program.Metadata, null!, StageFixtures.Inputs with { Changes = changes }), program.Services);
+            new(EmissionFixtures.Options, program.Metadata, null!, StageFixtures.Inputs with { Changes = changes }), new(program.Services.Types,
+                new Fields(program.Services.Fields, isBesideObject), program.Services.Methods, program.Services.Symbols, program.Services.TypeClassifier, null!, new(static () => null!))
+            { RemainingTypes = new HashSet<EntityKey>() });
+    }
+
+    private sealed class Fields(IFieldRepository inner, bool isBesideObject) : IFieldRepository
+    {
+        public FieldDefinitionModel GetField(EntityKey key) => inner.GetField(key) with { IsBesideObject = isBesideObject };
     }
 }

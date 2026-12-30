@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Xml;
@@ -20,7 +21,7 @@ public sealed class NetWasmViewProjectTask : MsBuildTask
     private readonly IProjectViewer _projects;
 
     public NetWasmViewProjectTask()
-        : this(new ProjectViewer(new TargetChecker()))
+        : this(new ProjectViewer(new TargetChecker(), new ConditionFileFinder(), new SearchedFileFinder()))
     {
     }
 
@@ -29,7 +30,7 @@ public sealed class NetWasmViewProjectTask : MsBuildTask
     [Required]
     public string Project { get; set; } = "";
 
-    /// <summary>The project's file and all that it imports.</summary>
+    /// <summary>The project's file, all that it imports, and what each build looks for and found.</summary>
     [Output]
     public ITaskItem[] Files { get; private set; } = [];
 
@@ -45,12 +46,33 @@ public sealed class NetWasmViewProjectTask : MsBuildTask
     [Output]
     public string Obstacle { get; private set; } = "";
 
+    /// <summary>What each build or a condition of the project looks for and did not find.</summary>
+    [Output]
+    public ITaskItem[] Missing { get; private set; } = [];
+
+    /// <summary>The C# files and folders that a condition of the project looks for and found.</summary>
+    [Output]
+    public ITaskItem[] Found { get; private set; } = [];
+
+    /// <summary>The properties that the build was given, each with its value. None if a new C# file needs a build.</summary>
+    [Output]
+    public ITaskItem[] Properties { get; private set; } = [];
+
+    /// <summary>Whether an evaluation tells what a new C# file is for the project.</summary>
+    [Output]
+    public bool TakesNewFiles { get; private set; }
+
     public override bool Execute()
     {
         try
         {
-            var view = _projects.View(Path.GetFullPath(Project), ((IBuildEngine6)BuildEngine).GetGlobalProperties());
-            (Files, Folders, Compiled, Obstacle) = (Items(view.Files), Items(view.Folders), Items(view.Compiled), view.Obstacle ?? "");
+            var properties = ((IBuildEngine6)BuildEngine).GetGlobalProperties();
+            var view = _projects.View(Path.GetFullPath(Project), properties);
+            (Files, Folders, Compiled, Missing, Obstacle) = (Items(view.Files), Items(view.Folders), Items(view.Compiled), Items(view.Missing), view.Obstacle ?? "");
+            // A command line has no other way for such a value.
+            if (!view.Conditions.AreAll || properties.Values.Any(static value => value.Contains('"', StringComparison.Ordinal))) return true;
+            (Found, TakesNewFiles) = (Items(view.Conditions.Found), true);
+            Properties = [.. properties.Select(static property => new TaskItem(LiteralText.Of(property.Key), new Dictionary<string, string> { [NetWasmAllowEditsTask.Value] = LiteralText.Of(property.Value) }))];
         }
         catch (Exception failure) when (failure is InvalidProjectFileException or IOException or UnauthorizedAccessException or XmlException)
         {

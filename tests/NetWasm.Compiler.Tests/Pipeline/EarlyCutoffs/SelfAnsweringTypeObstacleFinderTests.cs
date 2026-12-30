@@ -33,22 +33,21 @@ public sealed class SelfAnsweringTypeObstacleFinderTests
         using var program = new LoadedFields(Source);
         var type = program.Metadata.Types.Single(type => type.Key.Assembly.Name == "App" && type.Name == name);
 
-        var found = Finder(program).Find(type, RoundFixtures.Kept(EditedMethodFixtures.Program()), Request(program), program.Services);
+        var found = Finder(program).Find(Identity(program, type), RoundFixtures.Kept(EditedMethodFixtures.Program()), Request(program), program.Services);
 
-        Assert.Equal(answers is null ? null : $"{program.Service<ITypeIdentityResolverFactory>().Create(program.Metadata).GetTypeIdentity(type.Key)} is new and answers {answers} itself", found);
+        Assert.Equal(answers is null ? null : $"{Identity(program, type)} is new and answers {answers} itself", found);
     }
 
     [Fact]
     public void NeedsItsInputs()
     {
         using var program = new LoadedFields(Source);
-        var type = program.Metadata.Types.First();
-        var (bases, interfaces, identities) = (program.Service<IMetadataIdentityBaseTypeResolverFactory>(), program.Service<IImplementedInterfaceResolverFactory>(), program.Service<ITypeIdentityResolverFactory>());
+        var type = Identity(program, program.Metadata.Types.First());
+        var (bases, interfaces) = (program.Service<IMetadataIdentityBaseTypeResolverFactory>(), program.Service<IImplementedInterfaceResolverFactory>());
         var (finder, kept, request) = (Finder(program), RoundFixtures.Kept(EditedMethodFixtures.Program()), Request(program));
 
-        Assert.Throws<ArgumentNullException>("bases", () => new SelfAnsweringTypeObstacleFinder(null!, interfaces, identities));
-        Assert.Throws<ArgumentNullException>("interfaces", () => new SelfAnsweringTypeObstacleFinder(bases, null!, identities));
-        Assert.Throws<ArgumentNullException>("identities", () => new SelfAnsweringTypeObstacleFinder(bases, interfaces, null!));
+        Assert.Throws<ArgumentNullException>("bases", () => new SelfAnsweringTypeObstacleFinder(null!, interfaces));
+        Assert.Throws<ArgumentNullException>("interfaces", () => new SelfAnsweringTypeObstacleFinder(bases, null!));
         Assert.Throws<ArgumentNullException>("type", () => finder.Find(null!, kept, request, program.Services));
         Assert.Throws<ArgumentNullException>("request", () => finder.Find(type, kept, null!, program.Services));
         Assert.Throws<ArgumentNullException>("metadata", () => finder.Find(type, kept, request, null!));
@@ -57,5 +56,7 @@ public sealed class SelfAnsweringTypeObstacleFinderTests
     private static EarlyCutoffRequest Request(LoadedFields program) => RoundFixtures.Request() with { Metadata = program.Metadata };
 
     private static SelfAnsweringTypeObstacleFinder Finder(LoadedFields program) => new(program.Service<IMetadataIdentityBaseTypeResolverFactory>(),
-        program.Service<IImplementedInterfaceResolverFactory>(), program.Service<ITypeIdentityResolverFactory>());
+        program.Service<IImplementedInterfaceResolverFactory>());
+
+    private static CliTypeIdentity Identity(LoadedFields program, TypeDefinitionModel type) => program.Service<ITypeIdentityResolverFactory>().Create(program.Metadata).GetTypeIdentity(type.Key);
 }

@@ -22,7 +22,9 @@ namespace NetWasm.Compiler.Analysis.Devirtualization;
 // interface's type argument, as .NET's JIT devirtualizes a foreach over an
 // array seen as IEnumerable<T>. That helper is static and takes the array, so
 // the direct call keeps callvirt's null check only when the helper reads the
-// array's length before anything else; GetEnumerator and Count do.
+// array's length before anything else; GetEnumerator and Count do. The
+// interfaces without a type argument reach the methods of System.Array, whose
+// callvirt stays one for its null check but names the one method it can run.
 internal sealed class ExactReceiverDevirtualizer(
     ICalledMethodResolver calledMethods,
     IControlFlowGraphBuilder graphs,
@@ -34,6 +36,7 @@ internal sealed class ExactReceiverDevirtualizer(
     IArrayLocalFinder arrayLocals,
     IExactReceiverTypeReader receiverTypes,
     IExactTargetResolver targets,
+    IArrayMethodResolver arrayMethods,
     bool enabled) : IExactReceiverDevirtualizer
 {
     private readonly ICalledMethodResolver _calledMethods = calledMethods ?? throw new ArgumentNullException(nameof(calledMethods));
@@ -46,6 +49,7 @@ internal sealed class ExactReceiverDevirtualizer(
     private readonly IArrayLocalFinder _arrayLocals = arrayLocals ?? throw new ArgumentNullException(nameof(arrayLocals));
     private readonly IExactReceiverTypeReader _receiverTypes = receiverTypes ?? throw new ArgumentNullException(nameof(receiverTypes));
     private readonly IExactTargetResolver _targets = targets ?? throw new ArgumentNullException(nameof(targets));
+    private readonly IArrayMethodResolver _arrayMethods = arrayMethods ?? throw new ArgumentNullException(nameof(arrayMethods));
 
     public CilMethodBody Rewrite(
         CilMethodBody body,
@@ -65,18 +69,8 @@ internal sealed class ExactReceiverDevirtualizer(
         var graph = _graphs.Build(body);
         var entryStacks = knownStacks.Count != 0 ? knownStacks : _stacks.Validate(graph).InstructionEntryStacks;
         var producers = new StackSlotProducers(body, entryStacks);
-        var allocations = _allocationLocals.Find(body, producers);
-        var arrays = _arrayLocals.Find(body, producers);
-
-        var blocks = new Dictionary<int, int>();
-        foreach (var block in graph.Blocks)
-        {
-            foreach (var instruction in block.Instructions)
-            {
-                blocks[instruction.Offset] = block.Index;
-            }
-        }
-        var facts = new ReceiverFacts(allocations, arrays, blocks, _dominance.Analyze(graph, graph.Entry.Index, graph.ReachableBlocks));
+        // Most receivers are arguments, fields and results, which need none of these.
+        var facts = new ReceiverFacts(new(() => _allocationLocals.Find(body, producers)), new(() => _arrayLocals.Find(body, producers)), new(() => Places(graph)));
         var rewritten = instructions.ToBuilder();
         var changed = false;
         for (var index = 1; index < instructions.Length; index++)
@@ -90,11 +84,12 @@ internal sealed class ExactReceiverDevirtualizer(
                     : entryStacks.TryGetValue(call.Offset, out var stack)
                         ? producers.Find(index, stack.Length - declaration.ArgumentCount)
                         : null) is not { } receiver ||
-                _receiverTypes.Read(body, receiver, constrained, facts) is not { } exact ||
-                _targets.Resolve(declaration, exact) is not { } implementation)
+                _receiverTypes.Read(body, receiver, constrained, facts) is not { } exact)
             {
                 continue;
             }
+            var direct = _targets.Resolve(declaration, exact);
+            if ((direct ?? _arrayMethods.Resolve(declaration, exact)) is not { } implementation) continue;
             if (constrained)
             {
                 // A constrained call on a reference type loads the reference from the address.
@@ -103,11 +98,24 @@ internal sealed class ExactReceiverDevirtualizer(
             }
             rewritten[index] = call with
             {
-                Operation = CilOperation.Call,
+                Operation = direct is null ? CilOperation.CallVirtual : CilOperation.Call,
                 Operand = new CilOperand.MethodInstance(implementation),
             };
             changed = true;
         }
         return changed ? body with { Instructions = rewritten.ToImmutable() } : body;
+    }
+
+    private StorePlaces Places(ControlFlowGraph graph)
+    {
+        var blocks = new Dictionary<int, int>();
+        foreach (var block in graph.Blocks)
+        {
+            foreach (var instruction in block.Instructions)
+            {
+                blocks[instruction.Offset] = block.Index;
+            }
+        }
+        return new(blocks, _dominance.Analyze(graph, graph.Entry.Index, graph.ReachableBlocks));
     }
 }

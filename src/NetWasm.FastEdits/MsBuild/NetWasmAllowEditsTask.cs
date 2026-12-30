@@ -16,6 +16,7 @@ using NetWasm.FastEdits.HandOvers;
 using NetWasm.FastEdits.Hosting;
 using NetWasm.FastEdits.Nwc;
 using NetWasm.FastEdits.Placing;
+using NetWasm.FastEdits.Projects;
 using NetWasm.FastEdits.Rewriting;
 using NetWasm.FastEdits.Sessions;
 using MsBuildTask = Microsoft.Build.Utilities.Task;
@@ -27,8 +28,8 @@ public sealed class NetWasmAllowEditsTask : MsBuildTask
 {
     // Of an item that is a file of a list which Avalonia's task gets.
     private const string Parameter = "Parameter";
-    // Of an item that is a value of that task.
-    private const string Value = "Value";
+    // Of an item that is a value of that task, or of the build.
+    internal const string Value = "Value";
 
     private readonly IBuildEnder _builds;
     private readonly IInputStateFinder _inputs;
@@ -66,6 +67,9 @@ public sealed class NetWasmAllowEditsTask : MsBuildTask
 
     [Required]
     public string ProjectDirectory { get; set; } = "";
+
+    [Required]
+    public string Project { get; set; } = "";
 
     /// <summary>The program's assembly under obj.</summary>
     [Required]
@@ -156,6 +160,18 @@ public sealed class NetWasmAllowEditsTask : MsBuildTask
     /// <summary>Those that the project names.</summary>
     public ITaskItem[] NamedSources { get; set; } = [];
 
+    /// <summary>Whether <see cref="NetWasmViewProjectTask"/> found that an evaluation tells what a new C# file is for the project.</summary>
+    public bool TakesNewFiles { get; set; }
+
+    /// <summary>The properties that the build was given.</summary>
+    public ITaskItem[] Properties { get; set; } = [];
+
+    /// <summary>What each build or a condition of the project looks for and did not find.</summary>
+    public ITaskItem[] Missing { get; set; } = [];
+
+    /// <summary>The C# files and folders that a condition of the project looks for and found.</summary>
+    public ITaskItem[] Found { get; set; } = [];
+
     /// <summary>The list of the files that the development server watches, in place of dotnet watch.</summary>
     [Required]
     public string WatchedListPath { get; set; } = "";
@@ -226,10 +242,19 @@ public sealed class NetWasmAllowEditsTask : MsBuildTask
             Full(StartupPath), Full(RecordPath), RecordSitePath);
         var tasks = Analyzers.Select(static analyzer => analyzer.ItemSpec).Concat(XamlTaskPath is { Length: > 0 } task ? [task] : []);
         // The process gives the folder, what tells this file from a later one, and the values of the variables by itself.
-        return new(Identity, new("", ImmutableDictionary<string, FileState>.Empty, Path.GetFileNameWithoutExtension(Assembly), nwc, site), Full(CompilerFolder), Full(BuildFolder), csharp.Arguments,
+        return new(Identity, new("", ImmutableDictionary<string, FileState>.Empty, Path.GetFileNameWithoutExtension(Assembly), nwc, site) { Evaluation = Evaluation(inputs) }, Full(CompilerFolder), Full(BuildFolder), csharp.Arguments,
             Full(ProjectDirectory), csharp.Output, csharp.Started, Full(Assembly), XamlTask(), _environment.Note(), [.. Paths(Folders)], inputs.OwnFolder,
-            _inputs.Find(inputs, Paths(Files).Union(Paths(Items).Where(file => !OwnFolder.Has(Full(OutputFolder), file))).Append(Full(NwcArgumentsPath))), _inputs.Find(inputs, Paths(_code.Find(tasks, CompilerFolder, BuildFolder))));
+            _inputs.Find(inputs, Paths(Files).Union(Paths(Items).Where(file => !OwnFolder.Has(Full(OutputFolder), file))).Append(Full(NwcArgumentsPath)))
+                .SetItems(Asked(Missing, inputs).Where(path => !OwnFolder.Has(Full(OutputFolder), path)).Select(static path => KeyValuePair.Create(path, FileState.Missing))), _inputs.Find(inputs, Paths(_code.Find(tasks, CompilerFolder, BuildFolder))));
     }
+
+    private ProjectEvaluation? Evaluation(InputsNote inputs) => TakesNewFiles
+        ? new(Full(DotNetPath), Full(BuildFolder), Full(Project), Properties.ToImmutableDictionary(static item => item.ItemSpec, static item => item.GetMetadata(Value)), inputs.OwnFolder,
+            [.. Asked(Found, inputs)])
+        : null;
+
+    // Builds write under obj what some of the project's own conditions look for.
+    private IEnumerable<string> Asked(ITaskItem[] items, InputsNote inputs) => Paths(items).Where(path => !OwnFolder.Has(inputs, path));
 
     private XamlTask? XamlTask() => XamlTaskPath is { Length: > 0 }
         ? new(Full(XamlTaskPath), XamlTaskValues.Where(static item => item.GetMetadata(Value).Length > 0).ToImmutableDictionary(static item => item.ItemSpec, static item => item.GetMetadata(Value)),

@@ -26,6 +26,7 @@ internal static class ExactReceiverDevirtualizerFactory
         var pushed = new PushedArrayTypeReader(declared, new ReturnedArrayTypeReader(methodBodies, declared, new NonFallthroughEntryFinder()), slotTypes);
         return new ExactReceiverDevirtualizer(calledMethods, graphs, stacks, dominance, constrained, pushed,
             new ExactAllocationLocalFinder(constrained), new ArrayLocalFinder(pushed),
-            new ExactReceiverTypeReader(pushed, new StoreReachDecider()), new ExactTargetResolver(dispatchTargets, methodBodies), enabled);
+            new ExactReceiverTypeReader(pushed, new StoreReachDecider()), new ExactTargetResolver(dispatchTargets, methodBodies),
+            new ArrayMethodResolver(dispatchTargets), enabled);
     }
 }

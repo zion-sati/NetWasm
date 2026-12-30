@@ -20,7 +20,8 @@ internal sealed class HotReloadPreparationBuilder(
     ICompilationPreparationBuilder inner,
     IHotReloadRequestValidator requests,
     IEditHostImportFinder hostImports,
-    ITypeNameReceiverFinder typeNames) : ICompilationPreparationBuilder
+    ITypeNameReceiverFinder typeNames,
+    IAddedFieldStorageFinder addedFields) : ICompilationPreparationBuilder
 {
     // The table of a running program's types is written again where it is with those an edit adds.
     private static readonly ImmutableDictionary<StaticDataKind, int> TypeTableRoom =
@@ -30,6 +31,7 @@ internal sealed class HotReloadPreparationBuilder(
     private readonly IHotReloadRequestValidator _requests = requests ?? throw new ArgumentNullException(nameof(requests));
     private readonly IEditHostImportFinder _hostImports = hostImports ?? throw new ArgumentNullException(nameof(hostImports));
     private readonly ITypeNameReceiverFinder _typeNames = typeNames ?? throw new ArgumentNullException(nameof(typeNames));
+    private readonly IAddedFieldStorageFinder _addedFields = addedFields ?? throw new ArgumentNullException(nameof(addedFields));
 
     public CompilationPreparation Prepare(MetadataCompilationSnapshot metadata, CompilerOptions options)
     {
@@ -52,7 +54,8 @@ internal sealed class HotReloadPreparationBuilder(
         {
             ReachabilityRoots = prepared.ReachabilityRoots with
             {
-                Methods = [.. prepared.ReachabilityRoots.Methods, .. _hostImports.Find(metadata, prepared.ComponentContract)],
+                Methods = [.. prepared.ReachabilityRoots.Methods, .. _hostImports.Find(metadata, prepared.ComponentContract),
+                    .. _addedFields.Find(metadata)],
                 InvokedMethods = receiver is { } method ? [.. prepared.ReachabilityRoots.InvokedMethods, method] : prepared.ReachabilityRoots.InvokedMethods,
             },
             TypeNameReceiver = receiver,

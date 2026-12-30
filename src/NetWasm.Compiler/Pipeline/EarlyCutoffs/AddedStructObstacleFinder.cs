@@ -37,7 +37,7 @@ internal sealed class AddedStructObstacleFinder : IAddedStructObstacleFinder
         return null;
 
         bool IsAddedStruct(CliTypeIdentity type) => type is { IsValueType: true, Shape: CliTypeShape.Named or CliTypeShape.GenericInstantiation } &&
-            program.AppendedTypes.Contains(metadata.TypeDefinitions.ResolveTypeIdentity(type).Key);
+            program.AppendedTypes.Contains(type);
 
         string Name(CliTypeIdentity type) => metadata.TypeDefinitions.ResolveTypeIdentity(type).FullName;
 

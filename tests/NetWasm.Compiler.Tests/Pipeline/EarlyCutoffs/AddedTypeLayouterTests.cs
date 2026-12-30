@@ -3,6 +3,7 @@
 
 using System.Collections.Immutable;
 using System.Linq;
+using NetWasm.Compiler.Core.Numbering;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Layout;
 using NetWasm.Compiler.Metadata;
@@ -19,6 +20,9 @@ public sealed class AddedTypeLayouterTests
         public struct Pair { public string Text; public long Size; }
         public class Holder { public byte Small; public Pair Pair; public object Last; }
         public class Derived : First { public int More; }
+        public class Box<T> { public byte Small; public T Value; }
+        public class Full : Box<Pair> { public int More; }
+        public interface IPlain { }
         """;
 
     [Theory]
@@ -50,11 +54,34 @@ public sealed class AddedTypeLayouterTests
         Assert.True(first.Layout.Size >= At("First", "Text") + reference);
     }
 
+    // Its own fields, which another instantiation has elsewhere; a class may derive from it, now or in a later edit.
+    [Fact]
+    public void AnInstantiationLiesAsInAFullCompile()
+    {
+        using var program = new LoadedFields(Source);
+        var box = CliTypeIdentity.GenericInstantiation(Identity(program, "Box`1"), [Identity(program, "Pair")]);
+
+        Assert.True(Lay(program, WasmTarget.Wasm32, [], [box, Identity(program, "Full"), Identity(program, "IPlain")]).Holds(out var layouts, out var obstacle), obstacle);
+
+        var (boxed, full, plain) = (layouts.Types[0], layouts.Types[1], layouts.Types[2]);
+        Assert.Equal((3, 90, 0), (boxed.BaseTypeId, full.BaseTypeId, plain.BaseTypeId));
+        var value = layouts.InstantiatedFields.Single(static field => field.Field.EndsWith("Value", StringComparison.Ordinal) || field.Layout.Offset > 8).Layout.Offset;
+        Assert.Equal([value], boxed.Layout.ReferenceOffsets);
+        Assert.Equal([value], full.Layout.ReferenceOffsets);
+        Assert.True(full.Layout.Size > boxed.Layout.Size);
+
+        Assert.True(Lay(program, WasmTarget.Wasm32, [(UnitQueryKind.ObjectLayout, box.CanonicalName, boxed.Layout with { TypeId = new(ProgramNumberKind.Type, 40) })], [Identity(program, "Full")]).Holds(out var later, out obstacle), obstacle);
+        Assert.Equal(40, Assert.Single(later!.Types).BaseTypeId);
+        Assert.Equal((full.Layout.Size, value), (later!.Types[0].Layout.Size, later.Types[0].Layout.ReferenceOffsets.Single()));
+        Assert.False(Lay(program, WasmTarget.Wasm32, [], [Identity(program, "Full")]).Holds(out _, out obstacle));
+        Assert.Equal($"the program does not have {box}, the base of an added type", obstacle);
+    }
+
     [Fact]
     public void AValueTheProgramHasIsNotGivenAgain()
     {
         using var program = new LoadedFields(Source);
-        var pair = program.Service<ITypeIdentityResolverFactory>().Create(program.Metadata).GetTypeIdentity(Type(program, "Pair"));
+        var pair = Identity(program, "Pair");
 
         Assert.DoesNotContain(Layout(program, WasmTarget.Wasm32, [(UnitQueryKind.ValueLayout, pair.CanonicalName, new ValueLayout(pair, 16, 8, [0]))], "Holder").Values,
             value => value.Type.Equals(pair));
@@ -64,7 +91,7 @@ public sealed class AddedTypeLayouterTests
     public void ABaseTypeTheProgramLacksIsAnObstacle()
     {
         using var program = new LoadedFields(Source);
-        var first = program.Service<ITypeIdentityResolverFactory>().Create(program.Metadata).GetTypeIdentity(Type(program, "First"));
+        var first = Identity(program, "First");
 
         Assert.False(Lay(program, WasmTarget.Wasm32, [], "Derived").Holds(out _, out var obstacle));
 
@@ -85,7 +112,7 @@ public sealed class AddedTypeLayouterTests
         var layouter = new AddedTypeLayouter(program.Service<IValueLayoutResolverFactory>(), numbering, program.Service<ITypeFinderFactory>(),
             program.Service<ITypeIdentityResolverFactory>(), program.Service<IMetadataEntityBaseTypeResolverFactory>(), program.Service<IMetadataIdentityBaseTypeResolverFactory>());
 
-        Assert.False(layouter.Layout([Type(program, "First")], 90, WasmTarget.Wasm32, Last(program, []), program.Metadata, program.Services).Holds(out _, out var obstacle));
+        Assert.False(layouter.Layout([Identity(program, "First")], 90, WasmTarget.Wasm32, Last(program, []), program.Metadata, program.Services).Holds(out _, out var obstacle));
 
         Assert.Equal("an added type needs another the program does not have", obstacle);
     }
@@ -120,7 +147,10 @@ public sealed class AddedTypeLayouterTests
     }
 
     private static CutoffFinding<AddedTypeLayouts> Lay(LoadedFields program, WasmTarget target, (UnitQueryKind Kind, string Key, object Answer)[] had, params string[] types) =>
-        program.Service<IAddedTypeLayouter>().Layout([.. types.Select(type => Type(program, type))], 90, target, Last(program, had), program.Metadata, program.Services);
+        Lay(program, target, had, [.. types.Select(type => Identity(program, type))]);
+
+    private static CutoffFinding<AddedTypeLayouts> Lay(LoadedFields program, WasmTarget target, (UnitQueryKind Kind, string Key, object Answer)[] had, CliTypeIdentity[] types) =>
+        program.Service<IAddedTypeLayouter>().Layout([.. types], 90, target, Last(program, had), program.Metadata, program.Services);
 
     // The program has object as type 3 and System.ValueType as type 4.
     private static UnitAnswers Last(LoadedFields program, (UnitQueryKind Kind, string Key, object Answer)[] had)
@@ -129,6 +159,8 @@ public sealed class AddedTypeLayouterTests
             UnitQueryKeys.Of(program.Metadata.Types.Single(type => type.FullName == name && type.Key.Assembly.Name != "App").Key), new ObjectLayout(id, 8, []));
         return EditedMethodFixtures.Last([Has("System.Object", 3), Has("System.ValueType", 4), .. had]);
     }
+
+    private static CliTypeIdentity Identity(LoadedFields program, string name) => program.Service<ITypeIdentityResolverFactory>().Create(program.Metadata).GetTypeIdentity(Type(program, name));
 
     private static EntityKey Type(LoadedFields program, string name) => program.Metadata.Types.Single(type =>
         type.Key.Assembly.Name == "App" && (type.Name == name || type.Name.EndsWith("+" + name, StringComparison.Ordinal))).Key;

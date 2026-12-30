@@ -16,8 +16,13 @@ internal sealed class RuntimeTypeTableFactReader(IProgramItemHasher hasher) : IR
     public RuntimeTypeTableFacts Read(IReadOnlySet<InputFingerprint> items)
     {
         ArgumentNullException.ThrowIfNull(items);
-        return new(Asked(nameof(ReachabilityInstructionAnalysis.RequiresTypeFacts)), Asked(nameof(ReachabilityInstructionAnalysis.RequiresDeclaringTypes)),
-            Asked(nameof(ReachabilityInstructionAnalysis.RequiresTypeAttributes)), Asked(nameof(ReachabilityInstructionAnalysis.RequiresInterfaces)));
+        return new(Asked(nameof(ReachabilityInstructionAnalysis.RequiresTypeFacts)), Asked(nameof(ReachabilityInstructionAnalysis.RequiresTypeAttributes)),
+            new(GenericArguments: Asked(nameof(ReachabilityInstructionAnalysis.RequiresGenericArguments)),
+                DeclaringTypes: Asked(nameof(ReachabilityInstructionAnalysis.RequiresDeclaringTypes)),
+                GenericDefinitions: Asked(nameof(ReachabilityInstructionAnalysis.RequiresGenericDefinitions)),
+                ElementTypes: Asked(nameof(ReachabilityInstructionAnalysis.RequiresElementTypes)),
+                Interfaces: Asked(nameof(ReachabilityInstructionAnalysis.RequiresInterfaces)),
+                NullableUnderlyingTypes: Asked(nameof(ReachabilityInstructionAnalysis.RequiresNullableUnderlyingTypes))));
 
         bool Asked(string fact) => items.Contains(_hasher.Hash(ProgramItemKinds.Facts, fact));
     }

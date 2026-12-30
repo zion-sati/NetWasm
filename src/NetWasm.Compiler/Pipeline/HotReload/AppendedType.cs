@@ -12,7 +12,7 @@ namespace NetWasm.Compiler.Pipeline.HotReload;
 internal sealed record AppendedType([property: JsonRequired, JsonConverter(typeof(TypeIdentityJsonConverter))] CliTypeIdentity Identity, int TypeId,
     ImmutableArray<AppendedLayout> Layouts)
 {
-    // The type the edit declares; null for an instantiation or an array.
+    // The definition of a type of which the program had none; null for another instantiation of a generic type it has, and for an array.
     [JsonRequired]
     public EntityKey? Definition { get; init; }
 

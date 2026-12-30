@@ -17,9 +17,8 @@ internal sealed class CompilerArgumentReader : ICompilerArgumentReader
     {
         ArgumentNullException.ThrowIfNull(arguments);
         ArgumentException.ThrowIfNullOrEmpty(folder);
-        // A build gives the items one by one, but with the quotes of a command line.
-        var split = CommandLineParser.SplitCommandLineIntoArguments(string.Join(' ', arguments), removeHashComments: false);
-        var read = CSharpCommandLineParser.Default.Parse(split, folder, sdkDirectory: null);
+        // A build has split them already. The quotes that are left belong to the values of options.
+        var read = CSharpCommandLineParser.Default.Parse(arguments, folder, sdkDirectory: null);
         if (read.Errors.FirstOrDefault(static error => error.Severity == DiagnosticSeverity.Error) is { } error) throw new BuildNeededException(error.ToString());
         if (read.OutputFileName is null) throw new BuildNeededException("The C# compiler's arguments name no output file.");
         // The C# compiler takes such a file once and warns. For it, names that differ only in case are one file everywhere.

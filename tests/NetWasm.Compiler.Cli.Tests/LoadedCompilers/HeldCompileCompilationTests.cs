@@ -305,6 +305,40 @@ public sealed class HeldCompileCompilationTests : IDisposable
         }
     }
 
+    // A compiler that starts after an edit finds the assembly of the last build where it looks, so it has no plans. It decodes them for one edit.
+    [Theory]
+    [InlineData("wasm32")]
+    [InlineData("wasm64")]
+    public void OneThatStartsAfterAnEditHoldsThePlansFromItsFirstEditOn(string platform)
+    {
+        using var held = Built(platform, "held");
+        using var plain = Built(platform, "plain");
+        Edit(Method, new());
+        var slot = new HeldCompileSlot();
+        Assert.Null(Read(held, slot)!.Plans);
+
+        Edit(Second, slot);
+        var plans = slot.Plans!.Plans;
+        Assert.Same(slot.Plans, slot.Compile!.Plans);
+        Assert.Equal(ModelText.Of(Read(plain)!.Plans!.Plans), ModelText.Of(plans));
+
+        Edit(Changed, slot);
+        Assert.Same(plans, slot.Plans.Plans);
+        Assert.Same(slot.Plans, slot.Compile!.Plans);
+
+        void Edit(string edit, HeldCompileSlot state)
+        {
+            var assembly = Compile(edit);
+            var name = held.EditAlone(assembly);
+            Assert.Equal(0, ServedCompileComposition.Run([.. Arguments(held), "-loadpatch+", $"-edit:{name}"], new RecordingConsole(), new Free(), new(state.Compile ?? Read(held, state), state, _work)));
+            while (_work.Steps.TryDequeue(out var step)) step();
+            plain.Edit(assembly);
+            Build(plain, "-loadpatch+");
+            var (expected, outputs) = (plain.Outputs(), held.EditOutputs(name));
+            foreach (var patch in new[] { "app.wasm.patch.wasm", "app.wasm.load.wasm" }) Assert.Equal(expected[patch], outputs[patch]);
+        }
+    }
+
     private static readonly Comparer<KeyValuePair<string, HeldAssembly>> ByPath = Comparer<KeyValuePair<string, HeldAssembly>>.Create(static (one, other) => string.CompareOrdinal(one.Key, other.Key));
 
     // An analyzer may refuse an edit that is compiled already. The page then goes from the edit before to the one after.

@@ -70,6 +70,9 @@ internal sealed class ConstructorFieldStoreReader(
                 }:
                     stack.Push(new(false, null, instruction));
                     break;
+                // The store converts it again (IFieldLocalStoreBuilder): only a native integer's field takes it.
+                case { Operation: CilOperation.ConvertNativeInt or CilOperation.ConvertNativeUInt } when Widens(instruction, stack):
+                    break;
                 case { Operation: CilOperation.StoreField } when Stored(instruction, stack) is { } store:
                     stores.Add(store);
                     break;
@@ -85,6 +88,11 @@ internal sealed class ConstructorFieldStoreReader(
         }
         return body.Instructions[^1].Operation == CilOperation.Return ? stores.ToImmutable() : null;
     }
+
+    // Whether the conversion only makes a native integer of a constant, extending its sign.
+    private static bool Widens(CilInstruction conversion, Stack<Pushed> stack) =>
+        stack.TryPeek(out var top) && top.Constant is { Operation: CilOperation.LoadInt32, Operand: CilOperand.ConstantI4 { Value: var constant } } &&
+        (constant >= 0 || conversion.Operation == CilOperation.ConvertNativeInt);
 
     // The store of an argument or a constant into the new object, taken off the stack.
     private ConstructorFieldStore? Stored(CilInstruction instruction, Stack<Pushed> stack) =>

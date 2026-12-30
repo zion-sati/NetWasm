@@ -19,6 +19,7 @@ using NetWasm.FastEdits.HandOvers;
 using NetWasm.FastEdits.Nwc;
 using NetWasm.FastEdits.Outlines;
 using NetWasm.FastEdits.Placing;
+using NetWasm.FastEdits.Projects;
 using NetWasm.FastEdits.Rewriting;
 using NetWasm.FastEdits.Sessions;
 using NetWasm.Hosting.Build.HotReload;
@@ -51,7 +52,7 @@ internal static class HostComposition
             new EditPlacementPlanner(new HotReloadProgramReader(), new HotReloadRecordUpdater(), new StartupFileUpdater(new HostFileJsonWriter()), new NameDigestReader()),
             new EditPlacer(new ChangedFileWriter()));
         var language = arguments.Read([.. first.CompilerArguments], first.ProjectFolder).PreferredUILang ?? CultureInfo.CurrentUICulture;
-        var runner = new EditRunner(inputs, new SourceRefresher(files, new SourceReplacer(texts), new Pauser(), clock), new EditStarter(generators, emitter, new EditFinder()),
+        var runner = new EditRunner(inputs, new SourceFinder(new ProjectItemReader(), new SourceLister(texts), new SearchedFileFinder()), new SourceRefresher(files, new SourceReplacer(texts), new Pauser(), clock), new EditStarter(generators, emitter, new EditFinder()),
             new ProgramMaker(rewriter, tasks, rewritten), new LibraryChecker(), handOver, new BuildDiagnosticFormatter(language));
         var paths = new ArtifactPathResolver();
         var code = new LoadedCodeReader(NativeModules(), paths, Environment.ProcessPath!);

@@ -45,6 +45,11 @@ public sealed class AddedTypeRelationReaderTests : IDisposable
         public class Maker : IMaker<Shape, Square> { }
         public class Marked : IMarked<Square> { }
         public class Child : Known { }
+        public interface ILater { }
+        public class Later : ILater { }
+        public interface ILaterOrder<in T> { }
+
+        public class Early : IMarked<int>, System.IComparable<object> { public int CompareTo(object other) => 0; }
 
         public class Registered
         {
@@ -90,8 +95,80 @@ public sealed class AddedTypeRelationReaderTests : IDisposable
         Assert.Equal($"the program can list a type's interfaces and does not have {Field("Marks")}", obstacle);
         // Without the list, no code tests for a type the program does not have.
         Assert.True(Find(listed: false, [], "Marked").Holds(out var types, out _));
-        Assert.Empty(Assert.Single(types).AssignableTypeIds);
+        Assert.Empty(Assert.Single(types.Types).AssignableTypeIds);
     }
+
+    // Nothing named the interface before, or it takes less than the one the object has.
+    [Fact]
+    public void AnObjectOfTheProgramConvertsToAnAddedInterface()
+    {
+        var marked = Field("Marks");
+        var integers = CliTypeIdentity.GenericInstantiation(marked.ElementType!, [CliTypeIdentity.FromStackKind(CliValueKind.I4)]);
+        var comparable = CliTypeIdentity.GenericInstantiation(Identity(_program.Metadata.Types.Single(static type => type.FullName == "System.IComparable`1")), [Type("Square")]);
+        AddedType[] added = [Instantiation(integers, 90), Instantiation(comparable, 91), Added("ILater") with { Layout = new(92, 8, []) }];
+
+        // Its type may only be asked for, or only be made.
+        Func<UnitProgramFacts, UnitProgramFacts>[] programs =
+        [
+            program => program with { RuntimeTypes = [Type("Early"), Type("Known")], AllocatedTypes = [Type("Early"), Type("Order")] },
+            program => program with { RuntimeTypes = [Type("Early")] },
+            program => program with { AllocatedTypes = [Type("Early")] },
+        ];
+        Assert.All(programs, program =>
+            Assert.Equal([(100, "90, 91")], Relate(added, program, new Gone(null), "Early", "Order").Converted.Select(static type => (type.Key, string.Join(", ", type.Value.Order())))));
+    }
+
+    [Fact]
+    public void ATypeConvertsToAnInterfaceThatTheSameEditAdds()
+    {
+        var types = Relate([Added("ILater") with { Layout = new(92, 8, []) }, Added("Later") with { Layout = new(93, 8, []) }], static program => program, new Gone(null)).Types;
+
+        Assert.Equal([[92], [92]], types.Select(static type => type.AssignableTypeIds.ToArray()));
+    }
+
+    [Fact]
+    public void ATypeOfTheProgramThatIsGoneConvertsToNothing()
+    {
+        var added = Added("ILater");
+        var pair = CliTypeIdentity.SzArray(Type("Known"));
+
+        Assert.Empty(Relate([added], program => program with { RuntimeTypes = [Type("Known")] }, new Gone(Type("Known")), "Known").Converted);
+
+        var reader = Made(Parts(new Facts(false), new Gone(pair)));
+        Assert.False(reader.Read([added], Having(program => program with { RuntimeTypes = [pair] }), Request(), _program.Services).Holds(out _, out var obstacle));
+        Assert.Equal($"{pair} is gone", obstacle);
+    }
+
+    // What the edit before added is no longer new, and is not among the types of the last full compile.
+    [Fact]
+    public void AnInstantiationOfTheEditBeforeIsRegistered()
+    {
+        var shapes = CliTypeIdentity.GenericInstantiation(Identity(_program.Metadata.Types.Single(static type => type.FullName == "System.Collections.Generic.IComparer`1")), [Type("Square")]);
+
+        var type = Assert.Single(Relate([Added("Order")], program => program with { AppendedTypes = [shapes, Type("Plain")] }, new Gone(null), [shapes.CanonicalName]).Types);
+
+        Assert.Equal([100], type.AssignableTypeIds);
+    }
+
+    // The types have the numbers from 100, those the edit adds their own.
+    private AddedTypeRelations Relate(AddedType[] added, Func<UnitProgramFacts, UnitProgramFacts> program, Gone gone, params string[] numbered)
+    {
+        Assert.True(Made(Parts(new Facts(false), gone)).Read([.. added], Having(program, numbered), Request(), _program.Services).Holds(out var types, out var obstacle), obstacle);
+        return types;
+    }
+
+    private KeptCompilation Having(Func<UnitProgramFacts, UnitProgramFacts> program, params string[] numbered)
+    {
+        var kept = RoundFixtures.Kept(program(EditedMethodFixtures.Program()));
+        var names = numbered.Select((name, index) => KeyValuePair.Create(_program.Metadata.Types.Any(type => type.Name == name) ? Type(name).CanonicalName : name, new TypeNumber(100 + index, 100 + index)));
+        return kept with { Plans = kept.Plans with { Numbers = ProgramNumbers.None with { Types = ImmutableDictionary<string, TypeNumber>.Empty.AddRange(names) } } };
+    }
+
+    private CliTypeIdentity Type(string name) => Added(name).Identity;
+
+    private CliTypeIdentity Identity(TypeDefinitionModel type) => _program.Service<ITypeIdentityResolverFactory>().Create(_program.Metadata).GetTypeIdentity(type.Key);
+
+    private AddedType Instantiation(CliTypeIdentity type, int number) => new(_program.Services.TypeDefinitions.ResolveTypeIdentity(type), type, 0, new(number, 8, []));
 
     [Fact]
     public void AHeldInstantiationOfATypeThatIsGoneIsAnObstacle()
@@ -121,12 +198,12 @@ public sealed class AddedTypeRelationReaderTests : IDisposable
     private AddedType[] Read(bool listed, string[] added)
     {
         Assert.True(Find(listed, Registered(), added).Holds(out var types, out var obstacle), obstacle);
-        return types;
+        return [.. types.Types];
     }
 
-    private CutoffFinding<AddedType[]> Find(bool listed, ImmutableArray<string> registered, params string[] added) => Find(listed, registered, new Gone(null), added);
+    private CutoffFinding<AddedTypeRelations> Find(bool listed, ImmutableArray<string> registered, params string[] added) => Find(listed, registered, new Gone(null), added);
 
-    private CutoffFinding<AddedType[]> Find(bool listed, ImmutableArray<string> registered, Gone gone, params string[] added) =>
+    private CutoffFinding<AddedTypeRelations> Find(bool listed, ImmutableArray<string> registered, Gone gone, params string[] added) =>
         Made(Parts(new Facts(listed), gone)).Read([.. added.Select(Added)], Kept(registered), Request(), _program.Services);
 
     private AddedType Added(string name)
@@ -182,6 +259,6 @@ public sealed class AddedTypeRelationReaderTests : IDisposable
 
     private sealed class Facts(bool listed) : IRuntimeTypeTableFactReader
     {
-        public RuntimeTypeTableFacts Read(IReadOnlySet<InputFingerprint> items) => new(true, false, false, listed);
+        public RuntimeTypeTableFacts Read(IReadOnlySet<InputFingerprint> items) => new(true, false, new(Interfaces: listed));
     }
 }

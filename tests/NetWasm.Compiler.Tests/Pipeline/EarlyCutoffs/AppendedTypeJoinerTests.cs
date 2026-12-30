@@ -43,10 +43,11 @@ public sealed class AppendedTypeJoinerTests
         Assert.Equal([first], joined.Program.AddedLists.Uninitialized);
         Assert.Equal([new(first, 7), new MetadataTypeDescriptorLayout(second, 8)], joined.Program.AddedLists.Described);
         Assert.Equal([Had, first, second], joined.Program.RuntimeTypes);
-        Assert.Equal([0x02000005, 0x02000006], joined.Program.AppendedTypes.Select(static type => type.MetadataToken).Order());
+        Assert.Equal([0x02000005, 0x02000006], joined.Program.AppendedDefinitions.Select(static type => type.MetadataToken).Order());
+        Assert.Equal([first, second], joined.Program.AppendedTypes.OrderByDescending(static type => type.FullName!.Length));
         // Those of a later edit join them.
         var later = new AppendedTypeJoiner().Join(joined, [new(CliTypeIdentity.Named(App, "", "Third", false), 9, []) { Definition = new(App, 0x02000007), IsAbstract = true }]).Program;
-        Assert.Equal(3, later.AppendedTypes.Count);
+        Assert.Equal((3, 3), (later.AppendedTypes.Count, later.AppendedDefinitions.Count));
         Assert.Equal([Had, first], later.AllocatedTypes);
         Assert.Equal([first], later.AddedLists.Uninitialized);
         Assert.Equal([7, 8, 9], later.AddedLists.Described.Select(static type => type.TypeId.Value));
@@ -60,7 +61,8 @@ public sealed class AppendedTypeJoinerTests
 
         var joined = new AppendedTypeJoiner().Join(Plans(Program()), [new(array, 7, [])]).Program;
 
-        Assert.Empty(joined.AppendedTypes);
+        Assert.Empty(joined.AppendedDefinitions);
+        Assert.Equal([array], joined.AppendedTypes);
         Assert.Equal([array], joined.RuntimeTypes);
     }
 

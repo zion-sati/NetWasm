@@ -66,6 +66,10 @@
       <Output TaskParameter="Folders" ItemName="_NetWasmEditSourceFolder" />
       <Output TaskParameter="Compiled" ItemName="_NetWasmNamedSource" />
       <Output TaskParameter="Obstacle" PropertyName="_NetWasmEditObstacle" />
+      <Output TaskParameter="TakesNewFiles" PropertyName="_NetWasmEditTakesNewFiles" />
+      <Output TaskParameter="Properties" ItemName="_NetWasmEditBuildProperty" />
+      <Output TaskParameter="Missing" ItemName="_NetWasmEditMissing" />
+      <Output TaskParameter="Found" ItemName="_NetWasmEditFound" />
     </NetWasmViewProjectTask>
     <!-- Whoever sets it to true knows the project better. -->
     <PropertyGroup Condition="'$(NetWasmFastEdits)' == 'true'">
@@ -211,6 +215,11 @@
                            Program="$(_NetWasmFastEditTasks)"
                            Identity="$(_NetWasmEditBuild)"
                            ProjectDirectory="$(MSBuildProjectDirectory)"
+                           Project="$(MSBuildProjectFullPath)"
+                           TakesNewFiles="$(_NetWasmEditTakesNewFiles)"
+                           Properties="@(_NetWasmEditBuildProperty)"
+                           Missing="@(_NetWasmEditMissing)"
+                           Found="@(_NetWasmEditFound)"
                            Assembly="@(IntermediateAssembly->'%(FullPath)')"
                            CSharpNotePath="$(_NetWasmCSharpNote)"
                            InputsNotePath="$(_NetWasmInputsNote)"

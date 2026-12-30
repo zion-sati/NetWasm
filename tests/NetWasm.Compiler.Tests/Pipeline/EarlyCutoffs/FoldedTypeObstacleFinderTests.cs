@@ -47,15 +47,15 @@ public sealed class FoldedTypeObstacleFinderTests
             Metadata = program.Metadata,
             Inputs = Units.EarlyCutoffFixtures.Observation(CompilationInputs.Empty with
             {
-                Items = new[] { Hasher.Hash(kind, CliTypeIdentity.FromDefinition(Type(program, item)).CanonicalName) }.ToFrozenSet(),
+                Items = new[] { Hasher.Hash(kind, Type(program, item).CanonicalName) }.ToFrozenSet(),
             }, CompilationInputs.Empty),
         };
 
         var found = new FoldedTypeObstacleFinder(program.Service<IRuntimeTypeFactsClosurePlannerFactory>(), Hasher)
             .Find(Type(program, added), RoundFixtures.Kept(EditedMethodFixtures.Program()), request, program.Services);
 
-        Assert.Equal(folded is null ? null : $"{CliTypeIdentity.FromDefinition(Type(program, added))} is new and gives the program a Type of " +
-            $"{CliTypeIdentity.FromDefinition(Type(program, folded))}, whose comparisons were left out", found);
+        Assert.Equal(folded is null ? null : $"{Type(program, added)} is new and gives the program a Type of " +
+            $"{Type(program, folded)}, whose comparisons were left out", found);
     }
 
     [Fact]
@@ -72,6 +72,6 @@ public sealed class FoldedTypeObstacleFinderTests
         Assert.Throws<ArgumentNullException>("metadata", () => finder.Find(type, kept, RoundFixtures.Request(), null!));
     }
 
-    private static TypeDefinitionModel Type(LoadedFields program, string name) =>
-        program.Metadata.Types.Single(type => type.Key.Assembly.Name == "App" && type.Name == name);
+    private static CliTypeIdentity Type(LoadedFields program, string name) =>
+        CliTypeIdentity.FromDefinition(program.Metadata.Types.Single(type => type.Key.Assembly.Name == "App" && type.Name == name));
 }

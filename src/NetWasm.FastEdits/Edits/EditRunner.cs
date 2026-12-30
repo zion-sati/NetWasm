@@ -21,6 +21,7 @@ namespace NetWasm.FastEdits.Edits;
 /// </summary>
 internal sealed class EditRunner(
     IInputChecker inputs,
+    ISourceFinder finder,
     ISourceRefresher sources,
     IEditStarter starter,
     IProgramMaker programs,
@@ -29,6 +30,7 @@ internal sealed class EditRunner(
     IDiagnosticFormatter formatter) : IEditRunner
 {
     private readonly IInputChecker _inputs = inputs ?? throw new ArgumentNullException(nameof(inputs));
+    private readonly ISourceFinder _finder = finder ?? throw new ArgumentNullException(nameof(finder));
     private readonly ISourceRefresher _sources = sources ?? throw new ArgumentNullException(nameof(sources));
     private readonly IEditStarter _starter = starter ?? throw new ArgumentNullException(nameof(starter));
     private readonly IProgramMaker _programs = programs ?? throw new ArgumentNullException(nameof(programs));
@@ -39,13 +41,33 @@ internal sealed class EditRunner(
     public async Task<EditResult> RunAsync(SessionState state, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(state);
+        var before = state.Sources.Project;
+        if (state.HasOtherFiles) state = await FindSourcesAsync(state, cancellationToken).ConfigureAwait(false);
         while (true)
         {
             _inputs.Check(state.Inputs);
-            var read = _sources.Refresh(state.Sources, cancellationToken);
-            if (ReferenceEquals(read.Project, state.Sources.Project)) return new(state with { Sources = read }, EditOutcome.Nothing, []);
+            ProjectSources read;
+            try
+            {
+                read = _sources.Refresh(state.Sources, cancellationToken);
+            }
+            catch (OtherSourcesException others)
+            {
+                var found = await FindSourcesAsync(state, cancellationToken).ConfigureAwait(false);
+                // The project names a file that is not there.
+                if (ReferenceEquals(found.Sources, state.Sources)) throw new BuildNeededException(others.Message);
+                state = found;
+                continue;
+            }
+            if (ReferenceEquals(read.Project, before)) return new(state with { Sources = read }, EditOutcome.Nothing, []);
             if (await TryAsync(state, read, cancellationToken).ConfigureAwait(false) is { } result) return result;
         }
+    }
+
+    private async Task<SessionState> FindSourcesAsync(SessionState state, CancellationToken cancellationToken)
+    {
+        var (sources, inputs) = await _finder.FindAsync(state.Build.Evaluation, state.Sources, state.Inputs, cancellationToken).ConfigureAwait(false);
+        return state with { Sources = sources, Inputs = inputs, HasOtherFiles = false };
     }
 
     // Null if a file changed meanwhile.
@@ -98,7 +120,7 @@ internal sealed class EditRunner(
                 now = state with { Sources = again };
                 return !ReferenceEquals(again.Project, edit.Sources.Project);
             }
-            catch (BuildNeededException)
+            catch (Exception failure) when (failure is BuildNeededException or OtherSourcesException)
             {
                 // The next round says so.
                 return true;

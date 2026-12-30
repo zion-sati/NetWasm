@@ -36,7 +36,8 @@ internal sealed class AppendedTypeJoiner : IAppendedTypeJoiner
             {
                 AllocatedTypes = [.. program.AllocatedTypes, .. classes],
                 RuntimeTypes = [.. program.RuntimeTypes, .. identities],
-                AppendedTypes = program.AppendedTypes.Union(types.Select(static type => type.Definition).OfType<EntityKey>()),
+                AppendedTypes = program.AppendedTypes.Union(identities),
+                AppendedDefinitions = program.AppendedDefinitions.Union(types.Select(static type => type.Definition).OfType<EntityKey>()),
                 AddedLists = new([.. program.AddedLists.Uninitialized, .. classes],
                     [.. program.AddedLists.Described, .. types.Select(static type => new MetadataTypeDescriptorLayout(type.Identity, type.TypeId))]),
             },

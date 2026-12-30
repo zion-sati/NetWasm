@@ -32,6 +32,7 @@ internal sealed class SourceRefresher(IFileStateReader files, ISourceReplacer so
     public ProjectSources Refresh(ProjectSources sources, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(sources);
+        if (sources.Gone.FirstOrDefault(path => _files.Read(path) is not null) is { } back) throw new OtherSourcesException($"{back} is there again.");
         while (true)
         {
             var now = _clock.GetUtcNow().UtcDateTime;
@@ -42,7 +43,7 @@ internal sealed class SourceRefresher(IFileStateReader files, ISourceReplacer so
             {
                 // One with a time in the future as well: nobody knows when that is over.
                 var states = sources.States.SetItems(before.Select(file => KeyValuePair.Create(file.Key, new SourceState(file.Value, now - file.Value.Written < Young))));
-                return new(HasSameTexts(sources.Project, read, written) ? sources.Project : read, states);
+                return sources with { Project = HasSameTexts(sources.Project, read, written) ? sources.Project : read, States = states };
             }
             _pauser.Pause(Between, cancellationToken);
         }
@@ -53,7 +54,7 @@ internal sealed class SourceRefresher(IFileStateReader files, ISourceReplacer so
         for (var waited = TimeSpan.Zero; ; waited += Between)
         {
             if (_files.Read(path) is { } state) return state;
-            if (waited >= Gone) throw new BuildNeededException($"{path} is gone.");
+            if (waited >= Gone) throw new OtherSourcesException($"{path} is gone.");
             _pauser.Pause(Between, cancellationToken);
         }
     }

@@ -3,6 +3,7 @@
 
 using NetWasm.Compiler.Analysis.Allocations;
 using NetWasm.Compiler.Analysis.Allocations.ObjectReplacement;
+using NetWasm.Compiler.Analysis.Constants;
 using NetWasm.Compiler.ControlFlow;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Core.Types;
@@ -24,6 +25,7 @@ internal static class FreshFieldRuleFactory
         ITypeDefinitionResolver typeDefinitions,
         ITypeRelationshipClassifier relationships,
         IFinalizerResolver finalizers,
+        IBaseTypeResolver baseTypes,
         IMethodInitializationTriggerClassifier initializationTriggers,
         IConstantGetterReader getters)
     {
@@ -34,18 +36,21 @@ internal static class FreshFieldRuleFactory
         var values = new FreshFieldValueReader(slotTypes, references, typeDefinitions);
         var dropper = new FreshObjectDropper();
         var fieldReader = new FreshFieldStateReader(fields, followed, new FreshFieldDefaultReader());
-        return new FreshFieldLoadRewriter(new FreshFieldLoadFinder(
+        var constructors = new FollowedConstructorReader(
+            new DelegateConstructorStoreReader(
+                new ConstructorFieldStoreReader(methodBodies, calledMethods, initializationTriggers, fields, followed, getters),
+                delegateMethods, typeFinder, fieldRepository),
+            finalizers);
+        return new FreshFieldLoadRewriter(
+            new FreshFieldReadClassifier(fields, calledMethods, constructors, new BaseTypeChainReader(baseTypes, typeDefinitions)),
+            new FreshFieldLoadFinder(
             graphs,
             new ExceptionalFlowFinder(),
             new AddressTakenVariableFinder(),
             new FreshObjectTransfer(
                 new SlotAccessReader(),
                 new StackEffectResolver(calledMethods),
-                new FreshObjectCreator(calledMethods,
-                    new DelegateConstructorStoreReader(
-                        new ConstructorFieldStoreReader(methodBodies, calledMethods, initializationTriggers, fields, followed, getters),
-                        delegateMethods, typeFinder, fieldRepository),
-                    finalizers, values, dropper),
+                new FreshObjectCreator(calledMethods, constructors, values, dropper),
                 fieldReader,
                 new FreshFieldWriter(fields, followed, values, dropper),
                 new FreshSlotReader(dropper),

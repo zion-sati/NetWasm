@@ -10,4 +10,5 @@ namespace NetWasm.FastEdits.Projects;
 /// <param name="Folders">Where a new C# file can belong to the project, with everything below them.</param>
 /// <param name="Compiled">The C# files that the project names. A target can add others.</param>
 /// <param name="Obstacle">Why an edit could show something else than a build. Null if nothing is known.</param>
-internal sealed record ProjectView(ImmutableArray<string> Files, ImmutableArray<string> Folders, ImmutableArray<string> Compiled, string? Obstacle);
+/// <param name="Conditions">What the project's conditions look for, and whether a new C# file can change the project in another way (<see cref="ConditionFiles.AreAll"/>).</param>
+internal sealed record ProjectView(ImmutableArray<string> Files, ImmutableArray<string> Folders, ImmutableArray<string> Compiled, string? Obstacle, ConditionFiles Conditions, ImmutableArray<string> Missing);

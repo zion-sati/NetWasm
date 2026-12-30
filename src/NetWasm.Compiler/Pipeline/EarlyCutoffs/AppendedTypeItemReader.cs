@@ -29,19 +29,21 @@ internal sealed class AppendedTypeItemReader(IProgramItemHasher hasher) : IHeldI
         ArgumentNullException.ThrowIfNull(analysis);
         ArgumentNullException.ThrowIfNull(program);
         ArgumentNullException.ThrowIfNull(metadata);
-        var (added, facts) = (program.AppendedTypes, analysis.Instructions);
-        if (added.IsEmpty) return [];
+        var (added, facts) = (program.AppendedDefinitions, analysis.Instructions);
+        if (program.AppendedTypes.IsEmpty) return [];
         return Added(facts.AllocatedTypes, ProgramItemKinds.AllocatedTypes)
             .Concat(Added(facts.RuntimeTypes, ProgramItemKinds.RuntimeTypes))
             .Concat(Added(facts.TypeObjects, ProgramItemKinds.TypeObjects))
             .Concat(Added(facts.ConstructedTypes, ProgramItemKinds.ConstructedTypes))
+            // One of an instantiation; its static fields are an obstacle to the edit (AddedTypeObstacleFinder).
+            .Concat(facts.Fields.Where(field => program.AppendedTypes.Contains(field.DeclaringType)).Select(field => _hasher.Hash(ProgramItemKinds.Fields, field.CanonicalName)))
             .Concat(facts.Types.Where(added.Contains).Select(type => _hasher.Hash(ProgramItemKinds.Types, type.ToString())))
             .Concat(facts.Entities.Where(entity => Owned(entity.Entity)).Select(entity => _hasher.Hash(ProgramItemKinds.NamedEntities, ProgramItemNames.Of(entity))))
             .Concat(facts.Entities.Select(static entity => entity.Entity).Where(IsField).Where(Owned)
                 .Select(field => _hasher.Hash(ProgramItemKinds.FieldWrites, field.ToString())));
 
         IEnumerable<InputFingerprint> Added(IEnumerable<CliTypeIdentity> types, int kind) => types
-            .Where(type => type.Shape == CliTypeShape.Named && added.Contains(metadata.TypeDefinitions.ResolveTypeIdentity(type).Key))
+            .Where(program.AppendedTypes.Contains)
             .Select(type => _hasher.Hash(kind, type.CanonicalName));
 
         bool Owned(EntityKey entity) => added.Contains(IsField(entity) ? metadata.Fields.GetField(entity).DeclaringType : entity);

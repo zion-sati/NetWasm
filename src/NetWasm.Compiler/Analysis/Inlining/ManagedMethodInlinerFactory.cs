@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using NetWasm.Compiler.Analysis.AddressLifetimes;
+using NetWasm.Compiler.Analysis.FieldAccessors;
 using NetWasm.Compiler.Analysis.Inlining.ArgumentUses;
 using NetWasm.Compiler.Analysis.Inlining.Expansion;
 using NetWasm.Compiler.Analysis.Inlining.Forwarding;
@@ -40,16 +41,17 @@ internal static class ManagedMethodInlinerFactory
             new InliningRequestReaderFactory(
                 joinedAddresses, new ReceiverAddressedLocalFinder(receivers, loopConditions), receivers, loopConditions,
                 new LocalAddressArgumentFinder()),
-            new CallExpander(
-                argumentWrites,
-                new ConstructedInstancePlacer(new ConstructionDestinationFinder()),
-                new ValueReceiverReader(argumentWrites),
-                new ForwardedArgumentFinder(argumentWrites, new ArgumentReplacementDecider(fieldReads)),
-                terminalContinuations,
-                new CalleeWriter(entries, instructions, importer),
-                new ContinuedCalleeWriter(entries, instructions),
-                new ProtectedCallSiteReader(new HeldValueTypeReader(CilStackTypeResolverFactory.Create(fields))),
-                new ProtectedCalleeWriter(new CalleeWriter(new HoldingCalleeEntryWriter(entries), instructions, importer))),
+            new AccessorCallExpander(new FieldAccessorReader(fields), new LocalLimitCallExpander(
+                new CallExpander(
+                    argumentWrites,
+                    new ConstructedInstancePlacer(new ConstructionDestinationFinder()),
+                    new ValueReceiverReader(argumentWrites),
+                    new ForwardedArgumentFinder(argumentWrites, new ArgumentReplacementDecider(fieldReads)),
+                    terminalContinuations,
+                    new CalleeWriter(entries, instructions, importer),
+                    new ContinuedCalleeWriter(entries, instructions),
+                    new ProtectedCallSiteReader(new HeldValueTypeReader(CilStackTypeResolverFactory.Create(fields))),
+                    new ProtectedCalleeWriter(new CalleeWriter(new HoldingCalleeEntryWriter(entries), instructions, importer))))),
             new InlinedBodyBuilder(branches, regions));
     }
 }

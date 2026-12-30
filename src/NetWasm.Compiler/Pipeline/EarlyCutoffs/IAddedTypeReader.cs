@@ -12,8 +12,8 @@ namespace NetWasm.Compiler.Pipeline.EarlyCutoffs;
 
 internal interface IAddedTypeReader
 {
-    // The definitions the methods name that the program has no number for, in the order of their assemblies' names and tokens, each
-    // after its base types that the program lacks too.
-    ImmutableArray<EntityKey> Read(IEnumerable<ReachableMethodAnalysis> methods, ProgramNumbers numbers, MetadataCompilationSnapshot snapshot,
+    // The types that the methods name and those that the program has with each of them, as far as it has no number for them yet: a
+    // full compile's own closure. Each comes after its base types; those that are no instantiation come first, by assembly and token.
+    ImmutableArray<CliTypeIdentity> Read(IEnumerable<ReachableMethodAnalysis> methods, ProgramNumbers numbers, EarlyCutoffRequest request,
         ProgramMetadataServices metadata);
 }

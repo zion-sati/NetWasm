@@ -78,18 +78,15 @@ not yet, or only in part:
 
 | Query | Levels | What happens |
 | --- | --- | --- |
-| `Take` after another operator | `Os`, `Oz` | Allocates its iterators and calls them for each element |
+| `Take` after another operator, and `TakeWhile` | `Os`, `Oz` | Allocates its iterators and calls them for each element |
 | `Skip` after `Where` over an array | `Os`, `Oz` | The same |
 | `Skip` and `Take` on a `HashSet<T>` or a dictionary | All | The same |
-| `Zip` of an array with an array or a `List<T>` | `Os`, `Oz` | The same |
+| `Zip` and `Concat` | `Os`, `Oz` | The same |
 | `Where` with a lambda that also takes the index, over a `List<T>` | `Os`, `Oz` | The same |
-| `OfType`, `Concat` and `Zip` of two lists | All | Allocates its iterators and calls them for each element; at `O3` with 1.4 to 3 times the instructions of desktop .NET |
-| Two `Where` in a row over an array, then `Count` | All | The same, 5 times at `O3` |
 | `Where` with a lambda that also takes the index, over a `List<T>`, and then `Select` or `ToArray` | All | Allocates the list's enumerator and calls it for each element |
 | A `foreach` over a `List<T>`, a `HashSet<T>` or a `Queue<T>` that the method converts to `IEnumerable<T>` | `Os`, `Oz` | The same with the collection's enumerator, unless the method makes the list itself |
 | Several loops in one method over collections it is given and converts to `IEnumerable<T>`, or several `Where` with the index over lists | `O1` to `O3` | One of them runs without its enumerator, one inside another loop before the others; the rest allocate theirs and call it for each element, with the same results |
 | A `foreach` over a dictionary's `Values` converted to `IEnumerable<T>` | All | The same |
-| `Where` over a `HashSet<T>`, a dictionary or its `Values` | All | Runs as a loop, but with 1.4 to 1.5 times the instructions of desktop .NET at `O3` |
 | `Sum`, `Max` or `Min` with a lambda, called on an array itself | All | Allocates an enumerator and calls it for each element |
 | The same, called on a collection itself | `Os`, `Oz` | The same |
 | A longer iterator method, one that would add more than about 100 IL instructions to the method that uses it, as one with two `using` blocks or a `foreach` over a `List<T>` inside another does | `Os`, `Oz` | Allocates its iterator and calls it for each element |

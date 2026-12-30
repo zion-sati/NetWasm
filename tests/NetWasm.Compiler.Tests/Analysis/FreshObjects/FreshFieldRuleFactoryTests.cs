@@ -56,12 +56,24 @@ public sealed class FreshFieldRuleFactoryTests
             new(candidate.Equals(target) ? TypeRelationshipCharacteristics.Hierarchy : TypeRelationshipCharacteristics.None);
     }
 
+    // The delegate class Other derives from the one whose fields are read, as every class of Pair's fields is.
+    private sealed class Bases : IBaseTypeResolver
+    {
+        public CliTypeIdentity? Resolve(CliTypeIdentity type) => type == Other ? Pair : null;
+    }
+
+    private static readonly TypeDefinitionModel[] Classes =
+    [
+        new(PairKey, "Fixture", "Pair", false, [], []),
+        new(new(PairKey.Assembly, 0x02000003), "Fixture", "Other", false, [], []),
+    ];
+
     private static IMethodRewriteRule Rule(FieldInstanceModel stored)
     {
         var program = new Program(stored);
-        var types = new FakeTypes();
+        var types = new FakeTypes(Classes);
         return FreshFieldRuleFactory.Create(new ControlFlowGraphBuilderFactory().Create(), program, new OperandMethodResolver(), types, program,
-            program, program, types, new Exact(), new FakeFinalizers(), program, program);
+            program, program, types, new Exact(), new FakeFinalizers(), new Bases(), program, program);
     }
 
     // Locals 0 to 2 hold one object. A read of the field it is stored to is a load of the one declared as the field is.

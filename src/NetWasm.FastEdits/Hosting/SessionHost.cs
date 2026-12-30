@@ -35,9 +35,9 @@ internal sealed class SessionHost(ISessionNoteReader notes, ISessionOpener opene
             while (await (await Task.WhenAny(messages.WaitToReadAsync().AsTask(), unheard.Task).ConfigureAwait(false)).ConfigureAwait(false))
             {
                 messages.TryRead(out var message);
-                if (message == ServerMessage.Changed)
+                if (message is ServerMessage.Changed or ServerMessage.Files)
                 {
-                    saves.Writer.TryWrite(default);
+                    saves.Writer.TryWrite(new(message == ServerMessage.Files));
                     continue;
                 }
                 await EndAsync().ConfigureAwait(false);

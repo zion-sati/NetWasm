@@ -19,15 +19,14 @@ internal sealed class FoldedTypeObstacleFinder(IRuntimeTypeFactsClosurePlannerFa
     private readonly IRuntimeTypeFactsClosurePlannerFactory _planners = planners ?? throw new ArgumentNullException(nameof(planners));
     private readonly IProgramItemHasher _hasher = hasher ?? throw new ArgumentNullException(nameof(hasher));
 
-    public string? Find(TypeDefinitionModel type, KeptCompilation kept, EarlyCutoffRequest request, ProgramMetadataServices metadata)
+    public string? Find(CliTypeIdentity type, KeptCompilation kept, EarlyCutoffRequest request, ProgramMetadataServices metadata)
     {
         ArgumentNullException.ThrowIfNull(type);
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(metadata);
-        var identity = CliTypeIdentity.FromDefinition(type);
-        return _planners.Create(request.Metadata, metadata).Plan([identity], s_every).Prepend(identity)
+        return _planners.Create(request.Metadata, metadata.TypeDefinitions).Plan([type], s_every).Prepend(type)
             .FirstOrDefault(given => request.Inputs.Previous.Items.Contains(_hasher.Hash(ProgramItemKinds.FoldedTypes, given.CanonicalName))) is { } folded
-            ? $"{identity} is new and gives the program a Type of {folded}, whose comparisons were left out"
+            ? $"{type} is new and gives the program a Type of {folded}, whose comparisons were left out"
             : null;
     }
 }
