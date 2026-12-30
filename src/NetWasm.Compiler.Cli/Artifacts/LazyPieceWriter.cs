@@ -26,7 +26,7 @@ internal sealed class LazyPieceWriter(IBinaryFileWriter binaryFiles, ITextFileWr
             return;
         }
         using var stream = new MemoryStream();
-        using (var json = new Utf8JsonWriter(stream, new JsonWriterOptions { Indented = true }))
+        using (var json = new Utf8JsonWriter(stream, new JsonWriterOptions { Indented = true, NewLine = "\n" }))
         {
             json.WriteStartObject();
             json.WriteNumber("schemaVersion", 1);
