@@ -3,6 +3,7 @@
 
 using System.Collections.Immutable;
 using System.Text.RegularExpressions;
+using NetWasm.Compiler.Core;
 using NetWasm.Runtime.Pack.Materialization;
 using NetWasm.Runtime.Pack.Tests.TestSupport;
 
@@ -70,6 +71,33 @@ public sealed class RuntimeLinkExportPlanBuilderTests
         Assert.Equal([new("sin", 0)], otherHost.InternalExports.ToArray());
         Assert.Equal([new("sin", 0), new("emscripten_stack_get_current", 0), new("_emscripten_stack_restore", 0),
             new RuntimeLinkExport("initialize", 0)], javaScriptHost.InternalExports.ToArray());
+    }
+
+    // The runtime exports the function that runs finalizers only to carry an inline intent, so every program drops it.
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void NoProgramKeepsTheExportOfTheFunctionThatRunsFinalizers(bool javaScriptHost, bool nativeLibrary)
+    {
+        const string export = "collector_invoke_finalizers";
+        var request = new RuntimeLinkExportPlanRequest(["handle_release", export], nativeLibrary ? [Binding("other")] : [])
+        {
+            JavaScriptHost = javaScriptHost,
+            RuntimeFeatures = [NetWasmRuntimeFeatureIds.Finalization],
+        };
+        var builder = new RuntimeLinkExportPlanBuilder();
+
+        var finalizing = builder.Build(request);
+        var others = builder.Build(request with { RuntimeFeatures = NetWasmRuntimeFeatureIds.All.Remove(NetWasmRuntimeFeatureIds.Finalization) });
+
+        Assert.Contains("--export=" + export, finalizing.Arguments);
+        Assert.Single(finalizing.InternalExports, internalExport => internalExport == new RuntimeLinkExport(export, 0));
+        Assert.DoesNotContain("--export=" + export, others.Arguments);
+        Assert.DoesNotContain(others.InternalExports, internalExport => internalExport.Name == export);
+        Assert.All([finalizing, others], plan =>
+            Assert.DoesNotContain(plan.InternalExports, internalExport => internalExport.Name == "handle_release"));
     }
 
     [Fact]

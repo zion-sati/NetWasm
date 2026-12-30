@@ -29,6 +29,11 @@ public sealed class RuntimeInlineIntentIntegrationTests
     private const string WriteBarrier = "record_reference_write";
     private static readonly string[] RecordsReferenceWrites = ["reference-write-barrier"];
 
+    // What runs waiting finalizers stays out of the check that every call into a program makes. It is linked by name only
+    // into the runtime of a program with finalizers.
+    private const string FinalizersRun = "collector_invoke_finalizers";
+    private static readonly string[] UsesFinalizers = ["finalization"];
+
     [Theory]
     [InlineData("wasm32", false)]
     [InlineData("wasm64", false)]
@@ -62,9 +67,13 @@ public sealed class RuntimeInlineIntentIntegrationTests
         Assert.Equal(coldBytes, File.ReadAllBytes(outputPath));
         Assert.Equal(
             ExpectedExports,
-            manifest.InlineIntents.Select(intent => intent.Export));
-        Assert.All(manifest.InlineIntents, intent =>
-            Assert.Equal(RuntimeFunctionInlinePreference.Aggressive, intent.Preference));
+            manifest.InlineIntents.Where(intent => intent.Preference == RuntimeFunctionInlinePreference.Aggressive)
+                .Select(intent => intent.Export));
+        Assert.Equal(
+            FinalizersRun,
+            Assert.Single(manifest.InlineIntents, intent => intent.Preference == RuntimeFunctionInlinePreference.Never).Export);
+        Assert.False(evidence.Exports.ContainsKey(FinalizersRun));
+        Assert.Empty(evidence.NeverFunctions);
         Assert.Equal(generations, evidence.Exports.ContainsKey(WriteBarrier));
         var expectedIndices = ExpectedExports
             .Where(name => generations || name != WriteBarrier)
@@ -72,6 +81,27 @@ public sealed class RuntimeInlineIntentIntegrationTests
             .Order()
             .ToArray();
         Assert.Equal(expectedIndices, evidence.AggressiveFunctions.Order());
+    }
+
+    [Theory]
+    [InlineData("wasm32")]
+    [InlineData("wasm64")]
+    [Trait("Category", "RuntimeInlineIntentIntegration")]
+    public void ARuntimeWithFinalizersKeepsTheirRunOutOfItsCallers(string target)
+    {
+        using var temporary = new TemporaryDirectory();
+        var evidenceRoot = Environment.GetEnvironmentVariable(
+            "NETWASM_INLINE_INTENT_EVIDENCE_ROOT") ?? temporary.Path;
+        var cell = Path.Combine(evidenceRoot, target + "-finalization");
+        Assert.False(Directory.Exists(cell));
+        Directory.CreateDirectory(cell);
+        var outputPath = Path.Combine(cell, "runtime.wasm");
+
+        RuntimeMaterializationComposition.Create().Materialize(
+            CreateRequest(target, outputPath, cell, temporary, finalization: true));
+
+        var evidence = ReadEvidence(File.ReadAllBytes(outputPath));
+        Assert.Equal(evidence.Exports[FinalizersRun], Assert.Single(evidence.NeverFunctions));
     }
 
     [Theory]
@@ -94,7 +124,7 @@ public sealed class RuntimeInlineIntentIntegrationTests
         Directory.CreateDirectory(cell);
         var runtimePath = Path.Combine(cell, "runtime.wasm");
         RuntimeMaterializationComposition.Create().Materialize(
-            CreateRequest(target, runtimePath, cell, temporary));
+            CreateRequest(target, runtimePath, cell, temporary, finalization: true));
         var applicationPath = Path.Combine(cell, "application.wasm");
         var environmentPath = Path.Combine(cell, "environment.wasm");
         File.WriteAllBytes(applicationPath, Module(
@@ -148,6 +178,8 @@ public sealed class RuntimeInlineIntentIntegrationTests
             .Order()
             .ToArray();
         Assert.Equal(expectedIndices, evidence.AggressiveFunctions.Order());
+        // Both modes leave out only hints to inline.
+        Assert.Equal(evidence.Exports[FinalizersRun], Assert.Single(evidence.NeverFunctions));
     }
 
     private static RuntimeMaterializationRequest CreateRequest(
@@ -155,7 +187,8 @@ public sealed class RuntimeInlineIntentIntegrationTests
         string outputPath,
         string cell,
         TemporaryDirectory temporary,
-        bool generations = false)
+        bool generations = false,
+        bool finalization = false)
     {
         var repository = RepositoryRoot();
         var assetRoot = Path.Combine(repository, "src", "NetWasm.Runtime.Pack", "runtime");
@@ -168,7 +201,13 @@ public sealed class RuntimeInlineIntentIntegrationTests
             target,
             applicationStaticDataEnd = 65_537,
             importModules = Array.Empty<string>(),
-            runtimeFeatures = generations ? RecordsReferenceWrites : Array.Empty<string>(),
+            runtimeFeatures = (generations, finalization) switch
+            {
+                (true, false) => RecordsReferenceWrites,
+                (false, true) => UsesFinalizers,
+                (false, false) => [],
+                _ => throw new InvalidOperationException("No test links the write barrier with finalizers."),
+            },
             nativeImports = Array.Empty<object>(),
         }));
         return new(
@@ -292,6 +331,7 @@ public sealed class RuntimeInlineIntentIntegrationTests
         Assert.Equal("0061736D01000000", Convert.ToHexString(reader.Bytes(8)));
         var exports = new Dictionary<string, uint>(StringComparer.Ordinal);
         var aggressive = new List<uint>();
+        var never = new List<uint>();
         while (reader.Remaining != 0)
         {
             var id = reader.Byte();
@@ -323,12 +363,14 @@ public sealed class RuntimeInlineIntentIntegrationTests
                     var hint = section.Bytes(checked((int)section.Unsigned()));
                     if (offset == 0 && hint is [127])
                         aggressive.Add(functionIndex);
+                    else if (offset == 0 && hint is [0])
+                        never.Add(functionIndex);
                 }
             }
             Assert.Equal(0, section.Remaining);
         }
         Assert.Equal(aggressive.Count, aggressive.Distinct().Count());
-        return new(exports, aggressive);
+        return new(exports, aggressive, never);
     }
 
     private static string RequiredDirectory(string name)
@@ -354,7 +396,8 @@ public sealed class RuntimeInlineIntentIntegrationTests
 
     private sealed record InlineEvidence(
         Dictionary<string, uint> Exports,
-        List<uint> AggressiveFunctions);
+        List<uint> AggressiveFunctions,
+        List<uint> NeverFunctions);
 
     private enum InlinePreference
     {

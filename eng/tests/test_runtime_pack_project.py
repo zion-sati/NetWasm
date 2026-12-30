@@ -61,7 +61,8 @@ class RuntimeExportListTests(unittest.TestCase):
         listed = re.compile(r'(?<![A-Z_])(?:export_name|NETWASM_EXPORT|NETWASM_FINALIZATION_EXPORT)\("([^"]+)"\)')
         runtime = REPOSITORY_ROOT / "src/NetWasm.Runtime"
         names, stress_only = set(), []
-        for source in [*runtime.glob("*.c"), *(runtime / "collector").glob("*.c")]:
+        for source in [*runtime.glob("*.c"), *(runtime / "collector").glob("*.c"),
+                       *(runtime / "collector/netwasm").glob("*.c")]:
             conditions: list[str] = []
             for line in source.read_text().splitlines():
                 if re.match(r"\s*#\s*if", line):
@@ -104,7 +105,8 @@ class RuntimePackProjectTests(unittest.TestCase):
         exported = re.compile(r'(?:export_name|NETWASM_EXPORT|NETWASM_FINALIZATION_EXPORT)\("([^"]+)"\)')
         found = []
         runtime = REPOSITORY_ROOT / "src/NetWasm.Runtime"
-        for source in [*runtime.glob("*.c"), *(runtime / "collector").glob("*.c")]:
+        for source in [*runtime.glob("*.c"), *(runtime / "collector").glob("*.c"),
+                       *(runtime / "collector/netwasm").glob("*.c")]:
             conditions: list[bool] = []
             for line in source.read_text(encoding="utf-8").splitlines():
                 if re.match(r"\s*#\s*if", line):

@@ -30,12 +30,6 @@
 
 #include "runtime_export.h"
 
-#if defined(NETWASM_RUNTIME_PACK) || defined(NETWASM_NO_FINALIZATION)
-#define NETWASM_FINALIZATION_EXPORT(name)
-#else
-#define NETWASM_FINALIZATION_EXPORT(name) __attribute__((export_name(name)))
-#endif
-
 typedef uint32_t u32;
 typedef uint64_t u64;
 

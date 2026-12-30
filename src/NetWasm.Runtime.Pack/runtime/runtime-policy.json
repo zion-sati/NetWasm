@@ -12,6 +12,7 @@
     { "export": "allocation_run", "preference": "Aggressive" },
     { "export": "allocation_runs_enabled", "preference": "Aggressive" },
     { "export": "allocation_slot", "preference": "Aggressive" },
+    { "export": "collector_invoke_finalizers", "preference": "Never" },
     { "export": "gc_handle_new", "preference": "Aggressive" },
     { "export": "gc_handle_release", "preference": "Aggressive" },
     { "export": "record_reference_write", "preference": "Aggressive" },
