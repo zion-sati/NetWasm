@@ -687,6 +687,7 @@ NetWasm.Compiler.Tests.EnvironmentPlatformContractCompilationTests
 NetWasm.Compiler.Tests.EscapingFinalizerCompilationTests
 NetWasm.Compiler.Tests.EstimateMethodsCompilationTests
 NetWasm.Compiler.Tests.EventInfoContractCompilationTests
+NetWasm.Compiler.Tests.EventLoopExportCompilationTests
 NetWasm.Compiler.Tests.EventSourceStubCompilationTests
 NetWasm.Compiler.Tests.ExactArrayStoreCompilationTests
 NetWasm.Compiler.Tests.ExactTypeCopyCompilationTests
