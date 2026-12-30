@@ -99,5 +99,15 @@ class RelocatableRuntimeTests(unittest.TestCase):
                 self.assertEqual({}, written)
 
 
+class CompileFlagTests(unittest.TestCase):
+    def test_only_a_link_is_given_the_setting_that_only_a_link_reads(self):
+        """emcc warns of it at every single source otherwise, hundreds of times in each build."""
+        build = SCRIPT.read_text(encoding="utf-8")
+        self.assertEqual(["emcc_args+=(-sMEMORY64=1 -sWASM_BIGINT=1)"],
+                         [line.strip() for line in build.splitlines() if "WASM_BIGINT" in line])
+        pack = ROOT / "src/NetWasm.Runtime.Pack/tools/regenerate-runtime-pack.sh"
+        self.assertNotIn("WASM_BIGINT", pack.read_text(encoding="utf-8"))
+
+
 if __name__ == "__main__":
     unittest.main()
