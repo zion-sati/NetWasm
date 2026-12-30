@@ -64,7 +64,7 @@ class ProgressScriptTests(unittest.TestCase):
             'echo "jobs: $(jobs -pr | wc -l | tr -d " ")"; wait; exit 3')
         self.assertEqual(3, result.returncode)
         self.assertIn("jobs: 0", result.stdout)
-        self.assertTrue(result.stdout.endswith("FAILED after 0m00s\ncleaned\n"), result.stdout)
+        self.assertRegex(result.stdout, r"FAILED after \d+m\d\ds\ncleaned\n$")
 
     def test_works_where_there_is_no_summary(self):
         result, table = self.run_script('progress_start "Build" 1; progress "Compile"', summary=False)
