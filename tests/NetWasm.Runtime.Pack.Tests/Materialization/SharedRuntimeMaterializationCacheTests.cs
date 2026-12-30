@@ -157,19 +157,29 @@ public sealed class SharedRuntimeMaterializationCacheTests
     public void TrimsTheLeastRecentlyUsedEntriesPastItsCapacity(long capacity, string kept)
     {
         using var directory = new TemporaryDirectory();
-        var shared = directory.PathTo("shared");
-        foreach (var (name, day) in new[] { ("d", 4), ("b", 2), ("a", 1), ("c", 3) })
-        {
-            var file = Path.Combine(shared, name, "wasm32", "Oz.nwcache");
-            Directory.CreateDirectory(Path.GetDirectoryName(file)!);
-            File.WriteAllBytes(file, new byte[100]);
-            Directory.SetLastWriteTimeUtc(
-                Path.Combine(shared, name), new DateTime(2026, 1, day, 0, 0, 0, DateTimeKind.Utc));
-        }
+        var shared = FourEntries(directory);
 
         new RuntimeMaterializationCacheTrimmer(capacity).Trim(shared);
 
-        Assert.Equal(kept, string.Join(' ', Directory.GetDirectories(shared).Select(Path.GetFileName).Order()));
+        Assert.Equal(kept, Names(shared));
+    }
+
+    // The oldest entry is one another user wrote or a build has open: the next ones make the room.
+    [Theory]
+    [InlineData(typeof(IOException))]
+    [InlineData(typeof(UnauthorizedAccessException))]
+    public void AnEntryThatCannotBeRemovedDoesNotStopTheTrimming(Type failure)
+    {
+        using var directory = new TemporaryDirectory();
+        var shared = FourEntries(directory);
+
+        new RuntimeMaterializationCacheTrimmer(399, entry =>
+        {
+            if (entry.Name == "a") throw (Exception)Activator.CreateInstance(failure)!;
+            entry.Delete(recursive: true);
+        }).Trim(shared);
+
+        Assert.Equal("a d", Names(shared));
     }
 
     [Fact]
@@ -206,6 +216,23 @@ public sealed class SharedRuntimeMaterializationCacheTests
             new SharedRuntimeMaterializationCacheWriter(writer, new RuntimeMaterializationCacheTrimmer(1), ""));
         Assert.Throws<ArgumentOutOfRangeException>(() => new RuntimeMaterializationCacheTrimmer(0));
     }
+
+    private static string FourEntries(TemporaryDirectory directory)
+    {
+        var shared = directory.PathTo("shared");
+        foreach (var (name, day) in new[] { ("d", 4), ("b", 2), ("a", 1), ("c", 3) })
+        {
+            var file = Path.Combine(shared, name, "wasm32", "Oz.nwcache");
+            Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+            File.WriteAllBytes(file, new byte[100]);
+            Directory.SetLastWriteTimeUtc(
+                Path.Combine(shared, name), new DateTime(2026, 1, day, 0, 0, 0, DateTimeKind.Utc));
+        }
+        return shared;
+    }
+
+    private static string Names(string shared) =>
+        string.Join(' ', Directory.GetDirectories(shared).Select(Path.GetFileName).Order());
 
     private static SharedRuntimeMaterializationCacheReader Reader(string shared) =>
         new(new RuntimeMaterializationCacheReader(), new RuntimeMaterializationCacheUseMarker(), shared);
