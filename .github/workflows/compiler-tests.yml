@@ -183,6 +183,7 @@ jobs:
         env:
           COMPANIONS: ${{ inputs.companions }}
           CORPUS_PROFILE: ${{ inputs.corpus-profile }}
+          NETWASM_COMPILE_JOBS: 4
           NETWASM_CORPUS_RECEIPTS: ${{ runner.temp }}/compiler-qualification/linked-receipts
           NETWASM_EMSDK_ROOT: ${{ runner.temp }}/emsdk
           NETWASM_WASM_TOOLS_PATH: ${{ runner.temp }}/wasm-tools/wasm-tools

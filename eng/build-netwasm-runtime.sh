@@ -20,6 +20,13 @@ plain_core_module=0
 collector="compact"
 link_map=""
 additional_sources=()
+source "$repo_root/eng/side-by-side.sh"
+# How many C files a relocatable runtime compiles at once.
+side_by_side_limit="${NETWASM_COMPILE_JOBS:-1}"
+[[ "$side_by_side_limit" =~ ^[1-9][0-9]*$ ]] || {
+    echo "NETWASM_COMPILE_JOBS must be a positive whole number" >&2
+    exit 2
+}
 
 while [[ $# -gt 0 ]]; do
     case "$1" in
@@ -442,23 +449,27 @@ libc_source_include="$EMSDK/upstream/emscripten/system/lib/libc"
 if [[ "$output_kind" = relocatable ]]; then
     archive_work="$runtime_work/archive"
     mkdir "$archive_work"
+    # The runtime's sources compile from the repository's root, by their path in it.
+    compile_repository_source() {
+        local source="$1" object="$2"
+        shift 2
+        cd "$repo_root"
+        emcc "${source#"$repo_root"/}" -c "$@" -o "$object"
+    }
     runtime_objects=("$metadata_object")
     for source in "${runtime_sources[@]}"; do
         object="$archive_work/runtime-$(basename "${source%.c}").o"
-        relative_source="${source#"$repo_root"/}"
-        [[ "$relative_source" != "$source" ]] || {
+        [[ "$source" = "$repo_root"/* ]] || {
             echo "relocatable runtime sources must belong to the repository" >&2
             exit 2
         }
-        (
-            cd "$repo_root"
-            emcc "$relative_source" -c -I"$repo_root/src/NetWasm.Runtime" -I"$gc_work" \
-                -I"$libc_internal_include" -I"$libc_arch_include" -I"$libc_source_include" \
-                "${defines[@]}" "${configuration_defines[@]}" "${collector_defines[@]}" \
-                -DNETWASM_RUNTIME_PACK \
-                "${target_args[@]}" "${optimization[@]}" \
-                "${debug_information[@]}" -o "$object"
-        )
+        start_side_by_side compile_repository_source "$source" "$object" \
+            -I"$repo_root/src/NetWasm.Runtime" -I"$gc_work" \
+            -I"$libc_internal_include" -I"$libc_arch_include" -I"$libc_source_include" \
+            "${defines[@]}" "${configuration_defines[@]}" "${collector_defines[@]}" \
+            -DNETWASM_RUNTIME_PACK \
+            "${target_args[@]}" "${optimization[@]}" \
+            "${debug_information[@]}"
         runtime_objects+=("$object")
     done
     # The speed profile carries musl's math routines CoreLib reaches, compiled for speed from the pinned Emscripten's own
@@ -478,11 +489,12 @@ if [[ "$output_kind" = relocatable ]]; then
                 exit 1
             }
             object="$archive_work/libm-${math_source%.c}.o"
-            emcc "$musl_root/src/math/$math_source" -c "${musl_flags[@]}" "${target_args[@]}" -O3 \
+            start_side_by_side emcc "$musl_root/src/math/$math_source" -c "${musl_flags[@]}" "${target_args[@]}" -O3 \
                 "${debug_information[@]}" -o "$object"
             runtime_objects+=("$object")
         done < "$repo_root/src/NetWasm.Runtime/speed-libm-sources.txt"
     fi
+    finish_side_by_side
     # emar never removes members, so a rebuilt archive starts empty.
     rm -f "$output"
     emar rcs "$output" "${runtime_objects[@]}"
@@ -490,10 +502,11 @@ if [[ "$output_kind" = relocatable ]]; then
     collector_objects=()
     for source in "${collector_sources[@]}"; do
         object="$archive_work/collector-$(basename "${source%.c}").o"
-        emcc "$source" -c "${target_args[@]}" "${optimization[@]}" "${collector_defines[@]}" \
+        start_side_by_side emcc "$source" -c "${target_args[@]}" "${optimization[@]}" "${collector_defines[@]}" \
             "${debug_information[@]}" -o "$object"
         collector_objects+=("$object")
     done
+    finish_side_by_side
     rm -f "$collector_output"
     emar rcs "$collector_output" "${collector_objects[@]}"
     compile_platform() {
@@ -502,15 +515,14 @@ if [[ "$output_kind" = relocatable ]]; then
         local objects=()
         for source in "$@"; do
             local object="$archive_work/platform-$(basename "${source%.c}").o"
-            (
-                cd "$repo_root"
-                emcc "${source#"$repo_root"/}" -c -I"$repo_root/src/NetWasm.Runtime" \
-                    -I"$libc_internal_include" -I"$libc_arch_include" -I"$libc_source_include" \
-                    "${defines[@]}" "${configuration_defines[@]}" -DNETWASM_RUNTIME_PACK \
-                    "${target_args[@]}" "${optimization[@]}" "${debug_information[@]}" -o "$object"
-            )
+            start_side_by_side compile_repository_source "$source" "$object" \
+                -I"$repo_root/src/NetWasm.Runtime" \
+                -I"$libc_internal_include" -I"$libc_arch_include" -I"$libc_source_include" \
+                "${defines[@]}" "${configuration_defines[@]}" -DNETWASM_RUNTIME_PACK \
+                "${target_args[@]}" "${optimization[@]}" "${debug_information[@]}"
             objects+=("$object")
         done
+        finish_side_by_side
         mkdir -p "$(dirname "$archive")"
         rm -f "$archive"
         emar rcs "$archive" "${objects[@]}"

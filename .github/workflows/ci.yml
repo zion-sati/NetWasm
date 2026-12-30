@@ -236,6 +236,7 @@ jobs:
       - name: Build and test remaining projects
         shell: bash
         env:
+          NETWASM_COMPILE_JOBS: 4
           NETWASM_CORPUS_PROFILE: Fast
           NETWASM_CORPUS_RECEIPTS: ${{ runner.temp }}/compiler-qualification/linked-receipts
           NETWASM_EMSDK_ROOT: ${{ runner.temp }}/emsdk
@@ -435,6 +436,7 @@ jobs:
         env:
           # NetWasm.App.Runtime builds the compression and cryptography native archives with it.
           NETWASM_EMSDK_ROOT: ${{ runner.temp }}/emsdk
+          NETWASM_COMPILE_JOBS: 4
         run: |
           base_version="$(tr -d '[:space:]' < eng/NetWasm.ReleaseVersion.txt)"
           # Partial reruns reuse successful packages from this immutable run.
