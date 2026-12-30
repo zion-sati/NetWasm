@@ -5,6 +5,9 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <IsTestProject>false</IsTestProject>
+    <!-- Each compile is a process of its own, which ends before code optimized with a gathered profile pays for the
+         gathering. -->
+    <TieredPGO>false</TieredPGO>
   </PropertyGroup>
   <ItemGroup>
     <!-- Its generator writes the activations of the services this project registers, and NuGet gives a package's generators
