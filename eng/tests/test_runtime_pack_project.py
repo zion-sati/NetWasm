@@ -50,7 +50,9 @@ def packed_paths(runtime_root: Path) -> set[str]:
         package_path = item["PackagePath"]
         # NuGet's pack puts a file whose PackagePath is a folder under that folder, at the directories a
         # wildcard's ** matched (RecursiveDir) and by its own name.
-        paths.add(package_path + item.get("RecursiveDir", "") + item["Filename"] + item["Extension"]
+        # MSBuild writes those directories with the separator of the platform it runs on.
+        directories = item.get("RecursiveDir", "").replace("\\", "/")
+        paths.add(package_path + directories + item["Filename"] + item["Extension"]
                   if package_path.endswith("/") else package_path)
     return paths
 

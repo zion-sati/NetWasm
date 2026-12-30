@@ -92,7 +92,8 @@ public sealed class StackTraceArtifactTests
     public void PortablePdbUsesSafeDocumentIdentities()
     {
         using var assets = TestAssets.Create();
-        var assembly = assets.CompileSourceWithPortablePdb(
+        var assembly = assets.CompileSourceWithPortablePdbUnder(
+            "/_",
             "SafeTraceFixture",
             """
             public static class EntryPoint
@@ -218,7 +219,8 @@ public sealed class StackTraceArtifactTests
     public void PortablePdbPreservesConfiguredPathMapDestination()
     {
         using var assets = TestAssets.Create();
-        var assembly = assets.CompileSourceWithPortablePdb(
+        var assembly = assets.CompileSourceWithPortablePdbUnder(
+            "/mapped",
             "ConfiguredPathMapTraceFixture",
             """
             public static class EntryPoint

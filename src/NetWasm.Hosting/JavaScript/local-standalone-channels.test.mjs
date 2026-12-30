@@ -3,21 +3,23 @@
 
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { isAbsolute } from "node:path";
+import { isAbsolute, resolve } from "node:path";
 import test from "node:test";
 
 import { createExecutionDescriptorReader } from "./execution-descriptor-reader.mjs";
 import { createExecutionDescriptorValidator } from "./execution-descriptor-validator.mjs";
 import { createExecutionRequestReader } from "./execution-request-reader.mjs";
 import { createExecutionRequestValidator } from "./execution-request-validator.mjs";
+import { guestPath } from "./local-directory-grants.mjs";
 import { createStandaloneChannels, readStandaloneArguments } from "./local-standalone-channels.mjs";
 import { selectProviderKind } from "./provider-kind-selector.mjs";
 import { parseStrictJson } from "./strict-json-reader.mjs";
 
 const encoder = new TextEncoder();
+// Absolute on every platform: Windows adds the drive.
 const invocation = Object.freeze({
-  hostExecutablePath: "/usr/bin/node",
-  launcherPath: "/app/publish/netwasm.host.mjs",
+  hostExecutablePath: resolve("/usr/bin/node"),
+  launcherPath: resolve("/app/publish/netwasm.host.mjs"),
   preopens: Object.freeze([]),
 });
 const readDescriptor = createExecutionDescriptorReader({
@@ -39,16 +41,16 @@ test("makes dotnet run's channels from the deployment beside the launcher", asyn
   assert.equal(Object.isFrozen(read), true);
   const channels = await read(invocation);
   assert.equal(Object.isFrozen(channels), true);
-  assert.deepEqual(reads, ["/app/publish/deployment.json"]);
+  assert.deepEqual(reads, [resolve("/app/publish/deployment.json")]);
   const sha256 = createHash("sha256").update(bytes).digest("hex");
   assert.deepEqual({ ...readDescriptor(channels.descriptorText) }, {
     schemaVersion: 1,
     buildFingerprint: "1".repeat(64),
-    deploymentManifestPath: "/app/publish/deployment.json",
+    deploymentManifestPath: resolve("/app/publish/deployment.json"),
     deploymentManifestSha256: sha256,
     hostingVersion: "0.12.0",
-    hostExecutablePath: "/usr/bin/node",
-    launcherPath: "/app/publish/netwasm.host.mjs",
+    hostExecutablePath: invocation.hostExecutablePath,
+    launcherPath: invocation.launcherPath,
   });
   const request = readRequest(channels.requestText);
   assert.equal(request.deploymentManifestSha256, sha256);
@@ -105,14 +107,17 @@ test("rejects malformed options and invocations", async () => {
 });
 
 test("a plain launch mounts the directories named with --dir before the program's arguments", async () => {
+  const [work, logs] = [resolve("/work/app"), resolve("/srv/logs")];
+  // A program sees a directory at its own path, which on Windows starts with the drive.
+  const [workGuest, logsGuest] = [work, logs].map(path => guestPath(path, process.platform));
   const parsed = readStandaloneArguments(
-    ["--dir", ".", "--dir", "data::/data", "--dir", "/srv/logs", "--", "--dir", "x"], "/work/app", "linux");
+    ["--dir", ".", "--dir", "data::/data", "--dir", logs, "--", "--dir", "x"], work, process.platform);
   assert.equal(Object.isFrozen(parsed), true);
   assert.deepEqual(parsed.arguments, ["--dir", "x"]);
   assert.deepEqual(parsed.preopens, [
-    { hostPath: "/work/app", guestPath: "/work/app", access: "readWrite" },
-    { hostPath: "/work/app/data", guestPath: "/data", access: "readWrite" },
-    { hostPath: "/srv/logs", guestPath: "/srv/logs", access: "readWrite" },
+    { hostPath: work, guestPath: workGuest, access: "readWrite" },
+    { hostPath: resolve(work, "data"), guestPath: "/data", access: "readWrite" },
+    { hostPath: logs, guestPath: logsGuest, access: "readWrite" },
   ]);
   assert.deepEqual(readStandaloneArguments(["a", "--dir", "b"], "/w", "linux"),
     { arguments: ["a", "--dir", "b"], preopens: [] });
@@ -123,7 +128,7 @@ test("a plain launch mounts the directories named with --dir before the program'
     readFile: async () => encoder.encode(JSON.stringify(manifest("tool"))),
   });
   const request = readRequest((await read({ ...invocation, preopens: parsed.preopens })).requestText);
-  assert.deepEqual(request.grants.preopens.map(preopen => preopen.guestPath), ["/work/app", "/data", "/srv/logs"]);
+  assert.deepEqual(request.grants.preopens.map(preopen => preopen.guestPath), [workGuest, "/data", logsGuest]);
 
   for (const values of [["--dir"], ["--dir", ""], ["--dir", "a\0"], ["--dir", "a::relative"],
     ["--dir", "a::/same", "--dir", "b::/same"]]) {

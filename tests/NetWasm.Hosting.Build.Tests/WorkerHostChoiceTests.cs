@@ -10,6 +10,9 @@ public sealed class WorkerHostChoiceTests
 {
     private static readonly ImmutableArray<PageHostFile> Files = [new("App.wasm", "program", "aa", 1)];
 
+    // What a generated file imports is named by its full path, to which Windows adds the drive.
+    private static string FileUrl(string path) => new Uri(Path.GetFullPath(path)).AbsoluteUri;
+
     private static readonly WorkerHostEntryRequest Host =
         new("/hosting", "/worker-entry.mjs", [], ["one"], [new("A", "1")], "/program.mjs");
 
@@ -26,8 +29,8 @@ public sealed class WorkerHostChoiceTests
             FileMounts = fileMounts,
             Modules = [new("b.module", "/b.mjs"), new("a.module", "/a.mjs")],
         });
-        Assert.StartsWith("import { startHostWorker } from \"file:///hosting/host-worker-browser.mjs\";", source, StringComparison.Ordinal);
-        string[] always = ["import { program } from \"file:///program.mjs\";", "import * as consumer0 from \"file:///a.mjs\";",
+        Assert.StartsWith($"import {{ startHostWorker }} from \"{FileUrl("/hosting/host-worker-browser.mjs")}\";", source, StringComparison.Ordinal);
+        string[] always = [$"import {{ program }} from \"{FileUrl("/program.mjs")}\";", $"import * as consumer0 from \"{FileUrl("/a.mjs")}\";",
             "    \"a.module\": consumer0,", "    \"b.module\": consumer1,", "  arguments: Object.freeze([\"one\"]),",
             "Object.freeze({ name: \"A\", value: \"1\" })", "  baseUrl: import.meta.url,", "  program,"];
         Assert.All(always, line => Assert.Contains(line, source, StringComparison.Ordinal));
@@ -65,7 +68,7 @@ public sealed class WorkerHostChoiceTests
     public void TheGeneratedClientGivesTheFilesAndExports(bool fileMounts)
     {
         var source = new GeneratedWorkerClientWriter(new ListedWorkerFactoryWriter(new HostFileListWriter())).Write(Client with { FileMounts = fileMounts });
-        string[] always = ["import { createWorkerFactory } from \"file:///hosting/host-worker-client.mjs\";",
+        string[] always = [$"import {{ createWorkerFactory }} from \"{FileUrl("/hosting/host-worker-client.mjs")}\";",
             "{ name: \"App.wasm\", kind: \"program\", sha256: \"aa\" }", "export const createWorker = createWorkerFactory({", "    \"add\": 2,\n    \"run\": 0,", "  files,",
             "new Worker(new URL(\"./App.worker.mjs\", import.meta.url), { type: \"module\" })"];
         Assert.All(always, line => Assert.Contains(line, source.ReplaceLineEndings("\n"), StringComparison.Ordinal));

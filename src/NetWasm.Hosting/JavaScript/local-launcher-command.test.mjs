@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import assert from "node:assert/strict";
+import { resolve } from "node:path";
 import test from "node:test";
 
 import { createLocalLauncherCommand } from "./local-launcher-command.mjs";
@@ -12,10 +13,11 @@ const input = Object.freeze({ read() { return [][Symbol.iterator](); } });
 const environment = Object.freeze([
   Object.freeze({ name: "APP_MODE", value: "local" }),
 ]);
+// Absolute on every platform: Windows adds the drive.
 const paths = Object.freeze({
-  descriptor: "/output/app.netwasm.execution.json",
-  request: "/requests/run.json",
-  result: "/results/run.json",
+  descriptor: resolve("/output/app.netwasm.execution.json"),
+  request: resolve("/requests/run.json"),
+  result: resolve("/results/run.json"),
 });
 
 function invocation(overrides = {}) {

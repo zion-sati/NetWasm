@@ -70,22 +70,25 @@ public sealed class RuntimeNativeArchiveSnapshotterTests
     {
         var reader = new RecordingReader();
         var snapshotter = new RuntimeNativeArchiveSnapshotter(reader);
-        var provider = new RuntimeNativeLibrary("mule", "wasm32", "/missing/libmule.a", RuntimePackTestData.Digest);
+        var provider = new RuntimeNativeLibrary("mule", "wasm32", Full("/missing/libmule.a"), RuntimePackTestData.Digest);
         Assert.Throws<ArgumentNullException>(() => new RuntimeNativeArchiveSnapshotter(null!));
         Assert.Throws<ArgumentNullException>(() => snapshotter.Snapshot(null!));
         Assert.Throws<ArgumentException>(() => snapshotter.Snapshot(new([], " ")));
         foreach (var request in new RuntimeNativeArchiveSnapshotRequest[]
         {
-            new([], "relative"), new(default, "/owned"), new([null!], "/owned"),
-            new([provider with { Path = "relative.a" }], "/owned"),
-            new([provider with { Sha256 = "short" }], "/owned"),
-            new([provider with { Sha256 = new string('g', 64) }], "/owned"),
-            new([provider, provider], "/owned"),
+            new([], "relative"), new(default, Full("/owned")), new([null!], Full("/owned")),
+            new([provider with { Path = "relative.a" }], Full("/owned")),
+            new([provider with { Sha256 = "short" }], Full("/owned")),
+            new([provider with { Sha256 = new string('g', 64) }], Full("/owned")),
+            new([provider, provider], Full("/owned")),
         })
             Assert.Throws<InvalidOperationException>(() => snapshotter.Snapshot(request));
-        Assert.Empty(snapshotter.Snapshot(new([], "/owned")));
+        Assert.Empty(snapshotter.Snapshot(new([], Full("/owned"))));
         Assert.Empty(reader.Paths);
     }
+
+    // A full path on every platform: on Windows one has a drive.
+    private static string Full(string path) => path.StartsWith('/') ? Path.GetFullPath(path) : path;
 
     private sealed class RecordingReader : IRuntimeNativeArchiveReader
     {

@@ -64,9 +64,9 @@ public sealed class RuntimeModuleMaterializerTests
         var profilePath = mode == RuntimeWasmOptimization.O3 ? "speed/" : string.Empty;
         Assert.Equal(target, result.Target);
         Assert.Equal(collector ?? "Compact", result.GarbageCollector);
-        Assert.EndsWith($"{target}/{result.GarbageCollector.ToLowerInvariant()}/{profilePath}libnetwasm-runtime.a", assets.Verifications[0].Path,
+        Assert.EndsWith($"{target}/{result.GarbageCollector.ToLowerInvariant()}/{profilePath}libnetwasm-runtime.a", Portable(assets.Verifications[0].Path),
             StringComparison.Ordinal);
-        Assert.EndsWith($"{target}/{result.GarbageCollector.ToLowerInvariant()}/{profilePath}libgc.a", assets.Verifications[1].Path,
+        Assert.EndsWith($"{target}/{result.GarbageCollector.ToLowerInvariant()}/{profilePath}libgc.a", Portable(assets.Verifications[1].Path),
             StringComparison.Ordinal);
         Assert.Equal(Path.GetFullPath(request.OutputPath), result.OutputPath);
         Assert.Equal(new Sha256ArtifactDigestCalculator().Calculate(request.OutputPath), result.Sha256);
@@ -82,11 +82,11 @@ public sealed class RuntimeModuleMaterializerTests
         Assert.Equal(request.InitialHeapSizeBytes, calculator.Request?.InitialHeapSizeBytes);
         Assert.Equal(request.MaximumMemorySizeBytes, calculator.Request?.MaximumMemorySizeBytes);
         Assert.Equal(9, assets.Verifications.Count);
-        Assert.EndsWith($"{target}/system-libraries/libc.a", assets.Verifications[3].Path,
+        Assert.EndsWith($"{target}/system-libraries/libc.a", Portable(assets.Verifications[3].Path),
             StringComparison.Ordinal);
-        Assert.EndsWith($"{target}/system-libraries/libc++-wasmexcept.a", assets.Verifications[4].Path, StringComparison.Ordinal);
-        Assert.EndsWith($"{target}/libnetwasm-emscripten-support.a", assets.Verifications[6].Path, StringComparison.Ordinal);
-        Assert.EndsWith($"{target}/libnetwasm-emscripten-stand-ins.a", assets.Verifications[7].Path, StringComparison.Ordinal);
+        Assert.EndsWith($"{target}/system-libraries/libc++-wasmexcept.a", Portable(assets.Verifications[4].Path), StringComparison.Ordinal);
+        Assert.EndsWith($"{target}/libnetwasm-emscripten-support.a", Portable(assets.Verifications[6].Path), StringComparison.Ordinal);
+        Assert.EndsWith($"{target}/libnetwasm-emscripten-stand-ins.a", Portable(assets.Verifications[7].Path), StringComparison.Ordinal);
         Assert.Equal(request.OutputPath, arguments.Request?.OutputPath);
         Assert.Equal(3, commands.Commands.Count);
         var link = commands.Commands[0];
@@ -189,7 +189,7 @@ public sealed class RuntimeModuleMaterializerTests
 
         Assert.Equal("NetWasmGen", result.GarbageCollector);
         var profilePath = mode == RuntimeWasmOptimization.O3 ? "speed/" : string.Empty;
-        Assert.EndsWith($"{target}/netwasmgen/{profilePath}libgc.a", assets.Verifications[1].Path, StringComparison.Ordinal);
+        Assert.EndsWith($"{target}/netwasmgen/{profilePath}libgc.a", Portable(assets.Verifications[1].Path), StringComparison.Ordinal);
     }
 
     public static TheoryData<string> ProgramsThatDoNotRecord() => ["no features", "none recorded", "other features"];
@@ -369,6 +369,9 @@ public sealed class RuntimeModuleMaterializerTests
         Assert.Equal(drops, names.Contains("emscripten_stack_get_current"));
         Assert.Equal(drops ? 4 : 0, names.Count);
     }
+
+    // Paths are compared with forward slashes, which every platform's own form can be written with.
+    private static string Portable(string path) => path.Replace(Path.DirectorySeparatorChar, '/');
 
     private static RuntimeNativeImport CLibraryImport(string entryPoint) =>
         new(RuntimeSystemImportPartitioner.CLibrary, entryPoint, [RuntimeNativeValueType.F64],

@@ -11,6 +11,9 @@ namespace NetWasm.Runtime.Pack.Tests.Materialization;
 
 public sealed class RuntimeNativeModuleMaterializerTests
 {
+    private const string LinkDirectory = "/owned/native-link";
+    private const string LogDirectory = "/owned/native-logs";
+
     [Fact]
     public void CallbackOnlyMaterializationUsesOwnedCompilerSupportWithoutProviders()
     {
@@ -28,7 +31,7 @@ public sealed class RuntimeNativeModuleMaterializerTests
             "/input/application.callbacks.o",
             fixture.NativeKeyRequest.NativeCallbackObjectPath);
         Assert.Equal(
-            "/input/application.callbacks.o.allow-undefined",
+            Path.GetFullPath("/input/application.callbacks.o") + ".allow-undefined",
             fixture.NativeKeyRequest.NativeCallbackAllowedUndefinedPath);
         Assert.Equal(3, fixture.LinkRequests.Count);
         Assert.Equal(
@@ -179,7 +182,7 @@ public sealed class RuntimeNativeModuleMaterializerTests
         Assert.Null(fixture.LinkRequests[0].Layout.InitialMemorySizeBytes);
         Assert.Null(fixture.LinkRequests[1].Layout.InitialMemorySizeBytes);
         Assert.Equal(fixture.Expected.InitialMemorySizeBytes, fixture.LinkRequests[2].Layout.InitialMemorySizeBytes);
-        Assert.Equal("/owned/native-link/runtime.wasm", fixture.LinkRequests[1].OutputPath);
+        Assert.Equal(Path.Combine(LinkDirectory, "runtime.wasm"), fixture.LinkRequests[1].OutputPath);
         Assert.Equal(request.Consumer.OutputPath, fixture.NativeKeyRequest!.OutputPath);
         Assert.Equal(fixture.Bindings, fixture.NativeKeyRequest.Bindings);
         Assert.Equal(fixture.Plan, fixture.NativeKeyRequest.Plan);
@@ -192,13 +195,13 @@ public sealed class RuntimeNativeModuleMaterializerTests
         Assert.Equal(2, fixture.LayoutChecks.Count);
         Assert.All(fixture.LayoutChecks, pair => Assert.Equal(fixture.Expected, pair.Expected));
         Assert.All(fixture.TraceValidations, validation =>
-            Assert.Equal(["/owned/native-link/runtime.wasm.lto.o"], validation.PermittedGeneratedInputIdentities.ToArray()));
+            Assert.Equal([Path.Combine(LinkDirectory, "runtime.wasm.lto.o")], validation.PermittedGeneratedInputIdentities.ToArray()));
         Assert.Equal(1, fixture.ArchiveChecks);
         Assert.All(fixture.LinkRequests.Skip(1), link =>
-            Assert.Equal("/owned/native-link/native-0.a", Assert.Single(link.NativeBindings).Provider.Path));
-        Assert.All(fixture.Commands, command => Assert.StartsWith("/owned/native-logs/", command.LogPath, StringComparison.Ordinal));
+            Assert.Equal(Path.Combine(LinkDirectory, "native-0.a"), Assert.Single(link.NativeBindings).Provider.Path));
+        Assert.All(fixture.Commands, command => Assert.StartsWith(LogDirectory + Path.DirectorySeparatorChar, command.LogPath, StringComparison.Ordinal));
         Assert.All(fixture.TraceValidations, validation =>
-            Assert.Equal("/owned/native-link/native-0.a", Assert.Single(validation.Bindings).Provider.Path));
+            Assert.Equal(Path.Combine(LinkDirectory, "native-0.a"), Assert.Single(validation.Bindings).Provider.Path));
         Assert.Equal(fixture.Expected, fixture.WrittenEvidence!.Layout);
         Assert.Equal(fixture.Validated.ToArray(), fixture.WrittenEvidence.Bindings.ToArray());
         Assert.Equal(fixture.Bytes, fixture.PublishedBytes);
@@ -216,8 +219,8 @@ public sealed class RuntimeNativeModuleMaterializerTests
         var features = Assert.Single(fixture.ArchiveFeatureRequests);
         Assert.Equal("mule", features.LibraryName);
         Assert.Equal(request.Target.NativeValidation, features.Module.Profile);
-        Assert.Equal("/owned/native-link/archive-0.o", features.Module.Path);
-        Assert.Equal("/owned/native-logs/native-archive-features-0.log", features.Module.LogPath);
+        Assert.Equal(Path.Combine(LinkDirectory, "archive-0.o"), features.Module.Path);
+        Assert.Equal(Path.Combine(LogDirectory, "native-archive-features-0.log"), features.Module.LogPath);
         Assert.Equal(request.Consumer.NativeWasmToolsPath, features.Module.NativeWasmToolsPath);
         Assert.True(fixture.Events.IndexOf("archive-features") < fixture.Events.IndexOf("calculate"));
         Assert.Empty(fixture.Translations);
@@ -425,7 +428,7 @@ public sealed class RuntimeNativeModuleMaterializerTests
         Assert.Equal(request.Consumer.WasmOptPath, translation.WasmOptPath);
         Assert.Equal(fixture.LinkRequests[^1].OutputPath, translation.ModulePath);
         Assert.Equal(request.Target.NativeValidation!.Features, translation.Features);
-        Assert.Equal("/owned/native-logs/native-exnref.log", translation.LogPath);
+        Assert.Equal(Path.Combine(LogDirectory, "native-exnref.log"), translation.LogPath);
         Assert.Equal(3, fixture.CommandsBeforeTranslation); // the archive's own link, the probe link, the final link
         Assert.True(fixture.Events.IndexOf("translate") < fixture.Events.IndexOf("validate"));
         var optimize = fixture.Commands.FindIndex(command => command.LogPath.EndsWith("native-optimize.log", StringComparison.Ordinal));
@@ -480,8 +483,8 @@ public sealed class RuntimeNativeModuleMaterializerTests
         Assert.Single(fixture.Commands);
         Assert.Equal(1, fixture.WorkspaceCreations);
         Assert.Equal(1, fixture.ImportChecks);
-        Assert.Equal("/owned/native-link/cached-runtime.wasm", Assert.Single(fixture.ValidationRequests).Path);
-        Assert.Equal(["/owned/native-link/cached-runtime.wasm"], fixture.WrittenPaths);
+        Assert.Equal(Path.Combine(LinkDirectory, "cached-runtime.wasm"), Assert.Single(fixture.ValidationRequests).Path);
+        Assert.Equal([Path.Combine(LinkDirectory, "cached-runtime.wasm")], fixture.WrittenPaths);
         Assert.Equal(["/output/runtime.wasm"], fixture.PublishedPaths);
         Assert.True(fixture.Workspace.Disposed);
         Assert.Equal(1, fixture.ModulesRead);
@@ -557,7 +560,7 @@ public sealed class RuntimeNativeModuleMaterializerTests
 
         Assert.Single(fixture.Commands);
         Assert.Single(fixture.LinkRequests); // Key identity only, no link invocation.
-        Assert.Equal(["/owned/native-link/cached-runtime.wasm"], fixture.WrittenPaths);
+        Assert.Equal([Path.Combine(LinkDirectory, "cached-runtime.wasm")], fixture.WrittenPaths);
         Assert.Empty(fixture.PublishedPaths);
         Assert.Null(fixture.WrittenEvidence);
         Assert.True(fixture.Workspace.Disposed);
@@ -931,8 +934,8 @@ public sealed class RuntimeNativeModuleMaterializerTests
 
     private sealed class WorkspaceStub : IRuntimeNativeLinkWorkspace
     {
-        public string DirectoryPath => "/owned/native-link";
-        public string LogDirectoryPath => "/owned/native-logs";
+        public string DirectoryPath => LinkDirectory;
+        public string LogDirectoryPath => LogDirectory;
         public bool Disposed { get; private set; }
         public void Dispose() => Disposed = true;
     }

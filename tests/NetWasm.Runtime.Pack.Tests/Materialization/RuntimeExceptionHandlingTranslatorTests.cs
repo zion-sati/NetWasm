@@ -15,15 +15,15 @@ public sealed class RuntimeExceptionHandlingTranslatorTests
         var commands = new Commands();
 
         new RuntimeExceptionHandlingTranslator(commands).Translate(new(
-            "/tools/wasm-opt", "/work/runtime.wasm", ["mvp", "simd", "exceptions"], "/logs/native-exnref.log"));
+            Full("/tools/wasm-opt"), Full("/work/runtime.wasm"), ["mvp", "simd", "exceptions"], Full("/logs/native-exnref.log")));
 
         var command = Assert.Single(commands.Invoked);
-        Assert.Equal("/tools/wasm-opt", command.ExecutablePath);
+        Assert.Equal(Full("/tools/wasm-opt"), command.ExecutablePath);
         Assert.Equal(
-            ["/work/runtime.wasm", "--translate-to-exnref", "--mvp-features", "--enable-exception-handling", "--enable-simd",
-                "-g", "-o", "/work/runtime.wasm"],
+            [Full("/work/runtime.wasm"), "--translate-to-exnref", "--mvp-features", "--enable-exception-handling", "--enable-simd",
+                "-g", "-o", Full("/work/runtime.wasm")],
             command.Arguments);
-        Assert.Equal("/logs/native-exnref.log", command.LogPath);
+        Assert.Equal(Full("/logs/native-exnref.log"), command.LogPath);
     }
 
     [Fact]
@@ -31,7 +31,7 @@ public sealed class RuntimeExceptionHandlingTranslatorTests
     {
         Assert.Throws<ArgumentNullException>(() => new RuntimeExceptionHandlingTranslator(null!));
         var translator = new RuntimeExceptionHandlingTranslator(new Commands());
-        RuntimeExceptionHandlingTranslationRequest valid = new("/tools/wasm-opt", "/work/runtime.wasm", ["mvp"], "/logs/x.log");
+        RuntimeExceptionHandlingTranslationRequest valid = new(Full("/tools/wasm-opt"), Full("/work/runtime.wasm"), ["mvp"], Full("/logs/x.log"));
         Assert.Throws<ArgumentNullException>(() => translator.Translate(null!));
         Assert.Throws<ArgumentException>(() => translator.Translate(valid with { WasmOptPath = " " }));
         Assert.Throws<ArgumentException>(() => translator.Translate(valid with { ModulePath = "" }));
@@ -39,6 +39,9 @@ public sealed class RuntimeExceptionHandlingTranslatorTests
         Assert.Throws<InvalidOperationException>(() => translator.Translate(valid with { ModulePath = "runtime.wasm" }));
         Assert.Throws<InvalidOperationException>(() => translator.Translate(valid with { Features = ["simd"] }));
     }
+
+    // A full path on every platform: on Windows one has a drive.
+    private static string Full(string path) => path.StartsWith('/') ? Path.GetFullPath(path) : path;
 
     private sealed class Commands : ICommandInvoker
     {

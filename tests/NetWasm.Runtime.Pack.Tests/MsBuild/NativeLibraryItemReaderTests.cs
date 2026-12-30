@@ -13,13 +13,14 @@ public sealed class NativeLibraryItemReaderTests
     public void ReadsEvaluatedProviderPathsWithoutOpeningArchives()
     {
         var reader = Assert.IsAssignableFrom<INativeLibraryItemReader>(new NativeLibraryItemReader());
-        var item = Item("mule", "wasm64", "/package/native/../native/wasm64/libmule.a");
+        var package = Path.GetFullPath("/package/native");
+        var item = Item("mule", "wasm64", package + "/../native/wasm64/libmule.a");
 
         var descriptor = Assert.Single(reader.Read([item]));
 
         Assert.Equal("mule", descriptor.LibraryName);
         Assert.Equal("wasm64", descriptor.Target);
-        Assert.Equal("/package/native/wasm64/libmule.a", descriptor.Path);
+        Assert.Equal(Path.Combine(package, "wasm64", "libmule.a"), descriptor.Path);
         Assert.Empty(reader.Read([]));
     }
 
@@ -36,7 +37,7 @@ public sealed class NativeLibraryItemReaderTests
     {
         var reader = Assert.IsAssignableFrom<INativeLibraryItemReader>(new NativeLibraryItemReader());
 
-        var error = Assert.Throws<InvalidTaskInputException>(() => reader.Read([Item(library, target, path)]));
+        var error = Assert.Throws<InvalidTaskInputException>(() => reader.Read([Item(library, target, path.StartsWith('/') ? Path.GetFullPath(path) : path)]));
 
         Assert.Contains("requires NetWasmLibraryName", error.Message, StringComparison.Ordinal);
     }

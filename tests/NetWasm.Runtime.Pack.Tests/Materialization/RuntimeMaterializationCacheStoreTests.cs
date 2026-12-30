@@ -307,8 +307,10 @@ public sealed class RuntimeMaterializationCacheStoreTests
         var entry = RuntimeMaterializationCachePaths.Entry(directory.Path, Slot);
         Directory.CreateDirectory(entry);
 
-        Assert.ThrowsAny<IOException>(() =>
-            new RuntimeMaterializationCacheWriter().Write(directory.Path, Slot, Key, bytes, Digest(bytes)));
+        // A directory in the file's place: Windows answers that access is denied.
+        Assert.True(Record.Exception(() =>
+            new RuntimeMaterializationCacheWriter().Write(directory.Path, Slot, Key, bytes, Digest(bytes)))
+            is IOException or UnauthorizedAccessException);
 
         Assert.Empty(Directory.EnumerateFiles(Path.GetDirectoryName(entry)!, "*.tmp"));
     }
