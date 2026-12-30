@@ -184,6 +184,9 @@ jobs:
           COMPANIONS: ${{ inputs.companions }}
           CORPUS_PROFILE: ${{ inputs.corpus-profile }}
           NETWASM_COMPILE_JOBS: 4
+          # An MSBuild property. CI's remaining projects job builds every project here with the analyzers on but the tests
+          # themselves, which turn them on again.
+          RunAnalyzers: false
           NETWASM_CORPUS_RECEIPTS: ${{ runner.temp }}/compiler-qualification/linked-receipts
           NETWASM_EMSDK_ROOT: ${{ runner.temp }}/emsdk
           NETWASM_WASM_TOOLS_PATH: ${{ runner.temp }}/wasm-tools/wasm-tools
