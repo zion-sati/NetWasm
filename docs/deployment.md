@@ -124,6 +124,25 @@ choices trade size for speed or features:
 | `NetWasmCodeSplitting` | Moves code only some features reach, such as a page or a dialog, into pieces fetched on first use, so the page starts with a smaller module. See [code splitting](code-splitting.md). |
 | `NetWasmTlsSupport=false` | Leaves the `wasi:tls` import out of a program that can reach TLS but never uses it. |
 
+### What adds to a download
+
+An app that a page opens carries the parts of the runtime and of NetWasm's
+JavaScript host that its reachable code needs. There is nothing to switch on or
+off. When a download grows more than you expect, look for one of these:
+
+| Your reachable C# code | Adds |
+| --- | --- |
+| Calls JavaScript with `[JSImport]`, or passes strings, objects or callbacks | The code that converts those values, and the one that binds modules |
+| Awaits something that is not finished, or uses a timer | The event loop, in the program and in the page |
+| Reads or writes files | The file system in memory, with the operations the program calls. The code behind `mount()` is a file of its own, loaded at the first call |
+| Writes to the console | The console's encoding and buffering |
+| Prints or reads the name of a type that is not known when it is built | The code that reads names, and a file with the names the program can read |
+| Uses 64-bit memory or relaxed SIMD | The check that the browser has them |
+| Creates objects that should be freed | The collector, and in the page the code that asks for a collection when the page is idle. A project with `NetWasmGarbageCollector` set to `Bump` has neither, and never frees memory |
+
+Reachable includes the libraries you call: one call may bring files or
+`async` with it.
+
 [Size measurements](size-and-methodology.md) shows how small programs are and
 how to reproduce the numbers, and how JSON and other features add to a
 program's size.

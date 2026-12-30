@@ -267,7 +267,8 @@ asks for neither.
 
 Other hosts collect only as allocation asks them to, unless their embedder
 calls the exports: a core module's embedder calls `collect_when_idle` when it
-is idle and `collect_when_quiet` once it has been quiet. Bump never collects.
+is idle and `collect_when_quiet` once it has been quiet. Bump never collects, so
+the host of a `JsModule` built with it sets no timers for a collection.
 
 The finalizers of objects a collection finds unreachable run when the call
 that collected returns, or for an asynchronous program when its event loop's
