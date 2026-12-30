@@ -82,7 +82,10 @@ find "${OUTPUT_DIR}" -maxdepth 1 -type f \
 build_root="$(mktemp -d "${TMPDIR:-/tmp}/netwasm-core-packages.XXXXXX")"
 build_root="$(cd "${build_root}" && pwd -P)"
 source_root="${build_root}/source"
+native_libraries=""
 cleanup() {
+  # They write into the directories removed here.
+  if [[ -n "${native_libraries}" ]]; then wait "${native_libraries}" || true; fi
   if [[ -d "${source_root}" ]]; then
     git -C "${REPOSITORY_ROOT}" worktree remove --force "${source_root}" >/dev/null 2>&1 || true
   fi
@@ -97,6 +100,9 @@ python3 "${source_root}/eng/project-release-version.py" \
   --source-root "${source_root}" \
   --version "${RELEASE_VERSION}" \
   --receipt "${OUTPUT_DIR}/NetWasm.release-version-projection.json"
+# The build below finds them ready.
+bash "${source_root}/eng/build-app-native-libraries.sh" &
+native_libraries=$!
 bash "${source_root}/src/NetWasm.Runtime.Pack/tools/regenerate-runtime-pack.sh" \
   --allow-emscripten
 # global.json discovery follows the process working directory, not an absolute
@@ -111,7 +117,8 @@ dotnet restore "${source_root}/NetWasm.slnx" \
 # The detached worktree isolates source and ignored bin/obj state from the
 # caller's checkout. Restore first so Clean resolves analyzers from this run's
 # immutable package cache, then clear Release outputs before compiling anything
-# that will enter an archive.
+# that will enter an archive. The native libraries above are not among those
+# outputs: Clean removes only what an earlier build recorded.
 dotnet clean "${source_root}/NetWasm.slnx" \
   -c Release \
   --disable-build-servers \
@@ -131,6 +138,7 @@ wasm_tools_root="${asset_root}/wasm-tools/payload"
 package_solution="${build_root}/packages.slnf"
 python3 "${source_root}/eng/create-package-solution-filter.py" \
   "${source_root}/NetWasm.slnx" "${package_solution}"
+wait "${native_libraries}"
 dotnet build "${package_solution}" \
   -c Release \
   --no-restore \

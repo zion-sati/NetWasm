@@ -197,6 +197,9 @@ jobs:
           export NETWASM_NODE_PATH
           npm ci --ignore-scripts --no-audit --no-fund
           bash eng/verify-toolchain.sh
+          # The build below finds them ready.
+          bash eng/build-app-native-libraries.sh &
+          native_libraries=$!
           bash src/NetWasm.Runtime.Pack/tools/regenerate-runtime-pack.sh --allow-emscripten
           project=tests/NetWasm.Compiler.Tests/NetWasm.Compiler.Tests.csproj
           corelib_project=src/NetWasm.CoreLib/NetWasm.CoreLib.csproj
@@ -204,6 +207,7 @@ jobs:
           dotnet restore "$project" --disable-build-servers --nologo
           dotnet restore "$corelib_project" --disable-build-servers --nologo
           dotnet restore "$timezone_project" --disable-build-servers --nologo
+          wait "$native_libraries"
           dotnet build "$project" -c Release --no-restore \
             --disable-build-servers --nologo
           dotnet build "$corelib_project" -c Release --no-restore \
