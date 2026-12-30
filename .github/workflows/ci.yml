@@ -487,10 +487,7 @@ jobs:
     outputs:
       linux-x64: ${{ steps.image.outputs.linux-x64 }}
       linux-arm64: ${{ steps.image.outputs.linux-arm64 }}
-      osx-arm64: ${{ steps.image.outputs.osx-arm64 }}
-      win-x64: ${{ steps.image.outputs.win-x64 }}
-      win-arm64: ${{ steps.image.outputs.win-arm64 }}
-    strategy: &hosts
+    strategy:
       fail-fast: false
       matrix:
         include:
@@ -553,18 +550,26 @@ jobs:
           if-no-files-found: error
           retention-days: 14
       - name: Name the image it was built on
+        if: startsWith(matrix.rid, 'linux-')
         id: image
         shell: bash
         run: echo "${{ matrix.rid }}=$ImageOS $ImageVersion" >> "$GITHUB_OUTPUT"
 
-  # Builds each host package again and requires the same bytes. The jobs that use the packages start beside it; the last
-  # job requires it as well.
+  # Builds the Linux host packages again and requires the same bytes. The jobs that use the packages start beside it; the
+  # last job requires it as well. Validation, which a release preview needs, does the same on every system.
   host-tools-repeat:
     needs: [impact, host-tools]
     if: needs.impact.outputs.scope == 'full'
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 45
-    strategy: *hosts
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            rid: linux-x64
+          - runner: ubuntu-24.04-arm
+            rid: linux-arm64
     steps:
       - *host-checkout
       - *host-dotnet

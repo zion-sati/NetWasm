@@ -26,7 +26,7 @@ output.mkdir(parents=True, exist_ok=True)
 
 
 class RepeatHostToolsPackageTests(unittest.TestCase):
-    def repeat(self, *, first: str | None, builds: str, first_image: str, image: tuple[str, str] = ("ubuntu24", "1")):
+    def repeat(self, *, first: str | None, builds: str, first_image: str | None, image: tuple[str, str] = ("ubuntu24", "1")):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             (root / "eng").mkdir()
@@ -45,7 +45,7 @@ class RepeatHostToolsPackageTests(unittest.TestCase):
                 package.write_text(first, encoding="utf-8")
             result = subprocess.run(
                 [shutil.which("bash"), "eng/repeat-host-tools-package.sh", "linux-x64", "1.0.0", "inputs",
-                 package.as_posix(), first_image],
+                 *([] if first_image is None else [package.as_posix(), first_image])],
                 cwd=root, capture_output=True, text=True, check=False, timeout=60,
                 env={**os.environ, "CONTENTS": contents.as_posix(), "RUNNER_TEMP": root.as_posix(),
                      "PATH": f"{root / 'bin'}{os.pathsep}{os.environ['PATH']}",
@@ -70,6 +70,10 @@ class RepeatHostToolsPackageTests(unittest.TestCase):
 
     def test_an_image_without_a_name_is_never_taken_for_the_same(self):
         self.assertEqual((0, "unused"), self.repeat(first="a", builds="b,b,unused", first_image=" ", image=("", "")))
+
+    def test_without_a_first_package_both_are_built_here(self):
+        self.assertEqual((0, "unused"), self.repeat(first=None, builds="a,a,unused", first_image=None))
+        self.assertNotEqual(0, self.repeat(first=None, builds="a,b", first_image=None)[0])
 
     def test_a_missing_first_package_fails(self):
         for image in ("ubuntu24 1", "ubuntu24 2"):
