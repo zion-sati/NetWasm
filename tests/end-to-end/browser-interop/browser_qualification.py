@@ -11,6 +11,8 @@ variants in variants.json; each variant is a separate cell. --property sets an
 MSBuild property for every cell, under any variant's own: CI's code-splitting
 group runs the command and worker fixtures with NetWasmCodeSplitting on, which
 its applications group runs with the default, off.
+
+--install-browsers installs the browsers while the first cells are published.
 """
 
 import argparse
@@ -21,9 +23,12 @@ import os
 from pathlib import Path
 import shutil
 import subprocess
+import sys
 import threading
+import time
 from xml.sax.saxutils import escape
 
+ENG = Path(__file__).resolve().parents[3] / 'eng'
 FIXTURES = Path(__file__).resolve().parent
 ISLANDS_SAMPLE = FIXTURES.parents[2] / 'samples' / 'code-splitting-islands'
 KINDS = ['command', 'command-runs', 'worker', 'component', 'wit', 'page', 'hosts', 'behavior', 'timezone',
@@ -51,8 +56,19 @@ def variants(kind):
     return json.loads(path.read_text()).items() if path.exists() else [(None, {})]
 
 
+def install_browsers(log):
+    began = time.monotonic()
+    with log.open('x') as out:
+        code = subprocess.run([sys.executable, str(ENG / 'install-playwright-browsers.py')],
+                              stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.STDOUT).returncode
+    print(f'Browsers installed beside the cells: exit {code}, {time.monotonic() - began:.1f} s', flush=True)
+    if code != 0:
+        print(*log.read_text(encoding='utf-8', errors='replace').splitlines()[-80:], sep='\n', flush=True)
+        raise AssertionError('The browsers could not be installed')
+
+
 def run_cells(*, root, env, feed, version, sdk_version, node, kinds, profiles, collectors, summary, save,
-              component_optimization=None, verify=None, properties=None, parallel=1):
+              component_optimization=None, verify=None, properties=None, parallel=1, browsers=None):
     """Publishes and drives every kind, variant, collector and profile cell.
 
     verify, when given, is called as verify(cell, run, stage) before publishing
@@ -60,6 +76,8 @@ def run_cells(*, root, env, feed, version, sdk_version, node, kinds, profiles, c
 
     parallel cells run at once. Only one of them at a time runs its app, in the browsers or in Node.js, so what the
     others do beside it is building.
+
+    browsers, when given, is a future that ends once the browsers are installed, which a cell's browser run waits for.
     """
     if 'wit' in kinds:
         (root / 'global.json').write_text(json.dumps({'sdk': {'version': sdk_version, 'rollForward': 'disable'}}))
@@ -191,6 +209,8 @@ def run_cells(*, root, env, feed, version, sdk_version, node, kinds, profiles, c
             # Node.js runs it below: not every browser here has 64-bit memories.
             behavior_passed = True
         else:
+            if browsers is not None:
+                browsers.result()
             with app_lock:
                 run('browser', [node, str(FIXTURES / 'run-browser.mjs'), str(published), kind,
                                 str(cell / 'browser-result.json'), profile])
@@ -242,6 +262,7 @@ def main():
     parser.add_argument('--collectors', nargs='+', choices=['Compact', 'NetWasm', 'NetWasmGen', 'Bump'], default=[None],
                         help="each kind again with each NetWasmGarbageCollector (default: the runtime pack's)")
     parser.add_argument('--parallel', type=int, default=1, help='cells to run at once (default: 1)')
+    parser.add_argument('--install-browsers', action='store_true', help='install the browsers beside the first cells')
     args = parser.parse_args()
     if args.parallel < 1:
         parser.error('--parallel must be at least 1')
@@ -256,9 +277,13 @@ def main():
     def save():
         (root / 'summary.json').write_text(json.dumps(summary, indent=2))
 
-    run_cells(root=root, env=env, feed=args.packages.resolve(), version=args.version, sdk_version=sdk_version,
-              node=args.node, kinds=args.kinds, profiles=args.profiles, collectors=args.collectors, summary=summary,
-              save=save, properties=properties, parallel=args.parallel)
+    with concurrent.futures.ThreadPoolExecutor(1) as installer:
+        browsers = installer.submit(install_browsers, root / 'install-browsers.log') if args.install_browsers else None
+        run_cells(root=root, env=env, feed=args.packages.resolve(), version=args.version, sdk_version=sdk_version,
+                  node=args.node, kinds=args.kinds, profiles=args.profiles, collectors=args.collectors, summary=summary,
+                  save=save, properties=properties, parallel=args.parallel, browsers=browsers)
+        if browsers is not None:
+            browsers.result()
 
 
 if __name__ == '__main__':

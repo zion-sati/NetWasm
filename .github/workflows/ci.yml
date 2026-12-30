@@ -1160,9 +1160,6 @@ jobs:
         with:
           node-version: ${{ steps.toolchain.outputs.node }}
           package-manager-cache: false
-      - name: Install Playwright browsers
-        shell: bash
-        run: python3 eng/install-playwright-browsers.py
       - name: Download candidate packages
         uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
         with:
@@ -1180,6 +1177,7 @@ jobs:
             --packages "$RUNNER_TEMP/packages" \
             --version "${{ needs.verify-packages.outputs.version }}" \
             --output "$RUNNER_TEMP/browser-hosts" \
+            --install-browsers \
             --parallel 2 \
             --kinds ${{ matrix.kinds }} \
             --profiles ${{ matrix.profiles || 'Debug Release' }} ${{ matrix.properties }}
@@ -1201,6 +1199,7 @@ jobs:
             ${{ runner.temp }}/browser-hosts/summary.json
             ${{ runner.temp }}/browser-hosts/*/browser-result.json
             ${{ runner.temp }}/browser-hosts/*/*.stderr
+            ${{ runner.temp }}/browser-hosts/install-browsers.log
             ${{ runner.temp }}/code-splitting-node/summary.json
             ${{ runner.temp }}/code-splitting-node/*/code-splitting/*.stdout
             ${{ runner.temp }}/code-splitting-node/*/code-splitting/*.stderr

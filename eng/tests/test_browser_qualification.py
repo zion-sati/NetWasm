@@ -1,6 +1,7 @@
 # Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
 # SPDX-License-Identifier: MIT
 
+import concurrent.futures
 import contextlib
 import importlib.util
 import io
@@ -63,7 +64,7 @@ class BrowserQualificationTests(unittest.TestCase):
     KINDS = ["command", "worker", "page", "timezone"]
     CELLS = [f"{kind}-{profile}" for kind in KINDS for profile in ("debug", "release")]
 
-    def qualify(self, parallel, broken=None):
+    def qualify(self, parallel, broken=None, browsers=None, error="publish failed"):
         module = load()
         tools = Tools(module, broken)
         summary, saved = {"cells": []}, []
@@ -72,11 +73,12 @@ class BrowserQualificationTests(unittest.TestCase):
                 mock.patch.object(module.shutil, "which", return_value="npm"), contextlib.redirect_stdout(io.StringIO()):
             arguments = dict(root=Path(directory), env={}, feed=Path(directory), version="1", sdk_version="10",
                              node="node", kinds=self.KINDS, profiles=["Debug", "Release"], collectors=[None],
-                             summary=summary, save=lambda: saved.append(json.dumps(summary)), parallel=parallel)
-            if broken is None:
+                             summary=summary, save=lambda: saved.append(json.dumps(summary)), parallel=parallel,
+                             browsers=browsers and browsers(tools))
+            if broken is None and error == "publish failed":
                 module.run_cells(**arguments)
             else:
-                with self.assertRaisesRegex(AssertionError, "publish failed"):
+                with self.assertRaisesRegex(AssertionError, error):
                     module.run_cells(**arguments)
         return tools, summary, saved
 
@@ -108,6 +110,44 @@ class BrowserQualificationTests(unittest.TestCase):
                 self.assertNotIn(self.CELLS[-1], tools.published)
                 self.assertEqual(1, summary["cells"][1]["stages"]["publish"])
                 self.assertEqual(summary, json.loads(saved[-1]))
+
+    def test_cells_are_published_while_the_browsers_are_installed_and_wait_for_them_to_run(self):
+        seen = []
+
+        def installing(tools):
+            def install():
+                time.sleep(0.6)
+                seen.append((len(tools.published), tools.most.get("app", 0)))
+            return concurrent.futures.ThreadPoolExecutor(1).submit(install)
+
+        tools, summary, _ = self.qualify(2, browsers=installing)
+        self.assertEqual([(2, 0)], seen)
+        self.assertEqual(1, tools.most["app"])
+        self.assertTrue(summary["passed"])
+
+    def test_no_app_runs_when_the_browsers_cannot_be_installed(self):
+        def failing(_):
+            future = concurrent.futures.Future()
+            future.set_exception(AssertionError("The browsers could not be installed"))
+            return future
+
+        tools, summary, _ = self.qualify(2, browsers=failing, error="could not be installed")
+        self.assertNotIn("app", tools.most)
+        self.assertNotIn("passed", summary)
+
+    def test_an_installation_that_fails_shows_its_log(self):
+        module, output = load(), io.StringIO()
+        with tempfile.TemporaryDirectory() as directory, contextlib.redirect_stdout(output):
+            script = Path(directory) / "install-playwright-browsers.py"
+            log = Path(directory) / "log.txt"
+            script.write_text("import sys; print('no mirror answered'); sys.exit(1)")
+            with mock.patch.object(module, "ENG", Path(directory)), self.assertRaisesRegex(AssertionError, "browsers"):
+                module.install_browsers(log)
+            script.write_text("print('installed')")
+            log.unlink()
+            module.install_browsers(log)
+        self.assertIn("no mirror answered", output.getvalue())
+        self.assertIn("exit 0", output.getvalue())
 
 
 if __name__ == "__main__":
