@@ -126,7 +126,12 @@ binaryen_root="${asset_root}/binaryen/payload"
 bundler_root="${asset_root}/bundler/payload"
 wasm_tools_root="${asset_root}/wasm-tools/payload"
 
-dotnet build "${source_root}/NetWasm.slnx" \
+# The packages hold nothing of the test projects, which CI builds and runs in its test jobs: the build here leaves them
+# out, by a filter of the same solution, so every other project keeps its solution configuration.
+package_solution="${build_root}/packages.slnf"
+python3 "${source_root}/eng/create-package-solution-filter.py" \
+  "${source_root}/NetWasm.slnx" "${package_solution}"
+dotnet build "${package_solution}" \
   -c Release \
   --no-restore \
   --disable-build-servers \
