@@ -104,6 +104,16 @@ static bool root_entry_traps(u32 slots)
     return traps(enter_root_slots);
 }
 
+static netwasm_address_t trap_frame;
+
+static void leave_root_frame(void) { root_frame_leave(trap_frame); }
+
+static bool root_leave_traps(netwasm_address_t frame)
+{
+    trap_frame = frame;
+    return traps(leave_root_frame);
+}
+
 static bool value_entry_traps(netwasm_address_t bytes)
 {
     trap_bytes = bytes;
@@ -268,6 +278,46 @@ static void root_frame_capacity_boundary(void)
     root_frame_leave(filled);
     assert(root_frame_arena.cursor == cursor);
     verify_roots(1, 17);
+    root_frame_leave(outer);
+    assert(root_slot_count() == 0);
+    release_arena(&root_frame_arena);
+}
+
+/* A leave takes only a slot boundary of the current chunk, at or below the cursor. Anything else is a corrupt frame and
+   traps: a leave that went on would hand live slots to the next frame. */
+static void root_frame_leave_checks(void)
+{
+    assert(root_leave_traps(0) && root_leave_traps(sizeof(netwasm_reference_t)) && root_leave_traps(UINTPTR_MAX));
+
+    netwasm_address_t first = root_frame_enter(3), second = root_frame_enter(2);
+    uintptr_t begin = root_frame_arena.begin, cursor = root_frame_arena.cursor;
+    assert(first == begin && cursor == begin + 5 * sizeof(netwasm_reference_t));
+    for (size_t byte = 1; byte < 5 * sizeof(netwasm_reference_t); byte++) {
+        if (byte % sizeof(netwasm_reference_t) != 0) assert(root_leave_traps(begin + byte));
+    }
+    assert(root_leave_traps(0) && root_leave_traps(UINTPTR_MAX));
+    assert(root_leave_traps(begin - 1) && root_leave_traps(begin - sizeof(netwasm_reference_t)));
+    assert(root_leave_traps(cursor + 1) && root_leave_traps(cursor + sizeof(netwasm_reference_t)));
+    assert(root_leave_traps(root_frame_arena.limit));
+
+    /* A frame of no slots leaves at the cursor, and a leave can pass over the frames above it. */
+    root_frame_leave(cursor);
+    assert(root_frame_arena.cursor == cursor);
+    root_frame_leave(second);
+    assert(root_frame_arena.cursor == second);
+    assert(root_frame_enter(2) == second);
+    root_frame_leave(first);
+    assert(root_frame_arena.cursor == begin);
+    /* The arena is empty but has its chunk: its start leaves again, and the slot after it was never given. */
+    root_frame_leave(first);
+    assert(root_frame_arena.cursor == begin && root_leave_traps(begin + sizeof(netwasm_reference_t)));
+
+    /* A frame of the chunk before the current one traps. */
+    netwasm_address_t outer = root_frame_enter(3);
+    u32 slots = (u32)((root_frame_arena.limit - root_frame_arena.cursor) / sizeof(netwasm_reference_t)) + 1;
+    netwasm_address_t inner = root_frame_enter(slots);
+    assert(root_frame_arena.current->previous != NULL && root_leave_traps(outer));
+    root_frame_leave(inner);
     root_frame_leave(outer);
     assert(root_slot_count() == 0);
     release_arena(&root_frame_arena);
@@ -494,6 +544,7 @@ int main(void)
     release_arena(&root_frame_arena);
     root_chunk_transitions();
     root_frame_capacity_boundary();
+    root_frame_leave_checks();
     value_frames();
     mapped_value_frames();
     plain_frames_leave_mapped_frames_above();

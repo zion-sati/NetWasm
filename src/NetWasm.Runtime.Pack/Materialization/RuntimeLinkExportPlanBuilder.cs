@@ -33,8 +33,10 @@ internal sealed class RuntimeLinkExportPlanBuilder : IRuntimeLinkExportPlanBuild
         "ephemeron_handle_set_target_to_null",
         "ephemeron_handle_set_value",
     ];
-    // Exported by the runtime only to carry the policy's inline intent, so no linked program keeps it.
     private const string FinalizersRun = "collector_invoke_finalizers";
+    // Exported by the runtime only to carry the policy's inline intent, so no linked program keeps them.
+    private static readonly ImmutableArray<string> InlineIntentExports =
+        [FinalizersRun, "root_frame_enter_slow", "root_frame_leave_slow"];
     private static readonly ImmutableArray<string> FinalizationExports =
     [
         "allocate_finalizable",
@@ -98,7 +100,7 @@ internal sealed class RuntimeLinkExportPlanBuilder : IRuntimeLinkExportPlanBuild
             .Select(name => new RuntimeLinkExport(name, 0)).ToImmutableArray();
         // The runtime still exports these for the program to import; the linked program drops them.
         var dropped = required
-            .Where(name => request.JavaScriptHost ? !JavaScriptHostExports.Contains(name) : name == FinalizersRun)
+            .Where(name => request.JavaScriptHost ? !JavaScriptHostExports.Contains(name) : InlineIntentExports.Contains(name))
             .Distinct(StringComparer.Ordinal).Select(name => new RuntimeLinkExport(name, 0)).ToImmutableArray();
         if (request.NativeBindings.IsEmpty && request.NativeCallbackSupport is null)
             return new(arguments.AddRange(systemExports.Select(export => "--export=" + export.Name)),

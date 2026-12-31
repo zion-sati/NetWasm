@@ -73,6 +73,31 @@ public sealed class RuntimeLinkExportPlanBuilderTests
             new RuntimeLinkExport("initialize", 0)], javaScriptHost.InternalExports.ToArray());
     }
 
+    // The runtime exports the rare half of entering and leaving a root frame only to carry an inline intent, so every
+    // program drops it.
+    [Theory]
+    [InlineData("root_frame_enter_slow", false, false)]
+    [InlineData("root_frame_enter_slow", false, true)]
+    [InlineData("root_frame_enter_slow", true, false)]
+    [InlineData("root_frame_enter_slow", true, true)]
+    [InlineData("root_frame_leave_slow", false, false)]
+    [InlineData("root_frame_leave_slow", false, true)]
+    [InlineData("root_frame_leave_slow", true, false)]
+    [InlineData("root_frame_leave_slow", true, true)]
+    public void NoProgramKeepsTheExportOfARareHalfOfARootFrame(string export, bool javaScriptHost, bool nativeLibrary)
+    {
+        var plan = new RuntimeLinkExportPlanBuilder().Build(
+            new(["handle_release", export], nativeLibrary ? [Binding("other")] : [])
+            {
+                JavaScriptHost = javaScriptHost,
+                RuntimeFeatures = [],
+            });
+
+        Assert.Contains("--export=" + export, plan.Arguments);
+        Assert.Single(plan.InternalExports, internalExport => internalExport == new RuntimeLinkExport(export, 0));
+        Assert.DoesNotContain(plan.InternalExports, internalExport => internalExport.Name == "handle_release");
+    }
+
     // The runtime exports the function that runs finalizers only to carry an inline intent, so every program drops it.
     [Theory]
     [InlineData(false, false)]

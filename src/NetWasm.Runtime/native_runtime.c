@@ -1721,11 +1721,17 @@ NETWASM_EXPORT("handle_release") void handle_release(u32 handle)
 }
 
 
-/* root_frame_enter's cold half: a frame of no slots, the arena's first chunk (sized for a deep call chain), or the next
-   chunk. A frame of no slots takes the cursor and stays in the current chunk, even a full one. Binaryen inlines it into
-   its one caller, and so into every framed method, where it costs code but no executed instructions. */
-static netwasm_address_t root_frame_enter_slow(size_t slot_bytes)
+/* root_frame_enter's cold half: a frame of no slots, the arena's first chunk (sized for a deep call chain), the next
+   chunk, or a frame too large to address. A frame of no slots takes the cursor and stays in the current chunk, even a
+   full one. The runtime policy keeps it a function of its own: Binaryen would inline it into its one caller, and a
+   browser that inlines the frame entry into a method would spend its limited inlining budget on it. */
+NETWASM_EXPORT("root_frame_enter_slow")
+netwasm_address_t root_frame_enter_slow(u32 slot_count)
 {
+    if ((size_t)slot_count > SIZE_MAX / sizeof(netwasm_reference_t)) {
+        frame_arena_exhausted();
+    }
+    size_t slot_bytes = (size_t)slot_count * sizeof(netwasm_reference_t);
     if (slot_bytes == 0 && root_frame_arena.current != NULL) {
         return (netwasm_address_t)root_frame_arena.cursor;
     }
@@ -1739,28 +1745,30 @@ static netwasm_address_t root_frame_enter_slow(size_t slot_bytes)
     return (netwasm_address_t)(uintptr_t)frame_arena_allocate_slow(&root_frame_arena, slot_bytes);
 }
 
-/* Inlined into every method with roots, so the common path is one bound test and a bump: an empty arena (all of its
-   fields 0) and a frame of no slots both fail the test and take the cold half. */
+/* Inlined into every method with roots, so the common path is one bound test and a bump. The test counts slots, which
+   cannot overflow as bytes can: an empty arena (all of its fields 0), a frame of no slots and one too large to address
+   all fail it and take the cold half. */
 NETWASM_EXPORT("root_frame_enter")
 netwasm_address_t root_frame_enter(u32 slot_count)
 {
-    if ((size_t)slot_count > SIZE_MAX / sizeof(netwasm_reference_t)) {
-        frame_arena_exhausted();
-    }
-    size_t slot_bytes = (size_t)slot_count * sizeof(netwasm_reference_t);
     /* Every managed root slot is published before a collecting safepoint. */
     uintptr_t cursor = root_frame_arena.cursor;
-    if (__builtin_expect(slot_bytes - 1u < root_frame_arena.limit - cursor, 1)) {
-        root_frame_arena.cursor = cursor + slot_bytes;
+    if (__builtin_expect(
+            (size_t)slot_count - 1u < (root_frame_arena.limit - cursor) / sizeof(netwasm_reference_t), 1)) {
+        root_frame_arena.cursor = cursor + (size_t)slot_count * sizeof(netwasm_reference_t);
         return (netwasm_address_t)cursor;
     }
-    return root_frame_enter_slow(slot_bytes);
+    return root_frame_enter_slow(slot_count);
 }
 
-/* root_frame_leave's cold half: a frame at the start of its chunk returns to the chunk before it, if any. */
-static void root_frame_leave_chunk(uintptr_t address)
+/* root_frame_leave's cold half: a frame at the start of its chunk returns to the chunk before it, if any. Every other
+   frame traps, as does any frame of an empty arena, whose fields are all 0. A function of its own for the reason
+   root_frame_enter's is. */
+NETWASM_EXPORT("root_frame_leave_slow")
+void root_frame_leave_slow(netwasm_address_t frame)
 {
-    if (root_frame_arena.current == NULL) {
+    uintptr_t address = (uintptr_t)frame;
+    if (address != root_frame_arena.begin || root_frame_arena.current == NULL) {
         __builtin_trap();
     }
     if (root_frame_arena.current->previous != NULL) {
@@ -1774,23 +1782,24 @@ static void root_frame_leave_chunk(uintptr_t address)
     }
 }
 
-/* Traps unless the frame lies in the current chunk, at or below the cursor, on a slot boundary: one unsigned compare
-   covers both ends (an empty arena's begin and cursor are 0, so any frame but 0 traps and 0 reaches the cold half,
-   which traps). Inlined into every method with roots. */
+/* Traps unless the frame lies in the current chunk, at or below the cursor, on a slot boundary. One unsigned compare
+   covers all of it: the frame's offset in the chunk, rotated so that the bits a slot boundary has clear come first, is
+   a slot number for a frame on a boundary and larger than any for another. The chunk's first slot, 0 minus one, fails
+   the compare with the frames that trap, and the cold half tells them apart. Inlined into every method with roots. */
 NETWASM_EXPORT("root_frame_leave")
 void root_frame_leave(netwasm_address_t frame)
 {
     uintptr_t address = (uintptr_t)frame;
     uintptr_t begin = root_frame_arena.begin;
-    if (__builtin_expect(((address - begin) > (root_frame_arena.cursor - begin)) |
-                         ((address % sizeof(netwasm_reference_t)) != 0), 0)) {
-        __builtin_trap();
-    }
-    if (__builtin_expect(address == begin, 0)) {
-        root_frame_leave_chunk(address);
+    uintptr_t offset = address - begin;
+    uintptr_t slot = offset / sizeof(netwasm_reference_t) |
+        offset % sizeof(netwasm_reference_t) * (UINTPTR_MAX / sizeof(netwasm_reference_t) + 1u);
+    if (__builtin_expect(
+            slot - 1u < (root_frame_arena.cursor - begin) / sizeof(netwasm_reference_t), 1)) {
+        root_frame_arena.cursor = address;
         return;
     }
-    root_frame_arena.cursor = address;
+    root_frame_leave_slow(frame);
 }
 
 /* A landing pad's cell for the exception in flight: a one-slot root frame of its own, entered after the pad rewound the

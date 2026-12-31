@@ -21,6 +21,7 @@ for target in wasm32 wasm64; do
     node "$script_dir/native_stack_overflow_contract.mjs" "$module" "$target"
     node "$script_dir/runtime_environment_contract.mjs" "$module" "$target" normal
     node "$script_dir/runtime_metadata_contract.mjs" "$module" "$target"
+    node "$script_dir/root_frame_contract.mjs" "$module" "$target"
     node "$script_dir/command_diagnostics_gc_contract.mjs" "$module" "$target"
     node "$script_dir/stack_trace_contract.mjs" "$module" "$target"
     # Roots are exact: nothing that scans the native stack or registers is linked.

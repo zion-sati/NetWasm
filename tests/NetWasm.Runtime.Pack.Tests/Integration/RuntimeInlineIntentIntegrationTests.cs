@@ -32,6 +32,9 @@ public sealed class RuntimeInlineIntentIntegrationTests
     // What runs waiting finalizers stays out of the check that every call into a program makes. It is linked by name only
     // into the runtime of a program with finalizers.
     private const string FinalizersRun = "collector_invoke_finalizers";
+    // The rare halves of entering and leaving a root frame stay out of every method that has one.
+    private static readonly string[] RootFrameSlowPaths = ["root_frame_enter_slow", "root_frame_leave_slow"];
+    private static readonly string[] NeverInlined = [FinalizersRun, .. RootFrameSlowPaths];
     private static readonly string[] UsesFinalizers = ["finalization"];
 
     [Theory]
@@ -70,10 +73,11 @@ public sealed class RuntimeInlineIntentIntegrationTests
             manifest.InlineIntents.Where(intent => intent.Preference == RuntimeFunctionInlinePreference.Aggressive)
                 .Select(intent => intent.Export));
         Assert.Equal(
-            FinalizersRun,
-            Assert.Single(manifest.InlineIntents, intent => intent.Preference == RuntimeFunctionInlinePreference.Never).Export);
+            NeverInlined,
+            manifest.InlineIntents.Where(intent => intent.Preference == RuntimeFunctionInlinePreference.Never)
+                .Select(intent => intent.Export));
         Assert.False(evidence.Exports.ContainsKey(FinalizersRun));
-        Assert.Empty(evidence.NeverFunctions);
+        Assert.Equal(Indices(evidence, RootFrameSlowPaths), evidence.NeverFunctions.Order());
         Assert.Equal(generations, evidence.Exports.ContainsKey(WriteBarrier));
         var expectedIndices = ExpectedExports
             .Where(name => generations || name != WriteBarrier)
@@ -101,7 +105,30 @@ public sealed class RuntimeInlineIntentIntegrationTests
             CreateRequest(target, outputPath, cell, temporary, finalization: true));
 
         var evidence = ReadEvidence(File.ReadAllBytes(outputPath));
-        Assert.Equal(evidence.Exports[FinalizersRun], Assert.Single(evidence.NeverFunctions));
+        Assert.Equal(Indices(evidence, NeverInlined), evidence.NeverFunctions.Order());
+    }
+
+    // The common and the rare half of entering and leaving a root frame, with references of both sizes.
+    [Theory]
+    [InlineData("wasm32")]
+    [InlineData("wasm64")]
+    [Trait("Category", "RuntimeInlineIntentIntegration")]
+    public void ARuntimeRefusesRootFramesItCannotHold(string target)
+    {
+        using var temporary = new TemporaryDirectory();
+        var evidenceRoot = Environment.GetEnvironmentVariable(
+            "NETWASM_INLINE_INTENT_EVIDENCE_ROOT") ?? temporary.Path;
+        var cell = Path.Combine(evidenceRoot, target + "-root-frames");
+        Assert.False(Directory.Exists(cell));
+        Directory.CreateDirectory(cell);
+        var outputPath = Path.Combine(cell, "runtime.wasm");
+        var request = CreateRequest(target, outputPath, cell, temporary);
+        RuntimeMaterializationComposition.Create().Materialize(request);
+
+        new CommandInvoker(new ToolOutputExcerptFormatter()).Invoke(new(
+            request.WasmToolsNodePath,
+            [Path.Combine(RepositoryRoot(), "tests", "NetWasm.Runtime.Tests", "root_frame_contract.mjs"), outputPath, target],
+            Path.Combine(cell, "logs", "root-frames.log")));
     }
 
     [Theory]
@@ -179,8 +206,11 @@ public sealed class RuntimeInlineIntentIntegrationTests
             .ToArray();
         Assert.Equal(expectedIndices, evidence.AggressiveFunctions.Order());
         // Both modes leave out only hints to inline.
-        Assert.Equal(evidence.Exports[FinalizersRun], Assert.Single(evidence.NeverFunctions));
+        Assert.Equal(Indices(evidence, NeverInlined), evidence.NeverFunctions.Order());
     }
+
+    private static uint[] Indices(InlineEvidence evidence, string[] exports) =>
+        [.. exports.Select(name => evidence.Exports[name]).Order()];
 
     private static RuntimeMaterializationRequest CreateRequest(
         string target,
