@@ -16,24 +16,25 @@ namespace NetWasm.Runtime.Pack.MsBuild;
 
 public sealed class RuntimeMaterializationTask : Task
 {
-    private readonly IRuntimeModuleMaterializer _materializer;
+    // Makes the materializer for a shared cache's directory, or for none.
+    private readonly Func<string?, IRuntimeModuleMaterializer> _materializers;
     private readonly INativeLibraryItemReader _nativeLibraries;
     private readonly IRuntimeToolStampReader _toolStamps;
 
     public RuntimeMaterializationTask()
         : this(
-            RuntimeMaterializationComposition.Create(RuntimeMaterializationSharedCachePaths.DefaultDirectory()),
+            RuntimeMaterializationComposition.Create,
             RuntimeMaterializationComposition.CreateNativeLibraryItemReader(),
             RuntimeMaterializationComposition.CreateToolStampReader())
     {
     }
 
     internal RuntimeMaterializationTask(
-        IRuntimeModuleMaterializer materializer,
+        Func<string?, IRuntimeModuleMaterializer> materializers,
         INativeLibraryItemReader nativeLibraries,
         IRuntimeToolStampReader toolStamps)
     {
-        _materializer = materializer ?? throw new ArgumentNullException(nameof(materializer));
+        _materializers = materializers ?? throw new ArgumentNullException(nameof(materializers));
         _nativeLibraries = nativeLibraries ?? throw new ArgumentNullException(nameof(nativeLibraries));
         _toolStamps = toolStamps ?? throw new ArgumentNullException(nameof(toolStamps));
     }
@@ -72,6 +73,14 @@ public sealed class RuntimeMaterializationTask : Task
 
     [Required]
     public string CacheDirectory { get; set; } = string.Empty;
+
+    // The folder for the runtimes that projects share (NetWasmRuntimeSharedCacheDirectory): empty for the user's local
+    // application data, "none" to share no runtime.
+    public string SharedCacheDirectory { get; set; } = string.Empty;
+
+    // Where a relative SharedCacheDirectory starts, whatever directory the build engine runs in.
+    [Required]
+    public string ProjectDirectory { get; set; } = string.Empty;
 
     [Required]
     public string Target { get; set; } = string.Empty;
@@ -144,7 +153,8 @@ public sealed class RuntimeMaterializationTask : Task
             var garbageCollector = GarbageCollector.Length == 0 ? null : GarbageCollector;
             if (garbageCollector is not null && !RuntimeGarbageCollectors.IsSupported(garbageCollector))
                 throw new InvalidTaskInputException(RuntimeGarbageCollectors.ValidationMessage);
-            var materialization = _materializer.Materialize(new(
+            var materializer = _materializers(RuntimeMaterializationSharedCachePaths.Resolve(SharedCacheDirectory, ProjectDirectory));
+            var materialization = materializer.Materialize(new(
                 ManifestPath,
                 RuntimeLayoutPath,
                 AssetRoot,

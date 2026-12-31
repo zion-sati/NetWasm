@@ -120,6 +120,8 @@
                                 OutputPath="$(NetWasmRuntimePackMaterializedPath)"
                                 LogDirectory="$(NetWasmRuntimePackLogDirectory)"
                                 CacheDirectory="$(NetWasmRuntimePackCacheDirectory)"
+                                SharedCacheDirectory="$(NetWasmRuntimeSharedCacheDirectory)"
+                                ProjectDirectory="$(MSBuildProjectDirectory)"
                                 Target="$(NetWasmTarget)"
                                 GarbageCollector="$(NetWasmGarbageCollector)"
                                 Optimization="$(_NetWasmCanonicalOptimization)"

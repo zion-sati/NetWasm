@@ -645,6 +645,19 @@ public sealed partial class SdkToolchainContractTests
             StringComparison.Ordinal);
     }
 
+    // A project, or the environment, says where the runtimes that projects share are kept, and whether any are.
+    [Fact]
+    public void TheRuntimeBuildTakesTheSharedCachesFolder()
+    {
+        var targets = XDocument.Load(Path.Combine(
+            FindRepositoryRoot(), "src/NetWasm.Runtime.Pack/buildTransitive/NetWasm.Runtime.Pack.targets"));
+        var task = Assert.Single(targets.Descendants(
+            XName.Get("RuntimeMaterializationTask", "http://schemas.microsoft.com/developer/msbuild/2003")));
+
+        Assert.Equal("$(NetWasmRuntimeSharedCacheDirectory)", (string?)task.Attribute("SharedCacheDirectory"));
+        Assert.Equal("$(MSBuildProjectDirectory)", (string?)task.Attribute("ProjectDirectory"));
+    }
+
     // The compiler gets the NetWasm.App implementations the program's assemblies reach, both when it compiles
     // and when the build validates its artifacts, and a change to them recompiles the module.
     [Fact]
