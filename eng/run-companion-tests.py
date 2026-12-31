@@ -7,8 +7,8 @@
 usage: run-companion-tests.py <output directory> <test project>...
 
 The tests of one class run one after another in a test process, and one class of the command line project takes as long as all
-of the others need together: half of its tests get a process of their own. Every test runs once, and a failure does not hide
-what the others say.
+of the others need together: its six longest tests, about half of its time, get a process of their own. Every test runs once,
+and a failure does not hide what the others say.
 """
 
 from __future__ import annotations
