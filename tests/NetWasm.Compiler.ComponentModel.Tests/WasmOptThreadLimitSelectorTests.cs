@@ -27,7 +27,7 @@ public sealed class WasmOptThreadLimitSelectorTests
     {
         var memory = new FixedMemory(0);
 
-        Assert.Null(new WasmOptThreadLimitSelector(memory, 16, null, null).SelectThreads(bytes));
+        Assert.Null(new WasmOptThreadLimitSelector(memory, 16, null, null, new RecordingReporter()).SelectThreads(bytes));
         Assert.Equal(0, memory.Reads);
     }
 
@@ -36,7 +36,7 @@ public sealed class WasmOptThreadLimitSelectorTests
     {
         var memory = new FixedMemory(0);
 
-        Assert.Null(new WasmOptThreadLimitSelector(memory, 16, 2, "12").SelectThreads(50 * Megabyte));
+        Assert.Null(new WasmOptThreadLimitSelector(memory, 16, 2, "12", new RecordingReporter()).SelectThreads(50 * Megabyte));
         Assert.Equal(0, memory.Reads);
     }
 
@@ -44,13 +44,13 @@ public sealed class WasmOptThreadLimitSelectorTests
     [InlineData("")]
     [InlineData(" ")]
     public void ABlankThreadCountIsNoChoice(string configured) =>
-        Assert.Equal(1, new WasmOptThreadLimitSelector(new FixedMemory(0), 16, null, configured).SelectThreads(50 * Megabyte));
+        Assert.Equal(1, new WasmOptThreadLimitSelector(new FixedMemory(0), 16, null, configured, new RecordingReporter()).SelectThreads(50 * Megabyte));
 
     [Fact]
     public void UnknownMemoryAndASingleCoreGetNoLimit()
     {
         Assert.Null(Selector(null).SelectThreads(50 * Megabyte));
-        Assert.Null(new WasmOptThreadLimitSelector(new FixedMemory(0), 1, null, null).SelectThreads(50 * Megabyte));
+        Assert.Null(new WasmOptThreadLimitSelector(new FixedMemory(0), 1, null, null, new RecordingReporter()).SelectThreads(50 * Megabyte));
     }
 
     // The build's own limit holds for a module of any size, and short memory lowers it further.
@@ -65,11 +65,45 @@ public sealed class WasmOptThreadLimitSelectorTests
     [InlineData(50, 9, 99, 4)]
     public void TheBuildsLimitHoldsForEveryModule(long megabytes, long availableGigabytes, int maximum, int? expected) =>
         Assert.Equal(expected, new WasmOptThreadLimitSelector(
-            new FixedMemory(availableGigabytes * Gigabyte), 16, maximum, null).SelectThreads(megabytes * Megabyte - 1));
+            new FixedMemory(availableGigabytes * Gigabyte), 16, maximum, null, new RecordingReporter()).SelectThreads(megabytes * Megabyte - 1));
+
+    // The build says so only when memory is what lowers the number, and once for each run.
+    [Theory]
+    [InlineData(50, 9, null, null, 4, 16)]
+    [InlineData(50, 9, 8, null, 4, 8)]
+    [InlineData(50, 0, null, null, 1, 16)]
+    [InlineData(50, 64, null, null, 0, 0)]
+    [InlineData(50, 64, 4, null, 0, 0)]
+    [InlineData(50, 9, 4, null, 0, 0)]
+    [InlineData(50, 0, 1, null, 0, 0)]
+    [InlineData(1, 0, 4, null, 0, 0)]
+    [InlineData(50, 0, null, "12", 0, 0)]
+    public void OnlyShortMemoryIsReported(
+        long megabytes, long availableGigabytes, int? maximum, string? configured, int threads, int unlimited)
+    {
+        var reporter = new RecordingReporter();
+
+        new WasmOptThreadLimitSelector(new FixedMemory(availableGigabytes * Gigabyte), 16, maximum, configured, reporter)
+            .SelectThreads(megabytes * Megabyte - 1);
+
+        if (threads == 0)
+        {
+            Assert.Empty(reporter.Limits);
+        }
+        else
+        {
+            Assert.Equal((threads, unlimited), Assert.Single(reporter.Limits));
+        }
+    }
 
     [Fact]
-    public void TheBuildsLimitHoldsWhenMemoryIsUnknown() =>
-        Assert.Equal(4, new WasmOptThreadLimitSelector(new FixedMemory(null), 16, 4, null).SelectThreads(50 * Megabyte));
+    public void TheBuildsLimitHoldsWhenMemoryIsUnknown()
+    {
+        var reporter = new RecordingReporter();
+
+        Assert.Equal(4, new WasmOptThreadLimitSelector(new FixedMemory(null), 16, 4, null, reporter).SelectThreads(50 * Megabyte));
+        Assert.Empty(reporter.Limits);
+    }
 
     [Fact]
     public void AModuleOfAnySizeIsAnswered() => Assert.Equal(1, Selector(Gigabyte).SelectThreads(uint.MaxValue));
@@ -77,9 +111,10 @@ public sealed class WasmOptThreadLimitSelectorTests
     [Fact]
     public void InvalidInputsAreRejected()
     {
-        Assert.Throws<ArgumentNullException>(() => new WasmOptThreadLimitSelector(null!, 1, null, null));
-        Assert.Throws<ArgumentOutOfRangeException>(() => new WasmOptThreadLimitSelector(new FixedMemory(0), 0, null, null));
-        Assert.Throws<ArgumentOutOfRangeException>(() => new WasmOptThreadLimitSelector(new FixedMemory(0), 1, 0, null));
+        Assert.Throws<ArgumentNullException>(() => new WasmOptThreadLimitSelector(null!, 1, null, null, new RecordingReporter()));
+        Assert.Throws<ArgumentOutOfRangeException>(() => new WasmOptThreadLimitSelector(new FixedMemory(0), 0, null, null, new RecordingReporter()));
+        Assert.Throws<ArgumentOutOfRangeException>(() => new WasmOptThreadLimitSelector(new FixedMemory(0), 1, 0, null, new RecordingReporter()));
+        Assert.Throws<ArgumentNullException>(() => new WasmOptThreadLimitSelector(new FixedMemory(0), 1, null, null, null!));
         Assert.Throws<ArgumentOutOfRangeException>(() => Selector(0).SelectThreads(-1));
     }
 
@@ -92,7 +127,15 @@ public sealed class WasmOptThreadLimitSelectorTests
         Assert.InRange(available.Value, 0, GC.GetGCMemoryInfo(GCKind.Any).TotalAvailableMemoryBytes);
     }
 
-    private static WasmOptThreadLimitSelector Selector(long? available) => new(new FixedMemory(available), 16, null, null);
+    private static WasmOptThreadLimitSelector Selector(long? available) =>
+        new(new FixedMemory(available), 16, null, null, new RecordingReporter());
+
+    private sealed class RecordingReporter : IWasmOptThreadLimitReporter
+    {
+        public List<(int Threads, int Unlimited)> Limits { get; } = [];
+
+        public void Report(int threads, int unlimitedThreads) => Limits.Add((threads, unlimitedThreads));
+    }
 
     private sealed class FixedMemory(long? available) : IAvailableMemoryReader
     {

@@ -31,9 +31,9 @@ need much more: a program whose core module is about 50 MB peaks at about 16 GB 
 skip this optimization.
 
 A build gives `wasm-opt` fewer threads when a program this large would not fit in the memory that is free as it
-starts, which takes longer and writes the same module. To choose the number yourself, set `BINARYEN_CORES`.
-With four threads the same program peaks at about 9 GB, and the optimization takes about 60% longer. With one thread
-it peaks at about 6 GB, and the whole build takes about five times as long.
+starts, which takes longer and writes the same module. The build says when it does this. To choose the number
+yourself, set `BINARYEN_CORES`. With four threads the same program peaks at about 9 GB, and the optimization takes
+about 60% longer. With one thread it peaks at about 6 GB, and the whole build takes about five times as long.
 
 ```bash
 BINARYEN_CORES=4 dotnet build -c Release

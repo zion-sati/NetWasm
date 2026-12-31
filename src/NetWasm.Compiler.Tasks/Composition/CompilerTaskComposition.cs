@@ -208,7 +208,9 @@ internal static class CompilerTaskComposition
                     serviceProvider.GetRequiredService<ISystemNodeCommandRunner>(),
                     WasmOptToolRunnerFactory.Create(
                         serviceProvider.GetRequiredService<IConfiguredExternalToolRunner>(),
-                        binaryenConfiguration.MaximumThreads)));
+                        binaryenConfiguration.MaximumThreads,
+                        new WasmOptThreadLimitReporter(serviceProvider.GetRequiredService<ILoggerFactory>()
+                            .CreateLogger(MsBuildProgressLoggerProvider.OptimizationCategory)))));
         }
         return services.BuildServiceProvider();
     }
