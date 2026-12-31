@@ -354,7 +354,7 @@ trap 'rm -rf "$runtime_work"' EXIT
 # Wasm SIMD, which every NetWasm program already requires, so clang can vectorize the runtime's C.
 target_args=(-msimd128)
 if [[ "$target" = wasm64 ]]; then
-    target_args+=(-sMEMORY64=1 -sWASM_BIGINT=1)
+    target_args+=(-sMEMORY64=1)
 fi
 
 # Keep native interface metadata in an ordinary relocatable object. Both final
@@ -477,8 +477,9 @@ if [[ "$output_kind" = relocatable ]]; then
     # of LTO, with musl's flags and -fno-builtin, ahead of libc.a's -Os build in every O1 to O3 link.
     if [[ "$native_profile" = speed ]]; then
         musl_root="$EMSDK/upstream/emscripten/system/lib/libc/musl"
+        # Emscripten's own float.h defines FLT_ROUNDS twice, which none of these sources reads; every one would warn.
         musl_flags=(-std=c99 -D_XOPEN_SOURCE=700 -fno-builtin -Wno-unused-result -Wno-bitwise-op-parentheses
-            -Wno-shift-op-parentheses -Wno-constant-conversion
+            -Wno-shift-op-parentheses -Wno-constant-conversion -Wno-macro-redefined
             -I"$musl_root/arch/emscripten" -I"$musl_root/arch/generic" -I"$musl_root/src/internal"
             -I"$musl_root/src/include" -I"$musl_root/include" -I"$libc_source_include"
             -I"$EMSDK/upstream/emscripten/system/lib/pthread")
