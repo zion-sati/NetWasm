@@ -3,6 +3,7 @@
 
 import importlib.util
 from pathlib import Path
+import re
 import sys
 import unittest
 
@@ -31,8 +32,10 @@ class CiResultTests(unittest.TestCase):
             "runtime-pack-hosts": "skipped",
             "loaded-compiler": "skipped",
             "browser-hosts": "skipped",
+            "browser-hosts-short": "skipped",
             "doomsharp": "skipped",
             "open-source-suts": "skipped",
+            "open-source-suts-o3": "skipped",
             "library-suites": "skipped",
         })
 
@@ -51,8 +54,10 @@ class CiResultTests(unittest.TestCase):
             "runtime-pack-hosts": "skipped",
             "loaded-compiler": "skipped",
             "browser-hosts": "skipped",
+            "browser-hosts-short": "skipped",
             "doomsharp": "skipped",
             "open-source-suts": "skipped",
+            "open-source-suts-o3": "skipped",
             "library-suites": "skipped",
         })
 
@@ -71,8 +76,10 @@ class CiResultTests(unittest.TestCase):
             "runtime-pack-hosts": "success",
             "loaded-compiler": "success",
             "browser-hosts": "success",
+            "browser-hosts-short": "success",
             "doomsharp": "success",
             "open-source-suts": "success",
+            "open-source-suts-o3": "success",
             "library-suites": "success",
         })
 
@@ -91,8 +98,10 @@ class CiResultTests(unittest.TestCase):
             "runtime-pack-hosts": "skipped",
             "loaded-compiler": "skipped",
             "browser-hosts": "skipped",
+            "browser-hosts-short": "skipped",
             "doomsharp": "skipped",
             "open-source-suts": "skipped",
+            "open-source-suts-o3": "skipped",
             "library-suites": "skipped",
         })
 
@@ -116,8 +125,10 @@ class CiResultTests(unittest.TestCase):
                 "runtime-pack-hosts": "failure",
                 "loaded-compiler": "success",
                 "browser-hosts": "skipped",
+                "browser-hosts-short": "skipped",
                 "doomsharp": "skipped",
                 "open-source-suts": "skipped",
+                "open-source-suts-o3": "skipped",
                 "library-suites": "skipped",
             })
 
@@ -137,8 +148,10 @@ class CiResultTests(unittest.TestCase):
                 "runtime-pack-hosts": "success",
                 "loaded-compiler": "success",
                 "browser-hosts": "success",
+                "browser-hosts-short": "success",
                 "doomsharp": "success",
                 "open-source-suts": "success",
+                "open-source-suts-o3": "success",
                 "library-suites": "success",
             })
 
@@ -165,8 +178,10 @@ class CiResultTests(unittest.TestCase):
                 "runtime-pack-hosts": "success",
                 "loaded-compiler": "success",
                 "browser-hosts": "success",
+                "browser-hosts-short": "success",
                 "doomsharp": "success",
                 "open-source-suts": "failure",
+                "open-source-suts-o3": "success",
                 "library-suites": "success",
             })
 
@@ -186,10 +201,38 @@ class CiResultTests(unittest.TestCase):
                 "runtime-pack-hosts": "success",
                 "loaded-compiler": "success",
                 "browser-hosts": "success",
+                "browser-hosts-short": "success",
                 "doomsharp": "success",
                 "open-source-suts": "success",
+                "open-source-suts-o3": "success",
                 "library-suites": "failure",
             })
+
+    def test_jobs_that_wait_for_the_long_ones_are_required_and_run_whatever_the_result_they_wait_for(self):
+        passed = {gate: "success" for gate in RESULTS.GATES}
+        passed.update({"docs": "skipped", "ci-infrastructure": "skipped"})
+        RESULTS.verify("full", passed)
+        workflow = (Path(__file__).resolve().parents[2] / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+        for name in ("runtime-pack-hosts", "browser-hosts-short"):
+            for result in ("failure", "cancelled", "skipped"):
+                with self.subTest(name=name, result=result), self.assertRaises(ValueError):
+                    RESULTS.verify("full", {**passed, name: result})
+            with self.subTest(name=name):
+                job = re.search(rf"\n  {name}:\n(?:(?:    .*)?\n)+", workflow)[0]
+                self.assertIn("needs: [impact, verify-packages, open-source-suts]", job)
+                condition = next(line for line in job.splitlines() if line.startswith("    if: "))
+                self.assertIn("!cancelled()", condition)
+                self.assertIn("needs.impact.outputs.scope == 'full'", condition)
+                self.assertIn("needs.verify-packages.result == 'success'", condition)
+                self.assertNotIn("open-source", condition)
+        self.assertIn("steps: *browser-steps", workflow)
+
+    def test_the_o3_systems_are_required_as_the_default_ones_are(self):
+        passed = {gate: "success" for gate in RESULTS.GATES}
+        passed.update({"docs": "skipped", "ci-infrastructure": "skipped"})
+        for name in ("open-source-suts", "open-source-suts-o3"):
+            with self.subTest(name), self.assertRaisesRegex(ValueError, name):
+                RESULTS.verify("full", {**passed, name: "failure"})
 
 
 if __name__ == "__main__":
