@@ -1,4 +1,8 @@
 <Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <!-- CI turns the analyzers off for the projects this one builds, which another job analyzes. Only this build analyzes this one. -->
+    <RunAnalyzers>true</RunAnalyzers>
+  </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="coverlet.collector" />
     <PackageReference Include="coverlet.msbuild" />

@@ -236,6 +236,7 @@ jobs:
       - name: Build and test remaining projects
         shell: bash
         env:
+          NETWASM_COMPILE_JOBS: 4
           NETWASM_CORPUS_PROFILE: Fast
           NETWASM_CORPUS_RECEIPTS: ${{ runner.temp }}/compiler-qualification/linked-receipts
           NETWASM_EMSDK_ROOT: ${{ runner.temp }}/emsdk
@@ -249,6 +250,9 @@ jobs:
           export NETWASM_NODE_PATH
           npm ci --ignore-scripts --no-audit --no-fund
           bash eng/verify-toolchain.sh
+          # The build below finds them ready.
+          bash eng/build-app-native-libraries.sh &
+          native_libraries=$!
           bash src/NetWasm.Runtime.Pack/tools/regenerate-runtime-pack.sh --allow-emscripten
           bash eng/prepare-native-interop-test-tools.sh "$RUNNER_TEMP/native-interop-tools"
           if [[ "${{ matrix.project-lane }}" == remaining ]]; then
@@ -259,11 +263,13 @@ jobs:
           if [[ "${{ matrix.project-lane }}" == remaining ]]; then
             dotnet format whitespace NetWasm.slnx --no-restore --verify-no-changes --verbosity minimal
           fi
+          wait "$native_libraries"
           if [[ "${{ matrix.project-lane }}" == runtime-pack ]]; then
             project=tests/NetWasm.Runtime.Pack.Tests/NetWasm.Runtime.Pack.Tests.csproj
-            dotnet build "$project" -c Release --no-restore --disable-build-servers --nologo
+            # The remaining projects job analyzes what these build but the tests, which turn the analyzers on again.
+            RunAnalyzers=false dotnet build "$project" -c Release --no-restore --disable-build-servers --nologo
             # The framework's facades, which fixtures compile against where a build has made them.
-            dotnet build src/NetWasm.App.Ref/NetWasm.App.Ref.csproj -c Release --no-restore --disable-build-servers --nologo
+            RunAnalyzers=false dotnet build src/NetWasm.App.Ref/NetWasm.App.Ref.csproj -c Release --no-restore --disable-build-servers --nologo
             listing="$RUNNER_TEMP/runtime-pack-tests.list"
             dotnet test "$project" -c Release --no-build --no-restore \
               --disable-build-servers --nologo --list-tests --filter 'Category!=Performance' > "$listing"
@@ -414,6 +420,9 @@ jobs:
         env:
           # NetWasm.App.Runtime builds the compression and cryptography native archives with it.
           NETWASM_EMSDK_ROOT: ${{ runner.temp }}/emsdk
+          NETWASM_COMPILE_JOBS: 4
+          # An MSBuild property. The test jobs build every project here with the analyzers on.
+          RunAnalyzers: false
         run: |
           base_version="$(tr -d '[:space:]' < eng/NetWasm.ReleaseVersion.txt)"
           # Partial reruns reuse successful packages from this immutable run.
@@ -504,6 +513,8 @@ jobs:
         shell: bash
         env:
           NETWASM_GITHUB_TOKEN: ${{ github.token }}
+          # An MSBuild property. The test jobs build every project here with the analyzers on.
+          RunAnalyzers: false
         run: |
           base_version="$(tr -d '[:space:]' < eng/NetWasm.ReleaseVersion.txt)"
           # Match retained neutral packages when only this host is retried.
