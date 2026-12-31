@@ -137,6 +137,7 @@ off. When a download grows more than you expect, look for one of these:
 | Reads or writes files | The file system in memory, with the operations the program calls. The code behind `mount()` is a file of its own, loaded at the first call |
 | Writes to the console | The console's encoding and buffering |
 | Prints or reads the name of a type that is not known when it is built | The code that reads names, and a file with the names the program can read |
+| Reads or writes JSON through a `JsonSerializerContext` | Converters and type information for each type in it and for the types of their properties, which can be most of an app with many types. See [many types in a JSON context](size-and-methodology.md#many-types-in-a-json-context) |
 | Uses 64-bit memory or relaxed SIMD | The check that the browser has them |
 | Creates objects that should be freed | The collector, and in the page the code that asks for a collection when the page is idle. A project with `NetWasmGarbageCollector` set to `Bump` has neither, and never frees memory |
 
