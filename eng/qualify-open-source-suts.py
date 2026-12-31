@@ -6,6 +6,7 @@
 packages and requires every build to print what desktop .NET prints.
 
 usage: qualify-open-source-suts.py <package directory> <version> [system ...] [--optimization PRESET]
+       [--target wasm32|wasm64]
 
 Each system is a Program.cs over stock packages from nuget.org, pinned in its
 packages.txt to the versions it was tested with ("Id Version" per line, exact
@@ -16,7 +17,8 @@ line), such as NetWasmMissingApiAsError for a system whose libraries must reach 
 member NetWasm lacks. It runs once on desktop .NET (net11.0), then as a net10.0-netwasm
 program: wasm32 (a component) and wasm64 (raw Wasm), each in Debug and Release. --optimization builds every
 NetWasm cell at one preset (O0, O1, O2, O3, Os or Oz) in place of each configuration's default (O0 in Debug, Oz in
-Release): a compiler change can break a system only at a level its defaults never build.
+Release): a compiler change can break a system only at a level its defaults never build. --target runs one
+target's cells, so that two jobs can share a preset.
 Every run's exit code and standard output must equal desktop's, as desktop prints it with its hardware
 intrinsics or with them off. A library can take an instruction set's own paths whose output differs from
 its portable one, as ImageSharp's WebP lossy encoder does on x86, and NetWasm, whose vectors are
@@ -258,6 +260,7 @@ def main() -> int:
     parser.add_argument("--systems-root", type=Path, default=SYSTEMS, help="directory of systems (default: %(default)s)")
     parser.add_argument("--optimization", choices=OPTIMIZATIONS,
                         help="build every NetWasm cell at this preset (default: each configuration's own)")
+    parser.add_argument("--target", choices=TARGETS, help="run only this target's cells (default: every target's)")
     arguments = parser.parse_args()
     systems_root = arguments.systems_root.resolve()
     available = sorted(path.name for path in systems_root.iterdir() if (path / "packages.txt").is_file())
@@ -284,7 +287,8 @@ def main() -> int:
                                                  f"whole log {log}):\n{silent.log[-2000:]}"
         else:
             expected[system.name] = baseline
-    cells = [(system, target) for system in systems if system.name in expected for target in TARGETS]
+    targets = (arguments.target,) if arguments.target else TARGETS
+    cells = [(system, target) for system in systems if system.name in expected for target in targets]
     if cells:
         first, *rest = cells
         failures |= {(first[0].name, cell): failure

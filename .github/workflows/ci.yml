@@ -157,15 +157,9 @@ jobs:
         include:
           - lane: remaining projects
             project-lane: remaining
-          - lane: runtime pack 1 of 3
+          # Its tests take about sixteen minutes, and it builds only what they use.
+          - lane: runtime pack
             project-lane: runtime-pack
-            project-shard: 0
-          - lane: runtime pack 2 of 3
-            project-lane: runtime-pack
-            project-shard: 1
-          - lane: runtime pack 3 of 3
-            project-lane: runtime-pack
-            project-shard: 2
     steps:
       - name: Check out source
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
@@ -265,13 +259,11 @@ jobs:
           if [[ "${{ matrix.project-lane }}" == remaining ]]; then
             dotnet format whitespace NetWasm.slnx --no-restore --verify-no-changes --verbosity minimal
           fi
-          dotnet build NetWasm.slnx -c Release --no-restore --disable-build-servers --nologo
-          NETWASM_TIMEZONE_ASSET_PATH="$(
-            bash eng/prepare-timezone-test-asset.sh "$RUNNER_TEMP/timezone-assets"
-          )"
-          export NETWASM_TIMEZONE_ASSET_PATH
           if [[ "${{ matrix.project-lane }}" == runtime-pack ]]; then
             project=tests/NetWasm.Runtime.Pack.Tests/NetWasm.Runtime.Pack.Tests.csproj
+            dotnet build "$project" -c Release --no-restore --disable-build-servers --nologo
+            # The framework's facades, which fixtures compile against where a build has made them.
+            dotnet build src/NetWasm.App.Ref/NetWasm.App.Ref.csproj -c Release --no-restore --disable-build-servers --nologo
             listing="$RUNNER_TEMP/runtime-pack-tests.list"
             dotnet test "$project" -c Release --no-build --no-restore \
               --disable-build-servers --nologo --list-tests --filter 'Category!=Performance' > "$listing"
@@ -279,8 +271,8 @@ jobs:
             settings="$RUNNER_TEMP/runtime-pack-tests.runsettings"
             python3 eng/create-compiler-test-shard-filter.py "$listing" \
               --namespace NetWasm.Runtime.Pack.Tests. \
-              --shard-count 3 \
-              --shard-index '${{ matrix.project-shard }}' \
+              --shard-count 1 \
+              --shard-index 0 \
               --plan-output "$plan" --settings-output "$settings"
             dotnet test "$project" -c Release --no-build --no-restore \
               --disable-build-servers --nologo --settings "$settings" \
@@ -289,9 +281,21 @@ jobs:
             python3 eng/check-compiler-test-shard.py "$plan" \
               "$RUNNER_TEMP/runtime-pack-test-results/runtime-pack.trx"
           else
-            dotnet test NetWasm.slnx -c Release --no-build --no-restore \
+            # The compiler jobs and the runtime pack lane build and test these.
+            projects="$RUNNER_TEMP/remaining.slnf"
+            python3 eng/create-solution-filter.py NetWasm.slnx "$projects" --without \
+              tests/NetWasm.Compiler.Tests/NetWasm.Compiler.Tests.csproj \
+              tests/NetWasm.Compiler.Cli.Tests/NetWasm.Compiler.Cli.Tests.csproj \
+              tests/NetWasm.Compiler.Metadata.Tests/NetWasm.Compiler.Metadata.Tests.csproj \
+              tests/NetWasm.Runtime.Pack.Tests/NetWasm.Runtime.Pack.Tests.csproj
+            dotnet build "$projects" -c Release --no-restore --disable-build-servers --nologo
+            NETWASM_TIMEZONE_ASSET_PATH="$(
+              bash eng/prepare-timezone-test-asset.sh "$RUNNER_TEMP/timezone-assets"
+            )"
+            export NETWASM_TIMEZONE_ASSET_PATH
+            dotnet test "$projects" -c Release --no-build --no-restore \
               --disable-build-servers --nologo \
-              --filter 'FullyQualifiedName!~NetWasm.Compiler.Tests.&FullyQualifiedName!~NetWasm.Runtime.Pack.Tests.&Category!=Performance'
+              --filter 'Category!=Performance'
             # The relaxed SIMD build option, with and without it at each compiler mode, on an engine that has the instructions.
             NETWASM_RELAXED_SIMD_ARTIFACT_DIR="$RUNNER_TEMP/relaxed-simd" bash tests/end-to-end/relaxed-simd/run.sh node
           fi
@@ -307,6 +311,9 @@ jobs:
       shards: '[1, 2, 3, 4, 5, 6]'
       timings: eng/compiler-test-durations.json
       classes: eng/compiler-test-pr-tier.txt
+      companions: >-
+        tests/NetWasm.Compiler.Cli.Tests/NetWasm.Compiler.Cli.Tests.csproj
+        tests/NetWasm.Compiler.Metadata.Tests/NetWasm.Compiler.Metadata.Tests.csproj
       timeout-minutes: 60
       artifact-prefix: compiler-test-timings
 
@@ -1001,7 +1008,7 @@ jobs:
   # Open-source packages as published, each pinned to the version it was tested
   # with, built from the candidate packages: every program must print what
   # desktop .NET prints, on wasm32 and wasm64, in Debug and Release. The
-  # other cell builds every one at O3, whose compiler output O1 and O2 share; the
+  # other cells build every one at O3, whose compiler output O1 and O2 share; the
   # defaults (O0 in Debug, Oz in Release) would not show a break there.
   open-source-suts:
     needs: [impact, verify-packages]
@@ -1011,8 +1018,14 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        optimization: [default, O3]
-    name: Open-source systems / desktop parity (${{ matrix.optimization }})
+        include:
+          - cell: default
+          # O3 takes the compiler longest: a job for each target.
+          - cell: O3 wasm32
+            options: --optimization O3 --target wasm32
+          - cell: O3 wasm64
+            options: --optimization O3 --target wasm64
+    name: Open-source systems / desktop parity (${{ matrix.cell }})
     steps:
       - name: Check out source
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
@@ -1033,19 +1046,15 @@ jobs:
       - name: Build and run every open-source system
         shell: bash
         run: |
-          level=()
-          if [[ "${{ matrix.optimization }}" != default ]]; then
-            level=(--optimization "${{ matrix.optimization }}")
-          fi
           python3 -B eng/qualify-open-source-suts.py \
             "$RUNNER_TEMP/packages" "${{ needs.verify-packages.outputs.version }}" \
-            --work "$RUNNER_TEMP/open-source-suts" "${level[@]}"
+            --work "$RUNNER_TEMP/open-source-suts" ${{ matrix.options }}
       # A failed build or run keeps its whole output beside its project; the report names the file.
       - name: Upload failed builds' and runs' logs
         if: always()
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
-          name: open-source-suts-logs-${{ matrix.optimization }}
+          name: open-source-suts-logs-${{ strategy.job-index }}
           path: |
             ${{ runner.temp }}/open-source-suts/*/*/build*.log
             ${{ runner.temp }}/open-source-suts/*/*/run*.log
@@ -1060,8 +1069,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4]
-    name: Library suites / desktop parity (${{ matrix.shard }}/4)
+        shard: [1, 2, 3, 4, 5, 6]
+    name: Library suites / desktop parity (${{ matrix.shard }}/${{ strategy.job-total }})
     steps:
       - name: Check out source
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
@@ -1084,7 +1093,7 @@ jobs:
         run: |
           bash eng/test-netwasm-app.sh \
             "$RUNNER_TEMP/packages" "${{ needs.verify-packages.outputs.version }}" \
-            --shard "${{ matrix.shard }}/4" \
+            --shard "${{ matrix.shard }}/${{ strategy.job-total }}" \
             --log-directory "$RUNNER_TEMP/library-suites"
       - name: Retain suite logs
         if: failure()
@@ -1101,7 +1110,7 @@ jobs:
       fail-fast: false
       matrix:
         host: [linux-x64, linux-arm64, macos-arm64, windows-x64, windows-arm64]
-        group: [applications, page, issue-89, code-splitting, code-splitting-collectors]
+        group: [applications, page, behavior-debug, behavior-release, code-splitting, code-splitting-collectors]
         # A collector's code is the same Wasm on every host: one host runs the split fixture under each of them.
         exclude:
           - host: linux-arm64
@@ -1129,11 +1138,16 @@ jobs:
             runner: windows-11-vs2026-arm
             rid: win-arm64
           - group: applications
-            kinds: command command-runs worker wit
+            kinds: command command-runs worker wit issue89-method-group issue89-finalization issue89-static-roots
           - group: page
-            kinds: page hosts behavior timezone shim
-          - group: issue-89
-            kinds: issue89-method-group issue89-finalization issue89-static-roots
+            kinds: page hosts timezone shim
+          # The longest fixture, four variants in three browsers: a job for each profile.
+          - group: behavior-debug
+            kinds: behavior
+            profiles: Debug
+          - group: behavior-release
+            kinds: behavior
+            profiles: Release
           # The command and worker fixtures again, split: the applications group runs them with the default,
           # unsplit build.
           - group: code-splitting
@@ -1209,7 +1223,7 @@ jobs:
             --version "${{ needs.verify-packages.outputs.version }}" \
             --output "$RUNNER_TEMP/browser-hosts" \
             --kinds ${{ matrix.kinds }} \
-            --profiles Debug Release ${{ matrix.properties }}
+            --profiles ${{ matrix.profiles || 'Debug Release' }} ${{ matrix.properties }}
       # The Node.js hosts (a raw-module command and a JavaScript module), and a WASI command that must refuse to split.
       - name: Run code splitting under Node.js
         if: matrix.group == 'code-splitting'
