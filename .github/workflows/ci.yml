@@ -356,31 +356,10 @@ jobs:
         with:
           node-version: ${{ steps.toolchain.outputs.node }}
           package-manager-cache: false
-      # A stalled apt mirror can hold the install for the whole job: each attempt has its own limit, and a second
-      # attempt runs only when the first fails or runs out of time.
       - name: Install Playwright browsers
-        id: playwright
         if: runner.os != 'Windows'
-        continue-on-error: true
-        timeout-minutes: 12
         shell: bash
-        run: |
-          npm ci --ignore-scripts --no-audit --no-fund
-          npx --no-install playwright install --with-deps chromium firefox webkit
-      - name: Install Playwright browsers (second attempt)
-        if: runner.os != 'Windows' && steps.playwright.outcome == 'failure'
-        timeout-minutes: 12
-        shell: bash
-        run: |
-          # GitHub ends the shell of an attempt that ran out of time, but not the apt-get that Playwright started as root,
-          # which keeps the package lock. Packages it had downloaded are used again.
-          if [ "$RUNNER_OS" = Linux ]; then
-            sudo pkill -x apt-get || true
-            while pgrep -x 'apt-get|dpkg' > /dev/null; do sleep 1; done
-            sudo dpkg --configure -a
-          fi
-          npm ci --ignore-scripts --no-audit --no-fund
-          npx --no-install playwright install --with-deps chromium firefox webkit
+        run: python3 eng/install-playwright-browsers.py
       - name: Run JavaScript contracts
         if: runner.os != 'Windows'
         shell: bash
@@ -1182,30 +1161,6 @@ jobs:
         with:
           node-version: ${{ steps.toolchain.outputs.node }}
           package-manager-cache: false
-      # A stalled apt mirror can hold the install for the whole job: each attempt has its own limit, and a second
-      # attempt runs only when the first fails or runs out of time.
-      - name: Install Playwright browsers
-        id: playwright
-        continue-on-error: true
-        timeout-minutes: 12
-        shell: bash
-        run: |
-          npm ci --ignore-scripts --no-audit --no-fund
-          npx --no-install playwright install --with-deps chromium firefox webkit
-      - name: Install Playwright browsers (second attempt)
-        if: steps.playwright.outcome == 'failure'
-        timeout-minutes: 12
-        shell: bash
-        run: |
-          # GitHub ends the shell of an attempt that ran out of time, but not the apt-get that Playwright started as root,
-          # which keeps the package lock. Packages it had downloaded are used again.
-          if [ "$RUNNER_OS" = Linux ]; then
-            sudo pkill -x apt-get || true
-            while pgrep -x 'apt-get|dpkg' > /dev/null; do sleep 1; done
-            sudo dpkg --configure -a
-          fi
-          npm ci --ignore-scripts --no-audit --no-fund
-          npx --no-install playwright install --with-deps chromium firefox webkit
       - name: Download candidate packages
         uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
         with:
@@ -1223,6 +1178,8 @@ jobs:
             --packages "$RUNNER_TEMP/packages" \
             --version "${{ needs.verify-packages.outputs.version }}" \
             --output "$RUNNER_TEMP/browser-hosts" \
+            --install-browsers \
+            --parallel 2 \
             --kinds ${{ matrix.kinds }} \
             --profiles ${{ matrix.profiles || 'Debug Release' }} ${{ matrix.properties }}
       # The Node.js hosts (a raw-module command and a JavaScript module), and a WASI command that must refuse to split.
@@ -1243,6 +1200,7 @@ jobs:
             ${{ runner.temp }}/browser-hosts/summary.json
             ${{ runner.temp }}/browser-hosts/*/browser-result.json
             ${{ runner.temp }}/browser-hosts/*/*.stderr
+            ${{ runner.temp }}/browser-hosts/install-browsers.log
             ${{ runner.temp }}/code-splitting-node/summary.json
             ${{ runner.temp }}/code-splitting-node/*/code-splitting/*.stdout
             ${{ runner.temp }}/code-splitting-node/*/code-splitting/*.stderr
