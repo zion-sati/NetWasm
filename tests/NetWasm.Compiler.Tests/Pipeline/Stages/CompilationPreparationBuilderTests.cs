@@ -115,6 +115,18 @@ public sealed class CompilationPreparationBuilderTests
         Assert.Equal(prepared.World.Wasi, _capabilities.ArgumentsOf<IPlatformServiceBindingResolver>()[^1]);
     }
 
+    // Only a JavaScript host can give a program its symbols files.
+    [Theory]
+    [InlineData(true, true, true)]
+    [InlineData(true, false, false)]
+    [InlineData(false, true, false)]
+    public void TheWorldKnowsWhetherItsHostGivesSymbols(bool exportBoundary, bool gives, bool expected) =>
+        Assert.Equal(expected, Prepare(EmissionFixtures.Options with
+        {
+            UseJavaScriptExportBoundary = exportBoundary,
+            HostGivesSymbols = gives,
+        }).World.HostGivesSymbols);
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -182,9 +194,10 @@ public sealed class CompilationPreparationBuilderTests
             PlainCoreModule = true,
             EntryPointKind = CompilerEntryPointKind.Library,
             UseJavaScriptExportBoundary = true,
+            HostGivesSymbols = true,
         }).World;
 
-        Assert.False(world.EventLoop || world.MonotonicClock || world.ProcessExit || world.HostEventLoop || world.Wasi);
+        Assert.False(world.EventLoop || world.MonotonicClock || world.ProcessExit || world.HostEventLoop || world.HostGivesSymbols || world.Wasi);
     }
 
     [Theory]

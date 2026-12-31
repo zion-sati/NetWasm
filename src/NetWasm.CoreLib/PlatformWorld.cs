@@ -49,5 +49,10 @@ namespace System.Runtime.InteropServices
         // what the program writes to them with one call.
         [MethodImpl(MethodImplOptions.NoInlining)]
         internal static bool HostTakesOutput() => false;
+
+        // True for a module whose JavaScript host NetWasm writes: the host gives the program its symbols files, which it has
+        // read, with one call. Any other host only mounts them.
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        internal static bool HostGivesSymbols() => false;
     }
 }

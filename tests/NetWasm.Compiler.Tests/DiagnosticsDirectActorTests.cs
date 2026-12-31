@@ -95,6 +95,8 @@ public sealed class DiagnosticsDirectActorTests
         Assert.Contains("'-hostfilesatonce+'", builder.Build(options with { HostFilesAnswerAtOnce = true }));
         Assert.DoesNotContain("-hosttakesoutput", command);
         Assert.Contains("'-hosttakesoutput+'", builder.Build(options with { HostTakesOutput = true }));
+        Assert.DoesNotContain("-hostgivessymbols", command);
+        Assert.Contains("'-hostgivessymbols+'", builder.Build(options with { HostGivesSymbols = true }));
 
         Assert.Contains("'-wit:worker.wit'", command);
         Assert.Contains("'-jsexportboundary+'", command);

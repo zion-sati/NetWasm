@@ -71,7 +71,8 @@ The deployment manifest records each file. The program opens them read-only
 from one guest directory, `/netwasm-sidecars/`, under the names the build gave
 them: `App.wasm` opens `/netwasm-sidecars/App.wasm.type-symbols`. NetWasm's
 JavaScript hosts mount them there, and hand a JavaScript module's symbols files
-to the program themselves. Under Wasmtime, mount the folder that holds
+to the program themselves. A module compiled with `nwc` for a JavaScript host of
+your own opens them all. Under Wasmtime, mount the folder that holds
 the program:
 
 ```sh

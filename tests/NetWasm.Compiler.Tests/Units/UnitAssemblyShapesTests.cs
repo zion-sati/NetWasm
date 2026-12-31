@@ -109,6 +109,15 @@ public sealed class CompiledUnitStateFactoryTests
     }
 
     [Fact]
+    public void TheHostSymbolsPolicyTellsHowTheProgramReadsItsNames()
+    {
+        var options = new CompilerOptions("app.dll", [], "Program", "Main", []);
+
+        Assert.Equal("symbols:file", CompiledUnitStateFactory.HostSymbolsPolicy(options));
+        Assert.Equal("symbols:call", CompiledUnitStateFactory.HostSymbolsPolicy(options with { HostGivesSymbols = true }));
+    }
+
+    [Fact]
     public void TheNativeBindingPolicyNamesEachLinkedLibraryOnceInOrderOrEveryLibrary()
     {
         var options = new CompilerOptions("app.dll", [], "Program", "Main", []);

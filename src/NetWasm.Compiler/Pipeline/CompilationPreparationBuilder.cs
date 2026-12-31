@@ -181,6 +181,7 @@ internal sealed class CompilationPreparationBuilder(
             HostEventLoop = options.UseJavaScriptExportBoundary,
             HostFilesCanComeLater = options.UseJavaScriptExportBoundary && !options.HostFilesAnswerAtOnce,
             HostTakesOutput = options.UseJavaScriptExportBoundary && options.HostTakesOutput,
+            HostGivesSymbols = options.UseJavaScriptExportBoundary && options.HostGivesSymbols,
             Barebones = options.Barebones,
             // CoreLib's type-names switch follows NetWasmTypeNames, so a program built without names carries no
             // loader for them.
@@ -216,6 +217,7 @@ internal sealed class CompilationPreparationBuilder(
                 HostEventLoop = false,
                 HostFilesCanComeLater = false,
                 HostTakesOutput = false,
+                HostGivesSymbols = false,
                 Wasi = false,
             };
         }

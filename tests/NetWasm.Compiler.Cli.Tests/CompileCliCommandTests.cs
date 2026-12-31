@@ -163,7 +163,7 @@ public sealed class CompileCliCommandTests
             "-compilermetadata:metadata.json", "-typesymbols:app.wasm.type-symbols", "-typenames:Full", "-gc:NetWasmGen",
             "-methodsymbols:app.wasm.method-symbols", "-callbackobject:native/callbacks.o", "-wit:contract.wit",
             "-world:example:test/test", "-importmodule:host_ui", "-diagnostictrace:trace.json",
-            "-diagnosticlog:compiler.jsonl", "-diagnosticloglevel:Trace", "-jsexportboundary+", "-hostfilesatonce+", "-hosttakesoutput+",
+            "-diagnosticlog:compiler.jsonl", "-diagnosticloglevel:Trace", "-jsexportboundary+", "-hostfilesatonce+", "-hosttakesoutput+", "-hostgivessymbols+",
             "-structureddiagnostics+", "-verifycompiledunits+",
             "-projectdirectory:/project", "-intermediatedirectory:/project/obj", "-wasmtoolsnode:node",
             "-wasmtoolscommand:run.mjs", "-wasmtoolsmodule:wasm-tools.wasm",
@@ -229,6 +229,7 @@ public sealed class CompileCliCommandTests
         Assert.True(options.UseJavaScriptExportBoundary);
         Assert.True(options.HostFilesAnswerAtOnce);
         Assert.True(options.HostTakesOutput);
+        Assert.True(options.HostGivesSymbols);
         Assert.True(options.StructuredDiagnostics);
         Assert.True(options.CompiledUnits);
         Assert.True(options.VerifyCompiledUnits);

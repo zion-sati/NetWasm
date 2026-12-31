@@ -85,6 +85,19 @@ public sealed class PlatformWorldCallRewriterTests
     [Theory]
     [InlineData(true, 1)]
     [InlineData(false, 0)]
+    public void ReplacesTheHostSymbolsSwitchWithWhetherTheHostGivesThem(bool gives, int expected)
+    {
+        var rewritten = new PlatformWorldCallRewriter(
+            new FixedMethodResolver(Switch("HostGivesSymbols")),
+            new Symbols(),
+            PlatformWorldCapabilities.Of(true, true, true) with { HostGivesSymbols = gives }).Rewrite(Body(CilOperation.Call));
+
+        Assert.Equal(expected, Assert.IsType<CilOperand.ConstantI4>(rewritten.Instructions[0].Operand).Value);
+    }
+
+    [Theory]
+    [InlineData(true, 1)]
+    [InlineData(false, 0)]
     public void ReplacesTheWasiSwitchWithWhetherTheProgramHasWasi(bool wasi, int expected)
     {
         var rewritten = new PlatformWorldCallRewriter(

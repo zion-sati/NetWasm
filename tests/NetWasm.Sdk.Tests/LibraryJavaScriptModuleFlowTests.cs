@@ -179,6 +179,28 @@ public sealed class LibraryJavaScriptModuleFlowTests : IDisposable
         Assert.Equal([expected ? "true" : "false"], Lines(output, "__TAKES_OUTPUT__"));
     }
 
+    // The hosts that the build writes, a command's too, give the program its symbols files with one call, whatever the app
+    // serves itself. A host that the build does not write only mounts them, and a component has no JavaScript host.
+    [Theory]
+    [InlineData("JsModule", "", "", true)]
+    [InlineData("JsModule", "", "<NetWasmJavaScriptHosts>custom</NetWasmJavaScriptHosts>", true)]
+    [InlineData("JsModule", "", "<NetWasmJavaScriptHosts>page;worker;node</NetWasmJavaScriptHosts>", true)]
+    [InlineData("JsModule", "<NetWasmJavaScriptModule Include=\"own.mjs\" Module=\"wasi:filesystem/preopens\" />", "", true)]
+    [InlineData("Exe", "", "<NetWasmRawWasm>true</NetWasmRawWasm><NetWasmPublishTarget>browser</NetWasmPublishTarget>", true)]
+    [InlineData("Exe", "", "<NetWasmRawWasm>true</NetWasmRawWasm>", true)]
+    [InlineData("Library", "", "<NetWasmRawWasm>true</NetWasmRawWasm>", false)]
+    [InlineData("Exe", "", "", false)]
+    [InlineData("Library", "", "", false)]
+    public void OnlyAGeneratedHostGivesTheProgramItsSymbols(string outputType, string item, string properties, bool expected)
+    {
+        Project("App", outputType, item, properties, files: ["own.mjs"]);
+
+        var (exit, output) = Run("App", "ProbeModules");
+
+        Assert.True(exit == 0, output);
+        Assert.Equal([expected ? "true" : "false"], Lines(output, "__GIVES_SYMBOLS__"));
+    }
+
     [Fact]
     public void AHostSuppliedDeclarationDoesNotFlowToConsumers()
     {
@@ -233,6 +255,7 @@ public sealed class LibraryJavaScriptModuleFlowTests : IDisposable
                          Condition="'@(_NetWasmServedWasiInterface)' != ''" />
                 <Message Importance="High" Text="__AT_ONCE__$(_NetWasmHostFilesAnswerAtOnce)" />
                 <Message Importance="High" Text="__TAKES_OUTPUT__$(_NetWasmHostTakesOutput)" />
+                <Message Importance="High" Text="__GIVES_SYMBOLS__$(_NetWasmHostGivesSymbols)" />
               </Target>
               <Target Name="ProbeFlowed" DependsOnTargets="GetNetWasmJavaScriptModules">
                 <Message Importance="High" Text="__FLOWED__%(_NetWasmFlowedJavaScriptModule.Module)|%(_NetWasmFlowedJavaScriptModule.NetWasmJavaScriptModuleOwner)|%(_NetWasmFlowedJavaScriptModule.Identity)"

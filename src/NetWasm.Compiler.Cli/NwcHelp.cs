@@ -110,6 +110,7 @@ internal static class NwcHelp
         "-jsexportboundary[+|-]        Export through the JavaScript boundary",
         "-hostfilesatonce[+|-]         The JavaScript host's files answer at once, so no code waits for them",
         "-hosttakesoutput[+|-]         The JavaScript host is NetWasm's and takes console output with one call",
+        "-hostgivessymbols[+|-]        The JavaScript host is NetWasm's and gives the program its names with one call",
         "-structureddiagnostics[+|-]   Report unhandled exceptions in structured form",
         "-managed<optimization>:<value>",
         "                              Override one managed optimization, such as",

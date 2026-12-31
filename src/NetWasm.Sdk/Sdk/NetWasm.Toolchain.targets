@@ -430,6 +430,9 @@
            the streams it is given, wherever it runs. -->
       <_NetWasmHostTakesOutput>false</_NetWasmHostTakesOutput>
       <_NetWasmHostTakesOutput Condition="'$(NetWasmRawWasm)' == 'true' AND '$(_NetWasmJavaScriptGeneratedHost)' == 'true' AND '$(OutputType)' != 'Exe' AND '@(_NetWasmServedOutputInterface)' == ''">true</_NetWasmHostTakesOutput>
+      <!-- The page, worker, Node.js, custom and command hosts that the build writes also give the program its symbols files. -->
+      <_NetWasmHostGivesSymbols>false</_NetWasmHostGivesSymbols>
+      <_NetWasmHostGivesSymbols Condition="'$(NetWasmRawWasm)' == 'true' AND ('$(_NetWasmJavaScriptGeneratedHost)' == 'true' OR '$(OutputType)' == 'Exe')">true</_NetWasmHostGivesSymbols>
     </PropertyGroup>
     <Error Code="NWSDK124"
            Condition="'@(_NetWasmServedWasiInterface)' != '' AND '$(_NetWasmJavaScriptGeneratedHost)' != 'true'"

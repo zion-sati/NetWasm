@@ -38,6 +38,9 @@ public sealed record PlatformWorldCapabilities(bool EventLoop, bool MonotonicClo
     // Whether that host takes standard output and standard error with one call (CompilerOptions.HostTakesOutput).
     public bool HostTakesOutput { get; init; }
 
+    // Whether that host gives the program its symbols files with one call (CompilerOptions.HostGivesSymbols).
+    public bool HostGivesSymbols { get; init; }
+
     // Whether the program has WASI, so that NetWasm's WASI 0.3 platform services are the
     // defaults; a plain core module has none.
     public bool Wasi { get; init; } = true;

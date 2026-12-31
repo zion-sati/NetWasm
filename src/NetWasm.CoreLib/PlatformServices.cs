@@ -101,9 +101,9 @@ namespace System.Runtime.InteropServices
                 kind,
                 consequence);
 
-        // The JavaScript host of a raw module already has the file; any other host only mounts it.
+        // The JavaScript host that NetWasm writes already has the file; any other host only mounts it.
         private static Sidecars.ISidecarFileReader CreateSymbolSidecarReader(ushort kind) =>
-            PlatformWorld.HasHostEventLoop()
+            PlatformWorld.HostGivesSymbols()
                 ? new Sidecars.HostSidecarFileReader(kind)
                 : new Sidecars.WasiSidecarFileReader(
                     new WasiPreopenedDirectorySource(new WasiPreopensInvoker()),

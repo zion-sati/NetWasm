@@ -70,6 +70,10 @@ public sealed record CompilerOptions(
     // CoreLib hands the host what it writes with one call instead of a WASI stream. Another host may not have that call.
     public bool HostTakesOutput { get; init; }
 
+    // The JavaScript host is one that NetWasm writes, so CoreLib takes the program's names of its types and methods from it
+    // with one call instead of opening their files. Another host may not have that call.
+    public bool HostGivesSymbols { get; init; }
+
     // The collector the program runs with, which decides what its code does around a store of a reference.
     // None is the runtime's default collector, which asks nothing of compiled code.
     public RuntimeCollector? Collector { get; init; }
