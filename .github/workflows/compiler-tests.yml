@@ -178,11 +178,43 @@ jobs:
         shell: bash
         run: bash eng/prepare-compiler-qualification-inputs.sh "$RUNNER_TEMP/compiler-qualification"
 
+      - name: Take the built Emscripten system libraries
+        # Only what CI tests: a release and its validation build them. Emscripten builds what is missing.
+        if: github.workflow == 'CI'
+        id: emscripten-libraries
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: |
+            ${{ runner.temp }}/emsdk/upstream/emscripten/cache/sysroot/lib/wasm32-emscripten/lto
+            ${{ runner.temp }}/emsdk/upstream/emscripten/cache/sysroot/lib/wasm64-emscripten
+          key: >-
+            emscripten-libraries-${{ runner.os }}-${{ runner.arch }}-${{
+            hashFiles('eng/toolchain.json', 'eng/prepare-emscripten-system-libraries.sh',
+            'src/NetWasm.Runtime.Pack/runtime/runtime-policy.json') }}
+
+      - name: Build missing Emscripten system libraries
+        shell: bash
+        run: |
+          source "$RUNNER_TEMP/emsdk/emsdk_env.sh"
+          bash eng/prepare-emscripten-system-libraries.sh
+
+      - name: Take the built native libraries
+        # Only what CI tests, as above: a release and its validation build them.
+        if: github.workflow == 'CI'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: ${{ runner.temp }}/native-libraries
+          key: >-
+            native-libraries-${{ runner.os }}-${{ runner.arch }}-${{
+            hashFiles('eng/toolchain.json', 'eng/build-app-native-libraries.sh', 'eng/build-crypto-native.sh',
+            'eng/build-compression-native.sh', 'src/native/**') }}
+
       - name: Build compiler test binaries
         shell: bash
         env:
           COMPANIONS: ${{ inputs.companions }}
           CORPUS_PROFILE: ${{ inputs.corpus-profile }}
+          NETWASM_NATIVE_LIBRARY_STORE: ${{ github.workflow == 'CI' && format('{0}/native-libraries', runner.temp) || '' }}
           NETWASM_COMPILE_JOBS: 4
           # An MSBuild property. CI's remaining projects job builds every project here with the analyzers on but the tests
           # themselves, which turn them on again.

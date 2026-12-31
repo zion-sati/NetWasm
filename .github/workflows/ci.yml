@@ -212,6 +212,26 @@ jobs:
           "$RUNNER_TEMP/emsdk/emsdk" install "${{ steps.toolchain.outputs.emscripten }}"
           "$RUNNER_TEMP/emsdk/emsdk" activate "${{ steps.toolchain.outputs.emscripten }}"
 
+      - name: Take the built Emscripten system libraries
+        # Only what CI tests: a release and its validation build them. Emscripten builds what is missing.
+        if: github.workflow == 'CI'
+        id: emscripten-libraries
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: |
+            ${{ runner.temp }}/emsdk/upstream/emscripten/cache/sysroot/lib/wasm32-emscripten/lto
+            ${{ runner.temp }}/emsdk/upstream/emscripten/cache/sysroot/lib/wasm64-emscripten
+          key: >-
+            emscripten-libraries-${{ runner.os }}-${{ runner.arch }}-${{
+            hashFiles('eng/toolchain.json', 'eng/prepare-emscripten-system-libraries.sh',
+            'src/NetWasm.Runtime.Pack/runtime/runtime-policy.json') }}
+
+      - name: Build missing Emscripten system libraries
+        shell: bash
+        run: |
+          source "$RUNNER_TEMP/emsdk/emsdk_env.sh"
+          bash eng/prepare-emscripten-system-libraries.sh
+
       - name: Install pinned wasm-tools
         shell: bash
         run: |
@@ -229,6 +249,17 @@ jobs:
             --strip-components=1
           echo "$RUNNER_TEMP/wasm-tools" >> "$GITHUB_PATH"
 
+      - name: Take the built native libraries
+        # Only what CI tests, as above: a release and its validation build them.
+        if: github.workflow == 'CI'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: ${{ runner.temp }}/native-libraries
+          key: >-
+            native-libraries-${{ runner.os }}-${{ runner.arch }}-${{
+            hashFiles('eng/toolchain.json', 'eng/build-app-native-libraries.sh', 'eng/build-crypto-native.sh',
+            'eng/build-compression-native.sh', 'src/native/**') }}
+
       - name: Prepare compiler qualification inputs
         shell: bash
         run: bash eng/prepare-compiler-qualification-inputs.sh "$RUNNER_TEMP/compiler-qualification"
@@ -238,6 +269,7 @@ jobs:
         env:
           NETWASM_COMPILE_JOBS: 4
           NETWASM_CORPUS_PROFILE: Fast
+          NETWASM_NATIVE_LIBRARY_STORE: ${{ github.workflow == 'CI' && format('{0}/native-libraries', runner.temp) || '' }}
           NETWASM_CORPUS_RECEIPTS: ${{ runner.temp }}/compiler-qualification/linked-receipts
           NETWASM_EMSDK_ROOT: ${{ runner.temp }}/emsdk
           NETWASM_NATIVE_INTEROP_HOST_TOOLS_ROOT: ${{ runner.temp }}/native-interop-tools/host-tools
@@ -414,12 +446,54 @@ jobs:
           mkdir "$RUNNER_TEMP/wasm-tools"
           tar --extract --gzip --file "$archive" --directory "$RUNNER_TEMP/wasm-tools" --strip-components=1
           echo "$RUNNER_TEMP/wasm-tools" >> "$GITHUB_PATH"
+      - name: Take the built Emscripten system libraries
+        # Only what CI tests: a release and its validation build them. Emscripten builds what is missing.
+        if: github.workflow == 'CI'
+        id: emscripten-libraries
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: |
+            ${{ runner.temp }}/emsdk/upstream/emscripten/cache/sysroot/lib/wasm32-emscripten/lto
+            ${{ runner.temp }}/emsdk/upstream/emscripten/cache/sysroot/lib/wasm64-emscripten
+          key: >-
+            emscripten-libraries-${{ runner.os }}-${{ runner.arch }}-${{
+            hashFiles('eng/toolchain.json', 'eng/prepare-emscripten-system-libraries.sh',
+            'src/NetWasm.Runtime.Pack/runtime/runtime-policy.json') }}
+      - name: Build missing Emscripten system libraries
+        shell: bash
+        run: |
+          source "$RUNNER_TEMP/emsdk/emsdk_env.sh"
+          bash eng/prepare-emscripten-system-libraries.sh
+      - name: Keep the built Emscripten system libraries
+        # One job does, and the others find them in the next run.
+        if: github.workflow == 'CI' && steps.emscripten-libraries.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: |
+            ${{ runner.temp }}/emsdk/upstream/emscripten/cache/sysroot/lib/wasm32-emscripten/lto
+            ${{ runner.temp }}/emsdk/upstream/emscripten/cache/sysroot/lib/wasm64-emscripten
+          key: >-
+            emscripten-libraries-${{ runner.os }}-${{ runner.arch }}-${{
+            hashFiles('eng/toolchain.json', 'eng/prepare-emscripten-system-libraries.sh',
+            'src/NetWasm.Runtime.Pack/runtime/runtime-policy.json') }}
+      - name: Take the built native libraries
+        # Only what CI tests, as above: a release and its validation build them.
+        if: github.workflow == 'CI'
+        id: native-libraries
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: ${{ runner.temp }}/native-libraries
+          key: >-
+            native-libraries-${{ runner.os }}-${{ runner.arch }}-${{
+            hashFiles('eng/toolchain.json', 'eng/build-app-native-libraries.sh', 'eng/build-crypto-native.sh',
+            'eng/build-compression-native.sh', 'src/native/**') }}
       - name: Build candidate package graph
         id: version
         shell: bash
         env:
           # NetWasm.App.Runtime builds the compression and cryptography native archives with it.
           NETWASM_EMSDK_ROOT: ${{ runner.temp }}/emsdk
+          NETWASM_NATIVE_LIBRARY_STORE: ${{ github.workflow == 'CI' && format('{0}/native-libraries', runner.temp) || '' }}
           NETWASM_COMPILE_JOBS: 4
           # An MSBuild property. The test jobs build every project here with the analyzers on.
           RunAnalyzers: false
@@ -430,6 +504,16 @@ jobs:
           echo "value=$version" >> "$GITHUB_OUTPUT"
           source "$RUNNER_TEMP/emsdk/emsdk_env.sh"
           bash eng/build-packages.sh --version "$version" --output "$RUNNER_TEMP/packages"
+      - name: Keep the built native libraries
+        # One job does, and the others find them in the next run.
+        if: github.workflow == 'CI' && steps.native-libraries.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: ${{ runner.temp }}/native-libraries
+          key: >-
+            native-libraries-${{ runner.os }}-${{ runner.arch }}-${{
+            hashFiles('eng/toolchain.json', 'eng/build-app-native-libraries.sh', 'eng/build-crypto-native.sh',
+            'eng/build-compression-native.sh', 'src/native/**') }}
       - name: Retain candidate packages
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
