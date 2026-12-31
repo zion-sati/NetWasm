@@ -17,10 +17,10 @@ and daylight offsets, ambiguous and invalid local times, conversion round trips,
 historical offsets, equality/hash behavior, invalid identifiers, local-zone
 access, and selected-zone enumeration.
 
-The negative entry points are separate from the desktop oracle: desktop .NET
+The negative entry point is separate from the desktop oracle: desktop .NET
 uses its host timezone database and cannot model an absent or corrupt NetWasm
 asset. The WASI/native and browser host adapters set `TZ=Australia/Melbourne`,
-run `RunMissingAsset` without the asset, and run `RunCorruptAsset` with an asset
+run `RunWithoutAsset` without the asset, and run it again with an asset
 whose format header is invalid. In both cases local time is UTC, as desktop
 .NET's is when it cannot read TZ's zone, never the host's time zone. Lookups
 then report a missing zone as not found and an unreadable asset's zones as
