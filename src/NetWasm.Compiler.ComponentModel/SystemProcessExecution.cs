@@ -50,6 +50,10 @@ public sealed class SystemProcessExecution : IProcessExecution
         {
             process.Environment.RemoveByPrefix(prefix);
         }
+        foreach (var variable in invocation.EnvironmentVariables)
+        {
+            process.Variables.Assign(variable.Name, variable.Value);
+        }
         foreach (var argument in invocation.Arguments)
         {
             _argumentAppender.Append(process, argument);

@@ -398,6 +398,24 @@ The retained run used the official `tinygo/tinygo:0.39.0` image, whose manifest
 digest was `sha256:0e51d243c1b84ec650f2dcd1cce3a09bb09730e1134771aeace2240ade4b32f5`.
 No Preview 2 adapter or component envelope was added.
 
+## What a page downloads
+
+These are whole downloads of apps that a page opens: the program, its names file
+and the JavaScript that runs it, without the page's own HTML. Release, `Oz`, the
+Compact collector unless the row says otherwise. Brotli is quality 11, for each file
+on its own.
+
+| App | Before, raw | Before, Brotli | 0.19.0, raw | 0.19.0, Brotli |
+| --- | ---: | ---: | ---: | ---: |
+| One export that adds two integers | 67,976 | 24,685 | 30,324 | 12,021 |
+| The same with the Bump collector | 59,620 | 21,093 | 23,789 | 9,213 |
+| A command that writes two lines and can throw | 80,592 | 28,647 | 50,366 | 19,501 |
+| Exports that use files, `async`, exceptions and the console | 420,990 | 104,483 | 311,258 | 88,284 |
+
+"Before" is a 0.19.0 development build without the changes that let an app leave out
+what it does not use. The first call of `mount()` downloads 7,041 more bytes, 2,023
+with Brotli, in an app that uses files.
+
 ## Calls on `object` in larger programs
 
 The compiler sees the whole program, so a virtual call on `object` (`Equals`,

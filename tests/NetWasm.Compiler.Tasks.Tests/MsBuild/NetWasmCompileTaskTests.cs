@@ -376,6 +376,49 @@ public sealed class NetWasmCompileTaskTests
         Assert.Equal("/build/nwc.dll", managed.CommandLineCommands);
     }
 
+    // The .NET runtime reads the limit, so nwc needs no option of its own.
+    [Theory]
+    [InlineData("", 8, null)]
+    [InlineData("4", 8, "DOTNET_PROCESSOR_COUNT=4")]
+    [InlineData("12", 16, "DOTNET_PROCESSOR_COUNT=12")]
+    [InlineData("8", 8, null)]
+    public void LimitsTheCoresNwcCounts(string value, int processors, string? expected)
+    {
+        var task = CreateTask();
+        task.MaxCpuCount = value;
+
+        task.LimitCores(processors);
+
+        Assert.Equal(expected, task.EnvironmentVariables?.Single());
+        Assert.DoesNotContain("cpu", task.ResponseFileCommands, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void TheCoreLimitKeepsOtherVariables()
+    {
+        var task = CreateTask();
+        task.EnvironmentVariables = ["EXAMPLE=1"];
+        task.MaxCpuCount = "2";
+
+        task.LimitCores(8);
+
+        Assert.Equal(["EXAMPLE=1", "DOTNET_PROCESSOR_COUNT=2"], task.EnvironmentVariables);
+    }
+
+    [Fact]
+    public void AnInvalidCoreLimitFailsBeforeNwcStarts()
+    {
+        var build = new RecordingBuildEngine();
+        var task = CreateTask();
+        task.BuildEngine = build;
+        task.MaxCpuCount = "many";
+
+        Assert.False(task.Execute());
+
+        Assert.Contains("NetWasmMaxCpuCount must be", Assert.Single(build.Errors).Message, StringComparison.Ordinal);
+        Assert.Empty(build.Messages);
+    }
+
     [Fact]
     public void CompilesThroughNwcAndLogsItsOutput()
     {

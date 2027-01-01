@@ -15,16 +15,17 @@ namespace NetWasm.Runtime.Pack.Tests.Planning;
 
 public sealed class OptimizationModePolicyIntegrationTests
 {
-    // The final pass runs no Binaryen passes at O0, as at None: O0 builds for speed.
+    // The final pass runs no Binaryen passes at O0, as at None: O0 builds for speed. Above O1 it takes the runtime to the
+    // level asked for, so the runtime alone is optimized at O1.
     [Theory]
     [InlineData(RuntimeWasmOptimization.None, FinalWasmOptimization.None, null, null)]
     [InlineData(RuntimeWasmOptimization.O0, FinalWasmOptimization.O0, "-O0", null)]
     [InlineData(RuntimeWasmOptimization.O1, FinalWasmOptimization.O1, "-O1", "-O1")]
-    [InlineData(RuntimeWasmOptimization.O2, FinalWasmOptimization.O2, "-O2", "-O2")]
-    [InlineData(RuntimeWasmOptimization.O3, FinalWasmOptimization.O3, "-O3", "-O3")]
-    [InlineData(RuntimeWasmOptimization.Os, FinalWasmOptimization.Os, "-Os", "-Os")]
-    [InlineData(RuntimeWasmOptimization.Oz, FinalWasmOptimization.Oz, "-Oz", "-Oz")]
-    public void RuntimeAndFinalPassesUseTheSameCanonicalMode(
+    [InlineData(RuntimeWasmOptimization.O2, FinalWasmOptimization.O2, "-O1", "-O2")]
+    [InlineData(RuntimeWasmOptimization.O3, FinalWasmOptimization.O3, "-O1", "-O3")]
+    [InlineData(RuntimeWasmOptimization.Os, FinalWasmOptimization.Os, "-O1", "-Os")]
+    [InlineData(RuntimeWasmOptimization.Oz, FinalWasmOptimization.Oz, "-O1", "-Oz")]
+    public void TheFinalPassAloneUsesTheLevelAboveO1(
         RuntimeWasmOptimization runtimeOptimization,
         FinalWasmOptimization finalOptimization,
         string? expectedRuntimeFlag,

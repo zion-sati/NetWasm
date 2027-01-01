@@ -244,6 +244,7 @@ public sealed class RuntimeMaterializationCacheKeyBuilderTests
             baseline with { BuildIdentity = baseline.BuildIdentity with { WasmLdVersion = "wasm-ld-2" } },
             baseline with { BuildIdentity = baseline.BuildIdentity with { WasmOptVersion = "wasm-opt-2" } },
             baseline with { BuildIdentity = baseline.BuildIdentity with { WasmToolsVersion = "wasm-tools-2" } },
+            baseline with { BuildIdentity = baseline.BuildIdentity with { ToolStamps = "1:2" } },
             baseline with { Manifest = baseline.Manifest with { RuntimeAbi = "netwasm.runtime.v2" } },
             baseline with
             {

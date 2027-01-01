@@ -17,8 +17,10 @@ public sealed class SystemProcessSessionTests
             new SystemProcessSession(process));
 
         session.Environment.RemoveByPrefix("node_");
+        session.Variables.Assign("BINARYEN_CORES", "4");
 
         Assert.DoesNotContain("NODE_OPTIONS", process.StartInfo.Environment.Keys);
+        Assert.Equal("4", process.StartInfo.Environment["BINARYEN_CORES"]);
         Assert.NotNull(session.Arguments);
         Assert.NotNull(session.Starter);
         Assert.NotNull(session.StandardOutput);

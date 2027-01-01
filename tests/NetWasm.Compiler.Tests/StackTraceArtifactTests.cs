@@ -92,7 +92,8 @@ public sealed class StackTraceArtifactTests
     public void PortablePdbUsesSafeDocumentIdentities()
     {
         using var assets = TestAssets.Create();
-        var assembly = assets.CompileSourceWithPortablePdb(
+        var assembly = assets.CompileSourceWithPortablePdbUnder(
+            "/_",
             "SafeTraceFixture",
             """
             public static class EntryPoint
@@ -171,6 +172,15 @@ public sealed class StackTraceArtifactTests
             isWindows: true));
     }
 
+    // A trace shows only the name of a source on another drive or share than the project, never its directories.
+    [Theory]
+    [InlineData("R:/work/developer/File.cs")]
+    [InlineData("R:\\work\\developer\\File.cs")]
+    [InlineData("//server/share/developer/File.cs")]
+    public void ASourceOnAnotherDriveThanTheProjectKeepsOnlyItsName(string document) =>
+        Assert.Equal("File.cs", new SourceDocumentIdentityFormatter().Format(
+            document, Options(false) with { ProjectDirectory = "Q:/project" }));
+
     [Fact]
     [Trait("Issue", "64")]
     public void PortablePdbDoesNotTreatForeignWindowsPathAsProjectRelative()
@@ -209,7 +219,8 @@ public sealed class StackTraceArtifactTests
     public void PortablePdbPreservesConfiguredPathMapDestination()
     {
         using var assets = TestAssets.Create();
-        var assembly = assets.CompileSourceWithPortablePdb(
+        var assembly = assets.CompileSourceWithPortablePdbUnder(
+            "/mapped",
             "ConfiguredPathMapTraceFixture",
             """
             public static class EntryPoint

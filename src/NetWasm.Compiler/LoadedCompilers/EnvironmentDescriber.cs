@@ -12,7 +12,7 @@ internal sealed class EnvironmentDescriber : IEnvironmentDescriber
 {
     private static readonly FrozenSet<string> Names = new[]
     {
-        "TMPDIR", "TMP", "TEMP", "HOME", "XDG_DATA_HOME", "USERPROFILE", "PATH", "LANG", "LANGUAGE", "NODE_OPTIONS", "NODE_PATH",
+        "TMPDIR", "TMP", "TEMP", "HOME", "XDG_DATA_HOME", "USERPROFILE", "PATH", "LANG", "LANGUAGE", "NODE_OPTIONS", "NODE_PATH", "BINARYEN_CORES",
     }.ToFrozenSet(StringComparer.OrdinalIgnoreCase);
 
     // LC_: the culture. COMPlus_: .NET's older prefix.

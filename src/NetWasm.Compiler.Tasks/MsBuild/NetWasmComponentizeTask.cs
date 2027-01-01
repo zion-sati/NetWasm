@@ -122,6 +122,9 @@ public sealed class NetWasmComponentizeTask : Microsoft.Build.Utilities.Task
     // Whether the core module may use relaxed SIMD.
     public bool RelaxedSimd { get; set; }
 
+    // NetWasmMaxCpuCount: the most threads the native wasm-opt runs on; empty for one per core.
+    public string MaxCpuCount { get; set; } = string.Empty;
+
     // A plain core module (OutputType CoreModule): the linked core module itself, without WASI,
     // and no component manifest.
     public bool PlainCoreModule { get; set; }
@@ -232,7 +235,8 @@ public sealed class NetWasmComponentizeTask : Microsoft.Build.Utilities.Task
             BinaryenWasmOptPath,
             BinaryenWasmMergePath,
             BinaryenWasmCtorEvalPath,
-            NullIfEmpty(NativeBinaryenWasmOptPath));
+            NullIfEmpty(NativeBinaryenWasmOptPath),
+            MaxCpuCountParser.Parse(MaxCpuCount, Environment.ProcessorCount));
 
     private TaskItem CreateComponentItem(ComponentManifest manifest)
     {

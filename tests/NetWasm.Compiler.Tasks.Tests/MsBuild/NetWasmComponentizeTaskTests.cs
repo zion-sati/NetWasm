@@ -111,6 +111,22 @@ public sealed class NetWasmComponentizeTaskTests
         Assert.Equal(expected, sessions.Session.Request!.OptimizationOverrides?.LowMemoryUnused);
     }
 
+    // One core is below every machine's count but a single-core one's.
+    [Fact]
+    public void PassesTheCoreLimitToTheOptimizer()
+    {
+        var sessions = new RecordingSessionFactory();
+        var task = CreateTask(sessions, new RecordingManifestInputsReader(),
+            new RecordingManifestWriter(), new RecordingEntryPointReader());
+        task.MaxCpuCount = "1";
+        Assert.True(task.Execute());
+        Assert.Equal(Environment.ProcessorCount > 1 ? 1 : (int?)null, sessions.BinaryenConfiguration!.MaximumThreads);
+
+        task.MaxCpuCount = string.Empty;
+        Assert.True(task.Execute());
+        Assert.Null(sessions.BinaryenConfiguration.MaximumThreads);
+    }
+
     [Fact]
     public void AnInvalidLowMemoryChoiceFailsBeforeCreatingSession()
     {

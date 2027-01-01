@@ -18,7 +18,8 @@ public sealed class NativeRuntimeMetadataProducerTask : Microsoft.Build.Utilitie
 
     public override bool Execute()
     {
-        var task = new RuntimeMaterializationTask(new FixedMaterializer(Variant), new NativeLibraryItemReader())
+        var task = new RuntimeMaterializationTask(_ => new FixedMaterializer(Variant), new NativeLibraryItemReader(),
+            new RuntimeToolStampReader())
         {
             BuildEngine = BuildEngine,
         };

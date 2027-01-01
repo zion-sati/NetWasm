@@ -120,6 +120,11 @@ public sealed class TestAssets : IDisposable
             sourceLinkJson: null,
             references);
 
+    // A #line path without a drive gets the source's drive on Windows. This names it in the symbols as it was written.
+    public string CompileSourceWithPortablePdbUnder(string root, string assemblyName, string source) =>
+        CompileSourceWithPortablePdb(assemblyName, source, optimize: false, sourceLinkJson: null, [],
+            pathMap: Path.GetFullPath(root, Directory) + "=" + root);
+
     // Compiles the files under their own names, as a project's.
     public string CompileFilesWithPortablePdb(string assemblyName, bool optimize, params (string Name, string Source)[] files)
     {
@@ -147,7 +152,8 @@ public sealed class TestAssets : IDisposable
         string source,
         bool optimize,
         string? sourceLinkJson,
-        string[] references)
+        string[] references,
+        string? pathMap = null)
     {
         var sourcePath = Path.Combine(Directory, assemblyName + ".cs");
         var output = Path.Combine(Directory, assemblyName + ".dll");
@@ -168,7 +174,8 @@ public sealed class TestAssets : IDisposable
             optimize,
             references,
             emitPortablePdb: true,
-            sourceLinkPath: sourceLinkPath);
+            sourceLinkPath: sourceLinkPath,
+            pathMap: pathMap);
         return output;
     }
 
@@ -516,7 +523,8 @@ public sealed class TestAssets : IDisposable
         IReadOnlyList<string>? defines = null,
         IReadOnlyList<string>? analyzers = null,
         IReadOnlyList<(string Path, string Name)>? resources = null,
-        bool frameworkReferences = true)
+        bool frameworkReferences = true,
+        string? pathMap = null)
     {
         var sdkVersion = sdkVersionOverride ?? ReadSdkVersion(root);
         var dotnet = DotNetHost.Executable;
@@ -558,6 +566,10 @@ public sealed class TestAssets : IDisposable
         {
             start.ArgumentList.Add("-debug:portable");
             start.ArgumentList.Add("-pdb:" + Path.ChangeExtension(output, ".pdb"));
+        }
+        if (pathMap is not null)
+        {
+            start.ArgumentList.Add("-pathmap:" + pathMap);
         }
         if (sourceLinkPath is not null)
         {

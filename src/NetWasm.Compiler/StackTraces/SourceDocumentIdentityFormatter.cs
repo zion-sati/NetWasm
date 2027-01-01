@@ -47,8 +47,10 @@ internal sealed class SourceDocumentIdentityFormatter :
             var fullDocument = Path.GetFullPath(document);
             var relative = Path.GetRelativePath(project, fullDocument)
                 .Replace('\\', '/');
+            // Between two Windows drives there is no relative path, and what comes back is the document's own.
             if (relative != ".." &&
-                !relative.StartsWith("../", StringComparison.Ordinal))
+                !relative.StartsWith("../", StringComparison.Ordinal) &&
+                !Path.IsPathRooted(relative))
             {
                 return relative;
             }

@@ -25,7 +25,7 @@ public sealed class PackageNativeArchiveSelectionTaskTests
         Assert.True(task.Execute());
 
         var item = Assert.Single(task.NativeLibraries);
-        Assert.Equal(skia, item.ItemSpec);
+        Assert.Equal(Path.GetFullPath(skia), Path.GetFullPath(item.ItemSpec));
         Assert.Equal("libSkiaSharp", item.GetMetadata("NetWasmLibraryName"));
         Assert.Equal("wasm32", item.GetMetadata("WasmTarget"));
         Assert.Equal("SkiaSharp.NativeAssets.WebAssembly", item.GetMetadata("NetWasmPackageId"));

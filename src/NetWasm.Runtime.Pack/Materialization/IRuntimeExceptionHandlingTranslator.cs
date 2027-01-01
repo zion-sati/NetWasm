@@ -16,4 +16,8 @@ internal sealed record RuntimeExceptionHandlingTranslationRequest(
     string WasmOptPath,
     string ModulePath,
     ImmutableArray<string> Features,
-    string LogPath);
+    string LogPath)
+{
+    // The most threads wasm-opt runs on; null for one per core.
+    public int? MaximumThreads { get; init; }
+}

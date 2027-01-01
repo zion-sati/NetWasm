@@ -339,6 +339,42 @@ public sealed class RuntimeLinkPlannerTests
         Assert.Empty(withoutNative.InternalRuntimeExports);
     }
 
+    // One native library the program reaches, at the path a caller wrote.
+    private static RuntimeLinkPlanRequest WithLibraryAt(string path) => new(
+        JsonSerializer.Serialize(RuntimePackTestData.Manifest()), "wasm32", ApplicationStaticDataEnd,
+        SystemLibraries: SystemLibraries(RuntimePackTestData.Target("wasm32")))
+    {
+        NativeImports = [new("sample", "probe", [], null)],
+        NativeLibraries = [new("sample", "wasm32", path, RuntimePackTestData.Digest)],
+    };
+
+    [Theory]
+    [InlineData("/native/libsample.a")]
+    [InlineData("/native//libsample.a")]
+    public void ANativeLibraryHasOneVirtualPathOnEveryPlatform(string path)
+    {
+        var plan = RuntimeLinkPlanner.Plan(WithLibraryAt(path));
+
+        Assert.Contains("/native/libsample.a", plan.Arguments);
+        Assert.Contains(plan.Inputs, static input => input.Path == "/native/libsample.a");
+    }
+
+    [Theory]
+    [InlineData("/native/libsample.a")]
+    [InlineData("/native//libsample.a")]
+    public void TheOutputCannotOverwriteANativeLibrary(string path) =>
+        Assert.Throws<ArgumentException>(() => RuntimeLinkPlanner.Plan(WithLibraryAt(path) with { OutputPath = "/native/libsample.a" }));
+
+    [Theory]
+    [InlineData("relative/libsample.a")]
+    [InlineData("C:/native/libsample.a")]
+    [InlineData("/native\\libsample.a")]
+    [InlineData("/native/../libsample.a")]
+    [InlineData("/native/")]
+    [InlineData(" ")]
+    public void RejectsANativeLibraryWithoutAVirtualPath(string path) =>
+        Assert.Throws<ArgumentException>(() => RuntimeLinkPlanner.Plan(WithLibraryAt(path)));
+
     [Fact]
     public void RejectsMissingConflictingAndUnsafeNativeProviders()
     {
@@ -365,14 +401,15 @@ public sealed class RuntimeLinkPlannerTests
         }));
     }
 
+    // Above O1 the link with the application optimizes the runtime at the level asked for.
     [Theory]
     [InlineData(RuntimeWasmOptimization.None, null)]
     [InlineData(RuntimeWasmOptimization.O0, "-O0")]
     [InlineData(RuntimeWasmOptimization.O1, "-O1")]
-    [InlineData(RuntimeWasmOptimization.O2, "-O2")]
-    [InlineData(RuntimeWasmOptimization.O3, "-O3")]
-    [InlineData(RuntimeWasmOptimization.Os, "-Os")]
-    [InlineData(RuntimeWasmOptimization.Oz, "-Oz")]
+    [InlineData(RuntimeWasmOptimization.O2, "-O1")]
+    [InlineData(RuntimeWasmOptimization.O3, "-O1")]
+    [InlineData(RuntimeWasmOptimization.Os, "-O1")]
+    [InlineData(RuntimeWasmOptimization.Oz, "-O1")]
     public void PlansAuthoritativeOptimizationArguments(
         RuntimeWasmOptimization optimization,
         string? optimizationFlag)

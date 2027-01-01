@@ -51,7 +51,7 @@ internal sealed class RuntimeModuleMaterializer(
         var systemLibraryPaths = target.SystemLibraries.Assets
             .Select(asset => ResolveAsset(request.AssetRoot, asset.Path))
             .ToImmutableArray();
-        VerifyAssets(request.AssetRoot, target);
+        VerifyAssets(request.AssetRoot, target, request.PlainCoreModule);
         // Imports of the C library are the runtime's own exports; only a native library's imports need native
         // materialization.
         var imports = systemImports.Partition(sourceLayout.NativeImports);
@@ -141,7 +141,10 @@ internal sealed class RuntimeModuleMaterializer(
             commands.Invoke(new(
                 request.WasmOptPath,
                 optimizeArguments,
-                Path.Combine(request.LogDirectory, "runtime-optimize.log")));
+                Path.Combine(request.LogDirectory, "runtime-optimize.log"))
+            {
+                MaximumThreads = request.MaximumThreads,
+            });
         }
         var annotated = inlineIntents.Write(
             File.ReadAllBytes(request.OutputPath), manifest.InlineIntents);
@@ -247,7 +250,7 @@ internal sealed class RuntimeModuleMaterializer(
         ArgumentException.ThrowIfNullOrWhiteSpace(identity.NodeVersion);
     }
 
-    private void VerifyAssets(string assetRoot, RuntimePackTarget target)
+    private void VerifyAssets(string assetRoot, RuntimePackTarget target, bool plainCoreModule)
     {
         assetDigests.Verify(ResolveAsset(assetRoot, target.RuntimeArchive.Path), target.RuntimeArchive.Sha256);
         assetDigests.Verify(ResolveAsset(assetRoot, target.CollectorArchive.Path), target.CollectorArchive.Sha256);
@@ -273,6 +276,12 @@ internal sealed class RuntimeModuleMaterializer(
         {
             assetDigests.Verify(ResolveAsset(assetRoot, emscripten.Support.Path), emscripten.Support.Sha256);
             assetDigests.Verify(ResolveAsset(assetRoot, emscripten.StandIns.Path), emscripten.StandIns.Sha256);
+        }
+        // The one of the two the link takes.
+        if (target.PlatformArchives is { } platform)
+        {
+            var archive = plainCoreModule ? platform.NoWasi : platform.Wasi;
+            assetDigests.Verify(ResolveAsset(assetRoot, archive.Path), archive.Sha256);
         }
     }
 

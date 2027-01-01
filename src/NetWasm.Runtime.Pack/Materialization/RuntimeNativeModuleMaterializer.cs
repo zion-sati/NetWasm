@@ -309,14 +309,20 @@ internal sealed class RuntimeNativeModuleMaterializer(
         bindingValidator.Validate(new RuntimeNativeBindingValidationRequest(ownedBindings, generated, finalTrace, linked));
         if (legacyExceptions)
             exceptionHandling.Translate(new(consumer.WasmOptPath, output, profile.Features,
-                Path.Combine(workspace.LogDirectoryPath, "native-exnref.log")));
+                Path.Combine(workspace.LogDirectoryPath, "native-exnref.log"))
+            {
+                MaximumThreads = consumer.MaximumThreads,
+            });
         if (consumer.Optimization != RuntimeWasmOptimization.None)
             commands.Invoke(new(consumer.WasmOptPath,
                 optimizationArguments.Build(new(request.Target, output, consumer.Optimization)
                 {
                     RuntimeGlobalBase = plan.RuntimeGlobalBase,
                 }),
-                Path.Combine(workspace.LogDirectoryPath, "native-optimize.log")));
+                Path.Combine(workspace.LogDirectoryPath, "native-optimize.log"))
+            {
+                MaximumThreads = consumer.MaximumThreads,
+            });
         var annotated = inlineIntents.Write(
             artifacts.Read(output), request.Manifest.InlineIntents);
         artifactWriter.Write(output, annotated);

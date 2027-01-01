@@ -18,7 +18,10 @@ public sealed class SystemProcessExecutionTests
         var result = execution.Execute(new(
             "tool",
             ["--one", "--two"],
-            ["NODE_", "NPM_CONFIG_"]));
+            ["NODE_", "NPM_CONFIG_"])
+        {
+            EnvironmentVariables = [new("NODE_LIMIT", "2"), new("CORES", "4")],
+        });
 
         Assert.Equal(new ToolResult(17, "output", "error"), result);
         Assert.Equal(
@@ -26,6 +29,8 @@ public sealed class SystemProcessExecutionTests
                 "factory:tool",
                 "environment:NODE_",
                 "environment:NPM_CONFIG_",
+                "variable:NODE_LIMIT=2",
+                "variable:CORES=4",
                 "argument:--one",
                 "argument:--two",
                 "start",
@@ -135,6 +140,7 @@ public sealed class SystemProcessExecutionTests
     {
         public IProcessEnvironmentTarget Environment { get; } =
             new RecordingProcessEnvironmentTarget(events);
+        public IProcessVariableTarget Variables { get; } = new RecordingProcessVariableTarget(events);
         public IProcessArgumentTarget Arguments { get; } = new NoopArgumentTarget();
         public IProcessStartTarget Starter { get; } = new NoopStartTarget();
         public IProcessStandardOutputTarget StandardOutput { get; } = new NoopOutputTarget();
@@ -149,6 +155,11 @@ public sealed class SystemProcessExecutionTests
         IProcessEnvironmentTarget
     {
         public void RemoveByPrefix(string prefix) => events.Add($"environment:{prefix}");
+    }
+
+    private sealed class RecordingProcessVariableTarget(List<string> events) : IProcessVariableTarget
+    {
+        public void Assign(string name, string value) => events.Add($"variable:{name}={value}");
     }
 
     private sealed class RecordingProcessFactory(

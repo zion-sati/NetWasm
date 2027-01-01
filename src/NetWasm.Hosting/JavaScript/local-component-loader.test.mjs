@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import test from "node:test";
 import { createLocalComponentLoader } from "./local-component-loader.mjs";
 
@@ -134,7 +134,7 @@ test("validates and binds the canonical manifest path at construction", () => {
 });
 
 test("rejects invalid bound-loader requests before filesystem access", () => {
-  const load = createLocalComponentLoader({ manifestPath: "/tmp/manifest.json" });
+  const load = createLocalComponentLoader({ manifestPath: resolve("/tmp/manifest.json") });
   for (const request of [null, 1, [], {}, { artifacts: [], extra: true },
     Object.create({ artifacts: [] })]) {
     assert.throws(() => load(request), /request/);

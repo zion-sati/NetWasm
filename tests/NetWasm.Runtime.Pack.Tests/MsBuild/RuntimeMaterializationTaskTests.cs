@@ -6,6 +6,7 @@ using Microsoft.Build.Utilities;
 using NetWasm.Runtime.Pack.Materialization;
 using NetWasm.Runtime.Pack.MsBuild;
 using NetWasm.Runtime.Pack.Planning;
+using NetWasm.Runtime.Pack.Tests.TestSupport;
 
 namespace NetWasm.Runtime.Pack.Tests.MsBuild;
 
@@ -25,6 +26,82 @@ public sealed class RuntimeMaterializationTaskTests
         Assert.True(task.Execute());
         Assert.Equal(expected, actor.Request!.GarbageCollector);
         Assert.Equal(expected ?? "Compact", Assert.Single(task.RuntimeModules).GetMetadata("GarbageCollector"));
+    }
+
+    [Fact]
+    public void ForwardsTheCoreLimit()
+    {
+        var actor = new RecordingMaterializer(Materialization());
+        var task = Create(actor, new RecordingBuildEngine());
+        task.MaxCpuCount = "1";
+        Assert.True(task.Execute());
+        Assert.Equal(Environment.ProcessorCount > 1 ? 1 : (int?)null, actor.Request!.MaximumThreads);
+    }
+
+    [Fact]
+    public void RejectsAnInvalidCoreLimitBeforeMaterialization()
+    {
+        var actor = new RecordingMaterializer(Materialization());
+        var build = new RecordingBuildEngine();
+        var task = Create(actor, build);
+        task.MaxCpuCount = "0";
+        Assert.False(task.Execute());
+        Assert.Null(actor.Request);
+        Assert.Single(build.Errors);
+    }
+
+    [Fact]
+    public void ANamedFolderHoldsTheSharedCache()
+    {
+        using var directory = new TemporaryDirectory();
+
+        Assert.Equal(Path.Combine(directory.Path, "NetWasm", "runtime-cache"), SharedCacheOf(directory.Path));
+    }
+
+    // The build engine may run in another folder than the project's.
+    [Fact]
+    public void ARelativeFolderStartsAtTheProject()
+    {
+        using var directory = new TemporaryDirectory();
+        var project = directory.PathTo("project");
+
+        Assert.Equal(Path.Combine(project, "shared", "NetWasm", "runtime-cache"), SharedCacheOf("shared", project));
+        Assert.Equal(directory.PathTo(Path.Combine("shared", "NetWasm", "runtime-cache")),
+            SharedCacheOf(Path.Combine("..", "shared"), project));
+    }
+
+    [Theory]
+    [InlineData("none")]
+    [InlineData("None")]
+    [InlineData(" none ")]
+    public void ABuildCanKeepNoSharedCache(string value) => Assert.Null(SharedCacheOf(value));
+
+    [Theory]
+    [InlineData("")]
+    [InlineData(" ")]
+    public void WithoutASettingTheUsersFolderHoldsTheSharedCache(string value) =>
+        Assert.Equal(
+            RuntimeMaterializationSharedCachePaths.DirectoryUnder(
+                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData)),
+            SharedCacheOf(value));
+
+    private static string? SharedCacheOf(string setting, string? project = null)
+    {
+        var asked = new List<string?>();
+        var materializer = new RecordingMaterializer(Materialization());
+        var task = Create(
+            directory =>
+            {
+                asked.Add(directory);
+                return materializer;
+            },
+            new RecordingBuildEngine());
+        task.SharedCacheDirectory = setting;
+        if (project is not null) task.ProjectDirectory = project;
+
+        Assert.True(task.Execute());
+
+        return Assert.Single(asked);
     }
 
     [Fact]
@@ -261,13 +338,36 @@ public sealed class RuntimeMaterializationTaskTests
     [Fact]
     public void ConstructorRejectsMissingCapability()
     {
-        Assert.Throws<ArgumentNullException>(() => new RuntimeMaterializationTask(null!, new NativeLibraryItemReader()));
-        Assert.Throws<ArgumentNullException>(() => new RuntimeMaterializationTask(new RecordingMaterializer(Materialization()), null!));
+        Assert.Throws<ArgumentNullException>(() => new RuntimeMaterializationTask(
+            null!, new NativeLibraryItemReader(), new RuntimeToolStampReader()));
+        Assert.Throws<ArgumentNullException>(() => new RuntimeMaterializationTask(
+            _ => new RecordingMaterializer(Materialization()), null!, new RuntimeToolStampReader()));
+        Assert.Throws<ArgumentNullException>(() => new RuntimeMaterializationTask(
+            _ => new RecordingMaterializer(Materialization()), new NativeLibraryItemReader(), null!));
+    }
+
+    [Fact]
+    public void TheIdentityTellsBuildsOfTheLinkerAndOptimizerApart()
+    {
+        var actor = new RecordingMaterializer(Materialization());
+
+        Assert.True(Create(actor, new RecordingBuildEngine()).Execute());
+
+        Assert.Equal("/tools/wasm-ld|/tools/wasm-opt", actor.Request!.BuildIdentity.ToolStamps);
+    }
+
+    private sealed class PathStampReader : IRuntimeToolStampReader
+    {
+        public string Read(IEnumerable<string> toolPaths) => string.Join('|', toolPaths);
     }
 
     private static RuntimeMaterializationTask Create(
         IRuntimeModuleMaterializer materializer,
-        IBuildEngine buildEngine) => new(materializer, new NativeLibraryItemReader())
+        IBuildEngine buildEngine) => Create(_ => materializer, buildEngine);
+
+    private static RuntimeMaterializationTask Create(
+        Func<string?, IRuntimeModuleMaterializer> materializers,
+        IBuildEngine buildEngine) => new(materializers, new NativeLibraryItemReader(), new PathStampReader())
         {
             BuildEngine = buildEngine,
             ManifestPath = "/runtime/runtime-pack.json",
@@ -281,6 +381,7 @@ public sealed class RuntimeMaterializationTaskTests
             OutputPath = "/output/runtime.wasm",
             LogDirectory = "/output/logs",
             CacheDirectory = "/output/cache",
+            ProjectDirectory = Path.GetFullPath("/project"),
             Target = "wasm32",
             SdkVersion = "sdk-version",
             CompilerVersion = "compiler-version",

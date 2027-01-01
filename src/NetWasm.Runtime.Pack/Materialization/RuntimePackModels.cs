@@ -171,7 +171,11 @@ internal sealed record RuntimeOptimizationRequest(
 internal sealed record RuntimeCommand(
     string ExecutablePath,
     ImmutableArray<string> Arguments,
-    string LogPath);
+    string LogPath)
+{
+    // The most threads a Binaryen tool runs on; null for one per core. Its output does not depend on them.
+    public int? MaximumThreads { get; init; }
+}
 
 internal sealed record RuntimeBuildIdentity(
     string SdkVersion,
@@ -183,7 +187,12 @@ internal sealed record RuntimeBuildIdentity(
     string WasmLdVersion,
     string WasmOptVersion,
     string WasmToolsVersion,
-    string NodeVersion);
+    string NodeVersion)
+{
+    // Tells apart tools that report the same versions (IRuntimeToolStampReader); a cache other projects share would
+    // otherwise keep one build of them after another replaced it.
+    public string? ToolStamps { get; init; }
+}
 
 internal sealed record RuntimeMaterializationRequest(
     string ManifestPath,
@@ -218,6 +227,8 @@ internal sealed record RuntimeMaterializationRequest(
     public ImmutableArray<RuntimeEnvImport> EnvImports { get; init; } = [];
     // <NetWasmRuntimeGlobalBaseAlignment>: see RuntimeMemoryLayoutRequest.
     public long GlobalBaseAlignmentBytes { get; init; }
+    // The most threads wasm-opt runs on (<NetWasmMaxCpuCount>). The module is the same, so no cache key holds it.
+    public int? MaximumThreads { get; init; }
 }
 
 internal sealed record RuntimeMaterializationCacheKeyRequest(

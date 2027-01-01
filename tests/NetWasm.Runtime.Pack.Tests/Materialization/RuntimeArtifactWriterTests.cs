@@ -31,7 +31,8 @@ public sealed class RuntimeArtifactWriterTests
         Directory.CreateDirectory(path);
         var writer = new RuntimeArtifactWriter();
 
-        Assert.ThrowsAny<IOException>(() => writer.Write(path, new byte[] { 1 }));
+        // A directory in the file's place: Windows answers that access is denied.
+        Assert.True(Record.Exception(() => writer.Write(path, new byte[] { 1 })) is IOException or UnauthorizedAccessException);
 
         Assert.Empty(Directory.EnumerateFiles(
             Path.GetDirectoryName(path)!,

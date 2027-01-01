@@ -50,6 +50,8 @@ async function upperCaseServer(t, onConnection = socket => {
 }) {
   const server = createServer({ key: serverKey, cert: serverCertificate }, onConnection);
   server.on("tlsClientError", () => {});
+  // A client that rejects a record sends an alert, which reaches this side as an error, perhaps after the test.
+  server.on("secureConnection", socket => socket.on("error", () => {}));
   server.listen(0, "127.0.0.1");
   await once(server, "listening");
   t.after(() => server.close());
