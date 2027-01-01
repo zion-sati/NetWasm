@@ -124,6 +124,9 @@ internal static class CompilerTaskComposition
             CreateByteArtifactWriter());
     }
 
+    public static ITypeNameFileWriter CreateTypeNameFileWriter() =>
+        new TypeNameFileWriter(new SystemByteFileReader(), CreateByteArtifactWriter());
+
     private static ComponentBuildSession CreateComponentBuildSession(
         ExternalToolCommand wasmToolsCommand,
         BinaryenToolRunnerConfiguration binaryenConfiguration,

@@ -5,6 +5,7 @@ import { failedExecutionResult } from "./execution-result.mjs";
 import { runHostCommand } from "./host-command-session.mjs";
 import { assertSameInterface } from "./host-interface-check.mjs";
 import { createRawAdapterLink } from "./raw-adapter-link.mjs";
+import { readTypeSymbolArtifacts } from "./type-symbol-artifacts.mjs";
 import { reportUnexpectedFailure } from "./unexpected-failure.mjs";
 
 // Runs a raw deployment in the host generated for its program. `prepareInterop` gives the app's modules and where
@@ -35,7 +36,7 @@ export function createGeneratedRawStrategy({ loadArtifacts, program }) {
         link.bindInstance(instance);
         return instance;
       },
-      loadArtifacts: async () => loaded.diagnosticArtifacts,
+      loadArtifacts: () => readTypeSymbolArtifacts(loaded.diagnosticArtifacts),
       pieceSource: { files: loaded.pieces, load: loaded.loadPiece, main: loaded.module },
       signal,
       stackTraceSymbols: loaded.stackTraceSymbols,

@@ -34,6 +34,10 @@ public sealed record ComponentCoreModuleMergeRequest(
 
     // Whether the application may use relaxed SIMD.
     public bool RelaxedSimd { get; init; }
+
+    // Whether the merged module keeps the runtime's component-type sections, which only component tools read. The
+    // in-process merge leaves them out for a raw module, which no such tool takes.
+    public bool KeepComponentTypes { get; init; } = true;
 }
 
 // wasm-merge takes its inputs as they are and keeps every export, so a merge through it

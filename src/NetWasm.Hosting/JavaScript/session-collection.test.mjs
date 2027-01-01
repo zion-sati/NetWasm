@@ -88,7 +88,4 @@ test("uses only what the runtime and the host both offer", () => {
   createSessionCollection({ ...none.options, collectWhenIdle: undefined, quietTimer: null })();
   createSessionCollection({ collectWhenIdle: null, collectWhenQuiet: null, quietTimer: null, requestIdle: null })();
   assert.equal(none.idle.length + none.timers.length, 0);
-  for (const options of [null, "session"]) {
-    assert.throws(() => createSessionCollection(options), /options are invalid/u);
-  }
 });

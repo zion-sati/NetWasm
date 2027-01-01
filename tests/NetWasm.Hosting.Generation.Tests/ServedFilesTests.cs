@@ -46,6 +46,23 @@ public sealed class ServedFilesTests
         FileSystemWasiFunctions.BuiltIn.OrderBy(function => function.Key).Select(function => (function.Key, function.Value.Code)),
         FileSystemWasiFunctions.Served.OrderBy(function => function.Key).Select(function => (function.Key, function.Value.Code)));
 
+    // The host's operations that change files come only with the host's own files, and only when the program imports them.
+    [Theory]
+    [InlineData("create-directory-at", "createDirectoryAt")]
+    [InlineData("readlink-at", "readlinkAt")]
+    [InlineData("remove-directory-at", "removeDirectoryAt")]
+    [InlineData("rename-at", "renameAt")]
+    [InlineData("set-size", "setSize")]
+    [InlineData("set-times-at", "setTimesAt")]
+    [InlineData("symlink-at", "symlinkAt")]
+    [InlineData("unlink-file-at", "unlinkFileAt")]
+    public void OnlyTheHostsFilesBringItsOperations(string import, string helper)
+    {
+        var key = "wasi:filesystem/types#[async-lower][method]descriptor." + import;
+        Assert.Equal(new("host-wasi-file-changes.mjs", helper), Assert.Single(FileSystemWasiFunctions.BuiltIn[key].Helpers));
+        Assert.Equal(new("host-wasi-file-paths.mjs", helper), Assert.Single(FileSystemWasiFunctions.Served[key].Helpers));
+    }
+
     // A mount goes into the host's own file system, which this program does not use.
     [Fact]
     public void JavaScriptMountsOnlyIntoTheHostsFiles()
@@ -54,6 +71,16 @@ public sealed class ServedFilesTests
         Assert.True(Request(null, sync).MountsFiles);
         Assert.False(Request(new(Preopens, null), sync).MountsFiles);
         Assert.False(Request(null, Open).MountsFiles);
+    }
+
+    // Opening counts whoever has the files and whatever is opened, even only the program's own type names.
+    [Fact]
+    public void AProgramOpensFilesOnlyThroughTheFileInterfaces()
+    {
+        Assert.True(Request(null, Open).OpensFiles);
+        Assert.True(Request(new(Preopens, null), ReadFile).OpensFiles);
+        Assert.False(Request(null, Read).OpensFiles);
+        Assert.False(Request(null).OpensFiles);
     }
 
     // What the app serves may be done later, so the program needs what it waits with.

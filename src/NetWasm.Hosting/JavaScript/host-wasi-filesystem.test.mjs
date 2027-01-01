@@ -5,13 +5,14 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { createBrowserFileMounts } from "./browser-file-mounts.mjs";
 import { pointerSizes } from "./host-canonical-memory.test-support.mjs";
+import * as changes from "./host-wasi-file-changes.mjs";
 import * as paths from "./host-wasi-file-paths.mjs";
 import * as streams from "./host-wasi-file-streams.mjs";
 import { buffer, create, errors, fileProgram, read, write } from "./host-wasi-files.test-support.mjs";
 import { createFileSystem } from "./host-wasi-filesystem.mjs";
 
 function program(bits, { files = new Map(), mounts = createBrowserFileMounts({ readBlobSync: null, openInPlace: null }) } = {}) {
-  const app = fileProgram(bits, { ...paths, ...streams },
+  const app = fileProgram(bits, { ...paths, ...changes, ...streams },
     (host, canonical) => createFileSystem(host, canonical, { files, hostFiles: mounts.hostFiles }));
   return { ...app, mounts };
 }
@@ -77,6 +78,18 @@ onEachPointerSize("the program's own files are beside the others, and read-only"
   assert.deepEqual(app.read(file, 1n), { bytes: [8, 9], end: "ok" });
   assert.deepEqual(app.stat(file).times, [undefined, undefined, undefined]);
   assert.deepEqual(app.open("new", { directory, flags: create, access: write }), { error: errors.readOnly });
+});
+
+test("a name in memory may be one Windows keeps for itself, and no path leaves the root", () => {
+  const app = program(32);
+  for (const name of ["c:d", "con", "end."]) {
+    assert.equal(typeof app.open(name, { flags: create, access: write }), "number");
+    assert.equal(app.change("unlinkFileAt", name), "ok");
+  }
+  assert.deepEqual(app.open("a\\b", { flags: create, access: write }), { error: errors.io });
+  for (const path of ["../a", "/a", "tmp/../../a"]) {
+    assert.deepEqual(app.open(path, { flags: create, access: write }), { error: errors.notPermitted });
+  }
 });
 
 test("a program sees what JavaScript mounts", async () => {

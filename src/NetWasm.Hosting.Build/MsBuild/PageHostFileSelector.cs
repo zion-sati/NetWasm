@@ -15,6 +15,7 @@ internal sealed class PageHostFileSelector : IPageHostFileSelector
     {
         ["application"] = "program",
         ["type-symbols"] = "type-names",
+        ["type-names"] = "type-names",
         ["method-symbols"] = "stack-trace-names",
         ["timezone-data"] = "time-zones",
         ["lazy-piece"] = PageHostFile.LazyPiece,

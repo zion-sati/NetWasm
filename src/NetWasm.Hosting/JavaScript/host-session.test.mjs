@@ -3,6 +3,7 @@
 
 import assert from "node:assert/strict";
 import test from "node:test";
+import { createProgramEvents } from "./host-program-events.mjs";
 import { openHostSession } from "./host-session.mjs";
 import { NetWasmExitError, NetWasmHostError } from "./managed-errors.mjs";
 
@@ -13,10 +14,10 @@ const complete = await compile("AGFzbQEAAAABFARgAABgAAF/YAN/f38Bf2ABfwF/AlEGBHRl
 const withoutCollectors = await compile("AGFzbQEAAAABFARgAABgAAF/YAN/f38Bf2ABfwF/AjgEBHRlc3QKaW5pdGlhbGl6ZQAABHRlc3QDcnVuAAEEdGVzdAZyZXN1bWUAAgR0ZXN0BGNhbGwAAwMCAQAFAwEAAQdiBg1jbTMycDJfbWVtb3J5AgAEdHJhcAAEEWNtMzJwMl9pbml0aWFsaXplAAASbmV0d2FzbS5ldmVudHMucnVuAAEXbmV0d2FzbS5ldmVudHMuY2FsbGJhY2sAAgRjYWxsAAMKBQEDAAALACcEbmFtZQEgBAAKaW5pdGlhbGl6ZQEDcnVuAgZyZXN1bWUDBGNhbGw=");
 
 // The session of a program, and what the program and the session did.
-async function open({ module = complete, functions = {}, createImports = () => ({}), createExports, options = {} } = {}) {
+async function open({ module = complete, createEvents = createProgramEvents, functions = {}, createImports = () => ({}), createExports, options = {} } = {}) {
   const seen = { calls: [] };
   const program = {
-    initializeExport: "cm32p2_initialize", memoryExport: "cm32p2_memory", stringLengthOffset: 4, stringDataOffset: 8,
+    createEvents, initializeExport: "cm32p2_initialize", memoryExport: "cm32p2_memory", stringLengthOffset: 4, stringDataOffset: 8,
     createImports(host) {
       seen.host = host;
       const record = (name, result) => (...values) => {
@@ -64,6 +65,21 @@ test("the program is initialized, then its loop runs once, and again after each 
   assert.deepEqual(seen.calls, ["initialize", "run", "call", "run"]);
   await session.close();
   assert.equal(await session.failure, null);
+});
+
+test("a program without an event loop opens, answers calls, gets JavaScript's work and closes", async () => {
+  const { seen, session } = await open({ createEvents: null, functions: { call: (_, value) => value + 1 } });
+  assert.equal(session.exports.call(4), 5);
+  seen.host.deliver(() => seen.calls.push("delivered"));
+  assert.deepEqual(seen.calls, ["initialize", "call", "delivered"]);
+  await session.close();
+  assert.equal(await session.failure, null);
+});
+
+test("a program without an event loop still fails its session when it traps", async () => {
+  const { session } = await open({ createEvents: null });
+  assert.throws(() => session.exports.trap(), WebAssembly.RuntimeError);
+  assert.ok((await session.failure).cause instanceof WebAssembly.RuntimeError);
 });
 
 test("the loop runs after a call that threw too", async () => {

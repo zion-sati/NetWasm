@@ -22,6 +22,12 @@ public sealed record PageHostEntryRequest(
 
     /// <summary>Whether the program is split. The caller of its custom host then loads the pieces.</summary>
     public bool LazyPieces { get; init; }
+
+    /// <summary>Whether the build publishes the stack traces' names, which its host then reads.</summary>
+    public bool StackTraceNames { get; init; }
+
+    /// <summary>What reads the type names the build publishes, or null when it publishes none.</summary>
+    public TypeNameReader? TypeNames { get; init; }
 }
 
 /// <summary>

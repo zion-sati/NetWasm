@@ -91,6 +91,18 @@ test("an unhandled exception is written to standard error, with its type's name 
   assert.match(lines[0], /^Managed exception #9: broken$/);
 });
 
+test("stack traces have names when the build publishes them", async () => {
+  for (const [readStackTraceNames, frame] of [[() => [{ id: 7, name: "App.Work()" }], "at App.Work()"], [undefined, "at method#7"]]) {
+    const lines = [];
+    const { run } = command({ readStackTraceNames, main({ host }) {
+      host.reporter.reportTerminalEvent(9, "broken", "at method#7");
+      throw new WebAssembly.RuntimeError("unreachable");
+    } });
+    await run({ stderr: line => lines.push(line) });
+    assert.ok(lines.includes(frame), lines.join("\n"));
+  }
+});
+
 test("invalid options are refused before anything is downloaded", async () => {
   const { run, seen } = command();
   await assert.rejects(run({ unknown: 1 }), /unknown run option unknown/);

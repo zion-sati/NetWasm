@@ -30,6 +30,12 @@ public sealed class HostImportTableWriter : IHostTableWriter
         var callees = new StringBuilder();
         var modules = new SortedDictionary<string, StringBuilder>(StringComparer.Ordinal) { [HostModuleName.Host] = new("      ...services,\n") };
         var helpers = ImmutableArray.CreateBuilder<HostHelper>();
+        // Each line below gives the channel what its function throws.
+        if (!interop.Imports.IsEmpty)
+        {
+            callees.Append("    openErrorChannel(host);\n");
+            helpers.Add(new("host-error-services.mjs", "openErrorChannel"));
+        }
         for (var index = 0; index < interop.Imports.Length; index++)
         {
             var import = interop.Imports[index];

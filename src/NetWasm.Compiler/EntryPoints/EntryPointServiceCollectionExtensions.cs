@@ -26,6 +26,7 @@ internal static class EntryPointServiceCollectionExtensions
         services.AddSingleton<ICompilationExportResolver,
             WitPostReturnExportResolver>();
         services.AddSingleton<ICompilationExportResolver, HostEventLoopExportResolver>();
+        services.AddSingleton<IUnusedEventLoopRemover, UnusedEventLoopRemover>();
         services.AddSingleton<IMetadataUpdateHandlerFinder>(static _ => new MetadataUpdateHandlerFinder(new AttributeTypeNameReader(new TypeDefinitionNameReader())));
         services.AddSingleton<ICompilationExportResolver, UpdateNotificationExportResolver>();
         services.AddSingleton<ICompilationExportNameValidator,

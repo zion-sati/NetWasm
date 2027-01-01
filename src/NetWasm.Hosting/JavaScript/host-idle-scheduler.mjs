@@ -10,9 +10,6 @@ const fallbackDelayMilliseconds = 200;
 // keep a process alive (Node.js) is released from doing so. Null for a host with neither: there the module's
 // collector paces itself by allocation alone.
 export function selectIdleScheduler(scope) {
-  if (scope === null || typeof scope !== "object") {
-    throw new TypeError("idle scheduler scope is invalid");
-  }
   if (typeof scope.requestIdleCallback === "function") {
     return callback => { scope.requestIdleCallback(() => callback()); };
   }
@@ -25,9 +22,6 @@ export function selectIdleScheduler(scope) {
 // The timer and clock a host's quiet collection runs on (quiet-collection.mjs), or null for a host without
 // them. The runtime has no clock of its own: the host times the wait and the collection.
 export function selectQuietTimer(scope) {
-  if (scope === null || typeof scope !== "object") {
-    throw new TypeError("quiet timer scope is invalid");
-  }
   if (typeof scope.setTimeout !== "function" || scope.performance === null
       || typeof scope.performance !== "object" || typeof scope.performance.now !== "function") {
     return null;

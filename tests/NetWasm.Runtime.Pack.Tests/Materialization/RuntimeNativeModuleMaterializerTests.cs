@@ -279,6 +279,26 @@ public sealed class RuntimeNativeModuleMaterializerTests
         Assert.Equal(declaresOther ? 1 : 0, fixture.StandInReads);
     }
 
+    // A native link drops runtime exports for the same outputs as a runtime-only link.
+    [Theory]
+    [InlineData(false, false, false)]
+    [InlineData(true, false, true)]
+    [InlineData(false, true, false)]
+    [InlineData(true, true, false)]
+    public void OnlyAJavaScriptHostsModuleAsksToDropRuntimeExports(bool raw, bool plainCoreModule, bool drops)
+    {
+        var fixture = new Fixture();
+        var request = Request();
+        request = request with
+        {
+            Consumer = request.Consumer with { RawWasmOutput = raw, PlainCoreModule = plainCoreModule },
+        };
+
+        fixture.Create().Materialize(request);
+
+        Assert.Equal(drops, fixture.ExportRequest!.JavaScriptHost);
+    }
+
     // Both links' modules are redirected before anything reads them or wasm-opt runs.
     [Theory]
     [InlineData(true)]
@@ -783,10 +803,14 @@ public sealed class RuntimeNativeModuleMaterializerTests
         {
             if (InvalidProfile) throw Failure;
         }
-        public RuntimeLinkExportPlan Build(RuntimeLinkExportPlanRequest request) =>
-            request.NativeCallbackSupport is null
+        public RuntimeLinkExportPlanRequest? ExportRequest { get; private set; }
+        public RuntimeLinkExportPlan Build(RuntimeLinkExportPlanRequest request)
+        {
+            ExportRequest = request;
+            return request.NativeCallbackSupport is null
                 ? new([], [new("run", 0)])
                 : new([], [new("__netwasm_callback_address_0", 0)]);
+        }
         public ImmutableArray<RuntimeNativeLibrary> Resolve(RuntimeNativeLibraryResolutionRequest request)
         { Events.Add("resolve"); ResolutionRequest = request; return [Bindings[0].Provider]; }
         public ImmutableArray<RuntimeNativeBinding> Select(RuntimeNativeProviderSelectionRequest request)

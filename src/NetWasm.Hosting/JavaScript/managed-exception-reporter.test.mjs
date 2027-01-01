@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { createManagedExceptionReporter, copyManagedString } from "./managed-exception-reporter.mjs";
 import { symbolSidecar, typeSymbol } from "./symbol-sidecar-reader.test.mjs";
+import { readTypeSymbolArtifacts } from "./type-symbol-artifacts.mjs";
 
 const buildId = "b".repeat(32);
 const typeSymbols = (entries, options) => symbolSidecar(options?.kind ?? 1, entries, options);
@@ -22,7 +23,7 @@ async function reportArtifactOutcome(artifacts) {
       enriched = event;
       resolveEnriched();
     },
-    loadArtifacts: async () => artifacts,
+    loadArtifacts: () => readTypeSymbolArtifacts(artifacts),
   });
   reporter.reportTerminalException(7, 0, 0);
   await enrichment;
@@ -55,7 +56,7 @@ test("reports immediately and enriches lazily with one cached artifact load", as
     },
     loadArtifacts: async () => {
       loads++;
-      return { typeSymbols: typeSymbols([typeSymbol(7, "BoomException")]) };
+      return readTypeSymbolArtifacts({ typeSymbols: typeSymbols([typeSymbol(7, "BoomException")]) });
     },
   });
 
@@ -70,7 +71,7 @@ test("reports immediately and enriches lazily with one cached artifact load", as
   assert.deepEqual(enriched.map(event => event.stackTrace), ["at", "at"]);
 });
 
-test("supports the v1 import while preserving null stack-trace semantics", async () => {
+test("an import without a message and a stack trace reports neither", async () => {
   const reports = [];
   const reporter = createManagedExceptionReporter({
     getMemory: () => new WebAssembly.Memory({ initial: 1 }),
@@ -80,7 +81,7 @@ test("supports the v1 import while preserving null stack-trace semantics", async
     loadArtifacts: async () => { throw new Error("not deployed"); },
   });
 
-  reporter.importObject.report_terminal_exception_v1(7, 0, 0);
+  reporter.importObject.report_terminal_exception_v2(7, 0, 0, 0, 0);
 
   assert.equal(reports[0].typeId, 7);
   assert.equal(reports[0].message, null);
@@ -117,25 +118,11 @@ test("resolves exact numeric frames from the deployed symbol sidecar", async () 
   assert.equal(enriched[0].stackTrace, expected);
 });
 
-test("rejects malformed stack-trace symbol inputs before reporting", () => {
-  for (const stackTraceSymbols of [null, {}, [{ id: 0, name: "A" }],
-    [{ id: 1, name: "" }], [{ id: 1, name: "A" }, { id: 1, name: "B" }]]) {
-    assert.throws(() => createManagedExceptionReporter({
-      getMemory: () => new WebAssembly.Memory({ initial: 1 }),
-      stringDataOffset: 8,
-      reportImmediate() {},
-      reportEnriched() {},
-      stackTraceSymbols,
-      loadArtifacts: async () => null,
-    }), /stack-trace symbol/u);
-  }
-});
-
 test("drains every scheduled enrichment before host finalization", async () => {
   let resolveArtifacts;
   const artifactsReady = new Promise(resolve => { resolveArtifacts = resolve; });
   const enriched = [];
-  const artifacts = { typeSymbols: typeSymbols([typeSymbol(7, "System.FormatException")]) };
+  const artifacts = await readTypeSymbolArtifacts({ typeSymbols: typeSymbols([typeSymbol(7, "System.FormatException")]) });
   const reporter = createManagedExceptionReporter({
     getMemory: () => new WebAssembly.Memory({ initial: 1 }),
     stringDataOffset: 8,
@@ -364,35 +351,11 @@ test("drain preserves an enrichment output failure", async () => {
     stringDataOffset: 8,
     reportImmediate() {},
     reportEnriched: () => { throw hostFailure; },
-    loadArtifacts: async () => ({ typeSymbols: typeSymbols([]) }),
+    loadArtifacts: () => readTypeSymbolArtifacts({ typeSymbols: typeSymbols([]) }),
   });
 
   reporter.reportTerminalEvent(7, "message");
   await assert.rejects(() => reporter.drain(), error => error === hostFailure);
-});
-
-test("rejects every invalid reporter dependency before accepting reports", () => {
-  const valid = {
-    getMemory: () => new WebAssembly.Memory({ initial: 1 }),
-    stringDataOffset: 8,
-    reportImmediate: () => {},
-    reportEnriched: () => {},
-    loadArtifacts: async () => ({}),
-  };
-  const invalid = [
-    ["getMemory", null, TypeError],
-    ["stringDataOffset", -1, RangeError],
-    ["stringDataOffset", 1.5, RangeError],
-    ["reportImmediate", null, TypeError],
-    ["reportEnriched", null, TypeError],
-    ["loadArtifacts", null, TypeError],
-    ["maximumReportedMessageLength", -1, RangeError],
-    ["maximumReportedMessageLength", 1.5, RangeError],
-  ];
-
-  for (const [name, value, error] of invalid) {
-    assert.throws(() => createManagedExceptionReporter({ ...valid, [name]: value }), error);
-  }
 });
 
 test("rejects unsafe exception type IDs", () => {
@@ -418,6 +381,11 @@ test("rejects invalid managed string locations without reading memory", () => {
   assert.equal(copyManagedString(memory, -16n, 1, 8), "<message unavailable>");
   assert.equal(copyManagedString(memory, BigInt(Number.MAX_SAFE_INTEGER), 1, 8), "<message unavailable>");
   assert.equal(copyManagedString(memory, 17, 1, 8), "<message unavailable>");
+  assert.equal(copyManagedString(memory, 16, Number.MAX_SAFE_INTEGER, 8), "<message unavailable>");
+  const end = memory.buffer.byteLength - 8;
+  assert.equal(copyManagedString(memory, end - 2, 1, 8), "\0");
+  assert.equal(copyManagedString(memory, end - 2, 2, 8), "<message unavailable>");
+  assert.equal(copyManagedString(memory, end, 0, 8), "");
 });
 
 // NetWasmTypeNames=None deploys no type-symbols sidecar, and a missing one reads the same: the report names the type

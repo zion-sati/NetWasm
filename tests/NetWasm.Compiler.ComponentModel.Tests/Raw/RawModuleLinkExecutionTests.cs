@@ -99,6 +99,7 @@ public sealed class RawModuleLinkExecutionTests
             ApplicationInlineAnnotations = WasmInlineAnnotationSelection.Preserve,
             RuntimeInlineAnnotations = WasmInlineAnnotationSelection.SizeAware,
             Intermediates = Intermediates,
+            KeepComponentTypes = false,
         }, stages.Merge);
         Assert.Equal((Path.Combine("temporary", "merged.wasm"), request.Target, false, false), stages.Snapshot);
         Assert.Equal((Path.Combine("temporary", "merged.wasm"), "linked", request.Target,

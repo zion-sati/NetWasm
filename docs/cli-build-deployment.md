@@ -137,6 +137,13 @@ calls into the module and the second once it has stayed quiet; NetWasm's
 JavaScript hosts and a component's own event loop already do. See
 [collection policy](runtime-garbage-collection.md#collection-policy).
 
+A raw module built with `NetWasmRawWasm`, which a `JsModule` sets, is run by
+NetWasm's JavaScript hosts, so of the runtime's functions it exports only the
+ones they call: `collect_when_idle`, `collect_when_quiet`, `handle_release`,
+`native_alloc`, `native_free`, `exception_get_active`,
+`exception_get_active_type_id` and `exception_clear_active`. Another host of
+such a module can't call the rest. A plain core module exports them all.
+
 Raw core output runs through the generated JavaScript adapter in Node or a
 browser served over HTTP, with explicit `consumerModules`. Components run in
 a host implementing declared WIT/WASI imports (for example Wasmtime) or can

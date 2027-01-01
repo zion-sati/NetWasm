@@ -8,7 +8,7 @@ namespace System.Runtime.InteropServices.TimeZones
         internal PreopenedDirectory(int handle, string path)
         {
             Handle = handle;
-            Path = path ?? throw new ArgumentNullException();
+            Path = path ?? throw new ArgumentNullException(nameof(path));
         }
 
         internal int Handle { get; }

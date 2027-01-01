@@ -13,14 +13,17 @@ public sealed class HostProgramWriterTests
 
     [Theory]
     [InlineData("app", "A.b", "hostFunction(modules, \"app\", \"A.b\", observeImport)", "hostFunction")]
-    [InlineData(HostModule, "error_take", "services.error_take", null)]
+    [InlineData(HostModule, "error_take", "host.errors.services.error_take", null)]
     [InlineData(HostModule, "globalThis.console.log", "globalFunction(\"globalThis.console.log\")", "globalFunction")]
     public void FindsAFunctionWhereItLives(string module, string name, string code, string? helper) =>
         ExpressionAssert.Equal(code, helper is null ? [] : [$"host-function.mjs#{helper}"],
             HostCallees.Create().Write(new(module, name, [], "void")));
 
     [Theory]
+    [InlineData("error_pending_managed", "pendingManagedError(host)", "host-error-services.mjs#pendingManagedError")]
+    [InlineData("value_copy", "copyValue(host)", "host-value-services.mjs#copyValue")]
     [InlineData("value_kind", "valueKind(host)", "host-value-services.mjs#valueKind")]
+    [InlineData("value_release", "releaseValue(host)", "host-value-services.mjs#releaseValue")]
     [InlineData("object_get_bytes", "getProperty", "host-object-services.mjs#getProperty")]
     [InlineData("host_module", "boundModule(modules)", "host-object-services.mjs#boundModule")]
     public void FindsAServiceOfTheRuntime(string name, string code, string helper) =>
@@ -34,7 +37,7 @@ public sealed class HostProgramWriterTests
     // Methods that import one function have an import each, named after the function with an ordinal.
     [Theory]
     [InlineData("app", "A.b", "hostFunction(modules, \"app\", \"A.b\", observeImport)", "hostFunction")]
-    [InlineData(HostModule, "error_take", "services.error_take", null)]
+    [InlineData(HostModule, "error_take", "host.errors.services.error_take", null)]
     [InlineData(HostModule, "globalThis.console.log", "globalFunction(\"globalThis.console.log\")", "globalFunction")]
     public void FindsTheFunctionOfAnImportWithAnotherName(string module, string name, string code, string? helper) =>
         ExpressionAssert.Equal(code, helper is null ? [] : [$"host-function.mjs#{helper}"],
@@ -56,8 +59,9 @@ public sealed class HostProgramWriterTests
             new("z", "one", [], "void"), new(HostModule, "error_take", [], "i32"), new("a", "two", [], "void"), new("z", "three", [], "void")));
         Assert.Equal("""
             (host, { modules, services, observeImport }) {
+                openErrorChannel(host);
                 const f0 = hostFunction(modules, "z", "one", observeImport);
-                const f1 = services.error_take;
+                const f1 = host.errors.services.error_take;
                 const f2 = hostFunction(modules, "a", "two", observeImport);
                 const f3 = hostFunction(modules, "z", "three", observeImport);
                 return {
@@ -75,7 +79,7 @@ public sealed class HostProgramWriterTests
                 };
               }
             """.ReplaceLineEndings("\n"), table.Code);
-        Assert.Equal(["hostFunction", "echo"], table.Helpers.Select(helper => helper.Name).Distinct());
+        Assert.Equal(["openErrorChannel", "hostFunction", "echo"], table.Helpers.Select(helper => helper.Name).Distinct());
     }
 
     [Fact]
@@ -127,14 +131,38 @@ public sealed class HostProgramWriterTests
         Assert.Equal("import { a, b } from \"@x/js/m.mjs\";\nimport { c } from \"@x/js/n.mjs\";\n",
             new HostHelperImportWriter("@x/js").Write([new("n.mjs", "c"), new("m.mjs", "b"), new("m.mjs", "a"), new("m.mjs", "b")]));
 
-    [Fact]
-    public void AProgramThatEndsSubscriptionsHasTheFunction()
+    [Theory]
+    [InlineData("capture_managed_exception_v1", "captureManagedException(host)", "host-exception-payloads.mjs", "captureManagedException")]
+    [InlineData("interop_copy_string_utf16", "copyString(host)", "host-string-services.mjs", "copyString")]
+    [InlineData("interop_release_handle", "releaseInteropHandle(host)", "host-string-services.mjs", "releaseInteropHandle")]
+    [InlineData("interop_release_subscription", "interopHandles(host).releaseSubscription", "host-interop-handles.mjs", "interopHandles")]
+    [InlineData("interop_string_length", "stringLength(host)", "host-string-services.mjs", "stringLength")]
+    public void AProgramHasTheRuntimesFunctionsItImports(string name, string code, string module, string helper)
     {
         var writer = new HostImportTableWriter(HostCallees.Create(), new EchoImports());
-        var release = new WasmFunctionImport("netwasm.host.v1", "interop_release_subscription");
-        const string line = "[\"interop_release_subscription\"]: host.handles.releaseSubscription,";
-        Assert.Contains(line, writer.Write(Request() with { Imports = [release] }).Code, StringComparison.Ordinal);
-        Assert.DoesNotContain("release", writer.Write(Request() with { Imports = [release with { Module = "app" }, release with { Name = "f" }] }).Code, StringComparison.Ordinal);
+        var import = new WasmFunctionImport(HostModule, name);
+        var table = writer.Write(Request() with { Imports = [import] });
+        Assert.Contains($"[\"{name}\"]: {code},", table.Code, StringComparison.Ordinal);
+        Assert.Equal([new(module, helper)], table.Helpers);
+        Assert.DoesNotContain(helper, writer.Write(Request() with { Imports = [import with { Module = "app" }] }).Code, StringComparison.Ordinal);
+    }
+
+    // Its page then carries neither the handle table nor the error channel.
+    [Fact]
+    public void AProgramWithoutInteropHasOnlyTheCrashReport()
+    {
+        var table = new HostImportTableWriter(HostCallees.Create(), new EchoImports())
+            .Write(Request() with { Imports = [new(HostModule, "report_terminal_exception_v2")] });
+        Assert.Equal("""
+            (host, { modules, services, observeImport }) {
+                return {
+                ["netwasm.host.v1"]: {
+                  ...services,
+                },
+                };
+              }
+            """.ReplaceLineEndings("\n"), table.Code);
+        Assert.Empty(table.Helpers);
     }
 
     // Only a program that can end in the middle of its own code asks for it, such as one with finalizers.
@@ -181,7 +209,7 @@ public sealed class HostProgramWriterTests
         };
         var code = new HostProgramWriterFactory(new HostWasiFunctionWriter(), HostCallees.Create()).Create(interop, "./js").Write(new(interop, [new($"{prefix}|wasi:cli/exit@0.3", "exit")], "the-id"));
         Assert.StartsWith("// Generated by NetWasm from the program's imports and exports.\nimport {", code, StringComparison.Ordinal);
-        Assert.Contains($"  interfaceId: \"the-id\",\n  initializeExport: \"{prefix}_initialize\",\n  memoryExport: \"{prefix}_memory\",\n  stringLengthOffset: 8,\n  stringDataOffset: 12,\n  createImports(host, {{", code, StringComparison.Ordinal);
+        Assert.Contains($"  interfaceId: \"the-id\",\n  initializeExport: \"{prefix}_initialize\",\n  createEvents: createProgramEvents,\n  memoryExport: \"{prefix}_memory\",\n  stringLengthOffset: 8,\n  stringDataOffset: 12,\n  createImports(host, {{", code, StringComparison.Ordinal);
         Assert.Contains($"  createWasiImports(host, wasi) {{\n    const canonical = createCanonicalMemory{referenceSize * 8}(host);\n", code, StringComparison.Ordinal);
         Assert.Contains("  createExports(host) {", code, StringComparison.Ordinal);
         Assert.Contains(stage + "(host, toNumbers(a0, Uint8Array))", code, StringComparison.Ordinal);

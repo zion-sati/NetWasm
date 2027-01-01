@@ -128,6 +128,7 @@ internal sealed class RuntimeNativeModuleMaterializer(
             RuntimeFeatures = request.SourceLayout.RuntimeFeatures,
             NativeCallbackSupport = callbackSupport,
             SystemExports = request.SystemExports,
+            JavaScriptHost = consumer.RunsOnJavaScriptHost,
         };
         var internalExports = exports.Build(exportRequest).InternalExports;
         var identityCallbackAllowPath = callbackSupport is null

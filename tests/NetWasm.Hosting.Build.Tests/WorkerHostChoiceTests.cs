@@ -41,6 +41,27 @@ public sealed class WorkerHostChoiceTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
+    public void OnlyABuildWithStackTraceNamesGetsTheirReader(bool names)
+    {
+        var source = new GeneratedWorkerHostWriter("host-worker-browser.mjs").Write(Host with { StackTraceNames = names });
+        string[] lines = ["import { readOptionalStackTraceSymbols as readStackTraceNames } from ", "/optional-symbol-sidecars.mjs\";", "  readStackTraceNames,"];
+        Assert.All(lines, line => Assert.Equal(names, source.Contains(line, StringComparison.Ordinal)));
+    }
+
+    [Theory]
+    [InlineData("", "")]
+    [InlineData("json", "import { readTypeNames as readTypeNames } from ")]
+    [InlineData("symbols", "import { readTypeSymbols as readTypeNames } from ")]
+    public void AWorkerGetsTheReaderOfTheTypeNamesItsBuildPublishes(string published, string import)
+    {
+        var source = new GeneratedWorkerHostWriter("host-worker-browser.mjs").Write(Host with { TypeNames = TypeNameReader.For(published) });
+        Assert.Contains(import, source, StringComparison.Ordinal);
+        Assert.Equal(published.Length != 0, source.Contains("  readTypeNames,", StringComparison.Ordinal));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
     public void TheGeneratedClientGivesTheFilesAndExports(bool fileMounts)
     {
         var source = new GeneratedWorkerClientWriter(new ListedWorkerFactoryWriter(new HostFileListWriter())).Write(Client with { FileMounts = fileMounts });

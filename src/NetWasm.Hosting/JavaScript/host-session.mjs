@@ -4,9 +4,7 @@
 // One open session of a generated host: starts the program, runs its event loop after each call, and ends it once, when
 // JavaScript closes it, the program exits or a failure stops it.
 
-import { createEventLoop } from "./host-event-loop.mjs";
 import { createHostInstance } from "./host-instance.mjs";
-import { createHostTurn } from "./host-turn.mjs";
 import { NetWasmHostError } from "./managed-errors.mjs";
 
 // `program` is the generated module's and `module` the compiled WebAssembly module. `options` are createHostInstance's,
@@ -14,6 +12,7 @@ import { NetWasmHostError } from "./managed-errors.mjs";
 export async function openHostSession(program, module, options) {
   let state = "opening";
   let instance;
+  // Undefined for a program that never schedules work.
   let loop;
   // What ended the session, and the error its later calls get.
   let cause;
@@ -47,7 +46,7 @@ export async function openHostSession(program, module, options) {
       else fail(error);
     },
     observeAsyncFailure: fail,
-    turn: () => loop.turn(),
+    turn: () => loop?.turn(),
   };
 
   const release = async () => {
@@ -85,17 +84,11 @@ export async function openHostSession(program, module, options) {
     const running = await WebAssembly.instantiate(module, instance.imports);
     const { exports } = instance.bindInstance(running);
     const functions = running.exports;
-    loop = createEventLoop({
-      run: functions["netwasm.events.run"],
-      resume: functions["netwasm.events.callback"],
-      createTurn: createHostTurn,
-      waits: instance.waits,
-      onFailure: fail,
-    });
+    loop = program.createEvents?.({ functions, waits: instance.waits, onFailure: fail });
     functions[program.initializeExport]();
     assertOpen();
     state = "open";
-    loop.turn();
+    loop?.turn();
     return Object.freeze({
       close,
       collectWhenIdle: collector(functions.collect_when_idle, false, count => count !== 0),

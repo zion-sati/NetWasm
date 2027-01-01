@@ -321,6 +321,26 @@ public sealed class RuntimeModuleMaterializerTests
         Assert.Equal(["cbrt"], native.Request.SystemExports.ToArray());
     }
 
+    // Only raw output that NetWasm's JavaScript host runs gives up runtime exports.
+    [Theory]
+    [InlineData(false, false, false)]
+    [InlineData(true, false, true)]
+    [InlineData(false, true, false)]
+    [InlineData(true, true, false)]
+    public void OnlyAJavaScriptHostsModuleDropsRuntimeExports(bool raw, bool plainCoreModule, bool drops)
+    {
+        using var directory = new TemporaryDirectory();
+        var materializer = Create(new RuntimeLayout(4, "wasm32", 65_537));
+
+        var result = materializer.Materialize(
+            Request(directory, "wasm32") with { RawWasmOutput = raw, PlainCoreModule = plainCoreModule });
+
+        var names = result.InternalRuntimeExports.Select(export => export.Name).ToHashSet();
+        Assert.Equal(drops, names.Contains("initialize"));
+        Assert.Equal(drops, names.Contains("emscripten_stack_get_current"));
+        Assert.Equal(drops ? 4 : 0, names.Count);
+    }
+
     private static RuntimeNativeImport CLibraryImport(string entryPoint) =>
         new(RuntimeSystemImportPartitioner.CLibrary, entryPoint, [RuntimeNativeValueType.F64],
             RuntimeNativeValueType.F64);

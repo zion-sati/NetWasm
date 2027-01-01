@@ -1,12 +1,9 @@
 // Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
 // SPDX-License-Identifier: MIT
 
-import { validateOutputSink } from "./output-sink-stream.mjs";
-
 const encoder = new TextEncoder();
 
 export function createManagedExceptionOutput(stderr) {
-  validateOutputSink(stderr, "managed exception stderr output sink");
   return Object.freeze({
     reportImmediate(event) {
       stderr.write(encoder.encode(

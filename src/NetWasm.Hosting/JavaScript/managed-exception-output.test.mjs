@@ -26,9 +26,3 @@ test("writes stable immediate and enriched diagnostics to explicit stderr", () =
     "Managed exception #7 type: Example.Boom\n",
   ]);
 });
-
-test("requires an immutable synchronous stderr sink", () => {
-  for (const value of [null, {}, { write() {} }, Object.freeze({ write: null })]) {
-    assert.throws(() => createManagedExceptionOutput(value), /output sink/);
-  }
-});

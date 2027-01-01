@@ -10,8 +10,28 @@ public sealed class HostStartWriterTests
     [Theory]
     [InlineData(4, "initializeExport: \"cm32p2_initialize\"")]
     [InlineData(8, "initializeExport: \"cm64p2_initialize\"")]
-    public void ALibraryNamesItsInitializeExport(int referenceSize, string expected) =>
-        Assert.Equal(expected, new LibraryHostStartWriter().Write(Request(referenceSize)));
+    public void ALibraryNamesItsInitializeExportAndItsEventLoop(int referenceSize, string initialize)
+    {
+        var writer = new LibraryHostStartWriter();
+        var request = Request(referenceSize);
+        Assert.Equal($"{initialize},\n  createEvents: createProgramEvents", writer.Write(request));
+        Assert.Equal([new HostHelper("host-program-events.mjs", "createProgramEvents")], writer.FindHelpers(request));
+        var without = request with { Interop = request.Interop with { WithoutEventLoop = true } };
+        Assert.Equal(initialize, writer.Write(without));
+        Assert.Empty(writer.FindHelpers(without));
+    }
+
+    [Fact]
+    public void OnlyALibraryWithAnEventLoopImportsIt()
+    {
+        var request = Request(4);
+        var writer = new HostProgramWriterFactory(new HostWasiFunctionWriter(), HostCallees.Create()).Create(request.Interop, "./js");
+        const string import = "import { createProgramEvents } from \"./js/host-program-events.mjs\";";
+        Assert.Contains(import, writer.Write(request), StringComparison.Ordinal);
+        Assert.DoesNotContain("createProgramEvents", writer.Write(request with { Command = new(false) }), StringComparison.Ordinal);
+        Assert.DoesNotContain("createProgramEvents",
+            writer.Write(request with { Interop = request.Interop with { WithoutEventLoop = true } }), StringComparison.Ordinal);
+    }
 
     [Theory]
     [InlineData(4, "startArgument: 0")]
@@ -21,6 +41,7 @@ public sealed class HostStartWriterTests
         var writer = new CommandHostStartWriter(new Named("other"));
         Assert.Equal(expected, writer.Write(Request(referenceSize) with { Command = new(false) }));
         Assert.Equal("other", writer.Write(Request(referenceSize)));
+        Assert.Empty(((IHostStartWriter)new Named("other")).FindHelpers(Request(referenceSize)));
     }
 
     [Fact]
@@ -48,6 +69,8 @@ public sealed class HostStartWriterTests
         Assert.Throws<ArgumentNullException>("others", () => new CommandHostStartWriter(null!));
         Assert.Throws<ArgumentNullException>("request", () => new CommandHostStartWriter(new Named("other")).Write(null!));
         Assert.Throws<ArgumentNullException>("request", () => new LibraryHostStartWriter().Write(null!));
+        Assert.Throws<ArgumentNullException>("request", () => new LibraryHostStartWriter().FindHelpers(null!));
+        Assert.Throws<ArgumentNullException>("request", () => new CommandHostStartWriter(new Named("other")).FindHelpers(null!));
     }
 
     private static JavaScriptHostRequest Request(int referenceSize) => new(

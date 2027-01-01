@@ -3,29 +3,32 @@
 
 // Runs the command program of one generated host, once for each call of its run().
 
-import { failedExecutionResult } from "./execution-result.mjs";
+import { failedExecutionResult } from "./own-execution-result.mjs";
 import { readCommandRunOptions } from "./command-run-options.mjs";
 import { runHostCommand } from "./host-command-session.mjs";
 import { createHostFileReader, isLazyPiece, loadHostFiles } from "./host-files.mjs";
 import { assertSameInterface } from "./host-interface-check.mjs";
 import { fillWithRandom, readSystemTime } from "./host-system-values.mjs";
+import { createTypeNameLoader } from "./host-type-names.mjs";
 import { createManagedExceptionOutput } from "./managed-exception-output.mjs";
-import { readOptionalStackTraceSymbols } from "./optional-symbol-sidecars.mjs";
 import { bindModules, snapshotNamespaces } from "./page-modules.mjs";
-import { consoleLine, createLineOutput, mergeEnvironment } from "./session-options.mjs";
+import { consoleLine, createLineOutput, mergeVariables } from "./session-options.mjs";
 import { reportUnexpectedFailure } from "./unexpected-failure.mjs";
+
+const noStackTraceNames = () => [];
 
 // `platform` is what the host runs on: compile, digest and fetch.
 export function createHostCommandFactory({ compile, digest, fetch }) {
   // `program` is the generated module's, `files` the build's, published at `baseUrl`, `modules` the app's own, and
-  // `hostFiles` the file system of a program that uses one. The first of the arguments is the program's name.
+  // `hostFiles` the file system of a program that uses one. `readStackTraceNames` and `readTypeNames`
+  // read the files of those names, for a build that publishes them. The first of the arguments is the program's name.
   return function createHostCommand({ arguments: [programName, ...programArguments], baseUrl, environment, files, hostFiles,
-    modules, program }) {
+    modules, program, readStackTraceNames = noStackTraceNames, readTypeNames }) {
     const read = createHostFileReader({ baseUrl, digest, fetch });
 
     return async function run(given) {
       const options = readCommandRunOptions(given);
-      const variables = mergeEnvironment({ environment }, options.environment).environment;
+      const variables = mergeVariables(environment, options.environment);
       const stdout = createLineOutput(options.stdout ?? consoleLine("log"));
       const stderr = createLineOutput(options.stderr ?? consoleLine("error"));
       // A command has nobody to notify.
@@ -48,12 +51,12 @@ export function createHostCommandFactory({ compile, digest, fetch }) {
       try {
         return await runHostCommand(program, loaded.module, {
           instantiate: WebAssembly.instantiate,
-          loadArtifacts: async () => ({ typeSymbols: loaded.files.byKind.get("type-names") }),
+          loadArtifacts: createTypeNameLoader(loaded.files.byKind.get("type-names"), readTypeNames),
           modules: bound,
           output: createManagedExceptionOutput(stderr.sink),
           pieceSource: { files: files.filter(isLazyPiece), load: file => read(file).then(compile), main: loaded.module },
           signal: options.signal,
-          stackTraceSymbols: readOptionalStackTraceSymbols(loaded.files.byKind.get("stack-trace-names")),
+          stackTraceSymbols: readStackTraceNames(loaded.files.byKind.get("stack-trace-names")),
           wasi: {
             arguments: [programName, ...options.arguments ?? programArguments],
             environment: variables,

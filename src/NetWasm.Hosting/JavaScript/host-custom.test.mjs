@@ -7,14 +7,16 @@ import { createTestProgram, moduleBytes, withInterfaceId } from "./host-app.test
 import { createCustomHost } from "./host-custom.mjs";
 import { takePieceLoader } from "./host-given-pieces.mjs";
 import { pieceFile, pieceModule } from "./host-pieces.test-support.mjs";
+import { readOptionalStackTraceSymbols } from "./optional-symbol-sidecars.mjs";
+import { symbolSidecar } from "./symbol-sidecar-reader.test.mjs";
 
 const compiled = new WebAssembly.Module(moduleBytes);
 const types = { name: "App.wasm.type-symbols", kind: "type-names", size: 1, sha256: "" };
 
-function custom({ files = [], takePieceLoader: take, ...program } = {}) {
+function custom({ files = [], readStackTraceNames, takePieceLoader: take, ...program } = {}) {
   const seen = {};
   const createHost = createCustomHost({
-    arguments: [], environment: [], exports: ["call"], files, modules: {}, takePieceLoader: take,
+    arguments: [], environment: [], exports: ["call"], files, modules: {}, readStackTraceNames, takePieceLoader: take,
     program: createTestProgram({ ...program, seen }),
   });
   return { seen, createHost };
@@ -36,6 +38,17 @@ test("the caller's files and options reach the program", async () => {
   assert.equal(seen.wasi.files.get("App.wasm.type-symbols"), names);
   assert.deepEqual(seen.wasi.environment, [{ name: "A", value: "1" }]);
   await app.close();
+});
+
+test("stack traces have the names of the caller's file when the build publishes one", async () => {
+  const names = symbolSidecar(2, [{ id: 7, strings: ["App.Work()"] }]);
+  const file = { name: "App.wasm.method-symbols", kind: "stack-trace-names", size: names.length, sha256: "" };
+  const { seen, createHost } = custom({ files: [file], readStackTraceNames: readOptionalStackTraceSymbols });
+  const lines = [];
+  const app = await createHost(compiled, { readFile: () => names, stderr: line => lines.push(line) });
+  seen.host.reporter.reportTerminalEvent(5, null, "at method#7");
+  await app.close();
+  assert.ok(lines.includes("at App.Work()"), lines.join("\n"));
 });
 
 test("one host opens several independent apps", async () => {

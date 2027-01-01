@@ -79,6 +79,7 @@ python3 "$repo_root/eng/stage-runtime-pack-license.py" \
 grep -hEo '(export_name|NETWASM_EXPORT|NETWASM_FINALIZATION_EXPORT)\("[^"]+"\)' \
   "$repo_root"/src/NetWasm.Runtime/*.c \
   "$repo_root"/src/NetWasm.Runtime/collector/*.c \
+  "$repo_root"/src/NetWasm.Runtime/collector/netwasm/*.c \
   | sed -E 's/^(export_name|NETWASM_EXPORT|NETWASM_FINALIZATION_EXPORT)\("//;s/"\)$//' \
   | sort -u > "$runtime_root/runtime-exports.txt"
 

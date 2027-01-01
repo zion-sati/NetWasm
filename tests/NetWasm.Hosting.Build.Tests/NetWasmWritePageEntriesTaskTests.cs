@@ -130,6 +130,24 @@ public sealed class NetWasmWritePageEntriesTaskTests
             Assert.Single(Assert.IsType<PageHostEntryRequest>(writer.Host).Modules));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void HostTaskSaysWhetherTheBuildHasStackTraceNames(bool names)
+    {
+        var writer = new RecordingWriter();
+        Assert.True(new NetWasmWritePageHostEntryTask(writer)
+        {
+            HostingJavaScriptRoot = Path.GetFullPath("hosting"),
+            OutputPath = Path.GetFullPath("page-entry.mjs"),
+            ProgramPath = "App.host-program.mjs",
+            StackTraceNames = names,
+            TypeNames = names ? "json" : "",
+        }.Execute());
+        Assert.Equal(names ? TypeNameReader.Json : null, Assert.IsType<PageHostEntryRequest>(writer.Host).TypeNames);
+        Assert.Equal(names, Assert.IsType<PageHostEntryRequest>(writer.Host).StackTraceNames);
+    }
+
     [Fact]
     public void HostTaskRejectsUnnamedModules()
     {
@@ -199,7 +217,7 @@ public sealed class NetWasmWritePageEntriesTaskTests
             PublishedFiles =
             [
                 Published("App.wasm", "application"), Published("interop.json", "interop-manifest"),
-                Published("App.wasm.type-symbols", "type-symbols"), Published("App.wasm.method-symbols", "method-symbols"),
+                Published("App.wasm.type-symbols", "type-symbols"), Published("App.wasm.type-names.json", "type-names"), Published("App.wasm.method-symbols", "method-symbols"),
                 Published("zones.bin", "timezone-data"), Published("netwasm.page.mjs", "hosting-javascript"),
             ],
         };
@@ -215,6 +233,7 @@ public sealed class NetWasmWritePageEntriesTaskTests
         [
             new("App.wasm", "program", "digest of App.wasm", 8),
             new("App.wasm.type-symbols", "type-names", "digest of App.wasm.type-symbols", 21),
+            new("App.wasm.type-names.json", "type-names", "digest of App.wasm.type-names.json", 24),
             new("App.wasm.method-symbols", "stack-trace-names", "digest of App.wasm.method-symbols", 23),
             new("zones.bin", "time-zones", "digest of zones.bin", 9),
         ];

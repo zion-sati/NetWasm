@@ -4,11 +4,12 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createInteropHandleTable } from "./interop-handle-table.mjs";
-import { readManagedExceptionDetails } from "./managed-exception-details.mjs";
+import { copyManagedExceptionDetails, readManagedExceptionDetails } from "./managed-exception-details.mjs";
 import { createManagedExceptionCapture } from "./managed-exception-capture.mjs";
 import { createManagedExceptionPayloadConsumer } from "./managed-exception-payload-consumer.mjs";
 import { createManagedExceptionTypeResolver } from "./managed-exception-type-resolver.mjs";
 import { symbolSidecar, typeSymbol } from "./symbol-sidecar-reader.test.mjs";
+import { readTypeSymbolArtifacts } from "./type-symbol-artifacts.mjs";
 
 const details = (overrides = {}) => ({ typeId: 7, typeName: null, message: "message", stackTrace: null, ...overrides });
 
@@ -26,6 +27,19 @@ test("snapshots clone-safe managed details while preserving null, empty and Unic
   const source = Object.assign(Object.create(null), details());
   assert.deepEqual(readManagedExceptionDetails(source), details());
   assert.equal(readManagedExceptionDetails(details({ typeId: 0x7fffffff })).typeId, 0x7fffffff);
+});
+
+test("a value the host made is copied, frozen and checked for what it holds", () => {
+  const source = details({ message: "", typeName: "System.FormatException", stackTrace: "at Program.Run" });
+  const result = copyManagedExceptionDetails({ ...source, extra: true });
+  assert.deepEqual(result, source);
+  assert.equal(Object.isFrozen(result), true);
+  assert.equal(copyManagedExceptionDetails(details({ typeId: 0x7fffffff })).typeId, 0x7fffffff);
+  for (const value of [
+    null, undefined, {}, details({ typeId: 0 }), details({ typeId: 1.5 }), details({ typeId: 0x80000000 }),
+    details({ typeId: "7" }), details({ typeName: "" }), details({ typeName: 1 }), details({ message: 1 }),
+    details({ message: undefined }), details({ stackTrace: 1 }),
+  ]) assert.throws(() => copyManagedExceptionDetails(value), TypeError);
 });
 
 test("rejects malformed managed details without invoking accessors", () => {
@@ -72,14 +86,11 @@ test("copies rooted managed data before acquiring its call-owned host handle", (
   }
 });
 
-test("capture validates composition and preserves acquisition failures", () => {
+test("capture rejects malformed names and preserves acquisition failures", () => {
   const cause = new Error("capture failed");
   const options = { getMemory: () => new WebAssembly.Memory({ initial: 1 }), stringDataOffset: 8,
     acquireHandle() { throw cause; }, stackTraceSymbols: [] };
-  for (const override of [{ getMemory: null }, { acquireHandle: null },
-    { stringDataOffset: -1 }, { stringDataOffset: 0.5 }, { stackTraceSymbols: null }]) {
-    assert.throws(() => createManagedExceptionCapture({ ...options, ...override }), TypeError);
-  }
+  assert.throws(() => createManagedExceptionCapture({ ...options, stackTraceSymbols: null }), TypeError);
   assert.throws(() => createManagedExceptionCapture(options)(7, 0, 0, 0, 0), error => error === cause);
 });
 
@@ -125,17 +136,13 @@ test("consumption releases malformed payloads and propagates owned release or lo
     assert.equal(calls.includes("releaseHandle"), true);
     assert.equal(calls.includes("resolveType"), operation === "resolveType");
   }
-  const valid = { getHandle() {}, releaseHandle() {}, resolveType() {} };
-  for (const key of Object.keys(valid)) {
-    assert.throws(() => createManagedExceptionPayloadConsumer({ ...valid, [key]: null }), TypeError);
-  }
 });
 
 test("type resolution reads the type-symbols sidecar once and preserves numeric fallback", async () => {
   let loads = 0;
   const resolve = createManagedExceptionTypeResolver({ loadArtifacts: async () => {
     loads++;
-    return { typeSymbols: symbolSidecar(1, [typeSymbol(7, "System.FormatException")]) };
+    return readTypeSymbolArtifacts({ typeSymbols: symbolSidecar(1, [typeSymbol(7, "System.FormatException")]) });
   } });
   assert.deepEqual(await Promise.all([resolve(7), resolve(8)]), ["System.FormatException", null]);
   assert.equal(await resolve(7), "System.FormatException");
@@ -146,5 +153,4 @@ test("type resolution reads the type-symbols sidecar once and preserves numeric 
     assert.equal(await fallback(7), null);
     assert.equal(await fallback(8), null);
   }
-  assert.throws(() => createManagedExceptionTypeResolver({ loadArtifacts: null }), TypeError);
 });

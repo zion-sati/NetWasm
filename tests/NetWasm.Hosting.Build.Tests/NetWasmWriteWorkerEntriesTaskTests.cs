@@ -302,8 +302,12 @@ public sealed class NetWasmWriteWorkerEntriesTaskTests
             OutputPath = Path.GetFullPath("worker-entry.mjs"),
             ProgramPath = "program.mjs",
             FileMounts = true,
+            StackTraceNames = true,
+            TypeNames = "symbols",
         }.Execute());
-        Assert.Equal((Path.GetFullPath("program.mjs"), true), (writer.Host!.ProgramPath, writer.Host.FileMounts));
+        Assert.Equal(TypeNameReader.Symbols, writer.Host!.TypeNames);
+        Assert.Equal((Path.GetFullPath("program.mjs"), true, true),
+            (writer.Host.ProgramPath, writer.Host.FileMounts, writer.Host.StackTraceNames));
 
         Assert.True(new NetWasmWriteWorkerClientEntryTask(writer, new PageHostFileSelector())
         {

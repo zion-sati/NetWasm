@@ -80,6 +80,7 @@ public sealed class RawModuleLinkExecution(
                 Intermediates = new(sanitized, sanitizedRuntime, merged),
                 KeepNames = DiagnosticNames.KeptWith(request.DebugInformation is not null),
                 RelaxedSimd = settings.RelaxedSimd,
+                KeepComponentTypes = false,
             });
             _snapshots.Evaluate(
                 optimizerInput, request.Target, DiagnosticNames.KeptWith(request.DebugInformation is not null),

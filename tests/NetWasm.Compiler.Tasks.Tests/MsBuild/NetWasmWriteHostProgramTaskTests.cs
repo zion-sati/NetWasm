@@ -104,14 +104,40 @@ public sealed class NetWasmWriteHostProgramTaskTests
         };
         Assert.False(task.Execute());
         Assert.Contains("missing.wasm", Assert.Single(engine.Errors), StringComparison.Ordinal);
-        Assert.Throws<ArgumentNullException>("programs", () => new NetWasmWriteHostProgramTask(null!, new HostGrantReader()));
-        Assert.Throws<ArgumentNullException>("grants", () => new NetWasmWriteHostProgramTask(new FailingWriter(), null!));
+        Assert.Throws<ArgumentNullException>("programs", () => new NetWasmWriteHostProgramTask(null!, new HostGrantReader(), new RecordingNames()));
+        Assert.Throws<ArgumentNullException>("grants", () => new NetWasmWriteHostProgramTask(new FailingWriter(), null!, new RecordingNames()));
+        Assert.Throws<ArgumentNullException>("names", () => new NetWasmWriteHostProgramTask(new FailingWriter(), new HostGrantReader(), null!));
     }
 
-    private static (NetWasmWriteHostProgramTask Task, RecordingEngine Engine) Create(IHostProgramFileWriter writer)
+    // A program that opens files may read the sidecar itself, and a host without a sidecar path reads it as it is.
+    [Theory]
+    [InlineData(false, "App.wasm.type-symbols", true)]
+    [InlineData(true, "App.wasm.type-symbols", false)]
+    [InlineData(false, "", false)]
+    public void OnlyTheHostOfAProgramThatOpensNoFilesGetsItsNamesAsJson(bool opensFiles, string symbols, bool written)
+    {
+        var names = new RecordingNames();
+        var (task, _) = Create(new RecordingWriter(null) { OpensFiles = opensFiles }, names);
+        task.TypeSymbolsPath = symbols;
+        task.TypeNamesOutputPath = "names.json";
+        Assert.True(task.Execute());
+        var output = Path.GetFullPath("names.json");
+        Assert.Equal(written ? output : "", task.TypeNamesPath);
+        Assert.Equal(written ? (symbols, output) : null, names.Written);
+    }
+
+    private sealed class RecordingNames : ITypeNameFileWriter
+    {
+        public (string Symbols, string Output)? Written { get; private set; }
+
+        public void Write(string typeSymbolsPath, string outputPath) => Written = (typeSymbolsPath, outputPath);
+    }
+
+    private static (NetWasmWriteHostProgramTask Task, RecordingEngine Engine) Create(
+        IHostProgramFileWriter writer, ITypeNameFileWriter? names = null)
     {
         var engine = new RecordingEngine();
-        return (new(writer, new HostGrantReader())
+        return (new(writer, new HostGrantReader(), names ?? new RecordingNames())
         {
             BuildEngine = engine,
             InteropManifestPath = "interop.json",
@@ -129,10 +155,12 @@ public sealed class NetWasmWriteHostProgramTaskTests
 
         public bool MountsFiles { get; init; }
 
+        public bool OpensFiles { get; init; }
+
         public HostProgramResult Write(HostProgramRequest request)
         {
             Request = request;
-            return new(unsupported, MountsFiles);
+            return new(unsupported, MountsFiles) { OpensFiles = OpensFiles };
         }
     }
 

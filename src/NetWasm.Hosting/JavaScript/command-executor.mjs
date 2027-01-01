@@ -5,7 +5,7 @@ import { isStackExhaustion } from "./stack-exhaustion.mjs";
 import {
   failedExecutionResult,
   normalExecutionResult,
-} from "./execution-result.mjs";
+} from "./own-execution-result.mjs";
 import { managedExceptionBrand } from "./managed-errors.mjs";
 import { isWasiExit } from "./wasi-platform.mjs";
 import { reportUnexpectedFailure } from "./unexpected-failure.mjs";
@@ -13,19 +13,8 @@ import { reportUnexpectedFailure } from "./unexpected-failure.mjs";
 const minSignedInt32 = -0x80000000;
 const maxSignedInt32 = 0x7fffffff;
 
-export async function executeCommand(request = {}) {
-  if (request === null || typeof request !== "object") {
-    throw new TypeError("command execution request is required");
-  }
-  const { run, signal = null } = request;
-  if (typeof run !== "function") {
-    throw new TypeError("canonical command run action is required");
-  }
-  if (signal !== null && (typeof signal.aborted !== "boolean"
-      || typeof signal.addEventListener !== "function"
-      || typeof signal.removeEventListener !== "function")) {
-    throw new TypeError("command signal must be an AbortSignal");
-  }
+// `run` is the host's call of the program's entry, and `signal` the caller's AbortSignal, which the host has checked.
+export async function executeCommand({ run, signal }) {
   if (signal?.aborted) {
     return failedExecutionResult(
       "callerCancellation",

@@ -6,6 +6,7 @@
 
 import { isEngineCrash } from "./engine-crash.mjs";
 import { abandonOnAbort } from "./host-call-signal.mjs";
+import { exceptionReader } from "./host-exception-payloads.mjs";
 import { observeManagedAsyncExport } from "./managed-async-export-observer.mjs";
 
 export function observeTask(host, name, names, task, signal, lift) {
@@ -21,8 +22,8 @@ export function observeTask(host, name, names, task, signal, lift) {
     readStatus: () => read(names.status),
     readResult: () => lift === null ? undefined : lift(read(names.result)),
     // A module the engine stopped is not entered again.
-    complete: () => host.crashed ? undefined : host.readException(read(names.complete)),
-    takeExportFailure: host.errors.takeExportFailure,
+    complete: () => host.crashed ? undefined : exceptionReader(host)(read(names.complete)),
+    takeExportFailure: () => host.errors?.takeExportFailure() ?? null,
     watch(completed) {
       read(names.watch);
       const watched = host.watchedTasks ??= new Map();

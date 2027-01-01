@@ -49,6 +49,11 @@ export const valueManaged = host => handle => managedValues(host).handleOf(liftO
 // A handle for a value the program gives, which the import's parameter type converted.
 export const makeValue = host => value => acquire(host, value);
 
+// Another handle for a value the program holds.
+export const copyValue = host => handle => handle === 0 ? 0 : host.handles.acquire(host.handles.get(handle));
+
+export const releaseValue = host => handle => releaseHandle(host, handle);
+
 export const makeDate = host => milliseconds => host.handles.acquire(new Date(milliseconds));
 
 export const makeArray = host => length => host.handles.acquire(new Array(length).fill(null));

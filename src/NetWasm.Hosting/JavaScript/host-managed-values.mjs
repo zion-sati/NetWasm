@@ -5,6 +5,8 @@
 // same object back when the value returns, and which the program frees once JavaScript collected the value. Without a
 // FinalizationRegistry it stays.
 
+import { interopHandles } from "./host-interop-handles.mjs";
+
 // A managed object JavaScript has no counterpart for.
 class ManagedObject {
   toString() { return "[object ManagedObject]"; }
@@ -18,7 +20,7 @@ class ManagedError extends Error {
 }
 
 // The instance's, made when it is first needed.
-export const managedValues = host => host.managedValues ??= createManagedValues(host.handles);
+export const managedValues = host => host.managedValues ??= createManagedValues(interopHandles(host));
 
 export function createManagedValues(handles, Registry = globalThis.FinalizationRegistry) {
   const owned = new WeakMap();

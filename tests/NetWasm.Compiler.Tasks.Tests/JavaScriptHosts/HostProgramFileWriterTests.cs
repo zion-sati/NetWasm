@@ -41,7 +41,7 @@ public sealed class HostProgramFileWriterTests
     public void AProgramThatUsesFilesIsReported()
     {
         var parts = new Parts { Module = new([new("wasi:filesystem/types@0.3.2", "[resource-drop]descriptor")], "the-id", false) };
-        Assert.Equal(new(null, true), parts.Writer().Write(Request));
+        Assert.Equal(new(null, true) { OpensFiles = true }, parts.Writer().Write(Request));
     }
 
     [Fact]

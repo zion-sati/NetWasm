@@ -6,6 +6,7 @@
 
 import { bufferView } from "./guest-memory-view.mjs";
 import { stringAt } from "./guest-string-reader.mjs";
+import { interopHandles } from "./host-interop-handles.mjs";
 import { nullableValueOffset } from "./host-nullable-record.mjs";
 import { NetWasmHostError } from "./managed-errors.mjs";
 
@@ -15,13 +16,13 @@ export function liftString(host, address, lengthOffset, dataOffset) {
 }
 
 export function liftObject(host, handle) {
-  return handle === 0 ? null : host.handles.get(handle);
+  return handle === 0 ? null : interopHandles(host).get(handle);
 }
 
 // The value a handle stands for, which the program gives up.
 export function takeHandle(host, handle) {
   const value = liftObject(host, handle);
-  if (handle !== 0) host.handles.release(handle);
+  if (handle !== 0) interopHandles(host).release(handle);
   return value;
 }
 

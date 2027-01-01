@@ -6,23 +6,14 @@
 
 import { isEngineCrash } from "./engine-crash.mjs";
 import { createExportDepthGuard } from "./export-depth-guard.mjs";
-import { createErrorServices } from "./host-error-services.mjs";
-import { createStringServices } from "./host-string-services.mjs";
-import { createInteropHandleTable } from "./interop-handle-table.mjs";
-import { createJavaScriptErrorChannel } from "./javascript-error-channel.mjs";
 import { NetWasmHostError } from "./managed-errors.mjs";
-import { createManagedExceptionCapture } from "./managed-exception-capture.mjs";
-import { createManagedExceptionPayloadConsumer } from "./managed-exception-payload-consumer.mjs";
 import { createManagedExceptionReporter } from "./managed-exception-reporter.mjs";
-import { createManagedExceptionTypeResolver } from "./managed-exception-type-resolver.mjs";
 
 // `program` is what the generator wrote: createImports, createWasiImports, createExports, the memory export's name and the
 // string layout. `wasi` is what its WASI imports work on.
 // `lifetime` is the session's: whether the instance may be called, and who hears of a failure and of outside work done.
 export function createHostInstance(program, { modules, wasi, lifetime, output, observeImport, loadArtifacts, pieceSource, stackTraceSymbols }) {
   const { stringLengthOffset, stringDataOffset } = program;
-  const handles = createInteropHandleTable();
-  const errors = createJavaScriptErrorChannel(handles);
   // Terminal events of exceptions an export's catch offered back to JavaScript, whose later report is dropped too.
   const offeredEvents = new Set();
   // Undefined until the instance exists: the program may import a function that needs it only once it runs.
@@ -46,9 +37,16 @@ export function createHostInstance(program, { modules, wasi, lifetime, output, o
     closing: [],
     crashed: false,
     enterExport: createExportDepthGuard(),
-    errors,
+    // The JavaScript errors of the program's imports. Undefined for a program without any.
+    errors: undefined,
     exports: undefined,
-    handles,
+    // The JavaScript values the program holds, and what reads its async exports' exceptions, each set when it is first needed.
+    handles: undefined,
+    readException: undefined,
+    loadArtifacts,
+    stackTraceSymbols,
+    stringDataOffset,
+    stringLengthOffset,
     // Set when C# first gives JavaScript a managed object as a value.
     managedValues: undefined,
     // The WASI function of the app that C# is waiting for, while it runs.
@@ -120,7 +118,7 @@ export function createHostInstance(program, { modules, wasi, lifetime, output, o
     // A JSException an export's catch offered goes back to JavaScript as its original error, so it is no unhandled
     // managed exception to report.
     reportImmediate(event) {
-      if (errors.hasExportFailure()) offeredEvents.add(event.eventId);
+      if (host.errors?.hasExportFailure()) offeredEvents.add(event.eventId);
       else output.reportImmediate(event);
     },
     reportEnriched(event) {
@@ -129,21 +127,7 @@ export function createHostInstance(program, { modules, wasi, lifetime, output, o
     loadArtifacts,
     stackTraceSymbols,
   });
-  host.readException = createManagedExceptionPayloadConsumer({
-    getHandle: handles.get,
-    releaseHandle: handles.release,
-    resolveType: createManagedExceptionTypeResolver({ loadArtifacts }),
-  });
-  const services = {
-    ...host.reporter.importObject,
-    ...createStringServices(host, stringLengthOffset, stringDataOffset),
-    ...createErrorServices(host),
-    capture_managed_exception_v1: createManagedExceptionCapture({
-      getMemory, stringDataOffset, acquireHandle: handles.acquire, stackTraceSymbols,
-    }),
-  };
-
-  const imports = { ...program.createImports(host, { modules, services, observeImport }), ...program.createWasiImports(host, wasi) };
+  const imports = { ...program.createImports(host, { modules, services: host.reporter.importObject, observeImport }), ...program.createWasiImports(host, wasi) };
   return Object.freeze({
     imports,
     waits: host.waits,
@@ -160,7 +144,7 @@ export function createHostInstance(program, { modules, wasi, lifetime, output, o
         ...(crash === undefined ? host.pendingImports.values() : []),
         ...[...host.pendingExports].map(abort => () => abort(ending)),
         ...host.closing,
-        handles.dispose,
+        () => host.handles?.dispose(),
       ];
       host.pendingImports.clear();
       host.pendingExports.clear();

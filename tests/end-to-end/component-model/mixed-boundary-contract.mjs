@@ -39,7 +39,8 @@ export async function runMixedBoundary(
     module,
     manifest,
     program,
-    turn: () => managed.instance.exports["netwasm.events.run"](),
+    // A program that never schedules work exports no loop.
+    turn: () => managed.instance.exports["netwasm.events.run"]?.(),
     runtimeModules: {
       ...createRuntimeContractImports(target, getMemory),
       ...createMonotonicClockImports(target, () => 0n),

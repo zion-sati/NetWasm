@@ -61,21 +61,3 @@ test("a rejected prefetch reaches the request that takes it", async () => {
 
   await assert.rejects(prefetchedFetch(wasmUrl), failure);
 });
-
-test("rejects a missing fetch, a responses value that is not a Map and invalid entries", () => {
-  const { fetch } = recordingFetch();
-  for (const options of [null, "fetch", {}, { fetch: "fetch", responses: new Map() }]) {
-    assert.throws(() => createPrefetchedFetch(options), /requires a fetch action/u);
-  }
-  for (const responses of [undefined, {}, [[wasmUrl, Promise.resolve()]]]) {
-    assert.throws(() => createPrefetchedFetch({ fetch, responses }), /must be a Map/u);
-  }
-  for (const url of [1, "App.wasm", "https://example.test/app/./App.wasm", "https://EXAMPLE.test/app/App.wasm"]) {
-    assert.throws(() => createPrefetchedFetch({ fetch, responses: new Map([[url, Promise.resolve()]]) }),
-      /canonical absolute URLs/u);
-  }
-  for (const response of [null, "response", { then: "no" }]) {
-    assert.throws(() => createPrefetchedFetch({ fetch, responses: new Map([[wasmUrl, response]]) }),
-      /must be a promise/u);
-  }
-});

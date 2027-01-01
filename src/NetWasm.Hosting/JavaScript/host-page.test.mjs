@@ -3,18 +3,22 @@
 
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
+import { readFile } from "node:fs/promises";
 import test from "node:test";
 import { createTestProgram, moduleBytes } from "./host-app.test-support.mjs";
 import { createHostPageFactory } from "./host-page.mjs";
 import { createHostPage as createBrowserPage } from "./host-page-browser.mjs";
 import { createHostPage as createNodePage } from "./host-page-node.mjs";
+import { readOptionalStackTraceSymbols } from "./optional-symbol-sidecars.mjs";
+import { readTypeSymbols } from "./symbol-sidecar-reader.mjs";
 import { symbolSidecar, typeSymbol } from "./symbol-sidecar-reader.test.mjs";
+import { readTypeNames } from "./type-name-reader.mjs";
 
 const bytes = moduleBytes;
 const wasm = { name: "App.wasm", kind: "program", sha256: createHash("sha256").update(bytes).digest("hex") };
 
 // A page of a program whose `call` runs the test's function, and what the page and the program saw.
-function page({ call = value => value, collectors = {}, factory, modules = {} } = {}) {
+function page({ call = value => value, collectors = {}, factory, modules = {}, readStackTraceNames, readTypeNames: readNames } = {}) {
   const seen = { fetched: [], idle: [] };
   const program = createTestProgram({ call, collectors, seen });
   const createHostPage = createHostPageFactory({
@@ -30,6 +34,7 @@ function page({ call = value => value, collectors = {}, factory, modules = {} } 
   });
   const openPage = createHostPage({
     arguments: ["one"], baseUrl: "https://example.test/netwasm.page.mjs", environment: [{ name: "A", value: "build" }], modules, program,
+    readStackTraceNames, readTypeNames: readNames,
   });
   return { seen, open: (options, request) => openPage({ exports: ["call"], files: [wasm], options, ...request }) };
 }
@@ -125,22 +130,33 @@ test("responses the generated module asked for are used", async () => {
 });
 
 test("the type names are the reporter's and the program's own file", async () => {
-  const names = symbolSidecar(1, [typeSymbol(5, "App.Broken")]);
+  for (const [names, readNames] of [
+    [symbolSidecar(1, [typeSymbol(5, "App.Broken")]), readTypeSymbols], [Buffer.from('{"5":"App.Broken"}'), readTypeNames],
+  ]) await assertNamed(names, readNames);
+});
+
+async function assertNamed(names, readNames) {
   const file = { name: "App.wasm.type-symbols", kind: "type-names", sha256: createHash("sha256").update(names).digest("hex") };
-  const { seen, open } = page({ factory: { fetch: async url => new Response(url.endsWith(".wasm") ? bytes : names) } });
+  const { seen, open } = page({ factory: { fetch: async url => new Response(url.endsWith(".wasm") ? bytes : names) }, readTypeNames: readNames });
   const lines = [];
   const app = await open({ stderr: line => lines.push(line) }, { files: [wasm, file] });
-  assert.deepEqual(seen.wasi.files.get("App.wasm.type-symbols"), names);
+  assert.deepEqual(seen.wasi.files.get("App.wasm.type-symbols"), new Uint8Array(names));
   seen.context.services.report_terminal_exception_v2(5, 0, 0, 0, 0);
   await app.close();
   assert.deepEqual(lines, ["Managed exception #5: <no stored message>", "Managed exception #5 type: App.Broken"]);
-});
+}
 
 test("stack traces have the names of a good file, and an app runs without those of a bad one", async () => {
   const good = symbolSidecar(2, [{ id: 7, strings: ["App.Work()"] }]);
-  for (const [names, frame] of [[good, "at App.Work()"], [good.subarray(0, 40), "at method#7"]]) {
+  for (const [names, frame, readStackTraceNames] of [
+    [good, "at App.Work()", readOptionalStackTraceSymbols],
+    [good.subarray(0, 40), "at method#7", readOptionalStackTraceSymbols],
+    [good, "at method#7", undefined],
+  ]) {
     const file = { name: "App.wasm.method-symbols", kind: "stack-trace-names", sha256: createHash("sha256").update(names).digest("hex") };
-    const { seen, open } = page({ factory: { fetch: async url => new Response(url.endsWith(".wasm") ? bytes : names) } });
+    const { seen, open } = page({
+      factory: { fetch: async url => new Response(url.endsWith(".wasm") ? bytes : names) }, readStackTraceNames,
+    });
     const lines = [];
     const app = await open({ stderr: line => lines.push(line) }, { files: [wasm, file] });
     const trace = "at method#7";
@@ -150,6 +166,25 @@ test("stack traces have the names of a good file, and an app runs without those 
     await app.close();
     assert.ok(lines.includes(frame), lines.join("\n"));
   }
+});
+
+// The generated entry imports the readers that its build publishes names for. A hot-reload build always reads the sidecar.
+test("no host carries the readers of names itself", async () => {
+  const pending = ["host-page-browser.mjs", "host-page-node.mjs", "host-worker-browser.mjs", "host-custom.mjs", "host-command-browser.mjs"];
+  const loaded = new Set(pending);
+  for (const name of pending) {
+    const source = await readFile(new URL(name, import.meta.url), "utf8");
+    for (const [, imported] of source.matchAll(/^(?:import|export|\}) ?[^;]*?from "\.\/([^"]+)";/gmu)) {
+      if (loaded.has(imported)) continue;
+      loaded.add(imported);
+      pending.push(imported);
+    }
+  }
+  assert.ok(loaded.has("managed-exception-reporter.mjs"));
+  assert.ok(!loaded.has("symbol-sidecar-reader.mjs"));
+  assert.ok(!loaded.has("type-name-reader.mjs"));
+  assert.ok(!loaded.has("optional-symbol-sidecars.mjs"));
+  assert.ok(!loaded.has("stack-trace-symbol-reader.mjs"));
 });
 
 test("a piece is downloaded and checked when the program asks for it", async () => {

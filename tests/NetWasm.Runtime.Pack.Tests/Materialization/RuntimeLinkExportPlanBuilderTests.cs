@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: MIT
 
 using System.Collections.Immutable;
+using System.Text.RegularExpressions;
+using NetWasm.Compiler.Core;
 using NetWasm.Runtime.Pack.Materialization;
 using NetWasm.Runtime.Pack.Tests.TestSupport;
 
@@ -51,6 +53,163 @@ public sealed class RuntimeLinkExportPlanBuilderTests
         Assert.DoesNotContain(ordinary.Arguments, argument => argument.Contains("startup_snapshot", StringComparison.Ordinal));
         Assert.Contains("--export=startup_snapshot_begin", snapshot.Arguments);
         Assert.Contains("--export=startup_snapshot_resume", snapshot.Arguments);
+    }
+
+    [Fact]
+    public void AJavaScriptHostKeepsOnlyTheRuntimeExportsItCalls()
+    {
+        var builder = new RuntimeLinkExportPlanBuilder();
+        var request = new RuntimeLinkExportPlanRequest(["initialize", "handle_release", "collect_when_idle"], [])
+        {
+            SystemExports = ["sin"],
+        };
+        var otherHost = builder.Build(request);
+        var javaScriptHost = builder.Build(request with { JavaScriptHost = true });
+
+        // The program imports the runtime's functions by these exports, so the runtime links the same way.
+        Assert.Equal(otherHost.Arguments.ToArray(), javaScriptHost.Arguments.ToArray());
+        Assert.Equal([new("sin", 0)], otherHost.InternalExports.ToArray());
+        Assert.Equal([new("sin", 0), new("emscripten_stack_get_current", 0), new("_emscripten_stack_restore", 0),
+            new RuntimeLinkExport("initialize", 0)], javaScriptHost.InternalExports.ToArray());
+    }
+
+    // The runtime exports the rare half of entering and leaving a root frame only to carry an inline intent, so every
+    // program drops it.
+    [Theory]
+    [InlineData("root_frame_enter_slow", false, false)]
+    [InlineData("root_frame_enter_slow", false, true)]
+    [InlineData("root_frame_enter_slow", true, false)]
+    [InlineData("root_frame_enter_slow", true, true)]
+    [InlineData("root_frame_leave_slow", false, false)]
+    [InlineData("root_frame_leave_slow", false, true)]
+    [InlineData("root_frame_leave_slow", true, false)]
+    [InlineData("root_frame_leave_slow", true, true)]
+    public void NoProgramKeepsTheExportOfARareHalfOfARootFrame(string export, bool javaScriptHost, bool nativeLibrary)
+    {
+        var plan = new RuntimeLinkExportPlanBuilder().Build(
+            new(["handle_release", export], nativeLibrary ? [Binding("other")] : [])
+            {
+                JavaScriptHost = javaScriptHost,
+                RuntimeFeatures = [],
+            });
+
+        Assert.Contains("--export=" + export, plan.Arguments);
+        Assert.Single(plan.InternalExports, internalExport => internalExport == new RuntimeLinkExport(export, 0));
+        Assert.DoesNotContain(plan.InternalExports, internalExport => internalExport.Name == "handle_release");
+    }
+
+    // The runtime exports the function that runs finalizers only to carry an inline intent, so every program drops it.
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void NoProgramKeepsTheExportOfTheFunctionThatRunsFinalizers(bool javaScriptHost, bool nativeLibrary)
+    {
+        const string export = "collector_invoke_finalizers";
+        var request = new RuntimeLinkExportPlanRequest(["handle_release", export], nativeLibrary ? [Binding("other")] : [])
+        {
+            JavaScriptHost = javaScriptHost,
+            RuntimeFeatures = [NetWasmRuntimeFeatureIds.Finalization],
+        };
+        var builder = new RuntimeLinkExportPlanBuilder();
+
+        var finalizing = builder.Build(request);
+        var others = builder.Build(request with { RuntimeFeatures = NetWasmRuntimeFeatureIds.All.Remove(NetWasmRuntimeFeatureIds.Finalization) });
+
+        Assert.Contains("--export=" + export, finalizing.Arguments);
+        Assert.Single(finalizing.InternalExports, internalExport => internalExport == new RuntimeLinkExport(export, 0));
+        Assert.DoesNotContain("--export=" + export, others.Arguments);
+        Assert.DoesNotContain(others.InternalExports, internalExport => internalExport.Name == export);
+        Assert.All([finalizing, others], plan =>
+            Assert.DoesNotContain(plan.InternalExports, internalExport => internalExport.Name == "handle_release"));
+    }
+
+    [Fact]
+    public void AJavaScriptHostDropsANativeLibrarysRuntimeImportOnce()
+    {
+        var plan = new RuntimeLinkExportPlanBuilder().Build(new(["initialize", "native_free"],
+            [Binding("initialize"), Binding("native_free"), Binding("other")])
+        {
+            JavaScriptHost = true,
+        });
+        Assert.Single(plan.InternalExports, export => export.Name == "initialize");
+        Assert.Single(plan.InternalExports, export => export.Name == "other");
+        Assert.DoesNotContain(plan.InternalExports, export => export.Name == "native_free");
+        Assert.Equal(plan.InternalExports.Length, plan.InternalExports.DistinctBy(export => export.Name).Count());
+    }
+
+    // Each name the linked program drops must be one the runtime was asked to export: the raw link refuses a
+    // selection that names a missing export.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AJavaScriptHostDropsOnlyExportsTheRuntimeLinkAsksFor(bool everyFeature)
+    {
+        var plan = new RuntimeLinkExportPlanBuilder().Build(new(
+            ["initialize", "initialize", "startup_snapshot_begin", "allocate_finalizable", "random_seed", "handle_release"],
+            [])
+        {
+            RuntimeFeatures = everyFeature ? [.. NetWasm.Compiler.Core.NetWasmRuntimeFeatureIds.All] : [],
+            JavaScriptHost = true,
+        });
+
+        Assert.All(plan.InternalExports, export => Assert.Contains("--export=" + export.Name, plan.Arguments));
+        Assert.Equal(plan.InternalExports.Length, plan.InternalExports.Distinct().Count());
+        Assert.All(plan.InternalExports, export => Assert.Equal(0, export.Kind));
+        var names = plan.InternalExports.Select(export => export.Name).ToHashSet();
+        Assert.DoesNotContain("handle_release", names);
+        Assert.Equal(everyFeature, names.Contains("startup_snapshot_begin"));
+        Assert.Equal(everyFeature, names.Contains("allocate_finalizable"));
+        Assert.Equal(everyFeature, names.Contains("random_seed"));
+    }
+
+    private static readonly string[] HostProjects =
+        ["NetWasm.Hosting", "NetWasm.Hosting.Build", "NetWasm.Hosting.Generation"];
+
+    // The kept list is what NetWasm's hosts call by name. A host that starts calling another runtime function
+    // would otherwise find it missing only when a built program runs.
+    [Fact]
+    public void AJavaScriptHostKeepsExactlyTheRuntimeExportsTheHostsNameInSource()
+    {
+        var root = RepositoryRoot();
+        var runtime = Directory.GetFiles(Path.Combine(root, "src", "NetWasm.Runtime"), "*.c", SearchOption.AllDirectories)
+            .SelectMany(path => Regex.Matches(File.ReadAllText(path),
+                "(?:export_name|NETWASM_EXPORT|NETWASM_FINALIZATION_EXPORT)\\(\"(\\w+)\"\\)"))
+            .Select(match => match.Groups[1].Value)
+            .ToHashSet();
+        // The bundled hosts, and the writers that generate a program's host.
+        var hosts = HostProjects
+            .SelectMany(project => Directory.GetFiles(Path.Combine(root, "src", project), "*", SearchOption.AllDirectories))
+            .Where(path => (path.EndsWith(".mjs", StringComparison.Ordinal) || path.EndsWith(".cs", StringComparison.Ordinal)) &&
+                !Path.GetFileName(path).Contains(".test", StringComparison.Ordinal) &&
+                !path.Contains(Path.DirectorySeparatorChar + "obj" + Path.DirectorySeparatorChar, StringComparison.Ordinal))
+            .SelectMany(path => Regex.Matches(File.ReadAllText(path), @"\b(?:exports|functions)\??\.(\w+)"))
+            .Select(match => match.Groups[1].Value)
+            .Where(runtime.Contains)
+            .ToHashSet();
+
+        var plan = new RuntimeLinkExportPlanBuilder().Build(new([.. runtime], [])
+        {
+            RuntimeFeatures = [.. NetWasm.Compiler.Core.NetWasmRuntimeFeatureIds.All],
+            JavaScriptHost = true,
+        });
+
+        Assert.Contains("handle_release", hosts);
+        Assert.Equal(
+            hosts.Order(StringComparer.Ordinal),
+            runtime.Except(plan.InternalExports.Select(export => export.Name)).Order(StringComparer.Ordinal));
+    }
+
+    private static string RepositoryRoot()
+    {
+        var directory = new DirectoryInfo(AppContext.BaseDirectory);
+        while (directory is not null &&
+            !Directory.Exists(Path.Combine(directory.FullName, "src", "NetWasm.Runtime")))
+        {
+            directory = directory.Parent;
+        }
+        return directory?.FullName ?? throw new InvalidOperationException("This test requires the source checkout.");
     }
 
     [Fact]

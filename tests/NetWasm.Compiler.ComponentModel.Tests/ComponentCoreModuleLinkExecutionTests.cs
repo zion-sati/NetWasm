@@ -127,6 +127,8 @@ public sealed class ComponentCoreModuleLinkExecutionTests
         }, stages.Merge);
         Assert.Equal(width == "wasm64" ? "cm64p2" : "cm32p2", stages.Merge.Exports!.ComponentPrefix);
         Assert.Empty(stages.Merge.Exports.RemovedExports);
+        // `wasm-tools component new` reads the runtime's component types from the merged module.
+        Assert.True(stages.Merge.KeepComponentTypes);
         Assert.Equal(("sanitized", target, false, false), stages.Snapshot);
         Assert.Equal(("sanitized", "output", target, FinalWasmOptimization.Oz),
             stages.Optimization);

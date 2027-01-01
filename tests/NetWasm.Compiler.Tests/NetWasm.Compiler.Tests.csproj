@@ -66,6 +66,12 @@
              Link="CoreLib/Expressions/NumericInstructions.cs" />
     <Compile Include="../../src/NetWasm.CoreLib/Linq/Expressions/Interpreter/NullableValueInstruction.cs"
              Link="CoreLib/Expressions/NullableValueInstruction.cs" />
+    <Compile Include="../../src/NetWasm.CoreLib/Runtime/InteropServices/FileSystem/WasiPathResolver.cs"
+             Link="CoreLib/FileSystem/WasiPathResolver.cs" />
+    <Compile Include="../../src/NetWasm.CoreLib/Runtime/InteropServices/TimeZones/IPreopenedDirectorySource.cs"
+             Link="CoreLib/FileSystem/IPreopenedDirectorySource.cs" />
+    <Compile Include="../../src/NetWasm.CoreLib/Runtime/InteropServices/TimeZones/PreopenedDirectory.cs"
+             Link="CoreLib/FileSystem/PreopenedDirectory.cs" />
     <Compile Include="../TestInfrastructure/WasmModuleInspection.cs"
              Link="WasmModuleInspection.cs" />
   </ItemGroup>

@@ -724,6 +724,11 @@ public sealed class InteropContractCoverageTests
         };
         Assert.Empty(builder.Build(
             program with { WitImportMethods = [builtIn] }, exports, SnapshotLayout(WasmTarget.Wasm32), [], []).WitImports);
+
+        // The host runs the loop of a program that exports it.
+        Assert.True(builder.Build(program, exports, SnapshotLayout(WasmTarget.Wasm32), [], []).WithoutEventLoop);
+        Assert.False(builder.Build(program, exports.Add(new("netwasm.events.run", program.EntryPoint!.Key)),
+            SnapshotLayout(WasmTarget.Wasm32), [], []).WithoutEventLoop);
     }
 
     [Fact]
