@@ -148,7 +148,7 @@ namespace System.Runtime.InteropServices
                     : UnboundedBatch.Instance,
             };
 
-        private static Concurrency.IWasiMonotonicWaitInvoker CreateMonotonicWait() =>
+        internal static Concurrency.IWasiMonotonicWaitInvoker CreateMonotonicWait() =>
             PlatformWorld.ImportsMonotonicClock()
                 ? new Concurrency.WasiMonotonicWaitInvoker()
                 : new Concurrency.AbsentMonotonicWaitInvoker();

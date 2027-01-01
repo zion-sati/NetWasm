@@ -512,7 +512,7 @@ namespace System.Net.Sockets
                 {
                     throw new InvalidOperationException(SR.net_sockets_mustnotbebound);
                 }
-                SetSocketOption(SocketOptionLevel.Socket, SocketOptionName.ExclusiveAddressUse, value ? 1 : 0);
+                SetOption(SocketOptionLevel.Socket, SocketOptionName.ExclusiveAddressUse, value ? 1 : 0); // NetWasm: see SetOption
             }
         }
 
@@ -526,7 +526,7 @@ namespace System.Net.Sockets
             {
                 ArgumentOutOfRangeException.ThrowIfNegative(value);
 
-                SetSocketOption(SocketOptionLevel.Socket, SocketOptionName.ReceiveBuffer, value);
+                SetOption(SocketOptionLevel.Socket, SocketOptionName.ReceiveBuffer, value); // NetWasm: see SetOption
             }
         }
 
@@ -541,20 +541,19 @@ namespace System.Net.Sockets
             {
                 ArgumentOutOfRangeException.ThrowIfNegative(value);
 
-                SetSocketOption(SocketOptionLevel.Socket, SocketOptionName.SendBuffer, value);
+                SetOption(SocketOptionLevel.Socket, SocketOptionName.SendBuffer, value); // NetWasm: see SetOption
             }
         }
 
+        // NetWasm: upstream's WASI guards are removed, since a blocking transfer ends at its timeout (WasiNetworkTimeouts).
         public int ReceiveTimeout
         {
             get
             {
-                if (OperatingSystem.IsWasi()) throw new PlatformNotSupportedException(); // TODO remove with https://github.com/dotnet/runtime/pull/107185
                 return (int)GetSocketOption(SocketOptionLevel.Socket, SocketOptionName.ReceiveTimeout)!;
             }
             set
             {
-                if (OperatingSystem.IsWasi()) throw new PlatformNotSupportedException(); // TODO remove with https://github.com/dotnet/runtime/pull/107185
                 ArgumentOutOfRangeException.ThrowIfLessThan(value, -1);
                 if (value == -1)
                 {
@@ -565,17 +564,16 @@ namespace System.Net.Sockets
             }
         }
 
+        // NetWasm: upstream's WASI guards are removed, since a blocking transfer ends at its timeout (WasiNetworkTimeouts).
         public int SendTimeout
         {
             get
             {
-                if (OperatingSystem.IsWasi()) throw new PlatformNotSupportedException(); // TODO remove with https://github.com/dotnet/runtime/pull/107185
                 return (int)GetSocketOption(SocketOptionLevel.Socket, SocketOptionName.SendTimeout)!;
             }
 
             set
             {
-                if (OperatingSystem.IsWasi()) throw new PlatformNotSupportedException(); // TODO remove with https://github.com/dotnet/runtime/pull/107185
                 ArgumentOutOfRangeException.ThrowIfLessThan(value, -1);
                 if (value == -1)
                 {
@@ -611,7 +609,7 @@ namespace System.Net.Sockets
             }
             set
             {
-                SetSocketOption(SocketOptionLevel.Tcp, SocketOptionName.NoDelay, value ? 1 : 0);
+                SetOption(SocketOptionLevel.Tcp, SocketOptionName.NoDelay, value ? 1 : 0); // NetWasm: see SetOption
             }
         }
 
@@ -641,12 +639,12 @@ namespace System.Net.Sockets
 
                 if (_addressFamily == AddressFamily.InterNetwork)
                 {
-                    SetSocketOption(SocketOptionLevel.IP, SocketOptionName.IpTimeToLive, value);
+                    SetOption(SocketOptionLevel.IP, SocketOptionName.IpTimeToLive, value); // NetWasm: see SetOption
                 }
 
                 else if (_addressFamily == AddressFamily.InterNetworkV6)
                 {
-                    SetSocketOption(SocketOptionLevel.IPv6, SocketOptionName.IpTimeToLive, value);
+                    SetOption(SocketOptionLevel.IPv6, SocketOptionName.IpTimeToLive, value); // NetWasm: see SetOption
                 }
                 else
                 {
@@ -677,7 +675,7 @@ namespace System.Net.Sockets
 
                 if (_addressFamily == AddressFamily.InterNetwork || (_addressFamily == AddressFamily.InterNetworkV6 && DualMode))
                 {
-                    SetSocketOption(SocketOptionLevel.IP, SocketOptionName.DontFragment, value ? 1 : 0);
+                    SetOption(SocketOptionLevel.IP, SocketOptionName.DontFragment, value ? 1 : 0); // NetWasm: see SetOption
                 }
                 else
                 {
@@ -713,12 +711,12 @@ namespace System.Net.Sockets
                 if (OperatingSystem.IsWasi() && value) throw new PlatformNotSupportedException(); // TODO remove with https://github.com/dotnet/runtime/pull/107185
                 if (_addressFamily == AddressFamily.InterNetwork)
                 {
-                    SetSocketOption(SocketOptionLevel.IP, SocketOptionName.MulticastLoopback, value ? 1 : 0);
+                    SetOption(SocketOptionLevel.IP, SocketOptionName.MulticastLoopback, value ? 1 : 0); // NetWasm: see SetOption
                 }
 
                 else if (_addressFamily == AddressFamily.InterNetworkV6)
                 {
-                    SetSocketOption(SocketOptionLevel.IPv6, SocketOptionName.MulticastLoopback, value ? 1 : 0);
+                    SetOption(SocketOptionLevel.IPv6, SocketOptionName.MulticastLoopback, value ? 1 : 0); // NetWasm: see SetOption
                 }
                 else
                 {
@@ -740,7 +738,7 @@ namespace System.Net.Sockets
             set
             {
                 if (OperatingSystem.IsWasi() && value) throw new PlatformNotSupportedException(); // TODO remove with https://github.com/dotnet/runtime/pull/107185
-                SetSocketOption(SocketOptionLevel.Socket, SocketOptionName.Broadcast, value ? 1 : 0);
+                SetOption(SocketOptionLevel.Socket, SocketOptionName.Broadcast, value ? 1 : 0); // NetWasm: see SetOption
             }
         }
 
@@ -765,7 +763,7 @@ namespace System.Net.Sockets
                     throw new NotSupportedException(SR.net_invalidversion);
                 }
 
-                SetSocketOption(SocketOptionLevel.IPv6, SocketOptionName.IPv6Only, value ? 0 : 1);
+                SetOption(SocketOptionLevel.IPv6, SocketOptionName.IPv6Only, value ? 0 : 1); // NetWasm: see SetOption
             }
         }
 
@@ -2087,10 +2085,34 @@ namespace System.Net.Sockets
         // Sets the specified option to the specified value.
         public void SetSocketOption(SocketOptionLevel optionLevel, SocketOptionName optionName, int optionValue)
         {
+            // NetWasm: links the waits that end at a timeout, unless the compiler can tell that no call here sets one.
+            if (optionLevel == SocketOptionLevel.Socket && optionName is SocketOptionName.ReceiveTimeout or SocketOptionName.SendTimeout)
+            {
+                PrepareTimeout(optionValue);
+            }
+
+            SetOption(optionLevel, optionName, optionValue);
+        }
+
+        // NetWasm: upstream's SetSocketOption, for an option that is not a timeout. The sockets library sets its options
+        // through it, so that a program that sets none by name and no timeout does not carry the timeouts' waits,
+        // except in a hot-reload build (see WasiNetworkTimeouts.Shared).
+        internal void SetOption(SocketOptionLevel optionLevel, SocketOptionName optionName, int optionValue)
+        {
             ThrowIfDisposed();
             if (NetEventSource.Log.IsEnabled()) NetEventSource.Info(this, $"optionLevel:{optionLevel} optionName:{optionName} optionValue:{optionValue}");
 
             SetSocketOption(optionLevel, optionName, optionValue, false);
+        }
+
+        // NetWasm: readies the network's waits for a timeout. A network that cannot end a transfer at one has no such option.
+        internal void PrepareTimeout(int timeout)
+        {
+            ThrowIfDisposed();
+            if (timeout > 0 && !System.Runtime.InteropServices.Network.WasiNetworkTimeouts.TryEnable())
+            {
+                UpdateStatusAfterSocketOptionErrorAndThrowException(SocketError.OperationNotSupported);
+            }
         }
 
         public void SetSocketOption(SocketOptionLevel optionLevel, SocketOptionName optionName, byte[] optionValue)
@@ -3591,7 +3613,7 @@ namespace System.Net.Sockets
                 Debug.Assert(boundAddress != null, "Not Bound");
                 if (_addressFamily == AddressFamily.InterNetwork)
                 {
-                    SetSocketOption(SocketOptionLevel.IP, SocketOptionName.PacketInformation, true);
+                    SetOption(SocketOptionLevel.IP, SocketOptionName.PacketInformation, 1); // NetWasm: see SetOption
                 }
 
                 if ((boundAddress != null && IsDualMode && (boundAddress.IsIPv4MappedToIPv6 || boundAddress.Equals(IPAddress.IPv6Any))))
@@ -3602,7 +3624,7 @@ namespace System.Net.Sockets
                 if (_addressFamily == AddressFamily.InterNetworkV6
                     && (boundAddress == null || !boundAddress.IsIPv4MappedToIPv6))
                 {
-                    SetSocketOption(SocketOptionLevel.IPv6, SocketOptionName.PacketInformation, true);
+                    SetOption(SocketOptionLevel.IPv6, SocketOptionName.PacketInformation, 1); // NetWasm: see SetOption
                 }
 
                 _receivingPacketInformation = true;

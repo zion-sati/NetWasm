@@ -304,42 +304,40 @@ namespace System.Net.Sockets
         public int ReceiveBufferSize
         {
             get { return (int)Client.GetSocketOption(SocketOptionLevel.Socket, SocketOptionName.ReceiveBuffer)!; }
-            set { Client.SetSocketOption(SocketOptionLevel.Socket, SocketOptionName.ReceiveBuffer, value); }
+            set { Client.SetOption(SocketOptionLevel.Socket, SocketOptionName.ReceiveBuffer, value); } // NetWasm: see Socket.SetOption
         }
 
         // Gets or sets the size of the send buffer in bytes.
         public int SendBufferSize
         {
             get { return (int)Client.GetSocketOption(SocketOptionLevel.Socket, SocketOptionName.SendBuffer)!; }
-            set { Client.SetSocketOption(SocketOptionLevel.Socket, SocketOptionName.SendBuffer, value); }
+            set { Client.SetOption(SocketOptionLevel.Socket, SocketOptionName.SendBuffer, value); } // NetWasm: see Socket.SetOption
         }
 
         // Gets or sets the receive time out value of the connection in milliseconds.
+        // NetWasm: upstream's WASI guards are removed, as in Socket.
         public int ReceiveTimeout
         {
             get
             {
-                if (OperatingSystem.IsWasi()) throw new PlatformNotSupportedException(); // https://github.com/dotnet/runtime/issues/108151
                 return (int)Client.GetSocketOption(SocketOptionLevel.Socket, SocketOptionName.ReceiveTimeout)!;
             }
             set
             {
-                if (OperatingSystem.IsWasi()) throw new PlatformNotSupportedException(); // https://github.com/dotnet/runtime/issues/108151
                 Client.SetSocketOption(SocketOptionLevel.Socket, SocketOptionName.ReceiveTimeout, value);
             }
         }
 
         // Gets or sets the send time out value of the connection in milliseconds.
+        // NetWasm: upstream's WASI guards are removed, as in Socket.
         public int SendTimeout
         {
             get
             {
-                if (OperatingSystem.IsWasi()) throw new PlatformNotSupportedException(); // https://github.com/dotnet/runtime/issues/108151
                 return (int)Client.GetSocketOption(SocketOptionLevel.Socket, SocketOptionName.SendTimeout)!;
             }
             set
             {
-                if (OperatingSystem.IsWasi()) throw new PlatformNotSupportedException(); // https://github.com/dotnet/runtime/issues/108151
                 Client.SetSocketOption(SocketOptionLevel.Socket, SocketOptionName.SendTimeout, value);
             }
         }
