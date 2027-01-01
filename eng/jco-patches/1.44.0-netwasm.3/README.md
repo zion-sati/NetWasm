@@ -1,7 +1,8 @@
 # Jco 1.44.0 NetWasm patch
 
 This patch changes the Component Model runtime that Jco puts into the bindings it
-generates (`packages/jco-cm-runtime`), and one part of its bindgen:
+generates (`packages/jco-cm-runtime`), one part of its bindgen, and the network of its
+WASI 0.3 provider for Node.js:
 
 - It wakes the scheduler, rather than polling every 10 ms, when an event becomes
   pending, a subtask resolves or backpressure changes, so a guest waiting on the
@@ -24,6 +25,15 @@ generates (`packages/jco-cm-runtime`), and one part of its bindgen:
 - It has the fix for [GHSA-c4p3-6q4h-f4xq](https://github.com/bytecodealliance/jco/security/advisories/GHSA-c4p3-6q4h-f4xq),
   which is on Jco's main branch and not in 1.44.0: what the host answers to a call that
   the guest has canceled is dropped.
+- A UDP receive that the guest cancels stops waiting (bytecodealliance/jco#2741). Before,
+  it stayed in the provider's worker: it took the next datagram, a receive that followed
+  failed, and the process did not end.
+- A TCP connect or an HTTP request that the guest cancels ends at once and closes its
+  connection, as does a socket that is closed while it connects and a response whose body
+  is dropped, also while a read of it waits. Before, each kept the process alive until the
+  other side answered. The trailers of a dropped body fail with `connection-terminated`.
+  Both network changes are on Jco's main branch and not in preview3-shim 0.15.1
+  (bytecodealliance/jco#2743 and bytecodealliance/jco#2747).
 
 Jco 1.44.0 has what earlier patches added: stream reads that complete with the values
 already supplied (bytecodealliance/jco#2435), `isComponentError`, yielded guests resumed
@@ -31,7 +41,7 @@ on the next macrotask, core modules returned as ranges of the component
 (bytecodealliance/jco#2642) and bindings that do not read `JCO_DEBUG`. Its
 `isComponentError` is on each instance's `_util`, not the module's.
 
-The files replaced are one build of the bindgen component: the bindgen module, which embeds
+The bindgen files replaced are one build of the bindgen component: the bindgen module, which embeds
 the runtime, the small core modules beside it and the generated bindings that instantiate
 them. They work only together, since the compiler decides the order of the modules'
 imports. The patch is based on Jco tag `jco-v1.44.0` at commit `39bd7e2731e644a4906045a405f06f5320dcb84d`.
@@ -59,11 +69,24 @@ To reproduce the checked-in replacements:
 4. Copy the validated files here and verify every SHA-256 digest in
    `patch-manifest.json`.
 
+The files of the provider, `preview3-shim-*.js`, are built from Jco tag `preview3-shim-v0.15.1` at
+commit `1979c5519745fd352f6f1d9f61204f7a777df367` with `preview3-shim-netwasm.patch`.
+Without the patch the same build gives the files of the npm package, byte for byte. Of a worker,
+the provider runs only the bundle, so the unbundled file stays as it is. To
+reproduce them, with the Node.js and pnpm versions in `patch-manifest.json`:
+
+```sh
+git clone --branch preview3-shim-v0.15.1 https://github.com/bytecodealliance/jco && cd jco
+git apply PATH/TO/preview3-shim-netwasm.patch
+pnpm install --frozen-lockfile --ignore-scripts --filter @bytecodealliance/preview3-shim...
+pnpm --filter @bytecodealliance/preview3-shim run build
+```
+
 Keep changes to the Jco build procedure in `NetWasm.NativeTools`; this directory
 retains the consumed files, reviewable source patch, license and pinned
 provenance only. The path remapping is part of the artifact contract because
 unmapped Rust panic locations expose the producing machine's build paths.
 
-The staging script verifies the original upstream artifacts, the source patch,
+The staging script verifies the original upstream artifacts, the source patches,
 the upstream license and the rebuilt replacements before publishing a toolchain
 asset generation.

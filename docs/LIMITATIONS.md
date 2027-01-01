@@ -45,9 +45,12 @@ evidence of support.
 - Networking is a WASI 0.3 subset. `System.Net.Sockets` (TCP, UDP, listeners),
   `Dns`, WebSockets and `HttpClient` work where the host grants the network.
   `wss://` and `SslStream` also need a host with `wasi:tls`, which has no TLS
-  servers. Non-blocking connect, accept and datagrams, socket timeouts, `Poll`
-  and `Select`, Unix domain sockets, multicast and broadcast, binding a
-  dual-mode socket to the IPv6 wildcard, and reverse DNS are not available. See
+  servers. Non-blocking connect, accept and datagrams, `Poll` and `Select`,
+  Unix domain sockets, multicast and broadcast, binding a dual-mode socket to
+  the IPv6 wildcard, and reverse DNS are not available. `ReceiveTimeout` and
+  `SendTimeout` end blocking sends and receives only, as on desktop, and a
+  platform's own `INetwork` cannot keep to them, so setting one there fails
+  with `SocketError.OperationNotSupported`. See
   [support status](support-status.md) for the full list.
 - Process creation and discovery are missing. Selected CLI arguments,
   environment, output and exit plumbing do not provide

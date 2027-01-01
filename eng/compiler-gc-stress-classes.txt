@@ -585,6 +585,7 @@ NetWasm.Compiler.Tests.Correctness.JoinedObjectCorpusTests
 NetWasm.Compiler.Tests.Correctness.UnsignedIndexGuardCorpusTests
 NetWasm.Compiler.Tests.Correctness.ObjectFieldLoopCorpusTests
 NetWasm.Compiler.Tests.Correctness.RemainderIndexCorpusTests
+NetWasm.Compiler.Tests.Correctness.RepeatedTypeTestCorpusTests
 NetWasm.Compiler.Tests.Correctness.SequenceCleanupCorpusTests
 NetWasm.Compiler.Tests.Correctness.WorkingConstructorCorpusTests
 NetWasm.Compiler.Tests.Correctness.OutArgumentCorpusTests

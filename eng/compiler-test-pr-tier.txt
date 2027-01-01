@@ -516,6 +516,7 @@ NetWasm.Compiler.Tests.Analysis.FieldOverwriteTests
 NetWasm.Compiler.Tests.Analysis.FieldStorageClassifierTests
 NetWasm.Compiler.Tests.Analysis.FieldStorePlaceFinderTests
 NetWasm.Compiler.Tests.Analysis.FinallyClonerTests
+NetWasm.Compiler.Tests.Analysis.FinallyStoredVariableFinderTests
 NetWasm.Compiler.Tests.Analysis.FirstArgumentReadDetectorTests
 NetWasm.Compiler.Tests.Analysis.FollowedRewriteRuleTests
 NetWasm.Compiler.Tests.Analysis.FreshObjects.DelegateConstructorStoreReaderTests
@@ -1204,6 +1205,7 @@ NetWasm.Compiler.Tests.Analysis.RepeatedTests.TestImplicationTests
 NetWasm.Compiler.Tests.Analysis.ReplaceableMethodClassifierFactoryTests
 NetWasm.Compiler.Tests.Analysis.ResourceManagerTypeSourceRewriterTests
 NetWasm.Compiler.Tests.Analysis.ReturnedArguments.BorrowedVariableFinderTests
+NetWasm.Compiler.Tests.Analysis.ReturnedArguments.OverwrittenVariableAddressFinderTests
 NetWasm.Compiler.Tests.Analysis.ReturnedArguments.ReturnableArgumentClassifierTests
 NetWasm.Compiler.Tests.Analysis.ReturnedArguments.ReturnedArgumentBodyReaderTests
 NetWasm.Compiler.Tests.Analysis.ReturnedArguments.ReturnedArgumentCallFinderTests
@@ -2305,6 +2307,11 @@ NetWasm.Compiler.Tests.ShortLoopCompilationTests
 NetWasm.Compiler.Tests.SimdVectorIntrinsicClassifierTests
 NetWasm.Compiler.Tests.SinCosFrameCompilationTests
 NetWasm.Compiler.Tests.SlotAccessReaderTests
+NetWasm.Compiler.Tests.SocketOptionCompilationTests
+NetWasm.Compiler.Tests.SocketTimeoutBytesCompilationTests
+NetWasm.Compiler.Tests.SocketTimeoutCompilationTests
+NetWasm.Compiler.Tests.SocketTimeoutPayForUseTests
+NetWasm.Compiler.Tests.SocketTimeoutPeerCompilationTests
 NetWasm.Compiler.Tests.Splitting.BeforeLoadAnalyzerTests
 NetWasm.Compiler.Tests.Splitting.CodeSplittingModuleCutterTests
 NetWasm.Compiler.Tests.Splitting.CodeSplittingPartitionerTests

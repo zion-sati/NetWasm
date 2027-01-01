@@ -23,7 +23,8 @@ internal interface IInstanceFieldDefaults
 // is an interop type that native code may fill through marshalling), of a type
 // whose default has a constant load, and not of the types whose objects the compiler or runtime builds without IL:
 // strings and type objects (static data, or the runtime's), exceptions (a preallocated one is static data), delegates
-// and tasks (lowerings and interop glue), nor fields IRuntimeWrittenFields names. A store through a reinterpreting
+// and tasks (lowerings and interop glue), arrays and boxed values (instructions of their own), nor fields
+// IRuntimeWrittenFields names. A store through a reinterpreting
 // cast (Unsafe.As<OtherClass>(obj).Field = value) writes another class's field and is not seen; CoreLib has none, and
 // a qualification audit of folded reads is the way to catch one elsewhere.
 internal sealed class InstanceFieldDefaults(
@@ -35,6 +36,7 @@ internal sealed class InstanceFieldDefaults(
     internal static readonly FrozenSet<string> BuiltWithoutIL = new[]
     {
         "System.String", "System.Type", "System.Exception", "System.Delegate", "System.Threading.Tasks.Task",
+        "System.Array", "System.ValueType",
     }.ToFrozenSet(StringComparer.Ordinal);
 
     private readonly IConstructorBuiltClassClassifier _owners = owners ?? throw new ArgumentNullException(nameof(owners));

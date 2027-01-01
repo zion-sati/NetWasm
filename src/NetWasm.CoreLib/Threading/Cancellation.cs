@@ -70,7 +70,7 @@ namespace System.Threading
                 ExecutionContext.Capture()) ?? default;
         }
 
-        public CancellationTokenRegistration Register(
+        internal CancellationTokenRegistration Register(
             Action<object?, CancellationToken> callback,
             object? state,
             bool useSynchronizationContext)

@@ -21,13 +21,15 @@ internal sealed class InputStateFinder(IFileStateReader files, IFileDigester dig
         var states = ImmutableDictionary.CreateBuilder<string, FileState>();
         foreach (var path in paths)
         {
-            if (note.Files.TryGetValue(path, out var noted)) states[path] = IsStill(path, noted) ? noted.State : FileState.Unknown;
+            if (note.Files.TryGetValue(path, out var noted)) states[path] = IsStill(note, path, noted) ? noted.State : FileState.Unknown;
             else if (_files.Read(path) is { } state) states[path] = state.Written < note.Started || OwnFolder.Has(note, path) ? state : FileState.Unknown;
         }
         return states.ToImmutable();
     }
 
-    // Any other change shows in the state.
-    private bool IsStill(string path, NotedInput noted) =>
-        noted.Digest is not { } digest || (_clock.GetUtcNow().UtcDateTime - noted.State.Written >= SourceRefresher.Young && _digests.Digest(path) == digest);
+    // Any other change shows in the state. A young file could still be saved again and have the same one, but not in the
+    // project's own folder, where only builds write.
+    private bool IsStill(InputsNote note, string path, NotedInput noted) =>
+        noted.Digest is not { } digest ||
+        ((OwnFolder.Has(note, path) || _clock.GetUtcNow().UtcDateTime - noted.State.Written >= SourceRefresher.Young) && _digests.Digest(path) == digest);
 }

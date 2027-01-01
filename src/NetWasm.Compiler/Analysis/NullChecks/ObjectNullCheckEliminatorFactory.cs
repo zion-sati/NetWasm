@@ -27,7 +27,7 @@ internal sealed class ObjectNullCheckEliminatorFactory : IObjectNullCheckElimina
         return new ObjectNullCheckPlanners([
             new UnprovenThisReceiverPlanner(ConstructedReceiverPlannerFactory.Create(dominance, stackEffects, calledMethods)),
             new CheckedSlotNullCheckPlanner(dominance, stackEffects, calledMethods, new ObjectReferenceAccesses(calledMethods, intrinsics),
-                new AddressTakenVariableFinder(), new SlotCopyRecorder()),
+                new AddressTakenVariableFinder(), new SlotCopyRecorder(), new FinallyStoredVariableFinder(new SlotAccessReader())),
         ]);
     }
 }

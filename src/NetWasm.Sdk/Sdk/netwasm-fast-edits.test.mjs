@@ -449,6 +449,36 @@ test("a file that comes while a build runs is new after it", () => withProject(a
   await project.tellsOnlyIf(true);
 }));
 
+// The process looks at a file that was just saved once more, two seconds later. dotnet watch may run a build by then, for the same save.
+for (const [what, isPlaced] of [["a save that the page has", true], ["a save without an answer", false]])
+  test(`what a build that runs writes asks for ${isPlaced ? "no other one" : "another one"} after ${what}`, () => withProject(async project => {
+    const editor = await project.ready();
+    await project.save("a.cs", "two");
+    await editor.hears(["load", "changed"]);
+    if (isPlaced) {
+      editor.answer("Placed");
+      await until(async () => /^NetWasm: a\.cs updated in /u.test(await project.said()), "the edit");
+    }
+    await rm(project.note);
+    // Nothing tells when the server has seen that, and a busy machine takes its time.
+    await delay(300);
+    editor.answer("Build", true, ["nwc.rsp changed."]);
+    if (!isPlaced) {
+      await project.asks(" nwc.rsp changed.");
+      await until(() => isThere(`${project.site}.request`), "the request");
+    }
+    await delay(30);
+    assert.equal(await isThere(`${project.site}.request`), !isPlaced);
+    assert.equal(await project.needed() === "", isPlaced);
+
+    // The page gets what was saved meanwhile.
+    await project.build();
+    await editor.hears(["load", "changed", "load"]);
+    editor.answer("Ready");
+    await project.save("a.cs", "three");
+    await editor.hears(["load", "changed", "load", "changed"]);
+  }));
+
 test("a build that the process asks for is asked for once", () => withProject(async project => {
   const editor = await project.ready();
   await project.save("a.cs", "two");

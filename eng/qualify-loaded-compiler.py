@@ -46,6 +46,9 @@ SERVER_GONE_SECONDS = 50
 SERVER_SEEN_SECONDS = 10
 # The process that makes the edits opens this small project in less, but does not say when it has. A save before that is a build.
 EDITOR_OPENS_SECONDS = 20
+# dotnet watch says so once it takes saves. Before that one could be lost.
+WATCH_BEGINS = "Waiting for changes"
+WATCH_BEGINS_SECONDS = 60
 # A build that a save brings about begins within this time, also after the page has the edit.
 BUILD_BEGINS_SECONDS = 10
 # The output of a command that has ended is all there, unless a process it left holds it open.
@@ -312,8 +315,8 @@ class Project:
     _frameworks = ONE_FRAMEWORK
     _program = PROGRAM
     _chosen_framework: tuple[str, ...] = ()
-    # dotnet watch lists the C# files before the server that watches them runs, so it sees the first save as well.
-    first_save_is_built = True
+    # Whether a C# file can be saved without a build. On Windows each save is one.
+    has_edits_without_build = not processes.WINDOWS
 
     def __init__(self, folder: Path, feeds: list[Path], version: str, commands: Commands) -> None:
         self.folder = folder
@@ -443,8 +446,19 @@ class ProjectWithBothFrameworks(Project):
     _frameworks = BOTH_FRAMEWORKS
     _program = NEWER_PROGRAM
     _chosen_framework = (f"-p:TargetFramework={NEWER_FRAMEWORK}",)
-    # With more than one framework to load, dotnet watch often lists them only after that.
-    first_save_is_built = False
+
+
+class ProjectWithoutEdits(ProjectWithBothFrameworks):
+    """One where dotnet watch has to see every save, as on Windows."""
+
+    watch_arguments = (*ProjectWithBothFrameworks.watch_arguments, "--property:NetWasmFastEdits=false")
+    has_edits_without_build = False
+
+
+class ProjectWithoutHotReload(ProjectWithoutEdits):
+    """One whose dotnet watch lists the files of both frameworks before the first build, and ends if one has no folder."""
+
+    watch_arguments = ("--no-hot-reload", *ProjectWithoutEdits.watch_arguments)
 
 
 def create_next_version(packages: Path, version: str, target: Path) -> str:
@@ -619,12 +633,14 @@ class Qualification:
         try:
             found = wait_until(lambda: self._project.is_served() or watch.poll() is not None, BUILD_SECONDS)
             require(found is not None and watch.poll() is None, "dotnet watch builds and serves the program")
+            require(wait_until(lambda: WATCH_BEGINS in log.read_text(encoding="utf-8", errors="replace"), WATCH_BEGINS_SECONDS) is not None,
+                    f"and says that it is {WATCH_BEGINS.lower()}")
             # A person does not save before the page is there either.
             time.sleep(SERVER_SEEN_SECONDS)
-            if processes.WINDOWS:
-                self._save_is_built()
-            else:
+            if self._project.has_edits_without_build:
                 self._save_needs_no_build()
+            else:
+                self._save_is_built()
             loaded = self._running()
             time.sleep(SERVER_SEEN_SECONDS)
             processes.interrupt(watch, spared=loaded.pid)
@@ -646,17 +662,15 @@ class Qualification:
     def _save_is_built(self) -> None:
         self._project.edit("saved")
         require(wait_until(lambda: self._project.has_edit("*.wasm"), BUILD_SECONDS) is not None, "a save under dotnet watch is built")
-        require(not self._project.is_editor_running(), "and no process makes edits without a build, which are off on Windows")
+        require(not self._project.is_editor_running(), "and no process makes edits without a build, which are off here")
 
     def _save_needs_no_build(self) -> None:
         first = self._project.last_build()
         require(first is not None, "with the default setting a build allows edits without one")
         self._project.edit("first save")
-        if self._project.first_save_is_built:
-            require(wait_until(lambda: self._project.last_build() not in (None, first), BUILD_SECONDS) is not None, "the first save is a build")
-            require(self._project.has_edit("*.wasm"), "whose module has it")
-        else:
-            require(wait_until(lambda: self._project.has_edit("*.wasm"), BUILD_SECONDS) is not None, "the page has the first save")
+        # dotnet watch lists the C# files before the server that watches them runs, so it sees the first save as well.
+        require(wait_until(lambda: self._project.last_build() not in (None, first), BUILD_SECONDS) is not None, "the first save is a build")
+        require(self._project.has_edit("*.wasm"), "whose module has it")
         time.sleep(EDITOR_OPENS_SECONDS)
         require(self._project.is_editor_running(), "a process waits for the next save")
         build = self._project.last_build()
@@ -726,6 +740,8 @@ def qualify(packages: Path, version: str, output: Path) -> bool:
     commands = Commands(output, work / "packages")
     project = Project(work / "Watched", [packages, work / "next-version"], version, commands)
     newer = ProjectWithBothFrameworks(work / "WatchedNewer", [packages], version, commands)
+    built = ProjectWithoutEdits(work / "WatchedBuilt", [packages], version, commands)
+    restarted = ProjectWithoutHotReload(work / "WatchedRestarted", [packages], version, commands)
     copies = Copies(Path(os.environ["LOCALAPPDATA"]) / "NetWasm" / "nwc") if processes.WINDOWS else None
     checks = Qualification(project, commands, copies, work / "packages")
     steps = [
@@ -743,6 +759,8 @@ def qualify(packages: Path, version: str, output: Path) -> bool:
         Step("A user without administrator rights", checks.basic_user, "elsewhere a user has the same rights in every process"),
         Step("A real dotnet watch", checks.real_watch),
         Step(f"A real dotnet watch for {NEWER_FRAMEWORK}", Qualification(newer, commands, copies, work / "packages").real_watch_of_a_new_project),
+        Step(f"One for {NEWER_FRAMEWORK} that builds every save", Qualification(built, commands, copies, work / "packages").real_watch_of_a_new_project),
+        Step("One without hot reload", Qualification(restarted, commands, copies, work / "packages").real_watch_of_a_new_project),
     ]
     left_out = [step for step in steps if step.windows_only is not None and not processes.WINDOWS]
     try:
@@ -758,7 +776,7 @@ def qualify(packages: Path, version: str, output: Path) -> bool:
         print(f"FAILED: {failure}\n\nThe last command's whole output:\n{commands.last_output}", flush=True)
         return False
     finally:
-        for loaded in (project.loaded(), newer.loaded()):
+        for loaded in (project.loaded(), newer.loaded(), built.loaded(), restarted.loaded()):
             if loaded is not None:
                 os.kill(loaded.pid, signal.SIGTERM)
     print(f"{len(steps) - len(left_out)} of {len(steps)} parts passed, {len(left_out)} skipped"
@@ -767,6 +785,8 @@ def qualify(packages: Path, version: str, output: Path) -> bool:
 
 
 def main() -> int:
+    # dotnet watch's own lines have pictures, which the character set of a Windows console lacks.
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("packages", type=Path)
     parser.add_argument("version")

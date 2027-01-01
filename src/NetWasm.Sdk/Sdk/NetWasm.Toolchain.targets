@@ -2056,6 +2056,13 @@
     <Watch Include="$(NetWasmSiteMap).request" />
   </ItemGroup>
 
+  <!-- dotnet watch without hot reload ends with an error if the folder of a file that it is to watch is not there, as before the
+       first build, or for a framework that no build was for. -->
+  <Target Name="_NetWasmMakeBuildRequestFolder" BeforeTargets="_CoreCollectWatchItems"
+          Condition="'$(NetWasmGuestFramework)' == 'true'">
+    <MakeDir Directories="$([System.IO.Path]::GetDirectoryName('$(NetWasmSiteMap)'))" />
+  </Target>
+
   <Target Name="_NetWasmTakeBuildRequest" BeforeTargets="PrepareForBuild"
           Condition="'$(_NetWasmWatched)' == 'true' AND '$(NetWasmGuestFramework)' == 'true' AND '$(DesignTimeBuild)' != 'true'">
     <Delete Files="$(NetWasmSiteMap).request" />

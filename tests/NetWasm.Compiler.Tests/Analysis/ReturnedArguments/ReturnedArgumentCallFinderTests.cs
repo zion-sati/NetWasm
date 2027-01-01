@@ -45,6 +45,17 @@ public sealed class ReturnedArgumentCallFinderTests
         Assert.Equal([1], found.Lent.Select(static lent => lent.Argument));
     }
 
+    // The address at 0 alone: the other variable of the call is still lent.
+    [Fact]
+    public void AVariableWrittenAfterItsAddressWasLoadedStaysInMemory()
+    {
+        var code = new CilBuilder().Address(0).Address(1).Call(Two).Op(CilOperation.Pop).Return();
+
+        var found = Assert.Single(Finder(overwritten: [0]).Find(Addressed(Body([], [Number, Text], code))));
+
+        Assert.Equal([1], found.Lent.Select(static lent => lent.Argument));
+    }
+
     // Four values are the most: the result is one, and the struct that would be the fifth stays while a number after it fits.
     [Fact]
     public void TheValuesReturnedAreAtMostFour()
@@ -104,12 +115,13 @@ public sealed class ReturnedArgumentCallFinderTests
     [Fact]
     public void EveryArgumentIsRequired()
     {
-        Assert.Throws<ArgumentNullException>(() => new ReturnedArgumentCallFinder(null!, new Copies(true), new Borrowed(null), new Returnable(true), new Values(), new Types()));
-        Assert.Throws<ArgumentNullException>(() => new ReturnedArgumentCallFinder(new NamedCalls(), null!, new Borrowed(null), new Returnable(true), new Values(), new Types()));
-        Assert.Throws<ArgumentNullException>(() => new ReturnedArgumentCallFinder(new NamedCalls(), new Copies(true), null!, new Returnable(true), new Values(), new Types()));
-        Assert.Throws<ArgumentNullException>(() => new ReturnedArgumentCallFinder(new NamedCalls(), new Copies(true), new Borrowed(null), null!, new Values(), new Types()));
-        Assert.Throws<ArgumentNullException>(() => new ReturnedArgumentCallFinder(new NamedCalls(), new Copies(true), new Borrowed(null), new Returnable(true), null!, new Types()));
-        Assert.Throws<ArgumentNullException>(() => new ReturnedArgumentCallFinder(new NamedCalls(), new Copies(true), new Borrowed(null), new Returnable(true), new Values(), null!));
+        Assert.Throws<ArgumentNullException>(() => new ReturnedArgumentCallFinder(null!, new Copies(true), new Borrowed(null), new Overwritten(), new Returnable(true), new Values(), new Types()));
+        Assert.Throws<ArgumentNullException>(() => new ReturnedArgumentCallFinder(new NamedCalls(), null!, new Borrowed(null), new Overwritten(), new Returnable(true), new Values(), new Types()));
+        Assert.Throws<ArgumentNullException>(() => new ReturnedArgumentCallFinder(new NamedCalls(), new Copies(true), null!, new Overwritten(), new Returnable(true), new Values(), new Types()));
+        Assert.Throws<ArgumentNullException>(() => new ReturnedArgumentCallFinder(new NamedCalls(), new Copies(true), new Borrowed(null), null!, new Returnable(true), new Values(), new Types()));
+        Assert.Throws<ArgumentNullException>(() => new ReturnedArgumentCallFinder(new NamedCalls(), new Copies(true), new Borrowed(null), new Overwritten(), null!, new Values(), new Types()));
+        Assert.Throws<ArgumentNullException>(() => new ReturnedArgumentCallFinder(new NamedCalls(), new Copies(true), new Borrowed(null), new Overwritten(), new Returnable(true), null!, new Types()));
+        Assert.Throws<ArgumentNullException>(() => new ReturnedArgumentCallFinder(new NamedCalls(), new Copies(true), new Borrowed(null), new Overwritten(), new Returnable(true), new Values(), null!));
         Assert.Throws<ArgumentNullException>(() => Finder().Find(null!));
     }
 
@@ -118,13 +130,19 @@ public sealed class ReturnedArgumentCallFinderTests
     private static ImmutableArray<ReturnedArgumentCall> Find(CliTypeIdentity[] locals, CilBuilder code) =>
         Finder().Find(Addressed(Body([Ref(Number)], locals, code)));
 
-    private static ReturnedArgumentCallFinder Finder(Slot[]? borrowed = null, bool returnable = true, bool copies = true) =>
-        new(new NamedCalls(), new Copies(copies), new Borrowed(borrowed), new Returnable(returnable), new Values(), new Types());
+    private static ReturnedArgumentCallFinder Finder(
+        Slot[]? borrowed = null, int[]? overwritten = null, bool returnable = true, bool copies = true) =>
+        new(new NamedCalls(), new Copies(copies), new Borrowed(borrowed), new Overwritten(overwritten ?? []), new Returnable(returnable), new Values(), new Types());
 
     // Every variable of the first four, or those given.
     private sealed class Borrowed(Slot[]? variables) : IBorrowedVariableFinder
     {
         public ImmutableHashSet<Slot> Find(AddressedBody body) => [.. variables ?? [(false, 0), (false, 1), (false, 2), (false, 3)]];
+    }
+
+    private sealed class Overwritten(params int[] addresses) : IOverwrittenVariableAddressFinder
+    {
+        public ImmutableHashSet<int> Find(AddressedBody body) => [.. addresses];
     }
 
     private sealed class Returnable(bool answer) : IReturnableArgumentClassifier

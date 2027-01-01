@@ -39,7 +39,8 @@ internal sealed class CheckedSlotNullCheckPlanner(
     ICalledMethodResolver calledMethods,
     IObjectReferenceAccesses accesses,
     IAddressTakenVariableFinder addressTaken,
-    ISlotCopyRecorder slotCopies) : IObjectNullCheckPlanner
+    ISlotCopyRecorder slotCopies,
+    IFinallyStoredVariableFinder finallyStores) : IObjectNullCheckPlanner
 {
     private readonly IControlFlowDominanceAnalyzer _dominance = dominance ??
         throw new ArgumentNullException(nameof(dominance));
@@ -50,6 +51,7 @@ internal sealed class CheckedSlotNullCheckPlanner(
     private readonly IObjectReferenceAccesses _accesses = accesses ?? throw new ArgumentNullException(nameof(accesses));
     private readonly IAddressTakenVariableFinder _addressTaken = addressTaken ?? throw new ArgumentNullException(nameof(addressTaken));
     private readonly ISlotCopyRecorder _slotCopies = slotCopies ?? throw new ArgumentNullException(nameof(slotCopies));
+    private readonly IFinallyStoredVariableFinder _finallyStores = finallyStores ?? throw new ArgumentNullException(nameof(finallyStores));
 
     public ImmutableHashSet<int> Plan(ValidatedControlFlowGraph controlFlow)
     {
@@ -58,7 +60,7 @@ internal sealed class CheckedSlotNullCheckPlanner(
         var exposed = _addressTaken.Find(graph.MethodBody.Instructions);
         var tree = DominatorTreeWalk.Of(graph, _dominance.Analyze(graph, graph.Entry.Index, graph.ReachableBlocks));
         var stores = StoreBlocks(graph, tree, exposed);
-        var finallyStored = FinallyStored(graph.MethodBody);
+        var finallyStored = _finallyStores.Find(graph.MethodBody);
         var tested = TestedSlots(controlFlow, exposed);
         var proven = ImmutableHashSet.CreateBuilder<int>();
         var stored = graph.MethodBody.Instructions.Select(Stored).OfType<Slot>().ToHashSet();
@@ -123,41 +125,6 @@ internal sealed class CheckedSlotNullCheckPlanner(
             }
         }
         return stores.ToDictionary(static entry => entry.Key, static entry => entry.Value.Order().ToArray());
-    }
-
-    // The slots a finally handler stores. A leave's edge goes straight to its target, past the finally handlers it runs,
-    // so what they store reaches blocks the leave's block dominates unseen: such a slot keeps no fact past its block.
-    // Each handler marks its instructions' range once and one sum over the instructions finds those inside any.
-    private static HashSet<Slot> FinallyStored(CilMethodBody body)
-    {
-        var instructions = body.Instructions;
-        var depth = new int[instructions.Length + 1];
-        foreach (var region in body.ExceptionRegions.Where(static region => region.Kind == CilExceptionRegionKind.Finally))
-        {
-            depth[First(instructions, region.HandlerOffset)]++;
-            depth[First(instructions, region.HandlerOffset + region.HandlerLength)]--;
-        }
-        var stored = new HashSet<Slot>();
-        var inside = 0;
-        for (var index = 0; index < instructions.Length; index++)
-        {
-            inside += depth[index];
-            if (inside > 0 && Stored(instructions[index]) is { } slot) stored.Add(slot);
-        }
-        return stored;
-    }
-
-    // The index of the first instruction at or after the offset.
-    private static int First(ImmutableArray<CilInstruction> instructions, int offset)
-    {
-        var (low, high) = (0, instructions.Length);
-        while (low < high)
-        {
-            var middle = (low + high) / 2;
-            if (instructions[middle].Offset < offset) low = middle + 1;
-            else high = middle;
-        }
-        return low;
     }
 
     // For each block only a null test's non-null outcome enters, the slot the test found non-null.

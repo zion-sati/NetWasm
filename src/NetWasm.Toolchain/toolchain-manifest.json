@@ -217,7 +217,7 @@
       "id": "preview3-shim.http-client",
       "version": "0.15.1",
       "relativePath": "tools/jco/node_modules/@bytecodealliance/preview3-shim/dist/nodejs/http/client.js",
-      "sha256": "1f39e24abf66ab4db511a9d1afd36362581d2c43021f85003c8f0de91d37bce4"
+      "sha256": "46ef80e3b901e73f0d56098e2bb3fa791b99bd500e6ad11429e20a057969af0f"
     },
     {
       "id": "preview3-shim.http-error",
@@ -259,13 +259,13 @@
       "id": "preview3-shim.stream",
       "version": "0.15.1",
       "relativePath": "tools/jco/node_modules/@bytecodealliance/preview3-shim/dist/nodejs/stream.js",
-      "sha256": "36ba26efec1c1bf8d0370de40da2784b7c62a2b7ad5e4db53852620c8c198a82"
+      "sha256": "6466a83cac8fd825975213e0e6dad9f1576bb16756603974de9e5d599c9ac805"
     },
     {
       "id": "preview3-shim.http-worker",
       "version": "0.15.1",
       "relativePath": "tools/jco/node_modules/@bytecodealliance/preview3-shim/dist/nodejs/workers/http-worker.bundle.js",
-      "sha256": "466210bd599915e990997669e10a79c87fd72473d3a1fadd14840f2e000038cd"
+      "sha256": "7dbe976b4d5dba65fed8572728ad6748a791b2f24d58b0d21019fd1e43a71006"
     },
     {
       "id": "preview3-shim.resource-worker",
@@ -301,25 +301,25 @@
       "id": "preview3-shim.sockets-tcp",
       "version": "0.15.1",
       "relativePath": "tools/jco/node_modules/@bytecodealliance/preview3-shim/dist/nodejs/sockets/tcp.js",
-      "sha256": "c8104027ea01fe251da567b2d1dc018aeec6c886d7ae2012070e51ca436e7286"
+      "sha256": "b2422f1513f7a981eea35156599839b683ed5715c09d2c20ee7dc9ed31a81bd4"
     },
     {
       "id": "preview3-shim.sockets-udp",
       "version": "0.15.1",
       "relativePath": "tools/jco/node_modules/@bytecodealliance/preview3-shim/dist/nodejs/sockets/udp.js",
-      "sha256": "ebc8e0a3651f086d771f1e2d5adb55df918ba46aa2dec5b0aa89104048683de5"
+      "sha256": "84d487521ff398083b23c26889f9a486ae60403490418678140efd3f532c3d8f"
     },
     {
       "id": "preview3-shim.tcp-worker",
       "version": "0.15.1",
       "relativePath": "tools/jco/node_modules/@bytecodealliance/preview3-shim/dist/nodejs/workers/tcp-worker.bundle.js",
-      "sha256": "9a2d7b1d8c0c043bf094faa1261eda722710c21b5d1e07408b5523a2e90121d4"
+      "sha256": "be1a89587b782a3b267cd235c1c02f7f0b8581ade8afd0a08612af4a12f660cc"
     },
     {
       "id": "preview3-shim.udp-worker",
       "version": "0.15.1",
       "relativePath": "tools/jco/node_modules/@bytecodealliance/preview3-shim/dist/nodejs/workers/udp-worker.bundle.js",
-      "sha256": "2b13dfe21d6c35298f9199879a37b65f956720dcd671bc1f4247de910c701e52"
+      "sha256": "72ac2fbb9a4f92f913de321814cdded87762d3ea9a21420e1acbecbe794b5fd8"
     },
     {
       "id": "jco.entrypoint",
@@ -337,7 +337,7 @@
       "id": "jco.closure-integrity",
       "version": "1",
       "relativePath": "tools/jco/closure-integrity.json",
-      "sha256": "e9ac293a37862e644527b00067d5d9e2d574da06c64d903f49b7b98abaa6fb88"
+      "sha256": "97daa2b034ff9c00bde8a8bb3ebd6fa454ca5ab90e83604cdb33ac1d1972b486"
     },
     {
       "id": "jco.notices",
@@ -353,9 +353,9 @@
     },
     {
       "id": "jco.bindgen-patch",
-      "version": "1.44.0+netwasm.2",
+      "version": "1.44.0+netwasm.3",
       "relativePath": "tools/jco/patch-provenance.json",
-      "sha256": "fcacff43782ea070d706d8fd62af64e815043bdc285c7f74ecb9c0bce1febb9c"
+      "sha256": "3a56029b82272c149d4f6eca6f6c5e35b041a2d4b66ab156ce862712735a424c"
     },
     {
       "id": "hosting-bundle.command",

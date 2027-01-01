@@ -101,22 +101,39 @@ public sealed class PassedTypeTestRewriterTests
         Assert.Same(body, Rewriter().Rewrite(body));
     }
 
+    // The edge of the leave skips the finally, so no block the test's branch leads to stores the variable.
+    [Theory]
+    [InlineData(CilExceptionRegionKind.Finally, false)]
+    [InlineData(CilExceptionRegionKind.Fault, true)]
+    public void AVariableAFinallyStoresIsTestedAgain(CilExceptionRegionKind kind, bool reads)
+    {
+        // if (local is Square) { try { } finally or fault { local = argument; } return (Square)local; } return null;
+        var body = Bodied([Loads(0), Asks(IsInstance, Square), Branch(BranchIfFalse, 10), Row(Leave, 0, new CilOperand.BranchTarget(7)),
+            Argument(0, 0), Stores(0), Row(EndFinally, 0), Loads(0), Asks(CastClass, Square), Row(Return, 1), Row(LoadNull, 0), Row(Return, 1)]) with
+        {
+            ExceptionRegions = [new CilExceptionRegion(kind, 3, 1, 4, 3, null, null)],
+        };
+
+        Assert.Equal(reads, body != Rewriter().Rewrite(body));
+    }
+
     [Fact]
     public void ItsServicesAndBodyAreRequired()
     {
-        var (graphs, entries, addresses, dominance, tests) = (Graphs(), new NonFallthroughEntryFinder(), new AddressTakenVariableFinder(),
-            new ControlFlowDominanceAnalyzer(new DominatorTreeBuilder()), new TypeTestReader());
+        var (graphs, entries, addresses, stores, dominance, tests) = (Graphs(), new NonFallthroughEntryFinder(), new AddressTakenVariableFinder(),
+            new FinallyStoredVariableFinder(new SlotAccessReader()), new ControlFlowDominanceAnalyzer(new DominatorTreeBuilder()), new TypeTestReader());
 
-        Assert.Throws<ArgumentNullException>(() => new PassedTypeTestRewriter(null!, entries, addresses, dominance, tests));
-        Assert.Throws<ArgumentNullException>(() => new PassedTypeTestRewriter(graphs, null!, addresses, dominance, tests));
-        Assert.Throws<ArgumentNullException>(() => new PassedTypeTestRewriter(graphs, entries, null!, dominance, tests));
-        Assert.Throws<ArgumentNullException>(() => new PassedTypeTestRewriter(graphs, entries, addresses, null!, tests));
-        Assert.Throws<ArgumentNullException>(() => new PassedTypeTestRewriter(graphs, entries, addresses, dominance, null!));
+        Assert.Throws<ArgumentNullException>(() => new PassedTypeTestRewriter(null!, entries, addresses, stores, dominance, tests));
+        Assert.Throws<ArgumentNullException>(() => new PassedTypeTestRewriter(graphs, null!, addresses, stores, dominance, tests));
+        Assert.Throws<ArgumentNullException>(() => new PassedTypeTestRewriter(graphs, entries, null!, stores, dominance, tests));
+        Assert.Throws<ArgumentNullException>(() => new PassedTypeTestRewriter(graphs, entries, addresses, null!, dominance, tests));
+        Assert.Throws<ArgumentNullException>(() => new PassedTypeTestRewriter(graphs, entries, addresses, stores, null!, tests));
+        Assert.Throws<ArgumentNullException>(() => new PassedTypeTestRewriter(graphs, entries, addresses, stores, dominance, null!));
         Assert.Throws<ArgumentNullException>(() => Rewriter().Rewrite(null!));
     }
 
     private static PassedTypeTestRewriter Rewriter() => new(Graphs(), new NonFallthroughEntryFinder(), new AddressTakenVariableFinder(),
-        new ControlFlowDominanceAnalyzer(new DominatorTreeBuilder()), new TypeTestReader());
+        new FinallyStoredVariableFinder(new SlotAccessReader()), new ControlFlowDominanceAnalyzer(new DominatorTreeBuilder()), new TypeTestReader());
 
     private static CilMethodBody Rewrite(params (CilOperation, CilOperand?, int)[] rows) => Rewriter().Rewrite(Bodied(rows));
 

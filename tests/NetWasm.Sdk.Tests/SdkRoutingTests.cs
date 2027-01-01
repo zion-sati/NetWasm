@@ -1942,21 +1942,42 @@ public sealed class SdkRoutingTests
         Assert.Equal(expected, project.Property("UseSizeOptimizedLinq"));
     }
 
-    // dotnet watch would wait for the program to connect to it as a .NET process does, and ask before each restart. No other
-    // build says anything of either, and a project's own setting wins.
+    // dotnet watch would wait for the program to connect to it as a .NET process does, and ask before each restart. For a
+    // project of .NET 11 and later it waits unless both properties are false, and a Debug build of the .NET SDK makes the
+    // second one true. No other build says anything of them, and a project's own setting wins.
     [Theory]
-    [InlineData("", "/sdk/DotnetTools/dotnet-watch/11.0.101/tools/net11.0/any/../../../../../../MSBuild.dll", "false", "true")]
-    [InlineData("<HotReloadAutoRestart>false</HotReloadAutoRestart><StartupHookSupport>true</StartupHookSupport>", "/sdk/dotnet-watch/MSBuild.dll", "true", "false")]
-    [InlineData("", "/sdk/MSBuild.dll", "", "")]
-    [InlineData("", "", "", "")]
-    public void AWatchedProjectIsBuiltAndRunAgainAfterEachEdit(string properties, string msbuild, string startupHooks, string restarts)
+    [InlineData("net10.0-netwasm", "", "/sdk/DotnetTools/dotnet-watch/11.0.101/tools/net11.0/any/../../../../../../MSBuild.dll", "false", "false", "true")]
+    [InlineData("net11.0-netwasm", "", "/sdk/DotnetTools/dotnet-watch/11.0.101/tools/net11.0/any/../../../../../../MSBuild.dll", "false", "false", "true")]
+    [InlineData("net11.0-netwasm", "<HotReloadAutoRestart>false</HotReloadAutoRestart><StartupHookSupport>true</StartupHookSupport>" +
+        "<EnableHotReloadInRuntimeConfigDevFile>true</EnableHotReloadInRuntimeConfigDevFile>", "/sdk/dotnet-watch/MSBuild.dll", "true", "true", "false")]
+    [InlineData("net10.0-netwasm", "", "/sdk/MSBuild.dll", "", "", "")]
+    [InlineData("net11.0-netwasm", "", "", "", "", "")]
+    public void AWatchedProjectIsBuiltAndRunAgainAfterEachEdit(
+        string framework, string properties, string msbuild, string startupHooks, string runtimeHotReload, string restarts)
     {
         using var project = EvaluationProject.Create(
-            "<TargetFramework>net10.0-netwasm</TargetFramework>" + properties, "net10.0-netwasm",
+            $"<TargetFramework>{framework}</TargetFramework>" + properties, framework,
+            configuration: msbuild.Contains("dotnet-watch", StringComparison.Ordinal) ? "Debug" : "Release",
             globalProperty: "_NetWasmMSBuildPath=" + msbuild);
 
         Assert.Equal(startupHooks, project.Property("StartupHookSupport"));
+        Assert.Equal(runtimeHotReload, project.Property("EnableHotReloadInRuntimeConfigDevFile"));
         Assert.Equal(restarts, project.Property("HotReloadAutoRestart"));
+    }
+
+    // Without hot reload dotnet watch ends with an error if a file that it is to watch has no folder. It asks for the files before the
+    // first build, and for those of each framework. The target is the one of dotnet watch that lists them.
+    [Theory]
+    [InlineData("net10.0-netwasm", true)]
+    [InlineData("net11.0-netwasm", true)]
+    [InlineData("net10.0", false)]
+    public void TheFileThatAsksDotnetWatchForABuildHasAFolderBeforeTheFirstBuild(string framework, bool isOurs)
+    {
+        using var project = EvaluationProject.Create(
+            $"<TargetFramework>{framework}</TargetFramework></PropertyGroup><Target Name=\"_CoreCollectWatchItems\" /><PropertyGroup>", framework,
+            configuration: "Debug", probeTargets: "_CoreCollectWatchItems");
+
+        Assert.Equal(isOurs, project.Property("NetWasmSiteMap") is { Length: > 0 } map && Directory.Exists(Path.GetDirectoryName(map)));
     }
 
     // A build that asks for hot reload and cannot have it goes on without and says why; a Debug build's pages still reload.
@@ -2371,6 +2392,8 @@ public sealed class SdkRoutingTests
                     <Message Importance="High" Text="__NETWASM_PROP__NetWasmAppRuntimePackageVersion=$(NetWasmAppRuntimePackageVersion)" />
                     <Message Importance="High" Text="__NETWASM_PROP__RestoreEnablePackagePruning=$(RestoreEnablePackagePruning)" />
                     <Message Importance="High" Text="__NETWASM_PROP__StartupHookSupport=$(StartupHookSupport)" />
+                    <Message Importance="High" Text="__NETWASM_PROP__NetWasmSiteMap=$(NetWasmSiteMap)" />
+                    <Message Importance="High" Text="__NETWASM_PROP__EnableHotReloadInRuntimeConfigDevFile=$(EnableHotReloadInRuntimeConfigDevFile)" />
                     <Message Importance="High" Text="__NETWASM_PROP__HotReloadAutoRestart=$(HotReloadAutoRestart)" />
                     <Message Importance="High" Text="__NETWASM_PROP__NetWasmHotReload=$(NetWasmHotReload)" />
                     <Message Importance="High" Text="__NETWASM_PROP___NetWasmHotReloadObstacle=$(_NetWasmHotReloadObstacle)" />

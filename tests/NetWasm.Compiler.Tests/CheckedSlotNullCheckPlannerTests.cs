@@ -588,12 +588,13 @@ public sealed class CheckedSlotNullCheckPlannerTests
         var calls = new Calls();
         var dominance = new ControlFlowDominanceAnalyzer(new DominatorTreeBuilder());
         var intrinsics = new Intrinsics();
-        Assert.Throws<ArgumentNullException>(() => new CheckedSlotNullCheckPlanner(null!, new StackEffectResolver(calls), calls, new ObjectReferenceAccesses(calls, intrinsics), new AddressTakenVariableFinder(), new SlotCopyRecorder()));
-        Assert.Throws<ArgumentNullException>(() => new CheckedSlotNullCheckPlanner(dominance, null!, calls, new ObjectReferenceAccesses(calls, intrinsics), new AddressTakenVariableFinder(), new SlotCopyRecorder()));
-        Assert.Throws<ArgumentNullException>(() => new CheckedSlotNullCheckPlanner(dominance, new StackEffectResolver(calls), null!, new ObjectReferenceAccesses(calls, intrinsics), new AddressTakenVariableFinder(), new SlotCopyRecorder()));
-        Assert.Throws<ArgumentNullException>(() => new CheckedSlotNullCheckPlanner(dominance, new StackEffectResolver(calls), calls, null!, new AddressTakenVariableFinder(), new SlotCopyRecorder()));
-        Assert.Throws<ArgumentNullException>(() => new CheckedSlotNullCheckPlanner(dominance, new StackEffectResolver(calls), calls, new ObjectReferenceAccesses(calls, intrinsics), null!, new SlotCopyRecorder()));
-        Assert.Throws<ArgumentNullException>(() => new CheckedSlotNullCheckPlanner(dominance, new StackEffectResolver(calls), calls, new ObjectReferenceAccesses(calls, intrinsics), new AddressTakenVariableFinder(), null!));
+        Assert.Throws<ArgumentNullException>(() => new CheckedSlotNullCheckPlanner(null!, new StackEffectResolver(calls), calls, new ObjectReferenceAccesses(calls, intrinsics), new AddressTakenVariableFinder(), new SlotCopyRecorder(), new FinallyStoredVariableFinder(new SlotAccessReader())));
+        Assert.Throws<ArgumentNullException>(() => new CheckedSlotNullCheckPlanner(dominance, null!, calls, new ObjectReferenceAccesses(calls, intrinsics), new AddressTakenVariableFinder(), new SlotCopyRecorder(), new FinallyStoredVariableFinder(new SlotAccessReader())));
+        Assert.Throws<ArgumentNullException>(() => new CheckedSlotNullCheckPlanner(dominance, new StackEffectResolver(calls), null!, new ObjectReferenceAccesses(calls, intrinsics), new AddressTakenVariableFinder(), new SlotCopyRecorder(), new FinallyStoredVariableFinder(new SlotAccessReader())));
+        Assert.Throws<ArgumentNullException>(() => new CheckedSlotNullCheckPlanner(dominance, new StackEffectResolver(calls), calls, null!, new AddressTakenVariableFinder(), new SlotCopyRecorder(), new FinallyStoredVariableFinder(new SlotAccessReader())));
+        Assert.Throws<ArgumentNullException>(() => new CheckedSlotNullCheckPlanner(dominance, new StackEffectResolver(calls), calls, new ObjectReferenceAccesses(calls, intrinsics), null!, new SlotCopyRecorder(), new FinallyStoredVariableFinder(new SlotAccessReader())));
+        Assert.Throws<ArgumentNullException>(() => new CheckedSlotNullCheckPlanner(dominance, new StackEffectResolver(calls), calls, new ObjectReferenceAccesses(calls, intrinsics), new AddressTakenVariableFinder(), null!, new FinallyStoredVariableFinder(new SlotAccessReader())));
+        Assert.Throws<ArgumentNullException>(() => new CheckedSlotNullCheckPlanner(dominance, new StackEffectResolver(calls), calls, new ObjectReferenceAccesses(calls, intrinsics), new AddressTakenVariableFinder(), new SlotCopyRecorder(), null!));
         Assert.Throws<ArgumentNullException>(() => Planner().Plan(null!));
     }
 
@@ -770,7 +771,7 @@ public sealed class CheckedSlotNullCheckPlannerTests
     {
         var calls = new Calls();
         return new(new ControlFlowDominanceAnalyzer(new DominatorTreeBuilder()), new StackEffectResolver(calls), calls,
-            new ObjectReferenceAccesses(calls, new Intrinsics()), new AddressTakenVariableFinder(), new SlotCopyRecorder());
+            new ObjectReferenceAccesses(calls, new Intrinsics()), new AddressTakenVariableFinder(), new SlotCopyRecorder(), new FinallyStoredVariableFinder(new SlotAccessReader()));
     }
 
     // Knows GetArrayDataReference, InternalGetValue, InternalPrimitiveElementType and InternalClone only.

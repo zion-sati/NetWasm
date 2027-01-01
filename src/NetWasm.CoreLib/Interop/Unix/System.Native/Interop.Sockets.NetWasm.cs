@@ -390,10 +390,12 @@ namespace System
                 Native(Network.SetOption(socket, SocketOptionLevel.Socket, SocketOptionName.Linger, option->OnOff != 0 ? option->Seconds : 0));
 
             // The handle keeps the timeout, and SocketAsyncContext gives it to each blocking transfer. Socket has already
-            // refused one the network cannot keep to (Socket.PrepareTimeout).
-            internal static Error SetReceiveTimeout(SafeHandle socket, int millisecondsTimeout) => Error.SUCCESS;
+            // refused one the network cannot keep to (Socket.PrepareTimeout). As on Unix, a negative one is invalid.
+            internal static Error SetReceiveTimeout(SafeHandle socket, int millisecondsTimeout) =>
+                millisecondsTimeout < 0 ? Error.EINVAL : Error.SUCCESS;
 
-            internal static Error SetSendTimeout(SafeHandle socket, int millisecondsTimeout) => Error.SUCCESS;
+            internal static Error SetSendTimeout(SafeHandle socket, int millisecondsTimeout) =>
+                millisecondsTimeout < 0 ? Error.EINVAL : Error.SUCCESS;
 
             internal static unsafe Error GetBytesAvailable(SafeHandle socket, int* available)
             {

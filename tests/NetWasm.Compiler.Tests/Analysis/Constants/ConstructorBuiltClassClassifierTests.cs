@@ -23,6 +23,11 @@ public sealed class ConstructorBuiltClassClassifierTests
     [InlineData("Sequential", false)]
     // The runtime makes some exceptions before the program starts.
     [InlineData("Failure", false)]
+    // A new array is an object of it, and no constructor runs.
+    [InlineData("Array", false)]
+    // A boxed enum is an object of both.
+    [InlineData("Enum", false)]
+    [InlineData("ValueType", false)]
     public void OnlyAPlainClassIsBuiltByItsConstructorsAlone(string name, bool expected)
     {
         var types = new Types();
@@ -44,7 +49,9 @@ public sealed class ConstructorBuiltClassClassifierTests
 
     private sealed class Types : ITypeIdentityResolver, ITypeDefinitionResolver, IBaseTypeResolver
     {
-        private static readonly string[] Names = ["Object", "Plain", "Derived", "List", "Value", "Face", "Sequential", "Failure", "Exception"];
+        private static readonly string[] Names = ["Object", "Plain", "Derived", "List", "Value", "Face", "Sequential", "Failure", "Exception", "Array", "Enum", "ValueType"];
+
+        private static readonly string[] OfSystem = ["Object", "Exception", "Array", "Enum", "ValueType"];
 
         public int Asked { get; private set; }
 
@@ -59,7 +66,7 @@ public sealed class ConstructorBuiltClassClassifierTests
         public TypeDefinitionModel ResolveTypeIdentity(CliTypeIdentity identity)
         {
             var name = Name(identity);
-            return new(Key(name), name is "Object" or "Exception" ? "System" : "Test", name, name == "Value", [], [])
+            return new(Key(name), Namespace(name), name, name == "Value", [], [])
             {
                 IsInterface = name == "Face",
                 LayoutKind = name == "Sequential" ? CliTypeLayoutKind.Sequential : CliTypeLayoutKind.Auto,
@@ -73,11 +80,14 @@ public sealed class ConstructorBuiltClassClassifierTests
             "Object" => null,
             "Derived" => Named("Plain"),
             "Failure" => Named("Exception"),
+            "Enum" => Named("ValueType"),
             "List" when type.Shape != CliTypeShape.GenericInstantiation => throw new InvalidOperationException("The definition is open."),
             _ => Named("Object"),
         };
 
-        private static CliTypeIdentity Named(string name) => CliTypeIdentity.Named(Fixture, name is "Object" or "Exception" ? "System" : "Test", name, name == "Value");
+        private static CliTypeIdentity Named(string name) => CliTypeIdentity.Named(Fixture, Namespace(name), name, name == "Value");
+
+        private static string Namespace(string name) => OfSystem.Contains(name) ? "System" : "Test";
 
         private static string Name(CliTypeIdentity type) => Names.Single(name => type == Named(name) ||
             type == CliTypeIdentity.GenericInstantiation(Named(name), [CliTypeIdentity.GenericParameter(false, 0)]));

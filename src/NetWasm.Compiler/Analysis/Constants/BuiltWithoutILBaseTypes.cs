@@ -18,7 +18,7 @@ internal interface IBuiltWithoutILBaseTypes
 }
 
 // The types whose objects the compiler or runtime builds without their IL constructors (strings, type objects,
-// exceptions, delegates and tasks: InstanceFieldDefaults.BuiltWithoutIL; the member descriptors, JSObject and
+// exceptions, delegates, tasks, arrays and boxed values: InstanceFieldDefaults.BuiltWithoutIL; the member descriptors, JSObject and
 // JSSubscription, every field of which it fills: RuntimeWrittenFields.WholeTypeNames), with all their base types: a
 // field a base type declares (MemberInfo's, which a type object or member descriptor has) is in such an object too, and
 // holds whatever the builder left there. All are CoreLib's, found by name once, on first use. A barebones program has no

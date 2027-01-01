@@ -36,6 +36,7 @@ internal static class ReturnedArgumentReplacerFactory
                     calledMethods,
                     new KnownArgumentCopyClassifier(new CompilerHandledCallClassifier(intrinsics)),
                     new BorrowedVariableFinder(calledMethods, lifetimes),
+                    new OverwrittenVariableAddressFinder(new SlotAccessReader()),
                     new ReturnableArgumentClassifier(calleeBodies, lifetimes),
                     new ReturnedValueCounter(shapes),
                     types),

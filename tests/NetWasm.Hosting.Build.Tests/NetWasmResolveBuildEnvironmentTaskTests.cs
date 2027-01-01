@@ -50,7 +50,7 @@ public sealed class NetWasmResolveBuildEnvironmentTaskTests
         Assert.Equal(PathFor("compiler.wit.wasm"), task.CompilerWitPackagePath);
         Assert.Equal(PathFor("inspect.mjs"), task.RawInspectionCommandPath);
         Assert.Equal(PathFor("jco.mjs"), task.JcoPath);
-        Assert.Equal("1.44.0+netwasm.2", task.JcoVersion);
+        Assert.Equal("1.44.0+netwasm.3", task.JcoVersion);
         Assert.Equal("0.15.1", task.Preview3ShimVersion);
         Assert.Equal(PathFor("jco"), task.NodeHttpProviderRoot);
         Assert.Equal(PathFor("http.js"), task.NodeHttpProviderEntryPath);
@@ -277,7 +277,7 @@ public sealed class NetWasmResolveBuildEnvironmentTaskTests
                 new(
                     "NetWasm.Toolchain",
                     "0.1.0-preview.29",
-                    "1.44.0+netwasm.2",
+                    "1.44.0+netwasm.3",
                     "0.15.1",
                     node.AbsolutePath,
                     nodeCompatibility.Version,

@@ -12,18 +12,20 @@ namespace NetWasm.Compiler.Analysis.TypeFacts;
 // Generic code tests a type twice: C# writes `value is T item` as isinst and, where it passed, unbox.any, as T may be a value
 // type. Where it is a class, the first test's result goes into a local of that type, as `value is string text` has it, and each
 // test of the same variable for the same type that only runs once the first one passed reads that local instead. A variable
-// that is stored there as well, or whose address is taken, is left alone.
+// that is stored there as well, or by a finally, or whose address is taken, is left alone.
 // Cost: a few walks of the instructions and one of the dominator tree.
 internal sealed class PassedTypeTestRewriter(
     IControlFlowGraphBuilder graphs,
     INonFallthroughEntryFinder entries,
     IAddressTakenVariableFinder addressTaken,
+    IFinallyStoredVariableFinder finallyStores,
     IControlFlowDominanceAnalyzer dominance,
     ITypeTestReader tests) : IMethodRewriteRule
 {
     private readonly IControlFlowGraphBuilder _graphs = graphs ?? throw new ArgumentNullException(nameof(graphs));
     private readonly INonFallthroughEntryFinder _entries = entries ?? throw new ArgumentNullException(nameof(entries));
     private readonly IAddressTakenVariableFinder _addressTaken = addressTaken ?? throw new ArgumentNullException(nameof(addressTaken));
+    private readonly IFinallyStoredVariableFinder _finallyStores = finallyStores ?? throw new ArgumentNullException(nameof(finallyStores));
     private readonly IControlFlowDominanceAnalyzer _dominance = dominance ?? throw new ArgumentNullException(nameof(dominance));
     private readonly ITypeTestReader _tests = tests ?? throw new ArgumentNullException(nameof(tests));
 
@@ -69,11 +71,12 @@ internal sealed class PassedTypeTestRewriter(
         if (asked.Count < 2) return [];
         var entered = _entries.Find(body);
         var exposed = _addressTaken.Find(instructions);
+        var finallyStored = _finallyStores.Find(body);
         foreach (var (index, question) in asked)
         {
             // Control that enters at the test, or at the branch on it, may bring another value.
             if (entered.Contains(instructions[index].Offset) || entered.Contains(instructions[index].NextOffset) && instructions[index].Operation == CilOperation.IsInstance ||
-                exposed.Contains((question.Argument, question.Variable)))
+                exposed.Contains((question.Argument, question.Variable)) || finallyStored.Contains((question.Argument, question.Variable)))
             {
                 asked.Remove(index);
             }

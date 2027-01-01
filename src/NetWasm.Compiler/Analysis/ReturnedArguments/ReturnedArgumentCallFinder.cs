@@ -12,11 +12,13 @@ using Slot = (bool Argument, int Index);
 namespace NetWasm.Compiler.Analysis.ReturnedArguments;
 
 // Only a method the call names for certain can have a copy. In a protected block, a handler could see that a callee which threw
-// had already written to the variable. A variable the call can reach by two of its arguments stays one place in memory.
+// had already written to the variable. A variable the call can reach by two of its arguments stays one place in memory, and so
+// does one written after its address was loaded, whose value at the call is not the one at the load.
 internal sealed class ReturnedArgumentCallFinder(
     ICalledMethodResolver calledMethods,
     IKnownArgumentCopyClassifier copies,
     IBorrowedVariableFinder borrowed,
+    IOverwrittenVariableAddressFinder overwritten,
     IReturnableArgumentClassifier returnable,
     IReturnedValueCounter values,
     ISlotDeclaredTypeReader types) : IReturnedArgumentCallFinder
@@ -27,6 +29,7 @@ internal sealed class ReturnedArgumentCallFinder(
     private readonly ICalledMethodResolver _calledMethods = calledMethods ?? throw new ArgumentNullException(nameof(calledMethods));
     private readonly IKnownArgumentCopyClassifier _copies = copies ?? throw new ArgumentNullException(nameof(copies));
     private readonly IBorrowedVariableFinder _borrowed = borrowed ?? throw new ArgumentNullException(nameof(borrowed));
+    private readonly IOverwrittenVariableAddressFinder _overwritten = overwritten ?? throw new ArgumentNullException(nameof(overwritten));
     private readonly IReturnableArgumentClassifier _returnable = returnable ?? throw new ArgumentNullException(nameof(returnable));
     private readonly IReturnedValueCounter _values = values ?? throw new ArgumentNullException(nameof(values));
     private readonly ISlotDeclaredTypeReader _types = types ?? throw new ArgumentNullException(nameof(types));
@@ -36,10 +39,11 @@ internal sealed class ReturnedArgumentCallFinder(
         ArgumentNullException.ThrowIfNull(body);
         var borrowed = _borrowed.Find(body);
         if (borrowed.IsEmpty) return [];
+        var overwritten = _overwritten.Find(body);
         var found = ImmutableArray.CreateBuilder<ReturnedArgumentCall>();
         for (var index = 0; index < body.Body.Instructions.Length; index++)
         {
-            if (Callee(body, index) is { } callee && Lent(body, borrowed, index, callee) is { IsEmpty: false } lent) found.Add(new(index, callee, lent));
+            if (Callee(body, index) is { } callee && Lent(body, borrowed, overwritten, index, callee) is { IsEmpty: false } lent) found.Add(new(index, callee, lent));
         }
         return found.ToImmutable();
     }
@@ -56,7 +60,8 @@ internal sealed class ReturnedArgumentCallFinder(
                 : null;
     }
 
-    private ImmutableArray<LentVariable> Lent(AddressedBody body, ImmutableHashSet<Slot> borrowed, int call, MethodInstanceModel callee)
+    private ImmutableArray<LentVariable> Lent(
+        AddressedBody body, ImmutableHashSet<Slot> borrowed, ImmutableHashSet<int> overwritten, int call, MethodInstanceModel callee)
     {
         if (_values.Count(callee.Signature.ReturnSignatureType) is not { } count) return [];
         var arguments = callee.GetArgumentTypes();
@@ -66,7 +71,8 @@ internal sealed class ReturnedArgumentCallFinder(
         var lent = ImmutableArray.CreateBuilder<LentVariable>();
         for (var argument = callee.FirstParameterArgument; argument < arguments.Length; argument++)
         {
-            if (passed[argument] is not { } variable || !borrowed.Contains(variable) || passed.Count(other => other == variable) != 1 ||
+            if (passed[argument] is not { } variable || !borrowed.Contains(variable) || overwritten.Contains(addresses[argument]!.Value) ||
+                passed.Count(other => other == variable) != 1 ||
                 arguments[argument].Unmodified() is not { StackKind: CliValueKind.ManagedAddress, ElementType: { } referred } ||
                 referred.Unmodified() is var type && !type.Equals(_types.Read(body.Body, variable)) ||
                 _values.Count(type) is not (> 0 and var more) || count + more > MaximumValues || !_returnable.CanReturn(callee, argument))

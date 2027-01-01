@@ -1136,8 +1136,8 @@ namespace System.Threading.Tasks
         private readonly object? _asyncState;
         private readonly TaskCreationOptions _creationOptions;
         private Threading.CancellationToken _cancellationToken;
-        protected readonly Delegate? _action;
-        protected bool _started;
+        private protected readonly Delegate? _action;
+        private protected bool _started;
         private bool _enteredExecution;
         private bool _isContinuation;
         private ContinueWithRegistration? _continuationActivation;
@@ -1353,7 +1353,7 @@ namespace System.Threading.Tasks
         {
         }
 
-        protected Task(
+        private protected Task(
             Delegate? action,
             object? state,
             Threading.CancellationToken cancellationToken,
@@ -1437,7 +1437,7 @@ namespace System.Threading.Tasks
         public AggregateException? Exception => IsFaulted && _exception is not null
             ? ObserveException(_exception, _exceptionIsAggregateContainer)
             : null;
-        public bool CompletedSynchronously => false;
+        bool IAsyncResult.CompletedSynchronously => false;
         internal Threading.CancellationToken CancellationToken => _cancellationToken;
         internal bool ExceptionIsAggregateContainer => _exceptionIsAggregateContainer;
 
@@ -2591,7 +2591,7 @@ namespace System.Threading.Tasks
             return true;
         }
 
-        protected virtual void ExecuteAction()
+        private protected virtual void ExecuteAction()
         {
             if (IsCompleted)
             {
@@ -3035,7 +3035,7 @@ namespace System.Threading.Tasks
                 }
             }
 
-            protected override void ExecuteAction()
+            private protected override void ExecuteAction()
             {
                 var continuation = _continuation;
                 _continuation = null;
@@ -3353,10 +3353,10 @@ namespace System.Threading.Tasks
             }
         }
 
-        public static Task<T> FromResult(T result)
+        internal static Task<T> FromResult(T result)
             => Task.FromResult(result);
 
-        public static new Task<T> FromException(Exception exception)
+        internal static new Task<T> FromException(Exception exception)
         {
             if (exception == null)
             {
@@ -3367,7 +3367,7 @@ namespace System.Threading.Tasks
             return task;
         }
 
-        public static new Task<T> FromCanceled(Threading.CancellationToken cancellationToken)
+        internal static new Task<T> FromCanceled(Threading.CancellationToken cancellationToken)
         {
             if (!cancellationToken.IsCancellationRequested)
             {
@@ -3436,7 +3436,7 @@ namespace System.Threading.Tasks
             }
         }
 
-        protected override void ExecuteAction()
+        private protected override void ExecuteAction()
         {
             if (IsCompleted)
             {
@@ -4146,10 +4146,6 @@ namespace System.Threading.Tasks
                 }
             }
         }
-
-        public static implicit operator ValueTask<T>(T result) => new(result);
-
-        public static implicit operator ValueTask<T>(Task<T> task) => new(task);
 
         internal void OnCompleted(
             Action continuation,

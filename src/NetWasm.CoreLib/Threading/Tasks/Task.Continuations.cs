@@ -242,7 +242,7 @@ public partial class Task
         private TAntecedent? _antecedent = antecedent;
         private Action<TAntecedent, object?>? _continuation = action;
 
-        protected override void ExecuteAction()
+        private protected override void ExecuteAction()
         {
             var antecedent = _antecedent!;
             var action = _continuation!;
@@ -276,7 +276,7 @@ public partial class Task
         private TAntecedent? _antecedent = antecedent;
         private Func<TAntecedent, object?, TResult>? _continuation = function;
 
-        protected override void ExecuteAction()
+        private protected override void ExecuteAction()
         {
             var antecedent = _antecedent!;
             var function = _continuation!;

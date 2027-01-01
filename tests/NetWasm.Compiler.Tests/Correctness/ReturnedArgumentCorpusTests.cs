@@ -9,7 +9,8 @@ namespace NetWasm.Compiler.Tests.Correctness;
 // kind of number, narrow ones among them, references, spans and structs of one and two values; one, several and none beside a
 // result; the same variable passed twice, by itself and beside a field of it; a callee that throws after it wrote, inside a try
 // and outside; one that keeps the reference in a span or a ref struct, returns it, moves it or passes it on; calls through an
-// interface, a delegate and a type parameter; recursion, loops, and collections between the call and the use.
+// interface, a delegate and a type parameter; recursion, loops, and collections between the call and the use; and a later argument
+// that writes the variable, by itself or by a call that reaches it.
 public sealed class ReturnedArgumentCorpusTests(CorrectnessTestRunner runner)
 {
     [Theory]
@@ -19,7 +20,7 @@ public sealed class ReturnedArgumentCorpusTests(CorrectnessTestRunner runner)
     [InlineData(FinalWasmOptimization.Os)]
     [InlineData(FinalWasmOptimization.Oz)]
     public void VariablesPassedByReferenceMatchDesktop(FinalWasmOptimization optimization) =>
-        runner.Run(new("ReturnedArgument", "NetWasm.Correctness.ReturnedArgument", Source, [.. Enumerable.Range(0, 26)])
+        runner.Run(new("ReturnedArgument", "NetWasm.Correctness.ReturnedArgument", Source, [.. Enumerable.Range(0, 40)])
         {
             Optimization = optimization,
             ExecuteOptimizedWasm = true,
@@ -94,7 +95,21 @@ public sealed class ReturnedArgumentCorpusTests(CorrectnessTestRunner runner)
                 22 => Swapped(1, 2) + Swapped("a", "b"),
                 23 => Captured(4),
                 24 => Finally(1) + Finally(-1),
-                _ => Loop("10,20,x,30"),
+                25 => Loop("10,20,x,30"),
+                26 => Incremented(3),
+                27 => PassedToAnArgument(3),
+                28 => Assigned(3),
+                29 => Extended("abc"),
+                30 => Replaced(4),
+                31 => Shortened([1, 2, 3, 4]),
+                32 => AssignedOnOnePath(1) + "," + AssignedOnOnePath(5),
+                33 => AssignedAfterTheCall(3),
+                34 => Filled(3),
+                35 => WrittenByALocalFunction(3),
+                36 => WrittenByALambda(3),
+                37 => WrittenInAStatic(3),
+                38 => WrittenInAnObject(3),
+                _ => WrittenInAnArray(3),
             };
 
             [MethodImpl(MethodImplOptions.NoInlining)]
@@ -108,6 +123,177 @@ public sealed class ReturnedArgumentCorpusTests(CorrectnessTestRunner runner)
                     value = value * 10 + (character - '0');
                 }
                 return true;
+            }
+
+            // A later argument writes the variable whose address an earlier one is.
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            private static int Append(ref int value, int digit)
+            {
+                value = value * 10 + digit;
+                return value + 1;
+            }
+
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            private static int Raise(ref int value)
+            {
+                value += 7;
+                return value * 2;
+            }
+
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            private static void Limit(ref int value, int other)
+            {
+                if (other > 1000) value = other;
+            }
+
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            private static void Limit(ref string value, string other)
+            {
+                if (other.Length > 100) value = other;
+            }
+
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            private static void Limit(ref Two value, int other)
+            {
+                if (other > 1000) value.Count = other;
+            }
+
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            private static string Mark(ref string value)
+            {
+                value += "!";
+                return "k" + value.Length;
+            }
+
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            private static int At(ref ReadOnlySpan<int> values, int index) => index < values.Length ? values[index] : -1;
+
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            private static int Shorten(ref ReadOnlySpan<int> values)
+            {
+                values = values[1..];
+                return values.Length - 1;
+            }
+
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            private static string Incremented(int start)
+            {
+                var value = start;
+                var result = Append(ref value, value++);
+                return value + "/" + result;
+            }
+
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            private static string PassedToAnArgument(int start)
+            {
+                var value = start;
+                var result = Append(ref value, Raise(ref value));
+                return value + "/" + result;
+            }
+
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            private static string Assigned(int start)
+            {
+                var value = start;
+                Limit(ref value, value = start + 5);
+                return value.ToString();
+            }
+
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            private static string Extended(string start)
+            {
+                var value = start;
+                Limit(ref value, Mark(ref value));
+                return value;
+            }
+
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            private static string Replaced(int start)
+            {
+                var value = new Two { Name = "a", Count = start };
+                Limit(ref value, (value = new Two { Name = "b", Count = start * 3 }).Count);
+                return value.Name + value.Count;
+            }
+
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            private static string Shortened(int[] all)
+            {
+                ReadOnlySpan<int> values = all;
+                var result = At(ref values, Shorten(ref values));
+                return result + ":" + values.Length;
+            }
+
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            private static string AssignedOnOnePath(int value)
+            {
+                Limit(ref value, value > 2 ? (value = 9) : 4);
+                return value.ToString();
+            }
+
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            private static string AssignedAfterTheCall(int start)
+            {
+                var value = start;
+                value = Append(ref value, 2) + value;
+                return value.ToString();
+            }
+
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            private static string Filled(int start)
+            {
+                var value = start;
+                Limit(ref value, TryParse("42", out value) ? 1 : 2);
+                return value.ToString();
+            }
+
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            private static string WrittenByALocalFunction(int start)
+            {
+                var value = start;
+                Limit(ref value, Double());
+                return value.ToString();
+
+                int Double() => value *= 2;
+            }
+
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            private static string WrittenByALambda(int start)
+            {
+                var value = start;
+                Func<int> twice = () => value *= 2;
+                Limit(ref value, twice());
+                return value.ToString();
+            }
+
+            private static int s_value;
+
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            private static int Next() => ++s_value;
+
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            private static string WrittenInAStatic(int start)
+            {
+                s_value = start;
+                Limit(ref s_value, Next());
+                return s_value.ToString();
+            }
+
+            private sealed class Holder { public int Value; }
+
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            private static string WrittenInAnObject(int start)
+            {
+                var holder = new Holder { Value = start };
+                Limit(ref holder.Value, holder.Value += 4);
+                return holder.Value.ToString();
+            }
+
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            private static string WrittenInAnArray(int start)
+            {
+                var values = new int[] { start };
+                Limit(ref values[0], values[0] += 4);
+                return values[0].ToString();
             }
 
             [MethodImpl(MethodImplOptions.NoInlining)]

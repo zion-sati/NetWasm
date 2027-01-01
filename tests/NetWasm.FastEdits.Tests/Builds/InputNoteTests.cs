@@ -55,6 +55,21 @@ public sealed class InputNoteTests : TimeProvider, IFileStateReader, IFileDigest
         Assert.Equal(new(4, Old), AtTheEnd(note, Input));
     }
 
+    // Within the two seconds in which two saves can look the same.
+    [Theory]
+    [InlineData(Input, -3, 0.1)]
+    [InlineData(Input, -3, 1.9)]
+    [InlineData(Generated, -1, 0.1)]
+    public void AFileThatIsSavedRightAfterTheBuildIsNotLost(string path, double before, double after)
+    {
+        Save(path, Start.AddSeconds(before));
+        var states = new InputStateFinder(this, this, this).Find(Note(path), [path]);
+        new InputChecker(this).Check(states);
+        Save(path, Start.AddSeconds(after), "TEXT");
+
+        Assert.Equal(path + " changed.", Assert.Throws<BuildNeededException>(() => new InputChecker(this).Check(states)).Message);
+    }
+
     [Fact]
     public void AFileThatIsGoneByThenStaysNoted()
     {
@@ -80,14 +95,21 @@ public sealed class InputNoteTests : TimeProvider, IFileStateReader, IFileDigest
         Assert.Equal(same ? new(4, saved) : FileState.Unknown, AtTheEnd(note, Input));
     }
 
-    // It could still be saved again and have the same state.
-    [Fact]
-    public void AFileThatIsStillYoungAtTheEndIsNotKnown()
+    // It could still be saved again and have the same state. A small project is built in less time than that: if what its build
+    // writes counted as well, dotnet watch would build it again right after each start.
+    [Theory]
+    [InlineData(Input, "text", false)]
+    [InlineData(Generated, "text", true)]
+    [InlineData(Generated, "TEXT", false)]
+    public void AFileThatIsStillYoungAtTheEndIsKnownOnlyWhereNobodySavesOne(string path, string content, bool known)
     {
-        Save(Input, Start.AddSeconds(8.1));
+        var written = Start.AddSeconds(8.1);
+        Save(path, written);
         _now = Start.AddSeconds(9);
+        var note = Note(path);
+        Save(path, written, content);
 
-        Assert.Equal(FileState.Unknown, AtTheEnd(Note(Input), Input));
+        Assert.Equal(known ? new(4, written) : FileState.Unknown, AtTheEnd(note, path));
     }
 
     [Fact]

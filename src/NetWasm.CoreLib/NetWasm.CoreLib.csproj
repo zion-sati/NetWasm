@@ -617,6 +617,8 @@
     <Compile Include="Net/Sockets/NetEventSource.Sockets.cs" />
     <Compile Include="Net/Sockets/ConnectAlgorithm.cs" />
     <Compile Include="Runtime/InteropServices/Network/SocketDeadline.cs" />
+    <Compile Include="Runtime/InteropServices/Network/TimedSocketTransfers.cs" />
+    <Compile Include="Runtime/InteropServices/Network/TimedSocketWaits.cs" />
     <Compile Include="Runtime/InteropServices/Network/WasiNetwork.cs" />
     <Compile Include="Runtime/InteropServices/Network/WasiNetworkComposition.cs" />
     <Compile Include="Runtime/InteropServices/Network/WasiNetworkImports.cs" />

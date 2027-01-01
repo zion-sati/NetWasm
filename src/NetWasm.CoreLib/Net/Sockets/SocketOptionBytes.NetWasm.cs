@@ -107,6 +107,11 @@ namespace System.Net.Sockets
                 >= int.MaxValue / 1000 => 0,
                 _ => (int)(seconds * 1000 + (microseconds + 999) / 1000),
             };
+            // As in Socket.PrepareTimeout.
+            if (milliseconds > 0 && !System.Runtime.InteropServices.Network.WasiNetworkTimeouts.TryEnable())
+            {
+                return Interop.Error.EOPNOTSUPP;
+            }
             var timeout = milliseconds == 0 ? -1 : milliseconds;
             if (name == SocketOptionName.ReceiveTimeout) handle.ReceiveTimeout = timeout;
             else handle.SendTimeout = timeout;

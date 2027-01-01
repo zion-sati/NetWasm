@@ -3,6 +3,7 @@
 
 using NetWasm.Compiler;
 using NetWasm.Compiler.Analysis;
+using NetWasm.Compiler.Analysis.ReturnedArguments;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.ControlFlow;
 using NetWasm.Compiler.ComponentModel;
@@ -428,7 +429,9 @@ public sealed class WholeProgramAnalyzerTests
         var baseTypeIdentities = MetadataCompilationTestActors.BaseTypeIdentities(snapshot);
         var implementedInterfaces = MetadataCompilationTestActors.ImplementedInterfaces(snapshot);
         var methodImplementations = MetadataCompilationTestActors.MethodImplementations(snapshot);
-        var methodBodies = MetadataCompilationTestActors.MethodBodies(snapshot);
+        // With the copies of methods that return what they would write through an argument, as the pipeline reads them.
+        var methodBodies = services.GetRequiredService<IReturnedArgumentBodyReaderFactory>().Create(
+            MetadataCompilationTestActors.MethodBodies(snapshot), typeFinder, methods, fields);
         var methodFinder = MetadataCompilationTestActors.MethodFinder(snapshot);
         var baseTypes = new BaseTypeResolverFactory().Create(
             typeFinder,

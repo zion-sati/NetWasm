@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import importlib.util
+import io
 import json
 import os
 from pathlib import Path
@@ -70,6 +71,17 @@ class FrameworkTests(TemporaryDirectoryTests):
         with mock.patch.object(MODULE.Path, "mkdir"), mock.patch.object(MODULE.Path, "write_text"):
             project.serve()
         self.assertIn("-p:TargetFramework=net11.0-netwasm", commands.run.call_args.args)
+
+    def test_one_project_has_every_save_built_by_dotnet_watch(self) -> None:
+        project = MODULE.ProjectWithoutEdits(self.root / "Watched", [self.root], "1.2.3", mock.Mock())
+        self.assertEqual(("--framework", "net11.0-netwasm", "--property:NetWasmFastEdits=false"), project.watch_arguments)
+        self.assertFalse(project.has_edits_without_build)
+
+    def test_one_is_watched_without_hot_reload(self) -> None:
+        project = MODULE.ProjectWithoutHotReload(self.root / "Watched", [self.root], "1.2.3", mock.Mock())
+        self.assertEqual(("--no-hot-reload", *MODULE.ProjectWithoutEdits.watch_arguments), project.watch_arguments)
+        self.assertIn("<TargetFrameworks>", (project.app / "App.csproj").read_text())
+        self.assertFalse(project.has_edits_without_build)
 
     def test_a_project_with_one_leaves_no_choice(self) -> None:
         project = MODULE.Project(self.root / "Watched", [self.root], "1.2.3", mock.Mock())
@@ -284,15 +296,13 @@ class EditTests(TemporaryDirectoryTests):
         with self.assertRaisesRegex(MODULE.CheckFailed, "the page's patch"):
             self.save(["one", "two", "two"], shown=("*.wasm",))
 
-    def test_with_both_frameworks_the_first_save_may_need_no_build_either(self) -> None:
-        with mock.patch.object(self.project, "first_save_is_built", False):
-            self.save(["one", "one", "one"])
-            self.save(["one", "two", "two"])
-            with self.assertRaisesRegex(MODULE.CheckFailed, "the page has the first save"):
-                self.save(["one"], shown=())
+    def test_a_first_save_that_is_no_build_fails(self) -> None:
+        with self.assertRaisesRegex(MODULE.CheckFailed, "the first save is a build"), \
+                mock.patch.object(MODULE, "wait_until", lambda condition, _: 0.0 if condition() else None):
+            self.save(["one", "one"])
 
     def test_windows_builds_a_save_and_has_no_process_for_the_edits(self) -> None:
-        for shown, runs, failure in ((True, False, None), (True, True, "off on Windows"), (False, False, "is built")):
+        for shown, runs, failure in ((True, False, None), (True, True, "which are off here"), (False, False, "is built")):
             with self.subTest(failure), mock.patch.object(MODULE, "BUILD_SECONDS", 0.01), \
                     mock.patch.multiple(self.project, is_editor_running=lambda: runs, has_edit=lambda _: shown):
                 if failure is None:
@@ -300,6 +310,51 @@ class EditTests(TemporaryDirectoryTests):
                 else:
                     with self.assertRaisesRegex(MODULE.CheckFailed, failure):
                         self.checks._save_is_built()
+
+    def watch(self, says: str, has_edits: bool) -> list[str]:
+        """The saves that a dotnet watch gets which says this."""
+        log, saves = self.root / "watch.txt", []
+        log.write_text(says, encoding="utf-8")
+        watch = mock.Mock(**{"poll.return_value": None})
+        self.checks._commands.watch.return_value = (watch, log)
+        loaded = mock.Mock(**{"runs.return_value": False})
+        with mock.patch.object(MODULE.time, "sleep"), mock.patch.object(MODULE, "WATCH_BEGINS_SECONDS", 0.01), \
+                mock.patch.object(MODULE.processes, "interrupt"), mock.patch.object(MODULE.processes, "end") as end, \
+                mock.patch.multiple(self.project, clean=mock.Mock(), edit=mock.Mock(), is_served=lambda: True,
+                                    is_editor_running=lambda: False, has_edits_without_build=has_edits), \
+                mock.patch.multiple(self.checks, _running=lambda: loaded, _save_is_built=lambda: saves.append("built"),
+                                    _save_needs_no_build=lambda: saves.append("not built")):
+            try:
+                self.checks.real_watch()
+            finally:
+                end.assert_called_once_with(watch)
+                self.assertEqual(says, self.checks._commands.last_output)
+        return saves
+
+    def test_dotnet_watch_waits_for_changes_before_the_first_save(self) -> None:
+        for has_edits, save in ((True, "not built"), (False, "built")):
+            with self.subTest(save):
+                self.assertEqual([save], self.watch("dotnet watch \u231a Waiting for changes\n", has_edits))
+
+    def test_a_dotnet_watch_that_never_waits_for_changes_fails(self) -> None:
+        with self.assertRaisesRegex(MODULE.CheckFailed, "says that it is waiting for changes"):
+            self.watch("dotnet watch \u231a Loaded 3 project(s) in 0.5s.\nNow listening on: http://localhost:5080/\n", True)
+
+
+class OutputTests(TemporaryDirectoryTests):
+    def test_a_failure_is_shown_where_the_console_lacks_its_characters(self) -> None:
+        (self.root / "NetWasm.Sdk.1.2.3.nupkg").write_bytes(b"")
+        console = io.BytesIO()
+        output = io.TextIOWrapper(console, encoding="cp1252")
+
+        def fail(*_: object) -> bool:
+            print("dotnet watch \U0001f525 Hot reload enabled.", flush=True)
+            return False
+
+        with mock.patch.object(sys, "argv", ["qualify", str(self.root), "1.2.3", str(self.root / "output")]), \
+                mock.patch.object(sys, "stdout", output), mock.patch.object(MODULE, "qualify", fail):
+            self.assertEqual(1, MODULE.main())
+        self.assertIn("\U0001f525 Hot reload enabled.", console.getvalue().decode("utf-8"))
 
 
 if __name__ == "__main__":

@@ -25,7 +25,7 @@ public sealed class AsyncCompilationTests
 
                 public static int Run(int input)
                 {
-                    _task = Task<int>.FromException(new System.InvalidOperationException());
+                    _task = Task.FromException<int>(new System.InvalidOperationException());
                     _task = null;
                     return input;
                 }
@@ -113,7 +113,7 @@ public sealed class AsyncCompilationTests
                 public static int Run(int input)
                 {
                     {{(subscribes ? "TaskScheduler.UnobservedTaskException += (sender, args) => args.SetObserved();" : "")}}
-                    _task = Task<int>.FromException(new System.InvalidOperationException());
+                    _task = Task.FromException<int>(new System.InvalidOperationException());
                     _task = null;
                     return input;
                 }

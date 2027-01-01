@@ -1,0 +1,924 @@
+diff --git a/packages/preview3-shim/src/nodejs/http/client.ts b/packages/preview3-shim/src/nodejs/http/client.ts
+index 01c3e15..ce06eef 100644
+--- a/packages/preview3-shim/src/nodejs/http/client.ts
++++ b/packages/preview3-shim/src/nodejs/http/client.ts
+@@ -12,6 +12,9 @@ import {
+   _trailerResultFromEntries,
+ } from "./fields.js";
+ 
++const symbolDispose = Symbol.dispose || Symbol.for("dispose");
++
++let NEXT_REQUEST_ID = 0;
+ let WORKER = null;
+ function worker() {
+   return (WORKER ??= new ResourceWorker(
+@@ -37,111 +40,136 @@ export const client = {
+    * @param {Request} req
+    * @returns {Promise<Response>}
+    * @throws {HttpError}
++   *
++   * The promise is disposed when a guest cancels the call. The connection is then closed.
+    */
+-  async send(req) {
+-    const scheme = _schemeToString(req.getScheme()) ?? "http";
+-    const authority = req.getAuthority();
+-
+-    if (!authority) {
+-      const err = new HttpError("internal-error", "Request.authority must be set for client.send");
+-      req._resolve({ tag: "err", val: err.payload });
+-      throw err;
+-    }
++  send(req) {
++    const clientRequestId = NEXT_REQUEST_ID++;
++    let contents = null;
++    let isCancelled = false;
++    const sent = send(req, clientRequestId, (body) => {
++      contents = body;
++      if (isCancelled) {
++        contents.close();
++      }
++    });
++    sent[symbolDispose] = () => {
++      isCancelled = true;
++      contents?.close();
++      worker().run({ op: "client-cancel", clientRequestId });
++    };
++    return sent;
++  },
++};
+ 
+-    const path = req.getPathWithQuery();
+-    if (path == null) {
+-      const err = new HttpError("HTTP-request-URI-invalid", "Request.pathWithQuery must be set");
+-      req._resolve({ tag: "err", val: err.payload });
+-      throw err;
+-    }
++async function send(req, clientRequestId, onResponse) {
++  const scheme = _schemeToString(req.getScheme()) ?? "http";
++  const authority = req.getAuthority();
+ 
+-    const url = `${scheme}://${authority}${path}`;
++  if (!authority) {
++    const err = new HttpError("internal-error", "Request.authority must be set for client.send");
++    req._resolve({ tag: "err", val: err.payload });
++    throw err;
++  }
+ 
+-    const opts = req.getOptions();
+-    const connectTimeoutNs = opts?.getConnectTimeout() ?? null;
+-    const firstByteTimeoutNs = opts?.getFirstByteTimeout() ?? null;
+-    const betweenBytesTimeoutNs = opts?.getBetweenBytesTimeout() ?? null;
++  const path = req.getPathWithQuery();
++  if (path == null) {
++    const err = new HttpError("HTTP-request-URI-invalid", "Request.pathWithQuery must be set");
++    req._resolve({ tag: "err", val: err.payload });
++    throw err;
++  }
+ 
+-    const { rx: resRx } = future();
+-    const [body, trailers] = Request.consumeBody(req, resRx);
+-    const { port1: tx, port2: rx } = new MessageChannel();
+-    const { port1: transmitRx, port2: transmitTx } = new MessageChannel();
++  const url = `${scheme}://${authority}${path}`;
+ 
+-    const transfer = [rx, transmitTx] as any[];
+-    const stream = body ? readableByteStreamFromReader(body, { name: "request body" }) : undefined;
+-    if (stream) {
+-      transfer.unshift(stream);
+-    }
++  const opts = req.getOptions();
++  const connectTimeoutNs = opts?.getConnectTimeout() ?? null;
++  const firstByteTimeoutNs = opts?.getFirstByteTimeout() ?? null;
++  const betweenBytesTimeoutNs = opts?.getBetweenBytesTimeout() ?? null;
+ 
+-    let transmitSettled = false;
+-    const settleTransmit = (result) => {
+-      if (transmitSettled) {
+-        return;
+-      }
+-      transmitSettled = true;
+-      transmitRx.close();
+-      req._resolve(result);
+-    };
++  const { rx: resRx } = future();
++  const [body, trailers] = Request.consumeBody(req, resRx);
++  const { port1: tx, port2: rx } = new MessageChannel();
++  const { port1: transmitRx, port2: transmitTx } = new MessageChannel();
+ 
+-    transmitRx.once("message", ({ val, err }) => {
+-      if (err) {
+-        settleTransmit({ tag: "err", val: err });
+-      } else {
+-        settleTransmit({ tag: "ok", val });
+-      }
+-    });
++  const transfer = [rx, transmitTx] as any[];
++  const stream = body ? readableByteStreamFromReader(body, { name: "request body" }) : undefined;
++  if (stream) {
++    transfer.unshift(stream);
++  }
+ 
+-    _readTrailersForTransport(trailers)
+-      .then((val) => tx.postMessage({ val }))
+-      .catch((err) => tx.postMessage({ err: HttpError.from(err).payload }))
+-      .finally(() => tx.close());
+-
+-    try {
+-      const method = req.getMethod();
+-      const parts = await worker().run(
+-        {
+-          op: "client-request",
+-          url,
+-          method: method.tag === "other" ? method.val : method.tag,
+-          headers: req.getHeaders().copyAll(),
+-          timeouts: {
+-            connectTimeoutNs,
+-            firstByteTimeoutNs,
+-            betweenBytesTimeoutNs,
+-          },
+-          trailers: rx,
+-          transmit: transmitTx,
+-          body: stream,
+-        },
+-        transfer,
+-      );
+-
+-      return responseFromParts(parts);
+-    } catch (e) {
+-      const err = HttpError.from(e);
+-      settleTransmit({ tag: "err", val: err.payload });
+-      throw err;
++  let transmitSettled = false;
++  const settleTransmit = (result) => {
++    if (transmitSettled) {
++      return;
+     }
+-  },
+-};
++    transmitSettled = true;
++    transmitRx.close();
++    req._resolve(result);
++  };
++
++  transmitRx.once("message", ({ val, err }) => {
++    if (err) {
++      settleTransmit({ tag: "err", val: err });
++    } else {
++      settleTransmit({ tag: "ok", val });
++    }
++  });
++
++  _readTrailersForTransport(trailers)
++    .then((val) => tx.postMessage({ val }))
++    .catch((err) => tx.postMessage({ err: HttpError.from(err).payload }))
++    .finally(() => tx.close());
++
++  try {
++    const method = req.getMethod();
++    const parts = await worker().run(
++      {
++        op: "client-request",
++        url,
++        method: method.tag === "other" ? method.val : method.tag,
++        headers: req.getHeaders().copyAll(),
++        timeouts: {
++          connectTimeoutNs,
++          firstByteTimeoutNs,
++          betweenBytesTimeoutNs,
++        },
++        trailers: rx,
++        transmit: transmitTx,
++        body: stream,
++        clientRequestId,
++      },
++      transfer,
++    );
++
++    return responseFromParts(parts, onResponse);
++  } catch (e) {
++    const err = HttpError.from(e);
++    settleTransmit({ tag: "err", val: err.payload });
++    throw err;
++  }
++}
+ 
+-const responseFromParts = (parts) => {
++const responseFromParts = (parts, onContents) => {
+   const { headers, body, trailers, statusCode } = parts;
+ 
+   // Create a promise that resolves when the worker sends a message with trailers
++  let fail;
+   const promise = new Promise((resolve, reject) => {
++    fail = reject;
+     trailers.once("message", ({ val, err }) => {
+       trailers.close();
+       if (err) {
+-        reject(err);
++        reject(HttpError.from(err));
+       } else {
+         resolve(val);
+       }
+     });
+   });
+ 
+-  const future = new TrailerFutureReader(promise.then(_trailerResultFromEntries), trailers);
+-  const contents = new StreamReader(body);
++  const future = new TrailerFutureReader(promise.then(_trailerResultFromEntries), trailers, fail);
++  // A guest that drops the body, or the call before it got the response, ends the transfer.
++  const contents = new StreamReader(body, { preventCancel: false });
++  onContents(contents);
+   const fields = _fieldsFromEntriesChecked(headers);
+ 
+   const [res] = Response.new(fields, contents, future);
+@@ -151,15 +179,20 @@ const responseFromParts = (parts) => {
+ 
+ class TrailerFutureReader extends FutureReader {
+   #trailers;
++  #fail;
+ 
+-  constructor(promise, trailers) {
++  constructor(promise, trailers, fail) {
+     super(promise);
+     this.#trailers = trailers;
++    this.#fail = fail;
+   }
+ 
++  // A body that is dropped before its end gets no trailers. Without an error the future would
++  // never resolve, because nothing arrives on a closed port.
+   close() {
+     this.#trailers?.close();
+     this.#trailers = null;
++    this.#fail(new HttpError("connection-terminated"));
+     super.close();
+   }
+ }
+diff --git a/packages/preview3-shim/src/nodejs/sockets/tcp.ts b/packages/preview3-shim/src/nodejs/sockets/tcp.ts
+index ec8b129..47c1e6f 100644
+--- a/packages/preview3-shim/src/nodejs/sockets/tcp.ts
++++ b/packages/preview3-shim/src/nodejs/sockets/tcp.ts
+@@ -194,8 +194,30 @@ export class TcpSocket {
+    * @throws {SocketError} with payload.tag 'invalid-state' if socket is CONNECTING, CONNECTED, or LISTENING
+    * @throws {SocketError} with payload.tag 'invalid-argument' if ~remoteAddress~ is invalid or port == 0
+    * @throws {SocketError} for other errors, payload.tag maps the system error
++   *
++   * The promise is disposed when a guest cancels the call. The socket then stops connecting.
+    */
+-  async connect(remoteAddress) {
++  connect(remoteAddress) {
++    // A call that is refused because another connect is going on must not end that connect.
++    const isConnecting = this.#state === STATE.CONNECTING;
++    const connected = this.#connect(remoteAddress);
++    if (!isConnecting && this.#state === STATE.CONNECTING) {
++      connected[symbolDispose] = () => this.#cancelConnect();
++    }
++    return connected;
++  }
++
++  #cancelConnect() {
++    if (this.#socketId !== null) {
++      this.#state = STATE.CLOSED;
++      worker().runSync({
++        op: "tcp-cancel-connect",
++        socketId: this.#socketId,
++      });
++    }
++  }
++
++  async #connect(remoteAddress) {
+     if (
+       this.#state === STATE.CONNECTING ||
+       this.#state === STATE.CONNECTED ||
+@@ -217,7 +239,9 @@ export class TcpSocket {
+         socketId: this.#socketId,
+       });
+ 
+-      this.#state = STATE.CONNECTED;
++      if (this.#state === STATE.CONNECTING) {
++        this.#state = STATE.CONNECTED;
++      }
+     } catch (error) {
+       this.#state = STATE.CLOSED;
+       throw SocketError.from(error);
+diff --git a/packages/preview3-shim/src/nodejs/sockets/udp.ts b/packages/preview3-shim/src/nodejs/sockets/udp.ts
+index 5371f49..6451c32 100644
+--- a/packages/preview3-shim/src/nodejs/sockets/udp.ts
++++ b/packages/preview3-shim/src/nodejs/sockets/udp.ts
+@@ -20,6 +20,8 @@ function token() {
+   return (UDP_CREATE_TOKEN ??= Symbol("UdpCreateToken"));
+ }
+ 
++const symbolDispose = Symbol.dispose || Symbol.for("dispose");
++
+ const STATE = {
+   UNBOUND: "unbound",
+   BOUND: "bound",
+@@ -61,6 +63,7 @@ export class UdpSocket {
+   #family = null;
+   #state = STATE.UNBOUND;
+   #remote = null;
++  #nextReceiveId = 0;
+   #options = {
+     hopLimit: 1,
+     receiveBufferSize: 65_536n,
+@@ -294,8 +297,17 @@ export class UdpSocket {
+    * @returns {Promise<[Uint8Array, Object]>} Received data and sender address
+    * @throws {SocketError} with payload.tag 'invalid-state' if socket has not been bound
+    * @throws {SocketError} for other errors, payload.tag maps the system error
++   *
++   * The promise is disposed when a guest cancels the call. The next datagram then goes to the next receive.
+    */
+-  async receive() {
++  receive() {
++    const receiveId = this.#nextReceiveId++;
++    const received = this.#receive(receiveId);
++    received[symbolDispose] = () => this.#cancelReceive(receiveId, received);
++    return received;
++  }
++
++  async #receive(receiveId) {
+     if (this.#state === STATE.UNBOUND) {
+       throw new SocketError("invalid-state");
+     }
+@@ -303,6 +315,7 @@ export class UdpSocket {
+       const { data, remoteAddress } = await worker().run({
+         op: "udp-receive",
+         socketId: this.#socketId,
++        receiveId,
+       });
+       return [new Uint8Array(data), remoteAddress];
+     } catch (e) {
+@@ -310,6 +323,29 @@ export class UdpSocket {
+     }
+   }
+ 
++  #cancelReceive(receiveId, received) {
++    // A datagram that arrived before the cancellation did is not lost.
++    received.then(
++      ([data, remoteAddress]) => {
++        if (this.#state !== STATE.CLOSED) {
++          worker().runSync({
++            op: "udp-return-datagram",
++            socketId: this.#socketId,
++            datagram: { data, remoteAddress },
++          });
++        }
++      },
++      () => {},
++    );
++    if (this.#state !== STATE.CLOSED && this.#state !== STATE.UNBOUND) {
++      worker().runSync({
++        op: "udp-cancel-receive",
++        socketId: this.#socketId,
++        receiveId,
++      });
++    }
++  }
++
+   /**
+    * Get the current bound address.
+    * WIT:
+diff --git a/packages/preview3-shim/src/nodejs/stream.ts b/packages/preview3-shim/src/nodejs/stream.ts
+index 4e8cd35..72d59a6 100644
+--- a/packages/preview3-shim/src/nodejs/stream.ts
++++ b/packages/preview3-shim/src/nodejs/stream.ts
+@@ -202,6 +202,23 @@ export function stream(opts: { readableHWM?: number; writableHWM?: number } = {}
+   return { tx, rx };
+ }
+ 
++// The iterator of `values({ preventCancel: false })` queues its `return()` behind a
++// `next()` that is still waiting, so a source that stalls would never be cancelled.
++// A reader cancels the source at once, which also ends the read that is waiting.
++function cancellingIterator(stream) {
++  const reader = stream.getReader();
++  return {
++    next: () => reader.read(),
++    async return(value?) {
++      await reader.cancel();
++      return { done: true, value };
++    },
++    [Symbol.asyncIterator]() {
++      return this;
++    },
++  };
++}
++
+ export class StreamReader {
+   /** Original source ReadableStream or AsyncIterable */
+   #source = null;
+@@ -232,7 +249,10 @@ export class StreamReader {
+     // For ReadableStream, use values() with preventCancel so the underlying
+     // stream is not cancelled when the iterator is released.
+     if (source instanceof ReadableStream) {
+-      this.#iterator = source.values({ preventCancel: opts.preventCancel ?? true });
++      this.#iterator =
++        opts.preventCancel === false
++          ? cancellingIterator(source)
++          : source.values({ preventCancel: true });
+     } else if (typeof source[Symbol.asyncIterator] === "function") {
+       this.#iterator = source[Symbol.asyncIterator]();
+     } else {
+diff --git a/packages/preview3-shim/src/nodejs/workers/http-worker.ts b/packages/preview3-shim/src/nodejs/workers/http-worker.ts
+index 859604d..bee8b5c 100644
+--- a/packages/preview3-shim/src/nodejs/workers/http-worker.ts
++++ b/packages/preview3-shim/src/nodejs/workers/http-worker.ts
+@@ -19,7 +19,8 @@ Router()
+   .op("server-next", handleNext)
+   .op("server-response", handleResponse)
+   .op("server-close", handleHttpServerClose)
+-  .op("client-request", handleRequest);
++  .op("client-request", handleRequest)
++  .op("client-cancel", handleCancel);
+ 
+ class Queue {
+   _items = [];
+@@ -144,6 +145,14 @@ async function handleResponse({ serverId, requestId, statusCode, headers, traile
+   return null;
+ }
+ 
++// How to end each request whose response has not begun, by the number that the client gave it
++const requests = new Map();
++
++// The guest gets no response of this request any more.
++function handleCancel({ clientRequestId }) {
++  requests.get(clientRequestId)?.();
++}
++
+ async function handleRequest(args) {
+   const transmit = transmitReporter(args.transmit);
+ 
+@@ -155,7 +164,10 @@ async function handleRequest(args) {
+   }
+ }
+ 
+-async function doHandleRequest({ url, method, headers, trailers, body, timeouts }, transmit) {
++async function doHandleRequest(
++  { url, method, headers, trailers, body, timeouts, clientRequestId },
++  transmit,
++) {
+   const parsed = new URL(url);
+   if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+     throw new HttpError("HTTP-protocol-error");
+@@ -230,6 +242,7 @@ async function doHandleRequest({ url, method, headers, trailers, body, timeouts
+ 
+     const cleanup = () => {
+       stopPhaseTimer();
++      requests.delete(clientRequestId);
+       req.off("response", onResponse);
+       req.off("connect", onConnect);
+       req.off("error", onError);
+@@ -242,6 +255,7 @@ async function doHandleRequest({ url, method, headers, trailers, body, timeouts
+     req.once("error", onError);
+     req.once("phase-timeout", onTimeout);
+     req.once("close", onClose);
++    requests.set(clientRequestId, () => onTimeout("connection-terminated"));
+   });
+ 
+   const expectedLength = contentLength(headers);
+@@ -278,9 +292,19 @@ async function doHandleRequest({ url, method, headers, trailers, body, timeouts
+ 
+   const { port1: tx, port2: rx } = new MessageChannel();
+ 
++  // When the guest drops the body, `pass` closes before the response has ended or failed.
++  let isDropped = false;
++  pass.once("close", () => {
++    isDropped = !pass.readableEnded && !res.errored;
++  });
++
+   pipeline(res, pass)
+     .then(() => tx.postMessage({ val: toEntries(res.trailersDistinct || res.trailers || {}) }))
+-    .catch((err) => tx.postMessage({ err }))
++    // An error loses its payload when it is posted, so only the payload is sent.
++    .catch((err) => {
++      const error = isDropped ? new HttpError("connection-terminated") : HttpError.from(err);
++      tx.postMessage({ err: error.payload });
++    })
+     .finally(() => tx.close());
+ 
+   const result = {
+diff --git a/packages/preview3-shim/src/nodejs/workers/tcp-worker.ts b/packages/preview3-shim/src/nodejs/workers/tcp-worker.ts
+index ffe389c..8126f0b 100644
+--- a/packages/preview3-shim/src/nodejs/workers/tcp-worker.ts
++++ b/packages/preview3-shim/src/nodejs/workers/tcp-worker.ts
+@@ -26,6 +26,7 @@ Router()
+   .op("tcp-create", handleTcpCreate)
+   .op("tcp-bind", handleTcpBind)
+   .op("tcp-connect", handleTcpConnect)
++  .op("tcp-cancel-connect", handleTcpCancelConnect)
+   .op("tcp-listen", handleTcpListen)
+   .op("tcp-send", handleTcpSend)
+   .op("tcp-receive", handleTcpReceive)
+@@ -120,6 +121,10 @@ async function handleTcpConnect({ socketId, remoteAddress }) {
+   const { bound, localAddress } = socket;
+   socket.bound = null;
+   await closeTcpServer(socket);
++  if (socket.isConnectCancelled || socket.disposed) {
++    bound?.close();
++    throw new Error("connect cancelled");
++  }
+ 
+   // An adopted bound handle already owns the local endpoint, so the connect
+   // must not name it again. Without one, the reservation server released the
+@@ -145,6 +150,18 @@ async function handleTcpConnect({ socketId, remoteAddress }) {
+   await onConnect;
+ }
+ 
++// The guest gets no result of this connect, so the socket stops trying and can only be closed.
++function handleTcpCancelConnect({ socketId }) {
++  const socket = sockets.get(socketId);
++  socket.isConnectCancelled = true;
++  destroyTcp(socket);
++}
++
++// Without an error a connect that is still waiting would wait forever.
++function destroyTcp({ tcp }) {
++  tcp?.destroy(tcp.connecting ? new Error("connect cancelled") : undefined);
++}
++
+ async function handleTcpListen({ socketId, stream }) {
+   const writer = stream.getWriter();
+   const socket = sockets.get(socketId);
+@@ -359,9 +376,7 @@ function cleanupDisposedSocket(socketId, socket) {
+     socket.server.close();
+   }
+ 
+-  if (socket.tcp) {
+-    socket.tcp.destroy();
+-  }
++  destroyTcp(socket);
+   sockets.delete(socketId);
+ }
+ 
+diff --git a/packages/preview3-shim/src/nodejs/workers/udp-worker.ts b/packages/preview3-shim/src/nodejs/workers/udp-worker.ts
+index 7d472f2..3154eb7 100644
+--- a/packages/preview3-shim/src/nodejs/workers/udp-worker.ts
++++ b/packages/preview3-shim/src/nodejs/workers/udp-worker.ts
+@@ -30,6 +30,8 @@ Router()
+   .op("udp-disconnect", handleDisconnect)
+   .op("udp-send", handleSend)
+   .op("udp-receive", handleReceive)
++  .op("udp-cancel-receive", handleCancelReceive)
++  .op("udp-return-datagram", handleReturnDatagram)
+   .op("udp-get-local-address", handleGetLocal)
+   .op("udp-set-unicast-hop-limit", handleSetHop)
+   .op("udp-recv-buffer-size", handleRecvBuffer)
+@@ -43,6 +45,8 @@ function handleCreate({ family }) {
+     connected: null,
+     localAddress: null,
+     receiveQueue: [],
++    // Receives that wait for a datagram, oldest first
++    receivers: [],
+   };
+   socket.udp = createSocket(socket);
+   sockets.set(socketId, socket);
+@@ -60,8 +64,19 @@ function createSocket(socket) {
+     lookup: noLookup,
+   });
+ 
+-  udp.on("message", (msg, rinfo) => socket.receiveQueue.push({ msg, rinfo }));
+-  udp.on("error", () => {});
++  udp.on("message", (msg, rinfo) => {
++    const datagram = {
++      data: msg,
++      remoteAddress: makeIpAddress(socket.family, rinfo.address, rinfo.port),
++    };
++    const receiver = socket.receivers.shift();
++    if (receiver) {
++      receiver.resolve(datagram);
++    } else {
++      socket.receiveQueue.push(datagram);
++    }
++  });
++  udp.on("error", (err) => rejectReceivers(socket, err));
+   return udp;
+ }
+ 
+@@ -148,22 +163,42 @@ async function handleSend({ socketId, data, remoteAddress }) {
+   socket.localAddress = makeIpAddress(socket.family, boundAddr.address, boundAddr.port);
+ }
+ 
+-async function handleReceive({ socketId }) {
++function handleReceive({ socketId, receiveId }) {
+   const socket = sockets.get(socketId);
+-  if (socket.receiveQueue.length === 0) {
+-    await Promise.race([
+-      once(socket.udp, "message"),
+-      once(socket.udp, "error").then(([err]) => {
+-        throw err;
+-      }),
+-    ]);
++  const datagram = socket.receiveQueue.shift();
++  return (
++    datagram ??
++    new Promise((resolve, reject) => {
++      socket.receivers.push({ receiveId, resolve, reject });
++    })
++  );
++}
++
++// Nobody wants the result of this receive any more, so it must not take a datagram.
++function handleCancelReceive({ socketId, receiveId }) {
++  const { receivers } = sockets.get(socketId);
++  const index = receivers.findIndex((receiver) => receiver.receiveId === receiveId);
++  if (index !== -1) {
++    const [receiver] = receivers.splice(index, 1);
++    receiver.reject(new Error("receive cancelled"));
+   }
++}
+ 
+-  const { msg, rinfo } = socket.receiveQueue.shift();
+-  return {
+-    data: msg,
+-    remoteAddress: makeIpAddress(socket.family, rinfo.address, rinfo.port),
+-  };
++// A cancelled receive had already taken this datagram. It was the first, so it goes back to the front.
++function handleReturnDatagram({ socketId, datagram }) {
++  const socket = sockets.get(socketId);
++  const receiver = socket.receivers.shift();
++  if (receiver) {
++    receiver.resolve(datagram);
++  } else {
++    socket.receiveQueue.unshift(datagram);
++  }
++}
++
++function rejectReceivers(socket, err) {
++  for (const receiver of socket.receivers.splice(0)) {
++    receiver.reject(err);
++  }
+ }
+ 
+ function handleGetLocal({ socketId }) {
+@@ -191,4 +226,5 @@ function handleDispose({ socketId }) {
+   const socket = sockets.get(socketId);
+   socket.udp.close();
+   sockets.delete(socketId);
++  rejectReceivers(socket, new Error("socket closed"));
+ }
+diff --git a/packages/preview3-shim/test/http/client.js b/packages/preview3-shim/test/http/client.js
+index eb0d18a..1754263 100644
+--- a/packages/preview3-shim/test/http/client.js
++++ b/packages/preview3-shim/test/http/client.js
+@@ -50,6 +50,7 @@ async function readResponseText(response) {
+ describe("HttpClient Integration", () => {
+   let server;
+   let authority;
++  const unanswered = [];
+ 
+   beforeAll(async () => {
+     server = http.createServer((req, res) => {
+@@ -67,6 +68,18 @@ describe("HttpClient Integration", () => {
+         return;
+       }
+ 
++      if (req.url === "/never") {
++        unanswered.push(req);
++        return;
++      }
++
++      if (req.url === "/endless-body") {
++        res.writeHead(200, { "Content-Type": "text/plain" });
++        res.write("first");
++        unanswered.push(req);
++        return;
++      }
++
+       if (req.url === "/stalled-body") {
+         res.writeHead(200, { "Content-Type": "text/plain" });
+         res.write("first");
+@@ -118,6 +131,72 @@ describe("HttpClient Integration", () => {
+     await new Promise((resolve) => server.close(resolve));
+   });
+ 
++  const closes = (request) =>
++    withTimeout(new Promise((resolve) => request.socket.once("close", resolve)), 2000);
++
++  async function untilAsked() {
++    while (unanswered.length === 0) {
++      await new Promise((resolve) => setTimeout(resolve, 5));
++    }
++    return unanswered.pop();
++  }
++
++  function get(path) {
++    const { tx, rx } = future();
++    const [req] = Request.new(new Fields(), null, rx);
++    req.setMethod("GET");
++    req.setAuthority(authority);
++    req.setPathWithQuery(path);
++    tx.write(null);
++    return client.send(req);
++  }
++
++  test("a cancelled request closes its connection", async () => {
++    const sent = get("/never");
++    const closed = closes(await untilAsked());
++    sent[Symbol.dispose]();
++    await expect(sent).rejects.toThrow();
++    await closed;
++  });
++
++  test("a request cancelled after its response began closes its connection", async () => {
++    const sent = get("/endless-body");
++    const closed = closes(await untilAsked());
++    await sent;
++    sent[Symbol.dispose]();
++    await closed;
++  });
++
++  test("a body dropped while a read waits closes its connection", async () => {
++    const sent = get("/endless-body");
++    const closed = closes(await untilAsked());
++    const { rx } = future();
++    const [body, trailers] = Response.consumeBody(await sent, rx);
++    // A guest reads the body through its iterator and drops it with `return()`.
++    const chunks = body[Symbol.asyncIterator]();
++    expect((await chunks.next()).done).toBe(false);
++
++    const waiting = chunks.next();
++    await chunks.return();
++    await expect(waiting).resolves.toMatchObject({ done: true });
++    await closed;
++    await expect(trailers.read()).rejects.toMatchObject({
++      payload: { tag: "connection-terminated" },
++    });
++  });
++
++  test("the trailers of a body closed before its end fail", async () => {
++    const sent = get("/endless-body");
++    const closed = closes(await untilAsked());
++    const { rx } = future();
++    const [body, trailers] = Response.consumeBody(await sent, rx);
++    body.close();
++    await closed;
++    await expect(trailers.read()).rejects.toMatchObject({
++      payload: { tag: "connection-terminated" },
++    });
++  });
++
+   test("makes a GET request", async () => {
+     const headers = new Fields();
+     headers.append("accept", ENCODER.encode("application/json"));
+diff --git a/packages/preview3-shim/test/tcp.js b/packages/preview3-shim/test/tcp.js
+index 9e4d546..e373d96 100644
+--- a/packages/preview3-shim/test/tcp.js
++++ b/packages/preview3-shim/test/tcp.js
+@@ -296,6 +296,76 @@ describe("Integration: bound TCP Socket Connect", () => {
+   });
+ });
+ 
++describe("Integration: cancelled TCP Socket Connect", () => {
++  // An address that nobody answers at, or that the system refuses at once
++  const silentAddress = makeIpAddress("ipv4", "192.0.2.1", 81);
++
++  test("a cancelled connect ends", async () => {
++    const client = createIpv4Socket();
++    try {
++      const connected = client.connect(silentAddress);
++      connected[Symbol.dispose]();
++      await expect(connected).rejects.toThrow();
++    } finally {
++      client[Symbol.dispose]();
++    }
++  });
++
++  test("a cancelled connect of a bound socket ends", async () => {
++    const client = createIpv4Socket();
++    try {
++      client.bind(ipv4LocalAddress);
++      const connected = client.connect(silentAddress);
++      connected[Symbol.dispose]();
++      await expect(connected).rejects.toThrow();
++    } finally {
++      client[Symbol.dispose]();
++    }
++  });
++
++  test("a connect cancelled after the socket began to connect ends", async () => {
++    const client = createIpv4Socket();
++    try {
++      const connected = client.connect(silentAddress);
++      connected.catch(() => {});
++      await new Promise((resolve) => setTimeout(resolve, 50));
++      connected[Symbol.dispose]();
++      await expect(connected).rejects.toThrow();
++    } finally {
++      client[Symbol.dispose]();
++    }
++  });
++
++  test("closing the socket ends a connect", async () => {
++    const client = createIpv4Socket();
++    const connected = client.connect(silentAddress);
++    client[Symbol.dispose]();
++    await expect(connected).rejects.toThrow();
++  });
++
++  test("a refused second connect does not end the first when it is cancelled", async () => {
++    const peers = [];
++    const server = net.createServer((peer) => peers.push(peer));
++    await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
++    const address = makeIpAddress("ipv4", "127.0.0.1", server.address().port);
++
++    const client = createIpv4Socket();
++    try {
++      const first = client.connect(address);
++      const second = client.connect(address);
++      second[Symbol.dispose]?.();
++      await expect(second).rejects.toMatchObject({ payload: { tag: "invalid-state" } });
++      await expect(first).resolves.toBeUndefined();
++    } finally {
++      client[Symbol.dispose]();
++      for (const peer of peers) {
++        peer.destroy();
++      }
++      await new Promise((resolve) => server.close(resolve));
++    }
++  });
++});
++
+ describe("Integration: TCP Socket Errors", () => {
+   test("a reset after connect does not terminate the socket worker", async () => {
+     let resetPeer;
+diff --git a/packages/preview3-shim/test/udp.js b/packages/preview3-shim/test/udp.js
+index 80dc081..4eed846 100644
+--- a/packages/preview3-shim/test/udp.js
++++ b/packages/preview3-shim/test/udp.js
+@@ -175,6 +175,78 @@ describe("UDP Send/Receive without connect", () => {
+     client[Symbol.dispose]();
+   });
+ 
++  // What a guest's cancellation of the call does to the promise
++  const cancel = (receive) => receive[Symbol.dispose]();
++  const text = ([data]) => new TextDecoder().decode(data);
++
++  async function createPair() {
++    const receiver = createIpv4Socket();
++    receiver.bind(ipv4LocalAddress);
++    const sender = createIpv4Socket();
++    sender.bind(ipv4LocalAddress);
++    return {
++      receiver,
++      send: (message) => sender.send(new TextEncoder().encode(message), receiver.getLocalAddress()),
++      [Symbol.dispose]() {
++        receiver[Symbol.dispose]();
++        sender[Symbol.dispose]();
++      },
++    };
++  }
++
++  test("a cancelled receive takes no datagram", async () => {
++    const pair = await createPair();
++    const cancelled = pair.receiver.receive();
++    cancel(cancelled);
++    await expect(cancelled).rejects.toThrow();
++
++    await pair.send("first");
++    expect(text(await pair.receiver.receive())).toBe("first");
++    pair[Symbol.dispose]();
++  });
++
++  test("a receive behind a cancelled one gets the next datagram", async () => {
++    const pair = await createPair();
++    const cancelled = pair.receiver.receive();
++    cancelled.catch(() => {});
++    const next = pair.receiver.receive();
++    cancel(cancelled);
++
++    await pair.send("first");
++    expect(text(await next)).toBe("first");
++    pair[Symbol.dispose]();
++  });
++
++  test("a datagram that came before the cancellation is received next", async () => {
++    const pair = await createPair();
++    const cancelled = pair.receiver.receive();
++    await pair.send("first");
++    await cancelled;
++    await pair.send("second");
++    cancel(cancelled);
++    await cancelled;
++
++    expect(text(await pair.receiver.receive())).toBe("first");
++    expect(text(await pair.receiver.receive())).toBe("second");
++    pair[Symbol.dispose]();
++  });
++
++  test("each of several receives gets a datagram of its own", async () => {
++    const pair = await createPair();
++    const receives = [pair.receiver.receive(), pair.receiver.receive()];
++    await pair.send("first");
++    await pair.send("second");
++    expect((await Promise.all(receives)).map(text)).toStrictEqual(["first", "second"]);
++    pair[Symbol.dispose]();
++  });
++
++  test("closing the socket ends a receive", async () => {
++    const pair = await createPair();
++    const waiting = pair.receiver.receive();
++    pair[Symbol.dispose]();
++    await expect(waiting).rejects.toThrow();
++  });
++
+   test("disconnect allows send with explicit address", async () => {
+     const sock = createIpv4Socket();
+     sock.bind(makeIpAddress("ipv4", "127.0.0.1", 0));

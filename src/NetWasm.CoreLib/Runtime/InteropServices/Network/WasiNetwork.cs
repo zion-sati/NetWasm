@@ -38,7 +38,7 @@ internal sealed class WasiSocket(bool stream, AddressFamily family, int resource
 
 // NetWasm's WASI 0.3 network: TCP and UDP sockets and name lookup over wasi:sockets. A blocking
 // call waits for its subtask or copy; an async one completes its task from the event loop.
-// Once the program has set a timeout, the waits of blocking transfers are WasiNetworkTimeouts'.
+// Once the program has set a timeout, the waits of blocking transfers are TimedSocketWaits'.
 internal sealed class WasiNetwork : INetwork
 {
     private const string Operation = "An asynchronous socket operation";
@@ -316,7 +316,7 @@ internal sealed class WasiNetwork : INetwork
             var progress = status == Layout.Blocked
                 ? WasiNetworkTimeouts.Shared is null
                     ? _copies.Await(state.SendWritable)
-                    : WasiNetworkTimeouts.Shared.AwaitWrite(state.SendWritable)
+                    : WasiNetworkTimeouts.Shared.Waits.AwaitWrite(state.SendWritable)
                 : unchecked((uint)status);
             written += progress >> 4;
             if ((progress & 0xF) != Layout.Completed)
@@ -437,7 +437,7 @@ internal sealed class WasiNetwork : INetwork
             progress = status == Layout.Blocked
                 ? WasiNetworkTimeouts.Shared is null
                     ? _copies.Await(state.ReceiveReadable)
-                    : WasiNetworkTimeouts.Shared.AwaitRead(state.ReceiveReadable)
+                    : WasiNetworkTimeouts.Shared.Waits.AwaitRead(state.ReceiveReadable)
                 : unchecked((uint)status);
         }
         while (progress == Layout.Completed);
@@ -550,7 +550,7 @@ internal sealed class WasiNetwork : INetwork
         {
             _subtasks.AwaitReturn(Imports.SendDatagram(parameters.Address, result.Address));
         }
-        else if (!WasiNetworkTimeouts.Shared.AwaitReturn(Imports.SendDatagram(parameters.Address, result.Address)))
+        else if (!WasiNetworkTimeouts.Shared.Waits.AwaitReturn(Imports.SendDatagram(parameters.Address, result.Address)))
         {
             return SocketError.TimedOut;
         }
@@ -609,7 +609,7 @@ internal sealed class WasiNetwork : INetwork
         {
             _subtasks.AwaitReturn(Imports.ReceiveDatagram(state.Resource, result.Address));
         }
-        else if (!WasiNetworkTimeouts.Shared.AwaitReturn(Imports.ReceiveDatagram(state.Resource, result.Address)))
+        else if (!WasiNetworkTimeouts.Shared.Waits.AwaitReturn(Imports.ReceiveDatagram(state.Resource, result.Address)))
         {
             return SocketError.TimedOut;
         }

@@ -126,6 +126,7 @@ _NetWasmAllowEdits: NetWasmAllowEditsTask, NetWasmFindWrittenFilesTask
 # For dotnet watch and for the server of the page.
 _NetWasmLeaveCSharpToEdits: NetWasmFindEditServerTask
 _NetWasmAddRunEditArguments
+_NetWasmMakeBuildRequestFolder: MakeDir
 
 ## in no build of a page under dotnet watch
 # It belongs to run, publish, pack or clean, or to a kind of project that has no fast edits. If one of them comes into such a build, its line moves to another group.

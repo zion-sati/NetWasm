@@ -39,7 +39,7 @@ public sealed class JcoToolchainPathResolverTests
             assets.Requests.ToArray());
         Assert.Equal("NetWasm.Toolchain", result.PackageId);
         Assert.Equal("0.1.0-preview.23", result.PackageVersion);
-        Assert.Equal("1.44.0+netwasm.2", result.JcoVersion);
+        Assert.Equal("1.44.0+netwasm.3", result.JcoVersion);
         Assert.Equal("0.15.1", result.Preview3ShimVersion);
         Assert.Equal(NodePath, result.NodePath);
         Assert.Equal(new Version(25, 0), result.NodeVersion);
@@ -309,7 +309,7 @@ public sealed class JcoToolchainPathResolverTests
         {
             ToolchainPlatformAssetIds.JcoPackage => "1.44.0",
             ToolchainPlatformAssetIds.JcoEntryPoint => "1.44.0",
-            ToolchainPlatformAssetIds.JcoBindgenPatch => "1.44.0+netwasm.2",
+            ToolchainPlatformAssetIds.JcoBindgenPatch => "1.44.0+netwasm.3",
             ToolchainPlatformAssetIds.Preview3ShimPackage => "0.15.1",
             _ when id.StartsWith("preview3-shim.", StringComparison.Ordinal) => "0.15.1",
             _ => "1",

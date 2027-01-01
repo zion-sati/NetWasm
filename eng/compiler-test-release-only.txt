@@ -1312,6 +1312,7 @@ NetWasm.Compiler.Tests.LoopInAFinallyCompilationTests
 NetWasm.Compiler.Tests.WaysOnAfterAProtectedBlockCompilationTests
 NetWasm.Compiler.Tests.ProtectedBlockRowCompilationTests
 NetWasm.Compiler.Tests.Correctness.RemainderIndexCorpusTests
+NetWasm.Compiler.Tests.Correctness.RepeatedTypeTestCorpusTests
 NetWasm.Compiler.Tests.OutArgumentCompilationTests
 NetWasm.Compiler.Tests.Correctness.OutArgumentCorpusTests
 NetWasm.Compiler.Tests.Correctness.ArrayReadOnceCorpusTests

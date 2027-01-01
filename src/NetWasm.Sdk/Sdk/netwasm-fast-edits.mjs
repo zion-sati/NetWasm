@@ -248,6 +248,9 @@ export function startFastEdits(site, editor, start = startEditor, times = usual)
         load();
         return;
       case "Build":
+        // Another build runs already, and the process has noticed what that one writes. The next session looks at all files of it, and
+        // the page has every save. Where that build fails or was a clean, the next save asks for one.
+        if (build === "" && saves.length === 0) return;
         // A build that changes nothing about the reason would be followed by another one without end.
         if (phase === "loading" && ++buildsBeforeReady === mostBuildsBeforeReady) await stopEdits(text);
         break;
