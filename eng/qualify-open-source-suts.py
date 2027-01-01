@@ -37,8 +37,12 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 from typing import NamedTuple
 from xml.sax.saxutils import escape as xml_escape
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from progress import Progress  # noqa: E402
 
 
 _FAILURES_PATH = Path(__file__).with_name("build-failures.py")
@@ -228,18 +232,22 @@ def outcome(executed: Run, expected: list[Run]) -> str | None:
 
 
 def qualify(system: Path, target: str, expected: list[Run], root: Path,
-            environment: dict[str, str], optimization: str | None = None) -> dict[str, str | None]:
+            environment: dict[str, str], optimization: str | None = None,
+            progress: Progress | None = None) -> dict[str, str | None]:
     """Each configuration's failure for one target, or None where it printed what desktop printed."""
     project_path = stage(system, root / system.name / target, netwasm=True)
     properties = target_properties(target, optimization)
     results: dict[str, str | None] = {}
     for configuration in CONFIGURATIONS:
         cell = f"{target} {configuration}"
+        started = time.monotonic()
         build = run(["dotnet", "build", str(project_path), "-c", configuration, "--disable-build-servers", "-nologo",
                      *properties], root, environment)
         if build.exit_code != 0:
             log = kept_log(project_path.parent / f"build-{configuration}.log", build.log)
             results[cell] = f"build failed (whole log {log}):\n    " + build_errors(build.log)
+            if progress:
+                progress.finish(f"{system.name} {cell}", time.monotonic() - started, "FAILED")
             continue
         executed = run(["dotnet", "run", "--project", str(project_path), "-c", configuration, "--no-build",
                         "--disable-build-servers", *properties], root, environment)
@@ -247,6 +255,8 @@ def qualify(system: Path, target: str, expected: list[Run], root: Path,
         if failure is not None:
             failure += f"\n    whole log {kept_log(project_path.parent / f'run-{configuration}.log', executed.log)}"
         results[cell] = failure
+        if progress:
+            progress.finish(f"{system.name} {cell}", time.monotonic() - started, "done" if failure is None else "FAILED")
     return results
 
 
@@ -276,6 +286,7 @@ def main() -> int:
     # SDK's, before the parallel builds share the package folder.
     failures: dict[tuple[str, str], str | None] = {}
     expected: dict[str, list[Run]] = {}
+    print(f"Desktop .NET runs {len(systems)} systems first.", flush=True)
     for system in systems:
         baseline = desktop(system, root, environment)
         if isinstance(baseline, str):
@@ -290,13 +301,14 @@ def main() -> int:
     targets = (arguments.target,) if arguments.target else TARGETS
     cells = [(system, target) for system in systems if system.name in expected for target in targets]
     if cells:
+        progress = Progress(len(cells) * len(CONFIGURATIONS))
         first, *rest = cells
         failures |= {(first[0].name, cell): failure
                      for cell, failure in qualify(*first, expected[first[0].name], root, environment,
-                                                  arguments.optimization).items()}
+                                                  arguments.optimization, progress).items()}
         with concurrent.futures.ThreadPoolExecutor(arguments.parallel) as pool:
             futures = {(system.name, target): pool.submit(qualify, system, target, expected[system.name], root,
-                                                          environment, arguments.optimization)
+                                                          environment, arguments.optimization, progress)
                        for system, target in rest}
             for (name, _), future in futures.items():
                 failures |= {(name, cell): failure for cell, failure in future.result().items()}

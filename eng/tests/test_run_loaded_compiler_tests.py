@@ -3,13 +3,18 @@
 
 from __future__ import annotations
 
+import contextlib
 import importlib.util
+import io
 import json
 from pathlib import Path
 import re
 import sys
 import tempfile
+import threading
+import time
 import unittest
+from unittest import mock
 
 
 SCRIPT_PATH = Path(__file__).parents[1] / "run-loaded-compiler-tests.py"
@@ -90,6 +95,36 @@ class ResultTests(unittest.TestCase):
             MODULE.check_results(Path("no-such-file.trx"), {"ATests"}, {})
 
 
+class RunnerTests(unittest.TestCase):
+    def run_command(self, body: str, minutes: float = 1) -> tuple[str, Exception | None]:
+        output = io.StringIO()
+        failure = None
+        with tempfile.TemporaryDirectory() as directory, contextlib.redirect_stdout(output):
+            runner = MODULE.Runner(Path(directory))
+            runner._told_every = 0.4
+            try:
+                runner.run("tests", minutes, sys.executable, "-u", "-c", "import time, sys\n" + body)
+            except MODULE.TestsFailed as error:
+                failure = error
+        return output.getvalue(), failure
+
+    def test_tells_how_many_tests_ended_while_they_run(self):
+        output, failure = self.run_command("print('  Passed A.B [1 ms]\\n  Failed A.C [1 ms]'); time.sleep(1.5)")
+        self.assertIsNone(failure)
+        self.assertRegex(output, r"tests: still running, \d+ s, 2 tests ended, 1 failed\n")
+        self.assertRegex(output, r"tests: exit 0, \d+ s\n$")
+
+    def test_a_failure_shows_the_log_and_fails(self):
+        output, failure = self.run_command("print('what went wrong'); sys.exit(3)")
+        self.assertIn("tests failed", str(failure))
+        self.assertIn("what went wrong", output)
+
+    def test_a_command_that_does_not_end_is_ended_in_time(self):
+        output, failure = self.run_command("time.sleep(60)", 0.02)
+        self.assertIn("did not end in 0.02 minutes", str(failure))
+        self.assertIn("tests: exit None, ", output)
+
+
 class SuiteTests(unittest.TestCase):
     def test_the_classes_are_those_of_the_folders(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
@@ -124,6 +159,58 @@ class SuiteTests(unittest.TestCase):
                          MODULE.Suite("Some.Tests", ("A",), without="OneTests").filter())
         self.assertEqual("FullyQualifiedName~Some.Tests.", MODULE.Suite("Some.Tests").filter())
 
+    def test_the_halves_of_a_class_have_every_test_once(self) -> None:
+        first, second = MODULE.PARTS["processes"]
+        self.assertEqual(first.tests, second.without_tests)
+        self.assertEqual("(FullyQualifiedName~T.)&(FullyQualifiedName~.One|FullyQualifiedName~.Two)",
+                         MODULE.Suite("T", tests=("One", "Two")).filter())
+        self.assertEqual("(FullyQualifiedName~T.)&FullyQualifiedName!~.One&FullyQualifiedName!~.Two",
+                         MODULE.Suite("T", without_tests=("One", "Two")).filter())
+        [file] = [file for file in first.files(MODULE.ROOT / "tests") if file.stem == MODULE.PROCESS_TESTS]
+        methods = re.findall(r"^    public (?:async Task|void) (\w+)\(", file.read_text(encoding="utf-8"), re.MULTILINE)
+        for name in first.tests:
+            self.assertEqual([name], [method for method in methods if method.startswith(name)])
+        self.assertGreater(len(methods), len(first.tests) + 5)
+
+    def run_suites(self, system: str, coverage: bool, fails: str = "") -> tuple[bool, int, list[str], str]:
+        lock, counts, built = threading.Lock(), {"now": 0, "most": 0}, []
+
+        def test(_, suite, __):
+            with lock:
+                counts["now"] += 1
+                counts["most"] = max(counts["most"], counts["now"])
+            time.sleep(0.2)
+            with lock:
+                counts["now"] -= 1
+            if suite.name == fails:
+                raise MODULE.TestsFailed("one failed")
+            return "passed"
+
+        output = io.StringIO()
+        with tempfile.TemporaryDirectory() as directory, contextlib.redirect_stdout(output), \
+                mock.patch.object(MODULE.Runner, "test", test), mock.patch.object(MODULE, "use_shipped_nwc"), \
+                mock.patch.object(MODULE.Runner, "build", lambda _, name, *__: built.append(name)), \
+                mock.patch.object(MODULE.sys, "platform", system):
+            passed = MODULE.run_suites(MODULE.PARTS["processes"], Path(directory) / "output", coverage)
+        return passed, counts["most"], built, output.getvalue()
+
+    def test_two_test_processes_run_at_once_where_there_is_room(self) -> None:
+        for system, coverage, most in (("linux", False, 2), ("win32", False, 2), ("darwin", False, 1), ("linux", True, 1)):
+            with self.subTest(system=system, coverage=coverage):
+                passed, found, built, _ = self.run_suites(system, coverage)
+                self.assertTrue(passed)
+                self.assertEqual(most, found)
+                # Both halves are of one project, which is built once.
+                self.assertEqual(1, built.count(f"build {MODULE.CLI_TESTS}"))
+
+    def test_a_half_that_fails_fails_the_part_and_the_other_still_runs(self) -> None:
+        for half in MODULE.PARTS["processes"]:
+            with self.subTest(half.name):
+                passed, _, _, output = self.run_suites("linux", False, half.name)
+                self.assertFalse(passed)
+                self.assertIn(f"FAILED: {half.name}\none failed", output)
+                self.assertEqual(1, output.count("half): passed"))
+
     def test_the_edits_are_tested_where_they_are_on(self) -> None:
         for system, tested in (("linux", True), ("darwin", True), ("win32", False)):
             with self.subTest(system):
@@ -132,8 +219,9 @@ class SuiteTests(unittest.TestCase):
     def test_the_parts_have_every_class_once(self) -> None:
         tests = SCRIPT_PATH.parents[1] / "tests"
         cli = {file.stem for file in (tests / MODULE.CLI_TESTS / "LoadedCompilers").glob("*Tests.cs")}
-        [alone], [others, _, edits] = MODULE.PARTS["processes"], MODULE.PARTS["classes"]
+        [alone, rest], [others, _, edits] = MODULE.PARTS["processes"], MODULE.PARTS["classes"]
         self.assertEqual({MODULE.PROCESS_TESTS}, alone.classes(tests))
+        self.assertEqual({MODULE.PROCESS_TESTS}, rest.classes(tests))
         self.assertEqual(cli - {MODULE.PROCESS_TESTS}, others.classes(tests))
         self.assertTrue({"ConstructorGuardTests", "BuildStarterTests", "ProgramTests"} <= edits.classes(tests))
         with self.assertRaisesRegex(MODULE.TestsFailed, "has no RenamedTests"):

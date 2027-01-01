@@ -25,6 +25,10 @@ import re
 import shutil
 import subprocess
 import sys
+import time
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from progress import Progress  # noqa: E402
 
 
 _FAILURES_PATH = Path(__file__).with_name("build-failures.py")
@@ -127,11 +131,19 @@ def main() -> int:
     configure(bench, arguments.packages.resolve(), arguments.version)
     environment = dict(os.environ, NUGET_PACKAGES=str(bench.parent / ".packages"))
 
+    progress = Progress(len(cells()))
+
+    def qualify_cell(cell: tuple[str, str]) -> str | None:
+        started = time.monotonic()
+        failure = qualify(bench, *cell, pin["checksum"], environment)
+        progress.finish(" ".join(cell), time.monotonic() - started, "done" if failure is None else "FAILED")
+        return failure
+
     # One restore before the parallel builds share the package folder.
     first, *rest = cells()
-    results = {first: qualify(bench, *first, pin["checksum"], environment)}
+    results = {first: qualify_cell(first)}
     with concurrent.futures.ThreadPoolExecutor(arguments.parallel) as pool:
-        futures = {cell: pool.submit(qualify, bench, *cell, pin["checksum"], environment) for cell in rest}
+        futures = {cell: pool.submit(qualify_cell, cell) for cell in rest}
         results |= {cell: future.result() for cell, future in futures.items()}
     for (preset, collector), failure in results.items():
         print(f"{preset} {collector}: {'checksum ' + pin['checksum'] if failure is None else 'FAILED: ' + failure}")

@@ -192,7 +192,7 @@ for target in wasm32 wasm64; do
   rm -rf "$emscripten_work"
   mkdir -p "$emscripten_work"
   emscripten_target_args=()
-  if [[ "$target" = wasm64 ]]; then emscripten_target_args=(-sMEMORY64=1 -sWASM_BIGINT=1); fi
+  if [[ "$target" = wasm64 ]]; then emscripten_target_args=(-sMEMORY64=1); fi
   (
     cd "$repo_root"
     emcc src/NetWasm.Runtime/runtime_wasm_sjlj.c -c -Oz -fwasm-exceptions -sWASM_LEGACY_EXCEPTIONS=0 \

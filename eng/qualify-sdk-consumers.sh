@@ -157,13 +157,14 @@ package_cache_root="$consumer_root/packages"
 mkdir -p "$package_cache_root"
 
 run_log() {
-  local log_path="$1"
+  local log_path="$1" began="$SECONDS"
   shift
   if ! "$@" > "$log_path" 2>&1; then
     echo "Qualification stage failed: $(basename "$log_path" .log)" >&2
     cat "$log_path" >&2
     return 1
   fi
+  echo "$(basename "$log_path" .log): done after $(( SECONDS - began )) s ($(( SECONDS / 60 )) min so far)"
 }
 
 assert_log_contains() {

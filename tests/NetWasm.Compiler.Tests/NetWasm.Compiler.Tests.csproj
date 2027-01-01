@@ -1,5 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
+    <!-- CI turns the analyzers off for the projects this one builds, which another job analyzes. Only this build analyzes this one. -->
+    <RunAnalyzers>true</RunAnalyzers>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <!-- An assembly holds at most 16 MB of string literals, and the tests' C# programs are more. The compiler stores each one
          longer than this many characters as data, read when it is first used. -->

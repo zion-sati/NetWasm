@@ -45,14 +45,16 @@ matches_pin() { [[ "$(python3 -c 'import hashlib, sys; print(hashlib.sha256(open
 tarball="$cache/openssl-$version.tar.gz"
 mkdir -p "$cache"
 if [[ ! -f "$tarball" ]] || ! matches_pin "$tarball"; then
+    # Its own name, since both widths may build at once.
+    partial="$tarball.partial.$$"
     # The wait doubles from one second: eight retries outlast a server outage of about four minutes.
-    curl --fail --silent --show-error --location --retry 8 --retry-all-errors --output "$tarball.partial" "$url"
-    matches_pin "$tarball.partial" || {
-        rm -f "$tarball.partial"
+    curl --fail --silent --show-error --location --retry 8 --retry-all-errors --output "$partial" "$url"
+    matches_pin "$partial" || {
+        rm -f "$partial"
         echo "OpenSSL $version does not match its pinned SHA-256" >&2
         exit 1
     }
-    mv "$tarball.partial" "$tarball"
+    mv "$partial" "$tarball"
 fi
 
 shim_source="$repo_root/src/native/libs/System.Security.Cryptography.Native"
