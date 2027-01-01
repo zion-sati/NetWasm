@@ -189,6 +189,39 @@ desktop .NET**, through Skia, with no change to Avalonia.
 [Every package's result and the replacements](docs/package-compatibility.md) ·
 [How packages restore, and what stops them](docs/netstandard-libraries.md)
 
+## JSON: use Odinson
+
+For JSON we recommend [Odinson](https://github.com/zion-sati/Odinson), from
+NetWasm's author. Put `[Json]` on a type, and a source generator writes its
+parser and writer:
+
+```csharp
+using Odinson;
+
+var order = Order.FromJson("""{"Id":7,"Customer":"Freya","Total":12.5}""")!;
+Console.WriteLine(order.ToJson());
+
+[Json]
+public partial record Order(int Id, string Customer, decimal Total);
+```
+
+It reads UTF-8 where it is and brings no converters or metadata along, so a
+program with Odinson is **four to five times smaller** than with
+System.Text.Json's source generator. The same program, complete, with NetWasm
+0.18.1:
+
+| Reads and writes | System.Text.Json | Odinson |
+| --- | ---: | ---: |
+| 10 record types, `Oz` | 1,342 KB | **329 KB** |
+| 30 record types, `Oz` | 2,018 KB | **387 KB** |
+| 10 record types, `O3` | 2,763 KB | **691 KB** |
+| 30 record types, `O3` | 4,371 KB | **901 KB** |
+
+It is faster too, and the same code runs on desktop .NET 10 and later. .NET's
+System.Text.Json with source generation ships with NetWasm and keeps working;
+[what is different](https://github.com/zion-sati/Odinson/blob/main/docs/from-system-text-json.md)
+helps you choose or move. [How the sizes were measured](https://github.com/zion-sati/Odinson#a-fraction-of-the-size)
+
 ## Three times as fast as Mono AOT
 
 Across 2,391 micro-benchmark cases, dotnet/performance's and NetWasm's own,
