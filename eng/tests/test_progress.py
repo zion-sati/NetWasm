@@ -41,6 +41,14 @@ class ProgressScriptTests(unittest.TestCase):
             "### Build\n\n| Part | Time | Result |\n|---|---:|---|\n| Restore | N | done |\n| Compile | N | done |\n",
             re.sub(r"\d+m\d\ds", "N", table))
 
+    def test_only_the_script_itself_ends_a_part(self):
+        # A ticker stopped at its start runs the script's trap, as this process of the script does.
+        result, table = self.run_script('progress_start "Build" 1; progress "Restore"; (progress_end 7); echo work')
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertEqual(["[1/1] Restore (N so far)", "work", "[1/1] Restore: done after N"],
+                         re.sub(r"\d+m\d\ds", "N", result.stdout).splitlines())
+        self.assertEqual(1, table.count("Restore"))
+
     def test_a_failure_names_its_part_and_keeps_its_exit_code(self):
         result, table = self.run_script('progress_start "Build" 2; progress "Restore"; (exit 7); progress "Compile"')
         self.assertEqual(7, result.returncode)

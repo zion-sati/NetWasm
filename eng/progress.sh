@@ -64,5 +64,9 @@ progress() {
 }
 
 progress_end() {
+  # Only the script itself ends a part. A ticker that is stopped right after its start still has the script's trap, and
+  # would end the same part again. The parent of a new process tells them apart: $$ is the script's number in both, and
+  # the bash of macOS has no BASHPID.
+  [[ "$(exec bash -c 'echo "$PPID"')" == "$$" ]] || return 0
   if [[ "${1:-0}" -eq 0 ]]; then progress_finish "done"; else progress_finish "FAILED"; fi
 }
