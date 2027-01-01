@@ -4,7 +4,8 @@ name: Validation
 # full suite's coverage (coverage.yml): the full suite at O0 and O3, and the
 # differential classes under GC stress with each collector and, for wasm64, with
 # NetWasmGen, on the linked runtime at O3 and at the dev-loop level, and with
-# compiled units verified. The release workflow runs it for a preview tag. A push
+# compiled units verified; and the native host packages built twice on every
+# system. The release workflow runs it for a preview tag. A push
 # to a validate/** branch runs it (with CI and Coverage) before the branch's pull
 # request is opened, and it can be started by hand on any ref.
 
@@ -158,11 +159,70 @@ jobs:
       timeout-minutes: 120
       artifact-prefix: compiled-units-timings
 
+  # Builds each native host package twice and requires the same bytes, on every system. Pull request CI does so on Linux.
+  host-tools-repeat:
+    name: Host tools built twice (${{ matrix.rid }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            rid: linux-x64
+          - runner: ubuntu-24.04-arm
+            rid: linux-arm64
+          - runner: macos-15
+            rid: osx-arm64
+          - runner: windows-2025
+            rid: win-x64
+          - runner: windows-11-vs2026-arm
+            rid: win-arm64
+    steps:
+      - name: Check out source
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ inputs.ref }}
+          fetch-depth: 0
+      - name: Install .NET SDK
+        # Its installer has crashed on Windows Arm runners (0x80131506), before any of this repository's code ran.
+        id: dotnet
+        continue-on-error: true
+        uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6
+        with:
+          global-json-file: global.json
+      - name: Install .NET SDK again after a failed installation
+        if: steps.dotnet.outcome == 'failure'
+        uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6
+        with:
+          global-json-file: global.json
+      - name: Install Python
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
+        with:
+          python-version: '3.13'
+      - name: Install pinned Linux Node patcher
+        if: startsWith(matrix.rid, 'linux-')
+        shell: bash
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y patchelf=0.18.0-1.1build1
+      - name: Install Native AOT prerequisites
+        if: startsWith(matrix.rid, 'linux-')
+        shell: bash
+        run: sudo apt-get install -y clang zlib1g-dev
+      - name: Build it twice and compare
+        shell: bash
+        env:
+          NETWASM_GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          version="$(tr -d '[:space:]' < eng/NetWasm.ReleaseVersion.txt)-ci.${GITHUB_RUN_ID}"
+          bash eng/repeat-host-tools-package.sh "${{ matrix.rid }}" "$version" "$RUNNER_TEMP/host-tools-inputs"
+
   # What this run tested, written only when every job above passed, so a release of the same source (or one whose git diff
   # from it changes nothing this run tests) reuses this run: eng/ci-qualification.py find-run, in release.yml.
   qualification:
     name: Run receipt
-    needs: [gc-stress, speed-preset, full-suite-levels, optimization-levels, compiled-units]
+    needs: [gc-stress, speed-preset, full-suite-levels, optimization-levels, compiled-units, host-tools-repeat]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:

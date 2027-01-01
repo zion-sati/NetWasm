@@ -67,6 +67,10 @@ on:
         type: string
         required: true
 
+env:
+  # What a Python script says shows at once, not when it ends.
+  PYTHONUNBUFFERED: 1
+
 jobs:
   # Every shard tests the same binaries, so they are built once.
   build:
@@ -178,11 +182,47 @@ jobs:
         shell: bash
         run: bash eng/prepare-compiler-qualification-inputs.sh "$RUNNER_TEMP/compiler-qualification"
 
+      - name: Take the built Emscripten system libraries
+        # Only what CI tests: a release and its validation build them. Emscripten builds what is missing.
+        if: github.workflow == 'CI'
+        id: emscripten-libraries
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: |
+            ${{ runner.temp }}/emsdk/upstream/emscripten/cache/sysroot/lib/wasm32-emscripten/lto
+            ${{ runner.temp }}/emsdk/upstream/emscripten/cache/sysroot/lib/wasm64-emscripten
+          key: >-
+            emscripten-libraries-${{ runner.os }}-${{ runner.arch }}-${{
+            hashFiles('eng/toolchain.json', 'eng/prepare-emscripten-system-libraries.sh',
+            'src/NetWasm.Runtime.Pack/runtime/runtime-policy.json') }}
+
+      - name: Build missing Emscripten system libraries
+        shell: bash
+        run: |
+          source "$RUNNER_TEMP/emsdk/emsdk_env.sh"
+          bash eng/prepare-emscripten-system-libraries.sh
+
+      - name: Take the built native libraries
+        # Only what CI tests, as above: a release and its validation build them.
+        if: github.workflow == 'CI'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: ${{ runner.temp }}/native-libraries
+          key: >-
+            native-libraries-${{ runner.os }}-${{ runner.arch }}-${{
+            hashFiles('eng/toolchain.json', 'eng/build-app-native-libraries.sh', 'eng/build-crypto-native.sh',
+            'eng/build-compression-native.sh', 'src/native/**') }}
+
       - name: Build compiler test binaries
         shell: bash
         env:
           COMPANIONS: ${{ inputs.companions }}
           CORPUS_PROFILE: ${{ inputs.corpus-profile }}
+          NETWASM_NATIVE_LIBRARY_STORE: ${{ github.workflow == 'CI' && format('{0}/native-libraries', runner.temp) || '' }}
+          NETWASM_COMPILE_JOBS: 4
+          # An MSBuild property. CI's remaining projects job builds every project here with the analyzers on but the tests
+          # themselves, which turn them on again.
+          RunAnalyzers: false
           NETWASM_CORPUS_RECEIPTS: ${{ runner.temp }}/compiler-qualification/linked-receipts
           NETWASM_EMSDK_ROOT: ${{ runner.temp }}/emsdk
           NETWASM_WASM_TOOLS_PATH: ${{ runner.temp }}/wasm-tools/wasm-tools
@@ -194,23 +234,35 @@ jobs:
           fi
           NETWASM_NODE_PATH="$(command -v node)"
           export NETWASM_NODE_PATH
+          source eng/progress.sh
+          read -ra companions <<< "$COMPANIONS"
+          progress_start "Compiler test binaries" "$(( 4 + ${#companions[@]} ))"
+          progress "Prepare the tools and the runtime pack"
           npm ci --ignore-scripts --no-audit --no-fund
           bash eng/verify-toolchain.sh
+          # The build below finds them ready.
+          bash eng/build-app-native-libraries.sh &
+          native_libraries=$!
           bash src/NetWasm.Runtime.Pack/tools/regenerate-runtime-pack.sh --allow-emscripten
           project=tests/NetWasm.Compiler.Tests/NetWasm.Compiler.Tests.csproj
           corelib_project=src/NetWasm.CoreLib/NetWasm.CoreLib.csproj
           timezone_project=tools/NetWasm.TimeZones/NetWasm.TimeZones.csproj
+          progress "Restore"
           dotnet restore "$project" --disable-build-servers --nologo
           dotnet restore "$corelib_project" --disable-build-servers --nologo
           dotnet restore "$timezone_project" --disable-build-servers --nologo
+          wait "$native_libraries"
+          progress "Build the compiler tests"
           dotnet build "$project" -c Release --no-restore \
             --disable-build-servers --nologo
+          progress "Build CoreLib and the time zones"
           dotnet build "$corelib_project" -c Release --no-restore \
             --disable-build-servers --nologo
           dotnet build "$timezone_project" -c Release --no-restore \
             --disable-build-servers --nologo
           bash eng/prepare-timezone-test-asset.sh artifacts/timezone-assets
           for companion in $COMPANIONS; do
+            progress "Build $(basename "$companion" .csproj)"
             dotnet restore "$companion" --disable-build-servers --nologo
             dotnet build "$companion" -c Release --no-restore --disable-build-servers --nologo
           done
@@ -255,17 +307,8 @@ jobs:
           COMPANIONS: ${{ inputs.companions }}
         run: |
           bash eng/compiler-test-binaries.sh unpack "$RUNNER_TEMP/compiler-test-binaries/compiler-test-binaries.tar.zst"
-          failed=()
-          # One after the other, each with the whole machine; a failure does not hide what the next one says.
-          for project in $COMPANIONS; do
-            dotnet restore "$project" --disable-build-servers --nologo
-            dotnet test "$project" -c Release --no-build --no-restore --disable-build-servers --nologo \
-              --filter 'Category!=Performance' --blame-hang-timeout 20m --blame-hang-dump-type none || failed+=("$project")
-          done
-          if (( ${#failed[@]} > 0 )); then
-            printf 'Failed: %s\n' "${failed[@]}"
-            exit 1
-          fi
+          read -ra companions <<< "$COMPANIONS"
+          python3 eng/run-companion-tests.py "$RUNNER_TEMP/companion-tests" "${companions[@]}"
 
   shard:
     needs: build
@@ -378,7 +421,8 @@ jobs:
             # told to wait: a host stopped sooner leaves its modules' hits out of the report.
             export VSTEST_TESTHOST_SHUTDOWN_TIMEOUT=60000
           fi
-          dotnet test "$project" -c Release --no-build --no-restore \
+          python3 eng/run-tests-with-progress.py --listing "$listing" --plan "$plan" -- \
+            dotnet test "$project" -c Release --no-build --no-restore \
             --disable-build-servers --nologo --settings "$settings" \
             --blame-hang-timeout 45m --blame-hang-dump-type none \
             --results-directory "$RUNNER_TEMP/compiler-test-results" \

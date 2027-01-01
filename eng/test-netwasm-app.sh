@@ -14,7 +14,7 @@
 set -euo pipefail
 
 usage() {
-  echo "usage: eng/test-netwasm-app.sh <package-directory> <version> [--lane desktop|netwasm] [--project NAME]... [--shard INDEX/COUNT] [--log-directory ABSOLUTE_NEW_DIRECTORY]" >&2
+  echo "usage: eng/test-netwasm-app.sh <package-directory> <version> [--lane desktop|netwasm] [--project NAME]... [--shard INDEX/COUNT] [--parallel PROJECTS] [--log-directory ABSOLUTE_NEW_DIRECTORY]" >&2
   exit 2
 }
 
@@ -26,6 +26,7 @@ version="$2"
 shift 2
 lanes=(desktop netwasm)
 selected=()
+source "$(dirname "${BASH_SOURCE[0]}")/side-by-side.sh"
 shard_index=1
 shard_count=1
 log_directory=""
@@ -39,6 +40,11 @@ while [[ "$#" -gt 0 ]]; do
     --project)
       [[ "$#" -ge 2 && -n "$2" ]] || usage
       selected+=("$2")
+      shift 2
+      ;;
+    --parallel)
+      [[ "$#" -ge 2 && "$2" =~ ^[1-9][0-9]*$ ]] || usage
+      side_by_side_limit="$2"
       shift 2
       ;;
     --shard)
@@ -149,14 +155,16 @@ while IFS= read -r project; do
 done < <(cd "${source_root}" && ls tests/libraries/*/*.csproj | LC_ALL=C sort)
 [[ "$(( ${#tunit_projects[@]} + ${#desktop_projects[@]} ))" -gt 0 ]] || { echo "No suite matched." >&2; exit 2; }
 
-results=()
 failed=0
-# Runs one lane of one project, with its own artifacts so lanes never share outputs. The script keeps to bash 3.2,
-# which macOS ships.
+expected=0
+results="${test_root}/results"
+mkdir "${results}"
+# Runs one lane of one project, with its own artifacts so lanes never share outputs, and writes its result to a file,
+# since projects run side by side in processes of their own. The script keeps to bash 3.2, which macOS ships.
 run_lane() {
   local project="$1" lane="$2"
   shift 2
-  local name
+  local name began="${SECONDS}"
   name="$(basename "${project}" .csproj)"
   local log="${log_directory}/${name}.${lane}.log"
   local artifacts="${test_root}/artifacts/${name}/${lane}"
@@ -170,10 +178,10 @@ run_lane() {
   local result="PASS ${name} ${lane}"
   if [[ "${status}" -ne 0 ]]; then
     result="FAIL ${name} ${lane} (exit ${status}, ${log})"
-    failed=1
   fi
-  results+=("${result}")
-  echo "${result}"
+  echo "${result}" > "${results}/${name}.${lane}"
+  # Counted from the files, since other lanes end in processes of their own.
+  echo "[$(ls "${results}" | wc -l | tr -d ' ')/${expected}] ${result} after $(( SECONDS - began )) s"
   # The log stays on the machine that ran the suite, so its reason goes to the output.
   if [[ "${status}" -ne 0 ]]; then
     { grep -E 'error [A-Z]+[0-9]+:|^failed ' "${log}" || tail -n 20 "${log}"; } | sort -u | head -n 20
@@ -181,7 +189,9 @@ run_lane() {
   [[ -n "${NETWASM_APP_TESTS_KEEP:-}" ]] || rm -rf "${artifacts}"
 }
 
-for project in ${tunit_projects[@]+"${tunit_projects[@]}"}; do
+# One project's lanes run in turn: they are the same tests, which may use the same names on the machine.
+run_tunit_project() {
+  local project="$1" lane configuration
   for lane in "${lanes[@]}"; do
     if [[ "${lane}" == desktop ]]; then
       run_lane "${project}" desktop-net11.0 \
@@ -195,14 +205,33 @@ for project in ${tunit_projects[@]+"${tunit_projects[@]}"}; do
       done
     fi
   done
+}
+
+# Counted before the first starts, so each can say how many there are.
+for lane in "${lanes[@]}"; do
+  if [[ "${lane}" == desktop ]]; then
+    expected=$(( expected + ${#tunit_projects[@]} + ${#desktop_projects[@]} ))
+  else
+    expected=$(( expected + 2 * ${#tunit_projects[@]} ))
+  fi
+done
+for project in ${tunit_projects[@]+"${tunit_projects[@]}"}; do
+  start_side_by_side run_tunit_project "${project}"
 done
 if printf '%s\n' "${lanes[@]}" | grep -qx desktop; then
   for project in ${desktop_projects[@]+"${desktop_projects[@]}"}; do
-    run_lane "${project}" desktop-net11.0 \
+    start_side_by_side run_lane "${project}" desktop-net11.0 \
       dotnet test "${project}" --configuration Release --no-restore --disable-build-servers --nologo
   done
 fi
+finish_side_by_side || failed=1
 
-printf '%s\n' ${results[@]+"${results[@]}"} > "${log_directory}/summary.txt"
+find "${results}" -type f -exec cat {} + | LC_ALL=C sort > "${log_directory}/summary.txt"
+if grep -q '^FAIL ' "${log_directory}/summary.txt"; then failed=1; fi
+finished="$(grep -c '' "${log_directory}/summary.txt" || true)"
+if [[ "${finished}" -ne "${expected}" ]]; then
+  echo "${finished} of ${expected} lanes ended with a result." >&2
+  failed=1
+fi
 echo "Logs: ${log_directory}"
 exit "${failed}"

@@ -14,6 +14,10 @@ permissions:
   contents: read
   actions: read
 
+env:
+  # What a Python script says shows at once, not when it ends.
+  PYTHONUNBUFFERED: 1
+
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
@@ -212,6 +216,26 @@ jobs:
           "$RUNNER_TEMP/emsdk/emsdk" install "${{ steps.toolchain.outputs.emscripten }}"
           "$RUNNER_TEMP/emsdk/emsdk" activate "${{ steps.toolchain.outputs.emscripten }}"
 
+      - name: Take the built Emscripten system libraries
+        # Only what CI tests: a release and its validation build them. Emscripten builds what is missing.
+        if: github.workflow == 'CI'
+        id: emscripten-libraries
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: |
+            ${{ runner.temp }}/emsdk/upstream/emscripten/cache/sysroot/lib/wasm32-emscripten/lto
+            ${{ runner.temp }}/emsdk/upstream/emscripten/cache/sysroot/lib/wasm64-emscripten
+          key: >-
+            emscripten-libraries-${{ runner.os }}-${{ runner.arch }}-${{
+            hashFiles('eng/toolchain.json', 'eng/prepare-emscripten-system-libraries.sh',
+            'src/NetWasm.Runtime.Pack/runtime/runtime-policy.json') }}
+
+      - name: Build missing Emscripten system libraries
+        shell: bash
+        run: |
+          source "$RUNNER_TEMP/emsdk/emsdk_env.sh"
+          bash eng/prepare-emscripten-system-libraries.sh
+
       - name: Install pinned wasm-tools
         shell: bash
         run: |
@@ -229,6 +253,17 @@ jobs:
             --strip-components=1
           echo "$RUNNER_TEMP/wasm-tools" >> "$GITHUB_PATH"
 
+      - name: Take the built native libraries
+        # Only what CI tests, as above: a release and its validation build them.
+        if: github.workflow == 'CI'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: ${{ runner.temp }}/native-libraries
+          key: >-
+            native-libraries-${{ runner.os }}-${{ runner.arch }}-${{
+            hashFiles('eng/toolchain.json', 'eng/build-app-native-libraries.sh', 'eng/build-crypto-native.sh',
+            'eng/build-compression-native.sh', 'src/native/**') }}
+
       - name: Prepare compiler qualification inputs
         shell: bash
         run: bash eng/prepare-compiler-qualification-inputs.sh "$RUNNER_TEMP/compiler-qualification"
@@ -236,34 +271,49 @@ jobs:
       - name: Build and test remaining projects
         shell: bash
         env:
+          NETWASM_COMPILE_JOBS: 4
           NETWASM_CORPUS_PROFILE: Fast
+          NETWASM_NATIVE_LIBRARY_STORE: ${{ github.workflow == 'CI' && format('{0}/native-libraries', runner.temp) || '' }}
           NETWASM_CORPUS_RECEIPTS: ${{ runner.temp }}/compiler-qualification/linked-receipts
           NETWASM_EMSDK_ROOT: ${{ runner.temp }}/emsdk
           NETWASM_NATIVE_INTEROP_HOST_TOOLS_ROOT: ${{ runner.temp }}/native-interop-tools/host-tools
           NETWASM_NATIVE_INTEROP_TOOLCHAIN_ROOT: ${{ runner.temp }}/native-interop-tools/toolchain
           NETWASM_WASM_TOOLS_PATH: ${{ runner.temp }}/wasm-tools/wasm-tools
         run: |
+          source eng/progress.sh
+          progress_start "${{ matrix.lane }}" "${{ matrix.project-lane == 'remaining' && 7 || 4 }}"
+          progress "Prepare the tools and the runtime pack"
           source "$RUNNER_TEMP/emsdk/emsdk_env.sh"
           export PATH="$RUNNER_TEMP/emsdk/upstream/bin:$PATH"
           NETWASM_NODE_PATH="$(command -v node)"
           export NETWASM_NODE_PATH
           npm ci --ignore-scripts --no-audit --no-fund
           bash eng/verify-toolchain.sh
+          # The build below finds them ready.
+          bash eng/build-app-native-libraries.sh &
+          native_libraries=$!
           bash src/NetWasm.Runtime.Pack/tools/regenerate-runtime-pack.sh --allow-emscripten
           bash eng/prepare-native-interop-test-tools.sh "$RUNNER_TEMP/native-interop-tools"
           if [[ "${{ matrix.project-lane }}" == remaining ]]; then
+            progress "Test the scripts and the runtime"
             PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s eng/tests -p 'test_*.py'
             bash tests/NetWasm.Runtime.Tests/run.sh
           fi
+          progress "Restore"
           dotnet restore NetWasm.slnx --disable-build-servers --nologo
           if [[ "${{ matrix.project-lane }}" == remaining ]]; then
+            progress "Check the formatting"
             dotnet format whitespace NetWasm.slnx --no-restore --verify-no-changes --verbosity minimal
           fi
+          wait "$native_libraries"
           if [[ "${{ matrix.project-lane }}" == runtime-pack ]]; then
             project=tests/NetWasm.Runtime.Pack.Tests/NetWasm.Runtime.Pack.Tests.csproj
-            dotnet build "$project" -c Release --no-restore --disable-build-servers --nologo
+            progress "Build the tests"
+            # The remaining projects job analyzes what these build but the tests, which turn the analyzers on again.
+            RunAnalyzers=false dotnet build "$project" -c Release --no-restore --disable-build-servers --nologo
             # The framework's facades, which fixtures compile against where a build has made them.
-            dotnet build src/NetWasm.App.Ref/NetWasm.App.Ref.csproj -c Release --no-restore --disable-build-servers --nologo
+            RunAnalyzers=false dotnet build src/NetWasm.App.Ref/NetWasm.App.Ref.csproj -c Release --no-restore --disable-build-servers --nologo
+            progress "Run the tests"
             listing="$RUNNER_TEMP/runtime-pack-tests.list"
             dotnet test "$project" -c Release --no-build --no-restore \
               --disable-build-servers --nologo --list-tests --filter 'Category!=Performance' > "$listing"
@@ -274,7 +324,8 @@ jobs:
               --shard-count 1 \
               --shard-index 0 \
               --plan-output "$plan" --settings-output "$settings"
-            dotnet test "$project" -c Release --no-build --no-restore \
+            python3 eng/run-tests-with-progress.py --listing "$listing" --plan "$plan" -- \
+              dotnet test "$project" -c Release --no-build --no-restore \
               --disable-build-servers --nologo --settings "$settings" \
               --results-directory "$RUNNER_TEMP/runtime-pack-test-results" \
               --logger "trx;LogFileName=runtime-pack.trx"
@@ -288,15 +339,19 @@ jobs:
               tests/NetWasm.Compiler.Cli.Tests/NetWasm.Compiler.Cli.Tests.csproj \
               tests/NetWasm.Compiler.Metadata.Tests/NetWasm.Compiler.Metadata.Tests.csproj \
               tests/NetWasm.Runtime.Pack.Tests/NetWasm.Runtime.Pack.Tests.csproj
+            progress "Build the projects"
             dotnet build "$projects" -c Release --no-restore --disable-build-servers --nologo
             NETWASM_TIMEZONE_ASSET_PATH="$(
               bash eng/prepare-timezone-test-asset.sh "$RUNNER_TEMP/timezone-assets"
             )"
             export NETWASM_TIMEZONE_ASSET_PATH
-            dotnet test "$projects" -c Release --no-build --no-restore \
+            progress "Run the tests of every project"
+            python3 eng/run-tests-with-progress.py -- \
+              dotnet test "$projects" -c Release --no-build --no-restore \
               --disable-build-servers --nologo \
               --filter 'Category!=Performance'
             # The relaxed SIMD build option, with and without it at each compiler mode, on an engine that has the instructions.
+            progress "Check relaxed SIMD"
             NETWASM_RELAXED_SIMD_ARTIFACT_DIR="$RUNNER_TEMP/relaxed-simd" bash tests/end-to-end/relaxed-simd/run.sh node
           fi
 
@@ -356,31 +411,10 @@ jobs:
         with:
           node-version: ${{ steps.toolchain.outputs.node }}
           package-manager-cache: false
-      # A stalled apt mirror can hold the install for the whole job: each attempt has its own limit, and a second
-      # attempt runs only when the first fails or runs out of time.
       - name: Install Playwright browsers
-        id: playwright
         if: runner.os != 'Windows'
-        continue-on-error: true
-        timeout-minutes: 12
         shell: bash
-        run: |
-          npm ci --ignore-scripts --no-audit --no-fund
-          npx --no-install playwright install --with-deps chromium firefox webkit
-      - name: Install Playwright browsers (second attempt)
-        if: runner.os != 'Windows' && steps.playwright.outcome == 'failure'
-        timeout-minutes: 12
-        shell: bash
-        run: |
-          # GitHub ends the shell of an attempt that ran out of time, but not the apt-get that Playwright started as root,
-          # which keeps the package lock. Packages it had downloaded are used again.
-          if [ "$RUNNER_OS" = Linux ]; then
-            sudo pkill -x apt-get || true
-            while pgrep -x 'apt-get|dpkg' > /dev/null; do sleep 1; done
-            sudo dpkg --configure -a
-          fi
-          npm ci --ignore-scripts --no-audit --no-fund
-          npx --no-install playwright install --with-deps chromium firefox webkit
+        run: python3 eng/install-playwright-browsers.py
       - name: Run JavaScript contracts
         if: runner.os != 'Windows'
         shell: bash
@@ -429,12 +463,57 @@ jobs:
           mkdir "$RUNNER_TEMP/wasm-tools"
           tar --extract --gzip --file "$archive" --directory "$RUNNER_TEMP/wasm-tools" --strip-components=1
           echo "$RUNNER_TEMP/wasm-tools" >> "$GITHUB_PATH"
+      - name: Take the built Emscripten system libraries
+        # Only what CI tests: a release and its validation build them. Emscripten builds what is missing.
+        if: github.workflow == 'CI'
+        id: emscripten-libraries
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: |
+            ${{ runner.temp }}/emsdk/upstream/emscripten/cache/sysroot/lib/wasm32-emscripten/lto
+            ${{ runner.temp }}/emsdk/upstream/emscripten/cache/sysroot/lib/wasm64-emscripten
+          key: >-
+            emscripten-libraries-${{ runner.os }}-${{ runner.arch }}-${{
+            hashFiles('eng/toolchain.json', 'eng/prepare-emscripten-system-libraries.sh',
+            'src/NetWasm.Runtime.Pack/runtime/runtime-policy.json') }}
+      - name: Build missing Emscripten system libraries
+        shell: bash
+        run: |
+          source "$RUNNER_TEMP/emsdk/emsdk_env.sh"
+          bash eng/prepare-emscripten-system-libraries.sh
+      - name: Keep the built Emscripten system libraries
+        # One job does, and the others find them in the next run.
+        if: github.workflow == 'CI' && steps.emscripten-libraries.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: |
+            ${{ runner.temp }}/emsdk/upstream/emscripten/cache/sysroot/lib/wasm32-emscripten/lto
+            ${{ runner.temp }}/emsdk/upstream/emscripten/cache/sysroot/lib/wasm64-emscripten
+          key: >-
+            emscripten-libraries-${{ runner.os }}-${{ runner.arch }}-${{
+            hashFiles('eng/toolchain.json', 'eng/prepare-emscripten-system-libraries.sh',
+            'src/NetWasm.Runtime.Pack/runtime/runtime-policy.json') }}
+      - name: Take the built native libraries
+        # Only what CI tests, as above: a release and its validation build them.
+        if: github.workflow == 'CI'
+        id: native-libraries
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: ${{ runner.temp }}/native-libraries
+          key: >-
+            native-libraries-${{ runner.os }}-${{ runner.arch }}-${{
+            hashFiles('eng/toolchain.json', 'eng/build-app-native-libraries.sh', 'eng/build-crypto-native.sh',
+            'eng/build-compression-native.sh', 'src/native/**') }}
       - name: Build candidate package graph
         id: version
         shell: bash
         env:
           # NetWasm.App.Runtime builds the compression and cryptography native archives with it.
           NETWASM_EMSDK_ROOT: ${{ runner.temp }}/emsdk
+          NETWASM_NATIVE_LIBRARY_STORE: ${{ github.workflow == 'CI' && format('{0}/native-libraries', runner.temp) || '' }}
+          NETWASM_COMPILE_JOBS: 4
+          # An MSBuild property. The test jobs build every project here with the analyzers on.
+          RunAnalyzers: false
         run: |
           base_version="$(tr -d '[:space:]' < eng/NetWasm.ReleaseVersion.txt)"
           # Partial reruns reuse successful packages from this immutable run.
@@ -442,6 +521,16 @@ jobs:
           echo "value=$version" >> "$GITHUB_OUTPUT"
           source "$RUNNER_TEMP/emsdk/emsdk_env.sh"
           bash eng/build-packages.sh --version "$version" --output "$RUNNER_TEMP/packages"
+      - name: Keep the built native libraries
+        # One job does, and the others find them in the next run.
+        if: github.workflow == 'CI' && steps.native-libraries.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: ${{ runner.temp }}/native-libraries
+          key: >-
+            native-libraries-${{ runner.os }}-${{ runner.arch }}-${{
+            hashFiles('eng/toolchain.json', 'eng/build-app-native-libraries.sh', 'eng/build-crypto-native.sh',
+            'eng/build-compression-native.sh', 'src/native/**') }}
       - name: Retain candidate packages
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
@@ -484,6 +573,9 @@ jobs:
     if: needs.impact.outputs.scope == 'full'
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 45
+    outputs:
+      linux-x64: ${{ steps.image.outputs.linux-x64 }}
+      linux-arm64: ${{ steps.image.outputs.linux-arm64 }}
     strategy:
       fail-fast: false
       matrix:
@@ -499,32 +591,39 @@ jobs:
           - runner: windows-11-vs2026-arm
             rid: win-arm64
     steps:
-      - name: Check out source
+      - &host-checkout
+        name: Check out source
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           fetch-depth: 0
-      - name: Install .NET SDK
+      - &host-dotnet
+        name: Install .NET SDK
         uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6
         with:
           global-json-file: global.json
-      - name: Install Python
+      - &host-python
+        name: Install Python
         uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
         with:
           python-version: '3.13'
-      - name: Install pinned Linux Node patcher
+      - &host-patcher
+        name: Install pinned Linux Node patcher
         if: startsWith(matrix.rid, 'linux-')
         shell: bash
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y patchelf=0.18.0-1.1build1
-      - name: Install Native AOT prerequisites
+      - &host-aot
+        name: Install Native AOT prerequisites
         if: startsWith(matrix.rid, 'linux-')
         shell: bash
         run: sudo apt-get install -y clang zlib1g-dev
-      - name: Build and verify native host package
+      - name: Build native host package
         shell: bash
         env:
           NETWASM_GITHUB_TOKEN: ${{ github.token }}
+          # An MSBuild property. The test jobs build every project here with the analyzers on.
+          RunAnalyzers: false
         run: |
           base_version="$(tr -d '[:space:]' < eng/NetWasm.ReleaseVersion.txt)"
           # Match retained neutral packages when only this host is retried.
@@ -534,10 +633,6 @@ jobs:
             --version "$version" \
             --output "$RUNNER_TEMP/host-packages" \
             --cache "$RUNNER_TEMP/host-tools-inputs"
-          bash eng/verify-host-tools-repeatability.sh \
-            "${{ matrix.rid }}" "$version" \
-            "$RUNNER_TEMP/host-tools-inputs" \
-            "$RUNNER_TEMP/host-packages/NetWasm.HostTools.${{ matrix.rid }}.$version.nupkg"
       - name: Retain native host package
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
@@ -545,6 +640,52 @@ jobs:
           path: ${{ runner.temp }}/host-packages/*.nupkg
           if-no-files-found: error
           retention-days: 14
+      - name: Name the image it was built on
+        if: startsWith(matrix.rid, 'linux-')
+        id: image
+        shell: bash
+        run: echo "${{ matrix.rid }}=$ImageOS $ImageVersion" >> "$GITHUB_OUTPUT"
+
+  # Builds the Linux host packages again and requires the same bytes. The jobs that use the packages start beside it; the
+  # last job requires it as well. Validation, which a release preview needs, does the same on every system.
+  host-tools-repeat:
+    needs: [impact, host-tools]
+    if: needs.impact.outputs.scope == 'full'
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            rid: linux-x64
+          - runner: ubuntu-24.04-arm
+            rid: linux-arm64
+    steps:
+      - *host-checkout
+      - *host-dotnet
+      - *host-python
+      - *host-patcher
+      - *host-aot
+      - name: Take the native host package
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: host-tools-${{ matrix.rid }}
+          path: ${{ runner.temp }}/host-packages
+      - name: Build it again and compare
+        shell: bash
+        env:
+          FIRST_IMAGE: ${{ needs.host-tools.outputs[matrix.rid] }}
+          NETWASM_GITHUB_TOKEN: ${{ github.token }}
+          # An MSBuild property, as for the first.
+          RunAnalyzers: false
+        run: |
+          version="$(tr -d '[:space:]' < eng/NetWasm.ReleaseVersion.txt)-ci.${GITHUB_RUN_ID}"
+          bash eng/repeat-host-tools-package.sh \
+            "${{ matrix.rid }}" "$version" \
+            "$RUNNER_TEMP/host-tools-inputs" \
+            "$RUNNER_TEMP/host-packages/NetWasm.HostTools.${{ matrix.rid }}.$version.nupkg" \
+            "$FIRST_IMAGE"
 
   verify-packages:
     needs: [impact, package, host-tools]
@@ -647,8 +788,9 @@ jobs:
           retention-days: 14
 
   runtime-pack-hosts:
-    needs: [impact, verify-packages]
-    if: needs.impact.outputs.scope == 'full'
+    # After the long jobs: see browser-hosts-short.
+    needs: [impact, verify-packages, open-source-suts]
+    if: ${{ !cancelled() && needs.impact.outputs.scope == 'full' && needs.verify-packages.result == 'success' }}
     timeout-minutes: 45
     strategy:
       fail-fast: false
@@ -1008,8 +1150,9 @@ jobs:
   # Open-source packages as published, each pinned to the version it was tested
   # with, built from the candidate packages: every program must print what
   # desktop .NET prints, on wasm32 and wasm64, in Debug and Release. The
-  # other cells build every one at O3, whose compiler output O1 and O2 share; the
+  # O3 jobs build every one at O3, whose compiler output O1 and O2 share; the
   # defaults (O0 in Debug, Oz in Release) would not show a break there.
+  # The jobs that wait for this one are those that take minutes: see browser-hosts-short.
   open-source-suts:
     needs: [impact, verify-packages]
     if: needs.impact.outputs.scope == 'full'
@@ -1020,13 +1163,8 @@ jobs:
       matrix:
         include:
           - cell: default
-          # O3 takes the compiler longest: a job for each target.
-          - cell: O3 wasm32
-            options: --optimization O3 --target wasm32
-          - cell: O3 wasm64
-            options: --optimization O3 --target wasm64
     name: Open-source systems / desktop parity (${{ matrix.cell }})
-    steps:
+    steps: &open-source-steps
       - name: Check out source
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
       - name: Install .NET SDK
@@ -1054,12 +1192,29 @@ jobs:
         if: always()
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
-          name: open-source-suts-logs-${{ strategy.job-index }}
+          name: ${{ github.job }}-logs-${{ strategy.job-index }}
           path: |
             ${{ runner.temp }}/open-source-suts/*/*/build*.log
             ${{ runner.temp }}/open-source-suts/*/*/run*.log
           if-no-files-found: ignore
           retention-days: 14
+
+  # O3 takes the compiler longest: a job for each target.
+  open-source-suts-o3:
+    needs: [impact, verify-packages]
+    if: needs.impact.outputs.scope == 'full'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - cell: O3 wasm32
+            options: --optimization O3 --target wasm32
+          - cell: O3 wasm64
+            options: --optimization O3 --target wasm64
+    name: Open-source systems / desktop parity (${{ matrix.cell }})
+    steps: *open-source-steps
 
   library-suites:
     needs: [impact, verify-packages]
@@ -1094,6 +1249,7 @@ jobs:
           bash eng/test-netwasm-app.sh \
             "$RUNNER_TEMP/packages" "${{ needs.verify-packages.outputs.version }}" \
             --shard "${{ matrix.shard }}/${{ strategy.job-total }}" \
+            --parallel 2 \
             --log-directory "$RUNNER_TEMP/library-suites"
       - name: Retain suite logs
         if: failure()
@@ -1110,37 +1266,28 @@ jobs:
       fail-fast: false
       matrix:
         host: [linux-x64, linux-arm64, macos-arm64, windows-x64, windows-arm64]
-        group: [applications, page, behavior-debug, behavior-release, code-splitting, code-splitting-collectors]
-        # A collector's code is the same Wasm on every host: one host runs the split fixture under each of them.
-        exclude:
-          - host: linux-arm64
-            group: code-splitting-collectors
-          - host: macos-arm64
-            group: code-splitting-collectors
-          - host: windows-x64
-            group: code-splitting-collectors
-          - host: windows-arm64
-            group: code-splitting-collectors
+        group: [behavior-debug, behavior-release]
         include:
-          - host: linux-x64
+          - &browser-linux-x64
+            host: linux-x64
             runner: ubuntu-24.04
             rid: linux-x64
-          - host: linux-arm64
+          - &browser-linux-arm64
+            host: linux-arm64
             runner: ubuntu-24.04-arm
             rid: linux-arm64
-          - host: macos-arm64
+          - &browser-macos-arm64
+            host: macos-arm64
             runner: macos-15
             rid: osx-arm64
-          - host: windows-x64
+          - &browser-windows-x64
+            host: windows-x64
             runner: windows-2025
             rid: win-x64
-          - host: windows-arm64
+          - &browser-windows-arm64
+            host: windows-arm64
             runner: windows-11-vs2026-arm
             rid: win-arm64
-          - group: applications
-            kinds: command command-runs worker wit issue89-method-group issue89-finalization issue89-static-roots
-          - group: page
-            kinds: page hosts timezone shim
           # The longest fixture, four variants in three browsers: a job for each profile.
           - group: behavior-debug
             kinds: behavior
@@ -1148,22 +1295,20 @@ jobs:
           - group: behavior-release
             kinds: behavior
             profiles: Release
-          # The command and worker fixtures again, split: the applications group runs them with the default,
-          # unsplit build.
-          - group: code-splitting
-            kinds: split islands command worker
-            properties: --property NetWasmCodeSplitting=true
-          # A piece shares the main module's memory and calls its collector across the module boundary (NetWasmGen's
-          # store barrier, an allocation, a collection): the split fixture under each collector.
-          - group: code-splitting-collectors
-            kinds: split
-            properties: --property NetWasmCodeSplitting=true --collectors Compact NetWasm NetWasmGen
     runs-on: ${{ matrix.runner }}
     name: Browser / ${{ matrix.host }} / ${{ matrix.group }}
-    steps:
+    steps: &browser-steps
       - name: Check out source
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
       - name: Install .NET SDK
+        # Its installer has crashed on Windows Arm runners (0x80131506), before any of this repository's code ran.
+        id: dotnet
+        continue-on-error: true
+        uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6
+        with:
+          global-json-file: global.json
+      - name: Install .NET SDK again after a failed installation
+        if: steps.dotnet.outcome == 'failure'
         uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6
         with:
           global-json-file: global.json
@@ -1181,30 +1326,6 @@ jobs:
         with:
           node-version: ${{ steps.toolchain.outputs.node }}
           package-manager-cache: false
-      # A stalled apt mirror can hold the install for the whole job: each attempt has its own limit, and a second
-      # attempt runs only when the first fails or runs out of time.
-      - name: Install Playwright browsers
-        id: playwright
-        continue-on-error: true
-        timeout-minutes: 12
-        shell: bash
-        run: |
-          npm ci --ignore-scripts --no-audit --no-fund
-          npx --no-install playwright install --with-deps chromium firefox webkit
-      - name: Install Playwright browsers (second attempt)
-        if: steps.playwright.outcome == 'failure'
-        timeout-minutes: 12
-        shell: bash
-        run: |
-          # GitHub ends the shell of an attempt that ran out of time, but not the apt-get that Playwright started as root,
-          # which keeps the package lock. Packages it had downloaded are used again.
-          if [ "$RUNNER_OS" = Linux ]; then
-            sudo pkill -x apt-get || true
-            while pgrep -x 'apt-get|dpkg' > /dev/null; do sleep 1; done
-            sudo dpkg --configure -a
-          fi
-          npm ci --ignore-scripts --no-audit --no-fund
-          npx --no-install playwright install --with-deps chromium firefox webkit
       - name: Download candidate packages
         uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
         with:
@@ -1222,6 +1343,8 @@ jobs:
             --packages "$RUNNER_TEMP/packages" \
             --version "${{ needs.verify-packages.outputs.version }}" \
             --output "$RUNNER_TEMP/browser-hosts" \
+            --install-browsers \
+            --parallel 2 \
             --kinds ${{ matrix.kinds }} \
             --profiles ${{ matrix.profiles || 'Debug Release' }} ${{ matrix.properties }}
       # The Node.js hosts (a raw-module command and a JavaScript module), and a WASI command that must refuse to split.
@@ -1242,19 +1365,76 @@ jobs:
             ${{ runner.temp }}/browser-hosts/summary.json
             ${{ runner.temp }}/browser-hosts/*/browser-result.json
             ${{ runner.temp }}/browser-hosts/*/*.stderr
+            ${{ runner.temp }}/browser-hosts/install-browsers.log
             ${{ runner.temp }}/code-splitting-node/summary.json
             ${{ runner.temp }}/code-splitting-node/*/code-splitting/*.stdout
             ${{ runner.temp }}/code-splitting-node/*/code-splitting/*.stderr
           if-no-files-found: ignore
 
+  # The browser jobs that take minutes. GitHub starts waiting jobs in no useful order, and a long one that starts last
+  # ends the run late: these and the runtime pack's wait for a job that ends after the compiler tests are built, so the
+  # machines take the long ones first. They need nothing of it and run whatever its result.
+  browser-hosts-short:
+    needs: [impact, verify-packages, open-source-suts]
+    if: ${{ !cancelled() && needs.impact.outputs.scope == 'full' && needs.verify-packages.result == 'success' }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        host: [linux-x64, linux-arm64, macos-arm64, windows-x64, windows-arm64]
+        group: [applications, page, code-splitting, code-splitting-collectors]
+        # A collector's code is the same Wasm on every host: one host runs the split fixture under each of them.
+        exclude:
+          - host: linux-arm64
+            group: code-splitting-collectors
+          - host: macos-arm64
+            group: code-splitting-collectors
+          - host: windows-x64
+            group: code-splitting-collectors
+          - host: windows-arm64
+            group: code-splitting-collectors
+        include:
+          - *browser-linux-x64
+          - *browser-linux-arm64
+          - *browser-macos-arm64
+          - *browser-windows-x64
+          - *browser-windows-arm64
+          - group: applications
+            kinds: command command-runs worker wit issue89-method-group issue89-finalization issue89-static-roots
+          - group: page
+            kinds: page hosts timezone shim
+          # The command and worker fixtures again, split: the applications group runs them with the default,
+          # unsplit build.
+          - group: code-splitting
+            kinds: split islands command worker
+            properties: --property NetWasmCodeSplitting=true
+          # A piece shares the main module's memory and calls its collector across the module boundary (NetWasmGen's
+          # store barrier, an allocation, a collection): the split fixture under each collector.
+          - group: code-splitting-collectors
+            kinds: split
+            properties: --property NetWasmCodeSplitting=true --collectors Compact NetWasm NetWasmGen
+    runs-on: ${{ matrix.runner }}
+    name: Browser / ${{ matrix.host }} / ${{ matrix.group }}
+    steps: *browser-steps
+
   ci:
     name: CI
     if: always()
-    needs: [impact, docs, ci-infrastructure, test, compiler, javascript-contracts, timings, package, host-tools, verify-packages, runtime-pack-hosts, loaded-compiler, browser-hosts, doomsharp, open-source-suts, library-suites]
+    needs: [impact, docs, ci-infrastructure, test, compiler, javascript-contracts, timings, package, host-tools, host-tools-repeat, verify-packages, runtime-pack-hosts, loaded-compiler, browser-hosts, browser-hosts-short, doomsharp, open-source-suts, open-source-suts-o3, library-suites]
     runs-on: ubuntu-24.04
     steps:
       - name: Check out source
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - name: Show where the time went
+        if: always()
+        # It only informs: without it, the gates below decide the same.
+        continue-on-error: true
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT/jobs?per_page=100" |
+            python3 eng/summarize-ci-times.py | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Verify required gates
         shell: bash
         env:
@@ -1268,12 +1448,15 @@ jobs:
           TIMINGS_RESULT: ${{ needs.timings.result }}
           PACKAGE_RESULT: ${{ needs.package.result }}
           HOST_TOOLS_RESULT: ${{ needs.host-tools.result }}
+          HOST_TOOLS_REPEAT_RESULT: ${{ needs.host-tools-repeat.result }}
           VERIFY_PACKAGES_RESULT: ${{ needs.verify-packages.result }}
           RUNTIME_PACK_HOSTS_RESULT: ${{ needs.runtime-pack-hosts.result }}
           LOADED_COMPILER_RESULT: ${{ needs.loaded-compiler.result }}
           BROWSER_HOSTS_RESULT: ${{ needs.browser-hosts.result }}
+          BROWSER_HOSTS_SHORT_RESULT: ${{ needs.browser-hosts-short.result }}
           DOOMSHARP_RESULT: ${{ needs.doomsharp.result }}
           OPEN_SOURCE_SUTS_RESULT: ${{ needs.open-source-suts.result }}
+          OPEN_SOURCE_SUTS_O3_RESULT: ${{ needs.open-source-suts-o3.result }}
           LIBRARY_SUITES_RESULT: ${{ needs.library-suites.result }}
         run: |
           python3 eng/verify-ci-results.py \
@@ -1287,12 +1470,15 @@ jobs:
             --timings "$TIMINGS_RESULT" \
             --package "$PACKAGE_RESULT" \
             --host-tools "$HOST_TOOLS_RESULT" \
+            --host-tools-repeat "$HOST_TOOLS_REPEAT_RESULT" \
             --verify-packages "$VERIFY_PACKAGES_RESULT" \
             --runtime-pack-hosts "$RUNTIME_PACK_HOSTS_RESULT" \
             --loaded-compiler "$LOADED_COMPILER_RESULT" \
             --browser-hosts "$BROWSER_HOSTS_RESULT" \
+            --browser-hosts-short "$BROWSER_HOSTS_SHORT_RESULT" \
             --doomsharp "$DOOMSHARP_RESULT" \
             --open-source-suts "$OPEN_SOURCE_SUTS_RESULT" \
+            --open-source-suts-o3 "$OPEN_SOURCE_SUTS_O3_RESULT" \
             --library-suites "$LIBRARY_SUITES_RESULT"
       - name: Create exact-tree qualification receipt
         if: github.event_name == 'pull_request' && needs.impact.outputs.scope == 'full'

@@ -7,13 +7,16 @@ need no build on Linux and macOS.
 
 usage: run-loaded-compiler-tests.py [--coverage] <processes|classes> <output directory>
 
-`processes` is the class whose tests build beside running loaded compilers, one after another and as long as all others
-together; `classes` is every other one. The classes are those of the source folders below, or of a whole project. A class without a test that
-passed fails, and so does a test that is skipped, unless it is one of those listed here that have nothing to test on this
-system: the tests of a running loaded compiler skip themselves where they cannot start one. Every skipped test is named.
+`processes` is the class whose tests build beside running loaded compilers, as long as all others together; `classes` is
+every other one. The tests of one class run one after another in a test process, so `processes` is two halves, and where a
+machine has room two test processes run at once: every test has folders and loaded compilers of its own. The classes are
+those of the source folders below, or of a whole project. A class without a test that passed fails, and so does a test that
+is skipped, unless it is one of those listed here that have nothing to test on this system: the tests of a running loaded
+compiler skip themselves where they cannot start one. Every skipped test is named.
 wasm-tools has to be on the PATH, and the .NET 10 and .NET 11 SDKs installed.
 
-With --coverage each test project also leaves a Coverlet report, <output directory>/<project>/coverage.json, whose files go by
+With --coverage, which changes the assemblies it measures, one test process runs at a time. Each also leaves a Coverlet report,
+<output directory>/<name of its tests>/coverage.json, whose files go by
 their path in the source tree, so eng/merge-coverlet-reports.py can add it to those of another system. The tests then run with
 the nwc of their own framework, as the other reports' do: a branch is known by its place in the compiled code, which is another
 in the nwc that ships."""
@@ -21,11 +24,13 @@ in the nwc that ships."""
 from __future__ import annotations
 
 import argparse
+import concurrent.futures
 from dataclasses import dataclass
 import importlib.util
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
@@ -111,16 +116,29 @@ class TestsFailed(Exception):
 
 @dataclass(frozen=True)
 class Suite:
-    """The test classes of some folders of a test project, or with `only` one of them; without folders all of the project."""
+    """The test classes of some folders of a test project, or with `only` one of them; without folders all of the project.
+    With `tests` only those methods of them, and with `without_tests` all but those."""
 
     project: str
     folders: tuple[str, ...] = ()
     only: str | None = None
     without: str | None = None
+    tests: tuple[str, ...] = ()
+    without_tests: tuple[str, ...] = ()
     # Where what it tests is switched off.
     not_on: str | None = None
 
+    @property
+    def name(self) -> str:
+        return self.project + (" (first half)" if self.tests else " (second half)" if self.without_tests else "")
+
     def filter(self) -> str:
+        if self.tests:
+            return f"({self._classes_filter()})&({'|'.join(f'FullyQualifiedName~.{test}' for test in self.tests)})"
+        return "&".join([f"({self._classes_filter()})", *(f"FullyQualifiedName!~.{test}" for test in self.without_tests)]) \
+            if self.without_tests else self._classes_filter()
+
+    def _classes_filter(self) -> str:
         if not self.folders:
             return f"FullyQualifiedName~{self.project}."
         names = "|".join(f"FullyQualifiedName~{self.project}.{folder}." for folder in self.folders)
@@ -147,8 +165,13 @@ class Suite:
 
 
 PROCESS_TESTS = "LoadedCompilerProcessTests"
+# Half of the time of that class.
+LONGEST_PROCESS_TESTS = ("WritesWhatANewNwcWrites", "AnEditIsKeptOnlyOnItsWord", "CompilesAnEditInAFolderOfItsOwn")
 PARTS = {
-    "processes": (Suite(CLI_TESTS, ("LoadedCompilers",), only=PROCESS_TESTS),),
+    "processes": (
+        Suite(CLI_TESTS, ("LoadedCompilers",), only=PROCESS_TESTS, tests=LONGEST_PROCESS_TESTS),
+        Suite(CLI_TESTS, ("LoadedCompilers",), only=PROCESS_TESTS, without_tests=LONGEST_PROCESS_TESTS),
+    ),
     "classes": (
         Suite(CLI_TESTS, ("LoadedCompilers",), without=PROCESS_TESTS),
         Suite(COMPILER_TESTS, ("LoadedCompilers", "ProgramCopies")),
@@ -159,6 +182,11 @@ PARTS = {
 
 def suites_for(part: str, system: str) -> tuple[Suite, ...]:
     return tuple(suite for suite in PARTS[part] if suite.not_on != system)
+
+
+def at_once(system: str, coverage: bool) -> int:
+    """How many test processes run side by side. CI's Mac has 7 GB of memory and three cores, too few for two."""
+    return 1 if coverage or system == "darwin" else 2
 
 
 def short_name(test: str) -> str:
@@ -192,6 +220,7 @@ class Runner:
 
     def __init__(self, output: Path) -> None:
         self._output = output
+        self._told_every = 60.0
 
     def run(self, name: str, minutes: int, *command: str, **environment: str) -> None:
         log = self._output / f"{name}.txt"
@@ -199,10 +228,13 @@ class Runner:
         with log.open("wb") as stream:
             process = subprocess.Popen(command, cwd=ROOT, stdout=stream, stderr=subprocess.STDOUT,
                                        env={**os.environ, **environment}, **processes.OWN_GROUP)
-            try:
-                code: int | None = process.wait(minutes * 60)
-            except subprocess.TimeoutExpired:
-                code = None
+            code: int | None = None
+            while code is None and time.monotonic() - start < minutes * 60:
+                try:
+                    code = process.wait(min(self._told_every, max(0, minutes * 60 - (time.monotonic() - start))))
+                except subprocess.TimeoutExpired:
+                    print(f"{name}: still running, {time.monotonic() - start:.0f} s{count_ended(log)}", flush=True)
+            if code is None:
                 processes.end(process)
         print(f"{name}: exit {code}, {time.monotonic() - start:.0f} s", flush=True)
         if code != 0:
@@ -210,18 +242,20 @@ class Runner:
             raise TestsFailed(f"{name} failed" if code is not None else f"{name} did not end in {minutes} minutes")
 
     def build(self, name: str, project: str, *more: str) -> None:
-        self.run(name, BUILD_MINUTES, "dotnet", "build", project, "-c", "Release", "-nologo", "-v:minimal", "-nodeReuse:false", *more)
+        # CI's other test jobs build these projects with the analyzers on.
+        self.run(name, BUILD_MINUTES, "dotnet", "build", project, "-c", "Release", "-nologo", "-v:minimal", "-nodeReuse:false",
+                 "-p:RunAnalyzers=false", *more)
 
     def test(self, suite: Suite, coverage: bool) -> str:
-        report = self._output / suite.project / "coverage.json"
+        report = self._output / suite.name / "coverage.json"
         collected = ("/p:CollectCoverage=true", "/p:CoverletOutputFormat=json", f"/p:CoverletOutput={report.as_posix()}") if coverage else ()
-        results = self._output / f"{suite.project}.trx"
+        results = self._output / f"{suite.name}.trx"
         classes = suite.classes(ROOT / "tests")
         failure: TestsFailed | None = None
         try:
             # The tests start the shipped nwc, and load it too, which takes its framework.
             self.run(
-                suite.project, TEST_MINUTES, "dotnet", "test", f"tests/{suite.project}", "-c", "Release", "--no-build",
+                suite.name, TEST_MINUTES, "dotnet", "test", f"tests/{suite.project}", "-c", "Release", "--no-build",
                 "--filter", suite.filter(), "--logger", f"trx;LogFileName={results}", "--logger", "console;verbosity=normal",
                 "--blame-hang-timeout", f"{HANGING_TEST_MINUTES}m", "--blame-hang-dump-type", "none", *collected,
                 # Coverlet writes the hits as the test host exits, and vstest gives it only 100 ms for that by itself.
@@ -236,6 +270,12 @@ class Runner:
         if coverage:
             name_from_root(report)
         return counts
+
+
+def count_ended(log: Path) -> str:
+    """How many tests a log of dotnet test has seen end; nothing for the log of a build."""
+    ended = re.findall(r"^  (Passed|Failed|Skipped) ", log.read_text(encoding="utf-8", errors="replace"), re.M)
+    return f", {len(ended)} tests ended, {ended.count('Failed')} failed" if ended else ""
 
 
 def name_from_root(report: Path) -> None:
@@ -268,8 +308,8 @@ def run_suites(suites: tuple[Suite, ...], output: Path, coverage: bool) -> bool:
     try:
         for suite in suites:
             suite.classes(ROOT / "tests")
-        for suite in suites:
-            runner.build(f"build {suite.project}", f"tests/{suite.project}")
+        for project in dict.fromkeys(suite.project for suite in suites):
+            runner.build(f"build {project}", f"tests/{project}")
         if not coverage:
             runner.build("build nwc", "src/NetWasm.Compiler.Cli", "-f", SHIPPED_FRAMEWORK)
             use_shipped_nwc()
@@ -277,12 +317,14 @@ def run_suites(suites: tuple[Suite, ...], output: Path, coverage: bool) -> bool:
         print(f"FAILED: {failure}", flush=True)
         return False
     passed = True
-    for suite in suites:
-        try:
-            print(f"{suite.project}: {runner.test(suite, coverage)}", flush=True)
-        except TestsFailed as failure:
-            print(f"FAILED: {suite.project}\n{failure}", flush=True)
-            passed = False
+    with concurrent.futures.ThreadPoolExecutor(at_once(sys.platform, coverage)) as executor:
+        running = [(suite, executor.submit(runner.test, suite, coverage)) for suite in suites]
+        for suite, test in running:
+            try:
+                print(f"{suite.name}: {test.result()}", flush=True)
+            except TestsFailed as failure:
+                print(f"FAILED: {suite.name}\n{failure}", flush=True)
+                passed = False
     return passed
 
 
