@@ -124,6 +124,7 @@ internal sealed class RuntimeLayoutReader : IRuntimeLayoutReader
         string[] known =
         [
             "array-set-value",
+            "dispatch-miss-report",
             "ephemeron-handles",
             "finalization",
             "local-time",
@@ -136,7 +137,9 @@ internal sealed class RuntimeLayoutReader : IRuntimeLayoutReader
             "startup-snapshot",
             "structured-command-diagnostics",
             "type-extension",
+            "unhandled-exception-report",
             "uninitialized-arrays",
+            "unobserved-task-report",
             "weak-handles",
             "young-collection",
         ];

@@ -17,15 +17,17 @@ public sealed class TypeSymbolSidecarExtenderTests
     [Fact]
     public void TheNamesOfMoreTypesAreAmongTheOthers()
     {
-        var extender = new TypeSymbolSidecarExtender(new SymbolSidecarWriter());
+        var extender = new TypeSymbolSidecarExtender(new TypeSymbolReader(), new SymbolSidecarWriter());
 
         var extended = extender.Extend(new SymbolSidecarWriter().Write(SymbolSidecarKind.Type, Build, [First, Last]).Bytes, [new(7, "Added", "Some", "Some.Added", "Some.Added"), new(8, "Bare", null, "Bare", "Bare")]);
 
         Assert.Equal(new SymbolSidecarWriter().Write(SymbolSidecarKind.Type, Build,
             [First, new(7, ["Added", "Some", "Some.Added", "Some.Added"]), new(8, ["Bare", null, "Bare", "Bare"]), Last]).Bytes, extended);
         Assert.Equal([1, 7, 8, 100], new TypeSymbolIdReader().Read(extended).Order());
-        Assert.Equal(First.Strings, new SymbolSidecarView(extended).Strings(0));
-        Assert.Throws<ArgumentNullException>("sidecars", () => new TypeSymbolSidecarExtender(null!));
+        Assert.Equal(First.Strings, new TypeSymbolReader().Read(extended)[0].Strings);
+        Assert.Throws<ArgumentNullException>("reader", () => new TypeSymbolSidecarExtender(null!, new SymbolSidecarWriter()));
+        Assert.Throws<ArgumentNullException>("sidecars", () => new TypeSymbolSidecarExtender(new TypeSymbolReader(), null!));
+        Assert.Throws<ArgumentNullException>("typeSymbols", () => new TypeSymbolReader().Read(null!));
         Assert.Throws<ArgumentNullException>("typeSymbols", () => extender.Extend(null!, []));
     }
 }

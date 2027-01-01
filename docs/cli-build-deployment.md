@@ -73,8 +73,8 @@ DWARF itself: the SDK adds it when it links a Debug build (see
 [debug information](support-status.md#debug-information-dwarf)). See the
 [support status](support-status.md#managed-stack-traces) for the frames.
 `-typesymbols:<path>` writes the exception types' names, which hosts read for
-crash reports. `-typenames:Full` names every type there and makes the program
-read them; `-typenames:ExceptionTypeNamesOnly`, the default, keeps the
+crash reports. `-typenames:Full` also names there every type whose name the
+program can read, and makes the program read them; `-typenames:ExceptionTypeNamesOnly`, the default, keeps the
 exception types; and `-typenames:None` writes no names, so it takes no
 `-typesymbols` (see
 [type names](support-status.md#type-names)). A program opens these files from

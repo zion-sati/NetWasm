@@ -6,12 +6,13 @@ namespace System.Runtime.InteropServices.Sidecars
     using System.Buffers.Binary;
     using System.Runtime.CompilerServices;
 
-    // A parsed symbols sidecar (the compiler's SymbolSidecarWriter format): its entries' IDs and strings, read
-    // from the file's bytes as they are needed.
+    // A parsed symbols sidecar (the compiler's SymbolSidecarWriter format, a type's entries placed by PlaceTypes): its
+    // entries' IDs and strings, read from the file's bytes as they are needed.
     internal sealed class SymbolSidecar
     {
         internal const uint Magic = 0x5953574E;
-        internal const ushort Version = 1;
+        internal const ushort MethodVersion = 1;
+        internal const ushort TypeVersion = 2;
         internal const ushort TypeKind = 1;
         internal const ushort MethodKind = 2;
         internal const int BuildIdLength = 32;
@@ -29,6 +30,31 @@ namespace System.Runtime.InteropServices.Sidecars
             _stringsPerEntry = stringsPerEntry;
             _entrySize = sizeof(int) + stringsPerEntry * sizeof(int) * 2;
             _characters = HeaderSize + count * _entrySize;
+        }
+
+        // Turns a type-symbols file's entries into what this class reads, in place: the file has each ID as the step from
+        // the one before, and each offset from the start of its entry's own text. The entries must fit the file. Numbers no
+        // compiler writes only come out as others, for SymbolSidecarParser to check like any.
+        internal static void PlaceTypes(byte[] bytes, int count, int stringsPerEntry)
+        {
+            var fields = bytes.AsSpan(HeaderSize, count * (sizeof(int) + stringsPerEntry * sizeof(int) * 2));
+            var id = 0;
+            var text = 0;
+            while (!fields.IsEmpty)
+            {
+                id += BinaryPrimitives.ReadInt32LittleEndian(fields);
+                BinaryPrimitives.WriteInt32LittleEndian(fields, id);
+                fields = fields[sizeof(int)..];
+                var end = 0;
+                for (var index = 0; index < stringsPerEntry; index++)
+                {
+                    var offset = BinaryPrimitives.ReadInt32LittleEndian(fields);
+                    end = Math.Max(end, offset + BinaryPrimitives.ReadInt32LittleEndian(fields[sizeof(int)..]));
+                    BinaryPrimitives.WriteInt32LittleEndian(fields, text + offset);
+                    fields = fields[(sizeof(int) * 2)..];
+                }
+                text += end;
+            }
         }
 
         internal int Count { get; }

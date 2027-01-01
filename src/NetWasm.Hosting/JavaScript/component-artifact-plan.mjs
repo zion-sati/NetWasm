@@ -10,7 +10,7 @@ const roleMediaTypes = Object.freeze({
   "component-adapter": "text/javascript",
   "component-javascript": "text/javascript",
   "component-core-module": "application/wasm",
-  "type-symbols": "application/vnd.netwasm.type-symbols;version=1",
+  "type-symbols": "application/vnd.netwasm.type-symbols;version=2",
   "method-symbols": "application/vnd.netwasm.method-symbols;version=1",
 });
 const singletonRoles = Object.freeze([

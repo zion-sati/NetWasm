@@ -9,6 +9,7 @@ using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Metadata.Inputs;
 using NetWasm.Compiler.Pipeline;
 using NetWasm.Compiler.Symbols;
+using NetWasm.Compiler.Tests.Symbols;
 using NetWasm.Compiler.Wasm.Units;
 using NetWasm.Extensions.DependencyInjection;
 using NetWasm.TestInfrastructure;
@@ -902,6 +903,41 @@ public sealed class EarlyCutoffDeclineTests
         var report = Compile(assets, Plain, Plain, _ => { }, options => options with { EmitTypeNames = true });
 
         Assert.Contains("early cutoff: nothing changed", report, StringComparison.Ordinal);
+    }
+
+    // The first program only tests for the type, so its names file leaves it out; the edit reads its name. Which type a
+    // name is read of depends on the input: a name the compiler knows is text in the program, not in the file.
+    [Fact]
+    public void AnEditThatReadsATypesNameGetsItInTheNamesFile()
+    {
+        using var assets = TestAssets.Create();
+        const string Tests = """
+            public interface ITested;
+            public sealed class Marker : ITested;
+
+            public static class EntryPoint
+            {
+                public static int Run(int input) => Count(input > 5 ? new Marker() : null) + Named(input).Name.Length;
+
+                private static System.Type Named(int input) => new[] { typeof(EntryPoint), typeof(Marker) }[input & 1];
+
+                private static int Count(object? value) => value is ITested ? 1 : 0;
+            }
+            """;
+        var names = new List<string?[]>();
+
+        Compile(assets, Tests, Tests.Replace("typeof(Marker) }", "typeof(ITested) }", StringComparison.Ordinal), _ => { },
+            options => options with { EmitTypeNames = true },
+            compiled: (plain, kept) =>
+            {
+                Assert.Equal(plain.TypeSymbols!.Bytes, kept.TypeSymbols!.Bytes);
+                names.Add([.. SymbolSidecarContents.Read(kept.TypeSymbols.Bytes).Texts]);
+            });
+
+        Assert.Equal(2, names.Count);
+        Assert.Contains("Marker", names[0]);
+        Assert.DoesNotContain("ITested", names[0]);
+        Assert.Contains("ITested", names[1]);
     }
 
     // Units are kept by what the collector asks of compiled code. A program for a collector with generations

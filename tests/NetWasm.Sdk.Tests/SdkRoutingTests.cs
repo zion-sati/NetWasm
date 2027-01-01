@@ -1312,9 +1312,9 @@ public sealed class SdkRoutingTests
             "src/NetWasm.Compiler.Tasks/buildTransitive/NetWasm.Compiler.Tasks.targets"));
 
         // Each sidecar sits beside the program under its name, which the program opens (#225).
-        foreach (var role in new[] { "type-symbols", "method-symbols" })
+        foreach (var (role, version) in new[] { ("type-symbols", 2), ("method-symbols", 1) })
         {
-            var mediaType = $"application/vnd.netwasm.{role};version=1";
+            var mediaType = $"application/vnd.netwasm.{role};version={version}";
             Assert.Equal(4, toolchainTargets.Split($"<Role>{role}</Role>", StringSplitOptions.None).Length - 1);
             Assert.Equal(4, toolchainTargets.Split($"<MediaType>{mediaType}</MediaType>",
                 StringSplitOptions.None).Length - 1);

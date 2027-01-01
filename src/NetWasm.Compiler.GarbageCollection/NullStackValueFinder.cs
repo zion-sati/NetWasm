@@ -12,13 +12,15 @@ namespace NetWasm.Compiler.GarbageCollection;
 public interface INullStackValueFinder
 {
     // For each of the given instructions, the evaluation stack slots it starts with (counted from the bottom) that hold
-    // a null an ldnull pushed: a value the collector never needs to see.
+    // a null an ldnull pushed or a string literal an ldstr pushed: values the collector never needs to see. A literal is
+    // part of the module's static data, outside every collector's heap: marking its address does nothing, and no
+    // collector moves an object.
     ImmutableDictionary<int, ImmutableHashSet<int>> Find(ManagedMethodBody method, IReadOnlySet<int> offsets);
 }
 
 // Follows each block's evaluation stack from its start, where nothing is known, through the instructions whose stack
-// effect their operation decides: ldnull pushes null and dup copies what it duplicates. Every path to an instruction
-// in a block runs the block from its start, so a slot an ldnull in the block filled holds null on all of them. After
+// effect their operation decides: ldnull pushes null, ldstr a literal, and dup copies what it duplicates. Every path to
+// an instruction in a block runs the block from its start, so a slot one of them filled holds that on all of them. After
 // an instruction whose effect only the method it names decides (a call, newobj), or wherever the followed depth is
 // not the instruction's own, nothing on the stack is known.
 public sealed class NullStackValueFinder : INullStackValueFinder
@@ -37,9 +39,9 @@ public sealed class NullStackValueFinder : INullStackValueFinder
             {
                 if (!method.ControlFlow.InstructionEntryStacks.TryGetValue(instruction.Offset, out var at)) break;
                 if (stack.Count != at.Length) Forget(stack, at.Length);
-                if (offsets.Contains(instruction.Offset) && Nulls(stack) is { Count: > 0 } nulls)
+                if (offsets.Contains(instruction.Offset) && Unseen(stack) is { Count: > 0 } unseen)
                 {
-                    found[instruction.Offset] = nulls;
+                    found[instruction.Offset] = unseen;
                 }
                 if (!Follow(instruction, stack)) stack.Clear();
             }
@@ -53,6 +55,7 @@ public sealed class NullStackValueFinder : INullStackValueFinder
         switch (instruction.Operation)
         {
             case CilOperation.LoadNull:
+            case CilOperation.LoadString:
                 stack.Add(true);
                 return true;
             case CilOperation.Duplicate when stack.Count != 0:
@@ -65,14 +68,14 @@ public sealed class NullStackValueFinder : INullStackValueFinder
         return true;
     }
 
-    private static ImmutableHashSet<int> Nulls(List<bool> stack)
+    private static ImmutableHashSet<int> Unseen(List<bool> stack)
     {
-        var nulls = ImmutableHashSet.CreateBuilder<int>();
+        var unseen = ImmutableHashSet.CreateBuilder<int>();
         for (var slot = 0; slot < stack.Count; slot++)
         {
-            if (stack[slot]) nulls.Add(slot);
+            if (stack[slot]) unseen.Add(slot);
         }
-        return nulls.ToImmutable();
+        return unseen.ToImmutable();
     }
 
     private static void Forget(List<bool> stack, int depth)

@@ -11,7 +11,7 @@ using NetWasm.Compiler.Tasks.Artifacts;
 
 namespace NetWasm.Compiler.Tasks.JavaScriptHosts;
 
-internal sealed class TypeNameFileWriter(IByteFileReader reader, IByteArtifactWriter files) : ITypeNameFileWriter
+internal sealed class TypeNameFileWriter(IByteFileReader reader, ITypeSymbolReader symbols, IByteArtifactWriter files) : ITypeNameFileWriter
 {
     // Of a type's name, namespace, full name and display text, a host's reports show the last.
     private const int DisplayText = 3;
@@ -20,21 +20,22 @@ internal sealed class TypeNameFileWriter(IByteFileReader reader, IByteArtifactWr
     private static readonly JsonWriterOptions Options = new() { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
 
     private readonly IByteFileReader _reader = reader ?? throw new ArgumentNullException(nameof(reader));
+    private readonly ITypeSymbolReader _symbols = symbols ?? throw new ArgumentNullException(nameof(symbols));
     private readonly IByteArtifactWriter _files = files ?? throw new ArgumentNullException(nameof(files));
 
     public void Write(string typeSymbolsPath, string outputPath)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(typeSymbolsPath);
         ArgumentException.ThrowIfNullOrWhiteSpace(outputPath);
-        var symbols = new SymbolSidecarView(_reader.Read(typeSymbolsPath));
+        var types = _symbols.Read(_reader.Read(typeSymbolsPath));
         var json = new ArrayBufferWriter<byte>();
         using (var writer = new Utf8JsonWriter(json, Options))
         {
             writer.WriteStartObject();
-            for (var entry = 0; entry < symbols.Count; entry++)
+            foreach (var type in types)
             {
-                if (symbols.Strings(entry)[DisplayText] is { } name)
-                    writer.WriteString(symbols.Id(entry).ToString(CultureInfo.InvariantCulture), name);
+                if (type.Strings[DisplayText] is { } name)
+                    writer.WriteString(type.Id.ToString(CultureInfo.InvariantCulture), name);
             }
             writer.WriteEndObject();
         }

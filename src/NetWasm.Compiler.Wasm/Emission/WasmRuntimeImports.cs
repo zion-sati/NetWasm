@@ -352,9 +352,14 @@ internal static class WasmRuntimeImports
             WasmFunctionType.Create(CliValueKind.Void, CliValueKind.I4, CliValueKind.NativeInt, CliValueKind.I4))),
         new(RuntimeImportSymbol.ExtendTypes, new WasmFunctionImport(
             RuntimeAbi.RuntimeModule, RuntimeAbi.RuntimeExtendTypes,
-            WasmFunctionType.Create(CliValueKind.Void, CliValueKind.ManagedAddress)))
+            WasmFunctionType.Create(CliValueKind.Void, CliValueKind.ManagedAddress))),
+        new(RuntimeImportSymbol.ReportUnobservedTaskException, new WasmFunctionImport(
+            RuntimeAbi.RuntimeModule, RuntimeAbi.RuntimeReportUnobservedTaskException,
+            WasmFunctionType.Create(CliValueKind.Void)))
     ];
 
+    // What every program imports. An import that a program can lack is not here but in CreateBindings, after these: code
+    // that resolves one of these without the program's selection relies on its index.
     private static RuntimeImportBinding[] CreateCoreBindings() =>
     [
         new(RuntimeImportSymbol.Initialize, new WasmFunctionImport(
@@ -439,10 +444,6 @@ internal static class WasmRuntimeImports
                 CliValueKind.I4,
                 CliValueKind.I4,
                 CliValueKind.I4))),
-        new(RuntimeImportSymbol.ReportUnobservedTaskException, new WasmFunctionImport(
-            RuntimeAbi.RuntimeModule,
-            RuntimeAbi.RuntimeReportUnobservedTaskException,
-            WasmFunctionType.Create(CliValueKind.Void))),
         new(RuntimeImportSymbol.IsAssignable, new WasmFunctionImport(
             RuntimeAbi.RuntimeModule,
             RuntimeAbi.RuntimeIsAssignable,

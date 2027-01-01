@@ -80,6 +80,7 @@ internal static class UnitTargetFingerprint
         answer.Add(runtime.IncludeCheckedAccess);
         answer.Add(runtime.IncludeStackTraceRenaming);
         answer.Add(runtime.IncludeTypeExtension);
+        answer.Add(runtime.IncludeUnobservedTaskReport);
         answer.Add(runtime.HasJavaScriptHost);
         answer.Add(target.FunctionIndices.ManagedThrowFunctionIndex.IsPresent);
         answer.Add(target.FunctionIndices.ManagedRethrowFunctionIndex.IsPresent);

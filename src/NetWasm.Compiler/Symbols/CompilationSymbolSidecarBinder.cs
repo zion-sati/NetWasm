@@ -20,8 +20,8 @@ public interface ICompilationSymbolSidecarBinder
 }
 
 // A compile's symbols sidecars: type-symbols always, naming the exception types a host's crash report names,
-// or every type when the program reads type names (NetWasmTypeNames and a name reader reached); method-symbols with
-// NetWasmManagedStackTrace.
+// and the types whose names the program can read when it reads type names (NetWasmTypeNames and a name reader reached);
+// method-symbols with NetWasmManagedStackTrace.
 public sealed class CompilationSymbolSidecarBinder(ISymbolSidecarWriter writer) : ICompilationSymbolSidecarBinder
 {
     private readonly ISymbolSidecarWriter _writer = writer ?? throw new ArgumentNullException(nameof(writer));
@@ -36,9 +36,8 @@ public sealed class CompilationSymbolSidecarBinder(ISymbolSidecarWriter writer) 
     {
         ArgumentNullException.ThrowIfNull(result);
         ArgumentNullException.ThrowIfNull(types);
-        var named = typeNames
-            ? types.Symbols
-            : types.Symbols.Where(symbol => types.ExceptionTypeIds.Contains(symbol.TypeId)).ToImmutableArray();
+        var named = types.Symbols.Where(symbol => types.ExceptionTypeIds.Contains(symbol.TypeId) ||
+            typeNames && !types.UnnamedTypeIds.Contains(symbol.TypeId));
         return result with
         {
             TypeSymbols = _writer.Write(SymbolSidecarKind.Type, buildId, [.. named.Select(symbol =>

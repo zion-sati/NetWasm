@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
+using System.Collections.Immutable;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Layout;
 using NetWasm.Compiler.Metadata;
@@ -13,7 +14,8 @@ namespace NetWasm.Compiler.Tests.Pipeline.ModuleEmission;
 public sealed class SidecarPlannerTests
 {
     private const string Interop = "System.Runtime.InteropServices";
-    private static readonly RuntimeTypeSymbolTable Names = new([], [], [5, 6]);
+    private static readonly RuntimeTypeSymbolTable Names = new([new(1, "Order", "App", "App.Order", "App.Order")], [], [5, 6]);
+    private static readonly ImmutableHashSet<int> Unnamed = [1];
 
     [Theory]
     [InlineData("LoadTypeSymbols", Interop, "ProgramSidecars", true, true)]
@@ -26,7 +28,21 @@ public sealed class SidecarPlannerTests
         var planned = Plan(method, "s_descriptor", true, space, type, EmissionFixtures.Options with { EmitTypeNames = emitted });
 
         Assert.Equal(loads, planned.Request.LoadTypeSymbols);
-        Assert.Equal(("app.wasm", Names.Digest), (planned.Request.ProgramFileName, planned.Request.TypeSymbolsDigest));
+        Assert.Equal(("app.wasm", planned.TypeSymbols.Digest), (planned.Request.ProgramFileName, planned.Request.TypeSymbolsDigest));
+        // A file that leaves other names out is another build's.
+        Assert.Equal(loads, !planned.TypeSymbols.Digest.SequenceEqual(Names.Digest));
+        Assert.Equal(Names.Symbols, planned.TypeSymbols.Symbols);
+        // Only the names a program loads are worth looking for those it can never read.
+        Assert.Equal(loads ? Unnamed : [], planned.TypeSymbols.UnnamedTypeIds);
+    }
+
+    [Fact]
+    public void AHotReloadBuildKeepsEveryNameForItsEdits()
+    {
+        var planned = Plan("LoadTypeSymbols", "s_descriptor", true, Interop, "ProgramSidecars",
+            EmissionFixtures.Options with { EmitTypeNames = true, HotReloadAssemblies = ["App"] });
+
+        Assert.True(planned.Request.LoadTypeSymbols);
         Assert.Same(Names, planned.TypeSymbols);
     }
 
@@ -59,7 +75,12 @@ public sealed class SidecarPlannerTests
             EmissionFixtures.Fake<IAssemblyIdentityFormatterFactory>((_, _) => null),
             EmissionFixtures.Fake<IRuntimeTypeAssemblyResolverFactory>((_, _) => null),
             EmissionFixtures.Fake<IStaticFieldLayoutProviderFactory>((_, _) =>
-                EmissionFixtures.Fake<IStaticFieldLayoutProvider>((_, _) => new StaticFieldLayout(64))));
+                EmissionFixtures.Fake<IStaticFieldLayoutProvider>((_, _) => new StaticFieldLayout(64))),
+            EmissionFixtures.Fake<IUnnamedTypeFinder>((_, arguments) =>
+            {
+                Assert.Same(layouts, arguments[2]);
+                return Unnamed;
+            }));
         var program = ValidationTestData.Program() with
         {
             Fields = new[] { new EntityKey(EmissionFixtures.App, 0x04000001) }.ToProgramSet(),

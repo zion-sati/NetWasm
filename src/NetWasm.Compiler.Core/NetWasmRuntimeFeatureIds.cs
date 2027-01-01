@@ -8,6 +8,8 @@ namespace NetWasm.Compiler.Core;
 public static class NetWasmRuntimeFeatureIds
 {
     public const string ArraySetValue = "array-set-value";
+    // The program can reach a dispatch miss, which the runtime reports before the program traps.
+    public const string DispatchMissReport = "dispatch-miss-report";
     public const string EphemeronHandles = "ephemeron-handles";
     public const string Finalization = "finalization";
     public const string LocalTime = "local-time";
@@ -25,7 +27,11 @@ public static class NetWasmRuntimeFeatureIds
     public const string StructuredCommandDiagnostics = "structured-command-diagnostics";
     // An edit of the running program registers new types (a hot-reload build).
     public const string TypeExtension = "type-extension";
+    // The program's process traps on an unhandled exception after the runtime's hint.
+    public const string UnhandledExceptionReport = "unhandled-exception-report";
     public const string UninitializedArrays = "uninitialized-arrays";
+    // The program can finalize a failed task whose exception nothing read.
+    public const string UnobservedTaskReport = "unobserved-task-report";
     public const string WeakHandles = "weak-handles";
 
     // Every feature a compiler may record, in ordinal order. The runtime pack's layout
@@ -33,6 +39,7 @@ public static class NetWasmRuntimeFeatureIds
     public static ImmutableArray<string> All { get; } =
     [
         ArraySetValue,
+        DispatchMissReport,
         EphemeronHandles,
         Finalization,
         LocalTime,
@@ -45,7 +52,9 @@ public static class NetWasmRuntimeFeatureIds
         StartupSnapshot,
         StructuredCommandDiagnostics,
         TypeExtension,
+        UnhandledExceptionReport,
         UninitializedArrays,
+        UnobservedTaskReport,
         WeakHandles,
         YoungCollection,
     ];

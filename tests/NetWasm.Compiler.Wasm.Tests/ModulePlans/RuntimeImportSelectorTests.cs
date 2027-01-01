@@ -37,6 +37,7 @@ public sealed class RuntimeImportSelectorTests
     [InlineData(RuntimeIntrinsic.GcCollectWhenQuiet, "IncludeEventLoopCollection")]
     [InlineData(RuntimeIntrinsic.GcCollectYoung, "IncludeYoungCollection")]
     [InlineData(RuntimeIntrinsic.ReportDispatchMiss, "IncludeDispatchMissReport")]
+    [InlineData(RuntimeIntrinsic.ReportUnobservedTaskException, "IncludeUnobservedTaskReport")]
     [InlineData(RuntimeIntrinsic.StringLength, null)]
     public void AnIntrinsicImportsWhatItCalls(RuntimeIntrinsic intrinsic, string? import)
     {
@@ -158,7 +159,8 @@ public sealed class RuntimeImportSelectorTests
     public void AHotReloadBuildImportsWhatAnEditMayBeTheFirstToUse() =>
         Assert.Equal([nameof(RuntimeImportSelection.IncludeEphemeronHandles), nameof(RuntimeImportSelection.IncludeFinalization),
             nameof(RuntimeImportSelection.IncludeWeakHandles), nameof(RuntimeImportSelection.IncludeRandomSeed), nameof(RuntimeImportSelection.IncludeArraySetValue), nameof(RuntimeImportSelection.IncludeObjectClone),
-            nameof(RuntimeImportSelection.IncludeUninitializedArrays), nameof(RuntimeImportSelection.IncludeTypeExtension)],
+            nameof(RuntimeImportSelection.IncludeUninitializedArrays), nameof(RuntimeImportSelection.IncludeTypeExtension),
+            nameof(RuntimeImportSelection.IncludeUnobservedTaskReport)],
             Imports(Select(Quiet() with { PatchReserve = PatchReserve.HotReload })), StringComparer.Ordinal);
 
     // Only an async export's failure is captured, for its promise.

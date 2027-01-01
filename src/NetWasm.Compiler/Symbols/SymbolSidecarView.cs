@@ -3,14 +3,13 @@
 
 using System;
 using System.Buffers.Binary;
-using System.Collections.Immutable;
 using System.Text;
 
 namespace NetWasm.Compiler.Symbols;
 
 /// <summary>
-/// A symbols sidecar the compiler itself wrote, read in place: a large program's names are tens of megabytes, and an edit asks
-/// for a few. The format is <see cref="SymbolSidecarWriter"/>'s.
+/// A method-symbols sidecar the compiler itself wrote, read in place: a large program's names are tens of megabytes, and an
+/// edit asks for a few. The format is <see cref="SymbolSidecarWriter"/>'s. The build ID is where a type-symbols sidecar has it too.
 /// </summary>
 internal readonly struct SymbolSidecarView(byte[] bytes)
 {
@@ -25,16 +24,8 @@ internal readonly struct SymbolSidecarView(byte[] bytes)
 
     public int Id(int entry) => Number(At(entry));
 
-    // The first of an entry's strings, the only one of a method's.
-    public string Name(int entry) => Text(At(entry) + NumberSize)!;
-
-    // All of an entry's strings; null for one it has not.
-    public ImmutableArray<string?> Strings(int entry)
-    {
-        var strings = ImmutableArray.CreateBuilder<string?>();
-        for (var at = At(entry) + NumberSize; at < At(entry + 1); at += StringSize) strings.Add(Text(at));
-        return strings.ToImmutable();
-    }
+    public string Name(int entry) => Encoding.Unicode.GetString(
+        Characters.Slice(Number(At(entry) + NumberSize) * sizeof(char), Length(entry) * sizeof(char)));
 
     public int Length(int entry) => Number(At(entry) + StringSize);
 
@@ -52,10 +43,6 @@ internal readonly struct SymbolSidecarView(byte[] bytes)
         }
         return ~low;
     }
-
-    private string? Text(int at) => Number(at + NumberSize) is >= 0 and var length
-        ? Encoding.Unicode.GetString(Characters.Slice(Number(at) * sizeof(char), length * sizeof(char)))
-        : null;
 
     private int At(int entry) => SymbolSidecarWriter.HeaderSize + entry * EntrySize;
 

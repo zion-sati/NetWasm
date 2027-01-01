@@ -609,7 +609,7 @@ function artifacts(values) {
     artifact("publish/app.wasm", "application", "application/wasm", values.get("application")),
     artifact("publish/app.raw-adapter.mjs", "raw-adapter", "text/javascript", values.get("raw-adapter")),
     artifact("publish/app.wasm.type-symbols", "type-symbols",
-      "application/vnd.netwasm.type-symbols;version=1",
+      "application/vnd.netwasm.type-symbols;version=2",
       values.get("type-symbols"), 1),
     artifact("publish/runtime-layout.json", "runtime-layout", "application/json", values.get("runtime-layout"), 2),
     artifact("publish/interop.json", "interop-manifest", "application/json", values.get("interop-manifest"), 1),

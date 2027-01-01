@@ -1184,15 +1184,17 @@ public sealed class RootMapTests
         Assert.Equal(1, map.SlotCount);
     }
 
-    // A null an ldnull left beneath a call is no root: the collector never needs to see it. The argument beneath it
-    // stays rooted.
-    [Fact]
-    public void RootMapLeavesANullBeneathACallUnrooted()
+    // A null an ldnull or a literal an ldstr left beneath a call is no root: the collector never needs to see it. The
+    // argument beneath it stays rooted.
+    [Theory]
+    [InlineData(CilOperation.LoadNull)]
+    [InlineData(CilOperation.LoadString)]
+    public void RootMapLeavesANullOrALiteralBeneathACallUnrooted(CilOperation unseen)
     {
         var program = new FakeProgram();
         var structured = StructuredWithLocals(program, program.GetMethod(EntryKey), [], 3,
             I(0, CilOperation.LoadArgument, new CilOperand.Index(0)),
-            I(1, CilOperation.LoadNull),
+            I(1, unseen, unseen == CilOperation.LoadString ? new CilOperand.UserString("text") : null),
             I(2, CilOperation.LoadArgument, new CilOperand.Index(0)),
             I(3, CilOperation.Call, new CilOperand.Entity(AllocatorKey)),
             I(4, CilOperation.Pop),

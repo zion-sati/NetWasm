@@ -2077,6 +2077,7 @@ NetWasm.Compiler.Tests.Pipeline.ModuleEmission.ProgramEmitterFactoryTests
 NetWasm.Compiler.Tests.Pipeline.ModuleEmission.ProgramLowererTests
 NetWasm.Compiler.Tests.Pipeline.ModuleEmission.SidecarPlannerTests
 NetWasm.Compiler.Tests.Pipeline.ModuleEmission.StartupSnapshotSelectorTests
+NetWasm.Compiler.Tests.Pipeline.ModuleEmission.UnnamedTypeFinderTests
 NetWasm.Compiler.Tests.Pipeline.PipelineReaderTests
 NetWasm.Compiler.Tests.Pipeline.Stages.CompilationAnalysisBuilderTests
 NetWasm.Compiler.Tests.Pipeline.Stages.CompilationAnalysisStageTests
@@ -2223,6 +2224,7 @@ NetWasm.Compiler.Tests.Symbols.RuntimeTypeNameReaderTests
 NetWasm.Compiler.Tests.Symbols.RuntimeTypeSymbolTableBuilderTests
 NetWasm.Compiler.Tests.Symbols.SidecarSymbolNamesTests
 NetWasm.Compiler.Tests.Symbols.SymbolSidecarEditorTests
+NetWasm.Compiler.Tests.Symbols.SymbolSidecarParserTests
 NetWasm.Compiler.Tests.Symbols.SymbolSidecarReaderTests
 NetWasm.Compiler.Tests.Symbols.SymbolSidecarWriterTests
 NetWasm.Compiler.Tests.Symbols.TypeSymbolIdReaderTests

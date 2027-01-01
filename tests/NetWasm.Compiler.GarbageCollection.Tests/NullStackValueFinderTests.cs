@@ -7,8 +7,8 @@ using NetWasm.Compiler.Core;
 
 namespace NetWasm.Compiler.GarbageCollection.Tests;
 
-// The finder over in-memory bodies whose stated stacks it follows: a slot an ldnull filled earlier in the block holds
-// null, a dup of it too; nothing is known past a call, across blocks, or where the stated stack is not the followed one.
+// The finder over in-memory bodies whose stated stacks it follows: a slot an ldnull or an ldstr filled earlier in the
+// block holds null or a literal, a dup of it too; nothing is known past a call, across blocks, or where the stated stack is not the followed one.
 public sealed class NullStackValueFinderTests
 {
     private const CliValueKind Reference = CliValueKind.ManagedReference;
@@ -33,6 +33,45 @@ public sealed class NullStackValueFinderTests
         var found = new NullStackValueFinder().Find(body, new HashSet<int> { 3 });
 
         Assert.Equal([1, 2], found[3].Order());
+    }
+
+    // ldarg.0; ldstr; dup; ldarg.0; newobj: the literal and its copy are found, the arguments around them are not.
+    [Fact]
+    public void LiteralsAnLdstrPushedAndADupCopiedReachTheInstruction()
+    {
+        var body = Body([(CilOperation.LoadArgument, new CilOperand.Index(0)), (CilOperation.LoadString, new CilOperand.UserString("text")),
+            (CilOperation.Duplicate, None), (CilOperation.LoadArgument, new CilOperand.Index(0)),
+            (CilOperation.NewObject, new CilOperand.MethodInstance(Constructor)), (CilOperation.Return, None)],
+            [[], [Reference], [Reference, Reference], [Reference, Reference, Reference],
+                [Reference, Reference, Reference, Reference], [Reference, Reference, Reference]]);
+
+        var found = new NullStackValueFinder().Find(body, new HashSet<int> { 4 });
+
+        Assert.Equal([1, 2], found[4].Order());
+    }
+
+    // ldstr; pop; ldarg.0; newobj: an argument in the slot a literal left is an object the collector must see.
+    [Fact]
+    public void AValueInTheSlotALiteralLeftIsNotOne()
+    {
+        var body = Body([(CilOperation.LoadString, new CilOperand.UserString("text")), (CilOperation.Pop, None),
+            (CilOperation.LoadArgument, new CilOperand.Index(0)), (CilOperation.NewObject, new CilOperand.MethodInstance(Constructor)),
+            (CilOperation.Return, None)],
+            [[], [Reference], [], [Reference], [Reference]]);
+
+        Assert.Empty(new NullStackValueFinder().Find(body, new HashSet<int> { 3 }));
+    }
+
+    // ldstr; br 2; newobj: another path to the block may bring an object in the slot, so the literal is not known there.
+    [Fact]
+    public void ALiteralIsNotKnownAcrossBlocks()
+    {
+        var body = Body([(CilOperation.LoadString, new CilOperand.UserString("text")),
+            (CilOperation.Branch, new CilOperand.BranchTarget(2)),
+            (CilOperation.NewObject, new CilOperand.MethodInstance(Constructor)), (CilOperation.Return, None)],
+            [[], [Reference], [Reference], [Reference]]);
+
+        Assert.Empty(new NullStackValueFinder().Find(body, new HashSet<int> { 2 }));
     }
 
     // ldnull; call; ldnull; newobj: what the call left is not known, so only the second null is.

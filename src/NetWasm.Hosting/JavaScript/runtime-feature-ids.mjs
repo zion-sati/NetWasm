@@ -5,6 +5,7 @@
 // compiler may record, in ordinal order. runtime-feature-ids.test.mjs fails on drift.
 export const runtimeFeatureIds = Object.freeze([
   "array-set-value",
+  "dispatch-miss-report",
   "ephemeron-handles",
   "finalization",
   "local-time",
@@ -17,7 +18,9 @@ export const runtimeFeatureIds = Object.freeze([
   "startup-snapshot",
   "structured-command-diagnostics",
   "type-extension",
+  "unhandled-exception-report",
   "uninitialized-arrays",
+  "unobserved-task-report",
   "weak-handles",
   "young-collection",
 ]);

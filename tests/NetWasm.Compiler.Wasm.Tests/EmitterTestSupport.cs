@@ -829,6 +829,19 @@ internal static class EmitterTestSupport
                 },
             };
         }
+        else if (intrinsic == RuntimeIntrinsic.ReportUnobservedTaskException)
+        {
+            instruction = instruction with
+            {
+                Target = instruction.Target with
+                {
+                    RuntimeImportSelection = instruction.Target.RuntimeImportSelection with
+                    {
+                        IncludeUnobservedTaskReport = true,
+                    },
+                },
+            };
+        }
         else if (intrinsic == RuntimeIntrinsic.RandomSeed)
         {
             instruction = instruction with

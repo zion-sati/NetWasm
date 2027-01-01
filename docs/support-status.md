@@ -193,10 +193,13 @@ frames' C# lines; see [debug information](#debug-information-dwarf).
 ### Type names
 
 A program carries no type names itself. `NetWasmTypeNames=Full`, the default in
-every configuration, writes every type's names to `<program>.wasm.type-symbols`
-beside the program when the program reads a name, and the program loads them at
-startup (see
-[program sidecars](diagnostics.md#program-sidecars)). A program that never reads
+every configuration, writes the names a program can read to
+`<program>.wasm.type-symbols` beside it when it reads any, and the program loads
+them at startup (see
+[program sidecars](diagnostics.md#program-sidecars)). It can read those of the
+types it makes objects of or names in `typeof`, and of the types their facts lead
+to, such as base types; all of them if it looks types up by a name or lists an
+assembly's types. A program that never reads
 a name carries neither the names nor the code that loads them. At O1 to O3, Os
 and Oz, nor does one that only reads or prints names of types known when it is
 built, such as `typeof(Order).Name`, `order.GetType()` of a sealed class or

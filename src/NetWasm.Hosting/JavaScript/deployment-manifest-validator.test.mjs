@@ -268,11 +268,11 @@ test("validateDeploymentManifest enforces artifact uniqueness and timezone owner
 
 // Issue 225: a program opens its symbols sidecars by their names beside it.
 test("validateDeploymentManifest binds each symbols sidecar beside the application", () => {
-  for (const [role, sha] of [["type-symbols", "c"], ["method-symbols", "d"]]) {
+  for (const [role, sha, version, other] of [["type-symbols", "c", 2, 1], ["method-symbols", "d", 1, 2]]) {
     const sidecar = artifact({
       relativePath: `app.wasm.${role}`,
       role,
-      mediaType: `application/vnd.netwasm.${role};version=1`,
+      mediaType: `application/vnd.netwasm.${role};version=${version}`,
       sha256: digest(sha),
       schemaVersion: 1,
     });
@@ -282,6 +282,7 @@ test("validateDeploymentManifest binds each symbols sidecar beside the applicati
     for (const invalid of [
       { ...sidecar, relativePath: `other.wasm.${role}` },
       { ...sidecar, mediaType: "application/octet-stream" },
+      { ...sidecar, mediaType: `application/vnd.netwasm.${role};version=${other}` },
       { ...sidecar, schemaVersion: 2 },
     ]) {
       expectInvalid(manifest({ artifacts: [artifact(), invalid] }), new RegExp(`${role} artifact.*adjacent schema-1`, "i"));

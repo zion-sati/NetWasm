@@ -7,17 +7,17 @@ using System.Linq;
 
 namespace NetWasm.Compiler.Symbols;
 
-internal sealed class TypeSymbolSidecarExtender(ISymbolSidecarWriter sidecars) : ITypeSymbolSidecarExtender
+internal sealed class TypeSymbolSidecarExtender(ITypeSymbolReader reader, ISymbolSidecarWriter sidecars) : ITypeSymbolSidecarExtender
 {
+    private readonly ITypeSymbolReader _reader = reader ?? throw new ArgumentNullException(nameof(reader));
     private readonly ISymbolSidecarWriter _sidecars = sidecars ?? throw new ArgumentNullException(nameof(sidecars));
 
     public byte[] Extend(byte[] typeSymbols, ImmutableArray<RuntimeTypeSymbol> types)
     {
         ArgumentNullException.ThrowIfNull(typeSymbols);
-        var view = new SymbolSidecarView(typeSymbols);
-        return _sidecars.Write(SymbolSidecarKind.Type, view.BuildId,
+        return _sidecars.Write(SymbolSidecarKind.Type, new SymbolSidecarView(typeSymbols).BuildId,
         [
-            .. Enumerable.Range(0, view.Count).Select(entry => new SymbolSidecarEntry(view.Id(entry), view.Strings(entry))),
+            .. _reader.Read(typeSymbols),
             .. types.Select(static type => new SymbolSidecarEntry(type.TypeId, [type.Name, type.Namespace, type.FullName, type.DisplayName])),
         ]).Bytes;
     }

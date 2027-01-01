@@ -24,6 +24,26 @@ public sealed class RuntimeLinkExportPlanBuilderTests
             new RuntimeLinkExport("other", 0)], plan.InternalExports.ToArray());
     }
 
+    // Each of the runtime's own lines on standard error is linked only for a program that can cause what it reports.
+    [Theory]
+    [InlineData("dispatch-miss-report", "report_dispatch_miss")]
+    [InlineData("unhandled-exception-report", "report_unhandled_exception")]
+    [InlineData("unobserved-task-report", "report_unobserved_task_exception")]
+    [InlineData("random-seed", null)]
+    public void ExportsOnlyTheReportsTheProgramCanCause(string feature, string? report)
+    {
+        var plan = new RuntimeLinkExportPlanBuilder().Build(new(
+            ["initialize", "report_dispatch_miss", "report_unhandled_exception", "report_unobserved_task_exception"], [])
+        {
+            RuntimeFeatures = [feature],
+        });
+
+        Assert.Contains("--export=initialize", plan.Arguments);
+        Assert.Equal(
+            report is null ? [] : ["--export=" + report],
+            plan.Arguments.Where(argument => argument.StartsWith("--export=report_", StringComparison.Ordinal)));
+    }
+
     [Fact]
     public void NonNativePlanPreservesExistingExportOrderWithoutTemporaryRoots()
     {

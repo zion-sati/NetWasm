@@ -127,7 +127,7 @@
   <PropertyGroup Condition="'$(NetWasmGuestFramework)' == 'true'">
     <NetWasmManagedStackTrace Condition="'$(NetWasmManagedStackTrace)' == '' AND '$(Configuration)' == 'Debug'">true</NetWasmManagedStackTrace>
     <NetWasmManagedStackTrace Condition="'$(NetWasmManagedStackTrace)' == ''">false</NetWasmManagedStackTrace>
-    <!-- Type names (#225), in the type-symbols sidecar: Full names every type, and a program that reads a name loads
+    <!-- Type names (#225), in the type-symbols sidecar: Full names the types whose names the program can read, and a program that reads a name loads
          them (only such a program carries the loader); ExceptionTypeNamesOnly names only the exception types, for a
          host's report of an unhandled exception, and the program's own names read type#<id>; None writes no sidecar,
          so the host's reports read type#<id> too. Full in every configuration. An assembly's name does not depend on
@@ -297,7 +297,7 @@
     </NetWasmArtifact>
     <NetWasmArtifact Include="$(NetWasmTypeSymbolsPath)" Condition="'$(NetWasmTypeSymbolsPath)' != ''">
       <Kind>TypeSymbols</Kind>
-      <MediaType>application/vnd.netwasm.type-symbols;version=1</MediaType>
+      <MediaType>application/vnd.netwasm.type-symbols;version=2</MediaType>
       <WasmTarget>$(NetWasmTarget)</WasmTarget>
       <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
     </NetWasmArtifact>
