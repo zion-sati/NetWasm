@@ -63,6 +63,29 @@ internal sealed class WasmModuleEmitter(
     UnusedImports.IUnusedRuntimeImportReplacer unusedImports,
     IModulePartsReader parts) : IWasmModuleEmitter
 {
+    // The runtime features a program's plan selects; its component's and what only its finished code names join them.
+    private static readonly ImmutableArray<(Func<RuntimeImportSelection, bool> IsIn, string Feature)> SelectedFeatures =
+    [
+        (static selection => selection.IncludeEphemeronHandles, NetWasmRuntimeFeatureIds.EphemeronHandles),
+        (static selection => selection.IncludeFinalization, NetWasmRuntimeFeatureIds.Finalization),
+        (static selection => selection.IncludeWeakHandles, NetWasmRuntimeFeatureIds.WeakHandles),
+        (static selection => selection.IncludeObjectClone, NetWasmRuntimeFeatureIds.ObjectClone),
+        (static selection => selection.IncludeRandomSeed, NetWasmRuntimeFeatureIds.RandomSeed),
+        (static selection => selection.IncludeArraySetValue, NetWasmRuntimeFeatureIds.ArraySetValue),
+        (static selection => selection.IncludeSharedArrays, NetWasmRuntimeFeatureIds.SharedArrays),
+        (static selection => selection.IncludeUninitializedArrays, NetWasmRuntimeFeatureIds.UninitializedArrays),
+        (static selection => selection.IncludeReferenceWriteBarrier, NetWasmRuntimeFeatureIds.ReferenceWriteBarrier),
+        (static selection => selection.IncludeObjectGeneration, NetWasmRuntimeFeatureIds.ObjectGeneration),
+        (static selection => selection.IncludeYoungCollection, NetWasmRuntimeFeatureIds.YoungCollection),
+        (static selection => selection.IncludeStartupSnapshot, NetWasmRuntimeFeatureIds.StartupSnapshot),
+        (static selection => selection.IncludeTypeExtension, NetWasmRuntimeFeatureIds.TypeExtension),
+        (static selection => selection.IncludeStackTrace, NetWasmRuntimeFeatureIds.StackTrace),
+        (static selection => selection.IncludeStackTraceRenaming, NetWasmRuntimeFeatureIds.StackTraceRenaming),
+        (static selection => selection.IncludeDispatchMissReport, NetWasmRuntimeFeatureIds.DispatchMissReport),
+        (static selection => selection.IncludeUnhandledExceptionHint, NetWasmRuntimeFeatureIds.UnhandledExceptionReport),
+        (static selection => selection.IncludeUnobservedTaskReport, NetWasmRuntimeFeatureIds.UnobservedTaskReport),
+    ];
+
     private readonly ImplicitThrows.IImplicitThrowFolder _implicitThrows = implicitThrows;
     private readonly Outlining.IWasmFunctionOutliner _outliner = outliner;
     private readonly CheckedAccesses.IMemoryAccessInstrumenter _checkedAccesses = checkedAccesses;
@@ -300,146 +323,6 @@ internal sealed class WasmModuleEmitter(
             initialization,
             imports.Length,
             requestedExportIndices);
-        var runtimeFeatures = componentRuntimeFeatures;
-        if (plan.RuntimeImportSelection.IncludeEphemeronHandles)
-        {
-            runtimeFeatures = [.. componentRuntimeFeatures
-                .Append(NetWasmRuntimeFeatureIds.EphemeronHandles)
-                .Order(StringComparer.Ordinal)];
-        }
-        if (plan.RuntimeImportSelection.IncludeFinalization)
-        {
-            runtimeFeatures = [.. runtimeFeatures
-                .Append(NetWasmRuntimeFeatureIds.Finalization)
-                .Distinct(StringComparer.Ordinal)
-                .Order(StringComparer.Ordinal)];
-        }
-        if (plan.RuntimeImportSelection.IncludeWeakHandles)
-        {
-            runtimeFeatures = [.. runtimeFeatures
-                .Append(NetWasmRuntimeFeatureIds.WeakHandles)
-                .Distinct(StringComparer.Ordinal)
-                .Order(StringComparer.Ordinal)];
-        }
-        if (plan.RuntimeImportSelection.IncludeObjectClone)
-        {
-            runtimeFeatures = [.. runtimeFeatures
-                .Append(NetWasmRuntimeFeatureIds.ObjectClone)
-                .Distinct(StringComparer.Ordinal)
-                .Order(StringComparer.Ordinal)];
-        }
-        if (plan.RuntimeImportSelection.IncludeRandomSeed)
-        {
-            runtimeFeatures = [.. runtimeFeatures
-                .Append(NetWasmRuntimeFeatureIds.RandomSeed)
-                .Distinct(StringComparer.Ordinal)
-                .Order(StringComparer.Ordinal)];
-        }
-        if (plan.RuntimeImportSelection.IncludeArraySetValue)
-        {
-            runtimeFeatures = [.. runtimeFeatures
-                .Append(NetWasmRuntimeFeatureIds.ArraySetValue)
-                .Distinct(StringComparer.Ordinal)
-                .Order(StringComparer.Ordinal)];
-        }
-        if (plan.RuntimeImportSelection.IncludeObjectClone)
-        {
-            runtimeFeatures = [.. runtimeFeatures
-                .Append(NetWasmRuntimeFeatureIds.ObjectClone)
-                .Distinct(StringComparer.Ordinal)
-                .Order(StringComparer.Ordinal)];
-        }
-        if (plan.RuntimeImportSelection.IncludeSharedArrays)
-        {
-            runtimeFeatures = [.. runtimeFeatures
-                .Append(NetWasmRuntimeFeatureIds.SharedArrays)
-                .Distinct(StringComparer.Ordinal)
-                .Order(StringComparer.Ordinal)];
-        }
-        if (plan.RuntimeImportSelection.IncludeUninitializedArrays)
-        {
-            runtimeFeatures = [.. runtimeFeatures
-                .Append(NetWasmRuntimeFeatureIds.UninitializedArrays)
-                .Distinct(StringComparer.Ordinal)
-                .Order(StringComparer.Ordinal)];
-        }
-        if (plan.RuntimeImportSelection.IncludeReferenceWriteBarrier)
-        {
-            runtimeFeatures = [.. runtimeFeatures
-                .Append(NetWasmRuntimeFeatureIds.ReferenceWriteBarrier)
-                .Distinct(StringComparer.Ordinal)
-                .Order(StringComparer.Ordinal)];
-        }
-        if (plan.RuntimeImportSelection.IncludeObjectGeneration)
-        {
-            runtimeFeatures = [.. runtimeFeatures
-                .Append(NetWasmRuntimeFeatureIds.ObjectGeneration)
-                .Distinct(StringComparer.Ordinal)
-                .Order(StringComparer.Ordinal)];
-        }
-        if (plan.RuntimeImportSelection.IncludeYoungCollection)
-        {
-            runtimeFeatures = [.. runtimeFeatures
-                .Append(NetWasmRuntimeFeatureIds.YoungCollection)
-                .Distinct(StringComparer.Ordinal)
-                .Order(StringComparer.Ordinal)];
-        }
-        if (plan.RuntimeImportSelection.IncludeStartupSnapshot)
-        {
-            runtimeFeatures = [.. runtimeFeatures
-                .Append(NetWasmRuntimeFeatureIds.StartupSnapshot)
-                .Distinct(StringComparer.Ordinal)
-                .Order(StringComparer.Ordinal)];
-        }
-        if (plan.RuntimeImportSelection.IncludeTypeExtension)
-        {
-            runtimeFeatures = [.. runtimeFeatures
-                .Append(NetWasmRuntimeFeatureIds.TypeExtension)
-                .Distinct(StringComparer.Ordinal)
-                .Order(StringComparer.Ordinal)];
-        }
-        if (plan.RuntimeImportSelection.IncludeStackTrace)
-        {
-            runtimeFeatures = [.. runtimeFeatures
-                .Append(NetWasmRuntimeFeatureIds.StackTrace)
-                .Distinct(StringComparer.Ordinal)
-                .Order(StringComparer.Ordinal)];
-        }
-        if (plan.RuntimeImportSelection.IncludeStackTraceRenaming)
-        {
-            runtimeFeatures = [.. runtimeFeatures
-                .Append(NetWasmRuntimeFeatureIds.StackTraceRenaming)
-                .Distinct(StringComparer.Ordinal)
-                .Order(StringComparer.Ordinal)];
-        }
-        if (plan.RuntimeImportSelection.IncludeDispatchMissReport)
-        {
-            runtimeFeatures = [.. runtimeFeatures
-                .Append(NetWasmRuntimeFeatureIds.DispatchMissReport)
-                .Distinct(StringComparer.Ordinal)
-                .Order(StringComparer.Ordinal)];
-        }
-        if (plan.RuntimeImportSelection.IncludeUnhandledExceptionHint)
-        {
-            runtimeFeatures = [.. runtimeFeatures
-                .Append(NetWasmRuntimeFeatureIds.UnhandledExceptionReport)
-                .Distinct(StringComparer.Ordinal)
-                .Order(StringComparer.Ordinal)];
-        }
-        if (plan.RuntimeImportSelection.IncludeUnobservedTaskReport)
-        {
-            runtimeFeatures = [.. runtimeFeatures
-                .Append(NetWasmRuntimeFeatureIds.UnobservedTaskReport)
-                .Distinct(StringComparer.Ordinal)
-                .Order(StringComparer.Ordinal)];
-        }
-        if (request.StructuredDiagnostics)
-        {
-            runtimeFeatures = [.. runtimeFeatures
-                .Append(NetWasmRuntimeFeatureIds.StructuredCommandDiagnostics)
-                .Distinct(StringComparer.Ordinal)
-                .Order(StringComparer.Ordinal)];
-        }
 
         // The regions' functions follow every other function, so they move no index. Before the fold, which takes each
         // failed check for a throw of its own: a region's checks fold in the region's function.
@@ -464,7 +347,9 @@ internal sealed class WasmModuleEmitter(
         var linked = request.PatchReserve == PatchReserve.None
             ? _unusedImports.Replace(imports, functions, exports)
             : new(imports, [NetWasmRuntimeFeatureIds.StrongHandles, NetWasmRuntimeFeatureIds.ValueFrames]);
-        runtimeFeatures = [.. runtimeFeatures
+        ImmutableArray<string> runtimeFeatures = [.. componentRuntimeFeatures
+            .Concat(SelectedFeatures.Where(selected => selected.IsIn(plan.RuntimeImportSelection)).Select(static selected => selected.Feature))
+            .Concat(request.StructuredDiagnostics ? [NetWasmRuntimeFeatureIds.StructuredCommandDiagnostics] : [])
             .Concat(linked.Features)
             .Distinct(StringComparer.Ordinal)
             .Order(StringComparer.Ordinal)];

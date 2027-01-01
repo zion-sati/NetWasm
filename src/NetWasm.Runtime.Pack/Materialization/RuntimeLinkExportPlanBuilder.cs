@@ -71,6 +71,37 @@ internal sealed class RuntimeLinkExportPlanBuilder : IRuntimeLinkExportPlanBuild
         "value_frame_leave",
         "value_frame_leave_mapped",
     ];
+    // The functions of each feature, which the runtime exports only for a program that lists it: while one is exported,
+    // the link has to keep what it does for a program that never calls it.
+    private static readonly ImmutableArray<(string Feature, ImmutableArray<string> Names)> FeatureExports =
+    [
+        (EphemeronHandlesFeature, EphemeronExports),
+        (FinalizationFeature, FinalizationExports),
+        (ArraySetValueFeature, ["array_set_value"]),
+        (ObjectCloneFeature, ["object_clone"]),
+        (RandomSeedFeature, ["random_seed"]),
+        (UninitializedArraysFeature, ["allocate_uninitialized_value_array"]),
+        (ObjectGenerationFeature, ["gc_object_generation"]),
+        (YoungCollectionFeature, ["gc_collect_young"]),
+        // Only a program compiled for a collector with generations records its stores of references.
+        (ReferenceWriteBarrierFeature, ["record_reference_write", "record_reference_writes"]),
+        // Only a program that allocates shared arrays casts, copies and stores them.
+        (SharedArraysFeature, ["register_shared_arrays", "is_assignable_shared", "array_copy_shared", "array_set_value_shared"]),
+        // Only a program built with a startup snapshot begins and resumes one.
+        (StartupSnapshotFeature, ["startup_snapshot_begin", "startup_snapshot_resume"]),
+        // Only a program that records stack traces turns the recorder on.
+        (StackTraceFeature, StackTraceExports),
+        // A program without a handle or a value frame needs neither the collector's nor the unwinder's handling of them.
+        (StrongHandlesFeature, StrongHandleExports),
+        (ValueFramesFeature, ValueFrameExports),
+        // Only a hot-reload build is told of an edit's types and of the names it gives.
+        (TypeExtensionFeature, ["extend_types"]),
+        (StackTraceRenamingFeature, ["stack_trace_rename_symbol"]),
+        // The optimizer removes a report nothing calls, but not its text: only the linker leaves both out.
+        (DispatchMissReportFeature, ["report_dispatch_miss"]),
+        (UnhandledExceptionReportFeature, ["report_unhandled_exception"]),
+        (UnobservedTaskReportFeature, ["report_unobserved_task_exception"]),
+    ];
     private static readonly ImmutableArray<string> StructuredCommandDiagnosticsExports =
     [
         "command_exception_capture",
@@ -151,104 +182,12 @@ internal sealed class RuntimeLinkExportPlanBuilder : IRuntimeLinkExportPlanBuild
     private static ImmutableArray<string> SelectPublicExports(
         RuntimeLinkExportPlanRequest request)
     {
-        var includeEphemerons = request.RuntimeFeatures.Contains(EphemeronHandlesFeature);
-        var includeStructuredDiagnostics = request.RuntimeFeatures.Contains(StructuredCommandDiagnosticsFeature);
-        var includeFinalization = request.RuntimeFeatures.Contains(FinalizationFeature);
-        var exports = includeEphemerons
-            ? request.PublicExports
-            : request.PublicExports
-                .Where(name => !EphemeronExports.Contains(name))
-                .ToImmutableArray();
-        if (includeStructuredDiagnostics)
-        {
-            exports = exports.AddRange(StructuredCommandDiagnosticsExports
-                .Where(name => !exports.Contains(name)));
-        }
-        if (!includeFinalization)
-        {
-            exports = exports
-                .Where(name => !FinalizationExports.Contains(name))
-                .ToImmutableArray();
-        }
-        if (!request.RuntimeFeatures.Contains(ArraySetValueFeature))
-        {
-            exports = exports.Remove("array_set_value");
-        }
-        if (!request.RuntimeFeatures.Contains(ObjectCloneFeature))
-        {
-            exports = exports.Remove("object_clone");
-        }
-        if (!request.RuntimeFeatures.Contains(RandomSeedFeature))
-        {
-            exports = exports.Remove("random_seed");
-        }
-        if (!request.RuntimeFeatures.Contains(UninitializedArraysFeature))
-        {
-            exports = exports.Remove("allocate_uninitialized_value_array");
-        }
-        if (!request.RuntimeFeatures.Contains(ObjectGenerationFeature))
-        {
-            exports = exports.Remove("gc_object_generation");
-        }
-        if (!request.RuntimeFeatures.Contains(YoungCollectionFeature))
-        {
-            exports = exports.Remove("gc_collect_young");
-        }
-        // Only a program compiled for a collector with generations records its stores of references.
-        if (!request.RuntimeFeatures.Contains(ReferenceWriteBarrierFeature))
-        {
-            exports = exports.Remove("record_reference_write").Remove("record_reference_writes");
-        }
-        // Only a program that allocates shared arrays casts, copies and stores them.
-        if (!request.RuntimeFeatures.Contains(SharedArraysFeature))
-        {
-            exports = exports.Remove("register_shared_arrays").Remove("is_assignable_shared")
-                .Remove("array_copy_shared").Remove("array_set_value_shared");
-        }
-        // Only a program built with a startup snapshot begins and resumes one.
-        if (!request.RuntimeFeatures.Contains(StartupSnapshotFeature))
-        {
-            exports = exports.Remove("startup_snapshot_begin").Remove("startup_snapshot_resume");
-        }
-        // Only a program that records stack traces turns the recorder on. While the function that turns it on is
-        // exported, the link has to keep the recorder for every program that throws.
-        if (!request.RuntimeFeatures.Contains(StackTraceFeature))
-        {
-            exports = exports.RemoveRange(StackTraceExports);
-        }
-        // While a function that makes a handle or enters a value frame is exported, the link has to keep the collector's
-        // and the unwinder's handling of them for a program that has none.
-        if (!request.RuntimeFeatures.Contains(StrongHandlesFeature))
-        {
-            exports = exports.RemoveRange(StrongHandleExports);
-        }
-        if (!request.RuntimeFeatures.Contains(ValueFramesFeature))
-        {
-            exports = exports.RemoveRange(ValueFrameExports);
-        }
-        // Only a hot-reload build is told of an edit's types and of the names it gives.
-        if (!request.RuntimeFeatures.Contains(TypeExtensionFeature))
-        {
-            exports = exports.Remove("extend_types");
-        }
-        if (!request.RuntimeFeatures.Contains(StackTraceRenamingFeature))
-        {
-            exports = exports.Remove("stack_trace_rename_symbol");
-        }
-        // The optimizer removes a report nothing calls, but not its text: only the linker leaves both out.
-        if (!request.RuntimeFeatures.Contains(DispatchMissReportFeature))
-        {
-            exports = exports.Remove("report_dispatch_miss");
-        }
-        if (!request.RuntimeFeatures.Contains(UnhandledExceptionReportFeature))
-        {
-            exports = exports.Remove("report_unhandled_exception");
-        }
-        if (!request.RuntimeFeatures.Contains(UnobservedTaskReportFeature))
-        {
-            exports = exports.Remove("report_unobserved_task_exception");
-        }
-        return exports;
+        var left = FeatureExports.Where(exported => !request.RuntimeFeatures.Contains(exported.Feature))
+            .SelectMany(static exported => exported.Names).ToHashSet(StringComparer.Ordinal);
+        ImmutableArray<string> exports = [.. request.PublicExports.Where(name => !left.Contains(name))];
+        return request.RuntimeFeatures.Contains(StructuredCommandDiagnosticsFeature)
+            ? exports.AddRange(StructuredCommandDiagnosticsExports.Where(name => !exports.Contains(name)))
+            : exports;
     }
 
     private static bool InvalidName(string? name) =>
