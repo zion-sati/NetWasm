@@ -141,11 +141,14 @@ class BrowserQualificationTests(unittest.TestCase):
             script = Path(directory) / "install-playwright-browsers.py"
             log = Path(directory) / "log.txt"
             script.write_text("import sys; print('no mirror answered'); sys.exit(1)")
-            with mock.patch.object(module, "ENG", Path(directory)), self.assertRaisesRegex(AssertionError, "browsers"):
+            # Both runs: the script of the repository would install browsers, and packages as root, on this machine.
+            with mock.patch.object(module, "ENG", Path(directory)):
+                with self.assertRaisesRegex(AssertionError, "browsers"):
+                    module.install_browsers(log)
+                script.write_text("print('installed')")
+                log.unlink()
                 module.install_browsers(log)
-            script.write_text("print('installed')")
-            log.unlink()
-            module.install_browsers(log)
+                self.assertEqual("installed\n", log.read_text())
         self.assertIn("no mirror answered", output.getvalue())
         self.assertIn("exit 0", output.getvalue())
 
