@@ -41,6 +41,7 @@ internal sealed class EarlyCutoffEmitter(
     IEditedMethodPatcher patches,
     IServedPatchPlanner servedPatches,
     IEditedModuleWriter modules,
+    IRuntimeFeatureObstacleFinder runtimeFeatures,
     IBuildIdReplacer buildIds,
     ISuspensionCollector suspensions,
     IEditedMethodDescriber describer) : IEarlyCutoffEmitter
@@ -67,6 +68,7 @@ internal sealed class EarlyCutoffEmitter(
     private readonly IEditedMethodPatcher _patches = patches ?? throw new ArgumentNullException(nameof(patches));
     private readonly IServedPatchPlanner _servedPatches = servedPatches ?? throw new ArgumentNullException(nameof(servedPatches));
     private readonly IEditedModuleWriter _modules = modules ?? throw new ArgumentNullException(nameof(modules));
+    private readonly IRuntimeFeatureObstacleFinder _runtimeFeatures = runtimeFeatures ?? throw new ArgumentNullException(nameof(runtimeFeatures));
     private readonly IBuildIdReplacer _buildIds = buildIds ?? throw new ArgumentNullException(nameof(buildIds));
     private readonly ISuspensionCollector _suspensions = suspensions ?? throw new ArgumentNullException(nameof(suspensions));
     private readonly IEditedMethodDescriber _describer = describer ?? throw new ArgumentNullException(nameof(describer));
@@ -104,6 +106,7 @@ internal sealed class EarlyCutoffEmitter(
             return Declined(unpatched, $"{_describer.Describe(edited, metadata)} may change what other code of the app relies on");
         if (_modules.Write(kept.Compile.Module, patch) is not { } module)
             return Declined("the last compile's module cannot be patched", "the last build cannot be changed in place");
+        if (_runtimeFeatures.Find(placed, patch) is { } unlinked) return Declined(unlinked, $"{_describer.Describe(edited, metadata)} needs other parts of the runtime than the app was built with");
         return Served(request.Options, placed, names, module, patch, edited, string.Create(CultureInfo.InvariantCulture,
             $"early cutoff: patched {patch.Bodies.Count} of the last compile's functions" +
             $"{(patch.Appended.IsEmpty ? "" : $", and added {patch.Appended.Length}")}" +

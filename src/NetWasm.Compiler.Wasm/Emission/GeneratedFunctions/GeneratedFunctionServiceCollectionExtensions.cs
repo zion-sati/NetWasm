@@ -33,6 +33,8 @@ internal static class GeneratedFunctionServiceCollectionExtensions
         services.AddSingleton<CheckedAccesses.IMemoryAccessScanner, CheckedAccesses.MemoryAccessScanner>();
         services.AddSingleton<CheckedAccesses.ICheckedAccessFunctionBuilder, CheckedAccesses.CheckedAccessFunctionBuilder>();
         services.AddSingleton<CheckedAccesses.IMemoryAccessInstrumenter, CheckedAccesses.MemoryAccessInstrumenter>();
+        services.AddSingleton<UnusedImports.IImportFeatureReader, UnusedImports.ImportFeatureReader>();
+        services.AddSingleton<UnusedImports.INamedFeatureReader, UnusedImports.NamedFeatureReader>();
         services.AddSingleton<UnusedImports.IUnusedRuntimeImportReplacer, UnusedImports.UnusedRuntimeImportReplacer>();
         services.AddSingleton<Outlining.Regions.IOutlineDropChecker, Outlining.Regions.OutlineDropChecker>();
         services.AddSingleton<Outlining.Regions.ITailRegionBoundsReader, Outlining.Regions.TailRegionBoundsReader>();

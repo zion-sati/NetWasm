@@ -458,6 +458,7 @@ NetWasm.Compiler.Tests.HotReloadOverrideTests
 NetWasm.Compiler.Tests.InPlaceValueArgumentCompilationTests
 NetWasm.Compiler.Tests.LazyRootFrameGcTests
 NetWasm.Compiler.Tests.LiteralsBeneathCollectionsGcTests
+NetWasm.Compiler.Tests.RuntimeFeatureEditTests
 NetWasm.Compiler.Tests.SharedArrayCompilationTests
 NetWasm.Compiler.Tests.ThrowOnlyRootGcTests
 NetWasm.Compiler.Tests.ReturnBufferLocalGcTests

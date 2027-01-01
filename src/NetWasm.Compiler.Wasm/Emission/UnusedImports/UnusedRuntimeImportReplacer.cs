@@ -6,7 +6,6 @@ using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Linq;
 using NetWasm.Compiler.Core;
-using NetWasm.Compiler.Wasm.Units;
 
 namespace NetWasm.Compiler.Wasm.Emission.UnusedImports;
 
@@ -17,22 +16,10 @@ namespace NetWasm.Compiler.Wasm.Emission.UnusedImports;
 /// feature out. No import is removed: that would renumber every function of the module, and the link of the module with
 /// the runtime drops an import nothing calls.
 /// </summary>
-internal sealed class UnusedRuntimeImportReplacer(IWasmIndexOperandScanner scanner) : IUnusedRuntimeImportReplacer
+internal sealed class UnusedRuntimeImportReplacer(IImportFeatureReader importFeatures, INamedFeatureReader named) : IUnusedRuntimeImportReplacer
 {
-    // The runtime pack exports each feature's functions only for a module that lists the feature.
-    private static readonly ImmutableDictionary<string, string> FeatureOfImport = ImmutableDictionary.CreateRange(
-        StringComparer.Ordinal,
-        [
-            KeyValuePair.Create(RuntimeAbi.RuntimeHandleGet, NetWasmRuntimeFeatureIds.StrongHandles),
-            KeyValuePair.Create(RuntimeAbi.RuntimeHandleNew, NetWasmRuntimeFeatureIds.StrongHandles),
-            KeyValuePair.Create(RuntimeAbi.RuntimeFramesUnwind, NetWasmRuntimeFeatureIds.ValueFrames),
-            KeyValuePair.Create(RuntimeAbi.RuntimeValueFrameEnter, NetWasmRuntimeFeatureIds.ValueFrames),
-            KeyValuePair.Create(RuntimeAbi.RuntimeValueFrameEnterMapped, NetWasmRuntimeFeatureIds.ValueFrames),
-            KeyValuePair.Create(RuntimeAbi.RuntimeValueFrameLeave, NetWasmRuntimeFeatureIds.ValueFrames),
-            KeyValuePair.Create(RuntimeAbi.RuntimeValueFrameLeaveMapped, NetWasmRuntimeFeatureIds.ValueFrames),
-        ]);
-
-    private readonly IWasmIndexOperandScanner _scanner = scanner ?? throw new ArgumentNullException(nameof(scanner));
+    private readonly IImportFeatureReader _importFeatures = importFeatures ?? throw new ArgumentNullException(nameof(importFeatures));
+    private readonly INamedFeatureReader _named = named ?? throw new ArgumentNullException(nameof(named));
 
     public UsedRuntimeImports Replace(
         ImmutableArray<WasmFunctionImport> imports,
@@ -41,12 +28,11 @@ internal sealed class UnusedRuntimeImportReplacer(IWasmIndexOperandScanner scann
     {
         ArgumentNullException.ThrowIfNull(functions);
         ArgumentNullException.ThrowIfNull(exports);
-        var features = imports.Select(FeatureOf).ToArray();
+        var features = _importFeatures.Read(imports);
         if (features.All(static feature => feature is null)) return new(imports, []);
 
-        // A call and a function taken as a value (ref.func) both need the import.
-        var used = OrderedParallel.Map(functions.Count, function => FeaturesNamed(functions[function].Body, features))
-            .SelectMany(static named => named)
+        var used = OrderedParallel.Map(functions.Count, function => _named.Read(functions[function].Body, features))
+            .SelectMany(static found => found)
             .Concat(exports.Where(export => export.Kind == WasmExportKind.Function && export.Index < features.Length)
                 .Select(export => features[export.Index]))
             .OfType<string>()
@@ -61,14 +47,4 @@ internal sealed class UnusedRuntimeImportReplacer(IWasmIndexOperandScanner scann
                 features[index] is { } feature && !used.Contains(feature) ? replacement : import)],
             [.. used]);
     }
-
-    private static string? FeatureOf(WasmFunctionImport import) =>
-        import.Module == RuntimeAbi.RuntimeModule ? FeatureOfImport.GetValueOrDefault(import.Name) : null;
-
-    private ImmutableArray<string> FeaturesNamed(byte[] body, string?[] features) =>
-        [.. _scanner.Scan(body)
-            .Where(operand => operand.Space == WasmIndexSpace.Function && operand.Index < (uint)features.Length)
-            .Select(operand => features[operand.Index])
-            .OfType<string>()
-            .Distinct(StringComparer.Ordinal)];
 }

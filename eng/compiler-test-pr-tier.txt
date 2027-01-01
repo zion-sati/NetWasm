@@ -1981,6 +1981,7 @@ NetWasm.Compiler.Tests.Pipeline.EarlyCutoffs.RemovedTypePlacerTests
 NetWasm.Compiler.Tests.Pipeline.EarlyCutoffs.RunningMethodFinderTests
 NetWasm.Compiler.Tests.Pipeline.EarlyCutoffs.RunningTypeReaderTests
 NetWasm.Compiler.Tests.Pipeline.EarlyCutoffs.RuntimeExceptionItemReaderTests
+NetWasm.Compiler.Tests.Pipeline.EarlyCutoffs.RuntimeFeatureObstacleFinderTests
 NetWasm.Compiler.Tests.Pipeline.EarlyCutoffs.RuntimeTypeTableFactReaderTests
 NetWasm.Compiler.Tests.Pipeline.EarlyCutoffs.SelectedSymbolRenamingPlannerTests
 NetWasm.Compiler.Tests.Pipeline.EarlyCutoffs.StructComparisonCallReaderTests

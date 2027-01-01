@@ -418,7 +418,9 @@ public sealed class WasmModuleEmitterContractTests
                 Capability<NetWasm.Compiler.Wasm.Emission.CheckedAccesses.IMemoryAccessInstrumenter>("checkedAccesses"),
                 WasmRuntimeImports.CreateCatalog(),
                 new NetWasm.Compiler.Wasm.Emission.UnusedImports.UnusedRuntimeImportReplacer(
-                    new NetWasm.Compiler.Wasm.Units.WasmIndexOperandScanner()),
+                    new NetWasm.Compiler.Wasm.Emission.UnusedImports.ImportFeatureReader(),
+                    new NetWasm.Compiler.Wasm.Emission.UnusedImports.NamedFeatureReader(
+                        new NetWasm.Compiler.Wasm.Units.WasmIndexOperandScanner())),
                 Capability<IModulePartsReader>("parts", new ModuleParts(
                     ImmutableDictionary<string, int>.Empty, [], [], 0)));
         }

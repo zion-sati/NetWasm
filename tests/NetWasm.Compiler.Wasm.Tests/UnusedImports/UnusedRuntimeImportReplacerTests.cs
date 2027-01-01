@@ -33,7 +33,8 @@ public sealed class UnusedRuntimeImportReplacerTests
     [Fact]
     public void RejectsMissingArguments()
     {
-        Assert.Throws<ArgumentNullException>("scanner", () => new UnusedRuntimeImportReplacer(null!));
+        Assert.Throws<ArgumentNullException>("importFeatures", () => new UnusedRuntimeImportReplacer(null!, new NamedFeatureReader(new WasmIndexOperandScanner())));
+        Assert.Throws<ArgumentNullException>("named", () => new UnusedRuntimeImportReplacer(new ImportFeatureReader(), null!));
         Assert.Throws<ArgumentNullException>("functions", () => Replacer().Replace(Imports, null!, []));
         Assert.Throws<ArgumentNullException>("exports", () => Replacer().Replace(Imports, [], null!));
     }
@@ -144,7 +145,7 @@ public sealed class UnusedRuntimeImportReplacerTests
         Assert.Empty(result.Features);
     }
 
-    private static UnusedRuntimeImportReplacer Replacer() => new(new WasmIndexOperandScanner());
+    private static UnusedRuntimeImportReplacer Replacer() => new(new ImportFeatureReader(), new NamedFeatureReader(new WasmIndexOperandScanner()));
 
     private static WasmFunctionImport Runtime(string name) => new(RuntimeAbi.RuntimeModule, name, Type);
 

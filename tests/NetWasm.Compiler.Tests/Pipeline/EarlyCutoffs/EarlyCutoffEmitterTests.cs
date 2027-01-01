@@ -51,6 +51,7 @@ public sealed class EarlyCutoffEmitterTests
     [InlineData("typed", "the edit of Show adds a type that the running app has no place for")]
     [InlineData("named", "the edit of Show moves lines that stack traces show")]
     [InlineData("patched", "the edit of Show may change what other code of the app relies on")]
+    [InlineData("unlinked", "the edit of Show needs other parts of the runtime than the app was built with")]
     [InlineData("served", "the running app has no room left for more edits")]
     public void AStepThatCannotGoOnSaysWhy(string step, string told)
     {
@@ -199,6 +200,11 @@ public sealed class EarlyCutoffEmitterTests
                 return Found("served", Served);
             }),
             Fake<IEditedModuleWriter>(_ => Module),
+            Fake<IRuntimeFeatureObstacleFinder>(arguments =>
+            {
+                Assert.Same(_placed, arguments[0]);
+                return Blocked == "unlinked" ? Blocked : null;
+            }),
             Fake<IBuildIdReplacer>(arguments =>
             {
                 Assert.Equal(42, arguments[2]);

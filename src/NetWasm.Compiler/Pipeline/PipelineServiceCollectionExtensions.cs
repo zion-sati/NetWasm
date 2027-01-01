@@ -324,6 +324,12 @@ internal static class PipelineServiceCollectionExtensions
         services.AddSingleton<IEditedRootMapPlanner, EditedRootMapPlanner>();
         services.AddSingleton<IEditedFunctionEmitter, EditedFunctionEmitter>();
         services.AddSingleton<IEditedMethodPatcher, EditedMethodPatcher>();
+        services.AddSingleton<IFunctionBodyReader>(static _ => FunctionBodyReaderFactory.Create());
+        services.AddSingleton<IRuntimeFeatureObstacleFinder>(static provider => new RuntimeFeatureObstacleFinder(
+            NetWasm.Compiler.Wasm.Emission.WasmRuntimeImports.CreateCatalog(),
+            new NetWasm.Compiler.Wasm.Emission.UnusedImports.ImportFeatureReader(),
+            new NetWasm.Compiler.Wasm.Emission.UnusedImports.NamedFeatureReader(new NetWasm.Compiler.Wasm.Units.WasmIndexOperandScanner()),
+            provider.GetRequiredService<IFunctionBodyReader>()));
         services.AddSingleton<IEditedMethodDescriber, EditedMethodDescriber>();
         services.AddSingleton<IWholeCompileReporter, WholeCompileReporter>();
         // A last compile that cannot answer declines the cutoff.
