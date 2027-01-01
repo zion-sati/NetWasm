@@ -34,7 +34,7 @@ Tested as `net10.0-netwasm` programs against desktop .NET 11.
 
 | # | Package | Version | Runs unchanged | First blocker | Works instead |
 | ---: | --- | --- | :---: | --- | --- |
-| 1 | [Newtonsoft.Json](https://www.nuget.org/packages/Newtonsoft.Json/13.0.4) | 13.0.4 | No | Reflection: looks members up at run time | System.Text.Json with source generation (`JsonSerializerContext`), in the box |
+| 1 | [Newtonsoft.Json](https://www.nuget.org/packages/Newtonsoft.Json/13.0.4) | 13.0.4 | No | Reflection: looks members up at run time | [Odinson](https://github.com/zion-sati/Odinson) for the smallest programs, or System.Text.Json with source generation (`JsonSerializerContext`), in the box |
 | 2 | [Microsoft.Extensions.DependencyInjection](https://www.nuget.org/packages/Microsoft.Extensions.DependencyInjection/11.0.0) | 11.0.0 | No | Reflection: looks members up at run time (`Type.GetConstructors`) | [NetWasm.Microsoft.Extensions.DependencyInjection](https://www.nuget.org/packages/NetWasm.Microsoft.Extensions.DependencyInjection), the same code |
 | 3 | [Microsoft.Extensions.Logging](https://www.nuget.org/packages/Microsoft.Extensions.Logging/11.0.0) | 11.0.0 | No | Reflection: looks members up at run time (`Type.GetConstructors`) | [NetWasm.Microsoft.Extensions.Logging](https://www.nuget.org/packages/NetWasm.Microsoft.Extensions.Logging), the same code |
 | 4 | [Azure.Core](https://www.nuget.org/packages/Azure.Core/1.65.0) | 1.65.0 | Yes |  |  |
@@ -177,7 +177,7 @@ the same output on NetWasm and desktop .NET.
 
 | Instead of | Use |
 | --- | --- |
-| Newtonsoft.Json | System.Text.Json with source generation (`JsonSerializerContext`), which ships with NetWasm |
+| Newtonsoft.Json | [Odinson](https://github.com/zion-sati/Odinson) for the smallest programs, or System.Text.Json with source generation (`JsonSerializerContext`), which ships with NetWasm |
 | Microsoft.Extensions.DependencyInjection | [NetWasm.Microsoft.Extensions.DependencyInjection](https://www.nuget.org/packages/NetWasm.Microsoft.Extensions.DependencyInjection), with the same code |
 | Microsoft.Extensions.Logging | [NetWasm.Microsoft.Extensions.Logging](https://www.nuget.org/packages/NetWasm.Microsoft.Extensions.Logging), with the same code |
 | Microsoft.Extensions.Http | [NetWasm.Microsoft.Extensions.Http](https://www.nuget.org/packages/NetWasm.Microsoft.Extensions.Http), with the same code |
