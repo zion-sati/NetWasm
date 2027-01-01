@@ -40,6 +40,7 @@ export function createGeneratedRawStrategy({ loadArtifacts, program }) {
       pieceSource: { files: loaded.pieces, load: loaded.loadPiece, main: loaded.module },
       signal,
       stackTraceSymbols: loaded.stackTraceSymbols,
+      symbolFiles: loaded.symbolFiles,
       wasi: link,
     });
   });

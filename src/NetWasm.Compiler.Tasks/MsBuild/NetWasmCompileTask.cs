@@ -146,6 +146,10 @@ public sealed class NetWasmCompileTask : ToolTask
     public bool UseJavaScriptExportBoundary { get; set; }
     // The JavaScript host's own files, which answer at once, are the only ones the program can use.
     public bool HostFilesAnswerAtOnce { get; set; }
+    // The JavaScript host is one that the build writes, which takes console output with one call.
+    public bool HostTakesOutput { get; set; }
+    // The JavaScript host is one that the build writes, which gives the program its symbols files with one call.
+    public bool HostGivesSymbols { get; set; }
     public bool NoLogo { get; set; }
     public string Optimization { get; set; } = "Oz";
     public string ManagedLoopInvariantFieldHoisting { get; set; } = "Auto";
@@ -398,6 +402,14 @@ public sealed class NetWasmCompileTask : ToolTask
         if (HostFilesAnswerAtOnce)
         {
             builder.AppendSwitch("-hostfilesatonce+");
+        }
+        if (HostTakesOutput)
+        {
+            builder.AppendSwitch("-hosttakesoutput+");
+        }
+        if (HostGivesSymbols)
+        {
+            builder.AppendSwitch("-hostgivessymbols+");
         }
         if (StructuredDiagnostics)
         {

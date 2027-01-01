@@ -3,17 +3,16 @@
 
 // A generated host of a hot-reload build in a browser page or worker.
 
-import { selectIdleScheduler, selectQuietTimer } from "./host-idle-scheduler.mjs";
+import { compileModule } from "./browser-module-compiler.mjs";
+import { createDigestDownload } from "./host-file-digest.mjs";
 import { browserEdits } from "./browser-edits.mjs";
 import { createEditedFileLoader } from "./host-edited-files.mjs";
 import { createHostPageFactory } from "./host-page.mjs";
 import { webPlatform } from "./browser-web-platform.mjs";
 
 export const createHostPage = createHostPageFactory({
-  compile: webPlatform.compileCoreModule,
-  digest: webPlatform.digest,
+  compile: compileModule,
+  createDownload: createDigestDownload(webPlatform.digest),
   fetch: webPlatform.fetch,
   loadFiles: createEditedFileLoader(browserEdits),
-  quietTimer: selectQuietTimer(globalThis),
-  requestIdle: selectIdleScheduler(globalThis),
 });

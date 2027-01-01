@@ -20,10 +20,15 @@ public static class NetWasmRuntimeFeatureIds
     public const string ReferenceWriteBarrier = "reference-write-barrier";
     // The program allocates shared arrays (SharedArrayShapes): their casts, copies and stores.
     public const string SharedArrays = "shared-arrays";
+    // The program records managed stack traces (NetWasmManagedStackTrace).
+    public const string StackTrace = "stack-trace";
     // An edit of the running program gives stack-trace symbols new names (a hot-reload build with stack traces).
     public const string StackTraceRenaming = "stack-trace-renaming";
     // The module ships with runtime setup evaluated (StartupSnapshotPolicy).
     public const string StartupSnapshot = "startup-snapshot";
+    // The program calls the functions that make and read strong handles, by which a host or an unfinished operation holds
+    // an object.
+    public const string StrongHandles = "strong-handles";
     public const string StructuredCommandDiagnostics = "structured-command-diagnostics";
     // An edit of the running program registers new types (a hot-reload build).
     public const string TypeExtension = "type-extension";
@@ -32,6 +37,9 @@ public static class NetWasmRuntimeFeatureIds
     public const string UninitializedArrays = "uninitialized-arrays";
     // The program can finalize a failed task whose exception nothing read.
     public const string UnobservedTaskReport = "unobserved-task-report";
+    // The program calls the functions that enter, leave and unwind value frames, which hold the locals whose address is
+    // taken.
+    public const string ValueFrames = "value-frames";
     public const string WeakHandles = "weak-handles";
 
     // Every feature a compiler may record, in ordinal order. The runtime pack's layout
@@ -48,13 +56,16 @@ public static class NetWasmRuntimeFeatureIds
         RandomSeed,
         ReferenceWriteBarrier,
         SharedArrays,
+        StackTrace,
         StackTraceRenaming,
         StartupSnapshot,
+        StrongHandles,
         StructuredCommandDiagnostics,
         TypeExtension,
         UnhandledExceptionReport,
         UninitializedArrays,
         UnobservedTaskReport,
+        ValueFrames,
         WeakHandles,
         YoungCollection,
     ];

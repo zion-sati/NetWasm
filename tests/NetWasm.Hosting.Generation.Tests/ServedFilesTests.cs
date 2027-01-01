@@ -83,6 +83,17 @@ public sealed class ServedFilesTests
         Assert.False(Request(null).OpensFiles);
     }
 
+    // A program that opens files may open its own, and any other takes them from its host.
+    [Fact]
+    public void AProgramReadsItsSymbolsFromAFileOrItsHost()
+    {
+        Assert.True(Request(null, Open).ReadsSymbols);
+        Assert.True(Request(null, new WasmFunctionImport("netwasm.host.v1", "symbols_read")).ReadsSymbols);
+        Assert.False(Request(null, new WasmFunctionImport("app", "symbols_read")).ReadsSymbols);
+        Assert.False(Request(null, new WasmFunctionImport("netwasm.host.v1", "task_completed")).ReadsSymbols);
+        Assert.False(Request(null).ReadsSymbols);
+    }
+
     // What the app serves may be done later, so the program needs what it waits with.
     [Fact]
     public void AProgramWaitsForWhatTheAppServes()

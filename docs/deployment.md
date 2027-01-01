@@ -49,16 +49,18 @@ The publish directory is a static site:
 | `index.html` and your other content | Your page, from the project's content items |
 | `browser/<AssemblyName>.mjs` and `.d.mts` | The module your page imports (`open()` or `run()`), and its TypeScript declarations |
 | `browser/<AssemblyName>.wasm` | The program |
-| `browser/<AssemblyName>.wasm.type-symbols`, `.wasm.method-symbols` | Type names (as `.wasm.type-names.json` for a program that opens no files; none with `NetWasmTypeNames=None`) and stack-trace names, when the program uses them ([program sidecars](diagnostics.md#program-sidecars)) |
+| `browser/<AssemblyName>.wasm.type-symbols`, `.wasm.method-symbols` | Type names (as `.wasm.type-names.json` for a program that opens no files and reads no names itself; none with `NetWasmTypeNames=None`) and stack-trace names, when the program uses them ([program sidecars](diagnostics.md#program-sidecars)) |
 | `browser/<AssemblyName>.<piece>.lazy.wasm` | Each piece of a [split](code-splitting.md) program, fetched the first time its code runs |
 | `browser/deployment.json` | A list of the deployment's files with their digests, for your own tools. Only the page of a component loads it |
 | `browser/netwasm.page.mjs` | The JavaScript host of a module that a page opens with `open()`: written for the program, with only what it uses |
+| `browser/netwasm.file-mounting.mjs` | What puts picked files into the program's file system, when the program uses files. The host loads it at the first `mount` |
 | `browser/netwasm.*.mjs` of a component | NetWasm's JavaScript host for components, split into chunks |
 | `browser/workers/<Name>/` | Each worker's own files |
 
-Deploy the whole directory. Some host chunks load only when a page needs them,
-such as the JavaScript SHA-256 used on a page served over plain HTTP, so a
-directory missing one works until that moment.
+Deploy the whole directory. Some files load only when a page needs them, such as
+the lazy pieces, the code behind `mount`, and for a component the JavaScript
+SHA-256 used on a page served over plain HTTP, so a directory missing one works
+until that moment.
 
 During development, `dotnet run` serves the published site on localhost; see
 [run a browser project](sdk-quickstart.md#run-a-browser-project).
@@ -69,8 +71,7 @@ Copy the publish directory to any static host. It needs no server code and no
 `Cross-Origin-Opener-Policy` or `Cross-Origin-Embedder-Policy` headers, and it
 works over plain HTTP as well as HTTPS, for example a development build opened
 from a phone on the local network. Startup checks each file it loads against its
-SHA-256 digest, with `crypto.subtle` in a secure context and in JavaScript
-elsewhere. Opening `index.html` from a `file://` URL does not work: browsers
+SHA-256 digest, which the browser does as it downloads the file. Opening `index.html` from a `file://` URL does not work: browsers
 block module scripts and `fetch` there.
 
 The server must send `.mjs` files with a JavaScript MIME type such as

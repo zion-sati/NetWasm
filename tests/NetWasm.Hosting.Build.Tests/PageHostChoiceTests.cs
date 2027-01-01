@@ -29,12 +29,39 @@ public sealed class PageHostChoiceTests
     [InlineData(true)]
     public void OnlyAProgramThatUsesFilesGetsAFileSystem(bool fileMounts)
     {
-        IPageHostSourceWriter[] writers = [new GeneratedPageHostWriter("host-page-browser.mjs"), new CustomHostSourceWriter(), new CommandHostSourceWriter()];
+        IPageHostSourceWriter[] writers = [new GeneratedPageHostWriter("host-page-browser.mjs", loadsMounting: true),
+            new GeneratedPageHostWriter("host-page-node.mjs", loadsMounting: false), new CustomHostSourceWriter(), new CommandHostSourceWriter()];
         Assert.All(writers, writer =>
         {
             var source = writer.Write(Host with { FileMounts = fileMounts });
-            string[] lines = ["/browser-file-mounts.mjs\";", "openInPlace: null", "export const { mount, unmount, sync } = fileMounts;", "hostFiles: fileMounts.hostFiles,"];
+            string[] lines = ["-file-mounts.mjs\";", "openInPlace: null", "export const { mount, unmount, sync } = fileMounts;", "hostFiles: fileMounts.hostFiles,"];
             Assert.All(lines, line => Assert.Equal(fileMounts, source.Contains(line, StringComparison.Ordinal)));
+        });
+    }
+
+    // A site has the file beside the host. A custom host's module, and Node.js code's, are single files that load nothing.
+    [Fact]
+    public void OnlyAHostOnASiteLoadsTheCodeThatMounts()
+    {
+        const string load = "attempt => import(new URL(\"./netwasm.file-mounting.mjs\", import.meta.url).href + (attempt === 0 ? \"\" : `?${attempt}`)));";
+        var request = Host with { FileMounts = true };
+        IPageHostSourceWriter[] onASite = [new GeneratedPageHostWriter("host-page-browser.mjs", loadsMounting: true), new CommandHostSourceWriter()];
+        Assert.All(onASite, writer =>
+        {
+            var source = writer.Write(request);
+            Assert.Contains(load, source, StringComparison.Ordinal);
+            Assert.Contains("import { createLoadedFileMounts } from ", source, StringComparison.Ordinal);
+            Assert.Contains("/hosting/loaded-file-mounts.mjs\";", source, StringComparison.Ordinal);
+            Assert.DoesNotContain("browser-file-mounts.mjs", source, StringComparison.Ordinal);
+            BrowserApiBindings.AssertNoneAtImport(source);
+        });
+        IPageHostSourceWriter[] alone = [new GeneratedPageHostWriter("host-page-node.mjs", loadsMounting: false), new CustomHostSourceWriter()];
+        Assert.All(alone, writer =>
+        {
+            var source = writer.Write(request);
+            Assert.DoesNotContain("import(", source, StringComparison.Ordinal);
+            Assert.Contains("import { createBrowserFileMounts } from ", source, StringComparison.Ordinal);
+            Assert.Contains("/hosting/browser-file-mounts.mjs\";", source, StringComparison.Ordinal);
         });
     }
 
@@ -53,7 +80,7 @@ public sealed class PageHostChoiceTests
     [InlineData(true)]
     public void OnlyABuildWithStackTraceNamesGetsTheirReader(bool names)
     {
-        IPageHostSourceWriter[] writers = [new GeneratedPageHostWriter("host-page-browser.mjs"), new CustomHostSourceWriter(), new CommandHostSourceWriter()];
+        IPageHostSourceWriter[] writers = [new GeneratedPageHostWriter("host-page-browser.mjs", loadsMounting: true), new CustomHostSourceWriter(), new CommandHostSourceWriter()];
         Assert.All(writers, writer =>
         {
             var source = writer.Write(Host with { StackTraceNames = names });
@@ -68,7 +95,7 @@ public sealed class PageHostChoiceTests
     [InlineData("symbols")]
     public void AHostGetsTheReaderOfTheTypeNamesItsBuildPublishes(string published)
     {
-        IPageHostSourceWriter[] writers = [new GeneratedPageHostWriter("host-page-browser.mjs"), new CustomHostSourceWriter(), new CommandHostSourceWriter()];
+        IPageHostSourceWriter[] writers = [new GeneratedPageHostWriter("host-page-browser.mjs", loadsMounting: true), new CustomHostSourceWriter(), new CommandHostSourceWriter()];
         Assert.All(writers, writer =>
         {
             var source = writer.Write(Host with { TypeNames = TypeNameReader.For(published) });
@@ -101,7 +128,7 @@ public sealed class PageHostChoiceTests
             HostFiles = [new("App.wasm", "program", "aa", 1), new("App.reports.lazy.wasm", "lazy-piece", "bb", 2)],
         });
         Assert.Contains("{ name: \"App.reports.lazy.wasm\", kind: \"lazy-piece\", sha256: \"bb\" }", build.Source, StringComparison.Ordinal);
-        Assert.Equal(["App.wasm"], build.Downloads);
+        Assert.Equal(["App.wasm"], build.Downloads.Select(file => file.Name));
     }
 
     [Fact]
@@ -118,13 +145,13 @@ public sealed class PageHostChoiceTests
         var named = new Named("a writer");
         Assert.Throws<ArgumentNullException>("listed", () => new PageModuleBuildWriter(null!, named));
         Assert.Throws<ArgumentNullException>("latest", () => new PageModuleBuildWriter(named, null!));
-        IPageHostSourceWriter[] hosts = [new GeneratedPageHostWriter("host.mjs"), new CustomHostSourceWriter(),
+        IPageHostSourceWriter[] hosts = [new GeneratedPageHostWriter("host.mjs", loadsMounting: true), new CustomHostSourceWriter(),
             new PlatformHostSourceWriter(new Dictionary<PageHostPlatform, IPageHostSourceWriter>())];
         Assert.All(hosts, writer => Assert.Throws<ArgumentNullException>("request", () => writer.Write(null!)));
         IPageModuleBuildWriter[] builds =
             [new PageModuleBuildWriter(named, named), new ListedPageBuildWriter(new HostFileListWriter()), new LatestPageBuildWriter()];
         Assert.All(builds, writer => Assert.Throws<ArgumentNullException>("request", () => writer.Write(null!)));
-        Assert.Throws<ArgumentNullException>("root", () => new GeneratedPageHostWriter(null!));
+        Assert.Throws<ArgumentNullException>("root", () => new GeneratedPageHostWriter(null!, loadsMounting: true));
         Assert.Throws<ArgumentNullException>("writers", () => new PlatformHostSourceWriter(null!));
     }
 

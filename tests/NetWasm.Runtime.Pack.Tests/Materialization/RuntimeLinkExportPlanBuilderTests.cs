@@ -75,6 +75,43 @@ public sealed class RuntimeLinkExportPlanBuilderTests
         Assert.Contains("--export=startup_snapshot_resume", snapshot.Arguments);
     }
 
+    // The recorder's state is written only through these functions, so a link without them drops what reads it.
+    [Theory]
+    [InlineData(RuntimeAbi.RuntimeStackTraceFrameEnter)]
+    [InlineData(RuntimeAbi.RuntimeStackTraceFrameLocation)]
+    [InlineData(RuntimeAbi.RuntimeStackTraceFrameLeave)]
+    [InlineData(RuntimeAbi.RuntimeStackTraceInitialize)]
+    [InlineData(RuntimeAbi.RuntimeStackTraceRegisterSymbol)]
+    public void ExportsTheStackTraceRecorderOnlyForAProgramThatRecordsStackTraces(string export)
+    {
+        var builder = new RuntimeLinkExportPlanBuilder();
+        ImmutableArray<string> exports = ["initialize", export, "begin_throw"];
+
+        var ordinary = builder.Build(new(exports, []) { RuntimeFeatures = [] });
+        var others = builder.Build(new(exports, [])
+        {
+            RuntimeFeatures = NetWasmRuntimeFeatureIds.All.Remove(NetWasmRuntimeFeatureIds.StackTrace),
+        });
+        var recording = builder.Build(new(exports, []) { RuntimeFeatures = [NetWasmRuntimeFeatureIds.StackTrace] });
+        var everything = builder.Build(new(exports, []) { RuntimeFeatures = NetWasmRuntimeFeatureIds.All });
+
+        Assert.All([ordinary, others], plan =>
+        {
+            Assert.DoesNotContain("--export=" + export, plan.Arguments);
+            Assert.Contains("--export=initialize", plan.Arguments);
+            Assert.Contains("--export=begin_throw", plan.Arguments);
+        });
+        Assert.All([recording, everything], plan => Assert.Contains("--export=" + export, plan.Arguments));
+    }
+
+    // Unwinding asks for the mark in every program, and it turns no recording on.
+    [Fact]
+    public void KeepsTheStackTraceMarkForEveryProgram() =>
+        Assert.Contains(
+            "--export=" + RuntimeAbi.RuntimeFrameMarkStackTrace,
+            new RuntimeLinkExportPlanBuilder()
+                .Build(new([RuntimeAbi.RuntimeFrameMarkStackTrace], []) { RuntimeFeatures = [] }).Arguments);
+
     [Fact]
     public void AJavaScriptHostKeepsOnlyTheRuntimeExportsItCalls()
     {
@@ -170,7 +207,7 @@ public sealed class RuntimeLinkExportPlanBuilderTests
             ["initialize", "initialize", "startup_snapshot_begin", "allocate_finalizable", "random_seed", "handle_release"],
             [])
         {
-            RuntimeFeatures = everyFeature ? [.. NetWasm.Compiler.Core.NetWasmRuntimeFeatureIds.All] : [],
+            RuntimeFeatures = everyFeature ? [.. NetWasmRuntimeFeatureIds.All] : [],
             JavaScriptHost = true,
         });
 
@@ -211,7 +248,7 @@ public sealed class RuntimeLinkExportPlanBuilderTests
 
         var plan = new RuntimeLinkExportPlanBuilder().Build(new([.. runtime], [])
         {
-            RuntimeFeatures = [.. NetWasm.Compiler.Core.NetWasmRuntimeFeatureIds.All],
+            RuntimeFeatures = [.. NetWasmRuntimeFeatureIds.All],
             JavaScriptHost = true,
         });
 
@@ -230,6 +267,34 @@ public sealed class RuntimeLinkExportPlanBuilderTests
             directory = directory.Parent;
         }
         return directory?.FullName ?? throw new InvalidOperationException("This test requires the source checkout.");
+    }
+
+    // The state of value frames and handles is written only through these functions, so a link without them drops what
+    // reads it.
+    [Theory]
+    [InlineData(RuntimeAbi.RuntimeHandleGet, NetWasmRuntimeFeatureIds.StrongHandles)]
+    [InlineData(RuntimeAbi.RuntimeHandleNew, NetWasmRuntimeFeatureIds.StrongHandles)]
+    [InlineData(RuntimeAbi.RuntimeFramesUnwind, NetWasmRuntimeFeatureIds.ValueFrames)]
+    [InlineData(RuntimeAbi.RuntimeValueFrameEnter, NetWasmRuntimeFeatureIds.ValueFrames)]
+    [InlineData(RuntimeAbi.RuntimeValueFrameEnterMapped, NetWasmRuntimeFeatureIds.ValueFrames)]
+    [InlineData(RuntimeAbi.RuntimeValueFrameLeave, NetWasmRuntimeFeatureIds.ValueFrames)]
+    [InlineData(RuntimeAbi.RuntimeValueFrameLeaveMapped, NetWasmRuntimeFeatureIds.ValueFrames)]
+    public void ExportsValueFramesAndHandlesOnlyForAProgramThatUsesThem(string export, string feature)
+    {
+        var builder = new RuntimeLinkExportPlanBuilder();
+        ImmutableArray<string> exports = ["initialize", export, "handle_release", "frame_marks_rewind"];
+
+        var without = builder.Build(new(exports, []) { RuntimeFeatures = NetWasmRuntimeFeatureIds.All.Remove(feature) });
+        var with = builder.Build(new(exports, []) { RuntimeFeatures = [feature] });
+
+        Assert.DoesNotContain("--export=" + export, without.Arguments);
+        Assert.Contains("--export=" + export, with.Arguments);
+        // A host releases handles and every landing pad rewinds, whatever the program uses.
+        Assert.All([without, with], plan =>
+        {
+            Assert.Contains("--export=handle_release", plan.Arguments);
+            Assert.Contains("--export=frame_marks_rewind", plan.Arguments);
+        });
     }
 
     [Fact]
@@ -386,7 +451,7 @@ public sealed class RuntimeLinkExportPlanBuilderTests
         // Every feature, as the runtime pack's complete runtime lists them.
         var everything = builder.Build(new(manifestExports, [])
         {
-            RuntimeFeatures = [.. NetWasm.Compiler.Core.NetWasmRuntimeFeatureIds.All],
+            RuntimeFeatures = [.. NetWasmRuntimeFeatureIds.All],
         });
         Assert.Contains("--export=gc_object_generation", everything.Arguments);
         Assert.Contains("--export=gc_collect_young", everything.Arguments);

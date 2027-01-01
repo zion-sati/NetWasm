@@ -92,6 +92,25 @@ public sealed partial class SdkToolchainContractTests
         Assert.Equal("$(NetWasmSiteMap).request", (string?)Assert.Single(take.Elements()).Attribute("Files"));
     }
 
+    // A host that is one file, for Node.js or custom, has the code that mounts files inside, and a component's host too.
+    [Theory]
+    [InlineData("_NetWasmBrowserDeploymentArtifact", "'$(_NetWasmCommandMountsFiles)' == 'true'")]
+    [InlineData("_NetWasmWorkerDeploymentArtifact",
+        "'$(_NetWasmHostMountsFiles)' == 'true' AND ('$(_NetWasmJavaScriptPageHost)' == 'true' OR '$(_NetWasmJavaScriptWorkerHost)' == 'true')")]
+    public void ASiteWhoseProgramUsesFilesListsTheCodeThatMountsThem(string artifacts, string condition)
+    {
+        var root = FindRepositoryRoot();
+        var targets = XDocument.Load(Path.Combine(root, "src", "NetWasm.Sdk", "Sdk", "NetWasm.Toolchain.targets")).Root!;
+        var file = Assert.Single(targets.Descendants(), element => element.Name.LocalName == artifacts
+            && ((string?)element.Attribute("Include"))?.Contains("netwasm.file-mounting.mjs", StringComparison.Ordinal) == true);
+        Assert.Equal(condition, (string?)file.Attribute("Condition"));
+        Assert.Equal(["netwasm.file-mounting.mjs", "hosting-javascript", "text/javascript"], file.Elements().Select(static metadata => metadata.Value));
+        // Listed before deployment.json is written from the list.
+        Assert.Contains(file.Parent!.ElementsAfterSelf(), element => element.Name.LocalName == "NetWasmWriteDeploymentTask"
+            && (string?)element.Attribute("Artifacts") == $"@({artifacts})");
+        Assert.True(File.Exists(Path.Combine(root, "src", "NetWasm.Hosting", "JavaScript", "netwasm.file-mounting.mjs")));
+    }
+
     // The development server looks at the sources of each project the page is built from.
     [Fact]
     public void ASiteNamesTheSourcesOfTheProjectsItReferences()

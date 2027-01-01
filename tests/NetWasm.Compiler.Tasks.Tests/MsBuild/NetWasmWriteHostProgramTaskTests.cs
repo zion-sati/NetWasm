@@ -50,9 +50,26 @@ public sealed class NetWasmWriteHostProgramTaskTests
         var writer = new RecordingWriter(null);
         var (task, _) = Create(writer);
         task.IsCommand = command;
+        task.RelaxedSimd = command;
         task.UsesAdapter = !command;
         Assert.True(task.Execute());
-        Assert.Equal((command, !command), (writer.Request!.IsCommand, writer.Request.UsesAdapter));
+        Assert.Equal((command, command, !command), (writer.Request!.IsCommand, writer.Request.RelaxedSimd, writer.Request.UsesAdapter));
+    }
+
+    [Theory]
+    [InlineData("Bump", true)]
+    [InlineData("", false)]
+    [InlineData("Compact", false)]
+    [InlineData("NetWasm", false)]
+    [InlineData("NetWasmGen", false)]
+    [InlineData("bump", false)]
+    public void OnlyBumpNeverCollects(string collector, bool never)
+    {
+        var writer = new RecordingWriter(null);
+        var (task, _) = Create(writer);
+        task.GarbageCollector = collector;
+        Assert.True(task.Execute());
+        Assert.Equal(never, writer.Request!.NeverCollects);
     }
 
     [Fact]
@@ -109,15 +126,15 @@ public sealed class NetWasmWriteHostProgramTaskTests
         Assert.Throws<ArgumentNullException>("names", () => new NetWasmWriteHostProgramTask(new FailingWriter(), new HostGrantReader(), null!));
     }
 
-    // A program that opens files may read the sidecar itself, and a host without a sidecar path reads it as it is.
+    // A program may read the sidecar itself, and a host without a sidecar path reads it as it is.
     [Theory]
     [InlineData(false, "App.wasm.type-symbols", true)]
     [InlineData(true, "App.wasm.type-symbols", false)]
     [InlineData(false, "", false)]
-    public void OnlyTheHostOfAProgramThatOpensNoFilesGetsItsNamesAsJson(bool opensFiles, string symbols, bool written)
+    public void OnlyTheHostOfAProgramThatReadsNoNamesGetsThemAsJson(bool readsSymbols, string symbols, bool written)
     {
         var names = new RecordingNames();
-        var (task, _) = Create(new RecordingWriter(null) { OpensFiles = opensFiles }, names);
+        var (task, _) = Create(new RecordingWriter(null) { ReadsSymbols = readsSymbols }, names);
         task.TypeSymbolsPath = symbols;
         task.TypeNamesOutputPath = "names.json";
         Assert.True(task.Execute());
@@ -155,12 +172,12 @@ public sealed class NetWasmWriteHostProgramTaskTests
 
         public bool MountsFiles { get; init; }
 
-        public bool OpensFiles { get; init; }
+        public bool ReadsSymbols { get; init; }
 
         public HostProgramResult Write(HostProgramRequest request)
         {
             Request = request;
-            return new(unsupported, MountsFiles) { OpensFiles = OpensFiles };
+            return new(unsupported, MountsFiles) { ReadsSymbols = ReadsSymbols };
         }
     }
 

@@ -13,6 +13,9 @@ public sealed record HostHelper(string Module, string Name)
 {
     /// <summary>The function's name in the generated module, where it is not its own.</summary>
     public string? Alias { get; init; }
+
+    /// <summary>Whether it finds something in the app's JavaScript modules, which the host then binds.</summary>
+    public bool ReadsModules { get; init; }
 }
 
 /// <summary>A generated JavaScript expression and the helpers it calls.</summary>

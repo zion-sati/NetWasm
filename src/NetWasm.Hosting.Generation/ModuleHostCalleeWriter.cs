@@ -8,7 +8,7 @@ namespace NetWasm.Hosting.Generation;
 /// <summary>Finds a function in one of the app's modules.</summary>
 public sealed class ModuleHostCalleeWriter : IHostCalleeWriter
 {
-    private static readonly HostHelper Helper = new("host-function.mjs", "hostFunction");
+    private static readonly HostHelper Helper = new("host-function.mjs", "hostFunction") { ReadsModules = true };
 
     public HostExpression? Write(HostInteropImport import)
     {

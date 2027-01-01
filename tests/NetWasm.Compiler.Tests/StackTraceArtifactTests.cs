@@ -5,6 +5,7 @@ using System.Collections.Immutable;
 using System.Reflection.Metadata;
 using System.Text;
 using System.Text.Json;
+using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Tests.Symbols;
 using NetWasm.Compiler.StackTraces;
 using NetWasm.Compiler.Wasm.Emission;
@@ -46,6 +47,44 @@ public sealed class StackTraceArtifactTests
             Encoding.UTF8.GetBytes(identity)));
         Assert.Equal(-1, result.ApplicationModule.AsSpan().IndexOf(
             Encoding.Unicode.GetBytes(identity)));
+    }
+
+    // The runtime is linked with the recorder's functions only for a program that lists the feature, so a module that
+    // imports any of them has to list it, and one that does not must import none.
+    [Theory]
+    [InlineData(WasmTarget.Wasm32, false)]
+    [InlineData(WasmTarget.Wasm32, true)]
+    [InlineData(WasmTarget.Wasm64, false)]
+    [InlineData(WasmTarget.Wasm64, true)]
+    public void AProgramListsTheStackTraceFeatureExactlyWhenItImportsTheRecorder(WasmTarget target, bool stackTrace)
+    {
+        using var assets = TestAssets.Create();
+        var assembly = assets.CompileSource(
+            "RecorderFixture",
+            """
+            using System;
+
+            public static class EntryPoint
+            {
+                public static int Run(int value)
+                {
+                    try
+                    {
+                        try { throw new InvalidOperationException(); }
+                        catch (InvalidOperationException) { throw; }
+                    }
+                    catch (Exception error) { return error.StackTrace is null ? value : value + 1; }
+                }
+            }
+            """);
+
+        var result = NetWasmCompiler.Compile(new CompilerOptions(
+            assembly, [assets.CoreLib], "EntryPoint", "Run", [], Target: target, EmitStackTrace: stackTrace));
+
+        Assert.Equal(stackTrace, result.RuntimeFeatures.Contains(NetWasmRuntimeFeatureIds.StackTrace));
+        Assert.Equal(
+            stackTrace,
+            result.FunctionImports.Any(import => import.Name.StartsWith("stack_trace_", StringComparison.Ordinal)));
     }
 
     [Fact]

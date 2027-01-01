@@ -39,12 +39,15 @@ public sealed class WasmModuleEmitterContractTests
     [InlineData(WasmTarget.Wasm64, 10)]
     [InlineData(WasmTarget.Wasm32, 11)]
     [InlineData(WasmTarget.Wasm64, 11)]
+    [InlineData(WasmTarget.Wasm32, 12)]
+    [InlineData(WasmTarget.Wasm64, 12)]
     public void PublishesOnlyTheSelectedOptionalRuntimeFeature(WasmTarget width, int feature)
     {
         var fixture = new Fixture(width, false, ephemerons: feature == 0,
             weakHandles: feature == 1, diagnostics: feature == 2, randomSeed: feature == 3, objectClone: feature == 4,
             objectGeneration: feature == 5, youngCollection: feature == 6, typeExtension: feature == 7, stackTraceRenaming: feature == 8,
-            dispatchMissReport: feature == 9, unhandledExceptionHint: feature == 10, unobservedTaskReport: feature == 11);
+            dispatchMissReport: feature == 9, unhandledExceptionHint: feature == 10, unobservedTaskReport: feature == 11,
+            stackTrace: feature == 12);
         var expected = feature switch
         {
             0 => NetWasmRuntimeFeatureIds.EphemeronHandles,
@@ -63,6 +66,8 @@ public sealed class WasmModuleEmitterContractTests
             9 => NetWasmRuntimeFeatureIds.DispatchMissReport,
             10 => NetWasmRuntimeFeatureIds.UnhandledExceptionReport,
             11 => NetWasmRuntimeFeatureIds.UnobservedTaskReport,
+            // The runtime's stack-trace recorder, only where the program records stack traces.
+            12 => NetWasmRuntimeFeatureIds.StackTrace,
             _ => NetWasmRuntimeFeatureIds.StructuredCommandDiagnostics,
         };
 
@@ -224,6 +229,20 @@ public sealed class WasmModuleEmitterContractTests
             built.RuntimeFeatures.ToArray());
     }
 
+    // A hot-reload build with stack traces records them and names them again; the runtime pack reads the list in order.
+    [Fact]
+    public void EmitPublishesTheStackTraceFeaturesInOrder()
+    {
+        var fixture = new Fixture(WasmTarget.Wasm32, initializes: false, stackTraceRenaming: true, stackTrace: true);
+
+        fixture.Emitter.Emit(fixture.Target);
+
+        var built = Assert.IsType<WasmModuleEmissionBuildRequest>(fixture.Arguments("result")[0]);
+        Assert.Equal(
+            ["feature", NetWasmRuntimeFeatureIds.StackTrace, NetWasmRuntimeFeatureIds.StackTraceRenaming],
+            built.RuntimeFeatures.ToArray());
+    }
+
     [Fact]
     public void EmitPublishesTheStartupSnapshotRuntimeFeature()
     {
@@ -233,6 +252,40 @@ public sealed class WasmModuleEmitterContractTests
 
         var built = Assert.IsType<WasmModuleEmissionBuildRequest>(fixture.Arguments("result")[0]);
         Assert.Equal(["feature", NetWasmRuntimeFeatureIds.StartupSnapshot], built.RuntimeFeatures.ToArray());
+    }
+
+    // The link leaves out what no function of the module calls; an edit of the running program may be the first to call it.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AModuleThatTakesEditsKeepsTheImportsNothingCalls(bool takesEdits)
+    {
+        var type = WasmFunctionType.Create(CliValueKind.Void);
+        ImmutableArray<WasmFunctionImport> imports =
+        [
+            new(RuntimeAbi.RuntimeModule, RuntimeAbi.RuntimeInitialize, type),
+            new(RuntimeAbi.RuntimeModule, RuntimeAbi.RuntimeValueFrameEnter, type),
+            new(RuntimeAbi.RuntimeModule, RuntimeAbi.RuntimeHandleNew, type),
+        ];
+        var fixture = new Fixture(WasmTarget.Wasm32, initializes: false, imports: imports);
+
+        fixture.Emitter.Emit(fixture.Target with
+        {
+            Request = fixture.Target.Request with { PatchReserve = takesEdits ? PatchReserve.HotReload : PatchReserve.None },
+        });
+
+        var built = Assert.IsType<WasmModuleEmissionBuildRequest>(fixture.Arguments("result")[0]);
+        ImmutableArray<WasmFunctionImport> kept = takesEdits ? imports : [imports[0], imports[0], imports[0]];
+        ImmutableArray<string> features = takesEdits
+            ? ["feature", NetWasmRuntimeFeatureIds.StrongHandles, NetWasmRuntimeFeatureIds.ValueFrames]
+            : ["feature"];
+        Assert.Equal(kept, built.Module.FunctionImports);
+        Assert.Equal(features, built.RuntimeFeatures);
+        // Only code and exports are searched for a use, so nothing else in the module may name a function.
+        Assert.Null(built.Module.Table);
+        Assert.Null(built.Module.SharedStorage);
+        Assert.Null(built.Module.DefinedMemory);
+        Assert.Null(built.Module.StartFunction);
     }
 
     [Fact]
@@ -281,8 +334,11 @@ public sealed class WasmModuleEmitterContractTests
             bool stackTraceRenaming = false,
             bool dispatchMissReport = false,
             bool unhandledExceptionHint = false,
-            bool unobservedTaskReport = false)
+            bool unobservedTaskReport = false,
+            bool stackTrace = false,
+            ImmutableArray<WasmFunctionImport>? imports = null)
         {
+            if (imports is { } given) Imports = given;
             var (request, plan) = WasmModulePlanInvariantValidatorTests.CreateNativePlan();
             plan = plan with
             {
@@ -301,6 +357,7 @@ public sealed class WasmModuleEmitterContractTests
                     IncludeDispatchMissReport = dispatchMissReport,
                     IncludeUnhandledExceptionHint = unhandledExceptionHint,
                     IncludeUnobservedTaskReport = unobservedTaskReport,
+                    IncludeStackTrace = stackTrace,
                 },
             };
             request = request with { StructuredDiagnostics = diagnostics, OutlineSuspendPaths = outlines is not null };
@@ -360,7 +417,10 @@ public sealed class WasmModuleEmitterContractTests
                 new RequestedExportMethodSelector(),
                 Capability<NetWasm.Compiler.Wasm.Emission.CheckedAccesses.IMemoryAccessInstrumenter>("checkedAccesses"),
                 WasmRuntimeImports.CreateCatalog(),
-                Capability<IModulePartsReader>("parts"));
+                new NetWasm.Compiler.Wasm.Emission.UnusedImports.UnusedRuntimeImportReplacer(
+                    new NetWasm.Compiler.Wasm.Units.WasmIndexOperandScanner()),
+                Capability<IModulePartsReader>("parts", new ModuleParts(
+                    ImmutableDictionary<string, int>.Empty, [], [], 0)));
         }
 
         public WasmModuleEmitter Emitter { get; }

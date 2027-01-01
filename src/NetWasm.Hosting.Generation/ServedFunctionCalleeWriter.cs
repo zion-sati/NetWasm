@@ -13,10 +13,10 @@ namespace NetWasm.Hosting.Generation;
 public sealed partial class ServedFunctionCalleeWriter : IServedFunctionCalleeWriter
 {
     /// <summary>What asks a given module for a function.</summary>
-    public static HostHelper SuppliedFunction { get; } = new("host-served-functions.mjs", "suppliedFunction");
+    public static HostHelper SuppliedFunction { get; } = new("host-served-functions.mjs", "suppliedFunction") { ReadsModules = true };
 
     /// <summary>What asks a given module for a class.</summary>
-    public static HostHelper SuppliedClass { get; } = new("host-served-classes.mjs", "suppliedClass");
+    public static HostHelper SuppliedClass { get; } = new("host-served-classes.mjs", "suppliedClass") { ReadsModules = true };
 
     private readonly HostHelper _supplied;
 

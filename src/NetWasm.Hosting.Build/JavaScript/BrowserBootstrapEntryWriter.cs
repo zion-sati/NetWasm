@@ -40,7 +40,7 @@ public sealed class BrowserBootstrapEntryWriter : IBrowserBootstrapEntryWriter
         }
         builder.AppendLine();
         builder.AppendLine("const manifestUrl = new URL(\"./deployment.json\", import.meta.url).href;");
-        BrowserHostSource.AppendFileMounts(builder, Path.GetDirectoryName(request.HostingBrowserModulePath)!, worker: false);
+        BrowserHostSource.AppendFileMounts(builder, Path.GetDirectoryName(request.HostingBrowserModulePath)!, worker: false, loadsMounting: false);
         builder.AppendLine("const wasi = Object.freeze({");
         BrowserHostSource.AppendWasiMembers(builder, "  ");
         builder.AppendLine("});");

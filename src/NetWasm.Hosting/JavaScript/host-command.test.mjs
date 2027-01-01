@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import test from "node:test";
 import { createHostCommandFactory } from "./host-command.mjs";
+import { createDigestDownload } from "./host-file-digest.mjs";
 import { createHostCommand as createBrowserCommand } from "./host-command-browser.mjs";
 import { collectingErrors, commandModules, createTestCommand } from "./host-command.test-support.mjs";
 
@@ -16,15 +17,16 @@ const files = [
   describe("App.wasm.type-symbols", "type-names", zones), describe("App.1.wasm", "lazy-piece", commandModules.nothing),
 ];
 
-function command({ main = () => 0, onFetch = () => {}, ...given } = {}) {
+function command({ fetched = () => undefined, main = () => 0, onFetch = () => {}, ...given } = {}) {
   const seen = { fetched: [] };
   const createHostCommand = createHostCommandFactory({
     compile: value => WebAssembly.compile(value),
-    digest: (algorithm, value) => crypto.subtle.digest(algorithm, value),
+    createDownload: createDigestDownload((algorithm, value) => crypto.subtle.digest(algorithm, value)),
     async fetch(url) {
       seen.fetched.push(url);
       onFetch();
-      const bytes = served.get(url.split("/").at(-1));
+      const name = url.split("/").at(-1);
+      const bytes = fetched(name) ?? served.get(name);
       return bytes === undefined ? new Response(null, { status: 404 }) : new Response(bytes);
     },
   });
@@ -52,6 +54,18 @@ test("run() loads the build's files and runs Main with the build's arguments and
   assert.deepEqual(host.pieceSource.files.map(file => file.name), ["App.1.wasm"]);
   assert.ok(await host.pieceSource.load(files[3]) instanceof WebAssembly.Module);
   assert.ok(host.pieceSource.main instanceof WebAssembly.Module);
+  // The build's type names could not be downloaded.
+  assert.deepEqual(host.symbolFiles, { typeNames: undefined, stackTraceNames: undefined });
+});
+
+test("the program's symbols files are there for it to take", async () => {
+  const names = Buffer.from("names");
+  const { run, seen } = command({
+    fetched: name => name.endsWith("-symbols") ? names : undefined,
+    files: [files[0], describe("App.wasm.type-symbols", "type-names", names), describe("App.wasm.method-symbols", "stack-trace-names", names)],
+  });
+  assert.equal((await run()).exitCode, 0);
+  assert.deepEqual([seen.host.symbolFiles.typeNames, seen.host.symbolFiles.stackTraceNames], [new Uint8Array(names), new Uint8Array(names)]);
 });
 
 test("a module that makes its functions for a worker works here, where nobody is notified", async () => {
@@ -136,7 +150,7 @@ test("a run cancelled before Main starts nothing", async () => {
 
 test("the browser's host loads with the browser's own functions", async () => {
   const { result } = await collectingErrors(createBrowserCommand({
-    arguments: ["App"], baseUrl: "data:,", environment: [], files, modules: {}, program: {},
+    arguments: ["App"], baseUrl: "data:,", environment: [], files, modules: {}, program: { createModules: () => () => ({}) },
   }));
   assert.equal(result.primaryFailure.code, "host.raw-load");
 });

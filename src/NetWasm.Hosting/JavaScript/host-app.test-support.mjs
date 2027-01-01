@@ -4,6 +4,7 @@
 // A small program for the tests of the hosts that start one: its functions are the test's.
 
 import { createProgramEvents } from "./host-program-events.mjs";
+import { createProgramModules } from "./host-program-modules.mjs";
 
 const interfaceId = "test-interface";
 
@@ -17,11 +18,14 @@ export const withInterfaceId = id => {
 export const moduleBytes = withInterfaceId(interfaceId);
 export const moduleWithoutId = code;
 
-// `call` is what the program's one export runs, and `seen` gets what the host gave the program.
-export function createTestProgram({ call = value => value, collectors = {}, seen = {} } = {}) {
+// `call` is what the program's one export runs, `createCollection` the generated module's, and `seen` gets what the host gave the
+// program.
+export function createTestProgram({ call = value => value, collectors = {}, createCollection, seen = {} } = {}) {
   return {
-    interfaceId,
+    interfaceId, createCollection,
     createEvents: createProgramEvents, initializeExport: "cm32p2_initialize", memoryExport: "cm32p2_memory", stringLengthOffset: 4, stringDataOffset: 8,
+    createModules: createProgramModules,
+    browserFeatures: [],
     createImports(host, context) {
       Object.assign(seen, { host, context });
       const idle = collectors.idle ?? (() => 0);

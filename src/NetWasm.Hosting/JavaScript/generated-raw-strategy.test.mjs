@@ -19,7 +19,7 @@ async function execute({ change = {}, functions = {}, request = {}, sharedReads 
     seen.asked.push(asked);
     return {
       adapter, diagnosticArtifacts: { typeSymbols }, loadPiece: async () => "piece", module: await WebAssembly.compile(commandModules.adapted),
-      pieces: [{ name: "App.reports.lazy.wasm" }], stackTraceSymbols: [], ...change.loaded,
+      pieces: [{ name: "App.reports.lazy.wasm" }], stackTraceSymbols: [], symbolFiles: { typeNames: typeSymbols }, ...change.loaded,
     };
   };
   const program = {
@@ -42,6 +42,7 @@ test("runs Main in the program's own host", async () => {
   assert.deepEqual(seen.context.modules, { app: {} });
   assert.deepEqual(seen.host.pieceSource.files, [{ name: "App.reports.lazy.wasm" }]);
   assert.equal(await seen.host.pieceSource.load(), "piece");
+  assert.equal(seen.host.symbolFiles.typeNames, typeSymbols);
 });
 
 test("a waiting Main gets the events of the adapter's calls", async () => {

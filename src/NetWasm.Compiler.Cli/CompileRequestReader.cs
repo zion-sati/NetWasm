@@ -142,6 +142,8 @@ internal sealed class CompileRequestReader(
             JavaScriptInteropAsError = options.JavaScriptInteropError,
             Barebones = options.Barebones,
             HostFilesAnswerAtOnce = options.HostFilesAnswerAtOnce,
+            HostTakesOutput = options.HostTakesOutput,
+            HostGivesSymbols = options.HostGivesSymbols,
             ReceiverFlowAudit = options.ReceiverFlowAudit,
             ValueSetAudit = options.ValueSetAudit,
             HotReloadAssemblies = options.HotReloadAssemblies,

@@ -16,7 +16,7 @@ internal sealed class GeneratedWorkerHostWriter(string root) : IWorkerHostSource
         var modules = request.Modules.OrderBy(module => module.Module, StringComparer.Ordinal).ToArray();
         var source = new StringBuilder();
         BrowserHostSource.AppendProgramImports(source, "startHostWorker", _root,
-            new(request.HostingJavaScriptRoot, request.ProgramPath, request.FileMounts, Worker: true, request.StackTraceNames, request.TypeNames), modules);
+            new(request.HostingJavaScriptRoot, request.ProgramPath, request.FileMounts, Worker: true, request.StackTraceNames, request.TypeNames, LoadsMounting: true), modules);
         source.AppendLine("startHostWorker({");
         BrowserHostSource.AppendArgumentsAndEnvironment(source, "  ", request.Arguments, request.Environment);
         source.AppendLine("  baseUrl: import.meta.url,");

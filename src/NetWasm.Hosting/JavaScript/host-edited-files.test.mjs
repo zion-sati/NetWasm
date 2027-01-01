@@ -6,6 +6,7 @@ import { createHash } from "node:crypto";
 import test from "node:test";
 import { createTestProgram, moduleBytes } from "./host-app.test-support.mjs";
 import { createEditedFileLoader } from "./host-edited-files.mjs";
+import { createDigestDownload } from "./host-file-digest.mjs";
 import { createHostPageFactory } from "./host-page.mjs";
 import { createManagedExceptionTypeResolver } from "./managed-exception-type-resolver.mjs";
 import { symbolSidecar, typeSymbol } from "./symbol-sidecar-reader.test.mjs";
@@ -44,11 +45,9 @@ test("a patched page names a type added after the first unhandled exception", as
   const seen = {};
   const createHostPage = createHostPageFactory({
     compile: bytes => WebAssembly.compile(bytes),
-    digest: (algorithm, bytes) => crypto.subtle.digest(algorithm, bytes),
+    createDownload: createDigestDownload((algorithm, bytes) => crypto.subtle.digest(algorithm, bytes)),
     fetch: async url => new Response(url.endsWith("/App.wasm?load-patch") ? moduleBytes : site.names),
     loadFiles: createEditedFileLoader(site),
-    quietTimer: null,
-    requestIdle() {},
   });
   const openPage = createHostPage({ arguments: [], baseUrl, environment: [], modules: {}, program: createTestProgram({ seen }) });
   const lines = [];
@@ -77,6 +76,8 @@ test("an exception JavaScript catches has the name of an added type too", async 
   await site.edits[0]();
   assert.deepEqual([await resolve(5), await resolve(6)], ["App.Broken", "App.Added"]);
   assert.equal(files.byKind.get("type-names").buildId, "b".repeat(32));
+  // The program itself asks for the file, which the host has read.
+  assert.deepEqual([...files.byKind.get("type-names").bytes], [...names([5, "App.Broken"])]);
 });
 
 test("only an exception of a type without a name downloads the names again, once for each edit", async () => {

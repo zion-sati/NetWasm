@@ -84,8 +84,17 @@ public sealed record JavaScriptHostRequest(
 
     public HostGrants Grants { get; init; } = HostGrants.All;
 
+    /// <summary>Whether the program may use WebAssembly's relaxed SIMD instructions, which not every browser has.</summary>
+    public bool RelaxedSimd { get; init; }
+
     /// <summary>The program's Main, or null for a program whose exports JavaScript calls.</summary>
     public HostCommand? Command { get; init; }
+
+    /// <summary>
+    /// Whether the program's collector never collects, as Bump. The host of any other program asks for a collection when it is idle
+    /// or quiet.
+    /// </summary>
+    public bool NeverCollects { get; init; }
 
     // The calls that return before their work is done: a timer and an HTTP request.
     private static readonly FrozenSet<(string? Interface, string Name)> WaitingFunctions = FrozenSet.ToFrozenSet<(string?, string)>(
@@ -105,6 +114,9 @@ public sealed record JavaScriptHostRequest(
 
     /// <summary>Whether the program opens files, if only its own.</summary>
     public bool OpensFiles => Imports.Any(import => import.IsFileSystem);
+
+    /// <summary>Whether the program may read its own symbols files, which it opens or takes from its host.</summary>
+    public bool ReadsSymbols => OpensFiles || Imports.Any(import => import is { Module: HostModuleName.Host, Name: "symbols_read" });
 
     /// <summary>Whether the program does more with files than read its own.</summary>
     public bool UsesFileSystem => Imports.Any(import => import.IsFileSystem && !OwnFileFunctions.Contains(import.Name));

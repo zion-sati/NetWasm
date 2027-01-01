@@ -123,7 +123,7 @@ public sealed partial class PageEntryWriterTests
     // An edit replaces a hot-reload build's files under a page that stays, which reads what it opens each time it does.
     [Theory]
     [InlineData(false, "  return {0}openPage(Object.freeze({{ exports, options, files }})));")]
-    [InlineData(true, "  return page.then(({{ openPage }}) => {0}openPage(Object.freeze({{ exports, options, prefetched, files }}))));")]
+    [InlineData(true, "  return page.then(({{ openPage }}) => {0}openPage(Object.freeze({{ exports, options, checked, files }}))));")]
     public void AHotReloadBuildsModuleOpensTheLatestBuild(bool browser, string opening)
     {
         using var directory = TemporaryDirectory.Create();
@@ -168,10 +168,10 @@ public sealed partial class PageEntryWriterTests
 
             """, source, StringComparison.Ordinal);
         Assert.Contains(startsDownloads
-            ? "return page.then(({ openPage }) => openPage(Object.freeze({ exports, options, prefetched, files })));"
+            ? "return page.then(({ openPage }) => openPage(Object.freeze({ exports, options, checked, files })));"
             : "return openPage(Object.freeze({ exports, options, files }));", source, StringComparison.Ordinal);
-        string[] downloads = ["const page = import(\"./netwasm.page.mjs\");\npage.catch(() => {});\n", "for (const path of [\"App.wasm\",\"tz/zones.bin\"]) {",
-            "  prefetched.set(url, response);"];
+        string[] downloads = ["const page = import(\"./netwasm.page.mjs\");\npage.catch(() => {});\n", $"for (const [path, sha256] of [[\"App.wasm\", \"{new string('3', 64)}\"], [\"tz/zones.bin\", \"{new string('4', 64)}\"]]) {{",
+            "  const response = fetch(url, { integrity: \"sha256-\" + btoa(digest) });", "  checked.set(url, response);"];
         Assert.All(downloads, line => Assert.Equal(startsDownloads, source.Contains(line, StringComparison.Ordinal)));
         // With a link that preloads the bundle, WebKit takes an old one from its cache after a reload.
         Assert.DoesNotContain("modulepreload", source, StringComparison.Ordinal);

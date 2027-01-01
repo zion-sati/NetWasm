@@ -184,14 +184,16 @@ public sealed class JSImportInvocationEmitterTests
         Assert.Equal([CliValueKind.I4], stack);
     }
 
-    [Fact]
-    public void CallsAServiceThatNeverFailsWithoutACatch()
+    [Theory]
+    [InlineData("task_completed", CliValueKind.Void)]
+    [InlineData("symbols_read", CliValueKind.I4)]
+    public void CallsAServiceThatNeverFailsWithoutACatch(string service, CliValueKind result)
     {
         var program = new FakeProgram();
         var method = CreateMethodInstance(program.GetMethod(EntryKey) with
         {
-            Signature = MethodSignatureModel.Create(CliValueKind.Void, CliValueKind.I4),
-            JSImport = new("task_completed", "netwasm.host.v1"),
+            Signature = MethodSignatureModel.Create(result, CliValueKind.I4),
+            JSImport = new(service, "netwasm.host.v1"),
         });
         var arguments = new RecordingArgumentEmitter();
         var results = new RecordingResultEmitter();
@@ -216,11 +218,13 @@ public sealed class JSImportInvocationEmitterTests
             code,
             CreateResolver(program));
 
-        Assert.Equal(WasmOpcodes.Call, Assert.Single(code.ToInstructions()).Opcode);
+        var isVoid = result == CliValueKind.Void;
+        Assert.Equal(isVoid ? [WasmOpcodes.Call] : [WasmOpcodes.Call, WasmOpcodes.LocalSet],
+            code.ToInstructions().Select(instruction => instruction.Opcode));
         Assert.Equal(1, arguments.Count);
         Assert.Null(results.Request);
         Assert.Empty(exceptions.Kinds);
-        Assert.Empty(stack);
+        Assert.Equal(isVoid ? [] : [result], stack);
     }
 
     private static MethodInstanceModel CreateImport(FakeProgram program) =>

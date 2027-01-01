@@ -6,11 +6,13 @@ import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
 import { createTestProgram, moduleBytes } from "./host-app.test-support.mjs";
+import { createDigestDownload } from "./host-file-digest.mjs";
 import { createHostPageFactory } from "./host-page.mjs";
 import { createHostPage as createBrowserPage } from "./host-page-browser.mjs";
 import { createHostPage as createNodePage } from "./host-page-node.mjs";
 import { readOptionalStackTraceSymbols } from "./optional-symbol-sidecars.mjs";
 import { readTypeSymbols } from "./symbol-sidecar-reader.mjs";
+import { createSessionCollection } from "./session-collection.mjs";
 import { symbolSidecar, typeSymbol } from "./symbol-sidecar-reader.test.mjs";
 import { readTypeNames } from "./type-name-reader.mjs";
 
@@ -18,18 +20,24 @@ const bytes = moduleBytes;
 const wasm = { name: "App.wasm", kind: "program", sha256: createHash("sha256").update(bytes).digest("hex") };
 
 // A page of a program whose `call` runs the test's function, and what the page and the program saw.
-function page({ call = value => value, collectors = {}, factory, modules = {}, readStackTraceNames, readTypeNames: readNames } = {}) {
+function page({ browserFeatures = [], call = value => value, collectors = {}, factory, modules = {}, neverCollects = false, readStackTraceNames,
+  readTypeNames: readNames } = {}) {
   const seen = { fetched: [], idle: [] };
-  const program = createTestProgram({ call, collectors, seen });
+  const createCollection = neverCollects ? undefined : session => createSessionCollection({
+    collectWhenIdle: session.collectWhenIdle,
+    collectWhenQuiet: session.collectWhenQuiet,
+    ended: session.failure,
+    quietTimer: null,
+    requestIdle: callback => { seen.idle.push(callback); },
+  });
+  const program = { ...createTestProgram({ call, collectors, createCollection, seen }), browserFeatures };
   const createHostPage = createHostPageFactory({
     compile: value => WebAssembly.compile(value),
-    digest: (algorithm, value) => crypto.subtle.digest(algorithm, value),
+    createDownload: createDigestDownload((algorithm, value) => crypto.subtle.digest(algorithm, value)),
     fetch: async url => {
       seen.fetched.push(url);
       return url.endsWith("App.wasm") ? new Response(bytes) : new Response(null, { status: 404 });
     },
-    quietTimer: null,
-    requestIdle: callback => { seen.idle.push(callback); },
     ...factory,
   });
   const openPage = createHostPage({
@@ -122,11 +130,25 @@ test("the collector gets the host's idle time after the program ran", async () =
   await app.close();
 });
 
-test("responses the generated module asked for are used", async () => {
-  const { seen, open } = page();
-  const app = await open(undefined, { prefetched: new Map([["https://example.test/App.wasm", Promise.resolve(new Response(bytes))]]) });
-  assert.deepEqual(seen.fetched, []);
+test("a program whose collector never collects is asked for no collection", async context => {
+  const timer = context.mock.method(globalThis, "setTimeout", () => assert.fail("the host set a timer"));
+  let collections = 0;
+  const { seen, open } = page({ collectors: { idle: () => { collections++; return 0; } }, neverCollects: true });
+  const app = await open();
+  assert.equal(app.call(3), 3);
+  seen.context.observeImport();
   await app.close();
+  assert.equal(await app.failure, null);
+  assert.deepEqual([seen.idle.length, collections, timer.mock.callCount()], [0, 0, 0]);
+});
+
+test("responses the generated module asked for with their digests are used, and those of an earlier version's module are not", async () => {
+  for (const [option, fetched] of [["checked", []], ["prefetched", ["https://example.test/App.wasm"]]]) {
+    const { seen, open } = page();
+    const app = await open(undefined, { [option]: new Map([["https://example.test/App.wasm", Promise.resolve(new Response(bytes))]]) });
+    assert.deepEqual(seen.fetched, fetched);
+    await app.close();
+  }
 });
 
 test("the type names are the reporter's and the program's own file", async () => {
@@ -208,8 +230,18 @@ test("a piece is downloaded and checked when the program asks for it", async () 
   await app.close();
 });
 
+test("the platform compiles the program for the browser features it needs", async () => {
+  const given = [];
+  const features = [{ name: "a feature", probe: [] }];
+  const { open } = page({ browserFeatures: features, factory: {
+    compile(value, needed) { given.push(needed); return WebAssembly.compile(value); },
+  } });
+  await (await open()).close();
+  assert.deepEqual(given, [features]);
+});
+
 test("the page's and Node.js's own platforms make the same page", () => {
   for (const createHostPage of [createBrowserPage, createNodePage]) {
-    assert.equal(typeof createHostPage({ arguments: [], baseUrl: "file:///app/", environment: [], modules: {}, program: {} }), "function");
+    assert.equal(typeof createHostPage({ arguments: [], baseUrl: "file:///app/", environment: [], modules: {}, program: createTestProgram() }), "function");
   }
 });

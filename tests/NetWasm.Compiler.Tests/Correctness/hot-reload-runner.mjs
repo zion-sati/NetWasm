@@ -31,6 +31,8 @@ program = await host.instantiate({
   manifest: JSON.parse(await host.readText(manifestPath)),
   runtimeModules: counted(addUnprovidedWasiImports(host.listImports(module), host.createRuntimeImports(
     target, () => memory(), () => program.instance.exports, names), "the hot reload host")),
+  // A raw module takes its type names from its host.
+  symbolFiles: { typeNames: names?.bytes },
   reportImmediate: event => { throw new Error(`the program failed: ${JSON.stringify(event)}`); },
 });
 const apply = async path => WebAssembly.instantiate(await host.readBinary(path), { "netwasm.hotreload": program.instance.exports });

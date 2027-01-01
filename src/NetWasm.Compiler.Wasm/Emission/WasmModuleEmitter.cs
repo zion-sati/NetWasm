@@ -60,6 +60,7 @@ internal sealed class WasmModuleEmitter(
     IRequestedExportMethodSelector exportMethods,
     CheckedAccesses.IMemoryAccessInstrumenter checkedAccesses,
     IRuntimeImportResolver runtimeImports,
+    UnusedImports.IUnusedRuntimeImportReplacer unusedImports,
     IModulePartsReader parts) : IWasmModuleEmitter
 {
     private readonly ImplicitThrows.IImplicitThrowFolder _implicitThrows = implicitThrows;
@@ -82,6 +83,8 @@ internal sealed class WasmModuleEmitter(
         constructedMethods;
     private readonly IRuledOutThrowFunctionAppender _ruledOutThrowFunctions = ruledOutThrowFunctions ??
         throw new ArgumentNullException(nameof(ruledOutThrowFunctions));
+    private readonly UnusedImports.IUnusedRuntimeImportReplacer _unusedImports =
+        unusedImports ?? throw new ArgumentNullException(nameof(unusedImports));
     private readonly IModulePartsReader _parts = parts ?? throw new ArgumentNullException(nameof(parts));
     private readonly IManagedThrowFunctionAppender _managedThrowFunctions =
         managedThrowFunctions;
@@ -395,6 +398,13 @@ internal sealed class WasmModuleEmitter(
                 .Distinct(StringComparer.Ordinal)
                 .Order(StringComparer.Ordinal)];
         }
+        if (plan.RuntimeImportSelection.IncludeStackTrace)
+        {
+            runtimeFeatures = [.. runtimeFeatures
+                .Append(NetWasmRuntimeFeatureIds.StackTrace)
+                .Distinct(StringComparer.Ordinal)
+                .Order(StringComparer.Ordinal)];
+        }
         if (plan.RuntimeImportSelection.IncludeStackTraceRenaming)
         {
             runtimeFeatures = [.. runtimeFeatures
@@ -450,11 +460,19 @@ internal sealed class WasmModuleEmitter(
         }
         _moduleExportValidator.Validate(exports, nativeCallbackIndices);
         _boundaryPlans.Validate(functions, exports, imports.Length, boundaryEntries);
+        // An edit may be the first to call any of them, so a hot-reload build keeps every import.
+        var linked = request.PatchReserve == PatchReserve.None
+            ? _unusedImports.Replace(imports, functions, exports)
+            : new(imports, [NetWasmRuntimeFeatureIds.StrongHandles, NetWasmRuntimeFeatureIds.ValueFrames]);
+        runtimeFeatures = [.. runtimeFeatures
+            .Concat(linked.Features)
+            .Distinct(StringComparer.Ordinal)
+            .Order(StringComparer.Ordinal)];
         units.Publish();
 
         return _results.Build(new(
             new WasmModuleBuildRequest(
-                imports,
+                linked.Imports,
                 RuntimeAbi.RuntimeModule,
                 "memory",
                 functions,

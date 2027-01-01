@@ -3,14 +3,12 @@
 
 // A generated host in a browser page.
 
-import { selectIdleScheduler, selectQuietTimer } from "./host-idle-scheduler.mjs";
+import { compileModule } from "./browser-module-compiler.mjs";
+import { createIntegrityDownload } from "./host-file-integrity.mjs";
 import { createHostPageFactory } from "./host-page.mjs";
-import { webPlatform } from "./browser-web-platform.mjs";
 
 export const createHostPage = createHostPageFactory({
-  compile: webPlatform.compileCoreModule,
-  digest: webPlatform.digest,
-  fetch: webPlatform.fetch,
-  quietTimer: selectQuietTimer(globalThis),
-  requestIdle: selectIdleScheduler(globalThis),
+  compile: compileModule,
+  createDownload: createIntegrityDownload,
+  fetch: (input, init) => globalThis.fetch(input, init),
 });

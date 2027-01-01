@@ -15,12 +15,15 @@ internal sealed class RuntimeLinkExportPlanBuilder : IRuntimeLinkExportPlanBuild
     private const string UnobservedTaskReportFeature = "unobserved-task-report";
     private const string ObjectCloneFeature = "object-clone";
     private const string ObjectGenerationFeature = "object-generation";
+    private const string ValueFramesFeature = "value-frames";
     private const string YoungCollectionFeature = "young-collection";
     private const string RandomSeedFeature = "random-seed";
     private const string ReferenceWriteBarrierFeature = "reference-write-barrier";
     private const string SharedArraysFeature = "shared-arrays";
+    private const string StackTraceFeature = "stack-trace";
     private const string StackTraceRenamingFeature = "stack-trace-renaming";
     private const string StartupSnapshotFeature = "startup-snapshot";
+    private const string StrongHandlesFeature = "strong-handles";
     private const string TypeExtensionFeature = "type-extension";
     private const string UninitializedArraysFeature = "uninitialized-arrays";
     private const string EphemeronHandlesFeature = "ephemeron-handles";
@@ -49,6 +52,24 @@ internal sealed class RuntimeLinkExportPlanBuilder : IRuntimeLinkExportPlanBuild
         "initialize_finalization",
         "reregister_for_finalize",
         "suppress_finalize",
+    ];
+    private static readonly ImmutableArray<string> StackTraceExports =
+    [
+        "stack_trace_frame_enter",
+        "stack_trace_frame_leave",
+        "stack_trace_frame_location",
+        "stack_trace_initialize",
+        "stack_trace_register_symbol",
+    ];
+    // handle_release stays for every program: a host calls it, and it does nothing where no handle was made.
+    private static readonly ImmutableArray<string> StrongHandleExports = ["handle_get", "handle_new"];
+    private static readonly ImmutableArray<string> ValueFrameExports =
+    [
+        "frames_unwind",
+        "value_frame_enter",
+        "value_frame_enter_mapped",
+        "value_frame_leave",
+        "value_frame_leave_mapped",
     ];
     private static readonly ImmutableArray<string> StructuredCommandDiagnosticsExports =
     [
@@ -188,6 +209,22 @@ internal sealed class RuntimeLinkExportPlanBuilder : IRuntimeLinkExportPlanBuild
         if (!request.RuntimeFeatures.Contains(StartupSnapshotFeature))
         {
             exports = exports.Remove("startup_snapshot_begin").Remove("startup_snapshot_resume");
+        }
+        // Only a program that records stack traces turns the recorder on. While the function that turns it on is
+        // exported, the link has to keep the recorder for every program that throws.
+        if (!request.RuntimeFeatures.Contains(StackTraceFeature))
+        {
+            exports = exports.RemoveRange(StackTraceExports);
+        }
+        // While a function that makes a handle or enters a value frame is exported, the link has to keep the collector's
+        // and the unwinder's handling of them for a program that has none.
+        if (!request.RuntimeFeatures.Contains(StrongHandlesFeature))
+        {
+            exports = exports.RemoveRange(StrongHandleExports);
+        }
+        if (!request.RuntimeFeatures.Contains(ValueFramesFeature))
+        {
+            exports = exports.RemoveRange(ValueFrameExports);
         }
         // Only a hot-reload build is told of an edit's types and of the names it gives.
         if (!request.RuntimeFeatures.Contains(TypeExtensionFeature))

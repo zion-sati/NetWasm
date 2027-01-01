@@ -475,6 +475,7 @@
     <Compile Include="Runtime/InteropServices/TimeZones/ITimeZoneAssetFileOpener.cs" />
     <Compile Include="Runtime/InteropServices/TimeZones/TimeZoneAssetFileOpener.cs" />
     <Compile Include="Runtime/InteropServices/ProgramSidecars.cs" />
+    <Compile Include="Runtime/InteropServices/Sidecars/HostSidecarFileReader.cs" />
     <Compile Include="Runtime/InteropServices/Sidecars/ISidecarFileReader.cs" />
     <Compile Include="Runtime/InteropServices/Sidecars/ISymbolSidecarInstaller.cs" />
     <Compile Include="Runtime/InteropServices/Sidecars/ISymbolSidecarParser.cs" />
@@ -674,6 +675,7 @@
     <Compile Include="Runtime/InteropServices/Concurrency/WasiMonotonicWaitInvoker.cs" />
     <Compile Include="Runtime/InteropServices/Concurrency/IComponentBackpressure.cs" />
     <Compile Include="Runtime/InteropServices/Concurrency/ComponentBackpressure.cs" />
+    <Compile Include="Runtime/InteropServices/Output/HostOutput.cs" />
     <Compile Include="Runtime/InteropServices/Output/IWasiOutputStreamCreateInvoker.cs" />
     <Compile Include="Runtime/InteropServices/Output/IWasiOutputStreamHandOffInvoker.cs" />
     <Compile Include="Runtime/InteropServices/Output/IWasiByteStreamWriteInvoker.cs" />

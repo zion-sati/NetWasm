@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using Microsoft.Build.Framework;
+using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Tasks.Composition;
 using NetWasm.Compiler.Tasks.JavaScriptHosts;
 using NetWasm.Hosting.Build.JavaScript;
@@ -41,11 +42,18 @@ public sealed class NetWasmWriteHostProgramTask : Microsoft.Build.Utilities.Task
     // Whether the host runs the program's Main.
     public bool IsCommand { get; set; }
 
+    // Whether the build lets the program use relaxed SIMD, which not every browser has.
+    public bool RelaxedSimd { get; set; }
+
+    // The project's NetWasmGarbageCollector, or empty for the runtime pack's default. Only a named one is known here, so a host
+    // asks an unnamed collector for collections; one that never collects answers that it did not.
+    public string GarbageCollector { get; set; } = string.Empty;
+
     // Whether the host takes the program's WASI imports from its raw adapter, over what the host's caller provides.
     public bool UsesAdapter { get; set; }
 
     // The type-symbols sidecar, or empty for a host that reads the sidecar itself, and where its names go as JSON for the
-    // host of a program that opens no files.
+    // host of a program that does not read the sidecar itself.
     public string TypeSymbolsPath { get; set; } = string.Empty;
     public string TypeNamesOutputPath { get; set; } = string.Empty;
 
@@ -72,6 +80,8 @@ public sealed class NetWasmWriteHostProgramTask : Microsoft.Build.Utilities.Task
                 _grants.Read(Clocks.Select(item => item.ItemSpec), Randomness, Network))
             {
                 IsCommand = IsCommand,
+                RelaxedSimd = RelaxedSimd,
+                NeverCollects = string.Equals(GarbageCollector, RuntimeCollector.Bump.Name, StringComparison.Ordinal),
                 UsesAdapter = UsesAdapter,
                 ServedInterfaces = [.. ServedInterfaces.Select(item => new ServedWasiInterface(
                     item.ItemSpec,
@@ -82,7 +92,7 @@ public sealed class NetWasmWriteHostProgramTask : Microsoft.Build.Utilities.Task
                 Log.LogError($"NWSDK133: No JavaScript host can run this app: {unsupported}.");
                 return false;
             }
-            if (TypeSymbolsPath.Length != 0 && !written.OpensFiles)
+            if (TypeSymbolsPath.Length != 0 && !written.ReadsSymbols)
             {
                 var names = Path.GetFullPath(TypeNamesOutputPath);
                 _names.Write(TypeSymbolsPath, names);

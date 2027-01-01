@@ -95,6 +95,8 @@ test("verifies the complete closure before loading and returns the inspected imm
   assert.deepEqual(loaded.stackTraceSymbols, [
     { id: 7, name: "EntryPoint.Run in Program.cs:line 12" },
   ]);
+  assert.deepEqual(loaded.symbolFiles.typeNames, typeSymbolsBytes);
+  assert.ok(loaded.symbolFiles.stackTraceNames.length > 0);
   const firstUse = calls.findIndex(value => value.startsWith("compile:") || value.startsWith("import:"));
   assert.equal(calls.slice(0, firstUse).filter(value => value === "hash").length, 6);
   assert.equal(calls.slice(firstUse).includes("hash"), false);
@@ -129,6 +131,7 @@ test("loads a raw closure without symbols sidecars", async () => {
   const loaded = await loadRawArtifacts(request);
   assert.equal(loaded.diagnosticArtifacts, undefined);
   assert.deepEqual(loaded.stackTraceSymbols, []);
+  assert.deepEqual(loaded.symbolFiles, { typeNames: undefined, stackTraceNames: undefined });
 });
 
 // Issue 225: a symbols file the host cannot use is left out, and the program still loads.

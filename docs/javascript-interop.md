@@ -247,7 +247,9 @@ export async function writeViaStream(data) {
 - C# never waits for your output: the bytes arrive after it wrote them, in
   order. Return `{ tag: "err", val: "pipe" }`, or stop reading, and C# writes
   into nothing from then on. The options `stdout` and `stderr` of `open()` have no
-  effect on output you serve.
+  effect on output you serve. An app that serves neither stream hands NetWasm's host
+  its output with one call, which takes less code. `nwc -hosttakesoutput+` does so
+  for a module that a host NetWasm wrote runs; a host of your own may lack the call.
 - C# cannot wait in a JavaScript host, so `data` for `wasi:cli/stdin` must have its
   bytes at hand. Reading from a `ReadableStream` or another async iterable
   throws `PlatformNotSupportedException` in C#.
@@ -610,6 +612,10 @@ The page, worker and node hosts bind a bundled module with nothing passed to
 `open()`, and `open()` rejects a module passed as well. If the modules passed
 to `open()` and those bundled still differ from what the program imports,
 `open()` names each missing and unexpected module.
+
+A program whose reachable code uses no JavaScript module has no code in its host
+to bind one. `open()` still checks its `modules` option, but calls no
+`createWorkerImports` of a module passed there.
 
 A component, such as a WASI executable, a test project or a `Component`, may
 reference such a library too. A component has no JavaScript host, so it imports

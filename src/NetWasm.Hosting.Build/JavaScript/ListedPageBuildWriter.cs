@@ -19,6 +19,6 @@ internal sealed class ListedPageBuildWriter : IPageModuleBuildWriter
     {
         ArgumentNullException.ThrowIfNull(request);
         return new(_files.Write(Name, request.HostFiles), Name,
-            [.. request.HostFiles.Where(file => file.Kind != PageHostFile.LazyPiece).Select(file => file.Name)]);
+            [.. request.HostFiles.Where(file => file.Kind != PageHostFile.LazyPiece)]);
     }
 }

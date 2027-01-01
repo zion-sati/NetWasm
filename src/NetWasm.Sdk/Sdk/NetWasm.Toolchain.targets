@@ -419,10 +419,20 @@
       <_NetWasmServedFileInterface Remove="@(_NetWasmServedFileInterface)" />
       <_NetWasmServedFileInterface Include="@(_NetWasmServedWasiInterface)"
                                    Condition="$([System.String]::Copy('%(Identity)').StartsWith('wasi:filesystem/'))" />
+      <_NetWasmServedOutputInterface Remove="@(_NetWasmServedOutputInterface)" />
+      <_NetWasmServedOutputInterface Include="@(_NetWasmServedWasiInterface)"
+                                     Condition="$([System.String]::Copy('%(Identity)').StartsWith('wasi:cli/stdout')) OR $([System.String]::Copy('%(Identity)').StartsWith('wasi:cli/stderr'))" />
     </ItemGroup>
     <PropertyGroup>
       <_NetWasmHostFilesAnswerAtOnce>false</_NetWasmHostFilesAnswerAtOnce>
       <_NetWasmHostFilesAnswerAtOnce Condition="'$(NetWasmRawWasm)' == 'true' AND ('$(_NetWasmJavaScriptGeneratedHost)' == 'true' OR '$(OutputType)' == 'Exe') AND '@(_NetWasmServedFileInterface)' == ''">true</_NetWasmHostFilesAnswerAtOnce>
+      <!-- That host also takes console output with one call, unless a module serves one of its streams. A command writes to
+           the streams it is given, wherever it runs. -->
+      <_NetWasmHostTakesOutput>false</_NetWasmHostTakesOutput>
+      <_NetWasmHostTakesOutput Condition="'$(NetWasmRawWasm)' == 'true' AND '$(_NetWasmJavaScriptGeneratedHost)' == 'true' AND '$(OutputType)' != 'Exe' AND '@(_NetWasmServedOutputInterface)' == ''">true</_NetWasmHostTakesOutput>
+      <!-- The page, worker, Node.js, custom and command hosts that the build writes also give the program its symbols files. -->
+      <_NetWasmHostGivesSymbols>false</_NetWasmHostGivesSymbols>
+      <_NetWasmHostGivesSymbols Condition="'$(NetWasmRawWasm)' == 'true' AND ('$(_NetWasmJavaScriptGeneratedHost)' == 'true' OR '$(OutputType)' == 'Exe')">true</_NetWasmHostGivesSymbols>
     </PropertyGroup>
     <Error Code="NWSDK124"
            Condition="'@(_NetWasmServedWasiInterface)' != '' AND '$(_NetWasmJavaScriptGeneratedHost)' != 'true'"
@@ -1296,7 +1306,7 @@
       <_NetWasmCommandHostEntryPath>$([System.IO.Path]::Combine('$(NetWasmIntermediateOutputPath)', '$(AssemblyName).command-entry.mjs'))</_NetWasmCommandHostEntryPath>
       <_NetWasmCommandHostBundlePath>$([System.IO.Path]::Combine('$(NetWasmIntermediateOutputPath)', '$(AssemblyName).command-bundle.mjs'))</_NetWasmCommandHostBundlePath>
       <_NetWasmCommandProgramPath />
-      <!-- The host of a program that opens no files reads only its exception types' names, as JSON. An edit's names are
+      <!-- The host of a program that does not read its own names reads only its exception types', as JSON. An edit's names are
            those of the sidecar. -->
       <_NetWasmCommandTypeSymbolsPath />
       <_NetWasmCommandTypeSymbolsPath Condition="'$(NetWasmHotReload)' != 'true'">$(NetWasmTypeSymbolsPath)</_NetWasmCommandTypeSymbolsPath>
@@ -1329,6 +1339,7 @@
                                  Network="$(NetWasmNetworkPolicy)"
                                  TypeSymbolsPath="$(_NetWasmCommandTypeSymbolsPath)"
                                  TypeNamesOutputPath="$([System.IO.Path]::Combine('$(NetWasmIntermediateOutputPath)', '$(AssemblyName).type-names.json'))"
+                                 RelaxedSimd="$(NetWasmRelaxedSimd)"
                                  IsCommand="true">
       <Output TaskParameter="ProgramPath" PropertyName="_NetWasmCommandProgramPath" />
       <Output TaskParameter="MountsFiles" PropertyName="_NetWasmCommandMountsFiles" />
@@ -1384,6 +1395,13 @@
       </_NetWasmBrowserDeploymentArtifact>
       <_NetWasmBrowserDeploymentArtifact Include="@(_NetWasmComponentDeploymentArtifact)" />
       <_NetWasmBrowserDeploymentArtifact Include="@(_NetWasmTimeZoneSidecar)" />
+      <!-- The host loads it when JavaScript first mounts a file. -->
+      <_NetWasmBrowserDeploymentArtifact Include="$([System.IO.Path]::Combine('$(NetWasmHostingJavaScriptRoot)', 'netwasm.file-mounting.mjs'))"
+          Condition="'$(_NetWasmCommandMountsFiles)' == 'true'">
+        <RelativePath>netwasm.file-mounting.mjs</RelativePath>
+        <Role>hosting-javascript</Role>
+        <MediaType>text/javascript</MediaType>
+      </_NetWasmBrowserDeploymentArtifact>
       <_NetWasmBrowserDeploymentArtifact Include="$(_NetWasmBrowserBundlePath)" Condition="'$(_NetWasmCommandProgramPath)' == ''">
         <RelativePath>netwasm.browser.mjs</RelativePath>
         <Role>hosting-javascript</Role>
@@ -1558,7 +1576,7 @@
     </NetWasmReadRawBindingManifestTask>
 
     <PropertyGroup>
-      <!-- The host of a program that opens no files reads only its exception types' names, as JSON. An edit's names are
+      <!-- The host of a program that does not read its own names reads only its exception types', as JSON. An edit's names are
            those of the sidecar. -->
       <_NetWasmHostTypeSymbolsPath />
       <_NetWasmHostTypeSymbolsPath Condition="'$(NetWasmHotReload)' != 'true'">$(NetWasmTypeSymbolsPath)</_NetWasmHostTypeSymbolsPath>
@@ -1579,6 +1597,8 @@
                                  Network="$(NetWasmNetworkPolicy)"
                                  TypeSymbolsPath="$(_NetWasmHostTypeSymbolsPath)"
                                  TypeNamesOutputPath="$([System.IO.Path]::Combine('$(NetWasmIntermediateOutputPath)', '$(AssemblyName).type-names.json'))"
+                                 RelaxedSimd="$(NetWasmRelaxedSimd)"
+                                 GarbageCollector="$(NetWasmGarbageCollector)"
                                  ServedInterfaces="@(_NetWasmServedWasiInterface)">
       <Output TaskParameter="ProgramPath" PropertyName="_NetWasmHostProgramPath" />
       <Output TaskParameter="MountsFiles" PropertyName="_NetWasmHostMountsFiles" />
@@ -1696,6 +1716,13 @@
       <_NetWasmWorkerDeploymentArtifact Include="$(_NetWasmPageHostBundlePath)"
                                         Condition="'$(_NetWasmJavaScriptPageHost)' == 'true'">
         <RelativePath>netwasm.page.mjs</RelativePath>
+        <Role>hosting-javascript</Role>
+        <MediaType>text/javascript</MediaType>
+      </_NetWasmWorkerDeploymentArtifact>
+      <!-- The host loads it when JavaScript first mounts a file. -->
+      <_NetWasmWorkerDeploymentArtifact Include="$([System.IO.Path]::Combine('$(NetWasmHostingJavaScriptRoot)', 'netwasm.file-mounting.mjs'))"
+          Condition="'$(_NetWasmHostMountsFiles)' == 'true' AND ('$(_NetWasmJavaScriptPageHost)' == 'true' OR '$(_NetWasmJavaScriptWorkerHost)' == 'true')">
+        <RelativePath>netwasm.file-mounting.mjs</RelativePath>
         <Role>hosting-javascript</Role>
         <MediaType>text/javascript</MediaType>
       </_NetWasmWorkerDeploymentArtifact>

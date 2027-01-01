@@ -56,8 +56,11 @@ export function createEditedFileLoader({ listFiles, onEdit, takesLoadPatch }) {
       byKind.set("type-names", newest.bytes);
       byName.set(newest.file.name, newest.bytes);
     }
+    const bytes = byKind.get("type-names");
     const names = Object.freeze({
-      ...readTypeSymbols(byKind.get("type-names")),
+      ...readTypeSymbols(bytes),
+      // The program may ask for the file itself.
+      bytes,
       findAddedType: async typeId => (await (added ??= readNames()))?.types.get(typeId),
     });
     return { ...loaded, files: { byName, byKind: new Map(byKind).set("type-names", names) } };

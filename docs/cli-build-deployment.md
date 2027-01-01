@@ -81,6 +81,9 @@ exception types; and `-typenames:None` writes no names, so it takes no
 `/netwasm-sidecars/` under its assembly's name with `.wasm`: one compiled from
 `App.dll` opens `App.wasm.type-symbols` and `App.wasm.method-symbols`, so name
 the files to match. See [program sidecars](diagnostics.md#program-sidecars).
+A JavaScript host that NetWasm writes gives a raw module these files with one
+call, which takes less code: the SDK passes `-hostgivessymbols+` for it. A host of
+your own needs nothing new: without the option, the module opens its files.
 
 `-gc:<collector>` names the collector the program will run with: `Compact`,
 `NetWasm`, `NetWasmGen` or `Bump`, as `NetWasmGarbageCollector` spells them,

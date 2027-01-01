@@ -3,14 +3,12 @@
 
 // A generated host that Node.js code imports.
 
-import { selectIdleScheduler, selectQuietTimer } from "./host-idle-scheduler.mjs";
+import { createDigestDownload } from "./host-file-digest.mjs";
 import { createHostPageFactory } from "./host-page.mjs";
 import { nodePlatform } from "./node-web-platform.mjs";
 
 export const createHostPage = createHostPageFactory({
   compile: nodePlatform.compileCoreModule,
-  digest: nodePlatform.digest,
+  createDownload: createDigestDownload(nodePlatform.digest),
   fetch: nodePlatform.fetch,
-  quietTimer: selectQuietTimer(globalThis),
-  requestIdle: selectIdleScheduler(globalThis),
 });

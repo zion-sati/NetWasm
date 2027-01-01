@@ -32,7 +32,7 @@ public sealed class WorkerHostChoiceTests
             "Object.freeze({ name: \"A\", value: \"1\" })", "  baseUrl: import.meta.url,", "  program,"];
         Assert.All(always, line => Assert.Contains(line, source, StringComparison.Ordinal));
         // The worker reads what the page mounted at once, and exports nothing itself.
-        string[] forFiles = ["/browser-file-mounts.mjs\";", "/browser-in-place-file.mjs\";", "FileReaderSync", ", openInPlace }", "  fileMounts,"];
+        string[] forFiles = ["/loaded-file-mounts.mjs\";", "./netwasm.file-mounting.mjs", "/browser-in-place-file.mjs\";", "FileReaderSync", ", openInPlace }", "  fileMounts,"];
         Assert.All(forFiles, line => Assert.Equal(fileMounts, source.Contains(line, StringComparison.Ordinal)));
         Assert.DoesNotContain("export ", source, StringComparison.Ordinal);
         BrowserApiBindings.AssertNoneAtImport(source);

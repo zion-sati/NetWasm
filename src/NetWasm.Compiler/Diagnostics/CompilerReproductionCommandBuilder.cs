@@ -58,6 +58,14 @@ internal sealed class CompilerReproductionCommandBuilder(
         {
             arguments.Add("-hostfilesatonce+");
         }
+        if (options.HostTakesOutput)
+        {
+            arguments.Add("-hosttakesoutput+");
+        }
+        if (options.HostGivesSymbols)
+        {
+            arguments.Add("-hostgivessymbols+");
+        }
         return string.Join(' ', arguments.Select(Quote));
     }
 

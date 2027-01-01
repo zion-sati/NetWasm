@@ -30,6 +30,11 @@ internal static class BrowserHostSource
     private const string WorkerBlobReader =
         "(blob, start, end) => new Uint8Array(new FileReaderSync().readAsArrayBuffer(blob.slice(start, end)))";
 
+    // NetWasm.Toolchain.targets publishes the file beside the host. A browser may keep a failed import of an address, so
+    // each attempt after the first has an address of its own.
+    private const string LoadMounting =
+        "attempt => import(new URL(\"./netwasm.file-mounting.mjs\", import.meta.url).href + (attempt === 0 ? \"\" : `?${attempt}`))";
+
     private const string FetchNetwork =
         "Object.freeze({ modules: createWasiHttpFetch(Object.freeze({ fetch: webPlatform.fetch })) })";
 
@@ -67,7 +72,11 @@ internal static class BrowserHostSource
     /// The host's in-memory file system (#142), declared before the platform that uses it. A page
     /// host exports its mount, unmount and sync actions; a worker host reads picked files, and uses private ones, in place.
     /// </summary>
-    public static void AppendFileMounts(StringBuilder source, string hostingRoot, bool worker)
+    /// <remarks>
+    /// Its creator is imported by the caller. With <paramref name="loadsMounting"/> the host has only the files in it, and
+    /// imports the code that mounts more by its address: the bundler would put a module named in the import itself into the host.
+    /// </remarks>
+    public static void AppendFileMounts(StringBuilder source, string hostingRoot, bool worker, bool loadsMounting)
     {
         if (worker)
         {
@@ -75,8 +84,9 @@ internal static class BrowserHostSource
                 .Append(ModuleSpecifier(Path.Combine(hostingRoot, "browser-in-place-file.mjs"))).AppendLine(";");
         }
 
-        source.Append("const fileMounts = createBrowserFileMounts(Object.freeze({ readBlobSync: ")
-            .Append(worker ? $"{WorkerBlobReader}, openInPlace" : "null, openInPlace: null").AppendLine(" }));");
+        source.Append("const fileMounts = ").Append(loadsMounting ? "createLoadedFileMounts" : "createBrowserFileMounts")
+            .Append("(Object.freeze({ readBlobSync: ").Append(worker ? $"{WorkerBlobReader}, openInPlace" : "null, openInPlace: null")
+            .Append(" })").Append(loadsMounting ? $", {LoadMounting}" : "").AppendLine(");");
         if (!worker) source.AppendLine("export const { mount, unmount, sync } = fileMounts;");
     }
 
@@ -159,8 +169,9 @@ internal static class BrowserHostSource
         source.Append("import { program } from ").Append(ModuleSpecifier(host.ProgramPath)).AppendLine(";");
         if (host.FileMounts)
         {
-            source.Append("import { createBrowserFileMounts } from ")
-                .Append(ModuleSpecifier(Path.Combine(host.HostingJavaScriptRoot, "browser-file-mounts.mjs"))).AppendLine(";");
+            source.Append(host.LoadsMounting ? "import { createLoadedFileMounts } from " : "import { createBrowserFileMounts } from ")
+                .Append(ModuleSpecifier(Path.Combine(host.HostingJavaScriptRoot,
+                    host.LoadsMounting ? "loaded-file-mounts.mjs" : "browser-file-mounts.mjs"))).AppendLine(";");
         }
         if (host.StackTraceNames)
         {
@@ -174,7 +185,7 @@ internal static class BrowserHostSource
         }
         AppendModuleImports(source, modules);
         source.AppendLine();
-        if (host.FileMounts) AppendFileMounts(source, host.HostingJavaScriptRoot, host.Worker);
+        if (host.FileMounts) AppendFileMounts(source, host.HostingJavaScriptRoot, host.Worker, host.LoadsMounting);
     }
 
     /// <summary>Imports each of the app's own modules as a namespace.</summary>

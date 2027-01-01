@@ -34,16 +34,19 @@ public sealed class HotReloadPreparationBuilderTests
     // The build's own overrides stay. A verified build's edits add nothing, since its patched module has to equal a full
     // compile's.
     [Theory]
-    [InlineData(true, false)]
-    [InlineData(false, false)]
-    [InlineData(false, true)]
-    public void AHotReloadBuildIsValidatedAndLeavesItsTypesOpen(bool overrides, bool verifies)
+    [InlineData(true, false, false)]
+    [InlineData(false, false, true)]
+    [InlineData(false, true, false)]
+    public void AHotReloadBuildIsValidatedAndLeavesItsTypesOpen(bool overrides, bool verifies, bool hostTakesOutput)
     {
         var options = EmissionFixtures.Options with
         {
             HotReloadAssemblies = ["App"],
             OptimizationOverrides = overrides ? new(LowMemoryUnused: true) : null,
             VerifyCompiledUnits = verifies,
+            UseJavaScriptExportBoundary = hostTakesOutput,
+            // Without a JavaScript host the option says nothing.
+            HostTakesOutput = true,
         };
 
         var prepared = Builder().Prepare(EmissionFixtures.Snapshot, options);
@@ -53,7 +56,7 @@ public sealed class HotReloadPreparationBuilderTests
         Assert.False(prepared.ProvesYoungConstructors);
         // What the program itself roots stays, and what an edit may import of the host and what keeps the fields it adds join it.
         Assert.Equal([.. StageFixtures.Prepared.ReachabilityRoots.Methods, HostImport, FieldStorage], prepared.ReachabilityRoots.Methods);
-        Assert.Equal([EmissionFixtures.Snapshot, StageFixtures.Prepared.ComponentContract], Assert.Single(_found));
+        Assert.Equal([EmissionFixtures.Snapshot, StageFixtures.Prepared.ComponentContract, hostTakesOutput], Assert.Single(_found));
         // Edits add types and static fields where the program has its own, whose tables cannot move.
         Assert.Equal((PatchReserve.HotReload.TypeIds, PatchReserve.HotReload.StaticRoots, 128 * 1024),
             (prepared.Numbers.SpareTypeIds, prepared.Numbers.SpareStaticRoots, prepared.Numbers.Rooms[StaticDataKind.TypeTable]));

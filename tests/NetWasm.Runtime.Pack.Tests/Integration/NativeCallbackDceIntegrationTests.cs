@@ -161,7 +161,12 @@ public sealed class NativeCallbackDceIntegrationTests
         Assert.Null(compilation.NativeCallbackSupport);
         Assert.Empty(compilation.NativeImports);
         Assert.Equal(
-            [NetWasmRuntimeFeatureIds.DispatchMissReport, NetWasmRuntimeFeatureIds.UnhandledExceptionReport],
+            [
+                NetWasmRuntimeFeatureIds.DispatchMissReport,
+                NetWasmRuntimeFeatureIds.StrongHandles,
+                NetWasmRuntimeFeatureIds.UnhandledExceptionReport,
+                NetWasmRuntimeFeatureIds.ValueFrames,
+            ],
             compilation.RuntimeFeatures.ToArray());
         Assert.Empty(compilation.Program.NativeCallbacks);
         Assert.DoesNotContain(compilation.Program.Methods.Values,

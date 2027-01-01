@@ -4,19 +4,22 @@
 import { createHostInstance } from "../../src/NetWasm.Hosting/JavaScript/host-instance.mjs";
 import { interopHandles } from "../../src/NetWasm.Hosting/JavaScript/host-interop-handles.mjs";
 import { endProgram } from "../../src/NetWasm.Hosting/JavaScript/host-program-end.mjs";
+import { readSymbols } from "../../src/NetWasm.Hosting/JavaScript/host-symbol-files.mjs";
 
 const hostModule = "netwasm.host.v1";
 
 // What the generator writes for a program without JavaScript interop: only the runtime calls its host.
 export function createProgramWithoutInterop(manifest) {
-  const converted = [...manifest.imports, ...manifest.exports, ...manifest.callbacks ?? []];
+  // CoreLib's own, by which a raw module takes its type names, is a call of the runtime's.
+  const isRuntimes = ({ module, name }) => module === hostModule && name === "symbols_read";
+  const converted = [...manifest.imports.filter(value => !isRuntimes(value)), ...manifest.exports, ...manifest.callbacks ?? []];
   if (converted.length !== 0)
     throw new TypeError(`A program with JavaScript interop needs its generated host: ${JSON.stringify(converted[0])}`);
   return Object.freeze({
     stringLengthOffset: manifest.targetLayout.stringLengthOffset,
     stringDataOffset: manifest.targetLayout.stringDataOffset,
     createImports: (host, { services }) => ({
-      [hostModule]: { ...services, raise_terminal_exception: endProgram(host.reporter, host.halt) },
+      [hostModule]: { ...services, raise_terminal_exception: endProgram(host.reporter, host.halt), symbols_read: readSymbols(host) },
     }),
     createWasiImports: (host, wasi) => wasi.createImports(host),
     createExports: () => ({}),
@@ -36,6 +39,7 @@ export async function openLinkedModule({
   wasi = { createImports: () => runtimeModules, bindInstance() {} },
   consumerModules = {},
   reportImmediate = event => console.error("Managed exception:", event),
+  symbolFiles,
   turn = () => {},
 }) {
   let host;
@@ -63,6 +67,7 @@ export async function openLinkedModule({
     output: { reportImmediate, reportEnriched() {} },
     loadArtifacts: async () => null,
     stackTraceSymbols: [],
+    symbolFiles,
   });
   const running = await WebAssembly.instantiate(module, instance.imports);
   wasi.bindInstance(running);

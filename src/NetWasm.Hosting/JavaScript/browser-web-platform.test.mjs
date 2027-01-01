@@ -5,7 +5,9 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import test from "node:test";
 
-import { NetWasmUnsupportedBrowserError, webPlatform } from "./browser-web-platform.mjs";
+import { memory64, relaxedSimd } from "./browser-features.mjs";
+import { compileModule, NetWasmUnsupportedBrowserError } from "./browser-module-compiler.mjs";
+import { webPlatform } from "./browser-web-platform.mjs";
 
 // Replaces a global for one test and puts the original back afterwards.
 async function withGlobal(name, value, action) {
@@ -91,6 +93,20 @@ test("compiles a module and names a browser that lacks NetWasm's WebAssembly fea
     // Node.js has every feature, so each probe is a valid module.
     assert.deepEqual(probed, [true, true, true]);
   }
+  // A program that names its own features is told of no others.
+  const lacksBoth = { compile: async () => { throw compileError; }, validate: bytes => !usesRelaxedSimd(bytes) && !usesMemory64(bytes) };
+  for (const [features, names] of [[[relaxedSimd], simd], [[memory64], memory], [[relaxedSimd, memory64], `${simd}, or ${memory}`]]) {
+    await withGlobal("WebAssembly", lacksBoth, async () => {
+      await assert.rejects(compileModule(empty, features),
+        { name: "NetWasmUnsupportedBrowserError", message: `This browser does not support WebAssembly ${names}.`, cause: compileError });
+    });
+  }
+  await withGlobal("WebAssembly", lacksBoth, async () => {
+    await assert.rejects(compileModule(empty, []), error => error === compileError);
+  });
+  await withGlobal("WebAssembly", older, async () => {
+    await assert.rejects(compileModule(empty, []), { name: "NetWasmUnsupportedBrowserError", message: /exception handling and SIMD/u });
+  });
   // Other failures, and compile errors where the features are present, pass through.
   const linkError = new TypeError("not a module");
   await withGlobal("WebAssembly", { compile: async () => { throw linkError; }, validate: () => false }, async () => {
