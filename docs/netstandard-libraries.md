@@ -33,7 +33,8 @@ it, keeps working. The families a library meets most often:
   field throw. See the [support status](support-status.md). Newtonsoft.Json is the common case: it
   builds, but it finds an object's properties and constructors at run time, and its `JsonWriter` reads
   `JsonToken`'s fields the same way when first used, so serializing objects and writing any JSON throw. Use
-  System.Text.Json with source generation instead.
+  [Odinson](https://github.com/zion-sati/Odinson), which makes the smallest programs, or System.Text.Json with source
+  generation instead.
 - **Message resources.** The NetWasm SDK sets `UseSystemResourceKeys` to true, as Blazor WebAssembly's SDK does. A
   package that formats its messages through generated `SR` resources (all of Microsoft.Extensions and many others)
   therefore reports the resource key, such as `TryAddIndistinguishableTypeToEnumerable`, instead of the English
@@ -72,8 +73,8 @@ Each of these keeps a library working on NetWasm and costs nothing elsewhere.
   reflection for type registrations such as `AddSingleton<IService, Service>()`. A registration through a factory,
   `AddSingleton<IService>(provider => new Service(provider.GetRequiredService<IOther>()))`, needs no discovery.
   Applications can use `NetWasm.Microsoft.Extensions.DependencyInjection`, which generates activation at build time.
-- **Generate what reflection would read.** Serialize with System.Text.Json source generation (`JsonSerializerContext`)
-  rather than reflection-based serializers, and take version strings or other build facts from a constant the build
+- **Generate what reflection would read.** Serialize with [Odinson](https://github.com/zion-sati/Odinson) or
+  System.Text.Json source generation (`JsonSerializerContext`) rather than reflection-based serializers, and take version strings or other build facts from a constant the build
   generates rather than from `typeof(T).Assembly` and its attributes.
 - **Keep message resources optional.** Exception types and properties should carry the information callers need;
   by default NetWasm shows resource keys, not sentences.
