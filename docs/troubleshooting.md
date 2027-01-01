@@ -14,6 +14,10 @@ Visual Studio 2022 cannot load a newer SDK, installed or not: use Visual Studio
 **`NWSDK041` on Linux.** The development tools need glibc. Musl-based
 distributions such as Alpine are not supported build hosts.
 
+**`NETSDK1045`: the SDK does not support targeting .NET 11.0.** The project
+targets `net11.0-netwasm`, which needs the .NET 11 SDK. Install it, or target
+`net10.0-netwasm`; the program is [the same](project-kinds.md#net100-netwasm-or-net110-netwasm).
+
 **`NWSDK105`: `netwasm0.1` is deprecated.** Change the project's
 `TargetFramework` to `net10.0-netwasm`. Packages built only for `netwasm0.1`
 need a `net10.0-netwasm` or `net8.0` and later build to be used from it.

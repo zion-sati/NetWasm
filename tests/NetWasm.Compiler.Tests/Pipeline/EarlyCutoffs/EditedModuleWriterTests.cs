@@ -18,10 +18,11 @@ public sealed class EditedModuleWriterTests
         var (added, data) = (new AppendedModuleFunction([1], [2]), new DataSegment(8, [3]));
         var patcher = new Patcher([9]);
 
-        Assert.Equal([9], new EditedModuleWriter(patcher).Write(Module, new(bodies, new([], [data])) { Appended = [added] })!);
+        Assert.Equal([9], new EditedModuleWriter(patcher).Write(Module, new(bodies, new([], [data])) { Appended = [added], CallTypes = [[4]] })!);
         Assert.Same(Module, patcher.Module);
         Assert.Same(bodies, patcher.Patched!.Bodies);
         Assert.Equal(added, Assert.Single(patcher.Patched.Functions));
+        Assert.Equal([[4]], patcher.Patched.CallTypes);
         Assert.Equal(data, Assert.Single(patcher.Patched.Data));
     }
 

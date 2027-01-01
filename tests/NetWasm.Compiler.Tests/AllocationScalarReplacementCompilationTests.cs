@@ -289,7 +289,7 @@ public sealed partial class AllocationScalarReplacementCompilationTests
     }
 
     // Constructors that store what a static getter returns, as an iterator's stores the managed thread's id: a getter that
-    // only returns a constant is the constant, one that does more is still called and its object stays.
+    // only returns a constant is the constant, one that does more is still called, without the object.
     private const string GetterSource = """
         using System;
         using System.Runtime.CompilerServices;
@@ -401,8 +401,7 @@ public sealed partial class AllocationScalarReplacementCompilationTests
 
         var result = Compile(assets, assembly, target, null);
 
-        Assert.Equal(["Computed", "NotInlined", "Precise"], Allocating(assets, result)
-            .Intersect(["Thread", "Chain", "Computed", "NotInlined", "Precise"]).Order());
+        Assert.Empty(Allocating(assets, result).Intersect(["Thread", "Chain", "Computed", "NotInlined", "Precise"]));
         foreach (var (input, expected) in GetterCases.Select(row => row.Data))
         {
             Assert.Equal(expected, ExecuteWithStandardWasiNode(

@@ -23,6 +23,29 @@ public sealed class EntryRuntimeInitializerTests
         Assert.Equal(300u, call.Operand.UnsignedValue);
     }
 
+    // An entry the host calls again and again calls the initializer only where the test's answer says the start is to come.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void RepeatedEntriesAskFirst(bool startsWhen)
+    {
+        var code = new GeneratedFunctionWriterFactory().Create();
+        var writer = new EmitterTestSupport.RecordingInstructionWriter();
+
+        new EntryRuntimeInitializer().Initialize(
+            new GeneratedFunctionWriterLease(code.Bytes, code.Snapshots, writer),
+            TestRuntimeInitialization.Create(512) with { InitializerFunctionIndex = 300, EntryTests = new(new(41, startsWhen), 5) });
+
+        var instructions = writer.ToInstructions();
+        Assert.Equal(
+            startsWhen
+                ? [WasmOpcodes.Call, WasmOpcodes.If, WasmOpcodes.Call, WasmOpcodes.End]
+                : [WasmOpcodes.Call, WasmOpcodes.I32EqualZero, WasmOpcodes.If, WasmOpcodes.Call, WasmOpcodes.End],
+            instructions.Select(static instruction => instruction.Opcode));
+        Assert.Equal([41u, 300u], instructions.Where(static instruction => instruction.Opcode == WasmOpcodes.Call)
+            .Select(static instruction => instruction.Operand.UnsignedValue));
+    }
+
     [Fact]
     public void InitializationRequiresTheInitializerFunction()
     {

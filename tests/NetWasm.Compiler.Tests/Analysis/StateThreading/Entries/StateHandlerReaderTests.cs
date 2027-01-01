@@ -17,8 +17,9 @@ public sealed class StateHandlerReaderTests
 {
     private const int Held = 2;
     private const int Source = 3;
+    private const int Copy = 4;
     private static readonly ImmutableArray<CliValueKind> Locals =
-        [CliValueKind.I4, CliValueKind.I4, CliValueKind.ManagedReference, CliValueKind.ManagedReference];
+        [CliValueKind.I4, CliValueKind.I4, CliValueKind.ManagedReference, CliValueKind.ManagedReference, CliValueKind.I4];
 
     private static StateHandlerReader Reader() => new(new StateOperationEvaluator(new IntegerComparisonOperationDecider()));
 
@@ -54,10 +55,13 @@ public sealed class StateHandlerReaderTests
             .Load(State).Ld(1).Op(CilOperation.CompareEqual).Ld(0).Op(CilOperation.CompareEqual).Op(CilOperation.BitwiseAnd)
             .Go(CilOperation.BranchIfTrue, "handled")),
         "a jump to the end" => static code => Counts(code.Load(State).Ld(-3).Go(CilOperation.BranchIfEqual, "counts").Go(CilOperation.Branch, "handled").Label("counts")),
+        // As in a Dispose with a switch on it that is inlined.
+        "a copy" => static code => Counts(code.Load(State).Store(Copy).Load(Copy).Ld(-3).Go(CilOperation.BranchIfEqual, "counts").Load(Copy).Ld(1)
+            .Go(CilOperation.BranchIfNotEqual, "handled").Label("counts")),
         _ => throw new ArgumentOutOfRangeException(nameof(form)),
     };
 
-    public static TheoryData<string> Forms => ["a branch", "two branches", "a value", "values together", "a jump to the end"];
+    public static TheoryData<string> Forms => ["a branch", "two branches", "a value", "values together", "a jump to the end", "a copy"];
 
     private static ControlFlowGraph Graph(CilMethodBody body)
     {
@@ -122,6 +126,8 @@ public sealed class StateHandlerReaderTests
     [InlineData("asks for another local")]
     [InlineData("computes what is not known")]
     [InlineData("goes back")]
+    [InlineData("tests a copy others read")]
+    [InlineData("tests a copy before it is made")]
     [InlineData("its address is taken")]
     public void AnyOtherHandlerIsNot(string why) => Assert.Null(Read(Loop(why switch
     {
@@ -130,6 +136,8 @@ public sealed class StateHandlerReaderTests
         "asks for another local" => static code => Counts(code.Load(State).Load(Log).Go(CilOperation.BranchIfEqual, "handled")),
         "computes what is not known" => static code => Counts(code.Load(State).Ld(5).Op(CilOperation.Remainder).Go(CilOperation.BranchIfTrue, "handled")),
         "goes back" => static code => Counts(code.Label("again").Load(State).Ld(-1).Go(CilOperation.BranchIfEqual, "again")),
+        "tests a copy others read" => static code => Counts(code.Load(State).Store(Log).Load(Log).Ld(-3).Go(CilOperation.BranchIfNotEqual, "handled")),
+        "tests a copy before it is made" => static code => Counts(code.Load(State).Load(Copy).Go(CilOperation.BranchIfEqual, "handled").Load(State).Store(Copy)),
         _ => Handler("a branch"),
     }, why == "its address is taken")));
 

@@ -978,6 +978,7 @@ var runtimeValues = {
     runtimeInitialized = true;
     return 1;
   },
+  is_initialized() { return runtimeInitialized ? 1 : 0; },
   allocate,
   // This compiler-only oracle retains its allocations. Collection is explicitly
   // simulated; it must not qualify reclamation, weak clearing, or finalization.
@@ -997,6 +998,11 @@ var runtimeValues = {
   native_aligned_free(address) { nativeSizes.delete(address); },
   register_types: registerTypes,
   extend_types: registerTypes,
+  type_shares_number(table, type, other) {
+    const entries = readRuntimeTypeTable(new Uint8Array(memory.buffer), asNumber(table));
+    const [one, another] = [type, other].map(id => entries.find(entry => entry.type === id).typeCode);
+    return one === another ? 1 : 0;
+  },
   type_base_id(type) { return typeBases.get(type) || 0; },
   type_is_assignable: isTypeAssignable,
   register_static_roots: zero,
@@ -1165,6 +1171,8 @@ var runtimeValues = {
   allocation_slot: (size) => size,
   allocation_runs_enabled: () => 0,
   allocate_object_fallback: tryAllocate,
+  allocate_string_from_run: zeroAddress,
+  allocate_string_fallback: (length, type) => allocateString(0, length, type),
   weak_handle_new(target) {
     weakHandles.push(target);
     return weakHandles.length - 1;
@@ -1298,6 +1306,7 @@ var runtimeValues = {
   is_assignable_shared: isAssignable,
   startup_snapshot_begin: zero,
   startup_snapshot_resume: zero,
+  startup_snapshot_waiting: zero,
   end_catch() { lastException = 0; },
   exception_frame_enter(metadata, count) {
     exceptionFrames.push({
@@ -1363,6 +1372,7 @@ var runtimeValues = {
     unwindStackTrace(stackTraceDepth);
   },
   finalizer_safepoint: zeroAddress,
+  finalizers_waiting: zero,
 };
 // CoreLib's Math and MathF import the C library's math functions (libc, which every program links).
 Object.assign(runtimeValues, await loadOracleLibm(new URL(".", import.meta.url), target, () => memory));
@@ -1422,6 +1432,9 @@ var hotReloadPatches = await Promise.all(
 var host = createDeclaredOracleImports("netwasm.host.v1", {
   ...splitHostValues,
   write_i32: zero,
+  // An exported method called as the entry: nobody waits for its task here, and an exception that leaves it ends the run.
+  task_completed() {},
+  capture_managed_exception_v1() { throw new Error("an exception left a method the oracle called"); },
   // A raw module takes its symbols files from its host (host-symbol-files.mjs).
   symbols_read(kind, address) {
     var suffix = kind === 1 ? ".type-symbols" : ".method-symbols";

@@ -22,6 +22,8 @@ internal sealed class LoopRegionFactory(
     ITerminatingExitJoinFinder terminatingJoins,
     ILoopEntryTargetFinder entryTargets,
     ILoopExitTargetFinder exitTargets,
+    ILoopLeaveTargetFinder leaveTargets,
+    ITerminatingExitJoinFinder goingOnJoins,
     BranchPrefixDuplicationPolicy duplicationPolicy = BranchPrefixDuplicationPolicy.SizeAware) : ILoopRegionFactory
 {
     private readonly IReachableSetOverlapClassifier _reachableSetOverlaps = reachableSetOverlaps ?? throw new ArgumentNullException(nameof(reachableSetOverlaps));
@@ -39,6 +41,10 @@ internal sealed class LoopRegionFactory(
         throw new ArgumentNullException(nameof(entryTargets));
     private readonly ILoopExitTargetFinder _exitTargets = exitTargets ??
         throw new ArgumentNullException(nameof(exitTargets));
+    private readonly ILoopLeaveTargetFinder _leaveTargets = leaveTargets ??
+        throw new ArgumentNullException(nameof(leaveTargets));
+    private readonly ITerminatingExitJoinFinder _goingOnJoins = goingOnJoins ??
+        throw new ArgumentNullException(nameof(goingOnJoins));
     private readonly bool _allowSharedExitSplitting = duplicationPolicy switch
     {
         BranchPrefixDuplicationPolicy.Disabled or BranchPrefixDuplicationPolicy.SizeAware => false,
@@ -98,15 +104,25 @@ internal sealed class LoopRegionFactory(
         var created = Region(exit);
         // Exits that meet only once the paths ending the region are set aside have no common post-dominator, so the
         // condition's exit was taken and the rest of the exits' code fell into the body's extension. Where that leaves
-        // a dispatcher, the loop is tried again with the exit they meet at (TerminatingExitJoinFinder).
-        if (created.Region is null && exits.Count > 1 &&
-            _terminatingJoins.Find(state.ContinuationGraph, [.. exits.Order()], component, domain.Blocks) is int join &&
+        // a dispatcher, the loop is tried again with the exit they meet at (TerminatingExitJoinFinder). So it is where a
+        // protected block in the loop leaves past the exit: its way on has only the loop's labels to go by, and a copy of
+        // that code would end at the next protected block. An exit that ends by itself is left out of that
+        // (GoingOnExitJoinFinder).
+        var past = PastTheExit(created.Region);
+        if ((created.Region is null || past > 0) && exits.Count > 1 &&
+            (past > 0 ? _goingOnJoins : _terminatingJoins).Find(state.ContinuationGraph, [.. exits.Order()], component, domain.Blocks) is int join &&
             join != exit &&
-            Region(join) is { Region: not null } joined)
+            Region(join) is { Region: not null } joined &&
+            (created.Region is null || PastTheExit(joined.Region) < past))
         {
             return joined;
         }
         return created;
+
+        int PastTheExit(LoopRegion? region) => region is null
+            ? 0
+            : _leaveTargets.Find(graph, component).Count(target =>
+                target != region.Exit && !region.ConditionExitComponent.Contains(target));
 
         LoopRegionCreation Region(int exit)
         {

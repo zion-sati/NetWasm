@@ -648,13 +648,14 @@ public sealed class WasmOptimizationSettingsResolver(IManagedOptimizationModeRes
         }
 
         // A method grows by whole callees to be rid of an object, up to this many instructions: a query it makes and
-        // enumerates itself then runs as a loop. The size mode takes the ones that cost little, an iterator method with a
-        // few yields among them. Where no callee may come into its caller, none does so for this either.
+        // enumerates itself then runs as a loop. The size mode takes half as much, which holds most queries over two sources:
+        // they leave a smaller program than their iterators do. Where no callee may come into its caller, none does so for
+        // this either.
         var objectFusionBudget = mode switch
         {
             _ when managedMethodInlining == ManagedMethodInliningPolicy.Disabled => 0,
             ManagedOptimizationMode.Speed => 512,
-            ManagedOptimizationMode.Size => 96,
+            ManagedOptimizationMode.Size => 256,
             _ => 0,
         };
         return new(
@@ -794,9 +795,9 @@ public sealed class WasmOptimizationSettingsResolver(IManagedOptimizationModeRes
             preinitialization,
             constantMath,
             objectFusionBudget,
-            // The speed mode's budget has room for what a fusion brings in. The size mode's is about what one leaves, and an
-            // iterator that loops over another one brings in twice that.
-            mode == ManagedOptimizationMode.Size ? 2 * objectFusionBudget : objectFusionBudget,
+            // The budget is about what a fusion leaves. An iterator that loops over another one, or a set filled at two places,
+            // brings in twice that, most of which goes with the object.
+            2 * objectFusionBudget,
             // A state machine whose blocks each run in one state loses its tests and gains nothing; the speed mode also
             // copies the blocks that run in several.
             mode switch
@@ -805,20 +806,30 @@ public sealed class WasmOptimizationSettingsResolver(IManagedOptimizationModeRes
                 ManagedOptimizationMode.Speed => 64,
                 _ => 0,
             },
+            // An iterator's states are what is left of it once its object is gone: with straight paths through them the query
+            // is a loop, at a few instructions more.
+            mode == ManagedOptimizationMode.Development ? 0 : 64,
             // The test keeps the call for the classes it does not name, so the method has its loop twice. A patch may change
             // the method the class runs, which the loop is made of.
-            mode == ManagedOptimizationMode.Speed && options?.ProgramTypes != ProgramTypesPolicy.Open
+            mode != ManagedOptimizationMode.Development && options?.ProgramTypes != ProgramTypesPolicy.Open
                 ? MadeObjectClassTestPolicy.DeclaredClasses
                 : MadeObjectClassTestPolicy.Disabled,
             snapshot,
             conditionalLoops,
             untakenBranches,
             checkedMode,
+            // A dictionary with string keys asks one of five comparers, three of which may collect. The others then store nothing,
+            // for a copy of the code that does at each of the three: DOOM's module grows by 1.5% at O3 and by 0.9% at Oz.
+            mode == ManagedOptimizationMode.Speed ? IdleTargetPolicy.SeveralCollectingTargets : IdleTargetPolicy.OneCollectingTarget,
             // It changes which engines run the module, so no level turns it on.
             options?.RelaxedSimd ?? false,
             options is { InlineProtectedMethods: true } ? ProtectedMethodInliningPolicy.Enabled : ProtectedMethodInliningPolicy.Disabled,
             options?.ProgramTypes ?? ProgramTypesPolicy.Closed,
             options?.PatchAppends ?? PatchAppendPolicy.Nothing,
-            options?.PatchableAssemblies);
+            options?.PatchableAssemblies,
+            // An edit may give a method that did nothing something to do, and its entry stays as the build emitted it.
+            mode == ManagedOptimizationMode.Development || options?.ProgramTypes == ProgramTypesPolicy.Open
+                ? EntryRuntimeCallPolicy.Always
+                : EntryRuntimeCallPolicy.WhenNeeded);
     }
 }

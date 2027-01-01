@@ -86,9 +86,9 @@ any host that supports WASI 0.3, such as Wasmtime, Spin and wasmCloud.
 that runs core WebAssembly but not the Component Model. It has no WASI
 imports.
 
-With `NetWasmBarebones` it builds C# without a core library, garbage
-collector or exceptions, whose module holds only what the program declares;
-see [barebones C#](barebones.md).
+With `NetWasmBarebones`, both kinds build C# without a core library or
+garbage collector, whose module holds only what the program declares; see
+[barebones C#](barebones.md).
 
 ## Libraries
 
@@ -101,11 +101,40 @@ see [packages and libraries](netstandard-libraries.md).
 
 ## Target framework and address width
 
-`net10.0-netwasm` is .NET's own target framework on the `netwasm` platform, as
-`net10.0-browser` is for Blazor. The project compiles against NetWasm's
-framework, NetWasm.App, not Microsoft.NETCore.App. The older `netwasm0.1`
-still builds, with warning `NWSDK105`, and will be removed; change
+`net10.0-netwasm` and `net11.0-netwasm` are .NET's own target frameworks on the
+`netwasm` platform, as `net10.0-browser` is for Blazor. The project compiles
+against NetWasm's framework, NetWasm.App, not Microsoft.NETCore.App. The older
+`netwasm0.1` still builds, with warning `NWSDK105`, and will be removed; change
 `TargetFramework` to `net10.0-netwasm` to upgrade.
+
+### net10.0-netwasm or net11.0-netwasm
+
+Both compile against the same NetWasm.App with the same compiler, so the same
+code becomes the same module, byte for byte. NetWasm.App holds .NET 11's APIs
+under either name. They differ in what .NET itself decides by the framework:
+
+| | `net10.0-netwasm` | `net11.0-netwasm` |
+| --- | --- | --- |
+| .NET SDK | 10.0.303 or newer, or .NET 11 | .NET 11 |
+| C# without a `LangVersion` | 14 | 15 |
+| Build that NuGet takes from a package | `net10.0` or earlier | `net11.0` or earlier |
+| `NET11_0_OR_GREATER` in `#if` | not defined | defined |
+
+- **Stay on `net10.0-netwasm`**, as the templates do, when you build with the
+  .NET 10 SDK, and for a library that you publish: both frameworks can use it.
+- **Choose `net11.0-netwasm`** for C# 15 without a setting, for a package that
+  has only a `net11.0` build, or to use the `net11.0` build of one that has both.
+  Such a build may be compiled with .NET 11's runtime async, which NetWasm runs
+  too.
+- **Name both** in `TargetFrameworks` when a library needs different code for
+  each. A package with only a `net11.0-netwasm` build does not restore in a
+  `net10.0-netwasm` project (`NU1202`).
+
+For an application that names both, tell each command which one to use:
+`dotnet run -f net11.0-netwasm`, and the same for `dotnet watch` and
+`dotnet publish`. `dotnet build` and `dotnet test` without `-f` take both.
+
+### Address width
 
 Programs are `wasm32` by default. `NetWasmTarget=wasm64` builds Memory64 output
 for raw modules; components are `wasm32` only. See

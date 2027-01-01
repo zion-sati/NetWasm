@@ -15,17 +15,17 @@ internal sealed class DirectlyCalledMethodReader(IProgramItemHasher hasher) : IC
 {
     private readonly IProgramItemHasher _hasher = hasher ?? throw new ArgumentNullException(nameof(hasher));
 
-    public IEnumerable<CalledMethod> Read(ReachableMethodAnalysis analysis, AnalyzedSites sites, IMethodRepository methods)
+    public IEnumerable<CalledMethod> Read(ReachableMethodAnalysis analysis, AnalyzedSites sites, ProgramMetadataServices metadata)
     {
         ArgumentNullException.ThrowIfNull(analysis);
         ArgumentNullException.ThrowIfNull(sites);
-        ArgumentNullException.ThrowIfNull(methods);
+        ArgumentNullException.ThrowIfNull(metadata);
         var facts = analysis.Instructions;
         var called = facts.Methods.Where(static method => IsCall(method.Operation))
             .Select(method => (Virtual: method.Operation == CilOperation.CallVirtual, method.Method.Definition, Constructed: Constructed(method.Method),
                 Item: _hasher.Hash(ProgramItemKinds.CalledMethods, ProgramItemNames.Of(method))));
         var named = facts.Entities.Where(static entity => IsCall(entity.Operation))
-            .Select(entity => (Virtual: entity.Operation == CilOperation.CallVirtual, Definition: methods.GetMethod(entity.Entity), Constructed: (MethodInstanceModel?)null,
+            .Select(entity => (Virtual: entity.Operation == CilOperation.CallVirtual, Definition: metadata.Methods.GetMethod(entity.Entity), Constructed: (MethodInstanceModel?)null,
                 Item: _hasher.Hash(ProgramItemKinds.NamedEntities, ProgramItemNames.Of(entity))));
         var direct = facts.CallSites.Where(static site => site is
         {

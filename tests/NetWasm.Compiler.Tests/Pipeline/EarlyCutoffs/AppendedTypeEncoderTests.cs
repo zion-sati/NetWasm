@@ -64,6 +64,41 @@ public sealed class AppendedTypeEncoderTests
         Assert.Equal("Box`1<int>::Value", first.Layouts[^1].Key);
     }
 
+    // System.Array describes every one of them, and none is its first.
+    [Fact]
+    public void AnArrayHasNoDefinitionOfItsOwn()
+    {
+        var array = Added(0x02000008, "Array", false, 43, FirstField);
+        var described = array with { Definition = array.Definition with { IsAbstract = true } };
+        foreach (var identity in new[] { CliTypeIdentity.SzArray(Number), CliTypeIdentity.Array(Number, 2) })
+        {
+            var type = Assert.Single(new AppendedTypeEncoder().Encode(new([described with { Identity = identity }], [], [], []), ProgramNumbers.None));
+
+            Assert.Equal((identity, 43, null, false), (type.Identity, type.TypeId, type.Definition, type.IsAbstract));
+            Assert.Equal([UnitQueryKind.ObjectLayout, UnitQueryKind.ObjectLayoutLookup, UnitQueryKind.Finalizable], type.Layouts.Select(static layout => layout.Kind));
+        }
+        Assert.True(Assert.Single(new AppendedTypeEncoder().Encode(new([described], [], [], []), ProgramNumbers.None)).IsAbstract);
+    }
+
+    // A later whole compile takes the others as boxed.
+    [Fact]
+    public void ARefStructHasNoObjects()
+    {
+        var pair = Added(0x02000008, "Pair", true, 43, FirstField);
+
+        Assert.False(Assert.Single(new AppendedTypeEncoder().Encode(new([pair], [], [], []), ProgramNumbers.None)).IsAbstract);
+        Assert.True(Assert.Single(new AppendedTypeEncoder().Encode(new([pair with { Definition = pair.Definition with { IsByRefLike = true } }], [], [], []), ProgramNumbers.None)).IsAbstract);
+    }
+
+    [Fact]
+    public void ADelegateTypeIsKeptAsOne()
+    {
+        var type = Added(0x02000008, "Asked", false, 43, FirstField);
+
+        Assert.False(Assert.Single(new AppendedTypeEncoder().Encode(new([type], [], [], []), ProgramNumbers.None)).IsDelegate);
+        Assert.True(Assert.Single(new AppendedTypeEncoder().Encode(new([type with { Definition = type.Definition with { IsDelegate = true } }], [], [], []), ProgramNumbers.None)).IsDelegate);
+    }
+
     private static AddedType Added(int token, string name, bool isValueType, int number, EntityKey field) => new(
         new(new(App, token), "Some", name, isValueType, [field], []), CliTypeIdentity.Named(App, "Some", name, isValueType), 3, new(number, 24, [8]));
 }

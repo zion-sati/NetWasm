@@ -114,10 +114,17 @@ internal sealed class CompiledUnitCapturer(
             if (state.Directory is not null) state.Carried.Add(restored);
             return;
         }
+        if (state.Directory is null) return;
+        if (Unit(identity, emission, method, rootMap) is { } unit) state.EmittedSegments.Add(unit);
+        else state.AskedWithoutUnit?.Add(emission.Dependencies.AddRange(state.RootMapDependencies.GetValueOrDefault(identity, [])));
+    }
+
+    // The method's unit; null where a later compile cannot take its body.
+    private CompiledUnit? Unit(string identity, ManagedBodyEmission emission, StructuredMethod method, MethodRootMap rootMap)
+    {
         // A filter environment is shared with the method's filter funclets; such methods
         // are not kept until a unit can carry one.
-        if (state.Directory is null || !emission.Environment.IsEmpty)
-            return;
+        if (!emission.Environment.IsEmpty) return null;
         ImmutableArray<WasmIndexOperand> operands;
         try
         {
@@ -125,7 +132,7 @@ internal sealed class CompiledUnitCapturer(
         }
         catch (InvalidDataException)
         {
-            return;
+            return null;
         }
         var relocations = ImmutableArray.CreateBuilder<UnitRelocation>(operands.Length);
         foreach (var operand in operands)
@@ -134,7 +141,7 @@ internal sealed class CompiledUnitCapturer(
             if (operand.Space == WasmIndexSpace.Function)
             {
                 if (!state.Symbols.ByIndex.TryGetValue(operand.Index, out symbol))
-                    return;
+                    return null;
             }
             else
             {
@@ -144,14 +151,14 @@ internal sealed class CompiledUnitCapturer(
             relocations.Add(new(operand.Offset, operand.Length, operand.Space, symbol, operand.IsSigned33));
         }
         if (!state.Inputs.Bodies.TryGetValue(identity, out var body) || state.Inputs.Of(identity, rootMap) is not { } input)
-            return;
+            return null;
         var groups = exceptionGroups.Describe(method, body.Body.ExceptionRegions);
         // The root map is kept with the facts its analysis read: recorded in this compile, or
         // those of the unit it was taken from.
         ImmutableArray<UnitDependency>? rootMapDependencies =
             state.RootMapDependencies.TryGetValue(identity, out var recorded) ? recorded :
             state.RootMapSources.TryGetValue(identity, out var source) ? KeptRootMapDependencies(source) : null;
-        state.EmittedSegments.Add(new(identity, input, emission.Dependencies,
+        return new(identity, input, emission.Dependencies,
             ImmutableArray.Create(emission.Function.Body), relocations.MoveToImmutable(),
             emission.Record.Emission.WasmInstructionCount)
         {
@@ -168,7 +175,7 @@ internal sealed class CompiledUnitCapturer(
             ExceptionGroups = groups,
             RootMap = rootMapDependencies is null ? null : UnitRootMapWriter.Write(rootMap),
             RootMapDependencies = rootMapDependencies ?? [],
-        });
+        };
     }
 }
 

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using System;
+using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Analysis.Arrays;
 using NetWasm.Compiler.Analysis.Loops.Conditional.TopTested;
 using NetWasm.Compiler.Analysis.Loops.Elementwise;
@@ -14,7 +15,7 @@ internal static class ConditionalLoopVectorizerFactory
 {
     public static ConditionalLoopVectorizer Create(
         IVectorLoopMethodResolver methods, ICalledMethodResolver calledMethods, IPureMathCallClassifier pureCalls, IIterationLimitReaderFactory limits,
-        bool enabled)
+        IFieldRepository fields, bool enabled)
     {
         ArgumentNullException.ThrowIfNull(methods);
         var comparisons = new LaneComparisonMethodSelector();
@@ -34,7 +35,7 @@ internal static class ConditionalLoopVectorizerFactory
             new LoopEntryBranchWriter(),
             [
                 new BottomTestedLoopReader(new ElementwiseLoopHeaderReader(steps), counts),
-                new TopTestedLoopReader(new LoopPathTracer(), new InvariantFieldLoadsFactory(), steps, counts),
+                new TopTestedLoopReader(new LoopPathTracer(), new InvariantFieldLoadsFactory(fields), steps, counts),
             ],
             new GuardedBodyReaders(
             [

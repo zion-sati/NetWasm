@@ -13,7 +13,6 @@ internal static class StructuredTargetValidatorFactory
         return new StructuredTargetValidator(
             new StructuredBlockTableValidator(),
             new StructuredLeafValidator(occurrences),
-            new StructuredRegionValidator(occurrences, new StructuredTransferEndValidator()),
-            new StructuredHandlerEndValidator());
+            new StructuredRegionValidator(occurrences, new StructuredTransferEndValidator()));
     }
 }

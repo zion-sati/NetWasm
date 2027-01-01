@@ -13,6 +13,7 @@ import unittest
 ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = ROOT / "eng" / "create-solution-filter.py"
 SOLUTION = ROOT / "NetWasm.slnx"
+WORKFLOWS = ROOT / ".github" / "workflows"
 COMPILER_TESTS = "tests/NetWasm.Compiler.Tests/NetWasm.Compiler.Tests.csproj"
 RUNTIME_PACK_TESTS = "tests/NetWasm.Runtime.Pack.Tests/NetWasm.Runtime.Pack.Tests.csproj"
 PROJECT = r"tests/[\w./]+\.csproj"
@@ -52,11 +53,12 @@ class SolutionFilterTests(unittest.TestCase):
             self.assertIn("names no other project", result.stderr)
 
 
+@unittest.skipUnless((WORKFLOWS / "ci.yml").is_file(), "this checkout has no workflows")
 class WorkflowTests(unittest.TestCase):
     """A project the remaining projects' job leaves out has to be tested by another job, or CI tests it nowhere."""
 
     def setUp(self) -> None:
-        self.ci = (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+        self.ci = (WORKFLOWS / "ci.yml").read_text(encoding="utf-8")
 
     def test_another_job_tests_every_project_that_is_left_out(self):
         left_out = re.search(r"create-solution-filter\.py .*?--without((?:\s+\\\n\s+tests/\S+)+)", self.ci)
@@ -73,7 +75,7 @@ class WorkflowTests(unittest.TestCase):
         self.assertIn('dotnet test "$project"', lane)
 
     def test_the_companions_job_builds_and_tests_what_it_is_given(self):
-        workflow = (ROOT / ".github" / "workflows" / "compiler-tests.yml").read_text(encoding="utf-8")
+        workflow = (WORKFLOWS / "compiler-tests.yml").read_text(encoding="utf-8")
         self.assertIn('for companion in $COMPANIONS; do\n            progress "Build $(basename "$companion" .csproj)"\n'
                       '            dotnet restore "$companion"', workflow)
         self.assertIn('read -ra companions <<< "$COMPANIONS"\n'

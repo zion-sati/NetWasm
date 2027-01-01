@@ -135,6 +135,33 @@ public sealed class BarebonesFunctionPointerCompilationTests
         ], run.Exports.Order(StringComparer.Ordinal));
     }
 
+    // No method's address is taken here, so the pointers can only be null.
+    [Theory]
+    [InlineData(FinalWasmOptimization.O0)]
+    [InlineData(FinalWasmOptimization.O3)]
+    [InlineData(FinalWasmOptimization.Oz)]
+    public void APointerThatNothingSetsIsNullAndTraps(FinalWasmOptimization optimization)
+    {
+        using var assets = TestAssets.Create();
+        var compiled = Compile(assets, "BarebonesUnsetPointer", """
+            using System.Runtime.InteropServices;
+
+            public struct Pair { public int Left, Right; }
+
+            public static unsafe class Entry
+            {
+                private static delegate*<int, int> s_number;
+                private static delegate*<int, Pair> s_pair;
+
+                [UnmanagedCallersOnly(EntryPoint = "number")] public static int Number(int input) => input > 0 && s_number == null ? input : s_number(input);
+                [UnmanagedCallersOnly(EntryPoint = "pair")] public static int Second(int input) => input > 0 && s_pair == null ? input : s_pair(input).Right;
+            }
+            """, optimization, WasmTarget.Wasm32);
+
+        Assert.Equal(["3", "trap", "4", "trap"], BarebonesModule.Call(compiled, assets.Directory,
+            ["number", 3], ["number", 0], ["pair", 4], ["pair", 0]).Results);
+    }
+
     // A call through a pointer the compiler can follow is direct, and the module then has no table.
     [Fact]
     public void AKnownPointerLeavesNoTable()
@@ -165,8 +192,7 @@ public sealed class BarebonesFunctionPointerCompilationTests
     private static CompilationResult Compile(
         TestAssets assets, string name, string source, FinalWasmOptimization optimization, WasmTarget target)
     {
-        var library = assets.CompileSourceWithoutCoreLib("NetWasm.CoreLib",
-            File.ReadAllText(Path.Combine(assets.Root, "src", "NetWasm.Barebones", "System.cs")));
+        var library = assets.CompileBarebonesLibrary();
         return BarebonesModule.Compile(assets.CompileSourceWithoutCoreLib(name, source, library), [library], optimization, target);
     }
 }

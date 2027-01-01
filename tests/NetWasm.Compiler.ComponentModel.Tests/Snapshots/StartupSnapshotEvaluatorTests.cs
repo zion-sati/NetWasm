@@ -101,7 +101,7 @@ public sealed class StartupSnapshotEvaluatorTests
         var link = new Link(Snapshot);
         var (exports, memories, failures) = (new WasmFunctionExportFinder(), new WasmInitialMemoryEnlarger(), new StartupSnapshotFailureReader());
 
-        Assert.Throws<ArgumentException>(() => link.Create().Evaluate(" ", ComponentTarget.Wasm32Wasi02, false, false));
+        Assert.Throws<ArgumentException>(() => link.Create().Evaluate(" ", ComponentTarget.Wasm32Wasi03, false, false));
         Assert.Throws<ArgumentNullException>(() => link.Create().Evaluate("merged.wasm", null!, false, false));
         Assert.Throws<ArgumentNullException>(() => new StartupSnapshotEvaluator(null!, link, link, exports, memories, failures));
         Assert.Throws<ArgumentNullException>(() => new StartupSnapshotEvaluator(link, null!, link, exports, memories, failures));
@@ -135,7 +135,7 @@ public sealed class StartupSnapshotEvaluatorTests
             new WasmInitialMemoryEnlarger(), new StartupSnapshotFailureReader());
 
         public void Evaluate(string width, bool keepNames = false, bool relaxedSimd = false) => Create().Evaluate("merged.wasm",
-            width == "wasm64" ? ComponentTarget.Wasm64Wasi02 : ComponentTarget.Wasm32Wasi02, keepNames, relaxedSimd);
+            width == "wasm64" ? ComponentTarget.Wasm64Wasi03 : ComponentTarget.Wasm32Wasi03, keepNames, relaxedSimd);
 
         public ToolResult Run(string toolId, ImmutableArray<string> arguments)
         {

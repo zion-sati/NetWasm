@@ -25,6 +25,10 @@ internal static class ArrayMetadataServiceCollectionExtensions
         services.AddSingleton<IExactArrayStateSolver, ExactArrayStateSolver>();
         services.AddSingleton<IExactArrayStoreAnalysis, ExactArrayStoreAnalysis>();
         services.AddSingleton<IArrayStoreCheckPlanner, ArrayStoreCheckPlanner>();
+        services.AddSingleton<IArrayFirstAccessFinder, ArrayFirstAccessFinder>();
+        services.AddSingleton<IArrayLoopEntryReadFinder, ArrayLoopEntryReadFinder>();
+        services.AddSingleton<IArrayMetadataReadEmitter, ArrayMetadataReadEmitter>();
+        services.AddSingleton<IArrayFirstAccessEmitter, ArrayFirstAccessEmitter>();
         services.AddSingleton<IArrayMetadataSnapshotEmitter, ArrayMetadataSnapshotEmitter>();
         services.AddSingleton<IHeldArraySnapshotFinder>(provider =>
             new HeldArraySnapshotFinder(new LastingCallClassifier(

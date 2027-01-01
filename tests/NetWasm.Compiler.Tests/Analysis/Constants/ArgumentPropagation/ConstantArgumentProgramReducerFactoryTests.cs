@@ -22,7 +22,7 @@ public sealed class ConstantArgumentProgramReducerFactoryTests
         var actors = new Nothing();
 
         var reducer = ConstantArgumentProgramReducerFactory.Create(actors, actors, actors, new RewrittenAnalyzer(), new MethodFacts(),
-            new ReachingStores(StoredSlots.Arguments), new RecordingContradictions(), new());
+            new ReachingStores(StoredSlots.Arguments), new NoFields(), new RecordingContradictions(), new());
 
         Assert.Empty(reducer.Reduce(ConstantArgumentProgramReducerTests.Program(Echo(1)), ReachabilityRoots.Empty));
     }

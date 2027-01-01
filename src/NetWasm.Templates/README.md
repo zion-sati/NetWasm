@@ -36,8 +36,8 @@ Spin and wasmCloud run as published:
 dotnet new netwasm-serverless
 ```
 
-Create a module of C# alone, without a core library, garbage collector or
-exceptions, that any WebAssembly engine runs; `dotnet run` calls its exports
+Create a module of C# alone, without a core library or garbage collector,
+that any WebAssembly engine runs; `dotnet run` calls its exports
 from `run.mjs`:
 
 ```bash

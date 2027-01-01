@@ -69,7 +69,7 @@ public sealed class TypeTestRunPlannerTests
         Assert.Equal("nullableTypes", Assert.Throws<ArgumentNullException>(() => new TypeTestRunPlanner(layouts, null!, finder)).ParamName);
         Assert.Equal("numbers", Assert.Throws<ArgumentNullException>(() => new TypeRunFinder(null!)).ParamName);
         Assert.Equal("finder", Assert.Throws<ArgumentNullException>(() => new TypeTestRunPlanner(layouts, types, null!)).ParamName);
-        Assert.Throws<ArgumentNullException>(() => new TypeTestRunPlanner(layouts, types, finder).Plan(null!));
+        Assert.Throws<ArgumentNullException>(() => new TypeTestRunPlanner(layouts, types, finder).Plan(null!, []));
     }
 
     private static CliTypeIdentity Named(string name) => CliTypeIdentity.Named(Assembly, "Tests", name, isValueType: false);
@@ -85,7 +85,7 @@ public sealed class TypeTestRunPlannerTests
         foreach (var id in matching) layouts.Types[Named($"T{id}")] = (id, 0);
 
         var runs = new TypeTestRunPlanner(layouts, new NullableTypeResolver(), new TypeRunFinder(new ProgramNumberOrderer()))
-            .Plan(new("caller", 0, target, [.. arrays, .. matching.Select(id => Named($"T{id}"))]));
+            .Plan(target, [.. arrays, .. matching.Select(id => Named($"T{id}"))]);
 
         Assert.All(runs.Matching, run => Assert.Equal(run.First.Value == run.Last.Value, run.IsOneType));
         return ([.. runs.Matching.Select(run => (run.First.Value, run.Last.Value))], [.. runs.Shared.Select(id => id.Value)]);

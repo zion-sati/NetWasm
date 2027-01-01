@@ -251,6 +251,12 @@ internal sealed class FieldInstructionEmitter(
 
     private void EmitLoadAddress(InstructionEmissionRequest request, IWasmInstructionWriter code)
     {
+        // A struct field inside a local in lanes has no address, as the local has none.
+        if (request.Context.ReturnLanes?.Addresses.Contains(request.Instruction.Offset) == true ||
+            request.Context.CallResultLanes.Addresses.Contains(request.Instruction.Offset))
+        {
+            return;
+        }
         var (layout, _) = Resolve(request.Instruction);
         var slot = request.Stack.Count - 1;
         nullChecks.Emit(request, code, GetStackLocal(request.Context, slot, request.Stack[slot]), request.Stack[slot]);
@@ -309,9 +315,9 @@ internal sealed class FieldInstructionEmitter(
             request.Stack.RemoveRange(request.Stack.Count - 2, 2);
             return;
         }
-        if (request.Context.CallResultLanes.WholeStores.TryGetValue(request.Instruction.Offset, out var whole))
+        if (request.Context.LanesStoredAt(request.Instruction.Offset) is { } whole)
         {
-            EmitStoreCallResult(request, code, whole);
+            EmitStoreLanes(request, code, whole);
             return;
         }
         if (aggregateProjections.TryEmit(request, code))
@@ -359,21 +365,21 @@ internal sealed class FieldInstructionEmitter(
 
     // A call's result stored whole into a value field: after the object's null check, its lanes go straight to the
     // field, at the field's offset from the object.
-    private void EmitStoreCallResult(InstructionEmissionRequest request, IWasmInstructionWriter code,
-        StructResults.StructResultShape shape)
+    private void EmitStoreLanes(InstructionEmissionRequest request, IWasmInstructionWriter code,
+        StructResults.StoredLanes lanes)
     {
         // The planner gives no such store to a projection or a lane.
         if (request.Context.AddressTakenAggregatePromotions.Plan.Projections.ContainsKey(request.Instruction.Offset) ||
             request.Context.ManagedByRefAggregatePromotions.Plan.Projections.ContainsKey(request.Instruction.Offset))
         {
             throw new InvalidOperationException(
-                $"the call result stored whole at IL_{request.Instruction.Offset:x4} goes through an aggregate projection");
+                $"the value stored whole at IL_{request.Instruction.Offset:x4} goes through an aggregate projection");
         }
         var (layout, fieldType) = Resolve(request.Instruction);
         var objectSlot = request.Stack.Count - 2;
         var objectLocal = GetStackLocal(request.Context, objectSlot, request.Stack[objectSlot]);
         nullChecks.Emit(request, code, objectLocal, request.Stack[objectSlot]);
-        StructResults.StructFieldStoreEmitter.Emit(code, layouts.Target, shape, request.Context.StructResultLocals.For(shape),
+        StructResults.StructFieldStoreEmitter.Emit(code, layouts.Target, lanes,
             writer => writer.Write(WasmInstruction.WithOperand(WasmOpcodes.LocalGet, WasmInstructionOperand.Unsigned((uint)objectLocal))),
             request.Context.VectorScratch, layout.Offset);
         writeBarrier.Emit(request, code, objectLocal, fieldType);

@@ -32,7 +32,7 @@ public sealed class HotReloadNumbersTests
 
     private static readonly UnitQueryKind[] DataAndStart =
     [
-        UnitQueryKind.ObjectLayoutOfDefinition, UnitQueryKind.StaticDataEnd, UnitQueryKind.StaticRootTable, UnitQueryKind.TypeTable,
+        UnitQueryKind.ObjectLayoutOfDefinition, UnitQueryKind.StaticDataEnd, UnitQueryKind.StaticRootTable,
         UnitQueryKind.MethodDescriptorAddress, UnitQueryKind.FieldDescriptorAddress, UnitQueryKind.MemberDescriptorOffsets, UnitQueryKind.StringLiterals,
     ];
 
@@ -90,7 +90,8 @@ public sealed class HotReloadNumbersTests
         }
         """;
 
-    // Types, statics with and without references, strings, a closure, a filter, an array's data and a method.
+    // Types, statics with and without references, strings, a closure, a filter, an array's data and a method. Only a full compile
+    // asks for the numbers again, and the first dictionary with such values needs one.
     private static readonly string After = Before.Replace("private static int Edit(int value) => value;", """
         private sealed class Added(int side) : Shape { public static string Last = ""; public static int Made; public override int Area() { Made++; Last += side; return side; } }
 
@@ -101,7 +102,7 @@ public sealed class HotReloadNumbersTests
                 Func<int, int> add = side => total += new Added(side).Area();
                 foreach (var side in sides) add(side);
                 try { throw new NotSupportedException("added"); }
-                catch (NotSupportedException caught) when (caught.Message == "added") { return total + Kept((byte)2) + Added.Last.Length; }
+                catch (NotSupportedException caught) when (caught.Message == "added") { return total + Kept((byte)2) + Added.Last.Length + new Dictionary<long, Shape>().Count; }
             }
         """, StringComparison.Ordinal);
 

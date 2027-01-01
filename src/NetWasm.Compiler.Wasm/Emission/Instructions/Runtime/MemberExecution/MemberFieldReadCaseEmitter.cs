@@ -79,7 +79,8 @@ internal sealed class MemberFieldReadCaseEmitter(
             else
             {
                 _referenceChecks.Check(code, receiverLocal,
-                    field.DeclaringType.IsValueType ? field.DeclaringType : null, throwFunction);
+                    field.DeclaringType.IsValueType ? field.DeclaringType : null, throwFunction,
+                    request.Instruction.Target.RuntimeImportSelection);
             }
             var underlying = _nullableTypes.Resolve(field.FieldType);
             if (underlying is not null)

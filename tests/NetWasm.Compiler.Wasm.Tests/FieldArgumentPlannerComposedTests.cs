@@ -4,7 +4,9 @@
 using System.Collections.Immutable;
 using NetWasm.Compiler.ControlFlow.Structured;
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Wasm.Emission;
 using NetWasm.Compiler.Wasm.Emission.Methods;
+using NetWasm.Compiler.Wasm.Emission.Methods.StructLanes;
 using NetWasm.Compiler.Wasm.Emission.StructResults;
 
 namespace NetWasm.Compiler.Wasm.Tests;
@@ -28,9 +30,9 @@ public sealed class FieldArgumentPlannerComposedTests
     {
         var signature = new MethodSignatureModel(Int32, [Pair]);
         var definition = new MethodDefinitionModel(new(Assembly, 0x06000001), new(Assembly, 0x02000002), "Read", true, signature, 1);
-        var planner = FieldArgumentPlannerFactory.Create(new Shapes(), new Lanes(resolves), new NoBodies());
+        var planner = FieldArgumentPlannerFactory.Create(new Shapes(), new Lanes(resolves), new NoBodies(), new WholeStoreTypeReader(new Lanes(resolves), new NoOperands()));
 
-        var plan = planner.Plan(Read(definition), definition, signature, returnShape: null, laneLocals: new HashSet<int>());
+        var plan = planner.Plan(Read(definition), definition, signature, returnShape: null, laneLocals: new HashSet<int>(), ownedStores: new HashSet<int>());
 
         if (resolves)
         {
@@ -58,7 +60,7 @@ public sealed class FieldArgumentPlannerComposedTests
     {
         var signature = new MethodSignatureModel(Int32, [Pair]);
         var definition = new MethodDefinitionModel(new(Assembly, 0x06000001), new(Assembly, 0x02000002), "Copy", true, signature, 1);
-        var planner = FieldArgumentPlannerFactory.Create(new Shapes(), new Lanes(true), new NoBodies());
+        var planner = FieldArgumentPlannerFactory.Create(new Shapes(), new Lanes(true), new NoBodies(), new WholeStoreTypeReader(new Lanes(true), new NoOperands()));
         var method = Copy(definition, local == "other type" ? Int32 : Pair, local == "no store");
         if (local == "filters")
         {
@@ -71,7 +73,7 @@ public sealed class FieldArgumentPlannerComposedTests
         }
 
         var plan = planner.Plan(method, definition, signature, returnShape: null,
-            laneLocals: local == "lanes" ? new HashSet<int> { 0 } : new HashSet<int>());
+            laneLocals: local == "lanes" ? new HashSet<int> { 0 } : new HashSet<int>(), ownedStores: new HashSet<int>());
 
         Assert.Equal(stored, plan.InPlace.ContainsKey(0));
         Assert.Equal(!stored, plan.Copied.ContainsKey(0));
@@ -80,13 +82,14 @@ public sealed class FieldArgumentPlannerComposedTests
     }
 
     [Fact]
-    public void RejectsMissingLaneLocals()
+    public void RejectsMissingLocalsAndStores()
     {
         var signature = new MethodSignatureModel(Int32, [Pair]);
         var definition = new MethodDefinitionModel(new(Assembly, 0x06000001), new(Assembly, 0x02000002), "Read", true, signature, 1);
-        var planner = FieldArgumentPlannerFactory.Create(new Shapes(), new Lanes(true), new NoBodies());
+        var planner = FieldArgumentPlannerFactory.Create(new Shapes(), new Lanes(true), new NoBodies(), new WholeStoreTypeReader(new Lanes(true), new NoOperands()));
 
-        Assert.Throws<ArgumentNullException>(() => planner.Plan(Read(definition), definition, signature, null, null!));
+        Assert.Throws<ArgumentNullException>(() => planner.Plan(Read(definition), definition, signature, null, null!, new HashSet<int>()));
+        Assert.Throws<ArgumentNullException>(() => planner.Plan(Read(definition), definition, signature, null, new HashSet<int>(), null!));
     }
 
     // ldarg.0; nop; stloc.0; ldloca.0; ldfld A; ret, in one block, with a local of the given type; or, without the
@@ -150,6 +153,11 @@ public sealed class FieldArgumentPlannerComposedTests
             ImmutableDictionary<StructuredExceptionGroupId, StructuredExceptionGroup>.Empty,
             ImmutableDictionary<int, ImmutableArray<CliValueKind>>.Empty
                 .Add(0, []).Add(1, [CliValueKind.ManagedAddress]).Add(2, [CliValueKind.I4]));
+    }
+
+    private sealed class NoOperands : ICilTypeOperandResolver
+    {
+        public CliTypeIdentity Resolve(CilInstruction instruction, MethodInstanceModel? methodInstance) => throw new NotSupportedException();
     }
 
     // Pair passes as its two int fields.

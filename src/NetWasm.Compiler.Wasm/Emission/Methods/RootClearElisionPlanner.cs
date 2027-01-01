@@ -87,11 +87,9 @@ internal sealed class RootClearElisionPlanner(IStructuredBlockPredecessorReader 
                 }
                 foreach (var live in point.ConstructorCallRoots) inactive.Remove(roots.Slots[live]);
                 var made = inactive.ToSet();
-                // An allocation that bumps its run inline publishes only when it
-                // calls the collector: a slot is zero afterwards only if it was
+                // After a publication on a rare branch a slot is zero only if it was
                 // before. The constructor call's publication runs either way.
-                var conditional = context.ConditionalAllocationRoots &&
-                    instruction.Operation == CilOperation.NewObject;
+                var conditional = RarePublication.Is(instruction, point, context);
                 var stillZero = record || conditional ? zero.Intersect(made) : null;
                 if (record) Record((instruction.Offset, false), stillZero!);
                 if (record && !point.ConstructorCallRoots.IsEmpty)

@@ -10,7 +10,8 @@ using NetWasm.Compiler.Wasm.Units;
 
 namespace NetWasm.Compiler.Pipeline.EarlyCutoffs;
 
-// Code names a field of a type that is not generic by its definition; only a field of an instantiation is a field instance.
+// Code names a field of a type that is not generic by its definition; only a field of an instantiation is a field instance, and one whose
+// bytes an array or a span of constants is made of.
 internal sealed class AppendableStaticFieldReader(IAppendableStaticFieldClassifier appendable) : IAppendableStaticFieldReader
 {
     private readonly IAppendableStaticFieldClassifier _appendable = appendable ?? throw new ArgumentNullException(nameof(appendable));
@@ -24,7 +25,7 @@ internal sealed class AppendableStaticFieldReader(IAppendableStaticFieldClassifi
             .Select(static entity => entity.Entity).Distinct().Select(metadata.Fields.GetField)
             .Select(field => (Field: field, Owner: metadata.Types.GetTypeDefinition(field.DeclaringType))).Where(static named => named.Owner.GenericArity == 0)
             .Select(static named => new FieldInstanceModel(named.Field, CliTypeIdentity.FromDefinition(named.Owner), named.Field.SignatureType))
-            .Concat(analysis.Instructions.Fields.Where(static field => field is { IsConstructed: true, Definition.IsStatic: true }))
+            .Concat(analysis.Instructions.Fields.Where(static field => field is { IsConstructed: true, Definition.IsStatic: true } or { Definition.InitialData.IsDefaultOrEmpty: false }))
             .Where(field => _appendable.IsAppendable(field.Definition));
     }
 }

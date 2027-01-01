@@ -47,7 +47,12 @@ internal static class BoxedLocalRulesFactory
         var boxes = new BoxedStructReader(new NullableTypeResolver());
         var uses = new LocalUseReader();
         return new StoredBoxReplacer(
-            new JoinedBoxStoreRewriter(boxes, new BranchEntryCounter(), uses),
+            new MethodRewriteSequence(
+            [
+                new JoinedCopyRewriter(new BranchEntryCounter()),
+                new PassingLocalRewriter(new NonFallthroughEntryFinder(), uses),
+                new JoinedBoxStoreRewriter(boxes, new BranchEntryCounter()),
+            ]),
             new ChosenBoxRewriter(new ChosenBoxFinder(Reader(calledMethods, dispatchTargets, methodBodies, typeDefinitions, boxes), new NonFallthroughEntryFinder(), uses)),
             new MethodRewriteSequence(
             [

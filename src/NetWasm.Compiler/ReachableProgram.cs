@@ -92,6 +92,9 @@ public sealed record ReachableProgram(
     // The program has no runtime (CompilerOptions.Barebones): nothing collects its references or reads a type's descriptor.
     public bool Barebones { get; init; }
 
+    // Such a program has a throw or a catch: its clean-ups run for exceptions, and it needs an engine that has them.
+    public bool BarebonesExceptions { get; init; }
+
     public ImmutableArray<EntityKey> ModuleInitializers { get; init; } = [];
 
     // The listed type initializers that need no run, by initializer, with the values their fields start with: the
@@ -163,6 +166,8 @@ public sealed record ReachableProgram(
     public ImmutableHashSet<string> NamedMemberDescriptors { get; init; } = [];
 
     public bool RequiresTypeFacts { get; init; }
+    // Whether the runtime type table says what each type is. Unboxing asks it for a type's number (type_shares_number) in every program that edits patch.
+    public bool DescribesTypes => RequiresTypeFacts || Numbers.TakesEdits;
 
 
     public bool RequiresGenericArguments { get; init; }
@@ -203,6 +208,9 @@ public sealed record ReachableProgram(
 
     // The shared arrays the program allocates and their GetType (SharedArrayShapes); null when it allocates none.
     public SharedArrayPlan? SharedArrays { get; init; }
+
+    // What each array holds, in a program that checks its array stores without a runtime (ArrayStoreTestProgramBuilder).
+    public ImmutableArray<Core.ArrayStores.ArrayStoreTest> ArrayStoreTests { get; init; } = [];
 
     public ImmutableDictionary<string, TypeTestSiteModel> TypeTestSites { get; init; } =
         [];

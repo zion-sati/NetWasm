@@ -12,7 +12,8 @@ NetWasm version may change.
 | Linux | x64 and ARM64, glibc 2.28 or newer. Musl-based distributions such as Alpine are not supported (`NWSDK041`). |
 | macOS | ARM64, macOS 13.5 or newer. |
 | Windows | x64 and ARM64. On ARM64, use the native ARM64 .NET SDK. |
-| C# | The SDK's language version. C# 15 needs the .NET 11 SDK. |
+| Target framework | `net10.0-netwasm` with every SDK above; `net11.0-netwasm` with the .NET 11 SDK. An older SDK stops with `NETSDK1045`. See [when to choose which](project-kinds.md#net100-netwasm-or-net110-netwasm). |
+| C# | 14 for `net10.0-netwasm` and 15 for `net11.0-netwasm`, unless the project sets `LangVersion`. C# 15 needs the .NET 11 SDK. |
 
 Nothing else is installed: the first `dotnet restore` downloads the compiler,
 Node.js, the linker, Binaryen and wasm-tools for the machine as one NuGet
@@ -39,6 +40,7 @@ WebAssembly features.
 
 A `net10.0-netwasm` project restores a package's `net10.0`, `net9.0`, `net8.0`
 or .NET Standard build, newest first, as NuGet does for any `net10.0` project.
+A `net11.0-netwasm` project takes a package's `net11.0` build before those.
 The code the program reaches must fit NetWasm's profile: most of the base class
 library, without runtime reflection, `dynamic`, runtime assembly loading or
 threads. See [packages and libraries](netstandard-libraries.md) and how the

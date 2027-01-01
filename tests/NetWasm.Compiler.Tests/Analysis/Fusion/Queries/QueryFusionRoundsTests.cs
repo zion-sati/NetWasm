@@ -27,7 +27,6 @@ public sealed class QueryFusionRoundsTests
 
         Assert.Same(second.Left!.Body, fused);
         Assert.Equal((inlined, 3L * QueryFusionPass.WorkFactor), (first.Given!.Body, first.Given.Work));
-        Assert.Empty(first.Given.Openings);
         Assert.Same(first.Left, second.Given);
     }
 

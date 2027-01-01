@@ -154,6 +154,52 @@ public sealed class ArrayIndexAdapterTests
             code.ToInstructions());
     }
 
+    // The first access after a store reads the array's length and data address once it knows the array is not null: after its
+    // own check, or at once where the body's proof covers the access.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AdaptReadsTheMetadataThatTheStoreLeftToIt(bool proven)
+    {
+        var layouts = new RecordingLayoutProvider();
+        var slot = new ArrayReferenceSlot(false, 0);
+        var request = CreateInstructionRequest(
+            CilOperation.LoadArrayElement,
+            [CliValueKind.ManagedReference, CliValueKind.I4],
+            context: CreateMethodEmissionContext() with
+            {
+                ArrayMetadata = new(
+                    new ArrayMetadataCachingPlan([slot], ImmutableDictionary<int, ArrayReferenceSlot>.Empty.Add(0, slot))
+                    {
+                        FirstAccesses = new([], [0]),
+                    },
+                    ImmutableDictionary<ArrayReferenceSlot, ArrayMetadataSnapshotLocals>.Empty.Add(slot, new(30, 31))),
+            });
+        var code = (RecordingInstructionWriter)GetCodeWriter(request);
+        if (proven)
+        {
+            var header = request.Header with { Instructions = [request.Instruction] };
+            request = request with
+            {
+                Header = header with
+                {
+                    ArrayBoundsProof = new(header.Instructions, header.Locals, header.LocalSignatureTypes, [request.Instruction.Offset]),
+                },
+            };
+        }
+
+        CreateAdapter(layouts, new RecordingImplicitExceptionEmitter()).Adapt(request, code,
+            GetStackLocal(request.Context, 0, CliValueKind.ManagedReference, layouts.Target), 1);
+
+        var instructions = code.ToInstructions().ToList();
+        var length = instructions.IndexOf(WasmInstruction.WithOperand(WasmOpcodes.LocalSet, WasmInstructionOperand.Unsigned(30)));
+        var use = instructions.IndexOf(WasmInstruction.WithOperand(WasmOpcodes.LocalGet, WasmInstructionOperand.Unsigned(30)));
+        Assert.Contains(WasmInstruction.WithOperand(WasmOpcodes.LocalSet, WasmInstructionOperand.Unsigned(31)), instructions);
+        Assert.Equal(proven, use < 0);
+        Assert.Equal(proven ? -1 : 2, instructions.FindIndex(instruction => instruction.Opcode == WasmOpcodes.If));
+        Assert.True(length > (proven ? 0 : 3) && (proven || length < use));
+    }
+
     [Fact]
     public void AdaptChecksWasm64NativeIndexBeforeNarrowingIt()
     {
@@ -230,7 +276,7 @@ public sealed class ArrayIndexAdapterTests
                 layouts,
                 new AddressInstructionEmitter(layouts),
                 layouts,
-                exceptions),
+                exceptions, new ArrayFirstAccessEmitter(new ArrayMetadataReadEmitter(layouts, layouts))),
         }.Cast<IArrayIndexAdapter>().Single();
 
     private static int GetStackLocal(

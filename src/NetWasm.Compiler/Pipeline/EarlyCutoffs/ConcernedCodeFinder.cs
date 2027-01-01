@@ -14,12 +14,12 @@ using NetWasm.Compiler.Wasm.Units;
 namespace NetWasm.Compiler.Pipeline.EarlyCutoffs;
 
 // Cases for the answers of a virtual method concern a type that answers it, a list one that belongs in it.
-internal sealed class ConcernedCodeFinder(IRemovedTypeFinderFactory removed, IHeldDeclarationReader declarations, IHeldMethodReader held,
+internal sealed class ConcernedCodeFinder(IRemovedTypeFinderFactory removed, IHeldDeclarationReader declarations, IHeldCodeReader held,
     INullableTypeResolver nullables, IEnumerable<IListedTypeRule> lists) : IConcernedCodeFinder
 {
     private readonly IRemovedTypeFinderFactory _removed = removed ?? throw new ArgumentNullException(nameof(removed));
     private readonly IHeldDeclarationReader _declarations = declarations ?? throw new ArgumentNullException(nameof(declarations));
-    private readonly IHeldMethodReader _held = held ?? throw new ArgumentNullException(nameof(held));
+    private readonly IHeldCodeReader _held = held ?? throw new ArgumentNullException(nameof(held));
     private readonly INullableTypeResolver _nullables = nullables ?? throw new ArgumentNullException(nameof(nullables));
     private readonly ImmutableDictionary<UnitTypeCaseReason, IListedTypeRule> _lists =
         (lists ?? throw new ArgumentNullException(nameof(lists))).ToImmutableDictionary(static rule => rule.Reason);
@@ -35,12 +35,12 @@ internal sealed class ConcernedCodeFinder(IRemovedTypeFinderFactory removed, IHe
         if (added.Count == 0 && overrides.Receivers.IsEmpty) return new ConcernedCode([], [], [], []);
         var gone = _removed.Create(request);
         // One of another shape, and a generic type itself, is an obstacle to the edit (AddedTypeObstacleFinder).
-        var listed = added.Where(static type => type.Shape is CliTypeShape.Named or CliTypeShape.GenericInstantiation && !type.ContainsGenericParameters)
-            .Select(type => new ListedType(type, metadata.TypeDefinitions.ResolveTypeIdentity(type)))
-            .Where(static type => type.Identity.Shape == CliTypeShape.GenericInstantiation || type.Definition!.GenericArity == 0).ToArray();
-        // An enum is an obstacle to the edit too. A box of a nullable is one of the value in it. A struct that no code boxes yet has its cases all the same, for a later edit that does
+        var listed = added.Where(static type => type.Shape is CliTypeShape.Named or CliTypeShape.GenericInstantiation or CliTypeShape.SzArray or CliTypeShape.Array && !type.ContainsGenericParameters)
+            .Select(type => new ListedType(type, IsArray(type) ? null : metadata.TypeDefinitions.ResolveTypeIdentity(type)))
+            .Where(static type => type.Identity.Shape != CliTypeShape.Named || type.Definition!.GenericArity == 0).ToArray();
+        // A box of a nullable is one of the value in it. A struct that no code boxes yet has its cases all the same, for a later edit that does
         // finds the struct in the program.
-        var receivers = listed.Where(type => type.Definition is { IsAbstract: false, IsByRefLike: false, IsEnum: false } && _nullables.Resolve(type.Identity) is null).Select(static type => type.Identity).ToArray();
+        var receivers = listed.Where(type => type.Definition is null or { IsAbstract: false, IsByRefLike: false } && _nullables.Resolve(type.Identity) is null).Select(static type => type.Identity).ToArray();
         var declarations = new Dictionary<UnitTypeCases, MethodInstanceModel>();
         foreach (var held in cases.Where(held => held.Declaration is { } declaration && !IsTaken(declaration, gone, request.Metadata)))
         {
@@ -64,20 +64,18 @@ internal sealed class ConcernedCodeFinder(IRemovedTypeFinderFactory removed, IHe
             return Blocked($"{inPlace.Method.CanonicalName} answers for {inPlace.ReceiverType}, and the program's calls share a function that has no place for it");
         }
 
-        var methods = ImmutableArray.CreateBuilder<WrittenMethod>();
-        foreach (var method in concerned.SelectMany(static held => held.Methods).DistinctBy(static method => (method.Definition, Convert.ToHexString(method.Encoding))))
-        {
-            // One that is no instantiation is its definition.
-            if (method.Encoding.Length == 0) methods.Add(new(method.Definition));
-            else if (_held.Read(method, gone, request.Metadata, metadata).Holds(out var instance, out var unread)) methods.Add(new(method.Definition, instance));
-            else return Blocked(unread);
-        }
-        return new ConcernedCode(methods.ToImmutable(), [.. shared], answers, [.. receivers]);
+        if (!_held.Read(concerned, gone, request.Metadata, metadata).Holds(out var methods, out var unreadable)) return Blocked(unreadable);
+        return new ConcernedCode([.. methods], [.. shared], answers, [.. receivers]);
     }
 
     // No code calls a virtual method that an edit took from its class.
     private static bool IsTaken(UnitDeclaration declaration, IRemovedTypeFinder gone, MetadataCompilationSnapshot program) => gone.Find(declaration.DeclaringType) is null &&
-        !program.Assemblies.Any(assembly => assembly.Identity == declaration.Definition.Assembly && assembly.Methods.ContainsKey(declaration.Definition.MetadataToken));
+        !Has(program, declaration.Definition);
+
+    private static bool Has(MetadataCompilationSnapshot program, EntityKey method) =>
+        program.Assemblies.Any(assembly => assembly.Identity == method.Assembly && assembly.Methods.ContainsKey(method.MetadataToken));
+
+    private static bool IsArray(CliTypeIdentity type) => type.Shape is CliTypeShape.SzArray or CliTypeShape.Array;
 
     private static CutoffFinding<ConcernedCode> Blocked(string obstacle) => CutoffFinding<ConcernedCode>.Blocked(obstacle);
 }

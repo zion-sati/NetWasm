@@ -12,15 +12,17 @@ internal sealed class AssemblyShapeFingerprinter : IAssemblyShapeFingerprinter
 {
     private readonly ISignatureContentWriter _signatures;
     private readonly IModuleShapeFingerprinter _modules;
+    private readonly IExtensionMarkFinder _extensions;
     private readonly IDefinitionEnumerator _definitions;
     private readonly IDefinitionNameReader _names;
     private readonly IDefinitionShapeFingerprinter _shapes;
 
-    public AssemblyShapeFingerprinter(ISignatureContentWriter signatures, IModuleShapeFingerprinter modules,
+    public AssemblyShapeFingerprinter(ISignatureContentWriter signatures, IModuleShapeFingerprinter modules, IExtensionMarkFinder extensions,
         IDefinitionEnumerator definitions, IDefinitionNameReader names, IDefinitionShapeFingerprinter shapes)
     {
         _signatures = signatures ?? throw new ArgumentNullException(nameof(signatures));
         _modules = modules ?? throw new ArgumentNullException(nameof(modules));
+        _extensions = extensions ?? throw new ArgumentNullException(nameof(extensions));
         _definitions = definitions ?? throw new ArgumentNullException(nameof(definitions));
         _names = names ?? throw new ArgumentNullException(nameof(names));
         _shapes = shapes ?? throw new ArgumentNullException(nameof(shapes));
@@ -35,6 +37,8 @@ internal sealed class AssemblyShapeFingerprinter : IAssemblyShapeFingerprinter
         var whole = new ShapeHash(reader, _signatures, entities);
         var module = _modules.Fingerprint(assembly, part);
         whole.Fingerprint(module);
+        var hasExtensions = !_extensions.Find(reader, reader.GetAssemblyDefinition().GetCustomAttributes()).IsNil;
+        whole.Int(hasExtensions ? 1 : 0);
         foreach (var handle in reader.AssemblyReferences)
         {
             whole.Token(handle);
@@ -52,6 +56,6 @@ internal sealed class AssemblyShapeFingerprinter : IAssemblyShapeFingerprinter
             if (definition.Kind == HandleKind.FieldDefinition)
                 whole.Bytes(assembly.Fields[assembly.Tokens.Of(definition)].InitialData.AsSpan());
         }
-        return new(whole.Finish().Shape, module);
+        return new(whole.Finish().Shape, module, hasExtensions);
     }
 }

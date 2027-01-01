@@ -247,15 +247,9 @@ internal static class UnitAnswerCodec
             case UnitQueryKind.TypeTestRuns:
                 Lookup(writer, (UnitLookup<TypeTestRuns>)value, static (writer, runs) =>
                 {
-                    writer.Int(runs.Matching.Length);
-                    foreach (var run in runs.Matching)
-                    {
-                        writer.Bool(run.IsOneType);
-                        NumberOfKind(writer, run.First);
-                        NumberOfKind(writer, run.Last);
-                    }
+                    UnitTypeRunCodec.Write(writer, runs.Matching);
                     writer.Int(runs.Shared.Length);
-                    foreach (var shared in runs.Shared) NumberOfKind(writer, shared);
+                    foreach (var shared in runs.Shared) UnitTypeRunCodec.Number(writer, shared);
                 });
                 break;
             case UnitQueryKind.ByRefEffects:
@@ -670,16 +664,10 @@ internal static class UnitAnswerCodec
             case UnitQueryKind.TypeTestRuns:
                 value = Lookup(reader, static reader =>
                 {
-                    var matching = ImmutableArray.CreateBuilder<TypeRun>();
-                    for (var left = reader.Int(); left > 0; left--)
-                    {
-                        var isOneType = reader.Bool();
-                        var first = NumberOfKind(reader);
-                        matching.Add(new(first, NumberOfKind(reader), isOneType));
-                    }
+                    var matching = UnitTypeRunCodec.Read(reader);
                     var shared = ImmutableArray.CreateBuilder<ProgramNumber>();
-                    for (var left = reader.Int(); left > 0; left--) shared.Add(NumberOfKind(reader));
-                    return new TypeTestRuns(matching.ToImmutable(), shared.ToImmutable());
+                    for (var left = reader.Int(); left > 0; left--) shared.Add(UnitTypeRunCodec.Number(reader));
+                    return new TypeTestRuns(matching, shared.ToImmutable());
                 });
                 break;
             case UnitQueryKind.ByRefEffects:
@@ -806,15 +794,6 @@ internal static class UnitAnswerCodec
         reader.Bool()
             ? usual ?? throw new InvalidDataException("A unit answer refers to a text its key does not hold.")
             : reader.String() ?? throw new InvalidDataException("A unit answer's text is missing.");
-
-    // A type's number or its last subtype's.
-    private static void NumberOfKind(UnitModelWriter writer, ProgramNumber number)
-    {
-        writer.Byte((byte)number.Kind);
-        writer.Number(number);
-    }
-
-    private static ProgramNumber NumberOfKind(UnitModelReader reader) => reader.Number((ProgramNumberKind)reader.Byte());
 
     private static void Lookup<T>(UnitModelWriter writer, UnitLookup<T> lookup, Action<UnitModelWriter, T> write)
     {

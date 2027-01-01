@@ -22,7 +22,7 @@ internal sealed class CalledFunctionItemReader(ICalledMethodReader calls) : IHel
         ArgumentNullException.ThrowIfNull(sites);
         ArgumentNullException.ThrowIfNull(program);
         ArgumentNullException.ThrowIfNull(metadata);
-        return _calls.Read(analysis, sites, metadata.Methods).GroupBy(static call => call.Item)
+        return _calls.Read(analysis, sites, metadata).GroupBy(static call => call.Item)
             .Where(item => item.All(call => program.Has(call.Method.Key, call.Constructed))).Select(static item => item.Key);
     }
 }

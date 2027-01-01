@@ -127,14 +127,14 @@ public sealed class AnalyzedSitePlannerTests
     }
 
     // An abstract receiver has no target.
-    private sealed class CountingResolver : IDispatchTargetResolver
+    private sealed class CountingResolver : IDeclarationTargetResolver
     {
         public int Calls { get; private set; }
 
-        public DispatchTargetModel? Resolve(MethodInstanceModel declaration, CliTypeIdentity receiver)
+        public DispatchTargetModel? Resolve(DispatchDeclaration declaration, CliTypeIdentity receiver)
         {
             Calls++;
-            return receiver == Abstract ? null : new DispatchTargetModel(receiver, declaration);
+            return receiver == Abstract ? null : new DispatchTargetModel(receiver, declaration.Declaration);
         }
     }
 

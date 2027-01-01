@@ -33,7 +33,8 @@ public sealed class FilterDispatcherEmitterTests
     {
         var body = CreateEmitter().Emit(
             [],
-            ImmutableDictionary<int, int>.Empty);
+            ImmutableDictionary<int, int>.Empty,
+            earlier: null);
 
         Assert.Equal(
             [0, WasmOpcodes.I32Constant, 0, WasmOpcodes.End],
@@ -49,7 +50,8 @@ public sealed class FilterDispatcherEmitterTests
             new ManagedMethodIdentity("test-filter"), FilterMethod, FilterClause)],
             ImmutableDictionary<int, int>.Empty
                 .Add(3, 20)
-                .Add(7, 40));
+                .Add(7, 40),
+            earlier: null);
 
         Assert.True(IndexOf(body, WasmOpcodes.I32Constant, 3) <
                     IndexOf(body, WasmOpcodes.I32Constant, 7));
@@ -59,6 +61,16 @@ public sealed class FilterDispatcherEmitterTests
         Assert.Contains(
             Enumerable.Range(0, body.Length - 1),
             index => body[index] == WasmOpcodes.Call && body[index + 1] == 40);
+    }
+
+    // An edit's filters are asked first.
+    [Fact]
+    public void ADispatcherAsksTheEarlierOneForTheRest()
+    {
+        var body = CreateEmitter().Emit([new FilterFunclet(7, new ManagedMethodIdentity("test-filter"), FilterMethod, FilterClause)], ImmutableDictionary<int, int>.Empty.Add(7, 40), earlier: 41);
+
+        Assert.Equal([WasmOpcodes.LocalGet, 0, WasmOpcodes.LocalGet, 1, WasmOpcodes.LocalGet, 2, WasmOpcodes.Call, 41, WasmOpcodes.End], body[^9..]);
+        Assert.True(IndexOf(body, WasmOpcodes.Call, 40) < IndexOf(body, WasmOpcodes.Call, 41));
     }
 
     private static IFilterDispatcherEmitter CreateEmitter() =>

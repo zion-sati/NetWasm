@@ -80,11 +80,21 @@ internal static class ListBodies
         _ => throw new NotSupportedException(string.Join(' ', line)),
     };
 
+    // The list's fields, by their definitions.
+    public static IFieldRepository Fields { get; } = new ListFields();
+
+    private sealed class ListFields : IFieldRepository
+    {
+        private static readonly string[] s_names = ["Items", "Size", "Version"];
+
+        public FieldDefinitionModel GetField(EntityKey key) => s_names.Select(Field).Single(field => field.Definition.Key == key).Definition;
+    }
+
     private static FieldInstanceModel Field(string name)
     {
         var assembly = new AssemblyIdentity("fixture");
         var type = name == "Items" ? CliTypeIdentity.SzArray(I4) : I4;
-        return new(new FieldDefinitionModel(new(assembly, 0x04000000 + name.Length), new(assembly, 0x02000002), name, type.StackKind, false),
+        return new(new FieldDefinitionModel(new(assembly, 0x04000000 + name.Length), new(assembly, 0x02000002), name, type.StackKind, false) { SignatureType = type },
             CliTypeIdentity.Named(assembly, "Fixture", "NumberList", isValueType: false), type);
     }
 }

@@ -18,7 +18,8 @@ internal sealed class FilterDispatcherEmitter(
 {
     public byte[] Emit(
         ImmutableArray<FilterFunclet> filters,
-        IReadOnlyDictionary<int, int> functionIndices)
+        IReadOnlyDictionary<int, int> functionIndices,
+        int? earlier)
     {
         var code = writers.Create();
         code.Bytes.Write([0]);
@@ -40,9 +41,18 @@ internal sealed class FilterDispatcherEmitter(
                 code.Instructions.Write(WasmInstruction.NoOperand(WasmOpcodes.Return));
             }))),
             () => { }));
-        code.Instructions.Write(WasmInstruction.WithOperand(
-            WasmOpcodes.I32Constant,
-            WasmInstructionOperand.Signed(0)));
+        if (earlier is { } others)
+        {
+            for (var argument = 0u; argument < 3; argument++)
+                code.Instructions.Write(WasmInstruction.WithOperand(WasmOpcodes.LocalGet, WasmInstructionOperand.Unsigned(argument)));
+            code.Instructions.Write(WasmInstruction.WithOperand(WasmOpcodes.Call, WasmInstructionOperand.Unsigned((uint)others)));
+        }
+        else
+        {
+            code.Instructions.Write(WasmInstruction.WithOperand(
+                WasmOpcodes.I32Constant,
+                WasmInstructionOperand.Signed(0)));
+        }
         code.Instructions.Write(WasmInstruction.NoOperand(WasmOpcodes.End));
         return code.Snapshots.Read();
     }

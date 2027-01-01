@@ -11,7 +11,7 @@ using NetWasm.Compiler.Core.Numbering;
 namespace NetWasm.Compiler.Wasm.Units;
 
 // The layout providers of a compile that replays the last one: each answers a query by the
-// key its recording provider recorded it under.
+// key its recording provider recorded it under. The layout of an object is asked in two ways, and one answer gives the other.
 
 internal sealed class ReplayTypeLayoutProvider(UnitAnswers answers) : ITypeLayoutProvider
 {
@@ -20,10 +20,19 @@ internal sealed class ReplayTypeLayoutProvider(UnitAnswers answers) : ITypeLayou
     public ProgramNumber TypeTypeId => answers.Get<ProgramNumber>(UnitQueryKind.TypeTypeId, "");
 
     public ObjectLayout GetObjectLayout(CliTypeIdentity type) =>
-        answers.Get<ObjectLayout>(UnitQueryKind.ObjectLayout, type.CanonicalName);
+        !answers.Holds(UnitQueryKind.ObjectLayout, type.CanonicalName) && answers.Holds(UnitQueryKind.ObjectLayoutLookup, type.CanonicalName) &&
+        GetObjectLayout(type, out var found)
+            ? found
+            : answers.Get<ObjectLayout>(UnitQueryKind.ObjectLayout, type.CanonicalName);
 
     public bool GetObjectLayout(CliTypeIdentity type, out ObjectLayout layout)
     {
+        if (!answers.Holds(UnitQueryKind.ObjectLayoutLookup, type.CanonicalName) && answers.Holds(UnitQueryKind.ObjectLayout, type.CanonicalName))
+        {
+            layout = GetObjectLayout(type);
+            return true;
+        }
+
         var lookup = answers.Get<UnitLookup<ObjectLayout>>(UnitQueryKind.ObjectLayoutLookup, type.CanonicalName);
         layout = lookup.Value;
         return lookup.Found;
@@ -133,8 +142,9 @@ internal sealed class ReplayTypeDescriptorSource(UnitAnswers answers, UnitAddedL
     public ImmutableArray<StructMarshallingLayout> StructMarshalling =>
         answers.Get<ImmutableArray<StructMarshallingLayout>>(UnitQueryKind.StructMarshalling, "");
 
+    // An edit may be the first to make an object of a type that is listed already.
     public ImmutableArray<CliTypeIdentity> UninitializedObjectTypes =>
-        answers.Get<ImmutableArray<CliTypeIdentity>>(UnitQueryKind.UninitializedObjectTypes, "").AddRange(added.Uninitialized);
+        [.. answers.Get<ImmutableArray<CliTypeIdentity>>(UnitQueryKind.UninitializedObjectTypes, "").Union(added.Uninitialized)];
 
     private ImmutableArray<ConstructedTypeDescriptorLayout> AskedConstructedTypeDescriptors =>
         answers.Get<ImmutableArray<ConstructedTypeDescriptorLayout>>(UnitQueryKind.ConstructedTypeDescriptors, "");

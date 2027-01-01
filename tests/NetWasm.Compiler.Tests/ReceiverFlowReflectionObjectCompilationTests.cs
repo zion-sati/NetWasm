@@ -45,12 +45,16 @@ public sealed class ReceiverFlowReflectionObjectCompilationTests
             // An object only this method uses is replaced by its fields, and no virtual call on it is left.
             private static object? s_kept;
 
+            // Inlined, it would leave a call of the one class's ToString, not a virtual one.
+            [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+            private static object Reflect(object value) => REFLECTED;
+
             public static int Run(int input)
             {
                 object value = input > 0 ? new Big() : new Small();
                 s_kept = value;
                 var text = value.ToString();
-                object reflected = REFLECTED;
+                object reflected = Reflect(value);
                 // NetWasm records no parameter names, so a ParameterInfo's ToString throws; the call is still made.
                 string name;
                 try

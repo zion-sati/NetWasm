@@ -11,6 +11,7 @@ namespace System
     internal static partial class Number
     {
         // We need 1 additional byte, per length, for the terminating null
+        internal const int DecimalPrecision = 29; // Decimal.DecCalc also uses this value
         internal const int DecimalNumberBufferLength = 29 + 1 + 1;  // 29 for the longest input + 1 for rounding
         internal const int DoubleNumberBufferLength = 767 + 1 + 1;  // 767 for the longest input + 1 for rounding: 4.9406564584124654E-324
         internal const int Int32NumberBufferLength = 10 + 1;    // 10 for the longest input: 2,147,483,647

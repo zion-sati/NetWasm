@@ -2,19 +2,21 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using System.Collections.Immutable;
+using NetWasm.Compiler.ComponentModel.HotReload;
 using NetWasm.Compiler.ControlFlow.Structured;
-using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Core.Numbering;
-using NetWasm.Compiler.Pipeline;
+using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Pipeline.EarlyCutoffs;
+using NetWasm.Compiler.Pipeline;
 using NetWasm.Compiler.Tests.Pipeline.ModuleEmission;
 using NetWasm.Compiler.Tests.Pipeline.Stages;
-using NetWasm.Compiler.Wasm;
+using NetWasm.Compiler.Wasm.Emission.GeneratedFunctions;
 using NetWasm.Compiler.Wasm.Emission.Instructions.Calls;
 using NetWasm.Compiler.Wasm.Emission.Methods.Batches;
 using NetWasm.Compiler.Wasm.Emission.Planning;
 using NetWasm.Compiler.Wasm.ModuleEncoding;
 using NetWasm.Compiler.Wasm.Units;
+using NetWasm.Compiler.Wasm;
 using static NetWasm.Compiler.Tests.Pipeline.EarlyCutoffs.EditedMethodFixtures;
 
 namespace NetWasm.Compiler.Tests.Pipeline.EarlyCutoffs;
@@ -30,6 +32,7 @@ public sealed class EditedFunctionEmitterTests
 
     private readonly List<ManagedBodySource> _sources = [];
     private readonly List<WasmFunctionDefinition> _validated = [];
+    private AddedDelegates? _delegates;
 
     // A function the module has gets a body, by its place among the defined ones; one it lacks comes after them, in index order.
     [Fact]
@@ -46,6 +49,7 @@ public sealed class EditedFunctionEmitterTests
         Assert.Equal(["dispatch", "new"], patch.Appended.Select(static function => Named(function.Body)));
         Assert.All(patch.Appended, function => Assert.Equal(WasmFunctionTypeBytes.Encode(Takes, WasmTargetLayout.Wasm32), function.Type));
         Assert.Equal([3, 6, 10, 11], patch.Content.Functions);
+        Assert.Empty(patch.Slotted);
         Assert.Equal([null, null, Generic], _sources.Select(static source => source.Instance));
         Assert.Equal(4, _validated.Count);
     }
@@ -88,7 +92,8 @@ public sealed class EditedFunctionEmitterTests
         };
 
         Assert.Equal([3, 7], Functions(kept));
-        // A program that asks for no Type object has none.
+        // So it does the table of shared arrays, also where the program asks for no Type object.
+        Assert.Equal([3, 7], Functions(kept with { AppendedTypes = kept.AppendedTypes! with { Objects = [], SharedArrays = new(700, 2) } }));
         Assert.Equal([3], Functions(kept with { AppendedTypes = kept.AppendedTypes! with { Objects = [] } }));
 
         ImmutableArray<int> Functions(KeptCompilation last)
@@ -97,6 +102,47 @@ public sealed class EditedFunctionEmitterTests
                 .Holds(out var patch, out _));
             return patch.Content.Functions;
         }
+    }
+
+    // The two functions of each type follow those of the edit's methods, with the types that their calls name.
+    [Fact]
+    public void ADelegateTypeThatTheEditIsTheFirstToCallBringsItsFunctions()
+    {
+        var kept = Kept();
+        var functions = kept.Plans.Target.FunctionIndices with { DelegateInvokeHelpers = ImmutableDictionary<string, WasmFunctionIndex>.Empty.Add(Own.DeclaringType.CanonicalName, new(12)) };
+        kept = kept with { InvokedDelegates = [Own], Plans = kept.Plans with { Target = kept.Plans.Target with { FunctionIndices = functions } } };
+
+        Assert.True(Emitter().Emit(Written(Edited(EditedMethodFixtures.Analysis(New)), New), Lowering(), RootMaps(), null!, kept, EditedMethodFixtures.Metadata(), WasmTarget.Wasm32)
+            .Holds(out var patch, out _));
+
+        Assert.Equal(["new", "invoke", "multicast"], patch.Appended.Select(static function => Named(function.Body)));
+        Assert.Equal([11, 12, 13], patch.Content.Functions);
+        Assert.Equal([[5]], patch.CallTypes);
+        Assert.Same(Own, Assert.Single(_delegates!.Invokes));
+        Assert.Same(functions, _delegates.Functions);
+        Assert.Equal([[3]], _delegates.ModuleTypes.Select(static type => type.ToArray()));
+        Assert.Equal(3, _validated.Count);
+    }
+
+    // The runtime calls every filter through one function. An edit writes it again, and adds what it was as another.
+    [Fact]
+    public void NewFiltersBringTheirFunctionsAndTheDispatcherThatWas()
+    {
+        var kept = Kept();
+        kept = kept with
+        {
+            AddedFilters = new([null!, null!], 12, 14),
+            Plans = kept.Plans with { Numbers = ProgramNumbers.None with { Functions = ImmutableDictionary<string, int>.Empty.Add("generated:netwasm.filter#1", 8) } },
+        };
+
+        Assert.True(Emitter().Emit(Written(Edited(EditedMethodFixtures.Analysis(New)), New), Lowering(), RootMaps(), null!, kept, EditedMethodFixtures.Metadata(), WasmTarget.Wasm32)
+            .Holds(out var patch, out _));
+
+        Assert.Equal(["new", "filter 1", "filter 2", "code 6"], patch.Appended.Select(static function => Named(function.Body)));
+        Assert.Equal((6, "dispatcher"), Assert.Single(patch.Bodies.Select(static body => (body.Key, Named(body.Value)))));
+        Assert.Equal([8, 11, 12, 13, 14], patch.Content.Functions);
+        Assert.Equal([12, 13, 14], patch.Slotted);
+        Assert.Equal(5, _validated.Count);
     }
 
     [Fact]
@@ -127,7 +173,9 @@ public sealed class EditedFunctionEmitterTests
         Emitter().Emit(written, Lowering(), RootMaps(), null!, Kept(), EditedMethodFixtures.Metadata(), WasmTarget.Wasm32);
 
     private EditedFunctionEmitter Emitter() => new(
-        EmissionFixtures.Fake<IReplayMethodEmitterFactory>((_, _) => new Bodies(_sources)),
+        EmissionFixtures.Fake<IReplayMethodEmitterFactory>((_, _) => new Bodies(_sources, added => _delegates = added)),
+        EmissionFixtures.Fake<IModuleFunctionTypeReader>(static (_, _) => ImmutableArray.Create((ReadOnlyMemory<byte>)new byte[] { 3 })),
+        EmissionFixtures.Fake<IModuleFunctionBodyReader>(static (_, arguments) => (ReadOnlyMemory<byte>)System.Text.Encoding.UTF8.GetBytes($"code {arguments[1]}")),
         EmissionFixtures.Fake<IWasmFunctionLimitValidator>((_, arguments) =>
         {
             _validated.AddRange((IReadOnlyList<WasmFunctionDefinition>)arguments[0]!);
@@ -149,7 +197,7 @@ public sealed class EditedFunctionEmitterTests
     private static string Named(byte[] body) => System.Text.Encoding.UTF8.GetString(body);
 
     // Each body is the name of what it was written for.
-    private sealed class Bodies(List<ManagedBodySource> sources) : IReplayMethodEmitter
+    private sealed class Bodies(List<ManagedBodySource> sources, Action<AddedDelegates> delegates) : IReplayMethodEmitter
     {
         public WasmFunctionDefinition Emit(ManagedBodySource source)
         {
@@ -161,7 +209,15 @@ public sealed class EditedFunctionEmitterTests
 
         public WasmFunctionDefinition Emit(StaticInitializerFunction initializer) => Body(initializer.Key);
 
-        public WasmFunctionDefinition Emit(ImmutableArray<TypeObjectRun> added) => Body("objects");
+        public WasmFunctionDefinition Emit(AddedTypeRegistrations added) => Body("objects");
+
+        public AddedDelegateCode Emit(AddedDelegates added)
+        {
+            delegates(added);
+            return new([Body("invoke"), Body("multicast")], [[5]]);
+        }
+
+        public AddedFilterCode Emit(AddedFilters added) => new([Body("filter 1"), Body("filter 2")], Body("dispatcher"));
 
         public void Dispose() { }
 

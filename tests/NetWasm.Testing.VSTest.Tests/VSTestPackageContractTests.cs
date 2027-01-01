@@ -18,6 +18,7 @@ public sealed class VSTestPackageContractTests
     [
         "NetWasm.Testing.VSTest.nuspec",
         "README.md",
+        "icon.png",
         "THIRD-PARTY-NOTICES.txt",
         "TestHost-THIRD-PARTY-NOTICES.txt",
         "VSTestRunner-THIRD-PARTY-NOTICES.txt",

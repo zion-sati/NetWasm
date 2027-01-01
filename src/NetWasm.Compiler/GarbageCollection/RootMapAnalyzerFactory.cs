@@ -15,13 +15,16 @@ public interface IRootMapAnalyzerFactory
         IMethodRepository methods,
         IValueLayoutProvider layouts,
         IEntryLookup<string, DispatchCallSiteModel> dispatchCallSites,
-        ITypeClassifier typeClassifier);
+        ITypeClassifier typeClassifier,
+        ITypeDefinitionResolver typeDefinitions,
+        bool severalMayCollect);
 }
 
 public sealed class RootMapAnalyzerFactory(
     IRootDecisionClassifierFactory rootDecisions,
     ICalleeArgumentRootingClassifierFactory calleeArguments,
-    IRootSlotAllocator rootSlots) : IRootMapAnalyzerFactory
+    IRootSlotAllocator rootSlots,
+    IIdleTargetReaderFactory idleTargets) : IRootMapAnalyzerFactory
 {
     private readonly IRootDecisionClassifierFactory _rootDecisions =
         rootDecisions ?? throw new ArgumentNullException(nameof(rootDecisions));
@@ -29,6 +32,8 @@ public sealed class RootMapAnalyzerFactory(
         calleeArguments ?? throw new ArgumentNullException(nameof(calleeArguments));
     private readonly IRootSlotAllocator _rootSlots =
         rootSlots ?? throw new ArgumentNullException(nameof(rootSlots));
+    private readonly IIdleTargetReaderFactory _idleTargets =
+        idleTargets ?? throw new ArgumentNullException(nameof(idleTargets));
 
     public IRootMapAnalyzer Create(
         ITypeRepository types,
@@ -36,10 +41,12 @@ public sealed class RootMapAnalyzerFactory(
         IMethodRepository methods,
         IValueLayoutProvider layouts,
         IEntryLookup<string, DispatchCallSiteModel> dispatchCallSites,
-        ITypeClassifier typeClassifier)
+        ITypeClassifier typeClassifier,
+        ITypeDefinitionResolver typeDefinitions,
+        bool severalMayCollect)
     {
         var continuations = new StackStorageContinuationAnalyzerFactory().Create();
-        return new RootMapAnalyzer(
+        return new IdleTargetRootMapAnalyzer(new RootMapAnalyzer(
             layouts,
             new StackStorageTypeAnalyzer(types, fields, methods, layouts, continuations, new ExceptionalTransferClassifier()),
             continuations,
@@ -49,6 +56,8 @@ public sealed class RootMapAnalyzerFactory(
             _rootSlots,
             new YoungObjectStoreFinderFactory().Create(),
             new NullStackValueFinder(), new VariableCopyStackValueFinder(), new ExceptionalTransferClassifier(),
-            new MemberExecutionAllocationCallClassifier(types, methods));
+            new FrameAddressFinder(new RefStructAddressClassifier(typeDefinitions)),
+            new MemberExecutionAllocationCallClassifier(types, methods)),
+            _idleTargets.Create(types, methods, dispatchCallSites, severalMayCollect));
     }
 }

@@ -5,6 +5,7 @@ using System;
 using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Linq;
+using NetWasm.Compiler.ControlFlow;
 using NetWasm.Compiler.Core;
 
 namespace NetWasm.Compiler.Analysis.TypeSwitches;
@@ -45,15 +46,22 @@ internal sealed class TypeSwitchFolder(
         var folded = new SortedDictionary<string, CliTypeIdentity>(StringComparer.Ordinal);
         var kept = new HashSet<string>(StringComparer.Ordinal);
         var folds = new Dictionary<string, ImmutableArray<CliTypeIdentity>>(StringComparer.Ordinal);
+        var compared = ImmutableArray.CreateBuilder<ManagedMethodBody>();
         var comparisons = 0;
         foreach (var (name, method) in switches.Methods)
         {
             comparisons += method.Analysis.TypeSwitchGroups.Length;
             var found = _groups.Find(name, method, switches);
             foreach (var type in found.Open) kept.Add(type.CanonicalName);
-            if (found.Closed.IsEmpty) continue;
+            if (found.Closed.IsEmpty)
+            {
+                compared.Add(method.Analysis.Body);
+                continue;
+            }
+
             foreach (var group in found.Closed) folded.TryAdd(group.Type.CanonicalName, group.Type);
             var body = _bodies.Fold(method.Analysis.Body, found.Closed);
+            if (!found.Open.IsEmpty) compared.Add(body);
             if (method.Analysis.Method.IsConstructed) request.ConstructedMethods[name] = body;
             else request.Methods[method.Analysis.Method.Definition.Key] = body;
             folds.Add(name, [.. found.Closed.Select(static group => group.Type).Distinct()]);
@@ -66,6 +74,7 @@ internal sealed class TypeSwitchFolder(
         {
             FoldedTypes = [.. folded.Keys],
             KeptTypes = [.. kept],
+            Compared = compared.ToImmutable(),
         });
         return [.. folded.Values];
     }

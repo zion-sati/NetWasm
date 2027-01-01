@@ -27,6 +27,11 @@ public sealed class WasmOptimizationSettingsResolverTests
 
     // Every optimizing preset turns a branch whose arms only compute a number into a select.
     // Without wasm-opt, locals that never hold a value from one block into another share slots.
+    private static IdleTargetPolicy IdleTargets(FinalWasmOptimization preset) =>
+        preset is FinalWasmOptimization.O1 or FinalWasmOptimization.O2 or FinalWasmOptimization.O3
+            ? IdleTargetPolicy.SeveralCollectingTargets
+            : IdleTargetPolicy.OneCollectingTarget;
+
     private static LocalSlotSharingPolicy LocalSlotSharing(FinalWasmOptimization preset) =>
         preset is FinalWasmOptimization.None or FinalWasmOptimization.O0
             ? LocalSlotSharingPolicy.BlockLocals
@@ -69,6 +74,13 @@ public sealed class WasmOptimizationSettingsResolverTests
             ? StaticPreinitializationPolicy.Disabled
             : StaticPreinitializationPolicy.ConstantInitializers;
 
+    // Every optimizing preset's repeated entries ask before they call the runtime; the dev loop's keep calling it, since an
+    // edit replaces a method and not its entry.
+    private static EntryRuntimeCallPolicy EntryRuntimeCalls(FinalWasmOptimization preset) =>
+        preset is FinalWasmOptimization.None or FinalWasmOptimization.O0
+            ? EntryRuntimeCallPolicy.Always
+            : EntryRuntimeCallPolicy.WhenNeeded;
+
     // Every optimizing preset folds MathF.Sin, Cos and Tan of a constant to the C library's value; the dev loop calls them.
     private static ConstantMathFoldingPolicy ConstantMathFolding(FinalWasmOptimization preset) =>
         preset is FinalWasmOptimization.None or FinalWasmOptimization.O0
@@ -89,20 +101,16 @@ public sealed class WasmOptimizationSettingsResolverTests
             : LoopVersionPlacementPolicy.InFunction;
 
     // Every optimizing preset inlines whole callees to replace an object by its fields: the speed ones up to 512
-    // instructions of them a method, the size ones up to 96.
+    // instructions of them a method, the size ones up to 256.
     private static int ObjectFusionBudget(FinalWasmOptimization preset) => preset switch
     {
         FinalWasmOptimization.None or FinalWasmOptimization.O0 => 0,
-        FinalWasmOptimization.Os or FinalWasmOptimization.Oz => 96,
+        FinalWasmOptimization.Os or FinalWasmOptimization.Oz => 256,
         _ => 512,
     };
 
-    // The size presets may bring in twice their budget to find out what a fusion leaves; the speed ones keep to theirs.
-    private static int ObjectFusionTrialBudget(FinalWasmOptimization preset) => preset switch
-    {
-        FinalWasmOptimization.Os or FinalWasmOptimization.Oz => 192,
-        _ => ObjectFusionBudget(preset),
-    };
+    // A fusion may bring in twice the budget to find out what it leaves.
+    private static int ObjectFusionTrialBudget(FinalWasmOptimization preset) => 2 * ObjectFusionBudget(preset);
 
     // None and O0 keep a state machine's tests, the size presets thread one that does not grow its method, and the speed
     // presets may grow it.
@@ -113,11 +121,14 @@ public sealed class WasmOptimizationSettingsResolverTests
         _ => 64,
     };
 
-    // The speed presets test for a class and keep the call for the others, so the method has its loop twice.
+    // The size presets too make a fused query's states straight paths.
+    private static int FusedStateThreadingGrowth(FinalWasmOptimization preset) => preset is FinalWasmOptimization.None or FinalWasmOptimization.O0 ? 0 : 64;
+
+    // Every optimizing preset tests for a class and keeps the call for the others, so the method has its loop twice.
     private static MadeObjectClassTestPolicy MadeObjectClassTests(FinalWasmOptimization preset) =>
-        preset is FinalWasmOptimization.O1 or FinalWasmOptimization.O2 or FinalWasmOptimization.O3
-            ? MadeObjectClassTestPolicy.DeclaredClasses
-            : MadeObjectClassTestPolicy.Disabled;
+        preset is FinalWasmOptimization.None or FinalWasmOptimization.O0
+            ? MadeObjectClassTestPolicy.Disabled
+            : MadeObjectClassTestPolicy.DeclaredClasses;
 
     // Every optimizing preset copies small finally handlers into their normal exits: the speed ones up to 256
     // instructions of copies, the size ones up to 48.
@@ -883,12 +894,14 @@ public sealed class WasmOptimizationSettingsResolverTests
             ObjectDispatch: ObjectDispatch(preset),
             ConditionalSelects: ConditionalSelects(preset),
             LocalSlotSharing: LocalSlotSharing(preset),
+            IdleTargets: IdleTargets(preset),
             RuntimeAsyncSuspension: RuntimeAsyncSuspension(preset),
             ByRefNullCheckElimination: ByRefNullChecks(preset),
             FinallyCloningBudget: FinallyCloningBudget(preset),
             ObjectFusionBudget: ObjectFusionBudget(preset),
             ObjectFusionTrialBudget: ObjectFusionTrialBudget(preset),
             LocalStateThreadingGrowth: LocalStateThreadingGrowth(preset),
+            FusedStateThreadingGrowth: FusedStateThreadingGrowth(preset),
             MadeObjectClassTests: MadeObjectClassTests(preset),
             ReceiverFlowDispatch: ReceiverFlowDispatch(preset),
             LoopVersionPlacement: LoopVersionPlacement(preset),
@@ -905,6 +918,7 @@ public sealed class WasmOptimizationSettingsResolverTests
             StaticPreinitialization: StaticPreinitialization(preset),
             ConstantMathFolding: ConstantMathFolding(preset),
             StartupSnapshot: StartupSnapshot(preset),
+            EntryRuntimeCalls: EntryRuntimeCalls(preset),
             ConditionalLoopVectorization: ConditionalLoopVectorization(preset),
             UntakenBranchElimination: UntakenBranchElimination(preset));
         var actual = resolver.Resolve(preset);
@@ -1011,6 +1025,12 @@ public sealed class WasmOptimizationSettingsResolverTests
         Assert.Equal(MadeObjectClassTestPolicy.Disabled,
             resolver.Resolve(FinalWasmOptimization.O3, new(ProgramTypes: ProgramTypesPolicy.Open)).MadeObjectClassTests);
     }
+
+    // A patch may give a method that did nothing something to do, and leaves its entry as it was.
+    [Fact]
+    public void AProgramAPatchMayChangeKeepsItsEntriesCallingTheRuntime() =>
+        Assert.Equal(EntryRuntimeCallPolicy.Always,
+            Create().Resolve(FinalWasmOptimization.O3, new(ProgramTypes: ProgramTypesPolicy.Open)).EntryRuntimeCalls);
 
     // The presets that shrink merge similar functions; a project's choice counts at every preset.
     [Theory]
@@ -1172,12 +1192,14 @@ public sealed class WasmOptimizationSettingsResolverTests
                     ObjectDispatch: ObjectDispatch(preset),
                     ConditionalSelects: ConditionalSelects(preset),
                     LocalSlotSharing: LocalSlotSharing(preset),
+            IdleTargets: IdleTargets(preset),
                     RuntimeAsyncSuspension: RuntimeAsyncSuspension(preset),
                     ByRefNullCheckElimination: ByRefNullChecks(preset),
                     FinallyCloningBudget: FinallyCloningBudget(preset),
                     ObjectFusionBudget: ObjectFusionBudget(preset),
                     ObjectFusionTrialBudget: ObjectFusionTrialBudget(preset),
                     LocalStateThreadingGrowth: LocalStateThreadingGrowth(preset),
+                    FusedStateThreadingGrowth: FusedStateThreadingGrowth(preset),
                     MadeObjectClassTests: MadeObjectClassTests(preset),
                     ReceiverFlowDispatch: ReceiverFlowDispatch(preset),
                     LoopVersionPlacement: LoopVersionPlacement(preset),
@@ -1194,6 +1216,7 @@ public sealed class WasmOptimizationSettingsResolverTests
                     StaticPreinitialization: StaticPreinitialization(preset),
                     ConstantMathFolding: ConstantMathFolding(preset),
                     StartupSnapshot: StartupSnapshot(preset),
+                    EntryRuntimeCalls: EntryRuntimeCalls(preset),
                     ConditionalLoopVectorization: ConditionalLoopVectorization(preset),
                     UntakenBranchElimination: UntakenBranchElimination(preset)),
                 resolver.Resolve(preset, new(hint)));

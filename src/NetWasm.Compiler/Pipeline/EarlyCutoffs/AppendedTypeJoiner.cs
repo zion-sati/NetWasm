@@ -44,7 +44,10 @@ internal sealed class AppendedTypeJoiner(INullableTypeResolver nullableTypes) : 
                 AppendedTypes = program.AppendedTypes.Union(identities),
                 AppendedDefinitions = program.AppendedDefinitions.Union(types.Select(static type => type.Definition).OfType<EntityKey>()),
                 AddedLists = new([.. program.AddedLists.Uninitialized, .. objects], [.. program.AddedLists.Constructed, .. numbered[true]],
-                    [.. program.AddedLists.Described, .. numbered[false]]),
+                    [.. program.AddedLists.Described, .. numbered[false]])
+                {
+                    Delegates = [.. program.AddedLists.Delegates, .. types.Where(static type => type.IsDelegate).Select(static type => type.Identity)],
+                },
             },
         };
     }

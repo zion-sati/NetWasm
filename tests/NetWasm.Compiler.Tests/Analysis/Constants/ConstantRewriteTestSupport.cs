@@ -35,8 +35,28 @@ internal static class ConstantRewriteTestSupport
 
     internal static ConstantComparisonEvaluator Comparisons(MethodFacts facts) => new(facts);
 
-    internal static ConstantCallEvaluator Evaluator(MethodFacts facts) =>
-        new(facts, facts, facts, Constructors(facts), facts, Operands(facts), Comparisons(facts), new NetWasm.Compiler.Analysis.MethodSpecializer([]));
+    internal static ConstantCallEvaluator Evaluator(MethodFacts facts, IClosedTypeIdentityComparer? types = null) =>
+        new(facts, facts, facts, Constructors(facts), facts, Operands(facts), Comparisons(facts), new NetWasm.Compiler.Analysis.MethodSpecializer([]), types ?? ClosedTypeIdentityComparerTests.Comparer());
+
+    // System.Nullable<T> of the fixture, and the reader of which boxes give null, which knows its fields.
+    internal static CliTypeIdentity Nullable(CliTypeIdentity type) =>
+        CliTypeIdentity.GenericInstantiation(CliTypeIdentity.Named(Assembly, "System", "Nullable`1", true), [type]);
+
+    internal static readonly FieldDefinitionModel HasValue = new(new(Assembly, 0x04000002), TypeKey, "hasValue", CliValueKind.I4, false);
+
+    internal static BoxPresenceReader Presences()
+    {
+        var facts = new MethodFacts();
+        FieldDefinitionModel[] fields =
+        [
+            new(new(Assembly, 0x04000001), TypeKey, "value", CliValueKind.I4, false),
+            new(new(Assembly, 0x04000003), TypeKey, "hasValue", CliValueKind.I4, true),
+            HasValue,
+        ];
+        foreach (var field in fields) facts.Fields.Add(field.Key, field);
+        facts.Definition = facts.Definition with { Fields = [.. fields.Select(static field => field.Key)] };
+        return new(new NullableTypeResolver(), facts, facts);
+    }
 
     internal static IConstantValueFlow Flow() => new ConstantValueFlow(new StackEffectResolver(OperandCalledMethodResolver.Instance), UnreadStaticArrayLengths.Instance);
 
@@ -107,5 +127,10 @@ internal static class ConstantRewriteTestSupport
     internal sealed class TypeComparison(bool? equal) : IClosedTypeIdentityComparer
     {
         public bool? Compare(CliTypeIdentity left, CliTypeIdentity right) => equal;
+    }
+
+    internal sealed class NoFields : IFieldRepository
+    {
+        public FieldDefinitionModel GetField(EntityKey key) => throw new InvalidOperationException("No field is read.");
     }
 }

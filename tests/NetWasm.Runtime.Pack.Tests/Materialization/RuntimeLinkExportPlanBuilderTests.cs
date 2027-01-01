@@ -64,7 +64,7 @@ public sealed class RuntimeLinkExportPlanBuilderTests
     public void ExportsTheSnapshotFunctionsOnlyForAProgramThatStartsFromOne()
     {
         var builder = new RuntimeLinkExportPlanBuilder();
-        ImmutableArray<string> exports = ["initialize", "startup_snapshot_begin", "startup_snapshot_resume"];
+        ImmutableArray<string> exports = ["initialize", "startup_snapshot_begin", "startup_snapshot_resume", "startup_snapshot_waiting"];
 
         var ordinary = builder.Build(new(exports, []) { RuntimeFeatures = [] });
         var snapshot = builder.Build(new(exports, []) { RuntimeFeatures = ["startup-snapshot"] });
@@ -73,6 +73,7 @@ public sealed class RuntimeLinkExportPlanBuilderTests
         Assert.DoesNotContain(ordinary.Arguments, argument => argument.Contains("startup_snapshot", StringComparison.Ordinal));
         Assert.Contains("--export=startup_snapshot_begin", snapshot.Arguments);
         Assert.Contains("--export=startup_snapshot_resume", snapshot.Arguments);
+        Assert.Contains("--export=startup_snapshot_waiting", snapshot.Arguments);
     }
 
     // The recorder's state is written only through these functions, so a link without them drops what reads it.
@@ -324,6 +325,7 @@ public sealed class RuntimeLinkExportPlanBuilderTests
             "gc_object_generation",
             "gc_collect_young",
             "extend_types",
+            "type_shares_number",
             "stack_trace_rename_symbol");
 
         var ordinary = builder.Build(new(manifestExports, [])
@@ -335,6 +337,7 @@ public sealed class RuntimeLinkExportPlanBuilderTests
         Assert.DoesNotContain("--export=gc_object_generation", ordinary.Arguments);
         Assert.DoesNotContain("--export=gc_collect_young", ordinary.Arguments);
         Assert.DoesNotContain("--export=extend_types", ordinary.Arguments);
+        Assert.DoesNotContain("--export=type_shares_number", ordinary.Arguments);
         Assert.DoesNotContain("--export=stack_trace_rename_symbol", ordinary.Arguments);
         Assert.DoesNotContain(ordinary.Arguments,
             argument => argument.Contains("ephemeron_handle", StringComparison.Ordinal));
@@ -440,6 +443,7 @@ public sealed class RuntimeLinkExportPlanBuilderTests
             RuntimeFeatures = ["type-extension"],
         });
         Assert.Contains("--export=extend_types", types.Arguments);
+        Assert.Contains("--export=type_shares_number", types.Arguments);
         Assert.DoesNotContain("--export=stack_trace_rename_symbol", types.Arguments);
         var names = builder.Build(new(manifestExports, [])
         {
@@ -447,6 +451,7 @@ public sealed class RuntimeLinkExportPlanBuilderTests
         });
         Assert.Contains("--export=stack_trace_rename_symbol", names.Arguments);
         Assert.DoesNotContain("--export=extend_types", names.Arguments);
+        Assert.DoesNotContain("--export=type_shares_number", names.Arguments);
 
         // Every feature, as the runtime pack's complete runtime lists them.
         var everything = builder.Build(new(manifestExports, [])
@@ -456,6 +461,7 @@ public sealed class RuntimeLinkExportPlanBuilderTests
         Assert.Contains("--export=gc_object_generation", everything.Arguments);
         Assert.Contains("--export=gc_collect_young", everything.Arguments);
         Assert.Contains("--export=extend_types", everything.Arguments);
+        Assert.Contains("--export=type_shares_number", everything.Arguments);
         Assert.Contains("--export=stack_trace_rename_symbol", everything.Arguments);
         Assert.Contains("--export=record_reference_write", everything.Arguments);
         Assert.Contains("--export=record_reference_writes", everything.Arguments);

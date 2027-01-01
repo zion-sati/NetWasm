@@ -88,7 +88,7 @@ internal sealed class TypeTestInstructionEmitter(
             }
             else
             {
-                EmitMembership(code, typeId, runs, 0, runs.Length);
+                TypeRunMembership.Emit(code, typeId, runs);
             }
             // A shared array matches where the element in its header does, which the runtime checks.
             foreach (var sharedTypeId in shared)
@@ -135,53 +135,9 @@ internal sealed class TypeTestInstructionEmitter(
         code.Write(WasmInstruction.WithOperand(WasmOpcodes.LocalSet, WasmInstructionOperand.Unsigned((uint)typeId)));
         code.Write(WasmInstruction.WithOperand(WasmOpcodes.LocalGet, WasmInstructionOperand.Unsigned((uint)(valueLocal))));
         addresses.Emit(code, 0);
-        EmitMembership(code, typeId, runs, 0, runs.Length);
+        TypeRunMembership.Emit(code, typeId, runs);
         code.Write(WasmInstruction.NoOperand(WasmOpcodes.Select));
         code.Write(WasmInstruction.WithOperand(WasmOpcodes.LocalSet, WasmInstructionOperand.Unsigned((uint)(valueLocal))));
-    }
-
-    // An interface or a widely derived class matches many types, so a test
-    // against each one ran every comparison. A few runs are still tested
-    // together; more are searched, halving them at each branch, so a test
-    // takes a branch per halving and one range check.
-    private const int LinearRuns = 4;
-
-    private static void EmitMembership(
-        IWasmInstructionWriter code, int typeId, ImmutableArray<TypeRun> runs, int start, int end)
-    {
-        if (end - start <= LinearRuns)
-        {
-            for (var index = start; index < end; index++)
-            {
-                var (first, last, isOneType) = runs[index];
-                code.Write(WasmInstruction.WithOperand(WasmOpcodes.LocalGet, WasmInstructionOperand.Unsigned((uint)typeId)));
-                code.Write(WasmInstruction.Constant(first, wide: false));
-                if (isOneType)
-                {
-                    code.Write(WasmInstruction.NoOperand(WasmOpcodes.I32Equal));
-                }
-                else
-                {
-                    code.Write(WasmInstruction.NoOperand(WasmOpcodes.I32Subtract));
-                    code.Write(WasmInstruction.LengthConstant(first, last, wide: false));
-                    code.Write(WasmInstruction.NoOperand(WasmOpcodes.I32LessThanUnsigned));
-                }
-                if (index != start)
-                {
-                    code.Write(WasmInstruction.NoOperand(WasmOpcodes.I32Or));
-                }
-            }
-            return;
-        }
-        var middle = start + (end - start) / 2;
-        code.Write(WasmInstruction.WithOperand(WasmOpcodes.LocalGet, WasmInstructionOperand.Unsigned((uint)typeId)));
-        code.Write(WasmInstruction.Constant(runs[middle].First, wide: false));
-        code.Write(WasmInstruction.NoOperand(WasmOpcodes.I32LessThanUnsigned));
-        code.Write(WasmInstruction.WithOperand(WasmOpcodes.If, WasmInstructionOperand.BlockType(0x7f)));
-        EmitMembership(code, typeId, runs, start, middle);
-        code.Write(WasmInstruction.NoOperand(WasmOpcodes.Else));
-        EmitMembership(code, typeId, runs, middle, end);
-        code.Write(WasmInstruction.NoOperand(WasmOpcodes.End));
     }
 
     private void EmitRuntimeTest(

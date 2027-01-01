@@ -32,14 +32,17 @@ class PackageSolutionFilterTests(unittest.TestCase):
         listed = re.findall(r'<Project Path="([^"]+)"', (ROOT / "NetWasm.slnx").read_text(encoding="utf-8"))
         self.assertEqual([path for path in listed if not path.startswith("tests/")], self.filtered())
 
-    def test_holds_every_project_the_package_build_packs(self):
+    def packed(self) -> list[str]:
         script = (ROOT / "eng" / "build-packages.sh").read_text(encoding="utf-8")
         packed = re.search(r"^projects=\(\n(.*?)^\)", script, re.S | re.M)
         self.assertIsNotNone(packed)
-        self.assertEqual([], sorted(set(packed.group(1).split()) - set(self.filtered())))
+        return packed.group(1).split()
+
+    def test_holds_every_project_the_package_build_packs(self):
+        self.assertEqual([], sorted(set(self.packed()) - set(self.filtered())))
 
     def test_no_packaged_project_refers_to_a_test_project(self):
-        for project in self.filtered():
+        for project in self.packed():
             with self.subTest(project=project):
                 references = re.findall(r'<ProjectReference Include="([^"]+)"',
                                         (ROOT / project).read_text(encoding="utf-8-sig"))

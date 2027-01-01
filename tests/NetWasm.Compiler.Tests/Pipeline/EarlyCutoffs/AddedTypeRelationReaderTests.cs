@@ -153,10 +153,48 @@ public sealed class AddedTypeRelationReaderTests : IDisposable
         Assert.Equal([100], type.AssignableTypeIds);
     }
 
-    // The types have the numbers from 100, those the edit adds their own.
-    private AddedTypeRelations Relate(AddedType[] added, Func<UnitProgramFacts, UnitProgramFacts> program, Gone gone, params string[] numbered)
+    // Of the interfaces it converts to, those of its own element are the ones it is said to have. One of several dimensions has none.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AnArrayConvertsByItsElement(bool listed)
     {
-        Assert.True(Made(Parts(new Facts(false), gone)).Read([.. added], Having(program, numbered), Request(), _program.Services).Holds(out var types, out var obstacle), obstacle);
+        CliTypeIdentity[] program = [Field("Shapes"), Field("Squares"), Field("Integers"), CliTypeIdentity.SzArray(Type("Shape")), CliTypeIdentity.Array(Type("Shape"), 2)];
+        var array = _program.Metadata.Types.Single(static type => type.FullName == "System.Array");
+        var own = _program.Service<IImplementedInterfaceResolverFactory>().Create(_program.Metadata).GetInterfaces(Identity(array)).Select(static type => type.CanonicalName);
+        AddedType Made(CliTypeIdentity type, int number) => new(array, type, 3, new(number, 16, []));
+
+        var types = Relate([Made(CliTypeIdentity.SzArray(Type("Square")), 90), Made(CliTypeIdentity.Array(Type("Square"), 2), 91)], facts => facts with { RuntimeTypes = [.. program] },
+            new Gone(null), listed, [.. program.Select(static type => type.CanonicalName).Concat(own).Distinct()]).Types;
+
+        int[] ofProgram = [100, 101, 102, 103, 104];
+        Assert.Equal([[100, 101, 103], [104]], types.Select(type => type.AssignableTypeIds.Intersect(ofProgram).Order().ToArray()));
+        Assert.Equal(listed ? [101] : [], types[0].ImplementedInterfaceTypeIds);
+        Assert.Empty(types[1].ImplementedInterfaceTypeIds);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AnArrayOfTheProgramConvertsToAnAddedInterfaceOfItsElement(bool listed)
+    {
+        CliTypeIdentity[] program = [CliTypeIdentity.SzArray(Type("Square")), CliTypeIdentity.Array(Type("Square"), 2), CliTypeIdentity.SzArray(Type("Plain"))];
+        var plain = Identity(_program.Metadata.Types.Single(static type => type.FullName == "System.Collections.IEnumerable"));
+
+        var relations = Relate([Instantiation(Field("Squares"), 90), Instantiation(Field("Shapes"), 91)], facts => facts with { RuntimeTypes = [.. program] },
+            new Gone(null), listed, [.. program.Append(plain).Select(static type => type.CanonicalName)]);
+
+        Assert.Equal([(100, "90, 91")], relations.Converted.Select(static type => (type.Key, string.Join(", ", type.Value.Order()))));
+        Assert.Equal(listed ? [(100, "90")] : [], relations.Listed.Select(static type => (type.Key, string.Join(", ", type.Value))));
+    }
+
+    // The types have the numbers from 100, those the edit adds their own.
+    private AddedTypeRelations Relate(AddedType[] added, Func<UnitProgramFacts, UnitProgramFacts> program, Gone gone, params string[] numbered) =>
+        Relate(added, program, gone, listed: false, numbered);
+
+    private AddedTypeRelations Relate(AddedType[] added, Func<UnitProgramFacts, UnitProgramFacts> program, Gone gone, bool listed, string[] numbered)
+    {
+        Assert.True(Made(Parts(new Facts(listed), gone)).Read([.. added], Having(program, numbered), Request(), _program.Services).Holds(out var types, out var obstacle), obstacle);
         return types;
     }
 
@@ -184,7 +222,7 @@ public sealed class AddedTypeRelationReaderTests : IDisposable
     public void NeedsItsInputs()
     {
         var parts = Parts(new Facts(false), new Gone(null));
-        string[] names = ["assignableTypes", "interfaces", "baseTypes", "finders", "identities", "removed", "facts"];
+        string[] names = ["assignableTypes", "interfaces", "baseTypes", "layoutBases", "arrays", "finders", "identities", "removed", "facts"];
         for (var part = 0; part < parts.Length; part++)
         {
             var some = parts.Select((value, at) => at == part ? null : value).ToArray();
@@ -246,12 +284,12 @@ public sealed class AddedTypeRelationReaderTests : IDisposable
     private object?[] Parts(IRuntimeTypeTableFactReader facts, IRemovedTypeFinderFactory removed) =>
     [
         _program.Service<IAssignableTypeMetadataBuilderFactory>(), _program.Service<IImplementedInterfaceResolverFactory>(), _program.Service<IMetadataIdentityBaseTypeResolverFactory>(),
-        _program.Service<ITypeFinderFactory>(), _program.Service<ITypeIdentityResolverFactory>(), removed, facts,
+        _program.Service<ILayoutBaseTypeResolverFactory>(), _program.Service<IArrayInterfaceClassifier>(), _program.Service<ITypeFinderFactory>(), _program.Service<ITypeIdentityResolverFactory>(), removed, facts,
     ];
 
     private static AddedTypeRelationReader Made(object?[] part) => new((IAssignableTypeMetadataBuilderFactory)part[0]!, (IImplementedInterfaceResolverFactory)part[1]!,
-        (IMetadataIdentityBaseTypeResolverFactory)part[2]!, (ITypeFinderFactory)part[3]!, (ITypeIdentityResolverFactory)part[4]!, (IRemovedTypeFinderFactory)part[5]!,
-        (IRuntimeTypeTableFactReader)part[6]!);
+        (IMetadataIdentityBaseTypeResolverFactory)part[2]!, (ILayoutBaseTypeResolverFactory)part[3]!, (IArrayInterfaceClassifier)part[4]!, (ITypeFinderFactory)part[5]!, (ITypeIdentityResolverFactory)part[6]!,
+        (IRemovedTypeFinderFactory)part[7]!, (IRuntimeTypeTableFactReader)part[8]!);
 
     private sealed class Gone(CliTypeIdentity? gone) : IRemovedTypeFinderFactory, IRemovedTypeFinder
     {

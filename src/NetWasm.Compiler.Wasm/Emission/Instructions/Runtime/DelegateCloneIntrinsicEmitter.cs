@@ -5,6 +5,7 @@ using System.Collections.Generic;
 using System.Linq;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Wasm.Emission.Instructions.Dispatch;
+using NetWasm.Compiler.Wasm.Emission.Instructions.Objects.Allocation;
 using NetWasm.Compiler.Wasm.Emission.NumberOrders;
 using NetWasm.Compiler.Wasm.Encoding;
 using NetWasm.Compiler.Wasm.Emission.Planning;
@@ -20,6 +21,7 @@ internal sealed class DelegateCloneIntrinsicEmitter(
     IRuntimeObjectLayout objects,
     IRuntimeImportResolver runtimeImports,
     IImplicitExceptionEmitter exceptions,
+    IAllocationFailureCheckEmitter allocationFailures,
     IKeyedDispatchEmitter keyedDispatch,
     IProgramNumberOrderer numbers) : IRuntimeIntrinsicEmitter
 {
@@ -61,7 +63,7 @@ internal sealed class DelegateCloneIntrinsicEmitter(
         WriteLocalGet(code, typeIdLocal);
         WriteCall(code, runtimeImports.Resolve(RuntimeImportSymbol.Allocate));
         WriteLocalSet(code, clone);
-        EmitAllocationFailureCheck(code, clone, request.Instruction.Context.ManagedThrowFunction);
+        allocationFailures.Emit(code, clone, request.Instruction.Context.ManagedThrowFunction);
         CopyField(code, source, clone, objects.DelegateTargetOffset, layouts.Target.ObjectReferenceSize);
         CopyField(code, source, clone, objects.DelegateMethodIdOffset, sizeof(int));
         CopyField(code, source, clone, objects.DelegateInvocationListOffset, layouts.Target.ObjectReferenceSize);
@@ -81,23 +83,6 @@ internal sealed class DelegateCloneIntrinsicEmitter(
         WriteLocalGet(code, source);
         ManagedMemoryEmitter.EmitLoadBySize(code, layouts.Target, offset, size);
         ManagedMemoryEmitter.EmitStoreBySize(code, layouts.Target, offset, size);
-    }
-
-    private void EmitAllocationFailureCheck(
-        IWasmInstructionWriter code,
-        int objectLocal,
-        OptionalFunctionIndex throwFunction)
-    {
-        WriteLocalGet(code, objectLocal);
-        code.Write(WasmInstruction.NoOperand(
-            layouts.Target.UsesMemory64
-                ? WasmOpcodes.I64EqualZero
-                : WasmOpcodes.I32EqualZero));
-        code.Write(WasmInstruction.WithOperand(
-            WasmOpcodes.If,
-            WasmInstructionOperand.BlockType(WasmOpcodes.EmptyBlockType)));
-        exceptions.Emit(code, ManagedExceptionKind.OutOfMemory, throwFunction);
-        code.Write(WasmInstruction.NoOperand(WasmOpcodes.End));
     }
 
     private void WriteAddressConstant(IWasmInstructionWriter code, int value) =>

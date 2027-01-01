@@ -36,11 +36,12 @@ internal sealed class ValueFlowSummarizerFactory(
     private readonly IRunningBodyClassifier _runningBodies = runningBodies ?? throw new ArgumentNullException(nameof(runningBodies));
 
     public IValueFlowSummarizer Create(IFollowedTypeReader types, IEntryLookup<string, ManagedMethodBody> bodies,
-        IMembership<string> dispatchSites, bool followsReferences)
+        IMembership<string> dispatchSites, IMembership<EntityKey> constructed, bool followsReferences)
     {
         ArgumentNullException.ThrowIfNull(types);
         ArgumentNullException.ThrowIfNull(bodies);
         ArgumentNullException.ThrowIfNull(dispatchSites);
+        ArgumentNullException.ThrowIfNull(constructed);
         var comparisons = new ValueComparisonReader();
         var compared = new ComparedValueReader(comparisons);
         var kept = new KeptValueReader(types);
@@ -54,7 +55,7 @@ internal sealed class ValueFlowSummarizerFactory(
         [
             new ConstantValueStep(), new DuplicatedValueStep(), new DroppedValueStep(),
             new VariableLoadStep(), new VariableStoreStep(kept),
-            new FieldLoadStep(_fields, uses), new FieldStoreStep(_fields, uses, values), new FieldAddressStep(_fields, uses),
+            new FieldLoadStep(_fields, uses, constructed), new FieldStoreStep(_fields, uses, values), new FieldAddressStep(_fields, uses),
             new OffsetValueStep(), new ConvertedValueStep(),
             new ComparisonStep(compared), new ComparisonBranchStep(compared), new TruthBranchStep(comparisons),
             new CastStep(types, _typeOperands, new BoxHoldingTypeClassifier(_typeDefinitions)), new TypeTestStep(carried),

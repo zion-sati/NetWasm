@@ -71,11 +71,11 @@ public sealed class ReturnedLaneFinderTests
     private static ReturnLanePlan? Find(StructuredMethod method, Accesses accesses, params int[] captured) =>
         new ReturnedLaneFinder(accesses).Find(method, PairShape, new LocalReferenceReader().Read(method), Locals(captured));
 
-    private sealed class Accesses(Func<int, ReturnedLaneAccesses?> plan) : IReturnedLaneAccessPlanner
+    private sealed class Accesses(Func<int, LaneAccesses?> plan) : IReturnedLaneAccessPlanner
     {
         public int Count { get; private set; }
 
-        public ReturnedLaneAccesses? Plan(ImmutableArray<CilInstruction> instructions, int local, StructResultShape shape)
+        public LaneAccesses? Plan(ImmutableArray<CilInstruction> instructions, int local, StructResultShape shape)
         {
             Count++;
             return plan(local);

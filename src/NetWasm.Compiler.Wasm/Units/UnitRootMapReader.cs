@@ -33,7 +33,7 @@ internal static class UnitRootMapReader
             var ilOffset = reader.Word();
             var roots = reader.Roots();
             var constructorRoots = reader.Roots();
-            safepoints.Add(offset, new(ilOffset, roots, constructorRoots) { Deferrable = reader.Roots() });
+            safepoints.Add(offset, new(ilOffset, roots, constructorRoots) { Deferrable = reader.Roots(), IdleTargets = reader.Texts() });
         }
         var anchorCount = reader.Count();
         var anchors = ImmutableArray.CreateBuilder<StackStorageAnchor>(anchorCount);
@@ -109,6 +109,14 @@ internal static class UnitRootMapReader
             var roots = ImmutableArray.CreateBuilder<RootSource>(count);
             for (var index = 0; index < count; index++) roots.Add(Root());
             return roots.MoveToImmutable();
+        }
+
+        public ImmutableHashSet<string> Texts()
+        {
+            var count = Count();
+            var texts = ImmutableHashSet.CreateBuilder<string>();
+            for (var index = 0; index < count; index++) texts.Add(Text());
+            return texts.ToImmutable();
         }
 
         // A name's length counts its UTF-16 characters, two bytes each.

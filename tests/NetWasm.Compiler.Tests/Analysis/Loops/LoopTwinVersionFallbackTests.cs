@@ -72,6 +72,21 @@ public sealed class LoopTwinVersionFallbackTests
         Assert.All(fallback, instruction => Assert.Equal(body.Instructions[jump].LineOffset, instruction.LineOffset));
     }
 
+    // The twin computes again what an expression around the loop holds on the stack.
+    [Fact]
+    public void WhatTheStackHoldsGoesBeforeTheTwinRuns()
+    {
+        var body = Body(Prefix("reads"));
+        var alone = Fallback().Fallback(body, Jump(body), []);
+
+        var held = Fallback(2).Fallback(body, Jump(body), []);
+
+        Assert.Equal([CilOperation.Pop, CilOperation.Pop, .. alone.Select(static instruction => instruction.Operation)],
+            held.Select(static instruction => instruction.Operation));
+        Assert.All(held, instruction => Assert.Equal(body.Instructions[Jump(body)].LineOffset, instruction.LineOffset));
+        Assert.Empty(Fallback(null).Fallback(body, Jump(body), []));
+    }
+
     [Fact]
     public void AMethodWithoutAnInstanceOrATwinKeepsItsOriginal()
     {
@@ -88,7 +103,8 @@ public sealed class LoopTwinVersionFallbackTests
     public void RejectsMissingCollaborators()
     {
         var body = Body(Prefix("reads"));
-        Assert.Throws<ArgumentNullException>(() => new LoopTwinVersionFallback(null!));
+        Assert.Throws<ArgumentNullException>(() => new LoopTwinVersionFallback(null!, new Held(0)));
+        Assert.Throws<ArgumentNullException>(() => new LoopTwinVersionFallback(Paths(), null!));
         Assert.Throws<ArgumentNullException>(() => Fallback().Fallback(null!, 0, []));
         Assert.Throws<ArgumentNullException>(() => Fallback().Fallback(body, 0, null!));
         Assert.Throws<ArgumentNullException>(() => new EffectFreeEntryPaths(null!, new Intrinsics()));
@@ -161,7 +177,12 @@ public sealed class LoopTwinVersionFallbackTests
 
     private static EffectFreeEntryPaths Paths() => new(new ControlFlowGraphBuilderFactory().Create(), new Intrinsics());
 
-    private static LoopTwinVersionFallback Fallback() => new(Paths());
+    private static LoopTwinVersionFallback Fallback(int? held = 0) => new(Paths(), new Held(held));
+
+    private sealed class Held(int? values) : IHeldValueCounter
+    {
+        public int? Count(CilMethodBody body, int index) => values;
+    }
 
     private static MethodInstanceModel Callee(int token, string name)
     {

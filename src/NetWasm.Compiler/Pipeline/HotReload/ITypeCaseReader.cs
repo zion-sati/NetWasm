@@ -12,5 +12,5 @@ namespace NetWasm.Compiler.Pipeline.HotReload;
 internal interface ITypeCaseReader
 {
     // The program's methods whose code has cases for types, by what the cases are for.
-    ImmutableArray<UnitTypeCases> Read(IEnumerable<ManagedMethodBody> methods, IReadOnlyDictionary<string, DispatchCallSiteModel> sites, IRuntimeIntrinsicRegistry intrinsics);
+    ImmutableArray<UnitTypeCases> Read(IEnumerable<ManagedMethodBody> methods, IReadOnlyDictionary<string, DispatchCallSiteModel> sites, ProgramMetadataServices metadata);
 }

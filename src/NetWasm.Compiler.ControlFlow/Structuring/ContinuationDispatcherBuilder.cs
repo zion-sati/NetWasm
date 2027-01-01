@@ -12,10 +12,10 @@ using NetWasm.Compiler.Core;
 namespace NetWasm.Compiler.ControlFlow.Structuring;
 
 internal sealed class ContinuationDispatcherBuilder(
-    IReachableBlockFinder reachableBlocks,
+    IContinuationCodeFinder code,
     IContinuationJoinFinder joins) : IContinuationDispatcherBuilder
 {
-    private readonly IReachableBlockFinder _reachableBlocks = reachableBlocks ?? throw new ArgumentNullException(nameof(reachableBlocks));
+    private readonly IContinuationCodeFinder _code = code ?? throw new ArgumentNullException(nameof(code));
     private readonly IContinuationJoinFinder _joins = joins ?? throw new ArgumentNullException(nameof(joins));
 
     public IEnumerable<HeapCall<object?>> Structure(
@@ -36,11 +36,10 @@ internal sealed class ContinuationDispatcherBuilder(
         var targetArray = pending.Targets.Distinct().Order().ToArray();
         int[] entries = [.. targetArray.Select(target => state.Graph.GetBlockAtOffset(target).Index)];
         var join = _joins.Find(state.Graph, pending);
-        var allowed = BlocksStarting.ReachedBetween(state.Graph, entries, targetArray[0], pending.End,
+        // The code may begin before its first target, after the group: a bottom-tested loop's body does.
+        var allowed = BlocksStarting.ReachedBetween(state.Graph, entries, Math.Min(pending.Extent, targetArray[0]), pending.End,
             join is int met ? [met] : null);
-        var component = entries
-            .SelectMany(target => _reachableBlocks.Find(state.Graph, target, allowed))
-            .ToImmutableHashSet();
+        var component = _code.Find(state, entries, allowed);
         // Built once for its group, where the group is first placed, and placed as it is wherever else: it takes
         // nothing from the code around that place. Its blocks are emitted apart from that code, so they start their own
         // label scope, and falling out of its exits goes to its join, not where the code around it falls out to.

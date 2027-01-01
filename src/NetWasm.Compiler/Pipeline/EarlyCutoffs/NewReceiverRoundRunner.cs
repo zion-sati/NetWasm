@@ -17,14 +17,16 @@ namespace NetWasm.Compiler.Pipeline.EarlyCutoffs;
 // A type that an edit adds answers virtual calls, and so does an override. All of the edit's methods are analyzed again then, for
 // their own calls may reach it too, together with the code of the program that needs a case for it. An edit that only names the type
 // counts as one that makes an object of it, for the program has the type from then on, and a later edit that makes one adds nothing.
-internal sealed class NewReceiverRoundRunner(IEditRoundRunner rounds, IAddedTypeReader types, IChangedOverrideReader overrides, IConcernedCodeFinder concerned,
-    IAnsweringMethodFinder answering) : IEditRoundRunner
+internal sealed class NewReceiverRoundRunner(IEditRoundRunner rounds, IAddedTypeReader types, IFirstMadeTypeReader made, IChangedOverrideReader overrides, IConcernedCodeFinder concerned,
+    IAnsweringMethodFinder answering, IMemberExecutionObstacleFinder members) : IEditRoundRunner
 {
     private readonly IEditRoundRunner _rounds = rounds ?? throw new ArgumentNullException(nameof(rounds));
     private readonly IAddedTypeReader _types = types ?? throw new ArgumentNullException(nameof(types));
+    private readonly IFirstMadeTypeReader _made = made ?? throw new ArgumentNullException(nameof(made));
     private readonly IChangedOverrideReader _overrides = overrides ?? throw new ArgumentNullException(nameof(overrides));
     private readonly IConcernedCodeFinder _concerned = concerned ?? throw new ArgumentNullException(nameof(concerned));
     private readonly IAnsweringMethodFinder _answering = answering ?? throw new ArgumentNullException(nameof(answering));
+    private readonly IMemberExecutionObstacleFinder _members = members ?? throw new ArgumentNullException(nameof(members));
 
     public CutoffFinding<EditRounds> Run(ImmutableArray<WrittenMethod> first, EditedProgram program, EditedMethodAnalysis analysis, EarlyCutoffRequest request,
         KeptCompilation kept, ProgramMetadataServices metadata)
@@ -50,12 +52,15 @@ internal sealed class NewReceiverRoundRunner(IEditRoundRunner rounds, IAddedType
             if (!_rounds.Run([.. written.Values], program with { AllocatedTypes = receivers }, analysis, request, kept, metadata).Holds(out var ran, out var stuck)) return Blocked(stuck);
             foreach (var method in ran.Added) added.TryAdd(method.Key, method);
             if (!takesEdits) return new EditRounds(ran.Rounds, [.. added.Values]);
-            var types = _types.Read(ran.Rounds.SelectMany(static round => round.Methods), kept.Plans.Numbers, request, metadata);
+            var methods = ran.Rounds.SelectMany(static round => round.Methods).ToArray();
+            // No code has a case for a type that nothing made an object of, whichever compile gave it its number.
+            ImmutableArray<CliTypeIdentity> types = [.. _types.Read(methods, kept.Plans.Numbers, request, metadata), .. _made.Read(methods, kept.Plans, request, metadata)];
             var grew = !isComplete || types.Length != known.Length;
             if (grew)
             {
                 (known, isComplete) = (types, true);
                 if (!_concerned.Find(cases, types, changed, analysis.Answers, request, metadata).Holds(out var code, out var unread)) return Blocked(unread);
+                if (_members.Find(kept.Plans, code.Receivers, changed, analysis.Answers, metadata) is { } listed) return Blocked(listed);
                 // Another collection, for what is found of one is kept as long as it is passed (ISlotTargetFinder).
                 receivers = [.. receivers.Union(code.Receivers)];
                 foreach (var method in code.Methods) written.TryAdd(method.Key, method);

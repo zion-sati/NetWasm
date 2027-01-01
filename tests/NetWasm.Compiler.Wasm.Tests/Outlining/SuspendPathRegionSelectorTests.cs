@@ -139,13 +139,27 @@ public sealed class SuspendPathRegionSelectorTests
         Assert.Contains("holds nothing past its marker", failure.Message, StringComparison.Ordinal);
     }
 
+    // An inlined callee that always suspends: its path runs on into its caller's.
     [Fact]
-    public void APathHoldingAnotherMarkerIsADefect()
+    public void APathThatRunsOnIntoAnotherStaysAndTheOtherMoves()
     {
-        var body = Decode(Call, Block, Call, End, Const(1), Return);
+        var body = Decode(Call, Get(0), Set(1), Call, Const(1), Return);
 
-        var failure = Assert.Throws<InvalidOperationException>(() => Select(body));
-        Assert.Contains("holds another", failure.Message, StringComparison.Ordinal);
+        Assert.Equal(
+        [
+            new WasmOutlineRegion(0, 0, WasmOutlineRegionKind.Kept, DropLeading: 1, HandlersIgnoreRegionWrites: false),
+            new WasmOutlineRegion(3, 5, WasmOutlineRegionKind.Tail, DropLeading: 1, HandlersIgnoreRegionWrites: true),
+        ], Select(body));
+    }
+
+    [Fact]
+    public void APathThatHoldsAnotherInAConstructStays()
+    {
+        var body = Decode(Call, Block, Call, Const(1), Return, End, Const(1), Return);
+
+        Assert.Equal(
+            [(0, WasmOutlineRegionKind.Kept), (2, WasmOutlineRegionKind.Tail)],
+            Select(body).Select(static region => (region.Start, region.Kind)));
     }
 
     [Fact]

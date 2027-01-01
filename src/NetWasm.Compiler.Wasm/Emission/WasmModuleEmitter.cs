@@ -163,11 +163,12 @@ internal sealed class WasmModuleEmitter(
         var orderedMethods = plan.OrderedMethods;
         var orderedConstructedMethods = plan.OrderedConstructedMethods;
         var delegateInvokes = plan.DelegateInvokes;
+        var keptTargetTypes = _keptDelegateTargets.Read(delegateInvokes, request.PatchReserve);
         var delegateInvokeTarget = new DelegateInvokeTarget(
             request.DelegateBindings, target.Instructions.StaticInitializerGuards, request.InlineArrayData,
             request.InlineMulticastDispatch)
         {
-            KeptTargetTypes = _keptDelegateTargets.Read(delegateInvokes, request.PatchReserve),
+            KeptTargetTypes = KeptTargetTypes.First(keptTargetTypes),
         };
         var imports = _moduleImports.Collect(new(
             request,
@@ -238,6 +239,7 @@ internal sealed class WasmModuleEmitter(
             plan.RuntimeImportSelection)
         {
             TypeCapacity = request.TypeCapacity,
+            StaticInitializerGuards = moduleData.StaticInitializerGuards,
             NativeCallbackReadinessAddress =
                 moduleData.NativeCallbackReadinessAddress,
             SidecarDescriptorAddress = moduleData.SidecarDescriptorAddress,
@@ -367,7 +369,7 @@ internal sealed class WasmModuleEmitter(
                 _layouts.Target.Target,
                 !request.EmitStackTrace)
             {
-                CallTypes = delegateInvokeTarget.KeptTargetTypes,
+                CallTypes = keptTargetTypes,
             },
             moduleData.StaticDataEnd,
             managedMethodEmissions,

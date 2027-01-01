@@ -33,6 +33,15 @@ public sealed class WrittenCasePlacerTests
         Assert.Equal([Earlier, added, Shared], Place(new PatchLedger(0, 0, 1, 11, 20) { TypeCases = [Earlier] }, Kept, added, Shared).Facts.PatchLedger!.TypeCases);
     }
 
+    // A method that puts one enum into text may put another into text after an edit.
+    [Fact]
+    public void ACaseForAnotherEnumIsNew()
+    {
+        UnitTypeCases had = new(UnitTypeCaseReason.NamedEnumText, null, [First]) { Enum = new(new("App"), 0x02000003) }, added = had with { Enum = new(new("App"), 0x02000004) };
+
+        Assert.Equal([had, added], Place(new PatchLedger(0, 0, 1, 11, 20) { TypeCases = [had] }, had, added).Facts.PatchLedger!.TypeCases);
+    }
+
     [Fact]
     public void AnEditWithoutNewOnesChangesNothing()
     {
@@ -59,6 +68,6 @@ public sealed class WrittenCasePlacerTests
 
     private sealed class Reader(UnitTypeCases[] found) : ITypeCaseReader
     {
-        public ImmutableArray<UnitTypeCases> Read(IEnumerable<ManagedMethodBody> methods, IReadOnlyDictionary<string, DispatchCallSiteModel> sites, IRuntimeIntrinsicRegistry intrinsics) => [.. found];
+        public ImmutableArray<UnitTypeCases> Read(IEnumerable<ManagedMethodBody> methods, IReadOnlyDictionary<string, DispatchCallSiteModel> sites, ProgramMetadataServices metadata) => [.. found];
     }
 }

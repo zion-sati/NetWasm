@@ -4,4 +4,4 @@
 namespace NetWasm.Compiler.Metadata.Inputs;
 
 /// <summary>The fingerprint of an assembly's shape, and of the part of it that is no definition's or reference's.</summary>
-internal readonly record struct AssemblyShape(InputFingerprint Whole, InputFingerprint Module);
+internal readonly record struct AssemblyShape(InputFingerprint Whole, InputFingerprint Module, bool HasExtensions);

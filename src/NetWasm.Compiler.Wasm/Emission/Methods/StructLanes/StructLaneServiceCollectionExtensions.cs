@@ -12,6 +12,7 @@ internal static class StructLaneServiceCollectionExtensions
     {
         services.TryAddSingleton<ILanePreservationClassifier, LanePreservationClassifier>();
         services.TryAddSingleton<ILocalReferenceReader, LocalReferenceReader>();
+        services.TryAddSingleton<ILaneAccessReader, LaneAccessReader>();
         services.TryAddSingleton<IReturnedLaneAccessPlanner, ReturnedLaneAccessPlanner>();
         services.TryAddSingleton<IReturnedLaneFinder, ReturnedLaneFinder>();
         services.TryAddSingleton<ICallResultReadPlanner, CallResultReadPlanner>();
@@ -19,7 +20,9 @@ internal static class StructLaneServiceCollectionExtensions
         services.TryAddSingleton<IArgumentProducerFinder, ArgumentProducerFinder>();
         services.TryAddSingleton<ITemporaryLanePlanner, TemporaryLanePlanner>();
         services.TryAddSingleton<IArgumentLaneFinder, ArgumentLaneFinder>();
+        services.TryAddSingleton<IWholeStoreTypeReader, WholeStoreTypeReader>();
         services.TryAddSingleton<ICallResultStoreFinder, CallResultStoreFinder>();
+        services.TryAddSingleton<IReturnedCallFinder, ReturnedCallFinder>();
         services.TryAddSingleton<IStructLanePlanner, StructLanePlanner>();
         return services;
     }

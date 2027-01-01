@@ -14,6 +14,6 @@ internal sealed class EditedModuleWriter(IModulePatcher patcher) : IEditedModule
     {
         ArgumentNullException.ThrowIfNull(module);
         ArgumentNullException.ThrowIfNull(patch);
-        return _patcher.Patch(module, new(patch.Bodies) { Functions = patch.Appended, Data = patch.Content.Data });
+        return _patcher.Patch(module, new(patch.Bodies) { Functions = patch.Appended, CallTypes = patch.CallTypes, Data = patch.Content.Data });
     }
 }

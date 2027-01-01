@@ -37,7 +37,8 @@ internal sealed class CompilationPreparationBuilder(
     IManagedExecutableExitResolver exits,
     IWasmOptimizationSettingsResolver optimizationSettings,
     Analysis.PlatformServices.IPlatformServiceBindingResolverFactory platformServices,
-    IDeclinedJavaScriptBindingReporter declinedJavaScriptBindings) :
+    IDeclinedJavaScriptBindingReporter declinedJavaScriptBindings,
+    IPlatformWorldNarrower worlds) :
     ICompilationPreparationBuilder
 {
     // CoreLib's GC.GenerationsSwitch.
@@ -60,6 +61,7 @@ internal sealed class CompilationPreparationBuilder(
         throw new ArgumentNullException(nameof(contracts));
     private readonly IDeclinedJavaScriptBindingReporter _declinedJavaScriptBindings = declinedJavaScriptBindings ??
         throw new ArgumentNullException(nameof(declinedJavaScriptBindings));
+    private readonly IPlatformWorldNarrower _worlds = worlds ?? throw new ArgumentNullException(nameof(worlds));
     private readonly IInteropDeclarationValidator _interop = interop ??
         throw new ArgumentNullException(nameof(interop));
     private readonly ICompilationEntryResolver _entries = entries ??
@@ -205,22 +207,7 @@ internal sealed class CompilationPreparationBuilder(
                     "a plain core module is a library build of a selected WIT world"));
             }
         }
-        // Neither module has a runtime world to call: a plain core module calls only its WIT world, and a barebones one only what it
-        // declares.
-        if (options.PlainCoreModule || options.Barebones)
-        {
-            world = world with
-            {
-                EventLoop = false,
-                MonotonicClock = false,
-                ProcessExit = false,
-                HostEventLoop = false,
-                HostFilesCanComeLater = false,
-                HostTakesOutput = false,
-                HostGivesSymbols = false,
-                Wasi = false,
-            };
-        }
+        world = _worlds.Narrow(world, options);
         return new CompilationPreparation(
             componentContract,
             entry,

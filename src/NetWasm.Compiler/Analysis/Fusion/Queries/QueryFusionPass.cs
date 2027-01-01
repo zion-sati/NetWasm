@@ -14,8 +14,12 @@ namespace NetWasm.Compiler.Analysis.Fusion.Queries;
 // one for each query would take a method with many of them the square of its size.
 //
 // Where all of them gained, what is left is planned anew: a fusion can bring calls that make an object, as the call that
-// joins a second condition on a query to the first. Those that did not are left as they are and the others tried again.
-// Where none did, one of them may have taken all the room, so half as many are tried next, down to one.
+// joins a second condition on a query to the first. Those that did not are left as they are and the others tried again, and
+// no new ones with them, for one of those may fail the batch anew. Where none did, one of them may have taken all the room,
+// so half as many are tried next, down to one. A method that is about as large as it may get has no room for any.
+//
+// A pass tries again what the one before it left: that one's calls alone gained nothing, but this one's may take their object,
+// as `Made().Take(3)` does, whose Take makes an iterator only once it knows which one it is given.
 internal sealed class QueryFusionPass(IQueryCallReader queries, IBatchFuser fuser) : IQueryFusionPass
 {
     private readonly IQueryCallReader _queries = queries ?? throw new ArgumentNullException(nameof(queries));
@@ -35,10 +39,12 @@ internal sealed class QueryFusionPass(IQueryCallReader queries, IBatchFuser fuse
     {
         ArgumentNullException.ThrowIfNull(method);
         ArgumentNullException.ThrowIfNull(progress);
-        var (body, openings, work) = progress;
+        var (body, work) = progress;
+        var openings = ImmutableDictionary<int, int>.Empty;
         for (var most = int.MaxValue; work > 0;)
         {
-            var room = Math.Max(1, (ManagedInliningBudget.MaximumInstructions - body.NonNopInstructionCount) / InstructionsPerQuery);
+            var room = (ManagedInliningBudget.MaximumInstructions - body.NonNopInstructionCount) / InstructionsPerQuery;
+            if (room <= 0) break;
             ImmutableArray<QueryCalls> batch =
             [
                 .. _queries.Read(body).Where(query => query.Lines.All(line => openings.GetValueOrDefault(line) < MaximumOpenings)).Take(Math.Min(room, most)),
@@ -62,8 +68,9 @@ internal sealed class QueryFusionPass(IQueryCallReader queries, IBatchFuser fuse
             {
                 openings = openings.SetItems(batch.Except(fusion.Gained).SelectMany(static query => query.Lines).Distinct()
                     .Select(static line => KeyValuePair.Create(line, MaximumOpenings)));
+                if (!fusion.Gained.IsEmpty) most = fusion.Gained.Length;
             }
         }
-        return new(body, openings, work);
+        return new(body, work);
     }
 }

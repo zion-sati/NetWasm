@@ -48,7 +48,7 @@ public sealed class CompilerDependencyInjectionTests
             services.GetRequiredService<IManagedWasmEmitterFactory>());
         Assert.IsType<WasmModuleEmitterFactory>(
             services.GetRequiredService<IWasmModuleEmitterFactory>());
-        Assert.IsType<FunctionSlottingExecutor>(
+        Assert.IsType<ProgramKindExecutor>(
             services.GetRequiredService<ICompilationPipelineExecutor>());
         Assert.IsType<CompilationPipelineExecutor>(services.GetRequiredService<CompilationPipelineExecutor>());
         Assert.IsType<CompilationMetadataStage>(

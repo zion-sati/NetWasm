@@ -41,6 +41,19 @@ public sealed class PointerWalkVersionerTests
             instruction.Operand is CilOperand.MethodInstance { Value: var method } && method == NonZero));
     }
 
+    // IL names a field of a struct that is not generic by its definition alone.
+    [Theory]
+    [InlineData("", 2)]
+    [InlineData("a static field", 0)]
+    [InlineData("another type's field", 0)]
+    public void AFieldNamedByItsDefinitionIsReadAsItsInstanceIs(string shape, int marks)
+    {
+        var versioned = Versioner().Rewrite(FieldNames.ByDefinition(Walk(shape)));
+
+        Assert.Equal(marks, versioned.Instructions.Count(static instruction =>
+            instruction.Operand is CilOperand.MethodInstance { Value: var method } && method == NonZero));
+    }
+
     // The copy keeps each walk instruction's call site: its calls of Unsafe.Add are the walk's.
     [Fact]
     public void TheCopyKeepsTheWalksCallSites()
@@ -114,8 +127,10 @@ public sealed class PointerWalkVersionerTests
     public void ItRejectsMissingCollaboratorsAndBodies()
     {
         Assert.Throws<ArgumentNullException>(() => Versioner().Rewrite(null!));
-        Assert.Throws<ArgumentNullException>(() => new PointerWalkVersioner(null!, new Methods(), true));
-        Assert.Throws<ArgumentNullException>(() => new PointerWalkVersioner(new Intrinsics(), null!, true));
+        Assert.Throws<ArgumentNullException>(() => new PointerWalkVersioner(null!, new Methods(), new Structs(), new Structs(), true));
+        Assert.Throws<ArgumentNullException>(() => new PointerWalkVersioner(new Intrinsics(), null!, new Structs(), new Structs(), true));
+        Assert.Throws<ArgumentNullException>(() => new PointerWalkVersioner(new Intrinsics(), new Methods(), null!, new Structs(), true));
+        Assert.Throws<ArgumentNullException>(() => new PointerWalkVersioner(new Intrinsics(), new Methods(), new Structs(), null!, true));
     }
 
     // i in local 0, p in local 1, sum in local 2, a spare reference in local 3; start is argument 0 and count argument
@@ -217,7 +232,7 @@ public sealed class PointerWalkVersionerTests
         code.Local(CilOperation.LoadLocal, 1).Op(load, offset).Op(CilOperation.Call, new CilOperand.MethodInstance(add))
             .Op(CilOperation.LoadField, new CilOperand.FieldInstance(A)).Op(CilOperation.Pop);
 
-    private static PointerWalkVersioner Versioner(bool enabled = true) => new(new Intrinsics(), new Methods(), enabled);
+    private static PointerWalkVersioner Versioner(bool enabled = true) => new(new Intrinsics(), new Methods(), new Structs(), new Structs(), enabled);
 
     // Unsafe.Add<element>(ref element, offset), or another method of that shape.
     private static MethodInstanceModel Unsafe(int token, CliTypeIdentity element, CliTypeIdentity offset)
@@ -241,6 +256,21 @@ public sealed class PointerWalkVersionerTests
             intrinsic = add ? RuntimeIntrinsic.UnsafeAdd : default;
             return add;
         }
+    }
+
+    // The structs whose fields the walks read, each field of a type of its own token.
+    private sealed class Structs : ITypeRepository, IFieldRepository
+    {
+        private static readonly FieldInstanceModel[] s_fields = [A, Shared, OtherA];
+
+        // Each struct's definition has its first field's number.
+        public FieldDefinitionModel GetField(EntityKey key) =>
+            s_fields.Single(field => field.Definition.Key == key).Definition with { DeclaringType = new(Assembly, Declaring(key)) };
+
+        public TypeDefinitionModel GetTypeDefinition(EntityKey key) =>
+            new(key, "Test", key.MetadataToken == Declaring(OtherA.Definition.Key) ? "Other" : "Pair", true, [], []);
+
+        private static int Declaring(EntityKey field) => field == OtherA.Definition.Key ? 0x02000004 : 0x02000003;
     }
 
     private sealed class Methods : IVectorLoopMethodResolver

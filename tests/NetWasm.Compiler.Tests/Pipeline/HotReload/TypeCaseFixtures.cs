@@ -5,12 +5,18 @@ using System.Collections.Immutable;
 using System.Linq;
 using NetWasm.Compiler.ControlFlow;
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Pipeline;
+using NetWasm.Compiler.Tests.Pipeline.EarlyCutoffs;
 
 namespace NetWasm.Compiler.Tests.Pipeline.HotReload;
 
 // A library's method, its body and the calls the program has planned for it.
 internal static class TypeCaseFixtures
 {
+    public static ProgramMetadataServices NoIntrinsics { get; } = With(NoRuntimeIntrinsics.Instance);
+
+    public static ProgramMetadataServices With(IRuntimeIntrinsicRegistry intrinsics) => EditedMethodFixtures.Metadata(intrinsics: intrinsics);
+
     private static readonly MethodSignatureModel Signature = MethodSignatureModel.Create(CliValueKind.Void);
 
     public static readonly MethodInstanceModel Declaration = Instance(9, "Answer");

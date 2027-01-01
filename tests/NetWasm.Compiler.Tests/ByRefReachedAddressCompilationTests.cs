@@ -110,8 +110,8 @@ public sealed class ByRefReachedAddressCompilationTests
             [MethodImpl(MethodImplOptions.AggressiveInlining)]
             private static short Read(ref short at) => at;
 
-            // Once Read is inlined its value is dropped (ldind; pop), but the read stays: it is what shows the store's
-            // address is not 0. (C# alone writes no such read: Roslyn compiles `_ = Unsafe.Add(...)` and an unused
+            // Once Read is inlined its value is dropped (ldind; pop), and only the read's null check stays: it is what shows
+            // the store's address is not 0. (C# alone writes no such read: Roslyn compiles `_ = Unsafe.Add(...)` and an unused
             // local to the call and a pop, never dereferencing the reference.)
             [MethodImpl(MethodImplOptions.NoInlining)]
             public static void Discarded(ref short first, nint start)
@@ -208,7 +208,7 @@ public sealed class ByRefReachedAddressCompilationTests
 
         var found = Checks.Select(probe => (probe.Probe, PrintedNullChecks.Of(Function(probe.Probe)).Count(Function(probe.Probe)))).ToArray();
         Assert.Equal(Checks, found);
-        Assert.Contains("load16_s", Function("Discarded"), StringComparison.Ordinal);
+        Assert.DoesNotContain("load16_s", Function("Discarded"), StringComparison.Ordinal);
 
         string Function(string probe) => functions.TryGetValue($"$Probes::{probe}", out var text) ? text
             : throw new KeyNotFoundException($"no {probe} among {string.Join(", ", functions.Keys.Where(static name =>

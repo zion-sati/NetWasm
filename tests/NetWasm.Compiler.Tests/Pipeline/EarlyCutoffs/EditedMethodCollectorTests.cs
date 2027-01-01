@@ -238,7 +238,7 @@ public sealed class EditedMethodCollectorTests
 
     private sealed class Analyzers(params (MethodInstanceModel Method, string Name)[] undecided) : IEditedMethodAnalyzerFactory, IEditedMethodAnalyzer
     {
-        public EditedMethodAnalysis Create(MetadataCompilationSnapshot metadata, CompilationPreparation preparation) => new(this, StageFixtures.Silent<IAnsweredDeclarationFinder>());
+        public EditedMethodAnalysis Create(MetadataCompilationSnapshot metadata, CompilationPreparation preparation, CompilationInputs previous) => new(this, StageFixtures.Silent<IAnsweredDeclarationFinder>());
 
         public EditedMethods Analyze(IReadOnlyCollection<WrittenMethod> written, EditedProgram program) =>
             Edited([.. written.Select(static method => EditedMethodFixtures.Analysis(method.Constructed ?? Method(method.Definition.MetadataToken)))]) with

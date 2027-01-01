@@ -31,4 +31,28 @@ public sealed class RuntimeNativeValidationProfileTests
         Assert.Equal(profile.Features, stripped.Features);
         Assert.Equal(profile.Version, stripped.Version);
     }
+
+    // Its random bits come from the host's function under the same width and signature, so randomized
+    // hashing works beside native code. No other function of WASI's random interfaces is replaced.
+    [Theory]
+    [InlineData("cm32p2")]
+    [InlineData("cm64p2")]
+    public void WithoutWasiTakesRandomBitsFromTheHost(string width)
+    {
+        var profile = RuntimePackTestData.NativeProfile() with
+        {
+            Imports =
+            [
+                new(width + "|wasi:random/random@0.3", "get-random-u64", [], [0x7e], false),
+                new(width + "|wasi:random/random@0.3", "get-random-bytes", [0x7e, 0x7f], [], false),
+                new(width + "|wasi:random/insecure@0.3", "get-random-u64", [], [0x7e], false),
+            ],
+        };
+
+        var import = Assert.Single(profile.WithoutWasi().Imports);
+
+        Assert.Equal((width + "|netwasm:runtime/random@1", "get-random-u64", false), (import.Module, import.Name, import.Required));
+        Assert.Empty(import.Parameters);
+        Assert.Equal([0x7e], import.Results);
+    }
 }

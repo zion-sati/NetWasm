@@ -10,7 +10,9 @@ paths. The [support status](support-status.md) page remains the inventory of wha
 
 NuGet picks a package's best asset for `net10.0-netwasm` as it does for any .NET 10 platform: a `net10.0-netwasm`
 asset if the package has one, otherwise its `net10.0`, `net9.0` or `net8.0` asset, otherwise its .NET Standard 2.1, 2.0
-or earlier asset. A library that needs a NetWasm-specific build adds `net10.0-netwasm` to its target frameworks.
+or earlier asset. `net11.0-netwasm` takes a `net11.0` asset before those. A library that needs a NetWasm-specific build adds
+`net10.0-netwasm` to its target frameworks, which projects for [either framework](project-kinds.md#net100-netwasm-or-net110-netwasm)
+can use.
 
 NetWasm.App is .NET 11's framework minus what a WebAssembly guest cannot provide, so most `net8.0` and later libraries
 compile; a library that reaches an API NetWasm lacks fails the build and names it. A deprecated `netwasm0.1` project

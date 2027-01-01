@@ -20,9 +20,8 @@ internal sealed record DelegateInvokeTarget(
     bool InlineArrayData = false,
     bool InlineMulticastDispatch = false)
 {
-    // The types of the functions a delegate may call that no binding names (IKeptDelegateTargetTypeReader), each at its index
-    // among the module's types; empty where every delegate's target has a binding.
-    public ImmutableArray<WasmFunctionType> KeptTargetTypes { get; init; } = [];
+    // None where every delegate's target has a binding.
+    public KeptTargetTypes KeptTargetTypes { get; init; } = KeptTargetTypes.None;
 }
 
 // A delegate's Invoke: a single-cast delegate calls its target and returns, rooting

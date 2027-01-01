@@ -1,12 +1,12 @@
 // Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
+using System;
 using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Linq;
-using System;
-using NetWasm.Compiler.Core.Numbering;
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Core.Numbering;
 using NetWasm.Compiler.Pipeline.HotReload;
 using NetWasm.Compiler.Wasm.Units;
 
@@ -25,7 +25,8 @@ internal sealed class AppendedTypeEncoder : IAppendedTypeEncoder
                 .. position == 0 ? Shared(layouts) : []]))];
 
         // Of a generic type the program may have another instantiation, whose methods and fields it has too.
-        bool IsNew(AddedType type) => type.Identity.Shape != CliTypeShape.GenericInstantiation ||
+        // An array has none of its own.
+        bool IsNew(AddedType type) => type.Identity.Shape == CliTypeShape.Named || type.Identity.Shape == CliTypeShape.GenericInstantiation &&
             !numbers.Types.Keys.Any(name => name.StartsWith(type.Identity.ElementType!.CanonicalName + "<", StringComparison.Ordinal));
     }
 
@@ -36,13 +37,13 @@ internal sealed class AppendedTypeEncoder : IAppendedTypeEncoder
             .Concat(layouts.InstantiatedFields.Select(static field => AppendedLayout.Of(UnitQueryKind.InstanceField, field.Field, field.Layout)));
 
     private static AppendedType Encoded(AddedType type, bool isNew, ImmutableArray<AppendedLayout> layouts) =>
-        new(type.Identity, type.Layout.TypeId.Value, layouts) { Definition = isNew ? type.Definition.Key : null, IsAbstract = type.Definition.IsAbstract };
+        new(type.Identity, type.Layout.TypeId.Value, layouts) { Definition = isNew ? type.Definition.Key : null, IsAbstract = type.Identity.Shape is not (CliTypeShape.SzArray or CliTypeShape.Array) && (type.Definition.IsAbstract || type.Definition.IsByRefLike), IsDelegate = type.Definition.IsDelegate };
 
     private static IEnumerable<AppendedLayout> Of(AddedType type) =>
     [
         AppendedLayout.Of(UnitQueryKind.ObjectLayout, type.Identity.CanonicalName, type.Layout),
         AppendedLayout.Of(UnitQueryKind.ObjectLayoutLookup, type.Identity.CanonicalName, new UnitLookup<ObjectLayout>(true, type.Layout)),
-        .. type.Identity.Shape == CliTypeShape.GenericInstantiation ? Array.Empty<AppendedLayout>() :
+        .. type.Identity.Shape != CliTypeShape.Named ? Array.Empty<AppendedLayout>() :
             [AppendedLayout.Of(UnitQueryKind.ObjectLayoutOfDefinition, UnitQueryKeys.Of(type.Definition.Key), type.Layout)],
         // One with a finalizer is compiled whole (AddedTypeObstacleFinder).
         AppendedLayout.Of(UnitQueryKind.Finalizable, type.Identity.CanonicalName, false),

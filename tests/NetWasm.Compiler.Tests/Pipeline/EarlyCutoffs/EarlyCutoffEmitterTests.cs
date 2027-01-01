@@ -42,7 +42,6 @@ public sealed class EarlyCutoffEmitterTests
 
     [Theory]
     [InlineData("precondition", "it changes more than the code of methods")]
-    [InlineData("shown", "shown")]
     [InlineData("answered", "answered")]
     [InlineData("kept", "the last build left nothing that an edit can start from")]
     [InlineData("collected", "the edit of Show needs something that the running app was built without")]
@@ -84,6 +83,8 @@ public sealed class EarlyCutoffEmitterTests
         Assert.Same(Served.Content, emission.Content);
         Assert.Equal("again", emission.RestartReason);
         Assert.Same(Places, emission.Suspensions);
+        // The functions of its filters have slots from now on.
+        Assert.Equal([17], emission.Facts.SlottedFunctions);
     }
 
     // Only a hot-reload build leaves room for what edits add.
@@ -124,6 +125,8 @@ public sealed class EarlyCutoffEmitterTests
     // The steps' answers, each held unless it is the blocked one.
     private sealed class Steps
     {
+        private ImmutableArray<int> _slotted = [];
+
         public string? Blocked { get; init; }
         public WrittenMethods Written { get; init; } = Written(Edited(EditedMethodFixtures.Analysis(Edit)));
         public PatchLedger? Room { get; init; } = Ledger;
@@ -156,7 +159,6 @@ public sealed class EarlyCutoffEmitterTests
                 Assert.Same(Joined, arguments[0]);
                 return EditedMethodFixtures.Metadata();
             }),
-            Fake<IRemovedMemberObstacleFinder>(_ => Blocked == "shown" ? Blocked : null),
             Fake<ILookedUpMemberObstacleFinder>(_ => Blocked == "answered" ? Blocked : null),
             Fake<IWrittenLookupPlacer>(arguments =>
             {
@@ -181,10 +183,11 @@ public sealed class EarlyCutoffEmitterTests
             Fake<IAppendedTypePlacer>(_ => Found("typed", _placed = Kept with { AppendedTypes = Marks })),
             Fake<IKeptSymbolNamer>(_ => Found("named", new KeptSymbolNames(new(Kept.Facts, BuildId), null))),
             Fake<IEditedMethodPatcher>(_ => Found("patched", new EditedMethodPatch(new Dictionary<int, byte[]> { [0] = [0x0b] }, Content)
-            { Appended = [new([0x60, 0, 0], [0x0b])], Ledger = Room })),
+            { Appended = [new([0x60, 0, 0], [0x0b])], Slotted = [17], Ledger = Room })),
             Fake<IServedPatchPlanner>(arguments =>
             {
                 Assert.Same(EmissionFixtures.Options, arguments[0]);
+                _slotted = ((KeptSymbolNames)arguments[2]!).Renaming.Facts.SlottedFunctions;
                 if (Written.Analyzed.Methods.IsEmpty && Written.Dispatches.IsEmpty && Marks is null)
                 {
                     Assert.Same(_kept, arguments[1]);

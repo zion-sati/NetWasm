@@ -120,10 +120,9 @@ internal sealed class RootValueElisionPlanner(IStructuredBlockPredecessorReader 
                         result[instruction.Offset] = result.TryGetValue(instruction.Offset, out var existing)
                             ? existing.Intersect(proof) : proof;
                     }
-                    // An allocation that bumps its run inline publishes only when it
-                    // calls the collector, so a slot keeps a known value afterwards
+                    // After a publication on a rare branch a slot holds a known value
                     // only if it held that value before.
-                    if (context.ConditionalAllocationRoots && instruction.Operation == CilOperation.NewObject)
+                    if (RarePublication.Is(instruction, point, context))
                     {
                         foreach (var (slot, source) in next)
                         {

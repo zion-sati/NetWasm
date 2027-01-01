@@ -600,21 +600,23 @@ internal static class EmitterTestSupport
         instructions[^1].Opcode == WasmOpcodes.Call &&
         instructions[^1].Operand.UnsignedValue == RecordReferenceWriteImport(request);
 
+    // A context whose instruction at offset 0 stores a call's result whole: an int, which local 7 holds.
+    internal static MethodEmissionContext CallResultStoredWhole(MethodEmissionContext context, CliTypeIdentity valueType) => context with
+    {
+        StructResultLocals = NetWasm.Compiler.Wasm.Emission.StructResults.StructResultLocals.Sequential(7, [CliValueKind.I4]),
+        CallResultLanes = CallResultLanePlan.Empty with
+        {
+            WholeStores = ImmutableDictionary<int, NetWasm.Compiler.Wasm.Emission.StructResults.StructResultShape>.Empty.Add(0, new(valueType,
+                [new(0, 4, CliTypeIdentity.Primitive("i4", CliValueKind.I4), CliValueKind.I4)], 4)),
+        },
+    };
+
     // A context whose instruction at offset 0 stores a call's result whole, and whose aggregate projection (address-taken
     // or by-reference) owns that same store: a pairing the lane planner never makes.
     internal static MethodEmissionContext CallResultStoredWholeThroughProjection(MethodEmissionContext context,
         CliTypeIdentity valueType, bool addressTaken)
     {
-        var shape = new NetWasm.Compiler.Wasm.Emission.StructResults.StructResultShape(valueType,
-            [new(0, 4, CliTypeIdentity.Primitive("i4", CliValueKind.I4), CliValueKind.I4)], 4);
-        context = context with
-        {
-            CallResultLanes = CallResultLanePlan.Empty with
-            {
-                WholeStores = ImmutableDictionary<int, NetWasm.Compiler.Wasm.Emission.StructResults.StructResultShape>.Empty
-                    .Add(0, shape),
-            },
-        };
+        context = CallResultStoredWhole(context, valueType);
         return addressTaken
             ? context with
             {

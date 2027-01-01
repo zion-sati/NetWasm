@@ -246,6 +246,22 @@ public sealed class IntegerRangeTests
         Assert.Equal(nonZero, NonZero(proof, 4));
     }
 
+    // An array's length is a native integer, and the target says what one holds. C# converts it before it adds; other
+    // compilers need not.
+    [Theory]
+    [InlineData(CilOperation.AddChecked)]
+    [InlineData(CilOperation.MultiplyCheckedUnsigned)]
+    [InlineData(CilOperation.Divide)]
+    public void ArithmeticOnArrayLengthsKeepsItsCheck(CilOperation operation)
+    {
+        var proof = Prove([CliTypeIdentity.SzArray(Int32)], [],
+            Argument(0), I(CilOperation.LoadArrayLength), Argument(0), I(CilOperation.LoadArrayLength), I(operation),
+            I(CilOperation.ConvertInt32), I(CilOperation.Return));
+
+        Assert.False(NonOverflowing(proof, 4));
+        Assert.False(NonZero(proof, 4));
+    }
+
     // A call leaves its result, and an instruction whose effect is unknown
     // leaves the stack the next instruction starts with; neither changes a slot.
     [Fact]

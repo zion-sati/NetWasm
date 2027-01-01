@@ -46,9 +46,14 @@ public sealed class CreatedArrayObstacleFinderTests : IDisposable
     public void NeedsItsInputs()
     {
         var (demands, arrays) = (new Demands(new()), new CreatedArrayContributorFactory());
-        var finder = new CreatedArrayObstacleFinder(demands, arrays);
-        Assert.Throws<ArgumentNullException>("demands", () => new CreatedArrayObstacleFinder(null!, arrays));
-        Assert.Throws<ArgumentNullException>("arrays", () => new CreatedArrayObstacleFinder(demands, null!));
+        var reader = new CreatedArrayReader(demands, arrays);
+        var finder = new CreatedArrayObstacleFinder(reader);
+        Assert.Throws<ArgumentNullException>("demands", () => new CreatedArrayReader(null!, arrays));
+        Assert.Throws<ArgumentNullException>("arrays", () => new CreatedArrayReader(demands, null!));
+        Assert.Throws<ArgumentNullException>("arrays", () => new CreatedArrayObstacleFinder(null!));
+        Assert.Throws<ArgumentNullException>("named", () => reader.Read(null!, RoundFixtures.Request(), _program.Services));
+        Assert.Throws<ArgumentNullException>("request", () => reader.Read([], null!, _program.Services));
+        Assert.Throws<ArgumentNullException>("metadata", () => reader.Read([], RoundFixtures.Request(), null!));
         Assert.Throws<ArgumentNullException>("definitions", () => arrays.Create(null!));
         Assert.Throws<ArgumentNullException>("analyzed", () => finder.Find(null!, Program(), RoundFixtures.Request(), _program.Services));
         Assert.Throws<ArgumentNullException>("program", () => finder.Find(Edited(), null!, RoundFixtures.Request(), _program.Services));
@@ -60,7 +65,7 @@ public sealed class CreatedArrayObstacleFinderTests : IDisposable
     private string? Find(RuntimeIntrinsicDemands demands, CliTypeIdentity[] had, params CliTypeIdentity[] named)
     {
         var (first, second) = (EditedMethodFixtures.Analysis(Method(0x06000001)), EditedMethodFixtures.Analysis(Method(0x06000002)));
-        return new CreatedArrayObstacleFinder(new Demands(demands), new CreatedArrayContributorFactory()).Find(
+        return new CreatedArrayObstacleFinder(new CreatedArrayReader(new Demands(demands), new CreatedArrayContributorFactory())).Find(
             Edited(first, second with { Instructions = second.Instructions with { RuntimeTypes = [.. named] } }),
             Program() with { RuntimeTypes = [.. had] }, RoundFixtures.Request(), _program.Services);
     }

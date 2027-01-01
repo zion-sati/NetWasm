@@ -20,7 +20,9 @@ static void mark_word(uintptr_t *bitmap, size_t bit)
 
 int main(void)
 {
+    assert(!is_initialized());
     initialize(0, 8);
+    assert(is_initialized() && !finalizers_waiting());
     uintptr_t boxed = 0, payload = 0, array_bitmap = 0, nullable = 0;
     mark_word(&boxed, 1);
     mark_word(&payload, 0);

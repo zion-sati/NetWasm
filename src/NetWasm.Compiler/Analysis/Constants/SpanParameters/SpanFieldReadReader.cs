@@ -13,7 +13,7 @@ internal sealed class SpanFieldReadReader : ISpanFieldReadReader
         var next = new InstructionSequence(instructions).Next(position);
         if (FieldLoad(instructions, next) is { } field)
         {
-            return field == SpanTypes.LengthField ? new(next, position, OnlyReads: true) : new(null, null, OnlyReads: true);
+            return field == SpanTypes.LengthField ? new(next, position) : default;
         }
         return ScalarizedLength(instructions, position);
     }
@@ -31,8 +31,8 @@ internal sealed class SpanFieldReadReader : ISpanFieldReadReader
             FieldLoad(instructions, firstLoad) is not { } first || instructions[store].Operation != CilOperation.StoreLocal ||
             FieldLoad(instructions, secondLoad) is not { } second)
             return default;
-        return second == SpanTypes.LengthField ? new(secondLoad, duplicate, OnlyReads: true)
-            : first == SpanTypes.LengthField ? new(firstLoad, duplicate, OnlyReads: true) : default;
+        return second == SpanTypes.LengthField ? new(secondLoad, duplicate)
+            : first == SpanTypes.LengthField ? new(firstLoad, duplicate) : default;
     }
 
     // The name of the span field the ldfld at position loads, or null.

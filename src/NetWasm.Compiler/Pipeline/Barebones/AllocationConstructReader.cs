@@ -10,13 +10,15 @@ using NetWasm.Compiler.GarbageCollection;
 
 namespace NetWasm.Compiler.Pipeline.Barebones;
 
-// A barebones program has no heap: it may make no object, array, delegate or box, and call nothing that does. A string
-// literal is static data, and a struct lives where it is declared.
+// Only `new` of a class or an array allocates in a barebones program, so that what to delete is in its source: it may make no box,
+// delegate, closure or iterator, and call nothing that does. A string literal is static data, and a struct lives where it is
+// declared.
 internal sealed class AllocationConstructReader(
     ICalledMethodResolverFactory calledMethods,
     ITypeOperandResolverFactory typeOperands,
     IRuntimeAllocationSafepointClassifier runtimeAllocations,
     INewObjectDescriber newObjects,
+    IBoxDescriber boxes,
     ITypeDisplayNamer names) : IBarebonesConstructReader
 {
     private readonly ICalledMethodResolverFactory _calledMethods =
@@ -26,6 +28,7 @@ internal sealed class AllocationConstructReader(
     private readonly IRuntimeAllocationSafepointClassifier _runtimeAllocations =
         runtimeAllocations ?? throw new ArgumentNullException(nameof(runtimeAllocations));
     private readonly INewObjectDescriber _newObjects = newObjects ?? throw new ArgumentNullException(nameof(newObjects));
+    private readonly IBoxDescriber _boxes = boxes ?? throw new ArgumentNullException(nameof(boxes));
     private readonly ITypeDisplayNamer _names = names ?? throw new ArgumentNullException(nameof(names));
 
     public IEnumerable<BarebonesConstruct> Read(CilMethodBody body, ProgramReachability program, CompilerOptions options)
@@ -58,11 +61,12 @@ internal sealed class AllocationConstructReader(
             CilOperation.NewObject when calls.Resolve(instruction) is { DeclaringType: var type } =>
                 type.IsValueType ? null : _newObjects.Describe(type, program),
             CilOperation.Box when types.Resolve(instruction, method) is var type =>
-                type.IsValueType ? $"boxing {_names.Name(type)}" : null,
-            CilOperation.NewArray => $"new {Operand()}[] (an array, or a params argument)",
+                type.IsValueType ? _boxes.Describe(type, program) : null,
             CilOperation.NewRectangularArray or CilOperation.NewBoundedRectangularArray => $"new {Operand()} (an array)",
             CilOperation.GetObjectType => "GetType()",
-            CilOperation.Call or CilOperation.CallVirtual when calls.Resolve(instruction) is { } called &&
+            CilOperation.Call or CilOperation.CallVirtual when calls.Resolve(instruction) is { Definition.Name: "<Clone>$", DeclaringType: var type } =>
+                $"`with` on the record class {_names.Name(type)}, which makes a new object: make {_names.Name(type)} a record struct, or create the object with new",
+            CilOperation.Call or CilOperation.CallVirtual when calls.Resolve(instruction) is { Definition.HasBody: false } called &&
                 _runtimeAllocations.Classify(called) => $"a call of {program.Symbols.Format(called.Definition)}, which allocates",
             _ => null,
         };

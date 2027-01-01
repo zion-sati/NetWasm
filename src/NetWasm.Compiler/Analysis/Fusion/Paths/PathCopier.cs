@@ -11,8 +11,10 @@ using NetWasm.Compiler.Core;
 namespace NetWasm.Compiler.Analysis.Fusion.Paths;
 
 // The copy stands where the path branched to the join.
-internal sealed class PathCopier : IPathCopier
+internal sealed class PathCopier(IReturnTailReader returnTails) : IPathCopier
 {
+    private readonly IReturnTailReader _returnTails = returnTails ?? throw new ArgumentNullException(nameof(returnTails));
+
     public CilMethodBody Copy(CilMethodBody body, JoinedAllocation allocation, int end, ImmutableArray<int> own)
     {
         ArgumentNullException.ThrowIfNull(body);
@@ -40,7 +42,10 @@ internal sealed class PathCopier : IPathCopier
         }
         if (ControlTransfers.FallsThrough(instructions[end - 1]))
         {
-            path.Add(instructions[end - 1] with { Operation = CilOperation.Branch, Operand = new CilOperand.BranchTarget(instructions[end].Offset) });
+            var returns = _returnTails.Read(instructions, end);
+            path.AddRange(returns.IsEmpty
+                ? [instructions[end - 1] with { Operation = CilOperation.Branch, Operand = new CilOperand.BranchTarget(instructions[end].Offset) }]
+                : returns);
         }
         var spliced = RenumberedInstructions.Splice(body,
             [.. instructions.Select((instruction, index) => index == from ? path : new List<CilInstruction> { instruction })]);

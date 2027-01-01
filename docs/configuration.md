@@ -18,7 +18,7 @@ says so; anything not listed behaves as in any other .NET project.
 
 | Setting | Default | Values and meaning |
 | --- | --- | --- |
-| `TargetFramework` | set by the template | `net10.0-netwasm`. The older `netwasm0.1` still builds, with warning `NWSDK105`, and is removed in a later release. |
+| `TargetFramework` | set by the template | `net10.0-netwasm`, or `net11.0-netwasm` with the .NET 11 SDK; [when to choose which](project-kinds.md#net100-netwasm-or-net110-netwasm). `TargetFrameworks` takes both. The older `netwasm0.1` still builds, with warning `NWSDK105`, and is removed in a later release. |
 | `OutputType` | `Exe` | `Exe` builds a program with `Main`; `JsModule` builds C# exports that JavaScript calls; `WitWebWorker` builds a worker described by WIT; `Component` builds a component that exports a WIT world (such as an HTTP service); `CoreModule` builds a plain core module for an engine without the Component Model. See [what a project can build](project-kinds.md). |
 | `NetWasmTarget` | `wasm32` | `wasm32` or `wasm64`, the address width. See [targets and output formats](targets-and-outputs.md). |
 | `NetWasmRawWasm` | `false`; `true` for a `JsModule` | `true` builds a raw core module run by NetWasm's JavaScript host instead of a component. An `Exe` needs it only when its code imports application JavaScript modules with `[JSImport]`. |
@@ -26,8 +26,9 @@ says so; anything not listed behaves as in any other .NET project.
 | `NetWasmWorld` | `command` for an `Exe` | The WIT world a `Component` or `CoreModule` exports, such as `service` for an HTTP service. |
 | `NetWasmWitPath` | the toolchain's own package | The WIT package that holds `NetWasmWorld`, as an absolute path. |
 | `NetWasmHttpServiceNamespace` | `$(RootNamespace)` | The namespace of the generated HTTP service entry point. See [HTTP services](http-services.md). |
-| `NetWasmBarebones` | `false` | `true` compiles C# without a core library, garbage collector or exceptions, as a `CoreModule` or a `Library`. See [barebones C#](barebones.md). |
+| `NetWasmBarebones` | `false` | `true` compiles C# without a core library or garbage collector, as a `CoreModule`, a `Component` or a `Library`. See [barebones C#](barebones.md). |
 | `NetWasmBarebonesSystemLibrary` | the SDK's own | The System library a barebones project compiles against: a path, or `None` when the project or one it references declares the System types. |
+| `NetWasmOverwriteFreedMemory` | `true` in Debug, `false` otherwise | In a barebones project, `free` fills the memory it frees with the byte `0xDD`, so that using a deleted object shows. See [the allocator](barebones.md#the-allocator). |
 | `NetWasmPublishTarget` | `portable` | `portable` publishes for Node and other WASI hosts; `browser` publishes a page deployment with a generated `run()` module. |
 | `NetWasmMaximumMemorySizeBytes` | `4294901760` (65,535 pages) for `wasm32`, `17179869184` (16 GiB) for `wasm64` | The most linear memory the program can grow to, in bytes: a multiple of 65,536 no larger than the default. A `wasm32` memory stops one 64 KiB page short of 4 GiB. Set it lower to bound what a deployment may use. |
 | `NetWasmInitialHeapSizeBytes` | `65536` | The heap the program starts with, after the runtime's static data, rounded up to whole 64 KiB pages; memory grows from there as the program allocates. |

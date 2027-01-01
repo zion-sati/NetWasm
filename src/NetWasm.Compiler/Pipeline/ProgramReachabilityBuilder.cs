@@ -4,9 +4,11 @@
 using System;
 using System.Collections.Immutable;
 using NetWasm.Compiler.Analysis;
+using NetWasm.Compiler.Analysis.Allocations.ObjectReplacement;
 using NetWasm.Compiler.Analysis.Contradictions;
 using NetWasm.Compiler.Analysis.Generations;
 using NetWasm.Compiler.Analysis.NullChecks;
+using NetWasm.Compiler.Analysis.ReturnedArguments;
 using NetWasm.Compiler.ComponentModel.Optimization;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Diagnostics;
@@ -79,6 +81,7 @@ internal sealed class ProgramReachabilityBuilder(
     ISymbolFormatterFactory symbols,
     IJavaScriptAsyncBindingResolverFactory asyncBindings,
     IMissingMemberBodyReaderFactory missingMemberBodies,
+    IReturnedArgumentBodyReaderFactory returnedArgumentBodies,
     IAnalysisStepRecorder steps) : IProgramReachabilityBuilder
 {
     private readonly IWholeProgramAnalyzerFactory _analyzers = analyzers ??
@@ -115,6 +118,8 @@ internal sealed class ProgramReachabilityBuilder(
         throw new ArgumentNullException(nameof(asyncBindings));
     private readonly IMissingMemberBodyReaderFactory _missingMemberBodies = missingMemberBodies ??
         throw new ArgumentNullException(nameof(missingMemberBodies));
+    private readonly IReturnedArgumentBodyReaderFactory _returnedArgumentBodies = returnedArgumentBodies ??
+        throw new ArgumentNullException(nameof(returnedArgumentBodies));
     private readonly IAnalysisStepRecorder _steps = steps ?? throw new ArgumentNullException(nameof(steps));
 
     public ProgramReachability Reach(
@@ -134,9 +139,9 @@ internal sealed class ProgramReachabilityBuilder(
         var identities = _identities.Create(metadata);
         var baseTypeIdentities = _baseTypeIdentities.Create(metadata);
         var implementedInterfaces = _implementedInterfaces.Create(metadata);
-        var bodies = _missingMemberBodies.Create(_bodies.Create(metadata,
+        var bodies = _returnedArgumentBodies.Create(_missingMemberBodies.Create(_bodies.Create(metadata,
             preparation.OptimizationSettings.RuntimeAsyncLowering()),
-            preparation.MissingApiAsError);
+            preparation.MissingApiAsError), typeFinder, methods, fields);
         var methodInstances = _methodInstances.Create(metadata);
         var methodImplementations = _methodImplementations.Create(metadata);
         var symbols = _symbols.Create(metadata);
@@ -193,10 +198,10 @@ internal sealed class ProgramReachabilityBuilder(
             {
                 return analyze(settings);
             }
-            catch (UnsettledProgramException) when (!preparation.VerifiesRoundReuse &&
+            catch (UnsettledProgramException unsettled) when (!preparation.VerifiesRoundReuse &&
                 settings.UntakenBranchElimination == UntakenBranchEliminationPolicy.WholeProgram)
             {
-                return _steps.Record("analysis with no code left out",
+                return _steps.Record($"analysis with no code left out ({unsettled.Diagnostic.Message})",
                     () => analyze(settings with { UntakenBranchElimination = UntakenBranchEliminationPolicy.Disabled }));
             }
         }

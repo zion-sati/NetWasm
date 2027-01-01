@@ -215,11 +215,11 @@ public sealed class CompilationInputsTests
             [new(new(1, 2), 2)] = new(0x04000003, "Old", new(9, 8)) { IsBesideObject = true, IsGone = true },
         };
         var app = Assembly("App", 1, (0x06000001, 5));
-        var inputs = new CompilationInputs([app with { Detail = app.Detail! with { Definitions = definitions.ToFrozenDictionary(), ModuleShape = new(9, 9) } }]);
+        var inputs = new CompilationInputs([app with { Detail = app.Detail! with { Definitions = definitions.ToFrozenDictionary(), ModuleShape = new(9, 9), HasExtensions = true } }]);
 
         var read = Assert.Single(CompilationInputsFormat.Read(CompilationInputsFormat.Write(inputs)).Assemblies).Detail!;
 
-        Assert.Equal(new(9, 9), read.ModuleShape);
+        Assert.Equal((new(9, 9), true), (read.ModuleShape, read.HasExtensions));
         Assert.Equal(definitions.OrderBy(static definition => definition.Key.Alike), read.Definitions.OrderBy(static definition => definition.Key.Alike));
     }
 

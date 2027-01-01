@@ -6,6 +6,7 @@ using System.Collections.Generic;
 using System.Linq;
 using NetWasm.Compiler.Analysis;
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Core.LibraryAllocations;
 
 namespace NetWasm.Compiler.Pipeline.Barebones;
 
@@ -41,7 +42,9 @@ internal sealed class RuntimeConstructReader(ICalledMethodResolverFactory called
 
     private static string? Describe(MethodDefinitionModel method, ProgramReachability program, HashSet<string> linked)
     {
-        if (method.NativeImport is { HasWasmImportLinkage: false } import && !linked.Contains(import.LibraryName))
+        if (UnsupportedLibraryMembers.Describe(program.Symbols.Format(method.DeclaringType), method.Name) is { } missing) return missing;
+        if (method.NativeImport is { HasWasmImportLinkage: false } import &&
+            import.LibraryName != AllocatorLibrary.Name && !linked.Contains(import.LibraryName))
         {
             return $"a call of {program.Symbols.Format(method)}, which [DllImport] takes from the native library " +
                 $"'{import.LibraryName}', and the program links no library of that name: add its archive as a NativeLibrary item, " +

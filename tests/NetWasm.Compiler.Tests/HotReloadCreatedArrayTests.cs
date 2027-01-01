@@ -19,20 +19,22 @@ public sealed class HotReloadCreatedArrayTests(HotReloadProgramRunner programs)
     private const string Bounds = "private static int Bounded(Type element) => Array.CreateInstance(element, new[] { 2, 3 }, new[] { 1, 1 }).Length;";
 
     public static TheoryData<WasmTarget, string, string> Named { get; } = Rows(
-        ("Vector(typeof(Own))", "whole, last"),
-        ("Vector(Argument(typeof(IHas<Own>)))", "whole, last"),
-        ("Vector(Argument(typeof(Box<Own>)))", "whole, last"),
-        ("Table(Argument(typeof(IHas<Own>)))", "whole, last"),
-        ("Bounded(Argument(typeof(IHas<Own>)))", "whole, last"),
+        // The program has Own only in a field, so the edit is the first to make an array or an object of it.
+        ("Vector(typeof(Own))", "last, last"),
+        // An argument of a type that the edit names comes with that type.
+        ("Vector(Argument(typeof(IHas<Own>)))", "last, last"),
+        ("Vector(Argument(typeof(Box<Own>)))", "last, last"),
+        ("Table(Argument(typeof(IHas<Own>)))", "last, last"),
+        ("Bounded(Argument(typeof(IHas<Own>)))", "last, last"),
         // The program names Kept, so it has both kinds of array.
         ("Vector(Argument(typeof(IHas<Kept>)))", "last, last"),
         ("Table(Argument(typeof(IHas<Kept>)))", "last, last"),
         // A program that makes no array by Type needs none.
         ("Argument(typeof(IHas<Own>)).Name.Length", "last, last"),
         ("ArrayOf(Argument(typeof(IHas<Own>)))", "last, last"),
-        ("Resized<Own>()", "whole, last"),
-        ("Copied<Own>()", "whole, last"),
-        ("Activated<Own?>()", "whole, last"),
+        ("Resized<Own>()", "last, last"),
+        ("Copied<Own>()", "last, last"),
+        ("Activated<Own?>()", "last, last"),
         ("Under(Argument(typeof(IHas<Own?>)))", "last, last"));
 
     [Theory]
@@ -41,13 +43,13 @@ public sealed class HotReloadCreatedArrayTests(HotReloadProgramRunner programs)
         _edits.Follow(target, made, served, [.. new[] { "0", made, $"100 + ({made})" }.Select(Program(made))]);
 
     public static TheoryData<WasmTarget, string, string> Added { get; } = Rows(
-        ("Vector(typeof(New))", "whole, last"),
-        ("Table(typeof(New))", "whole, last"),
-        ("Vector(Argument(typeof(IHas<New>)))", "whole, last"),
-        ("Vector(((object)new New()).GetType())", "whole, last"),
+        ("Vector(typeof(New))", "last, last"),
+        ("Table(typeof(New))", "last, last"),
+        ("Vector(Argument(typeof(IHas<New>)))", "last, last"),
+        ("Vector(((object)new New()).GetType())", "last, last"),
         ("ArrayOf(typeof(New))", "last, last"),
-        ("Resized<New>()", "whole, last"),
-        ("Copied<New>()", "whole, last"),
+        ("Resized<New>()", "last, last"),
+        ("Copied<New>()", "last, last"),
         ("Activated<New>()", "last, last"),
         ("Activated<New?>()", "last, last"),
         ("Under(typeof(New?))", "last, last"));

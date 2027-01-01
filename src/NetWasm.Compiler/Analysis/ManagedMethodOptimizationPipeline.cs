@@ -35,6 +35,7 @@ internal sealed class ManagedMethodOptimizationPipeline(
     IConditionalStoreMerger storeMerging,
     IFieldLoadReuser fieldLoads,
     IQuotientReuser quotients,
+    IMethodRewriteRule rangeTests,
     IIntegerCheckEliminator integerChecks,
     IBeforeFieldInitEntryInitializer entryInitialization,
     IMethodRewriteRule emptyFinallies,
@@ -100,6 +101,7 @@ internal sealed class ManagedMethodOptimizationPipeline(
     private readonly IConditionalStoreMerger _storeMerging = storeMerging ?? throw new ArgumentNullException(nameof(storeMerging));
     private readonly IFieldLoadReuser _fieldLoads = fieldLoads ?? throw new ArgumentNullException(nameof(fieldLoads));
     private readonly IQuotientReuser _quotients = quotients ?? throw new ArgumentNullException(nameof(quotients));
+    private readonly IMethodRewriteRule _rangeTests = rangeTests ?? throw new ArgumentNullException(nameof(rangeTests));
     private readonly IIntegerCheckEliminator _integerChecks = integerChecks ?? throw new ArgumentNullException(nameof(integerChecks));
     private readonly IBeforeFieldInitEntryInitializer _entryInitialization = entryInitialization ??
         throw new ArgumentNullException(nameof(entryInitialization));
@@ -164,10 +166,11 @@ internal sealed class ManagedMethodOptimizationPipeline(
         // proof that objects newobj produced, and the managed addresses dereferenced, are not null. Locals that never
         // hold a value from one block into another share slots by type before the proofs, which name locals by index.
         // After the unroller, counted loops read their arrays through references the loop advances, which needs the
-        // bounds proof and then proves the new body again. Last, the proof that an earlier access of the same type
-        // initialized a static field's type.
-        return _initializedAccesses.Rewrite(_integerChecks.Rewrite(_byRefNullChecks.Rewrite(_constructedObjects.Rewrite(_repeatedAccesses.Rewrite(_rareBlocks.Rewrite(_arrayInduction.Rewrite(_unroller.Rewrite(_arrayBounds.Rewrite(_localSlots.Rewrite(_deadLoops.Rewrite(_deadValues.Rewrite(_entryInitialization.Rewrite(_invariantSlots.Rewrite(_selfTailCalls.Rewrite(
+        // bounds proof and then proves the new body again. Then the proof that an earlier access of the same type
+        // initialized a static field's type. Last, a value's two comparisons with the ends of a range become one, which says
+        // less to the proofs and keeps every other instruction where they found it.
+        return _rangeTests.Rewrite(_initializedAccesses.Rewrite(_integerChecks.Rewrite(_byRefNullChecks.Rewrite(_constructedObjects.Rewrite(_repeatedAccesses.Rewrite(_rareBlocks.Rewrite(_arrayInduction.Rewrite(_unroller.Rewrite(_arrayBounds.Rewrite(_localSlots.Rewrite(_deadLoops.Rewrite(_deadValues.Rewrite(_entryInitialization.Rewrite(_invariantSlots.Rewrite(_selfTailCalls.Rewrite(
             _constantVectors.Rewrite(_quotients.Rewrite(_fieldLoads.Rewrite(_storeMerging.Rewrite(_objectRareBlocks.Rewrite(_loopStores.Rewrite(_rvaSpans.Rewrite(_addressInduction.Rewrite(_loopVersions.Rewrite(_invariantExpressions.Rewrite(_constantTrips.Rewrite(_walks.Rewrite(_vectorizer.Rewrite(_arrayLoops.Rewrite(_invariantExpressions.Rewrite(_blockCopies.Rewrite(_idempotentLoops.Rewrite(_nextIndexLoops.Rewrite(_rangeBranches.Rewrite(_addressDereferences.Rewrite(_loopArguments.Rewrite(_structLocals.Rewrite(_accessors.Canonicalize(
-                _finallyClones.Rewrite(_emptyFinallies.Rewrite(_objects.Rewrite(_allocations.Rewrite(optimized))))))))))))))))))))))))))))))))))))))))));
+                _finallyClones.Rewrite(_emptyFinallies.Rewrite(_objects.Rewrite(_allocations.Rewrite(optimized)))))))))))))))))))))))))))))))))))))))))));
     }
 }

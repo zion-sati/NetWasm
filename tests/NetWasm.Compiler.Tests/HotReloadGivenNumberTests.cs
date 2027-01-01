@@ -7,6 +7,7 @@ using NetWasm.Compiler.Core.Numbering;
 using NetWasm.Compiler.Layout;
 using NetWasm.Compiler.Pipeline.HotReload;
 using NetWasm.Compiler.Wasm.Emission;
+using NetWasm.Compiler.Wasm.Emission.GeneratedFunctions;
 using NetWasm.Compiler.Wasm.Units;
 using NetWasm.Extensions.DependencyInjection;
 using NetWasm.TestInfrastructure;
@@ -108,7 +109,11 @@ public sealed class HotReloadGivenNumberTests
         // A type may have two names, as a primitive one does, but both came with it.
         Assert.Empty(after.Types.Where(type => !before.Types.ContainsKey(type.Key)).Select(static type => type.Value.TypeId)
             .Intersect(before.Types.Values.Select(static type => type.TypeId)));
-        Assert.All(before.Functions, function => Assert.Equal(function.Value, after.Functions[function.Key]));
+        // A full compile's dispatcher asks only the filters it has, so the function of one that is gone keeps no name. Its index is still not given again.
+        var gone = before.Functions.Keys.Except(after.Functions.Keys).ToArray();
+        Assert.Subset(before.Filters.Values.Select(AddedFilterFunctionEmitter.FilterSymbol).ToHashSet(), gone.ToHashSet());
+        Assert.All(before.Functions.Where(function => !gone.Contains(function.Key)), function => Assert.Equal(function.Value, after.Functions[function.Key]));
+        Assert.All(after.Functions.Where(function => !before.Functions.ContainsKey(function.Key)), function => Assert.True(function.Value >= before.NextFunction, function.Key));
         Assert.All(before.Filters, filter => Assert.Equal(filter.Value, after.Filters[filter.Key]));
         Assert.All(before.StaticData.Keys, data => Assert.Contains(data, after.StaticData.Keys));
         Assert.All(before.StackTraces!.Methods, method => Assert.Equal(method.Value, after.StackTraces!.Methods[method.Key]));

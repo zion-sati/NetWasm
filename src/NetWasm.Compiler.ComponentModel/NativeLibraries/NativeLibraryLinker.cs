@@ -40,17 +40,20 @@ public sealed class NativeLibraryLinker(
         ArgumentNullException.ThrowIfNull(program);
         ArgumentNullException.ThrowIfNull(request);
         var provided = _exports.Read(program);
-        var libraries = LinkLibraries(request, provided);
-        return _merger.Merge(
-        [
-            new(RuntimeAbi.RuntimeModule, libraries)
-            {
-                HasInternalExports = true,
-                StartExport = NativeLibraryExports.Constructors,
-                Redirection = new(UndefinedModule, provided, RuntimeAbi.ApplicationModule),
-            },
-            new(RuntimeAbi.ApplicationModule, program),
-        ]);
+        var application = new WasmMergeInput(RuntimeAbi.ApplicationModule, program)
+        {
+            Redirection = request.OwnFunctions.IsEmpty
+                ? null
+                : new(RuntimeAbi.RuntimeModule, request.OwnFunctions, RuntimeAbi.ApplicationModule),
+        };
+        if (request.Archives.IsEmpty) return _merger.Merge([application]);
+        var libraries = new WasmMergeInput(RuntimeAbi.RuntimeModule, LinkLibraries(request, provided))
+        {
+            HasInternalExports = true,
+            StartExport = NativeLibraryExports.Constructors,
+            Redirection = new(UndefinedModule, provided, RuntimeAbi.ApplicationModule),
+        };
+        return _merger.Merge([libraries, application]);
     }
 
     private byte[] LinkLibraries(NativeLibraryLinkRequest request, ImmutableHashSet<string> provided)

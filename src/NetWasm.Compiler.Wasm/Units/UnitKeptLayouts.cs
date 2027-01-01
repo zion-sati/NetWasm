@@ -9,7 +9,7 @@ namespace NetWasm.Compiler.Wasm.Units;
 
 /// <summary>
 /// Every layout a hot-reload build's compile made, as encoded answers by query (UnitAnswerCodec): an edit asks about types
-/// and fields no unit's emission did. Other builds keep none.
+/// and fields no unit's emission did. With them is what the methods without a unit asked. Other builds keep none.
 /// </summary>
 internal sealed record UnitKeptLayouts(IReadOnlyDictionary<(UnitQueryKind Kind, string Key), ReadOnlyMemory<byte>> Answers)
 {

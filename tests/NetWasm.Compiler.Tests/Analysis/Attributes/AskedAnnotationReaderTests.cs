@@ -23,6 +23,7 @@ public sealed class AskedAnnotationReaderTests
     [InlineData("System", "Attribute")]
     [InlineData(Services, "NullableAttribute")]
     [InlineData(Services, "NullableContextAttribute")]
+    [InlineData(Services, "ExtensionAttribute")]
     public void AQueryThatTakesThemAsksTheTypeForThem(string space, string filter) =>
         Assert.Equal(new(MemberLookupKind.Annotations, "Decorated"), _reader.Read(new(Target, Named(space, filter), None, None)));
 
@@ -38,10 +39,13 @@ public sealed class AskedAnnotationReaderTests
     }
 
     [Theory]
-    [InlineData("System", "Object")]
-    [InlineData(Services, "NullableContextAttribute")]
-    public void AnAssemblyKeepsItsOwn(string space, string filter) =>
-        Assert.Null(_reader.Read(new(null, Named(space, filter), None, None) { TargetAssembly = App }));
+    [InlineData("System", "Object", true)]
+    [InlineData("System", "Attribute", true)]
+    [InlineData(Services, "ExtensionAttribute", true)]
+    [InlineData(Services, "NullableContextAttribute", false)]
+    [InlineData("Example", "ExtensionAttribute", false)]
+    public void AnAssemblyIsAskedOnlyForTheMarkOfItsExtensionMethods(string space, string filter, bool isAsked) =>
+        Assert.Equal(isAsked ? new(MemberLookupKind.ExtensionMark, "App") : null, _reader.Read(new(null, Named(space, filter), None, None) { TargetAssembly = App }));
 
     // Its query says neither type nor assembly.
     [Fact]

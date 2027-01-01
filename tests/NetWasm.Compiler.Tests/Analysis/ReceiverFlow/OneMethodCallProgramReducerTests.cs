@@ -114,8 +114,9 @@ public sealed class OneMethodCallProgramReducerTests
         }
         body.Add(Instruction(140, CilOperation.Return));
         var renames = new RenamedCalls();
+        var receiverDependentCalls = new ReceiverDependentCallClassifier();
         var reducer = new OneMethodCallProgramReducer(new NoDelegatesBut(Callback), new HandledOnly(Handled),
-            new Definitions(), renames);
+            new Definitions(), receiverDependentCalls, new DispatchingMethodCollector(receiverDependentCalls), renames);
         var other = Method(Open, 13, isVirtual: false);
         var program = ConstantArgumentProgramReducerTests.Program(Managed(Caller, body)) with
         {

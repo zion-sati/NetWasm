@@ -41,7 +41,7 @@ internal sealed class ReachableMethodAnalyzer(
         var starting = _startingBodies.Read(request);
         var bodies = _optimizer.Optimize(request, starting);
         var final = bodies.Final;
-        var partition = _typeSwitches.Partition(final.ControlFlow.Graph);
+        var partition = request.ComparisonsAreDecided ? null : _typeSwitches.Partition(final.ControlFlow.Graph);
         var groupCount = partition?.Groups.Length ?? 0;
         var grouped = _exceptions.Find(final, partition, groupCount);
         var catchTypes = grouped.Regions[0]

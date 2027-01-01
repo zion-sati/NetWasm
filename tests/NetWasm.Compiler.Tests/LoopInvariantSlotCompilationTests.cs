@@ -361,6 +361,7 @@ public sealed class LoopInvariantSlotCompilationTests
         public sealed class Installer(IRegistrar registrar) : IInstaller
         {
             private readonly IRegistrar _registrar = registrar ?? throw new ArgumentNullException();
+            [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
             public void Install(Table table)
             {
                 if (table == null) throw new ArgumentNullException();

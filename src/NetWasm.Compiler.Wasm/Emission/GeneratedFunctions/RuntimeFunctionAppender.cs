@@ -58,6 +58,8 @@ internal sealed class RuntimeFunctionAppender(
             throw new ArgumentException("Library modules cannot declare an entry point.", nameof(entryPoint));
         }
         ArgumentNullException.ThrowIfNull(initialization);
+        // A process starts once, so its entry calls the runtime and asks nothing.
+        initialization = initialization with { EntryTests = null };
         ArgumentNullException.ThrowIfNull(asyncHelperIndices);
         ArgumentNullException.ThrowIfNull(functionIndices);
         ArgumentNullException.ThrowIfNull(boundaryEntries);
@@ -70,7 +72,7 @@ internal sealed class RuntimeFunctionAppender(
                 CliValueKind.I4,
                 CliValueKind.ManagedReference,
                 CliValueKind.ManagedAddress),
-            filters.Emit(filterFunclets, filterIndices)));
+            filters.Emit(filterFunclets, filterIndices, earlier: null)));
         AddBoundary(
             functions,
             importCount,

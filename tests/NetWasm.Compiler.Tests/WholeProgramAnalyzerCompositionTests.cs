@@ -176,7 +176,7 @@ public sealed class WholeProgramAnalyzerCompositionTests
                 new NetWasm.Compiler.Analysis.Arrays.RepeatedArrayAccessEliminatorFactory(),
                 new NetWasm.Compiler.Analysis.NullChecks.ObjectNullCheckEliminatorFactory(),
                 new NetWasm.Compiler.Analysis.NullChecks.ByRefNullCheckEliminatorFactory(),
-                new IntegerCheckEliminatorFactory()),
+                new IntegerCheckEliminatorFactory(), new NonThrowingInstructionClassifier()),
             new AttributeQueryMethodSpecializerFactory(new MetadataCompilationMaterializationFactory(), new TypeNamesakeResolver()),
             dispatchTargets,
             relationships,

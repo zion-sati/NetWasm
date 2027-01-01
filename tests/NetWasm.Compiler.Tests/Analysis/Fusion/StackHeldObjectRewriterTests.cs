@@ -17,15 +17,14 @@ public sealed class StackHeldObjectRewriterTests
 {
     private static readonly NonFallthroughEntryFinder Entries = new();
     private static readonly StackHoldReader Holds = new(new StackEffectResolver(new OperandMethodResolver()));
-    private static readonly Constructions New = new();
-    private static readonly LocalUseReader Uses = new();
+    private static readonly NewObjectLoadFinder New = new(new LocalUseReader(), new Constructions());
     private static readonly IControlFlowGraphBuilder Graphs = new ControlFlowGraphBuilderFactory().Create();
     private static readonly ITypedStackValidator Stacks = ValidatedStacks.Create();
     private static readonly StackValueOriginAnalysis Origins = new();
     private static readonly HeldObjectTakerReader Takers = new(new InstanceFieldReader(), new OperandMethodResolver());
 
     private static CilMethodBody Rewrite(CilMethodBody body) =>
-        new StackHeldObjectRewriter(Entries, Holds, New, Uses, Graphs, Stacks, Origins, Takers).Rewrite(body);
+        new StackHeldObjectRewriter(Entries, Holds, New, Graphs, Stacks, Origins, Takers).Rewrite(body);
 
     // What is on the stack waits while a branch is taken or not.
     private static CilBuilder Wait(CilBuilder code, string label) =>
@@ -145,14 +144,13 @@ public sealed class StackHeldObjectRewriterTests
     [Fact]
     public void EveryArgumentIsRequired()
     {
-        Assert.Throws<ArgumentNullException>(() => new StackHeldObjectRewriter(null!, Holds, New, Uses, Graphs, Stacks, Origins, Takers));
-        Assert.Throws<ArgumentNullException>(() => new StackHeldObjectRewriter(Entries, null!, New, Uses, Graphs, Stacks, Origins, Takers));
-        Assert.Throws<ArgumentNullException>(() => new StackHeldObjectRewriter(Entries, Holds, null!, Uses, Graphs, Stacks, Origins, Takers));
-        Assert.Throws<ArgumentNullException>(() => new StackHeldObjectRewriter(Entries, Holds, New, null!, Graphs, Stacks, Origins, Takers));
-        Assert.Throws<ArgumentNullException>(() => new StackHeldObjectRewriter(Entries, Holds, New, Uses, null!, Stacks, Origins, Takers));
-        Assert.Throws<ArgumentNullException>(() => new StackHeldObjectRewriter(Entries, Holds, New, Uses, Graphs, null!, Origins, Takers));
-        Assert.Throws<ArgumentNullException>(() => new StackHeldObjectRewriter(Entries, Holds, New, Uses, Graphs, Stacks, null!, Takers));
-        Assert.Throws<ArgumentNullException>(() => new StackHeldObjectRewriter(Entries, Holds, New, Uses, Graphs, Stacks, Origins, null!));
+        Assert.Throws<ArgumentNullException>(() => new StackHeldObjectRewriter(null!, Holds, New, Graphs, Stacks, Origins, Takers));
+        Assert.Throws<ArgumentNullException>(() => new StackHeldObjectRewriter(Entries, null!, New, Graphs, Stacks, Origins, Takers));
+        Assert.Throws<ArgumentNullException>(() => new StackHeldObjectRewriter(Entries, Holds, null!, Graphs, Stacks, Origins, Takers));
+        Assert.Throws<ArgumentNullException>(() => new StackHeldObjectRewriter(Entries, Holds, New, null!, Stacks, Origins, Takers));
+        Assert.Throws<ArgumentNullException>(() => new StackHeldObjectRewriter(Entries, Holds, New, Graphs, null!, Origins, Takers));
+        Assert.Throws<ArgumentNullException>(() => new StackHeldObjectRewriter(Entries, Holds, New, Graphs, Stacks, null!, Takers));
+        Assert.Throws<ArgumentNullException>(() => new StackHeldObjectRewriter(Entries, Holds, New, Graphs, Stacks, Origins, null!));
         Assert.Throws<ArgumentNullException>(() => Rewrite(null!));
     }
 

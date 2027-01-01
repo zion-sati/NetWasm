@@ -178,6 +178,8 @@ public sealed class UnitProviderTests
         Assert.Equal([.. Metadata, new(added, 77)], edited.MetadataTypeDescriptors);
         Assert.Equal([Point, added], edited.UninitializedObjectTypes);
         Assert.Equal([new(Point, 9), new(added, 78)], edited.ConstructedTypes);
+        // An edit may make the first object of a type that the list has: it is there once.
+        Assert.Equal([Point, added], new ReplayTypeDescriptorSource(answers, new([Point, added], [], [])).UninitializedObjectTypes);
         // An edit keeps no descriptor of what it adds, so code that reads one more than the type and the number needs a whole compile.
         Assert.Throws<UnitReplayMissException>(() => edited.ConstructedTypeDescriptors);
     }

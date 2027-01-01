@@ -6,6 +6,7 @@ using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Wasm.Emission.Barebones;
 using NetWasm.Compiler.Wasm.Emission.GeneratedFunctions;
 using NetWasm.Compiler.Wasm.Emission.Methods;
+using NetWasm.Compiler.Wasm.Emission.PatchedPrograms;
 using NetWasm.Compiler.Wasm.Emission.Planning;
 using NetWasm.Extensions.DependencyInjection;
 using NetWasm.Extensions.DependencyInjection.Extensions;
@@ -71,6 +72,12 @@ internal static class WasmModuleEmissionCompositionRoot
         {
             services.UseBarebonesModule();
         }
+        if (request.BarebonesExceptions)
+        {
+            services.UseBarebonesExceptions();
+        }
+        if (request.PatchReserve != PatchReserve.None)
+            services.UsePatchedProgramBodies();
         if (request.CompiledUnits?.Structuring is { } structuring)
             services.AddSingleton(structuring);
         if (layoutForks is not null && (workerCount > 1 || request.CompiledUnits is not null))
@@ -83,6 +90,8 @@ internal static class WasmModuleEmissionCompositionRoot
                 typeDescriptors, logger, units)
             {
                 Barebones = request.Barebones,
+                BarebonesExceptions = request.BarebonesExceptions,
+                TakesEdits = request.PatchReserve != PatchReserve.None,
             };
             services.AddSingleton<IManagedBodyWorkerFactory>(
                 new ManagedBodyWorkerFactory(shared));

@@ -1,0 +1,19 @@
+// Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
+// SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
+
+using System;
+using NetWasm.Compiler.Metadata;
+using NetWasm.Compiler.Wasm.Units;
+
+namespace NetWasm.Compiler.Pipeline.EarlyCutoffs;
+
+internal sealed class EnumTypeRule : IListedTypeRule
+{
+    public UnitTypeCaseReason Reason => UnitTypeCaseReason.EnumTypes;
+
+    public bool Lists(ListedType type, ProgramMetadataServices metadata)
+    {
+        ArgumentNullException.ThrowIfNull(type);
+        return type.Definition is { IsEnum: true };
+    }
+}

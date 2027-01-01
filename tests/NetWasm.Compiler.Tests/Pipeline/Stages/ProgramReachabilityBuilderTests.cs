@@ -4,6 +4,7 @@
 using System.Collections.Immutable;
 using NetWasm.Compiler.Analysis;
 using NetWasm.Compiler.Analysis.Contradictions;
+using NetWasm.Compiler.Analysis.ReturnedArguments;
 using NetWasm.Compiler.ComponentModel.Optimization;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Interop;
@@ -31,16 +32,19 @@ public sealed class ProgramReachabilityBuilderTests
     {
         var read = _capabilities.Of<IMethodBodyReader>();
         var checkedBodies = _capabilities.Of<IMethodBodyReader>();
+        var complete = _capabilities.Of<IMethodBodyReader>();
         var starting = settled ? ImmutableDictionary<string, CilMethodBody>.Empty : null;
         var preparation = Preparation();
 
-        var reached = Builder(read, checkedBodies).Reach(EmissionFixtures.Snapshot, preparation, starting);
+        var reached = Builder(read, checkedBodies, complete).Reach(EmissionFixtures.Snapshot, preparation, starting);
 
         Assert.Equal([EmissionFixtures.Snapshot, new RuntimeAsyncLowering(true, false)], _capabilities.ArgumentsOf<IMethodBodyReaderFactory>());
         Assert.Equal([read, true], _capabilities.ArgumentsOf<IMissingMemberBodyReaderFactory>());
         var analyzed = _capabilities.ArgumentsOf<IWholeProgramAnalyzerFactory>();
-        Assert.Contains(checkedBodies, analyzed);
+        Assert.Same(checkedBodies, _capabilities.ArgumentsOf<IReturnedArgumentBodyReaderFactory>()[0]);
+        Assert.Contains(complete, analyzed);
         Assert.DoesNotContain(read, analyzed);
+        Assert.DoesNotContain(checkedBodies, analyzed);
         Assert.Contains(preparation.InliningExcludedMethods, analyzed);
         Assert.Contains(17, analyzed);
         Assert.Equal([preparation.Entry.EntryPoint, preparation.Exports, preparation.ReachabilityRoots, starting],
@@ -76,7 +80,7 @@ public sealed class ProgramReachabilityBuilderTests
 
         Assert.Equal([preparation.OptimizationSettings,
             preparation.OptimizationSettings with { UntakenBranchElimination = UntakenBranchEliminationPolicy.Disabled }], AnalyzedWith());
-        Assert.Equal(["analysis with no code left out"], _steps.Steps);
+        Assert.Equal(["analysis with no code left out (The compiler left out code of Take.)"], _steps.Steps);
     }
 
     // A compile that verifies itself shows what the analysis could not follow, one that leaves out no code has nothing to put
@@ -122,11 +126,11 @@ public sealed class ProgramReachabilityBuilderTests
         };
     }
 
-    private ProgramReachabilityBuilder Builder(IMethodBodyReader? read = null, IMethodBodyReader? checkedBodies = null) =>
-        Builder(_capabilities.Of<IWholeProgramAnalyzer>(Program), read, checkedBodies);
+    private ProgramReachabilityBuilder Builder(IMethodBodyReader? read = null, IMethodBodyReader? checkedBodies = null, IMethodBodyReader? complete = null) =>
+        Builder(_capabilities.Of<IWholeProgramAnalyzer>(Program), read, checkedBodies, complete);
 
     private ProgramReachabilityBuilder Builder(IWholeProgramAnalyzer analyzer, IMethodBodyReader? read = null,
-        IMethodBodyReader? checkedBodies = null) => new(
+        IMethodBodyReader? checkedBodies = null, IMethodBodyReader? complete = null) => new(
         _capabilities.Of<IWholeProgramAnalyzerFactory>(analyzer),
         Creates<IRuntimeIntrinsicRegistryFactory, IRuntimeIntrinsicRegistry>(),
         Creates<ITypeRepositoryFactory, ITypeRepository>(),
@@ -144,6 +148,7 @@ public sealed class ProgramReachabilityBuilderTests
         Creates<ISymbolFormatterFactory, ISymbolFormatter>(),
         Creates<IJavaScriptAsyncBindingResolverFactory, IJavaScriptAsyncBindingResolver>(),
         _capabilities.Of<IMissingMemberBodyReaderFactory>(checkedBodies ?? _capabilities.Of<IMethodBodyReader>()),
+        _capabilities.Of<IReturnedArgumentBodyReaderFactory>(complete ?? _capabilities.Of<IMethodBodyReader>()),
         _steps);
 
     private TFactory Creates<TFactory, TCreated>()

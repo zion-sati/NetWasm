@@ -39,7 +39,8 @@ internal sealed class ReachabilitySession : IDisposable
     private readonly ITypeRepository _typeRepository;
     private readonly IGenericCycleSession _genericCycleSession;
     private readonly ITypeInitializerResolver _typeInitializers;
-    private readonly bool _failedChecksTrap;
+    private readonly IFailedCheckClassifier _failedChecks;
+    private readonly IAllocationMethodFinder _allocationMethods;
     private readonly IDispatchCandidateIndex _dispatchCandidateIndex;
     private readonly IReadOnlySet<EntityKey> _outwardBoundaries;
     private readonly MethodDefinitionModel? _entryPoint;
@@ -79,9 +80,11 @@ internal sealed class ReachabilitySession : IDisposable
         ITypeIdentityResolver typeIdentities,
         ITypeRepository typeRepository,
         ITypeInitializerResolver typeInitializers,
-        bool failedChecksTrap)
+        IFailedCheckClassifier failedChecks,
+        IAllocationMethodFinder allocationMethods)
     {
-        _failedChecksTrap = failedChecksTrap;
+        _allocationMethods = allocationMethods ?? throw new ArgumentNullException(nameof(allocationMethods));
+        _failedChecks = failedChecks ?? throw new ArgumentNullException(nameof(failedChecks));
         _typeInitializers = typeInitializers;
         _state = state;
         MethodAnalysis = methodAnalysis;
@@ -336,7 +339,7 @@ internal sealed class ReachabilitySession : IDisposable
         {
             // A known-argument copy is reached only by the direct calls that pass its values, never from outside: it
             // is no boundary nor the entry point, though it shares their key.
-            var copy = method.KnownArguments is not null;
+            var copy = method.IsCopy;
             import = _importClassifier.Classify(new ReachabilityImportRequest(
                 method,
                 !copy && _outwardBoundaries.Contains(method.Definition.Key),
@@ -371,6 +374,7 @@ internal sealed class ReachabilitySession : IDisposable
         }
 
         SeeTypeObject(type);
+        if (_allocationMethods.Find(type) is { } allocation) EnqueueGenerated(allocation);
 
         EnqueueDispatches(_dispatchCandidateIndex.Index(
             new DispatchReceiverCandidate(type)));
@@ -535,10 +539,7 @@ internal sealed class ReachabilitySession : IDisposable
     internal void VisitMethod(CilOperation operation, MethodInstanceModel target)
     {
         EnqueueInstance(target);
-        if (_initializationTriggers.Classify(target.Definition))
-        {
-            EnsureTypeInitialized(target.Definition.DeclaringType, target.DeclaringType);
-        }
+        EnsureInitializedForCall(target);
         _state.Types.Add(target.Definition.DeclaringType);
         AddConstructedType(target.DeclaringType);
         foreach (var argument in target.MethodArguments)
@@ -692,6 +693,12 @@ internal sealed class ReachabilitySession : IDisposable
         EnqueueInstance(instance);
     }
 
+    internal void EnsureInitializedForCall(MethodInstanceModel target)
+    {
+        if (_initializationTriggers.Classify(target.Definition))
+            EnsureTypeInitialized(target.Definition.DeclaringType, target.DeclaringType);
+    }
+
     internal void EnsureTypeInitialized(EntityKey definition, CliTypeIdentity declaringType)
     {
         var typeDefinition = _typeRepository.GetTypeDefinition(definition);
@@ -743,7 +750,7 @@ internal sealed class ReachabilitySession : IDisposable
     // exception, or for the report of a stop, which allocates no exception. A program whose failed checks trap calls none.
     internal void AddImplicit(ManagedExceptionKind kind, string? typeName)
     {
-        if (!_failedChecksTrap && _state.ImplicitExceptions.Add(kind))
+        if (_failedChecks.Throws(kind) && _state.ImplicitExceptions.Add(kind))
         {
             if (typeName is not null)
             {

@@ -719,6 +719,8 @@ public sealed class WholeProgramAnalyzerDirectTests
         private static readonly AssemblyIdentity Assembly = new("in-memory");
 
         internal readonly EntityKey TargetTypeKey = new(Assembly, 100);
+        // The entry has a class of its own: the entry's class is initialized before the host's call.
+        internal readonly EntityKey EntryTypeKey = new(Assembly, 102);
         internal readonly EntityKey MethodKey = new(Assembly, 1);
         internal readonly EntityKey FieldKey = new(Assembly, 200);
         internal readonly EntityKey DelegateTypeKey = new(Assembly, 101);
@@ -808,7 +810,7 @@ public sealed class WholeProgramAnalyzerDirectTests
             DelegateType = _delegateDefinitionType;
             Entry = new(
                 MethodKey,
-                TargetTypeKey,
+                EntryTypeKey,
                 "Run",
                 true,
                 MethodSignatureModel.Create(CliValueKind.Void),
@@ -1088,7 +1090,7 @@ public sealed class WholeProgramAnalyzerDirectTests
                 TargetType,
                 RuntimePropertyInfoType);
             IDelegateTypeRecognizer delegateTypes = new DelegateRecognizer(DelegateType);
-            var typeRepository = new FixedTypeRepository(definition);
+            var typeRepository = new FixedTypeRepository(definition, new(EntryTypeKey, "Fixtures", "Program", false, [], [Entry.Key]));
             var fieldRepository = new FixedFieldRepository(_field);
             var typeFinder = new FixedTypeFinder();
             var methodInstances = new FixedMethodInstanceResolver(
@@ -1097,6 +1099,7 @@ public sealed class WholeProgramAnalyzerDirectTests
                 DelegateType,
                 _delegateDefinitionType,
                 DelegateTypeKey,
+                EntryTypeKey,
                 methods);
             var symbols = new FixedSymbolFormatter(TargetType);
             _dispatchTargets = new FixedDispatchResolver(
@@ -1155,7 +1158,8 @@ public sealed class WholeProgramAnalyzerDirectTests
                 typeRepository,
                 new TypeInitializerResolver(methods, new EffectFreeTypeInitializerClassifier(new NoCalleeBodies(), fieldRepository,
                     new OwnStaticFieldClassifier(new StaticFieldOwnerReader(fieldRepository)))),
-                false);
+                new ThrowingFailedChecks(),
+                new RuntimeAllocationMethodFinder());
             var typeFacts = TypeFactsPlanner ?? new RuntimeTypeFactsClosurePlanner(baseTypes, typeDefinitions,
                 typeIdentities, new NoImplementedInterfaces(), new NullableTypeResolver());
             var structComparisons = new AskedStructComparisons();
@@ -1165,9 +1169,9 @@ public sealed class WholeProgramAnalyzerDirectTests
             var queues = Make<ReachabilityQueueDrainer>(
                 Make<PendingMethodAdmitter>(batches, Make<ReachabilityImportApplier>(typeIdentities, new NoExportFailureRoots()), paths),
                 Make<AnalyzedMethodPublisher>(Make<ReachableMethodApplier>(bodyReach, new NoExportFailureRoots(), new NoLazyPieceStops(),
-                    new ReachableCatchTypeApplier()),
+                    new ReachableCatchTypeApplier(), new CollectedReplacedExceptions()),
                     new ManagedCallSiteLedgerWriter(), paths),
-                Make<PendingDispatchResolver>(batches, _dispatchTargets, structComparisons),
+                Make<PendingDispatchResolver>(batches, new DeclarationTargetResolver(_dispatchTargets), structComparisons),
                 Make<TypeSwitchReleaser>(Make<NetWasm.Compiler.Analysis.TypeSwitches.TypeSwitchOpenings>(typeFacts,
                     new NetWasm.Compiler.Analysis.TypeSwitches.ConstructionFactsReader(baseTypes, new NoImplementedInterfaces(), typeDefinitions, typeIdentities)),
                     Make<NetWasm.Compiler.Analysis.TypeSwitches.TypeSwitchGroupApplier>(bodyReach, new ReachableCatchTypeApplier()), new ManagedCallSiteLedgerWriter(), paths),
@@ -1328,9 +1332,9 @@ public sealed class WholeProgramAnalyzerDirectTests
         }
     }
 
-    private sealed class FixedTypeRepository(TypeDefinitionModel definition) : ITypeRepository
+    private sealed class FixedTypeRepository(TypeDefinitionModel definition, TypeDefinitionModel entry) : ITypeRepository
     {
-        public TypeDefinitionModel GetTypeDefinition(EntityKey key) => definition;
+        public TypeDefinitionModel GetTypeDefinition(EntityKey key) => key == entry.Key ? entry : definition;
     }
 
     private sealed class FixedFieldRepository(FieldDefinitionModel field) : IFieldRepository
@@ -1432,6 +1436,7 @@ public sealed class WholeProgramAnalyzerDirectTests
         CliTypeIdentity delegateType,
         CliTypeIdentity delegateDefinitionType,
         EntityKey delegateTypeKey,
+        EntityKey entryTypeKey,
         IMethodRepository methods) : IMethodInstanceResolver
     {
         public MethodInstanceModel ResolveMethodInstance(
@@ -1448,8 +1453,10 @@ public sealed class WholeProgramAnalyzerDirectTests
                     ? declaringType
                     : definition.DeclaringType == ExceptionGetters.TypeKey
                         ? ExceptionGetters.Type
-                        : throw new InvalidOperationException(
-                            "The in-memory method declaring type is unknown.");
+                        : definition.DeclaringType == entryTypeKey
+                            ? CliTypeIdentity.Named(entryTypeKey.Assembly, "Fixtures", "Program", false)
+                            : throw new InvalidOperationException(
+                                "The in-memory method declaring type is unknown.");
             var context = genericContext?.Normalize() ?? CliGenericContext.Empty;
             return new(
                 definition,

@@ -54,7 +54,7 @@ public sealed class EmissionRequestBuilderTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void ABarebonesWorldsModuleHasNoWriteBarrier(bool barebones)
+    public void ACollectorsModuleHasItsWriteBarrierAndKnowsItsWorld(bool barebones)
     {
         var program = ValidationTestData.Program();
         var preparation = new CompilationPreparation(ComponentBoundaryContract.Empty, new(program.EntryPoint!, []), [], ReachabilityRoots.Empty,
@@ -64,7 +64,7 @@ public sealed class EmissionRequestBuilderTests
             EmissionFixtures.Layouts(), EmissionFixtures.Options with { Collector = RuntimeCollector.NetWasmGen },
             ValidationTestData.Lower(program), null);
 
-        Assert.Equal((barebones, !barebones), (request.Barebones, request.ReferenceWriteBarrier));
+        Assert.Equal((barebones, true), (request.Barebones, request.ReferenceWriteBarrier));
     }
 
     // A type can have a descriptor of two kinds, and counts once.

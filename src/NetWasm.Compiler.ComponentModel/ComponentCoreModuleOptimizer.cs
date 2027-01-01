@@ -26,6 +26,8 @@ public interface IComponentCoreModuleOptimizer
     // then the loop branch layout follow it (WasmHeldValues,
     // WasmCommutativeOperandOrder, WasmLoopBranchLayout), and after a preset that shrinks, which joins checks, so does the split of
     // the joined branches to a trap (WasmTrapBranchSplitter). Relaxed SIMD lets the module use those instructions.
+    // Function effects are what each function can do, found before the preset runs. A call of one that cannot throw then needs no
+    // handler around it.
     void Optimize(
         string inputPath,
         string outputPath,
@@ -38,7 +40,8 @@ public interface IComponentCoreModuleOptimizer
         LoopBranchLayoutPolicy loopBranchLayout = LoopBranchLayoutPolicy.Disabled,
         CommutativeOperandOrderPolicy commutativeOperandOrder = CommutativeOperandOrderPolicy.Disabled,
         LoopValueHoldingPolicy loopValueHolding = LoopValueHoldingPolicy.Disabled,
-        bool relaxedSimd = false);
+        bool relaxedSimd = false,
+        bool functionEffects = false);
 }
 
 public sealed class ComponentCoreModuleOptimizer(
@@ -99,7 +102,8 @@ public sealed class ComponentCoreModuleOptimizer(
         LoopBranchLayoutPolicy loopBranchLayout = LoopBranchLayoutPolicy.Disabled,
         CommutativeOperandOrderPolicy commutativeOperandOrder = CommutativeOperandOrderPolicy.Disabled,
         LoopValueHoldingPolicy loopValueHolding = LoopValueHoldingPolicy.Disabled,
-        bool relaxedSimd = false)
+        bool relaxedSimd = false,
+        bool functionEffects = false)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(inputPath);
         ArgumentException.ThrowIfNullOrWhiteSpace(outputPath);
@@ -175,6 +179,10 @@ public sealed class ComponentCoreModuleOptimizer(
         if (converge)
         {
             arguments.Insert(2, "--converge");
+        }
+        if (functionEffects)
+        {
+            arguments.Insert(1, "--generate-global-effects");
         }
         if (lowMemoryUnused)
         {

@@ -73,6 +73,15 @@ public sealed class ChosenBoxRewriterTests
         Assert.Same(goes ? last : body, rewritten);
     }
 
+    // Nothing is asked.
+    [Fact]
+    public void ABodyWithoutABoxStays()
+    {
+        var (body, other) = (Body(Method(1, returns: Void), [Ret()]).Body, BoxedLocalFinderTests.BoxedThenTested());
+
+        Assert.Same(body, new StoredBoxReplacer(new Moves(other, other), new Replaces(other, other), new Moves(other, other)).Rewrite(body));
+    }
+
     [Fact]
     public void EveryArgumentIsRequired()
     {

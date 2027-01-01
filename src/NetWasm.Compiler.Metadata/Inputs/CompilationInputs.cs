@@ -32,8 +32,11 @@ public sealed record AssemblyInputDetail(
     public FrozenDictionary<DefinitionIdentity, KeptDefinition> Definitions { get; init; } =
         FrozenDictionary<DefinitionIdentity, KeptDefinition>.Empty;
 
-    // The shape without definitions and references.
+    // The shape without definitions, references and the mark of an assembly that has extension methods.
     public InputFingerprint ModuleShape { get; init; }
+
+    // Whether the assembly has that mark, an attribute that comes with its first extension method.
+    public bool HasExtensions { get; init; }
 }
 
 /// <summary>An input assembly: its bytes' fingerprint, and its detail once it has been read.</summary>
@@ -111,8 +114,11 @@ public sealed record AssemblyInputDelta(string Name, AssemblyInputChange Change,
 
     public ImmutableArray<RemovedDefinition> Removed { get; init; } = [];
 
-    // The tokens of the definitions that were there and whose nullability annotations the C# compiler moved.
+    // The tokens of the definitions that were there and whose nullability annotations, or whose mark of extension methods, the C# compiler moved.
     public ImmutableArray<int> Reannotated { get; init; } = [];
+
+    // Whether the mark of an assembly that has extension methods came or went.
+    public bool IsExtensionMarkMoved { get; init; }
 }
 
 /// <summary>How a compile's inputs differ from the last compile's.</summary>
@@ -130,7 +136,7 @@ public sealed record CompilationInputChanges(ImmutableArray<AssemblyInputDelta> 
 public static class CompilationInputsFormat
 {
     private const uint Magic = 0x4E49574E; // "NWIN"
-    private const int Version = 13;
+    private const int Version = 14;
 
     public static byte[] Write(CompilationInputs inputs)
     {
@@ -155,6 +161,7 @@ public static class CompilationInputsFormat
                     Write(writer, body);
                 }
                 Write(writer, detail.ModuleShape);
+                writer.Write(detail.HasExtensions);
                 writer.Write(detail.Definitions.Count);
                 foreach (var (identity, definition) in detail.Definitions.OrderBy(static pair => pair.Value.Token))
                 {
@@ -252,6 +259,7 @@ public static class CompilationInputsFormat
                         bodies[token] = ReadFingerprint(reader);
                     }
                     var moduleShape = ReadFingerprint(reader);
+                    var hasExtensions = reader.ReadBoolean();
                     var definitionCount = reader.ReadInt32();
                     if (definitionCount < 0) return CompilationInputs.Empty;
                     var definitions = new Dictionary<DefinitionIdentity, KeptDefinition>();
@@ -271,6 +279,7 @@ public static class CompilationInputsFormat
                     {
                         Definitions = definitions.ToFrozenDictionary(),
                         ModuleShape = moduleShape,
+                        HasExtensions = hasExtensions,
                     };
                 }
                 assemblies.Add(new(name, content, detail));

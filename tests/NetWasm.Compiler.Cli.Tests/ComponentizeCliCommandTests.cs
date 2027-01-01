@@ -34,7 +34,7 @@ public sealed class ComponentizeCliCommandTests
         Assert.Equal("app.wasm", request.CoreModulePath);
         Assert.Equal("runtime.wasm", request.RuntimeModulePath);
         Assert.Equal("component.wasm", request.OutputPath);
-        Assert.Equal(ComponentTarget.Wasm32Wasi02, request.Target);
+        Assert.Equal(ComponentTarget.Wasm32Wasi03, request.Target);
         Assert.Equal(expectedOptimization, request.Optimization);
         Assert.Equal(expectedHints, request.OptimizationOverrides?.ManagedInliningHints ?? ManagedInliningHints.Auto);
         Assert.False(request.OptimizationOverrides?.Converge ?? false);
@@ -89,7 +89,7 @@ public sealed class ComponentizeCliCommandTests
             "-coremodule:app.wasm", "-wit:contract.wit", "-out:component.wasm", "-manifest:component.json",
             "-platform:wasm64");
 
-        Assert.Equal(ComponentTarget.Wasm64Wasi02, harness.Packager.Request!.Target);
+        Assert.Equal(ComponentTarget.Wasm64Wasi03, harness.Packager.Request!.Target);
         Assert.Contains("wasm64", Assert.Single(harness.Files.TextWrites).Content, StringComparison.Ordinal);
     }
 
@@ -238,7 +238,7 @@ public sealed class ComponentizeCliCommandTests
                 new RecordingDocuments(),
                 Validator,
                 new RecordingManifestBuilder(new ComponentManifest(
-                    1, "example:test@1.0.0", "main", target, "0.2", "utf8", "hash", "wasm-tools 1", [], [], [], [])),
+                    1, "example:test@1.0.0", "main", target, "0.3", "utf8", "hash", "wasm-tools 1", [], [], [], [])),
                 Packager,
                 new RecordingManifestInputs(),
                 Files,

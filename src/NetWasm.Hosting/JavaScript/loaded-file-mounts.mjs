@@ -26,6 +26,7 @@ export function createLoadedFileMounts(options, load) {
     hostFiles: tree.hostFiles,
     mount: async (guestPath, source, mountOptions) => (await loaded()).mount(guestPath, source, mountOptions),
     unmount: tree.unmount,
+    close: tree.close,
     sync: async guestPath => (await loaded()).sync(guestPath),
     list: tree.list,
   });

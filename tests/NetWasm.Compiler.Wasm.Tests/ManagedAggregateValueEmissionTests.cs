@@ -101,6 +101,7 @@ public sealed class ManagedAggregateValueEmissionTests
             [new(0, 4, CliTypeIdentity.FromStackKind(CliValueKind.I4), CliValueKind.I4)], 4);
         var context = Context(Plan(withOperations: true)) with
         {
+            StructResultLocals = NetWasm.Compiler.Wasm.Emission.StructResults.StructResultLocals.Sequential(7, [CliValueKind.I4]),
             CallResultLanes = CallResultLanePlan.Empty with
             {
                 WholeStores = ImmutableDictionary<int, NetWasm.Compiler.Wasm.Emission.StructResults.StructResultShape>.Empty

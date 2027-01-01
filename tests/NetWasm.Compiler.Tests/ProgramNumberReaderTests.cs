@@ -19,8 +19,8 @@ public sealed class ProgramNumberReaderTests
     private static readonly string[] Readers =
     [
         // Written again by every compile: the program's data, and its functions no method is.
-        "DelegateDispatchEmitter", "ModuleDataPlanner", "RuntimeCoreInitializer", "RuntimeFunctionAppender",
-        "StackTraceMethodPlanBuilder", "StaticInitializerFunctionPlanner", "WasmModuleEmitter",
+        "DelegateDispatchEmitter", "ExceptionClauseTableEncoder", "RuntimeCoreInitializer", "RuntimeFunctionAppender",
+        "StackTraceMethodPlanBuilder", "StaticInitializerFailurePlanner", "StaticInitializerFunctionPlanner", "WasmModuleEmitter",
         // The number as an instruction holds it, and the orders.
         "NumberConstant", "ProgramNumberOrderer",
         // The names of a method's lines, found by the method's number in the same compile.

@@ -15,6 +15,7 @@ internal sealed class KeptStartWriter : IKeptProgramPartWriter
         ArgumentNullException.ThrowIfNull(program);
         ArgumentNullException.ThrowIfNull(writer);
         writer.Bool(program.Barebones);
+        writer.Bool(program.BarebonesExceptions);
         writer.Bool(program.EntryPoint is not null);
         if (program.EntryPoint is { } entry) writer.Entity(entry.Key);
         writer.Many(program.Exports, export =>

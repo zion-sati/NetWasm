@@ -12,7 +12,7 @@ namespace NetWasm.Compiler.Wasm.Tests.StructLanes;
 
 public sealed class ReturnedLaneAccessPlannerTests
 {
-    private readonly ReturnedLaneAccessPlanner _planner = new(new FieldPlaces(), new CallsTakeLanes());
+    private readonly ReturnedLaneAccessPlanner _planner = new(new LaneAccessReader(new FieldPlaces()), new CallsTakeLanes());
 
     [Fact]
     public void EachAccessTakesItsLane()
@@ -34,28 +34,24 @@ public sealed class ReturnedLaneAccessPlannerTests
         Assert.Null(Plan(Address(0), LoadField(1, "A"), At(2, CilOperation.Pop), Load(3)));
     }
 
-    // After the clear: a call, a store of the whole local, an address nothing in the block takes, one an indirect load
-    // takes, a field with no place and one that is no lane.
+    // After the clear: a call, a store of the whole local, and an address nothing in the block takes.
     [Fact]
     public void AnyOtherUseHasNoLanes()
     {
         Assert.Null(Cleared(MakePair(2)));
         Assert.Null(Cleared(Store(2)));
         Assert.Null(Cleared(Address(2), At(3, CilOperation.Rethrow)));
-        Assert.Null(Cleared(Address(2), At(3, CilOperation.Pop)));
-        Assert.Null(Cleared(Address(2), LoadField(3, "Missing")));
-        Assert.Null(Cleared(Address(2), LoadField(3, "C")));
     }
 
     [Fact]
     public void NeedsItsInputs()
     {
         Assert.Throws<ArgumentNullException>(() => new ReturnedLaneAccessPlanner(null!, new CallsTakeLanes()));
-        Assert.Throws<ArgumentNullException>(() => new ReturnedLaneAccessPlanner(new FieldPlaces(), null!));
+        Assert.Throws<ArgumentNullException>(() => new ReturnedLaneAccessPlanner(new LaneAccessReader(new FieldPlaces()), null!));
         Assert.Throws<ArgumentNullException>(() => _planner.Plan([Load(0)], 0, null!));
     }
 
-    private ReturnedLaneAccesses? Cleared(params CilInstruction[] uses) => Plan([Address(0), Clear(1), .. uses, Load(20)]);
+    private LaneAccesses? Cleared(params CilInstruction[] uses) => Plan([Address(0), Clear(1), .. uses, Load(20)]);
 
-    private ReturnedLaneAccesses? Plan(params CilInstruction[] instructions) => _planner.Plan([.. instructions], 0, PairShape);
+    private LaneAccesses? Plan(params CilInstruction[] instructions) => _planner.Plan([.. instructions], 0, PairShape);
 }

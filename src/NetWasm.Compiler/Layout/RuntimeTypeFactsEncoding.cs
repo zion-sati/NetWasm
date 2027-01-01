@@ -44,6 +44,9 @@ internal static class RuntimeTypeFactsEncoding
     internal const int ArrayRankShift = 17;
     internal const int TypeCodeShift = 24;
 
+    // The TypeAttributes of an array: public, sealed and serializable.
+    internal const int ArrayAttributes = 0x2101;
+
     // A generic type parameter's facts come from its owner's definition.
     internal static uint Word(CliTypeIdentity identity, TypeDefinitionModel? definition, TypeDefinitionModel? owner = null)
     {

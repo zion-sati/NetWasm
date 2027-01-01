@@ -136,6 +136,11 @@
         <PackagePath>README.md</PackagePath>
         <PackKind>Content</PackKind>
       </_NetWasmRefPackageFile>
+      <_NetWasmRefPackageFile Include="$(NetWasmPackageIconPath)">
+        <SourcePath>$(NetWasmPackageIconPath)</SourcePath>
+        <PackagePath>$(PackageIcon)</PackagePath>
+        <PackKind>Content</PackKind>
+      </_NetWasmRefPackageFile>
       <_NetWasmRefPackageFile Include="$(CoreLibReferenceAssemblyPath)">
         <SourcePath>$(CoreLibReferenceAssemblyPath)</SourcePath>
         <PackagePath>ref/NetWasm,Version=v0.1/NetWasm.CoreLib.dll</PackagePath>
@@ -167,6 +172,7 @@
       PackageProjectUrl="$(PackageProjectUrl)"
       PackageLicenseExpression="$(PackageLicenseExpression)"
       PackageLicenseFile="$(PackageLicenseFile)"
+      PackageIcon="$(PackageIcon)"
       PackageReadmeFile="$(PackageReadmeFile)"
       PackageCopyright="$(Copyright)"
       PackageTags="$(PackageTags)"

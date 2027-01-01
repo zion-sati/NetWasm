@@ -83,30 +83,31 @@ public sealed class UnitModelCodecTests
         RoundTrip(copies, methods, fields);
     }
 
-    // A List passed to a method that tests for ICollection, and a string to one that tests for IShape.
+    // A square, or what derives from it, passed to a method that tests for IShape, and a string to another.
     [Fact]
     public void ACopyRoundTripsWithItsTypeAnswers()
     {
         var (copies, methods, fields, services) = Copies("""
-            using System.Collections.Generic;
             public interface IShape { int Area(); }
+            public class Square(int side) : IShape { public virtual int Area() => side * side; }
+            public class Tile(int side) : Square(side) { public override int Area() => base.Area() + 1; }
             public static class EntryPoint
             {
-                private static int Count(IEnumerable<int> source)
+                private static int Measure(object shape)
                 {
-                    if (source is ICollection<int> items) return items.Count;
-                    var count = 0;
-                    foreach (var item in source) count += item;
-                    return count;
+                    if (shape is IShape known) return known.Area();
+                    var sum = 0;
+                    for (var index = 0; index < 9; index++) sum = sum * 31 + shape.GetHashCode();
+                    return sum;
                 }
                 private static int Area(object shape) => shape is IShape known ? known.Area() : shape.GetHashCode();
                 public static int Run(int input)
                 {
-                    var list = new List<int> { input }; var text = input.ToString();
-                    for (var index = 0; index < input; index++) { list = Grow(list); text += index; }
-                    return Count(list) + Area(text);
+                    var square = new Square(input); var text = input.ToString();
+                    for (var index = 0; index < input; index++) { square = Next(square); text += index; }
+                    return Measure(square) + Area(text);
                 }
-                private static List<int> Grow(List<int> list) { list.Add(list.Count); return list; }
+                private static Square Next(Square last) => last.Area() > 50 ? new Tile(1) : new Square(last.Area() + 1);
             }
             """);
         using var _ = services;
@@ -147,6 +148,36 @@ public sealed class UnitModelCodecTests
             var read = reader.Method();
             Assert.Equal(copy.CanonicalName, read.CanonicalName);
             Assert.Equal(copy.KnownArguments, read.KnownArguments);
+        }
+        Assert.True(reader.AtEnd);
+    }
+
+    // What a copy fixes, what it returns, and that it only creates are told apart and read back together.
+    [Fact]
+    public void ACopyThatReturnsArgumentsReadsBackWhole()
+    {
+        var (copies, methods, fields, services) = Copies();
+        using var _ = services;
+        var known = copies[0];
+        var returning = known with
+        {
+            CreatesOnly = true,
+            ReturnedArguments = new([0], [CliTypeIdentity.Primitive("i4", CliValueKind.I4)], known.Signature),
+        };
+        MethodInstanceModel[] written = [returning, returning with { KnownArguments = null }, known, known with { KnownArguments = null, CreatesOnly = true }];
+        var writer = new UnitModelWriter();
+        foreach (var method in written) writer.Method(method);
+        var reader = new UnitModelReader(writer.ToArray(), methods, fields);
+
+        foreach (var expected in written)
+        {
+            var read = reader.Method();
+            Assert.Equal(expected.CanonicalName, read.CanonicalName);
+            Assert.Equal(expected.CreatesOnly, read.CreatesOnly);
+            Assert.Equal(expected.KnownArguments, read.KnownArguments);
+            Assert.Equal(expected.ReturnedArguments, read.ReturnedArguments);
+            Assert.Equal(expected.ReturnedArguments?.Values, read.ReturnedArguments?.Values);
+            if (expected.ReturnedArguments is { } returned) AssertSame(returned.Signature, read.ReturnedArguments!.Signature, expected.CanonicalName);
         }
         Assert.True(reader.AtEnd);
     }

@@ -3,8 +3,8 @@
 
 using System.Collections.Immutable;
 using System.Linq;
-using NetWasm.Compiler.Core.Numbering;
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Core.Numbering;
 using NetWasm.Compiler.Layout;
 using NetWasm.Compiler.Metadata;
 using NetWasm.Compiler.Pipeline.EarlyCutoffs;
@@ -77,6 +77,24 @@ public sealed class AddedTypeLayouterTests
         Assert.Equal($"the program does not have {box}, the base of an added type", obstacle);
     }
 
+    // An array is an object of System.Array, whichever its element, and says nothing of how the element lies.
+    [Fact]
+    public void AnArrayIsDescribedBySystemArray()
+    {
+        using var program = new LoadedFields(Source);
+        var array = program.Metadata.Types.Single(static type => type.FullName == "System.Array");
+        var pair = Identity(program, "Pair");
+        CliTypeIdentity[] types = [CliTypeIdentity.SzArray(pair), CliTypeIdentity.Array(pair, 2), CliTypeIdentity.SzArray(CliTypeIdentity.SzArray(pair))];
+
+        Assert.True(Lay(program, WasmTarget.Wasm32, [(UnitQueryKind.ObjectLayoutOfDefinition, UnitQueryKeys.Of(array.Key), new ObjectLayout(7, 8, []))], types).Holds(out var layouts, out var obstacle), obstacle);
+
+        Assert.Equal(types, layouts.Types.Select(static type => type.Identity));
+        Assert.All(layouts.Types, type => Assert.Equal((array.Key, 7, null, null), (type.Definition.Key, type.BaseTypeId, type.DeclaringType, type.Value)));
+        Assert.Equal([90, 91, 92], layouts.Types.Select(static type => type.Layout.TypeId.Value));
+        Assert.False(Lay(program, WasmTarget.Wasm32, [], types).Holds(out _, out obstacle));
+        Assert.EndsWith(", the base of an added type", obstacle, StringComparison.Ordinal);
+    }
+
     [Fact]
     public void AValueTheProgramHasIsNotGivenAgain()
     {
@@ -125,7 +143,8 @@ public sealed class AddedTypeLayouterTests
             return create.Invoke(real, given);
         });
         var layouter = new AddedTypeLayouter(program.Service<IValueLayoutResolverFactory>(), numbering, program.Service<ITypeFinderFactory>(),
-            program.Service<ITypeIdentityResolverFactory>(), program.Service<IMetadataEntityBaseTypeResolverFactory>(), program.Service<IMetadataIdentityBaseTypeResolverFactory>());
+            program.Service<ITypeIdentityResolverFactory>(), program.Service<IMetadataEntityBaseTypeResolverFactory>(), program.Service<IMetadataIdentityBaseTypeResolverFactory>(),
+            program.Service<ILayoutBaseTypeResolverFactory>());
 
         Assert.False(layouter.Layout([Identity(program, "First")], 90, WasmTarget.Wasm32, Last(program, []), program.Metadata, program.Services).Holds(out _, out var obstacle));
 
@@ -139,15 +158,21 @@ public sealed class AddedTypeLayouterTests
         var (values, objects, finders) = (program.Service<IValueLayoutResolverFactory>(), program.Service<IManagedObjectLayoutBuilderFactory>(), program.Service<ITypeFinderFactory>());
         var (identities, entities, bases) = (program.Service<ITypeIdentityResolverFactory>(), program.Service<IMetadataEntityBaseTypeResolverFactory>(),
             program.Service<IMetadataIdentityBaseTypeResolverFactory>());
-        var layouter = new AddedTypeLayouter(values, objects, finders, identities, entities, bases);
+        var layoutBases = program.Service<ILayoutBaseTypeResolverFactory>();
+        var layouter = new AddedTypeLayouter(values, objects, finders, identities, entities, bases, layoutBases);
         var last = EditedMethodFixtures.Last();
 
-        Assert.Throws<ArgumentNullException>("values", () => new AddedTypeLayouter(null!, objects, finders, identities, entities, bases));
-        Assert.Throws<ArgumentNullException>("objects", () => new AddedTypeLayouter(values, null!, finders, identities, entities, bases));
-        Assert.Throws<ArgumentNullException>("finders", () => new AddedTypeLayouter(values, objects, null!, identities, entities, bases));
-        Assert.Throws<ArgumentNullException>("identities", () => new AddedTypeLayouter(values, objects, finders, null!, entities, bases));
-        Assert.Throws<ArgumentNullException>("entityBases", () => new AddedTypeLayouter(values, objects, finders, identities, null!, bases));
-        Assert.Throws<ArgumentNullException>("identityBases", () => new AddedTypeLayouter(values, objects, finders, identities, entities, null!));
+        Assert.Throws<ArgumentNullException>("values", () => new AddedTypeLayouter(null!, objects, finders, identities, entities, bases, layoutBases));
+        Assert.Throws<ArgumentNullException>("objects", () => new AddedTypeLayouter(values, null!, finders, identities, entities, bases, layoutBases));
+        Assert.Throws<ArgumentNullException>("finders", () => new AddedTypeLayouter(values, objects, null!, identities, entities, bases, layoutBases));
+        Assert.Throws<ArgumentNullException>("identities", () => new AddedTypeLayouter(values, objects, finders, null!, entities, bases, layoutBases));
+        Assert.Throws<ArgumentNullException>("entityBases", () => new AddedTypeLayouter(values, objects, finders, identities, null!, bases, layoutBases));
+        Assert.Throws<ArgumentNullException>("identityBases", () => new AddedTypeLayouter(values, objects, finders, identities, entities, null!, layoutBases));
+        Assert.Throws<ArgumentNullException>("layoutBases", () => new AddedTypeLayouter(values, objects, finders, identities, entities, bases, null!));
+        Assert.Throws<ArgumentNullException>("snapshot", () => layoutBases.Create(null!));
+        Assert.Throws<ArgumentNullException>("finders", () => new LayoutBaseTypeResolverFactory(null!, identities, bases));
+        Assert.Throws<ArgumentNullException>("identities", () => new LayoutBaseTypeResolverFactory(finders, null!, bases));
+        Assert.Throws<ArgumentNullException>("baseTypes", () => new LayoutBaseTypeResolverFactory(finders, identities, null!));
         Assert.Throws<ArgumentNullException>("last", () => layouter.Layout([], 9, WasmTarget.Wasm32, null!, program.Metadata, program.Services));
         Assert.Throws<ArgumentNullException>("snapshot", () => layouter.Layout([], 9, WasmTarget.Wasm32, last, null!, program.Services));
         Assert.Throws<ArgumentNullException>("metadata", () => layouter.Layout([], 9, WasmTarget.Wasm32, last, program.Metadata, null!));

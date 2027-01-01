@@ -83,6 +83,28 @@ grep -hEo '(export_name|NETWASM_EXPORT|NETWASM_FINALIZATION_EXPORT)\("[^"]+"\)' 
   | sed -E 's/^(export_name|NETWASM_EXPORT|NETWASM_FINALIZATION_EXPORT)\("//;s/"\)$//' \
   | sort -u > "$runtime_root/runtime-exports.txt"
 
+# build_barebones_math LEVEL ARCHIVE: the math archive of the current target.
+build_barebones_math() {
+  local level="$1" archive="$2" source object objects=()
+  local musl="$EMSDK/upstream/emscripten/system/lib/libc/musl"
+  local work="$emscripten_work/$(basename "$archive" .a)"
+  mkdir -p "$work"
+  while IFS= read -r source; do
+    object="$work/$(basename "$source" .c).o"
+    emcc "$musl/src/$source" -c "$level" -std=c99 -D_XOPEN_SOURCE=700 -fno-builtin -Wno-unused-result \
+      -Wno-bitwise-op-parentheses -Wno-shift-op-parentheses -Wno-constant-conversion -ffunction-sections -fdata-sections \
+      -I"$musl/arch/emscripten" -I"$musl/arch/generic" -I"$musl/src/internal" -I"$musl/src/include" -I"$musl/include" \
+      "${emscripten_target_args[@]}" -o "$object"
+    objects+=("$object")
+  done < <(sed '/^#/d; /^$/d; s|^|math/|' "$repo_root/src/NetWasm.Runtime/speed-libm-sources.txt"; echo fenv/fenv.c)
+  rm -f "$archive"
+  emar rcs "$archive" "${objects[@]}"
+  node "$source_package_root/tools/normalize-archive-paths.mjs" \
+    --prefix "$repo_root" --prefix "$EMSDK" --prefix "$temporary_root" --prefix "$HOME" --archive "$archive"
+  # It has everything it calls.
+  "$wasm_ld" "$machine" --no-entry --whole-archive "$archive" -o "$work.wasm"
+}
+
 for target in wasm32 wasm64; do
   if [[ -n "$only" && "${only%%/*}" != "$target" ]]; then continue; fi
   target_root="$runtime_root/$target"
@@ -215,6 +237,31 @@ for target in wasm32 wasm64; do
     --prefix "$repo_root" --prefix "$EMSDK" --prefix "$temporary_root" --prefix "$HOME" \
     --archive "$target_root/libnetwasm-emscripten-support.a" \
     --archive "$target_root/libnetwasm-emscripten-stand-ins.a"
+  # malloc and free of barebones programs, which have no runtime: Emscripten's emmalloc over the module's own memory.
+  # In a Debug build a free that overwrites what it frees comes before emmalloc's.
+  rm -f "$target_root/libnetwasm-emscripten-allocator.a" "$target_root/libnetwasm-emscripten-overwriting-free.a"
+  (
+    cd "$repo_root"
+    emcc "$EMSDK/upstream/emscripten/system/lib/emmalloc.c" -c -O2 -DNDEBUG -ffunction-sections -fdata-sections \
+      "${emscripten_target_args[@]}" -o "$emscripten_work/emmalloc.o"
+    emcc src/NetWasm.Runtime/barebones_allocator_memory.c -c -O2 -fno-builtin -ffunction-sections \
+      "${emscripten_target_args[@]}" -o "$emscripten_work/allocator-memory.o"
+    emcc src/NetWasm.Runtime/barebones_memory_functions.c -c -O2 -fno-builtin -mbulk-memory -ffunction-sections \
+      "${emscripten_target_args[@]}" -o "$emscripten_work/memory-functions.o"
+    emcc src/NetWasm.Runtime/barebones_overwriting_free.c -c -O2 -fno-builtin -ffunction-sections \
+      "${emscripten_target_args[@]}" -o "$emscripten_work/overwriting-free.o"
+  )
+  emar rcs "$target_root/libnetwasm-emscripten-allocator.a" \
+    "$emscripten_work/emmalloc.o" "$emscripten_work/allocator-memory.o" "$emscripten_work/memory-functions.o"
+  emar rcs "$target_root/libnetwasm-emscripten-overwriting-free.a" "$emscripten_work/overwriting-free.o"
+  node "$source_package_root/tools/normalize-archive-paths.mjs" \
+    --prefix "$repo_root" --prefix "$EMSDK" --prefix "$temporary_root" --prefix "$HOME" \
+    --archive "$target_root/libnetwasm-emscripten-allocator.a" \
+    --archive "$target_root/libnetwasm-emscripten-overwriting-free.a"
+  # What System.Math calls in barebones programs: the musl routines that CoreLib calls in ordinary programs, from the same
+  # sources (speed-libm-sources.txt), and fenv, which fma asks how to round. O1 to O3 link the archive compiled for speed.
+  build_barebones_math -Os "$target_root/libnetwasm-emscripten-math.a"
+  build_barebones_math -O3 "$target_root/libnetwasm-emscripten-math-speed.a"
   rm -rf "$emscripten_work"
 
   maximum_memory="$(node -p \

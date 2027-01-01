@@ -35,6 +35,10 @@ internal static class SymbolNumberingFixtures
     public static readonly EntityKey New = new(App, 0x06000009);
     public static readonly EntityKey Hidden = new(App, 0x0600000A);
 
+    // Runtime-async methods, with the methods that are their bodies.
+    public static readonly ImmutableDictionary<EntityKey, EntityKey> Waiting = ImmutableDictionary<EntityKey, EntityKey>.Empty
+        .Add(new(App, 0x0600000B), New).Add(new(App, 0x0600000C), A).Add(new(App, 0x0600000D), Generic);
+
     // A method of the library an edit is the first to call.
     public static readonly EntityKey Called = new(Lib, 0x06000002);
 
@@ -92,7 +96,7 @@ internal static class SymbolNumberingFixtures
     {
         public MethodDefinitionModel GetMethod(EntityKey key) => new(key, new EntityKey(key.Assembly, 0x02000001),
             key == A ? "A" : key == B ? "B" : key == New ? "New" : key == Called ? "Called" : key == Generic ? "G" : "L", true, MethodSignatureModel.Create(CliValueKind.Void), 0)
-        { IsStackTraceHidden = key == Hidden };
+        { IsStackTraceHidden = key == Hidden, RuntimeAsyncBody = Waiting.TryGetValue(key, out var body) ? body : null };
     }
 
     private sealed class Names : ISymbolFormatter

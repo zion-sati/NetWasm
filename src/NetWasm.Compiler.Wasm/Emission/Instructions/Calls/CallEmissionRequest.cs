@@ -10,4 +10,9 @@ internal sealed record CallEmissionRequest(
     MethodInstanceModel Method,
     int ArgumentBase,
     int Consumed,
-    CliTypeIdentity? ConstrainedType = null);
+    CliTypeIdentity? ConstrainedType = null)
+{
+    // Whether the call's roots are not published yet: the branch that may collect (one target's, an inline allocation's
+    // fallback) does it.
+    public bool LeavesRootsToTargets { get; init; }
+}

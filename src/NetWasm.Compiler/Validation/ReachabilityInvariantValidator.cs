@@ -123,19 +123,6 @@ internal sealed class ReachabilityInvariantValidator(
             var caller = method.Method.CanonicalName;
             foreach (var instruction in body.Instructions)
             {
-                if (instruction.Operation == CilOperation.CallIndirect)
-                {
-                    // An unmanaged calli calls native code through its trampoline (issue 226).
-                    if (instruction.Operand is not CilOperand.CallSite { Unmanaged: true } &&
-                        program.CallableMethods.IsEmpty)
-                    {
-                        throw exceptions.Create(
-                            "indirect call has no reachable callable target",
-                            caller,
-                            instruction.Offset);
-                    }
-                    continue;
-                }
                 if (instruction.Operation is not (
                         CilOperation.Call or
                         CilOperation.CallVirtual or

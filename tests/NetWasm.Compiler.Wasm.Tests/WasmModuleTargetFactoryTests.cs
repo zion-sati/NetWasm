@@ -21,6 +21,7 @@ using static EmitterTestSupport;
 using NetWasm.Compiler.Wasm.Units;
 using NetWasm.Compiler.Core.Types;
 using NetWasm.Compiler.Wasm.Emission.Instructions.Objects;
+using NetWasm.Compiler.Wasm.Emission.Instructions.Objects.ArrayStores;
 using NetWasm.Compiler.Wasm.Emission.NumberOrders;
 
 public sealed class WasmModuleTargetFactoryTests
@@ -45,13 +46,13 @@ public sealed class WasmModuleTargetFactoryTests
                 layouts,
                 layouts,
                 ExceptionGroupShapes.Enumerator(),
-                new StructuredExceptionGroupKeyFactory(), ExceptionGroupShapes.Funclets(), new StaticDataAllocatorFactory()),
+                new StructuredExceptionGroupKeyFactory(), ExceptionGroupShapes.Funclets(), ExceptionGroupShapes.Tables(), new StaticDataAllocatorFactory()),
             new SymbolBuildIdCalculator(),
             new TestStructuredMethodEmissionPlanner(new ManagedMethodIdentityFactory(), new TestCilTypeIdentityResolver()),
-            new StaticInitializerFunctionPlanner(layouts, program, new StaticDataAllocatorFactory()),
+            new StaticInitializerFunctionPlanner(new StaticInitializerFailurePlanner(layouts, program, new StaticDataAllocatorFactory())),
             new JSImportForwarderPlanner(program),
             new FunctionNumberer(new WasmFunctionSymbolBuilder()),
-            new TypeTestRunPlanner(layouts, new NullableTypeResolver(), new TypeRunFinder(new ProgramNumberOrderer())));
+            new TypeTestRunPlanner(layouts, new NullableTypeResolver(), new TypeRunFinder(new ProgramNumberOrderer())), new NoLibraryAllocations(), new ArrayStoreRunPlanner(layouts, new TypeTestRunPlanner(layouts, new NullableTypeResolver(), new TypeRunFinder(new ProgramNumberOrderer()))));
 
         var target = factory.Create(request);
 
@@ -101,13 +102,13 @@ public sealed class WasmModuleTargetFactoryTests
                 layouts,
                 layouts,
                 ExceptionGroupShapes.Enumerator(),
-                new StructuredExceptionGroupKeyFactory(), ExceptionGroupShapes.Funclets(), new StaticDataAllocatorFactory()),
+                new StructuredExceptionGroupKeyFactory(), ExceptionGroupShapes.Funclets(), ExceptionGroupShapes.Tables(), new StaticDataAllocatorFactory()),
             new SymbolBuildIdCalculator(),
             new TestStructuredMethodEmissionPlanner(new ManagedMethodIdentityFactory(), new TestCilTypeIdentityResolver()),
-            new StaticInitializerFunctionPlanner(layouts, program, new StaticDataAllocatorFactory()),
+            new StaticInitializerFunctionPlanner(new StaticInitializerFailurePlanner(layouts, program, new StaticDataAllocatorFactory())),
             new JSImportForwarderPlanner(program),
             new FunctionNumberer(new WasmFunctionSymbolBuilder()),
-            new TypeTestRunPlanner(layouts, new NullableTypeResolver(), new TypeRunFinder(new ProgramNumberOrderer())));
+            new TypeTestRunPlanner(layouts, new NullableTypeResolver(), new TypeRunFinder(new ProgramNumberOrderer())), new NoLibraryAllocations(), new ArrayStoreRunPlanner(layouts, new TypeTestRunPlanner(layouts, new NullableTypeResolver(), new TypeRunFinder(new ProgramNumberOrderer()))));
 
         var target = factory.Create(request);
 
@@ -205,7 +206,7 @@ public sealed class WasmModuleTargetFactoryTests
 
         var target = CreateFactory(program).Create(request with
         {
-            Barebones = barebones,
+            ReservesCallbackReadiness = !barebones,
             NativeCallbacks = System.Collections.Immutable.ImmutableDictionary<string, MethodInstanceModel>.Empty.Add(
                 callback.CanonicalName, callback),
         });
@@ -226,13 +227,13 @@ public sealed class WasmModuleTargetFactoryTests
                 layouts,
                 layouts,
                 ExceptionGroupShapes.Enumerator(),
-                new StructuredExceptionGroupKeyFactory(), ExceptionGroupShapes.Funclets(), new StaticDataAllocatorFactory()),
+                new StructuredExceptionGroupKeyFactory(), ExceptionGroupShapes.Funclets(), ExceptionGroupShapes.Tables(), new StaticDataAllocatorFactory()),
             new SymbolBuildIdCalculator(),
             new TestStructuredMethodEmissionPlanner(new ManagedMethodIdentityFactory(), new TestCilTypeIdentityResolver()),
-            new StaticInitializerFunctionPlanner(layouts, program, new StaticDataAllocatorFactory()),
+            new StaticInitializerFunctionPlanner(new StaticInitializerFailurePlanner(layouts, program, new StaticDataAllocatorFactory())),
             new JSImportForwarderPlanner(program),
             new FunctionNumberer(new WasmFunctionSymbolBuilder()),
-            new TypeTestRunPlanner(layouts, new NullableTypeResolver(), new TypeRunFinder(new ProgramNumberOrderer())));
+            new TypeTestRunPlanner(layouts, new NullableTypeResolver(), new TypeRunFinder(new ProgramNumberOrderer())), new NoLibraryAllocations(), new ArrayStoreRunPlanner(layouts, new TypeTestRunPlanner(layouts, new NullableTypeResolver(), new TypeRunFinder(new ProgramNumberOrderer()))));
     }
 
     private static WasmEmissionRequest WithEntryPointCallable(WasmEmissionRequest request)

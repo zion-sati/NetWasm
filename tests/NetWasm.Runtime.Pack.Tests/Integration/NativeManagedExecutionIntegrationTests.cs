@@ -590,7 +590,7 @@ public sealed class NativeManagedExecutionIntegrationTests
                 ValidateScopes = true,
             });
             var componentTarget = wasmTarget == WasmTarget.Wasm64
-                ? ComponentTarget.Wasm64Wasi02 : ComponentTarget.Wasm32Wasi02;
+                ? ComponentTarget.Wasm64Wasi03 : ComponentTarget.Wasm32Wasi03;
             var linker = provider.GetRequiredService<IRawModuleLinker>();
             var internalExportsPath = Path.Combine(run, "internal-exports.json");
             var sanitized = Path.Combine(run, "sanitized.wasm");

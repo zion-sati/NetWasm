@@ -9,6 +9,8 @@
     { "export": "allocate_object", "preference": "Aggressive" },
     { "export": "allocate_object_fallback", "preference": "Aggressive" },
     { "export": "allocate_string", "preference": "Aggressive" },
+    { "export": "allocate_string_fallback", "preference": "Aggressive" },
+    { "export": "allocate_string_from_run", "preference": "Aggressive" },
     { "export": "allocation_run", "preference": "Aggressive" },
     { "export": "allocation_runs_enabled", "preference": "Aggressive" },
     { "export": "allocation_slot", "preference": "Aggressive" },

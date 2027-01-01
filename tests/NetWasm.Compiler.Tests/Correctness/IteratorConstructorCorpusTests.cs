@@ -37,7 +37,7 @@ public sealed class IteratorConstructorCorpusTests(CorrectnessTestRunner runner)
         string[] running =
         [
             "BaseField", "EitherOne", "FromBase", "InALoop", "Initializers", "IteratorThrows", "NewList", "NewListOfTwo", "NewSet",
-            "OtherCollections", "StopsEarly", "ToList", "TwoArguments", "TwoConstructors", "WithItemsOnTheStack",
+            "OfStrings", "OtherCollections", "StopsEarly", "ToList", "TwoArguments", "TwoConstructors", "WithItemsOnTheStack",
         ];
         using var assets = TestAssets.Create();
         var result = NetWasmCompiler.Compile(new CompilerOptions(assets.CompileOptimizedSource("IteratorConstructors" + optimization, Source),

@@ -12,13 +12,13 @@ using NetWasm.Compiler.Metadata;
 namespace NetWasm.Compiler.Pipeline.EarlyCutoffs;
 
 internal sealed class StructComparisonCallReaderFactory(IStructComparisonResolverFactory comparisons, INullableTypeResolver nullables, ITypeFinderFactory finders) :
-    IStructComparisonCallReaderFactory
+    IInPlaceAnswerCallReaderFactory
 {
     private readonly IStructComparisonResolverFactory _comparisons = comparisons ?? throw new ArgumentNullException(nameof(comparisons));
     private readonly INullableTypeResolver _nullables = nullables ?? throw new ArgumentNullException(nameof(nullables));
     private readonly ITypeFinderFactory _finders = finders ?? throw new ArgumentNullException(nameof(finders));
 
-    public IStructComparisonCallReader Create(MetadataCompilationSnapshot program, ProgramMetadataServices metadata)
+    public IInPlaceAnswerCallReader Create(MetadataCompilationSnapshot program, ProgramMetadataServices metadata)
     {
         ArgumentNullException.ThrowIfNull(program);
         ArgumentNullException.ThrowIfNull(metadata);

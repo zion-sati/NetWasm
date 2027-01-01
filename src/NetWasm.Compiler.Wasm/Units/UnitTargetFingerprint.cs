@@ -19,16 +19,16 @@ namespace NetWasm.Compiler.Wasm.Units;
 /// </summary>
 internal static class UnitTargetFingerprint
 {
-    // One fingerprint per compile: every method's view shares the target's function map.
-    private static readonly ConditionalWeakTable<FunctionIndexMap, StrongBox<UnitFingerprint>> Cache = new();
+    // One answer per compile: every method's view shares the target's function map.
+    private static readonly ConditionalWeakTable<FunctionIndexMap, StrongBox<UnitAnswer>> Cache = new();
 
     public static UnitAnswer Of(InstructionModuleTarget target)
     {
         ArgumentNullException.ThrowIfNull(target);
-        return new(Cache.GetValue(target.FunctionIndices, _ => new(Compute(target))).Value, []);
+        return Cache.GetValue(target.FunctionIndices, _ => new(Compute(target))).Value;
     }
 
-    private static UnitFingerprint Compute(InstructionModuleTarget target)
+    private static UnitAnswer Compute(InstructionModuleTarget target)
     {
         var answer = new UnitFingerprintBuilder();
         // Emission policy.
@@ -54,6 +54,22 @@ internal static class UnitTargetFingerprint
             answer.Add(shared.Types.Length);
             foreach (var type in shared.Types) answer.Add(type);
             answer.Add(shared.TypeOf.CanonicalName);
+        }
+        // A program without a runtime allocates with its library's methods, and checks its array stores against a list.
+        answer.Add(target.LibraryAllocations.Object.IsPresent);
+        answer.Add(target.LibraryAllocations.Array.IsPresent);
+        answer.Add(target.LibraryAllocations.ThrownExceptionRelease.IsPresent);
+        answer.Add(target.ArrayStores.Length);
+        foreach (var (elementTypeId, stored) in target.ArrayStores)
+        {
+            answer.Add(elementTypeId);
+            answer.Add(stored.Length);
+            foreach (var run in stored)
+            {
+                answer.Add(run.IsOneType);
+                answer.Add(run.First);
+                answer.Add(run.Last);
+            }
         }
         // Runtime imports and helpers.
         var runtime = target.RuntimeImportSelection;
@@ -82,6 +98,7 @@ internal static class UnitTargetFingerprint
         answer.Add(runtime.IncludeTypeExtension);
         answer.Add(runtime.IncludeUnobservedTaskReport);
         answer.Add(runtime.HasJavaScriptHost);
+        answer.Add(runtime.IncludeEntryTests);
         answer.Add(target.FunctionIndices.ManagedThrowFunctionIndex.IsPresent);
         answer.Add(target.FunctionIndices.ManagedRethrowFunctionIndex.IsPresent);
         answer.Add(target.FunctionIndices.FirstRuledOutThrow.IsPresent);
@@ -121,7 +138,7 @@ internal static class UnitTargetFingerprint
         // The core library's methods that run members and delegates: every call asks whether its callee is one.
         Add(ref answer, target.MethodPlans.MemberExecution.MethodInvokers);
         Add(ref answer, target.MethodPlans.MemberExecution.DelegateInvokers);
-        return answer.Finish();
+        return answer.Answer();
     }
 
     private static void Add(ref UnitFingerprintBuilder answer, ImmutableHashSet<EntityKey> invokers)

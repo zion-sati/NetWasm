@@ -8,13 +8,13 @@ using NetWasm.Compiler.Wasm.Units;
 
 namespace NetWasm.Compiler.Pipeline.EarlyCutoffs;
 
-// A field with data of the assembly's behind it needs that too. A static constructor that the program lacks comes with the edit
+// One with data of the assembly's behind it gets that in the patch. A static constructor that the program lacks comes with the edit
 // (MissingInitializerFinder).
 internal sealed class AppendableStaticFieldClassifier : IAppendableStaticFieldClassifier
 {
     public bool IsAppendable(FieldDefinitionModel field)
     {
         ArgumentNullException.ThrowIfNull(field);
-        return field is { IsStatic: true, InitialData.IsDefaultOrEmpty: true };
+        return field.IsStatic;
     }
 }

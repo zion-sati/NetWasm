@@ -95,18 +95,20 @@ public sealed class IdleStartRewriterTests
         if (why == "null stored again") code.Op(CilOperation.LoadNull).Store(Held);
         if (why == "a value waits") code.Ld(5);
         if (why == "one store of two values") code.Load(Source).Go(CilOperation.Branch, "store");
-        else if (why != "never stored") code.Load(why == "makes no box" ? Other : Source).Store(Held);
+        else if (why != "never stored") code.Load(why is "makes no box" or "makes its box in the loop" ? Other : Source).Store(Held);
         if (why == "throws after the store") Divides(code, 2);
         if (why == "leaves after the store") code.Go(CilOperation.Leave, "end");
         else if (why != "one store of two values") code.Go(CilOperation.Branch, why == "a value waits" ? "waited" : "test");
         code.Label("other").Add(Log, 2);
         if (why == "a value waits") code.Ld(5);
         if (why == "one store of two values") code.Load(Source).Label("store").Store(Held);
-        else if (why != "never stored") code.Load(why == "makes no box" ? Other : Source).Store(Held);
+        else if (why != "never stored") code.Load(why is "makes no box" or "makes its box in the loop" ? Other : Source).Store(Held);
         code.Go(CilOperation.Branch, why switch { "a value waits" => "waited", "two ways on" => "next", _ => "test" });
         if (why == "a value waits") code.Label("waited").Op(CilOperation.Pop).Go(CilOperation.Branch, "test");
         if (why == "code nothing leads to") code.Label("dead").Add(Log, 90);
-        code.Label("next").Add(Log, 10).Ld(1).Load(Element).Arg(2).Op(CilOperation.Subtract).Op(CilOperation.Divide).Op(CilOperation.Pop)
+        code.Label("next");
+        if (why == "makes its box in the loop") code.Load(Source).Op(CilOperation.Pop);
+        code.Add(Log, 10).Ld(1).Load(Element).Arg(2).Op(CilOperation.Subtract).Op(CilOperation.Divide).Op(CilOperation.Pop)
             .Load(Element).Ld(1).Op(CilOperation.Add).Store(Element);
         if (why == "goes back to it") code.Load(Element).Ld(5).Go(CilOperation.BranchIfGreaterThanSigned, "first");
         if (why == "starts again") code.Load(Element).Ld(5).Go(CilOperation.BranchIfGreaterThanSigned, "try");
@@ -215,6 +217,7 @@ public sealed class IdleStartRewriterTests
     [InlineData("nothing stored before")]
     [InlineData("never stored")]
     [InlineData("makes no box")]
+    [InlineData("makes its box in the loop")]
     [InlineData("throws after the store")]
     [InlineData("leaves after the store")]
     [InlineData("two ways on")]
@@ -352,6 +355,19 @@ public sealed class IdleStartRewriterTests
         Assert.Same(plain, Rewriter().Rewrite(plain));
     }
 
+    // Reading a handler looks through the whole method, so a method with many protected blocks asks only about some.
+    [Theory]
+    [InlineData("", 1)]
+    [InlineData("makes no box", 0)]
+    public void OnlyTheHandlerOfABlockThatMakesAnObjectIsRead(string why, int expected)
+    {
+        var handlers = new CountedHandlers();
+
+        Assert.Null(new IdleStartPlanner(Stacks(), [handlers], new BusyLocalAnalyzer(), Quiet, new Boxes()).Plan(Graphs.Build(Loop(CilExceptionRegionKind.Finally, why))));
+
+        Assert.Equal(expected, handlers.Read);
+    }
+
     [Fact]
     public void EveryArgumentIsRequired()
     {
@@ -366,6 +382,17 @@ public sealed class IdleStartRewriterTests
         Assert.Throws<ArgumentNullException>(() => new IdleStartRewriter(Graphs, null!, Writer()));
         Assert.Throws<ArgumentNullException>(() => new IdleStartRewriter(Graphs, planner, null!));
         Assert.Throws<ArgumentNullException>(() => Rewriter().Rewrite(null!));
+    }
+
+    private sealed class CountedHandlers : IIdleHandlerReader
+    {
+        public int Read { get; private set; }
+
+        IdleHandler? IIdleHandlerReader.Read(ControlFlowGraph graph, CilExceptionRegion region)
+        {
+            Read++;
+            return null;
+        }
     }
 
     // The runner makes no objects, so a load of the source stands for a box.

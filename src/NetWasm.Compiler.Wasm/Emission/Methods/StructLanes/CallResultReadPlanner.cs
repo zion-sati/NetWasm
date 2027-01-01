@@ -3,40 +3,38 @@
 
 using System;
 using System.Collections.Immutable;
+using System.Linq;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Wasm.Emission.StructResults;
 
 namespace NetWasm.Compiler.Wasm.Emission.Methods.StructLanes;
 
-internal sealed class CallResultReadPlanner(IInstanceFieldPlaceReader fields, ILanePreservationClassifier preservation)
+internal sealed class CallResultReadPlanner(ILaneAccessReader accesses, ILanePreservationClassifier preservation)
     : ICallResultReadPlanner
 {
-    private readonly IInstanceFieldPlaceReader _fields = fields ?? throw new ArgumentNullException(nameof(fields));
+    private readonly ILaneAccessReader _accesses = accesses ?? throw new ArgumentNullException(nameof(accesses));
     private readonly ILanePreservationClassifier _preservation = preservation ?? throw new ArgumentNullException(nameof(preservation));
 
-    public ImmutableArray<CallResultRead> Plan(ImmutableArray<CilInstruction> instructions, int call, int local, int references,
-        StructResultShape shape)
+    public LaneAccesses? Plan(ImmutableArray<CilInstruction> instructions, int call, int local, int references, StructResultShape shape)
     {
         ArgumentNullException.ThrowIfNull(shape);
-        var reads = ImmutableArray.CreateBuilder<CallResultRead>();
-        // The store into the local is its first reference. After the last read, anything may take the lanes.
-        for (var index = call + 2; index < instructions.Length && reads.Count + 1 < references; index++)
+        var first = call + 2;
+        ImmutableArray<int> pushes =
+            [.. Enumerable.Range(first, instructions.Length - first).Where(index => CilOperandReader.RefersToLocal(instructions[index], local))];
+        // The store into the local is its other reference.
+        if (pushes.IsEmpty || pushes.Length + 1 != references ||
+            pushes.Any(index => instructions[index].Operation != CilOperation.LoadLocalAddress) ||
+            _accesses.Read(instructions, pushes, shape) is not { Stores.IsEmpty: true, Clears.IsEmpty: true } found)
         {
-            var instruction = instructions[index];
-            if (!CilOperandReader.RefersToLocal(instruction, local))
-            {
-                if (!_preservation.Preserves(instruction.Operation)) return [];
-                continue;
-            }
-            if (instruction.Operation != CilOperation.LoadLocalAddress || AddressConsumer.Find(instructions, index) is not { } consumer ||
-                instructions[consumer].Operation != CilOperation.LoadField ||
-                _fields.Read(instructions[consumer]) is not { } accessed ||
-                shape.LaneOf(accessed.Offset, accessed.Type) is not (>= 0 and var lane))
-            {
-                return [];
-            }
-            reads.Add(new(instruction.Offset, instructions[consumer].Offset, lane));
+            return null;
         }
-        return reads.Count + 1 == references ? reads.ToImmutable() : [];
+        // After the last read, anything may take the lanes.
+        var unread = found.Loads.Count;
+        for (var index = first; unread > 0; index++)
+        {
+            if (found.Loads.ContainsKey(instructions[index].Offset)) unread--;
+            else if (!_preservation.Preserves(instructions[index].Operation)) return null;
+        }
+        return found;
     }
 }

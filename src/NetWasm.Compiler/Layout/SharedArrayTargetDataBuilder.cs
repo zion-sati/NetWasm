@@ -39,8 +39,11 @@ internal sealed class SharedArrayTargetDataBuilder(
     ManagedTypeLayouts types,
     WasmTargetLayout target,
     ManagedStaticDataBuildState state,
-    IStaticDataAllocator allocator) : ISharedArrayTargetDataBuilder
+    IStaticDataAllocator allocator,
+    ISharedArrayTargetReader targets) : ISharedArrayTargetDataBuilder
 {
+    private readonly ISharedArrayTargetReader _targets = targets ?? throw new ArgumentNullException(nameof(targets));
+
     // The vector, then the rank-one array with bounds and the rectangular ranks two and three.
     internal const int ShapeCount = 4;
 
@@ -62,7 +65,7 @@ internal sealed class SharedArrayTargetDataBuilder(
         foreach (var (type, layout) in types.ConstructedObjects)
         {
             if (type.ContainsGenericParameters || SharedArrayShapes.IsShared(type) ||
-                SharedTarget(type) is not ({ } element, var shape) || shape >= ShapeCount || shapes[shape] == 0 ||
+                _targets.Read(type) is not ({ } element, var shape) || shape >= ShapeCount || shapes[shape] == 0 ||
                 TypeId(element) is not { } elementId)
             {
                 continue;
@@ -90,30 +93,6 @@ internal sealed class SharedArrayTargetDataBuilder(
 
     // The shape index of an array type: 0 for a vector, else its rank.
     private static int Shape(CliTypeIdentity array) => array.Shape == CliTypeShape.SzArray ? 0 : array.ArrayRank;
-
-    // The element a shared array's header must hold to convert to the type, and the shape it needs, or no element: an
-    // array of a reference element, or IEnumerable<T>, ICollection<T>, IList<T>, IReadOnlyCollection<T> or
-    // IReadOnlyList<T> of a reference type, which a vector converts to.
-    private (CliTypeIdentity? Element, int Shape) SharedTarget(CliTypeIdentity type)
-    {
-        if (type.Shape is CliTypeShape.SzArray or CliTypeShape.Array)
-        {
-            return (IsReference(type.ElementType!) ? type.ElementType : null, Shape(type));
-        }
-        return type.Shape == CliTypeShape.GenericInstantiation && type.TypeArguments.Length == 1 &&
-            IsReference(type.TypeArguments[0]) && typeDefinitions.ResolveTypeIdentity(type).FullName is
-                "System.Collections.Generic.IEnumerable`1" or
-                "System.Collections.Generic.ICollection`1" or
-                "System.Collections.Generic.IList`1" or
-                "System.Collections.Generic.IReadOnlyCollection`1" or
-                "System.Collections.Generic.IReadOnlyList`1"
-            ? (type.TypeArguments[0], 0)
-            : (null, 0);
-    }
-
-    // A pointer, function pointer or by-reference type is a value type here, and a generic parameter is open.
-    private static bool IsReference(CliTypeIdentity type) =>
-        !type.IsValueType && !type.ContainsGenericParameters && !SharedArrayShapes.IsElement(type);
 
     private int? TypeId(CliTypeIdentity type)
     {

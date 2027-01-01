@@ -32,7 +32,7 @@ public sealed class ComponentBuilderTests
             "command.wit",
             "command",
             "application.component.wasm",
-            ComponentTarget.Wasm32Wasi02,
+            ComponentTarget.Wasm32Wasi03,
             new(ComponentJavaScriptBoundary.Empty, ComponentAdapterVersions.None))
         { OptimizationOverrides = new(ManagedInliningHints.Preserve) };
 
@@ -85,7 +85,7 @@ public sealed class ComponentBuilderTests
             "command.wit",
             "command",
             "application.component.wasm",
-            ComponentTarget.Wasm32Wasi02,
+            ComponentTarget.Wasm32Wasi03,
             new(ComponentJavaScriptBoundary.Empty, ComponentAdapterVersions.None),
             entryPoint));
 
@@ -109,7 +109,7 @@ public sealed class ComponentBuilderTests
             "command.wit",
             "command",
             "application.component.wasm",
-            ComponentTarget.Wasm32Wasi02,
+            ComponentTarget.Wasm32Wasi03,
             new(ComponentJavaScriptBoundary.Empty, ComponentAdapterVersions.None))
             {
                 PlainCoreModule = true,
@@ -185,7 +185,7 @@ public sealed class ComponentBuilderTests
             "command.wit",
             "command",
             "application.component.wasm",
-            ComponentTarget.Wasm32Wasi02,
+            ComponentTarget.Wasm32Wasi03,
             new(ComponentJavaScriptBoundary.Empty, ComponentAdapterVersions.None) { ImportModules = ["Lib.m"] });
 
         builder.Build(request);
@@ -219,7 +219,7 @@ public sealed class ComponentBuilderTests
             new RecordingImportValidator(), new RecordingManifestBuilder(), new WitWorldSpecifierFormatter(), components,
             new WitWorldSelector(new WitWorldSpecifierFormatter()), exports));
         var request = new ComponentBuildRequest("application.wasm", "runtime.wasm", "command.wit", "command",
-            "application.component.wasm", ComponentTarget.Wasm32Wasi02,
+            "application.component.wasm", ComponentTarget.Wasm32Wasi03,
             new(ComponentJavaScriptBoundary.Empty, ComponentAdapterVersions.None));
 
         Assert.Same(exports.Failure, Assert.Throws<InvalidOperationException>(() => builder.Build(request)));
@@ -286,7 +286,7 @@ public sealed class ComponentBuilderTests
             "wasi:cli@0.2.11",
             "command",
             "wasm32",
-            "0.2",
+            "0.3",
             "utf8",
             "digest",
             "wasm-tools",

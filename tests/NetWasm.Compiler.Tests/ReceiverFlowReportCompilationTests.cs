@@ -10,6 +10,7 @@ using System.Text;
 using System.Text.Json;
 using NetWasm.Compiler.Analysis.ReceiverFlow;
 using NetWasm.Compiler.ComponentModel;
+using NetWasm.Compiler.ComponentModel.Optimization;
 using NetWasm.Compiler.Core;
 using NetWasm.TestInfrastructure;
 using static NetWasm.Compiler.Tests.CompilerTestSupport;
@@ -521,7 +522,8 @@ public sealed class ReceiverFlowReportCompilationTests
         var trace = Path.Combine(assets.Directory, "receiver-flow.jsonl");
         var result = NetWasmCompiler.Compile(new CompilerOptions(
             assembly, [assets.CoreLib], "EntryPoint", "Run", [], DiagnosticTracePath: trace,
-            Optimization: FinalWasmOptimization.Oz));
+            // Inlined or fused, the calls are direct ones.
+            Optimization: FinalWasmOptimization.Oz, OptimizationOverrides: new(ManagedMethodInlining: ManagedMethodInlining.Disabled)));
 
         Assert.Equal(count * 2 + 3, ExecuteWithStandardWasiNode(result.ApplicationModule, assets.Directory, 3,
             WasmTarget.Wasm32, result.StaticDataEnd));

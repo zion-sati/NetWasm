@@ -87,9 +87,12 @@ internal static class UnitActorFixture
         public bool WasRead => false;
     }
 
-    internal static CompiledUnitState State(params ManagedMethodBody[] methods) => new("units")
+    internal static CompiledUnitState State(params ManagedMethodBody[] methods) => State(null, methods);
+
+    internal static CompiledUnitState State(System.Collections.Concurrent.ConcurrentBag<ImmutableArray<UnitDependency>>? unitless, params ManagedMethodBody[] methods) => new("units")
     {
         Inputs = Inputs(methods),
+        AskedWithoutUnit = unitless,
     };
 
     // A unit of the method, its input as the state fingerprints it.
@@ -255,10 +258,11 @@ public sealed class CompiledUnitCapturerTests
 
     private static (CompiledUnitState State, ManagedBodyEmission Emission, MethodRootMap RootMap, string Identity) Captured(
         Action<CompiledUnitState, string>? arrange = null, ManagedBodyEmission? emission = null, Scanner? scanner = null,
-        bool body = true, bool prepare = false)
+        bool body = true, bool prepare = false,
+        System.Collections.Concurrent.ConcurrentBag<ImmutableArray<UnitDependency>>? unitless = null)
     {
         var method = UnitActorFixture.Method();
-        var state = body ? UnitActorFixture.State(method) : UnitActorFixture.State();
+        var state = body ? UnitActorFixture.State(unitless, method) : UnitActorFixture.State(unitless);
         state.Symbols = UnitActorFixture.Symbols((7, "method:Callee"));
         var identity = UnitActorFixture.Name(method);
         arrange?.Invoke(state, identity);
@@ -393,6 +397,22 @@ public sealed class CompiledUnitCapturerTests
 
         Assert.Equal(0, state.EmittedSegments.Count);
         Assert.Equal(1, state.Emitted);
+    }
+
+    // A later compile that takes edits asks for what such a method asked, its root map's analysis included.
+    [Theory]
+    [InlineData("filter environment", true)]
+    [InlineData("no body", true)]
+    [InlineData("a unit", false)]
+    public void WhatAMethodWithoutAUnitAskedIsHandedOver(string kind, bool handsOver)
+    {
+        ImmutableArray<UnitDependency> facts = [new(UnitQueryKind.AllocatingMethod, "UnitActors:0x06000002", GivenAnswer.Of(1, 1))];
+        var filtered = UnitActorFixture.Emission(Body, kind == "filter environment" ? FilterEnvironmentLayout.Empty with { Size = 8 } : FilterEnvironmentLayout.Empty);
+
+        var (state, emission, _, _) = Captured((state, identity) => state.RootMapDependencies[identity] = facts, filtered, body: kind != "no body", unitless: []);
+
+        Assert.Equal(handsOver ? [[.. emission.Dependencies, .. facts]] : [], state.AskedWithoutUnit!);
+        Assert.Equal(handsOver ? 0 : 1, state.EmittedSegments.Count);
     }
 
     // Without a directory, units are off: nothing is kept or carried.

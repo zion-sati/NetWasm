@@ -9,6 +9,7 @@ using NetWasm.Compiler.Core.Types;
 using NetWasm.Compiler.Wasm.Emission.Instructions.Dispatch;
 using NetWasm.Compiler.Wasm.Emission.Instructions.Objects;
 using NetWasm.Compiler.Wasm.Emission.Instructions.Memory;
+using NetWasm.Compiler.Wasm.Emission.Instructions.Runtime.DynamicArguments;
 using NetWasm.Compiler.Wasm.Emission.Methods;
 using NetWasm.Compiler.Wasm.Emission.Support;
 using NetWasm.Compiler.Wasm.Encoding;
@@ -25,7 +26,8 @@ internal sealed class DelegateDynamicInvokeIntrinsicEmitter(
     ITypeLayoutProvider types,
     IValueLayoutProvider values,
     IRuntimeObjectLayout objects,
-    IBoxedValueTypeValidator valueTypes,
+    IDynamicArgumentCheckEmitter argumentChecks,
+    IDynamicArgumentLoadEmitter argumentLoads,
     IRuntimeImportResolver runtimeImports,
     IImplicitExceptionEmitter exceptions,
     IRootPublicationEmitter roots,
@@ -35,6 +37,8 @@ internal sealed class DelegateDynamicInvokeIntrinsicEmitter(
     INullableBoxEmitter nullableBoxes,
     IValueFrameAddressEmitter valueFrames,
     IReferenceWriteBarrierEmitter writeBarrier,
+    IValueTemporaryStoreEmitter storedTemporaries,
+    IValueTemporaryLoadEmitter loadedTemporaries,
     IValueTypeArgumentConventionFactory argumentConventions,
     IValueTypeResultConventionFactory resultConventions) : IRuntimeIntrinsicEmitter
 {
@@ -88,6 +92,7 @@ internal sealed class DelegateDynamicInvokeIntrinsicEmitter(
                 argumentsLocal,
                 method,
                 plan.InvocationTarget);
+            MarkValueArguments(code, argumentsLocal, method);
             EmitPostInvocationResult(request, code, method.Signature.ReturnSignatureType);
         }
     }
@@ -120,20 +125,8 @@ internal sealed class DelegateDynamicInvokeIntrinsicEmitter(
                 continue;
             }
 
-            EmitDefaultBox(request, code, argumentsLocal, index, parameter);
-            if (signatureType.StackKind == CliValueKind.ManagedAddress)
-            {
-                EmitExactValueValidation(request, code, parameter, argumentTarget);
-            }
-            else
-            {
-                valueTypes.Validate(
-                    code,
-                    request.Instruction.Context.ObjectTemporary,
-                    parameter,
-                    request.Instruction.Context.ManagedThrowFunction,
-                    ManagedExceptionKind.Argument);
-            }
+            EmitBox(request, code, argumentsLocal, index, signatureType, argumentTarget);
+            if (signatureType.StackKind != CliValueKind.ManagedAddress) argumentChecks.Emit(request, code, parameter);
         }
     }
 
@@ -290,14 +283,10 @@ internal sealed class DelegateDynamicInvokeIntrinsicEmitter(
         {
             return;
         }
-        EmitBoxPayloadAddress(code, signatureType);
-        var layout = values.GetValueLayout(signatureType);
-        ManagedMemoryEmitter.EmitLoadByType(
-            code,
-            layouts.Target,
-            0,
-            signatureType,
-            layout.Size, scratch: request.Instruction.Context.VectorScratch);
+        code.Write(WasmInstruction.WithOperand(
+            WasmOpcodes.LocalSet,
+            WasmInstructionOperand.Unsigned((uint)request.Instruction.Context.ObjectTemporary)));
+        argumentLoads.Emit(request, code, signatureType);
     }
 
     private void PreserveInvocationResult(
@@ -322,16 +311,9 @@ internal sealed class DelegateDynamicInvokeIntrinsicEmitter(
             return;
         }
 
-        int valueLocal = ValueTemporary(request, resultType.StackKind);
-        PreserveFloatingValue(code, resultType.StackKind);
-        code.Write(WasmInstruction.WithOperand(
-            WasmOpcodes.LocalSet,
-            WasmInstructionOperand.Unsigned((uint)valueLocal)));
+        storedTemporaries.Emit(code, request.Instruction.Context, resultType.StackKind);
         EmitBoxPayloadAddress(code, resultLocal, resultType);
-        code.Write(WasmInstruction.WithOperand(
-            WasmOpcodes.LocalGet,
-            WasmInstructionOperand.Unsigned((uint)valueLocal)));
-        RestoreFloatingValue(code, resultType.StackKind);
+        loadedTemporaries.Emit(code, request.Instruction.Context, resultType.StackKind);
         var layout = values.GetValueLayout(resultType);
         ManagedMemoryEmitter.EmitStoreByType(
             code,
@@ -434,13 +416,16 @@ internal sealed class DelegateDynamicInvokeIntrinsicEmitter(
         code.Write(WasmInstruction.NoOperand(WasmOpcodes.End));
     }
 
-    private void EmitDefaultBox(
+    // The array is a copy that DelegateMetadata.DynamicInvokeOnCopy made. Its boxes are the caller's.
+    private void EmitBox(
         RuntimeIntrinsicEmissionRequest request,
         IWasmInstructionWriter code,
         int argumentsLocal,
         int index,
-        CliTypeIdentity parameter)
+        CliTypeIdentity signatureType,
+        MethodInstanceModel argumentTarget)
     {
+        var isReference = signatureType.StackKind == CliValueKind.ManagedAddress;
         int objectLocal = request.Instruction.Context.ObjectTemporary;
         code.Write(WasmInstruction.WithOperand(
             WasmOpcodes.LocalGet,
@@ -449,7 +434,18 @@ internal sealed class DelegateDynamicInvokeIntrinsicEmitter(
         code.Write(WasmInstruction.WithOperand(
             WasmOpcodes.If,
             WasmInstructionOperand.BlockType(WasmOpcodes.EmptyBlockType)));
-        AllocateBox(code, parameter, objectLocal, request.Instruction.Context.ManagedThrowFunction);
+        AllocateBox(code, isReference ? signatureType.ElementType! : signatureType, objectLocal, request.Instruction.Context.ManagedThrowFunction);
+        if (isReference)
+        {
+            // The target writes into the box.
+            code.Write(WasmInstruction.NoOperand(WasmOpcodes.Else));
+            EmitExactValueValidation(request, code, signatureType.ElementType!, argumentTarget);
+            code.Write(WasmInstruction.WithOperand(WasmOpcodes.LocalGet, WasmInstructionOperand.Unsigned((uint)objectLocal)));
+            CallRuntime(code, RuntimeImportSymbol.BoxedValueClone);
+            code.Write(WasmInstruction.WithOperand(WasmOpcodes.LocalSet, WasmInstructionOperand.Unsigned((uint)objectLocal)));
+            EmitAllocationCheck(code, objectLocal, request.Instruction.Context.ManagedThrowFunction);
+            code.Write(WasmInstruction.NoOperand(WasmOpcodes.End));
+        }
         EmitArgumentSlotAddress(code, argumentsLocal, index);
         code.Write(WasmInstruction.WithOperand(
             WasmOpcodes.LocalGet,
@@ -463,7 +459,20 @@ internal sealed class DelegateDynamicInvokeIntrinsicEmitter(
         // local, so the slot's address is worked out again.
         writeBarrier.Emit(request.Instruction, code,
             writer => EmitArgumentSlotAddress(writer, argumentsLocal, index), ObjectReference);
-        code.Write(WasmInstruction.NoOperand(WasmOpcodes.End));
+        if (!isReference) code.Write(WasmInstruction.NoOperand(WasmOpcodes.End));
+    }
+
+    // The caller's array keeps what went by value (DelegateMetadata.DynamicInvokeOnCopy). An array is never older than itself: there is
+    // no write to record.
+    private void MarkValueArguments(IWasmInstructionWriter code, int argumentsLocal, MethodInstanceModel method)
+    {
+        for (var index = 0; index < method.Signature.ParameterSignatureTypes.Length; index++)
+        {
+            if (method.Signature.ParameterSignatureTypes[index].StackKind is CliValueKind.ManagedAddress or CliValueKind.ManagedReference) continue;
+            EmitArgumentSlotAddress(code, argumentsLocal, index);
+            code.Write(WasmInstruction.WithOperand(WasmOpcodes.LocalGet, WasmInstructionOperand.Unsigned((uint)argumentsLocal)));
+            ManagedMemoryEmitter.EmitStoreBySize(code, layouts.Target, 0, layouts.Target.ObjectReferenceSize);
+        }
     }
 
     private void AllocateBox(
@@ -482,9 +491,14 @@ internal sealed class DelegateDynamicInvokeIntrinsicEmitter(
         code.Write(WasmInstruction.WithOperand(
             WasmOpcodes.LocalSet,
             WasmInstructionOperand.Unsigned((uint)destinationLocal)));
+        EmitAllocationCheck(code, destinationLocal, throwFunction);
+    }
+
+    private void EmitAllocationCheck(IWasmInstructionWriter code, int allocatedLocal, OptionalFunctionIndex throwFunction)
+    {
         code.Write(WasmInstruction.WithOperand(
             WasmOpcodes.LocalGet,
-            WasmInstructionOperand.Unsigned((uint)destinationLocal)));
+            WasmInstructionOperand.Unsigned((uint)allocatedLocal)));
         addresses.Emit(code, AddressOperation.EqualZero);
         code.Write(WasmInstruction.WithOperand(
             WasmOpcodes.If,
@@ -623,47 +637,6 @@ internal sealed class DelegateDynamicInvokeIntrinsicEmitter(
             WasmInstructionOperand.Unsigned(
                 (uint)request.Local(0, CliValueKind.ManagedReference))));
         code.Write(WasmInstruction.NoOperand(WasmOpcodes.Unreachable));
-    }
-
-    private int ValueTemporary(
-        RuntimeIntrinsicEmissionRequest request,
-        CliValueKind kind) =>
-        kind switch
-        {
-            CliValueKind.I4 or CliValueKind.F4 =>
-                request.Instruction.Context.NumericTemporaryI4,
-            CliValueKind.NativeInt when !layouts.Target.UsesMemory64 =>
-                request.Instruction.Context.NumericTemporaryI4,
-            CliValueKind.V128 => request.Instruction.Context.VectorScratch.Value,
-            _ => request.Instruction.Context.NumericTemporaryI8,
-        };
-
-    private static void PreserveFloatingValue(
-        IWasmInstructionWriter code,
-        CliValueKind kind)
-    {
-        if (kind == CliValueKind.F4)
-        {
-            code.Write(WasmInstruction.NoOperand(WasmOpcodes.I32ReinterpretF32));
-        }
-        else if (kind == CliValueKind.F8)
-        {
-            code.Write(WasmInstruction.NoOperand(WasmOpcodes.I64ReinterpretF64));
-        }
-    }
-
-    private static void RestoreFloatingValue(
-        IWasmInstructionWriter code,
-        CliValueKind kind)
-    {
-        if (kind == CliValueKind.F4)
-        {
-            code.Write(WasmInstruction.NoOperand(WasmOpcodes.F32ReinterpretI32));
-        }
-        else if (kind == CliValueKind.F8)
-        {
-            code.Write(WasmInstruction.NoOperand(WasmOpcodes.F64ReinterpretI64));
-        }
     }
 
     private static void ValidateSignature(RuntimeIntrinsicEmissionRequest request)

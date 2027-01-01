@@ -29,7 +29,7 @@ public sealed class FinallyClonerTests
             I(6, CilOperation.LoadLocal, new CilOperand.Index(0)),
             I(7, CilOperation.Return));
 
-        var result = new FinallyCloner(64, NothingUnwindOnly).Rewrite(body);
+        var result = new FinallyCloner(64, NothingUnwindOnly, new ReturnTailReader()).Rewrite(body);
 
         Assert.Equal(new CilExceptionRegion(CilExceptionRegionKind.Fault, 0, 3, 3, 3, null, null), Assert.Single(result.ExceptionRegions));
         Assert.Equal(
@@ -72,7 +72,7 @@ public sealed class FinallyClonerTests
             I(6, CilOperation.LoadLocal, new CilOperand.Index(0)),
             I(7, CilOperation.Return)));
 
-        var result = new FinallyCloner(64, NothingUnwindOnly).Rewrite(body);
+        var result = new FinallyCloner(64, NothingUnwindOnly, new ReturnTailReader()).Rewrite(body);
 
         Assert.Equal([1, 1, 1, 2, 2, 2, 2, 2], Enumerable.Range(0, 8).Select(index => CallSiteStamps.Copies(body, result, index)));
         Assert.Equal(body.Instructions[5].CallSite, result.Instructions[8].CallSite);
@@ -97,7 +97,7 @@ public sealed class FinallyClonerTests
             I(10, CilOperation.Pop),
             I(11, CilOperation.Return));
 
-        var result = new FinallyCloner(64, NothingUnwindOnly).Rewrite(body);
+        var result = new FinallyCloner(64, NothingUnwindOnly, new ReturnTailReader()).Rewrite(body);
 
         var region = Assert.Single(result.ExceptionRegions);
         Assert.Equal(CilExceptionRegionKind.Fault, region.Kind);
@@ -131,7 +131,7 @@ public sealed class FinallyClonerTests
             I(8, CilOperation.LoadLocal, new CilOperand.Index(0)),
             I(9, CilOperation.Return));
 
-        var result = new FinallyCloner(64, NothingUnwindOnly).Rewrite(body);
+        var result = new FinallyCloner(64, NothingUnwindOnly, new ReturnTailReader()).Rewrite(body);
 
         // Inner copy at 4..7 (before the outer try's leave, inside the outer block); outer copy at 12..15.
         Assert.All(result.ExceptionRegions, region => Assert.Equal(CilExceptionRegionKind.Fault, region.Kind));
@@ -169,7 +169,7 @@ public sealed class FinallyClonerTests
             I(11, CilOperation.LoadInt32, new CilOperand.ConstantI4(9)),
             I(12, CilOperation.Return));
 
-        var result = new FinallyCloner(64, NothingUnwindOnly).Rewrite(body);
+        var result = new FinallyCloner(64, NothingUnwindOnly, new ReturnTailReader()).Rewrite(body);
 
         // N's copy at 7 (three instructions and a branch to N, at 18), R's at 11 (three, then R's load and return); the
         // originals follow from 16.
@@ -205,7 +205,7 @@ public sealed class FinallyClonerTests
             I(5, CilOperation.EndFinally),
             I(6, CilOperation.Branch, new CilOperand.BranchTarget(0)));
 
-        var result = new FinallyCloner(64, NothingUnwindOnly).Rewrite(body);
+        var result = new FinallyCloner(64, NothingUnwindOnly, new ReturnTailReader()).Rewrite(body);
 
         Assert.Equal(new CilExceptionRegion(CilExceptionRegionKind.Fault, 0, 3, 3, 3, null, null), Assert.Single(result.ExceptionRegions));
         Assert.Equal(
@@ -248,9 +248,9 @@ public sealed class FinallyClonerTests
             I(5, CilOperation.LoadLocal, new CilOperand.Index(0)),
             I(6, CilOperation.Return));
 
-        Assert.Same(single, new FinallyCloner(2, NothingUnwindOnly).Rewrite(single));
-        Assert.Same(single, new FinallyCloner(0, NothingUnwindOnly).Rewrite(single));
-        Assert.Same(nested, new FinallyCloner(64, NothingUnwindOnly).Rewrite(nested));
+        Assert.Same(single, new FinallyCloner(2, NothingUnwindOnly, new ReturnTailReader()).Rewrite(single));
+        Assert.Same(single, new FinallyCloner(0, NothingUnwindOnly, new ReturnTailReader()).Rewrite(single));
+        Assert.Same(nested, new FinallyCloner(64, NothingUnwindOnly, new ReturnTailReader()).Rewrite(nested));
     }
 
     // 20,000 of try { leave join } finally { nop } join: nop in a row: every finally is copied, each once. Each question
@@ -273,10 +273,11 @@ public sealed class FinallyClonerTests
         instructions.Add(I(Count * 4, CilOperation.LoadLocal, new CilOperand.Index(0)));
         instructions.Add(I(Count * 4 + 1, CilOperation.Return));
 
-        var result = new FinallyCloner(64, NothingUnwindOnly).Rewrite(Body([.. regions], [.. instructions]));
+        var result = new FinallyCloner(64, NothingUnwindOnly, new ReturnTailReader()).Rewrite(Body([.. regions], [.. instructions]));
 
         Assert.All(result.ExceptionRegions, region => Assert.Equal(CilExceptionRegionKind.Fault, region.Kind));
-        Assert.Equal(instructions.Count + Count * 3, result.Instructions.Length);
+        // The last copy goes on to the method's return, and has its own load and return in place of a branch.
+        Assert.Equal(instructions.Count + Count * 3 + 1, result.Instructions.Length);
     }
 
     // 1,000 finallies nested in one another, every leave out to the end: each finally's copy goes on to the next one out.
@@ -302,7 +303,7 @@ public sealed class FinallyClonerTests
         }
         instructions.Add(I(end, CilOperation.Return));
 
-        var result = new FinallyCloner(64, NothingUnwindOnly).Rewrite(Body([.. regions], [.. instructions]));
+        var result = new FinallyCloner(64, NothingUnwindOnly, new ReturnTailReader()).Rewrite(Body([.. regions], [.. instructions]));
 
         Assert.All(result.ExceptionRegions, region => Assert.Equal(CilExceptionRegionKind.Fault, region.Kind));
         Assert.Equal(instructions.Count + Depth * 3, result.Instructions.Length);
@@ -330,7 +331,7 @@ public sealed class FinallyClonerTests
             I(7, CilOperation.LoadLocal, new CilOperand.Index(0)),
             I(8, CilOperation.Return));
 
-        var result = new FinallyCloner(64, new UnwindOnly(CilOperation.Break)).Rewrite(body);
+        var result = new FinallyCloner(64, new UnwindOnly(CilOperation.Break), new ReturnTailReader()).Rewrite(body);
 
         Assert.Equal(new CilExceptionRegion(CilExceptionRegionKind.Fault, 0, 3, 3, 4, null, null), Assert.Single(result.ExceptionRegions));
         Assert.Equal(
@@ -350,7 +351,7 @@ public sealed class FinallyClonerTests
 
     [Fact]
     public void TheClassifierIsRequired() =>
-        Assert.Equal("unwindOnly", Assert.Throws<ArgumentNullException>(() => new FinallyCloner(64, null!)).ParamName);
+        Assert.Equal("unwindOnly", Assert.Throws<ArgumentNullException>(() => new FinallyCloner(64, null!, new ReturnTailReader())).ParamName);
 
     private static readonly IUnwindOnlyInstructionClassifier NothingUnwindOnly = new UnwindOnly(null);
 

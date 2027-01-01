@@ -413,6 +413,20 @@ public sealed class FieldInstructionEmitterTests
             .Select(store => $"{store.Operand.Offset}:{(store.Opcode == WasmOpcodes.I64Store ? "i64" : "i32")}")));
     }
 
+    // A struct field inside a call's result that stays in locals has no address, as the result has none: no null check and
+    // no offset.
+    [Fact]
+    public void TheFieldAddressOfAnAddressThatIsNoneIsNoneToo()
+    {
+        var request = CreateRequest(CilOperation.LoadFieldAddress, [CliValueKind.ManagedAddress], new CilOperand.Entity(InstanceFieldKey),
+            CreateMethodEmissionContext() with { CallResultLanes = CallResultLanePlan.Empty with { Addresses = [0] } });
+
+        Emit(CreateEmitter(), request);
+
+        Assert.Equal([CliValueKind.ManagedAddress], request.Stack);
+        Assert.Empty(GetCodeBytes(request));
+    }
+
     [Fact]
     public void FieldAddressLoadSupportsZeroOffsetValueReceivers()
     {

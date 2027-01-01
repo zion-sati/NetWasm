@@ -360,7 +360,8 @@ public sealed class RuntimeFunctionAppenderTests
     {
         public byte[] Emit(
             ImmutableArray<FilterFunclet> filters,
-            IReadOnlyDictionary<int, int> functionIndices) => [1];
+            IReadOnlyDictionary<int, int> functionIndices,
+            int? earlier) => [1];
     }
 
     private sealed class RecordingFinalizerEmitter : IFinalizerDispatcherEmitter

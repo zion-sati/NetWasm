@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using System.Collections.Immutable;
+using NetWasm.Compiler.ControlFlow;
 
 namespace NetWasm.Compiler.Analysis.TypeSwitches;
 
@@ -20,6 +21,9 @@ internal readonly record struct TypeSwitchFoldRound(
     public ImmutableArray<string> FoldedTypes { get; init; } = [];
 
     public ImmutableArray<string> KeptTypes { get; init; } = [];
+
+    // The bodies with comparisons that stay, without those it folded.
+    public ImmutableArray<ManagedMethodBody> Compared { get; init; } = [];
 }
 
 internal interface ITypeSwitchFoldObserver

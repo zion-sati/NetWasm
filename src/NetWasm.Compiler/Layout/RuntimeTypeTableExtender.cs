@@ -31,9 +31,13 @@ internal sealed class RuntimeTypeTableExtender(IRuntimeTypeTableDecoder decoder,
         return extended.Length > place.Length ? null : extended;
     }
 
-    // A program that can list a type's interfaces has every one that its types declare, so none of these is to be listed.
+    // A program that can list a type's interfaces has every one that its types declare, so of these only an array's are to be listed.
     private static RuntimeTypeTableEntry Converted(RuntimeTypeTableEntry entry, RuntimeTypeTableEdit edit) => edit.Converted.TryGetValue(entry.TypeId, out var types)
-        ? entry with { AssignableTypeIds = [.. entry.AssignableTypeIds.Union(types).Order()] }
+        ? entry with
+        {
+            AssignableTypeIds = [.. entry.AssignableTypeIds.Union(types).Order()],
+            ImplementedInterfaceTypeIds = [.. entry.ImplementedInterfaceTypeIds.Union(edit.Listed.GetValueOrDefault(entry.TypeId, [])).Order()],
+        }
         : entry;
 
     private static RuntimeTypeTableEntry Marked(RuntimeTypeTableEntry entry, bool removed)

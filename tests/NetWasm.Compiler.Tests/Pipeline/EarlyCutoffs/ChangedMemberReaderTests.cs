@@ -46,8 +46,12 @@ public sealed class ChangedMemberReaderTests : IDisposable
 
     // A member's own are asked by nothing.
     [Fact]
-    public void ATypeThatIsAnnotatedAnewIsNamed() => Assert.Equal([new(new(MemberLookupKind.Annotations, "Plain"), "the nullability annotations of Plain moved")],
+    public void ATypeThatIsAnnotatedAnewIsNamed() => Assert.Equal([new(new(MemberLookupKind.Annotations, "Plain"), "the annotations of Plain moved")],
         Read(new() { Reannotated = [Type, Field, Method, Property] }));
+
+    [Fact]
+    public void AnAssemblysFirstOrLastExtensionMethodIsNamedByTheAssembly() =>
+        Assert.Equal([new(new(MemberLookupKind.ExtensionMark, "App"), "App got its first extension method or lost its last")], Read(new() { IsExtensionMarkMoved = true }));
 
     [Fact]
     public void NeedsItsInputs()
@@ -76,10 +80,11 @@ public sealed class ChangedMemberReaderTests : IDisposable
         public ImmutableArray<int> Returned { get; init; } = [];
         public ImmutableArray<RemovedDefinition> Removed { get; init; } = [];
         public ImmutableArray<int> Reannotated { get; init; } = [];
+        public bool IsExtensionMarkMoved { get; init; }
     }
 
     private ChangedMember[] Read(Delta delta) => [.. new ChangedMemberReader().Read(new(EmissionFixtures.Options, _program.Metadata, null!, StageFixtures.Inputs with
     {
-        Changes = new([new("App", AssemblyInputChange.Extended, []) { Added = delta.Added, Returned = delta.Returned, Removed = delta.Removed, Reannotated = delta.Reannotated }], 0),
+        Changes = new([new("App", AssemblyInputChange.Extended, []) { Added = delta.Added, Returned = delta.Returned, Removed = delta.Removed, Reannotated = delta.Reannotated, IsExtensionMarkMoved = delta.IsExtensionMarkMoved }], 0),
     }), _program.Services)];
 }

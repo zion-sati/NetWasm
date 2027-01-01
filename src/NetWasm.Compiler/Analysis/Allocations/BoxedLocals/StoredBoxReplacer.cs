@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using System;
+using System.Linq;
 using NetWasm.Compiler.Core;
 
 namespace NetWasm.Compiler.Analysis.Allocations.BoxedLocals;
@@ -17,6 +18,7 @@ internal sealed class StoredBoxReplacer(IMethodRewriteRule stores, INonEscapingA
     public CilMethodBody Rewrite(CilMethodBody body)
     {
         ArgumentNullException.ThrowIfNull(body);
+        if (!body.Instructions.Any(static instruction => instruction.Operation == CilOperation.Box)) return body;
         var stored = _stores.Rewrite(body);
         var replaced = _boxes.Rewrite(stored);
         return ReferenceEquals(replaced, stored) ? body : _followUps.Rewrite(replaced);

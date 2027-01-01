@@ -2,7 +2,9 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using System.Collections.Immutable;
+using System.Linq;
 using NetWasm.Compiler.Analysis;
+using NetWasm.Compiler.Analysis.Delegates;
 using NetWasm.Compiler.ControlFlow;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Metadata;
@@ -17,6 +19,7 @@ public sealed class DelegateDynamicInvokeCallRewriterTests
     private static readonly EntityKey DelegateType = new(CoreLib, 0x02000001);
     private static readonly EntityKey MetadataType = new(CoreLib, 0x02000002);
     private static readonly EntityKey InvokerKey = new(CoreLib, 0x06000002);
+    private static readonly EntityKey CopyingInvokerKey = new(CoreLib, 0x06000003);
     private static readonly CliTypeIdentity Action = CliTypeIdentity.Named(CoreLib, "System", "Action", false);
     private static readonly CliTypeIdentity Delegate = CliTypeIdentity.Named(CoreLib, "System", "Delegate", false);
     private static readonly CliTypeIdentity Metadata =
@@ -70,8 +73,29 @@ public sealed class DelegateDynamicInvokeCallRewriterTests
         Assert.Equal(body.Instructions[1], rewritten.Instructions[1]);
     }
 
+    // Only a delegate with a parameter that is written in the array has code that copies it.
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, false, CliValueKind.ManagedReference)]
+    [InlineData(true, false, CliValueKind.I4)]
+    [InlineData(true, false, CliValueKind.ManagedReference, CliValueKind.ValueType)]
+    [InlineData(true, true, CliValueKind.I4)]
+    [InlineData(true, true, CliValueKind.ManagedReference)]
+    public void ADelegateWhoseCallWritesInTheArrayCallsTheInvokerThatCopiesIt(bool copies, bool isReference, params CliValueKind[] parameters)
+    {
+        var instances = new Instances();
+        var signature = MethodSignatureModel.Create(CliValueKind.Void, [.. parameters]) with
+        {
+            ParameterSignatureTypes = [.. parameters.Select(CliTypeIdentity.FromStackKind).Select(type => isReference ? CliTypeIdentity.ManagedByReference(type) : type)],
+        };
+
+        Rewriter(new FixedTypes([Action, null]), dynamicInvoke: true, instances, signature).Rewrite(Body(CilOperation.CallVirtual, CilOperation.Return));
+
+        Assert.Equal((CoreLib, (copies ? CopyingInvokerKey : InvokerKey).MetadataToken), instances.Requested);
+    }
+
     private static DelegateDynamicInvokeCallRewriter Rewriter(
-        FixedTypes types, bool dynamicInvoke, Instances? instances = null)
+        FixedTypes types, bool dynamicInvoke, Instances? instances = null, MethodSignatureModel? invoke = null)
     {
         var definitions = new Definitions();
         return new(
@@ -82,7 +106,8 @@ public sealed class DelegateDynamicInvokeCallRewriterTests
             new Symbols(),
             new ControlFlowGraphBuilderFactory().Create(),
             new PassThrough(),
-            types);
+            types,
+            new Invokes(invoke));
     }
 
     private static CilMethodBody Body(params CilOperation[] operations) => new(
@@ -120,13 +145,13 @@ public sealed class DelegateDynamicInvokeCallRewriterTests
     {
         public TypeDefinitionModel ResolveTypeIdentity(CliTypeIdentity identity) =>
             new(identity.Equals(Metadata) ? MetadataType : DelegateType, "System", identity.CanonicalName, false,
-                [], identity.Equals(Metadata) ? [new EntityKey(CoreLib, 0x06000003), InvokerKey] : [])
+                [], identity.Equals(Metadata) ? [new EntityKey(CoreLib, 0x06000004), CopyingInvokerKey, InvokerKey] : [])
             {
                 IsSealed = identity.Equals(Action),
             };
 
         public MethodDefinitionModel GetMethod(EntityKey key) => new(key, MetadataType,
-            key == InvokerKey ? "DynamicInvoke" : "GetInvokeMethod", true,
+            key == InvokerKey ? "DynamicInvoke" : key == CopyingInvokerKey ? "DynamicInvokeOnCopy" : "GetInvokeMethod", true,
             MethodSignatureModel.Create(CliValueKind.ManagedReference), 0);
     }
 
@@ -151,6 +176,12 @@ public sealed class DelegateDynamicInvokeCallRewriterTests
             Context = genericContext;
             return Resolved;
         }
+    }
+
+    private sealed class Invokes(MethodSignatureModel? signature) : IDelegateInvokeResolver
+    {
+        public MethodInstanceModel? Resolve(CliTypeIdentity delegateType) => signature is null ? null : new(
+            new MethodDefinitionModel(new(CoreLib, 0x06000009), DelegateType, "Invoke", false, signature, 0), delegateType, [], signature);
     }
 
     private sealed class Symbols : ISymbolFormatter

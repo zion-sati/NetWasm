@@ -4,10 +4,13 @@
 using System.Collections.Immutable;
 using NetWasm.Compiler.ComponentModel;
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Core.Numbering;
 using NetWasm.Compiler.Metadata;
 using NetWasm.Compiler.Pipeline;
 using NetWasm.Compiler.Pipeline.EarlyCutoffs;
 using NetWasm.Compiler.Tests.Pipeline.Stages;
+using NetWasm.Compiler.Wasm.Emission;
+using NetWasm.Compiler.Wasm.Emission.Instructions.Objects.ArrayStores;
 using NetWasm.Compiler.Wasm.Emission.Planning;
 using NetWasm.Compiler.Wasm.Units;
 using NetWasm.Extensions.DependencyInjection;
@@ -248,6 +251,41 @@ public sealed class UnitPlanCodecTests
         Assert.Equal(used.ModuleData.StaticDataEnd, plans.ModuleData.StaticDataEnd);
     }
 
+    // A program without a runtime allocates with functions of its library, and lists what its arrays hold. Each part is kept and names the units.
+    [Fact]
+    public void PlansKeepWhatAModuleWithoutARuntimeAllocatesWith()
+    {
+        using var assets = TestAssets.Create();
+        var (assembly, entry) = Program(assets, "base");
+        var options = PlanOptions(assets, assembly, entry, WasmTarget.Wasm32, platformWorld: false);
+        var (_, decoded, _) = Plans(options);
+        ProgramNumber[] type = [new(ProgramNumberKind.Type, 5), new(ProgramNumberKind.Type, 6)];
+        InstructionModuleTarget With(bool ofObjects, bool ofArrays, params ArrayStoreRuns[] stores) => decoded!.Target with
+        {
+            // The fingerprint is kept for a map.
+            FunctionIndices = decoded.Target.FunctionIndices with { },
+            LibraryAllocations = new(ofObjects ? OptionalFunctionIndex.At(3) : OptionalFunctionIndex.Missing, ofArrays ? OptionalFunctionIndex.At(4) : OptionalFunctionIndex.Missing),
+            ArrayStores = [.. stores],
+        };
+        InstructionModuleTarget[] targets =
+        [
+            With(false, false), With(true, false), With(false, true),
+            With(true, true, new ArrayStoreRuns(type[0], [new(type[1], type[1], true)])),
+            With(true, true, new ArrayStoreRuns(type[0], [new(type[0], type[1], false)])),
+            With(true, true, new ArrayStoreRuns(type[1], [new(type[0], type[1], false)]), new ArrayStoreRuns(type[0], [])),
+        ];
+
+        Assert.Equal(targets.Length, targets.Select(UnitTargetFingerprint.Of).Distinct().Count());
+        foreach (var target in targets)
+        {
+            var bytes = Encoded(target, decoded!.RuntimeObjects, decoded.Program, decoded.Layouts, decoded.Numbers);
+            var read = ReadBack(options, bytes);
+            Assert.Equal(target.LibraryAllocations, read.LibraryAllocations);
+            Assert.Equal(target.ArrayStores.Select(Text), read.ArrayStores.Select(Text));
+        }
+        static string Text(ArrayStoreRuns stores) => $"{stores.ElementTypeId}: {string.Join(' ', stores.Stored)}";
+    }
+
     // What an edit of a running program needs to know of it: the instances of the methods it may change, and the methods its delegates may call.
     [Fact]
     public void AProgramThatTakesEditsKeepsItsMethodsAndCallables()
@@ -308,6 +346,11 @@ public sealed class UnitPlanCodecTests
         Assert.Equal(kept, Encoded(decoded!.Target, decoded.RuntimeObjects, decoded.Program, decoded.Layouts, decoded.Numbers));
         Assert.All(decoded.Program.TypeCases.Where(static cases => cases.Declaration is null), static cases => Assert.NotEmpty(cases.Methods));
         Assert.Contains(decoded.Program.TypeCases, static cases => cases is { Declaration: null, Reason: UnitTypeCaseReason.UninitializedObjects });
+        // It puts values of more than one enum into text, and each case names its own.
+        var named = decoded.Program.TypeCases.Where(static cases => cases.Reason == UnitTypeCaseReason.NamedEnumText).ToArray();
+        Assert.True(named.Length > 1);
+        Assert.Distinct(named.Select(static cases => cases.Enum!.Value));
+        Assert.All(decoded.Program.TypeCases.Except(named), static cases => Assert.Null(cases.Enum));
     }
 
     // Relaxed SIMD changes the code of the methods it reaches: units compiled without it are not reused with it, and the
@@ -326,6 +369,26 @@ public sealed class UnitPlanCodecTests
         Assert.True(relaxed!.Target.RelaxedSimd);
         Assert.NotEqual(UnitTargetFingerprint.Of(plainTarget), UnitTargetFingerprint.Of(relaxedTarget));
         Assert.Equal(UnitTargetFingerprint.Of(relaxedTarget), UnitTargetFingerprint.Of(relaxed.Target));
+    }
+
+    // What the runtime is asked for is in the code of the methods, so units are only reused with the same choices.
+    [Fact]
+    public void EveryRuntimeChoiceKeepsItsOwnUnits()
+    {
+        using var assets = TestAssets.Create();
+        var (assembly, entry) = Program(assets, "base");
+        var (_, _, target) = Plans(PlanOptions(assets, assembly, entry, WasmTarget.Wasm32, platformWorld: false));
+
+        var choices = typeof(RuntimeImportSelection).GetProperties().Where(static choice => choice.PropertyType == typeof(bool) && choice.CanWrite).ToArray();
+        Assert.NotEmpty(choices);
+        Assert.All(choices, choice =>
+        {
+            object selection = target.RuntimeImportSelection;
+            choice.SetValue(selection, !(bool)choice.GetValue(selection)!);
+            // A fingerprint is worked out once for each map of functions.
+            var other = target with { RuntimeImportSelection = (RuntimeImportSelection)selection, FunctionIndices = target.FunctionIndices with { } };
+            Assert.NotEqual(UnitTargetFingerprint.Of(target), UnitTargetFingerprint.Of(other));
+        });
     }
 
     // A program's native imports and callbacks are kept with its plans, so an edit beside them is still served.
@@ -544,6 +607,14 @@ public sealed class UnitPlanCodecTests
         var numbers = new NetWasm.Compiler.Core.Numbering.ProgramNumbers();
         Assert.Same(numbers, UnitPlanCodec.Decode(kept.Plans, methods, fields, numbers)!.Numbers);
         return (Joined(kept.Plans), new KeptPlanReader(new RecordingDefinitionsFactory()).Read(kept, null!, methods, fields), used);
+    }
+
+    private static InstructionModuleTarget ReadBack(CompilerOptions options, byte[] plans)
+    {
+        using var provider = new ServiceCollection().AddNetWasmCompiler().BuildServiceProvider();
+        using var lease = provider.GetRequiredService<IMetadataCompilationLoader>().Load(options.EntryAssemblyPath, options.ReferencePaths, options.ReferenceAssemblyAliases);
+        return UnitPlanCodec.Decode([plans], provider.GetRequiredService<IMethodRepositoryFactory>().Create(lease.Snapshot),
+            provider.GetRequiredService<IFieldRepositoryFactory>().Create(lease.Snapshot))!.Target;
     }
 
     private static byte[] Encoded(InstructionModuleTarget target, NetWasm.Compiler.Core.IRuntimeObjectLayout runtimeObjects, UnitProgramFacts program, UnitKeptLayouts layouts,

@@ -21,11 +21,12 @@ internal sealed class CalleeWriter(
         ArgumentNullException.ThrowIfNull(output);
         var locals = _entries.Write(call, output);
         var body = call.Plan.Body;
-        var offsets = Landings(body, output.Instructions.Count);
+        var offsets = Landings(call, output.Instructions.Count);
         var end = offsets[body.Instructions[^1].NextOffset];
         _regions.Import(body.ExceptionRegions, locals, offsets, output);
         foreach (var instruction in body.Instructions[..^1])
         {
+            if (call.LeavesOut(instruction)) continue;
             output.Add(instruction.Operation == CilOperation.Return
                 ? call.Synthesize(CilOperation.Branch, new CilOperand.BranchTarget(end))
                 : _instructions.Rewrite(instruction, call, locals, offsets));
@@ -42,14 +43,16 @@ internal sealed class CalleeWriter(
         }
     }
 
-    // The final return lands on the code after the call.
-    private static Dictionary<int, int> Landings(CilMethodBody body, int first)
+    // The final return lands on the code after the call, and what is not copied on the instruction after it.
+    private static Dictionary<int, int> Landings(InlinedCall call, int first)
     {
+        var body = call.Plan.Body;
         var offsets = new Dictionary<int, int>(body.Instructions.Length + 1);
         var next = first;
         foreach (var instruction in body.Instructions[..^1])
         {
-            offsets.Add(instruction.Offset, next++);
+            offsets.Add(instruction.Offset, next);
+            if (!call.LeavesOut(instruction)) next++;
         }
         var terminal = body.Instructions[^1];
         offsets.Add(terminal.Offset, next);

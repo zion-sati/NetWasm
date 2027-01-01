@@ -89,6 +89,7 @@ internal sealed class EmissionRequestBuilder(
             MemberExecution = program.MemberExecution,
             SharedObjectDispatch = program.SharedObjectDispatch,
             SharedArrays = program.SharedArrays,
+            ArrayStoreTests = program.ArrayStoreTests,
             NativeCallbacks = nativeCallbacks,
             AddressedNativeCallbacks = addressedNativeCallbacks,
             EntryPointArgumentFactory = preparation.EntryPointArgumentFactory,
@@ -98,7 +99,8 @@ internal sealed class EmissionRequestBuilder(
             UseJavaScriptExportBoundary = preparation.World.JavaScriptHost,
             StructuredDiagnostics = options.StructuredDiagnostics,
             Barebones = preparation.World.Barebones,
-            ReferenceWriteBarrier = !preparation.World.Barebones && options.Collector?.HasGenerations == true,
+            BarebonesExceptions = program.BarebonesExceptions,
+            ReferenceWriteBarrier = options.Collector?.HasGenerations == true,
             // An edit may bring the program its first filter.
             ReachesFilters = !options.HotReloadAssemblies.IsEmpty || program.Methods.Values.Concat(program.ConstructedMethods.Values)
                 .Any(static body => body.Facts.HasFilter),

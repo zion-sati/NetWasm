@@ -30,7 +30,7 @@ public sealed class AppendedTypeJoinerTests
             Layouts = new(new Dictionary<(UnitQueryKind Kind, string Key), ReadOnlyMemory<byte>> { [(UnitQueryKind.ObjectLayout, "had")] = new byte[] { 1 } }),
         };
         var types = ImmutableArray.Create(
-            new AppendedType(CliTypeIdentity.Named(App, "Some", "First", false), 7, [new(UnitQueryKind.ObjectLayout, "first", [2]), new(UnitQueryKind.ValueLayout, "first", [3])]) { Definition = new(App, 0x02000005), IsAbstract = false },
+            new AppendedType(CliTypeIdentity.Named(App, "Some", "First", false), 7, [new(UnitQueryKind.ObjectLayout, "first", [2]), new(UnitQueryKind.ValueLayout, "first", [3])]) { Definition = new(App, 0x02000005), IsAbstract = false, IsDelegate = true },
             new AppendedType(CliTypeIdentity.Named(App, "", "Second", true), 8, [new(UnitQueryKind.ObjectLayout, "second", [4])]) { Definition = new(App, 0x02000006) });
         var (first, second) = (CliTypeIdentity.Named(App, "Some", "First", false), CliTypeIdentity.Named(App, "", "Second", true));
 
@@ -44,6 +44,7 @@ public sealed class AppendedTypeJoinerTests
         Assert.Equal([Had, first, second], joined.Program.AllocatedTypes);
         Assert.Equal([first, second], joined.Program.AddedLists.Uninitialized);
         Assert.Equal([new(first, 7), new MetadataTypeDescriptorLayout(second, 8)], joined.Program.AddedLists.Described);
+        Assert.Equal([first], joined.Program.AddedLists.Delegates);
         Assert.Equal([Had, first, second], joined.Program.RuntimeTypes);
         Assert.Equal([0x02000005, 0x02000006], joined.Program.AppendedDefinitions.Select(static type => type.MetadataToken).Order());
         Assert.Equal([first, second], joined.Program.AppendedTypes.OrderByDescending(static type => type.FullName!.Length));
@@ -52,6 +53,7 @@ public sealed class AppendedTypeJoinerTests
         Assert.Equal((3, 3), (later.AppendedTypes.Count, later.AppendedDefinitions.Count));
         Assert.Equal([Had, first, second], later.AllocatedTypes);
         Assert.Equal([first, second], later.AddedLists.Uninitialized);
+        Assert.Equal([first], later.AddedLists.Delegates);
         Assert.Equal([7, 8, 9], later.AddedLists.Described.Select(static type => type.TypeId.Value));
     }
 

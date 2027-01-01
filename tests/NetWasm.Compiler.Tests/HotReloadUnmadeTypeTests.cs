@@ -60,25 +60,26 @@ public sealed class HotReloadUnmadeTypeTests(HotReloadProgramRunner programs)
         "Is(new Unmade())",
         "Is(new Box<Known>())",
         "Is(new Box<Unmade>())",
-        "Of(typeof(Unmade)) * 10 + Of(typeof(Box<Known>))",
-        "Test(new Never())",
-        "Cast(new Never())",
-        "Switch(new Never())",
-        "Catch(new NeverThrown())");
+        "Of(typeof(Unmade)) * 10 + Of(typeof(Box<Known>))");
 
-    // These ask by the number of the type or by its methods, which a compile keeps, and Kind compares with a type of its own instantiation.
+    // These ask by the number of the type or by its methods, which a compile keeps, and Kind compares with a type of its own instantiation. The
+    // first object of the type gets what an added type's does.
     public static TheoryData<WasmTarget, string> Kept { get; } = Rows(
         "Kind(new Unmade())",
         "Call(new Never())",
         "Call(new Derived())",
-        "Store(new Never())");
+        "Store(new Never())",
+        "Test(new Never())",
+        "Cast(new Never())",
+        "Switch(new Never())",
+        "Catch(new NeverThrown())");
 
     [Theory]
     [MemberData(nameof(Kept))]
     public void HasItsAnswerWhereNoneWasLeftOut(WasmTarget target, string asked) =>
         Follow(target, asked, "last, last", "0", asked, $"100 + ({asked})");
 
-    // The last compile serves none of them.
+    // The last compile serves none of them: it left out comparisons with the Type of a type that nothing made, and nothing says where.
     [Theory]
     [MemberData(nameof(Asked))]
     public void IsAskedAboutOnceAnEditMakesOne(WasmTarget target, string asked) =>
@@ -116,14 +117,15 @@ public sealed class HotReloadUnmadeTypeTests(HotReloadProgramRunner programs)
     public void MayLoseTheOnlyCodeThatMakesOne(WasmTarget target, string asked) =>
         Follow(target, asked, "last, last", asked, "0", asked);
 
-    // A whole compile of a program that no longer makes one answers for the object that the page still holds. A new start holds none.
+    // A whole compile of a program that no longer makes one answers for the object that the page still holds. A new start holds none. The first
+    // Box<Known> takes a whole compile, as above.
     [Theory]
     [InlineData(WasmTarget.Wasm32, "Held(s_one ??= new Unmade())")]
     [InlineData(WasmTarget.Wasm64, "Held(s_one ??= new Unmade())")]
     [InlineData(WasmTarget.Wasm32, "HeldBelow(s_one ??= new Later())")]
     [InlineData(WasmTarget.Wasm64, "HeldBelow(s_one ??= new Later())")]
     public void IsStillHeldAfterItsMakerIsGone(WasmTarget target, string made) =>
-        Follow(target, made, "whole, whole, last", "0", made, "Held(s_one) + HeldBelow(s_one) + Test(new Never())",
+        Follow(target, made, "whole, whole, last", "0", made, "Held(s_one) + HeldBelow(s_one) + Is(new Box<Known>())",
             "Held(s_one) + HeldBelow(s_one) + 1");
 
     private static TheoryData<WasmTarget, string> Rows(params string[] rows)

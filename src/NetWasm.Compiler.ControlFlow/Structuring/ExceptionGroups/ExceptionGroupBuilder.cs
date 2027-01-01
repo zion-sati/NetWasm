@@ -58,7 +58,7 @@ internal sealed class ExceptionGroupBuilder(
             foreach (var entry in childEntries) state.ExceptionGroupsByEntry.Remove(entry);
         }
         var protectedParts = _parts.Build(inputs, group, built);
-        var (continuationTargets, join) = _joins.Join(inputs, group, _targets.Plan(inputs, group, continuationBoundary));
+        var (continuationTargets, join) = _joins.Join(inputs, group, _targets.Plan(inputs, group, continuationBoundary), continuationBoundary);
         var normalContinuations = _continuations.Build(state, group, continuationTargets);
         var dispatcher = _dispatch.Plan(inputs, group, continuationBoundary, continuationTargets, normalContinuations);
         yield return HeapCall.Return(new StructuredExceptionGroupDraft(

@@ -24,7 +24,7 @@ internal sealed class TypeTestRunLookup : IEntryLookup<string, TypeTestRuns>
         foreach (var site in sites)
         {
             _byTarget.TryAdd(site.TargetType.CanonicalName,
-                new(() => planner.Plan(site), LazyThreadSafetyMode.ExecutionAndPublication));
+                new(() => planner.Plan(site.TargetType, site.MatchingTypes), LazyThreadSafetyMode.ExecutionAndPublication));
         }
     }
 

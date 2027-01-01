@@ -76,7 +76,8 @@ internal sealed record StructuredDispatcherContinueDraft(int TargetBlock) : Stru
 // A branch to NextBlock inside Body leaves the block, and NextBlock's code
 // follows it. OriginBlock is set when NextBlock is a copy that splitting an
 // irreducible cycle made, numbered past the method's blocks: the block whose
-// code the copy runs.
+// code the copy runs. It is also set when NextBlock is only the end of code
+// laid out with labels: the block that code starts at.
 internal sealed record StructuredLabeledBlockDraft(int NextBlock, StructuredSequenceDraft Body)
     : StructuredRegionDraft
 {

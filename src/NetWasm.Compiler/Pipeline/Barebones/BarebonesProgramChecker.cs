@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using System;
+using System.Linq;
 using NetWasm.Compiler.ComponentModel;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Pipeline.Stages;
@@ -27,12 +28,10 @@ internal sealed class BarebonesProgramChecker(
     private readonly IBarebonesSiteFinder _sites = sites ?? throw new ArgumentNullException(nameof(sites));
     private readonly IBarebonesSiteFormatter _formatter = formatter ?? throw new ArgumentNullException(nameof(formatter));
 
-    public void Check(CompilationRun run, ProgramMetadata metadata)
+    public BarebonesProgramFacts Check(CompilationRun run, ProgramMetadata metadata)
     {
         ArgumentNullException.ThrowIfNull(run);
         ArgumentNullException.ThrowIfNull(metadata);
-        if (!run.Options.Barebones)
-            return;
         _entryPoints.Validate(metadata.Snapshot, run.Options);
         var options = run.Options with
         {
@@ -44,10 +43,16 @@ internal sealed class BarebonesProgramChecker(
         var program = _reachability.Reach(metadata.Snapshot, _preparation.Prepare(metadata.Snapshot, options), null);
         var found = _sites.Find(program, options);
         if (found.IsEmpty)
-            return;
+            return new(program.Program.Methods.Values.Concat(program.Program.ConstructedMethods.Values)
+                .Any(static method => UsesExceptions(method.Body)));
         throw new CompilerException(new CompilerDiagnostic(
             DiagnosticCode.BarebonesConstruct,
-            "a barebones program has no exceptions, no heap and no runtime, and this one needs them at: " +
+            "a barebones program has no runtime and allocates only with new; this one needs more at: " +
             string.Join("; ", _formatter.Format(found, metadata.Snapshot, metadata.Symbols, options))));
     }
+
+    // A finally alone needs none: it is code that follows its try. Nor does the stop after a call that never returns.
+    private static bool UsesExceptions(CilMethodBody body) =>
+        body.ExceptionRegions.Any(static region => region.Kind != CilExceptionRegionKind.Finally) ||
+        body.Instructions.Any(static instruction => instruction is { Operation: CilOperation.Throw, Operand: not CilOperand.NeverRuns });
 }

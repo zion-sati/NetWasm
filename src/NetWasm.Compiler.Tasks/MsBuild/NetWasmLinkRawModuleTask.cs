@@ -122,8 +122,8 @@ public sealed class NetWasmLinkRawModuleTask : Microsoft.Build.Utilities.Task
         {
             var componentTarget = Target switch
             {
-                "wasm32" => ComponentTarget.Wasm32Wasi02,
-                "wasm64" => ComponentTarget.Wasm64Wasi02,
+                "wasm32" => ComponentTarget.Wasm32Wasi03,
+                "wasm64" => ComponentTarget.Wasm64Wasi03,
                 _ => throw new InvalidTaskInputException(
                     "The NetWasm raw-module target must be wasm32 or wasm64."),
             };
@@ -192,7 +192,7 @@ public sealed class NetWasmLinkRawModuleTask : Microsoft.Build.Utilities.Task
         item.SetText("Kind", "RawModule");
         item.SetText("MediaType", "application/wasm");
         item.SetText("WasmTarget", Target);
-        item.SetText("WasiVersion", "0.2");
+        item.SetText("WasiVersion", "0.3");
         return item;
     }
 

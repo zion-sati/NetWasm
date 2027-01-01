@@ -70,9 +70,8 @@ internal sealed class IntegerCheckEliminator(
                 }
                 continue;
             }
-            // Operands of two sizes, as a native int with an int, are not followed.
-            if (kinds[^1] != kinds[^2] || stack[^2] is not { } left) continue;
-            var full = IntegerRange.Of(kinds[^1])!.Value;
+            // Operands of two sizes, as a native int with an int, are not followed, nor two native ints: what fits is the target's.
+            if (kinds[^1] != kinds[^2] || stack[^2] is not { } left || IntegerRange.Of(kinds[^1]) is not { } full) continue;
             if (IntegerRangeArithmetic.Exact(check.Operation, left, top) is { } exact)
             {
                 var unsigned = check.Operation is CilOperation.AddCheckedUnsigned or CilOperation.SubtractCheckedUnsigned or

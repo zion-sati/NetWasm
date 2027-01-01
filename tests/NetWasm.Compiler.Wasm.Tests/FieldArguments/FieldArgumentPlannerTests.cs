@@ -5,6 +5,7 @@ using System.Collections.Immutable;
 using NetWasm.Compiler.ControlFlow.Structured;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Wasm.Emission.Methods;
+using NetWasm.Compiler.Wasm.Emission.Methods.StructLanes;
 using NetWasm.Compiler.Wasm.Emission.StructResults;
 using NetWasm.Compiler.Wasm.Emission.StructResults.FieldArguments;
 using static NetWasm.Compiler.Wasm.Tests.FieldArguments.FieldArgumentFixtures;
@@ -47,7 +48,7 @@ public sealed class FieldArgumentPlannerTests
     {
         var definition = Definition("Method", Signature);
         return new FieldArgumentPlanner(new Layouts(), new Scanner(_scans)).Plan(
-            method ?? Method([], Block(0, Return(90), At(0, CilOperation.Nop))), definition, Signature, PairShape, laneLocals ?? new HashSet<int>());
+            method ?? Method([], Block(0, Return(90), At(0, CilOperation.Nop))), definition, Signature, PairShape, laneLocals ?? new HashSet<int>(), new HashSet<int>());
     }
 
     [Fact]
@@ -127,10 +128,11 @@ public sealed class FieldArgumentPlannerTests
 
         Assert.Throws<ArgumentNullException>(() => new FieldArgumentPlanner(null!, new Scanner(_scans)));
         Assert.Throws<ArgumentNullException>(() => new FieldArgumentPlanner(new Layouts(), null!));
-        Assert.Throws<ArgumentNullException>(() => planner.Plan(null!, definition, Signature, null, lanes));
-        Assert.Throws<ArgumentNullException>(() => planner.Plan(method, null!, Signature, null, lanes));
-        Assert.Throws<ArgumentNullException>(() => planner.Plan(method, definition, null!, null, lanes));
-        Assert.Throws<ArgumentNullException>(() => planner.Plan(method, definition, Signature, null, null!));
+        Assert.Throws<ArgumentNullException>(() => planner.Plan(null!, definition, Signature, null, lanes, lanes));
+        Assert.Throws<ArgumentNullException>(() => planner.Plan(method, null!, Signature, null, lanes, lanes));
+        Assert.Throws<ArgumentNullException>(() => planner.Plan(method, definition, null!, null, lanes, lanes));
+        Assert.Throws<ArgumentNullException>(() => planner.Plan(method, definition, Signature, null, null!, new HashSet<int>()));
+        Assert.Throws<ArgumentNullException>(() => planner.Plan(method, definition, Signature, null, new HashSet<int>(), null!));
     }
 
     [Fact]
@@ -139,10 +141,15 @@ public sealed class FieldArgumentPlannerTests
         var signature = new MethodSignatureModel(IntType, [Pair]);
         var method = Method([], Block(0, Return(2), Arg(0, CilOperation.LoadArgumentAddress), LoadField(1, "A")));
 
-        var plan = FieldArgumentPlannerFactory.Create(new PairShapes(), new FieldPlaces(), new CallsThatHaveBodies(false))
-            .Plan(method, Definition("Method", signature), signature, null, new HashSet<int>());
+        var plan = FieldArgumentPlannerFactory.Create(new PairShapes(), new FieldPlaces(), new CallsThatHaveBodies(false), new NoStores())
+            .Plan(method, Definition("Method", signature), signature, null, new HashSet<int>(), new HashSet<int>());
 
         Assert.Equal([0], plan.InPlace.Keys);
         Assert.Equal((0, CliValueKind.I4), plan.FieldLoads[1]);
+    }
+
+    private sealed class NoStores : IWholeStoreTypeReader
+    {
+        public CliTypeIdentity? Read(StructuredMethod method, CilInstruction store, IReadOnlySet<int> ownedStores, IReadOnlySet<int> unframedLocals) => null;
     }
 }

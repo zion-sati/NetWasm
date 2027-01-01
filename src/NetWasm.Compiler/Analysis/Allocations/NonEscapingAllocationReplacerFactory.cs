@@ -37,7 +37,7 @@ internal static class NonEscapingAllocationReplacerFactory
         var locals = new ObjectLocalFinder(copies);
         return new NonEscapingAllocationReplacer(
             new NonFallthroughEntryFinder(),
-            new ReplaceableAllocationFinder(new ReplaceableConstructionReader(calledMethods, finalizers,
+            new ReplaceableAllocationFinder(new ReplaceableConstructionReader(new ReplaceableClassReader(calledMethods, finalizers),
                 new ConstructorFieldStoreReader(methodBodies, calledMethods, initializationTriggers, fields, replaceable, getters))),
             new ObjectReplacementMethodReader(graphs, stacks, new HandlerInstructionFinder()),
             new ReplaceableObjectPlanner(

@@ -18,7 +18,6 @@ public sealed class AppendableMethodClassifierTests
     {
         { "no body", Ordinary with { RelativeVirtualAddress = 0 } },
         { "generic", Ordinary with { GenericArity = 1 } },
-        { "runtime async", Ordinary with { IsRuntimeAsync = true } },
     };
 
     [Theory]
@@ -28,6 +27,12 @@ public sealed class AppendableMethodClassifierTests
         Assert.NotNull(reason);
         Assert.False(IsAppendable(method));
     }
+
+    // Its body and the function that goes on with it are methods of their own, without IL.
+    [Fact]
+    public void ARuntimeAsyncMethodAndWhatGoesWithItAre() => Assert.All(
+        [Ordinary with { IsRuntimeAsync = true }, Ordinary with { RelativeVirtualAddress = 0, RuntimeAsyncBodyOf = Ordinary.Key }, Ordinary with { RelativeVirtualAddress = 0, RuntimeAsyncResumer = Ordinary.Key }],
+        static method => Assert.True(IsAppendable(method)));
 
     [Theory]
     [MemberData(nameof(EditedMethodFixtures.HostEntries), MemberType = typeof(EditedMethodFixtures))]

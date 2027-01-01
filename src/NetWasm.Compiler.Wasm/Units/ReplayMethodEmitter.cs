@@ -31,7 +31,13 @@ internal interface IReplayMethodEmitter : IDisposable
     WasmFunctionDefinition Emit(StaticInitializerFunction initializer);
 
     // The function that registers the Type objects edits have added.
-    WasmFunctionDefinition Emit(ImmutableArray<TypeObjectRun> added);
+    WasmFunctionDefinition Emit(AddedTypeRegistrations added);
+
+    // The functions that call the delegates of types that no code of the program called one of.
+    AddedDelegateCode Emit(AddedDelegates added);
+
+    // The functions of filters in methods that this has emitted, and the one that calls them.
+    AddedFilterCode Emit(AddedFilters added);
 }
 
 internal interface IReplayMethodEmitterFactory
@@ -59,12 +65,16 @@ internal sealed class ReplayMethodEmitter(UnitReplay replay, ManagedBodyWorker w
     // The worker's log keeps each method's events under a number of its own.
     private int _emitted;
 
+    private readonly List<ManagedBodyEmission> _bodies = [];
+
     public WasmFunctionDefinition Emit(ManagedBodySource source)
     {
         worker.Logger.BeginMethod(_emitted++);
         try
         {
-            return bodies.Emit(worker, source, replay.Target, replay.Indices).Function;
+            var emission = bodies.Emit(worker, source, replay.Target, replay.Indices);
+            _bodies.Add(emission with { Environment = emission.Environment with { ParentRootMap = emission.Environment.ParentRootMap ?? source.Roots } });
+            return emission.Function;
         }
         finally
         {
@@ -82,8 +92,12 @@ internal sealed class ReplayMethodEmitter(UnitReplay replay, ManagedBodyWorker w
     public WasmFunctionDefinition Emit(StaticInitializerFunction initializer) => new(initializer.Name, WasmFunctionType.Create(CliValueKind.Void),
         worker.StaticInitializers.Emit(initializer, replay.Target.ModuleData.StaticInitializerFunctions!));
 
-    public WasmFunctionDefinition Emit(ImmutableArray<TypeObjectRun> added) => new(RuntimeInitializerFunctionAppender.AddedTypeObjects,
+    public WasmFunctionDefinition Emit(AddedTypeRegistrations added) => new(RuntimeInitializerFunctionAppender.AddedTypeObjects,
         WasmFunctionType.Create(CliValueKind.Void), worker.AddedTypeObjects.Emit(added, replay.Target.RuntimeImportSelection));
+
+    public AddedDelegateCode Emit(AddedDelegates added) => worker.AddedDelegates.Emit(added, replay.Target.StaticInitializerGuards, replay.Indices);
+
+    public AddedFilterCode Emit(AddedFilters added) => worker.AddedFilters.Emit(added, _bodies, replay.Target, replay.Indices);
 
     public void Dispose() => worker.Dispose();
 }

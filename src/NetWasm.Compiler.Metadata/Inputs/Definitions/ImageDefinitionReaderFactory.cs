@@ -13,7 +13,7 @@ internal static class ImageDefinitionReaderFactory
         var entities = new EntityFingerprinterFactory(signatures);
         var names = new GeneratedNameOrdinalRewriter();
         return new ImageDefinitionReader(new IdentityDefinitionNamerFactory(names, signatures, entities),
-            new DefinitionIdentityReader(new DefinitionEnumerator(), new DefinitionShapeFingerprinter(new ValueTypeBaseChecker()), signatures, entities));
+            new DefinitionIdentityReader(new DefinitionEnumerator(), new DefinitionShapeFingerprinter(new ValueTypeBaseChecker(), new ExtensionMarkFinder()), signatures, entities));
     }
 
     internal static IOrdinalOwnerFinderFactory CreateOwners() => new OrdinalOwnerFinderFactory(new MethodOrdinalReader(

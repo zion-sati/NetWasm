@@ -79,7 +79,7 @@ internal static class LoopBodies
     public static CilInstruction To(CilOperation operation, int target) => new(0, 0, operation, new CilOperand.BranchTarget(target));
 
     public static ConditionalLoopVectorizer Vectorizer(DesktopCilRunner methods, bool enabled = true, long? limit = null) =>
-        ConditionalLoopVectorizerFactory.Create(methods, new NoCalls(), new PureMathCallClassifier(), new FixedLimit(limit), enabled);
+        ConditionalLoopVectorizerFactory.Create(methods, new NoCalls(), new PureMathCallClassifier(), new FixedLimit(limit), TopTested.ListBodies.Fields, enabled);
 
     private sealed class NoCalls : ICalledMethodResolver
     {

@@ -21,6 +21,9 @@ internal static class MemoryInstructionServiceCollectionExtensions
         services.AddSingleton<IEntryStaticAccessReader, EntryStaticAccessReader>();
         services.AddSingleton<IStaticFieldInitializationClassifier, StaticFieldInitializationClassifier>();
         services.AddSingleton<IReferenceWriteBarrierEmitter, ReferenceWriteBarrierEmitter>();
+        services.AddSingleton<IValueTemporarySelector, ValueTemporarySelector>();
+        services.AddSingleton<IValueTemporaryStoreEmitter, ValueTemporaryStoreEmitter>();
+        services.AddSingleton<IValueTemporaryLoadEmitter, ValueTemporaryLoadEmitter>();
         services.AddSingleton<INullDereferenceCheckEmitter, NullDereferenceCheckEmitter>();
         services.AddSingleton<IReferenceWriteRecordPolicy, ReferenceWriteRecordPolicy>();
         services.AddSingleton<IReferenceWriteAddressRememberer, ReferenceWriteAddressRememberer>();

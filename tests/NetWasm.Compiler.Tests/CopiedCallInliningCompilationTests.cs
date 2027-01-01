@@ -44,9 +44,14 @@ public sealed class CopiedCallInliningCompilationTests
                 }
             }
 
-            // The cost of the segment that starts after from and ends at to.
+            // The cost of the segment that starts after from and ends at to. The checks keep it too long for the compiler to
+            // inline it itself.
             public double CostBetween(int from, int to)
             {
+                if (from < 0)
+                    throw new ArgumentOutOfRangeException(nameof(from));
+                if (to < from || to > _costs.Length)
+                    throw new ArgumentOutOfRangeException(nameof(to));
                 if (from >= _costs.Length || from == to)
                     return 0;
                 return _costs[from][to - from - 1];
@@ -152,7 +157,7 @@ public sealed class CopiedCallInliningCompilationTests
         Assert.True(Calls().Count(Print(compiled)) > 1);
 
         services.GetRequiredService<IComponentCoreModuleOptimizer>().Optimize(compiled, optimized,
-            target == WasmTarget.Wasm64 ? ComponentTarget.Wasm64Wasi02 : ComponentTarget.Wasm32Wasi02, preset, keepNames: true);
+            target == WasmTarget.Wasm64 ? ComponentTarget.Wasm64Wasi03 : ComponentTarget.Wasm32Wasi03, preset, keepNames: true);
 
         // Binaryen inlined CostBetween at each of them, and nothing calls it.
         var printed = Print(optimized);

@@ -65,6 +65,48 @@ public sealed class ValueSetCutCompilationTests
         Assert.True(Holds(module));
     }
 
+    // The array holds null, so only the type test says that Use never gets it. What fails the test may be null, and Use says so.
+    [Theory]
+    [InlineData("node is Leaf leaf && leaf.More != input", WasmTarget.Wasm32, FinalWasmOptimization.O1, 1, false)]
+    [InlineData("node is Leaf leaf && leaf.More != input", WasmTarget.Wasm32, FinalWasmOptimization.Oz, 1, false)]
+    [InlineData("node is Leaf leaf && leaf.More != input", WasmTarget.Wasm64, FinalWasmOptimization.O3, 1, false)]
+    [InlineData("node is not Leaf", WasmTarget.Wasm32, FinalWasmOptimization.O3, 1004, true)]
+    [InlineData("node is not Leaf", WasmTarget.Wasm64, FinalWasmOptimization.Oz, 1004, true)]
+    public void CodeForNullIsLeftOutWhereATypeTestPassed(string test, WasmTarget target, FinalWasmOptimization optimization, int expected, bool kept)
+    {
+        var (result, module) = Run($$"""
+            using System;
+            using System.Runtime.CompilerServices;
+
+            public class Node { public int Value; }
+
+            public sealed class Leaf : Node { public int More; }
+
+            public static class EntryPoint
+            {
+                private static readonly Node?[] Nodes = [new Leaf { Value = 1, More = 2 }, null, new Node { Value = 4 }];
+
+                [MethodImpl(MethodImplOptions.NoInlining)]
+                private static int Use(Node? node) => node is null ? Missing("{{Marker}}") : node.Value;
+
+                [MethodImpl(MethodImplOptions.NoInlining)]
+                private static int Missing(string text) => text.Length * 0 + 1000;
+
+                public static int Run(int input)
+                {
+                    var sum = 0;
+                    foreach (var node in Nodes)
+                    {
+                        if ({{test}}) sum += Use(node);
+                    }
+                    return sum;
+                }
+            }
+            """, 7, target, optimization, optimized: true);
+        Assert.Equal(expected, result);
+        Assert.Equal(kept || NetWasmCompiler.AuditsValueSets, Holds(module));
+    }
+
     // A value only undefined behavior makes stops the program where its code was, and no handler catches it: it does not run
     // the switch's default. The program makes nodes of two kinds, so no other optimization decides a node's kind.
     [Theory]
@@ -101,10 +143,13 @@ public sealed class ValueSetCutCompilationTests
     private static bool Holds(byte[] module) => module.AsSpan().IndexOf(Encoding.Unicode.GetBytes(Marker)) >= 0;
 
     private static (int Result, byte[] Module) Run(string source, int input, WasmTarget target, FinalWasmOptimization optimization,
-        WasmOptimizationOverrides? overrides = null)
+        WasmOptimizationOverrides? overrides = null, bool optimized = false)
     {
         using var assets = TestAssets.Create();
-        var assembly = assets.CompileUnsafeSource("ValueSetCutFixture", source);
+        // Unoptimized C# keeps `a && b` in a local before it branches.
+        var assembly = optimized
+            ? assets.CompileSourceWithPortablePdb("ValueSetCutFixture", source, optimize: true)
+            : assets.CompileUnsafeSource("ValueSetCutFixture", source);
         var result = NetWasmCompiler.Compile(new CompilerOptions(assembly, [assets.CoreLib], "EntryPoint", "Run", [], Target: target,
             Optimization: optimization, OptimizationOverrides: overrides));
         return (ExecuteWithStandardWasiNode(result.ApplicationModule, assets.Directory, input, target, result.StaticDataEnd),

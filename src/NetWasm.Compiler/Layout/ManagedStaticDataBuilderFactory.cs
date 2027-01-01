@@ -140,11 +140,7 @@ internal sealed class ManagedStaticDataBuilderFactory(
                 new TypeObjectEncoder()),
             new EnumMetadataCollector(
                 typeDefinitions, identities, types, program.EnumMetadataRequirements, state),
-            new EnumMetadataBuilder(
-                state,
-                new EnumUnderlyingTypeCodeReader(),
-                new EnumMemberLayouter(state),
-                new EnumRuntimeDescriptorWriter(state, allocator, types.Target)),
+            new EnumMetadataBuilderFactory().Create(state, allocator, types.Target),
             new StaticRootTableBuilder(state, allocator),
             StructMarshallingDataCollectorFactory.Create(typeDefinitions, fields, metadata.Methods, identityBaseTypes,
                 new CompilationNativeStructSource(typeDefinitions, fields),
@@ -152,7 +148,7 @@ internal sealed class ManagedStaticDataBuilderFactory(
             new StructMarshallingDataBuilder(program, types, state, allocator),
             program.UninitializedObjectTypes,
             _steps,
-            new SharedArrayTargetDataBuilder(program, typeDefinitions, types, types.Target, state, allocator),
+            new SharedArrayTargetDataBuilder(program, typeDefinitions, types, types.Target, state, allocator, new SharedArrayTargetReader(new ArrayInterfaceClassifier())),
             new PreinitializedStaticDataBuilder(fields, program, types, state));
     }
 }

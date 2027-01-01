@@ -3,44 +3,22 @@
 
 // The System library of a barebones program (NetWasmBarebones): what C# itself asks for, and the attributes that import, export
 // and lay out what crosses the module's edge. C# finds its own types, such as Nullable<T>, only here, so a program that needs
-// more of them names a library of its own with NetWasmBarebonesSystemLibrary. Nothing here allocates or needs a runtime.
+// more of them names a library of its own with NetWasmBarebonesSystemLibrary. Only NetWasm.ObjectAllocator, which new calls, allocates, and nothing needs a runtime.
 
 // An extern member without an attribute is one nwc implements.
 #pragma warning disable CS0626
 namespace System
 {
-    public class Object { public Object() { } }
     public abstract class ValueType { }
     public abstract class Enum : ValueType { }
     public struct Void { }
-    public struct Boolean { }
-    public struct Char { public const char MinValue = '\0'; public const char MaxValue = '\uFFFF'; }
-    public struct SByte { public const sbyte MinValue = -128; public const sbyte MaxValue = 127; }
-    public struct Byte { public const byte MinValue = 0; public const byte MaxValue = 255; }
-    public struct Int16 { public const short MinValue = -32768; public const short MaxValue = 32767; }
-    public struct UInt16 { public const ushort MinValue = 0; public const ushort MaxValue = 65535; }
-    public struct Int32 { public const int MinValue = -2147483648; public const int MaxValue = 2147483647; }
-    public struct UInt32 { public const uint MinValue = 0; public const uint MaxValue = 4294967295; }
-    public struct Int64 { public const long MinValue = -9223372036854775808; public const long MaxValue = 9223372036854775807; }
-    public struct UInt64 { public const ulong MinValue = 0; public const ulong MaxValue = 18446744073709551615; }
-    public struct IntPtr { }
-    public struct UIntPtr { }
-    public struct Single { }
-    public struct Double { }
-    public abstract class Array { }
-    // An attribute's arguments name types: UnmanagedCallersOnly's CallConvs does.
-    public abstract class Type { }
+    public abstract partial class Array { public extern int Length { get; } }
+
+    // C# names an array initializer's data with it.
+    public struct RuntimeFieldHandle { }
     // C# looks for these even to compare a byte with a character. A program that makes a delegate is told where.
     public abstract class Delegate { }
     public abstract class MulticastDelegate : Delegate { }
-
-    public sealed class String
-    {
-        [System.Runtime.CompilerServices.IndexerName("Chars")]
-        public extern char this[int index] { get; }
-
-        public extern int Length { get; }
-    }
 
     public struct Nullable<T> where T : struct
     {
@@ -67,12 +45,10 @@ namespace System
 
         public readonly T GetValueOrDefault() => _value;
         public readonly T GetValueOrDefault(T defaultValue) => _hasValue ? _value : defaultValue;
+        public override readonly int GetHashCode() => _hasValue ? Collections.Generic.EqualityComparer<T>.Default.GetHashCode(_value) : 0;
         public static implicit operator Nullable<T>(T value) => new Nullable<T>(value);
         public static explicit operator T(Nullable<T> value) => value.Value;
     }
-
-    // C# accepts `throw` and `catch` only with it, and nwc then names each one: a barebones program has no exceptions.
-    public class Exception { }
 
     public abstract class Attribute { }
 
@@ -97,6 +73,9 @@ namespace System
         All = 32767,
     }
 
+    // What `using` calls.
+    public interface IDisposable { void Dispose(); }
+
     [AttributeUsage(AttributeTargets.Class)]
     public sealed class AttributeUsageAttribute : Attribute
     {
@@ -109,6 +88,19 @@ namespace System
     public sealed class FlagsAttribute : Attribute { }
 }
 
+// C# asks for these to loop over an array with foreach, which it compiles to a loop over the indexes.
+namespace System.Collections
+{
+    public interface IEnumerable { IEnumerator GetEnumerator(); }
+    public interface IEnumerator { object Current { get; } bool MoveNext(); void Reset(); }
+}
+
+namespace System.Collections.Generic
+{
+    public interface IEnumerable<out T> : IEnumerable { new IEnumerator<T> GetEnumerator(); }
+    public interface IEnumerator<out T> : IEnumerator, IDisposable { new T Current { get; } }
+}
+
 namespace System.Reflection
 {
     // C# marks a type that has an indexer with it.
@@ -118,8 +110,42 @@ namespace System.Reflection
 
 namespace System.Runtime.CompilerServices
 {
+    // They tell C# which type takes the parts of an interpolated string, and which arguments it is made with.
+    [AttributeUsage(AttributeTargets.Class | AttributeTargets.Struct, Inherited = false)]
+    public sealed class InterpolatedStringHandlerAttribute : Attribute { }
+
+    [AttributeUsage(AttributeTargets.Parameter, Inherited = false)]
+    public sealed class InterpolatedStringHandlerArgumentAttribute : Attribute
+    {
+        public InterpolatedStringHandlerArgumentAttribute(string argument) { }
+    }
+
     // `fixed (char* text = "...")` adds it to the string's address: a string's type and its length come before its characters.
-    public static class RuntimeHelpers { public static unsafe int OffsetToStringData => sizeof(void*) + sizeof(int); }
+    public static class RuntimeHelpers
+    {
+        public static unsafe int OffsetToStringData => sizeof(void*) + sizeof(int);
+
+        // What an array initializer calls.
+        public static extern void InitializeArray(Array array, RuntimeFieldHandle fldHandle);
+
+        // What a span of constants calls.
+        public static extern ReadOnlySpan<T> CreateSpan<T>(RuntimeFieldHandle fldHandle);
+
+        public static extern bool IsReferenceOrContainsReferences<T>();
+
+        internal static extern bool IsKnownConstant(double value);
+        internal static extern bool IsKnownConstant(float value);
+
+        // ToString() of a value whose type does not declare it.
+        internal static string ValueTypeToString<T>(ref T value) where T : struct => NetWasm.Unsupported.Text();
+    }
+
+    // C# marks a field that is a buffer in the object, `fixed int state[56]`, and its type with them.
+    [AttributeUsage(AttributeTargets.Field, Inherited = false)]
+    public sealed class FixedBufferAttribute : Attribute { public FixedBufferAttribute(Type elementType, int length) { } }
+
+    [AttributeUsage(AttributeTargets.Struct)]
+    public sealed class UnsafeValueTypeAttribute : Attribute { }
 
     [AttributeUsage(AttributeTargets.Property)]
     public sealed class IndexerNameAttribute : Attribute { public IndexerNameAttribute(string indexerName) { } }
@@ -129,7 +155,19 @@ namespace System.Runtime.CompilerServices
     public sealed class ExtensionAttribute : Attribute { }
 
     // C# accepts `delegate* unmanaged` without a calling convention only with it.
-    public static class RuntimeFeature { public const string UnmanagedSignatureCallingConvention = "UnmanagedSignatureCallingConvention"; }
+    public static class RuntimeFeature
+    {
+        public const string ByRefFields = "ByRefFields";
+        public const string NumericIntPtr = "NumericIntPtr";
+        public const string ByRefLikeGenerics = "ByRefLikeGenerics";
+        public const string UnmanagedSignatureCallingConvention = "UnmanagedSignatureCallingConvention";
+        public const string InlineArrayTypes = "InlineArrayTypes";
+    }
+
+    // A struct of so many values. C# makes one for `Span<int> span = [a, b]` and for `params ReadOnlySpan<int>`, which would
+    // otherwise be a new array.
+    [AttributeUsage(AttributeTargets.Struct)]
+    public sealed class InlineArrayAttribute : Attribute { public InlineArrayAttribute(int length) { } }
 
     // The calling conventions of `delegate* unmanaged[Cdecl]` and UnmanagedCallersOnly's CallConvs. WebAssembly has one, so they
     // all mean the same.
@@ -143,11 +181,27 @@ namespace System.Runtime.CompilerServices
     [AttributeUsage(AttributeTargets.Method, Inherited = false)]
     public sealed class ModuleInitializerAttribute : Attribute { }
 
+    // A static extern method with it is the member that Name gives of its first parameter's type, whatever its accessibility.
+    public enum UnsafeAccessorKind { Constructor, Method, StaticMethod, Field, StaticField }
+
+    [AttributeUsage(AttributeTargets.Method, Inherited = false)]
+    public sealed class UnsafeAccessorAttribute : Attribute
+    {
+        public UnsafeAccessorAttribute(UnsafeAccessorKind kind) { }
+        public UnsafeAccessorKind Kind => default;
+        public string Name { get; set; }
+    }
+
+    // The names that a tuple's elements have in a signature.
+    [AttributeUsage(AttributeTargets.Class | AttributeTargets.Struct | AttributeTargets.Property | AttributeTargets.Field |
+        AttributeTargets.Event | AttributeTargets.Parameter | AttributeTargets.ReturnValue)]
+    public sealed class TupleElementNamesAttribute : Attribute { public TupleElementNamesAttribute(string[] transformNames) { } }
+
     // `init` properties, `volatile` fields.
     public static class IsExternalInit { }
     public static class IsVolatile { }
 
-    public enum MethodImplOptions { NoInlining = 8, AggressiveInlining = 256 }
+    public enum MethodImplOptions { NoInlining = 8, AggressiveInlining = 256, InternalCall = 4096 }
 
     [AttributeUsage(AttributeTargets.Method | AttributeTargets.Constructor, Inherited = false)]
     public sealed class MethodImplAttribute : Attribute { public MethodImplAttribute(MethodImplOptions methodImplOptions) { } }

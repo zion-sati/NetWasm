@@ -19,6 +19,7 @@ internal sealed class KeptStartReader(IMethodRepository methods) : IKeptProgramP
         return program with
         {
             Barebones = reader.Bool(),
+            BarebonesExceptions = reader.Bool(),
             EntryPoint = reader.Bool() ? _methods.GetMethod(reader.Entity()) : null,
             Exports = reader.Many(() => new ProgramExport(reader.String(), reader.Entity())),
             ModuleInitializers = reader.Many(reader.Entity),

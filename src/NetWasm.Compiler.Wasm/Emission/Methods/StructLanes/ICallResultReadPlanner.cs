@@ -10,7 +10,6 @@ namespace NetWasm.Compiler.Wasm.Emission.Methods.StructLanes;
 internal interface ICallResultReadPlanner
 {
     // The reads of the local the instruction after the call at the index stores its result into, when they are all the
-    // local's other references; empty when one is not a lane's or something before the last may take the lanes.
-    ImmutableArray<CallResultRead> Plan(ImmutableArray<CilInstruction> instructions, int call, int local, int references,
-        StructResultShape shape);
+    // local's other references; null when there are none, one is not a lane's or something before the last may take the lanes.
+    LaneAccesses? Plan(ImmutableArray<CilInstruction> instructions, int call, int local, int references, StructResultShape shape);
 }

@@ -130,7 +130,7 @@ public sealed class WasmModuleEmitterContractTests
         Assert.Equal(!initializes, built.Module.IncludeNameSection);
         Assert.Equal(["feature"], built.RuntimeFeatures.ToArray());
         Assert.Equal(Fixture.KeptTargetTypes, built.Module.CallTypes);
-        Assert.Equal(Fixture.KeptTargetTypes, Assert.IsType<DelegateInvokeTarget>(fixture.Arguments("delegates")[2]).KeptTargetTypes);
+        Assert.Equal(Fixture.KeptTargetTypes, Assert.IsType<DelegateInvokeTarget>(fixture.Arguments("delegates")[2]).KeptTargetTypes.Types.Select(static type => type.Type));
         Assert.Equal(fixture.Target.Plan.StackTraceMethods.Symbols.ToArray(), built.StackTraceSymbols.ToArray());
         var runtime = fixture.Arguments("runtime");
         Assert.Equal(fixture.Imports.Length, Assert.IsType<int>(runtime[1]));

@@ -14,9 +14,9 @@ namespace NetWasm.Compiler.Pipeline.EarlyCutoffs;
 /// The comparison of a struct's fields has no function: code that calls it has it in its place, whichever edit added the struct, and
 /// so has the code that answers a virtual call with it. Both run the methods that it calls.
 /// </summary>
-internal sealed class AnsweringMethodFinder(IStructComparisonCallReaderFactory comparisons, IAppendableMethodClassifier appendable) : IAnsweringMethodFinder
+internal sealed class AnsweringMethodFinder(IInPlaceAnswerCallReaderFactory inPlace, IAppendableMethodClassifier appendable) : IAnsweringMethodFinder
 {
-    private readonly IStructComparisonCallReaderFactory _comparisons = comparisons ?? throw new ArgumentNullException(nameof(comparisons));
+    private readonly IInPlaceAnswerCallReaderFactory _inPlace = inPlace ?? throw new ArgumentNullException(nameof(inPlace));
     private readonly IAppendableMethodClassifier _appendable = appendable ?? throw new ArgumentNullException(nameof(appendable));
 
     public CutoffFinding<IReadOnlyCollection<WrittenMethod>> Find(IEnumerable<EditedMethods> rounds, ImmutableArray<AnsweredDeclaration> answers,
@@ -27,11 +27,11 @@ internal sealed class AnsweringMethodFinder(IStructComparisonCallReaderFactory c
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(kept);
         ArgumentNullException.ThrowIfNull(metadata);
-        var comparisons = _comparisons.Create(request.Metadata, metadata);
+        var inPlace = _inPlace.Create(request.Metadata, metadata);
         var called = rounds.SelectMany(static round => round.Methods).SelectMany(static method => method.Instructions.CallSites)
             .Where(static site => site.ConstrainedType is { IsValueType: true })
-            .SelectMany(site => comparisons.Read(new(site.ConstrainedType!, site.Target)) ?? [])
-            .Concat(answers.SelectMany(static answer => answer.Targets).SelectMany(target => comparisons.Read(target) ?? [target.Method]));
+            .SelectMany(site => inPlace.Read(new(site.ConstrainedType!, site.Target)) ?? [])
+            .Concat(answers.SelectMany(static answer => answer.Targets).SelectMany(target => inPlace.Read(target) ?? [target.Method]));
         var found = new Dictionary<CompiledMethodKey, WrittenMethod>();
         foreach (var target in called.Where(method => !kept.Plans.Program.Has(method.Definition.Key, method.IsConstructed ? method : null)))
         {

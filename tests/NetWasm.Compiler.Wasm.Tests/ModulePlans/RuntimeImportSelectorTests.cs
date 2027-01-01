@@ -59,6 +59,19 @@ public sealed class RuntimeImportSelectorTests
         Assert.Equal(WasmModuleProfile.ComponentCoreModule, Select(Quiet()).ModuleProfile);
     }
 
+    // An entry that runs once has no test, so a program without repeated ones imports none.
+    [Theory]
+    [InlineData(false, false, false)]
+    [InlineData(true, false, false)]
+    [InlineData(false, true, false)]
+    [InlineData(true, true, true)]
+    public void RepeatedEntriesImportTheirTests(bool tests, bool hasExport, bool imports) =>
+        Assert.Equal(imports, Select(Quiet() with
+        {
+            TestEntries = tests,
+            RequestedExports = hasExport ? ImmutableDictionary<string, EntityKey>.Empty.Add("run", EntryKey) : ImmutableDictionary<string, EntityKey>.Empty,
+        }).IncludeEntryTests);
+
     // A boundary that can end in an unhandled exception reports it: a callback, or an export JavaScript calls.
     [Theory]
     [InlineData("nothing", false, false)]

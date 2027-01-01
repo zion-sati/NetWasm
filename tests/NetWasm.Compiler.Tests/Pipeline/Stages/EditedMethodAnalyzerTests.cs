@@ -4,6 +4,7 @@
 using System.Collections.Immutable;
 using NetWasm.Compiler.Analysis.EditedMethods;
 using NetWasm.Compiler.Analysis;
+using NetWasm.Compiler.Analysis.TypeSwitches;
 using NetWasm.Compiler.ControlFlow;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Core.IntermediateRepresentation.Calls;
@@ -86,13 +87,12 @@ public sealed class EditedMethodAnalyzerTests
     [Fact]
     public void NeedsItsInputs()
     {
-        var analysis = Analysis();
-
         Assert.Throws<ArgumentNullException>("written", () => Analyzer().Analyze(null!, Program()));
         Assert.Throws<ArgumentNullException>("program", () => Analyzer().Analyze([], null!));
-        Assert.Throws<ArgumentNullException>("analysis", () => new EditedMethodAnalyzer(null!, _methods, _methods));
-        Assert.Throws<ArgumentNullException>("methods", () => new EditedMethodAnalyzer(analysis, null!, _methods));
-        Assert.Throws<ArgumentNullException>("instances", () => new EditedMethodAnalyzer(analysis, _methods, null!));
+        Assert.Throws<ArgumentNullException>("analyzer", () => new EditedMethodAnalyzer(null!, _methods, _methods, _methods));
+        Assert.Throws<ArgumentNullException>("sites", () => new EditedMethodAnalyzer(_methods, null!, _methods, _methods));
+        Assert.Throws<ArgumentNullException>("methods", () => new EditedMethodAnalyzer(_methods, _methods, null!, _methods));
+        Assert.Throws<ArgumentNullException>("instances", () => new EditedMethodAnalyzer(_methods, _methods, _methods, null!));
     }
 
     [Fact]
@@ -100,22 +100,28 @@ public sealed class EditedMethodAnalyzerTests
     {
         var factory = Factory();
 
-        Assert.Equal("Method1", Assert.Single(factory.Create(SplittingFixtures.Metadata(), SplittingFixtures.Preparation)
+        Assert.Equal("Method1", Assert.Single(factory.Create(SplittingFixtures.Metadata(), SplittingFixtures.Preparation, CompilationInputs.Empty)
             .Methods.Analyze([new(SplittingFixtures.Key(1))], Program()).Methods).Method.Definition.Name);
-        Assert.Throws<ArgumentNullException>("metadata", () => factory.Create(null!, SplittingFixtures.Preparation));
-        Assert.Throws<ArgumentNullException>("preparation", () => factory.Create(SplittingFixtures.Metadata(), null!));
+        Assert.Throws<ArgumentNullException>("metadata", () => factory.Create(null!, SplittingFixtures.Preparation, CompilationInputs.Empty));
+        Assert.Throws<ArgumentNullException>("preparation", () => factory.Create(SplittingFixtures.Metadata(), null!, CompilationInputs.Empty));
+        Assert.Throws<ArgumentNullException>("previous", () => factory.Create(SplittingFixtures.Metadata(), SplittingFixtures.Preparation, null!));
+        var (analyses, methods, instances) = (StageFixtures.Silent<IStandaloneMethodAnalysisFactory>(), StageFixtures.Silent<IMethodRepositoryFactory>(), StageFixtures.Silent<IMethodInstanceResolverFactory>());
+        Assert.Throws<ArgumentNullException>("analyses", () => new EditedMethodAnalyzerFactory(null!, methods, instances, new ProgramItemHasher()));
+        Assert.Throws<ArgumentNullException>("methods", () => new EditedMethodAnalyzerFactory(analyses, null!, instances, new ProgramItemHasher()));
+        Assert.Throws<ArgumentNullException>("instances", () => new EditedMethodAnalyzerFactory(analyses, methods, null!, new ProgramItemHasher()));
+        Assert.Throws<ArgumentNullException>("hasher", () => new EditedMethodAnalyzerFactory(analyses, methods, instances, null!));
     }
 
     private static EditedProgram Program(params CliTypeIdentity[] allocated) => new(allocated, ImmutableDictionary<EntityKey, string>.Empty);
 
-    private EditedMethodAnalyzer Analyzer() => new(Analysis(), _methods, _methods);
+    private EditedMethodAnalyzer Analyzer() => new(_methods, _methods, _methods, _methods);
 
     private StandaloneMethodAnalysis Analysis() => new(_methods, _methods,
         _capabilities.Of<IMethodContributionFingerprinter>(), _capabilities.Of<IMethodContributionReader>(), _capabilities.Of<IReachableMethodAnalyzer>(),
-        _capabilities.Of<IAnsweredDeclarationFinder>());
+        _capabilities.Of<IAnsweredDeclarationFinder>(), _capabilities.Of<ITypeSwitchBodyFolder>());
 
     private EditedMethodAnalyzerFactory Factory() => new(Analyses(), _capabilities.Of<IMethodRepositoryFactory>(_methods),
-        _capabilities.Of<IMethodInstanceResolverFactory>(_methods));
+        _capabilities.Of<IMethodInstanceResolverFactory>(_methods), new ProgramItemHasher());
 
     private StandaloneMethodAnalysisFactory Analyses() => new(
         _capabilities.Of<IStandaloneMethodAnalyzerFactory>(Analysis()),

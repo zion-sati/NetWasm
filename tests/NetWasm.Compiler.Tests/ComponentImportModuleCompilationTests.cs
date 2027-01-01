@@ -100,7 +100,7 @@ public sealed class ComponentImportModuleCompilationTests
             "command.wit",
             null,
             "application.component.wasm",
-            target == WasmTarget.Wasm64 ? ComponentTarget.Wasm64Wasi02 : ComponentTarget.Wasm32Wasi02,
+            target == WasmTarget.Wasm64 ? ComponentTarget.Wasm64Wasi03 : ComponentTarget.Wasm32Wasi03,
             new(ComponentJavaScriptBoundary.Empty, ComponentAdapterVersions.None)
             {
                 ImportModules = result.InteropManifest.ImportModules,

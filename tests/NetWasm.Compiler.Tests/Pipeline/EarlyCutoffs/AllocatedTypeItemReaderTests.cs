@@ -21,7 +21,8 @@ public sealed class AllocatedTypeItemReaderTests
         var hasher = new ProgramItemHasher();
 
         Assert.Equal(
-            [hasher.Hash(ProgramItemKinds.RuntimeTypes, Made.CanonicalName), hasher.Hash(ProgramItemKinds.ConstructedTypes, Made.CanonicalName)],
+            [hasher.Hash(ProgramItemKinds.RuntimeTypes, Made.CanonicalName), hasher.Hash(ProgramItemKinds.TypeObjects, Made.CanonicalName),
+                hasher.Hash(ProgramItemKinds.ConstructedTypes, Made.CanonicalName), hasher.Hash(ProgramItemKinds.AllocatedTypes, Made.CanonicalName)],
             new AllocatedTypeItemReader(hasher).Read(Names([Made, New], [New, Made]), NoSites, Program() with { AllocatedTypes = [Made] },
                 EditedMethodFixtures.Metadata()));
     }
@@ -45,6 +46,6 @@ public sealed class AllocatedTypeItemReaderTests
     private static ReachableMethodAnalysis Names(CliTypeIdentity[] runtime, CliTypeIdentity[] constructed)
     {
         var analysis = EditedMethodFixtures.Analysis(Caller);
-        return analysis with { Instructions = analysis.Instructions with { RuntimeTypes = [.. runtime], ConstructedTypes = [.. constructed] } };
+        return analysis with { Instructions = analysis.Instructions with { RuntimeTypes = [.. runtime], TypeObjects = [.. runtime], ConstructedTypes = [.. constructed], AllocatedTypes = [.. constructed] } };
     }
 }

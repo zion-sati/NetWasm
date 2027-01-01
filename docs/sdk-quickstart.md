@@ -40,11 +40,15 @@ NetWasm accepts SDK 10.0.303 or newer, including .NET 11; to compile C# 15
 source, use the .NET 11 SDK version recorded in
 [`eng/csharp15-toolchain.json`](../eng/csharp15-toolchain.json). An isolated
 .NET 11 SDK installation is sufficient; NetWasm does not also require the
-.NET 10 SDK. The target framework is `net10.0-netwasm` with either SDK.
+.NET 10 SDK. The templates target `net10.0-netwasm`, which builds with either
+SDK. With the .NET 11 SDK a project can target `net11.0-netwasm`, or both: the
+same code compiles to the same module, with C# 15 and packages' `net11.0`
+builds. See [which to choose](project-kinds.md#net100-netwasm-or-net110-netwasm).
 
 `net10.0-netwasm` is .NET's own target framework on the `netwasm` platform, as
 `net10.0-browser` is for Blazor, so NuGet takes a package's `net10.0`, `net9.0`,
-`net8.0` or .NET Standard build, newest first. The project still compiles
+`net8.0` or .NET Standard build, newest first; `net11.0-netwasm` adds the
+`net11.0` build. The project still compiles
 against NetWasm's framework, NetWasm.App, not Microsoft.NETCore.App. The
 platform version, 1.0, changes only when NetWasm's platform contract breaks.
 Older projects target `netwasm0.1`; it still builds, with warning

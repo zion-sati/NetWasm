@@ -48,6 +48,17 @@ public sealed class AppendableStaticFieldItemReaderTests
     }
 
     [Fact]
+    public void AFieldOfConstantsIsHeldByItsNameToo()
+    {
+        var hasher = new ProgramItemHasher();
+        var field = new FieldInstanceModel(New with { InitialData = [1] }, CliTypeIdentity.Named(App, "", "Constants", false), New.SignatureType);
+
+        Assert.Equal([hasher.Hash(ProgramItemKinds.FieldWrites, New.Key.ToString()), hasher.Hash(ProgramItemKinds.Fields, field.CanonicalName)],
+            new AppendableStaticFieldItemReader(EmissionFixtures.Fake<IAppendableStaticFieldReader>((_, _) => new[] { field }), hasher)
+                .Read(EditedMethodFixtures.Analysis(Method(0x06000001)), NoSites, Program(Method(0x06000009)), EditedMethodFixtures.Metadata()));
+    }
+
+    [Fact]
     public void TheFirstUseOfAnAssemblyMayBringItsInitializer()
     {
         var analysis = EditedMethodFixtures.Analysis(Method(0x06000001));

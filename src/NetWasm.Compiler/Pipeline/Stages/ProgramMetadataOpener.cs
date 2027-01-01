@@ -32,8 +32,7 @@ internal sealed class ProgramMetadataOpener(
             options.ReferenceAssemblyAliases is { Count: > 0 } ? options.ReferenceAssemblyAliases : null,
             options.MetadataReferencePaths.IsDefault ? [] : options.MetadataReferencePaths,
             options.OriginalContractReferencePaths.IsDefault ? [] : options.OriginalContractReferencePaths,
-            // A barebones program links no library, and its checker reports each import that needs one.
-            _nativeBinders.Create(options.Barebones ? null : options.LinkedNativeLibraries),
+            _nativeBinders.Create(options.LinkedNativeLibraries),
             _nativeVariadics.Create(options),
             // The program's JavaScript imports bind to the host where a JavaScript host runs the program, as
             // PlatformWorldCapabilities.JavaScriptHost decides; otherwise calling one throws.

@@ -4,6 +4,7 @@
 using System;
 using System.Collections.Immutable;
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Core.Numbering;
 using NetWasm.Compiler.Pipeline.EarlyCutoffs;
 using NetWasm.Compiler.Pipeline.HotReload;
 using NetWasm.Compiler.Tests.Pipeline.ModuleEmission;
@@ -30,6 +31,8 @@ public sealed class EditedStaticDataPlannerTests
         Assert.Equal(new StaticFieldLayout(104), planned.Fields[Field]);
         Assert.Equal([100, 12], [planned.Added[0].Address, planned.Added[1].Address]);
         Assert.Same(WithFields, planned.Ledger);
+        Assert.Same(Constants, planned.ConstantTypes);
+        Assert.Same(Named, planned.TypeObjects);
     }
 
     [Theory]
@@ -53,11 +56,16 @@ public sealed class EditedStaticDataPlannerTests
     [Fact]
     public void NeedsItsActors()
     {
-        Assert.Throws<ArgumentNullException>("strings", () => new EditedStaticDataPlanner(null!, Fields()));
-        Assert.Throws<ArgumentNullException>("fields", () => new EditedStaticDataPlanner(Strings(), null!));
+        Assert.Throws<ArgumentNullException>("strings", () => new EditedStaticDataPlanner(null!, Fields(), TypeObjects()));
+        Assert.Throws<ArgumentNullException>("fields", () => new EditedStaticDataPlanner(Strings(), null!, TypeObjects()));
+        Assert.Throws<ArgumentNullException>("typeObjects", () => new EditedStaticDataPlanner(Strings(), Fields(), null!));
     }
 
-    private CutoffFinding<EditedStaticData> Plan(PatchLedger? ledger) => new EditedStaticDataPlanner(Strings(), Fields())
+    private static readonly ImmutableDictionary<string, ValueLayout> Constants = ImmutableDictionary<string, ValueLayout>.Empty.Add("Bytes", new(CliTypeIdentity.Named(EditedMethodFixtures.App, "", "Bytes", true), 9, 1, []));
+
+    private static readonly ImmutableDictionary<string, ProgramNumber> Named = ImmutableDictionary<string, ProgramNumber>.Empty.Add("Shape", new(ProgramNumberKind.TypeObject, 96));
+
+    private CutoffFinding<EditedStaticData> Plan(PatchLedger? ledger) => new EditedStaticDataPlanner(Strings(), Fields(), TypeObjects())
         .Plan(Edited(), ledger, Plans(Program()), Last(), EditedMethodFixtures.Metadata(), WasmTarget.Wasm32);
 
     private IEditedStringPlanner Strings() => EmissionFixtures.Fake<IEditedStringPlanner>((_, arguments) =>
@@ -69,8 +77,10 @@ public sealed class EditedStaticDataPlannerTests
     private IEditedStaticFieldPlanner Fields() => EmissionFixtures.Fake<IEditedStaticFieldPlanner>((_, arguments) =>
     {
         Assert.Same(WithStrings, arguments[1]);
-        return Found("fields", new EditedStaticFields(EditedStaticData.None.Fields.Add(Field, new(104)), [new(12, [2])], WithFields));
+        return Found("fields", new EditedStaticFields(EditedStaticData.None.Fields.Add(Field, new(104)), [new(12, [2])], WithFields) { ConstantTypes = Constants });
     });
+
+    private static IHeldTypeObjectFinder TypeObjects() => EmissionFixtures.Fake<IHeldTypeObjectFinder>(static (_, _) => Named);
 
     private CutoffFinding<T> Found<T>(string step, T value) where T : class => _blocked == step ? CutoffFinding<T>.Blocked(step) : value;
 }

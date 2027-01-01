@@ -25,6 +25,8 @@ internal enum ValueNodeKind
     Joined,
     // 1 once a call can end: a method's, or a dispatched site's (or its hub's) by any of its targets.
     End,
+    // 1 once running code has made an object of the class or of one derived from it.
+    Made,
 }
 
 internal readonly record struct ValueNodeKey(ValueNodeKind Kind, string Owner, int Index = 0, int Slot = 0)
@@ -36,6 +38,8 @@ internal readonly record struct ValueNodeKey(ValueNodeKind Kind, string Owner, i
 
     // Of a dispatched call's site or hub.
     public static ValueNodeKey End(string owner) => new(ValueNodeKind.End, owner);
+
+    public static ValueNodeKey Made(EntityKey type) => new(ValueNodeKind.Made, $"{type}");
 
     public static ValueNodeKey Return(MethodInstanceModel method) => new(ValueNodeKind.Return, method.CanonicalName);
 }
@@ -69,7 +73,11 @@ internal sealed record ValueSource(ValueNodeKey? Node, ValueSet Values, ValueTra
 }
 
 // What has to be possible first: the source giving one of the accepted values.
-internal sealed record ValueGate(ValueSource Source, ValueSet Accepted);
+internal sealed record ValueGate(ValueSource Source, ValueSet Accepted)
+{
+    // An object of the class exists.
+    public static ValueGate Made(EntityKey type) => new(ValueSource.Of(ValueNodeKey.Made(type)), ValueSet.Of(1));
+}
 
 // A source flowing into a node, once every gate is open.
 internal sealed record ValueEdge(ValueSource Source, ValueNodeKey Target)
@@ -100,7 +108,7 @@ internal sealed record ValueCall(ValueCallKind Kind, string Site, MethodInstance
 internal sealed record ValueField(ValueNodeKey Node, FieldDefinitionModel Definition, CliTypeIdentity DeclaringType);
 
 // An instruction that may never end, by its offset: the code after it runs once the gate opens. A call ends once a target of it
-// can return, a cast once a value arrives that it lets through. What it leaves on the stack when it ends is nothing or a value.
+// can return, a cast once a value arrives that it lets through, a load of a field once an object can have it. What it leaves on the stack when it ends is nothing or a value.
 internal sealed record ValueEnding(int Offset, ValueGate Gate, bool LeavesValue);
 
 // What a part of a block adds once it can run. The part ends with an instruction that may never end, or with the block (null).

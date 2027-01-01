@@ -185,6 +185,23 @@ public sealed class AppendingSymbolNumbererTests
         return numbered;
     }
 
+    // The body's frame stands for a runtime-async method, whether the program had the body, this edit adds it or an earlier one did.
+    [Fact]
+    public void AnAddedRuntimeAsyncMethodTakesNoSymbolBesideItsBody()
+    {
+        var (ofNew, ofKnown, ofGeneric) = (Of(New), Of(A), Of(Generic));
+        var sources = Last.SetItem(New, Lines((0, 20)));
+        var first = NumberAdding(Kept(Table(Last), Ledger), sources, new(ofNew), new(New), new(ofKnown), new(ofGeneric));
+        var kept = Kept(Table(Last), Ledger with { Symbols = first.Ledger! with { Appended = [new(new(New), 10)] } });
+        kept = kept with { Facts = kept.Facts with { MethodSymbols = Sidecar(Named(kept, first)) } };
+
+        Assert.Equal(ImmutableDictionary<CompiledMethodKey, int?>.Empty.Add(new(New), 10).Add(new(ofNew), null).Add(new(ofKnown), null).Add(new(ofGeneric), null), first.AppendedMethods);
+        Assert.Null(NumberAdding(kept, sources, new CompiledMethodKey(ofNew)).AppendedMethods[new(ofNew)]);
+        Assert.Equal(10, NumberAdding(Kept(Table(Last), Ledger), sources, new CompiledMethodKey(ofNew)).AppendedMethods[new(ofNew)]);
+
+        static EntityKey Of(EntityKey body) => Waiting.Single(waiting => waiting.Value == body).Key;
+    }
+
     private static EarlyCutoffStackTraces NumberAdding(KeptCompilation kept,
         ImmutableDictionary<EntityKey, ImmutableArray<WasmSourceLocation>> sources, params CompiledMethodKey[] added)
     {

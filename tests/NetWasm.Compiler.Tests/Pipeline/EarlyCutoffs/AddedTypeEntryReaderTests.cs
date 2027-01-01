@@ -34,7 +34,7 @@ public sealed class AddedTypeEntryReaderTests
         Assert.Equal(RuntimeTypeFactsEncoding.Word(Added.Identity, Added.Definition), asked.Flags);
         Assert.Empty(asked.AssignableTypeIds);
         Assert.Null(asked.Value);
-        Assert.Equal((40, 24, 3, 0, 0, 0, 0u), (unasked.TypeId, unasked.ObjectSize, unasked.BaseTypeId, unasked.RelatedTypeId, unasked.AssemblyIndex, unasked.TypeAttributes, unasked.Flags));
+        Assert.Equal((40, 24, 3, 0, 0, 0, asked.Flags), (unasked.TypeId, unasked.ObjectSize, unasked.BaseTypeId, unasked.RelatedTypeId, unasked.AssemblyIndex, unasked.TypeAttributes, unasked.Flags));
     }
 
     [Fact]
@@ -54,13 +54,13 @@ public sealed class AddedTypeEntryReaderTests
         Assert.Same(value, Read(Added with { Value = value }, Everything, Numbers).Value);
     }
 
-    // As a full compile's builder has it, whether or not the program asks for more of a type.
+    // As a full compile's builder has it, whether or not the program asks for the facts of a type.
     [Fact]
     public void AnInterfaceSaysThatItIsOne()
     {
         var type = Added with { Definition = Added.Definition with { IsInterface = true } };
 
-        Assert.Equal((uint)RuntimeTypeFactsFlags.Interface, Read(type, Nothing, ProgramNumbers.None).Flags);
+        Assert.Equal(Read(type, Everything, Numbers).Flags, Read(type, Nothing, ProgramNumbers.None).Flags);
         Assert.Equal((uint)RuntimeTypeFactsFlags.Interface, Read(type, Everything, Numbers).Flags & (uint)RuntimeTypeFactsFlags.Interface);
     }
 

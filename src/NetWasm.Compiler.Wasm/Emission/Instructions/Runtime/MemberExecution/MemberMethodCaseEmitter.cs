@@ -122,7 +122,7 @@ internal sealed class MemberMethodCaseEmitter(
                 // A value type's method runs on the box's contents, so the box must hold the method's type.
                 _referenceChecks.Check(code, receiverLocal,
                     method.DeclaringType.IsValueType ? method.DeclaringType : null,
-                    request.Instruction.Context.ManagedThrowFunction);
+                    request.Instruction.Context.ManagedThrowFunction, request.Instruction.Target.RuntimeImportSelection);
             }
             if (!execution.RequiresDispatch)
             {

@@ -207,10 +207,11 @@ public sealed partial class SdkToolchainContractTests
     {
         var compiles = BuildFiles().SelectMany(static root => root.Descendants())
             .Where(static element => element.Name.LocalName == "NetWasmCompileTask" && element.Attribute("NativeLibraries") is not null)
-            .Select(static element => (string?)element.Parent!.Attribute("Inputs")).ToArray();
+            .Select(static element => ((string)element.Attribute("NativeLibraries")!, (string?)element.Parent!.Attribute("Inputs"))).ToArray();
 
-        Assert.Equal(2, compiles.Length);
-        Assert.All(compiles, static inputs => Assert.Contains("@(NativeLibrary)", inputs, StringComparison.Ordinal));
+        // A barebones program's list holds the project's archives and the package's own.
+        Assert.Equal(["@(NativeLibrary)", "@(_NetWasmBarebonesNativeLibrary)"], compiles.Select(static compile => compile.Item1).Order(StringComparer.Ordinal));
+        Assert.All(compiles, static compile => Assert.Contains(compile.Item1, compile.Item2, StringComparison.Ordinal));
     }
 
     private static XElement[] BuildFiles() =>

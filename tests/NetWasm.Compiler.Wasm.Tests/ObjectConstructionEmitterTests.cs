@@ -684,9 +684,10 @@ public sealed class ObjectConstructionEmitterTests
             new ObjectAllocationCallEmitter(addresses, new RuntimeImportCallEmitter(runtimeImports)),
             new RunAllocationEmitter(layouts, addresses, new RuntimeImportCallEmitter(runtimeImports), roots, new ConditionalExceptionEmitter(exceptions)),
             exceptions,
+            new NetWasm.Compiler.Wasm.Emission.Instructions.Objects.Allocation.AllocationFailureCheckEmitter(addresses, exceptions),
             roots,
             new NativeIntegerConstructionEmitter(layouts, conversions),
-            initialization ?? new StaticInitializationEmitter(guardResolver, addresses),
+            initialization ?? new StaticInitializationEmitter(guardResolver, addresses, new MarkingRootPublication()),
             guardResolver,
             delegateTargets ?? new FixedDelegateTargets(false), new NetWasm.Compiler.Wasm.Emission.StructResults.StackArgumentConventionFactory());
     }

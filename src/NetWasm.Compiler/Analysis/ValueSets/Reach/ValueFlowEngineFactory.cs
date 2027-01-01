@@ -5,9 +5,10 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using NetWasm.Compiler.Analysis.Constants;
+using NetWasm.Compiler.Analysis.ReceiverFlow;
 using NetWasm.Compiler.Analysis.ValueSets.BodyWalks;
 using NetWasm.Compiler.Analysis.ValueSets.FieldValues;
-using NetWasm.Compiler.Analysis.ReceiverFlow;
+using NetWasm.Compiler.Analysis.ValueSets.Objects;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Metadata;
 
@@ -20,7 +21,8 @@ internal sealed class ValueFlowEngineFactory(
     IArgumentTypeReader arguments,
     IRuntimeIntrinsicRegistry intrinsics,
     IRunningBodyClassifier runningBodies,
-    IEntryCalledMethodClassifier entryCalled) : IValueFlowEngineFactory
+    IEntryCalledMethodClassifier entryCalled,
+    IBaseTypeChainReader chains) : IValueFlowEngineFactory
 {
     private readonly IValueFlowSummarizerFactory _summarizers = summarizers ?? throw new ArgumentNullException(nameof(summarizers));
     private readonly IMakeableTypeFinder _makeableTypes = makeableTypes ?? throw new ArgumentNullException(nameof(makeableTypes));
@@ -29,14 +31,16 @@ internal sealed class ValueFlowEngineFactory(
     private readonly IRuntimeIntrinsicRegistry _intrinsics = intrinsics ?? throw new ArgumentNullException(nameof(intrinsics));
     private readonly IRunningBodyClassifier _runningBodies = runningBodies ?? throw new ArgumentNullException(nameof(runningBodies));
     private readonly IEntryCalledMethodClassifier _entryCalled = entryCalled ?? throw new ArgumentNullException(nameof(entryCalled));
+    private readonly IBaseTypeChainReader _chains = chains ?? throw new ArgumentNullException(nameof(chains));
 
     public IValueFlowEngine Create(IReceiverFlowProgramView view, TypesUsedWithoutIL withoutIL, IUnseenFieldValueReader unseenFields,
-        IMembership<EntityKey> alwaysSet, ValueFlowScope scope)
+        IMembership<EntityKey> alwaysSet, IMembership<EntityKey> constructed, ValueFlowScope scope)
     {
         ArgumentNullException.ThrowIfNull(view);
         ArgumentNullException.ThrowIfNull(withoutIL);
         ArgumentNullException.ThrowIfNull(unseenFields);
         ArgumentNullException.ThrowIfNull(alwaysSet);
+        ArgumentNullException.ThrowIfNull(constructed);
         ArgumentNullException.ThrowIfNull(scope);
         var graph = new ValueFlowGraph();
         var code = new RunningCode();
@@ -45,14 +49,14 @@ internal sealed class ValueFlowEngineFactory(
         var types = new FollowedTypeReader(_typeDefinitions, scope.References);
         MethodInstanceModel[] constructors = [.. view.Entries.Where(static method => method.Definition.Name == ".cctor")];
         var classConstructors = new ClassConstructorStarter(constructors, code);
-        var made = new MadeTypeRecorder(classConstructors, receivers);
+        var made = new MadeClassRecorder(new MadeTypeRecorder(classConstructors, receivers), _chains, constructed, graph);
         var unseen = new UnseenValueConnector(types, graph);
         var boundaries = new BoundaryOpener(code, unseen, _arguments, made);
         IBranchFollower branches = new EveryArmFollower(code);
         if (scope.OnlyFeasibleArms) branches = new FeasibleArmFollower(branches, graph, code);
         return new ValueFlowEngine(
             new ValueFlowRootOpener(view, _entryCalled, withoutIL.Made, code, made, boundaries),
-            new MethodOpener(view.MethodBodies, _summarizers.Create(types, view.MethodBodies, view.DispatchSites, scope.References),
+            new MethodOpener(view.MethodBodies, _summarizers.Create(types, view.MethodBodies, view.DispatchSites, constructed, scope.References),
                 [
                     new IntrinsicValueSeeder(_intrinsics, boundaries, unseen),
                     // It takes the handle of any type.
@@ -69,7 +73,7 @@ internal sealed class ValueFlowEngineFactory(
             new BlockOpener(new BlockPartOpener(new FieldOpener(unseenFields, alwaysSet, awaited, graph), new EdgeOpener(graph), classConstructors, made,
                 new Dictionary<ValueCallKind, ICallFollower>
                 {
-                    [ValueCallKind.Direct] = new DirectCallFollower(code),
+                    [ValueCallKind.Direct] = new DirectCallFollower(constructed, graph, code),
                     [ValueCallKind.Dispatch] = new DispatchedCallFollower(view.DispatchTargets, types, receivers,
                         new DispatchTargetConnector(types, _arguments, unseen, graph, code), graph),
                     [ValueCallKind.Escape] = new EscapedCallFollower(boundaries),

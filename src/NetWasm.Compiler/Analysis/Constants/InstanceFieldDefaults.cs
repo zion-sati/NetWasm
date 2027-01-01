@@ -27,9 +27,7 @@ internal interface IInstanceFieldDefaults
 // cast (Unsafe.As<OtherClass>(obj).Field = value) writes another class's field and is not seen; CoreLib has none, and
 // a qualification audit of folded reads is the way to catch one elsewhere.
 internal sealed class InstanceFieldDefaults(
-    ITypeIdentityResolver typeIdentities,
-    ITypeDefinitionResolver typeDefinitions,
-    IBaseTypeResolver baseTypes,
+    IConstructorBuiltClassClassifier owners,
     IRuntimeWrittenFields runtimeFields,
     IConstantFieldStorageReader storages) : IInstanceFieldDefaults
 {
@@ -39,17 +37,14 @@ internal sealed class InstanceFieldDefaults(
         "System.String", "System.Type", "System.Exception", "System.Delegate", "System.Threading.Tasks.Task",
     }.ToFrozenSet(StringComparer.Ordinal);
 
-    private readonly ITypeIdentityResolver _typeIdentities = typeIdentities ?? throw new ArgumentNullException(nameof(typeIdentities));
-    private readonly ITypeDefinitionResolver _typeDefinitions = typeDefinitions ?? throw new ArgumentNullException(nameof(typeDefinitions));
-    private readonly IBaseTypeResolver _baseTypes = baseTypes ?? throw new ArgumentNullException(nameof(baseTypes));
+    private readonly IConstructorBuiltClassClassifier _owners = owners ?? throw new ArgumentNullException(nameof(owners));
     private readonly IRuntimeWrittenFields _runtimeFields = runtimeFields ?? throw new ArgumentNullException(nameof(runtimeFields));
     private readonly IConstantFieldStorageReader _storages = storages ?? throw new ArgumentNullException(nameof(storages));
-    private readonly Dictionary<EntityKey, bool> _foldableOwners = [];
 
     public CilInstruction? Default(FieldDefinitionModel field)
     {
         ArgumentNullException.ThrowIfNull(field);
-        if (field.IsStatic || field.IsLiteral || _runtimeFields.IsWritten(field) || !FoldableOwner(field.DeclaringType) ||
+        if (field.IsStatic || field.IsLiteral || _runtimeFields.IsWritten(field) || !_owners.Classify(field.DeclaringType) ||
             _storages.Read(field.SignatureType) is not { } storage)
         {
             return null;
@@ -57,27 +52,5 @@ internal sealed class InstanceFieldDefaults(
 
         var (reference, type) = storage;
         return StaticFieldConstantLoads.Load(reference, type, StaticFieldConstantLoads.StackKind(reference, type), 0, 0);
-    }
-
-    private bool FoldableOwner(EntityKey owner)
-    {
-        if (_foldableOwners.TryGetValue(owner, out var foldable)) return foldable;
-        var identity = _typeIdentities.GetTypeIdentity(owner);
-        var definition = _typeDefinitions.ResolveTypeIdentity(identity);
-        foldable = !definition.IsValueType && !definition.IsInterface && definition.LayoutKind == CliTypeLayoutKind.Auto;
-        for (CliTypeIdentity? current = identity; foldable && current is not null; current = _baseTypes.Resolve(current))
-        {
-            var type = _typeDefinitions.ResolveTypeIdentity(current);
-            foldable = !BuiltWithoutIL.Contains(type.FullName);
-            // A generic definition's base type is resolved through its instantiation over its own parameters.
-            if (type.GenericArity != 0 && current.Shape != CliTypeShape.GenericInstantiation)
-            {
-                current = CliTypeIdentity.GenericInstantiation(current,
-                    [.. Enumerable.Range(0, type.GenericArity).Select(index => CliTypeIdentity.GenericParameter(false, index))]);
-            }
-        }
-
-        _foldableOwners.Add(owner, foldable);
-        return foldable;
     }
 }

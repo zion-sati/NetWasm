@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
+using NetWasm.Compiler.Wasm.Emission.Instructions.Runtime;
 using System.Collections.Immutable;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Wasm.Emission;
@@ -16,6 +17,45 @@ using static EmitterTestSupport;
 
 public sealed class CallInstructionEmitterTests
 {
+    // A call publishes its roots before it is emitted, unless a call of its kind leaves them to a branch of it.
+    [Theory]
+    [InlineData(CallEmissionKind.Direct, false)]
+    [InlineData(CallEmissionKind.RuntimeIntrinsic, true)]
+    [InlineData(CallEmissionKind.VirtualDispatch, false)]
+    [InlineData(CallEmissionKind.VirtualDispatch, true)]
+    public void ACallPublishesItsRootsUnlessItLeavesThemToItsTargets(object kind, bool leaves)
+    {
+        var events = new List<string>();
+        var call = new RecordingCallEmitter(() => events.Add("call"));
+        var publications = new Publications(leaves, events);
+        var emitter = new CallInstructionEmitter(CreateMethodOperands(new FakeProgram()),
+            new FixedCallEmissionKindResolver((CallEmissionKind)kind),
+            new CallEmissionRegistry(Enum.GetValues<CallEmissionKind>().Select(each => new CallEmissionRegistration(each, call))),
+            publications, publications, new RecordingSynchronizationEmitter(events), new RecordingAggregateSynchronizationEmitter(events));
+        var command = emitter.Commands.Single(static command => command.Operation == CilOperation.CallVirtual);
+
+        command.Emit(CreateInstructionRequest(CilOperation.CallVirtual, [CliValueKind.ManagedReference], new CilOperand.Entity(EntryKey)),
+            new RecordingInstructionWriter(), CreateFunctionIndexResolver());
+
+        Assert.True(command.PublishesRoots);
+        Assert.Equal(leaves ? ["call"] : ["roots", "call"], events);
+        Assert.Equal(leaves, call.LastRequest!.LeavesRootsToTargets);
+        Assert.Equal((CallEmissionKind)kind, publications.Asked);
+    }
+
+    private sealed class Publications(bool leaves, List<string>? events = null) : ITargetPublicationClassifier, IRootPublicationEmitter
+    {
+        public CallEmissionKind? Asked { get; private set; }
+
+        public bool Leaves(InstructionEmissionRequest request, CallEmissionKind kind)
+        {
+            Asked = kind;
+            return leaves;
+        }
+
+        public void Emit(InstructionEmissionRequest request, IWasmInstructionWriter code, bool constructorCall = false) => events?.Add("roots");
+    }
+
     [Fact]
     public void UsesTheEmitterRegisteredForTheResolvedKind()
     {
@@ -26,6 +66,8 @@ public sealed class CallInstructionEmitterTests
             new CallEmissionRegistry(
                 Enum.GetValues<CallEmissionKind>()
                     .Select(kind => new CallEmissionRegistration(kind, direct))),
+            new Publications(leaves: false),
+            new Publications(leaves: false),
             new AddressTakenScalarSynchronizationEmitter(
                 new RecordingLayoutProvider()),
             new AddressTakenAggregateSynchronizationEmitter(
@@ -55,6 +97,8 @@ public sealed class CallInstructionEmitterTests
             new CallEmissionRegistry(
                 Enum.GetValues<CallEmissionKind>()
                     .Select(kind => new CallEmissionRegistration(kind, direct))),
+            new Publications(leaves: false),
+            new Publications(leaves: false),
             new AddressTakenScalarSynchronizationEmitter(
                 new RecordingLayoutProvider()),
             new AddressTakenAggregateSynchronizationEmitter(
@@ -93,6 +137,8 @@ public sealed class CallInstructionEmitterTests
             new CallEmissionRegistry(
                 Enum.GetValues<CallEmissionKind>()
                     .Select(kind => new CallEmissionRegistration(kind, direct))),
+            new Publications(leaves: false),
+            new Publications(leaves: false),
             synchronization,
             aggregateSynchronization);
         var type = CliTypeIdentity.FromStackKind(CliValueKind.I4);

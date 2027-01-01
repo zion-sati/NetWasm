@@ -19,6 +19,7 @@ internal sealed class EmittedUnitCommitter(
     IUnitStoreCommitter stores,
     IAnalysisStepRecorder steps,
     IKeptLayoutReader kept,
+    IUnitlessAnswerAdder unitless,
     IPatchableInstanceReader instances,
     IUncompiledMethodSelector uncompiled,
     ITypeCaseReader typeCases,
@@ -30,6 +31,7 @@ internal sealed class EmittedUnitCommitter(
     private readonly IUnitStoreCommitter _stores = stores ?? throw new ArgumentNullException(nameof(stores));
     private readonly IAnalysisStepRecorder _steps = steps ?? throw new ArgumentNullException(nameof(steps));
     private readonly IKeptLayoutReader _kept = kept ?? throw new ArgumentNullException(nameof(kept));
+    private readonly IUnitlessAnswerAdder _unitless = unitless ?? throw new ArgumentNullException(nameof(unitless));
     private readonly IPatchableInstanceReader _instances = instances ?? throw new ArgumentNullException(nameof(instances));
     private readonly IUncompiledMethodSelector _uncompiled = uncompiled ?? throw new ArgumentNullException(nameof(uncompiled));
     private readonly ITypeCaseReader _typeCases = typeCases ?? throw new ArgumentNullException(nameof(typeCases));
@@ -76,7 +78,7 @@ internal sealed class EmittedUnitCommitter(
                 ? _uncompiled.Select(units.ReadMethods(), units.PatchableAssemblies,
                     program.Methods.Values.Concat(program.ConstructedMethods.Values).Select(static method => method.Method.Definition.Key).ToHashSet())
                 : null,
-            TypeCases = takesEdits ? _typeCases.Read(program.Methods.Values.Concat(program.ConstructedMethods.Values), program.DispatchCallSites, metadata.Intrinsics) : [],
+            TypeCases = takesEdits ? _typeCases.Read(program.Methods.Values.Concat(program.ConstructedMethods.Values), program.DispatchCallSites, metadata) : [],
             VariantInterfaces = takesEdits
                 ? _types.List(layouts.StaticData.VariantInterfaces, metadata.TypeDefinitions)
                 : [],
@@ -88,7 +90,7 @@ internal sealed class EmittedUnitCommitter(
                 ? [.. program.Methods.Values.Concat(program.ConstructedMethods.Values).SelectMany(static method => method.Facts.AskedMembers).Distinct()
                     .OrderBy(static member => member.Kind).ThenBy(static member => member.Name, StringComparer.Ordinal)]
                 : [],
-        }, takesEdits ? _kept.Read(layouts) : UnitKeptLayouts.None, numbers, _sizes), [])
+        }, units.AskedWithoutUnit is { } asked ? _unitless.Add(_kept.Read(layouts), asked) : UnitKeptLayouts.None, numbers, _sizes), [])
         {
             Compile = units.EmittedSegments.Compile,
             Analyzed = units.EmittedSegments.Compile,

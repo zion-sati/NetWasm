@@ -104,6 +104,27 @@ public sealed class HotReloadSuspensionEditTests(HotReloadProgramRunner programs
         }
     }
 
+    // An async method that an edit adds waits in the running program too.
+    [Theory]
+    [InlineData("s_sum = await gate; return s_sum + 100;", 105105)]
+    [InlineData(Ready + Got, null)]
+    public void AnAsyncMethodThatAnEditAddsGoesOnOrTheProgramStartsAgain(string later, int? edited)
+    {
+        foreach (var target in new[] { WasmTarget.Wasm32, WasmTarget.Wasm64 })
+        {
+            using var assets = TestAssets.Create();
+            var memory = new UnitStoreMemory();
+            var running = Compile(assets, memory, target, Source("", "return 1;"), ["runtime-async=on"]);
+            var added = Compile(assets, memory, target, Waits(Got, Start), ["runtime-async=on"]);
+            var edit = Compile(assets, memory, target, Waits(later, Finish), ["runtime-async=on"]);
+
+            Assert.True(added.Patch is not null, added.RestartReason);
+            Assert.True((edit.Patch is null) == (edited is null), edit.RestartReason ?? "patched");
+            if (edit.Patch is null) Assert.StartsWith("the edit changes where EntryPoint.Work waits", edit.RestartReason, StringComparison.Ordinal);
+            else Assert.Equal([1, 2, edited ?? 0], programs.Run(assets.Directory, target, running, [added.Patch, edit.Patch], 3));
+        }
+    }
+
     // A call goes on in a method that an edit took out, so its places stay known, and a method that comes back with others starts the program
     // again. One that stays and waits no more does so at once (the rows "last await removed"), as does an iterator that goes, for its class
     // goes with it (HotReloadReturnedTypeTests).

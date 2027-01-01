@@ -5,6 +5,7 @@ using System;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Wasm.Emission.Planning;
 using NetWasm.Compiler.Wasm.Emission.Support;
+using NetWasm.Compiler.Wasm.Emission.Barebones;
 using NetWasm.Compiler.Wasm.Encoding;
 
 namespace NetWasm.Compiler.Wasm.Emission.GeneratedFunctions;
@@ -14,10 +15,12 @@ namespace NetWasm.Compiler.Wasm.Emission.GeneratedFunctions;
 internal sealed class TrappingStaticInitializerFunctionEmitter(
     ITargetLayout layouts,
     IAddressInstructionEmitter addresses,
+    IStaticConstructorCallEmitter constructors,
     IGeneratedFunctionWriterFactory writers) : IStaticInitializerFunctionEmitter
 {
     private readonly ITargetLayout _layouts = layouts ?? throw new ArgumentNullException(nameof(layouts));
     private readonly IAddressInstructionEmitter _addresses = addresses ?? throw new ArgumentNullException(nameof(addresses));
+    private readonly IStaticConstructorCallEmitter _constructors = constructors ?? throw new ArgumentNullException(nameof(constructors));
     private readonly IGeneratedFunctionWriterFactory _writers = writers ?? throw new ArgumentNullException(nameof(writers));
 
     public byte[] Emit(StaticInitializerFunction initializer, StaticInitializerFunctionPlan plan)
@@ -32,8 +35,7 @@ internal sealed class TrappingStaticInitializerFunctionEmitter(
         code.Write(WasmInstruction.NoOperand(WasmOpcodes.I32EqualZero));
         code.Write(WasmInstruction.WithOperand(WasmOpcodes.If, WasmInstructionOperand.BlockType(WasmOpcodes.EmptyBlockType)));
         SetGuard(code, initializer.GuardAddress, 1);
-        code.Write(WasmInstruction.WithOperand(
-            WasmOpcodes.Call, WasmInstructionOperand.Unsigned((uint)initializer.InitializerIndex)));
+        _constructors.Emit(code, initializer.InitializerIndex);
         SetGuard(code, initializer.GuardAddress, 2);
         code.Write(WasmInstruction.NoOperand(WasmOpcodes.End));
         code.Write(WasmInstruction.NoOperand(WasmOpcodes.End));

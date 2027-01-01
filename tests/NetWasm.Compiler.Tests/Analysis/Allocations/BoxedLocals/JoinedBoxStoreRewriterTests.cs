@@ -15,7 +15,7 @@ public sealed class JoinedBoxStoreRewriterTests
 {
     private static readonly BoxedStructReader Boxes = new(new NullableTypeResolver());
 
-    private static JoinedBoxStoreRewriter Rewriter() => new(Boxes, new BranchEntryCounter(), new LocalUseReader());
+    private static JoinedBoxStoreRewriter Rewriter() => new(Boxes, new BranchEntryCounter());
 
     private static (CilOperation, CilOperand?) Nop() => (CilOperation.Nop, null);
 
@@ -38,34 +38,6 @@ public sealed class JoinedBoxStoreRewriterTests
     public void EachPathStoresItsOwnValue() =>
         Assert.Equal("LoadArgument:0 BranchIfFalse->6 LoadLocal:0 Box StoreLocal:1 Branch->8 LoadArgument:0 StoreLocal:1 LoadLocal:1 Pop Return",
             Show(Rewriter().Rewrite(Chosen(StoreLocal(1), LoadLocal(1), Pop()))));
-
-    // Local 1 only passes the value on to local 2.
-    [Fact]
-    public void ALocalThatPassesTheValueOnGoes() =>
-        Assert.Equal("LoadArgument:0 BranchIfFalse->6 LoadLocal:0 Box StoreLocal:2 Branch->8 LoadArgument:0 StoreLocal:2 LoadLocal:2 Pop Return",
-            Show(Rewriter().Rewrite(Chosen(StoreLocal(1), LoadLocal(1), StoreLocal(2), LoadLocal(2), Pop()))));
-
-    [Theory]
-    [InlineData("loaded once more")]
-    [InlineData("loaded for something else")]
-    [InlineData("another local")]
-    [InlineData("another local, and it later")]
-    [InlineData("the load has another way")]
-    [InlineData("the store has another way")]
-    public void ALocalUsedOtherwiseKeepsTheValue(string why)
-    {
-        var body = why switch
-        {
-            "loaded once more" => Chosen(StoreLocal(1), LoadLocal(1), StoreLocal(2), LoadLocal(1), Pop()),
-            "loaded for something else" => Chosen(StoreLocal(1), LoadLocal(1), Pop()),
-            "another local" => Chosen(StoreLocal(1), LoadLocal(2), StoreLocal(2)),
-            "another local, and it later" => Chosen(StoreLocal(1), LoadLocal(2), StoreLocal(2), LoadLocal(1), Pop()),
-            "the load has another way" => Chosen(StoreLocal(1), LoadLocal(1), StoreLocal(2), Arg(0), Branch(CilOperation.BranchIfTrue, 7)),
-            _ => Chosen(StoreLocal(1), LoadLocal(1), StoreLocal(2), Arg(0), Arg(0), Branch(CilOperation.BranchIfTrue, 8), Pop()),
-        };
-
-        Assert.StartsWith("LoadArgument:0 BranchIfFalse->6 LoadLocal:0 Box StoreLocal:1 Branch->8 LoadArgument:0 StoreLocal:1 LoadLocal:", Show(Rewriter().Rewrite(body)));
-    }
 
     // Both ways are branches, and code that does nothing stands before the box's.
     [Fact]
@@ -112,9 +84,8 @@ public sealed class JoinedBoxStoreRewriterTests
     [Fact]
     public void EveryArgumentIsRequired()
     {
-        Assert.Throws<ArgumentNullException>(() => new JoinedBoxStoreRewriter(null!, new BranchEntryCounter(), new LocalUseReader()));
-        Assert.Throws<ArgumentNullException>(() => new JoinedBoxStoreRewriter(Boxes, null!, new LocalUseReader()));
-        Assert.Throws<ArgumentNullException>(() => new JoinedBoxStoreRewriter(Boxes, new BranchEntryCounter(), null!));
+        Assert.Throws<ArgumentNullException>(() => new JoinedBoxStoreRewriter(null!, new BranchEntryCounter()));
+        Assert.Throws<ArgumentNullException>(() => new JoinedBoxStoreRewriter(Boxes, null!));
         Assert.Throws<ArgumentNullException>(() => Rewriter().Rewrite(null!));
     }
 }

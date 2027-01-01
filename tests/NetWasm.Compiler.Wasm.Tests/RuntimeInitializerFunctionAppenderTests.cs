@@ -22,7 +22,7 @@ public sealed class RuntimeInitializerFunctionAppenderTests
         var entries = new RecordingEntryEmitter();
         List<WasmFunctionDefinition> functions = [Existing()];
 
-        var appended = new RuntimeInitializerFunctionAppender(state, entries, new RecordingSnapshotEmitter(), new RecordingAddedEmitter(), WasmRuntimeImports.CreateCatalog()).Append(functions, 7, plan);
+        var appended = new RuntimeInitializerFunctionAppender(state, entries, new RecordingSnapshotEmitter(), new RecordingAddedEmitter(), WasmRuntimeImports.CreateCatalog(), new RecordingTestPlanner()).Append(functions, 7, plan);
 
         Assert.Equal(8, appended.InitializerFunctionIndex);
         Assert.Equal(8, appended.StateInitializerFunctionIndex);
@@ -41,12 +41,14 @@ public sealed class RuntimeInitializerFunctionAppenderTests
         var (state, added) = (new RecordingStateEmitter(), new RecordingAddedEmitter());
         List<WasmFunctionDefinition> functions = [Existing()];
 
-        var appended = new RuntimeInitializerFunctionAppender(state, new RecordingEntryEmitter(), new RecordingSnapshotEmitter(), added, WasmRuntimeImports.CreateCatalog()).Append(functions, 7, plan);
+        var appended = new RuntimeInitializerFunctionAppender(state, new RecordingEntryEmitter(), new RecordingSnapshotEmitter(), added, WasmRuntimeImports.CreateCatalog(), new RecordingTestPlanner()).Append(functions, 7, plan);
 
         Assert.Equal((8, 9), (appended.AddedTypeObjectsFunctionIndex, appended.StateInitializerFunctionIndex));
         Assert.Equal(8, Assert.Single(state.Plans).AddedTypeObjectsFunctionIndex);
         AssertInitializer(functions[1], RuntimeInitializerFunctionAppender.AddedTypeObjects, RecordingAddedEmitter.Body);
-        Assert.Empty(Assert.Single(added.Runs));
+        var registered = Assert.Single(added.Added);
+        Assert.Empty(registered.Objects);
+        Assert.Null(registered.SharedArrays);
         Assert.True(RuntimeInitializerFunctionAppender.RegistersAddedTypeObjects(functions[1].Name));
         Assert.False(RuntimeInitializerFunctionAppender.RegistersAddedTypeObjects(functions[2].Name));
     }
@@ -63,7 +65,7 @@ public sealed class RuntimeInitializerFunctionAppenderTests
         var entries = new RecordingEntryEmitter();
         List<WasmFunctionDefinition> functions = [Existing()];
 
-        var appended = new RuntimeInitializerFunctionAppender(state, entries, new RecordingSnapshotEmitter(), new RecordingAddedEmitter(), WasmRuntimeImports.CreateCatalog()).Append(functions, 7, plan);
+        var appended = new RuntimeInitializerFunctionAppender(state, entries, new RecordingSnapshotEmitter(), new RecordingAddedEmitter(), WasmRuntimeImports.CreateCatalog(), new RecordingTestPlanner()).Append(functions, 7, plan);
 
         Assert.Equal(8, appended.StateInitializerFunctionIndex);
         Assert.Equal(9, appended.InitializerFunctionIndex);
@@ -79,7 +81,7 @@ public sealed class RuntimeInitializerFunctionAppenderTests
     public void RejectsMissingArguments()
     {
         var appender = new RuntimeInitializerFunctionAppender(
-            new RecordingStateEmitter(), new RecordingEntryEmitter(), new RecordingSnapshotEmitter(), new RecordingAddedEmitter(), WasmRuntimeImports.CreateCatalog());
+            new RecordingStateEmitter(), new RecordingEntryEmitter(), new RecordingSnapshotEmitter(), new RecordingAddedEmitter(), WasmRuntimeImports.CreateCatalog(), new RecordingTestPlanner());
         var plan = TestRuntimeInitialization.Create(512);
 
         Assert.Throws<ArgumentNullException>(() => appender.Append(null!, 0, plan));
@@ -103,13 +105,14 @@ public sealed class RuntimeInitializerFunctionAppenderTests
         var snapshots = new RecordingSnapshotEmitter();
         List<WasmFunctionDefinition> functions = [Existing()];
 
-        var appended = new RuntimeInitializerFunctionAppender(new RecordingStateEmitter(), entries, snapshots, new RecordingAddedEmitter(), imports)
+        var appended = new RuntimeInitializerFunctionAppender(new RecordingStateEmitter(), entries, snapshots, new RecordingAddedEmitter(), imports, new RecordingTestPlanner())
             .Append(functions, 7, plan);
 
         var resume = imports.Resolve(RuntimeImportSymbol.StartupSnapshotResume, selection);
         Assert.Equal(9, appended.StartupSnapshotFunctionIndex);
         Assert.Equal(resume, appended.StateInitializerFunctionIndex);
         Assert.Equal(moduleInitializers ? 10 : resume, appended.InitializerFunctionIndex);
+        Assert.Same(RecordingTestPlanner.Tests, appended.EntryTests);
         Assert.Equal((8, selection), Assert.Single(snapshots.Calls));
         AssertInitializer(functions[1], "runtime.initialize", RecordingStateEmitter.Body);
         AssertInitializer(functions[2], "runtime.startup-snapshot", RecordingSnapshotEmitter.Body);
@@ -133,22 +136,30 @@ public sealed class RuntimeInitializerFunctionAppenderTests
         var (state, entries, snapshots, added, imports) =
             (new RecordingStateEmitter(), new RecordingEntryEmitter(), new RecordingSnapshotEmitter(), new RecordingAddedEmitter(), WasmRuntimeImports.CreateCatalog());
 
-        Assert.Throws<ArgumentNullException>(() => new RuntimeInitializerFunctionAppender(null!, entries, snapshots, added, imports));
-        Assert.Throws<ArgumentNullException>(() => new RuntimeInitializerFunctionAppender(state, null!, snapshots, added, imports));
-        Assert.Throws<ArgumentNullException>(() => new RuntimeInitializerFunctionAppender(state, entries, null!, added, imports));
-        Assert.Throws<ArgumentNullException>(() => new RuntimeInitializerFunctionAppender(state, entries, snapshots, null!, imports));
-        Assert.Throws<ArgumentNullException>(() => new RuntimeInitializerFunctionAppender(state, entries, snapshots, added, null!));
+        Assert.Throws<ArgumentNullException>(() => new RuntimeInitializerFunctionAppender(null!, entries, snapshots, added, imports, new RecordingTestPlanner()));
+        Assert.Throws<ArgumentNullException>(() => new RuntimeInitializerFunctionAppender(state, null!, snapshots, added, imports, new RecordingTestPlanner()));
+        Assert.Throws<ArgumentNullException>(() => new RuntimeInitializerFunctionAppender(state, entries, null!, added, imports, new RecordingTestPlanner()));
+        Assert.Throws<ArgumentNullException>(() => new RuntimeInitializerFunctionAppender(state, entries, snapshots, null!, imports, new RecordingTestPlanner()));
+        Assert.Throws<ArgumentNullException>(() => new RuntimeInitializerFunctionAppender(state, entries, snapshots, added, null!, new RecordingTestPlanner()));
+        Assert.Throws<ArgumentNullException>(() => new RuntimeInitializerFunctionAppender(state, entries, snapshots, added, imports, null!));
+    }
+
+    private sealed class RecordingTestPlanner : IEntryTestPlanner
+    {
+        public static readonly EntryTests Tests = new(null, 5);
+
+        public EntryTests? Plan(RuntimeInitializationPlan initialization) => Tests;
     }
 
     private sealed class RecordingAddedEmitter : IAddedTypeObjectFunctionEmitter
     {
         public static readonly byte[] Body = [0, 1, 0x0b];
 
-        public List<ImmutableArray<TypeObjectRun>> Runs { get; } = [];
+        public List<AddedTypeRegistrations> Added { get; } = [];
 
-        public byte[] Emit(ImmutableArray<TypeObjectRun> runs, RuntimeImportSelection imports)
+        public byte[] Emit(AddedTypeRegistrations added, RuntimeImportSelection imports)
         {
-            Runs.Add(runs);
+            Added.Add(added);
             return Body;
         }
     }

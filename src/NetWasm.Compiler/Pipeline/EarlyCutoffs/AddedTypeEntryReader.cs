@@ -34,10 +34,9 @@ internal sealed class AddedTypeEntryReader : IAddedTypeEntryReader
             : [];
         if (asked.FirstOrDefault(part => !numbers.Types.ContainsKey(part.CanonicalName)) is { } unknown)
             return Blocked($"the program does not have {unknown}, which it can ask {type.Identity} for");
-        // As the full compile's builder has it, an interface has the flag also where the program asks for no other.
-        var flags = facts.Types ? RuntimeTypeFactsEncoding.Word(type.Identity, type.Definition) : 0;
+        var flags = RuntimeTypeFactsEncoding.Word(type.Identity, type.Definition);
         return new RuntimeTypeTableEntry(type.Layout.TypeId.Value,
-            type.Definition.IsInterface ? flags | (uint)RuntimeTypeFactsFlags.Interface : flags,
+            flags,
             type.Layout.Size, type.Layout.ReferenceOffsets, type.BaseTypeId, type.AssignableTypeIds)
         {
             Value = type.Value,

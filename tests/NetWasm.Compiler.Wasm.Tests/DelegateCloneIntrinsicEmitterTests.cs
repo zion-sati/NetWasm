@@ -3,8 +3,10 @@
 
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Wasm.Emission;
+using NetWasm.Compiler.Wasm.Emission.Instructions.Objects.Allocation;
 using NetWasm.Compiler.Wasm.Emission.Instructions.Runtime;
 using NetWasm.Compiler.Wasm.Emission.NumberOrders;
+using NetWasm.Compiler.Wasm.Emission.Support;
 using NetWasm.Compiler.Wasm.Encoding;
 using NetWasm.Compiler.Wasm.Emission.Instructions.Dispatch;
 
@@ -170,6 +172,7 @@ public sealed class DelegateCloneIntrinsicEmitterTests
         layouts,
         imports,
         new ImplicitExceptionEmitter(layouts),
+        new AllocationFailureCheckEmitter(new AddressInstructionEmitter(layouts), new ImplicitExceptionEmitter(layouts)),
         new KeyedDispatchEmitter(new ProgramNumberOrderer()),
         new ProgramNumberOrderer());
 

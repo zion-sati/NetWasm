@@ -6,6 +6,7 @@ using System.Collections.Immutable;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Core.StaticData;
 using NetWasm.Compiler.Wasm.Emission;
+using NetWasm.Compiler.Wasm.Emission.Barebones;
 using NetWasm.Compiler.Wasm.Emission.Planning;
 
 namespace NetWasm.Compiler.Wasm.Tests;
@@ -18,7 +19,7 @@ public sealed class StaticInitializerFunctionPlannerTests
     public void EmptyGuardSetIsPayAsUsedAndInvalidRequestsFailBeforeMetadataAccess()
     {
         var metadata = new Metadata();
-        var planner = Assert.IsAssignableFrom<IStaticInitializerFunctionPlanner>(new StaticInitializerFunctionPlanner(metadata, metadata, new StaticDataAllocatorFactory()));
+        var planner = Assert.IsAssignableFrom<IStaticInitializerFunctionPlanner>(new StaticInitializerFunctionPlanner(new StaticInitializerFailurePlanner(metadata, metadata, new StaticDataAllocatorFactory())));
         var request = CreateEmissionRequest();
         var functions = Functions(new([], [], [], []));
         Assert.Throws<ArgumentNullException>(() => planner.Build(null!, functions, ModuleDataPlan.Empty));
@@ -32,7 +33,7 @@ public sealed class StaticInitializerFunctionPlannerTests
     public void DirectAndClosedInitializersKeepFourByteGuardsAndShareCatchMetadataAndFailureConstruction()
     {
         var metadata = new Metadata();
-        var planner = Assert.IsAssignableFrom<IStaticInitializerFunctionPlanner>(new StaticInitializerFunctionPlanner(metadata, metadata, new StaticDataAllocatorFactory()));
+        var planner = Assert.IsAssignableFrom<IStaticInitializerFunctionPlanner>(new StaticInitializerFunctionPlanner(new StaticInitializerFailurePlanner(metadata, metadata, new StaticDataAllocatorFactory())));
         var request = CreateEmissionRequest();
         var structured = request.Methods[EntryKey];
         var direct = new MethodInstanceModel(metadata.GetMethod(EntryKey),
@@ -90,8 +91,7 @@ public sealed class StaticInitializerFunctionPlannerTests
             StaticInitializerGuards = ImmutableDictionary<string, StaticInitializerGuard>.Empty.Add(key, new(240, EntryKey, null)),
         };
 
-        var result = new StaticInitializerFunctionPlanner(new NoDescriptors(), new Metadata(), new StaticDataAllocatorFactory())
-            .Build(CreateEmissionRequest() with { Barebones = true }, functions, data);
+        var result = new StaticInitializerFunctionPlanner(new NoStaticInitializerFailures()).Build(CreateEmissionRequest(), functions, data);
 
         var plan = Assert.IsType<StaticInitializerFunctionPlan>(result.StaticInitializerFunctions);
         Assert.Null(plan.Failure);
@@ -101,17 +101,25 @@ public sealed class StaticInitializerFunctionPlannerTests
         Assert.Empty(result.DataSegments);
     }
 
+    [Fact]
+    public void NeedsItsParts()
+    {
+        var metadata = new Metadata();
+        var allocators = new StaticDataAllocatorFactory();
+        var failures = new StaticInitializerFailurePlanner(metadata, metadata, allocators);
+
+        Assert.Throws<ArgumentNullException>("failures", () => new StaticInitializerFunctionPlanner(null!));
+        Assert.Throws<ArgumentNullException>("descriptors", () => new StaticInitializerFailurePlanner(null!, metadata, allocators));
+        Assert.Throws<ArgumentNullException>("types", () => new StaticInitializerFailurePlanner(metadata, null!, allocators));
+        Assert.Throws<ArgumentNullException>("allocators", () => new StaticInitializerFailurePlanner(metadata, metadata, null!));
+        Assert.Throws<ArgumentNullException>("data", () => failures.Plan(null!, 0, CreateEmissionRequest()));
+        Assert.Throws<ArgumentNullException>("request", () => failures.Plan(ModuleDataPlan.Empty, 0, null!));
+    }
+
     private static WasmModulePlan Functions(FunctionIndexMap indices) => new(
         default, FinalizationPlan.Empty, [], [], [], StackTraceMethodPlan.Disabled, [], indices,
         new([], default, default, default, default))
     { StaticInitializerFunctionBase = 100 };
-
-    private sealed class NoDescriptors : ITypeDescriptorSource
-    {
-        public ImmutableArray<TypeDescriptorLayout> TypeDescriptors => [];
-        public ImmutableArray<ConstructedTypeDescriptorLayout> ConstructedTypeDescriptors => [];
-        public ImmutableArray<ValueTypeDescriptorLayout> ValueTypeDescriptors => [];
-    }
 
     private sealed class Metadata : ITypeDescriptorSource, ITypeRepository, IMethodRepository, IStaticDataLayout
     {

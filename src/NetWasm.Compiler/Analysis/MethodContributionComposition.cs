@@ -18,20 +18,20 @@ internal static class MethodContributionComposition
     // method's own; any other compile fingerprints both together and keeps no set.
     public static IMethodContributionFingerprinter CreateFingerprinter(PatchAppendPolicy appends, IReplaceableMethodClassifier replaceable,
         CalleeFacts.ICallerViewFingerprinter callerViews, ITypeRepository types, IFieldRepository fields) =>
-        new MethodContributionFingerprinter(
-            appends == PatchAppendPolicy.Missing ? new NoContributionItems() : Items(new ProgramStringReader(), types, fields),
-            appends == PatchAppendPolicy.Missing ? new NoYoungConstructorChains() : new YoungConstructorChainReader(),
-            new ReplaceableMethodCollectionFingerprinter(replaceable,
-                new CollectionBehaviorFingerprinter(new CollectionReturnPathAnalyzer(), new UnconditionalSafepointClassifier())),
-            appends == PatchAppendPolicy.Missing ? new NoContributedExceptionRegions() : new ContributedExceptionRegionReader(),
-            new TypeSwitchGroupFactNamer(),
-            callerViews);
+        appends == PatchAppendPolicy.Missing
+            ? new EditedMethods.DecidedContributionFingerprinter(new MethodContributionFingerprinter(new NoContributionItems(), new NoYoungConstructorChains(),
+                Collections(replaceable), new NoContributedExceptionRegions(), new TypeSwitchGroupFactNamer(), callerViews))
+            : new MethodContributionFingerprinter(Items(new ProgramStringReader(), types, fields), new YoungConstructorChainReader(),
+                Collections(replaceable), new ContributedExceptionRegionReader(), new TypeSwitchGroupFactNamer(), callerViews);
 
     public static IMethodItemFingerprinter CreateItemFingerprinter(PatchAppendPolicy appends, ITypeRepository types, IFieldRepository fields) =>
         appends == PatchAppendPolicy.Missing
             ? new MethodItemFingerprinter(new AppendableItemReaderFactory().Create(types, fields), new ProgramItemHasher())
             : new NoMethodItems();
 
+    private static ReplaceableMethodCollectionFingerprinter Collections(IReplaceableMethodClassifier replaceable) =>
+        new(replaceable, new CollectionBehaviorFingerprinter(new CollectionReturnPathAnalyzer(), new UnconditionalSafepointClassifier()));
+
     internal static MethodContributionItemReader Items(IContributedStringReader strings, ITypeRepository types, IFieldRepository fields) =>
-        new(strings, new FieldWriteFinder(new ControlTargetFinder(), new StoredValueFinder()), new TypeFieldInitializerReader(types, fields));
+        new(strings, new FieldWriteFinder(new ControlTargetFinder(), new StoredValueFinder()), new TypeFieldInitializerReader(types, fields, new HeldTypeFieldClassifier()));
 }

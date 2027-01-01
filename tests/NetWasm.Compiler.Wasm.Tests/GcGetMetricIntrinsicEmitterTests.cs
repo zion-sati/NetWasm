@@ -86,6 +86,7 @@ internal static class RuntimeIntrinsicEmitterTestFactory
                 new RuntimeHelpersEqualsIntrinsicEmitter(runtimeImports),
             RuntimeIntrinsic.RandomSeed => new RandomSeedIntrinsicEmitter(runtimeImports),
             RuntimeIntrinsic.ReportDispatchMiss => new ReportDispatchMissIntrinsicEmitter(runtimeImports),
+            RuntimeIntrinsic.Trap => new TrapIntrinsicEmitter(),
             RuntimeIntrinsic.NativeMemoryClear => new NativeMemoryClearIntrinsicEmitter(),
             RuntimeIntrinsic.InBoundsIndex => new InBoundsIndexIntrinsicEmitter(),
             RuntimeIntrinsic.NativeMemoryCopy => new NativeMemoryCopyIntrinsicEmitter(),

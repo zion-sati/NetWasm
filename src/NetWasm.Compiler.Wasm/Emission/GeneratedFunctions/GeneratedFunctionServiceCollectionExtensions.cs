@@ -64,12 +64,17 @@ internal static class GeneratedFunctionServiceCollectionExtensions
         services.AddSingleton<IDelegateInvocationTargetSelector,
             DelegateInvocationTargetSelector>();
         services.AddSingleton<IDelegateFunctionAppender, DelegateFunctionAppender>();
+        services.AddSingleton<IAddedDelegateFunctionEmitter, AddedDelegateFunctionEmitter>();
+        services.AddSingleton<IAddedFilterFunctionEmitter, AddedFilterFunctionEmitter>();
         services.AddSingleton<ISharedVirtualDispatchFunctionEmitter, SharedVirtualDispatchFunctionEmitter>();
         services.AddSingleton<ISharedVirtualDispatchFunctionAppender, SharedVirtualDispatchFunctionAppender>();
         services.AddSingleton<IJSImportForwarderFunctionEmitter, JSImportForwarderFunctionEmitter>();
         services.AddSingleton<IJSImportForwarderFunctionAppender, JSImportForwarderFunctionAppender>();
         services.AddSingleton<IRuntimeCoreInitializer, RuntimeCoreInitializer>();
+        services.AddSingleton<IEntryTestPlanner, EntryTestPlanner>();
         services.AddSingleton<IEntryRuntimeInitializer, EntryRuntimeInitializer>();
+        services.AddSingleton<IFinalizerSafepointEmitter, FinalizerSafepointEmitter>();
+        services.AddSingleton<IEmptyFunctionClassifier, EmptyFunctionClassifier>();
         services.AddSingleton<ITypeObjectRegistrationEmitter, TypeObjectRegistrationEmitter>();
         services.AddSingleton<IAddedTypeObjectFunctionEmitter, AddedTypeObjectFunctionEmitter>();
         services.AddSingleton<IRuntimeInitializerFunctionEmitter, RuntimeInitializerFunctionEmitter>();

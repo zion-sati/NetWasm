@@ -34,7 +34,7 @@ public sealed class JcoPatchArtifactTests
     {
         var repository = FindRepositoryRoot();
         var contents = File.ReadAllBytes(Path.Combine(repository, "eng", "jco-patches",
-            "1.44.0-netwasm.1", file));
+            "1.44.0-netwasm.2", file));
 
         Assert.Equal(-1, contents.AsSpan().IndexOf(Encoding.UTF8.GetBytes(prefix)));
     }

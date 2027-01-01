@@ -10,5 +10,5 @@ import { createFileMounting } from "./netwasm.file-mounting.mjs";
 export function createBrowserFileMounts(options) {
   const tree = createMemoryFileTree();
   const { mount, sync } = createFileMounting(tree, options);
-  return Object.freeze({ hostFiles: tree.hostFiles, mount, unmount: tree.unmount, sync, list: tree.list });
+  return Object.freeze({ hostFiles: tree.hostFiles, mount, unmount: tree.unmount, sync, list: tree.list, close: tree.close });
 }

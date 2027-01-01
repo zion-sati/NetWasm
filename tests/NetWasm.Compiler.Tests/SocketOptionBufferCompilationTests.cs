@@ -100,11 +100,110 @@ public sealed class SocketOptionBufferCompilationTests
 
         """;
 
+    // The bytes are what Linux has for the option: an int, or a structure for a timeout and for Linger. WASI has no Linger to
+    // turn on, so the last line is NetWasm's alone.
+    private const string BytesSource = """
+        using System;
+        using System.Net.Sockets;
+
+        public static class Program
+        {
+            private static string Try(Func<string> action)
+            {
+                try { return action(); }
+                catch (SocketException e) { return e.SocketErrorCode.ToString(); }
+            }
+
+            private static void Sizes(Socket socket, SocketOptionLevel level, SocketOptionName name, string label, params int[] sizes)
+            {
+                Console.Write(label);
+                foreach (var size in sizes)
+                {
+                    var value = size < 0 ? null : new byte[size];
+                    if (size > 0 && name != SocketOptionName.Linger) value[0] = 1;
+                    Console.Write($" {size}:{Try(() => { socket.SetSocketOption(level, name, value); return "ok"; })}");
+                }
+                Console.WriteLine();
+            }
+
+            private static string Get(Socket socket, SocketOptionName name, int size)
+            {
+                var value = new byte[size];
+                Array.Fill(value, (byte)0xCC);
+                return Try(() => { socket.GetSocketOption(SocketOptionLevel.Socket, name, value); return Convert.ToHexString(value); });
+            }
+
+            private static void Timeout(Socket socket, long seconds, long microseconds)
+            {
+                var value = new byte[16];
+                BitConverter.TryWriteBytes(value, seconds);
+                BitConverter.TryWriteBytes(value.AsSpan(8), microseconds);
+                var set = Try(() => { socket.SetSocketOption(SocketOptionLevel.Socket, SocketOptionName.ReceiveTimeout, value); return "ok"; });
+                Console.WriteLine($"{seconds},{microseconds} {set} {Get(socket, SocketOptionName.ReceiveTimeout, 16)}");
+            }
+
+            public static int Main()
+            {
+                using var socket = new Socket(AddressFamily.InterNetwork, SocketType.Stream, ProtocolType.Tcp);
+                foreach (var name in new[] { SocketOptionName.ReceiveTimeout, SocketOptionName.SendTimeout })
+                {
+                    Console.WriteLine($"{name} {Get(socket, name, 0)}/{Get(socket, name, 3)}/{Get(socket, name, 16)}/{Get(socket, name, 18)}");
+                    Sizes(socket, SocketOptionLevel.Socket, name, name.ToString(), -1, 0, 1, 4, 15, 16, 20);
+                    socket.SetSocketOption(SocketOptionLevel.Socket, name, 1500);
+                    Console.WriteLine($"after 1500 {Convert.ToHexString(socket.GetSocketOption(SocketOptionLevel.Socket, name, 16))}");
+                }
+                Timeout(socket, 2, 500000);
+                Timeout(socket, 0, 1);
+                Timeout(socket, 1, -1);
+                Timeout(socket, 1, 1000000);
+                Timeout(socket, long.MaxValue, 0);
+                Timeout(socket, 0, 0);
+                Sizes(socket, SocketOptionLevel.Socket, SocketOptionName.KeepAlive, "KeepAlive", -1, 0, 1, 4, 8);
+                Sizes(socket, SocketOptionLevel.Socket, SocketOptionName.ReuseAddress, "ReuseAddress", -1, 0, 1, 4, 8);
+                Sizes(socket, SocketOptionLevel.Tcp, SocketOptionName.NoDelay, "NoDelay", 0, 1, 4, 8);
+                Sizes(socket, SocketOptionLevel.IP, SocketOptionName.IpTimeToLive, "TimeToLive", 0, 1, 2, 4, 8);
+                Sizes(socket, SocketOptionLevel.Socket, SocketOptionName.Linger, "Linger", 0, 1, 4, 7, 8, 9);
+                Console.WriteLine($"Linger {Get(socket, SocketOptionName.Linger, 0)}/{Get(socket, SocketOptionName.Linger, 5)}/{Get(socket, SocketOptionName.Linger, 10)}");
+                try { socket.SetSocketOption(SocketOptionLevel.Socket, SocketOptionName.Linger, new byte[] { 1, 0, 0, 0, 3, 0, 0, 0 }); }
+                catch (PlatformNotSupportedException) { Console.WriteLine("an enabled Linger is not supported"); }
+                return 0;
+            }
+        }
+        """;
+
+    private const string BytesExpected = """
+        ReceiveTimeout /000000/00000000000000000000000000000000/00000000000000000000000000000000CCCC
+        ReceiveTimeout -1:Fault 0:Fault 1:InvalidArgument 4:InvalidArgument 15:InvalidArgument 16:ok 20:ok
+        after 1500 010000000000000020A1070000000000
+        SendTimeout /000000/00000000000000000000000000000000/00000000000000000000000000000000CCCC
+        SendTimeout -1:Fault 0:Fault 1:InvalidArgument 4:InvalidArgument 15:InvalidArgument 16:ok 20:ok
+        after 1500 010000000000000020A1070000000000
+        2,500000 ok 020000000000000020A1070000000000
+        0,1 ok 0000000000000000E803000000000000
+        1,-1 SocketError 0000000000000000E803000000000000
+        1,1000000 SocketError 0000000000000000E803000000000000
+        9223372036854775807,0 ok 00000000000000000000000000000000
+        0,0 ok 00000000000000000000000000000000
+        KeepAlive -1:Fault 0:Fault 1:InvalidArgument 4:ok 8:ok
+        ReuseAddress -1:Fault 0:Fault 1:InvalidArgument 4:ok 8:InvalidArgument
+        NoDelay 0:Fault 1:InvalidArgument 4:ok 8:ok
+        TimeToLive 0:Fault 1:ok 2:ok 4:ok 8:ok
+        Linger 0:Fault 1:InvalidArgument 4:InvalidArgument 7:InvalidArgument 8:ok 9:ok
+        Linger /0000000000/0000000000000000CCCC
+        an enabled Linger is not supported
+
+        """;
+
     [Fact]
-    public async Task OptionsAreCopiedIntoTheCallersBufferAsDesktop()
+    public Task OptionsAreCopiedIntoTheCallersBufferAsDesktop() => PrintsAsDesktop(Source, Expected);
+
+    [Fact]
+    public Task OptionsGivenAsBytesAreReadAsDesktop() => PrintsAsDesktop(BytesSource, BytesExpected);
+
+    private static async Task PrintsAsDesktop(string source, string expected)
     {
         using var assets = TestAssets.Create();
-        var assembly = ManagedExecutableAsyncMainCompilationTests.CompileExecutable(assets, true, Source);
+        var assembly = ManagedExecutableAsyncMainCompilationTests.CompileExecutable(assets, true, source);
         var component = await ManagedExecutableAsyncMainCompilationTests.PackageProgram(
             assets, assembly, ManagedExecutableCompletionShape.Synchronous);
 
@@ -112,6 +211,6 @@ public sealed class SocketOptionBufferCompilationTests
             assets.Root, "-S", "inherit-network", component);
 
         Assert.True(exitCode == 0, $"exit code {exitCode}: {error}\n{output}");
-        Assert.Equal(Expected.ReplaceLineEndings("\n"), output);
+        Assert.Equal(expected.ReplaceLineEndings("\n"), output);
     }
 }

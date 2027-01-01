@@ -106,6 +106,7 @@ internal static class MethodEmissionServiceCollectionExtensions
         services.AddSingleton<IRootClearElisionPlanner, RootClearElisionPlanner>();
         services.AddSingleton<IRootFrameEntryClearPlanner, RootFrameEntryClearPlanner>();
         services.AddSingleton<IFallbackPublicationClassifier, FallbackPublicationClassifier>();
+        services.AddSingleton<IStringAllocationFinder, StringAllocationFinder>();
         services.AddSingleton<ILazyRootFramePlanner>(provider => LazyRootFramePlannerFactory.Create(
             provider.GetRequiredService<IRootClearElisionPlanner>(),
             provider.GetRequiredService<IFallbackPublicationClassifier>()));
@@ -158,6 +159,11 @@ internal static class MethodEmissionServiceCollectionExtensions
             provider.GetRequiredService<RegisteredExceptionFrame>()));
         services.AddSingleton<IExceptionFrameStepEmitter, ExceptionFrameStepEmitter>();
         services.AddSingleton<ExceptionRegionEmitter>();
+        services.AddSingleton<IProtectedPartsEmitter, ProtectedPartsEmitter>();
+        services.AddSingleton<INormalContinuationEmitter, NormalContinuationEmitter>();
+        services.AddSingleton<IProtectedCodeThrowClassifier, AnyProtectedCodeThrows>();
+        services.AddSingleton<IUnthrownRegionEmitter, UnthrownRegionEmitter>();
+        services.AddSingleton<IThrownRegionEmitter, RuntimeThrownRegionEmitter>();
         services.AddSingleton<IExceptionRegionEmitter>(provider =>
             provider.GetRequiredService<ExceptionRegionEmitter>());
         services.AddSingleton<IDispatcherBlockOrderer, DispatcherBlockOrderer>();

@@ -21,7 +21,7 @@ public sealed class EditedAnswerPlannerTests
     private static readonly DispatchCallSiteModel Planned =
         new(Caller.CanonicalName, 9, EditedMethodFixtures.Method(0x06000002, isVirtual: true), []);
     private static readonly UnitProgramFacts Program = EditedMethodFixtures.Program();
-    private static readonly IMethodRepository NoMethods = ValidationTestData.Methods();
+    private static readonly ProgramMetadataServices NoMethods = EditedMethodFixtures.Metadata();
     private static readonly string KeptKey = $"{Caller.CanonicalName}@00000004";
 
     [Fact]
@@ -69,6 +69,8 @@ public sealed class EditedAnswerPlannerTests
         {
             Strings = ImmutableDictionary<string, StringLayout>.Empty.Add("new", new(64, 3, 8)),
             Fields = EditedStaticData.None.Fields.Add((UnitQueryKind.StaticFieldOfDefinition, UnitQueryKeys.Of(field)), new(80)).Add((UnitQueryKind.StaticField, "Each<int>::One"), new(84)),
+            ConstantTypes = ImmutableDictionary<string, ValueLayout>.Empty.Add("Bytes", new(CliTypeIdentity.Named(EditedMethodFixtures.App, "", "Bytes", true), 9, 1, [])),
+            TypeObjects = ImmutableDictionary<string, ProgramNumber>.Empty.Add("Shape", new(ProgramNumberKind.TypeObject, 96)),
         };
 
         Assert.True(Planner().Plan(new(EditedMethodFixtures.Edited(), new([]), Effects()), Program, NoMethods, null, data, EditedMethodFixtures.Last())
@@ -77,6 +79,8 @@ public sealed class EditedAnswerPlannerTests
         Assert.Equal(new StringLayout(64, 3, 8), answers.ByQuery[(UnitQueryKind.StringLayout, "new")]);
         Assert.Equal(new StaticFieldLayout(80), answers.ByQuery[(UnitQueryKind.StaticFieldOfDefinition, UnitQueryKeys.Of(field))]);
         Assert.Equal(new StaticFieldLayout(84), answers.ByQuery[(UnitQueryKind.StaticField, "Each<int>::One")]);
+        Assert.Equal(data.ConstantTypes["Bytes"], answers.ByQuery[(UnitQueryKind.ValueLayout, "Bytes")]);
+        Assert.Equal(new UnitLookup<ProgramNumber>(true, new(ProgramNumberKind.TypeObject, 96)), answers.ByQuery[(UnitQueryKind.TypeObjectAddress, "Shape")]);
     }
 
     [Fact]
@@ -185,7 +189,7 @@ public sealed class EditedAnswerPlannerTests
         Assert.Throws<ArgumentNullException>("calls", () => new EditedAnswerPlanner(null!));
         Assert.Throws<ArgumentNullException>("facts", () => Planner().Plan(null!, Program, NoMethods, null, data, last));
         Assert.Throws<ArgumentNullException>("program", () => Planner().Plan(facts, null!, NoMethods, null, data, last));
-        Assert.Throws<ArgumentNullException>("methods", () => Planner().Plan(facts, Program, null!, null, data, last));
+        Assert.Throws<ArgumentNullException>("metadata", () => Planner().Plan(facts, Program, null!, null, data, last));
         Assert.Throws<ArgumentNullException>("data", () => Planner().Plan(facts, Program, NoMethods, null, null!, last));
         Assert.Throws<ArgumentNullException>("last", () => Planner().Plan(facts, Program, NoMethods, null, data, null!));
     }

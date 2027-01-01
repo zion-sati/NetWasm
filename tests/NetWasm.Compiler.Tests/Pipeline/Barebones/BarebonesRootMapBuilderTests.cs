@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
+using NetWasm.Compiler.ComponentModel.Optimization;
 using System.Collections.Immutable;
 using NetWasm.Compiler.Analysis;
 using NetWasm.Compiler.ControlFlow;
@@ -14,8 +15,6 @@ namespace NetWasm.Compiler.Tests.Pipeline.Barebones;
 
 public sealed class BarebonesRootMapBuilderTests
 {
-    private readonly List<object?[]> _analyzed = [];
-
     // Nothing collects a barebones program's references, so no method keeps any for a collector.
     [Fact]
     public void ABarebonesMethodHoldsNoRoots()
@@ -23,13 +22,11 @@ public sealed class BarebonesRootMapBuilderTests
         var method = ValidationTestData.ManagedMethodBody();
         var program = ValidationTestData.Program() with
         {
-            Barebones = true,
             ConstructedMethods = ImmutableDictionary<string, ManagedMethodBody>.Empty.Add("constructed", method).ToProgramDictionary(),
         };
 
         var mapped = Analyze(program);
 
-        Assert.Empty(_analyzed);
         Assert.Equal(program.Methods.Keys, mapped.RootMaps.Keys);
         Assert.Equal(["constructed"], mapped.ConstructedRootMaps.Keys);
         Assert.All(mapped.RootMaps.Values.Concat(mapped.ConstructedRootMaps.Values), map =>
@@ -41,22 +38,8 @@ public sealed class BarebonesRootMapBuilderTests
     }
 
     [Fact]
-    public void AnotherProgramsRootsAreAnalyzed()
-    {
-        var program = ValidationTestData.Program();
+    public void AMissingProgramIsRefused() => Assert.Throws<ArgumentNullException>("program", () => Analyze(null!));
 
-        Assert.Same(StageFixtures.Program, Analyze(program));
-        Assert.Equal([EmissionFixtures.Snapshot, StageFixtures.Layouts, program, null], Assert.Single(_analyzed));
-    }
-
-    [Fact]
-    public void MissingInputsAreRefused()
-    {
-        Assert.Throws<ArgumentNullException>("rootMaps", () => new BarebonesRootMapBuilder(null!));
-        Assert.Throws<ArgumentNullException>("program", () => Analyze(null!));
-    }
-
-    private ReachableProgram Analyze(ReachableProgram program) =>
-        new BarebonesRootMapBuilder(StageFixtures.Recording<ICompilationRootMapBuilder>(_analyzed, StageFixtures.Program))
-            .Analyze(EmissionFixtures.Snapshot, StageFixtures.Layouts, program);
+    private static ReachableProgram Analyze(ReachableProgram program) =>
+        new BarebonesRootMapBuilder().Analyze(EmissionFixtures.Snapshot, StageFixtures.Layouts, program, IdleTargetPolicy.OneCollectingTarget);
 }

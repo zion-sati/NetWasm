@@ -22,6 +22,7 @@ internal static class InteropServiceCollectionExtensions
         services.TryAddSingleton<IJavaScriptImportNamer, JavaScriptImportNamer>();
         services.TryAddSingleton<IJavaScriptImportLinkNamer, JavaScriptImportLinkNamer>();
         services.TryAddSingleton<IHostCallbackExportNamer, HostCallbackExportNamer>();
+        services.AddSingleton<IHostImportModuleValidator>(static _ => new ApplicationImportModuleValidator(new NamedImportModuleValidator()));
         services.AddSingleton<IHostInteropManifestBuilder,
             HostInteropManifestBuilder>();
         services.AddSingleton<IComponentContractResolver,

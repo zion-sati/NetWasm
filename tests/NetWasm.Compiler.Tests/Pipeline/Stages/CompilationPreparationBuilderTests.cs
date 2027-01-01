@@ -156,17 +156,6 @@ public sealed class CompilationPreparationBuilderTests
         Assert.Equal(on, prepared.ProvesYoungConstructors);
     }
 
-    // A barebones module imports only what the program declares, so it has none of a host's services either.
-    [Fact]
-    public void ABarebonesModuleHasNoHostServices()
-    {
-        _entryPoint = null;
-
-        var world = Prepare(EmissionFixtures.Options with { Barebones = true, EntryPointKind = CompilerEntryPointKind.Library }).World;
-
-        Assert.False(world.EventLoop || world.MonotonicClock || world.ProcessExit || world.HostEventLoop || world.Wasi);
-    }
-
     // A framework library's messages are always decided: full text, as .NET shows them, unless the project asks for keys.
     [Theory]
     [InlineData(null, false)]
@@ -253,7 +242,8 @@ public sealed class CompilationPreparationBuilderTests
             _capabilities.Of<IManagedExecutableExitResolver>(Exit),
             _capabilities.Of<IWasmOptimizationSettingsResolver>(EmissionFixtures.Settings()),
             Creates<IPlatformServiceBindingResolverFactory, IPlatformServiceBindingResolver>(),
-            _capabilities.Of<IDeclinedJavaScriptBindingReporter>());
+            _capabilities.Of<IDeclinedJavaScriptBindingReporter>(),
+            new PlainCoreModuleWorldNarrower(new UnhostedWorldNarrower()));
     }
 
     private TFactory Creates<TFactory, TCreated>()

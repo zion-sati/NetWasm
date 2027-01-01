@@ -27,6 +27,7 @@ internal sealed class ObjectConstructionEmitter(
     IObjectAllocationCallEmitter allocationCalls,
     IRunAllocationEmitter runAllocations,
     IImplicitExceptionEmitter exceptions,
+    IAllocationFailureCheckEmitter allocationFailures,
     IRootPublicationEmitter roots,
     INativeIntegerConstructionEmitter nativeIntegerConstructions,
     IStaticInitializationEmitter initialization,
@@ -116,8 +117,7 @@ internal sealed class ObjectConstructionEmitter(
     {
         var context = request.Context;
         if (!request.Target.InlineObjectAllocation || declaringType.IsValueType ||
-            context.ActiveExceptionGroup is not null || context.IsFilterFunclet ||
-            context.FilterEnvironment.RootSlotCount != 0 || guards.TryResolve(initializationRequest, out _))
+            !context.MayDeferRoots || guards.TryResolve(initializationRequest, out _))
         {
             return false;
         }
@@ -155,7 +155,7 @@ internal sealed class ObjectConstructionEmitter(
             allocationCalls.Emit(code, request.Target.ObjectAllocation, layout);
         }
         code.Write(WasmInstruction.WithOperand(WasmOpcodes.LocalSet, WasmInstructionOperand.Unsigned((uint)objectTemporary)));
-        EmitAllocationFailureCheck(code, objectTemporary, request.Context.ManagedThrowFunction);
+        allocationFailures.Emit(code, objectTemporary, request.Context.ManagedThrowFunction);
     }
 
     private void EmitDelegate(
@@ -333,18 +333,6 @@ internal sealed class ObjectConstructionEmitter(
         }
         addresses.Emit(code, offset);
         addresses.Emit(code, AddressOperation.Add);
-    }
-
-    private void EmitAllocationFailureCheck(
-        IWasmInstructionWriter code,
-        int objectLocal,
-        OptionalFunctionIndex throwFunction)
-    {
-        code.Write(WasmInstruction.WithOperand(WasmOpcodes.LocalGet, WasmInstructionOperand.Unsigned((uint)(objectLocal))));
-        addresses.Emit(code, AddressOperation.EqualZero);
-        code.Write(WasmInstruction.WithOperand(WasmOpcodes.If, WasmInstructionOperand.BlockType(WasmOpcodes.EmptyBlockType)));
-        exceptions.Emit(code, ManagedExceptionKind.OutOfMemory, throwFunction);
-        code.Write(WasmInstruction.NoOperand(WasmOpcodes.End));
     }
 
     private int GetStackLocal(

@@ -35,6 +35,7 @@ public sealed class HotReloadRemovedClassTests(HotReloadProgramRunner programs)
     private const string Round = "public class Oval : Round { public int R = 9; } public abstract class Round : Shape { public override int Area() => 20; public override string ToString() => \"oval\"; }";
     private const string Many = "public sealed class Many<T> : Shape { private T[] _all = new T[8]; public override int Area() => _all.Length; }";
     private const string Point = "public struct Point { public int X; public override string ToString() => \"point\"; }";
+    private const string Hue = "public enum Hue { Deep }";
     private const string Add = "Kept.Add(new Circle()); ";
 
     // Every edit is served, and the program shows the values.
@@ -55,6 +56,17 @@ public sealed class HotReloadRemovedClassTests(HotReloadProgramRunner programs)
         { "generic", [Source("Kept.Add(new Many<int>()); return Sum();", Many), Source("return Sum();"), Source("Kept.Add(new Square()); return Sum();", Square)], [8, 8, 208] },
         { "a boxed struct", [Source("Things.Add(new Point()); return Things[0].ToString()!.Length;", Point), Source("return Things[0].ToString()!.Length + 1;")], [5, 6] },
         { "a boxed enum", [Source("Things.Add(Color.Green); return Things[0].ToString()!.Length;", "public enum Color { Red, Green }"), Source("return Things[0].ToString()!.Length + 1;")], [5, 6] },
+        { "a boxed enum that comes back with a member more", [Source("Things.Add(Color.Green); return Things[0].ToString()!.Length;", "public enum Color { Red, Green }"), Source("return Things[0].ToString()!.Length + 1;"),
+            Source("Things.Add(Color.Violet); return Things[0].ToString()!.Length * 10 + Things[1].ToString()!.Length;", "public enum Color { Red, Green, Violet }")], [5, 6, 56] },
+        // Its value has no name any more.
+        { "a boxed enum that comes back with a member less", [Source("Things.Add(Color.Green); return Things[0].ToString()!.Length;", "public enum Color { Red, Green }"), Source("return Things[0].ToString()!.Length + 1;"),
+            Source("Things.Add(Color.Red); return Things[0].ToString()!.Length * 10 + Things[1].ToString()!.Length;", "public enum Color { Red }")], [5, 6, 13] },
+        { "a boxed enum that an edit added", [Source("Things.Add(Hue.Deep); return Things[0].ToString()!.Length;", Hue), Source("Things.Add(Color.Green); return Things[1].ToString()!.Length;", Hue + "public enum Color { Red, Green }"),
+            Source("return Things[1].ToString()!.Length + 1;", Hue), Source("Things.Add(Tone.Bright); return Things[1].ToString()!.Length * 10 + Things[2].ToString()!.Length;", Hue + "public enum Tone { Bright }")], [4, 5, 6, 56] },
+        { "a boxed enum taken for its number", [Source("Things.Add(Color.Green); return (int)Things[0];", "public enum Color { Red, Green = 7 }"), Source("return (int)Things[0] + 1;"),
+            Source("Things.Add(Hue.Deep); return (int)Things[0] * 10 + (int)Things[1];", "public enum Hue { Deep = 3 }"), Source("return (int)Things[0] * 100 + (int)Things[1];")], [7, 8, 73, 703] },
+        { "a boxed enum of a smaller number", [Source("Things.Add(Color.Green); try { return (int)Things[0]; } catch (InvalidCastException) { return (byte)Things[0]; }", "public enum Color : byte { Red, Green = 200 }"),
+            Source("try { return (int)Things[0]; } catch (InvalidCastException) { return (byte)Things[0] + 1; }")], [200, 201] },
         { "ten times and back", [.. Enumerable.Range(0, 21).Select(static at => at % 2 == 0 ? Source($"{Add}return Sum() + {at};", Circle) : Source($"return Sum() + {at};"))],
             [.. Enumerable.Range(0, 21).Select(static at => (at / 2 + 1) * 10 + at)] },
     };

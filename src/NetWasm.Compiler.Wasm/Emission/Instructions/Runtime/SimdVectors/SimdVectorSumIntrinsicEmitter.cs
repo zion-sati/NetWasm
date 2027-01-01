@@ -1,7 +1,9 @@
 // Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
+using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Wasm.Encoding;
+using static NetWasm.Compiler.Wasm.WasmSimdOpcodes;
 using static NetWasm.Compiler.Wasm.Emission.Instructions.Runtime.SimdVectors.SimdLaneOpcodes;
 using static NetWasm.Compiler.Wasm.Emission.Instructions.Runtime.SimdVectors.SimdVectorCode;
 
@@ -18,9 +20,28 @@ internal sealed class SimdVectorSumIntrinsicEmitter(
             return;
         }
         var lane = resolved.Lane;
-        SumLanes(request, code, lane, 0, Lanes(lane));
+        var summed = WidenByPairs(request, code, lane);
+        SumLanes(request, code, summed, 0, Lanes(summed));
         Normalize(code, lane);
         Set(code, request.Local(0, request.Method.Signature.ReturnType));
+    }
+
+    // Adds neighboring 8-bit and 16-bit lanes into the operand's 32-bit lanes, and returns the lanes left to sum. The
+    // result keeps only an 8-bit or 16-bit sum's low bits, which are the same whether the lanes are signed or not.
+    private static SimdLane WidenByPairs(RuntimeIntrinsicEmissionRequest request, IWasmInstructionWriter code, SimdLane lane)
+    {
+        if (lane.Shape is not (SimdLaneShape.I8 or SimdLaneShape.I16))
+        {
+            return lane;
+        }
+        Load(request, code, 0);
+        if (lane.Shape == SimdLaneShape.I8)
+        {
+            Simd(code, I16x8AddPairwiseI8x16Unsigned);
+        }
+        Simd(code, I32x4AddPairwiseI16x8Unsigned);
+        Set(code, request.Local(0, CliValueKind.V128));
+        return new(SimdLaneShape.I32, lane.Unsigned);
     }
 
     // Pushes the sum of lanes [first, first + count) as the sum of its halves,

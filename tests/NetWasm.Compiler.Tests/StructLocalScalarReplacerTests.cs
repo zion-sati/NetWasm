@@ -64,6 +64,33 @@ public sealed class StructLocalScalarReplacerTests
         "whole value stored through its own address",
     ];
 
+    // ldfld may name a static field, whose value has nothing to do with the object: such a copy stays whole.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AStaticFieldReadThroughAnObjectIsNoSource(bool byDefinition)
+    {
+        var body = Body([Pair.Type], code => code
+            .Local(CilOperation.LoadArgument, 0).Op(CilOperation.LoadField, Field(Statics, 1)).Local(CilOperation.StoreLocal, 0)
+            .Read(0, Pair, 1).Return());
+        if (byDefinition) body = FieldNames.ByDefinition(body);
+
+        Assert.Equal(body.Instructions, Replacer().Rewrite(body).Instructions);
+    }
+
+    // IL names a field of a type that is not generic by its definition alone, and a constructed type's by its instance:
+    // both are the same field.
+    [Theory]
+    [MemberData(nameof(SplitShapes))]
+    public void AFieldNamedByItsDefinitionSplitsAsItsInstanceDoes(string shape)
+    {
+        var body = Shape(shape);
+
+        var rewritten = Replacer().Rewrite(FieldNames.ByDefinition(body));
+
+        Assert.Equal(FieldNames.ByDefinition(Replacer().Rewrite(body)).Instructions, FieldNames.ByDefinition(rewritten).Instructions);
+    }
+
     // What the replacer keeps keeps its call sites; what it writes in place of a struct access names no call.
     // An earlier pass may have given an instruction a line of its own, as the copy of a loop has.
     [Fact]
@@ -980,6 +1007,44 @@ public sealed class StructLocalScalarReplacerTests
             .Select(static instruction => ((CilOperand.Index)instruction.Operand).Value).Order());
     }
 
+    // A call that runs the method's body takes the struct by its fields, also of a method .NET marks [Intrinsic]; one the compiler
+    // expands in place reads the struct whole.
+    [Theory]
+    [InlineData(false, false, true)]
+    [InlineData(true, false, true)]
+    [InlineData(true, true, false)]
+    public void ACallsArgumentSplitsWhereTheCallRunsABody(bool marked, bool handled, bool splits)
+    {
+        var assembly = new AssemblyIdentity("fixture");
+        var definition = new MethodDefinitionModel(new(assembly, 0x06000099), new(assembly, 0x02000099), "Take", true,
+            new(CliTypeIdentity.Primitive("void", CliValueKind.Void), [Pair.Type]), 1)
+        { IsIntrinsic = marked };
+        var take = new MethodInstanceModel(definition, Other.Type, [], definition.Signature);
+        var body = Body([Pair.Type], code => code.Store(0, Pair, 0, CilOperation.LoadInt32, 1)
+            .Local(CilOperation.LoadLocal, 0).Op(CilOperation.Call, new CilOperand.MethodInstance(take))
+            .Read(0, Pair, 0).Return());
+
+        var rewritten = Replacer(handled ? new HandledCalls(take) : new HandledCalls(), new NullableTypeResolver()).Rewrite(body);
+
+        Assert.Equal(splits, !ReferenceEquals(body, rewritten));
+    }
+
+    [Fact]
+    public void RejectsMissingHandledCalls()
+    {
+        var program = new Program([Pair]);
+        var graphs = new ControlFlowGraphBuilderFactory().Create();
+        var validator = Validator(program);
+
+        Assert.Throws<ArgumentNullException>(() => new StructLocalScalarReplacer(graphs, validator,
+            new ControlFlowNaturalLoopAnalyzer(new ControlFlowDominanceAnalyzer(new DominatorTreeBuilder())),
+            new StructSplitShapes(program, program), program, new NullableTypeResolver(),
+            new VectorLaneFields(program, program), new StructLocalJoinFinder(), new StructJoinSplitConstraint(),
+            new NetWasm.Compiler.Analysis.StackDepthFitter(graphs, validator),
+            new ByReferenceAddressHolders(new ControlFlowDominanceAnalyzer(new DominatorTreeBuilder())),
+            new NetWasm.Compiler.Analysis.StackValueOriginAnalysis(), null!, enabled: true));
+    }
+
     [Fact]
     public void RejectsAMissingNullableResolver()
     {
@@ -993,7 +1058,7 @@ public sealed class StructLocalScalarReplacerTests
             new VectorLaneFields(program, program), new StructLocalJoinFinder(), new StructJoinSplitConstraint(),
             new NetWasm.Compiler.Analysis.StackDepthFitter(graphs, validator),
             new ByReferenceAddressHolders(new ControlFlowDominanceAnalyzer(new DominatorTreeBuilder())),
-            new NetWasm.Compiler.Analysis.StackValueOriginAnalysis(), enabled: true));
+            new NetWasm.Compiler.Analysis.StackValueOriginAnalysis(), new HandledCalls(), enabled: true));
     }
 
     [Fact]
@@ -1009,7 +1074,7 @@ public sealed class StructLocalScalarReplacerTests
             new VectorLaneFields(program, program), new StructLocalJoinFinder(), new StructJoinSplitConstraint(),
             new NetWasm.Compiler.Analysis.StackDepthFitter(graphs, validator),
             new ByReferenceAddressHolders(new ControlFlowDominanceAnalyzer(new DominatorTreeBuilder())),
-            new NetWasm.Compiler.Analysis.StackValueOriginAnalysis(), enabled: true));
+            new NetWasm.Compiler.Analysis.StackValueOriginAnalysis(), new HandledCalls(), enabled: true));
     }
 
     [Fact]
@@ -1024,7 +1089,7 @@ public sealed class StructLocalScalarReplacerTests
             new StructSplitShapes(program, program), program, new NullableTypeResolver(),
             new VectorLaneFields(program, program), new StructLocalJoinFinder(), new StructJoinSplitConstraint(),
             new NetWasm.Compiler.Analysis.StackDepthFitter(graphs, validator),
-            new ByReferenceAddressHolders(new ControlFlowDominanceAnalyzer(new DominatorTreeBuilder())), null!, enabled: true));
+            new ByReferenceAddressHolders(new ControlFlowDominanceAnalyzer(new DominatorTreeBuilder())), null!, new HandledCalls(), enabled: true));
     }
 
     // A whole value loaded before a join and read past it is the value the load saw, not the field's local, which the arm
@@ -1103,7 +1168,10 @@ public sealed class StructLocalScalarReplacerTests
 
     private static StructLocalScalarReplacer Replacer(params Struct[] structs) => Replacer(new NullableTypeResolver(), structs);
 
-    private static StructLocalScalarReplacer Replacer(INullableTypeResolver nullableTypes, params Struct[] structs)
+    private static StructLocalScalarReplacer Replacer(INullableTypeResolver nullableTypes, params Struct[] structs) =>
+        Replacer(new HandledCalls(), nullableTypes, structs);
+
+    private static StructLocalScalarReplacer Replacer(HandledCalls handled, INullableTypeResolver nullableTypes, params Struct[] structs)
     {
         var program = new Program([Pair, Other, Mixed, Sized, Span, Holder, Statics, Nest, .. structs]);
         var graphs = new ControlFlowGraphBuilderFactory().Create();
@@ -1114,7 +1182,7 @@ public sealed class StructLocalScalarReplacerTests
             new VectorLaneFields(program, program), new StructLocalJoinFinder(), new StructJoinSplitConstraint(),
             new NetWasm.Compiler.Analysis.StackDepthFitter(graphs, validator),
             new ByReferenceAddressHolders(new ControlFlowDominanceAnalyzer(new DominatorTreeBuilder())),
-            new NetWasm.Compiler.Analysis.StackValueOriginAnalysis(), enabled: true);
+            new NetWasm.Compiler.Analysis.StackValueOriginAnalysis(), handled, enabled: true);
     }
 
     private static ITypedStackValidator Validator(Program program) =>
@@ -1194,6 +1262,11 @@ public sealed class StructLocalScalarReplacerTests
             InlineArrayLength = InlineArrayLength,
             DeclaredSize = DeclaredSize,
         };
+    }
+
+    private sealed class HandledCalls(params MethodInstanceModel[] handled) : NetWasm.Compiler.Analysis.ICompilerHandledCallClassifier
+    {
+        public bool Handles(MethodInstanceModel method) => handled.Contains(method);
     }
 
     private sealed class Program(IEnumerable<Struct> structs) :

@@ -69,6 +69,7 @@ public sealed class UnboxAnyInstructionEmitterTests
             new BoxedValueTypeValidator(
                 layouts,
                 new EmptyEnumStorageResolver(),
+                new FakeProgram(),
                 exceptions, new KeyedDispatchEmitter(new ProgramNumberOrderer())),
             new ValueFrameAddressEmitter(layouts));
         var typeTests = new TypeTestInstructionEmitter(layouts, new AddressInstructionEmitter(layouts), layouts, types,

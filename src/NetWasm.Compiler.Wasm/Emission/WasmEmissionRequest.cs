@@ -102,6 +102,9 @@ public sealed record WasmEmissionRequest(
     // The shared arrays the program allocates and their GetType (SharedArrayShapes); null when it allocates none.
     public SharedArrayPlan? SharedArrays { get; init; }
 
+    // What each array holds, where the program checks its array stores without a runtime.
+    public ImmutableArray<Core.ArrayStores.ArrayStoreTest> ArrayStoreTests { get; init; } = [];
+
     public EntityKey? EntryPointArgumentFactory { get; init; }
     // CoreLib's process-exit method, which the process entry calls after Main.
     public EntityKey? EntryPointExit { get; init; }
@@ -157,9 +160,18 @@ public sealed record WasmEmissionRequest(
     // Each function's failed checks outside a try_table branch to one block per exception kind, which calls that
     // kind's throw function with no argument (ImplicitThrowFolder).
     public bool FoldImplicitThrows { get; init; }
+    // A function of the module throws, for the methods that do; without it, what would call it traps instead.
+    public bool DefinesThrowFunction { get; init; } = true;
+    // An entry the host calls again and again asks whether the runtime has anything to do before it calls it, and one whose
+    // method does nothing calls nothing. An edit's build cannot have it: it emits the edited method and keeps the entries.
+    public bool TestEntries { get; init; }
+    // The module notes when its runtime has started, and a native callback that the host calls before then stops the program.
+    public bool ReservesCallbackReadiness { get; init; } = true;
     // The module has no runtime: its failed checks trap rather than throw, its frames are on a stack of its own, it imports
     // only what the program declares, and nothing collects its references (CompilerOptions.Barebones).
     public bool Barebones { get; init; }
+    // Such a module throws exceptions of its own: its catches and clean-ups run.
+    public bool BarebonesExceptions { get; init; }
     // Each await's suspension runs in a function of its own, which its method calls (WasmFunctionOutliner). The lowering
     // marks the suspensions under the same policy (RuntimeAsyncLowering.MarksSuspendPaths); without it, no body calls
     // the marker.

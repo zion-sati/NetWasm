@@ -29,10 +29,11 @@ internal sealed class ContinuationTargetPlanner(
         ContinuationTarget Target(int target, int index)
         {
             var loop = _loops.Find(inputs, group, target);
-            // Falling out of the region continues the loop, so only a target
-            // inside the loop may leave its first continuation empty; the
-            // loop's exit needs an explicit break.
-            var fallsIntoLoop = index == 0 && !isPart && loop is not null && loop.Exit != graph.GetBlockAtOffset(target).Index;
+            // The first continuation goes on where the region falls out to, so one to a block inside the loop may stay
+            // empty. The loop's exit needs an explicit break, and its next step an explicit continue: where the region
+            // stands in an arm in the loop, it falls out to the code after the arms.
+            var block = graph.GetBlockAtOffset(target).Index;
+            var fallsIntoLoop = index == 0 && !isPart && loop is not null && loop.Exit != block && loop.Continue != block;
             return new(target, loop, fallsIntoLoop || passedOn.Contains(target) ? null : End(target));
         }
 

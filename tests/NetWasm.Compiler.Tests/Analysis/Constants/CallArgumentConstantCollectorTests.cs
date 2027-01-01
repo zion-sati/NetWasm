@@ -6,6 +6,7 @@ using NetWasm.Compiler.Analysis;
 using NetWasm.Compiler.Analysis.Constants;
 using NetWasm.Compiler.Analysis.Constants.SpanLengths;
 using NetWasm.Compiler.Analysis.Constants.SpanParameters;
+using NetWasm.Compiler.Analysis.Constants.StructParameters;
 using NetWasm.Compiler.ControlFlow;
 using NetWasm.Compiler.Core;
 
@@ -34,10 +35,10 @@ public sealed class CallArgumentConstantCollectorTests
     [Fact]
     public void RejectsMissingResolverAndBody()
     {
-        Assert.Throws<ArgumentNullException>(() => new CallArgumentConstantCollector(null!, Flow(), Constants(), Effects(), new SpanAddressReadDecider(new SpanPropertyReadReader(new MethodFacts()), new SpanFieldReadReader()), new DefaultSpanReader(), new NewObjectTypes()));
-        Assert.Throws<ArgumentNullException>(() => new CallArgumentConstantCollector(new MethodFacts(), Flow(), Constants(), null!, new SpanAddressReadDecider(new SpanPropertyReadReader(new MethodFacts()), new SpanFieldReadReader()), new DefaultSpanReader(), new NewObjectTypes()));
-        Assert.Throws<ArgumentNullException>(() => new CallArgumentConstantCollector(new MethodFacts(), Flow(), Constants(), Effects(), null!, new DefaultSpanReader(), new NewObjectTypes()));
-        Assert.Throws<ArgumentNullException>(() => new CallArgumentConstantCollector(new MethodFacts(), Flow(), Constants(), Effects(), new SpanAddressReadDecider(new SpanPropertyReadReader(new MethodFacts()), new SpanFieldReadReader()), null!, new NewObjectTypes()));
+        Assert.Throws<ArgumentNullException>(() => new CallArgumentConstantCollector(null!, Flow(), Constants(), Effects(), new ParameterAddressReadDecider(new SpanPropertyReadReader(new MethodFacts()), new ParameterFieldLoadReader()), new DefaultSpanReader(), new DefaultStructReader(), new NewObjectTypes()));
+        Assert.Throws<ArgumentNullException>(() => new CallArgumentConstantCollector(new MethodFacts(), Flow(), Constants(), null!, new ParameterAddressReadDecider(new SpanPropertyReadReader(new MethodFacts()), new ParameterFieldLoadReader()), new DefaultSpanReader(), new DefaultStructReader(), new NewObjectTypes()));
+        Assert.Throws<ArgumentNullException>(() => new CallArgumentConstantCollector(new MethodFacts(), Flow(), Constants(), Effects(), null!, new DefaultSpanReader(), new DefaultStructReader(), new NewObjectTypes()));
+        Assert.Throws<ArgumentNullException>(() => new CallArgumentConstantCollector(new MethodFacts(), Flow(), Constants(), Effects(), new ParameterAddressReadDecider(new SpanPropertyReadReader(new MethodFacts()), new ParameterFieldLoadReader()), null!, new DefaultStructReader(), new NewObjectTypes()));
         Assert.Throws<ArgumentNullException>(() => AsCollector(Collector()).Collect(null!, NonNullCalls.None));
         Assert.Throws<ArgumentNullException>(() => AsCollector(Collector()).Collect(Managed(), null!));
     }
@@ -441,8 +442,8 @@ public sealed class CallArgumentConstantCollectorTests
             Instruction(4, CilOperation.Return)) with
         { Method = caller.Definition, MethodInstance = caller };
         var collector = AsCollector(new CallArgumentConstantCollector(new MethodFacts(), Flow(), Constants(), Effects(),
-            new SpanAddressReadDecider(new SpanPropertyReadReader(new MethodFacts()), new SpanFieldReadReader()),
-            new SpanPushedAt(2, known ? new SpanLengthSource(1, 3) : null), new NewObjectTypes()));
+            new ParameterAddressReadDecider(new SpanPropertyReadReader(new MethodFacts()), new ParameterFieldLoadReader()),
+            new SpanPushedAt(2, known ? new SpanLengthSource(1, 3) : null), new DefaultStructReader(), new NewObjectTypes()));
 
         var calls = collector.Collect(Managed(caller, body, [0, 1, 2, 2, 1]), NonNullCalls.None);
 
@@ -521,8 +522,8 @@ public sealed class CallArgumentConstantCollectorTests
             Instruction(4, CilOperation.Return)) with
         { Method = caller.Definition, MethodInstance = caller };
         var collector = AsCollector(new CallArgumentConstantCollector(new MethodFacts(), Flow(), Constants(), Effects(),
-            new SpanAddressReadDecider(new SpanPropertyReadReader(new MethodFacts()), new SpanFieldReadReader()),
-            new DefaultSpanReader(), new NewObjectTypes(known ? made : null)));
+            new ParameterAddressReadDecider(new SpanPropertyReadReader(new MethodFacts()), new ParameterFieldLoadReader()),
+            new DefaultSpanReader(), new DefaultStructReader(), new NewObjectTypes(known ? made : null)));
 
         var call = Assert.Single(collector.Collect(Managed(caller, body, [0, 1, 2, 2, 0]), NonNullCalls.None));
 
@@ -531,16 +532,40 @@ public sealed class CallArgumentConstantCollectorTests
             call.Arguments);
     }
 
+    // default(T), a local initialized and loaded, is a known argument of a struct type.
+    [Fact]
+    public void PassesADefaultStructAsKnown()
+    {
+        var target = Method(2) with { Signature = MethodSignatureModel.Create(CliValueKind.I4, CliValueKind.ValueType, CliValueKind.I4) };
+        var caller = Method();
+        var format = CliTypeIdentity.Named(new AssemblyIdentity("Program"), "Program", "Format", isValueType: true);
+        var body = Body(
+            Instruction(0, CilOperation.LoadLocalAddress, new CilOperand.Index(0)),
+            Instruction(1, CilOperation.InitializeObject, new CilOperand.TypeIdentity(format)),
+            Instruction(2, CilOperation.LoadLocal, new CilOperand.Index(0)),
+            Instruction(3, CilOperation.LoadInt32, new CilOperand.ConstantI4(7)),
+            Instruction(4, CilOperation.Call, new CilOperand.MethodInstance(target)),
+            Instruction(5, CilOperation.Return)) with
+        { Method = caller.Definition, MethodInstance = caller };
+
+        var call = Assert.Single(AsCollector(Collector()).Collect(Managed(caller, body, [0, 1, 0, 1, 2, 1]), NonNullCalls.None));
+
+        Assert.Equal([new ScalarConstant.DefaultStruct(), new ScalarConstant.Int32(7)], call.Arguments);
+        Assert.Throws<ArgumentNullException>(() => new CallArgumentConstantCollector(new MethodFacts(), Flow(), Constants(), Effects(),
+            new ParameterAddressReadDecider(new SpanPropertyReadReader(new MethodFacts()), new ParameterFieldLoadReader()), new DefaultSpanReader(),
+            null!, new NewObjectTypes()));
+    }
+
     [Fact]
     public void ANewObjectReaderIsRequired()
     {
         Assert.Throws<ArgumentNullException>(() => new CallArgumentConstantCollector(new MethodFacts(), Flow(), Constants(), Effects(),
-            new SpanAddressReadDecider(new SpanPropertyReadReader(new MethodFacts()), new SpanFieldReadReader()), new DefaultSpanReader(), null!));
+            new ParameterAddressReadDecider(new SpanPropertyReadReader(new MethodFacts()), new ParameterFieldLoadReader()), new DefaultSpanReader(), new DefaultStructReader(), null!));
     }
 
     private static ICallArgumentConstantCollector AsCollector(ICallArgumentConstantCollector collector) => collector;
 
-    private static CallArgumentConstantCollector Collector() => new(new MethodFacts(), Flow(), Constants(), Effects(), new SpanAddressReadDecider(new SpanPropertyReadReader(new MethodFacts()), new SpanFieldReadReader()), new DefaultSpanReader(), new NewObjectTypes());
+    private static CallArgumentConstantCollector Collector() => new(new MethodFacts(), Flow(), Constants(), Effects(), new ParameterAddressReadDecider(new SpanPropertyReadReader(new MethodFacts()), new ParameterFieldLoadReader()), new DefaultSpanReader(), new DefaultStructReader(), new NewObjectTypes());
 
     private static StackEffectResolver Effects() => new(new MethodFacts());
 

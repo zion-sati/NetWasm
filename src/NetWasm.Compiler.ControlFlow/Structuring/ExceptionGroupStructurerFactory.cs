@@ -28,9 +28,13 @@ internal static class ExceptionGroupStructurerFactory
                 new ContinuationBoundaryFinder(),
                 new ProtectedPartBuilder(nestedRanges),
                 new ContinuationTargetPlanner(new InternalLoopFinder(), continuationExtents),
-                new ContinuationJoiner(new ExitJoinCandidateRanker(), new ContinuationBodyVerifier()),
+                new ContinuationJoiner(
+                    new ExitJoinCandidateRanker(),
+                    new ContinuationBodyVerifier(),
+                    new SelfContainedWayFinder(),
+                    new NextProtectedBlockWayFinder()),
                 new ContinuationBuilder(ranges, loopContinuations, returnContinuations),
                 new ContinuationDispatchPlanner(returnContinuations, terminalContinuations, continuationExtents),
-                new ExceptionClauseBuilder(nestedRanges, new EndFinallyPlacer())));
+                new ExceptionClauseBuilder(nestedRanges)));
     }
 }

@@ -113,7 +113,7 @@ public sealed class LoopInvariantReadHoisterShapeTests
     [InlineData("rethrow", "")]
     [InlineData("filter", "isinst")]
     [InlineData("loop-in-try", "")]
-    [InlineData("struct-read", "Inner")]
+    [InlineData("struct-read", "A")]
     [InlineData("addressed", "Value")]
     [InlineData("generic", "")]
     [InlineData("init-in-test", "Count,Value")]

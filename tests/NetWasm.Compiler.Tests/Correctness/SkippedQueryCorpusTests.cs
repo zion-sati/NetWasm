@@ -8,7 +8,7 @@ using NetWasm.TestInfrastructure;
 
 namespace NetWasm.Compiler.Tests.Correctness;
 
-// Queries with Skip and Take over a List, an array, a HashSet and a source that logs its steps, against desktop .NET: their
+// Queries with Skip and Take, and with SkipLast and TakeLast, over a List, an array, a HashSet and a source that logs its steps, against desktop .NET: their
 // iterators are made by a method the operator calls, and go once both are in the caller. So a count of zero, a negative one
 // and one past the end, a source changed during the loop, a query read twice, a lambda that throws, an early end and a null
 // source must do what they did. One method makes more such calls than the compiler tries, after a query that needs its try;
@@ -20,7 +20,7 @@ public sealed class SkippedQueryCorpusTests(CorrectnessTestRunner runner)
     [InlineData(FinalWasmOptimization.O3)]
     [InlineData(FinalWasmOptimization.Oz)]
     public void SkippedQueriesMatchDesktop(FinalWasmOptimization optimization) =>
-        runner.Run(new("SkippedQueries", "NetWasm.Correctness.SkippedQueries", Source, [.. Enumerable.Range(0, 66)])
+        runner.Run(new("SkippedQueries", "NetWasm.Correctness.SkippedQueries", Source, [.. Enumerable.Range(0, 86)])
         {
             Optimization = optimization,
             ExecuteOptimizedWasm = true,
@@ -199,6 +199,16 @@ public sealed class SkippedQueryCorpusTests(CorrectnessTestRunner runner)
                         29 => ArrayOrNothing(even ? [1, 2, 3] : null, [4, 5]),
                         30 => ReadOnlyOrNothing(even ? [1, 2, 3] : null),
                         31 => EitherArray(["a", "b", "c"], ["x", 2, null, 4], even),
+                        33 => AllButLast(List(even ? 6 : 2), 2),
+                        34 => OnlyLast(List(even ? 6 : 1), 2),
+                        35 => AllButLast(even ? null : List(3), -1),
+                        36 => OnlyLast(even ? null : List(3), even ? 1 : 0),
+                        37 => EndsOfArray(even ? [1, 2, 3, 4, 5] : [7]),
+                        38 => EndsOfSteps(new Steps(even ? 5 : 1)),
+                        39 => EndsOfSteps(new Steps(5, refused: even ? 2 : 4)),
+                        40 => EndsWhileShrinking(List(9), even ? 6 : 50),
+                        41 => EndsEarly(List(9), even ? 3 : 50),
+                        42 => EndsReadTwice(List(4), new Shelf(even ? 4 : 1)),
                         _ => ArraysOfOtherTypes(["a", "b", "c", "d"], even ? [1, 2, 3, 4] : [uint.MaxValue, 5, uint.MaxValue - 1]),
                     });
                 }
@@ -243,6 +253,95 @@ public sealed class SkippedQueryCorpusTests(CorrectnessTestRunner runner)
             {
                 var text = "";
                 foreach (var item in list.Take(count)) text += item + ",";
+                return text;
+            }
+
+            // One iterator asks another for its elements.
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            private static string AllButLast(List<int> list, int count)
+            {
+                var text = "";
+                foreach (var item in list.SkipLast(count)) text += item + ",";
+                return text;
+            }
+
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            private static string OnlyLast(List<int> list, int count)
+            {
+                var text = "";
+                foreach (var item in list.TakeLast(count)) text += item + ",";
+                return text;
+            }
+
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            private static string EndsOfArray(int[] items)
+            {
+                var sum = 0;
+                foreach (var item in items.SkipLast(1)) sum = sum * 10 + item;
+                foreach (var item in items.TakeLast(3)) sum = sum * 10 + item;
+                return sum.ToString();
+            }
+
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            private static string EndsOfSteps(Steps steps)
+            {
+                foreach (var item in steps.SkipLast(2)) Log("item " + item);
+                foreach (var item in steps.TakeLast(2)) Log("last " + item);
+                return "done";
+            }
+
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            private static string EndsWhileShrinking(List<int> list, int at)
+            {
+                var text = "";
+                foreach (var item in list.SkipLast(1))
+                {
+                    if (item == at) list.RemoveRange(3, 5);
+                    text += item + ",";
+                }
+                foreach (var item in list.TakeLast(2))
+                {
+                    if (item != at) list.Clear();
+                    text += item + ",";
+                }
+                return text;
+            }
+
+            // The block that disposes the outer iterator is left by a break, an exception and a return.
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            private static string EndsEarly(List<int> list, int at)
+            {
+                var text = "";
+                foreach (var item in list.SkipLast(2))
+                {
+                    if (item > at) break;
+                    text += item + ",";
+                }
+                try
+                {
+                    foreach (var item in list.TakeLast(7)) text += (item == at ? throw new RefusedException("at " + item) : item) + ",";
+                }
+                catch (RefusedException exception)
+                {
+                    text += exception.Message;
+                }
+                foreach (var item in list.Where(x => x > 1).SkipLast(1))
+                {
+                    if (item == at) return text + "returned " + item;
+                    text += item + ",";
+                }
+                return text;
+            }
+
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            private static string EndsReadTwice(List<int> list, Shelf shelf)
+            {
+                var text = "";
+                var last = list.TakeLast(3);
+                foreach (var item in last) text += item + ",";
+                list.Add(5);
+                foreach (var item in last) text += item + ",";
+                foreach (var item in shelf.SkipLast(1)) Log("got " + item);
                 return text;
             }
 

@@ -320,6 +320,8 @@ internal ref struct UnitFingerprintBuilder
             foreach (var root in safepoint.ConstructorCallRoots) Add(root);
             Add(safepoint.Deferrable.Length);
             foreach (var root in safepoint.Deferrable) Add(root);
+            Add(safepoint.IdleTargets.Count);
+            foreach (var target in safepoint.IdleTargets.Order(StringComparer.Ordinal)) Add(target);
         }
         Add(map.AnchorPlan.Anchors.Length);
         foreach (var anchor in map.AnchorPlan.Anchors)
@@ -336,6 +338,8 @@ internal ref struct UnitFingerprintBuilder
             // Assignments are small value records whose generated text lists every field.
             foreach (var assignment in assignments) Add(assignment.ToString());
         }
+        Add(map.UnrecordedStores.Count);
+        foreach (var offset in map.UnrecordedStores.Order()) Add(offset);
     }
 
     public void Add(RootSource source)

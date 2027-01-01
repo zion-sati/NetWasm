@@ -14,13 +14,14 @@ namespace NetWasm.Compiler.Analysis;
 /// (Metadata.IReadonlyTypeFieldValueResolver), where every constructor of the class starts by storing that type and nothing else
 /// writes the field. So a constructor that stores another type, none, or in another way is an edit of the asking method too.
 /// </summary>
-internal sealed class TypeFieldInitializerReader(ITypeRepository types, IFieldRepository fields) : ITypeFieldInitializerReader
+internal sealed class TypeFieldInitializerReader(ITypeRepository types, IFieldRepository fields, IHeldTypeFieldClassifier held) : ITypeFieldInitializerReader
 {
     // ldarg.0; ldtoken; GetTypeFromHandle; stfld
     private const int InitializerLength = 4;
 
     private readonly ITypeRepository _types = types ?? throw new ArgumentNullException(nameof(types));
     private readonly IFieldRepository _fields = fields ?? throw new ArgumentNullException(nameof(fields));
+    private readonly IHeldTypeFieldClassifier _held = held ?? throw new ArgumentNullException(nameof(held));
 
     public IEnumerable<string> Read(ReachableMethodAnalysis analysis)
     {
@@ -42,8 +43,7 @@ internal sealed class TypeFieldInitializerReader(ITypeRepository types, IFieldRe
         body.Instructions.Where(MayWrite).Select(static instruction => CilOperands.FieldKey(instruction.Operand)).Distinct()
             .Where(HoldsType).Select(static field => (field, (string?)null));
 
-    private bool HoldsType(EntityKey field) =>
-        _fields.GetField(field) is { IsPrivate: true, IsInitOnly: true, IsStatic: false, SignatureType.FullName: "System.Type" };
+    private bool HoldsType(EntityKey field) => _held.Classify(_fields.GetField(field));
 
     private static string? Initial(ImmutableArray<CilInstruction> instructions, EntityKey field) =>
         instructions is [_, { Operation: CilOperation.LoadTypeToken, Operand: CilOperand.TypeIdentity type }, { Operation: CilOperation.MaterializeType }, var store, ..] &&

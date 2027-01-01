@@ -96,6 +96,9 @@ internal static class ValueFlowFixtures
 
     public static CilInstruction With(CilOperation operation, CliTypeIdentity type) => new(0, 1, operation, new CilOperand.TypeIdentity(type));
 
+    // Objects of any class may exist.
+    public static IMembership<EntityKey> NoClasses { get; } = Lookups.Of(new HashSet<EntityKey>());
+
     public static ValueFlowSummarizerFactory Summarizers(ICalledMethodResolver? calls = null, int allowance = TrackedVariables.Allowance,
         IRuntimeIntrinsicRegistry? intrinsics = null) =>
         new(calls ?? new Calls(), new FieldReader(), new ArgumentTypeReader(), new Operands(), new SiteKeys(), new DelegateTypes(),
@@ -105,7 +108,7 @@ internal static class ValueFlowFixtures
         new(intrinsics ?? new NoIntrinsics(), new ProgramFacts(), new Markers(null));
 
     public static IValueFlowSummarizer Summarizer(bool followsReferences = false, params string[] dispatched) =>
-        Summarizers().Create(Types(followsReferences), Lookups.NoEntries<string, ManagedMethodBody>(), new Sites(dispatched), followsReferences);
+        Summarizers().Create(Types(followsReferences), Lookups.NoEntries<string, ManagedMethodBody>(), new Sites(dispatched), NoClasses, followsReferences);
 
     public static FollowedTypeReader Types(bool followsReferences = false) => new(new Definitions(), followsReferences);
 
@@ -157,6 +160,12 @@ internal static class ValueFlowFixtures
             IsInterface = identity == Face,
             EnumUnderlyingType = identity == Kind ? Int : CliTypeIdentity.Primitive("u1", CliValueKind.I4, isValueType: true),
         };
+    }
+
+    // No type has a base type.
+    internal sealed class Chains : IBaseTypeChainReader
+    {
+        public IEnumerable<EntityKey> Read(CliTypeIdentity type) => [Main.Definition.DeclaringType];
     }
 
     internal sealed class SiteKeys : IDispatchSiteKeyBuilder

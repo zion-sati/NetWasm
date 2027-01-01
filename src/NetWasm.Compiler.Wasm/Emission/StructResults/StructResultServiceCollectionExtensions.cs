@@ -25,7 +25,7 @@ internal static class StructResultServiceCollectionExtensions
         services.TryAddSingleton<IFieldArgumentLayoutReader, FieldArgumentLayoutReader>();
         services.TryAddSingleton<IForwardedCallFinder, ForwardedCallFinder>();
         services.TryAddSingleton<IReturnedArgumentFinder, ReturnedArgumentFinder>();
-        services.TryAddSingleton<IStoringLocalFinder, StoringLocalFinder>();
+        services.TryAddSingleton<IStoringInstructionFinder, StoringInstructionFinder>();
         services.TryAddSingleton<IParameterFieldChainReader, ParameterFieldChainReader>();
         services.TryAddSingleton<IFieldArgumentUseReader, FieldArgumentUseReader>();
         services.TryAddSingleton<IFieldArgumentUseScanner, FieldArgumentUseScanner>();

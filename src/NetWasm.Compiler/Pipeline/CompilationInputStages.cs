@@ -20,10 +20,9 @@ namespace NetWasm.Compiler.Pipeline;
 /// <summary>Where a compile keeps its compiled units and inputs, when it keeps them.</summary>
 internal static class CompiledUnitPolicy
 {
-    // Units serve every level; the hosts turn them on by default at O0 only. A barebones program keeps none: an edit
-    // that adds a construct it may not use must reach the check of the whole program, which the early cutoff skips.
+    // Units serve every level; the hosts turn them on by default at O0 only.
     public static string? DirectoryFor(CompilerOptions options) =>
-        options.CompiledUnits && options.DiagnosticTracePath is null && !options.Barebones
+        options.CompiledUnits && options.DiagnosticTracePath is null
             ? options.IntermediateOutputPath
             : null;
 

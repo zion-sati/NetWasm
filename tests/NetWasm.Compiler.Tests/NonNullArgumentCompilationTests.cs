@@ -131,7 +131,9 @@ public sealed class NonNullArgumentCompilationTests
         using var assets = TestAssets.Create();
         var assembly = assets.CompileOptimizedSource($"NonNullArguments_{target}_{preset}", Source);
         var result = NetWasmCompiler.Compile(new CompilerOptions(assembly, [assets.CoreLib], "EntryPoint", "Run", [],
-            Target: target, Optimization: preset));
+            Target: target, Optimization: preset,
+            // The variables stay in memory, or a callee would take and return them by value and these methods have no address left.
+            OptimizationOverrides: preset == FinalWasmOptimization.O0 ? null : new(AddressTakenValuePromotion: NetWasm.Compiler.ComponentModel.Optimization.ManagedAddressTakenValuePromotion.Disabled)));
 
         foreach (var (input, expected) in Cases)
         {

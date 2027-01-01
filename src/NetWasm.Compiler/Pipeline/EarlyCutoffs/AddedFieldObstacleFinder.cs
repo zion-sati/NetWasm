@@ -8,7 +8,7 @@ using NetWasm.Compiler.Metadata;
 
 namespace NetWasm.Compiler.Pipeline.EarlyCutoffs;
 
-// An object holds an instance field, unless its value is beside the object, and an enum's members have a table of their own. One
+// An object holds an instance field, unless its value is beside the object. A member of an enum is EnumTablePlacer's. One
 // that is looked up by its name is LookedUpMemberObstacleFinder's.
 internal sealed class AddedFieldObstacleFinder(IAddedDefinitionReader definitions) : IAddedDefinitionObstacleFinder
 {
@@ -22,7 +22,7 @@ internal sealed class AddedFieldObstacleFinder(IAddedDefinitionReader definition
         // objects of it.
         var types = _definitions.Read(request.Inputs.Changes, HandleKind.TypeDefinition).ToHashSet();
         return _definitions.Read(request.Inputs.Changes, HandleKind.FieldDefinition).Select(metadata.Fields.GetField)
-            .FirstOrDefault(field => !types.Contains(field.DeclaringType) && (!field.IsStatic && !field.IsBesideObject || metadata.Types.GetTypeDefinition(field.DeclaringType).IsEnum)) is { } held
+            .FirstOrDefault(field => !types.Contains(field.DeclaringType) && !field.IsStatic && !field.IsBesideObject) is { } held
                 ? $"{metadata.Symbols.Format(held.DeclaringType)}.{held.Name} is new, and more than the code that names it has it"
                 : null;
     }

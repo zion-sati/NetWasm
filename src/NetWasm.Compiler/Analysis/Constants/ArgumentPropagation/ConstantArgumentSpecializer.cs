@@ -5,6 +5,7 @@ using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Linq;
 using System;
+using NetWasm.Compiler.Analysis.Constants.StructParameters;
 using NetWasm.Compiler.ControlFlow;
 using NetWasm.Compiler.Core;
 
@@ -17,6 +18,7 @@ internal sealed class ConstantArgumentSpecializer(
     IParameterNullTestDecider nullTests,
     IParameterTypeReadFinder typeReads,
     ISpanLengthReadFinder spans,
+    IDefaultStructReadFinder structs,
     IMethodSpecializer rewrites) : IConstantArgumentSpecializer
 {
     private readonly IReliedArgumentFinder _relied = relied ?? throw new ArgumentNullException(nameof(relied));
@@ -25,6 +27,7 @@ internal sealed class ConstantArgumentSpecializer(
     private readonly IParameterNullTestDecider _nullTests = nullTests ?? throw new ArgumentNullException(nameof(nullTests));
     private readonly IParameterTypeReadFinder _typeReads = typeReads ?? throw new ArgumentNullException(nameof(typeReads));
     private readonly ISpanLengthReadFinder _spans = spans ?? throw new ArgumentNullException(nameof(spans));
+    private readonly IDefaultStructReadFinder _structs = structs ?? throw new ArgumentNullException(nameof(structs));
     private readonly IMethodSpecializer _rewrites = rewrites ?? throw new ArgumentNullException(nameof(rewrites));
 
     public ConstantSpecialization? Specialize(ManagedMethodBody method, HashSet<ScalarConstant>?[] inputs)
@@ -37,9 +40,9 @@ internal sealed class ConstantArgumentSpecializer(
         // read it (`comparer ??= Comparer<T>.Default` tests the caller's value, then the stored one is read). Everything
         // else that reads the whole parameter (switches, null tests, span reads) leaves it alone.
         var entered = _storedLoads.Find(method, values, relied.Stored);
+        var structs = _structs.Find(method, receiver, Known(values));
         foreach (var argument in relied.Stored) values[argument - receiver] = null;
-        // A parameter every caller passes the same constant is that constant.
-        var known = values.Select(static set => set is { Count: 1 } ? set.Single() : null).ToArray();
+        var known = Known(values);
         var pruned = _switches.Prune(instructions, receiver, values);
         var tested = _nullTests.Decide(instructions, receiver, known);
         var types = _typeReads.Find(instructions, receiver, known);
@@ -55,7 +58,7 @@ internal sealed class ConstantArgumentSpecializer(
             var instruction = instructions[position];
             var replacement = Replacement(method, instruction, receiver, known) ??
                 (entered.Loads.Contains(instruction.Offset) ? Replacement(method, instruction, receiver, entered.Known) : null) ??
-                spans.GetValueOrDefault(position) ??
+                spans.GetValueOrDefault(position) ?? structs.GetValueOrDefault(position) ??
                 pruned.GetValueOrDefault(position) ?? tested.GetValueOrDefault(position) ??
                 types.Replacements.GetValueOrDefault(position);
             if (replacement is null)
@@ -77,6 +80,10 @@ internal sealed class ConstantArgumentSpecializer(
         return new(_rewrites.Rewrite(body), [.. relied.Relied.Select((set, parameter) =>
             set is null || types.Parameters.Contains(parameter) ? set : ArgumentFacts.WithoutTypes(set))]);
     }
+
+    // A parameter every caller passes the same constant is that constant.
+    private static ScalarConstant?[] Known(HashSet<ScalarConstant>?[] values) =>
+        [.. values.Select(static set => set is { Count: 1 } ? set.Single() : null)];
 
     private static CilInstruction? Replacement(ManagedMethodBody method, CilInstruction instruction, int receiver, ScalarConstant?[] known)
     {

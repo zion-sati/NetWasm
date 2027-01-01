@@ -10,7 +10,9 @@
   <PropertyGroup Condition="'$(NetWasmBarebones)' == 'true' AND '$(NetWasmGuestFramework)' == 'true'">
     <_NetWasmBarebones>true</_NetWasmBarebones>
     <_NetWasmBarebonesOutputType>$(OutputType)</_NetWasmBarebonesOutputType>
-    <_NetWasmBarebonesModule Condition="'$(OutputType)' == 'CoreModule'">true</_NetWasmBarebonesModule>
+    <_NetWasmBarebonesComponent Condition="'$(OutputType)' == 'Component'">true</_NetWasmBarebonesComponent>
+    <_NetWasmBarebonesModule Condition="'$(OutputType)' == 'CoreModule' OR '$(_NetWasmBarebonesComponent)' == 'true'">true</_NetWasmBarebonesModule>
+    <NetWasmWorld Condition="'$(NetWasmWorld)' == '' AND '$(_NetWasmBarebonesComponent)' == 'true'">command</NetWasmWorld>
     <OutputType>Library</OutputType>
     <NetWasmRequiresHostTools>true</NetWasmRequiresHostTools>
     <DisableImplicitNetWasmAppReference>true</DisableImplicitNetWasmAppReference>
@@ -67,12 +69,6 @@
     <_NetWasmWorkerReference Include="@(ProjectReference->WithMetadataValue('NetWasmWorker', 'true'))" />
     <ProjectReference Update="@(_NetWasmWorkerReference)">
       <ReferenceOutputAssembly>false</ReferenceOutputAssembly>
-    </ProjectReference>
-    <!-- Roslyn analyzers execute on the build host.  The custom guest TFM
-         must not be forwarded to a conventional analyzer project. -->
-    <ProjectReference Update="@(ProjectReference)">
-      <SetTargetFramework Condition="'%(OutputItemType)' == 'Analyzer' AND '%(SetTargetFramework)' == ''">TargetFramework=netstandard2.0</SetTargetFramework>
-      <SkipGetTargetFrameworkProperties Condition="'%(OutputItemType)' == 'Analyzer' AND '%(SetTargetFramework)' == 'TargetFramework=netstandard2.0'">true</SkipGetTargetFrameworkProperties>
     </ProjectReference>
   </ItemGroup>
   <!--
@@ -291,7 +287,7 @@
            Text="Declare CoreModule in the project file. A global OutputType override cannot be normalized for library compilation." />
     <Error Code="NWSDK098"
            Condition="'$(TargetFramework)' != '' AND '$(NetWasmGuestFramework)' != 'true'"
-           Text="CoreModule output is supported only for a NetWasm target framework (net10.0-netwasm). Use Library for a desktop target." />
+           Text="CoreModule output is supported only for a NetWasm target framework (net10.0-netwasm or net11.0-netwasm). Use Library for a desktop target." />
     <Error Code="NWSDK099"
            Condition="'$(NetWasmRawWasm)' == 'true'"
            Text="A plain core module is built from its WIT world, not as raw WebAssembly. Remove NetWasmRawWasm." />
@@ -305,7 +301,7 @@
            Text="Declare Component in the project file. A global OutputType override cannot be normalized for library compilation." />
     <Error Code="NWSDK101"
            Condition="'$(TargetFramework)' != '' AND '$(NetWasmGuestFramework)' != 'true'"
-           Text="Component output is supported only for a NetWasm target framework (net10.0-netwasm). Use Library for a desktop target." />
+           Text="Component output is supported only for a NetWasm target framework (net10.0-netwasm or net11.0-netwasm). Use Library for a desktop target." />
     <Error Code="NWSDK102"
            Condition="'$(NetWasmRawWasm)' == 'true' OR '$(NetWasmWorld)' == ''"
            Text="A component is built from the WIT world NetWasmWorld selects, not as raw WebAssembly. Set NetWasmWorld (with NetWasmWitPath for your own WIT) and remove NetWasmRawWasm." />
@@ -319,7 +315,7 @@
            Text="Declare JsModule or WitWebWorker in the project file. A global OutputType override cannot be normalized for library compilation." />
     <Error Code="NWSDK054"
            Condition="'$(TargetFramework)' != '' AND '$(NetWasmGuestFramework)' != 'true'"
-           Text="JsModule and WitWebWorker output are supported only for a NetWasm target framework (net10.0-netwasm). Use Library for a desktop target." />
+           Text="JsModule and WitWebWorker output are supported only for a NetWasm target framework (net10.0-netwasm or net11.0-netwasm). Use Library for a desktop target." />
     <Error Code="NWSDK055"
            Condition="('$(_NetWasmWorkerKind)' == 'wit' AND '$(NetWasmRawWasm)' == 'true') OR ('$(_NetWasmWorkerKind)' == 'jsexport' AND '$(NetWasmRawWasm)' != 'true')"
            Text="WitWebWorker requires component output; JsModule requires raw WebAssembly output. Remove the conflicting NetWasmRawWasm setting." />

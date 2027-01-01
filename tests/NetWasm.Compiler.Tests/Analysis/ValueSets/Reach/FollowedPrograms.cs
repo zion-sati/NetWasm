@@ -18,13 +18,13 @@ internal static class FollowedPrograms
 {
     public static ValueFlowResult Run(View view, bool onlyFeasibleArms = true, bool followsReferences = false, MethodInstanceModel? intrinsic = null,
         MethodInstanceModel? called = null, string? unseen = null, bool alwaysSet = false, CliTypeIdentity[]? made = null, string? entryCalled = null,
-        RuntimeIntrinsic intrinsicKind = RuntimeIntrinsic.RunClassConstructor, CliTypeIdentity[]? reflectedStatics = null)
+        RuntimeIntrinsic intrinsicKind = RuntimeIntrinsic.RunClassConstructor, CliTypeIdentity[]? reflectedStatics = null, bool constructed = false)
     {
         var calls = new Renamed(called);
         var intrinsics = new Intrinsics(intrinsic, intrinsicKind);
         return new ValueFlowEngineFactory(Summarizers(calls, intrinsics: intrinsics), new MakeableTypeFinder(calls), new Definitions(), new ArgumentTypeReader(), intrinsics,
-            RunningBodies(intrinsics), new EntryCalled(entryCalled))
-            .Create(view, new(made ?? [], reflectedStatics ?? []), new Unseen(unseen), new AlwaysSet(alwaysSet), new("", followsReferences, onlyFeasibleArms)).Run();
+            RunningBodies(intrinsics), new EntryCalled(entryCalled), new Chains())
+            .Create(view, new(made ?? [], reflectedStatics ?? []), new Unseen(unseen), new AlwaysSet(alwaysSet), new AlwaysSet(constructed), new("", followsReferences, onlyFeasibleArms)).Run();
     }
 
     // Calls the given method where a body names the one of its name.

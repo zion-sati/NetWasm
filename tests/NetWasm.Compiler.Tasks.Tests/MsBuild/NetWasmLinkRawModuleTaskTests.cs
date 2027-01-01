@@ -223,7 +223,7 @@ public sealed class NetWasmLinkRawModuleTaskTests
         var module = Assert.Single(task.Modules);
         Assert.Equal("RawModule", module.GetMetadata("Kind"));
         Assert.Equal(expectedWidth, module.GetMetadata("WasmTarget"));
-        Assert.Equal("0.2", module.GetMetadata("WasiVersion"));
+        Assert.Equal("0.3", module.GetMetadata("WasiVersion"));
     }
 
     [Fact]

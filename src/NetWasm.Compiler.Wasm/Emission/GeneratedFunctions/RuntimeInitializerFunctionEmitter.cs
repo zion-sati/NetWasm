@@ -3,8 +3,8 @@
 
 using System;
 using NetWasm.Compiler.Core;
-using NetWasm.Compiler.Wasm.Encoding;
 using NetWasm.Compiler.Wasm.Emission.Support;
+using NetWasm.Compiler.Wasm.Encoding;
 
 namespace NetWasm.Compiler.Wasm.Emission.GeneratedFunctions;
 
@@ -111,21 +111,12 @@ internal sealed class RuntimeInitializerFunctionEmitter(
         // The static Type objects become the objects of the types they name,
         // which are registered above.
         registrations.Emit(code.Instructions, staticData.TypeObjectRuns, plan.RuntimeImportSelection);
-        if (plan.AddedTypeObjectsFunctionIndex is int added)
-            code.Instructions.Write(WasmInstruction.WithOperand(WasmOpcodes.Call, WasmInstructionOperand.Unsigned((uint)added)));
         // The shared arrays' cast table, for a program that allocates them.
         if (staticData.SharedArrayTargetsAddress != 0)
-        {
-            addresses.Emit(code.Instructions, staticData.SharedArrayTargetsAddress);
-            code.Instructions.Write(WasmInstruction.WithOperand(
-                WasmOpcodes.I32Constant,
-                WasmInstructionOperand.Signed(staticData.SharedArrayTargetCount)));
-            code.Instructions.Write(WasmInstruction.WithOperand(
-                WasmOpcodes.Call,
-                WasmInstructionOperand.Unsigned((uint)runtimeImports.Resolve(
-                    RuntimeImportSymbol.RegisterSharedArrays,
-                    plan.RuntimeImportSelection))));
-        }
+            registrations.Emit(code.Instructions, new SharedArrayTargetTable(staticData.SharedArrayTargetsAddress, staticData.SharedArrayTargetCount), plan.RuntimeImportSelection);
+        // What edits added replaces some of it.
+        if (plan.AddedTypeObjectsFunctionIndex is int added)
+            code.Instructions.Write(WasmInstruction.WithOperand(WasmOpcodes.Call, WasmInstructionOperand.Unsigned((uint)added)));
         // GetType on a receiver of unknown type reads the runtime's cache of
         // Type objects through this word.
         if (!staticData.TypeObjectCacheAddress.IsNone)

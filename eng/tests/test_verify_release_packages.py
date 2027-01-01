@@ -46,6 +46,8 @@ class VerifyReleasePackagesTests(unittest.TestCase):
         repository_commit: str | None = None,
         host_manifest: dict[str, object] | None = None,
         files: dict[str, str] | None = None,
+        icon: str = "<icon>icon.png</icon>",
+        icon_file: str = "icon.png",
     ) -> Path:
         repository_commit = repository_commit or "a" * 40
         path = self.root / f"{package_id}.{version}.nupkg"
@@ -56,6 +58,7 @@ class VerifyReleasePackagesTests(unittest.TestCase):
     <version>{version}</version>
     <authors>Zion Sati</authors>
     <description>Test package.</description>
+    {icon}
     <repository type="git" url="https://github.com/zion-sati/Example" commit="{repository_commit}" />
     <dependencies>
       <group targetFramework="NetWasm,Version=v0.1">
@@ -67,6 +70,7 @@ class VerifyReleasePackagesTests(unittest.TestCase):
 """
         with zipfile.ZipFile(path, "w") as archive:
             archive.writestr(f"{package_id}.nuspec", nuspec)
+            archive.writestr(icon_file, "icon")
             if host_manifest is not None:
                 archive.writestr("tools/host-tools-manifest.json", json.dumps(host_manifest))
             for name, content in (files or {}).items():
@@ -98,6 +102,14 @@ class VerifyReleasePackagesTests(unittest.TestCase):
 
         with self.assertRaisesRegex(ValueError, "repository commit"):
             MODULE.validate_packages(self.root, self.manifest)
+
+    def test_requires_an_icon_the_package_holds(self) -> None:
+        for missing in ({"icon": ""}, {"icon_file": "other.png"}):
+            with self.subTest(missing):
+                self.create_package(**missing)
+
+                with self.assertRaisesRegex(ValueError, "NetWasm.Example has no icon"):
+                    MODULE.validate_packages(self.root, self.manifest)
 
     def test_requires_the_notices_of_the_code_a_package_holds(self) -> None:
         for package_id, notices in MODULE.REQUIRED_NOTICES.items():

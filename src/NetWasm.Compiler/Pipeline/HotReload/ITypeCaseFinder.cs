@@ -10,5 +10,5 @@ namespace NetWasm.Compiler.Pipeline.HotReload;
 internal interface ITypeCaseFinder
 {
     // The cases for types that the code of these methods has. The sites are all of their virtual calls.
-    IEnumerable<TypeCase> Find(IReadOnlyList<ManagedMethodBody> methods, IReadOnlyDictionary<string, DispatchCallSiteModel> sites, IRuntimeIntrinsicRegistry intrinsics);
+    IEnumerable<TypeCase> Find(IReadOnlyList<ManagedMethodBody> methods, IReadOnlyDictionary<string, DispatchCallSiteModel> sites, ProgramMetadataServices metadata);
 }

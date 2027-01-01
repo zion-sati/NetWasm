@@ -150,11 +150,11 @@ internal sealed class JSHostModuleImportFinder : IJSHostModuleImportFinder
             }
         }
 
-        // A known-argument copy shares its method's key, but only the direct calls that pass its values reach it.
+        // A copy shares its method's key, but only the direct calls that name the copy reach it.
         private bool Follow(MethodInstanceModel method) =>
             !method.Definition.IsVirtual &&
             !program.CallableMethods.ContainsKey(method.CanonicalName) &&
-            (method.KnownArguments is not null ||
+            (method.IsCopy ||
                 !program.Exports.Any(export => export.Method == method.Definition.Key) &&
                 program.EntryPoint?.Key != method.Definition.Key);
 

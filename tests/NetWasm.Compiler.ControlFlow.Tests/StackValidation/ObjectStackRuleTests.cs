@@ -20,5 +20,11 @@ public sealed class ObjectStackRuleTests
     [InlineData(CilOperation.IsInstance, "ManagedReference", "ManagedReference")]
     [InlineData(CilOperation.IsInstance, "I4", "invalid: I4 is not ManagedReference")]
     public void TakesAnObjectOrTheValueItBoxes(CilOperation operation, string entry, string left) =>
-        Assert.Equal(left, Run(new ObjectStackRule(new ExactValues()), operation, entry, LongType));
+        Assert.Equal(left, Run(new ObjectStackRule(new CoercedValuePopper(new ExactValues())), operation, entry, LongType));
+
+    [Fact]
+    public void ABoxTakesAValueThatCoerces() =>
+        Assert.Equal("ManagedReference; 0 F8 to F4", Run(
+            new ObjectStackRule(new CoercedValuePopper(new ExactValues())), CilOperation.Box, "F8",
+            new CilOperand.TypeIdentity(CliTypeIdentity.FromStackKind(CliValueKind.F4))));
 }

@@ -107,6 +107,8 @@ public sealed record WasmOptimizationSettings(
     // How many instructions a method may gain for the paths through a state machine it keeps in a local to go straight to
     // the next state's code (LocalStateThreader); null leaves every machine's tests.
     int? LocalStateThreadingGrowth = null,
+    // The same for a body whose objects were replaced by their fields (ObjectFusionBudget), where those are threaded at all.
+    int FusedStateThreadingGrowth = 0,
     // Whether an interface call that makes an object gets a test for the class its receiver is declared as.
     MadeObjectClassTestPolicy MadeObjectClassTests = MadeObjectClassTestPolicy.Disabled,
     StartupSnapshotPolicy StartupSnapshot = StartupSnapshotPolicy.Disabled,
@@ -116,6 +118,8 @@ public sealed record WasmOptimizationSettings(
     UntakenBranchEliminationPolicy UntakenBranchElimination = UntakenBranchEliminationPolicy.Disabled,
     // Whether the emitted code checks the optimizer's proofs.
     ManagedCheckedMode CheckedMode = ManagedCheckedMode.Disabled,
+    // Which dispatched calls keep their roots off the way to a method that never collects.
+    IdleTargetPolicy IdleTargets = IdleTargetPolicy.OneCollectingTarget,
     // Whether vector operations whose contract lets the result depend on the hardware use relaxed SIMD.
     bool RelaxedSimd = false,
     // Whether methods with exception regions are inlined.
@@ -125,4 +129,8 @@ public sealed record WasmOptimizationSettings(
     // What a compile served from the last one may add to its module.
     PatchAppendPolicy PatchAppends = PatchAppendPolicy.Nothing,
     // The assemblies whose methods no caller may rely on the bodies of; null for none.
-    PatchableAssemblies? PatchableAssemblies = null);
+    PatchableAssemblies? PatchableAssemblies = null,
+    // Whether an entry the host calls again and again asks if the runtime has anything to do before it calls it.
+    EntryRuntimeCallPolicy EntryRuntimeCalls = EntryRuntimeCallPolicy.Always,
+    // How a default comparer is called.
+    DefaultComparerCallPolicy DefaultComparerCalls = DefaultComparerCallPolicy.AsOtherCalls);

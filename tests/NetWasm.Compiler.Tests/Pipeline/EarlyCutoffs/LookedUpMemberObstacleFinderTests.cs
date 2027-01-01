@@ -39,10 +39,19 @@ public sealed class LookedUpMemberObstacleFinderTests
     [InlineData(null)]
     public void AnnotationsThatTheAppAsksForAreOne(string? type)
     {
-        var moved = new ChangedMember(new(MemberLookupKind.Annotations, "Plain"), "the nullability annotations of Plain moved");
+        var moved = new ChangedMember(new(MemberLookupKind.Annotations, "Plain"), "the annotations of Plain moved");
 
-        Assert.Equal("the nullability annotations of Plain moved, and the app asks a type for them", Find(Kept([new(MemberLookupKind.Annotations, type)], []), moved));
+        Assert.Equal("the annotations of Plain moved, and the app asks a type for them", Find(Kept([new(MemberLookupKind.Annotations, type)], []), moved));
         Assert.Null(Find(Kept([new(MemberLookupKind.Annotations, "Other")], []), moved));
+    }
+
+    [Fact]
+    public void TheMarkOfAnAssemblyThatTheAppAsksForIsOne()
+    {
+        var moved = new ChangedMember(new(MemberLookupKind.ExtensionMark, "App"), "App got one");
+
+        Assert.Equal("App got one, and the app asks for the attribute that says so", Find(Kept([new(MemberLookupKind.ExtensionMark, "App")], []), moved));
+        Assert.Null(Find(Kept([new(MemberLookupKind.ExtensionMark, "Library")], []), moved));
     }
 
     [Fact]

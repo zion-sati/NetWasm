@@ -1,6 +1,8 @@
 // Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
+using NetWasm.Compiler.ComponentModel.Optimization;
+using NetWasm.Compiler.ControlFlow.Structuring;
 using NetWasm.Compiler.Core;
 using static NetWasm.Compiler.ControlFlow.Tests.ControlFlowTestSupport;
 
@@ -49,7 +51,12 @@ public sealed class LoopInAnArmLayoutTests
             il.Emit(CilOperation.LoadInt32, 0);
             il.Emit(CilOperation.Return);
 
-            if (Structurize(il.Body([.. regions])).RejectedLayout is { } reason) refused.Add($"{shape}: {reason}");
+            var body = il.Body([.. regions]);
+            foreach (var labels in new[] { DispatcherEliminationPolicy.Disabled, DispatcherEliminationPolicy.Reducible })
+            {
+                var method = new ValidatedStructuredMethodBuilderFactory().Create(dispatcherElimination: labels).Build(Validate(body));
+                if (method.RejectedLayout is { } reason) refused.Add($"{shape}, {labels}: {reason}");
+            }
         }
 
         Assert.Equal([], refused);

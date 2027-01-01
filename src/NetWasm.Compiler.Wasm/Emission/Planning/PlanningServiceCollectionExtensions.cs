@@ -47,8 +47,11 @@ internal static class PlanningServiceCollectionExtensions
             provider.GetRequiredService<ManagedBoundaryPlanBuilder>());
         services.AddSingleton<IFilterNamer, FilterNamer>();
         services.AddSingleton<IFilterFuncletPlanner, FilterFuncletPlanner>();
+        services.AddSingleton<IExceptionClauseTableEncoder, ExceptionClauseTableEncoder>();
         services.AddSingleton<IStaticDataAllocatorFactory, StaticDataAllocatorFactory>();
         services.AddSingleton<ModuleDataPlanner>();
+        services.AddSingleton<IStaticInitializerFailurePlanner, StaticInitializerFailurePlanner>();
+        services.AddSingleton<ILibraryAllocationFunctionPlanner, NoLibraryAllocations>();
         services.AddSingleton<IStaticInitializerFunctionPlanner, StaticInitializerFunctionPlanner>();
         services.AddSingleton<IJSImportForwarderPlanner, JSImportForwarderPlanner>();
         services.AddSingleton<IStructuredExceptionGroupKeyFactory, StructuredExceptionGroupKeyFactory>();

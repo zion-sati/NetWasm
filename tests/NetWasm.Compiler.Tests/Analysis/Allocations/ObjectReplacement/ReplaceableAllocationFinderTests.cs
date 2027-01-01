@@ -16,7 +16,7 @@ public sealed class ReplaceableAllocationFinderTests
     private readonly Classes _classes = new();
 
     private IReadOnlyList<ReplaceableAllocation> Find(CilBuilder code, params int[] entries) =>
-        new ReplaceableAllocationFinder(new ReplaceableConstructionReader(new OperandMethodResolver(), _classes, _classes)).Find(Body(code), entries.ToHashSet());
+        new ReplaceableAllocationFinder(new ReplaceableConstructionReader(new ReplaceableClassReader(new OperandMethodResolver(), _classes), _classes)).Find(Body(code), entries.ToHashSet());
 
     [Fact]
     public void AllocationsStoredIntoALocalAreFoundInOrder()
@@ -79,7 +79,7 @@ public sealed class ReplaceableAllocationFinderTests
     [Fact]
     public void MissingInputsAreRefused()
     {
-        var finder = new ReplaceableAllocationFinder(new ReplaceableConstructionReader(new OperandMethodResolver(), _classes, _classes));
+        var finder = new ReplaceableAllocationFinder(new ReplaceableConstructionReader(new ReplaceableClassReader(new OperandMethodResolver(), _classes), _classes));
 
         Assert.Throws<ArgumentNullException>(() => finder.Find(null!, new HashSet<int>()));
         Assert.Throws<ArgumentNullException>(() => finder.Find(Body(new CilBuilder().Return()), null!));

@@ -30,9 +30,10 @@ public sealed class EmissionPolicySelectorTests
             ImplicitThrowFolding = ImplicitThrowFoldingPolicy.Disabled,
             SuspendPathOutlining = SuspendPathOutliningPolicy.Disabled,
             StartupSnapshot = StartupSnapshotPolicy.Disabled,
+            EntryRuntimeCalls = EntryRuntimeCallPolicy.Always,
         });
 
-        Assert.Equal([false, false, false, false, false, false, false, false, false, false, false, false, false, false], Choices(selected));
+        Assert.Equal([false, false, false, false, false, false, false, false, false, false, false, false, false, false, false], Choices(selected));
     }
 
     [Fact]
@@ -51,12 +52,13 @@ public sealed class EmissionPolicySelectorTests
             ImplicitThrowFolding = ImplicitThrowFoldingPolicy.SharedBlocks,
             SuspendPathOutlining = SuspendPathOutliningPolicy.Outlined,
             StartupSnapshot = StartupSnapshotPolicy.RuntimeSetup,
+            EntryRuntimeCalls = EntryRuntimeCallPolicy.WhenNeeded,
             RelaxedSimd = true,
             LoopRotation = LoopRotationPolicy.Guarded,
             BranchPrefixDuplication = BranchPrefixDuplicationPolicy.Speed,
         });
 
-        Assert.Equal([true, true, true, true, true, true, true, true, true, true, true, true, true, true], Choices(selected));
+        Assert.Equal([true, true, true, true, true, true, true, true, true, true, true, true, true, true, true], Choices(selected));
         Assert.Equal(LoopRotationPolicy.Guarded, selected.LoopRotation);
         Assert.Equal(BranchPrefixDuplicationPolicy.Speed, selected.BranchPrefixDuplication);
     }
@@ -82,16 +84,12 @@ public sealed class EmissionPolicySelectorTests
     }
 
     // A check that traps is one instruction, less than a branch to a shared block.
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void ThrowsAreFoldedOnlyWhereChecksThrow(bool trap)
+    [Fact]
+    public void ThrowsAreFoldedWhereTheSettingsShareThem()
     {
         var settings = EmissionFixtures.Settings() with { ImplicitThrowFolding = ImplicitThrowFoldingPolicy.SharedBlocks };
 
-        var selected = new EmissionPolicySelector(new StartupSnapshotSelector()).Select(Request with { Barebones = trap }, settings);
-
-        Assert.Equal(!trap, selected.FoldImplicitThrows);
+        Assert.True(Select(settings).FoldImplicitThrows);
     }
 
     [Theory]
@@ -104,19 +102,6 @@ public sealed class EmissionPolicySelectorTests
 
         Assert.Equal(verifies, selected.VerifyProofs);
         Assert.Equal(checksAccesses, selected.CheckAccesses);
-    }
-
-    // Checked mode reports through the runtime, which a barebones module has none of.
-    [Theory]
-    [InlineData(ManagedCheckedMode.Proofs)]
-    [InlineData(ManagedCheckedMode.Memory)]
-    public void ABarebonesModuleHasNoCheckedMode(ManagedCheckedMode mode)
-    {
-        var selected = new EmissionPolicySelector(new StartupSnapshotSelector()).Select(Request with { Barebones = true },
-            EmissionFixtures.Settings() with { CheckedMode = mode });
-
-        Assert.False(selected.VerifyProofs);
-        Assert.False(selected.CheckAccesses);
     }
 
     [Fact]
@@ -151,6 +136,6 @@ public sealed class EmissionPolicySelectorTests
         request.EnableAddressTakenAggregatePromotion, request.EnableAggregateReferenceLanes, request.EnableArrayMetadataCaching,
         request.HoistArrayNullChecks, request.EliminateArrayStoreChecks, request.EnableScalarCallPreservation,
         request.InlineSmallBlockOperations, request.InlineArrayData, request.InlineObjectAllocation, request.InlineMulticastDispatch,
-        request.FoldImplicitThrows, request.OutlineSuspendPaths, request.RelaxedSimd, request.SnapshotStartup,
+        request.FoldImplicitThrows, request.OutlineSuspendPaths, request.RelaxedSimd, request.SnapshotStartup, request.TestEntries,
     ];
 }

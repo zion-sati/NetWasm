@@ -75,6 +75,8 @@ public sealed class CalleeReaderCoverageTests
         [typeof(BuiltDefinitionReader)] = InlinesNothing,
         [typeof(FieldProjectionResolver)] = static settings => settings.LoopInvariantFieldHoisting == LoopInvariantFieldHoistingPolicy.Disabled,
         [typeof(KeptArgumentReader)] = static settings => ReplacesNoObject(settings) && settings.LoopStoreForwarding == LoopStoreForwardingPolicy.Disabled,
+        // Reads for the reader above.
+        [typeof(DirectCallCalleeBodyReader)] = static settings => ReplacesNoObject(settings) && settings.LoopStoreForwarding == LoopStoreForwardingPolicy.Disabled,
         [typeof(AddressEscapeReader)] = static settings => settings.LoopStoreForwarding == LoopStoreForwardingPolicy.Disabled,
         [typeof(StaticDataViewResolver)] = static settings => settings.StaticDataViewElimination == StaticDataViewEliminationPolicy.Disabled,
         // These read no other method's body themselves: the first makes the readers above, the second starts a method's own body.

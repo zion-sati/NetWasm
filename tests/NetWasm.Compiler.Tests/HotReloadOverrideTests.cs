@@ -50,6 +50,15 @@ public sealed class HotReloadOverrideTests(HotReloadProgramRunner programs)
             Kept("interface INamed { string Name => \"shape\"; } class Item : INamed { public virtual string Name => \"ab\"; }", "INamed item = s_item; return item.Name.Length;")], "F", 2 },
         { "with a class that has one too", [Kept(Shape + "class Item : Shape { }", Asks),
             Kept(Shape + "class Item : Shape { public override int Area() => 5; } class Added : Item { public override int Area() => 7; }", "Shape shape = s_item, added = new Added(); return shape.Area() * 10 + added.Area();")], "F", 57 },
+        { "with a static field that has a value", [Kept(Shape + "class Item : Shape { }", Asks),
+            Kept(Shape + "class Item : Shape { static int s_side = 5; public override int Area() => s_side; }", Asks)], "F", 55 },
+        { "with an iterator", [Kept(Sums + "class Item : Shape { }", Totals),
+            Kept(Sums + "class Item : Shape { static IEnumerable<int> Sides() { yield return 2; yield return 3; } public override int Area() => Sum(Sides()); }", Totals)], "F", 155 },
+        { "with an iterator of the object", [Kept(Sums + "class Item : Shape { }", Totals),
+            Kept(Sums + "class Item : Shape { IEnumerable<int> Sides() { yield return base.Area(); yield return 4; } public override int Area() => Sum(Sides()); }", Totals)], "F", 155 },
+        { "with a static field that has a value and an iterator, one after another", [Kept(Sums + "class Item : Shape { }", Totals),
+            Kept(Sums + "class Item : Shape { static int s_side = 2; static IEnumerable<int> Sides() { yield return s_side; yield return 3; } public override int Area() => Sum(Sides()); }", Totals),
+            Kept(Sums + "class Item : Shape { static int s_side = 2; static IEnumerable<int> Sides() { yield return s_side; yield return 4; } public override int Area() => Sum(Sides()) + 1; }", Totals)], "FF", 177 },
         // What a delegate calls is settled when it is made, as on desktop.
         { "through delegates", [Kept(Shape + "class Item : Shape { } static class Held { public static Func<int> Area; }", "Held.Area ??= ((Shape)s_item).Area; return Held.Area() + new Shape().Area();"),
             Kept(Shape + "class Item : Shape { public override int Area() => 5; } static class Held { public static Func<int> Area; }", "Held.Area ??= new Shape().Area; Func<int> area = ((Shape)s_item).Area; return Held.Area() * 10 + area();")], "F", 15 },
@@ -71,6 +80,9 @@ public sealed class HotReloadOverrideTests(HotReloadProgramRunner programs)
     private static string Side(string first, string own, string asks) =>
         Kept(Shape.Replace("Area", $"{first}; public virtual int Area", StringComparison.Ordinal) + $"class Item : Shape {{ public override int {own}; }}", $"Shape shape = s_item; return {asks};");
 
+    private const string Sums = "class Shape { public virtual int Area() => 1; static IEnumerable<int> Known() { yield return 1; } public static int Used() => Sum(Known()); " +
+        "public static int Sum(IEnumerable<int> items) { var sum = 0; foreach (var item in items) sum += item; return sum; } } ";
+    private const string Totals = "Shape shape = s_item; return shape.Area() * 10 + new Item().Area() + Shape.Used() * 100;";
     private const string Both = "Shape shape = s_item; return shape.Area() * 10 + new Shape().Area();";
     private const string Said = "Exception item = s_item; return item.Message.Length * 10 + (item.ToString().Contains(\"abc\") ? 1 : 0);";
     private const string Contained = "var list = new System.Collections.Generic.List<object> { s_item }; return (list.Contains(new Item()) ? 1 : 2) * 10 + new System.Collections.Generic.HashSet<object> { s_item, new Item() }.Count;";
@@ -132,6 +144,7 @@ public sealed class HotReloadOverrideTests(HotReloadProgramRunner programs)
 
     private static string Kept(string types, string edit) => $$"""
         using System;
+        using System.Collections.Generic;
         {{types}}
         public static class EntryPoint
         {

@@ -23,7 +23,8 @@ internal sealed class AddedTypeLayouter(
     ITypeFinderFactory finders,
     ITypeIdentityResolverFactory identities,
     IMetadataEntityBaseTypeResolverFactory entityBases,
-    IMetadataIdentityBaseTypeResolverFactory identityBases) : IAddedTypeLayouter
+    IMetadataIdentityBaseTypeResolverFactory identityBases,
+    ILayoutBaseTypeResolverFactory layoutBases) : IAddedTypeLayouter
 {
     private readonly IValueLayoutResolverFactory _values = values ?? throw new ArgumentNullException(nameof(values));
     private readonly IManagedObjectLayoutBuilderFactory _objects = objects ?? throw new ArgumentNullException(nameof(objects));
@@ -31,6 +32,7 @@ internal sealed class AddedTypeLayouter(
     private readonly ITypeIdentityResolverFactory _identities = identities ?? throw new ArgumentNullException(nameof(identities));
     private readonly IMetadataEntityBaseTypeResolverFactory _entityBases = entityBases ?? throw new ArgumentNullException(nameof(entityBases));
     private readonly IMetadataIdentityBaseTypeResolverFactory _identityBases = identityBases ?? throw new ArgumentNullException(nameof(identityBases));
+    private readonly ILayoutBaseTypeResolverFactory _layoutBases = layoutBases ?? throw new ArgumentNullException(nameof(layoutBases));
 
     public CutoffFinding<AddedTypeLayouts> Layout(ImmutableArray<CliTypeIdentity> types, int firstTypeId, WasmTarget target, UnitAnswers last,
         MetadataCompilationSnapshot snapshot, ProgramMetadataServices metadata)
@@ -38,10 +40,10 @@ internal sealed class AddedTypeLayouter(
         ArgumentNullException.ThrowIfNull(last);
         ArgumentNullException.ThrowIfNull(snapshot);
         ArgumentNullException.ThrowIfNull(metadata);
-        var (identities, bases) = (_identities.Create(snapshot), _identityBases.Create(snapshot));
+        var (identities, bases) = (_identities.Create(snapshot), _layoutBases.Create(snapshot));
         var laidOut = new ManagedValueLayoutState();
         var state = new ManagedTypeLayoutBuildState(laidOut) { NextTypeId = firstTypeId };
-        foreach (var known in types.Select(bases.GetBaseType).OfType<CliTypeIdentity>().Except(types))
+        foreach (var known in types.Select(bases.Resolve).OfType<CliTypeIdentity>().Except(types))
         {
             var instantiated = known.Shape == CliTypeShape.GenericInstantiation;
             var definition = metadata.TypeDefinitions.ResolveTypeIdentity(known).Key;
@@ -60,11 +62,13 @@ internal sealed class AddedTypeLayouter(
         var layoutTarget = WasmTargetLayout.For(target);
         var values = _values.Create(metadata.TypeDefinitions, metadata.Fields, layoutTarget, laidOut);
         var builder = _objects.Create(metadata.Types, metadata.Fields, _finders.Create(snapshot), metadata.TypeDefinitions, identities, _entityBases.Create(snapshot),
-            bases, layoutTarget, state, values);
+            _identityBases.Create(snapshot), layoutTarget, state, values);
         var added = types.Select(identity =>
         {
-            var definition = metadata.TypeDefinitions.ResolveTypeIdentity(identity);
-            var layout = Alone(identity.Shape == CliTypeShape.GenericInstantiation ? builder.Build(identity) : builder.Build(definition.Key));
+            // An array is described by System.Array.
+            var isArray = identity.Shape is CliTypeShape.SzArray or CliTypeShape.Array;
+            var definition = metadata.TypeDefinitions.ResolveTypeIdentity(isArray ? bases.Resolve(identity)! : identity);
+            var layout = Alone(identity.Shape == CliTypeShape.Named ? builder.Build(definition.Key) : builder.Build(identity));
             // A static field or a local may hold it.
             values.Resolve(identity);
             return new AddedType(definition, identity, state.BaseTypeIds.GetValueOrDefault(layout.TypeId.Value), layout)

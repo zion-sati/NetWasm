@@ -120,7 +120,7 @@ public sealed class TrapBranchSplitCompilationTests
         var world = services.GetRequiredService<IWitWorldSelector>().SelectWorld(services.GetRequiredService<IWitDocumentReader>().Read(toolchainWit), "netwasm:command/command@1.0.0");
         services.GetRequiredService<IComponentPackager>().Package(new(
             application, toolchainWit, services.GetRequiredService<IWitWorldSpecifierFormatter>().Format(world), component,
-            ComponentTarget.Wasm32Wasi02, runtime,
+            ComponentTarget.Wasm32Wasi03, runtime,
             new(ManagedExecutableParameterShape.None, ManagedExecutableReturnShape.ExitCode,
                 ManagedExecutableCompletionShape.Synchronous),
             optimization));
@@ -154,7 +154,7 @@ public sealed class TrapBranchSplitCompilationTests
         using var services = Services(splits);
 
         services.GetRequiredService<IRawModuleLinker>().Link(
-            new(application, runtime, linked, ComponentTarget.Wasm32Wasi02, optimization)
+            new(application, runtime, linked, ComponentTarget.Wasm32Wasi03, optimization)
             {
                 DebugInformation = new WasmDebugInformation(symbols, assets.Directory),
             });

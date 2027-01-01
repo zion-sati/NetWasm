@@ -682,32 +682,29 @@ public sealed class InteropContractCoverageTests
             new FixedBindings(), new WitWorldSelector(new WitWorldSpecifierFormatter()), new FixedAsyncExports()).Resolve(metadata, symbols, null!));
     }
 
+    private static ApplicationImportModuleValidator ApplicationModules { get; } = new(new NamedImportModuleValidator());
+
     [Fact]
     public void HostInteropManifestBuilderBuildsEmptyTargetManifestsAndRejectsNulls()
     {
         var builder = new HostInteropManifestBuilder(new JSHostModuleImportFinder(), new JavaScriptImportNamer(),
-            new JavaScriptImportLinkNamer(), new HostCallbackExportNamer(new JavaScriptImportNamer()));
+            new JavaScriptImportLinkNamer(), new HostCallbackExportNamer(new JavaScriptImportNamer()), ApplicationModules);
         var program = ValidationTestData.Program();
         Assert.Throws<ArgumentNullException>("moduleImports", () => new HostInteropManifestBuilder(null!, new JavaScriptImportNamer(),
-            new JavaScriptImportLinkNamer(), new HostCallbackExportNamer(new JavaScriptImportNamer())));
+            new JavaScriptImportLinkNamer(), new HostCallbackExportNamer(new JavaScriptImportNamer()), ApplicationModules));
         Assert.Throws<ArgumentNullException>("importNamer", () => new HostInteropManifestBuilder(new JSHostModuleImportFinder(), null!,
-            new JavaScriptImportLinkNamer(), new HostCallbackExportNamer(new JavaScriptImportNamer())));
+            new JavaScriptImportLinkNamer(), new HostCallbackExportNamer(new JavaScriptImportNamer()), ApplicationModules));
         Assert.Throws<ArgumentNullException>("linkNamer", () => new HostInteropManifestBuilder(new JSHostModuleImportFinder(),
-            new JavaScriptImportNamer(), null!, new HostCallbackExportNamer(new JavaScriptImportNamer())));
+            new JavaScriptImportNamer(), null!, new HostCallbackExportNamer(new JavaScriptImportNamer()), ApplicationModules));
         Assert.Throws<ArgumentNullException>("callbackNamer", () => new HostInteropManifestBuilder(new JSHostModuleImportFinder(),
-            new JavaScriptImportNamer(), new JavaScriptImportLinkNamer(), null!));
+            new JavaScriptImportNamer(), new JavaScriptImportLinkNamer(), null!, ApplicationModules));
+        Assert.Throws<ArgumentNullException>("importModules", () => new HostInteropManifestBuilder(new JSHostModuleImportFinder(),
+            new JavaScriptImportNamer(), new JavaScriptImportLinkNamer(), new HostCallbackExportNamer(new JavaScriptImportNamer()), null!));
         var exports = ImmutableArray<ProgramExport>.Empty;
 
         Assert.Throws<ArgumentNullException>(() => builder.Build(null!, exports, SnapshotLayout(), [], []));
         Assert.Throws<ArgumentNullException>(() => builder.Build(program, exports, null!, [], []));
-        foreach (var module in new[] { "", "netwasm.host.v1", "netwasm:runtime/reactor-host", "wasi:io/streams", "wasi_unstable" })
-        {
-            Assert.Throws<CompilerException>(() => builder.Build(program, exports, SnapshotLayout(), [module], []));
-        }
-        Assert.Throws<CompilerException>(() => builder.Build(program, exports, SnapshotLayout(), default, []));
-        var barebones = program with { Barebones = true };
-        Assert.Empty(builder.Build(barebones, exports, SnapshotLayout(), ["wasi_snapshot_preview1"], []).Imports);
-        Assert.Throws<CompilerException>(() => builder.Build(barebones, exports, SnapshotLayout(), [""], []));
+        Assert.Throws<CompilerException>(() => builder.Build(program, exports, SnapshotLayout(), ["netwasm.host.v1"], []));
         var wasm32 = builder.Build(program, exports, SnapshotLayout(WasmTarget.Wasm32), [], []);
         var wasm64 = builder.Build(program, exports, SnapshotLayout(WasmTarget.Wasm64), [], []);
         Assert.Equal("wasm32", wasm32.Target);
@@ -735,7 +732,7 @@ public sealed class InteropContractCoverageTests
     public void HostInteropManifestBuilderCoversCallbacksAsyncResultsAndUnsupportedTypes()
     {
         var builder = new HostInteropManifestBuilder(new JSHostModuleImportFinder(), new JavaScriptImportNamer(),
-            new JavaScriptImportLinkNamer(), new HostCallbackExportNamer(new JavaScriptImportNamer()));
+            new JavaScriptImportLinkNamer(), new HostCallbackExportNamer(new JavaScriptImportNamer()), ApplicationModules);
         var taskImport = Method(
             "task",
             30,

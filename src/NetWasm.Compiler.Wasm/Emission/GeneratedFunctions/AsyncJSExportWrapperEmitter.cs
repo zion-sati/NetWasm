@@ -4,6 +4,7 @@
 using System;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Wasm.Emission.GeneratedFunctions.AsyncExports;
+using NetWasm.Compiler.Wasm.Emission.Instructions;
 using NetWasm.Compiler.Wasm.Emission.Planning;
 using NetWasm.Compiler.Wasm.Emission.Support;
 using NetWasm.Compiler.Wasm.Encoding;
@@ -16,25 +17,28 @@ internal sealed class AsyncJSExportWrapperEmitter(
     ITargetLayout layouts,
     IGeneratedFunctionWriterFactory writers,
     IEntryRuntimeInitializer runtimeInitialization,
+    IStaticInitializationEmitter staticInitialization,
     IAsyncExportFramePlanner frames,
     IAsyncExportUnwindEmitter unwinding,
     IAsyncExportParameterEmitter parameters,
     IAsyncExportCallEmitter calls,
     IJavaScriptValueFrameEmitter valueFrames,
     IAsyncExportHandleEmitter handles,
-    IRuntimeImportCallEmitter runtime) : IAsyncJSExportWrapperEmitter
+    IFinalizerSafepointEmitter safepoints) : IAsyncJSExportWrapperEmitter
 {
     private readonly ITargetLayout _layouts = layouts ?? throw new ArgumentNullException(nameof(layouts));
     private readonly IGeneratedFunctionWriterFactory _writers = writers ?? throw new ArgumentNullException(nameof(writers));
     private readonly IEntryRuntimeInitializer _runtimeInitialization =
         runtimeInitialization ?? throw new ArgumentNullException(nameof(runtimeInitialization));
+    private readonly IStaticInitializationEmitter _staticInitialization =
+        staticInitialization ?? throw new ArgumentNullException(nameof(staticInitialization));
     private readonly IAsyncExportFramePlanner _frames = frames ?? throw new ArgumentNullException(nameof(frames));
     private readonly IAsyncExportUnwindEmitter _unwinding = unwinding ?? throw new ArgumentNullException(nameof(unwinding));
     private readonly IAsyncExportParameterEmitter _parameters = parameters ?? throw new ArgumentNullException(nameof(parameters));
     private readonly IAsyncExportCallEmitter _calls = calls ?? throw new ArgumentNullException(nameof(calls));
     private readonly IJavaScriptValueFrameEmitter _valueFrames = valueFrames ?? throw new ArgumentNullException(nameof(valueFrames));
     private readonly IAsyncExportHandleEmitter _handles = handles ?? throw new ArgumentNullException(nameof(handles));
-    private readonly IRuntimeImportCallEmitter _runtime = runtime ?? throw new ArgumentNullException(nameof(runtime));
+    private readonly IFinalizerSafepointEmitter _safepoints = safepoints ?? throw new ArgumentNullException(nameof(safepoints));
 
     public byte[] Emit(
         MethodDefinitionModel method,
@@ -59,13 +63,15 @@ internal sealed class AsyncJSExportWrapperEmitter(
         _unwinding.Emit(code, export, frame, () =>
         {
             _parameters.Emit(code, export, frame, functionIndices.ManagedThrowFunction);
+            _staticInitialization.Emit(new(method.DeclaringType, null, Lookups.Of(initialization.StaticInitializerGuards), IsMethodInvocation: true),
+                code, functionIndices);
             _calls.Emit(code, export, frame, functionIndices);
             if (frame.Converted is not null)
                 _valueFrames.Emit(code, new JavaScriptValueFrameLeave(frame.ConvertedFrameLocal));
         });
         _handles.Emit(code, frame, runtimeImports, functionIndices.ManagedThrowFunction);
         if (hasFinalizers)
-            _runtime.Emit(code, RuntimeImportSymbol.FinalizerSafepoint, runtimeImports);
+            _safepoints.Emit(code, initialization);
         code.Write(WasmInstruction.WithOperand(WasmOpcodes.LocalGet, WasmInstructionOperand.Unsigned((uint)frame.HandleLocal)));
         code.Write(WasmInstruction.NoOperand(WasmOpcodes.End));
         return lease.Snapshots.Read();

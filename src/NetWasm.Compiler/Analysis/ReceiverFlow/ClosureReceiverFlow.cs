@@ -738,6 +738,7 @@ internal sealed class ClosureReceiverFlow
             instance = new MethodInstanceModel(_definitions![twinOf], instance.DeclaringType, instance.MethodArguments, instance.Signature)
             {
                 KnownArguments = instance.KnownArguments,
+                ReturnedArguments = instance.ReturnedArguments,
             };
             if (_replayedMethods!.TryGetValue(instance.CanonicalName, out calls)) return (instance.CanonicalName, calls);
         }

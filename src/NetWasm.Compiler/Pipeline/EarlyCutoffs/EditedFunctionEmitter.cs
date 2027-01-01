@@ -18,9 +18,13 @@ namespace NetWasm.Compiler.Pipeline.EarlyCutoffs;
 
 internal sealed class EditedFunctionEmitter(
     IReplayMethodEmitterFactory emitters,
+    IModuleFunctionTypeReader moduleTypes,
+    IModuleFunctionBodyReader moduleBodies,
     IWasmFunctionLimitValidator limits) : IEditedFunctionEmitter
 {
     private readonly IReplayMethodEmitterFactory _emitters = emitters ?? throw new ArgumentNullException(nameof(emitters));
+    private readonly IModuleFunctionTypeReader _moduleTypes = moduleTypes ?? throw new ArgumentNullException(nameof(moduleTypes));
+    private readonly IModuleFunctionBodyReader _moduleBodies = moduleBodies ?? throw new ArgumentNullException(nameof(moduleBodies));
     private readonly IWasmFunctionLimitValidator _limits = limits ?? throw new ArgumentNullException(nameof(limits));
 
     public CutoffFinding<EditedMethodPatch> Emit(WrittenMethods written, WasmMethodLoweringResult lowering,
@@ -58,8 +62,20 @@ internal sealed class EditedFunctionEmitter(
             Add(kept.Plans.Target.FunctionIndices.SharedVirtualDispatches[dispatch.Declaration.CanonicalName].Value, emitter.Emit(dispatch));
         foreach (var initializer in (kept.Plans.Target.ModuleData.StaticInitializerFunctions?.Initializers ?? []).Where(added => added.FunctionIndex >= kept.AppendedFrom))
             Add(initializer.FunctionIndex, emitter.Emit(initializer));
-        if (kept.AppendedTypes is { Objects: { IsEmpty: false } added })
-            Add(kept.Plans.Numbers.Functions[RuntimeInitializerFunctionAppender.AddedTypeObjectsSymbol], emitter.Emit(added));
+        if (kept.AppendedTypes is { } types && (!types.Objects.IsEmpty || types.SharedArrays is not null))
+            Add(kept.Plans.Numbers.Functions[RuntimeInitializerFunctionAppender.AddedTypeObjectsSymbol], emitter.Emit(new AddedTypeRegistrations(types.Objects, types.SharedArrays)));
+        var delegates = kept.InvokedDelegates.IsEmpty ? null : emitter.Emit(new AddedDelegates(kept.InvokedDelegates, kept.Plans.Target.FunctionIndices, _moduleTypes.Read(kept.Compile.Module)));
+        // The first of them follows the functions of the edit's methods (InvokedDelegatePlacer).
+        foreach (var (position, function) in (delegates?.Functions ?? []).Index())
+            Add(kept.Plans.Target.FunctionIndices.GetDelegateInvokeHelper(kept.InvokedDelegates[0].DeclaringType.CanonicalName).Value + position, function);
+        if (kept.AddedFilters is { } filters)
+        {
+            var code = emitter.Emit(filters);
+            var dispatcher = kept.Plans.Numbers.Functions[AddedFilterFunctionEmitter.DispatcherSymbol];
+            foreach (var (position, function) in code.Functions.Index()) Add(filters.FirstFunction + position, function);
+            Add(filters.Earlier, code.Dispatcher with { Body = _moduleBodies.Read(kept.Compile.Module, dispatcher - functions.ImportedFunctions).ToArray() });
+            Add(dispatcher, code.Dispatcher);
+        }
         // An edited method's function goes into the module without its encoder, so it meets the engines'
         // limits here; a recompile with less inlining into it may then fit.
         _limits.Validate(emitted);
@@ -67,6 +83,8 @@ internal sealed class EditedFunctionEmitter(
             new([.. bodies.Keys.Order().Select(position => position + functions.ImportedFunctions), .. appended.Keys], []))
         {
             Appended = [.. appended.Values],
+            CallTypes = delegates?.CallTypes ?? [],
+            Slotted = kept.AddedFilters is { } called ? [.. Enumerable.Range(called.FirstFunction, called.Filters.Length + 1)] : [],
         };
     }
 }

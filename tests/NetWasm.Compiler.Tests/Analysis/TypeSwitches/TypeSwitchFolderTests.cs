@@ -112,6 +112,7 @@ public sealed class TypeSwitchFolderTests
         var round = Assert.Single(_rounds.Seen);
         Assert.Equal((1, 2, 1, 0, 2, false, 0), Counts(round));
         Assert.Equal([X.CanonicalName, Y.CanonicalName], round.KeptTypes.OrderBy(name => name, StringComparer.Ordinal));
+        Assert.Same(analysis.Body, Assert.Single(round.Compared));
     }
 
     // A type folded in one method and open in another is folded.
@@ -130,6 +131,20 @@ public sealed class TypeSwitchFolderTests
         Assert.Equal([X.CanonicalName], round.FoldedTypes);
         Assert.Equal([Y.CanonicalName], round.KeptTypes);
         Assert.Equal((1, 3, 2, 1, 1, false, 1), Counts(round));
+    }
+
+    // One of which some comparisons stay is known as it is without the others, and one of which none stays compares nothing.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void TheBodiesWithComparisonsThatStayAreReported(bool stays)
+    {
+        var analysis = MethodAnalysis(1, Group(X), Group(Y));
+        _groups.Answers[analysis.Method.CanonicalName] = new([analysis.TypeSwitchGroups[0]], stays ? [Y] : []);
+
+        Folder().Fold(new Bodies().Request(Finished([], analysis)));
+
+        Assert.Equal(stays ? [_bodies.Folded] : [], Assert.Single(_rounds.Seen).Compared);
     }
 
     [Fact]

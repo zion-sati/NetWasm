@@ -50,7 +50,8 @@ public sealed class HotReloadObjectCallTests(HotReloadProgramRunner programs)
 
         var program = NetWasmCompiler.Compile(Options(assets, WasmTarget.Wasm32, Before)).Program;
 
-        Assert.Equal(["DispatchEquals", "DispatchGetHashCode", "DispatchToString"],
+        // An enum's own text is formatted.
+        Assert.Equal(["DispatchEquals", "DispatchFormattedToString", "DispatchGetHashCode", "DispatchToString"],
             program.SharedObjectDispatch.Values.Select(static body => body.Definition.Name).Order(StringComparer.Ordinal));
         var bodies = program.SharedObjectDispatch.Values.Select(static body => body.CanonicalName).ToHashSet(StringComparer.Ordinal);
         var calls = program.DispatchCallSites.Values.Where(site => program.SharedObjectDispatch.ContainsKey(site.Declaration.CanonicalName)).ToArray();
@@ -58,7 +59,7 @@ public sealed class HotReloadObjectCallTests(HotReloadProgramRunner programs)
         Assert.Equal(["0x06000001", "0x06000002", "0x06000002", "0x06000002"],
             calls.Where(static site => site.SharesObjectDispatch && site.Caller.Contains("EntryPoint", StringComparison.Ordinal))
                 .Select(static site => site.Caller[^10..]).Order(StringComparer.Ordinal));
-        Assert.Equal(3, calls.Count(site => bodies.Contains(site.Caller) && !site.SharesObjectDispatch));
+        Assert.Equal(4, calls.Count(site => bodies.Contains(site.Caller) && !site.SharesObjectDispatch));
     }
 
     [Theory]

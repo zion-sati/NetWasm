@@ -80,7 +80,7 @@ public sealed partial class RelaxedSimdCompilationTests
             "--plain-core-module");
         using var services = new ServiceCollection().AddNetWasmCompiler().BuildServiceProvider();
         services.GetRequiredService<IComponentPackager>().Package(new(application, wit, null, module,
-            ComponentTarget.Wasm32Wasi02, runtime, Optimization: optimization)
+            ComponentTarget.Wasm32Wasi03, runtime, Optimization: optimization)
         {
             PlainCoreModule = true,
             OptimizationOverrides = overrides,

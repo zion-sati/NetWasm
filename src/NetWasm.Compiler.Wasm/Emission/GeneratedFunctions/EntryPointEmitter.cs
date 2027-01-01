@@ -4,6 +4,7 @@
 using System;
 using System.Collections.Immutable;
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Wasm.Emission.Instructions;
 using NetWasm.Compiler.Wasm.Emission.Planning;
 using NetWasm.Compiler.Wasm.Encoding;
 
@@ -11,11 +12,15 @@ namespace NetWasm.Compiler.Wasm.Emission.GeneratedFunctions;
 
 internal sealed class EntryPointEmitter(
     ITargetLayout layouts,
-    IRuntimeImportResolver runtimeImports,
+    IFinalizerSafepointEmitter safepoints,
     IEntryRuntimeInitializer runtimeInitialization,
+    IStaticInitializationEmitter staticInitialization,
     IUnhandledExceptionBoundaryEmitter unhandledExceptions,
     IGeneratedFunctionWriterFactory writers) : IEntryPointEmitter
 {
+    private readonly IStaticInitializationEmitter _staticInitialization =
+        staticInitialization ?? throw new ArgumentNullException(nameof(staticInitialization));
+
     public byte[] Emit(
         MethodDefinitionModel entryPoint,
         RuntimeInitializationPlan initialization,
@@ -56,6 +61,8 @@ internal sealed class EntryPointEmitter(
                     WasmOpcodes.Call,
                     WasmInstructionOperand.Unsigned((uint)functionIndices.Resolve(preflight))));
             }
+            _staticInitialization.Emit(new(entryPoint.DeclaringType, null, Lookups.Of(initialization.StaticInitializerGuards), IsMethodInvocation: true),
+                code.Instructions, functionIndices);
             if (argumentFactory is { } factory)
             {
                 code.Instructions.Write(WasmInstruction.WithOperand(
@@ -100,10 +107,7 @@ internal sealed class EntryPointEmitter(
             }
             if (hasFinalizers)
             {
-                code.Instructions.Write(WasmInstruction.WithOperand(WasmOpcodes.Call,
-                    WasmInstructionOperand.Unsigned((uint)runtimeImports.Resolve(
-                        RuntimeImportSymbol.FinalizerSafepoint,
-                        initialization.RuntimeImportSelection))));
+                safepoints.Emit(code.Instructions, initialization);
             }
         }
 

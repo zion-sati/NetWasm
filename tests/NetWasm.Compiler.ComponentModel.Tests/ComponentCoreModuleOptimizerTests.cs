@@ -32,7 +32,7 @@ public sealed class ComponentCoreModuleOptimizerTests
         string width, FinalWasmOptimization optimization, string? flag)
     {
         var stages = new RecordingStages();
-        var target = width == "wasm64" ? ComponentTarget.Wasm64Wasi02 : ComponentTarget.Wasm32Wasi02;
+        var target = width == "wasm64" ? ComponentTarget.Wasm64Wasi03 : ComponentTarget.Wasm32Wasi03;
 
         Create(stages).Optimize("input", "output", target, optimization);
 
@@ -70,7 +70,7 @@ public sealed class ComponentCoreModuleOptimizerTests
     {
         var stages = new RecordingStages();
 
-        Create(stages).Optimize("input", "output", ComponentTarget.Wasm32Wasi02, FinalWasmOptimization.O3, converge: true);
+        Create(stages).Optimize("input", "output", ComponentTarget.Wasm32Wasi03, FinalWasmOptimization.O3, converge: true);
 
         Assert.Equal(["input", "-O3", "--converge", "--remove-unused-module-elements"], stages.Arguments.Take(4));
     }
@@ -86,9 +86,9 @@ public sealed class ComponentCoreModuleOptimizerTests
         var merged = new RecordingStages();
         var separate = new RecordingStages();
 
-        Create(merged).Optimize("input", "output", ComponentTarget.Wasm32Wasi02, optimization, mergeSimilarFunctions: true,
+        Create(merged).Optimize("input", "output", ComponentTarget.Wasm32Wasi03, optimization, mergeSimilarFunctions: true,
             commutativeOperandOrder: CommutativeOperandOrderPolicy.ByLocal);
-        Create(separate).Optimize("input", "output", ComponentTarget.Wasm32Wasi02, optimization);
+        Create(separate).Optimize("input", "output", ComponentTarget.Wasm32Wasi03, optimization);
 
         Assert.Equal(["exists", "optimize", "cleanup", "merge", "order", .. SplitAt(optimization), "validate"], merged.Calls);
         Assert.Equal(("output", "output"), merged.SimilarFunctions);
@@ -104,7 +104,7 @@ public sealed class ComponentCoreModuleOptimizerTests
         var stages = new RecordingStages();
 
         Create(stages).Optimize(
-            "input", "output", ComponentTarget.Wasm32Wasi02, FinalWasmOptimization.Oz, keepNames: true, mergeSimilarFunctions: true);
+            "input", "output", ComponentTarget.Wasm32Wasi03, FinalWasmOptimization.Oz, keepNames: true, mergeSimilarFunctions: true);
 
         Assert.DoesNotContain("merge", stages.Calls);
     }
@@ -117,11 +117,26 @@ public sealed class ComponentCoreModuleOptimizerTests
     {
         var stages = new RecordingStages();
 
-        Create(stages).Optimize("input", "output", ComponentTarget.Wasm32Wasi02, FinalWasmOptimization.Oz, relaxedSimd: relaxed);
+        Create(stages).Optimize("input", "output", ComponentTarget.Wasm32Wasi03, FinalWasmOptimization.Oz, relaxedSimd: relaxed);
 
         Assert.Equal(relaxed, stages.Arguments.Contains("--enable-relaxed-simd"));
         Assert.Equal(relaxed, stages.RelaxedSimd);
         Assert.Equal(["--output", "output"], stages.Arguments.TakeLast(2));
+    }
+
+    // The effects are found before the preset, whose passes use them.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AModuleThatAsksForFunctionEffectsGetsThemBeforeThePreset(bool converge)
+    {
+        var (without, with) = (new RecordingStages(), new RecordingStages());
+
+        Create(without).Optimize("input", "output", ComponentTarget.Wasm32Wasi03, FinalWasmOptimization.Oz, converge);
+        Create(with).Optimize("input", "output", ComponentTarget.Wasm32Wasi03, FinalWasmOptimization.Oz, converge, functionEffects: true);
+
+        Assert.Equal(["input", "--generate-global-effects", .. without.Arguments.Skip(1)], with.Arguments);
+        Assert.DoesNotContain("--generate-global-effects", without.Arguments);
     }
 
     // None and O0 run no wasm-opt; the module is validated before the edits and again after them.
@@ -132,7 +147,7 @@ public sealed class ComponentCoreModuleOptimizerTests
     {
         var stages = new RecordingStages();
 
-        Create(stages).Optimize("input", "output", ComponentTarget.Wasm32Wasi02, FinalWasmOptimization.O0,
+        Create(stages).Optimize("input", "output", ComponentTarget.Wasm32Wasi03, FinalWasmOptimization.O0,
             loopBranchLayout: layout, relaxedSimd: true);
 
         Assert.Equal(validations, stages.Calls.Count(static call => call == "validate"));
@@ -146,7 +161,7 @@ public sealed class ComponentCoreModuleOptimizerTests
         var stages = new RecordingStages();
 
         Create(stages).Optimize(
-            "input", "output", ComponentTarget.Wasm32Wasi02, FinalWasmOptimization.O0, mergeSimilarFunctions: true);
+            "input", "output", ComponentTarget.Wasm32Wasi03, FinalWasmOptimization.O0, mergeSimilarFunctions: true);
 
         Assert.Equal(["exists", "validate", "cleanup"], stages.Calls);
     }
@@ -160,7 +175,7 @@ public sealed class ComponentCoreModuleOptimizerTests
     {
         var stages = new RecordingStages();
 
-        Create(stages).Optimize("input", "output", ComponentTarget.Wasm32Wasi02, FinalWasmOptimization.Oz, keepNames: keepNames);
+        Create(stages).Optimize("input", "output", ComponentTarget.Wasm32Wasi03, FinalWasmOptimization.Oz, keepNames: keepNames);
 
         Assert.Equal(keepNames, stages.Arguments.Contains("--debuginfo"));
         Assert.Equal(!keepNames, stages.Arguments.Contains("--strip-debug"));
@@ -172,7 +187,7 @@ public sealed class ComponentCoreModuleOptimizerTests
     public void WithLowMemoryUnusedTheOptimizerMayFoldAddedConstantsIntoOffsets(string width)
     {
         var stages = new RecordingStages();
-        var target = width == "wasm64" ? ComponentTarget.Wasm64Wasi02 : ComponentTarget.Wasm32Wasi02;
+        var target = width == "wasm64" ? ComponentTarget.Wasm64Wasi03 : ComponentTarget.Wasm32Wasi03;
 
         Create(stages).Optimize("input", "output", target, FinalWasmOptimization.Oz, lowMemoryUnused: true);
 
@@ -185,7 +200,7 @@ public sealed class ComponentCoreModuleOptimizerTests
     {
         var stages = new RecordingStages();
 
-        Create(stages).Optimize("input", "output", ComponentTarget.Wasm32Wasi02, FinalWasmOptimization.O3);
+        Create(stages).Optimize("input", "output", ComponentTarget.Wasm32Wasi03, FinalWasmOptimization.O3);
 
         Assert.DoesNotContain("--low-memory-unused", stages.Arguments);
     }
@@ -197,7 +212,7 @@ public sealed class ComponentCoreModuleOptimizerTests
     {
         var stages = new RecordingStages();
 
-        Create(stages).Optimize("input", "output", ComponentTarget.Wasm32Wasi02, optimization, lowMemoryUnused: true);
+        Create(stages).Optimize("input", "output", ComponentTarget.Wasm32Wasi03, optimization, lowMemoryUnused: true);
 
         Assert.Empty(stages.Arguments);
         Assert.Equal(["exists", "validate", "cleanup"], stages.Calls);
@@ -211,7 +226,7 @@ public sealed class ComponentCoreModuleOptimizerTests
         var stages = new RecordingStages { Result = new(1, "", error) };
 
         var exception = Assert.Throws<CompilerException>(() => Create(stages).Optimize(
-            "input", "output", ComponentTarget.Wasm32Wasi02, FinalWasmOptimization.Oz));
+            "input", "output", ComponentTarget.Wasm32Wasi03, FinalWasmOptimization.Oz));
 
         Assert.Equal(DiagnosticCode.ComponentToolchain, exception.Diagnostic.Code);
         Assert.Contains(expected, exception.Diagnostic.Message, StringComparison.Ordinal);
@@ -229,10 +244,10 @@ public sealed class ComponentCoreModuleOptimizerTests
         var stages = new RecordingStages { ValidationFailure = failure };
 
         Assert.Same(failure, Assert.Throws<CompilerException>(() => Create(stages).Optimize(
-            "input", "output", ComponentTarget.Wasm64Wasi02, optimization)));
+            "input", "output", ComponentTarget.Wasm64Wasi03, optimization)));
 
         Assert.Equal(optimization == FinalWasmOptimization.None ? "input" : "output", stages.ValidationPath);
-        Assert.Equal(ComponentTarget.Wasm64Wasi02, stages.ValidationTarget);
+        Assert.Equal(ComponentTarget.Wasm64Wasi03, stages.ValidationTarget);
         var expected = new List<string> { "exists" };
         if (optimization != FinalWasmOptimization.None) expected.AddRange(["optimize", "cleanup", "split"]);
         expected.Add("validate");
@@ -248,7 +263,7 @@ public sealed class ComponentCoreModuleOptimizerTests
         var stages = new RecordingStages { AnnotationCleanupFailure = failure };
 
         Assert.Same(failure, Assert.Throws<IOException>(() => Create(stages).Optimize(
-            "input", "output", ComponentTarget.Wasm32Wasi02, FinalWasmOptimization.None)));
+            "input", "output", ComponentTarget.Wasm32Wasi03, FinalWasmOptimization.None)));
 
         Assert.Equal(["exists", "validate", "cleanup"], stages.Calls);
     }
@@ -261,7 +276,7 @@ public sealed class ComponentCoreModuleOptimizerTests
         var failure = new IOException("cleanup failure");
         var stages = new RecordingStages { AnnotationCleanupFailure = failure };
         Assert.Same(failure, Assert.Throws<IOException>(() => Create(stages).Optimize(
-            "input", "output", ComponentTarget.Wasm32Wasi02, optimization)));
+            "input", "output", ComponentTarget.Wasm32Wasi03, optimization)));
         Assert.Equal(["exists", "optimize", "cleanup"], stages.Calls);
         Assert.Null(stages.ValidationPath);
     }
@@ -272,7 +287,7 @@ public sealed class ComponentCoreModuleOptimizerTests
         var stages = new RecordingStages { Exists = false };
 
         var exception = Assert.Throws<CompilerException>(() => Create(stages).Optimize(
-            "input", "output", ComponentTarget.Wasm32Wasi02, FinalWasmOptimization.Oz));
+            "input", "output", ComponentTarget.Wasm32Wasi03, FinalWasmOptimization.Oz));
 
         Assert.Equal(DiagnosticCode.ComponentContract, exception.Diagnostic.Code);
         Assert.Equal(["exists"], stages.Calls);
@@ -283,13 +298,13 @@ public sealed class ComponentCoreModuleOptimizerTests
     {
         var stages = new RecordingStages();
         var optimizer = Create(stages);
-        Assert.Throws<ArgumentException>(() => optimizer.Optimize(" ", "output", ComponentTarget.Wasm32Wasi02, FinalWasmOptimization.None));
-        Assert.Throws<ArgumentNullException>(() => optimizer.Optimize(null!, "output", ComponentTarget.Wasm32Wasi02, FinalWasmOptimization.None));
-        Assert.Throws<ArgumentException>(() => optimizer.Optimize("input", " ", ComponentTarget.Wasm32Wasi02, FinalWasmOptimization.None));
-        Assert.Throws<ArgumentNullException>(() => optimizer.Optimize("input", null!, ComponentTarget.Wasm32Wasi02, FinalWasmOptimization.None));
+        Assert.Throws<ArgumentException>(() => optimizer.Optimize(" ", "output", ComponentTarget.Wasm32Wasi03, FinalWasmOptimization.None));
+        Assert.Throws<ArgumentNullException>(() => optimizer.Optimize(null!, "output", ComponentTarget.Wasm32Wasi03, FinalWasmOptimization.None));
+        Assert.Throws<ArgumentException>(() => optimizer.Optimize("input", " ", ComponentTarget.Wasm32Wasi03, FinalWasmOptimization.None));
+        Assert.Throws<ArgumentNullException>(() => optimizer.Optimize("input", null!, ComponentTarget.Wasm32Wasi03, FinalWasmOptimization.None));
         Assert.Throws<ArgumentNullException>(() => optimizer.Optimize("input", "output", null!, FinalWasmOptimization.None));
-        Assert.Throws<ArgumentOutOfRangeException>(() => optimizer.Optimize("input", "output", new("wasm128", "0.2", "utf8"), FinalWasmOptimization.None));
-        Assert.Throws<ArgumentOutOfRangeException>(() => optimizer.Optimize("input", "output", ComponentTarget.Wasm32Wasi02, (FinalWasmOptimization)42));
+        Assert.Throws<ArgumentOutOfRangeException>(() => optimizer.Optimize("input", "output", new("wasm128", "0.3", "utf8"), FinalWasmOptimization.None));
+        Assert.Throws<ArgumentOutOfRangeException>(() => optimizer.Optimize("input", "output", ComponentTarget.Wasm32Wasi03, (FinalWasmOptimization)42));
         Assert.Empty(stages.Calls);
     }
 
@@ -303,7 +318,7 @@ public sealed class ComponentCoreModuleOptimizerTests
     {
         var stages = new RecordingStages();
 
-        Create(stages).Optimize("input", "output", ComponentTarget.Wasm32Wasi02, optimization,
+        Create(stages).Optimize("input", "output", ComponentTarget.Wasm32Wasi03, optimization,
             loopBranchLayout: LoopBranchLayoutPolicy.FallThrough);
 
         Assert.Equal(["exists", "optimize", "cleanup", "layout", .. SplitAt(optimization), "validate"], stages.Calls);
@@ -319,7 +334,7 @@ public sealed class ComponentCoreModuleOptimizerTests
     {
         var stages = new RecordingStages();
 
-        Create(stages).Optimize("input", "output", ComponentTarget.Wasm32Wasi02, optimization,
+        Create(stages).Optimize("input", "output", ComponentTarget.Wasm32Wasi03, optimization,
             loopBranchLayout: LoopBranchLayoutPolicy.FallThrough);
 
         Assert.Equal(["exists", "validate", "cleanup", "layout", "validate"], stages.Calls);
@@ -334,7 +349,7 @@ public sealed class ComponentCoreModuleOptimizerTests
     {
         var stages = new RecordingStages();
 
-        Create(stages).Optimize("input", "output", ComponentTarget.Wasm32Wasi02, optimization);
+        Create(stages).Optimize("input", "output", ComponentTarget.Wasm32Wasi03, optimization);
 
         Assert.DoesNotContain("layout", stages.Calls);
         Assert.Null(stages.Layout);
@@ -347,7 +362,7 @@ public sealed class ComponentCoreModuleOptimizerTests
         var stages = new RecordingStages { LayoutFailure = failure };
 
         Assert.Same(failure, Assert.Throws<IOException>(() => Create(stages).Optimize("input", "output",
-            ComponentTarget.Wasm32Wasi02, FinalWasmOptimization.O3, loopBranchLayout: LoopBranchLayoutPolicy.FallThrough)));
+            ComponentTarget.Wasm32Wasi03, FinalWasmOptimization.O3, loopBranchLayout: LoopBranchLayoutPolicy.FallThrough)));
 
         Assert.Equal(["exists", "optimize", "cleanup", "layout"], stages.Calls);
         Assert.Null(stages.ValidationPath);
@@ -359,7 +374,7 @@ public sealed class ComponentCoreModuleOptimizerTests
         var stages = new RecordingStages();
 
         Assert.Throws<ArgumentOutOfRangeException>(() => Create(stages).Optimize("input", "output",
-            ComponentTarget.Wasm32Wasi02, FinalWasmOptimization.O3, loopBranchLayout: (LoopBranchLayoutPolicy)42));
+            ComponentTarget.Wasm32Wasi03, FinalWasmOptimization.O3, loopBranchLayout: (LoopBranchLayoutPolicy)42));
 
         Assert.Empty(stages.Calls);
     }
@@ -374,7 +389,7 @@ public sealed class ComponentCoreModuleOptimizerTests
     {
         var stages = new RecordingStages();
 
-        Create(stages).Optimize("input", "output", ComponentTarget.Wasm32Wasi02, optimization,
+        Create(stages).Optimize("input", "output", ComponentTarget.Wasm32Wasi03, optimization,
             loopBranchLayout: LoopBranchLayoutPolicy.FallThrough,
             commutativeOperandOrder: CommutativeOperandOrderPolicy.ByLocal);
 
@@ -389,7 +404,7 @@ public sealed class ComponentCoreModuleOptimizerTests
     {
         var stages = new RecordingStages();
 
-        Create(stages).Optimize("input", "output", ComponentTarget.Wasm32Wasi02, optimization,
+        Create(stages).Optimize("input", "output", ComponentTarget.Wasm32Wasi03, optimization,
             commutativeOperandOrder: CommutativeOperandOrderPolicy.ByLocal);
 
         Assert.Equal(["exists", "validate", "cleanup", "order", "validate"], stages.Calls);
@@ -403,7 +418,7 @@ public sealed class ComponentCoreModuleOptimizerTests
     {
         var stages = new RecordingStages();
 
-        Create(stages).Optimize("input", "output", ComponentTarget.Wasm32Wasi02, optimization);
+        Create(stages).Optimize("input", "output", ComponentTarget.Wasm32Wasi03, optimization);
 
         Assert.DoesNotContain("order", stages.Calls);
         Assert.Null(stages.OperandOrder);
@@ -415,7 +430,7 @@ public sealed class ComponentCoreModuleOptimizerTests
         var stages = new RecordingStages();
 
         Assert.Throws<ArgumentOutOfRangeException>(() => Create(stages).Optimize("input", "output",
-            ComponentTarget.Wasm32Wasi02, FinalWasmOptimization.O3,
+            ComponentTarget.Wasm32Wasi03, FinalWasmOptimization.O3,
             commutativeOperandOrder: (CommutativeOperandOrderPolicy)42));
 
         Assert.Empty(stages.Calls);
@@ -430,7 +445,7 @@ public sealed class ComponentCoreModuleOptimizerTests
     {
         var stages = new RecordingStages();
 
-        Create(stages).Optimize("input", "output", ComponentTarget.Wasm32Wasi02, optimization,
+        Create(stages).Optimize("input", "output", ComponentTarget.Wasm32Wasi03, optimization,
             loopBranchLayout: LoopBranchLayoutPolicy.FallThrough,
             commutativeOperandOrder: CommutativeOperandOrderPolicy.ByLocal,
             loopValueHolding: LoopValueHoldingPolicy.InnermostLoops);
@@ -446,7 +461,7 @@ public sealed class ComponentCoreModuleOptimizerTests
     {
         var stages = new RecordingStages();
 
-        Create(stages).Optimize("input", "output", ComponentTarget.Wasm32Wasi02, optimization,
+        Create(stages).Optimize("input", "output", ComponentTarget.Wasm32Wasi03, optimization,
             loopValueHolding: LoopValueHoldingPolicy.InnermostLoopsKeepingTraps);
 
         Assert.Equal(["exists", "validate", "cleanup", "hold", "validate"], stages.Calls);
@@ -459,10 +474,10 @@ public sealed class ComponentCoreModuleOptimizerTests
         var stages = new RecordingStages();
 
         Assert.Throws<ArgumentOutOfRangeException>(() => Create(stages).Optimize("input", "output",
-            ComponentTarget.Wasm32Wasi02, FinalWasmOptimization.O3, loopValueHolding: (LoopValueHoldingPolicy)42));
+            ComponentTarget.Wasm32Wasi03, FinalWasmOptimization.O3, loopValueHolding: (LoopValueHoldingPolicy)42));
         Assert.Empty(stages.Calls);
 
-        Create(stages).Optimize("input", "output", ComponentTarget.Wasm32Wasi02, FinalWasmOptimization.O3);
+        Create(stages).Optimize("input", "output", ComponentTarget.Wasm32Wasi03, FinalWasmOptimization.O3);
         Assert.DoesNotContain("hold", stages.Calls);
     }
 
@@ -479,7 +494,7 @@ public sealed class ComponentCoreModuleOptimizerTests
     {
         var stages = new RecordingStages();
 
-        Create(stages).Optimize("input", "output", ComponentTarget.Wasm32Wasi02, optimization,
+        Create(stages).Optimize("input", "output", ComponentTarget.Wasm32Wasi03, optimization,
             commutativeOperandOrder: CommutativeOperandOrderPolicy.ByLocal);
 
         Assert.Equal(splits, stages.Calls.Contains("split"));

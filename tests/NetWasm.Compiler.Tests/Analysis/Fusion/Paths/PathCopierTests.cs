@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
+using NetWasm.Compiler.Analysis;
 using NetWasm.Compiler.Analysis.Fusion.Paths;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Tests.Analysis.Allocations.ObjectReplacement;
@@ -16,7 +17,7 @@ public sealed class PathCopierTests
     // The body after the copy, which is one the stack validation takes.
     private static CilMethodBody Copy(CilMethodBody body, JoinedAllocation allocation, int end, params int[] own)
     {
-        var copied = new PathCopier().Copy(body, allocation, end, [.. own]);
+        var copied = new PathCopier(new ReturnTailReader()).Copy(body, allocation, end, [.. own]);
         Validated(copied);
         return copied;
     }
@@ -26,6 +27,19 @@ public sealed class PathCopierTests
     public void ThePathGoesThroughItsOwnCopy() =>
         Assert.Equal("LoadInt32 BranchIfTrue->4 LoadNull Branch->7 NewObject Pop Branch->8 Pop LoadNull Pop Return",
             Show(Copy(Body(Joined().Op(CilOperation.Pop).Op(CilOperation.LoadNull).Op(CilOperation.Pop).Return()), new(4, 5), 6)));
+
+    // The code after the copy only returns, as short as a branch to it. The return keeps the line of its own statement.
+    [Fact]
+    public void ACopyThatGoesOnToAReturnReturnsItself()
+    {
+        var body = Body(Joined().Op(CilOperation.Pop).Op(CilOperation.Nop).Return());
+        var line = body.Instructions[^1].LineOffset;
+
+        var copied = Copy(body, new(4, 5), 6);
+
+        Assert.Equal("LoadInt32 BranchIfTrue->4 LoadNull Branch->7 NewObject Pop Return Pop Nop Return", Show(copied));
+        Assert.Equal(line, copied.Instructions[6].SequencePointOffset);
+    }
 
     // In place of the branch to the join, and with no branch after a copy that ends in one or returns.
     [Fact]
@@ -38,7 +52,7 @@ public sealed class PathCopierTests
     // A branch within the run stays in the copy, one out of it goes where the original does.
     [Fact]
     public void BranchesOfTheCopyStayInIt() =>
-        Assert.Equal("LoadInt32 BranchIfTrue->4 LoadNull Branch->11 NewObject Pop LoadInt32 BranchIfTrue->6 LoadInt32 BranchIfTrue->17 Branch->16 " +
+        Assert.Equal("LoadInt32 BranchIfTrue->4 LoadNull Branch->11 NewObject Pop LoadInt32 BranchIfTrue->6 LoadInt32 BranchIfTrue->17 Return " +
             "Pop LoadInt32 BranchIfTrue->12 LoadInt32 BranchIfTrue->17 Nop Return",
             Show(Copy(Body(Joined().Op(CilOperation.Pop).Label("start").Op(CilOperation.LoadInt32, 1).Branch(CilOperation.BranchIfTrue, "start")
                 .Op(CilOperation.LoadInt32, 1).Branch(CilOperation.BranchIfTrue, "end").Op(CilOperation.Nop).Label("end").Return()), new(4, 5), 10)));
@@ -87,9 +101,12 @@ public sealed class PathCopierTests
             .Op(CilOperation.LoadInt32, 1).Op(CilOperation.EndFilter).Op(CilOperation.Pop).Branch(CilOperation.Leave, "end").Label("end").Load(0)
             .Op(CilOperation.Pop).Return(), new CilExceptionRegion(CilExceptionRegionKind.Filter, 6, 2, 11, 2, null, 8));
 
-        Assert.Equal([15, 6], new PathCopier().Copy(body, new(3, 5), 13, []).ExceptionRegions.Select(static region => region.FilterOffset!.Value));
+        Assert.Equal([15, 6], new PathCopier(new ReturnTailReader()).Copy(body, new(3, 5), 13, []).ExceptionRegions.Select(static region => region.FilterOffset!.Value));
     }
 
     [Fact]
-    public void ABodyIsRequired() => Assert.Throws<ArgumentNullException>(() => new PathCopier().Copy(null!, default, 0, []));
+    public void TheReturnsReaderIsRequired() => Assert.Throws<ArgumentNullException>("returnTails", () => new PathCopier(null!));
+
+    [Fact]
+    public void ABodyIsRequired() => Assert.Throws<ArgumentNullException>(() => new PathCopier(new ReturnTailReader()).Copy(null!, default, 0, []));
 }

@@ -17,9 +17,9 @@ public sealed class VirtualFunctionCaseFinderTests
         var (loads, calls) = (TypeCaseFixtures.Body(CilOperation.LoadVirtualFunction), TypeCaseFixtures.Body(CilOperation.CallVirtual));
         var (finder, sites) = (new VirtualFunctionCaseFinder(), TypeCaseFixtures.Sites(TypeCaseFixtures.Site(loads)));
 
-        Assert.Equal([new(UnitTypeCaseReason.VirtualFunction, TypeCaseFixtures.Declaration, loads.Method)], finder.Find([calls, loads], sites, NoRuntimeIntrinsics.Instance));
-        Assert.Empty(finder.Find([calls], sites, NoRuntimeIntrinsics.Instance));
-        Assert.Throws<ArgumentNullException>("methods", () => finder.Find(null!, sites, NoRuntimeIntrinsics.Instance));
-        Assert.Throws<ArgumentNullException>("sites", () => finder.Find([loads], null!, NoRuntimeIntrinsics.Instance));
+        Assert.Equal([new(UnitTypeCaseReason.VirtualFunction, TypeCaseFixtures.Declaration, loads.Method)], finder.Find([calls, loads], sites, TypeCaseFixtures.NoIntrinsics));
+        Assert.Empty(finder.Find([calls], sites, TypeCaseFixtures.NoIntrinsics));
+        Assert.Throws<ArgumentNullException>("methods", () => finder.Find(null!, sites, TypeCaseFixtures.NoIntrinsics));
+        Assert.Throws<ArgumentNullException>("sites", () => finder.Find([loads], null!, TypeCaseFixtures.NoIntrinsics));
     }
 }

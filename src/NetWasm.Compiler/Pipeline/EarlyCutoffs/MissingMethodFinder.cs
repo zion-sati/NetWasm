@@ -26,7 +26,7 @@ internal sealed class MissingMethodFinder(ICalledMethodReader calls, IAppendable
         ArgumentNullException.ThrowIfNull(metadata);
         // Only a hot-reload build's analyses have items, and most edits add none the program lacks.
         return [.. callers.Methods.Where(caller => !caller.Items.All(items.Contains))
-            .SelectMany(caller => _calls.Read(caller, callers.Sites, metadata.Methods))
+            .SelectMany(caller => _calls.Read(caller, callers.Sites, metadata))
             .Where(call => !items.Contains(call.Item) && !program.Has(call.Method.Key, call.Constructed))
             .DistinctBy(static call => new WrittenMethod(call.Method.Key, call.Constructed).Key)
             .Where(call => _appendable.IsAppendable(call.Method, call.Constructed, metadata))

@@ -56,8 +56,10 @@ internal static class BatchFixtures
         IConstructedMethodFunctionAppender? constructed = null,
         ISharedVirtualDispatchFunctionAppender? sharedDispatches = null,
         IStaticInitializerFunctionEmitter? staticInitializers = null,
-        IAddedTypeObjectFunctionEmitter? addedTypeObjects = null) =>
-        new(owner ?? new Owner(), ordinary!, constructed!, sharedDispatches!, staticInitializers!, addedTypeObjects!,
+        IAddedTypeObjectFunctionEmitter? addedTypeObjects = null,
+        IAddedDelegateFunctionEmitter? addedDelegates = null,
+        IAddedFilterFunctionEmitter? addedFilters = null) =>
+        new(owner ?? new Owner(), ordinary!, constructed!, sharedDispatches!, staticInitializers!, addedTypeObjects!, addedDelegates!, addedFilters!,
             new MethodBufferedLogger(logger ?? NullLogger<WasmModuleEmitterFactory>.Instance))
         {
             Recording = dependencies is null ? null : new(dependencies, new(), new()),
@@ -68,7 +70,8 @@ internal static class BatchFixtures
 
     internal static UnitReplay Replay(IFunctionIndexResolver indices, InstructionModuleTarget? target = null) => new(
         UnitAnswers.Over(UnitStore.Empty, new NoMethods(), new NoFields()),
-        new UnitPlans(target ?? EmitterTestSupport.CreateInstructionModuleTarget(), null!, null!), indices);
+        new UnitPlans(target ?? EmitterTestSupport.CreateInstructionModuleTarget(), null!,
+            new([], new Dictionary<EntityKey, string>(), new HashSet<string>(), new Dictionary<string, ManagedByRefMethodEffects>(), new Dictionary<string, ImmutableArray<string>>())), indices);
 
     internal sealed class Owner : IDisposable
     {

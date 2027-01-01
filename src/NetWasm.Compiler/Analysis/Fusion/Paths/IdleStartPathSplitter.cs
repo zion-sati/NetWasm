@@ -24,6 +24,8 @@ internal sealed class IdleStartPathSplitter(IObjectPathSplitter paths, IMethodRe
             if (!ReferenceEquals(split, moved)) return split;
         }
 
-        return _paths.Split(body);
+        // Outside the block the object is new on every way to its uses, which the handler no longer sees before it is there.
+        var whole = _paths.Split(body);
+        return ReferenceEquals(whole, body) ? moved : whole;
     }
 }

@@ -56,8 +56,9 @@ internal sealed class SessionHost(ISessionNoteReader notes, ISessionOpener opene
 
         async Task EndAsync()
         {
-            saves.Writer.TryComplete();
+            // Before the edits end: what they fail with then is about the build before, and the server wants no answer.
             await stop.CancelAsync().ConfigureAwait(false);
+            saves.Writer.TryComplete();
             await session.ConfigureAwait(false);
         }
 

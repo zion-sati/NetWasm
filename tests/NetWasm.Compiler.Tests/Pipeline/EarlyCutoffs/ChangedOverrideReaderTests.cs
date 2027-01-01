@@ -82,7 +82,7 @@ public sealed class ChangedOverrideReaderTests : IDisposable
     [Fact]
     public void NeedsItsInputs()
     {
-        var reader = _program.Service<IChangedOverrideReader>();
+        var reader = Reader();
         var (program, request, kept) = (RoundFixtures.Program, RoundFixtures.Request(), RoundFixtures.Kept());
 
         var methods = _program.Service<IChangedVirtualMethodReader>();
@@ -96,6 +96,8 @@ public sealed class ChangedOverrideReaderTests : IDisposable
         Assert.Throws<ArgumentNullException>("metadata", () => reader.Read(program, request, kept, null!));
     }
 
+    private ChangedOverrideReader Reader() => new(_program.Service<IChangedVirtualMethodReader>(), _program.Service<IMetadataEntityBaseTypeResolverFactory>());
+
     private static AssemblyInputDelta Delta() => new("App", AssemblyInputChange.Extended, []);
 
     private ChangedOverrides Read(AssemblyInputDelta delta)
@@ -108,7 +110,7 @@ public sealed class ChangedOverrideReaderTests : IDisposable
     private CutoffFinding<ChangedOverrides> Find(AssemblyInputDelta delta, params string[] constructed)
     {
         CliTypeIdentity[] allocated = [Type("Shape"), Type("Item"), Type("Below"), Boxed(), Type("Last"), Type("Other"), CliTypeIdentity.SzArray(Type("Item"))];
-        return _program.Service<IChangedOverrideReader>().Read(new EditedProgram(allocated, new Dictionary<EntityKey, string>()), Request(delta),
+        return Reader().Read(new EditedProgram(allocated, new Dictionary<EntityKey, string>()), Request(delta),
             RoundFixtures.Kept(EditedMethodFixtures.Program() with { ConstructedMethods = constructed.ToHashSet() }), _program.Services);
     }
 

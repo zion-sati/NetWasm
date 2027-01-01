@@ -22,6 +22,7 @@ from unittest.mock import patch
 
 
 ROOT = Path(__file__).resolve().parents[2]
+ICON = ROOT / "eng/package-icon.png"
 
 
 def load(name: str, file: str):
@@ -199,6 +200,7 @@ class HostToolsPackageTests(unittest.TestCase):
                     f'commit="{"a" * 40}"/></metadata></package>'
                 ).encode(),
                 "tools/host-tools-manifest.json": json.dumps(manifest).encode(),
+                "icon.png": b"another icon" if defect == "icon" else ICON.read_bytes(),
             }
             for name, data in sorted((payload | metadata).items()):
                 entry = zipfile.ZipInfo(name)
@@ -221,6 +223,11 @@ class HostToolsPackageTests(unittest.TestCase):
             archive.writestr(".signature.p7s", b"synthetic signature")
         result = verify.inspect(self.package, self.RID, self.VERSION)
         self.assertEqual(self.PACKAGE_ID, result["packageId"])
+
+    def test_the_icon_is_the_repositorys(self):
+        self.make_package(defect="icon")
+        with self.assertRaisesRegex(ValueError, "icon differs from its source"):
+            verify.inspect(self.package, self.RID, self.VERSION)
 
     def test_signature_entry_does_not_allow_other_archive_entries(self):
         for unexpected in (".signature.P7S", "nested/.signature.p7s", "extra.txt"):
@@ -612,6 +619,7 @@ class HostToolsPackageTests(unittest.TestCase):
                     f'commit="{"a" * 40}"/></metadata></package>'
                 ).encode(),
                 "tools/host-tools-manifest.json": json.dumps(manifest).encode(),
+                "icon.png": ICON.read_bytes(),
             }
             for name, data in sorted((payload | metadata).items()):
                 entry = zipfile.ZipInfo(name)

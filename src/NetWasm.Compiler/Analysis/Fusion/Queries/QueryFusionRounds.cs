@@ -20,7 +20,7 @@ internal sealed class QueryFusionRounds(IInliningRounds rounds, IEnumerable<IQue
     {
         ArgumentNullException.ThrowIfNull(method);
         var body = _rounds.Inline(method);
-        var progress = new QueryFusionProgress(body, ImmutableDictionary<int, int>.Empty, (long)QueryFusionPass.WorkFactor * body.NonNopInstructionCount);
+        var progress = new QueryFusionProgress(body, (long)QueryFusionPass.WorkFactor * body.NonNopInstructionCount);
         return _passes.Aggregate(progress, (fused, pass) => pass.Fuse(method.Method, fused)).Body;
     }
 }

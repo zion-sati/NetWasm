@@ -196,7 +196,8 @@ public sealed class StjSourceGenerationAcceptanceTests
     private static readonly string[] Polymorphism =
     [
         "System.Text.Json.Serialization.Metadata.PolymorphicTypeResolver::.ctor",
-        "System.Text.Json.Serialization.Metadata.PolymorphicTypeResolver::TryGetDerivedJsonTypeInfo",
+        // With its callee TryGetDerivedJsonTypeInfo inlined.
+        "System.Text.Json.Serialization.JsonConverter::ResolvePolymorphicConverter",
         "System.Text.Json.WriteStackFrame::InitializePolymorphicReEntry",
         "System.Text.Json.ReadStack::InitializePolymorphicReEntry",
         "System.Text.Json.JsonSerializerOptions+CachingContext::DetermineNearestAncestor",
@@ -214,7 +215,8 @@ public sealed class StjSourceGenerationAcceptanceTests
 
         var polymorphicMethods = ReachedMethods(environment, polymorphic);
 
-        Assert.Equal("", string.Join(", ", Polymorphism.Where(name => !polymorphicMethods.Contains(name))));
+        var missing = string.Join(", ", Polymorphism.Where(name => !polymorphicMethods.Contains(name)));
+        Assert.True(missing.Length == 0, "Not reached: " + missing);
     }
 
     // Polymorphism is pay-for-use. .NET 11's generator gives every type polymorphism options, empty unless the type

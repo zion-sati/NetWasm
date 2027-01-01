@@ -293,6 +293,32 @@ public sealed class BlockLayoutTests
         });
     }
 
+    // A browser compiles on the engine's stack: a call per level overflows this thread and fails the test run loudly.
+    [Fact]
+    public void RegionsNestedHundredsDeepAreOrderedOnASmallStack()
+    {
+        const int Depth = 600;
+        var code = new IntegerCode().Op(CilOperation.Nop);
+        for (var level = 0; level < Depth; level++) code = code.Label($"try {level}").Op(CilOperation.Nop);
+        for (var level = Depth - 1; level >= 0; level--)
+        {
+            code = code.Go(CilOperation.Leave, $"rest {level}").Label($"finally {level}").Op(CilOperation.EndFinally).Label($"rest {level}");
+        }
+        var graph = Graphs.Build(code.Ld(1).Op(CilOperation.Return).Body(regions: static code =>
+        [
+            .. Enumerable.Range(0, Depth).Reverse().Select(level =>
+                Region(CilExceptionRegionKind.Finally, code, $"try {level}", $"finally {level}", $"rest {level}")),
+        ]));
+        var blocks = Enumerable.Range(0, graph.Blocks.Length).ToImmutableArray();
+        ImmutableArray<int>? order = null;
+        var thread = new Thread(() => order = new RegionBlockOrderPlanner(new PlannedOrder(blocks), new RegionTreeReader()).Plan(graph), 256 * 1024);
+
+        thread.Start();
+        thread.Join();
+
+        Assert.Equal(blocks, order);
+    }
+
     private static string Tree(BlockRange range) => $"{range.First}-{range.Last}" +
         (range.Regions.IsEmpty ? "" : $"{{{string.Join(' ', range.Regions.Select(static region => $"{region.First}-{region.Last}({string.Join(' ', region.Parts.Select(Tree))})"))}}}");
 

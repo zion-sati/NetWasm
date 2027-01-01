@@ -14,7 +14,7 @@ namespace NetWasm.Compiler.Pipeline.KeptPrograms;
 internal sealed class KeptProgramSerializer(IKeptProgramPartWriterFactory parts) : IKeptProgramSerializer
 {
     // Changes when a part does.
-    internal const int Version = 7;
+    internal const int Version = 11;
 
     private readonly IKeptProgramPartWriterFactory _parts = parts ?? throw new ArgumentNullException(nameof(parts));
 

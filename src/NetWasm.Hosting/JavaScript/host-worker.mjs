@@ -11,7 +11,7 @@
 
 import { describeWorkerError } from "./host-worker-error-description.mjs";
 
-// `files` has the mount, unmount and sync of a program that uses files, `openPage` opens the app, and `post` sends the
+// `files` has the mount, unmount, sync and close of a program that uses files, `openPage` opens the app, and `post` sends the
 // page a message, with what to move instead of copying.
 export function createHostWorker({ files, openPage, post }) {
   let app;
@@ -38,7 +38,13 @@ export function createHostWorker({ files, openPage, post }) {
   async function closeOnceIdle() {
     if (!closing || running !== 0) return;
     try {
-      await app.close();
+      try {
+        await app.close();
+      } finally {
+        // The worker's end would unlock them too, but the browser may take a moment for that, and the page's next worker
+        // opens them at once.
+        files?.close();
+      }
       post({ kind: "closed" });
     } catch (cause) {
       fail(cause, "close");

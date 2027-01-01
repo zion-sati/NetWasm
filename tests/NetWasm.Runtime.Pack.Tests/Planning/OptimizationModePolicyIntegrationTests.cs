@@ -62,7 +62,7 @@ public sealed class OptimizationModePolicyIntegrationTests
                     new WasmOffsetSectionGuard(), new WasmTrapBranchSplitPlanner(), new WasmCodeSectionRebuilder()))).Optimize(
                 input,
                 output,
-                ComponentTarget.Wasm32Wasi02,
+                ComponentTarget.Wasm32Wasi03,
                 finalOptimization);
 
         if (expectedRuntimeFlag is null)
@@ -107,7 +107,7 @@ public sealed class OptimizationModePolicyIntegrationTests
         public void Validate(string path, ComponentTarget target, bool relaxedSimd = false)
         {
             Assert.True(File.Exists(path));
-            Assert.Equal(ComponentTarget.Wasm32Wasi02, target);
+            Assert.Equal(ComponentTarget.Wasm32Wasi03, target);
         }
     }
 }

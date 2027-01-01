@@ -601,7 +601,7 @@ public sealed class WasmCoreModuleMergerTests
         var runner = new WasmCoreModuleMergeRunner(files, files, merger);
 
         WasmExportSelection exports = new("cm32", []);
-        runner.Run(new("application.wasm", "runtime.wasm", "environment.wasm", "merged.wasm", ComponentTarget.Wasm32Wasi02,
+        runner.Run(new("application.wasm", "runtime.wasm", "environment.wasm", "merged.wasm", ComponentTarget.Wasm32Wasi03,
             managedExecutable ? "host.wasm" : null, managedExecutable ? "adapter.wasm" : null)
         {
             ApplicationInlineAnnotations = WasmInlineAnnotationSelection.SizeAware,
@@ -688,7 +688,7 @@ public sealed class WasmCoreModuleMergerTests
 
     private static void Run(ModuleFiles files, bool keep) =>
         new WasmCoreModuleMergeRunner(files, files, Merger).Run(
-            new("application.wasm", "runtime.wasm", "environment.wasm", "merged.wasm", ComponentTarget.Wasm32Wasi02)
+            new("application.wasm", "runtime.wasm", "environment.wasm", "merged.wasm", ComponentTarget.Wasm32Wasi03)
             {
                 KeepComponentTypes = keep,
             });

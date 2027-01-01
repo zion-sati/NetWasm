@@ -43,6 +43,7 @@ internal static class AnalysisServiceCollectionExtensions
             NullChecks.ObjectNullCheckEliminatorFactory>();
         services.AddSingleton<NullChecks.IByRefNullCheckEliminatorFactory, NullChecks.ByRefNullCheckEliminatorFactory>();
         services.AddSingleton<IIntegerCheckEliminatorFactory, IntegerCheckEliminatorFactory>();
+        services.AddSingleton<INonThrowingInstructionClassifier, NonThrowingInstructionClassifier>();
         services.AddSingleton<IManagedMethodOptimizerFactory,
             ManagedMethodOptimizerFactory>();
         services.AddSingleton<NullChecks.IReceiverProverFactory, NullChecks.ReceiverProverFactory>();

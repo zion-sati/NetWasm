@@ -107,30 +107,22 @@ public sealed class BarebonesCompilationTests
         AssertTraps(assets, compiled, 0);
     }
 
-    // One build names every site, in every method the program reaches: a call that is never made is still code, a generic
-    // method's site is named once, and an optimization that would remove or move one changes nothing.
+    // The compiler counts and ends throws through its library. One of the program's own that lacks those methods has no exceptions.
     [Theory]
     [InlineData(FinalWasmOptimization.O0)]
-    [InlineData(FinalWasmOptimization.O3)]
     [InlineData(FinalWasmOptimization.Oz)]
-    public void EveryExceptionConstructIsNamed(FinalWasmOptimization optimization)
+    public void AThrowNeedsTheLibrarysExceptions(FinalWasmOptimization optimization)
     {
         using var assets = TestAssets.Create();
 
-        var failure = Assert.Throws<CompilerException>(() => Compile(assets, "BarebonesThrows",
-            MinimalSystemLibraryCompilationTests.CheckLibrary + Throws, optimization));
+        var failure = Assert.Throws<CompilerException>(() => Compile(assets, "BarebonesThrows", MinimalSystemLibraryCompilationTests.CheckLibrary + """
+            public static class Entry
+            {
+                public static int Run(int input) => input == 12345 ? throw new System.Exception() : input;
+            }
+            """, optimization));
 
-        Assert.Equal(DiagnosticCode.BarebonesConstruct, failure.Diagnostic.Code);
-        Assert.Equal(
-        [
-            "Entry::Caught: catch",
-            "Entry::Caught: catch with a when filter",
-            "Entry::Caught: catch",
-            "Entry::Caught: throw",
-            "Entry::Finally: finally (of a try, using, lock or foreach)",
-            "Entry::Generic: throw",
-            "Entry::Run: throw",
-        ], Sites(failure));
+        Assert.Contains("NetWasm.ThrownExceptions", failure.Diagnostic.Message, StringComparison.Ordinal);
     }
 
     // What the program never reaches is not compiled, so it is not an error.
@@ -148,40 +140,6 @@ public sealed class BarebonesCompilationTests
 
         Assert.Equal(8, Run(assets, compiled, 7));
     }
-
-    private const string Throws = """
-        public static class Entry
-        {
-            public static int Run(int input)
-            {
-                if (input == 12345)
-                    throw new System.Exception();
-                return Finally(input) + Generic<int>(input) + Generic<long>(input);
-            }
-
-            private static int Finally(int input)
-            {
-                try { input = Caught(input); }
-                finally { input++; }
-                return input;
-            }
-
-            private static int Caught(int input)
-            {
-                try { return input / 2; }
-                catch (System.NullReferenceException) { return 1; }
-                catch (System.Exception) when (input > 1) { return 2; }
-                catch { throw; }
-            }
-
-            private static int Generic<T>(int input)
-            {
-                if (input == 777)
-                    throw new System.Exception();
-                return input;
-            }
-        }
-        """;
 
     private static string Program(string expression) => $$"""
         public class Node { public int Value; }
@@ -207,6 +165,6 @@ public sealed class BarebonesCompilationTests
 
     private static CompilationResult Compile(TestAssets assets, string name, string source, FinalWasmOptimization optimization,
         WasmTarget target = WasmTarget.Wasm32) => BarebonesModule.Compile(
-        assets.CompileSourceWithoutCoreLib(name, MinimalSystemLibraryCompilationTests.SystemLibrary + source + BarebonesModule.Exports),
+        assets.CompileSourceWithoutCoreLib(name, MinimalSystemLibraryCompilationTests.SystemLibrary + BarebonesModule.Allocator + source + BarebonesModule.Exports),
         [], optimization, target);
 }

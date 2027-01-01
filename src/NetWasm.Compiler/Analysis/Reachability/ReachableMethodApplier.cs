@@ -20,10 +20,14 @@ internal sealed class ReachableMethodApplier(
     IReachabilityInstructionApplier instructions,
     IJavaScriptErrorConstructorRecorder exportFailures,
     ILazyPieceStopRecorder lazyPieceStops,
-    IReachableCatchTypeApplier catchTypes) : IReachableMethodApplier
+    IReachableCatchTypeApplier catchTypes,
+    IReplacedExceptionRecorder replacedExceptions) : IReachableMethodApplier
 {
     private readonly IReachableCatchTypeApplier _catchTypes = catchTypes ??
         throw new ArgumentNullException(nameof(catchTypes));
+
+    private readonly IReplacedExceptionRecorder _replacedExceptions = replacedExceptions ??
+        throw new ArgumentNullException(nameof(replacedExceptions));
 
     private readonly ILazyPieceStopRecorder _lazyPieceStops = lazyPieceStops ??
         throw new ArgumentNullException(nameof(lazyPieceStops));
@@ -53,6 +57,7 @@ internal sealed class ReachableMethodApplier(
         _instructions.Apply(session, analysis.Instructions);
         _exportFailures.Record(session, analysis.Method);
         _lazyPieceStops.Record(session, analysis.Method);
+        _replacedExceptions.Record(session, analysis);
         session.AddRequiredTypes(analysis.RequiredTypes);
         if (analysis.OptimizedAgain) session.State.OptimizedAgain.Add(analysis.Method.CanonicalName);
         if (!analysis.Body.Body.InlinedMethods.IsEmpty)

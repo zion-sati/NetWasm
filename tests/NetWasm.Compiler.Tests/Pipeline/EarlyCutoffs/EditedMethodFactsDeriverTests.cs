@@ -90,11 +90,37 @@ public sealed class EditedMethodFactsDeriverTests
 
     [Fact]
     public void NeedsTheFinderOfMarshalledTypes() =>
-        Assert.Throws<ArgumentNullException>("marshalledTypes", () => new EditedMethodFactsDeriver(new Arrays(null), null!, null!, null!, null!, null!, null!, null!, null!));
+        Assert.Throws<ArgumentNullException>("marshalledTypes", () => new EditedMethodFactsDeriver(new Arrays(null), null!, null!, null!, null!, null!, null!, null!, null!, null!, null!));
+
+    [Fact]
+    public void NeedsTheFinderOfQueriesForHeldTypes() =>
+        Assert.Throws<ArgumentNullException>("heldTypes", () => new EditedMethodFactsDeriver(new Arrays(null), new Marshalled(null), null!, null!, null!, null!, null!, null!, null!, null!, null!));
+
+    [Fact]
+    public void NeedsTheFinderOfFirstDelegates() => Assert.Throws<ArgumentNullException>("firstDelegates", () =>
+        new EditedMethodFactsDeriver(new Arrays(null), new Marshalled(null), new HeldTypes(null), null!, null!, null!, null!, null!, null!, null!, null!));
+
+    [Theory]
+    [InlineData("contribution", "contribution")]
+    [InlineData(null, "delegate")]
+    public void AFirstDelegateIsAnObstacleAfterTheItems(string? contribution, string expected)
+    {
+        Assert.False(Derive(contribution, null, null, Calls, Effects, array: "array", firstDelegate: "delegate").Holds(out _, out var obstacle));
+        Assert.Equal(expected, obstacle);
+    }
+
+    [Theory]
+    [InlineData("read", "read")]
+    [InlineData(null, "held")]
+    public void AQueryForTheTypeInAFieldIsAnObstacleAfterTheReads(string? read, string expected)
+    {
+        Assert.False(Derive(null, read, "evaluation", Calls, Effects, heldType: "held").Holds(out _, out var obstacle));
+        Assert.Equal(expected, obstacle);
+    }
 
     private static CutoffFinding<EditedMethodFacts> Derive(string? contribution, string? read, string? evaluation, CutoffFinding<EditedFlowCalls> flow,
-        CutoffFinding<EditedByRefEffects> effects, WrittenMethods? written = null, string? module = null, string? warning = null, string? array = null, string? marshalled = null) =>
-        new EditedMethodFactsDeriver(new Arrays(array), new Marshalled(marshalled), new Contributions(contribution, written ?? Written), new Reads(read), new Evaluations(evaluation), new Modules(module), new Warnings(warning), new Pairer(flow), new Reader(effects))
+        CutoffFinding<EditedByRefEffects> effects, WrittenMethods? written = null, string? module = null, string? warning = null, string? array = null, string? marshalled = null, string? heldType = null, string? firstDelegate = null) =>
+        new EditedMethodFactsDeriver(new Arrays(array), new Marshalled(marshalled), new HeldTypes(heldType), new FirstDelegates(firstDelegate), new Contributions(contribution, written ?? Written), new Reads(read), new Evaluations(evaluation), new Modules(module), new Warnings(warning), new Pairer(flow), new Reader(effects))
             .Derive(new(EmissionFixtures.Options, null!, EditedMethodFixtures.Preparation(), new("units", CompilationInputs.Empty, CompilationInputs.Empty,
                     new CompilationInputComparer(new AssemblyInputComparer()).Compare(CompilationInputs.Empty, CompilationInputs.Empty))),
                 Kept, written ?? Written, EditedMethodFixtures.Metadata());
@@ -108,6 +134,17 @@ public sealed class EditedMethodFactsDeriverTests
     private sealed class Marshalled(string? obstacle) : IMarshalledTypeObstacleFinder
     {
         public string? Find(EditedMethods analyzed, KeptCompilation kept, ProgramMetadataServices metadata) => kept == Kept && analyzed.Methods == Analyzed.Methods ? obstacle : "given others";
+    }
+
+    private sealed class HeldTypes(string? obstacle) : IHeldTypeQueryObstacleFinder
+    {
+        public string? Find(EditedMethods analyzed, EarlyCutoffRequest request, ProgramMetadataServices metadata) => analyzed.Methods == Analyzed.Methods ? obstacle : "given others";
+    }
+
+    private sealed class FirstDelegates(string? obstacle) : IFirstDelegateObstacleFinder
+    {
+        public string? Find(EditedMethods analyzed, IRuntimeObjectLayout objects, ProgramMetadataServices metadata) =>
+            analyzed.Methods == Analyzed.Methods && objects == Kept.Plans.RuntimeObjects ? obstacle : "given others";
     }
 
     private sealed class Contributions(string? obstacle, WrittenMethods asked) : IContributionObstacleFinder
@@ -134,7 +171,7 @@ public sealed class EditedMethodFactsDeriverTests
 
     private sealed class Warnings(string? obstacle) : IWarningObstacleFinder
     {
-        public string? Find(EditedMethods analyzed, ImmutableArray<ProgramWarning> kept, ISymbolFormatter symbols, CompilationPreparation preparation) =>
+        public string? Find(EditedMethods analyzed, ImmutableArray<ProgramWarning> kept, CompilationInputChanges changes, ISymbolFormatter symbols, CompilationPreparation preparation) =>
             kept == Kept.Facts.Warnings ? obstacle : "given others";
     }
 

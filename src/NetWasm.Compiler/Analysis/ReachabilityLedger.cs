@@ -119,6 +119,7 @@ internal sealed class ReachabilityLedger
     internal HashSet<CliTypeIdentity> RequiredTypes { get; } = [];
     // The comparisons with typeof the program makes, and what each holds back (TypeSwitches.TypeSwitchLedger).
     internal TypeSwitches.TypeSwitchLedger TypeSwitches { get; } = new();
+    internal Reachability.ReachedExceptions Exceptions { get; } = new();
 
     // The methods whose rewritten bodies the optimizer ran over again (ReachableMethodAnalysis.OptimizedAgain).
     internal HashSet<string> OptimizedAgain { get; } = new(StringComparer.Ordinal);

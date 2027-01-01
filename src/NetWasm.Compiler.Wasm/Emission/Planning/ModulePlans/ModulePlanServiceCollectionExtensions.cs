@@ -14,6 +14,7 @@ internal static class ModulePlanServiceCollectionExtensions
         services.AddSingleton<IFunctionImportPlacer, FunctionImportPlacer>();
         services.AddSingleton<IManagedDefinitionOrderer, ManagedDefinitionOrderer>();
         services.AddSingleton<IStackTraceFramePlanner, StackTraceFramePlanner>();
+        services.AddSingleton<IInvokedDelegateReader, InvokedDelegateReader>();
         services.AddSingleton<IDelegateInvokeFinder, DelegateInvokeFinder>();
         services.AddSingleton<IFunctionIndexAllocator, FunctionIndexAllocator>();
         services.AddSingleton<IInteropConversionBinder, InteropConversionBinder>();

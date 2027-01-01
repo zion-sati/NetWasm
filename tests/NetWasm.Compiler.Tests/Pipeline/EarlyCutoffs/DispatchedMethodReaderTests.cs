@@ -27,13 +27,13 @@ public sealed class DispatchedMethodReaderTests
         var call = Hasher.Hash(ProgramItemKinds.CallSites, ProgramItemNames.Of(site));
 
         Assert.Equal([new(dispatch, Override.Definition), new(dispatch, Instance.Definition, Instance), new(call, Override.Definition), new(call, Instance.Definition, Instance)],
-            new DispatchedMethodReader(Hasher).Read(Calls(CilOperation.CallVirtual, site), Sites(Override, Override, Instance), ValidationTestData.Methods()));
+            new DispatchedMethodReader(Hasher).Read(Calls(CilOperation.CallVirtual, site), Sites(Override, Override, Instance), EditedMethodFixtures.Metadata()));
     }
 
     // The address of an override needs a place in the table too.
     [Fact]
     public void AVirtualMethodsAddressIsNoCall() => Assert.Empty(new DispatchedMethodReader(Hasher).Read(
-        Calls(CilOperation.LoadVirtualFunction), Sites(Override), ValidationTestData.Methods()));
+        Calls(CilOperation.LoadVirtualFunction), Sites(Override), EditedMethodFixtures.Metadata()));
 
     [Fact]
     public void NeedsItsInputs()
@@ -41,9 +41,9 @@ public sealed class DispatchedMethodReaderTests
         var reader = new DispatchedMethodReader(Hasher);
 
         Assert.Throws<ArgumentNullException>("hasher", () => new DispatchedMethodReader(null!));
-        Assert.Throws<ArgumentNullException>("analysis", () => reader.Read(null!, NoSites, ValidationTestData.Methods()));
-        Assert.Throws<ArgumentNullException>("sites", () => reader.Read(EditedMethodFixtures.Analysis(Caller), null!, ValidationTestData.Methods()));
-        Assert.Throws<ArgumentNullException>("methods", () => reader.Read(EditedMethodFixtures.Analysis(Caller), NoSites, null!));
+        Assert.Throws<ArgumentNullException>("analysis", () => reader.Read(null!, NoSites, EditedMethodFixtures.Metadata()));
+        Assert.Throws<ArgumentNullException>("sites", () => reader.Read(EditedMethodFixtures.Analysis(Caller), null!, EditedMethodFixtures.Metadata()));
+        Assert.Throws<ArgumentNullException>("metadata", () => reader.Read(EditedMethodFixtures.Analysis(Caller), NoSites, null!));
     }
 
     private static ReachableMethodAnalysis Calls(CilOperation operation, params ManagedCallSite[] sites)

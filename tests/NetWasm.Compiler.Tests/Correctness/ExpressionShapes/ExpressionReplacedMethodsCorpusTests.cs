@@ -155,6 +155,7 @@ public sealed class ExpressionReplacedMethodsCorpusTests(CorrectnessTestRunner r
             };
             public static object VectorArithmetic() => new object[]
             {
+                Lanes(Ask((int a) => Vector128<int>.AllBitsSet, 1)),
                 Lanes(Ask((Vector128<int> a) => Vector128.Abs(a), First)),
                 Lanes(Ask((Vector128<int> a, Vector128<int> b) => Vector128.Max(a, b), First, Second)),
                 Lanes(Ask((Vector128<int> a, Vector128<int> b) => Vector128.ConditionalSelect(a, b, a), First, Second)),

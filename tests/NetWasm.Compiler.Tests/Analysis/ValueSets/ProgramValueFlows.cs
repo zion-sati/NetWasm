@@ -6,6 +6,7 @@ using NetWasm.Compiler.Analysis;
 using NetWasm.Compiler.Analysis.ReceiverFlow;
 using NetWasm.Compiler.Analysis.ValueSets;
 using NetWasm.Compiler.Analysis.ValueSets.FieldValues;
+using NetWasm.Compiler.Analysis.ValueSets.Objects;
 using NetWasm.Compiler.Analysis.ValueSets.Reach;
 using NetWasm.Compiler.ControlFlow;
 using NetWasm.Compiler.Core;
@@ -19,9 +20,9 @@ internal static class ProgramValueFlows
     public static ValueFlowRunner Runner(string? unseen = null, RuntimeIntrinsic? intrinsic = null)
     {
         var intrinsics = new Intrinsics(intrinsic);
-        return new(new NoViews(), new Unseen(unseen), new NoneSet(),
+        return new(new NoViews(), new Unseen(unseen), new NoneSet(), new UnfollowedClassFinder(),
             new ValueFlowEngineFactory(Summarizers(intrinsics: intrinsics), new MakeableTypeFinder(new Calls()), new Definitions(), new ArgumentTypeReader(),
-                intrinsics, RunningBodies(intrinsics), new EntryCalled()));
+                intrinsics, RunningBodies(intrinsics), new EntryCalled(), new Chains()));
     }
 
     private sealed class NoViews : IViewedTypeFinder

@@ -5,6 +5,7 @@ using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Linq;
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Wasm.Emission.Instructions;
 using NetWasm.Compiler.Wasm.Emission;
 using NetWasm.Compiler.Wasm.Emission.GeneratedFunctions;
 using NetWasm.Compiler.Wasm.Emission.GeneratedFunctions.AsyncExports;
@@ -28,19 +29,27 @@ public sealed class AsyncJSExportFunctionEmitterTests
         var layouts = new RecordingLayoutProvider();
         var methods = new FakeProgram();
         var binding = CreateBinding(methods, CliValueKind.I4);
-        var emitter = CreateWrapperEmitter(layouts, imports);
+        var (marks, guard) = (new MarkingStaticInitialization(marks: true), new StaticInitializerGuard(64, EntryKey, null));
+        var emitter = CreateWrapperEmitter(layouts, imports, initialization: marks);
 
         var body = ((IAsyncJSExportWrapperEmitter)emitter).Emit(
             methods.GetMethod(EntryKey),
             binding,
-            initialization: TestRuntimeInitialization.Create(512),
+            initialization: TestRuntimeInitialization.Create(512) with { StaticInitializerGuards = ImmutableDictionary<string, StaticInitializerGuard>.Empty.Add("guard", guard) },
             hasFinalizers: false,
             CreateFunctionIndices(methods));
+
+        marks.AssertStandsBefore([WasmOpcodes.LocalGet, 0, WasmOpcodes.Call, 30], body, methods.GetMethod(EntryKey).DeclaringType, guard);
 
         Assert.Contains(
             Call(imports.Resolve(RuntimeImportSymbol.HandleNew)),
             Calls(body));
     }
+
+    [Fact]
+    public void TheClassInitializationIsRequired() =>
+        Assert.Throws<ArgumentNullException>("staticInitialization", () => new AsyncJSExportWrapperEmitter(new RecordingLayoutProvider(),
+            new GeneratedFunctionWriterFactory(), CreateEntryRuntimeInitializer(), null!, null!, null!, null!, null!, null!, null!, null!));
 
     [Fact]
     public void ValueTaskWrapperUsesAValueFrameAndConvertsToTask()
@@ -498,7 +507,8 @@ public sealed class AsyncJSExportFunctionEmitterTests
         RuntimeImportCatalog imports,
         IHostCallbackStringArgumentMarshaller? strings = null,
         IStagedValueArrayEmitter? arrays = null,
-        IHostCallbackHostObjectArgumentMarshaller? objects = null)
+        IHostCallbackHostObjectArgumentMarshaller? objects = null,
+        IStaticInitializationEmitter? initialization = null)
     {
         var runtime = new RuntimeImportCallEmitter(imports);
         var comparisons = CreateReferenceComparisons(layouts);
@@ -508,6 +518,7 @@ public sealed class AsyncJSExportFunctionEmitterTests
             layouts,
             new GeneratedFunctionWriterFactory(),
             CreateEntryRuntimeInitializer(),
+            initialization ?? new MarkingStaticInitialization(),
             new AsyncExportFramePlanner(ValueFramePlanner(layouts), results),
             new AsyncExportUnwindEmitter(layouts, runtime, new ExceptionPayloadBlockEmitter(layouts)),
             new AsyncExportParameterEmitter(layouts, runtime,
@@ -520,7 +531,7 @@ public sealed class AsyncJSExportFunctionEmitterTests
                 new AsyncExportArgumentEmitter(layouts, valueFrames, new StackArgumentConventionFactory()), results),
             valueFrames,
             new AsyncExportHandleEmitter(layouts, runtime, comparisons, new ConditionalExceptionEmitter(new ImplicitExceptionEmitter(layouts))),
-            runtime);
+            new FinalizerSafepointEmitter(runtime));
     }
 
     private static FunctionIndexResolver CreateFunctionIndices(FakeProgram methods)

@@ -16,6 +16,12 @@ internal sealed record EditedMethodPatch(IReadOnlyDictionary<int, byte[]> Bodies
 {
     public ImmutableArray<AppendedModuleFunction> Appended { get; init; } = [];
 
+    // Those of them that have no slot yet in the last compile's facts.
+    public ImmutableArray<int> Slotted { get; init; } = [];
+
+    // The encoded types that calls in those functions name and the module lacks.
+    public ImmutableArray<byte[]> CallTypes { get; init; } = [];
+
     // What the edits since the last full compile added, this one's included; none where a patch adds nothing.
     public PatchLedger? Ledger { get; init; }
 }

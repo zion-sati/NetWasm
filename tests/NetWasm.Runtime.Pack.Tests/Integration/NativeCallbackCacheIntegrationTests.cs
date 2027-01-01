@@ -348,8 +348,8 @@ public sealed class NativeCallbackCacheIntegrationTests
             ValidateScopes = true,
         });
         var componentTarget = wasmTarget == WasmTarget.Wasm64
-            ? ComponentTarget.Wasm64Wasi02
-            : ComponentTarget.Wasm32Wasi02;
+            ? ComponentTarget.Wasm64Wasi03
+            : ComponentTarget.Wasm32Wasi03;
         var internalRuntimeExports = runtime.InternalRuntimeExports
             .Select(export => new WasmInternalExport(export.Name, export.Kind))
             .ToImmutableArray();

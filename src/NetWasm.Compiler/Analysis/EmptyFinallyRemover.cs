@@ -19,16 +19,17 @@ internal interface IEmptyFinallyRemover : IMethodRewriteRule;
 // root frame on every call), and the planners that skip methods with exception
 // regions consider the method. .NET's JIT removes empty finallys the same way.
 internal sealed class EmptyFinallyRemover(
-    bool enabled, INonThrowingInstructionClassifier quiet, IExceptionRegionRemover regions) : IEmptyFinallyRemover
+    bool enabled, IUnreachedHandlerFinder unreached, IExceptionRegionRemover regions) : IEmptyFinallyRemover
 {
-    private readonly INonThrowingInstructionClassifier _quiet = quiet ?? throw new ArgumentNullException(nameof(quiet));
+    private readonly IUnreachedHandlerFinder _unreached = unreached ?? throw new ArgumentNullException(nameof(unreached));
     private readonly IExceptionRegionRemover _regions = regions ?? throw new ArgumentNullException(nameof(regions));
 
     public CilMethodBody Rewrite(CilMethodBody body)
     {
         ArgumentNullException.ThrowIfNull(body);
         if (!enabled) return body;
-        var empty = body.ExceptionRegions.Where(region => IsEmpty(body, region) || CatchesNothing(body, region)).ToArray();
+        var unreached = _unreached.Find(body);
+        var empty = body.ExceptionRegions.Where(region => IsEmpty(body, region) || unreached.Contains(region)).ToArray();
         return empty.Length == 0 ? body : _regions.Remove(body, empty);
     }
 
@@ -40,16 +41,4 @@ internal sealed class EmptyFinallyRemover(
         body.Instructions
             .Where(instruction => region.Handles(instruction.Offset))
             .All(instruction => instruction.Operation is CilOperation.Nop or CilOperation.EndFinally);
-
-    // A catch (not a filter, whose code could run) or a fault handler whose protected block holds no other region and only instructions
-    // that cannot throw, followed by more of the method as an empty handler is.
-    private bool CatchesNothing(CilMethodBody body, CilExceptionRegion region) =>
-        region.Kind is CilExceptionRegionKind.Catch or CilExceptionRegionKind.Fault &&
-        body.Instructions.Any(instruction => instruction.Offset >= region.HandlerOffset + region.HandlerLength) &&
-        !body.ExceptionRegions.Any(other =>
-            other.TryOffset != region.TryOffset && region.Protects(other.TryOffset) ||
-            region.Protects(other.HandlerOffset)) &&
-        body.Instructions
-            .Where(instruction => region.Protects(instruction.Offset))
-            .All(instruction => _quiet.Classify(instruction.Operation));
 }

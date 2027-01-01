@@ -203,7 +203,9 @@ public sealed class ArrayBoundsCheckEliminationPlannerTests
     [InlineData("if (values.Length > 0) { values = other; result = values[^1]; } result += values.Length;", 0)]
     [InlineData("if (values.Length > 0 || count > 3) result = values[^1];", 0)]
     [InlineData("result = count + (values.Length > 0 ? values[^1] : 0);", 1)]
-    [InlineData("if (values.Length > 0) result = values[^1]; Touch(ref values);", 0)]
+    // Touch gives its argument back as a result; passed twice, it stays in memory, where a call may change it.
+    [InlineData("if (values.Length > 0) result = values[^1]; Touch(ref values);", 1)]
+    [InlineData("if (values.Length > 0) result = values[^1]; TouchBoth(ref values, ref values);", 0)]
     [InlineData("if (values.Length > 0) result = values[^1]; Touch(ref other);", 1)]
     public void ProvesOffsetAndLastElementAccesses(string statement, int proven)
     {
@@ -222,6 +224,9 @@ public sealed class ArrayBoundsCheckEliminationPlannerTests
 
                 [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
                 private static void Touch(ref int[] values) => values = new int[1];
+
+                [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+                private static void TouchBoth(ref int[] values, ref int[] same) => values = new int[same.Length + 1];
             }
             """);
         var compilation = NetWasmCompiler.Compile(new CompilerOptions(

@@ -6,6 +6,7 @@ using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Linq;
+using NetWasm.Compiler.Analysis.Loops.Elementwise;
 using NetWasm.Compiler.Analysis.Inlining.ProtectedCallees;
 using NetWasm.Compiler.Analysis.Inlining.ReceiverDereferences;
 using NetWasm.Compiler.Analysis.Loops;
@@ -32,6 +33,7 @@ internal sealed class ManagedInliningResolver(
     IInPlaceReceiverDecider inPlaceReceivers,
     ILocalAddressArgumentFinder localAddresses,
     IConstructorDereferenceDecider constructorDereferences,
+    IReceiverCheckKeeper receiverChecks,
     int smallBodyInstructionLimit,
     int leafBodyInstructionLimit,
     int loopBodyInstructionLimit,
@@ -64,6 +66,8 @@ internal sealed class ManagedInliningResolver(
         throw new ArgumentNullException(nameof(localAddresses));
     private readonly IConstructorDereferenceDecider _constructorDereferences = constructorDereferences ??
         throw new ArgumentNullException(nameof(constructorDereferences));
+    private readonly IReceiverCheckKeeper _receiverChecks = receiverChecks ??
+        throw new ArgumentNullException(nameof(receiverChecks));
     private readonly ManagedMethodInliningPolicy _policy = policy switch
     {
         ManagedMethodInliningPolicy.Disabled or
@@ -128,18 +132,31 @@ internal sealed class ManagedInliningResolver(
     // site, so a callee there may also branch forward, within about 128 IL
     // bytes: fifty-six instructions at the 2.3 bytes per instruction of a
     // shading helper with a clamp. Its calls must be ones the next round
-    // inlines, so the loop keeps no call of its own. A branching callee no
-    // larger than a leaf stays a call: Binaryen inlines it after turning its
-    // branches into selects, which kept a set-membership test branch-free that
-    // this inliner left branching (sparse-set took 32% longer).
+    // inlines, so the loop keeps no call of its own. A smaller branching callee
+    // stays a call here: Binaryen inlines it after turning its branches into
+    // selects, which kept a set-membership test branch-free that this inliner
+    // left branching (sparse-set took 32% longer). It takes a function that
+    // several calls reach only up to a size (flexible-inline-max-size, 20), and
+    // an instruction here is about one of its nodes, so past that nobody else
+    // inlines the callee: a test whether a character needs an escape, 21
+    // instructions, was called for every character of a string.
     internal const int LoopBodyInstructionLimit = 56;
     internal const int LoopBodyBranchLimit = 6;
+
+    // The speed policy takes a short loop that calls nothing anywhere, as one that counts a number's digits. Such loops
+    // often go round only a few times, and a call costs more in WebAssembly than on a processor: an engine checks the stack
+    // and saves and restores the registers the loop uses, about 25 instructions with Wasmtime. A loop that stores numbers of
+    // four or eight bytes keeps its method: it may run as vectors there, and in its caller often doesn't.
+    internal const int ShortLoopInstructionLimit = 32;
+    internal const int LinkerInlinedInstructionLimit = 20;
 
     // A callee that takes an argument by reference keeps the caller's value in memory across the call, and inlining
     // it lets the caller keep that value in a register, so the priority tier takes one anywhere within the 100 bytes
     // of IL past which .NET's JIT does not inline a callee (DEFAULT_MAX_INLINE_SIZE): Dhrystone's Proc6, 62
     // instructions in 72 bytes that a constant argument mostly folds away, ran 1.8 times as long as a call under the
-    // 56 instructions this budget used to count. Past the budget it takes one only where the call, outside the
+    // 56 instructions this budget used to count. A value type's instance method is such a callee, through its
+    // instance: a JSON writer's methods for a byte and for a name each read and store two of its fields through that
+    // address, and inlining them took 22% of the instructions off writing an order. Past the budget it takes one only where the call, outside the
     // caller's loops, passes the address of one of the caller's locals: an Adler-32 checksum's running sums then stay
     // in registers through its loop. Inside a loop it takes one only where the callee reads or writes a local of the
     // caller inside a loop of its own, through the parameter the call passes the local's address in: inlined, every
@@ -151,6 +168,9 @@ internal sealed class ManagedInliningResolver(
     // inlining keeps in memory all the same; inlining then only raises the register pressure of the whole caller. A
     // VP8 decoder ran 1.5 to 1.8 times as long with its macroblock routines inlined into the frame loop, and a VP8L
     // decoder 1.6 times as long with its pixel loop inlined into the method that reads its codes.
+    // One that an inlined callee calls is taken too where it is as short as a loop's callee (LoopBodyInstructionLimit) and
+    // allocates nothing: a JSON writer's `Open` was inlined and its write of one byte then stayed a call, twice for every
+    // object, and taking such calls took 3 to 10% of the instructions off reading and writing one.
     internal const int ByReferenceBodyILBytes = 100;
 
     // A value type's instance method called inside a loop on the address of one of the caller's locals, as a foreach
@@ -237,8 +257,10 @@ internal sealed class ManagedInliningResolver(
         // a small callee: int.CompareTo's two ifs become two selects in 17, and
         // it stayed a call four calls below a sort's binary-search loop, through
         // the sort's span and comparer, taking the compared value's address at
-        // every step.
-        if (request.SmallOnly && !chosen && !(small && !candidate.Allocates || candidate.Always) ||
+        // every step. And so does one of the by-reference budget that a local's address goes to: ReadOnlySpan<T>.Slice,
+        // called four calls down on a copy of a field, kept that copy in the caller's frame, which every call of the
+        // caller then set up and cleared.
+        if (request.SmallOnly && !chosen && !((small || KeepsALocalInMemory(request, candidate)) && !candidate.Allocates || candidate.Always) ||
             !request.Planned && !(_policy == ManagedMethodInliningPolicy.Loops
                 // A field accessor inlines to the load the call's receiver
                 // check already precedes, so it only shrinks its caller. So
@@ -254,22 +276,36 @@ internal sealed class ManagedInliningResolver(
                   candidate.LoopCondition && request.InLoop && request.ConditionsLoop && request.LocalAddressArguments.Contains(0) ||
                   request.ReceiverCalls is { AnyInLoop: true } received && FreesTheLocal(request.Caller, received) ||
                   candidate.CallsInlineNextRound && request.InLoop && !request.Nested ||
+                  candidate.ShortLoop && !request.SmallOnly ||
                   (request.Nested
                       // A by-reference callee passed a local's address keeps the local in memory for the
-                      // whole method, however deep the round that exposed the call.
-                      ? candidate.Requested || candidate.TakesAnAddress && candidate.WithinByReferenceBudget &&
-                        TakesPastTheBudget(request.LocalAddressArguments, request.InLoop, candidate.LoopLoadedParameters)
+                      // whole method, however deep the round that exposed the call. A short method of a struct
+                      // is mostly loads and stores of the fields a call of it passes the address of.
+                      ? candidate.Requested || KeepsALocalInMemory(request, candidate) ||
+                        candidate.ShortReceiverBody && !request.SmallOnly
                       : candidate.Priority ||
+                        candidate.AnswersThroughAddress && !request.LocalAddressArguments.IsEmpty ||
                         candidate.TakesAnAddress &&
-                        TakesPastTheBudget(request.LocalAddressArguments, request.InLoop, candidate.LoopLoadedParameters))) ||
-            // A callvirt checks its receiver for null before the callee runs.
-            !method.Definition.IsStatic && request.Call.Operation == CilOperation.CallVirtual &&
-            !DereferencesReceiverFirst(candidate.Plan.Body))
+                        TakesPastTheBudget(request.LocalAddressArguments, request.InLoop, candidate.LoopLoadedParameters))))
         {
             return null;
         }
-        return candidate.Plan;
+        // A callvirt checks its receiver for null before the callee runs. A callee that answers through an address may first
+        // pass its instance on, and then makes the check in that call (ReceiverCheckKeeper).
+        if (method.Definition.IsStatic || request.Call.Operation != CilOperation.CallVirtual || DereferencesReceiverFirst(candidate.Plan.Body))
+        {
+            return candidate.Plan;
+        }
+        return candidate.AnswersThroughAddress && _receiverChecks.Keep(candidate.Plan.Body) is { } keeping
+            ? new(candidate.Plan.Method, keeping) { InstructionEntryStacks = candidate.Plan.InstructionEntryStacks, ILBytes = candidate.Plan.ILBytes }
+            : null;
     }
+
+    // Whether the call, left a call, keeps one of the caller's locals in memory that inlining it could free: a callee within
+    // the by-reference budget that takes the local's address.
+    private static bool KeepsALocalInMemory(ManagedInliningRequest request, Candidate candidate) =>
+        candidate.TakesAnAddress && candidate.WithinByReferenceBudget &&
+        TakesPastTheBudget(request.LocalAddressArguments, request.InLoop, candidate.LoopLoadedParameters);
 
     // A value type's instance method called on the address of one of the caller's locals keeps that local in memory,
     // so the caller enters a value frame on every call: `"&lt;".AsSpan().TryCopyTo(destination)` keeps the literal's
@@ -346,12 +382,15 @@ internal sealed class ManagedInliningResolver(
         // be inlined, as AggressiveInlining does, when that body is small once specialized; a larger body is a
         // software fallback, which the JIT calls.
         var requested = method.Definition.IsAggressiveInlining || method.Definition.IsIntrinsic && CountsAsSmall(body);
-        var priority = requested || (method.Definition.IsStatic ? IsPriorityCandidate(method, body, RemainingILBytes(read, body)) : accessor);
         // A value type's instance method receives its instance by address, as a by-reference static
         // method receives its argument, within the JIT's 100 bytes.
         var takesAnAddress = method.Definition.IsStatic
             ? TakesAnArgumentByReference(method)
             : method.DeclaringType.IsValueType && RemainingILBytes(read, body) <= ByReferenceBodyILBytes;
+        // The speed policy takes both within those bytes anywhere (see ByReferenceBodyILBytes).
+        var priority = requested || (method.Definition.IsStatic
+            ? IsPriorityCandidate(method, body, RemainingILBytes(read, body))
+            : accessor || takesAnAddress && _policy == ManagedMethodInliningPolicy.Speed);
         var withinByReferenceBudget = RemainingILBytes(read, body) <= ByReferenceBodyILBytes;
         var stacks = new Lazy<StackDictionary>(() => _bodyValidator.Validate(body));
         var small = IsSmall(body, _smallBodyInstructionLimit, stacks);
@@ -360,7 +399,7 @@ internal sealed class ManagedInliningResolver(
             : small;
         var ilBytes = RemainingILBytes(read, body);
         var leaf = IsLeaf(body, ilBytes);
-        var loopBody = !leaf && IsLoopBody(body, _leafBodyInstructionLimit);
+        var loopBody = !leaf && IsLoopBody(body, LinkerInlinedInstructionLimit);
         var delegateLoopBody = !leaf && IsLoopBody(body, _smallBodyInstructionLimit);
         var allocates = Enumerable.Range(0, body.Instructions.Length).Any(index => Allocates(body, index));
         var always = !allocates && ilBytes <= AlwaysInlineILBytes &&
@@ -372,10 +411,15 @@ internal sealed class ManagedInliningResolver(
         var loopCondition = !method.Definition.IsStatic &&
             method.DeclaringType.IsValueType && method.Signature.ReturnType == CliValueKind.I4 &&
             ilBytes <= LoopConditionBodyILBytes && IsReceiverLoopBody(body, loops: true);
+        var answersThroughAddress = !method.Definition.IsStatic && !method.DeclaringType.IsValueType && !allocates &&
+            _policy == ManagedMethodInliningPolicy.Speed && TakesAnArgumentByReference(method) && withinByReferenceBudget;
         var forwardsTo = requested || _policy != ManagedMethodInliningPolicy.Speed ? null : ForwardTarget(method, body);
         var callsInlineNextRound = always && _policy == ManagedMethodInliningPolicy.Speed && CallsInlineNextRound(body);
+        var shortLoop = _policy == ManagedMethodInliningPolicy.Speed && body.NonNopInstructionCount <= ShortLoopInstructionLimit &&
+            body.Instructions.Any(static instruction => instruction.Operand is CilOperand.BranchTarget target && target.Offset <= instruction.Offset) &&
+            !body.Instructions.Any(StoresAWideNumber) && IsReceiverLoopBody(body, loops: true);
         return chosen || priority || takesAnAddress || composesSmall || leaf || delegateLoopBody || forwardsTo is not null ||
-            callsInlineNextRound || receiverLoopBody || loopCondition
+            callsInlineNextRound || receiverLoopBody || loopCondition || answersThroughAddress || shortLoop
             ? new(new(method, body) { InstructionEntryStacks = stacks.Value, ILBytes = ilBytes }, requested, forwardsTo, priority,
                 accessor, small, composesSmall, leaf, loopBody, allocates, always, callsInlineNextRound,
                 TakesAnArgumentByReference(method) || !method.Definition.IsStatic && method.DeclaringType.IsValueType,
@@ -384,8 +428,12 @@ internal sealed class ManagedInliningResolver(
                 WithinByReferenceBudget = withinByReferenceBudget,
                 ReceiverLoopBody = receiverLoopBody,
                 LoopCondition = loopCondition,
+                ShortLoop = shortLoop,
                 DelegateLoopBody = delegateLoopBody,
+                AnswersThroughAddress = answersThroughAddress,
                 TailCallsItself = !_tailCalls.Find(body).IsEmpty,
+                ShortReceiverBody = !method.Definition.IsStatic && takesAnAddress && !allocates && _policy == ManagedMethodInliningPolicy.Speed &&
+                    body.NonNopInstructionCount <= _loopBodyInstructionLimit,
             }
             : null;
     }
@@ -443,8 +491,18 @@ internal sealed class ManagedInliningResolver(
         // a local's address, though it loops itself (see LoopConditionBodyILBytes).
         public bool LoopCondition { get; init; }
 
+        // A method that is little more than a loop and calls nothing (see ShortLoopInstructionLimit).
+        public bool ShortLoop { get; init; }
+
+        // A class's instance method that takes an argument by reference within the JIT's 100 bytes, as a dictionary's
+        // TryGetValue does: called with a local's address, it keeps that local in memory, as a static method does (see
+        // ByReferenceBodyILBytes).
+        public bool AnswersThroughAddress { get; init; }
+
         // A static method that calls itself in tail position.
         public bool TailCallsItself { get; init; }
+
+        public bool ShortReceiverBody { get; init; }
     }
 
     // The IL bytes of a body as read whose code specialization left, as .NET's JIT measures a callee after ILLink has
@@ -520,7 +578,7 @@ internal sealed class ManagedInliningResolver(
             !Allocates(body, index) &&
             instruction.Operand is not CilOperand.BranchTarget);
 
-    // A loop body is larger than a leaf, or than a small body, and may branch
+    // A loop body is larger than what the linker inlines, or than a small body, and may branch
     // forward but not loop, and neither allocates nor throws; each call it makes
     // is to an aggressive callee or to a small one that does not allocate, which
     // the next round inlines.
@@ -823,6 +881,11 @@ internal sealed class ManagedInliningResolver(
     // Past its budget the priority tier takes a static by-reference callee only where the call, outside the caller's
     // loops, passes the address of one of the caller's locals or arguments, or, inside them, passes one in a parameter
     // the callee loads in a loop of its own (see ByReferenceBodyILBytes).
+    // The elements the loop vectorizer takes (ElementwiseLoopVectorizer).
+    private static bool StoresAWideNumber(CilInstruction instruction) =>
+        instruction.Operation is CilOperation.StoreArrayElement or CilOperation.StoreObject && instruction.Operand is CilOperand.TypeIdentity { Value: var stored } &&
+        ElementwiseCil.Lane(stored) != CliValueKind.Unknown;
+
     private static bool TakesPastTheBudget(
         ImmutableHashSet<int> localAddressArguments,
         bool inLoop,

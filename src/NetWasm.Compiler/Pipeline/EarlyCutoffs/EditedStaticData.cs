@@ -3,6 +3,7 @@
 
 using System.Collections.Immutable;
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Core.Numbering;
 using NetWasm.Compiler.Pipeline.HotReload;
 using NetWasm.Compiler.Wasm.Units;
 
@@ -16,6 +17,12 @@ internal sealed record EditedStaticData(
     ImmutableArray<DataSegment> Added,
     PatchLedger? Ledger)
 {
+    // The types of the fields of constants, by their names, where no code asked for one before.
+    public ImmutableDictionary<string, ValueLayout> ConstantTypes { get; init; } = ImmutableDictionary<string, ValueLayout>.Empty;
+
+    // The Type objects that the program has and no code named before, by their types' names.
+    public ImmutableDictionary<string, ProgramNumber> TypeObjects { get; init; } = ImmutableDictionary<string, ProgramNumber>.Empty;
+
     public static EditedStaticData None { get; } =
         new(ImmutableDictionary<string, StringLayout>.Empty, ImmutableDictionary<(UnitQueryKind, string), StaticFieldLayout>.Empty, [], null);
 }

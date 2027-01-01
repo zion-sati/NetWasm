@@ -70,6 +70,7 @@ internal sealed class MethodSpecializerFactory(
         var featureSwitches = new FeatureSwitchGetterValueSelector(world.FeatureSwitches,
             new FeatureSwitchStubValueSelector(world.FeatureSwitches));
         var nullableTypes = new NullableTypeResolver();
+        var boxPresences = new BoxPresenceReader(nullableTypes, typeDefinitions, fields);
         var treeMethods = new ExpressionTrees.TreeMethodReader(calledMethods, symbols);
         var delegateInvokes = new Delegates.DelegateInvokeResolver(typeDefinitions, methods, methodInstances, symbols);
         var booleanOperators = new ExpressionTrees.BooleanOperatorResolver(typeDefinitions, methods, methodInstances, symbols);
@@ -207,7 +208,7 @@ internal sealed class MethodSpecializerFactory(
             new DelegateInvokeMethodTokenRewriter(calledMethods, typeDefinitions, methods, methodInstances, symbols, delegateInvokes),
             new DelegateDynamicInvokeCallRewriter(calledMethods, typeDefinitions, methods, methodInstances, symbols,
                 _graphBuilders.Create(), _stackValidators.Create(typeRepository, fields, methods),
-                new StaticReferenceTypeAnalyzer(calledMethods, fields, slotTypes, new PushedValueCounter(calledMethods))),
+                new StaticReferenceTypeAnalyzer(calledMethods, fields, slotTypes, new PushedValueCounter(calledMethods)), delegateInvokes),
             new ArrayCopyCallRewriter(calledMethods, typeDefinitions, methods, methodInstances, symbols,
                 _graphBuilders.Create(), _stackValidators.Create(typeRepository, fields, methods),
                 new StaticReferenceTypeAnalyzer(calledMethods, fields, slotTypes, new PushedValueCounter(calledMethods))),
@@ -227,6 +228,7 @@ internal sealed class MethodSpecializerFactory(
             new ClosedTypeAssignabilityRewriter(_graphBuilders.Create(), calledMethods, symbols, typeDefinitions,
                 relationships, new ClosedTypeIdentityComparer(typeDefinitions), nullableTypes),
             new ClosedTypeContainsReferencesCallRewriter(calledMethods, typeDefinitions, fields),
+            new ClosedVectorSupportCallRewriter(calledMethods),
             new InterlockedCallRewriter(calledMethods, symbols, typeDefinitions),
             new ActivatorCallRewriter(
                 typeDefinitions,
@@ -262,7 +264,8 @@ internal sealed class MethodSpecializerFactory(
                 stackConsumers,
                 firstArgumentReads,
                 new NonFallthroughEntryFinder(),
-                optimizationSettings.Devirtualization == DevirtualizationPolicy.ExactType),
+                optimizationSettings.DefaultComparerCalls == DefaultComparerCallPolicy.AlwaysDirect ||
+                    optimizationSettings.Devirtualization == DevirtualizationPolicy.ExactType),
             new EnumEqualsCallRewriter(typeDefinitions, calledMethods, symbols, new NonFallthroughEntryFinder(),
                 optimizationSettings.AllocationElimination != AllocationEliminationPolicy.Disabled),
             new BoxedReceiverCallRewriter(
@@ -292,8 +295,8 @@ internal sealed class MethodSpecializerFactory(
             .. TypeNames.KnownTypeNameRuleFactory.Create(calledMethods, symbols, typeNames, _graphBuilders.Create(),
                 _stackValidators.Create(typeRepository, fields, methods), types, methods, methodInstances),
             new ReferenceTypeBoxRemover(typeDefinitions),
-            new BoxedNullComparisonRewriter(_graphBuilders.Create(), new NullableTypeResolver()),
-            new BoxedTypeTestRewriter(_graphBuilders.Create(), new NullableTypeResolver(), relationships),
+            new BoxedNullComparisonRewriter(_graphBuilders.Create(), boxPresences, new BoxedNullTestFolder()),
+            new BoxedTypeTestRewriter(_graphBuilders.Create(), nullableTypes, relationships, boxPresences, new BoxedNullTestFolder()),
             // After the boxes those rules remove, what the types of the values left decide.
             .. optimizationSettings.Devirtualization == DevirtualizationPolicy.ExactType
                 ? TypeFacts.TypeFactRuleFactory.Create(_graphBuilders.Create(), _stackValidators.Create(typeRepository, fields, methods),

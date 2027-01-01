@@ -66,6 +66,23 @@ public sealed class RuntimeConstructReaderTests
     public void ATypeofNeedsATypeObject() =>
         Assert.Equal([new(0x20, "typeof, which needs a Type object")], Read(Instruction(CilOperation.MaterializeType)));
 
+    [Theory]
+    [InlineData("NetWasm.Unsupported", "Text", "text made at run time: write it into an arena, arena.String($\"...\"), or into the program's own memory")]
+    [InlineData("NetWasm.Unsupported", "ValueText", "the text of a type that has none here: write an enum as a number, (int)value, and the other types part by part")]
+    [InlineData("NetWasm.Unsupported", "Digits", "rounding to a number of digits: multiply by a power of ten, round, and divide")]
+    [InlineData("NetWasm.Unsupported", "Comparer", "a comparer object: call EqualityComparer<T>.Default.Equals(x, y) and GetHashCode(x) on it with plain values")]
+    [InlineData("NetWasm.Unsupported", "BuilderText", "ToString() on a StringBuilder: write arena.String($\"{builder}\"), or copy its characters into a span")]
+    [InlineData("NetWasm.Unsupported", "Enumerator", "a loop over IEnumerable<T>, which needs an object: loop over the collection itself, or over a span")]
+    [InlineData("NetWasm.Unsupported", "OrderComparer", "a comparer object: call Comparer<T>.Default.Compare(x, y) with two plain values")]
+    [InlineData("NetWasm.Unsupported", "Order", "the order of a type that has none: implement IComparable<T>, or give the call a comparer")]
+    [InlineData("System.Span`1", "ToString", "the text of a span, which makes a string: write new string(span)")]
+    [InlineData("System.ReadOnlySpan`1", "ToArray", "ToArray(), which makes an array: create it with new, and copy the span into it")]
+    [InlineData("System.Span`1", "Slice", null)]
+    [InlineData("NetWasm.Unsupported", "Other", null)]
+    [InlineData("App.Unsupported", "Text", null)]
+    public void TheLibraryNamesWhatItDoesNotHave(string type, string member, string? description) =>
+        Assert.Equal(description, UnsupportedLibraryMembers.Describe(type, member));
+
     [Fact]
     public void OtherInstructionsNeedNothing()
     {

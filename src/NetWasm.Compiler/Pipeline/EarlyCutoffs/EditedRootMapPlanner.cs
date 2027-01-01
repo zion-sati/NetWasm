@@ -25,7 +25,7 @@ internal sealed class EditedRootMapPlanner(
         ArgumentNullException.ThrowIfNull(metadata);
         var analyzer = _analyzers.Create(metadata.Types, metadata.Fields, metadata.Methods, values,
             new ReplayLookup<string, DispatchCallSiteModel>(answers, UnitQueryKind.DispatchCallSite, static key => key),
-            metadata.TypeClassifier);
+            metadata.TypeClassifier, metadata.TypeDefinitions, severalMayCollect: false);
         var allocating = new ReplayMembership<EntityKey>(answers, UnitQueryKind.AllocatingMethod, UnitQueryKeys.Of);
         var allocatingConstructed = new ReplayMembership<string>(answers, UnitQueryKind.AllocatingConstructedMethod,
             static key => key);

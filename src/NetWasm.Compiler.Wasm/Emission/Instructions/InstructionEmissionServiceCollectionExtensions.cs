@@ -22,6 +22,7 @@ internal static class InstructionEmissionServiceCollectionExtensions
     {
         services.AddSingleton<INativeIntegerConversionEmitter,
             NativeIntegerConversionEmitter>();
+        services.AddSingleton<INumberConversionEmitter, NumberConversionEmitter>();
         services.AddWasmMemoryInstructions();
         services.AddWasmObjectInstructions();
 
@@ -58,6 +59,7 @@ internal static class InstructionEmissionServiceCollectionExtensions
         services.AddSingleton<ConstantsStackEmitter>();
         services.AddSingleton<LocalsArgumentsEmitter>();
         services.AddSingleton<ExceptionAndReturnEmitter>();
+        services.AddSingleton<IThrowEmitter, RuntimeThrowEmitter>();
         services.AddSingleton<StructuredControlFlowInstructionHandler>();
         services.AddSingleton<InstructionPrefixEmitter>();
         services.AddSingleton<NumericOperatorEmitter>();

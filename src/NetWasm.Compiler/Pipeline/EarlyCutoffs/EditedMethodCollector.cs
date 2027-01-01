@@ -47,7 +47,7 @@ internal sealed class EditedMethodCollector(
         if (round.IsEmpty && _overrides.Read(request, metadata).IsEmpty) return new WrittenMethods(Combined([]), ImmutableDictionary<string, CompiledMethodKey>.Empty);
 
         if (!_types.Read(program, request).Holds(out var allocated, out var gone)) return CutoffFinding<WrittenMethods>.Blocked(gone);
-        if (!_rounds.Run(round, new EditedProgram(allocated, program.DirectMethods), _analyzers.Create(request.Metadata, request.Preparation), request, kept, metadata)
+        if (!_rounds.Run(round, new EditedProgram(allocated, program.DirectMethods), _analyzers.Create(request.Metadata, request.Preparation, previous), request, kept, metadata)
             .Holds(out var ran, out var stuck)) return CutoffFinding<WrittenMethods>.Blocked(stuck);
         // The first code of an assembly brings the assembly's module initializer, which runs as the program starts.
         if (ran.Added.Select(static method => method.Definition.Assembly).Distinct().Where(assembly => !program.HasCodeOf(assembly))

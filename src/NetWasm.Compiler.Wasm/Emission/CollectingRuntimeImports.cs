@@ -27,6 +27,7 @@ internal sealed class CollectingRuntimeImports(IRuntimeImportResolver runtimeImp
         RuntimeImportSymbol.AllocateRectangularArray,
         RuntimeImportSymbol.AllocateBoundedRectangularArray,
         RuntimeImportSymbol.AllocateString,
+        RuntimeImportSymbol.AllocateStringFallback,
         RuntimeImportSymbol.ArrayClone,
         RuntimeImportSymbol.ArrayCopy,
         RuntimeImportSymbol.ArrayCopyShared,

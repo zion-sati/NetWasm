@@ -1470,7 +1470,8 @@ public sealed class MemberExecutionIntrinsicEmitterTests
             var allocator = new MemberObjectAllocator(fixture.Layouts, _addresses, fixture.Imports, fixture.Exceptions,
                 fixture.Roots, allocationCalls);
             var results = new MemberResultBoxEmitter(fixture.Layouts, fixture.Scalars, fixture.Layouts, _addresses,
-                fixture.Imports, fixture.Exceptions);
+                fixture.Imports, fixture.Exceptions,
+                new ValueTemporaryStoreEmitter(new ValueTemporarySelector(fixture.Layouts)), new ValueTemporaryLoadEmitter(new ValueTemporarySelector(fixture.Layouts)));
             var nullable = new MemberNullableResultEmitter(fixture);
             var slots = new MemberArgumentSlotEmitter(fixture.Layouts, fixture.Layouts, _addresses);
             var stores = new NullableStoreEmitter(fixture.Layouts, _addresses, fixture.Layouts, fixture.Scalars,
@@ -1489,7 +1490,11 @@ public sealed class MemberExecutionIntrinsicEmitterTests
             yield return (typeof(MemberObjectAllocator),
                 [fixture.Layouts, _addresses, fixture.Imports, fixture.Exceptions, fixture.Roots, allocationCalls]);
             yield return (typeof(MemberResultBoxEmitter),
-                [fixture.Layouts, fixture.Scalars, fixture.Layouts, _addresses, fixture.Imports, fixture.Exceptions]);
+                [
+                    fixture.Layouts, fixture.Scalars, fixture.Layouts, _addresses, fixture.Imports, fixture.Exceptions,
+                    new ValueTemporaryStoreEmitter(new ValueTemporarySelector(fixture.Layouts)),
+                    new ValueTemporaryLoadEmitter(new ValueTemporarySelector(fixture.Layouts)),
+                ]);
             yield return (typeof(MemberNullableResultEmitter), [fixture]);
             yield return (typeof(MemberArgumentSlotEmitter), [fixture.Layouts, fixture.Layouts, _addresses]);
             yield return (typeof(MemberNullableArgumentEmitter),

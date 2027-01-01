@@ -14,11 +14,13 @@ using NetWasm.Compiler.Pipeline.EarlyCutoffs;
 namespace NetWasm.Compiler.Pipeline;
 
 internal sealed class EditedMethodAnalyzer(
-    StandaloneMethodAnalysis analysis,
+    ISettledMethodAnalyzer analyzer,
+    IAnalyzedSitePlanner sites,
     IMethodRepository methods,
     IMethodInstanceResolver instances) : IEditedMethodAnalyzer
 {
-    private readonly StandaloneMethodAnalysis _analysis = analysis ?? throw new ArgumentNullException(nameof(analysis));
+    private readonly ISettledMethodAnalyzer _analyzer = analyzer ?? throw new ArgumentNullException(nameof(analyzer));
+    private readonly IAnalyzedSitePlanner _sites = sites ?? throw new ArgumentNullException(nameof(sites));
     private readonly IMethodRepository _methods = methods ?? throw new ArgumentNullException(nameof(methods));
     private readonly IMethodInstanceResolver _instances = instances ?? throw new ArgumentNullException(nameof(instances));
 
@@ -30,11 +32,11 @@ internal sealed class EditedMethodAnalyzer(
         var unanalyzed = ImmutableArray.CreateBuilder<EntityKey>();
         foreach (var method in written)
         {
-            if ((method.Constructed ?? OwnInstance(method.Definition)) is { } instance) settled.Add(_analysis.Analyzer.Analyze(instance, program));
+            if ((method.Constructed ?? OwnInstance(method.Definition)) is { } instance) settled.Add(_analyzer.Analyze(instance, program));
             else unanalyzed.Add(method.Definition);
         }
         ImmutableArray<ReachableMethodAnalysis> analyzed = [.. settled.Select(static method => method.Analysis)];
-        return new(analyzed, _analysis.Sites.Plan(analyzed, program.AllocatedTypes), unanalyzed.ToImmutable())
+        return new(analyzed, _sites.Plan(analyzed, program.AllocatedTypes), unanalyzed.ToImmutable())
         {
             Written = [.. settled.Select(static method => method.Written)],
             Contributions = settled.ToImmutableDictionary(static method => method.Analysis.Method.CanonicalName,

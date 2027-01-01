@@ -934,6 +934,17 @@ jobs:
           bash eng/qualify-sdk-consumers.sh \
             "$RUNNER_TEMP/packages" "${{ needs.verify-packages.outputs.version }}" \
             --skip-tunit-consumer
+      # Which framework a project names does not depend on the machine: one system of each kind of path is enough.
+      - name: Qualify projects for .NET 10, .NET 11 and both
+        if: ${{ matrix.architecture == 'x64' }}
+        shell: bash
+        env:
+          CANDIDATE_VERSION: ${{ needs.verify-packages.outputs.version }}
+          SDK_VERSION: ${{ steps.isolated-dotnet.outputs.sdk-version }}
+          LIBRARIES: ${{ matrix.rid == 'linux-x64' && '--libraries' || '' }}
+        run: |
+          python3 -B eng/qualify-target-frameworks.py "$RUNNER_TEMP/packages" "$CANDIDATE_VERSION" \
+            "$RUNNER_TEMP/target-frameworks" --sdk "$SDK_VERSION" $LIBRARIES
       # The compiler's OS calls (read-ahead of mapped units, deleting a held file), on the
       # host they run on. After the consumers, which qualify on one SDK alone, the lane
       # takes the SDKs the unit tests build and run on, as the test job does.

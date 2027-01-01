@@ -6,6 +6,7 @@ using System.Linq;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Core.Types;
 using NetWasm.Compiler.Pipeline.EarlyCutoffs;
+using NetWasm.Compiler.Pipeline.HotReload;
 using NetWasm.Compiler.Wasm.Units;
 using Xunit;
 
@@ -19,6 +20,7 @@ public sealed class ListedTypeRuleTests : IDisposable
         public struct Pair { public int First; }
         [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Auto)] public struct Loose { public int First; }
         public ref struct Passing { public int First; }
+        public enum Choice { One }
         public static class Shared { public static int Value; static Shared() => Value = 1; }
         [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)] public sealed class Laid { public int First; }
         """);
@@ -31,14 +33,14 @@ public sealed class ListedTypeRuleTests : IDisposable
         UnitQueryKind.StaticField, UnitQueryKind.StaticFieldOfDefinition, UnitQueryKind.StringLayout, UnitQueryKind.StringLiterals,
         UnitQueryKind.TypeObjectAddress,
         UnitQueryKind.MethodDescriptorAddress, UnitQueryKind.FieldDescriptorAddress, UnitQueryKind.MemberDescriptorOffsets, UnitQueryKind.ExceptionObject,
-        UnitQueryKind.ManagedCallSite, UnitQueryKind.ByRefEffects, UnitQueryKind.RootMap, UnitQueryKind.EnumMetadata, UnitQueryKind.StaticInitializerGuard,
+        UnitQueryKind.ManagedCallSite, UnitQueryKind.ByRefEffects, UnitQueryKind.RootMap, UnitQueryKind.StaticInitializerGuard,
         UnitQueryKind.ExceptionMetadata, UnitQueryKind.StackTraceDirectMethodId, UnitQueryKind.StackTraceConstructedMethodId,
         UnitQueryKind.StackTraceLocationSymbols, UnitQueryKind.FunctionAddress, UnitQueryKind.AllocatingMethod, UnitQueryKind.AllocatingConstructedMethod,
         UnitQueryKind.HostCallback, UnitQueryKind.JavaScriptAsyncBinding, UnitQueryKind.MemberExecution, UnitQueryKind.NativeImport, UnitQueryKind.NativeCallback,
         UnitQueryKind.StructEquality, UnitQueryKind.StructHashCode,
     ];
 
-    // These list what an edit adds no more of without a whole compile: enums, instantiations, delegates and what has a finalizer. A
+    // These list what an edit adds no more of without a whole compile: instantiations, delegates and what has a finalizer. A
     // type test asks the runtime. The code that calls a virtual method is held with the declaration, and only RunClassConstructor
     // asks for every value type.
     private static readonly UnitQueryKind[] OfOtherTypes =
@@ -59,7 +61,7 @@ public sealed class ListedTypeRuleTests : IDisposable
     private static readonly (UnitQueryKind Kind, IListedTypeRule Rule)[] Lists =
     [
         (UnitQueryKind.MetadataTypeDescriptors, new StaticConstructorRule()), (UnitQueryKind.UninitializedObjectTypes, new UninitializedObjectRule(new NullableTypeResolver())),
-        (UnitQueryKind.StructMarshalling, new StructMarshallingRule()),
+        (UnitQueryKind.StructMarshalling, new StructMarshallingRule()), (UnitQueryKind.EnumMetadata, new EnumTypeRule()),
     ];
 
     // These go through the descriptors or the delegates of the program (OfOtherTypes) for the types of their kind.
@@ -74,15 +76,19 @@ public sealed class ListedTypeRuleTests : IDisposable
     {
         Assert.Equal(Enum.GetValues<UnitQueryKind>(), [.. OfOneThing.Concat(OfOtherTypes).Concat(OfTheStart).Concat(Lists.Select(static list => list.Kind)).Order()]);
         // The first three are the calls of virtual methods.
-        Assert.Equal(Enum.GetValues<UnitTypeCaseReason>().Skip(3), Lists.Select(static list => list.Rule).Concat(OtherLists).Select(static rule => rule.Reason).Order());
+        Assert.Equal(Enum.GetValues<UnitTypeCaseReason>().Skip(3), Lists.Select(static list => list.Rule).Concat(OtherLists).Append(new NamedEnumTextRule()).Append(new EnumTableRule()).Select(static rule => rule.Reason).Order());
     }
 
     [Fact]
     public void EachListTakesItsKindOfType()
     {
-        Assert.Equal((UnitTypeCaseReason.UninitializedObjects, "Laid Loose Pair Plain Started"), Listed(new UninitializedObjectRule(new NullableTypeResolver())));
+        Assert.Equal((UnitTypeCaseReason.UninitializedObjects, "Choice Laid Loose Pair Plain Started"), Listed(new UninitializedObjectRule(new NullableTypeResolver())));
         Assert.Equal((UnitTypeCaseReason.StaticConstructors, "Shared Started"), Listed(new StaticConstructorRule()));
-        Assert.Equal((UnitTypeCaseReason.StructMarshalling, "Laid Loose Pair"), Listed(new StructMarshallingRule()));
+        Assert.Equal((UnitTypeCaseReason.StructMarshalling, "Choice Laid Loose Pair"), Listed(new StructMarshallingRule()));
+        Assert.Equal((UnitTypeCaseReason.EnumTypes, "Choice"), Listed(new EnumTypeRule()));
+        // Another enum is none that the code names.
+        Assert.Equal((UnitTypeCaseReason.NamedEnumText, ""), Listed(new NamedEnumTextRule()));
+        Assert.Equal((UnitTypeCaseReason.EnumTables, ""), Listed(new EnumTableRule()));
         Assert.All(OtherLists, rule => Assert.Equal("", Listed(rule).Names));
     }
 
@@ -163,6 +169,10 @@ public sealed class ListedTypeRuleTests : IDisposable
         Assert.Throws<ArgumentNullException>("type", () => new StaticConstructorRule().Lists(null!, _program.Services));
         Assert.Throws<ArgumentNullException>("metadata", () => new StaticConstructorRule().Lists(new(CliTypeIdentity.FromStackKind(CliValueKind.ManagedReference), _program.Metadata.Types.First()), null!));
         Assert.Throws<ArgumentNullException>("type", () => new StructMarshallingRule().Lists(null!, _program.Services));
+        Assert.Throws<ArgumentNullException>("type", () => new EnumTypeRule().Lists(null!, _program.Services));
+        Assert.Null(((IListedTypeRule)new EnumTypeRule()).Obstacle);
+        // Another enum is none that the code names.
+        Assert.Equal((UnitTypeCaseReason.NamedEnumText, ""), Listed(new NamedEnumTextRule()));
         Assert.All(OtherLists, rule => Assert.Throws<ArgumentNullException>("type", () => rule.Lists(null!, _program.Services)));
         Assert.Throws<ArgumentNullException>("nullableTypes", () => new NullableTypeRule(null!));
         Assert.Throws<ArgumentNullException>("nullableTypes", () => new ArrayElementRule(null!));

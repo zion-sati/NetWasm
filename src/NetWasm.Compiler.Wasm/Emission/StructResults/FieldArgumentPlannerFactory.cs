@@ -10,7 +10,7 @@ namespace NetWasm.Compiler.Wasm.Emission.StructResults;
 internal static class FieldArgumentPlannerFactory
 {
     public static FieldArgumentPlanner Create(IStructResultClassifier classifier, IInstanceFieldPlaceReader fields,
-        IStructConventionCallClassifier calls)
+        IStructConventionCallClassifier calls, IWholeStoreTypeReader stores)
     {
         var preservation = new LanePreservationClassifier();
         return new(
@@ -19,7 +19,7 @@ internal static class FieldArgumentPlannerFactory
                 new FieldArgumentUseReader(
                     new ForwardedCallFinder(calls, preservation),
                     new ReturnedArgumentFinder(),
-                    new StoringLocalFinder(),
+                    new StoringInstructionFinder(stores),
                     new ParameterFieldChainReader(fields)),
                 preservation));
     }

@@ -171,6 +171,31 @@ public sealed class ArrayInstructionEmitterTests
             ((RecordingInstructionWriter)GetCodeWriter(request)).ToInstructions());
     }
 
+    [Fact]
+    public void ALengthRightAfterTheStoreReadsTheMetadataAfterItsNullCheck()
+    {
+        var slot = new ArrayReferenceSlot(false, 0);
+        var request = CreateRequest(
+            CilOperation.LoadArrayLength,
+            [CliValueKind.ManagedReference],
+            context: CreateMethodEmissionContext() with
+            {
+                ArrayMetadata = new(
+                    new ArrayMetadataCachingPlan([slot], ImmutableDictionary<int, ArrayReferenceSlot>.Empty.Add(0, slot))
+                    {
+                        FirstAccesses = new([], [0]),
+                    },
+                    ImmutableDictionary<ArrayReferenceSlot, ArrayMetadataSnapshotLocals>.Empty.Add(slot, new(30, 31))),
+            });
+
+        Emit((IInstructionCommandProvider)CreateEmitter(new RecordingLayoutProvider()), request);
+
+        var instructions = ((RecordingInstructionWriter)GetCodeWriter(request)).ToInstructions().ToList();
+        var set = instructions.IndexOf(WasmInstruction.WithOperand(WasmOpcodes.LocalSet, WasmInstructionOperand.Unsigned(30)));
+        Assert.InRange(instructions.FindIndex(instruction => instruction.Opcode == WasmOpcodes.End), 0, set);
+        Assert.True(set < instructions.IndexOf(WasmInstruction.WithOperand(WasmOpcodes.LocalGet, WasmInstructionOperand.Unsigned(30))));
+    }
+
     // A length of an array the body's proof finds non-null (an earlier access or test of the same slot) checks nothing;
     // a stale proof describes another snapshot of the body and proves nothing.
     [Theory]
@@ -405,6 +430,26 @@ public sealed class ArrayInstructionEmitterTests
         Assert.Contains(WasmOpcodes.Prefixed, GetCodeBytes(request));
     }
 
+    // The element's address waits in the value's stack local, which a result in locals leaves unused.
+    [Fact]
+    public void ElementStoreOfACallsResultInLocalsStoresItsFields()
+    {
+        var type = CliTypeIdentity.Named(Assembly, "Test", "Value", isValueType: true);
+        var request = CreateRequest(CilOperation.StoreArrayElement,
+            [CliValueKind.ManagedReference, CliValueKind.I4, CliValueKind.ValueType], new CilOperand.TypeIdentity(type),
+            CallResultStoredWhole(CreateMethodEmissionContext(), type));
+
+        Emit((IInstructionCommandProvider)CreateEmitter(new RecordingLayoutProvider()), request);
+
+        var written = ((RecordingInstructionWriter)GetCodeWriter(request)).ToInstructions();
+        Assert.Empty(request.Stack);
+        Assert.Equal([WasmOpcodes.LocalSet, WasmOpcodes.LocalGet, WasmOpcodes.LocalGet, WasmOpcodes.I32Store],
+            written.TakeLast(4).Select(static step => step.Opcode));
+        Assert.Equal(written[^4].Operand.UnsignedValue, written[^3].Operand.UnsignedValue);
+        Assert.Equal(7u, written[^2].Operand.UnsignedValue);
+        Assert.DoesNotContain(written, static step => step.Opcode == WasmOpcodes.Prefixed);
+    }
+
     public static TheoryData<string, bool> StoredElements() => new()
     {
         { "stelem.ref", true },
@@ -595,16 +640,18 @@ public sealed class ArrayInstructionEmitterTests
             layouts,
             addresses,
             layouts,
-            exceptions);
+            exceptions, new ArrayFirstAccessEmitter(new ArrayMetadataReadEmitter(layouts, layouts)));
         return new ArrayInstructionEmitter(layouts, addresses, layouts, layouts, layouts, CreateTypeOperands(new FakeProgram()),
-            WasmRuntimeImports.CreateCatalog(),
+            new NetWasm.Compiler.Wasm.Emission.Instructions.Objects.ArrayStores.RuntimeArrayStoreTypeTest(WasmRuntimeImports.CreateCatalog()),
+            new NetWasm.Compiler.Wasm.Emission.Instructions.Objects.Allocation.ArrayAllocationCallEmitter(WasmRuntimeImports.CreateCatalog()),
             exceptions,
+            new NetWasm.Compiler.Wasm.Emission.Instructions.Objects.Allocation.AllocationFailureCheckEmitter(addresses, exceptions),
             lengths,
             indexes,
             new ArrayElementAddressEmitter(layouts, addresses),
             layouts,
             new ReferenceWriteBarrierEmitter(WasmRuntimeImports.CreateCatalog(), new ReferenceWriteRecordPolicy(layouts)),
-            new ReferenceWriteAddressRememberer(new ReferenceWriteRecordPolicy(layouts)), new ReceiverNullProver());
+            new ReferenceWriteAddressRememberer(new ReferenceWriteRecordPolicy(layouts)), new ReceiverNullProver(), new ArrayFirstAccessEmitter(new ArrayMetadataReadEmitter(layouts, layouts)));
     }
 
     private sealed class RecordingArrayExceptions : IImplicitExceptionEmitter

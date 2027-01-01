@@ -239,7 +239,8 @@ public static class Timers
         return value + 1;
     }
 
-    // Two timers, of which the later one is due first, and a cancelled one.
+    // Two timers, of which the later one is due first, and a cancelled one. The first waits long enough to be the last one due
+    // on a slow machine too.
     [JSExport("timerOrder")]
     public static async Task<string> TimerOrder()
     {
@@ -252,7 +253,7 @@ public static class Timers
 
         using var cancellation = new CancellationTokenSource();
         var never = Task.Delay(TimeSpan.FromDays(30), cancellation.Token);
-        var late = After(40);
+        var late = After(1000);
         await After(10);
         cancellation.Cancel();
         await late;

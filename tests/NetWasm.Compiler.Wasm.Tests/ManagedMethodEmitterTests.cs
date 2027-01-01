@@ -32,6 +32,35 @@ using NetWasm.Compiler.Wasm.Emission.Methods.StructLanes;
 
 public sealed class ManagedMethodEmitterTests
 {
+    // A side of a branch that was to enter the root frame with its value frame enters only that one where the method has
+    // no root.
+    [Fact]
+    public void ABranchSideOfAMethodWithoutRootsEntersNoRootFrame()
+    {
+        var program = new FakeProgram();
+        var method = program.GetMethod(EntryKey);
+        var structured = Structure(program, method, I(0, CilOperation.LoadInt32, new CilOperand.ConstantI4(0)), I(1, CilOperation.Return));
+        structured = structured with
+        {
+            Header = structured.Header with { Locals = [CliValueKind.I8], LocalSignatureTypes = [CliTypeIdentity.FromStackKind(CliValueKind.I8)] },
+        };
+        var plan = new TerminalBranchValueFramePlan(new(new(0), StructuredBlockRole.Owner),
+            StructuredSequence.Empty, StructuredSequence.Empty, true, [])
+        { DefersRootFrame = true };
+        var layout = new ValueFrameLayout(16, ImmutableDictionary<int, int>.Empty.Add(0, 0), [], [], []);
+        var emitter = ThroughContract(CreateEmitter(program, new RecordingValueFramePlanner(layout), new RecordingBranchPlacement(plan), new RecordingFrameEntry()));
+        MethodEmissionContext? bodyContext = null;
+
+        emitter.Emit(method, new("Tests.Caller"), structured, new(EntryKey, [], []), null, default, default,
+            (code, _, context) =>
+            {
+                bodyContext = context;
+                code.Write(WasmInstruction.NoOperand(WasmOpcodes.Unreachable));
+            }, branchPrefixDuplication: BranchPrefixDuplicationPolicy.Speed);
+
+        Assert.Equal(plan with { DefersRootFrame = false }, bodyContext!.TerminalBranchValueFramePlacement!.Plan);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -339,7 +368,7 @@ public sealed class ManagedMethodEmitterTests
     private sealed class ConfinesTheFirstArgument : IFieldArgumentPlanner
     {
         public FieldArgumentPlan Plan(StructuredMethod method, MethodDefinitionModel definition, MethodSignatureModel signature,
-            StructResultShape? returnShape, IReadOnlySet<int> laneLocals) =>
+            StructResultShape? returnShape, IReadOnlySet<int> laneLocals, IReadOnlySet<int> ownedStores) =>
             new([0, 1], ImmutableDictionary<int, FieldArgument>.Empty, ImmutableDictionary<int, FieldArgument>.Empty, [],
                 ImmutableDictionary<int, (int, CliValueKind)>.Empty, ImmutableDictionary<(int, int), int>.Empty, [],
                 ImmutableDictionary<int, int>.Empty, [0]);
@@ -374,10 +403,10 @@ public sealed class ManagedMethodEmitterTests
             frameEntry,
             new GeneratedFunctionWriterFactory(),
             new InstructionCountingWriterFactory(new NoIntegerConstantLog()), branchFrames ?? TerminalBranchValueFramePlannerFactory.Create(CreateArgumentSignatureTypes(program)),
-            new ArrayMetadataCachingPlanner(types, UnmarkedOrigins.Instance),
+            new ArrayMetadataCachingPlanner(types, UnmarkedOrigins.Instance, new ArrayFirstAccessFinder(), new ArrayLoopEntryReadFinder()),
             new ArrayLoopEntrySnapshotPlanner(new HeldArraySnapshotFinder(NetWasm.Compiler.Wasm.Emission.CallLifetimes.CallingInstructionClassifier.Instance)),
             new ArrayLengthRunPlanner(types, UnmarkedOrigins.Instance),
-            new ArrayMetadataSnapshotEmitter(layouts, layouts, new RectangularArrayLayoutProvider(layouts, layouts), CreateAddressInstructions(layouts)),
+            new ArrayMetadataSnapshotEmitter(layouts, layouts, new RectangularArrayLayoutProvider(layouts, layouts), new ArrayMetadataReadEmitter(layouts, layouts), CreateAddressInstructions(layouts)),
             new ArrayStoreCheckPlanner(types, new ExactArrayStoreAnalysisFactory().Create(new UnusedTypeDefinitionResolver(), new UnusedFieldRepository())),
             new EmptyFloatingCallPlanner(), new AuthoritativeRootSourceSelector(new RootClearElisionPlanner(new StructuredBlockPredecessorReader(), new DeferredRootSelector()), new RootValueElisionPlanner(new StructuredBlockPredecessorReader(), new DeferredRootSelector()), new DeferredRootSelector()), new AuthoritativeRootLayoutPlanner(),
             new RootClearElisionPlanner(new StructuredBlockPredecessorReader(), new DeferredRootSelector()),
@@ -389,9 +418,10 @@ public sealed class ManagedMethodEmitterTests
             new ValueFrameReferenceMapPlanner(layouts, layouts, types),
             new LaneRootExcluder(new RootSourceRemover(new NetWasm.Compiler.GarbageCollection.RootSlotAllocator()), new UnwrittenStackValueFinder()),
                 new FrameRootExcluder(new RootSourceRemover(new NetWasm.Compiler.GarbageCollection.RootSlotAllocator())),
-            TestExceptionFrames.Strategies(layouts, WasmRuntimeImports.CreateCatalog()), new LandingPadRestorePlanner(),
+            TestExceptionFrames.Strategies(layouts, WasmRuntimeImports.CreateCatalog()), new LandingPadRestorePlanner(new AnyProtectedCodeThrows()),
             new EmittedCallSiteReader(new WasmIndexOperandScanner()), new NoReturnBufferLocal(),
-            new BlockFrameAddressPlanner(new FrameLocalUseReader(), new PublishedLocalReader(), new StructuredLoopDepthMeasurer()), structResults: structResults,
+            new BlockFrameAddressPlanner(new FrameLocalUseReader(), new PublishedLocalReader(), new StructuredLoopDepthMeasurer()),
+            new StringAllocationFinder(new FakeIntrinsics()), structResults: structResults,
             fieldArgumentPlanner: fieldArguments);
     }
 

@@ -11,8 +11,8 @@ using NetWasm.Compiler.Core;
 
 namespace NetWasm.Compiler.Analysis.Arrays;
 
-// A counted loop as its users need it: a standalone guard holding exactly `i [+ k] < bound` with nothing on the stack
-// at its entry, which the loop exit test reader finds continuing while Less; one write of a constant reaching the guard
+// A counted loop as its users need it: a standalone guard holding exactly `i [+ k] < bound`, which the loop
+// exit test reader finds continuing while Less; one write of a constant reaching the guard
 // from outside the loop; and one write inside it, the counter step reader's +1, as the iteration's last effect.
 internal sealed class ArrayLoopInductionAnalyzer(
     IControlFlowNaturalLoopAnalyzer loops,
@@ -65,7 +65,7 @@ internal sealed class ArrayLoopInductionAnalyzer(
                 if (!arrayBound && code is not [{ Operation: CilOperation.LoadLocal }, { Operation: CilOperation.LoadLocal }, _] ||
                     code[0].Operation != CilOperation.LoadLocal ||
                     code[^1] is not { Operand: CilOperand.BranchTarget, Operation: not (CilOperation.Branch or CilOperation.Leave) } ||
-                    !controlFlow.EntryStacks.TryGetValue(guardIndex, out var entry) || !entry.IsEmpty ||
+                    !controlFlow.EntryStacks.TryGetValue(guardIndex, out var entry) ||
                     _tests.Read(method, loop, guardIndex) is not { Relation: ComparisonRelation.Less })
                     continue;
                 var index = ((CilOperand.Index)code[0].Operand).Value;
@@ -130,6 +130,7 @@ internal sealed class ArrayLoopInductionAnalyzer(
                     increment.Instruction.Offset, loop)
                 {
                     Lookahead = lookahead,
+                    StartsOnEmptyStack = entry.IsEmpty,
                     LengthLocal = arrayBound ? -1 : bound,
                     Initial = ((CilOperand.ConstantI4)init.Block.Instructions[init.Position - 1].Operand).Value,
                 });

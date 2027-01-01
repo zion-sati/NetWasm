@@ -25,7 +25,7 @@ public sealed class RawModuleLinkSessionTests
             "app.wasm",
             "runtime.wasm",
             "linked.wasm",
-            ComponentTarget.Wasm32Wasi02);
+            ComponentTarget.Wasm32Wasi03);
 
         session.Link(request);
         session.Dispose();

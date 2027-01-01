@@ -10,11 +10,8 @@ namespace NetWasm.Compiler.Layout;
 
 // Lays out only what a barebones program's code reads: its static fields and string literals. Type descriptors, type and
 // exception objects and root tables are the runtime's.
-internal sealed class BarebonesStaticDataBuilderFactory(IManagedStaticDataBuilderFactory builders) :
-    IManagedStaticDataBuilderFactory
+internal sealed class BarebonesStaticDataBuilderFactory : IManagedStaticDataBuilderFactory
 {
-    private readonly IManagedStaticDataBuilderFactory _builders = builders ?? throw new ArgumentNullException(nameof(builders));
-
     public IManagedStaticDataBuilder Create(
         MetadataCompilationSnapshot metadata,
         ITypeRepository typeRepository,
@@ -28,11 +25,6 @@ internal sealed class BarebonesStaticDataBuilderFactory(IManagedStaticDataBuilde
     {
         ArgumentNullException.ThrowIfNull(program);
         ArgumentNullException.ThrowIfNull(types);
-        if (!program.Barebones)
-        {
-            return _builders.Create(metadata, typeRepository, fields, typeFinder, typeDefinitions, identities, identityBaseTypes,
-                program, types);
-        }
         var state = new ManagedStaticDataBuildState { Space = new(BarebonesMemory.StackSize) };
         var allocator = new StaticDataAllocator(state.Space);
         return new BarebonesStaticDataBuilder(

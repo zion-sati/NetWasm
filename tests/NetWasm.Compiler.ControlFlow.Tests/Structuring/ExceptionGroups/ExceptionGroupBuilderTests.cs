@@ -62,6 +62,7 @@ public sealed class ExceptionGroupBuilderTests
         _actors.Joined = 9;
 
         Assert.Equal(9, Build().ContinuationJoinBlock);
+        Assert.Equal(8, _actors.JoinBoundary);
     }
 
     [Fact]
@@ -117,9 +118,12 @@ public sealed class ExceptionGroupBuilderTests
 
         public int? Joined { get; set; }
 
-        public JoinedContinuations Join(ExceptionGroupInputs inputs, ExceptionGroupSource group, ContinuationTarget[] targets)
+        public int JoinBoundary { get; private set; }
+
+        public JoinedContinuations Join(ExceptionGroupInputs inputs, ExceptionGroupSource group, ContinuationTarget[] targets, int continuationBoundary)
         {
             Assert.Same(_planned, targets);
+            JoinBoundary = continuationBoundary;
             return new(_targets, group.TryOffset == 1 ? Joined : null);
         }
 

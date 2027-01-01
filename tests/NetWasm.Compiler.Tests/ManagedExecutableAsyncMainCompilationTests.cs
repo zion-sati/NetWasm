@@ -410,7 +410,7 @@ public sealed class ManagedExecutableAsyncMainCompilationTests
         services.GetRequiredService<IComponentPackager>().Package(new(
             application, toolchainWit,
             services.GetRequiredService<IWitWorldSpecifierFormatter>().Format(world), component,
-            ComponentTarget.Wasm32Wasi02, runtime,
+            ComponentTarget.Wasm32Wasi03, runtime,
             new(ManagedExecutableParameterShape.None, ManagedExecutableReturnShape.ExitCode,
                 ManagedExecutableCompletionShape.Asynchronous),
             FinalWasmOptimization.None));
@@ -550,7 +550,7 @@ public sealed class ManagedExecutableAsyncMainCompilationTests
         services.GetRequiredService<IComponentPackager>().Package(new(
             application, toolchainWit,
             services.GetRequiredService<IWitWorldSpecifierFormatter>().Format(world), component,
-            ComponentTarget.Wasm32Wasi02, runtime,
+            ComponentTarget.Wasm32Wasi03, runtime,
             new(ManagedExecutableParameterShape.None, ManagedExecutableReturnShape.ExitCode,
                 ManagedExecutableCompletionShape.Synchronous),
             FinalWasmOptimization.None));
@@ -3036,7 +3036,7 @@ public sealed class ManagedExecutableAsyncMainCompilationTests
         services.GetRequiredService<IComponentPackager>().Package(new(
             application, toolchainWit,
             services.GetRequiredService<IWitWorldSpecifierFormatter>().Format(world), component,
-            ComponentTarget.Wasm32Wasi02, runtime,
+            ComponentTarget.Wasm32Wasi03, runtime,
             new(ManagedExecutableParameterShape.None, returnShape, completion),
             optimization));
         return component;
@@ -3166,7 +3166,7 @@ public sealed class ManagedExecutableAsyncMainCompilationTests
         var worldSpecifier = services.GetRequiredService<IWitWorldSpecifierFormatter>().Format(world);
         services.GetRequiredService<IComponentPackager>().Package(new(
             application, wit, worldSpecifier, component,
-            ComponentTarget.Wasm32Wasi02, runtime, entryPoint,
+            ComponentTarget.Wasm32Wasi03, runtime, entryPoint,
             FinalWasmOptimization.None,
             StructuredDiagnostics: true));
         return component;

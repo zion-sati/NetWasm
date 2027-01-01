@@ -34,8 +34,9 @@ public sealed class DefinitionReadersTests
 
         Assert.Throws<ArgumentException>("definition", () => new DefinitionNameReader().Read(compiled.Reader, parameter));
         Assert.Throws<ArgumentException>("definition", () => namer.Name(parameter));
-        Assert.Throws<ArgumentNullException>("valueTypes", () => new DefinitionShapeFingerprinter(null!));
-        Assert.Throws<ArgumentException>("definition", () => new DefinitionShapeFingerprinter(new ValueTypeBaseChecker()).Fingerprint(compiled.Reader, parameter,
+        Assert.Throws<ArgumentNullException>("extensions", () => new DefinitionShapeFingerprinter(new ValueTypeBaseChecker(), null!));
+        Assert.Throws<ArgumentNullException>("valueTypes", () => new DefinitionShapeFingerprinter(null!, new ExtensionMarkFinder()));
+        Assert.Throws<ArgumentException>("definition", () => new DefinitionShapeFingerprinter(new ValueTypeBaseChecker(), new ExtensionMarkFinder()).Fingerprint(compiled.Reader, parameter,
             new ShapeHash(compiled.Reader, Signatures, Entities.Create(compiled.Reader, namer, DefinitionNames.Image))));
     }
 

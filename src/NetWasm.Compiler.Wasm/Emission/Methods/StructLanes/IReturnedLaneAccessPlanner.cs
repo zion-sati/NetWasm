@@ -10,5 +10,5 @@ namespace NetWasm.Compiler.Wasm.Emission.Methods.StructLanes;
 internal interface IReturnedLaneAccessPlanner
 {
     // The accesses to the local in the block whose last instruction loads it whole, or null when one is not a lane's.
-    ReturnedLaneAccesses? Plan(ImmutableArray<CilInstruction> instructions, int local, StructResultShape shape);
+    LaneAccesses? Plan(ImmutableArray<CilInstruction> instructions, int local, StructResultShape shape);
 }

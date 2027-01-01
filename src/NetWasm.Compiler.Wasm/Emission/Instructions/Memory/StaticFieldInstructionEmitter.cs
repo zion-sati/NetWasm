@@ -23,8 +23,11 @@ internal sealed class StaticFieldInstructionEmitter(
     IValueLayoutProvider values,
     IAddressInstructionEmitter addresses,
     IStaticInitializationEmitter initialization,
-    IStaticFieldInitializationClassifier initialized) : InstructionCommandProvider
+    IStaticFieldInitializationClassifier initialized,
+    IRootPublicationEmitter roots) : InstructionCommandProvider
 {
+    private readonly IRootPublicationEmitter _roots = roots ?? throw new ArgumentNullException(nameof(roots));
+
     public override ImmutableArray<InstructionCommand> Commands =>
     [
         Command(CilOperation.LoadStaticField, EmitLoad),
@@ -37,7 +40,10 @@ internal sealed class StaticFieldInstructionEmitter(
         Action<InstructionEmissionRequest, IWasmInstructionWriter, IFunctionIndexResolver> emit) => new(
         operation,
         InstructionFamily.ArraysFieldsStatics,
-        emit);
+        emit)
+        {
+            PublishesRoots = true,
+        };
 
     private void EmitLoad(InstructionEmissionRequest request, IWasmInstructionWriter code, IFunctionIndexResolver functionIndices)
     {
@@ -150,6 +156,9 @@ internal sealed class StaticFieldInstructionEmitter(
 
     private void EmitEnsureInitialized(InstructionEmissionRequest request, IWasmInstructionWriter code, IFunctionIndexResolver functionIndices)
     {
+        // Only the initializer can collect, so the roots are published where it runs.
+        var defersRoots = request.Context.MayDeferRoots;
+        if (!defersRoots) _roots.Emit(request, code);
         var instruction = request.Instruction;
         FieldDefinitionModel field;
         CliTypeIdentity? declaringType = null;
@@ -168,7 +177,10 @@ internal sealed class StaticFieldInstructionEmitter(
             return;
         }
         initialization.Emit(new(field.DeclaringType, declaringType,
-            request.Target.StaticInitializerGuards), code, functionIndices);
+            request.Target.StaticInitializerGuards)
+        {
+            UnpublishedInstruction = defersRoots ? request : null,
+        }, code, functionIndices);
     }
 
     private int GetStackLocal(

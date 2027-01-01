@@ -12,6 +12,8 @@ namespace NetWasm.Compiler.Pipeline.EarlyCutoffs;
 internal sealed class EditedMethodFactsDeriver(
     ICreatedArrayObstacleFinder createdArrays,
     IMarshalledTypeObstacleFinder marshalledTypes,
+    IHeldTypeQueryObstacleFinder heldTypes,
+    IFirstDelegateObstacleFinder firstDelegates,
     IContributionObstacleFinder contributions,
     IFoldedReadObstacleFinder foldedReads,
     IEvaluatedMethodObstacleFinder evaluations,
@@ -22,6 +24,8 @@ internal sealed class EditedMethodFactsDeriver(
 {
     private readonly ICreatedArrayObstacleFinder _createdArrays = createdArrays ?? throw new ArgumentNullException(nameof(createdArrays));
     private readonly IMarshalledTypeObstacleFinder _marshalledTypes = marshalledTypes ?? throw new ArgumentNullException(nameof(marshalledTypes));
+    private readonly IHeldTypeQueryObstacleFinder _heldTypes = heldTypes ?? throw new ArgumentNullException(nameof(heldTypes));
+    private readonly IFirstDelegateObstacleFinder _firstDelegates = firstDelegates ?? throw new ArgumentNullException(nameof(firstDelegates));
     private readonly IContributionObstacleFinder _contributions = contributions ?? throw new ArgumentNullException(nameof(contributions));
     private readonly IFoldedReadObstacleFinder _foldedReads = foldedReads ?? throw new ArgumentNullException(nameof(foldedReads));
     private readonly IEvaluatedMethodObstacleFinder _evaluations = evaluations ?? throw new ArgumentNullException(nameof(evaluations));
@@ -39,9 +43,11 @@ internal sealed class EditedMethodFactsDeriver(
         var program = kept.Plans.Program;
         var analyzed = written.Analyzed;
         if ((_contributions.Find(written, program, request.Inputs, metadata) ??
+            _firstDelegates.Find(analyzed, kept.Plans.RuntimeObjects, metadata) ??
             _createdArrays.Find(analyzed, program, request, metadata) ?? _marshalledTypes.Find(analyzed, kept, metadata) ?? _foldedReads.Find(analyzed, program.FieldWrites, metadata) ??
+            _heldTypes.Find(analyzed, request, metadata) ??
             _evaluations.Find(analyzed, program.EvaluatedMethods) ?? _moduleImports.Find(analyzed, kept.Facts.ModuleNamingMethods) ??
-            _warnings.Find(analyzed, kept.Facts.Warnings, metadata.Symbols, request.Preparation) ??
+            _warnings.Find(analyzed, kept.Facts.Warnings, request.Inputs.Changes, metadata.Symbols, request.Preparation) ??
             (analyzed.Undecided is [var undecided, ..] ? $"{undecided} has code only a full compile decides" : null)) is { } obstacle)
         {
             return CutoffFinding<EditedMethodFacts>.Blocked(obstacle);

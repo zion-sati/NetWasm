@@ -220,28 +220,10 @@ internal sealed class LocalsArgumentsEmitter(
             request.Stack.RemoveAt(request.Stack.Count - 1);
             return;
         }
-        // A call's result stored whole: its lanes go straight into the local's frame slot.
-        if (request.Context.CallResultLanes.WholeStores.TryGetValue(request.Instruction.Offset, out var whole))
+        // A call's result or an argument in place stored whole: its fields go straight into the local's frame slot.
+        if (request.Context.LanesStoredAt(request.Instruction.Offset) is { } whole)
         {
-            EmitStoreCallResult(request, code, localIndex, whole);
-            return;
-        }
-        // An argument in place stored whole: its parameters go straight into the local's frame copy.
-        if (request.Context.StoredFieldArguments.TryGetValue(request.Instruction.Offset, out var stored))
-        {
-            // The planner gives no such store to a local another store path owns.
-            if (request.Context.AuthoritativeRootSlots.ContainsKey(new(RootSourceKind.Local, localIndex)) ||
-                request.Context.TransientAggregatePromotions.Plan.LocalTransferOffsets.Contains(request.Instruction.Offset) ||
-                request.Context.AddressTakenAggregatePromotions.Plan.PromotedLocals.ContainsKey(localIndex) ||
-                TryGetFilterCapture(request.Context, false, localIndex, out _))
-            {
-                throw new InvalidOperationException(
-                    $"the argument stored whole at IL_{request.Instruction.Offset:x4} goes to local {localIndex}, which another store path owns");
-            }
-            request.Stack.RemoveAt(request.Stack.Count - 1);
-            StructResults.FieldArgumentStoreEmitter.Emit(code, layouts.Target,
-                request.Context.InPlaceFieldArguments[stored], request.Context.LocalBase + localIndex,
-                request.Context.VectorScratch);
+            EmitStoreLanes(request, code, localIndex, whole);
             return;
         }
         if (TryStoreAuthoritative(request, code, new(RootSourceKind.Local, localIndex))) return;
@@ -302,7 +284,10 @@ internal sealed class LocalsArgumentsEmitter(
             return;
         }
         PopToLocal(request, code, request.Context.LocalBase + localIndex);
-        arraySnapshots.Emit(code, request.Context, new ArrayReferenceSlot(false, localIndex));
+        if (!request.Context.ArrayMetadata.Plan.ReadsLater(request.Instruction.Offset))
+        {
+            arraySnapshots.Emit(code, request.Context, new ArrayReferenceSlot(false, localIndex));
+        }
     }
 
     private void EmitStoreArgument(InstructionEmissionRequest request, IWasmInstructionWriter code)
@@ -355,7 +340,10 @@ internal sealed class LocalsArgumentsEmitter(
             return;
         }
         PopToLocal(request, code, targetLocal);
-        arraySnapshots.Emit(code, request.Context, new ArrayReferenceSlot(true, argumentIndex));
+        if (!request.Context.ArrayMetadata.Plan.ReadsLater(request.Instruction.Offset))
+        {
+            arraySnapshots.Emit(code, request.Context, new ArrayReferenceSlot(true, argumentIndex));
+        }
     }
 
     private bool TryLoadAuthoritative(InstructionEmissionRequest request, IWasmInstructionWriter code, RootSource source)
@@ -369,21 +357,20 @@ internal sealed class LocalsArgumentsEmitter(
         return true;
     }
 
-    private void EmitStoreCallResult(InstructionEmissionRequest request, IWasmInstructionWriter code, int localIndex,
-        StructResults.StructResultShape shape)
+    private void EmitStoreLanes(InstructionEmissionRequest request, IWasmInstructionWriter code, int localIndex,
+        StructResults.StoredLanes lanes)
     {
         // The planner gives no such store to a local another store path owns.
-        if (request.Context.StoredFieldArguments.ContainsKey(request.Instruction.Offset) ||
-            request.Context.AuthoritativeRootSlots.ContainsKey(new(RootSourceKind.Local, localIndex)) ||
+        if (request.Context.AuthoritativeRootSlots.ContainsKey(new(RootSourceKind.Local, localIndex)) ||
             request.Context.TransientAggregatePromotions.Plan.LocalTransferOffsets.Contains(request.Instruction.Offset) ||
             TryGetFilterCapture(request.Context, false, localIndex, out _) ||
             request.Header.LocalSignatureTypes[localIndex].StackKind != CliValueKind.ValueType)
         {
             throw new InvalidOperationException(
-                $"the call result stored whole at IL_{request.Instruction.Offset:x4} goes to local {localIndex}, which another store path owns");
+                $"the value stored whole at IL_{request.Instruction.Offset:x4} goes to local {localIndex}, which another store path owns");
         }
         request.Stack.RemoveAt(request.Stack.Count - 1);
-        StructResults.StructFieldStoreEmitter.Emit(code, layouts.Target, shape, request.Context.StructResultLocals.For(shape),
+        StructResults.StructFieldStoreEmitter.Emit(code, layouts.Target, lanes,
             writer => EmitLocalGet(writer, request.Context.LocalBase + localIndex), request.Context.VectorScratch);
         if (request.Context.AddressTakenAggregatePromotions.Plan.PromotedLocals.ContainsKey(localIndex))
         {

@@ -13,7 +13,7 @@ namespace NetWasm.Compiler.Pipeline.EarlyCutoffs;
 // As a full compile finds them (Analysis.Reachability.StructComparisonReacher), with the method of the core library that compares or
 // hashes a field of a reference type (IntrinsicRequirementReader).
 internal sealed class StructComparisonCallReader(IStructComparisonResolver comparisons, IComparedFieldMethodReader fields, IIntrinsicHelperResolver helpers) :
-    IStructComparisonCallReader
+    IInPlaceAnswerCallReader
 {
     private readonly IStructComparisonResolver _comparisons = comparisons ?? throw new ArgumentNullException(nameof(comparisons));
     private readonly IComparedFieldMethodReader _fields = fields ?? throw new ArgumentNullException(nameof(fields));

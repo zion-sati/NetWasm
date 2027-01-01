@@ -63,6 +63,10 @@ internal sealed record ValueFrameLayout(
         : MemberScratchOffsets.TryGetValue(instructionOffset, out var scratch) ? scratch
         : null;
 
+    // The stackalloc blocks that are parts of the frame, by the instruction's offset.
+    public ImmutableDictionary<int, FixedStackBlock> FixedStackBlocks { get; init; } =
+        ImmutableDictionary<int, FixedStackBlock>.Empty;
+
     public ImmutableDictionary<int, int> CallReceiverOffsets { get; init; } =
         ImmutableDictionary<int, int>.Empty;
 
@@ -71,6 +75,8 @@ internal sealed record ValueFrameLayout(
     public ImmutableDictionary<int, CliTypeIdentity> ConstructedValueTypes { get; init; } =
         ImmutableDictionary<int, CliTypeIdentity>.Empty;
 }
+
+internal readonly record struct FixedStackBlock(int FrameOffset, int Size);
 
 internal sealed class ValueFrameLayoutPlanner(
     IFieldRepository fields,

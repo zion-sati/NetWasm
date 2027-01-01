@@ -524,11 +524,19 @@ public sealed partial class SdkToolchainContractTests
         Assert.Equal("true", (string?)compile.Attribute("Barebones"));
         Assert.Equal("true", (string?)compile.Attribute("CompileAsLibrary"));
         Assert.Null(compile.Attribute("WitPath"));
-        // The program's archives, with those of the projects it references, are linked into its module and rebuild it.
-        Assert.Equal("@(NativeLibrary)", (string?)compile.Attribute("NativeLibraries"));
-        Assert.Contains("@(NativeLibrary)", (string?)compile.Parent!.Attribute("Inputs"), StringComparison.Ordinal);
+        // The program's archives, with those of the projects it references and the package's own, are linked into its module and rebuild it.
+        Assert.Contains(targets.Descendants(ns + "_NetWasmBarebonesNativeLibrary"),
+            library => (string?)library.Attribute("Include") == "@(NativeLibrary)" && library.Attribute("Condition") is null);
+        Assert.Equal("@(_NetWasmBarebonesNativeLibrary)", (string?)compile.Attribute("NativeLibraries"));
+        Assert.Contains("@(_NetWasmBarebonesNativeLibrary)", (string?)compile.Parent!.Attribute("Inputs"), StringComparison.Ordinal);
         Assert.Contains(targets.Descendants(ns + "Target"), target => (string?)target.Attribute("DependsOnTargets") == "NetWasmGetNativeLibraries"
             && target.Elements(ns + "Error").Any(error => (string?)error.Attribute("Code") == "NWSDK122"));
+        // A component is that module wrapped, without a runtime module, and wrapped again when its world changes.
+        var wrap = Assert.Single(targets.Descendants(ns + "NetWasmComponentizeTask"));
+        Assert.Equal("true", (string?)wrap.Attribute("Barebones"));
+        Assert.Null(wrap.Attribute("RuntimeModulePath"));
+        Assert.Equal((string?)compile.Attribute("CoreModulePath"), (string?)wrap.Attribute("CoreModulePath"));
+        Assert.Contains("@(_NetWasmBarebonesWitFile)", (string?)wrap.Parent!.Attribute("Inputs"), StringComparison.Ordinal);
         Assert.Equal("$(NetWasmNodePath)", Assert.Single(targets.Descendants(ns + "RunCommand")).Value);
     }
 

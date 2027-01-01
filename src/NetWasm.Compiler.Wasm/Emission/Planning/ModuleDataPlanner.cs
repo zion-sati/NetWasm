@@ -42,6 +42,7 @@ internal sealed class ModuleDataPlanner(
     IExceptionGroupEnumerator exceptionGroups,
     IStructuredExceptionGroupKeyFactory exceptionGroupKeys,
     IFilterFuncletPlanner filterFuncletPlanner,
+    IExceptionClauseTableEncoder clauseTables,
     IStaticDataAllocatorFactory allocators) : IModuleDataPlanner
 {
     public ModuleDataPlan Build(
@@ -124,83 +125,18 @@ internal sealed class ModuleDataPlanner(
         List<DataSegment> segments,
         FilterFuncletPlan filterFunclets)
     {
-        if (group.Clauses.Any(clause =>
-                clause.Kind == CilExceptionRegionKind.Filter))
-        {
-            AddFilteredGroup(
-                method,
-                group,
-                allocator,
-                metadata,
-                segments,
-                filterFunclets);
-            return;
-        }
-
-        var catches = group.Clauses
-            .Where(clause => clause.Kind == CilExceptionRegionKind.Catch)
-            .Select(clause => clause.CatchTypeIdentity is { } identity
-                ? types.GetObjectLayout(identity).TypeId.Value
-                : types.GetObjectLayout(clause.CatchType!.Value).TypeId.Value)
-            .ToArray();
-        if (catches.Length == 0)
+        var table = clauseTables.Encode(method, group, filterFunclets.Ids, types);
+        if (table.Numbers.IsEmpty)
         {
             metadata.Add(exceptionGroupKeys.Create(method, group.Id), new(0, 0, false));
             return;
         }
 
-        var bytes = new byte[catches.Length * sizeof(int)];
-        for (var index = 0; index < catches.Length; index++)
-        {
-            BinaryPrimitives.WriteInt32LittleEndian(
-                bytes.AsSpan(index * sizeof(int), sizeof(int)),
-                catches[index]);
-        }
+        var bytes = new byte[table.Numbers.Length * sizeof(int)];
+        for (var index = 0; index < table.Numbers.Length; index++)
+            BinaryPrimitives.WriteInt32LittleEndian(bytes.AsSpan(index * sizeof(int), sizeof(int)), table.Numbers[index]);
         metadata.Add(exceptionGroupKeys.Create(method, group.Id),
-            new(PlaceClauses(method, group, bytes, allocator, segments), catches.Length, false));
-    }
-
-    private void AddFilteredGroup(
-        StructuredMethod method,
-        StructuredExceptionGroup group,
-        IStaticDataAllocator allocator,
-        Dictionary<StructuredExceptionGroupKey, ExceptionGroupMetadata> metadata,
-        List<DataSegment> segments,
-        FilterFuncletPlan filterFunclets)
-    {
-        var bytes = new byte[group.Clauses.Length * 3 * sizeof(int)];
-        for (var index = 0; index < group.Clauses.Length; index++)
-        {
-            var clause = group.Clauses[index];
-            var entry = index * 3 * sizeof(int);
-            switch (clause.Kind)
-            {
-                case CilExceptionRegionKind.Catch:
-                    BinaryPrimitives.WriteInt32LittleEndian(
-                        bytes.AsSpan(entry + sizeof(int), sizeof(int)),
-                        clause.CatchTypeIdentity is { } identity
-                            ? types.GetObjectLayout(identity).TypeId.Value
-                            : types.GetObjectLayout(clause.CatchType!.Value).TypeId.Value);
-                    break;
-                case CilExceptionRegionKind.Filter:
-                    BinaryPrimitives.WriteInt32LittleEndian(
-                        bytes.AsSpan(entry, sizeof(int)),
-                        1);
-                    BinaryPrimitives.WriteInt32LittleEndian(
-                        bytes.AsSpan(entry + sizeof(int), sizeof(int)),
-                        filterFunclets.Ids[new(exceptionGroupKeys.Create(method, group.Id), index)]);
-                    break;
-                default:
-                    throw UnsupportedExceptionShape(
-                        method,
-                        "a filtered exception group may contain only filters and catches");
-            }
-        }
-
-        metadata.Add(exceptionGroupKeys.Create(method, group.Id), new(
-            PlaceClauses(method, group, bytes, allocator, segments),
-            unchecked((int)(0x80000000u | (uint)group.Clauses.Length)),
-            true));
+            new(PlaceClauses(method, group, bytes, allocator, segments), table.ClauseCount, table.HasFilters));
     }
 
     // A group whose clauses an edit changed gets a table of its own: code that runs may still read the one before.
@@ -219,13 +155,6 @@ internal sealed class ModuleDataPlanner(
         segments.Add(new(address, [0, 0, 0, 0]));
         return address;
     }
-
-    private static CompilerException UnsupportedExceptionShape(
-        StructuredMethod method,
-        string message) => new(new CompilerDiagnostic(
-            DiagnosticCode.UnsupportedCil,
-            message,
-            method.Header.Method.Name));
 
     private static int Align4(int value) => checked((value + 3) & ~3);
 }

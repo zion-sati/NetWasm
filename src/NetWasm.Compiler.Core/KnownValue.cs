@@ -83,9 +83,9 @@ public sealed record KnownDelegateObject : KnownValue
     {
         ArgumentNullException.ThrowIfNull(type);
         ArgumentNullException.ThrowIfNull(method);
-        if (method.KnownArguments is not null)
+        if (method.IsCopy)
         {
-            throw new ArgumentException("A delegate binds a method, never a known-argument copy.", nameof(method));
+            throw new ArgumentException("A delegate binds a method, never a copy of one.", nameof(method));
         }
         Type = type;
         Method = method;

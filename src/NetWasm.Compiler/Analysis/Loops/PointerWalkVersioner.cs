@@ -26,6 +26,8 @@ namespace NetWasm.Compiler.Analysis.Loops;
 internal sealed class PointerWalkVersioner(
     IRuntimeIntrinsicRegistry intrinsics,
     IVectorLoopMethodResolver methods,
+    ITypeRepository types,
+    IFieldRepository fields,
     bool enabled) : IByRefLoopVersioner
 {
     // The deepest the tests stack values.
@@ -33,6 +35,8 @@ internal sealed class PointerWalkVersioner(
 
     private readonly IRuntimeIntrinsicRegistry _intrinsics = intrinsics ?? throw new ArgumentNullException(nameof(intrinsics));
     private readonly IVectorLoopMethodResolver _methods = methods ?? throw new ArgumentNullException(nameof(methods));
+    private readonly ITypeRepository _types = types ?? throw new ArgumentNullException(nameof(types));
+    private readonly IFieldRepository _fields = fields ?? throw new ArgumentNullException(nameof(fields));
 
     // A counted walk: the loop's head, condition and back edge, its counter and reference, the step s in elements,
     // the element type, the greatest offset read, and the instructions whose result is a read's address.
@@ -185,12 +189,15 @@ internal sealed class PointerWalkVersioner(
         return reads;
     }
 
-    // A load of the element, or of one of its own instance fields, which lies within it.
-    private static bool Loads(CilInstruction instruction, CliTypeIdentity element) => instruction switch
+    // A load of the element, or of one of its own instance fields, which lies within it. IL names a field of a type that is
+    // not generic by its definition alone.
+    private bool Loads(CilInstruction instruction, CliTypeIdentity element) => instruction switch
     {
         { Operation: CilOperation.LoadObject, Operand: CilOperand.TypeIdentity { Value: var type } } => type.Equals(element),
         { Operation: CilOperation.LoadField, Operand: CilOperand.FieldInstance { Value: var field } } =>
             !field.Definition.IsStatic && field.DeclaringType.Equals(element),
+        { Operation: CilOperation.LoadField, Operand: CilOperand.Entity { Key: var key } } =>
+            _fields.GetField(key) is { IsStatic: false } field && CliTypeIdentity.FromDefinition(_types.GetTypeDefinition(field.DeclaringType)).Equals(element),
         _ => false,
     };
 

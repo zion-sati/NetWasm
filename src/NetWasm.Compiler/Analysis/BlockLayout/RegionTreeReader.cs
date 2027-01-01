@@ -32,8 +32,35 @@ internal sealed class RegionTreeReader : IRegionTreeReader
             (end == graph.Blocks[^1].Terminator.NextOffset ? graph.Blocks.Length : graph.GetBlockAtOffset(end).Index) - 1);
     }
 
-    // The range with the regions given, each by its parts, all of which are inside it.
-    private static BlockRange Range(BlockSpan range, IEnumerable<ImmutableArray<BlockSpan>> regions)
+    // The range with the regions given, each by its parts, all of which are inside it. Each range is listed after the one it is
+    // inside, so going back builds one from those inside it: a call per level would need as deep a stack as the regions nest.
+    private static BlockRange Range(BlockSpan range, List<ImmutableArray<BlockSpan>> regions)
+    {
+        var ranges = new List<(BlockSpan Span, List<ImmutableArray<BlockSpan>> Regions)> { (range, regions) };
+        var groups = new List<ImmutableArray<(BlockSpan Span, int First, int Count)>>();
+        for (var at = 0; at < ranges.Count; at++)
+        {
+            var found = ImmutableArray.CreateBuilder<(BlockSpan Span, int First, int Count)>();
+            foreach (var (span, together) in Together(ranges[at].Span, ranges[at].Regions))
+            {
+                var first = ranges.Count;
+                ranges.AddRange(Outermost(together));
+                found.Add((span, first, ranges.Count - first));
+            }
+            groups.Add(found.ToImmutable());
+        }
+
+        var built = new BlockRange[ranges.Count];
+        for (var at = ranges.Count - 1; at >= 0; at--)
+        {
+            built[at] = new(ranges[at].Span.First, ranges[at].Span.Last,
+                [.. groups[at].Select(group => new RegionSpan(group.Span.First, group.Span.Last, [.. built.AsSpan(group.First, group.Count)]))]);
+        }
+        return built[0];
+    }
+
+    // The regions that stand together, in order.
+    private static List<(BlockSpan Span, List<ImmutableArray<BlockSpan>> Regions)> Together(BlockSpan range, List<ImmutableArray<BlockSpan>> regions)
     {
         var spans = new List<(BlockSpan Span, List<ImmutableArray<BlockSpan>> Regions)>();
         foreach (var (span, parts) in regions.Select(parts => (Span: Around(range, parts), Parts: parts)).OrderBy(static region => region.Span.First))
@@ -49,7 +76,7 @@ internal sealed class RegionTreeReader : IRegionTreeReader
                 spans.Add((span, [parts]));
             }
         }
-        return new(range.First, range.Last, [.. spans.Select(static found => new RegionSpan(found.Span.First, found.Span.Last, Outermost(found.Regions)))]);
+        return spans;
     }
 
     // From the block before the region, where the range has one, to the region's last.
@@ -57,7 +84,7 @@ internal sealed class RegionTreeReader : IRegionTreeReader
         new(Math.Max(parts.Min(static part => part.First) - 1, range.First), parts.Max(static part => part.Last));
 
     // The regions' parts that are in no other, with the regions inside each.
-    private static ImmutableArray<BlockRange> Outermost(List<ImmutableArray<BlockSpan>> regions)
+    private static List<(BlockSpan Span, List<ImmutableArray<BlockSpan>> Regions)> Outermost(List<ImmutableArray<BlockSpan>> regions)
     {
         var parts = new List<(BlockSpan Span, List<ImmutableArray<BlockSpan>> Regions)>();
         foreach (var part in regions.SelectMany(static region => region).Distinct()
@@ -73,6 +100,6 @@ internal sealed class RegionTreeReader : IRegionTreeReader
             var (span, inside) = parts[at];
             if (region.All(inner => inner != span && inner.Last <= span.Last)) inside.Add(region);
         }
-        return [.. parts.Select(static part => Range(part.Span, part.Regions))];
+        return parts;
     }
 }

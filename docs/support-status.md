@@ -29,9 +29,9 @@ contracts.
 ### Core language, runtime, and selected library profile
 
 The supported profile includes C# 15 in stable language mode when the project
-selects the .NET 11 SDK. Projects using earlier language versions remain
-supported with the .NET 10 SDK. NetWasm consumes the resulting CIL, so this
-does not add runtime reflection, `dynamic`, runtime assembly loading, or other
+selects the .NET 11 SDK and targets `net11.0-netwasm` or sets `LangVersion`.
+Projects using earlier language versions remain supported with the .NET 10 SDK.
+NetWasm consumes the resulting CIL, so this does not add runtime reflection, `dynamic`, runtime assembly loading, or other
 features outside the profile described below.
 
 The supported profile includes direct CIL-to-Wasm compilation, closed-world
@@ -386,11 +386,12 @@ passes the package-only developer-loop gate for `dotnet new`, restore,
 dual-target library builds, `dotnet build`, `dotnet run`, portable publish,
 pinned `jco` browser translation, and clean. The generic VSTest bridge and
 TUnit package also pass `dotnet test` integration for `net10.0-netwasm` test
-projects.
+projects. Applications, libraries, TUnit projects and `dotnet watch` are tested
+with `net11.0-netwasm` too, and with both frameworks in one project.
 
-The SDK, runtime packs and templates are released for the `net10.0-netwasm`
-target framework (and the deprecated `netwasm0.1`). Every NetWasm project references NetWasm.App, the framework's
-in-box assemblies, as a .NET project references Microsoft.NETCore.App; the
+The SDK, runtime packs and templates are released for the `net10.0-netwasm` and
+`net11.0-netwasm` target frameworks (and the deprecated `netwasm0.1`). Every
+NetWasm project references NetWasm.App, the framework's in-box assemblies, as a .NET project references Microsoft.NETCore.App; the
 library and test packages below that are not part of it are published
 separately.
 

@@ -28,39 +28,53 @@ internal sealed class RegionBlockOrderPlanner(IBlockOrderPlanner orders, IRegion
         return [.. Ordered(_regions.Read(graph), places).Blocks.Where(graph.ReachableBlocks.Contains)];
     }
 
-    private static Piece Ordered(BlockRange range, int[] places)
+    // Each range is listed after the one it is inside, and going back every range finds those inside it in order: a call per level
+    // would need as deep a stack as the regions nest.
+    private static Piece Ordered(BlockRange method, int[] places)
+    {
+        var ranges = new List<BlockRange> { method };
+        var inside = new List<int>();
+        for (var at = 0; at < ranges.Count; at++)
+        {
+            inside.Add(ranges.Count);
+            ranges.AddRange(ranges[at].Regions.SelectMany(static region => region.Parts));
+        }
+
+        var ordered = new Piece[ranges.Count];
+        for (var at = ranges.Count - 1; at >= 0; at--) ordered[at] = Ordered(ranges[at], places, ordered.AsSpan(inside[at]));
+        return ordered[0];
+    }
+
+    private static Piece Ordered(BlockRange range, int[] places, ReadOnlySpan<Piece> parts)
     {
         var pieces = new List<Piece>();
-        var regions = range.Regions.ToDictionary(static region => region.First);
-        for (var block = range.First; block <= range.Last; block++)
+        var block = range.First;
+        foreach (var region in range.Regions)
         {
-            if (!regions.TryGetValue(block, out var region))
-            {
-                pieces.Add(new(places[block], [block]));
-                continue;
-            }
-            pieces.Add(Kept(region, places));
-            block = region.Last;
+            while (block < region.First) pieces.Add(Alone(block++, places));
+            pieces.Add(Kept(region, places, parts));
+            parts = parts[region.Parts.Length..];
+            block = region.Last + 1;
         }
+        while (block <= range.Last) pieces.Add(Alone(block++, places));
         return Joined([pieces[0], .. pieces.Skip(1).OrderBy(static piece => piece.Place)]);
     }
 
-    private static Piece Kept(RegionSpan region, int[] places)
+    // A region ends with the last of its parts.
+    private static Piece Kept(RegionSpan region, int[] places, ReadOnlySpan<Piece> parts)
     {
         var pieces = new List<Piece>();
-        var parts = region.Parts.ToDictionary(static part => part.First);
-        for (var block = region.First; block <= region.Last; block++)
+        var block = region.First;
+        foreach (var (at, part) in region.Parts.Index())
         {
-            if (!parts.TryGetValue(block, out var part))
-            {
-                pieces.Add(new(places[block], [block]));
-                continue;
-            }
-            pieces.Add(Ordered(part, places));
-            block = part.Last;
+            while (block < part.First) pieces.Add(Alone(block++, places));
+            pieces.Add(parts[at]);
+            block = part.Last + 1;
         }
         return Joined(pieces);
     }
+
+    private static Piece Alone(int block, int[] places) => new(places[block], [block]);
 
     private static Piece Joined(IReadOnlyList<Piece> pieces) =>
         new(pieces.Min(static piece => piece.Place), [.. pieces.SelectMany(static piece => piece.Blocks)]);

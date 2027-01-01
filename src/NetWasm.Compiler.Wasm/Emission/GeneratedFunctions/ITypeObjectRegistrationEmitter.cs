@@ -11,4 +11,7 @@ internal interface ITypeObjectRegistrationEmitter
 {
     // Makes the static Type objects of the runs the objects of the types they name, which the runtime knows by then.
     void Emit(IWasmInstructionWriter code, ImmutableArray<TypeObjectRun> runs, RuntimeImportSelection imports);
+
+    // Has the runtime take the table of what shared arrays convert to, in place of one it has.
+    void Emit(IWasmInstructionWriter code, SharedArrayTargetTable table, RuntimeImportSelection imports);
 }

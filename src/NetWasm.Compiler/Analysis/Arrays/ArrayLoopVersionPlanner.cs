@@ -13,7 +13,8 @@ namespace NetWasm.Compiler.Analysis.Arrays;
 // within a chunk does, where start and the length stay put in the loop: start >= 0 and start + bound <= length,
 // tested once before it, prove every one of those checks. Ranges lists each (start, length) pair to test; Checks are
 // the branches they prove, and Entries the unconditional branches that enter the loop. No path from the loop's exits
-// reads its index before writing it, so a copy may count with an index of its own.
+// reads its index before writing it, so a copy may count with an index of its own. The loop starts on an empty stack: the
+// test pushes as if nothing were held, and a failed one may call the method's loop twin and return.
 //
 // A check at `start + index + k`, with k below zero or past the lookahead, or at `start + index + k ± term`, where term
 // also stays put in the loop, as a pixel's left neighbor is read at `start + index - 1` and the row above at
@@ -99,6 +100,7 @@ internal sealed class ArrayLoopVersionPlanner : IArrayLoopVersionPlanner
         var versions = ImmutableArray.CreateBuilder<ArrayLoopVersion>();
         foreach (var loop in loops)
         {
+            if (!loop.StartsOnEmptyStack) continue;
             var stored = _stores.Count(graph, loop);
             var changes = new LoopChanges(loop.IndexLocal, stored, exposed);
             var checks = _scanner.Scan(controlFlow, loop, changes, _sums.Read(controlFlow, loop, stored));

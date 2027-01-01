@@ -67,6 +67,23 @@ test("the page's files reach the program's file mounts", async () => {
   assert.deepEqual([seen, posted], [[["/a", "blob"]], [{ kind: "result", id: 5, value: undefined }]]);
 });
 
+test("a worker closes its files after its app and before it says so", async () => {
+  const order = [];
+  const files = { close: () => { order.push("files"); } };
+  const { posted, worker } = await opened({}, { close: async () => { order.push("app"); }, files });
+  await worker.receive({ kind: "close" });
+  assert.deepEqual([order, posted], [["app", "files"], [{ kind: "closed" }]]);
+
+  // An app that fails to close keeps no file locked, and files that fail to close fail the worker's end.
+  order.length = 0;
+  const broken = await opened({}, { close: async () => { throw new Error("app"); }, files });
+  await broken.worker.receive({ kind: "close" });
+  assert.deepEqual([order, broken.posted.map(({ kind, error }) => [kind, error.message])], [["files"], [["error", "app"]]]);
+  const full = await opened({}, { files: { close() { throw new Error("full"); } } });
+  await full.worker.receive({ kind: "close" });
+  assert.deepEqual(full.posted.map(({ kind, error }) => [kind, error.message]), [["error", "full"]]);
+});
+
 test("a call that fails, or whose result cannot be sent, fails alone", async () => {
   const { posted, worker } = await opened({ fail() { throw new RangeError("too far"); }, ok: () => 1 });
   await worker.receive({ kind: "call", id: 1, name: "fail", parameters: [] });

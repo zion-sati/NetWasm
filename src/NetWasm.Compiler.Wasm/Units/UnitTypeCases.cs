@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using System.Collections.Immutable;
+using NetWasm.Compiler.Core;
 
 namespace NetWasm.Compiler.Wasm.Units;
 
@@ -10,4 +11,8 @@ namespace NetWasm.Compiler.Wasm.Units;
 /// they call or load, and none for a list. A method that is no instantiation has no encoding. A function that serves every call
 /// of its declaration (UnitTypeCaseReason.SharedVirtualCall) belongs to no method.
 /// </summary>
-internal sealed record UnitTypeCases(UnitTypeCaseReason Reason, UnitDeclaration? Declaration, ImmutableArray<UnitMethodInstance> Methods);
+internal sealed record UnitTypeCases(UnitTypeCaseReason Reason, UnitDeclaration? Declaration, ImmutableArray<UnitMethodInstance> Methods)
+{
+    // The one enum the code has the case for (UnitTypeCaseReason.NamedEnumText).
+    public EntityKey? Enum { get; init; }
+}

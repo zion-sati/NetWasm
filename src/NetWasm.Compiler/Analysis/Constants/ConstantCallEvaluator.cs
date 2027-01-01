@@ -18,7 +18,8 @@ internal sealed class ConstantCallEvaluator(
     IRuntimeIntrinsicRegistry intrinsics,
     IConstantOperandReader operands,
     IKnownCallEvaluator knownCalls,
-    IMethodSpecializer specializer) : IConstantCallEvaluator
+    IMethodSpecializer specializer,
+    IClosedTypeIdentityComparer types) : IConstantCallEvaluator
 {
     private readonly ICalleeMethodBodyReader _methodBodies = methodBodies ?? throw new ArgumentNullException(nameof(methodBodies));
     private readonly ICalledMethodResolver _calledMethods = calledMethods ?? throw new ArgumentNullException(nameof(calledMethods));
@@ -29,6 +30,7 @@ internal sealed class ConstantCallEvaluator(
     private readonly IConstantOperandReader _operands = operands ?? throw new ArgumentNullException(nameof(operands));
     private readonly IKnownCallEvaluator _knownCalls = knownCalls ?? throw new ArgumentNullException(nameof(knownCalls));
     private readonly IMethodSpecializer _specializer = specializer ?? throw new ArgumentNullException(nameof(specializer));
+    private readonly IClosedTypeIdentityComparer _types = types ?? throw new ArgumentNullException(nameof(types));
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, CilMethodBody?> _bodies = new(StringComparer.Ordinal);
 
     public ScalarConstant? Evaluate(ConstantCallEvaluation request)
@@ -72,6 +74,11 @@ internal sealed class ConstantCallEvaluator(
             switch (instruction)
             {
                 case { Operation: CilOperation.Nop }:
+                    break;
+                case { Operation: CilOperation.LoadTypeToken, Operand: CilOperand.TypeIdentity { Value: { ContainsGenericParameters: false } type } }
+                    when frame.Instructions.TryGetValue(instruction.NextOffset, out var materialize) && materialize.Operation == CilOperation.MaterializeType:
+                    stack.Add(new ScalarConstant.TypeOf(type));
+                    frame.Offset = materialize.NextOffset;
                     break;
                 case { Operation: CilOperation.LoadArgument, Operand: CilOperand.Index argument }:
                     if ((uint)argument.Value >= (uint)frame.Request.Arguments.Length || frame.Request.Arguments[argument.Value] is not { } known)
@@ -216,7 +223,7 @@ internal sealed class ConstantCallEvaluator(
     private static bool Matches(ScalarConstant value, CliTypeIdentity type) => value switch
     {
         ScalarConstant.Int32 => type.StackKind == CliValueKind.I4,
-        ScalarConstant.Null or ScalarConstant.String => type.StackKind == CliValueKind.ManagedReference,
+        ScalarConstant.Null or ScalarConstant.String or ScalarConstant.TypeOf => type.StackKind == CliValueKind.ManagedReference,
         ScalarConstant.Bytes => ReadOnlySpanElements.TryGetReadOnlySpanElement(type, out var element) &&
             element.CanonicalName == "primitive:u1",
         _ => false,
@@ -226,18 +233,21 @@ internal sealed class ConstantCallEvaluator(
     {
         ScalarConstant.Int32 integer => integer.Value != 0,
         ScalarConstant.Null => false,
-        ScalarConstant.String => true,
+        ScalarConstant.String or ScalarConstant.TypeOf => true,
         _ => null,
     };
 
     // ceq/beq semantics: integer equality or reference identity.
-    private static bool? AreIdentical(ScalarConstant left, ScalarConstant right) => (left, right) switch
+    private bool? AreIdentical(ScalarConstant left, ScalarConstant right) => (left, right) switch
     {
         (ScalarConstant.Int32 first, ScalarConstant.Int32 second) => first.Value == second.Value,
         (ScalarConstant.Null, ScalarConstant.Null) => true,
         (ScalarConstant.Null, ScalarConstant.String) or (ScalarConstant.String, ScalarConstant.Null) => false,
         // Different contents are different objects; equal literals depend on interning.
         (ScalarConstant.String first, ScalarConstant.String second) when first.Value != second.Value => false,
+        // A type has one Type object.
+        (ScalarConstant.TypeOf first, ScalarConstant.TypeOf second) => _types.Compare(first.Type, second.Type),
+        (ScalarConstant.TypeOf, ScalarConstant.Null or ScalarConstant.String) or (ScalarConstant.Null or ScalarConstant.String, ScalarConstant.TypeOf) => false,
         _ => null,
     };
 

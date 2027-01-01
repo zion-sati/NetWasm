@@ -35,8 +35,9 @@ internal interface IFinallyCloner
 // that return instead, and a finally's copies that return come after its others. A protected block's first
 // continuation is then one that goes on into the code after it, and the ones that return are plain returns: a using
 // block with a return in it needs no continuation dispatcher.
-internal sealed class FinallyCloner(int budget, IUnwindOnlyInstructionClassifier unwindOnly) : IFinallyCloner
+internal sealed class FinallyCloner(int budget, IUnwindOnlyInstructionClassifier unwindOnly, IReturnTailReader returnTails) : IFinallyCloner
 {
+    private readonly IReturnTailReader _returnTails = returnTails ?? throw new ArgumentNullException(nameof(returnTails));
     private readonly IUnwindOnlyInstructionClassifier _unwindOnly = unwindOnly ?? throw new ArgumentNullException(nameof(unwindOnly));
 
     public CilMethodBody Rewrite(CilMethodBody body)
@@ -105,22 +106,14 @@ internal sealed class FinallyCloner(int budget, IUnwindOnlyInstructionClassifier
         {
             foreach (var target in targets[region])
             {
-                if (!nesting.TriesLeft(regions[region].HandlerOffset, target).Any() && Return(target) is { } tail)
+                if (!nesting.TriesLeft(regions[region].HandlerOffset, target).Any() &&
+                    _returnTails.Read(instructions, nesting.Position(target)) is { IsEmpty: false } tail)
                 {
                     returns.Add((region, target), tail);
                 }
             }
         }
-        ImmutableArray<CilInstruction>? Return(int target)
-        {
-            var at = nesting.Position(target);
-            if (instructions[at].Operation == CilOperation.Return) return [instructions[at]];
-            return at + 1 < instructions.Length && instructions[at + 1].Operation == CilOperation.Return &&
-                instructions[at].Operation is CilOperation.LoadLocal or CilOperation.LoadArgument or CilOperation.LoadInt32 or
-                    CilOperation.LoadInt64 or CilOperation.LoadFloat32 or CilOperation.LoadFloat64 or CilOperation.LoadVector128 or CilOperation.LoadNull
-                ? [instructions[at], instructions[at + 1]]
-                : null;
-        }
+
         // A finally's targets in the order of their copies: the copies that return last.
         IEnumerable<int> CopyOrder(int region) => targets[region].Where(target => !returns.ContainsKey((region, target)))
             .Concat(targets[region].Where(target => returns.ContainsKey((region, target))));

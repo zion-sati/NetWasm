@@ -26,6 +26,7 @@ public sealed class AssemblyInputComparer : IAssemblyInputComparer
             Returned = [.. now.Definitions.Where(definition => !definition.Value.IsGone && old.Definitions.TryGetValue(definition.Key, out var before) && before.IsGone)
                 .Select(static definition => definition.Value.Token).Order()],
             Removed = Removed(old, now),
+            IsExtensionMarkMoved = old.HasExtensions != now.HasExtensions,
             Reannotated = [.. now.Definitions.Where(definition => old.Definitions.TryGetValue(definition.Key, out var before) && before.Annotations != definition.Value.Annotations)
                 .Select(static definition => definition.Value.Token).Order()],
         };

@@ -30,8 +30,8 @@ public sealed class IdleStartPathSplitterTests
     }
 
     [Fact]
-    public void AStartThatMakesNoPathStays() =>
-        Assert.Same(Code, new IdleStartPathSplitter(new Paths(null), new Starts(Moved)).Split(Code));
+    public void AStartThatMakesNoPathIsOutAllTheSame() =>
+        Assert.Same(Moved, new IdleStartPathSplitter(new Paths(null), new Starts(Moved)).Split(Code));
 
     [Fact]
     public void ABodyWithoutSuchAStartIsAskedAboutOnce()

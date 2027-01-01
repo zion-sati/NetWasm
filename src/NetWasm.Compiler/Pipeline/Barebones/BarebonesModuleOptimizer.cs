@@ -24,7 +24,7 @@ internal sealed class BarebonesModuleOptimizer(
     private readonly IByteFileReader _reader = reader ?? throw new ArgumentNullException(nameof(reader));
     private readonly IComponentCoreModuleOptimizer _optimizer = optimizer ?? throw new ArgumentNullException(nameof(optimizer));
 
-    public byte[] Optimize(byte[] module, CompilerOptions options)
+    public byte[] Optimize(byte[] module, CompilerOptions options, bool exceptions)
     {
         ArgumentNullException.ThrowIfNull(module);
         ArgumentNullException.ThrowIfNull(options);
@@ -38,7 +38,7 @@ internal sealed class BarebonesModuleOptimizer(
         _optimizer.Optimize(
             workspace.LinkedModulePath,
             optimized,
-            options.Target == WasmTarget.Wasm64 ? ComponentTarget.Wasm64Wasi02 : ComponentTarget.Wasm32Wasi02,
+            options.Target == WasmTarget.Wasm64 ? ComponentTarget.Wasm64Wasi03 : ComponentTarget.Wasm32Wasi03,
             resolved.BackendPreset,
             resolved.Converge,
             loopBranchLayout: resolved.LoopBranchLayout,
@@ -47,7 +47,8 @@ internal sealed class BarebonesModuleOptimizer(
             loopValueHolding: resolved.LoopValueHolding == LoopValueHoldingPolicy.Disabled
                 ? LoopValueHoldingPolicy.Disabled
                 : LoopValueHoldingPolicy.InnermostLoopsKeepingTraps,
-            relaxedSimd: resolved.RelaxedSimd);
+            relaxedSimd: resolved.RelaxedSimd,
+            functionEffects: exceptions);
         return _reader.Read(optimized);
     }
 }

@@ -18,7 +18,7 @@ public readonly record struct KeptDefinition(int Token, string Name, InputFinger
     // Whether the compile no longer had it. It keeps its token in case it comes back.
     public bool IsGone { get; init; }
 
-    // Its nullability annotations, which the C# compiler may move without an edit of it.
+    // Its nullability annotations and its mark of extension methods, which the C# compiler may move without an edit of it.
     public InputFingerprint Annotations { get; init; }
 
     // A method that calls of another one can reach.

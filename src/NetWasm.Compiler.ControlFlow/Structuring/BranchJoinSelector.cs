@@ -195,11 +195,14 @@ internal sealed class BranchJoinSelector(
         // best of all and ends the search; otherwise the earliest with the fewest duplicated blocks is. Each candidate
         // walks the region, so a search that finds none among the region's blocks costs the region's size squared: the
         // search stops after MaximumCandidates, keeping the best so far. From the second candidate on, one that lies off
-        // either start's CandidatePath is rejected without its walks (it counts as tried, as before).
+        // either start's CandidatePath is rejected without its walks (it counts as tried, as before). Once the blocks that
+        // both starts reach before a candidate have decided about it, so is every other but those blocks themselves: on the
+        // way to it the starts share all of them too, or it leads back to one of them, so it is rejected as well, or no better.
         BranchJoinSelection? best = null;
         var tried = 0;
         HashSet<int>? firstPath = null;
         HashSet<int>? secondPath = null;
+        ImmutableHashSet<int>? shared = null;
         foreach (var join in firstDistances.Keys
             .Where(secondDistances.ContainsKey)
             .OrderBy(join => firstDistances[join] + secondDistances[join])
@@ -220,7 +223,15 @@ internal sealed class BranchJoinSelector(
             {
                 continue;
             }
-            var candidate = CreateCandidate(request, join, analysisBlocks, terminalTransfers);
+            if (shared is not null && !shared.Contains(join))
+            {
+                continue;
+            }
+            var candidate = CreateCandidate(request, join, analysisBlocks, terminalTransfers, out var deciding);
+            if (deciding is not null)
+            {
+                shared = shared is null ? deciding : shared.Intersect(deciding);
+            }
             if (candidate is null)
             {
                 continue;
@@ -283,12 +294,15 @@ internal sealed class BranchJoinSelector(
         return null;
     }
 
+    // Deciding: the blocks that both starts reach before the candidate, when it is taken with them or rejected for them.
     private BranchJoinSelection? CreateCandidate(
         BranchJoinSelectionRequest request,
         int candidate,
         ImmutableHashSet<int> analysisBlocks,
-        ImmutableHashSet<int> terminalTransfers)
+        ImmutableHashSet<int> terminalTransfers,
+        out ImmutableHashSet<int>? deciding)
     {
+        deciding = null;
         // Candidate-bounded walks must not absorb the caller's continuation.
         // The enclosing sequence still owns and emits everything from its stop.
         var firstPrefix = _reachableBlocks.Find(
@@ -309,6 +323,17 @@ internal sealed class BranchJoinSelector(
         {
             return null;
         }
+        var duplicated = firstPrefix.Intersect(secondPrefix);
+        if (!duplicated.IsEmpty)
+        {
+            deciding = duplicated;
+            if ((_maximumDuplicatedPrefixBlockCount is int maximumDuplicatedPrefixBlockCount &&
+                duplicated.Count > maximumDuplicatedPrefixBlockCount) ||
+                !CanDuplicate(request, duplicated, firstPrefix.Union(secondPrefix), candidate, terminalTransfers))
+            {
+                return null;
+            }
+        }
         var continuation = _reachableBlocks.Find(
             request.State,
             candidate,
@@ -316,19 +341,7 @@ internal sealed class BranchJoinSelector(
             analysisBlocks);
         if (firstPrefix.Overlaps(continuation) || secondPrefix.Overlaps(continuation))
         {
-            return null;
-        }
-
-        var duplicated = firstPrefix.Intersect(secondPrefix);
-        if ((_maximumDuplicatedPrefixBlockCount is int maximumDuplicatedPrefixBlockCount &&
-            duplicated.Count > maximumDuplicatedPrefixBlockCount) ||
-            !CanDuplicate(
-                request,
-                duplicated,
-                firstPrefix.Union(secondPrefix),
-                candidate,
-                terminalTransfers))
-        {
+            deciding = null;
             return null;
         }
 
@@ -353,10 +366,6 @@ internal sealed class BranchJoinSelector(
         int join,
         ImmutableHashSet<int> terminalTransfers)
     {
-        if (duplicated.IsEmpty)
-        {
-            return true;
-        }
         if (!request.State.Graph.MethodBody.ExceptionRegions.IsEmpty ||
             duplicated.Any(request.State.LoopsByHeader.ContainsKey) ||
             duplicated.Any(request.State.DispatchersByNode.ContainsKey) ||

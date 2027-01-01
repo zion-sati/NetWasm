@@ -465,12 +465,9 @@ namespace System
         public static explicit operator Int128(decimal value)
         {
             value = decimal.Truncate(value);
-            var bits = decimal.GetBits(value);
-            Int128 result = new Int128(
-                (ulong)(uint)bits[2],
-                ((ulong)(uint)bits[1] << 32) | (uint)bits[0]);
+            Int128 result = new Int128(value.High, value.Low64);
 
-            if ((bits[3] & unchecked((int)0x8000_0000)) != 0)
+            if (decimal.IsNegative(value))
             {
                 result = -result;
             }

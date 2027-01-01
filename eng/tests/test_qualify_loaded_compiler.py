@@ -58,6 +58,25 @@ class MachineTests(unittest.TestCase):
         self.assertIn("Math.Max(1024L * 1024 * 1024, Total / 10)", memory)
 
 
+class FrameworkTests(TemporaryDirectoryTests):
+    def test_a_project_with_both_frameworks_is_watched_for_the_newer_one(self) -> None:
+        commands = mock.Mock()
+        commands.run.return_value = "/site"
+        project = MODULE.ProjectWithBothFrameworks(self.root / "Watched", [self.root], "1.2.3", commands)
+        project.edit("text")
+        self.assertIn("<TargetFrameworks>net10.0-netwasm;net11.0-netwasm</TargetFrameworks>", (project.app / "App.csproj").read_text())
+        self.assertIn("#if NET11_0_OR_GREATER", (project.app / "App.cs").read_text())
+        self.assertEqual(("--framework", "net11.0-netwasm"), project.watch_arguments)
+        with mock.patch.object(MODULE.Path, "mkdir"), mock.patch.object(MODULE.Path, "write_text"):
+            project.serve()
+        self.assertIn("-p:TargetFramework=net11.0-netwasm", commands.run.call_args.args)
+
+    def test_a_project_with_one_leaves_no_choice(self) -> None:
+        project = MODULE.Project(self.root / "Watched", [self.root], "1.2.3", mock.Mock())
+        self.assertIn("<TargetFramework>net10.0-netwasm</TargetFramework>", (project.app / "App.csproj").read_text())
+        self.assertEqual((), project.watch_arguments)
+
+
 class NextVersionTests(TemporaryDirectoryTests):
     def test_only_the_version_changes(self) -> None:
         packages = self.root / "packages"
@@ -264,6 +283,13 @@ class EditTests(TemporaryDirectoryTests):
     def test_a_patch_without_the_save_fails(self) -> None:
         with self.assertRaisesRegex(MODULE.CheckFailed, "the page's patch"):
             self.save(["one", "two", "two"], shown=("*.wasm",))
+
+    def test_with_both_frameworks_the_first_save_may_need_no_build_either(self) -> None:
+        with mock.patch.object(self.project, "first_save_is_built", False):
+            self.save(["one", "one", "one"])
+            self.save(["one", "two", "two"])
+            with self.assertRaisesRegex(MODULE.CheckFailed, "the page has the first save"):
+                self.save(["one"], shown=())
 
     def test_windows_builds_a_save_and_has_no_process_for_the_edits(self) -> None:
         for shown, runs, failure in ((True, False, None), (True, True, "off on Windows"), (False, False, "is built")):

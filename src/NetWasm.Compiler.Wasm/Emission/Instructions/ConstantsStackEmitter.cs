@@ -84,6 +84,13 @@ internal sealed class ConstantsStackEmitter(
 
     private void EmitDuplicate(InstructionEmissionRequest request, IWasmInstructionWriter code)
     {
+        // The address of a returned local in lanes is none, and neither is its copy.
+        if (request.Context.ReturnLanes?.Addresses.Contains(request.Instruction.Offset) == true ||
+            request.Context.CallResultLanes.Addresses.Contains(request.Instruction.Offset))
+        {
+            request.Stack.Add(CliValueKind.ManagedAddress);
+            return;
+        }
         var type = request.Stack[^1];
         var source = GetStackLocal(request.Context, request.Stack.Count - 1, type);
         code.Write(WasmInstruction.WithOperand(WasmOpcodes.LocalGet, WasmInstructionOperand.Unsigned((uint)(source))));

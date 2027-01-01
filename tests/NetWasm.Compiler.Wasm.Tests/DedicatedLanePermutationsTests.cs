@@ -48,7 +48,7 @@ public sealed class DedicatedLanePermutationsTests
     {
         byte[][] fixedShuffles =
         [
-            SimdByteShuffles.EvenBytes, SimdByteShuffles.EvenHalfwords, SimdByteShuffles.EvenWords,
+            SimdByteShuffles.EvenBytes, SimdByteShuffles.EvenHalfwords, SimdByteShuffles.EvenWords, SimdByteShuffles.OddWords,
             SimdByteShuffles.LowWords, SimdByteShuffles.UpperWords,
         ];
         Assert.All(fixedShuffles, lanes => Assert.True(DedicatedLanePermutations.Contains(lanes)));

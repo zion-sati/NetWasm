@@ -48,12 +48,16 @@ public sealed class NerdbankReportRegressionTests
         Assert.Equal(usings.Length, usings.Distinct().Count());
     }
 
+    // .NET's own rules choose: the project's only framework, or the nearest of several.
     [Theory]
-    [InlineData("netwasm0.1", false)]
-    [InlineData("netwasm0.1", true)]
-    [InlineData("net10.0", false)]
+    [InlineData("netwasm0.1", false, "netstandard2.0", "netstandard2.0")]
+    [InlineData("netwasm0.1", true, "netstandard2.0", "netstandard2.0")]
+    [InlineData("netwasm0.1", false, "netstandard2.1", "netstandard2.1")]
+    [InlineData("netwasm0.1", false, "netstandard2.0;net10.0", "netstandard2.0")]
+    [InlineData("net10.0", false, "netstandard2.0", "netstandard2.0")]
+    [InlineData("net10.0", false, "netstandard2.1", "netstandard2.1")]
     [Trait("Issue", "54")]
-    public async Task RestoredAnalyzerReferenceSelectsItsHostFramework(string framework, bool useOverrides)
+    public async Task RestoredAnalyzerReferenceSelectsItsHostFramework(string framework, bool useOverrides, string analyzerFrameworks, string expected)
     {
         var overrides = useOverrides
             ? " SetTargetFramework=\"TargetFramework=netstandard2.0\" SkipGetTargetFrameworkProperties=\"true\""
@@ -62,13 +66,15 @@ public sealed class NerdbankReportRegressionTests
         // the analyzer reference, not the framework.
         using var result = await EvaluateAsync(framework, "<DisableImplicitNetWasmAppReference>true</DisableImplicitNetWasmAppReference>",
             "<ProjectReference Include=\"analyzer/Analyzer.csproj\" OutputItemType=\"Analyzer\" ReferenceOutputAssembly=\"false\"" + overrides + " />",
-            "_MSBuildProjectReferenceExistent", "PrepareProjectReferences", restoreAnalyzer: true);
-        Assert.Single(result.RootElement.GetProperty("Items").GetProperty("_MSBuildProjectReferenceExistent").EnumerateArray());
+            "Analyzer", "ResolveProjectReferences", analyzerFrameworks);
+        var analyzer = Assert.Single(result.RootElement.GetProperty("Items").GetProperty("Analyzer").EnumerateArray()
+            .Select(static item => item.GetProperty("Identity").GetString()!), static path => Path.GetFileName(path) == "Analyzer.dll");
+        Assert.Equal(expected, Path.GetFileName(Path.GetDirectoryName(analyzer)));
     }
 
     private static async Task<JsonDocument> EvaluateAsync(
         string framework, string properties, string items, string itemName, string? target = null,
-        bool restoreAnalyzer = false, string afterImports = "")
+        string? analyzerFrameworks = null, string afterImports = "")
     {
         var repository = Directory.GetCurrentDirectory();
         while (!File.Exists(Path.Combine(repository, "src/NetWasm.Sdk/Sdk/Sdk.props")))
@@ -77,12 +83,14 @@ public sealed class NerdbankReportRegressionTests
         Directory.CreateDirectory(root);
         try
         {
-            if (restoreAnalyzer)
+            if (analyzerFrameworks is not null)
             {
                 var analyzerRoot = Path.Combine(root, "analyzer");
                 Directory.CreateDirectory(analyzerRoot);
                 await File.WriteAllTextAsync(Path.Combine(analyzerRoot, "Analyzer.csproj"),
-                    "<Project Sdk=\"Microsoft.NET.Sdk\"><PropertyGroup><TargetFramework>netstandard2.0</TargetFramework></PropertyGroup></Project>");
+                    "<Project Sdk=\"Microsoft.NET.Sdk\"><PropertyGroup>" + (analyzerFrameworks.Contains(';', StringComparison.Ordinal)
+                        ? $"<TargetFrameworks>{analyzerFrameworks}</TargetFrameworks>"
+                        : $"<TargetFramework>{analyzerFrameworks}</TargetFramework>") + "</PropertyGroup></Project>");
             }
             var sdk = SecurityElement.Escape(Path.Combine(repository, "src/NetWasm.Sdk/Sdk"));
             var project = Path.Combine(root, "Probe.csproj");
@@ -96,7 +104,7 @@ public sealed class NerdbankReportRegressionTests
                   {{afterImports}}
                 </Project>
                 """);
-            if (restoreAnalyzer)
+            if (analyzerFrameworks is not null)
             {
                 using var restore = new Process
                 {

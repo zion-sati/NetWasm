@@ -29,13 +29,16 @@ internal interface IExceptionRegionEmitter
 
 // Structured code inside an exception group, in the context it runs in: a body (Body) whose loop break, loop continue and
 // leave targets are so many labels out, or a nested group (Group) whose enclosing leave is ExceptionLeaveDepth labels out.
+// ContinuationDepth is set for a continuation's body, which stands so many Wasm blocks inside the code around the region
+// and may branch to the labels there.
 internal readonly record struct ExceptionRegionWork(
     MethodEmissionContext Context,
     StructuredSequence? Body,
     StructuredExceptionRegion? Group,
     int? LoopBreakDepth,
     int? LoopContinueDepth,
-    int? ExceptionLeaveDepth)
+    int? ExceptionLeaveDepth,
+    int? ContinuationDepth = null)
 {
     public static ExceptionRegionWork Sequence(
         StructuredSequence body,
@@ -44,6 +47,15 @@ internal readonly record struct ExceptionRegionWork(
         int? loopContinueDepth,
         int? exceptionLeaveDepth) =>
         new(context, body, null, loopBreakDepth, loopContinueDepth, exceptionLeaveDepth);
+
+    public static ExceptionRegionWork Continuation(
+        StructuredSequence body,
+        MethodEmissionContext context,
+        int depth,
+        int? loopBreakDepth,
+        int? loopContinueDepth,
+        int? exceptionLeaveDepth) =>
+        new(context, body, null, loopBreakDepth + depth, loopContinueDepth + depth, exceptionLeaveDepth + depth, depth);
 
     public static ExceptionRegionWork Nested(
         StructuredExceptionRegion group,

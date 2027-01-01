@@ -15,7 +15,7 @@ public sealed class ReplaceableConstructionReaderTests
     private static readonly OperandMethodResolver Calls = new();
     private readonly Classes _classes = new();
 
-    private ReplaceableConstructionReader Reader() => new(Calls, _classes, _classes);
+    private ReplaceableConstructionReader Reader() => new(new ReplaceableClassReader(Calls, _classes), _classes);
 
     [Fact]
     public void ANewObjectWhoseConstructorOnlyStoresIsRead()
@@ -53,9 +53,10 @@ public sealed class ReplaceableConstructionReaderTests
     [Fact]
     public void EveryArgumentIsRequired()
     {
-        Assert.Throws<ArgumentNullException>(() => new ReplaceableConstructionReader(null!, _classes, _classes));
-        Assert.Throws<ArgumentNullException>(() => new ReplaceableConstructionReader(Calls, null!, _classes));
-        Assert.Throws<ArgumentNullException>(() => new ReplaceableConstructionReader(Calls, _classes, null!));
+        Assert.Throws<ArgumentNullException>(() => new ReplaceableClassReader(null!, _classes));
+        Assert.Throws<ArgumentNullException>(() => new ReplaceableClassReader(Calls, null!));
+        Assert.Throws<ArgumentNullException>(() => new ReplaceableConstructionReader(null!, _classes));
+        Assert.Throws<ArgumentNullException>(() => new ReplaceableConstructionReader(new ReplaceableClassReader(Calls, _classes), null!));
         Assert.Throws<ArgumentNullException>(() => Reader().Read(null!));
         Assert.Throws<ArgumentNullException>(() => new ReplaceableAllocationFinder(null!));
     }

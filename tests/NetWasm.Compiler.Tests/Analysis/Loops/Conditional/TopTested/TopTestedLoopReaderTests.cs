@@ -73,6 +73,22 @@ public sealed class TopTestedLoopReaderTests
         }
     }
 
+    // IL names a field of a list that is not generic by its definition alone: the loop reads it once as well.
+    [Theory]
+    [InlineData("search")]
+    [InlineData("sum")]
+    [InlineData("value tests")]
+    public void FieldsNamedByTheirDefinitionsAreReadAsTheirInstancesAre(string name)
+    {
+        var loop = Assemble(Source(name));
+        var named = FieldNames.ByDefinition(loop);
+
+        var rewritten = Vectorizer(new DesktopCilRunner()).Rewrite(named);
+
+        Assert.NotSame(named, rewritten);
+        Assert.Equal(FieldNames.ByDefinition(Vectorizer(new DesktopCilRunner()).Rewrite(loop)).Instructions, rewritten.Instructions);
+    }
+
     // foreach over an array in an iterator, which reads its length at every element.
     [Theory]
     [InlineData(SearchBody)]

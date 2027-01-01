@@ -27,6 +27,12 @@ internal sealed record ValueFrameReferenceMap(
     // safepoint, so the frame's entry zeroes them.
     public ImmutableArray<(int Offset, int Size)> EntryClears { get; init; } = [];
 
+    // The locals an aggregate plan splits, with the offsets of the fields it keeps in lanes. The other fields' current
+    // values are always in the frame, where the map covers them.
+    public ImmutableDictionary<int, ImmutableHashSet<int>> LaneOffsets { get; init; } = [];
+
+    public bool CoversNothing => Storages.IsEmpty && LaneOffsets.IsEmpty;
+
     // Whether the map covers every filter capture that holds a reference, so a collection reads
     // them all where they live and no filter root frame needs copies.
     public bool CoversCaptures(FilterEnvironmentLayout filters)
@@ -36,11 +42,21 @@ internal sealed record ValueFrameReferenceMap(
             capture.Roots.IsEmpty || Storages.Contains((capture.Slot.IsArgument, capture.Slot.Index)));
     }
 
+    // What the map covers at every safepoint of a method that enters its frame on one side of an if: the locals that only
+    // that side uses. The other side reads an argument from its parameter and a scalar from its Wasm local, so those keep
+    // their publication.
+    public ValueFrameReferenceMap OnOneSide(ImmutableHashSet<int> scalars)
+    {
+        ArgumentNullException.ThrowIfNull(scalars);
+        return this with { Storages = [.. Storages.Where(storage => !storage.IsArgument && !scalars.Contains(storage.Index))] };
+    }
+
     // A local's or an argument's own storage, as against what a byref it holds
     // addresses.
     public bool Covers(RootSource source) => source.Kind switch
     {
-        RootSourceKind.Local => Storages.Contains((false, source.Index)),
+        RootSourceKind.Local => Storages.Contains((false, source.Index)) ||
+            LaneOffsets.TryGetValue(source.Index, out var lanes) && !lanes.Contains(source.ByteOffset),
         RootSourceKind.Argument => Storages.Contains((true, source.Index)),
         _ => false,
     };
@@ -60,11 +76,11 @@ internal interface IValueFrameReferenceMapPlanner
 // temporaries newobj constructs value types in and the nullables a member
 // execution's methods return. A slot a filter captures lives
 // in its capture, which every load and store of it uses, so the map covers it
-// there and no safepoint publishes it. An aggregate split into lane locals keeps
-// its own publication as well, since its current value can be in the lanes; its
-// frame words hold its own type or zero, so a stale word keeps an object alive
-// no longer than the frame, as an untracked local does on CoreCLR. A local
-// promoted to a Wasm local holds no references.
+// there and no safepoint publishes it. The fields of an aggregate that its plan
+// keeps in lane locals keep their own publication as well, since their current
+// values can be in the lanes; their frame words hold their own type or zero, so
+// a stale word keeps an object alive no longer than the frame, as an untracked
+// local does on CoreCLR. A local promoted to a Wasm local holds no references.
 internal sealed class ValueFrameReferenceMapPlanner(
     ITargetLayout layouts,
     IValueLayoutProvider values,
@@ -83,6 +99,7 @@ internal sealed class ValueFrameReferenceMapPlanner(
         var bits = new SortedSet<int>();
         var cleared = new SortedSet<int>();
         var storages = ImmutableHashSet.CreateBuilder<(bool IsArgument, int Index)>();
+        var laneOffsets = ImmutableDictionary.CreateBuilder<int, ImmutableHashSet<int>>();
         foreach (var (index, offset) in layout.LocalOffsets)
         {
             if (!layout.AddressTakenScalarPromotions.PromotedLocals.ContainsKey(index))
@@ -104,7 +121,7 @@ internal sealed class ValueFrameReferenceMapPlanner(
         if (bits.Count == 0) return ValueFrameReferenceMap.Empty;
         var words = new ulong[bits.Max / 64 + 1];
         foreach (var bit in bits) words[bit / 64] |= 1UL << (bit % 64);
-        return new([.. words], storages.ToImmutable()) { EntryClears = Runs(cleared, size) };
+        return new([.. words], storages.ToImmutable()) { EntryClears = Runs(cleared, size), LaneOffsets = laneOffsets.ToImmutable() };
 
         void AddStorage(bool isArgument, int index, int offset, CliTypeIdentity type)
         {
@@ -112,10 +129,16 @@ internal sealed class ValueFrameReferenceMapPlanner(
             // An aggregate argument split into lanes is read from the caller's
             // copy; its own storage is written first at a materialization. A
             // captured argument lives in its capture, which the map covers.
-            if (!Add(offset, type, clear: aggregate && isArgument) || aggregate ||
-                isArgument && filters.Captures.ContainsKey(new(isArgument, index)))
+            if (!Add(offset, type, clear: aggregate && isArgument) || (aggregate || isArgument) && filters.Captures.ContainsKey(new(isArgument, index)))
                 return;
-            storages.Add((isArgument, index));
+            if (!aggregate)
+                storages.Add((isArgument, index));
+            else if (!isArgument)
+            {
+                laneOffsets.Add(index, [.. aggregates!.Lanes
+                    .Where(lane => lane.Storage == new ManagedAggregateStorageId(ManagedAggregateStorageKind.Local, index))
+                    .Select(static lane => lane.ByteOffset)]);
+            }
         }
 
         bool IsAggregate(bool isArgument, int index) => aggregates?.Storages.ContainsKey(new(

@@ -32,10 +32,10 @@ public sealed class ComponentManifestBuilder(IWasmTools tools) : IComponentManif
         ArgumentNullException.ThrowIfNull(world);
         ArgumentNullException.ThrowIfNull(target);
         ArgumentNullException.ThrowIfNull(inputs);
-        if (target.WasiVersion != "0.2")
+        if (target.WasiVersion != "0.3")
         {
             throw ComponentException.Invalid(
-                $"unsupported WASI version '{target.WasiVersion}'; component packaging supports only WASI 0.2");
+                $"unsupported WASI version '{target.WasiVersion}'; component packaging supports only WASI 0.3");
         }
         if (target.Width is not ("wasm32" or "wasm64"))
         {

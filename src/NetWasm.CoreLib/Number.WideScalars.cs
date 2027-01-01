@@ -49,17 +49,10 @@ namespace System
         internal static bool TryFormatFloat<TNumber>(TNumber value, ReadOnlySpan<char> format, object? provider, Span<byte> destination, out int bytesWritten)
             where TNumber : unmanaged, IBinaryFloatParseAndFormatInfo<TNumber>
         {
-            if (!format.IsEmpty)
-            {
-                return TryFormatFloat(value, format, NumberFormatInfo.GetInstance((IFormatProvider?)provider), destination, out bytesWritten);
-            }
-            Span<char> buffer = stackalloc char[64];
-            var builder = new ValueStringBuilder(buffer);
-            AppendShortestFloating<TNumber>(ref builder, TNumber.FloatToBits(value),
-                provider is null ? null : NumberFormatInfo.GetInstance((IFormatProvider?)provider));
-            var success = TryCopyUtf8(builder.AsSpan(), destination, out bytesWritten);
-            builder.Dispose();
-            return success;
+            var info = NumberFormatInfo.GetInstance((IFormatProvider?)provider);
+            return format.IsEmpty
+                ? TryFormatFloat(value, info, destination, out bytesWritten)
+                : TryFormatFloat(value, format, info, destination, out bytesWritten);
         }
 
         private static bool MatchWord<TChar>(ReadOnlySpan<TChar> source, ref int index, string word)

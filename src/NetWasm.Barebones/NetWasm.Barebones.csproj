@@ -8,6 +8,10 @@
     <IsPackable>false</IsPackable>
     <ImplicitUsings>disable</ImplicitUsings>
     <Nullable>disable</Nullable>
+    <!-- As the shared files are compiled in NetWasm.CoreLib. -->
+    <DefineConstants>$(DefineConstants);SYSTEM_PRIVATE_CORELIB;NETWASM</DefineConstants>
+    <!-- The shared files annotate nullable references, write a static through its address, and take the address of values of any type. -->
+    <NoWarn>$(NoWarn);CS0649;CS3021;CS8500;CS8632</NoWarn>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <NoStdLib>true</NoStdLib>
     <NoStandardLib>true</NoStandardLib>
@@ -23,4 +27,41 @@
     <EnableNETAnalyzers>false</EnableNETAnalyzers>
     <DebugType>none</DebugType>
   </PropertyGroup>
+  <!-- Files of NetWasm.CoreLib that this library shares, one line each. -->
+  <ItemGroup>
+    <Compile Include="../NetWasm.CoreLib/Buffers/Binary/BinaryPrimitives.ReadBigEndian.cs" Link="System/Buffers/Binary/BinaryPrimitives.ReadBigEndian.cs" />
+    <Compile Include="../NetWasm.CoreLib/Buffers/Binary/BinaryPrimitives.ReadLittleEndian.cs" Link="System/Buffers/Binary/BinaryPrimitives.ReadLittleEndian.cs" />
+    <Compile Include="../NetWasm.CoreLib/Buffers/Binary/BinaryPrimitives.ReverseEndianness.cs" Link="System/Buffers/Binary/BinaryPrimitives.ReverseEndianness.cs" />
+    <Compile Include="../NetWasm.CoreLib/Buffers/Binary/BinaryPrimitives.WriteBigEndian.cs" Link="System/Buffers/Binary/BinaryPrimitives.WriteBigEndian.cs" />
+    <Compile Include="../NetWasm.CoreLib/Buffers/Binary/BinaryPrimitives.WriteLittleEndian.cs" Link="System/Buffers/Binary/BinaryPrimitives.WriteLittleEndian.cs" />
+    <Compile Include="../NetWasm.CoreLib/Collections/Generic/ArraySortHelperForTComparer.cs" Link="System/Collections/Generic/ArraySortHelperForTComparer.cs" />
+    <Compile Include="../NetWasm.CoreLib/Globalization/NumberStyles.cs" Link="System/Globalization/NumberStyles.cs" />
+    <Compile Include="../NetWasm.CoreLib/Index.cs" Link="System/Index.cs" />
+    <Compile Include="../NetWasm.CoreLib/Math.NativeAot.cs" Link="System/Math.NativeAot.cs" />
+    <Compile Include="../NetWasm.CoreLib/Math.cs" Link="System/Math.cs" />
+    <Compile Include="../NetWasm.CoreLib/MathF.NativeAot.cs" Link="System/MathF.NativeAot.cs" />
+    <Compile Include="../NetWasm.CoreLib/MathF.cs" Link="System/MathF.cs" />
+    <Compile Include="../NetWasm.CoreLib/MathFPorts.Acosh.cs" Link="System/MathFPorts.Acosh.cs" />
+    <Compile Include="../NetWasm.CoreLib/MathFPorts.Cbrt.cs" Link="System/MathFPorts.Cbrt.cs" />
+    <Compile Include="../NetWasm.CoreLib/MathFPorts.ExpLog.cs" Link="System/MathFPorts.ExpLog.cs" />
+    <Compile Include="../NetWasm.CoreLib/MathFPorts.Log1P.cs" Link="System/MathFPorts.Log1P.cs" />
+    <Compile Include="../NetWasm.CoreLib/MathPorts.Acos.cs" Link="System/MathPorts.Acos.cs" />
+    <Compile Include="../NetWasm.CoreLib/MathPorts.Asin.cs" Link="System/MathPorts.Asin.cs" />
+    <Compile Include="../NetWasm.CoreLib/MathPorts.Exp.cs" Link="System/MathPorts.Exp.cs" />
+    <Compile Include="../NetWasm.CoreLib/MathPorts.FdBits.cs" Link="System/MathPorts.FdBits.cs" />
+    <Compile Include="../NetWasm.CoreLib/MathPorts.Pow.cs" Link="System/MathPorts.Pow.cs" />
+    <Compile Include="../NetWasm.CoreLib/MidpointRounding.cs" Link="System/MidpointRounding.cs" />
+    <Compile Include="../NetWasm.CoreLib/Numerics/BitOperations.cs" Link="System/Numerics/BitOperations.cs" />
+    <Compile Include="../NetWasm.CoreLib/Range.cs" Link="System/Range.cs" />
+    <Compile Include="../NetWasm.CoreLib/ReadOnlySpan.cs" Link="System/ReadOnlySpan.cs" />
+    <Compile Include="../NetWasm.CoreLib/Span.cs" Link="System/Span.cs" />
+    <Compile Include="../NetWasm.CoreLib/SpanHelpers.BinarySearch.cs" Link="System/SpanHelpers.BinarySearch.cs" />
+    <Compile Include="../NetWasm.CoreLib/TrapRuntime.cs" Link="System/TrapRuntime.cs" />
+    <Compile Include="../NetWasm.CoreLib/Runtime/CompilerServices/ArrayLoops.cs" Link="System/Runtime/CompilerServices/ArrayLoops.cs" />
+    <Compile Include="../NetWasm.CoreLib/Runtime/CompilerServices/InBoundsIndex.cs" Link="System/Runtime/CompilerServices/InBoundsIndex.cs" />
+    <Compile Include="../NetWasm.CoreLib/Runtime/CompilerServices/NonZeroAddress.cs" Link="System/Runtime/CompilerServices/NonZeroAddress.cs" />
+    <Compile Include="../NetWasm.CoreLib/Runtime/CompilerServices/ReturnedValues.cs" Link="System/Runtime/CompilerServices/ReturnedValues.cs" />
+    <Compile Include="../NetWasm.CoreLib/Runtime/Intrinsics/Wasm/PackedSimd.cs" Link="System/Runtime/Intrinsics/Wasm/PackedSimd.cs" />
+    <Compile Include="../NetWasm.CoreLib/Runtime/Intrinsics/Wasm/RelaxedSimd.cs" Link="System/Runtime/Intrinsics/Wasm/RelaxedSimd.cs" />
+  </ItemGroup>
 </Project>

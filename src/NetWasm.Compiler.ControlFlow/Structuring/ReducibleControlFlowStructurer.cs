@@ -17,9 +17,9 @@ internal interface IReducibleControlFlowStructurer
     // when the method has exception regions, or irreducible control flow that
     // copying a few small blocks does not make reducible. With a
     // range, the range's blocks alone (a protected block's or a handler's),
-    // whose edges out of the range end their blocks; null too when its entry
-    // does not reach every reachable block of it, or when it ends a finally,
-    // fault or filter handler.
+    // whose edges out of the range, but for those to its exits, end their
+    // blocks; null too when its entry does not reach every reachable block of
+    // it. A protected block in the range stands for its code (StructuringRange.Groups).
     StructuredSequenceDraft? Structure(ValidatedControlFlowGraph validated, StructuringRange? range = null);
 }
 
@@ -64,12 +64,9 @@ internal sealed class ReducibleControlFlowStructurer(
             return null;
         }
         var view = new View(validated.Graph, range);
-        if (view.EndsAHandler())
-        {
-            return null;
-        }
         var analysis = Analysis.Create(validated, view, _conditionalBranches, _elseIfChains, _orderedArms, _orderedNesting, out var irreducible);
-        if (analysis is null && irreducible)
+        // A protected block is no small block to copy.
+        if (analysis is null && irreducible && !view.HasGroups)
         {
             var (request, blocks) = view.SplitRequest(validated);
             if (_cycleSplitter.Split(request) is { } split)
@@ -89,15 +86,47 @@ internal sealed class ReducibleControlFlowStructurer(
     private sealed class View
     {
         private readonly ImmutableHashSet<int>? _blocks;
+        private readonly ImmutableHashSet<int> _exits = [];
         private readonly Dictionary<int, ImmutableArray<int>> _successors = [];
         private readonly Dictionary<int, int>? _origins;
-        private readonly Dictionary<int, List<int>>? _splitPredecessors;
+        private readonly ImmutableDictionary<int, StructuredExceptionGroupDraft> _groups =
+            ImmutableDictionary<int, StructuredExceptionGroupDraft>.Empty;
+        private readonly Dictionary<int, List<int>>? _edgePredecessors;
 
         internal View(ControlFlowGraph graph, StructuringRange? range)
         {
             Graph = graph;
-            _blocks = range?.Blocks;
-            Entry = range?.Entry ?? graph.Entry.Index;
+            Entry = graph.Entry.Index;
+            if (range is null)
+            {
+                return;
+            }
+            Entry = range.Entry;
+            _exits = range.Exits;
+            _blocks = range.Blocks.Union(_exits);
+            foreach (var exit in _exits)
+            {
+                _successors.Add(exit, []);
+            }
+            if (range.Groups.IsEmpty)
+            {
+                return;
+            }
+
+            _groups = range.Groups;
+            _edgePredecessors = _blocks.ToDictionary(static block => block, static _ => new List<int>());
+            foreach (var block in _blocks.Order())
+            {
+                if (!_exits.Contains(block))
+                {
+                    _successors.Add(block, [.. Targets(block).Where(_blocks.Contains)]);
+                }
+                foreach (var successor in _successors[block]) _edgePredecessors[successor].Add(block);
+            }
+
+            IEnumerable<int> Targets(int block) => _groups.TryGetValue(block, out var group)
+                ? group.NormalContinuations.Select(continuation => graph.GetBlockAtOffset(continuation.TargetOffset).Index)
+                : graph.Successors[block];
         }
 
         // The split graph's node i is blocks[i] for i < blocks.Length, else a
@@ -108,7 +137,7 @@ internal sealed class ReducibleControlFlowStructurer(
             _blocks = unsplit._blocks;
             Entry = unsplit.Entry;
             _origins = [];
-            _splitPredecessors = [];
+            _edgePredecessors = [];
             int Node(int node) => node < blocks.Length ? blocks[node] : Graph.Blocks.Length + node - blocks.Length;
             for (var node = 0; node < split.Successors.Length; node++)
             {
@@ -119,12 +148,12 @@ internal sealed class ReducibleControlFlowStructurer(
                 }
                 var successors = split.Successors[node].Select(Node).ToImmutableArray();
                 _successors[id] = successors;
-                _splitPredecessors.TryAdd(id, []);
+                _edgePredecessors.TryAdd(id, []);
                 foreach (var successor in successors)
                 {
-                    if (!_splitPredecessors.TryGetValue(successor, out var predecessors))
+                    if (!_edgePredecessors.TryGetValue(successor, out var predecessors))
                     {
-                        _splitPredecessors[successor] = predecessors = [];
+                        _edgePredecessors[successor] = predecessors = [];
                     }
                     predecessors.Add(id);
                 }
@@ -142,11 +171,20 @@ internal sealed class ReducibleControlFlowStructurer(
 
         internal BasicBlock Block(int node) => Graph.GetBlock(Origin(node));
 
+        // Whether the range that holds a protected block holds the node too.
+        internal bool Holds(int node) => _successors.ContainsKey(node);
+
+        // The protected block the node stands for, or null for a block of its own. Code only falls into one, so it starts no
+        // loop.
+        internal StructuredExceptionGroupDraft? Group(int node) => _groups.GetValueOrDefault(node);
+
+        internal bool HasGroups => !_groups.IsEmpty;
+
         internal bool IsCopy(int node) => node >= Graph.Blocks.Length;
 
         internal ImmutableArray<int> Successors(int block)
         {
-            if (_origins is not null)
+            if (_edgePredecessors is not null)
             {
                 return _successors[block];
             }
@@ -162,7 +200,7 @@ internal sealed class ReducibleControlFlowStructurer(
         }
 
         internal IEnumerable<int> Predecessors(int block) =>
-            _splitPredecessors is not null ? _splitPredecessors[block] as IEnumerable<int> :
+            _edgePredecessors is not null ? _edgePredecessors[block] as IEnumerable<int> :
             _blocks is null ? Graph.Predecessors[block] : Graph.Predecessors[block].Where(_blocks.Contains);
 
         // Whether the entry reached every reachable block: a range's blocks may
@@ -197,13 +235,6 @@ internal sealed class ReducibleControlFlowStructurer(
                 [.. blocks.Select(block => !validated.EntryStacks[block].IsEmpty)]);
             return (request, [.. blocks]);
         }
-
-        // Whether a block of the range ends a finally, fault or filter handler. Control leaves such a handler by
-        // falling out of its end, for which emission writes no branch, so its last block must stay last in its
-        // sequence; labels may place it inside an arm, where control would fall into the code after the arm.
-        internal bool EndsAHandler() =>
-            _blocks is not null && _blocks.Any(block => Graph.GetBlock(block).Terminator.Operation is
-                CilOperation.EndFinally or CilOperation.EndFilter);
     }
 
     private sealed class Analysis
@@ -417,6 +448,13 @@ internal sealed class ReducibleControlFlowStructurer(
 
         private IEnumerable<HeapCall<object?>> AppendCode(int block, ImmutableArray<StructuredRegionDraft>.Builder regions)
         {
+            if (_view.Group(block) is { } group)
+            {
+                yield return HeapCall.Call(AppendGroup(block, group, regions));
+                yield return HeapCall.Return(_calls.Result);
+                yield break;
+            }
+
             var basicBlock = _view.Block(block);
             // A copy's code is its origin's; the origin's own placement owns it.
             var isOriginal = !_view.IsCopy(block);
@@ -487,6 +525,34 @@ internal sealed class ReducibleControlFlowStructurer(
             yield return HeapCall.Return<object?>(Branch(block, inside == whenTrue ? whenFalse : whenTrue, regions));
         }
 
+        // A protected block's code, with each continuation's after it: a branch to its target's label, or the target's
+        // tree where only this block goes on to it. The first one that stays in the range follows the region. One that
+        // leaves the range goes on in the continuation of the protected block around it, and has no code here.
+        private IEnumerable<HeapCall<object?>> AppendGroup(
+            int block,
+            StructuredExceptionGroupDraft group,
+            ImmutableArray<StructuredRegionDraft>.Builder regions)
+        {
+            var targets = group.NormalContinuations
+                .Select(continuation => _view.Graph.GetBlockAtOffset(continuation.TargetOffset).Index).ToArray();
+            var follows = Array.FindIndex(targets, _view.Holds);
+            var continuations = group.NormalContinuations.ToBuilder();
+            for (var index = 0; index < targets.Length; index++)
+            {
+                var body = ImmutableArray.CreateBuilder<StructuredRegionDraft>();
+                if (index != follows && _view.Holds(targets[index]))
+                {
+                    yield return HeapCall.Call(Expand(Branch(block, targets[index], body), body));
+                }
+                continuations[index] = continuations[index] with { Body = new StructuredSequenceDraft(body.ToImmutable()) };
+            }
+
+            regions.Add(new StructuredExceptionRegionDraft(
+                group with { NormalContinuations = continuations.ToImmutable() },
+                follows < 0 ? null : follows));
+            yield return HeapCall.Return<object?>(follows < 0 ? null : Branch(block, targets[follows], regions));
+        }
+
         // The code of a block with one successor. A conditional branch whose two edges both reach that successor still
         // evaluates its condition, which an if with empty arms consumes.
         private StructuredRegionDraft OneWayCode(int block)
@@ -551,7 +617,7 @@ internal sealed class ReducibleControlFlowStructurer(
                 return arm;
             }
             var successors = _view.Successors(arm);
-            return !_loops.ContainsKey(arm) && !_placed.ContainsKey(arm) &&
+            return !_loops.ContainsKey(arm) && !_placed.ContainsKey(arm) && _view.Group(arm) is null &&
                 successors.Length == 1 && IsLabelBranch(arm, successors[0])
                 ? successors[0]
                 : null;

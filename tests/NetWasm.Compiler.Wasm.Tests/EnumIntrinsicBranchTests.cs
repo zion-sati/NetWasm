@@ -10,6 +10,7 @@ using NetWasm.Compiler.Core.Numbering;
 using NetWasm.Compiler.TestInfrastructure;
 using NetWasm.Compiler.Wasm.Emission;
 using NetWasm.Compiler.Wasm.Emission.GeneratedFunctions;
+using NetWasm.Compiler.Wasm.Emission.Instructions;
 using NetWasm.Compiler.Wasm.Emission.Instructions.Calls;
 using NetWasm.Compiler.Wasm.Emission.Instructions.Runtime;
 using NetWasm.Compiler.Wasm.Emission.Methods;
@@ -1130,7 +1131,7 @@ public sealed class EnumIntrinsicBranchTests
         new EnumConvertEmitter(
                 new FixedStorageResolver(metadata, underlying),
                 new ImplicitExceptionEmitter(metadata.Layouts),
-                metadata.Layouts)
+                metadata.Layouts, new NumberConversionEmitter())
             .EmitConvert(request, code);
 
         Assert.Contains(conversion, code.ToArray());
@@ -1160,7 +1161,7 @@ public sealed class EnumIntrinsicBranchTests
         IEnumConvertEmitter emitter = new EnumConvertEmitter(
                 new FixedStorageResolver(metadata, underlying),
                 errors,
-                metadata.Layouts);
+                metadata.Layouts, new NumberConversionEmitter());
         emitter.EmitConvert(request, code);
 
         Assert.Equal(guards, errors.Kinds.Count);
@@ -1191,7 +1192,7 @@ public sealed class EnumIntrinsicBranchTests
         new EnumConvertEmitter(
                 new FixedStorageResolver(metadata, underlying),
                 new ImplicitExceptionEmitter(metadata.Layouts),
-                metadata.Layouts)
+                metadata.Layouts, new NumberConversionEmitter())
             .EmitConvert(request, code);
 
         Assert.Contains(WasmOpcodes.I32Load, code.ToArray());
@@ -1218,7 +1219,7 @@ public sealed class EnumIntrinsicBranchTests
         new EnumConvertEmitter(
                 new FixedStorageResolver(metadata, underlying),
                 new ImplicitExceptionEmitter(metadata.Layouts),
-                metadata.Layouts)
+                metadata.Layouts, new NumberConversionEmitter())
             .EmitConvert(request, code);
 
         Assert.Contains(comparison, code.ToArray());
@@ -1241,7 +1242,7 @@ public sealed class EnumIntrinsicBranchTests
         new EnumConvertEmitter(
                 new FixedStorageResolver(metadata, underlying),
                 new ImplicitExceptionEmitter(metadata.Layouts),
-                metadata.Layouts)
+                metadata.Layouts, new NumberConversionEmitter())
             .EmitConvert(request, code);
 
         Assert.Contains(WasmOpcodes.I32WrapI64, code.ToArray());
@@ -1278,7 +1279,7 @@ public sealed class EnumIntrinsicBranchTests
         new EnumConvertEmitter(
                 new FixedStorageResolver(metadata, underlying),
                 new ImplicitExceptionEmitter(metadata.Layouts),
-                metadata.Layouts)
+                metadata.Layouts, new NumberConversionEmitter())
             .EmitConvert(request, code);
 
         Assert.Contains(conversion, code.ToArray());
@@ -1300,7 +1301,7 @@ public sealed class EnumIntrinsicBranchTests
         new EnumConvertEmitter(
                 new FixedStorageResolver(metadata, underlying),
                 new ImplicitExceptionEmitter(metadata.Layouts),
-                metadata.Layouts)
+                metadata.Layouts, new NumberConversionEmitter())
             .EmitConvert(request, code);
 
         var instructions = code.ToInstructions();
@@ -1338,7 +1339,7 @@ public sealed class EnumIntrinsicBranchTests
         new EnumConvertEmitter(
                 new FixedStorageResolver(metadata, underlying),
                 new ImplicitExceptionEmitter(metadata.Layouts),
-                metadata.Layouts)
+                metadata.Layouts, new NumberConversionEmitter())
             .EmitConvert(request, code);
 
         Assert.Contains(WasmOpcodes.I32Add, code.ToArray());
@@ -1366,7 +1367,7 @@ public sealed class EnumIntrinsicBranchTests
         new EnumConvertEmitter(
                 new FixedStorageResolver(metadata, underlying),
                 new ImplicitExceptionEmitter(metadata.Layouts),
-                metadata.Layouts)
+                metadata.Layouts, new NumberConversionEmitter())
             .EmitConvert(request, code);
 
         Assert.Contains(expectedOperation, code.ToArray());
@@ -1388,7 +1389,7 @@ public sealed class EnumIntrinsicBranchTests
             new EnumConvertEmitter(
                     new FixedStorageResolver(metadata, underlying),
                     new ImplicitExceptionEmitter(metadata.Layouts),
-                    metadata.Layouts)
+                    metadata.Layouts, new NumberConversionEmitter())
                 .EmitConvert(request, new RecordingInstructionWriter()));
 
         Assert.Contains("does not support", exception.Message);
@@ -1410,7 +1411,7 @@ public sealed class EnumIntrinsicBranchTests
         new EnumConvertEmitter(
                 new FixedStorageResolver(metadata, metadata.Underlying),
                 new ImplicitExceptionEmitter(metadata.Layouts),
-                metadata.Layouts)
+                metadata.Layouts, new NumberConversionEmitter())
             .EmitConvert(request, code);
 
         Assert.True(ContainsManagedThrow(code.ToArray()));

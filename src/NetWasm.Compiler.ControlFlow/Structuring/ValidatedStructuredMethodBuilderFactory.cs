@@ -6,6 +6,7 @@ using System.Collections.Immutable;
 using NetWasm.Compiler.ComponentModel.Optimization;
 using NetWasm.Compiler.ControlFlow.Structuring.Branching;
 using NetWasm.Compiler.ControlFlow.Structuring.ClosedRegions;
+using NetWasm.Compiler.ControlFlow.Structuring.DispatcherLabels;
 using Draft = NetWasm.Compiler.ControlFlow.Draft;
 using Final = NetWasm.Compiler.ControlFlow.Structured;
 
@@ -87,6 +88,7 @@ public sealed class ValidatedStructuredMethodBuilderFactory : IValidatedStructur
         var switchTables = new SwitchTablePolicy(16, 16384);
         var entryTargets = new LoopEntryTargetFinder();
         var continuations = new CatchContinuationFinder();
+        var enteredProtectedBlocks = new EnteredProtectedBlockFinder();
         var exitJoins = new TerminatingExitJoinFinder(new ExitJoinCandidateRanker(), new ExitJoinPathVerifier());
         var continuationJoins = new ContinuationJoinFinder(new ExitJoinCandidateRanker(), new ExitJoinPathVerifier(),
             new ContinuationJoinVerifier());
@@ -102,7 +104,9 @@ public sealed class ValidatedStructuredMethodBuilderFactory : IValidatedStructur
                 loopEligibility,
                 exitJoins,
                 entryTargets,
-                new LoopExitTargetFinder(continuations),
+                new LoopExitTargetFinder(continuations, enteredProtectedBlocks),
+                new LoopLeaveTargetFinder(continuations, enteredProtectedBlocks),
+                new GoingOnExitJoinFinder(new SelfContainedWayFinder(), exitJoins),
                 branchPrefixDuplication),
             switchChains,
             switchTables,
@@ -130,9 +134,10 @@ public sealed class ValidatedStructuredMethodBuilderFactory : IValidatedStructur
                         joins,
                         reachableBlocks,
                         new DispatcherFallthroughExitClassifier(),
-                        new ContinuationDispatcherBuilder(reachableBlocks, continuationJoins),
+                        new ContinuationDispatcherBuilder(new ContinuationCodeFinder(), continuationJoins),
                         new ExceptionGroupEntryFinder(),
-                        new DispatcherExitFinder()),
+                        new DispatcherExitFinder(),
+                        new DispatcherCodeFinder()),
                     new DispatcherSequenceStepExecutor(
                         new ActiveControlFlowBlockClipper(),
                         activeBlockRetention),
@@ -158,29 +163,45 @@ public sealed class ValidatedStructuredMethodBuilderFactory : IValidatedStructur
             domains,
             loops,
             cycles);
-        var reducibleControlFlow = dispatcherElimination == DispatcherEliminationPolicy.Reducible
-            ? new ReducibleControlFlowStructurer(new CilConditionalBranchClassifier(), elseIfChains,
-                new IrreducibleCycleSplitter(), orderedArms, orderedNesting)
-            : null;
-        var ranges = new BlockRangeStructurer(structuredControlFlow, reducibleControlFlow);
+        var labels = new ReducibleControlFlowStructurer(new CilConditionalBranchClassifier(), elseIfChains,
+            new IrreducibleCycleSplitter(), orderedArms, orderedNesting);
+        var reducibleControlFlow = dispatcherElimination == DispatcherEliminationPolicy.Reducible ? labels : null;
+        var dispatcherLabels = reducibleControlFlow is null
+            ? null
+            : new DispatcherLabeler(new LabeledDispatcherBuilder(
+                new DispatcherRangeFinder(new DispatcherExitClassifier(), new SequenceBlockFinder()),
+                reducibleControlFlow,
+                new DispatcherExitPlacer(),
+                new FreeLabelFinder()));
+        var ranges = new BlockRangeStructurer(structuredControlFlow, reducibleControlFlow, dispatcherLabels);
+        var nestedFlows = new NestedFlowClassifier(new ProtectedPartStartReader(), new TryTreeBuilder(), new PartTransferClassifier());
+        var leaveTargets = new NormalLeaveTargetFinder();
         var exceptionGroups = ExceptionGroupStructurerFactory.Create(
             new ExceptionScopeFinder(),
             new LoopContinuationBuilder(ranges),
-            new NestedFlowClassifier(new ProtectedPartStartReader(), new TryTreeBuilder(), new PartTransferClassifier()),
+            nestedFlows,
             ranges,
-            new NormalLeaveTargetFinder(),
+            leaveTargets,
             new TerminalContinuationFinder(),
             new ContinuationExtentFinder(reachableBlocks));
         var finalValidator = new Final.StructuredMethodValidatorFactory().Create();
+        var labeled = LabeledMethodLayoutBuilderFactory.Create(labels, nestedFlows, leaveTargets);
         return new DispatchedLayoutFallbackBuilder(
-            Builder(stateBuilder),
-            Builder(new ScopeDispatcherStateBuilder(exceptionContinuations, domains)));
+            new LabeledLayoutFallbackBuilder(
+                Builder(new RepeatedLayoutReplacer(Layout(stateBuilder), labeled, new RepeatedProtectedBlockClassifier())),
+                Builder(labeled)),
+            Builder(Layout(new ScopeDispatcherStateBuilder(exceptionContinuations, domains))));
 
-        ValidatedStructuredMethodBuilder Builder(IControlFlowStructuringStateBuilder states) => new(
+        StructuredMethodLayoutBuilder Layout(IControlFlowStructuringStateBuilder states) => new(
             states,
             exceptionGroups,
             structuredControlFlow,
             new PlacedExceptionGroupSelector(new Draft.ExceptionGroupCollector()),
+            reducibleControlFlow,
+            dispatcherLabels);
+
+        ValidatedStructuredMethodBuilder Builder(IStructuredMethodLayoutBuilder layouts) => new(
+            layouts,
             new Draft.ExceptionRegionOwnershipProjectorDraft(
                 new Draft.ExceptionGroupCollector(),
                 new Draft.ExceptionGroupParentMapBuilder(new ExceptionScopeFinder())),
@@ -197,7 +218,6 @@ public sealed class ValidatedStructuredMethodBuilderFactory : IValidatedStructur
                         new global::NetWasm.Compiler.ControlFlow.Structuring.ExceptionScopeFinder()),
                             controlFlowProjector,
                 new Final.StructuredExceptionGroupProjector(controlFlowProjector)),
-                new Final.StructuredMethodFactory(finalValidator)),
-            reducibleControlFlow);
+                new Final.StructuredMethodFactory(finalValidator)));
     }
 }

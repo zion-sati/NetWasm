@@ -11,9 +11,13 @@ namespace NetWasm.Compiler.Metadata.Inputs.Definitions;
 internal sealed class DefinitionShapeFingerprinter : IDefinitionShapeFingerprinter
 {
     private readonly IValueTypeBaseChecker _valueTypes;
+    private readonly IExtensionMarkFinder _extensions;
 
-    public DefinitionShapeFingerprinter(IValueTypeBaseChecker valueTypes) =>
+    public DefinitionShapeFingerprinter(IValueTypeBaseChecker valueTypes, IExtensionMarkFinder extensions)
+    {
         _valueTypes = valueTypes ?? throw new ArgumentNullException(nameof(valueTypes));
+        _extensions = extensions ?? throw new ArgumentNullException(nameof(extensions));
+    }
 
     public ShapeFingerprint Fingerprint(MetadataReader reader, EntityHandle definition, ShapeHash hash)
     {
@@ -82,7 +86,8 @@ internal sealed class DefinitionShapeFingerprinter : IDefinitionShapeFingerprint
         }
         hash.Tag(0);
         hash.GenericParameters(type.GetGenericParameters());
-        hash.Attributes(type.GetCustomAttributes());
+        // The class's first extension method brings the mark and its last takes it along, which only code that lists its attributes can tell.
+        hash.Attributes(type.GetCustomAttributes(), annotation: _extensions.Find(reader, type.GetCustomAttributes()));
         hash.Security(type.GetDeclarativeSecurityAttributes());
     }
 

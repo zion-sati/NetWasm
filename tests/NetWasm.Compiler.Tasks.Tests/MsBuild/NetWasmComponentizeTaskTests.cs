@@ -31,6 +31,45 @@ public sealed class NetWasmComponentizeTaskTests
         Assert.Equal(expected, sessions.Session.Request!.OptimizationOverrides?.ManagedInliningHints ?? ManagedInliningHints.Auto);
     }
 
+    // A barebones program has no runtime to name, and gets a session of its own.
+    [Theory]
+    [InlineData(true, "")]
+    [InlineData(false, "runtime.wasm")]
+    public void ASessionIsMadeForTheProgramsKind(bool barebones, string runtime)
+    {
+        var sessions = new RecordingSessionFactory();
+        var task = CreateTask(sessions, new RecordingManifestInputsReader(),
+            new RecordingManifestWriter(), new RecordingEntryPointReader());
+        task.Barebones = barebones;
+        task.RuntimeModulePath = runtime;
+
+        Assert.True(task.Execute());
+
+        Assert.Equal(barebones, sessions.Barebones);
+        Assert.Equal(NullIfEmpty(runtime), sessions.Session.Request!.RuntimeModulePath);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData(" ")]
+    public void AnOrdinaryProgramNeedsARuntimeModule(string runtime)
+    {
+        var sessions = new RecordingSessionFactory();
+        var build = new RecordingBuildEngine();
+        var task = CreateTask(sessions, new RecordingManifestInputsReader(),
+            new RecordingManifestWriter(), new RecordingEntryPointReader());
+        task.BuildEngine = build;
+        task.RuntimeModulePath = runtime;
+
+        Assert.False(task.Execute());
+
+        Assert.Equal(
+            "NWSDK021: RuntimeModulePath must name the runtime module. Only a barebones program has none.",
+            Assert.Single(build.Errors));
+        Assert.Null(sessions.WasmToolsCommand);
+        Assert.Empty(task.Components);
+    }
+
     // The optimizer converges only where a project opts in, with or without a hint override.
     [Theory]
     [InlineData("Auto", false)]
@@ -216,7 +255,7 @@ public sealed class NetWasmComponentizeTaskTests
         var component = Assert.Single(task.Components);
         Assert.Equal("Component", component.GetMetadata("Kind"));
         Assert.Equal(expectedWidth, component.GetMetadata("WasmTarget"));
-        Assert.Equal("0.2", component.GetMetadata("WasiVersion"));
+        Assert.Equal("0.3", component.GetMetadata("WasiVersion"));
     }
 
     // A plain core module is the linked core module: no component manifest is written.
@@ -453,14 +492,17 @@ public sealed class NetWasmComponentizeTaskTests
         public ExternalToolCommand? WasmToolsCommand { get; private set; }
         public BinaryenToolRunnerConfiguration? BinaryenConfiguration { get; private set; }
         public RecordingSession Session { get; private set; } = new();
+        public bool Barebones { get; private set; }
 
         public NetWasm.Extensions.Logging.ILoggerProvider? Progress { get; private set; }
 
         public IComponentBuildSession Create(
             ExternalToolCommand wasmToolsCommand,
             BinaryenToolRunnerConfiguration binaryenConfiguration,
-            NetWasm.Extensions.Logging.ILoggerProvider progress)
+            NetWasm.Extensions.Logging.ILoggerProvider progress,
+            bool barebones)
         {
+            Barebones = barebones;
             Progress = progress;
             WasmToolsCommand = wasmToolsCommand;
             BinaryenConfiguration = binaryenConfiguration;
@@ -552,7 +594,7 @@ public sealed class NetWasmComponentizeTaskTests
         "wasi:cli@0.2.11",
         "command",
         target,
-        "0.2",
+        "0.3",
         "utf8",
         "digest",
         "wasm-tools",

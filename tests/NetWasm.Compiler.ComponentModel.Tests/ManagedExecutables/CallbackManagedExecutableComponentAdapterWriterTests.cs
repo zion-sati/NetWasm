@@ -81,7 +81,7 @@ public sealed class CallbackManagedExecutableComponentAdapterWriterTests
     {
         var modules = new RecordingWasmTextModuleWriter();
         var writer = new CallbackManagedExecutableComponentAdapterWriter(modules);
-        var request = new ManagedExecutableComponentAdapterRequest("output.wasm", ComponentTarget.Wasm32Wasi02,
+        var request = new ManagedExecutableComponentAdapterRequest("output.wasm", ComponentTarget.Wasm32Wasi03,
             new(ManagedExecutableParameterShape.None, ManagedExecutableReturnShape.Void,
                 ManagedExecutableCompletionShape.Asynchronous));
         Assert.Throws<ArgumentNullException>(() => new CallbackManagedExecutableComponentAdapterWriter(null!));

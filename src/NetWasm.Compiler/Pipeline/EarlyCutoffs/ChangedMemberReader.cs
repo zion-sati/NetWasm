@@ -19,6 +19,8 @@ internal sealed class ChangedMemberReader : IChangedMemberReader
         ArgumentNullException.ThrowIfNull(metadata);
         foreach (var assembly in request.Inputs.Changes.Assemblies)
         {
+            if (assembly.IsExtensionMarkMoved)
+                yield return new(new(MemberLookupKind.ExtensionMark, assembly.Name), $"{assembly.Name} got its first extension method or lost its last");
             // Only new code can ask a new type for a member, and only code that went asked one that is gone.
             var added = assembly.Added.ToHashSet();
             var removed = assembly.Removed.Select(static definition => definition.Token).ToHashSet();
@@ -42,7 +44,7 @@ internal sealed class ChangedMemberReader : IChangedMemberReader
                 }
             }
             foreach (var type in assembly.Reannotated.Where(static token => KindOf(token) == MemberLookupKind.Type).Select(token => new EntityKey(new(assembly.Name), token)))
-                yield return new(new(MemberLookupKind.Annotations, metadata.Types.GetTypeDefinition(type).Name), $"the nullability annotations of {metadata.Symbols.Format(type)} moved");
+                yield return new(new(MemberLookupKind.Annotations, metadata.Types.GetTypeDefinition(type).Name), $"the annotations of {metadata.Symbols.Format(type)} moved");
         }
     }
 

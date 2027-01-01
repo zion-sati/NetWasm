@@ -17,6 +17,8 @@ internal static class ObjectInstructionServiceCollectionExtensions
     {
         services.AddSingleton<INullableTypeResolver, NullableTypeResolver>();
         services.AddSingleton<IObjectAllocationCallEmitter, ObjectAllocationCallEmitter>();
+        services.AddSingleton<IArrayAllocationCallEmitter, ArrayAllocationCallEmitter>();
+        services.AddSingleton<IAllocationFailureCheckEmitter, AllocationFailureCheckEmitter>();
         services.AddSingleton<IRunAllocationEmitter, RunAllocationEmitter>();
         services.AddSingleton<INullableBoxEmitter, NullableBoxEmitter>();
         services.AddSingleton<INullableStoreEmitter, NullableStoreEmitter>();
@@ -30,6 +32,7 @@ internal static class ObjectInstructionServiceCollectionExtensions
         services.AddInstructionCommandProvider<MemberMaterializationEmitter>();
         services.AddSingleton<IArrayLengthAdapter, ArrayLengthAdapter>();
         services.AddSingleton<IArrayIndexAdapter, ArrayIndexAdapter>();
+        services.AddSingleton<ArrayStores.IArrayStoreTypeTestEmitter, ArrayStores.RuntimeArrayStoreTypeTest>();
         services.AddInstructionCommandProvider<ArrayInstructionEmitter>();
         services.AddSingleton<IEvaluationStackLocalReader, EvaluationStackLocalReader>();
         services.AddSingleton<IBoundsProofReader, BoundsProofReader>();
@@ -59,6 +62,7 @@ internal static class ObjectInstructionServiceCollectionExtensions
         services.AddInstructionCommandProvider<BoxingInstructionEmitter>();
         services.AddSingleton<ITypeRunFinder, TypeRunFinder>();
         services.AddSingleton<ITypeTestRunPlanner, TypeTestRunPlanner>();
+        services.AddSingleton<ArrayStores.IArrayStoreRunPlanner, ArrayStores.ArrayStoreRunPlanner>();
         services.AddInstructionCommandProvider<TypeTestInstructionEmitter>();
         services.AddSingleton<ITypeTestEmitter>(provider =>
             provider.GetRequiredService<TypeTestInstructionEmitter>());

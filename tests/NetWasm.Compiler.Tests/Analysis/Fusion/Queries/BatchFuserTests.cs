@@ -17,7 +17,7 @@ public sealed class BatchFuserTests
     private static readonly CilMethodBody Body = Lined(new CilBuilder().Load(0).Op(CilOperation.Pop).Return(), 40, 50, 60);
     private readonly Parts _parts = new();
 
-    private BatchFusion Fuse(params QueryCalls[] batch) => new BatchFuser(_parts, _parts, _parts, _parts).Fuse(Root, Body, [.. batch]);
+    private BatchFusion Fuse(params QueryCalls[] batch) => new BatchFuser(_parts, _parts, _parts, _parts, _parts).Fuse(Root, Body, [.. batch]);
 
     [Fact]
     public void TheFirstAttemptEveryQueryHasGainedWithIsTaken()
@@ -75,6 +75,17 @@ public sealed class BatchFuserTests
         Assert.Equal(0, _parts.Asked);
     }
 
+    // The others are named, to be tried without those that cannot gain, and nothing counts as work.
+    [Fact]
+    public void QueriesThatCannotGainAreNotTried()
+    {
+        _parts.Promises = [false, true];
+        _parts.Gained = [[true, true]];
+
+        Assert.Equivalent(new BatchFusion(null, [Second], HadRoom: true, 3, 0), Fuse(First, Second));
+        Assert.Equal(0, _parts.Asked);
+    }
+
     [Fact]
     public void OfAQueryAloneEveryLineIsItsOwn()
     {
@@ -87,21 +98,25 @@ public sealed class BatchFuserTests
     [Fact]
     public void EveryArgumentIsRequired()
     {
-        Assert.Throws<ArgumentNullException>("opener", () => new BatchFuser(null!, _parts, _parts, _parts));
-        Assert.Throws<ArgumentNullException>("owners", () => new BatchFuser(_parts, null!, _parts, _parts));
-        Assert.Throws<ArgumentNullException>("attempts", () => new BatchFuser(_parts, _parts, null!, _parts));
-        Assert.Throws<ArgumentNullException>("gains", () => new BatchFuser(_parts, _parts, _parts, null!));
-        Assert.Throws<ArgumentNullException>("method", () => new BatchFuser(_parts, _parts, _parts, _parts).Fuse(null!, Body, []));
-        Assert.Throws<ArgumentNullException>("body", () => new BatchFuser(_parts, _parts, _parts, _parts).Fuse(Root, null!, []));
+        Assert.Throws<ArgumentNullException>("opener", () => new BatchFuser(null!, _parts, _parts, _parts, _parts));
+        Assert.Throws<ArgumentNullException>("owners", () => new BatchFuser(_parts, null!, _parts, _parts, _parts));
+        Assert.Throws<ArgumentNullException>("promises", () => new BatchFuser(_parts, _parts, null!, _parts, _parts));
+        Assert.Throws<ArgumentNullException>("attempts", () => new BatchFuser(_parts, _parts, _parts, null!, _parts));
+        Assert.Throws<ArgumentNullException>("gains", () => new BatchFuser(_parts, _parts, _parts, _parts, null!));
+        Assert.Throws<ArgumentNullException>("method", () => new BatchFuser(_parts, _parts, _parts, _parts, _parts).Fuse(null!, Body, []));
+        Assert.Throws<ArgumentNullException>("body", () => new BatchFuser(_parts, _parts, _parts, _parts, _parts).Fuse(Root, null!, []));
     }
 
-    private sealed class Parts : ICallOpener, IQueryOwnerFinder, IFusionAttemptsFactory, IQueryAttempts, IQueryGainReader
+    private sealed class Parts : ICallOpener, IQueryOwnerFinder, IQueryPromiseReader, IFusionAttemptsFactory, IQueryAttempts, IQueryGainReader
     {
         private readonly CilMethodBody _opened = Lined(new CilBuilder().Load(0).Load(0).Op(CilOperation.Pop).Op(CilOperation.Pop).Return(), 0);
 
         public CilMethodBody[] Attempts { get; } = [.. Enumerable.Range(0, 3).Select(static _ => Lined(new CilBuilder().Return(), 0))];
 
         public bool Opens { get; set; } = true;
+
+        // Which queries may gain; every one when not said.
+        public bool[]? Promises { get; set; }
 
         // Which queries gained with each attempt.
         public bool[][] Gained { get; set; } = [];
@@ -123,6 +138,13 @@ public sealed class BatchFuserTests
         }
 
         public ImmutableArray<ImmutableHashSet<int>> Find(CilMethodBody body, ImmutableArray<QueryCalls> queries) => [[7], [8]];
+
+        public ImmutableArray<bool> Read(CilMethodBody body, CilMethodBody opened, ImmutableArray<ImmutableHashSet<int>> owners)
+        {
+            Assert.Equal((Body, _opened), (body, opened));
+            if (Promises is not null) Assert.Equal([[7], [8]], owners);
+            return Promises is null ? [.. owners.Select(static _ => true)] : [.. Promises];
+        }
 
         public IQueryAttempts Create(ImmutableArray<ImmutableHashSet<int>> owners)
         {

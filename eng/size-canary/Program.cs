@@ -109,7 +109,7 @@ if (args is ["package", var appModule, var runtimeModule, var commandWit,
                 ? "netwasm:component/diagnostic-command@1.0.0"
                 : "command",
             Path.GetFullPath(component),
-            ComponentTarget.Wasm32Wasi02,
+            ComponentTarget.Wasm32Wasi03,
             RuntimeModulePath: Path.GetFullPath(runtimeModule),
             ManagedExecutableEntryPoint: new ManagedExecutableEntryPointAbi(
                 ManagedExecutableParameterShape.None,

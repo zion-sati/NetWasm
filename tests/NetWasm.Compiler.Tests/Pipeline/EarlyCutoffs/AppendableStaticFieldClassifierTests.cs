@@ -28,7 +28,7 @@ public sealed class AppendableStaticFieldClassifierTests
     [InlineData("Own", false)]
     [InlineData("Each", true)]
     [InlineData("Started", true)]
-    public void AFieldThatNeedsOnlyStorageIs(string name, bool expected)
+    public void AStaticFieldIs(string name, bool expected)
     {
         using var program = new LoadedFields(Source);
 
@@ -36,12 +36,12 @@ public sealed class AppendableStaticFieldClassifierTests
     }
 
     [Fact]
-    public void AFieldWithTheAssemblysDataIsNot()
+    public void AFieldWithTheAssemblysDataIsToo()
     {
         using var program = new LoadedFields(Source);
         var field = program.Field("Shared");
 
-        Assert.False(new AppendableStaticFieldClassifier().IsAppendable(field with { InitialData = [1, 0, 0, 0] }));
+        Assert.True(new AppendableStaticFieldClassifier().IsAppendable(field with { InitialData = [1, 0, 0, 0] }));
     }
 
     [Fact]

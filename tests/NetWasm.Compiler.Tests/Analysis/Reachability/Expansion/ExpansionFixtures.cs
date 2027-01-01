@@ -33,7 +33,8 @@ internal sealed class ExpansionSession
         World = new World();
         Session = new ReachabilitySession(Ledger, new ReachableMethodAnalysisSession(World, World, new Lifetime()), World, World,
             ImmutableHashSet<EntityKey>.Empty, null, null, World, null!, World, World, World, World, World, World, World,
-            new NullableTypeResolver(), World, World, World, World, World, World, failedChecksTrap);
+            new NullableTypeResolver(), World, World, World, World, World, World,
+            failedChecksTrap ? new TrappingFailedChecks() : new ThrowingFailedChecks(), new RuntimeAllocationMethodFinder());
     }
 
     public ReachabilityLedger Ledger { get; } = new();
@@ -62,6 +63,9 @@ internal sealed class World : IReachableMethodPrefetcher, IReachableMethodBatchA
     private int _nextMethod = 0x06000000;
 
     public HashSet<CliTypeIdentity> Delegates { get; } = [];
+
+    // The methods whose calls run their class's static constructor first.
+    public HashSet<EntityKey> Triggers { get; } = [];
 
     public Dictionary<CliTypeIdentity, MethodInstanceModel> Finalizers { get; } = [];
 
@@ -127,7 +131,7 @@ internal sealed class World : IReachableMethodPrefetcher, IReachableMethodBatchA
     public ReachabilityImportAnalysis Classify(ReachabilityImportRequest request) =>
         new(true, [], [], [], [], [], [], null, null, [], null);
 
-    public bool Classify(MethodDefinitionModel method) => false;
+    public bool Classify(MethodDefinitionModel method) => Triggers.Contains(method.Key);
 
     public ReachableMethodRequest? Plan(MethodInstanceModel method) => null;
 

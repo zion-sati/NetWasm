@@ -46,6 +46,7 @@ internal static class SimdVectorIntrinsicClassifier
                 "op_Inequality" when Predicate(method) => RuntimeIntrinsic.SimdNotEqualsAll,
                 "op_LeftShift" when Shift(method) => RuntimeIntrinsic.SimdShiftLeft,
                 "op_RightShift" when Shift(method) => RuntimeIntrinsic.SimdShiftRightArithmetic,
+                "get_Indices" when IsVector(method.Signature.ReturnSignatureType) => RuntimeIntrinsic.SimdIndices,
                 "op_UnsignedRightShift" when Shift(method) => RuntimeIntrinsic.SimdShiftRightLogical,
                 _ => null,
             };
@@ -90,6 +91,10 @@ internal static class SimdVectorIntrinsicClassifier
             "WidenLower" when Unary(method) => RuntimeIntrinsic.SimdWidenLower,
             "WidenUpper" when Unary(method) => RuntimeIntrinsic.SimdWidenUpper,
             "Narrow" when Binary(method) => RuntimeIntrinsic.SimdNarrow,
+            "NarrowWithSaturation" when method.GenericArity == 0 && Binary(method) => NarrowWithSaturation(method),
+            "AddSaturate" when Binary(method) => RuntimeIntrinsic.SimdAddSaturate,
+            "SubtractSaturate" when Binary(method) => RuntimeIntrinsic.SimdSubtractSaturate,
+            "Reverse" when Unary(method) => RuntimeIntrinsic.SimdReverse,
             "ConvertToDouble" or "ConvertToSingle" or "ConvertToInt32" or "ConvertToInt32Native" or
                 "ConvertToInt64" or "ConvertToInt64Native" or "ConvertToUInt32" or "ConvertToUInt32Native" or
                 "ConvertToUInt64" or "ConvertToUInt64Native" when Unary(method) =>
@@ -184,6 +189,12 @@ internal static class SimdVectorIntrinsicClassifier
             _ => null,
         };
     }
+
+    // A double past the largest float converts to infinity, saturating or not.
+    private static RuntimeIntrinsic NarrowWithSaturation(MethodDefinitionModel method) =>
+        method.Signature.ParameterSignatureTypes[0].TypeArguments is [{ CanonicalName: "primitive:f8" }]
+            ? RuntimeIntrinsic.SimdNarrow
+            : RuntimeIntrinsic.SimdNarrowSaturate;
 
     // Vector128's views of System.Numerics' float vectors, upstream's
     // [Intrinsic] AsVector128, AsVector128Unsafe, AsVector2, AsVector3,

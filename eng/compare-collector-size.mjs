@@ -20,7 +20,7 @@ for (const [name, path] of [['compact', baseline], ['netwasm', candidate]]) {
     sha256: createHash('sha256').update(bytes).digest('hex'),
   };
 }
-results.scope = scope ?? 'Complete optimized Preview 2 components; identical application and command WIT, collector-selected runtime.';
+results.scope = scope ?? 'Complete optimized components; identical application and command WIT, collector-selected runtime.';
 results.delta = {};
 for (const field of ['rawBytes', 'brotli11Bytes', 'gzip9Bytes']) {
   results.delta[field] = results.netwasm[field] - results.compact[field];

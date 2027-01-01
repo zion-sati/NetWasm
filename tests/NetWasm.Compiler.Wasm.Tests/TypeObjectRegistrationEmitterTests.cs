@@ -12,7 +12,7 @@ namespace NetWasm.Compiler.Wasm.Tests;
 
 public sealed class TypeObjectRegistrationEmitterTests
 {
-    private static readonly RuntimeImportSelection Selection = new(WasmModuleProfile.CoreApplication, IncludeTerminalExceptionReporter: false);
+    private static readonly RuntimeImportSelection Selection = new(WasmModuleProfile.CoreApplication, IncludeTerminalExceptionReporter: false, IncludeSharedArrays: true);
     private readonly RuntimeImportCatalog _imports = WasmRuntimeImports.CreateCatalog();
     private readonly RecordingLayoutProvider _layouts = new(WasmTargetLayout.Wasm32);
 
@@ -31,8 +31,24 @@ public sealed class TypeObjectRegistrationEmitterTests
     }
 
     [Fact]
+    public void TheTableOfSharedArraysIsRegisteredByItsAddressAndItsEntries()
+    {
+        var writer = new EmitterTestSupport.RecordingInstructionWriter();
+
+        Emitter().Emit(writer, new SharedArrayTargetTable(40, 3), Selection);
+
+        Assert.Equal(
+        [
+            WasmInstruction.WithOperand(WasmOpcodes.I32Constant, WasmInstructionOperand.Signed(40)), WasmInstruction.WithOperand(WasmOpcodes.I32Constant, WasmInstructionOperand.Signed(3)),
+            WasmInstruction.WithOperand(WasmOpcodes.Call, WasmInstructionOperand.Unsigned((uint)_imports.Resolve(RuntimeImportSymbol.RegisterSharedArrays, Selection))),
+        ], writer.ToInstructions());
+    }
+
+    [Fact]
     public void NeedsItsInputs()
     {
+        Assert.Throws<ArgumentNullException>("code", () => Emitter().Emit(null!, new SharedArrayTargetTable(40, 3), Selection));
+        Assert.Throws<ArgumentNullException>("table", () => Emitter().Emit(new EmitterTestSupport.RecordingInstructionWriter(), null!, Selection));
         Assert.Throws<ArgumentNullException>("runtimeImports", () => new TypeObjectRegistrationEmitter(null!, EmitterTestSupport.CreateAddressInstructions(_layouts)));
         Assert.Throws<ArgumentNullException>("addresses", () => new TypeObjectRegistrationEmitter(_imports, null!));
         Assert.Throws<ArgumentNullException>("code", () => Emitter().Emit(null!, [], Selection));

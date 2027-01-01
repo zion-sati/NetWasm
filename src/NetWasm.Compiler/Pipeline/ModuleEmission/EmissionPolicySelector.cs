@@ -36,9 +36,8 @@ internal sealed class EmissionPolicySelector(IStartupSnapshotSelector snapshots)
             EliminateArrayStoreChecks =
                 settings.ArrayStoreCheckElimination ==
                 ArrayStoreCheckEliminationPolicy.ExactElementTypes,
-            // A barebones module has no runtime to report a wrong proof or a bad access to.
-            VerifyProofs = !request.Barebones && settings.CheckedMode != ManagedCheckedMode.Disabled,
-            CheckAccesses = !request.Barebones && settings.CheckedMode == ManagedCheckedMode.Memory,
+            VerifyProofs = settings.CheckedMode != ManagedCheckedMode.Disabled,
+            CheckAccesses = settings.CheckedMode == ManagedCheckedMode.Memory,
             EnableScalarCallPreservation =
                 settings.ScalarCallPreservation ==
                 ScalarCallPreservationPolicy.Conservative,
@@ -57,9 +56,8 @@ internal sealed class EmissionPolicySelector(IStartupSnapshotSelector snapshots)
             InlineMulticastDispatch =
                 settings.MulticastDispatch ==
                 MulticastDispatchPolicy.Inline,
-            // A check that traps calls no throw function a shared block could call for it.
+            TestEntries = settings.EntryRuntimeCalls == EntryRuntimeCallPolicy.WhenNeeded,
             FoldImplicitThrows =
-                !request.Barebones &&
                 settings.ImplicitThrowFolding ==
                 ImplicitThrowFoldingPolicy.SharedBlocks,
             OutlineSuspendPaths =

@@ -17,8 +17,8 @@ internal sealed class MadeObjectReader(IReplaceableObjectTypeReader types) : IMa
         ArgumentNullException.ThrowIfNull(body);
         return
         [
-            .. body.Instructions.Select(instruction => (instruction.LineOffset, Type: _types.Read(instruction)))
-                .Where(static made => made.Type is not null).Select(static made => new MadeObject(made.LineOffset, made.Type!.CanonicalName)),
+            .. body.Instructions.Select((instruction, index) => (Index: index, instruction.LineOffset, Type: _types.Read(instruction)))
+                .Where(static made => made.Type is not null).Select(static made => new MadeObject(made.Index, made.LineOffset, made.Type!.CanonicalName)),
         ];
     }
 }

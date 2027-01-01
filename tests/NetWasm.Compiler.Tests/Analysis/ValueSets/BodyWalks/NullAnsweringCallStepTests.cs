@@ -71,7 +71,7 @@ public sealed class NullAnsweringCallStepTests
         var body = Body(Find, [], [At(CilOperation.LoadArgument, 0), Number(0), With(CilOperation.Call, IsMissing), .. test,
             At(CilOperation.LoadArgument, 0), With(CilOperation.StoreStaticField, Found), Op(CilOperation.Return)]);
         var summarizer = Summarizers().Create(Types(followsReferences: true),
-            Lookups.Of(ImmutableDictionary<string, ManagedMethodBody>.Empty.Add(IsMissing.CanonicalName, callee)), new Sites([]), followsReferences: true);
+            Lookups.Of(ImmutableDictionary<string, ManagedMethodBody>.Empty.Add(IsMissing.CanonicalName, callee)), new Sites([]), NoClasses, followsReferences: true);
         return Flow(body, summarizer, (ValueNodeKey.Parameter(Find, 0), new ValueSet(3, false)), (ValueNodeKey.Return(IsMissing), ValueSet.Booleans))
             .Values(NodeOf(Found)).ToString();
     }

@@ -66,6 +66,19 @@ public sealed class BarebonesModuleEmitterTests
         Assert.Equal(hasTable ? 2 : 1, emitted.FunctionTableSize);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void OnlyAModuleWithExceptionsHasTheirTag(bool exceptions)
+    {
+        var fixture = new Fixture();
+
+        var emitted = fixture.Emitter.Emit(fixture.Target with { Request = fixture.Target.Request with { BarebonesExceptions = exceptions } });
+
+        Assert.Equal(exceptions, fixture.Built.Module.IncludeManagedExceptionTag);
+        Assert.Equal(exceptions, emitted.BarebonesExceptions);
+    }
+
     // The module defines the functions behind its pointers, so it neither imports them nor asks for the object a linker would add.
     [Fact]
     public void PointersNeedNoImport()

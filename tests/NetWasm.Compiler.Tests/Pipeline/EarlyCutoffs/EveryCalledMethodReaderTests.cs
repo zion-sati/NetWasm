@@ -15,7 +15,7 @@ public sealed class EveryCalledMethodReaderTests
         var (first, second) = (Method(0x06000002), Method(0x06000003));
 
         Assert.Equal([first.Definition, second.Definition], new EveryCalledMethodReader(new CalledMethods(first), new CalledMethods(second))
-            .Read(EditedMethodFixtures.Analysis(Method(0x06000001)), NoSites, ValidationTestData.Methods()).Select(static call => call.Method));
+            .Read(EditedMethodFixtures.Analysis(Method(0x06000001)), NoSites, EditedMethodFixtures.Metadata()).Select(static call => call.Method));
         Assert.Throws<ArgumentNullException>("readers", () => new EveryCalledMethodReader(null!));
     }
 }

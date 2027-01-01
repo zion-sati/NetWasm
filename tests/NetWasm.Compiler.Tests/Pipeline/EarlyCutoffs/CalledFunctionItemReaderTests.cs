@@ -4,6 +4,7 @@
 using NetWasm.Compiler.Analysis;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Pipeline.EarlyCutoffs;
+using NetWasm.Compiler.Pipeline;
 using static NetWasm.Compiler.Tests.Pipeline.EarlyCutoffs.EditedMethodFixtures;
 
 namespace NetWasm.Compiler.Tests.Pipeline.EarlyCutoffs;
@@ -48,6 +49,6 @@ public sealed class CalledFunctionItemReaderTests
 
     private sealed class Dispatched(params CalledMethod[] calls) : ICalledMethodReader
     {
-        public IEnumerable<CalledMethod> Read(ReachableMethodAnalysis analysis, AnalyzedSites sites, IMethodRepository methods) => calls;
+        public IEnumerable<CalledMethod> Read(ReachableMethodAnalysis analysis, AnalyzedSites sites, ProgramMetadataServices metadata) => calls;
     }
 }

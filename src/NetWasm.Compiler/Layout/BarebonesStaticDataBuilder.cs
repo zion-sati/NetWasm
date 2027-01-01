@@ -40,6 +40,8 @@ internal sealed class BarebonesStaticDataBuilder(
             [])
         {
             PreinitializedInitializers = [.. _state.PreinitializedInitializers],
+            StringLiteralsStart = _state.StringLiteralsStart,
+            StringLiteralsEnd = _state.StringLiteralsEnd,
         };
     }
 }

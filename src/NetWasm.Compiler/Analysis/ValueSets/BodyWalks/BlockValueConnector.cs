@@ -9,7 +9,7 @@ using NetWasm.Compiler.Core;
 namespace NetWasm.Compiler.Analysis.ValueSets.BodyWalks;
 
 // The stack a block leaves and what it leaves in the variables go to each block after it, narrowed by the branch between
-// them where it tests that value, or what a call said of it.
+// them where it tests that value, or what a call or a type test said of it.
 internal sealed class BlockValueConnector(ICarriedSlotClassifier carried) : IBlockValueConnector
 {
     private readonly ICarriedSlotClassifier _carried = carried ?? throw new ArgumentNullException(nameof(carried));

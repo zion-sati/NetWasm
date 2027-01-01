@@ -26,6 +26,8 @@ public sealed class AddedFieldObstacleFinderTests
     [Theory]
     [InlineData("Shared")]
     [InlineData("Constant")]
+    // The members of an enum, whose tables are made again (EnumTablePlacer).
+    [InlineData("One")]
     public void AStaticFieldIsNoObstacle(string name) => Assert.Null(Find(name));
 
     // Its accesses find the value beside the object.
@@ -41,11 +43,8 @@ public sealed class AddedFieldObstacleFinderTests
     [Fact]
     public void AnEditThatAddsNoneIsNotLookedAt() => Assert.Null(Find(null));
 
-    [Theory]
-    [InlineData("Own", "C")]
-    [InlineData("One", "E")]
-    public void AFieldMoreThanItsCodeHasIsOne(string name, string type) =>
-        Assert.Equal($"{type}.{name} is new, and more than the code that names it has it", Find(name));
+    [Fact]
+    public void AFieldMoreThanItsCodeHasIsOne() => Assert.Equal("C.Own is new, and more than the code that names it has it", Find("Own"));
 
     // The program may have objects of a type that comes back.
     [Fact]

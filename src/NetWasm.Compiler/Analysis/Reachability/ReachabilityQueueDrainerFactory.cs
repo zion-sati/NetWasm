@@ -29,7 +29,7 @@ internal static class ReachabilityQueueDrainerFactory
         return new ReachabilityQueueDrainer(
             new PendingMethodAdmitter(batches, importApplier, paths),
             new AnalyzedMethodPublisher(methodApplier, managedCallSites, paths),
-            new PendingDispatchResolver(batches, dispatchTargets, structComparisons),
+            new PendingDispatchResolver(batches, new DeclarationTargetResolver(dispatchTargets), structComparisons),
             new TypeSwitchReleaser(typeSwitchOpenings, typeSwitchGroups, managedCallSites, paths),
             closureObserver,
             progressObserver);

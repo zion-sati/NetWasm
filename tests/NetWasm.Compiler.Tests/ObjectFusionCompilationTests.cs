@@ -460,12 +460,12 @@ public sealed class ObjectFusionCompilationTests
         """;
 
     // A finalizer sees its object, so the object is made and its calls stay, where the method makes it or calls what does.
-    // Without fusion the class with no finalizer keeps them too, and so it does at Oz, whose limit its method is past.
+    // Without fusion the class with no finalizer keeps them too.
     [Theory]
     [InlineData(FinalWasmOptimization.O1, true)]
     [InlineData(FinalWasmOptimization.O3, true)]
+    [InlineData(FinalWasmOptimization.Oz, true)]
     [InlineData(FinalWasmOptimization.O0, false)]
-    [InlineData(FinalWasmOptimization.Oz, false)]
     public void AnObjectWithAFinalizerIsNotFused(FinalWasmOptimization optimization, bool fuses)
     {
         using var assets = TestAssets.Create();
@@ -557,7 +557,7 @@ public sealed class ObjectFusionCompilationTests
     }
 
     // A List's enumerator is a field of the iterator that calls its methods in place, and lock passes the flag that says it
-    // has the gate by reference: neither call keeps the address. The size mode has no room for what the two bring together.
+    // has the gate by reference: neither call keeps the address.
     [Theory]
     [InlineData(FinalWasmOptimization.O1)]
     [InlineData(FinalWasmOptimization.O3)]
@@ -576,13 +576,11 @@ public sealed class ObjectFusionCompilationTests
         var program = NetWasmCompiler.Compile(options).Program;
 
         string[] loops = ["Odd", "ArrayInLock", "ListInLock", "Changed", "Words"];
-        string[] kept = optimization == FinalWasmOptimization.Oz ? ["ListInLock"] : [];
-        Assert.Equal(kept, loops.Where(loop => MakesIterator(program, loop)));
+        Assert.Equal([], loops.Where(loop => MakesIterator(program, loop)));
     }
 
     // Take's iterator counts in its state, and hides the calls on the one it limits until it is gone. With a limit that is no
-    // constant Take may return an empty array too, and only the count's range says that its first states never come back. The
-    // size mode has no room for the copies that tell its start from the loop.
+    // constant Take may return an empty array too, and only the count's range says that its first states never come back.
     [Theory]
     [InlineData(FinalWasmOptimization.O1)]
     [InlineData(FinalWasmOptimization.O3)]
@@ -601,16 +599,14 @@ public sealed class ObjectFusionCompilationTests
         var program = NetWasmCompiler.Compile(options).Program;
 
         string[] queries = ["Limited2", "Logged2", "Changed2", "Broken2", "InALoop2", "Limited", "Guarded", "LimitedLogged", "Changed", "Broken", "OfAnArray2", "OfAnArray"];
-        string[] kept = optimization == FinalWasmOptimization.Oz ? queries : [];
-        Assert.Equal(kept, queries.Where(query => MakesQuery(program, query) || MakesIterator(program, query)));
+        Assert.DoesNotContain(queries, query => MakesQuery(program, query) || MakesIterator(program, query));
         // An empty array's enumerator goes too, and with it the block that would dispose it.
-        Assert.Equal(optimization == FinalWasmOptimization.Oz,
-            Bodies(program, "OfAnArray2").Concat(Bodies(program, "OfAnArray")).Any(static body => !body.Body.ExceptionRegions.IsEmpty));
+        Assert.All(Bodies(program, "OfAnArray2").Concat(Bodies(program, "OfAnArray")), static body => Assert.Empty(body.Body.ExceptionRegions));
     }
 
     // An iterator method that loops over a sequence of any class: its object goes, and the block that disposes the sequence
     // is taken apart into the code that gets the enumerator and the code that uses it. One of them disposes it once an
-    // exception leaves the loop, where the iterator does not loop over another.
+    // exception leaves the loop, also where the iterator loops over another.
     [Theory]
     [InlineData(FinalWasmOptimization.O1)]
     [InlineData(FinalWasmOptimization.O3)]
@@ -628,21 +624,71 @@ public sealed class ObjectFusionCompilationTests
 
         var program = NetWasmCompiler.Compile(options).Program;
 
-        // The size mode has no room for a second handler around the loop.
         string[] loops = ["Own", "Filtered", "TwoDeep", "WithCleanup", "Caught", "InAWhen"];
-        string[] kept = optimization == FinalWasmOptimization.Oz ? ["WithCleanup"] : [];
-        Assert.Equal(kept, loops.Where(loop => MakesQuery(program, loop) || MakesIterator(program, loop)));
-        Assert.Equal(["TwoDeep"], loops.Where(loop => Bodies(program, loop).Any(static body =>
+        Assert.Equal([], loops.Where(loop => MakesQuery(program, loop) || MakesIterator(program, loop)));
+        Assert.Equal([], loops.Where(loop => Bodies(program, loop).Any(static body =>
             body.Body.ExceptionRegions.Count(static region => region.Kind == CilExceptionRegionKind.Fault) > 1)));
     }
 
+    // Each of these iterators runs one of several loops, and a fusion brings in all of them before it knows which one is
+    // left. The size mode counts what is left, so the loop runs in the method that asks for the elements there too.
+    [Theory]
+    [InlineData(FinalWasmOptimization.O3)]
+    [InlineData(FinalWasmOptimization.Oz)]
+    public void AQueryOfTheLastElementsRunsInItsMethod(FinalWasmOptimization optimization)
+    {
+        using var assets = TestAssets.Create();
+        var assembly = assets.CompileOptimizedSource("Fixture", """
+            using System.Collections.Generic;
+            using System.Linq;
+
+            public static class EntryPoint
+            {
+                public static int Run(int argument)
+                {
+                    for (var i = 0; i < 4; i++) s_list.Add(new Item { Key = argument + i });
+                    return Last() + ButLast();
+                }
+
+                private sealed class Item { public int Key; }
+
+                private static readonly List<Item> s_list = new List<Item>();
+
+                private static int Last()
+                {
+                    var sum = 0;
+                    foreach (var x in s_list.TakeLast(2)) sum += x.Key;
+                    return sum;
+                }
+
+                private static int ButLast()
+                {
+                    var sum = 0;
+                    foreach (var x in s_list.SkipLast(2)) sum += x.Key;
+                    return sum;
+                }
+            }
+            """);
+        var options = CompilerTestSupport.CreateReactorOptions(assets, assembly, "EntryPoint", "Run", WasmTarget.Wasm32) with
+        {
+            Optimization = optimization,
+            FeatureSwitches = ImmutableDictionary<string, bool>.Empty.Add("System.Linq.Enumerable.IsSizeOptimized", false),
+        };
+
+        var program = NetWasmCompiler.Compile(options).Program;
+
+        string[] operators = ["TakeLast", "SkipLast"];
+        Assert.Equal([], Bodies(program, "Last").Concat(Bodies(program, "ButLast")).SelectMany(static body => body.Body.Instructions)
+            .Select(static instruction => (instruction.Operand as CilOperand.MethodInstance)?.Value.Definition.Name).Where(operators.Contains));
+    }
+
     // A query enumerated a second time makes a new iterator unless nothing has started its own: whichever it is goes. The
-    // size mode has no room for a loop of each. The list may be null as far as the methods know, so Where is a call until
-    // fusion takes it in.
+    // list may be null as far as the methods know, so Where is a call until fusion takes it in.
     [Theory]
     [InlineData(FinalWasmOptimization.O1)]
     [InlineData(FinalWasmOptimization.O2)]
     [InlineData(FinalWasmOptimization.O3)]
+    [InlineData(FinalWasmOptimization.Oz)]
     public void AQueryRunTwiceKeepsNoIterator(FinalWasmOptimization optimization)
     {
         using var assets = TestAssets.Create();
@@ -697,6 +743,7 @@ public sealed class ObjectFusionCompilationTests
     [Theory]
     [InlineData(FinalWasmOptimization.O1)]
     [InlineData(FinalWasmOptimization.O3)]
+    [InlineData(FinalWasmOptimization.Oz)]
     public void AQueryRunTwiceKeepsNoIteratorThatWasInlined(FinalWasmOptimization optimization)
     {
         using var assets = TestAssets.Create();

@@ -30,6 +30,7 @@ internal sealed class SettledMethodOptimizerFactory : IManagedMethodOptimizerFac
         Loops.IVectorLoopMethodResolver vectorLoopMethods,
         IStaticAccessInitializerClassifier staticInitializers,
         Fusion.IObjectCreationMethodResolver objectCreations,
+        ReturnedArguments.IReturnedValueMembersResolver returnedValues,
         IDelegateMethodClassifier delegateMethods,
         WasmOptimizationSettings settings,
         int nativeIntegerSize,
@@ -38,5 +39,7 @@ internal sealed class SettledMethodOptimizerFactory : IManagedMethodOptimizerFac
         IMethodRewriteRule[]? heldValues = null,
         bool computesLoopFinalValues = false,
         Constants.INonNullBodyFlow? nonNull = null,
-        IMethodRewriteRule? unusedCachedDelegates = null) => new SettledMethodOptimizer();
+        IMethodRewriteRule? unusedCachedDelegates = null,
+        Fusion.Guards.ClassTestChoices? classTests = null,
+        bool throws = true) => new SettledMethodOptimizer();
 }

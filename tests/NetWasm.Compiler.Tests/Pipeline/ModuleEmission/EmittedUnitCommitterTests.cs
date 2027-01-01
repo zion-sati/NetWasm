@@ -80,6 +80,6 @@ public sealed class EmittedUnitCommitterTests
         {
             _commits.Add(arguments);
             return _failure is null ? null : throw _failure;
-        }), new NamedSteps(_steps), new KeptLayoutReader(), new PatchableInstanceReader(), new UncompiledMethodSelector(), new TypeCaseReader([]), new PlannedTypeLister(), new UnitPlanMemoryPolicy(), new KeepObstacleReader()).Commit(units, [1], EmissionFixtures.Layouts(), ValidationTestData.Program(),
+        }), new NamedSteps(_steps), new KeptLayoutReader(), new UnitlessAnswerAdder(), new PatchableInstanceReader(), new UncompiledMethodSelector(), new TypeCaseReader([]), new PlannedTypeLister(), new UnitPlanMemoryPolicy(), new KeepObstacleReader()).Commit(units, [1], EmissionFixtures.Layouts(), ValidationTestData.Program(),
         NetWasm.Compiler.Core.Numbering.ProgramNumbers.None, EditedMethodFixtures.Metadata());
 }

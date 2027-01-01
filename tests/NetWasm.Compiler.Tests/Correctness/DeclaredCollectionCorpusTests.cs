@@ -4,6 +4,7 @@
 using System.Collections.Immutable;
 using NetWasm.Compiler.ComponentModel;
 using NetWasm.Compiler.ComponentModel.Optimization;
+using NetWasm.Compiler.ControlFlow;
 using NetWasm.Compiler.Core;
 using NetWasm.TestInfrastructure;
 
@@ -46,12 +47,13 @@ public sealed class DeclaredCollectionCorpusTests(CorrectnessTestRunner runner)
         });
         var methods = compilation.Program.Methods.Values.ToLookup(static method => method.Method.Definition.Name);
 
-        Assert.Equal(0, CallsOf("Odd"));
-        Assert.Equal(1, CallsOf("FilteredSum"));
+        Assert.NotEmpty(methods["Odd"]);
+        Assert.All(methods["Odd"], method => Assert.Equal(0, Calls(method)));
+        Assert.Equal(1, Calls(Assert.Single(methods["FilteredSum"])));
 
-        int CallsOf(string name)
+        static int Calls(ManagedMethodBody method)
         {
-            var code = Assert.Single(methods[name]).Body.Instructions;
+            var code = method.Body.Instructions;
             Assert.DoesNotContain(code, static instruction => instruction.Operation == CilOperation.Box);
             return code.Count(static instruction =>
                 instruction is { Operation: CilOperation.CallVirtual, Operand: CilOperand.MethodInstance { Value.Definition.Name: "GetEnumerator" } });

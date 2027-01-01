@@ -21,11 +21,11 @@ internal sealed class StackTraceFramePlanner(IStackTraceMethodPlanBuilder method
             ? definitions.ConstructedMethods.Select(identity => request.MethodInstances[identity.CanonicalName]).ToImmutableArray()
             : [];
         var copiedMethods = constructedInstances
-            .Where(static method => method.KnownArguments is not null)
+            .Where(static method => method.IsCopy)
             .Select(static method => method.WithoutKnownArguments())
             .ToImmutableArray();
         var constructedMethods = constructedInstances
-            .Where(static method => method.KnownArguments is null)
+            .Where(static method => !method.IsCopy)
             .Concat(copiedMethods.Where(static method => method.IsConstructed))
             .Select(static method => new StackTraceConstructedMethod(method.CanonicalName, method.Definition.Key))
             .DistinctBy(static method => method.Instance, StringComparer.Ordinal)

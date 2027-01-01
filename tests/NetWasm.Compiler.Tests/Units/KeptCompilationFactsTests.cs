@@ -69,6 +69,7 @@ public sealed class KeptCompilationFactsTests
         var ledger = new PatchLedger(1, 2, 3, 4, 5)
         {
             Types = [new(added, 7, []) { Definition = new(app, 0x02000005), IsAbstract = true }, new(list, 8, []) { TypeObject = 96 }],
+            MadeTypes = [new(list), new(added)],
             Initializers = [new(constructor, 9, 10, 104)],
             StaticFields = [new(new(app, 0x04000001), "List<Added>.Empty", 108, 4, [108]), new(new(app, 0x04000002), null, 112, 4, [])],
         };
@@ -78,6 +79,7 @@ public sealed class KeptCompilationFactsTests
         Assert.Equal([(added, new(app, 0x02000005), true, null), (list, null, false, 96)],
             read.Types.Select(static type => (type.Identity, type.Definition, type.IsAbstract, type.TypeObject)));
         Assert.Equal(list.CanonicalName, read.Types[1].Identity.CanonicalName);
+        Assert.Equal([list, added], read.MadeTypes.Select(static type => type.Identity));
         Assert.Equal(ledger.Initializers, read.Initializers);
         Assert.Equal(["List<Added>.Empty", null], read.StaticFields.Select(static field => field.Constructed));
     }

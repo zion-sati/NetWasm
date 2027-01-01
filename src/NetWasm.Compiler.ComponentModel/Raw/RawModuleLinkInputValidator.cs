@@ -34,10 +34,10 @@ public sealed class RawModuleLinkInputValidator(
                 .Any())
             throw ComponentException.Invalid("raw linking requires complete and unique internal export facts");
         if (request.Target.Width is not ("wasm32" or "wasm64") ||
-            request.Target.WasiVersion != "0.2" ||
+            request.Target.WasiVersion != "0.3" ||
             request.Target.CanonicalStringEncoding != "utf8")
         {
-            throw ComponentException.Invalid("raw linking requires a Preview 2 UTF-8 wasm32 or wasm64 target");
+            throw ComponentException.Invalid("raw linking requires a WASI 0.3 UTF-8 wasm32 or wasm64 target");
         }
 
         var application = Path.GetFullPath(request.ApplicationModulePath);

@@ -11,21 +11,18 @@ namespace NetWasm.Compiler.Tests.Pipeline.Stages;
 
 public sealed class ProgramMetadataOpenerTests
 {
-    // Every library a barebones import names is one it does not link, which its checker reports.
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void ABarebonesProgramLinksNoLibrary(bool barebones)
+    [Fact]
+    public void ImportsBindToTheLinkedLibraries()
     {
         var bound = new List<object?[]>();
-        var options = EmissionFixtures.Options with { Barebones = barebones, LinkedNativeLibraries = [] };
+        var options = EmissionFixtures.Options with { LinkedNativeLibraries = [] };
 
         new ProgramMetadataOpener(StageFixtures.Silent<IMetadataCompilationLoader>(),
             StageFixtures.Recording<INativeImportBinderFactory>(bound),
             StageFixtures.Silent<INativeVariadicCallPlannerFactory>(),
             StageFixtures.Silent<ICallReplacementApplier>()).Open(options, null);
 
-        Assert.Equal(barebones ? null : (object?)options.LinkedNativeLibraries, Assert.Single(Assert.Single(bound)));
+        Assert.Equal((object?)options.LinkedNativeLibraries, Assert.Single(Assert.Single(bound)));
     }
 
     [Theory]

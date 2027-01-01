@@ -31,7 +31,10 @@ internal sealed class ExceptionRegionRemover : IExceptionRegionRemover
             if (around.Any(static range => range is { IsHandler: true, IsRemoved: true }))
             {
                 cleared.Add(instruction.Offset);
-                instructions[index] = instruction with { Operation = CilOperation.Nop, Operand = new CilOperand.None() };
+                // Nothing runs a handler removed, but a body may not end in a nop.
+                instructions[index] = index == instructions.Length - 1
+                    ? instruction with { Operation = CilOperation.Branch, Operand = new CilOperand.BranchTarget(instruction.Offset) }
+                    : instruction with { Operation = CilOperation.Nop, Operand = new CilOperand.None() };
                 continue;
             }
             if (instruction is not { Operation: CilOperation.Leave, Operand: CilOperand.BranchTarget { Offset: var target } }) continue;

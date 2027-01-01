@@ -65,6 +65,12 @@ for (const [target, targetPolicy] of Object.entries(policy.targets)) {
     support: await describeAsset(`${target}/libnetwasm-emscripten-support.a`),
     standIns: await describeAsset(`${target}/libnetwasm-emscripten-stand-ins.a`),
   };
+  // malloc and free for barebones programs, which link no runtime, and the free of a Debug build, which comes before it.
+  const barebonesAllocator = await describeAsset(`${target}/libnetwasm-emscripten-allocator.a`);
+  const barebonesOverwritingFree = await describeAsset(`${target}/libnetwasm-emscripten-overwriting-free.a`);
+  // The C library's functions that a barebones program's System.Math calls, compiled for size and for speed.
+  const barebonesMath = await describeAsset(`${target}/libnetwasm-emscripten-math.a`);
+  const barebonesSpeedMath = await describeAsset(`${target}/libnetwasm-emscripten-math-speed.a`);
   for (const garbageCollector of ['Compact', 'NetWasm', 'NetWasmGen', 'Bump']) {
   const collectorDirectory = garbageCollector.toLowerCase();
   const measured = JSON.parse(await readFile(join(runtimeRoot, target, collectorDirectory, "layout.json"), "utf8"));
@@ -99,6 +105,10 @@ for (const [target, targetPolicy] of Object.entries(policy.targets)) {
     speed,
     allowedUndefinedSymbols,
     emscriptenArchives,
+    barebonesAllocator,
+    barebonesOverwritingFree,
+    barebonesMath,
+    barebonesSpeedMath,
     nativeValidation: {
       version: policy.staticNative.version,
       features: [...policy.staticNative.features, ...(target === 'wasm64' ? ['memory64'] : [])],

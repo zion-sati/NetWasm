@@ -310,6 +310,19 @@ test("a private file is read and written where it is", async () => {
   assert.equal(await readText(root, "data/file"), "short, then\0");
 });
 
+test("the end of the mounts unlocks every file used in place", async () => {
+  const mounts = createBrowserFileMounts({ readBlobSync, openInPlace });
+  const [first, second] = [privateFile("a"), privateFile("b")];
+  await mounts.mount("/first", first, { inPlace: true });
+  await mounts.mount("/copied", new Blob(["c"]));
+  await mounts.mount("/second", second, { inPlace: true });
+  first.fail = "QuotaExceededError";
+  assert.throws(() => mounts.close(), { name: "QuotaExceededError" });
+  assert.deepEqual([first.log, second.log], [["close"], ["flush", "close"]]);
+  mounts.close();
+  assert.deepEqual([mounts.list(), second.log], [[], ["flush", "close"]]);
+});
+
 test("a private file that cannot be flushed is unlocked all the same", async () => {
   const mounts = createBrowserFileMounts({ readBlobSync, openInPlace });
   const picked = privateFile("draft");

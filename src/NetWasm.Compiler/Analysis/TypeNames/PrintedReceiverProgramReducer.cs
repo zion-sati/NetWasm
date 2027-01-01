@@ -62,7 +62,7 @@ internal sealed class PrintedReceiverProgramReducer(
             var call = body.Instructions[index];
             // A constrained call's receiver is an address.
             if (call.Operation != CilOperation.CallVirtual || !calls.TryGetValue(call.Offset, out var texts) ||
-                index > 0 && body.Instructions[index - 1].Operation == CilOperation.Constrained)
+                CilPrefixes.IsConstrained(body.Instructions, index))
             {
                 continue;
             }

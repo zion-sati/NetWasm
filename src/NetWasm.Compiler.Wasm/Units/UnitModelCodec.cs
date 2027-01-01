@@ -258,6 +258,14 @@ internal sealed class UnitModelWriter
         Types(method.MethodArguments);
         Signature(method.Signature);
         Bool(method.CreatesOnly);
+        Bool(method.ReturnedArguments is not null);
+        if (method.ReturnedArguments is { } returned)
+        {
+            Int(returned.Arguments.Length);
+            foreach (var argument in returned.Arguments) Int(argument);
+            Types(returned.Values);
+            Signature(returned.Signature);
+        }
         var known = method.KnownArguments?.Arguments ?? [];
         Int(known.Length);
         foreach (var argument in known)
@@ -533,17 +541,26 @@ internal sealed class UnitModelReader(ReadOnlyMemory<byte> bytes, IUnitByteSourc
         var arguments = Types();
         var signature = Signature();
         var createsOnly = Bool();
-        var count = Int();
-        if (count == 0)
-        {
-            return new MethodInstanceModel(definition, declaring, arguments, signature) { CreatesOnly = createsOnly };
-        }
-        var known = new KnownArgument[count];
-        for (var index = 0; index < count; index++)
+        var returned = Bool() ? ReturnedArguments() : null;
+        var known = new KnownArgument[Int()];
+        for (var index = 0; index < known.Length; index++)
         {
             known[index] = new(Int(), KnownValue());
         }
-        return new MethodInstanceModel(definition, declaring, arguments, signature) { KnownArguments = KnownArgumentSet.Of(known) };
+        return new MethodInstanceModel(definition, declaring, arguments, signature)
+        {
+            CreatesOnly = createsOnly,
+            ReturnedArguments = returned,
+            KnownArguments = known.Length == 0 ? null : KnownArgumentSet.Of(known),
+        };
+    }
+
+    private ReturnedArgumentSet ReturnedArguments()
+    {
+        var arguments = new int[Int()];
+        for (var index = 0; index < arguments.Length; index++) arguments[index] = Int();
+        var values = Types();
+        return new([.. arguments], values, Signature());
     }
 
     private KnownValue KnownValue() => (KnownValueKind)Byte() switch

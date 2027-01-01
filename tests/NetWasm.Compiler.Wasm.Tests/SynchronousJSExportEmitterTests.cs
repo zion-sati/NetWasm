@@ -5,6 +5,7 @@ using System.Collections.Generic;
 using System.Collections.Immutable;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Wasm.Encoding;
+using NetWasm.Compiler.Wasm.Emission.Instructions;
 using NetWasm.Compiler.Wasm.Emission;
 using NetWasm.Compiler.Wasm.Emission.GeneratedFunctions;
 using NetWasm.Compiler.Wasm.Emission.Instructions.Interop;
@@ -17,6 +18,11 @@ using static EmitterTestSupport;
 
 public sealed class SynchronousJSExportEmitterTests
 {
+    [Fact]
+    public void TheClassInitializationIsRequired() =>
+        Assert.Throws<ArgumentNullException>("staticInitialization", () => new SynchronousJSExportEmitter(new RecordingLayoutProvider(),
+            WasmRuntimeImports.CreateCatalog(), null!, new RecordingRuntimeInitializer(), null!, null!, null!, null!, null!, null!, null!, null!, null!));
+
     [Theory]
     [InlineData(WasmTarget.Wasm32)]
     [InlineData(WasmTarget.Wasm64)]
@@ -39,13 +45,16 @@ public sealed class SynchronousJSExportEmitterTests
             [],
             []);
         var runtime = new RecordingRuntimeInitializer();
+        var (marks, guard) = (new MarkingStaticInitialization(marks: true), new StaticInitializerGuard(64, EntryKey, null));
         var strings = new RecordingStringMarshaller();
         var byteArrays = new RecordingByteArrayMarshaller();
         var terminal = new RecordingUnhandledExceptionBoundary();
         var emitter = new SynchronousJSExportEmitter(
             layouts,
             imports,
+            new FinalizerSafepointEmitter(new NetWasm.Compiler.Wasm.Emission.Support.RuntimeImportCallEmitter(imports)),
             runtime,
+            marks,
             new JavaScriptReferenceArgumentEmitter(strings, byteArrays, new RecordingHostObjectMarshaller()),
             EmitterTestSupport.ValueFramePlanner(layouts),
             EmitterTestSupport.ValueFrames(layouts, imports),
@@ -56,7 +65,10 @@ public sealed class SynchronousJSExportEmitterTests
             WasmModuleProfile.CoreApplication,
             IncludeTerminalExceptionReporter: true,
             IncludeFinalization: true);
-        var initialization = TestRuntimeInitialization.Create(512, selection);
+        var initialization = TestRuntimeInitialization.Create(512, selection) with
+        {
+            StaticInitializerGuards = ImmutableDictionary<string, StaticInitializerGuard>.Empty.Add("guard", guard),
+        };
 
         var body = emitter.Emit(
             method,
@@ -66,6 +78,7 @@ public sealed class SynchronousJSExportEmitterTests
             EmptyInteropImports());
 
         Assert.True(runtime.Called);
+        marks.AssertStandsBefore([WasmOpcodes.LocalGet, 0, WasmOpcodes.Call, 30], body, method.DeclaringType, guard);
         Assert.False(strings.Called);
         Assert.False(byteArrays.Called);
         Assert.Equal(selection, terminal.Boundary!.RuntimeImports);
@@ -113,7 +126,9 @@ public sealed class SynchronousJSExportEmitterTests
         var emitter = new SynchronousJSExportEmitter(
             layouts,
             imports,
+            new FinalizerSafepointEmitter(new NetWasm.Compiler.Wasm.Emission.Support.RuntimeImportCallEmitter(imports)),
             new RecordingRuntimeInitializer(),
+            new MarkingStaticInitialization(),
             new JavaScriptReferenceArgumentEmitter(
                 new RecordingStringMarshaller(), new RecordingByteArrayMarshaller(), hostObjects),
             EmitterTestSupport.ValueFramePlanner(layouts),
@@ -156,7 +171,9 @@ public sealed class SynchronousJSExportEmitterTests
         var emitter = new SynchronousJSExportEmitter(
             layouts,
             imports,
+            new FinalizerSafepointEmitter(new NetWasm.Compiler.Wasm.Emission.Support.RuntimeImportCallEmitter(imports)),
             new RecordingRuntimeInitializer(),
+            new MarkingStaticInitialization(),
             new JavaScriptReferenceArgumentEmitter(
                 new RecordingStringMarshaller(), new RecordingByteArrayMarshaller(), new RecordingHostObjectMarshaller()),
             EmitterTestSupport.ValueFramePlanner(layouts),

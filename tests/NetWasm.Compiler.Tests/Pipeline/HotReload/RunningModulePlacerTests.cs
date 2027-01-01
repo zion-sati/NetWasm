@@ -13,6 +13,7 @@ using NetWasm.Compiler.Pipeline.ModuleEmission;
 using NetWasm.Compiler.Tests.Pipeline.ModuleEmission;
 using NetWasm.Compiler.Wasm.Emission;
 using NetWasm.Compiler.Wasm.Emission.Planning;
+using NetWasm.Compiler.Wasm.Emission.GeneratedFunctions;
 using NetWasm.Compiler.Wasm.Emission.Results;
 using NetWasm.Compiler.Wasm.Units;
 
@@ -72,6 +73,18 @@ public sealed class RunningModulePlacerTests
         Assert.Equal(Data.Patch, changed.Data);
         Assert.Equal(Data.Own, changed.OwnData);
         Assert.Same(Later, placed.BaseChanges);
+    }
+
+    // The compile's filter dispatcher does not ask a filter that is gone, so its function is not the program's any more; its number stays given.
+    [Fact]
+    public void AFilterThatIsGoneIsNotAmongTheFunctions()
+    {
+        var filters = ImmutableDictionary<string, int>.Empty.Add("Stays", 1).Add("Gone", 2);
+        var functions = Running.Numbers.Functions.Add(AddedFilterFunctionEmitter.FilterSymbol(1), 4).Add(AddedFilterFunctionEmitter.FilterSymbol(2), 5);
+
+        var placed = Place(Emission(("a", 0), (AddedFilterFunctionEmitter.FilterSymbol(1), 1)), running: Running with { Numbers = Running.Numbers with { Functions = functions, Filters = filters } });
+
+        Assert.Equal(functions.Remove(AddedFilterFunctionEmitter.FilterSymbol(2)).OrderBy(static pair => pair.Value), placed.Emission.Parts!.Functions.OrderBy(static pair => pair.Value));
     }
 
     [Fact]

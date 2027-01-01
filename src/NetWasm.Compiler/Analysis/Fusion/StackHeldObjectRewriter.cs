@@ -10,7 +10,7 @@ using NetWasm.Compiler.Core;
 
 namespace NetWasm.Compiler.Analysis.Fusion;
 
-// A new object that waits on the stack across branches is loaded right before what takes it instead, and the values above it
+// An object that waits on the stack across branches is loaded right before what takes it instead, and the values above it
 // there are kept in locals of their own meanwhile, so object replacement can follow the object. Its field's store has it
 // under the value: `Current = list[index]`, once the indexer's range check is in the body. A call has it under the arguments
 // after it: `numbers.Any(x => x > 3)` makes the delegate, if it was not before, with the numbers on the stack. No store to
@@ -18,8 +18,7 @@ namespace NetWasm.Compiler.Analysis.Fusion;
 internal sealed class StackHeldObjectRewriter(
     INonFallthroughEntryFinder entries,
     IStackHoldReader holds,
-    IReplaceableConstructionReader constructions,
-    ILocalUseReader uses,
+    IObjectLoadFinder loads,
     IControlFlowGraphBuilder graphs,
     ITypedStackValidator stacks,
     IStackValueOriginAnalysis origins,
@@ -27,8 +26,7 @@ internal sealed class StackHeldObjectRewriter(
 {
     private readonly INonFallthroughEntryFinder _entries = entries ?? throw new ArgumentNullException(nameof(entries));
     private readonly IStackHoldReader _holds = holds ?? throw new ArgumentNullException(nameof(holds));
-    private readonly IReplaceableConstructionReader _constructions = constructions ?? throw new ArgumentNullException(nameof(constructions));
-    private readonly ILocalUseReader _uses = uses ?? throw new ArgumentNullException(nameof(uses));
+    private readonly IObjectLoadFinder _loads = loads ?? throw new ArgumentNullException(nameof(loads));
     private readonly IControlFlowGraphBuilder _graphs = graphs ?? throw new ArgumentNullException(nameof(graphs));
     private readonly ITypedStackValidator _stacks = stacks ?? throw new ArgumentNullException(nameof(stacks));
     private readonly IStackValueOriginAnalysis _origins = origins ?? throw new ArgumentNullException(nameof(origins));
@@ -39,12 +37,9 @@ internal sealed class StackHeldObjectRewriter(
         ArgumentNullException.ThrowIfNull(body);
         var instructions = body.Instructions;
         var entered = _entries.Find(body);
-        var waiting = _uses.Read(body)
-            .Where(pair => body.Locals[pair.Key] == CliValueKind.ManagedReference && pair.Value.Addresses.IsEmpty &&
-                pair.Value.Stores.Any(store => _constructions.Read(instructions[store - 1]) is not null))
-            .SelectMany(static pair => pair.Value.Loads.Select(load => (Load: load, pair.Value.Stores)))
-            .Where(local => _holds.OutlivesBlock(instructions, entered, local.Load))
-            .OrderBy(static local => local.Load)
+        var waiting = _loads.Find(body)
+            .Where(loaded => _holds.OutlivesBlock(instructions, entered, loaded.Load))
+            .OrderBy(static loaded => loaded.Load)
             .ToArray();
         if (waiting.Length == 0) return body;
         var validated = _stacks.Validate(_graphs.Build(body));

@@ -9,7 +9,9 @@ namespace NetWasm.Compiler.Wasm.Emission.GeneratedFunctions;
 
 internal interface IFilterDispatcherEmitter
 {
+    // Earlier is the function that answers for the filters that the running program has besides these; null where there are none.
     byte[] Emit(
         ImmutableArray<FilterFunclet> filters,
-        IReadOnlyDictionary<int, int> functionIndices);
+        IReadOnlyDictionary<int, int> functionIndices,
+        int? earlier);
 }

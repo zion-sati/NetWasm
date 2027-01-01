@@ -263,6 +263,16 @@ public sealed class ExceptionAndReturnEmitterTests
             CreateEmitter().Commands.Select(command => command.Operation));
     }
 
+    [Fact]
+    public void AThrowNeedsItsParts()
+    {
+        var layouts = new RecordingLayoutProvider(WasmTargetLayout.Wasm32);
+        var (exceptions, roots, addresses) = (new ImplicitExceptionEmitter(layouts), CreateFilterEnvironmentRoots(layouts), CreateAddressInstructions(layouts));
+        Assert.Throws<ArgumentNullException>("exceptions", () => new RuntimeThrowEmitter(null!, roots, addresses));
+        Assert.Throws<ArgumentNullException>("filterEnvironmentRoots", () => new RuntimeThrowEmitter(exceptions, null!, addresses));
+        Assert.Throws<ArgumentNullException>("addresses", () => new RuntimeThrowEmitter(exceptions, roots, null!));
+    }
+
     private static IInstructionCommandProvider CreateEmitter(
         RuntimeImportCatalog? imports = null,
         WasmTargetLayout? target = null,
@@ -277,9 +287,7 @@ public sealed class ExceptionAndReturnEmitterTests
         return new[]
         {
             new ExceptionAndReturnEmitter(layouts, actualImports,
-                exceptions, CreateMethodFrameExit(actualImports),
-                CreateFilterEnvironmentRoots(layouts),
-                addresses,
+                new RuntimeThrowEmitter(exceptions, CreateFilterEnvironmentRoots(layouts), addresses), CreateMethodFrameExit(actualImports),
                 new NetWasm.Compiler.Wasm.Emission.StructResults.ValueTypeReturnConventionFactory(new NetWasm.Compiler.Wasm.Emission.StructResults.NullStructResultClassifier(), new NetWasm.Compiler.Wasm.Emission.StructResults.StructResultEmitter(layouts), layouts, new SmallValueCopyEmitter(new BulkValueCopyEmitter(layouts))),
                 frames ?? new RecordingExceptionFrameSteps()),
         }.Cast<IInstructionCommandProvider>().Single();

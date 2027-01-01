@@ -25,7 +25,7 @@ internal sealed class UnitReplay(UnitAnswers answers, UnitPlans plans, IFunction
     private int _missed;
     private string? _firstMiss;
 
-    internal InstructionModuleTarget Target { get; } = UnitTargetViews.Replay(plans.Target, answers);
+    internal InstructionModuleTarget Target { get; } = UnitTargetViews.Replay(plans.Target, answers, plans.Program.AddedLists.Delegates);
 
     internal IFunctionIndexResolver Indices { get; } = indices;
 
@@ -54,6 +54,7 @@ internal sealed class UnitReplay(UnitAnswers answers, UnitPlans plans, IFunction
         new ReplayTypeDescriptorSource(answers, plans.Program.AddedLists), logger)
         {
             Structuring = structuring,
+            TakesEdits = Target.RuntimeImportSelection.IncludeTypeExtension,
             ComparedFields = new ReplayValueTypeEqualityFieldPlanner(answers, new ValueTypeEqualityFieldPlanner(
                 new StructComparisonPlanner(typeDefinitions, fields, methods, new NullableTypeResolver()),
                 new StructFieldMethodResolver(typeDefinitions, methods, new NullableTypeResolver()), Fork.Fields, Fork.Values)),

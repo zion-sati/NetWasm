@@ -69,16 +69,53 @@ public sealed class ReplayMethodEmitterTests
     [Fact]
     public void TheFunctionThatRegistersAddedTypeObjectsIsEmittedAgainstItToo()
     {
-        ImmutableArray<TypeObjectRun> runs = [new(640, 2, 8)];
+        var added = new AddedTypeRegistrations([new(640, 2, 8)], null);
         var replay = BatchFixtures.Replay(_indices);
-        var emitted = new List<(ImmutableArray<TypeObjectRun>, RuntimeImportSelection)>();
+        var emitted = new List<(AddedTypeRegistrations, RuntimeImportSelection)>();
         using var emitter = new ReplayMethodEmitter(replay, BatchFixtures.Worker(addedTypeObjects: new TypeObjects(emitted)), new Bodies(null));
 
-        var function = emitter.Emit(runs);
+        var function = emitter.Emit(added);
 
         Assert.Equal((RuntimeInitializerFunctionAppender.AddedTypeObjects, WasmFunctionType.Create(CliValueKind.Void)), (function.Name, function.Type));
         Assert.Equal([6], function.Body);
-        Assert.Equal((runs, replay.Target.RuntimeImportSelection), Assert.Single(emitted));
+        Assert.Equal((added, replay.Target.RuntimeImportSelection), Assert.Single(emitted));
+    }
+
+    [Fact]
+    public void TheFunctionsThatCallAddedDelegatesAreEmittedAgainstItToo()
+    {
+        var added = new AddedDelegates([BatchFixtures.Instance()], new([], [], [], []), []);
+        var replay = BatchFixtures.Replay(_indices);
+        var delegates = new Delegates();
+        using var emitter = new ReplayMethodEmitter(replay, BatchFixtures.Worker(addedDelegates: delegates), new Bodies(null));
+
+        Assert.Same(delegates.Code, emitter.Emit(added));
+        Assert.Same(added, delegates.Added);
+        Assert.Same(replay.Target.StaticInitializerGuards, delegates.Guards);
+        Assert.Same(_indices, delegates.Functions);
+    }
+
+    // A filter reads the frame of its method, which was written by this emitter, and publishes by the method's roots.
+    [Fact]
+    public void TheFunctionsOfAddedFiltersAreEmittedWithTheirMethodsFrames()
+    {
+        var added = new AddedFilters([], 30, 31);
+        var replay = BatchFixtures.Replay(_indices);
+        var filters = new Filters();
+        var function = new WasmFunctionDefinition("Program_Run", WasmFunctionType.Create(CliValueKind.Void), [11]);
+        var own = new MethodRootMap(BatchFixtures.Key, [], []);
+        using var emitter = new ReplayMethodEmitter(replay, BatchFixtures.Worker(addedFilters: filters), new Bodies(function));
+        emitter.Emit(Source);
+        using var other = new ReplayMethodEmitter(replay, BatchFixtures.Worker(addedFilters: filters), new Bodies(function) { Environment = FilterEnvironmentLayout.Empty with { ParentRootMap = own } });
+        other.Emit(Source);
+
+        Assert.Same(filters.Code, emitter.Emit(added));
+        Assert.Same(added, filters.Added);
+        Assert.Same(replay.Target, filters.Target);
+        Assert.Same(_indices, filters.Functions);
+        Assert.Same(BatchFixtures.Roots, Assert.Single(filters.Bodies!).Environment.ParentRootMap);
+        other.Emit(added);
+        Assert.Same(own, Assert.Single(filters.Bodies!).Environment.ParentRootMap);
     }
 
     // A method that fails leaves the worker's log closed, so nothing after it is taken for the method's.
@@ -108,11 +145,40 @@ public sealed class ReplayMethodEmitterTests
         new ReplayMethodEmitterFactory(new Bodies(null), NullLogger<WasmModuleEmitterFactory>.Instance).Create(
             null!, null!, null!, null!, null!, null!, null!, null!, WasmTarget.Wasm32));
 
-    private sealed class TypeObjects(List<(ImmutableArray<TypeObjectRun>, RuntimeImportSelection)> emitted) : IAddedTypeObjectFunctionEmitter
+    private sealed class Filters : IAddedFilterFunctionEmitter
     {
-        public byte[] Emit(ImmutableArray<TypeObjectRun> runs, RuntimeImportSelection imports)
+        public AddedFilterCode Code { get; } = new([], null!);
+        public AddedFilters? Added { get; private set; }
+        public IReadOnlyCollection<ManagedBodyEmission>? Bodies { get; private set; }
+        public InstructionModuleTarget? Target { get; private set; }
+        public IFunctionIndexResolver? Functions { get; private set; }
+
+        public AddedFilterCode Emit(AddedFilters added, IReadOnlyCollection<ManagedBodyEmission> bodies, InstructionModuleTarget target, IFunctionIndexResolver functions)
         {
-            emitted.Add((runs, imports));
+            (Added, Bodies, Target, Functions) = (added, bodies, target, functions);
+            return Code;
+        }
+    }
+
+    private sealed class Delegates : IAddedDelegateFunctionEmitter
+    {
+        public AddedDelegateCode Code { get; } = new([], []);
+        public AddedDelegates? Added { get; private set; }
+        public IEntryLookup<string, StaticInitializerGuard>? Guards { get; private set; }
+        public IFunctionIndexResolver? Functions { get; private set; }
+
+        public AddedDelegateCode Emit(AddedDelegates added, IEntryLookup<string, StaticInitializerGuard> guards, IFunctionIndexResolver functions)
+        {
+            (Added, Guards, Functions) = (added, guards, functions);
+            return Code;
+        }
+    }
+
+    private sealed class TypeObjects(List<(AddedTypeRegistrations, RuntimeImportSelection)> emitted) : IAddedTypeObjectFunctionEmitter
+    {
+        public byte[] Emit(AddedTypeRegistrations added, RuntimeImportSelection imports)
+        {
+            emitted.Add((added, imports));
             return [6];
         }
     }
@@ -144,6 +210,8 @@ public sealed class ReplayMethodEmitterTests
     {
         public ManagedBodySource? Emitted { get; private set; }
 
+        public FilterEnvironmentLayout Environment { get; init; } = FilterEnvironmentLayout.Empty;
+
         public InstructionModuleTarget? Target { get; private set; }
 
         public IFunctionIndexResolver? Indices { get; private set; }
@@ -151,7 +219,7 @@ public sealed class ReplayMethodEmitterTests
         public ManagedBodyEmission Emit(ManagedBodyWorker worker, ManagedBodySource source, InstructionModuleTarget target, IFunctionIndexResolver indices)
         {
             (Emitted, Target, Indices) = (source, target, indices);
-            return new(function ?? throw new NotSupportedException(), "", null!, null!);
+            return new(function ?? throw new NotSupportedException(), "body", Environment, null!);
         }
     }
 }

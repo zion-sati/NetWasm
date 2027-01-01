@@ -115,6 +115,6 @@ public sealed class CompilationInputReader : ICompilationInputReader
             bodies[assembly.Tokens.Of(handle)] = ContentFingerprint.Of(body.WrittenSpan);
         }
         var shape = _shapes.Fingerprint(assembly, entities);
-        return new(shape.Whole, bodies.ToFrozenDictionary()) { ModuleShape = shape.Module };
+        return new(shape.Whole, bodies.ToFrozenDictionary()) { ModuleShape = shape.Module, HasExtensions = shape.HasExtensions };
     }
 }

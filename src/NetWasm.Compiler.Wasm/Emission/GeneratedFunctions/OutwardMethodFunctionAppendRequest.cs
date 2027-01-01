@@ -29,4 +29,6 @@ internal sealed record OutwardMethodFunctionAppendRequest(
     MethodInstanceModel? EntryCompletion = null,
     ImmutableArray<EntityKey> StartupPreflights = default,
     EntityKey? ProcessExit = null,
-    bool InitializesRuntime = true);
+    bool InitializesRuntime = true,
+    // The method does nothing, so its entry has nothing to ready the runtime for and leaves nothing to finalize.
+    bool MethodDoesNothing = false);

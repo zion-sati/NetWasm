@@ -144,6 +144,7 @@ public sealed class RuntimeIntrinsicRegistry : IRuntimeIntrinsicRegistry
                 ("System.Threading.Tasks.TaskDiagnostics", "ReportUnobservedException") =>
                     RuntimeIntrinsic.ReportUnobservedTaskException,
                 ("System.DispatchMissRuntime", "Report") => RuntimeIntrinsic.ReportDispatchMiss,
+                ("System.TrapRuntime", "Trap") => RuntimeIntrinsic.Trap,
                 ("System.Runtime.ExceptionServices.ExceptionDispatchInfo", "InternalThrow") =>
                     RuntimeIntrinsic.ExceptionDispatchPreserved,
                 ("System.Runtime.InteropServices.JavaScript.JSObject", "Dispose") =>

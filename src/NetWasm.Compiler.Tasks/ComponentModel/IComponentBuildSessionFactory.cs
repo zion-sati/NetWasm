@@ -12,5 +12,6 @@ internal interface IComponentBuildSessionFactory
     IComponentBuildSession Create(
         ExternalToolCommand wasmToolsCommand,
         BinaryenToolRunnerConfiguration binaryenConfiguration,
-        ILoggerProvider progress);
+        ILoggerProvider progress,
+        bool barebones);
 }

@@ -13,5 +13,8 @@ namespace NetWasm.Compiler.Wasm.Units;
 internal sealed record UnitAddedLists(ImmutableArray<CliTypeIdentity> Uninitialized, ImmutableArray<MetadataTypeDescriptorLayout> Constructed,
     ImmutableArray<MetadataTypeDescriptorLayout> Described)
 {
+    // Those of delegates.
+    public ImmutableArray<CliTypeIdentity> Delegates { get; init; } = [];
+
     public static UnitAddedLists None { get; } = new([], [], []);
 }

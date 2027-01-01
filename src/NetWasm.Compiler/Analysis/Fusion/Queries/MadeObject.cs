@@ -3,4 +3,4 @@
 
 namespace NetWasm.Compiler.Analysis.Fusion.Queries;
 
-internal readonly record struct MadeObject(int Line, string Class);
+internal readonly record struct MadeObject(int Index, int Line, string Class);

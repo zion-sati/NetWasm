@@ -103,14 +103,15 @@ internal sealed class ShapeHash(MetadataReader reader, ISignatureContentWriter s
         _hash.Append(bytes);
     }
 
-    internal void Attributes(CustomAttributeHandleCollection attributes)
+    internal void Attributes(CustomAttributeHandleCollection attributes, CustomAttributeHandle except = default, CustomAttributeHandle annotation = default)
     {
         _owner++;
         foreach (var handle in attributes)
         {
+            if (handle == except) continue;
             var attribute = reader.GetCustomAttribute(handle);
             var type = AttributeType(attribute.Constructor);
-            if (type is "NullableAttribute" or "NullableContextAttribute")
+            if (handle == annotation || type is "NullableAttribute" or "NullableContextAttribute")
             {
                 Annotation(type, attribute.Value);
                 continue;

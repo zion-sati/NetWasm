@@ -13,6 +13,7 @@ internal static class WasmOpcodes
     internal const byte End = 0x0b;
     internal const byte Throw = 0x08;
     internal const byte ThrowRef = 0x0a;
+    internal const byte ReferenceNull = 0xd0;
     internal const byte Branch = 0x0c;
     internal const byte BranchIf = 0x0d;
     internal const byte BranchTable = 0x0e;
@@ -154,6 +155,9 @@ internal static class WasmOpcodes
     internal const byte F64ReinterpretI64 = 0xbf;
     internal const byte I32Extend8Signed = 0xc0;
     internal const byte I32Extend16Signed = 0xc1;
+    internal const byte I64Extend8Signed = 0xc2;
+    internal const byte I64Extend16Signed = 0xc3;
+    internal const byte I64Extend32Signed = 0xc4;
     internal const byte Prefixed = 0xfc;
     internal const byte SimdPrefixed = 0xfd;
 

@@ -237,6 +237,23 @@ public sealed class StructuredEdgeValidatorTests
         }), StringComparison.Ordinal);
     }
 
+    [Fact]
+    public void AContinuationMayBranchToALabelAroundItsRegion()
+    {
+        var group = Group(0, [Continuation(0, 2), Continuation(1, 3) with { Body = Seq(new New.StructuredLabelBranch(new(3))) }]);
+        var method = Method(
+            Seq(new New.StructuredLabeledBlock(new(3), Seq(new New.StructuredExceptionRegion(group.Id, new(0)), Code(2))), Code(3)),
+            Leave(2), Leave(3), Ret(), Ret()) with
+        { ExceptionGroups = Groups(group) };
+
+        Validate(method);
+
+        Assert.Contains("continuation 1 of exception group 0 reaches nothing instead of block 3", Reject(method with
+        {
+            Body = Seq(new New.StructuredExceptionRegion(group.Id, new(0)), Code(2), Code(3)),
+        }), StringComparison.Ordinal);
+    }
+
     // A continuation routed through the enclosing dispatcher sets its counter; without one it reaches nothing.
     [Fact]
     public void ADispatcherContinuationGoesThroughTheEnclosingDispatcher()

@@ -26,6 +26,7 @@ public sealed class ComparedDispatchItemReaderTests
     {
         DeclaringType = CliTypeIdentity.GenericInstantiation(CliTypeIdentity.Named(new("App"), "", "Each`1", false), [CliTypeIdentity.FromStackKind(CliValueKind.I4)]),
     };
+    private static readonly MethodInstanceModel OfEnum = Method(0x06000007, isVirtual: true) with { DeclaringType = CliTypeIdentity.Named(new(CoreLibrary.Name), "System", "Enum", false) };
     private static readonly ManagedCallSite Site = new(new(new(Caller.CanonicalName), 3), ManagedCallOperation.Virtual, new(Declared.CanonicalName), Declared, null);
 
     [Fact]
@@ -36,6 +37,9 @@ public sealed class ComparedDispatchItemReaderTests
             Read(Declared, UnitTypeCaseReason.VirtualCall, CilOperation.CallVirtual, Compares, Kept));
         Assert.Equal(2, Read(Declared, UnitTypeCaseReason.VirtualCall, CilOperation.CallVirtual, Compares).Length);
         Assert.Equal(2, Read(Declared, UnitTypeCaseReason.VirtualCall, CilOperation.CallVirtual, Compares, Constructed).Length);
+        // What enums answer has no function either, whether or not structs answer too.
+        Assert.Equal(2, Read(Declared, UnitTypeCaseReason.VirtualCall, CilOperation.CallVirtual, OfEnum, Compares, Kept).Length);
+        Assert.Equal(2, Read(Declared, UnitTypeCaseReason.VirtualCall, CilOperation.CallVirtual, OfEnum, Kept).Length);
     }
 
     [Fact]
@@ -56,9 +60,10 @@ public sealed class ComparedDispatchItemReaderTests
     [Fact]
     public void NeedsItsInputs()
     {
-        var reader = new ComparedDispatchItemReader(new Comparisons(), new ProgramItemHasher());
-        Assert.Throws<ArgumentNullException>("comparisons", () => new ComparedDispatchItemReader(null!, new ProgramItemHasher()));
-        Assert.Throws<ArgumentNullException>("hasher", () => new ComparedDispatchItemReader(new Comparisons(), null!));
+        var reader = new ComparedDispatchItemReader(new Comparisons(), new EnumAnswerReader(), new ProgramItemHasher());
+        Assert.Throws<ArgumentNullException>("comparisons", () => new ComparedDispatchItemReader(null!, new EnumAnswerReader(), new ProgramItemHasher()));
+        Assert.Throws<ArgumentNullException>("enums", () => new ComparedDispatchItemReader(new Comparisons(), null!, new ProgramItemHasher()));
+        Assert.Throws<ArgumentNullException>("hasher", () => new ComparedDispatchItemReader(new Comparisons(), new EnumAnswerReader(), null!));
         Assert.Throws<ArgumentNullException>("analysis", () => reader.Read(null!, NoSites, Program(), EditedMethodFixtures.Metadata()));
         Assert.Throws<ArgumentNullException>("sites", () => reader.Read(EditedMethodFixtures.Analysis(Caller), null!, Program(), EditedMethodFixtures.Metadata()));
         Assert.Throws<ArgumentNullException>("program", () => reader.Read(EditedMethodFixtures.Analysis(Caller), NoSites, null!, EditedMethodFixtures.Metadata()));
@@ -70,7 +75,7 @@ public sealed class ComparedDispatchItemReaderTests
         var analysis = EditedMethodFixtures.Analysis(Caller);
         return
         [
-            .. new ComparedDispatchItemReader(new Comparisons(), new ProgramItemHasher()).Read(
+            .. new ComparedDispatchItemReader(new Comparisons(), new EnumAnswerReader(), new ProgramItemHasher()).Read(
                 analysis with
                 {
                     Instructions = analysis.Instructions with { Dispatches = [new("site", new(Caller.CanonicalName, 3, Declared, operation))], CallSites = [Site] },
@@ -83,8 +88,17 @@ public sealed class ComparedDispatchItemReaderTests
                 Program(Kept, Constructed) with
                 {
                     TypeCases = [new(reason, inPlace is null ? null : new(inPlace.Definition.Key, inPlace.DeclaringType, [], inPlace.Definition.Signature), [])],
-                }, EditedMethodFixtures.Metadata()),
+                }, EditedMethodFixtures.Metadata(intrinsics: new Intrinsics())),
         ];
+    }
+
+    private sealed class Intrinsics : IRuntimeIntrinsicRegistry
+    {
+        public bool TryGetIntrinsic(EntityKey method, out RuntimeIntrinsic intrinsic)
+        {
+            intrinsic = RuntimeIntrinsic.EnumEquals;
+            return method == OfEnum.Definition.Key;
+        }
     }
 
     private sealed class Comparisons : IStructComparisonResolverFactory, IStructComparisonResolver

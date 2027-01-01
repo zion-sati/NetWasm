@@ -12,7 +12,8 @@ internal sealed class RuntimeInitializerFunctionAppender(
     IEntryInitializerFunctionEmitter entries,
     IStartupSnapshotFunctionEmitter snapshots,
     IAddedTypeObjectFunctionEmitter addedTypeObjects,
-    IRuntimeImportResolver runtimeImports) : IRuntimeInitializerFunctionAppender
+    IRuntimeImportResolver runtimeImports,
+    IEntryTestPlanner entryTests) : IRuntimeInitializerFunctionAppender
 {
     // The function that readies the runtime, whichever entry runs first, and the one that runs the module initializers too.
     private const string StateInitializer = "runtime.initialize", EntryInitializer = "runtime.initialize-entry";
@@ -31,6 +32,8 @@ internal sealed class RuntimeInitializerFunctionAppender(
     private readonly IAddedTypeObjectFunctionEmitter _addedTypeObjects = addedTypeObjects ?? throw new ArgumentNullException(nameof(addedTypeObjects));
     private readonly IRuntimeImportResolver _runtimeImports = runtimeImports ?? throw new ArgumentNullException(nameof(runtimeImports));
 
+    private readonly IEntryTestPlanner _entryTests = entryTests ?? throw new ArgumentNullException(nameof(entryTests));
+
     // Whether the function of that name only readies the runtime as a program starts.
     internal static bool IsStartFunction(string name) => name == StateInitializer;
 
@@ -46,7 +49,7 @@ internal sealed class RuntimeInitializerFunctionAppender(
         ArgumentOutOfRangeException.ThrowIfNegative(importCount);
         ArgumentNullException.ThrowIfNull(plan);
         if (plan.TypeCapacity is not null)
-            plan = plan with { AddedTypeObjectsFunctionIndex = Add(AddedTypeObjects, _addedTypeObjects.Emit([], plan.RuntimeImportSelection)) };
+            plan = plan with { AddedTypeObjectsFunctionIndex = Add(AddedTypeObjects, _addedTypeObjects.Emit(new([], null), plan.RuntimeImportSelection)) };
         // Initialization runs once per entry and is cold; inlining would copy it into every entry.
         var state = Add(StateInitializer, _initializer.Emit(plan));
         int? snapshot = null;
@@ -65,6 +68,7 @@ internal sealed class RuntimeInitializerFunctionAppender(
             InitializerFunctionIndex = entry,
             StateInitializerFunctionIndex = state,
             StartupSnapshotFunctionIndex = snapshot,
+            EntryTests = _entryTests.Plan(plan),
         };
 
         int Add(string name, byte[] body, bool clearsUnusedMemory = false)

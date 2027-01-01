@@ -135,9 +135,11 @@ internal static class CompilerTaskComposition
     private static ComponentBuildSession CreateComponentBuildSession(
         ExternalToolCommand wasmToolsCommand,
         BinaryenToolRunnerConfiguration binaryenConfiguration,
-        ILoggerProvider progress)
+        ILoggerProvider progress,
+        bool barebones)
     {
-        var services = CreateCompilerServices(wasmToolsCommand, binaryenConfiguration, progress);
+        var services = CreateCompilerServices(wasmToolsCommand, binaryenConfiguration, progress,
+            barebones ? static services => services.UseBarebonesComponents() : null);
         return new ComponentBuildSession(
             services,
             services.GetRequiredService<IComponentBuilder>());
@@ -179,7 +181,8 @@ internal static class CompilerTaskComposition
     private static ServiceProvider CreateCompilerServices(
         ExternalToolCommand wasmToolsCommand,
         BinaryenToolRunnerConfiguration? binaryenConfiguration = null,
-        ILoggerProvider? progress = null)
+        ILoggerProvider? progress = null,
+        Action<IServiceCollection>? configure = null)
     {
         var services = new ServiceCollection()
             .AddNetWasmCompiler();
@@ -212,6 +215,7 @@ internal static class CompilerTaskComposition
                         new WasmOptThreadLimitReporter(serviceProvider.GetRequiredService<ILoggerFactory>()
                             .CreateLogger(MsBuildProgressLoggerProvider.OptimizationCategory)))));
         }
+        configure?.Invoke(services);
         return services.BuildServiceProvider();
     }
 }

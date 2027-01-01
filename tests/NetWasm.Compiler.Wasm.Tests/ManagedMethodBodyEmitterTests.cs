@@ -373,10 +373,8 @@ public sealed class ManagedMethodBodyEmitterTests
         var frameExit = CreateMethodFrameExit(imports);
         var addresses = CreateAddressInstructions(layouts);
         var returnEmitter = new ExceptionAndReturnEmitter(layouts, imports,
-            exceptions,
+            new RuntimeThrowEmitter(exceptions, CreateFilterEnvironmentRoots(layouts), addresses),
             frameExit,
-            CreateFilterEnvironmentRoots(layouts),
-            addresses,
             new NetWasm.Compiler.Wasm.Emission.StructResults.ValueTypeReturnConventionFactory(new NetWasm.Compiler.Wasm.Emission.StructResults.NullStructResultClassifier(), new NetWasm.Compiler.Wasm.Emission.StructResults.StructResultEmitter(layouts), layouts, new SmallValueCopyEmitter(new BulkValueCopyEmitter(layouts))),
             TestExceptionFrames.Steps(layouts, imports));
         var dispatcher = new CilInstructionDispatcher(new InstructionCommandRegistry(
@@ -400,10 +398,10 @@ public sealed class ManagedMethodBodyEmitterTests
                 frameEntry,
                 new GeneratedFunctionWriterFactory(),
                 new InstructionCountingWriterFactory(new NoIntegerConstantLog()), TerminalBranchValueFramePlannerFactory.Create(CreateArgumentSignatureTypes(program)),
-                new ArrayMetadataCachingPlanner(types, UnmarkedOrigins.Instance),
+                new ArrayMetadataCachingPlanner(types, UnmarkedOrigins.Instance, new ArrayFirstAccessFinder(), new ArrayLoopEntryReadFinder()),
                 new ArrayLoopEntrySnapshotPlanner(new HeldArraySnapshotFinder(CallingInstructionClassifier.Instance)),
                 new ArrayLengthRunPlanner(types, UnmarkedOrigins.Instance),
-                new ArrayMetadataSnapshotEmitter(layouts, layouts, new RectangularArrayLayoutProvider(layouts, layouts), addresses),
+                new ArrayMetadataSnapshotEmitter(layouts, layouts, new RectangularArrayLayoutProvider(layouts, layouts), new ArrayMetadataReadEmitter(layouts, layouts), addresses),
                 new ArrayStoreCheckPlanner(types, new ExactArrayStoreAnalysisFactory().Create(new UnusedTypeDefinitionResolver(), new UnusedFieldRepository())),
                 ScalarCallLifetimePlannerFactory.Create(new ControlFlowGraphBuilderFactory().Create(),
                     new ControlFlowNaturalLoopAnalyzer(new ControlFlowDominanceAnalyzer(new DominatorTreeBuilder())),
@@ -417,23 +415,29 @@ public sealed class ManagedMethodBodyEmitterTests
                 new ValueFrameReferenceMapPlanner(layouts, layouts, CreateArgumentSignatureTypes(program)),
                 new LaneRootExcluder(new RootSourceRemover(new NetWasm.Compiler.GarbageCollection.RootSlotAllocator()), new UnwrittenStackValueFinder()),
                 new FrameRootExcluder(new RootSourceRemover(new NetWasm.Compiler.GarbageCollection.RootSlotAllocator())),
-                TestExceptionFrames.Strategies(layouts, imports), new LandingPadRestorePlanner(),
+                TestExceptionFrames.Strategies(layouts, imports), new LandingPadRestorePlanner(new AnyProtectedCodeThrows()),
                 new EmittedCallSiteReader(new WasmIndexOperandScanner()), new NoReturnBufferLocal(),
-                new BlockFrameAddressPlanner(new FrameLocalUseReader(), new PublishedLocalReader(), new StructuredLoopDepthMeasurer())),
+                new BlockFrameAddressPlanner(new FrameLocalUseReader(), new PublishedLocalReader(), new StructuredLoopDepthMeasurer()),
+                new StringAllocationFinder(new FakeIntrinsics())),
             new ManagedMethodSequenceEmitter(
                 layouts,
                 new ExceptionRegionEmitter(
-                    layouts,
-                    exceptionPayloadBlocks,
-                    TestExceptionFrames.Steps(layouts, imports),
-                    new PassThroughCatchLocalFinder(),
-                    imports),
+                    new AnyProtectedCodeThrows(),
+                    new UnthrownRegionEmitter(new ProtectedPartsEmitter(), new NormalContinuationEmitter()),
+                    new RuntimeThrownRegionEmitter(
+                        layouts,
+                        exceptionPayloadBlocks,
+                        TestExceptionFrames.Steps(layouts, imports),
+                        new PassThroughCatchLocalFinder(),
+                        new ProtectedPartsEmitter(),
+                        new NormalContinuationEmitter(),
+                        imports)),
                 new StructuredControlFlowEmitter(
                     new StructuredConditionValueEmitter(layouts),
                     new ControlFlowDispatcherEmitter(
                         DispatcherFixtures.Planner()),
-                    new ArrayLoopEntrySnapshotEmitter(new ArrayMetadataSnapshotEmitter(layouts, layouts, new RectangularArrayLayoutProvider(layouts, layouts), addresses)),
-                    new ArrayLoopEntryNullCheckEmitter(addresses, new ImplicitExceptionEmitter(layouts)),
+                    new ArrayLoopEntrySnapshotEmitter(new ArrayMetadataSnapshotEmitter(layouts, layouts, new RectangularArrayLayoutProvider(layouts, layouts), new ArrayMetadataReadEmitter(layouts, layouts), addresses)),
+                    new ArrayLoopEntryNullCheckEmitter(addresses, new ImplicitExceptionEmitter(layouts), new ArrayMetadataReadEmitter(layouts, layouts)),
                     new LazyRootFrameEmitter(layouts, WasmRuntimeImports.CreateCatalog()),
                     new LoopRootPublicationEmitter(layouts, new RootSourceLocalFinder(layouts))),
                 new StructuredLeaveEmitter(),

@@ -18,7 +18,7 @@ public sealed class ComponentCoreModuleLinkExecutionTests
         var stages = new RecordingStages();
         var resolver = new RecordingSettingsResolver();
         var options = new WasmOptimizationOverrides(ManagedInliningHints.Preserve);
-        var request = new ComponentCoreModuleLinkRequest("application", "runtime", "output", ComponentTarget.Wasm32Wasi02)
+        var request = new ComponentCoreModuleLinkRequest("application", "runtime", "output", ComponentTarget.Wasm32Wasi03)
         { OptimizationOverrides = options };
         var execution = Assert.IsAssignableFrom<IComponentCoreModuleLinkExecution>(new ComponentCoreModuleLinkExecution(
             stages, stages, stages, stages, stages, stages, resolver));
@@ -48,7 +48,7 @@ public sealed class ComponentCoreModuleLinkExecutionTests
     public void DebugInformationKeepsNamesThroughMergeAndOptimizer(bool debugInfo)
     {
         var stages = new RecordingStages();
-        var request = new ComponentCoreModuleLinkRequest("application", "runtime", "output", ComponentTarget.Wasm32Wasi02,
+        var request = new ComponentCoreModuleLinkRequest("application", "runtime", "output", ComponentTarget.Wasm32Wasi03,
             Optimization: FinalWasmOptimization.O0)
         { DebugInformation = debugInfo ? new() : null };
 
@@ -62,7 +62,7 @@ public sealed class ComponentCoreModuleLinkExecutionTests
     public void InvalidOverrideDisposesWorkspaceWithoutStartingLinkWork()
     {
         var stages = new RecordingStages();
-        var request = new ComponentCoreModuleLinkRequest("application", "runtime", "output", ComponentTarget.Wasm32Wasi02,
+        var request = new ComponentCoreModuleLinkRequest("application", "runtime", "output", ComponentTarget.Wasm32Wasi03,
             Optimization: FinalWasmOptimization.None)
         { OptimizationOverrides = new(ManagedInliningHints.Preserve) };
         Assert.Throws<ArgumentException>(() => CreateExecution(stages).Run(request, CreateWorkspace(stages)));
@@ -102,7 +102,7 @@ public sealed class ComponentCoreModuleLinkExecutionTests
     public void LinksThroughCapabilitiesAndReleasesOnlyOwnedModules(string width, bool managed)
     {
         var stages = new RecordingStages();
-        var target = width == "wasm64" ? ComponentTarget.Wasm64Wasi02 : ComponentTarget.Wasm32Wasi02;
+        var target = width == "wasm64" ? ComponentTarget.Wasm64Wasi03 : ComponentTarget.Wasm32Wasi03;
         var entry = managed ? new ManagedExecutableEntryPointAbi(
             ManagedExecutableParameterShape.StringArray, ManagedExecutableReturnShape.ExitCode) : null;
         var request = new ComponentCoreModuleLinkRequest("application", "runtime", "output", target, entry);
@@ -144,7 +144,7 @@ public sealed class ComponentCoreModuleLinkExecutionTests
         var stages = new RecordingStages { MergeFailure = failure };
 
         var observed = Assert.Throws<InvalidOperationException>(() => CreateExecution(stages).Run(
-            new ComponentCoreModuleLinkRequest("application", "runtime", "output", ComponentTarget.Wasm32Wasi02),
+            new ComponentCoreModuleLinkRequest("application", "runtime", "output", ComponentTarget.Wasm32Wasi03),
             CreateWorkspace(stages)));
 
         Assert.Same(failure, observed);
@@ -160,7 +160,7 @@ public sealed class ComponentCoreModuleLinkExecutionTests
         var execution = CreateExecution(stages);
         Assert.Throws<ArgumentNullException>(() => execution.Run(null!, CreateWorkspace(stages)));
         Assert.Throws<ArgumentNullException>(() => execution.Run(
-            new ComponentCoreModuleLinkRequest("application", "runtime", "output", ComponentTarget.Wasm32Wasi02),
+            new ComponentCoreModuleLinkRequest("application", "runtime", "output", ComponentTarget.Wasm32Wasi03),
             null!));
         Assert.Empty(stages.Calls);
     }
@@ -181,7 +181,7 @@ public sealed class ComponentCoreModuleLinkExecutionTests
     {
         var stages = new RecordingStages();
         Assert.Throws<ArgumentOutOfRangeException>(() => CreateExecution(stages).Run(
-            new("application", "runtime", "output", ComponentTarget.Wasm32Wasi02,
+            new("application", "runtime", "output", ComponentTarget.Wasm32Wasi03,
                 Optimization: (FinalWasmOptimization)255), CreateWorkspace(stages)));
         Assert.Equal(["delete:environment", "delete:host", "delete:adapter", "delete:merged", "delete:sanitized",
             "delete:runtime-sanitized"], stages.Calls);
@@ -260,7 +260,8 @@ public sealed class ComponentCoreModuleLinkExecutionTests
             LoopBranchLayoutPolicy loopBranchLayout,
             CommutativeOperandOrderPolicy commutativeOperandOrder,
             LoopValueHoldingPolicy loopValueHolding,
-            bool relaxedSimd)
+            bool relaxedSimd,
+            bool functionEffects)
         {
             RelaxedSimd = relaxedSimd;
             LoopBranchLayout = loopBranchLayout;

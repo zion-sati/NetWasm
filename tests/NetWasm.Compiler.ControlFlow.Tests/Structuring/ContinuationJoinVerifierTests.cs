@@ -59,6 +59,17 @@ public sealed class ContinuationJoinVerifierTests
     public void WhereABlockInAProtectedBlockCouldBeTheJoinItsStartCouldToo(int join, bool isLeftOut) =>
         Assert.Equal(isLeftOut, Verify(AnIfInAProtectedBlock(), [3, 8], join, 3));
 
+    // The target is a loop's condition, and the body before it goes to 7, past the join: from the group's end on, the body is
+    // the dispatcher's.
+    [Theory]
+    [InlineData(2, false)]
+    [InlineData(4, true)]
+    public void ABodyBeforeTheTargetIsInTheDispatcher(int extent, bool isLeftOut)
+    {
+        var graph = ExceptionGroups.ExceptionGroupFixtures.State([(4, 3), (3, 4), (4, 5), (3, 7), (7, 8)]).Graph;
+        Assert.Equal(isLeftOut, _verifier.Verify(graph, new([4], extent, 10), 5));
+    }
+
     private bool Verify(ControlFlowGraph graph, ImmutableArray<int> targets, int join, int extent = 0) =>
         _verifier.Verify(graph, new(targets, extent, graph.MethodBody.Instructions[^1].NextOffset), graph.GetBlockAtOffset(join).Index);
 

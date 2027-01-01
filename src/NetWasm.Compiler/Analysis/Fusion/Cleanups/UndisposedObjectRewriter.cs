@@ -25,8 +25,12 @@ internal sealed class UndisposedObjectRewriter(IUndisposedObjectFinder objects) 
         for (var place = 0; place < found.Length; place++)
         {
             var own = new CilOperand.Index(body.Locals.Length + place);
-            var store = instructions[found[place].Store];
-            replacements[found[place].Store] = [store with { Operand = own }, store with { Operation = CilOperation.LoadNull, Operand = new CilOperand.None() }, store];
+            foreach (var index in found[place].Stores)
+            {
+                var store = instructions[index];
+                replacements[index] = [store with { Operand = own }, store with { Operation = CilOperation.LoadNull, Operand = new CilOperand.None() }, store];
+            }
+
             foreach (var load in found[place].Loads) replacements[load] = [instructions[load] with { Operand = own }];
         }
         return RenumberedInstructions.Splice(body, replacements) with

@@ -33,6 +33,18 @@ public sealed class AppendableStaticFieldReaderTests
         Assert.Equal(["A", "B", "D"], new AppendableStaticFieldReader(new Appendable()).Read(analysis, program.Services).Select(static field => field.Definition.Name));
     }
 
+    // An array or a span of constants names it so. One without data is an instance field here, or named by its definition too.
+    [Fact]
+    public void AFieldOfConstantsIsReadWhereACopyOfItIsMade()
+    {
+        using var program = new LoadedFields("public class C { public static int Data, Plain; }");
+        var analysis = EditedMethodFixtures.Analysis(Method(0x06000001));
+        FieldInstanceModel Of(FieldDefinitionModel field) => new(field, CliTypeIdentity.Named(App, "", "C", false), field.SignatureType);
+        analysis = analysis with { Instructions = analysis.Instructions with { Entities = [], Fields = [Of(program.Field("Data") with { InitialData = [1, 0, 0, 0] }), Of(program.Field("Plain"))] } };
+
+        Assert.Equal(["Data"], new AppendableStaticFieldReader(new Appendable()).Read(analysis, program.Services).Select(static field => field.Definition.Name));
+    }
+
     // Each instantiation has one of its own. The generic type itself has none, though code of it names the field.
     [Fact]
     public void TheFieldsOfAnInstantiationAreReadAsItsOwn()

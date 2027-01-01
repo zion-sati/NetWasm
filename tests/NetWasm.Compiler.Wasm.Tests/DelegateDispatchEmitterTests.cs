@@ -314,7 +314,8 @@ public sealed class DelegateDispatchEmitterTests
             new UnlistedDelegateTargetThrowEmitter(new ImplicitExceptionEmitter(layouts)),
             new DelegateInvocationTargetSelector(),
             initialization ?? (IStaticInitializationEmitter)new StaticInitializationEmitter(
-                new StaticInitializerGuardResolver(new FakeProgram(), new FakeProgram()), new AddressInstructionEmitter(layouts)),
+                new StaticInitializerGuardResolver(new FakeProgram(), new FakeProgram()), new AddressInstructionEmitter(layouts),
+                new MarkingRootPublication()),
             initialization ?? (IMethodInitializationTriggerClassifier)new MethodInitializationTriggerClassifier(
                 new FakeProgram(), new PreciseStaticConstructorClassifier(new FakeProgram())),
             roots ?? new RecordingRoots());

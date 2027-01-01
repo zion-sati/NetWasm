@@ -65,6 +65,25 @@ public sealed class ValueFlowEngineTests
         Assert.Equal(["First", "Main"], Reached(Run(new View([tests, .. Leaves]), alwaysSet: true)));
     }
 
+    // Take reads a node's kind or calls its method, then runs Second. Where only running code makes nodes, that waits for one.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AnObjectIsUsedOnlyOnceOneExists(bool calls)
+    {
+        var use = Method(74, "Use", Node, false, NoResult);
+        CilInstruction[] uses = calls ? [Op(CilOperation.LoadNull), With(CilOperation.Call, use)]
+            : [Op(CilOperation.LoadNull), With(CilOperation.LoadField, KindField), Op(CilOperation.Pop)];
+        ManagedMethodBody[] bodies = [Body(First, [], [.. uses, With(CilOperation.Call, Second), Op(CilOperation.Return)]), Empty(Second), Empty(use), Empty(Make)];
+        string[] used = calls ? ["First", "Main", "Second", "Use"] : ["First", "Main", "Second"];
+
+        var without = Body(Main, [], With(CilOperation.Call, First), Op(CilOperation.Return));
+        Assert.Equal(["First", "Main"], Reached(Run(new View([without, .. bodies]), constructed: true)));
+        Assert.Equal(used, Reached(Run(new View([without, .. bodies]))));
+        var makes = Body(Main, [], Number(1), With(CilOperation.NewObject, Make), Op(CilOperation.Pop), With(CilOperation.Call, First), Op(CilOperation.Return));
+        Assert.Equal([".ctor", .. used], Reached(Run(new View([makes, .. bodies]), constructed: true)));
+    }
+
     // Nothing in the try can throw, so only the leave runs the finally.
     [Fact]
     public void ALeaveRunsTheFinallyItExits()

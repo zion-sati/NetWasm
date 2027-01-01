@@ -14,8 +14,7 @@ namespace NetWasm.Compiler.ControlFlow.Structured;
 internal sealed class StructuredTargetValidator(
     IStructuredBlockTableValidator blocks,
     IStructuredLeafValidator leaves,
-    IStructuredRegionValidator regions,
-    IStructuredHandlerEndValidator handlerEnds) : IStructuredTargetValidator
+    IStructuredRegionValidator regions) : IStructuredTargetValidator
 {
     private readonly IStructuredBlockTableValidator _blocks =
         blocks ?? throw new ArgumentNullException(nameof(blocks));
@@ -23,14 +22,12 @@ internal sealed class StructuredTargetValidator(
         leaves ?? throw new ArgumentNullException(nameof(leaves));
     private readonly IStructuredRegionValidator _regions =
         regions ?? throw new ArgumentNullException(nameof(regions));
-    private readonly IStructuredHandlerEndValidator _handlerEnds =
-        handlerEnds ?? throw new ArgumentNullException(nameof(handlerEnds));
 
     public void Validate(StructuredMethod method)
     {
         ArgumentNullException.ThrowIfNull(method);
         _blocks.Validate(method);
-        new Validation(method, _leaves, _regions, _handlerEnds)
+        new Validation(method, _leaves, _regions)
             .Walk(method.Body, new StructuredValidationScope(null, 0, 0, []));
     }
 
@@ -39,8 +36,7 @@ internal sealed class StructuredTargetValidator(
     private sealed class Validation(
         StructuredMethod method,
         IStructuredLeafValidator leaves,
-        IStructuredRegionValidator regions,
-        IStructuredHandlerEndValidator handlerEnds) : StructuredSequenceWalker<StructuredValidationScope>
+        IStructuredRegionValidator regions) : StructuredSequenceWalker<StructuredValidationScope>
     {
         private readonly HashSet<(
             StructuredExceptionGroupId Group,
@@ -59,7 +55,8 @@ internal sealed class StructuredTargetValidator(
                     exception.FallthroughContinuation,
                     exception.DispatcherContinuations,
                     scope.LoopDepth,
-                    scope.DispatcherDepth);
+                    scope.DispatcherDepth,
+                    scope.Labels);
             }
         }
 
@@ -94,7 +91,8 @@ internal sealed class StructuredTargetValidator(
             StructuredContinuationId? fallthroughContinuation,
             IReadOnlySet<StructuredContinuationId> dispatcherContinuations,
             int loopDepth,
-            int dispatcherDepth)
+            int dispatcherDepth,
+            ImmutableHashSet<StructuredBlockId> labels)
         {
             if (!_visitedGroups.Add((
                     groupId,
@@ -122,7 +120,7 @@ internal sealed class StructuredTargetValidator(
                         {
                             if (!method.ExceptionGroups.ContainsKey(nested.Group))
                                 throw new InvalidOperationException("A nested exception part references an unknown group.");
-                            VisitGroup(nested.Group, null, new HashSet<StructuredContinuationId>(), 0, 0);
+                            VisitGroup(nested.Group, null, new HashSet<StructuredContinuationId>(), 0, 0, []);
                         });
                         break;
                 }
@@ -133,8 +131,6 @@ internal sealed class StructuredTargetValidator(
                 if (clause.FilterBody is not null)
                     Schedule(clause.FilterBody, inside);
                 Schedule(clause.HandlerBody, inside);
-                if (clause.Kind is CilExceptionRegionKind.Finally or CilExceptionRegionKind.Fault)
-                    Schedule(() => handlerEnds.Validate(clause.HandlerBody, method));
             }
 
             if (group.ContinuationDispatcher is null)
@@ -147,7 +143,7 @@ internal sealed class StructuredTargetValidator(
                     {
                         continue;
                     }
-                    Schedule(continuation.Body, new StructuredValidationScope(group.Parent, loopDepth, 0, []));
+                    Schedule(continuation.Body, new StructuredValidationScope(group.Parent, loopDepth, 0, labels));
                 }
             }
 

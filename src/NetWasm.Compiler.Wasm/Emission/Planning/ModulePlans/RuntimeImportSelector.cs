@@ -74,6 +74,7 @@ internal sealed class RuntimeImportSelector : IRuntimeImportSelector
             request.EmitStackTrace && takesEdits,
             takesEdits,
             takesEdits || calledIntrinsics.Contains(RuntimeIntrinsic.ReportUnobservedTaskException),
-            hasJavaScriptHost);
+            hasJavaScriptHost,
+            request.TestEntries && (request.RequestedExports.Count != 0 || !request.HostCallbacks.IsEmpty));
     }
 }

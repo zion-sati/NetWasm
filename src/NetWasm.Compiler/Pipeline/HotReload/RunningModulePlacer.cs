@@ -10,6 +10,7 @@ using NetWasm.Compiler.ComponentModel.HotReload;
 using NetWasm.Compiler.Layout;
 using NetWasm.Compiler.Pipeline.ModuleEmission;
 using NetWasm.Compiler.Wasm.Emission;
+using NetWasm.Compiler.Wasm.Emission.GeneratedFunctions;
 using NetWasm.Compiler.Wasm.Emission.Results;
 using NetWasm.Compiler.Wasm.Units;
 
@@ -54,7 +55,8 @@ internal sealed class RunningModulePlacer(
         var written = _modules.Write(new(_running.Module, emission.Module, functions, changes.Module));
         var own = parts with
         {
-            Functions = _running.Numbers.Functions.SetItems(
+            // The filter dispatcher this compile wrote asks only the filters it has, so an edit that needs another adds it again.
+            Functions = _running.Numbers.Functions.RemoveRange(_running.Numbers.Filters.Values.Select(AddedFilterFunctionEmitter.FilterSymbol)).SetItems(
                 parts.Functions.Select(function => KeyValuePair.Create(function.Key, functions[function.Value]))),
             StartFunctions = [.. parts.StartFunctions.Select(function => functions[function])],
             AddedTypeObjectFunctions = [.. parts.AddedTypeObjectFunctions.Select(function => functions[function])],

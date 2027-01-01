@@ -3,14 +3,12 @@
 
 using System;
 using NetWasm.Compiler.Diagnostics;
-using NetWasm.Compiler.Pipeline.Barebones;
 using NetWasm.Compiler.Pipeline.KeptPrograms;
 using NetWasm.Compiler.Splitting;
 
 namespace NetWasm.Compiler.Pipeline.Stages;
 
 internal sealed class CompilationAnalysisStage(
-    IBarebonesProgramChecker barebones,
     IProgramAnalysisStage analysis,
     IImportParityChecker importParity,
     ICodeSplittingPartitioner splitting,
@@ -19,7 +17,6 @@ internal sealed class CompilationAnalysisStage(
     ICompilationStageStarter stages,
     ICompilationRunCounter counter) : ICompilationAnalysisStage
 {
-    private readonly IBarebonesProgramChecker _barebones = barebones ?? throw new ArgumentNullException(nameof(barebones));
     private readonly IProgramAnalysisStage _analysis = analysis ?? throw new ArgumentNullException(nameof(analysis));
     private readonly IImportParityChecker _importParity =
         importParity ?? throw new ArgumentNullException(nameof(importParity));
@@ -35,10 +32,7 @@ internal sealed class CompilationAnalysisStage(
         ArgumentNullException.ThrowIfNull(run);
         ArgumentNullException.ThrowIfNull(metadata);
         _stages.Start(run, "analysis", CompilerMetricStage.Analysis);
-        // First, so that it names every site before a type that a later site alone needs is found missing.
-        _barebones.Check(run, metadata);
         var program = _analysis.Analyze(run, metadata, prepared);
-        if (run.Options.Barebones) program = program with { Barebones = true };
         if (!ReferenceEquals(program.Numbers, prepared.Numbers))
             program = program with { Numbers = prepared.Numbers };
         run.TypeDependencyPaths = program.TypeDependencyPaths;

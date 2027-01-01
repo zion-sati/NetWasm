@@ -35,7 +35,7 @@ internal sealed class KeptDelegateTargetEmitter(
     {
         ArgumentNullException.ThrowIfNull(code);
         ArgumentNullException.ThrowIfNull(dispatch);
-        if (dispatch.Program.KeptTargetTypes.IsEmpty)
+        if (dispatch.Program.KeptTargetTypes.Types.IsEmpty)
         {
             _inner.Emit(code, dispatch, functionIndices);
             return;
@@ -58,8 +58,7 @@ internal sealed class KeptDelegateTargetEmitter(
         signature.EmitArguments(code, dispatch.Invoke, _structResults);
         EmitLocal(code, dispatch.DelegateLocal);
         code.Write(WasmInstruction.WithOperand(WasmOpcodes.I32Load, WasmInstructionOperand.Memory(2, checked((uint)_objects.DelegateMethodIdOffset))));
-        var index = dispatch.Program.KeptTargetTypes.TakeWhile(candidate => !candidate.SameAs(type)).Count();
-        code.Write(WasmInstruction.WithOperand(WasmOpcodes.CallIndirect, WasmInstructionOperand.PrefixedPair((uint)index, FunctionTable)));
+        code.Write(WasmInstruction.WithOperand(WasmOpcodes.CallIndirect, WasmInstructionOperand.PrefixedPair((uint)dispatch.Program.KeptTargetTypes.IndexOf(type), FunctionTable)));
         signature.EmitKeep(code, dispatch.ResultLocal);
     }
 

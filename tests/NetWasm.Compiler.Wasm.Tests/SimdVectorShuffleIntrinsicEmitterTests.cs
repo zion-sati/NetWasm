@@ -48,6 +48,12 @@ public sealed class SimdVectorShuffleIntrinsicEmitterTests
         Assert.Equal("get 0,get 1,shuffle 0 1 2 3 16 17 18 19 4 5 6 7 20 21 22 23,set 0", code);
     }
 
+    [Fact]
+    public void ALowerAndAnUpperHalfAreJoinedByOneShuffle() =>
+        Assert.Equal("get 0,get 1,shuffle 0 1 2 3 4 5 6 7 24 25 26 27 28 29 30 31,set 0",
+            EmitNamed("ConcatLowerUpper", guard => new SimdVectorPermutationIntrinsicEmitter(guard), RuntimeIntrinsic.SimdPermute, 2, true,
+                Lanes(SimdLaneShape.I32), null));
+
     [Theory]
     [InlineData("Shuffle", RuntimeIntrinsic.SimdShuffle)]
     [InlineData("ZipLower", RuntimeIntrinsic.SimdPermute)]

@@ -11,7 +11,7 @@ public sealed class WasmCoreModuleValidatorTests
     public void UsesAuthoritativeWasmToolsValidationContract(bool memory64)
     {
         var operations = new RecordingOperations();
-        var target = memory64 ? ComponentTarget.Wasm64Wasi02 : ComponentTarget.Wasm32Wasi02;
+        var target = memory64 ? ComponentTarget.Wasm64Wasi03 : ComponentTarget.Wasm32Wasi03;
         var features = "mvp,mutable-global,saturating-float-to-int,sign-extension,reference-types," +
             "multi-value,bulk-memory,exceptions,multi-memory,simd" + (memory64 ? ",memory64" : "");
 
@@ -28,7 +28,7 @@ public sealed class WasmCoreModuleValidatorTests
     {
         var operations = new RecordingOperations();
 
-        new WasmCoreModuleValidator(operations).Validate("linked.wasm", ComponentTarget.Wasm32Wasi02, relaxedSimd: true);
+        new WasmCoreModuleValidator(operations).Validate("linked.wasm", ComponentTarget.Wasm32Wasi03, relaxedSimd: true);
 
         Assert.Equal("mvp,mutable-global,saturating-float-to-int,sign-extension,reference-types," +
             "multi-value,bulk-memory,exceptions,multi-memory,simd,relaxed-simd", operations.Arguments[3]);
@@ -43,7 +43,7 @@ public sealed class WasmCoreModuleValidatorTests
         };
 
         Assert.Same(operations.Failure, Assert.Throws<InvalidOperationException>(() =>
-            new WasmCoreModuleValidator(operations).Validate("linked.wasm", ComponentTarget.Wasm32Wasi02)));
+            new WasmCoreModuleValidator(operations).Validate("linked.wasm", ComponentTarget.Wasm32Wasi03)));
     }
 
     [Fact]
@@ -52,10 +52,10 @@ public sealed class WasmCoreModuleValidatorTests
         Assert.Throws<ArgumentNullException>(() => new WasmCoreModuleValidator(null!));
         var operations = new RecordingOperations();
         var validator = new WasmCoreModuleValidator(operations);
-        Assert.Throws<ArgumentException>(() => validator.Validate(" ", ComponentTarget.Wasm32Wasi02));
+        Assert.Throws<ArgumentException>(() => validator.Validate(" ", ComponentTarget.Wasm32Wasi03));
         Assert.Throws<ArgumentNullException>(() => validator.Validate("linked", null!));
-        Assert.Throws<ArgumentNullException>(() => validator.Validate(null!, ComponentTarget.Wasm32Wasi02));
-        Assert.Throws<ArgumentOutOfRangeException>(() => validator.Validate("linked", new("wasm128", "0.2", "utf8")));
+        Assert.Throws<ArgumentNullException>(() => validator.Validate(null!, ComponentTarget.Wasm32Wasi03));
+        Assert.Throws<ArgumentOutOfRangeException>(() => validator.Validate("linked", new("wasm128", "0.3", "utf8")));
         Assert.Empty(operations.Arguments);
     }
 

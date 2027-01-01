@@ -2,7 +2,10 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using NetWasm.Compiler.Analysis.Constants.SpanParameters;
+using NetWasm.Compiler.Analysis.Constants.StructParameters;
 using NetWasm.Compiler.Analysis.Contradictions;
+using NetWasm.Compiler.Analysis.FreshObjects;
+using NetWasm.Compiler.Core;
 
 namespace NetWasm.Compiler.Analysis.Constants.ArgumentPropagation;
 
@@ -16,10 +19,12 @@ internal static class ConstantArgumentProgramReducerFactory
         IReachableMethodAnalyzer analyzer,
         ICalledMethodResolver calls,
         IReachingStores argumentStores,
+        IFieldRepository fields,
         IProgramContradictionRecorder contradictions,
         ConstantReliances reliances)
     {
         var inlined = new InlinedMethodOpener();
+        var addresses = new ParameterAddressReadDecider(new SpanPropertyReadReader(calls), new ParameterFieldLoadReader());
         var reaches = new CallReachResolver();
         var callers = new ParameterCallerReader();
         return new ConstantArgumentProgramReducer(
@@ -34,12 +39,13 @@ internal static class ConstantArgumentProgramReducerFactory
             contradictions,
             new ConstantRelianceRecorder(),
             new ConstantArgumentSpecializer(
-                new ReliedArgumentFinder(new SpanAddressReadDecider(new SpanPropertyReadReader(calls), new SpanFieldReadReader())),
+                new ReliedArgumentFinder(addresses),
                 new StoredParameterLoadFinder(argumentStores),
                 new ParameterSwitchPruner(new BranchOperandCounter(), new LoweredSwitchTestReader()),
                 new ParameterNullTestDecider(),
                 new ParameterTypeReadFinder(new BranchTargetFinder(), new TypeComparisonFolder()),
                 new SpanLengthReadFinder(new SpanPropertyReadReader(calls), new SpanFieldReadReader(), new BranchTargetFinder()),
+                new DefaultStructReadFinder(new UnchangedParameterReadFinder(addresses), new ParameterFieldLoadReader(), fields, new FreshFieldDefaultReader(), new BranchTargetFinder()),
                 rewrites),
             new RewrittenCallReader(analyzer, inlined, arguments, reaches, new RemovedCallKeeper()),
             reliances);

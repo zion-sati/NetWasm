@@ -476,6 +476,7 @@
     <Compile Include="Runtime/InteropServices/TimeZones/TimeZoneAssetFileOpener.cs" />
     <Compile Include="Runtime/InteropServices/ProgramSidecars.cs" />
     <Compile Include="Runtime/InteropServices/Sidecars/HostSidecarFileReader.cs" />
+    <Compile Include="Runtime/InteropServices/Sidecars/HostSidecarFileReader.Import.cs" />
     <Compile Include="Runtime/InteropServices/Sidecars/ISidecarFileReader.cs" />
     <Compile Include="Runtime/InteropServices/Sidecars/ISymbolSidecarInstaller.cs" />
     <Compile Include="Runtime/InteropServices/Sidecars/ISymbolSidecarParser.cs" />
@@ -565,6 +566,7 @@
     <Compile Include="Net/DnsEndPoint.cs" />
     <Compile Include="Microsoft/Win32/SafeHandles/SafeHandleMinusOneIsInvalid.cs" />
     <Compile Include="Net/Sockets/SocketAsyncContext.NetWasm.cs" />
+    <Compile Include="Net/Sockets/SocketOptionBytes.NetWasm.cs" />
     <Compile Include="Net/Sockets/SR.cs" />
     <Compile Include="Net/Dns.cs" />
     <Compile Include="Net/IPHostEntry.cs" />
@@ -676,6 +678,7 @@
     <Compile Include="Runtime/InteropServices/Concurrency/IComponentBackpressure.cs" />
     <Compile Include="Runtime/InteropServices/Concurrency/ComponentBackpressure.cs" />
     <Compile Include="Runtime/InteropServices/Output/HostOutput.cs" />
+    <Compile Include="Runtime/InteropServices/Output/HostOutput.Import.cs" />
     <Compile Include="Runtime/InteropServices/Output/IWasiOutputStreamCreateInvoker.cs" />
     <Compile Include="Runtime/InteropServices/Output/IWasiOutputStreamHandOffInvoker.cs" />
     <Compile Include="Runtime/InteropServices/Output/IWasiByteStreamWriteInvoker.cs" />
@@ -953,12 +956,15 @@
     <Compile Include="Numerics/Decimal64.cs" />
     <Compile Include="Numerics/Decimal128.cs" />
     <Compile Include="Numerics/BitOperations.cs" />
+    <Compile Include="Numerics/BitOperations.Crc32C.cs" />
     <Compile Include="Numerics/BigIntegerCalculator.Shared.cs" />
     <Compile Include="Numerics/Vector_1.cs" />
     <Compile Include="Numerics/Vector.cs" />
     <Compile Include="BitConverter.cs" />
     <Compile Include="HashCode.cs" />
     <Compile Include="Math.cs" />
+    <Compile Include="Math.Decimal.cs" />
+    <Compile Include="Math.ThrowMinMaxException.cs" />
     <Compile Include="Math.NativeAot.cs" />
     <Compile Include="MathF.cs" />
     <Compile Include="MathF.NativeAot.cs" />
@@ -1298,6 +1304,7 @@
     <Compile Include="Collections/Generic/Comparer.cs" />
     <Compile Include="Collections/Generic/Comparer.NetWasm.cs" />
     <Compile Include="Collections/Generic/ArraySortHelper.cs" />
+    <Compile Include="Collections/Generic/ArraySortHelperForTComparer.cs" />
     <Compile Include="Collections/Generic/ArraySortHelper.Mono.cs" />
     <Compile Include="Collections/Generic/WasmSimdSort.cs" />
     <Compile Include="Collections/Generic/KeyValuePair.cs" />
@@ -1483,6 +1490,8 @@
     <Compile Include="Buffers/Binary/BinaryPrimitives.WriteLittleEndian.cs" />
     <Compile Include="Buffers/Binary/BinaryPrimitives.WriteBigEndian.cs" />
     <Compile Include="Buffers/Binary/BinaryPrimitives.ReverseEndianness.cs" />
+    <Compile Include="Buffers/Binary/BinaryPrimitives.HalfAndInt128.cs" />
+    <Compile Include="Buffers/Binary/BinaryPrimitives.ReverseSpans.cs" />
     <Compile Include="Buffers/Binary/BinaryPrimitives.ReadLittleEndian.cs" />
     <Compile Include="Buffers/Binary/BinaryPrimitives.ReadBigEndian.cs" />
     <Compile Include="Buffers/StandardFormat.cs" />
@@ -1734,10 +1743,12 @@
     <Compile Include="Runtime/CompilerServices/ReadOnlyCollectionBuilder.cs" />
     <Compile Include="Runtime/CompilerServices/TrueReadOnlyCollection.cs" />
     <Compile Include="Runtime/CompilerServices/ArrayLoops.cs" />
+    <Compile Include="Runtime/CompilerServices/ArrayLoops.Extreme.cs" />
     <Compile Include="Runtime/CompilerServices/ReceiverFlowAudit.cs" />
     <Compile Include="Runtime/CompilerServices/ValueSetAudit.cs" />
     <Compile Include="Runtime/CompilerServices/InBoundsIndex.cs" />
     <Compile Include="Runtime/CompilerServices/NonZeroAddress.cs" />
+    <Compile Include="Runtime/CompilerServices/ReturnedValues.cs" />
     <Compile Include="Runtime/CompilerServices/ObjectArrayDelegateAdapter.cs" />
     <Compile Include="Runtime/CompilerServices/RuntimeMemberExecution.cs" />
     <Compile Include="Runtime/CompilerServices/SharedObjectDispatch.cs" />

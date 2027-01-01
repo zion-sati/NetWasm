@@ -4,6 +4,7 @@
 using NetWasm.Compiler.Wasm.Emission;
 using NetWasm.Compiler.Wasm.Emission.Barebones;
 using NetWasm.Compiler.Wasm.Emission.GeneratedFunctions;
+using NetWasm.Compiler.Wasm.Emission.Instructions;
 using NetWasm.Compiler.Wasm.Emission.Instructions.Calls;
 using NetWasm.Compiler.Wasm.Emission.Methods;
 using NetWasm.Extensions.DependencyInjection;
@@ -35,11 +36,27 @@ public sealed class BarebonesCompositionTests
         Assert.IsType<WasmModuleEmitter>(provider.GetRequiredService<IWasmModuleEmitter>());
     }
 
+    // For a program with a throw or a catch, whose clean-ups run for exceptions.
+    [Fact]
+    public void AProgramWithExceptionsTagsItsThrowsAndCatchesThem()
+    {
+        using var provider = Compose(static services => services.UseBarebonesModule().UseBarebonesExceptions());
+
+        AssertBodies(provider);
+        Assert.IsType<BarebonesThrownRegionEmitter>(provider.GetRequiredService<IThrownRegionEmitter>());
+        Assert.IsType<StackPointerRestoreEmitter>(provider.GetRequiredService<ILandingPadRestoreEmitter>());
+        Assert.IsType<TaggedThrowEmitter>(provider.GetRequiredService<IThrowEmitter>());
+        Assert.IsType<StoppingStaticConstructorCallEmitter>(provider.GetRequiredService<IStaticConstructorCallEmitter>());
+        Assert.IsType<ThrowsAndCallsThrow>(provider.GetRequiredService<IProtectedCodeThrowClassifier>());
+        Assert.IsType<HandlersThrowsAndCallsThrow>(provider.GetRequiredService<IHandlerThrowClassifier>());
+    }
+
     [Fact]
     public void MissingServicesAreRefused()
     {
         Assert.Throws<ArgumentNullException>(() => { BarebonesServiceCollectionExtensions.UseBarebonesModule(null!); });
         Assert.Throws<ArgumentNullException>(() => { BarebonesServiceCollectionExtensions.UseBarebonesBodies(null!); });
+        Assert.Throws<ArgumentNullException>(() => { BarebonesServiceCollectionExtensions.UseBarebonesExceptions(null!); });
     }
 
     private static void AssertBodies(ServiceProvider provider)
@@ -50,6 +67,7 @@ public sealed class BarebonesCompositionTests
         Assert.IsType<BarebonesHostCallBoundaryEmitter>(provider.GetRequiredService<IHostCallBoundaryEmitter>());
         Assert.IsType<StackPointerFrameAllocator>(provider.GetRequiredService<IValueFrameAllocator>());
         Assert.IsType<StackPointerFrameReleaser>(provider.GetRequiredService<IValueFrameReleaser>());
+        Assert.IsType<FixedStackBlockPlanner>(provider.GetRequiredService<IValueFrameLayoutPlanner>());
         Assert.IsType<UnmappedFrameReferencePlanner>(provider.GetRequiredService<IValueFrameReferenceMapPlanner>());
         Assert.IsType<RuntimeNeedDiagnosticFactory>(provider.GetRequiredService<IMethodDefectExceptionFactory>());
     }

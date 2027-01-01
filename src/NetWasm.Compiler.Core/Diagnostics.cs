@@ -79,6 +79,9 @@ public enum DiagnosticCode
     UntypedDelegateMarshalling = 1029,
     // A warning: the compile is done but could not be kept for the next one, which compiles the whole program again.
     CompileNotKept = 1030,
+    // A warning: a class of a barebones program declares a Delete() of its own, which C# calls in place of the extension
+    // method that frees an object's memory.
+    HidingDelete = 1033,
     GenericExpansion = 2001,
 }
 

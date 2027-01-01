@@ -9,8 +9,10 @@ using static NetWasm.Compiler.Analysis.Loops.Elementwise.ElementwiseCil;
 
 namespace NetWasm.Compiler.Analysis.Loops.Conditional.TopTested;
 
-internal sealed class InvariantFieldLoads(ImmutableArray<CliValueKind> methodLocals, int nextLocal) : IInvariantFieldLoads
+internal sealed class InvariantFieldLoads(ImmutableArray<CliValueKind> methodLocals, int nextLocal, IFieldRepository repository)
+    : IInvariantFieldLoads
 {
+    private readonly IFieldRepository _repository = repository ?? throw new ArgumentNullException(nameof(repository));
     private readonly Dictionary<(int Source, CilOperand Field), int> _fields = [];
     private readonly HashSet<int> _objects = [];
 
@@ -36,7 +38,8 @@ internal sealed class InvariantFieldLoads(ImmutableArray<CliValueKind> methodLoc
             switch (instruction.Operation)
             {
                 case CilOperation.LoadLocal when index + 1 < code.Length &&
-                    code[index + 1] is { Operation: CilOperation.LoadField, Operand: CilOperand.FieldInstance { Value: var field } } &&
+                    code[index + 1].Operation == CilOperation.LoadField &&
+                    FieldOperand.Describe(code[index + 1].Operand, _repository) is { } field &&
                     instruction.Operand is CilOperand.Index { Value: var source } && methodLocals[source] == CliValueKind.ManagedReference:
                     index++;
                     if (!_fields.TryGetValue((source, code[index].Operand), out var local))
@@ -44,7 +47,7 @@ internal sealed class InvariantFieldLoads(ImmutableArray<CliValueKind> methodLoc
                         // One local a field, in the order they are first read.
                         local = nextLocal + _fields.Count;
                         _fields.Add((source, code[index].Operand), local);
-                        locals.Add(field.FieldType);
+                        locals.Add(field.Type);
                         Require(instruction, source);
                         loads.Add(Copy(instruction));
                         loads.Add(Copy(code[index]));

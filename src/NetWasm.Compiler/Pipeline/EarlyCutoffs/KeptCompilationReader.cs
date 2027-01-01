@@ -12,7 +12,7 @@ namespace NetWasm.Compiler.Pipeline.EarlyCutoffs;
 
 internal sealed class KeptCompilationReader(IUnitKeptCompileLoader keptCompiles,
     ICompilationOptionsFingerprinter optionFingerprints, IKeptFunctionIndexReader functionIndices, IKeptPlanReader plans,
-    IKeptUnitStoreOpener units, IRemainingDefinitionsFactory remaining, IAppendedTypeJoiner types, IAppendedInitializerJoiner initializers) : IKeptCompilationReader
+    IKeptUnitStoreOpener units, IRemainingDefinitionsFactory remaining, IAppendedTypeJoiner types, IMadeTypeJoiner made, IEnumListJoiner enums, IAppendedInitializerJoiner initializers, IAppendedDelegateJoiner delegates) : IKeptCompilationReader
 {
     private readonly IUnitKeptCompileLoader _keptCompiles =
         keptCompiles ?? throw new ArgumentNullException(nameof(keptCompiles));
@@ -24,7 +24,10 @@ internal sealed class KeptCompilationReader(IUnitKeptCompileLoader keptCompiles,
     private readonly IKeptUnitStoreOpener _units = units ?? throw new ArgumentNullException(nameof(units));
     private readonly IRemainingDefinitionsFactory _remaining = remaining ?? throw new ArgumentNullException(nameof(remaining));
     private readonly IAppendedTypeJoiner _types = types ?? throw new ArgumentNullException(nameof(types));
+    private readonly IMadeTypeJoiner _made = made ?? throw new ArgumentNullException(nameof(made));
+    private readonly IEnumListJoiner _enums = enums ?? throw new ArgumentNullException(nameof(enums));
     private readonly IAppendedInitializerJoiner _initializers = initializers ?? throw new ArgumentNullException(nameof(initializers));
+    private readonly IAppendedDelegateJoiner _delegates = delegates ?? throw new ArgumentNullException(nameof(delegates));
 
     public CutoffFinding<KeptCompilation> Read(EarlyCutoffRequest request, IMethodRepository methods, IFieldRepository fields)
     {
@@ -49,7 +52,9 @@ internal sealed class KeptCompilationReader(IUnitKeptCompileLoader keptCompiles,
         if (_plans.Read(kept, request.Inputs, methods, fields) is not { } compiled) return Blocked("the last compile's plans cannot be replayed");
         // Plans that were read for an earlier edit are not read again.
         if (removed.FirstOrDefault(definition => compiled.NamedDefinitions.Contains(definition.Key)).Value is { } gone) throw new RemovedDefinitionException(gone);
-        var plans = _initializers.Join(_types.Join(compiled, facts.PatchLedger?.Types ?? []), facts.PatchLedger?.Initializers ?? []);
+        var plans = _delegates.Join(_initializers.Join(_enums.Join(_made.Join(_types.Join(compiled, facts.PatchLedger?.Types ?? []),
+            [.. facts.PatchLedger?.MadeTypes.Select(static type => type.Identity) ?? []]), facts.PatchLedger?.Enums), facts.PatchLedger?.Initializers ?? []),
+            facts.PatchLedger?.Delegates ?? []);
         return new KeptCompilation(kept, facts, plans, Units(request.Inputs.Directory, kept.Units, plans.Layouts, methods, fields), functions);
     }
 

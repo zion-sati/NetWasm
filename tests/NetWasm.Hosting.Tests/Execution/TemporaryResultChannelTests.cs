@@ -15,8 +15,8 @@ public sealed class TemporaryResultChannelTests
     [Fact]
     public async Task ReadsWhatTheHostWroteAndDeletesItWhenDone()
     {
-        await using var other = new TemporaryResultChannelFactory().Create();
-        var channel = new TemporaryResultChannelFactory().Create();
+        await using var other = new TemporaryResultChannelFactory(Path.GetTempPath()).Create();
+        var channel = new TemporaryResultChannelFactory(Path.GetTempPath()).Create();
         Assert.NotEqual(other.Path, channel.Path);
         await File.WriteAllBytesAsync(channel.Path, [1, 2, 3], CancellationToken.None);
 
@@ -26,10 +26,25 @@ public sealed class TemporaryResultChannelTests
         Assert.False(File.Exists(channel.Path));
     }
 
+    [Theory]
+    [InlineData("results")]
+    [InlineData("other/../results")]
+    [InlineData("./results/")]
+    public async Task TheHostGetsTheFullPathInItsShortestForm(string directory)
+    {
+        await using var channel = new TemporaryResultChannelFactory(directory).Create();
+
+        Assert.Equal(Path.Combine(Environment.CurrentDirectory, "results"), Path.GetDirectoryName(channel.Path));
+    }
+
+    [Fact]
+    public void ADirectoryIsRequired() =>
+        Assert.Throws<ArgumentNullException>("directory", () => new TemporaryResultChannelFactory(null!));
+
     [Fact]
     public async Task AHostThatWroteNothingFailsTheRead()
     {
-        await using var channel = new TemporaryResultChannelFactory().Create();
+        await using var channel = new TemporaryResultChannelFactory(Path.GetTempPath()).Create();
 
         var failure = await Assert.ThrowsAsync<InvalidDataException>(async () =>
             await channel.ReadAsync(CancellationToken.None));

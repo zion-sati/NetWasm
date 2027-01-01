@@ -89,7 +89,7 @@ public sealed class NetWasmCompileTask : ToolTask
     // NetWasmJavaScriptInteropAsError: a program no JavaScript host runs fails the compile if it reaches JavaScript
     // interop, rather than compiling it to throw PlatformNotSupportedException.
     public bool JavaScriptInteropAsError { get; set; }
-    // NetWasmBarebones: a program without exceptions, whose failed checks trap.
+    // NetWasmBarebones: a program without a runtime, whose failed checks trap.
     public bool Barebones { get; set; }
     // NetWasmReceiverFlowAudit: a qualification build whose precise dispatch sites fail fast on a receiver outside
     // the receiver flow analysis's set.

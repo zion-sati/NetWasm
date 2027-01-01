@@ -165,7 +165,7 @@ public sealed class UnitTargetQueryTests
         var plans = EmitterTestSupport.CreateInstructionModuleTarget();
         plans = plans.With(plans.Plans with { MemberExecution = plans.Plans.MemberExecution with { UnsupportedTarget = Method() } });
 
-        var view = UnitTargetViews.Replay(plans, UnitAnswers.Over(UnitStore.Empty, new UnitModelEdgeTests.NoMethods(), new UnitModelEdgeTests.NoFields()));
+        var view = UnitTargetViews.Replay(plans, UnitAnswers.Over(UnitStore.Empty, new UnitModelEdgeTests.NoMethods(), new UnitModelEdgeTests.NoFields()), []);
 
         Assert.Same(plans.Plans.MemberExecution, view.MethodPlans.MemberExecution.Plan.Read());
         Assert.False(view.MethodPlans.NativeImports.ByMethod.TryGetValue(invoker, out _));

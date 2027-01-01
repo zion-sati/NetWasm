@@ -106,6 +106,8 @@ public sealed class RuntimeImportCatalogTests
             RuntimeAbi.RuntimeAllocationSlot,
             RuntimeAbi.RuntimeAllocationRunsEnabled,
             RuntimeAbi.RuntimeAllocateObjectFallback,
+            RuntimeAbi.RuntimeAllocateStringFromRun,
+            RuntimeAbi.RuntimeAllocateStringFallback,
             RuntimeAbi.RuntimeTypeIsAssignable,
             RuntimeAbi.RuntimeAllocateUninitializedValueArray,
             RuntimeAbi.RuntimeFrameMarkRoot,
@@ -133,6 +135,10 @@ public sealed class RuntimeImportCatalogTests
             RuntimeAbi.RuntimeCheckedAccess,
             RuntimeAbi.RuntimeStackTraceRenameSymbol,
             RuntimeAbi.RuntimeExtendTypes,
+            RuntimeAbi.RuntimeIsInitialized,
+            RuntimeAbi.RuntimeStartupSnapshotWaiting,
+            RuntimeAbi.RuntimeFinalizersWaiting,
+            RuntimeAbi.RuntimeTypeSharesNumber,
             RuntimeAbi.RuntimeReportUnobservedTaskException,
         };
 
@@ -240,19 +246,21 @@ public sealed class RuntimeImportCatalogTests
             catalog.Resolve(enabled)[catalog.Resolve(RuntimeImportSymbol.StackTraceRenameSymbol, enabled)].Name);
     }
 
-    // Only a hot-reload build has patches that add types.
+    // Only a hot-reload build has patches that add types, and code that asks the runtime about them.
     [Theory]
-    [InlineData(WasmModuleProfile.CoreApplication)]
-    [InlineData(WasmModuleProfile.ComponentCoreModule)]
-    public void TypeExtensionImportIsIncludedOnlyWhenSelected(WasmModuleProfile profile)
+    [InlineData(WasmModuleProfile.CoreApplication, (int)RuntimeImportSymbol.ExtendTypes, RuntimeAbi.RuntimeExtendTypes)]
+    [InlineData(WasmModuleProfile.ComponentCoreModule, (int)RuntimeImportSymbol.ExtendTypes, RuntimeAbi.RuntimeExtendTypes)]
+    [InlineData(WasmModuleProfile.CoreApplication, (int)RuntimeImportSymbol.TypeSharesNumber, RuntimeAbi.RuntimeTypeSharesNumber)]
+    [InlineData(WasmModuleProfile.ComponentCoreModule, (int)RuntimeImportSymbol.TypeSharesNumber, RuntimeAbi.RuntimeTypeSharesNumber)]
+    public void TypeExtensionImportsAreIncludedOnlyWhenSelected(WasmModuleProfile profile, int symbol, string name)
     {
         var catalog = WasmRuntimeImports.CreateCatalog();
         var disabled = new RuntimeImportSelection(profile, IncludeTerminalExceptionReporter: false, IncludeStackTrace: true);
         var enabled = disabled with { IncludeTypeExtension = true };
 
-        Assert.DoesNotContain(catalog.Resolve(disabled), import => import.Name == RuntimeAbi.RuntimeExtendTypes);
-        Assert.Throws<InvalidOperationException>(() => catalog.Resolve(RuntimeImportSymbol.ExtendTypes, disabled));
-        Assert.Equal(RuntimeAbi.RuntimeExtendTypes, catalog.Resolve(enabled)[catalog.Resolve(RuntimeImportSymbol.ExtendTypes, enabled)].Name);
+        Assert.DoesNotContain(catalog.Resolve(disabled), import => import.Name == name);
+        Assert.Throws<InvalidOperationException>(() => catalog.Resolve((RuntimeImportSymbol)symbol, disabled));
+        Assert.Equal(name, catalog.Resolve(enabled)[catalog.Resolve((RuntimeImportSymbol)symbol, enabled)].Name);
     }
 
     // A program that cannot reach a dispatch miss imports no report for one.
@@ -275,6 +283,21 @@ public sealed class RuntimeImportCatalogTests
         Assert.Equal(
             RuntimeAbi.RuntimeReportDispatchMiss,
             catalog.Resolve(enabled)[catalog.Resolve(RuntimeImportSymbol.ReportDispatchMiss, enabled)].Name);
+    }
+
+    // Only a module whose entries ask before they call the runtime imports what they ask, each with the feature it is about.
+    [Theory]
+    [InlineData(RuntimeImportSymbol.IsInitialized, false, false)]
+    [InlineData(RuntimeImportSymbol.StartupSnapshotWaiting, true, false)]
+    [InlineData(RuntimeImportSymbol.FinalizersWaiting, false, true)]
+    internal void EntryTestImportsAreIncludedOnlyWhenSelected(RuntimeImportSymbol symbol, bool snapshot, bool finalization)
+    {
+        var plain = new RuntimeImportSelection(WasmModuleProfile.CoreApplication, IncludeTerminalExceptionReporter: false);
+        var feature = plain with { IncludeStartupSnapshot = snapshot, IncludeFinalization = finalization };
+
+        Assert.False(feature.Includes(symbol));
+        Assert.True((feature with { IncludeEntryTests = true }).Includes(symbol));
+        Assert.Equal(!snapshot && !finalization, (plain with { IncludeEntryTests = true }).Includes(symbol));
     }
 
     // Much of the compiler resolves an import that every program has without the program's selection, so none that a

@@ -69,6 +69,7 @@ internal sealed class ManagedMethodEmitter(
     IEmittedCallSiteReader callSites,
     IReturnBufferLocalFinder returnBufferLocals,
     IBlockFrameAddressPlanner blockFrameAddresses,
+    IStringAllocationFinder stringAllocations,
     IStructResultScratchPlanner? structResultScratch = null,
     IStructResultClassifier? structResults = null,
     IFieldArgumentPlanner? fieldArgumentPlanner = null,
@@ -133,11 +134,11 @@ internal sealed class ManagedMethodEmitter(
         var callResultLanes = lanes.CallResults;
         var argumentLanes = lanes.Arguments;
         // The struct arguments passed by their fields, and those read in place from their parameters.
-        // A stored argument writes its fields into a local's frame copy, which a local in lanes or promoted has not.
+        // An argument stored into a local writes its fields into the frame copy, which a local in lanes or promoted has not.
         var laneLocals = lanes.Locals.Concat(promotedLocals)
             .Concat(addressTakenAggregatePromotions?.PromotedLocals.Keys ?? []).ToHashSet();
         var fieldArgumentPlan = fieldArgumentPlanner?.Plan(emissionStructure, method, effectiveSignature, returnShape,
-                laneLocals) ??
+                laneLocals, projectedStores.Concat(lanes.Stores).ToHashSet()) ??
             SequentialArguments(method, effectiveSignature, structResults);
         var argumentParameters = fieldArgumentPlan.ArgumentParameters;
         var fieldArguments = fieldArgumentPlan.Copied;
@@ -201,22 +202,24 @@ internal sealed class ManagedMethodEmitter(
         }
         var lengthRuns = arrayLengthRuns.Plan(emissionStructure, arrayPlan, enableArrayMetadataCaching);
         // A collection reads the frame storage its map covers, so no safepoint
-        // publishes it; a frame placed on terminal branches keeps publishing.
-        var references = placement is null
-            ? frameReferences.Plan(emissionStructure.Header, allocationLayout, filterEnvironment, managedAggregateValues)
-            : ValueFrameReferenceMap.Empty;
-        rootMap = frameRoots.Exclude(rootMap, references);
+        // publishes it.
+        var framed = frameReferences.Plan(emissionStructure.Header, placement is null ? allocationLayout : valueLayout,
+            filterEnvironment, managedAggregateValues);
+        var references = placement is null ? framed : ValueFrameReferenceMap.Empty;
+        rootMap = frameRoots.Exclude(rootMap, placement is null ? framed : framed.OnOneSide(valueLayout.SpilledScalarLocals));
         // The protected blocks whose strategy keeps their marks in locals.
         var markedGroups = groups.Where(id => frameStrategies.Select(emissionStructure.ExceptionGroups[id], reachesFilters).KeepsMarks)
             .ToHashSet();
         // Which variables are authoritative is weighed on the context the method would have with none, the frame
         // placed as it will be.
         var structResultLocals = structResultScratch?.Plan(emissionStructure.Header, memberExecution) ?? [];
+        var inlineStrings = conditionalAllocationRoots ? stringAllocations.Find(emissionStructure) : [];
         var unselected = MethodEmissionContextFactory.Create(emissionStructure.Header, rootMap, parameterCount,
             parameterOffset, groups, allocationLayout, filterEnvironment, callerIdentity, managedAggregateValues, arrayPlan,
             lengthRuns, markedGroups, structResultLocals, fieldArguments.Count, argumentLaneKinds).Context with
         {
             ConditionalAllocationRoots = conditionalAllocationRoots,
+            StringAllocations = inlineStrings,
             ReachesFilters = reachesFilters,
             TerminalBranchValueFramePlacement = placement is null ? null : new(placement, valueLayout),
         };
@@ -287,6 +290,7 @@ internal sealed class ManagedMethodEmitter(
             InlineArrayData = inlineArrayData,
             CreatesBoundedArrays = createsBoundedArrays,
             ConditionalAllocationRoots = conditionalAllocationRoots,
+            StringAllocations = inlineStrings,
             ReachesFilters = reachesFilters,
             ExactArrayStores = arrayStoreChecks.Plan(emissionStructure, eliminateArrayStoreChecks),
             BlockFrameAddresses = blockFrameAddresses.Plan(emissionStructure, valueLayout, rootMap, filterEnvironment),
@@ -298,8 +302,7 @@ internal sealed class ManagedMethodEmitter(
                 ValueLayout = allocationLayout with { Size = 0, LocalOffsets = [], TemporaryOffsets = [], ArgumentOffsets = [] },
                 TerminalBranchValueFramePlacement = new(placement, valueLayout)
                 {
-                    FramedReferences = frameReferences.Plan(
-                        emissionStructure.Header, valueLayout, filterEnvironment, managedAggregateValues),
+                    FramedReferences = framed,
                 },
             };
         }
@@ -319,7 +322,15 @@ internal sealed class ManagedMethodEmitter(
             context = context with { RootClearElisions = rootClearElisions.Plan(emissionStructure, context) };
             context = context with { RootValueElisions = rootValueElisions.Plan(emissionStructure, context) };
         }
-        if (placement is { DefersRootFrame: true } && context.TerminalBranchValueFramePlacement is { } branchFrame)
+        if (placement is { DefersRootFrame: true } && context.RootSlotCount == 0)
+        {
+            // The frame's map covers every root the arm had.
+            context = context with
+            {
+                TerminalBranchValueFramePlacement = context.TerminalBranchValueFramePlacement! with { Plan = placement with { DefersRootFrame = false } },
+            };
+        }
+        else if (placement is { DefersRootFrame: true } && context.TerminalBranchValueFramePlacement is { } branchFrame)
         {
             // Nothing outside the framed arm holds a root, so that arm enters the root frame, with
             // the elisions planned over the whole method; elsewhere no slot exists to publish into.

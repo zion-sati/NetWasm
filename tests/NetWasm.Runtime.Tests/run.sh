@@ -54,6 +54,16 @@ cc \
 printf 'Unmanaged allocator contract PASS\n'
 
 cc -std=c11 -Wall -Wextra -Werror \
+  -I"$script_dir" \
+  -I"$workspace_dir/src/NetWasm.Runtime" \
+  "$script_dir/native_block_cache_contract.c" \
+  -o "$output_dir/native_block_cache_contract"
+
+"$output_dir/native_block_cache_contract"
+
+printf 'Native block cache contract PASS\n'
+
+cc -std=c11 -Wall -Wextra -Werror \
   -I"$workspace_dir/src/NetWasm.Runtime" \
   "$script_dir/runtime_libc_initialization_contract.c" \
   "$workspace_dir/src/NetWasm.Runtime/runtime_libc_initializer.c" \

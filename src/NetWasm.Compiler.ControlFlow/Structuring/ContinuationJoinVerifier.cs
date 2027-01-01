@@ -23,7 +23,7 @@ internal sealed class ContinuationJoinVerifier : IContinuationJoinVerifier
         var joinOffset = graph.GetBlock(join).StartOffset;
         if (joinOffset < pending.Extent) return false;
         var blocks = BlocksStarting.ReachedBetween(graph, pending.Targets.Select(target => graph.GetBlockAtOffset(target).Index),
-            pending.Targets.Min(), pending.End, [join]);
+            Math.Min(pending.Extent, pending.Targets.Min()), pending.End, [join]);
         return !blocks.Any(block => graph.GetBlock(block).StartOffset > joinOffset && !graph.Successors[block].IsEmpty) &&
             !graph.Predecessors[join].Any(block => blocks.Contains(block) &&
                 graph.GetBlock(block).Terminator.Operation == CilOperation.Leave);

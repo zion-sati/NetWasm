@@ -48,6 +48,7 @@ internal sealed class RuntimeLinkExportPlanBuilder : IRuntimeLinkExportPlanBuild
         "allocate_finalizable",
         FinalizersRun,
         "finalizer_safepoint",
+        "finalizers_waiting",
         "gc_wait_for_pending_finalizers",
         "initialize_finalization",
         "reregister_for_finalize",
@@ -88,14 +89,14 @@ internal sealed class RuntimeLinkExportPlanBuilder : IRuntimeLinkExportPlanBuild
         // Only a program that allocates shared arrays casts, copies and stores them.
         (SharedArraysFeature, ["register_shared_arrays", "is_assignable_shared", "array_copy_shared", "array_set_value_shared"]),
         // Only a program built with a startup snapshot begins and resumes one.
-        (StartupSnapshotFeature, ["startup_snapshot_begin", "startup_snapshot_resume"]),
+        (StartupSnapshotFeature, ["startup_snapshot_begin", "startup_snapshot_resume", "startup_snapshot_waiting"]),
         // Only a program that records stack traces turns the recorder on.
         (StackTraceFeature, StackTraceExports),
         // A program without a handle or a value frame needs neither the collector's nor the unwinder's handling of them.
         (StrongHandlesFeature, StrongHandleExports),
         (ValueFramesFeature, ValueFrameExports),
-        // Only a hot-reload build is told of an edit's types and of the names it gives.
-        (TypeExtensionFeature, ["extend_types"]),
+        // Only a hot-reload build is told of an edit's types and of the names it gives, and asks which number an enum is of.
+        (TypeExtensionFeature, ["extend_types", "type_shares_number"]),
         (StackTraceRenamingFeature, ["stack_trace_rename_symbol"]),
         // The optimizer removes a report nothing calls, but not its text: only the linker leaves both out.
         (DispatchMissReportFeature, ["report_dispatch_miss"]),

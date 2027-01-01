@@ -114,8 +114,7 @@ public sealed class BarebonesSystemLibraryCompilationTests
     {
         using var assets = TestAssets.Create();
         // nwc implements the string's members in the library of this name.
-        var library = assets.CompileSourceWithoutCoreLib("NetWasm.CoreLib",
-            File.ReadAllText(Path.Combine(assets.Root, "src", "NetWasm.Barebones", "System.cs")));
+        var library = assets.CompileBarebonesLibrary();
         var compiled = BarebonesModule.Compile(
             assets.CompileSourceWithoutCoreLib("BarebonesLanguage", Program, library), [library], optimization, target);
 
@@ -141,8 +140,7 @@ public sealed class BarebonesSystemLibraryCompilationTests
     public void AProgramPrintsThroughWasi(FinalWasmOptimization optimization, int most)
     {
         using var assets = TestAssets.Create();
-        var library = assets.CompileSourceWithoutCoreLib("NetWasm.CoreLib",
-            File.ReadAllText(Path.Combine(assets.Root, "src", "NetWasm.Barebones", "System.cs")));
+        var library = assets.CompileBarebonesLibrary();
         var compiled = BarebonesModule.Compile(assets.CompileSourceWithoutCoreLib("BarebonesConsole", """
             using System.Runtime.InteropServices;
 

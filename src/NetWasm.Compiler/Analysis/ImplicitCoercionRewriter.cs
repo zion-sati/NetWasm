@@ -10,12 +10,12 @@ using NetWasm.Compiler.Core;
 
 namespace NetWasm.Compiler.Analysis;
 
-// ECMA-335 III.1.6 lets an argument, a store to a local, argument or field, and a
-// return take an int32 where a native int is declared and the reverse, which C# relies
-// on for a multidimensional array's indices and lengths of other integer types. Each
-// such coercion the stack validator finds becomes an explicit conversion, sign-extending
-// or truncating as desktop .NET does, so later rewrites and the emitters see matching
-// kinds. ECMA-335 III.1.5's tables also combine operands of two kinds: an int32 with a
+// ECMA-335 III.1.6 lets an argument, a store to a local, argument, field, array element or
+// memory, a box and a return take an int32 where a native int is declared and the reverse,
+// which C# relies on for a multidimensional array's indices and lengths of other integer
+// types, and a float64 where a float32 is declared and the reverse. Each such coercion the
+// stack validator finds becomes an explicit conversion, sign-extending, truncating or
+// rounding as desktop .NET does, so later rewrites and the emitters see matching kinds. ECMA-335 III.1.5's tables also combine operands of two kinds: an int32 with a
 // native int in a comparison (the int32 sign-extends), a float32 with a float64 (both F;
 // the float32 widens), and a shift count of native int (it narrows to the int32 every
 // shift takes); those operands are converted the same way (arithmetic's emitters widen an
@@ -148,6 +148,7 @@ internal sealed class ImplicitCoercionRewriter(
         kind switch
         {
             CliValueKind.I4 => CilOperation.ConvertInt32,
+            CliValueKind.F4 => CilOperation.ConvertFloat32,
             CliValueKind.F8 => CilOperation.ConvertFloat64,
             _ => CilOperation.ConvertNativeInt,
         },

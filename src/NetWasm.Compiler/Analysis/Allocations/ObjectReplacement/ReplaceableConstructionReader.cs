@@ -7,39 +7,16 @@ using NetWasm.Compiler.Core;
 
 namespace NetWasm.Compiler.Analysis.Allocations.ObjectReplacement;
 
-// Of a class without a finalizer, which would see the object.
+// A constructor that only fills the object.
 internal sealed class ReplaceableConstructionReader(
-    ICalledMethodResolver calledMethods,
-    IFinalizerResolver finalizers,
+    IReplaceableClassReader classes,
     IConstructorFieldStoreReader constructors) : IReplaceableConstructionReader
 {
-    private readonly ICalledMethodResolver _calledMethods = calledMethods ?? throw new ArgumentNullException(nameof(calledMethods));
-    private readonly IFinalizerResolver _finalizers = finalizers ?? throw new ArgumentNullException(nameof(finalizers));
+    private readonly IReplaceableClassReader _classes = classes ?? throw new ArgumentNullException(nameof(classes));
     private readonly IConstructorFieldStoreReader _constructors = constructors ?? throw new ArgumentNullException(nameof(constructors));
-    private readonly object _finalizerLock = new();
 
-    public ReplaceableConstruction? Read(CilInstruction instruction)
-    {
-        ArgumentNullException.ThrowIfNull(instruction);
-        return instruction.Operation == CilOperation.NewObject &&
-            _calledMethods.Resolve(instruction) is
-            {
-                DeclaringType: { IsValueType: false, ContainsGenericParameters: false } type,
-            } constructor &&
-            type.Shape is CliTypeShape.Named or CliTypeShape.GenericInstantiation &&
-            !constructor.Signature.ParameterSignatureTypes.Any(static parameter => parameter.ContainsGenericParameters) &&
-            !Finalizable(type) &&
-            _constructors.Read(constructor) is { } stores
-                ? new(type, constructor, stores)
-                : null;
-    }
-
-    // Methods are optimized side by side, and the resolver keeps what it resolved.
-    private bool Finalizable(CliTypeIdentity type)
-    {
-        lock (_finalizerLock)
-        {
-            return _finalizers.Resolve(type) is not null;
-        }
-    }
+    public ReplaceableConstruction? Read(CilInstruction instruction) =>
+        _classes.Read(instruction) is { } constructor && _constructors.Read(constructor) is { } stores
+            ? new(constructor.DeclaringType, constructor, stores)
+            : null;
 }

@@ -29,7 +29,7 @@ internal sealed class AppendableStaticFieldItemReader(IAppendableStaticFieldRead
             .Where(assembly => program.HasCodeOf(assembly.Key)).SelectMany(static assembly => assembly).ToArray();
         var definitions = fields.Select(static field => field.Definition.Key).ToHashSet();
         return definitions.Select(field => _hasher.Hash(ProgramItemKinds.FieldWrites, field.ToString()))
-            .Concat(fields.Where(static field => field.IsConstructed).Select(field => _hasher.Hash(ProgramItemKinds.Fields, field.CanonicalName)))
+            .Concat(fields.Where(static field => field.IsConstructed || !field.Definition.InitialData.IsDefaultOrEmpty).Select(field => _hasher.Hash(ProgramItemKinds.Fields, field.CanonicalName)))
             .Concat(analysis.Instructions.Entities.Where(entity => definitions.Contains(entity.Entity))
                 .Select(entity => _hasher.Hash(ProgramItemKinds.NamedEntities, ProgramItemNames.Of(entity))));
     }

@@ -48,7 +48,7 @@ public sealed class ContinuationTargetPlannerTests
         Assert.Equal("5", Assert.Single(_extents.Asked).Targets);
     }
 
-    // Only the first continuation, into the loop but not to its exit, is reached by falling out of the group.
+    // Only the first continuation, into the loop but not to its exit or its next step, is reached by falling out of the group.
     [Fact]
     public void FallingOutOfTheGroupContinuesTheLoop()
     {
@@ -56,6 +56,7 @@ public sealed class ContinuationTargetPlannerTests
 
         Assert.Equal([new(7, loop, null), new(8, loop, 108)], Plan(_parent, [7, 8], loop));
         Assert.Equal([new(9, loop, 109)], Plan(_parent, [9], loop));
+        Assert.Equal([new(0, loop, 100)], Plan(_parent, [0], loop));
     }
 
     // A part of the parent's protected code has nothing to fall into, unless the parent's one range places it.

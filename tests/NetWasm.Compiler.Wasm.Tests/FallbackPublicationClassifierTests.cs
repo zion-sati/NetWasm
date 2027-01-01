@@ -49,6 +49,19 @@ public sealed class FallbackPublicationClassifierTests
         Assert.Throws<ArgumentNullException>(() => _classifier.Classify(Method(), null!));
     }
 
+    // A call with a target that never collects publishes only for the other, whether allocations bump inline or not.
+    [Fact]
+    public void ACallWithAnIdleTargetMayPublishNothing()
+    {
+        var context = Context(constructorCall: true, conditional: false);
+        context = context with
+        {
+            RootMap = context.RootMap with { Safepoints = context.RootMap.Safepoints.SetItem(1, new(1, [Root], []) { IdleTargets = ["idle"] }) },
+        };
+
+        Assert.Equal([1], _classifier.Classify(Method(), context).Order());
+    }
+
     // One block: a newobj at 0 and a call at 1, then a return.
     private static StructuredMethod Method()
     {

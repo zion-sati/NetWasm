@@ -43,11 +43,11 @@ public sealed class HotReloadRemovedMemberTests(HotReloadProgramRunner programs)
         { "a method that is looked up", [Source(Method, entry: "public static int Later() => 4;"), Source(Method), Source(Method), Source(Method, entry: "public static int Later() => 5;")],
             [Served.ByAWholeCompile, Served.FromTheLastCompile, Served.ByAWholeCompile] },
         { "a member of an enum that is shown", [Source(Shown, kinds: "One, Two"), Source(Shown), Source(Shown), Source(Shown, kinds: "One, Two")],
-            [Served.ByAWholeCompile, Served.FromTheLastCompile, Served.ByAWholeCompile] },
+            [Served.FromTheLastCompile, Served.FromTheLastCompile, Served.FromTheLastCompile] },
         { "a member of an enum whose names are listed", [Source(Listed, kinds: "One, Two"), Source(Listed), Source(Listed, kinds: "One, Two")],
-            [Served.ByAWholeCompile, Served.ByAWholeCompile] },
+            [Served.FromTheLastCompile, Served.FromTheLastCompile] },
         { "a member of an enum that is parsed", [Source(Parsed, kinds: "One, Two"), Source(Parsed), Source(Parsed, kinds: "One, Two")],
-            [Served.ByAWholeCompile, Served.ByAWholeCompile] },
+            [Served.FromTheLastCompile, Served.FromTheLastCompile] },
     };
 
     public static TheoryData<WasmTarget, string, string[], Served[]> Programs()
@@ -100,14 +100,13 @@ public sealed class HotReloadRemovedMemberTests(HotReloadProgramRunner programs)
 
     // The user reads which member it was, in the names of the sources.
     [Theory]
-    [InlineData(Shown, "", "One, Two", "Kind.Two was removed, and the app can still show its name")]
-    [InlineData(Field, "public static int Old;", "One", "Plain.Old was removed, and the app looks for a member by that name")]
-    [InlineData(Nothing, Entered, "One", "Plain.Later was removed, and the app still has it")]
-    public void TheUserIsToldWhatWent(string ask, string members, string kinds, string told)
+    [InlineData(Field, "public static int Old;", "Plain.Old was removed, and the app looks for a member by that name")]
+    [InlineData(Nothing, Entered, "Plain.Later was removed, and the app still has it")]
+    public void TheUserIsToldWhatWent(string ask, string members, string told)
     {
         using var assets = TestAssets.Create();
         var memory = new UnitStoreMemory();
-        Compile(assets, memory, WasmTarget.Wasm32, Source(ask, members, kinds), 0);
+        Compile(assets, memory, WasmTarget.Wasm32, Source(ask, members), 0);
 
         Compile(assets, memory, WasmTarget.Wasm32, Source(ask), 1);
 

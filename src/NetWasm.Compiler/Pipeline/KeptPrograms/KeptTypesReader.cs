@@ -3,6 +3,7 @@
 
 using System;
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Core.ArrayStores;
 
 namespace NetWasm.Compiler.Pipeline.KeptPrograms;
 
@@ -33,6 +34,7 @@ internal sealed class KeptTypesReader : IKeptProgramPartReader
             StructMarshallingConstructors = reader.Pairs(reader.Type, reader.Method),
             Finalizers = reader.Pairs(reader.Type, reader.Method),
             SharedArrays = reader.Optional(() => new SharedArrayPlan(reader.Many(reader.Type), reader.Method())),
+            ArrayStoreTests = reader.Many(() => new ArrayStoreTest(reader.Type(), reader.Many(reader.Type))),
         };
     }
 }

@@ -102,7 +102,7 @@ public sealed class ValueWalkTests
         var queries = new LaterAnsweredQueryClassifier(new ProgramFacts());
         Assert.False(new CallStep(new Calls(), passer, new SiteKeys(), Lookups.Of(new HashSet<string>()), new ReceiverReadingCallClassifier(), invokes,
             new CallEndReader(invokes, queries, new NoIntrinsics()), new CallResultReader(types, invokes, queries)).Apply(Op(CilOperation.Call), _walk));
-        Assert.False(new FieldLoadStep(fields, uses).Apply(Op(CilOperation.LoadField), _walk));
+        Assert.False(new FieldLoadStep(fields, uses, NoClasses).Apply(Op(CilOperation.LoadField), _walk));
         Assert.False(new FieldStoreStep(fields, uses, values).Apply(Op(CilOperation.StoreField), _walk));
         Assert.False(new FieldAddressStep(fields, uses).Apply(Op(CilOperation.LoadFieldAddress), _walk));
         Assert.Equal(2, _walk.Height);

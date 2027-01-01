@@ -78,7 +78,7 @@ public sealed class MissingMethodFinderTests
 
     private sealed class Unread : ICalledMethodReader
     {
-        public IEnumerable<CalledMethod> Read(ReachableMethodAnalysis analysis, AnalyzedSites sites, IMethodRepository methods) =>
+        public IEnumerable<CalledMethod> Read(ReachableMethodAnalysis analysis, AnalyzedSites sites, ProgramMetadataServices metadata) =>
             throw new InvalidOperationException("The caller's calls were read.");
     }
 }

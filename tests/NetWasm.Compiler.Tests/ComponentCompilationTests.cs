@@ -588,7 +588,7 @@ public sealed class ComponentCompilationTests
             witPath,
             null,
             componentPath,
-            ComponentTarget.Wasm32Wasi02,
+            ComponentTarget.Wasm32Wasi03,
             runtimePath,
             Optimization: FinalWasmOptimization.Oz);
         packager.Package(request);
@@ -660,7 +660,7 @@ public sealed class ComponentCompilationTests
         {
             var componentPath = Path.Combine(assets.Directory, $"application.{optimization}.{debugInfo}.component.wasm");
             packager.Package(new ComponentPackageRequest(coreModulePath, witPath, null, componentPath,
-                ComponentTarget.Wasm32Wasi02, runtimePath, Optimization: optimization)
+                ComponentTarget.Wasm32Wasi03, runtimePath, Optimization: optimization)
             { DebugInformation = debugInfo ? new() : null });
             var validation = wasmTools.Run("validate", componentPath, "--features", "all");
             Assert.True(validation.ExitCode == 0, validation.StandardError + validation.StandardOutput);
@@ -710,7 +710,7 @@ public sealed class ComponentCompilationTests
         var debug = new WasmDebugInformation(symbolsPath, assets.Directory);
         var linkedPath = Path.Combine(assets.Directory, "linked.wasm");
         services.GetRequiredService<NetWasm.Compiler.ComponentModel.Raw.IRawModuleLinker>().Link(
-            new(coreModulePath, runtimePath, linkedPath, ComponentTarget.Wasm32Wasi02, FinalWasmOptimization.O0)
+            new(coreModulePath, runtimePath, linkedPath, ComponentTarget.Wasm32Wasi03, FinalWasmOptimization.O0)
             {
                 DebugInformation = debug,
             });

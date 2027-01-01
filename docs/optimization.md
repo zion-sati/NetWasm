@@ -244,7 +244,7 @@ listed after the table.
 | `NetWasmManagedBranchPrefixDuplication` | Duplicates a short code prefix into each branch that jumps to it; size-limited at `Os` and `Oz`. | `O1`, `O2`, `O3`, `Os`, `Oz` |
 | `NetWasmManagedByRefNullCheckElimination` | Leaves out the null check of a reference (`ref`) the compiler proves non-null: the address of a local, argument, static, array element or field, or one already used. A span loop is versioned: a test before it runs a copy without checks when none of the elements it reads is at address 0, and the loop as written otherwise. | `O1`, `O2`, `O3`, `Os`, `Oz` |
 | `NetWasmManagedConditionalLoopVectorization` | Runs counted loops with conditions over numbers in arrays and spans with 128-bit SIMD: a search, such as LINQ's `Any`, `First` and `Array.FindIndex`, a count, and a sum of the elements that match. Of several conditions joined by `&&`, each must be one that may as well be tested when an earlier one fails. | `O1`, `O2`, `O3`, `Os`, `Oz` |
-| `NetWasmManagedConditionalSelects` | Turns a branch whose arms only compute a number into a `select`. | `O1`, `O2`, `O3`, `Os`, `Oz` |
+| `NetWasmManagedConditionalSelects` | Turns a branch whose arms only compute a number into a `select`, joins conditions that only compute numbers into one branch, and tests a range with constant ends, such as `c >= '0' && c <= '9'`, with one comparison. | `O1`, `O2`, `O3`, `Os`, `Oz` |
 | `NetWasmManagedConditionalStoreMerging` | Stores once to a field that both arms of an `if` store to. | `O1`, `O2`, `O3`, `Os`, `Oz` |
 | `NetWasmManagedConstantArgumentPropagation` | Specializes a method for constant arguments every caller passes. | `O1`, `O2`, `O3`, `Os`, `Oz` |
 | `NetWasmManagedConstantCallFolding` | Folds string and UTF-8 comparisons of constants at compile time, and the length of an array made with a constant one, such as `Array.Empty<T>()`. | `O1`, `O2`, `O3`, `Os`, `Oz` |
@@ -271,7 +271,7 @@ listed after the table.
 | `NetWasmManagedNewObjectNullCheckElimination` | Leaves out null checks on objects `new` just created. | `O1`, `O2`, `O3`, `Os`, `Oz` |
 | `NetWasmManagedPureCallReuse` | Reuses the result of a pure `Math` call repeated with the same arguments. | `O1`, `O2`, `O3`, `Os`, `Oz` |
 | `NetWasmManagedQuotientReuse` | Computes a remainder from the quotient of the same division. | `O1`, `O2`, `O3`, `Os`, `Oz` |
-| `NetWasmManagedRangeBranchFolding` | Removes a branch whose outcome the operands' ranges decide. | `O1`, `O2`, `O3`, `Os`, `Oz` |
+| `NetWasmManagedRangeBranchFolding` | Removes a branch whose outcome the operands' ranges decide, and tests the values a `CompareTo` compared instead of its result. | `O1`, `O2`, `O3`, `Os`, `Oz` |
 | `NetWasmManagedScalarCallPreservation` | Plans how long numeric values in a method stay live across calls, so the engine spills fewer registers around them. | `O1`, `O2`, `O3` |
 | `NetWasmManagedStaticArrayPopulationElimination` | Builds a static array of constant elements as data instead of running the code that fills it. | `O1`, `O2`, `O3`, `Os`, `Oz` |
 | `NetWasmManagedStaticDataViewElimination` | Reads a `ReadOnlySpan<T>` over constant data directly, without building the span. | `O1`, `O2`, `O3`, `Os`, `Oz` |

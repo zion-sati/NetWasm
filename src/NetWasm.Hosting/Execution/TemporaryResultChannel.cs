@@ -8,12 +8,13 @@ using System.Threading.Tasks;
 
 namespace NetWasm.Hosting.Execution;
 
-internal sealed class TemporaryResultChannelFactory : ITemporaryResultChannelFactory
+internal sealed class TemporaryResultChannelFactory(string directory) : ITemporaryResultChannelFactory
 {
+    // TMPDIR may be relative or contain "..", and the launcher takes only a full path in its shortest form.
+    private readonly string _directory = Path.GetFullPath(directory ?? throw new ArgumentNullException(nameof(directory)));
+
     public ITemporaryResultChannel Create() => new TemporaryResultChannel(
-        System.IO.Path.Combine(
-            System.IO.Path.GetTempPath(),
-            $"netwasm-{Guid.NewGuid():N}.result.json"));
+        Path.Combine(_directory, $"netwasm-{Guid.NewGuid():N}.result.json"));
 }
 
 internal sealed class TemporaryResultChannel(string path) : ITemporaryResultChannel

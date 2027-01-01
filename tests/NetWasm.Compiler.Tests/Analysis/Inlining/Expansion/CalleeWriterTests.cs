@@ -10,7 +10,8 @@ using static NetWasm.Compiler.Tests.Analysis.Inlining.InliningShapes;
 
 namespace NetWasm.Compiler.Tests.Analysis.Inlining.Expansion;
 
-// `ldarg 0; brtrue 3; ret; 3: nop; ret` as the callee: the entry writer leaves one instruction before it.
+// `ldarg 0; brtrue 3; ret; 3: nop; ret` as the callee: the entry writer leaves one instruction before it. The nop is not copied,
+// and the branch to it lands on what follows it.
 public sealed class CalleeWriterTests
 {
     private static readonly ManagedInliningPlan Callee = Plan(Instance("Callee", true, Integer), Body([],
@@ -29,12 +30,12 @@ public sealed class CalleeWriterTests
         var output = ExpansionShapes.Output();
         new CalleeWriter(new Entry(), _instructions, _regions).Write(ExpansionShapes.Inlined(Callee), output);
 
-        Assert.Equal(["Pop", "LoadArgument", "BranchIfTrue", "Branch 5", "Nop"], Text(output));
-        Assert.Equal([(0, 1), (1, 2), (2, 3), (3, 4), (4, 5), (5, 5)], _instructions.Offsets);
+        Assert.Equal(["Pop", "LoadArgument", "BranchIfTrue", "Branch 4"], Text(output));
+        Assert.Equal([(0, 1), (1, 2), (2, 3), (3, 4), (4, 4), (5, 4)], _instructions.Offsets);
         Assert.Equal(new CalleeLocals(3, 4), _instructions.Locals);
     }
 
-    // The callee's regions are imported where its instructions land.
+    // The callee's regions are imported where its instructions land. Its nops stay with them: one may be all a block holds.
     [Fact]
     public void TheCalleesRegionsAreImported()
     {
@@ -44,6 +45,7 @@ public sealed class CalleeWriterTests
         new CalleeWriter(new Entry(), _instructions, _regions).Write(
             ExpansionShapes.Inlined(Callee with { Body = Callee.Body with { ExceptionRegions = [region] } }), output);
 
+        Assert.Equal(["Pop", "LoadArgument", "BranchIfTrue", "Branch 5", "Nop"], Text(output));
         Assert.Equal([region], _regions.Imported);
         Assert.Equal((new CalleeLocals(3, 4), 1, 5), (_regions.Locals, _regions.Offsets![0], _regions.Offsets[5]));
     }
@@ -55,13 +57,13 @@ public sealed class CalleeWriterTests
         var output = ExpansionShapes.Output();
         new CalleeWriter(new Entry(), _instructions, _regions).Write(ExpansionShapes.Inlined(Callee) with { TryFollows = true }, output);
 
-        Assert.Equal(["Pop", "LoadArgument", "BranchIfTrue", "Branch 5", "Nop", "Nop"], Text(output));
+        Assert.Equal(["Pop", "LoadArgument", "BranchIfTrue", "Branch 4", "Nop"], Text(output));
         Assert.Equal(ExpansionShapes.Made(CilOperation.Nop), ExpansionShapes.Written(output)[^1]);
     }
 
     [Theory]
     [InlineData(null, "LoadLocal")]
-    [InlineData(6, "Nop")]
+    [InlineData(6, "Branch 4")]
     public void AConstructedValueIsPushedUnlessItsStoreWasReplaced(int? store, string last)
     {
         var output = ExpansionShapes.Output();
@@ -81,9 +83,9 @@ public sealed class CalleeWriterTests
         new ContinuedCalleeWriter(new Entry(), _instructions).Write(
             ExpansionShapes.Inlined(Callee) with { Continuation = new([.. suffix], 9) }, output);
 
-        Assert.Equal(["Pop", "LoadArgument", "BranchIfTrue", "LoadNull", "Return", "Nop", "LoadNull", "Return"], Text(output));
+        Assert.Equal(["Pop", "LoadArgument", "BranchIfTrue", "LoadNull", "Return", "LoadNull", "Return"], Text(output));
         Assert.Equal(suffix, ExpansionShapes.Written(output)[^2..]);
-        Assert.Equal([(0, 1), (1, 2), (2, 3), (3, 5), (4, 6), (5, 8)], _instructions.Offsets);
+        Assert.Equal([(0, 1), (1, 2), (2, 3), (3, 5), (4, 5), (5, 7)], _instructions.Offsets);
     }
 
     [Fact]

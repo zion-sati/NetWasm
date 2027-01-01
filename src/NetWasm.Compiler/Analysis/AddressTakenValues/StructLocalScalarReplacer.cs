@@ -59,6 +59,7 @@ internal sealed class StructLocalScalarReplacer(
     IStackDepthFitter depths,
     IByReferenceAddressHolders holders,
     IStackValueOriginAnalysis origins,
+    ICompilerHandledCallClassifier handledCalls,
     bool enabled) : IStructLocalScalarReplacer
 {
     private readonly IControlFlowGraphBuilder _graphs = graphs ?? throw new ArgumentNullException(nameof(graphs));
@@ -75,6 +76,7 @@ internal sealed class StructLocalScalarReplacer(
     private readonly IStackDepthFitter _depths = depths ?? throw new ArgumentNullException(nameof(depths));
     private readonly IByReferenceAddressHolders _holders = holders ?? throw new ArgumentNullException(nameof(holders));
     private readonly IStackValueOriginAnalysis _origins = origins ?? throw new ArgumentNullException(nameof(origins));
+    private readonly ICompilerHandledCallClassifier _handledCalls = handledCalls ?? throw new ArgumentNullException(nameof(handledCalls));
 
     public CilMethodBody Rewrite(CilMethodBody body)
     {
@@ -683,7 +685,7 @@ internal sealed class StructLocalScalarReplacer(
     private bool ArgumentOfCall(ImmutableArray<CilInstruction> instructions, int index, CliTypeIdentity type)
     {
         // Only a struct the convention passes by its fields (at most four scalars, those of a struct field among them),
-        // to a method with a body, with nothing between that branches, calls or could collect: the call then takes it
+        // to a method whose body the call runs, with nothing between that branches, calls or could collect: the call then takes it
         // from lanes. A local of declared size read whole never splits (rejected above), so the type has no declared
         // size here, and a struct field declares none.
         if (_shapes.Shape(type) is { DeclaredSize: false, Leaves: > 4 }) return false;
@@ -697,9 +699,9 @@ internal sealed class StructLocalScalarReplacer(
                 // A call names its method instance by now.
                 var called = ((CilOperand.MethodInstance)instruction.Operand).Value;
                 var pops = called.CallStackEffect(instruction.Operation).Pops;
-                return pops > above && !called.Definition.IsIntrinsic && called.Definition.HasManagedBody;
+                return pops > above && called.Definition.HasManagedBody && !_handledCalls.Handles(called);
             }
-            if (!KeepsLanes(instruction.Operation) || CilStackEffects.Of(instruction) is not { } effect ||
+            if (!LaneKeepingOperations.Contains(instruction.Operation) || CilStackEffects.Of(instruction) is not { } effect ||
                 effect.Pops > above)
             {
                 return false;
@@ -707,24 +709,6 @@ internal sealed class StructLocalScalarReplacer(
             above += effect.Pushes - effect.Pops;
         }
     }
-
-    // Whether the instruction neither branches, calls, allocates, throws nor runs a class constructor.
-    private static bool KeepsLanes(CilOperation operation) => operation is
-        CilOperation.Nop or CilOperation.LoadArgument or CilOperation.LoadArgumentAddress or CilOperation.StoreArgument or
-        CilOperation.LoadLocal or CilOperation.LoadLocalAddress or CilOperation.StoreLocal or CilOperation.LoadInt32 or
-        CilOperation.LoadInt64 or CilOperation.LoadFloat32 or CilOperation.LoadFloat64 or CilOperation.LoadVector128 or CilOperation.LoadNull or
-        CilOperation.Duplicate or CilOperation.Pop or CilOperation.LoadField or CilOperation.LoadFieldAddress or
-        CilOperation.StoreField or CilOperation.InitializeObject or
-        CilOperation.Add or CilOperation.Subtract or CilOperation.Multiply or CilOperation.BitwiseAnd or
-        CilOperation.BitwiseOr or CilOperation.BitwiseXor or CilOperation.ShiftLeft or CilOperation.ShiftRightSigned or
-        CilOperation.ShiftRightUnsigned or CilOperation.Negate or CilOperation.OnesComplement or
-        CilOperation.ConvertInt32 or CilOperation.ConvertInt32Unsigned or CilOperation.ConvertInt64 or
-        CilOperation.ConvertInt64Unsigned or CilOperation.ConvertNativeInt or CilOperation.ConvertNativeUInt or
-        CilOperation.ConvertFloat32 or CilOperation.ConvertFloat64 or CilOperation.ConvertFloatUnsigned or
-        CilOperation.ConvertNumeric or CilOperation.CompareEqual or CilOperation.CompareGreaterThanSigned or
-        CilOperation.CompareGreaterThanUnsigned or CilOperation.CompareLessThanSigned or
-        CilOperation.CompareLessThanUnsigned or CilOperation.LoadArrayLength or CilOperation.Select or
-        CilOperation.ShuffleConstant or CilOperation.ShufflePairConstant;
 
     // A whole load or store through the temporary copies the struct and every
     // field, so it pays off only where the fields are accessed in a loop it
@@ -823,12 +807,11 @@ internal sealed class StructLocalScalarReplacer(
                 Operates(instructions[index], type) ||
             instructions[index].Operation == CilOperation.UnboxAny && Operates(instructions[index], type) &&
                 _nullableTypes.Resolve(type) is null ||
-            instructions[index] is { Operation: CilOperation.LoadField, Operand: CilOperand.FieldInstance { Value: var field } } &&
-                !field.Definition.IsStatic && field.FieldType.Equals(type) &&
+            instructions[index].Operation == CilOperation.LoadField && HoldsWhole(instructions[index].Operand, type, isStatic: false) &&
                 entryStack.Length > 0 && IsAddressOrObject(entryStack[^1]) ||
             // A static field's value, read through the address ldsflda takes.
-            instructions[index] is { Operation: CilOperation.LoadStaticField, Operand: CilOperand.FieldInstance { Value: var staticField } } &&
-                staticField.FieldType.Equals(type)) &&
+            instructions[index].Operation == CilOperation.LoadStaticField &&
+                HoldsWhole(instructions[index].Operand, type, isStatic: true)) &&
         // A volatile or unaligned prefix keeps the access whole; the method's first instruction has none.
         (index == 0 || instructions[index - 1].Operation is not (CilOperation.Volatile or CilOperation.Unaligned));
 
@@ -875,16 +858,24 @@ internal sealed class StructLocalScalarReplacer(
 
     // Where a whole store of a value of the type puts it, when that is a field of the type (the field, through an
     // object or an address on the stack below the value) or the address an stobj of the type writes (no field).
-    private static Destination? WholeDestination(CilInstruction consumer, CliTypeIdentity type) =>
-        consumer switch
+    private Destination? WholeDestination(CilInstruction consumer, CliTypeIdentity type) =>
+        consumer.Operation switch
         {
-            { Operation: CilOperation.StoreField, Operand: CilOperand.FieldInstance { Value: var field } }
-                when !field.Definition.IsStatic && field.FieldType.Equals(type) => new(field),
-            { Operation: CilOperation.StoreObject } when Operates(consumer, type) => new(null),
+            CilOperation.StoreField when HoldsWhole(consumer.Operand, type, isStatic: false) => new(consumer.Operand),
+            CilOperation.StoreObject when Operates(consumer, type) => new(null),
             _ => null,
         };
 
-    private sealed record Destination(FieldInstanceModel? Field);
+    private sealed record Destination(CilOperand? Field);
+
+    // Whether the operand names an instance or a static field of exactly the type. IL names a field of a type that is not
+    // generic by its definition alone.
+    private bool HoldsWhole(CilOperand operand, CliTypeIdentity type, bool isStatic) => operand switch
+    {
+        CilOperand.FieldInstance { Value: var field } => field.Definition.IsStatic == isStatic && field.FieldType.Equals(type),
+        _ => _fields.GetField(CilOperands.FieldKey(operand)) is var field && field.IsStatic == isStatic &&
+            field.SignatureType.Equals(type),
+    };
 
     // Whether an indirect load, store or initobj reads, writes or clears
     // exactly a field of the given type, as an access to its own local would.
@@ -1068,7 +1059,7 @@ internal sealed class StructLocalScalarReplacer(
                         // The destination's address, then each field stored through it.
                         if (store.Field is { } destination)
                         {
-                            replacement.Add(Synthetic(CilOperation.LoadFieldAddress, new CilOperand.FieldInstance(destination)));
+                            replacement.Add(Synthetic(CilOperation.LoadFieldAddress, destination));
                         }
                         var pairs = Pairs(store.Local).ToArray();
                         for (var field = 0; field < pairs.Length; field++)
@@ -1235,7 +1226,7 @@ internal sealed class StructLocalScalarReplacer(
     private sealed record LoadInto(int Local) : Plan(Local);
 
     // That store: each field into the destination field's address (or the stobj's address when Field is null).
-    private sealed record StoreInto(int Local, FieldInstanceModel? Field) : Plan(Local);
+    private sealed record StoreInto(int Local, CilOperand? Field) : Plan(Local);
 
     private sealed record CopySource(int From, int To) : Plan(From);
 

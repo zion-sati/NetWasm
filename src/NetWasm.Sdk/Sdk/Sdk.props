@@ -6,4 +6,8 @@
     <NetWasmSdkPackageVersion>0.4.2</NetWasmSdkPackageVersion>
     <NetWasmSdkPackageRoot>$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)..'))</NetWasmSdkPackageRoot>
   </PropertyGroup>
+  <!-- Delete is in the namespace NetWasm. The item is here so that a project's own Using Remove="NetWasm" comes after it. -->
+  <ItemGroup Condition="'$(NetWasmBarebones)' == 'true' AND '$(NetWasmGuestFramework)' == 'true' AND '$(NetWasmBarebonesSystemLibrary)' == ''">
+    <Using Include="NetWasm" />
+  </ItemGroup>
 </Project>

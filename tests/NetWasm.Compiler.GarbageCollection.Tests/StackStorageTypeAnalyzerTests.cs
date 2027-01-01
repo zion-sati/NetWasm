@@ -118,7 +118,7 @@ public sealed class StackStorageTypeAnalyzerTests
                 [new(CliTypeIdentity.ManagedByReference(scalar), false) { CapturedBackings = [Pair] }]), []));
         var anchors = new RecordingAnchorPlanner();
         var analyzer = new IRootMapAnalyzer[] { new RootMapAnalyzer(repository, storage,
-            new StackStorageContinuationAnalyzerFactory().Create(), anchors, new CollectDecision(), new CallerRootsArguments(), new RootSlotAllocator(), new YoungObjectStoreFinderFactory().Create(), new NullStackValueFinder(), new VariableCopyStackValueFinder(), new ExceptionalTransferClassifier()) }[0];
+            new StackStorageContinuationAnalyzerFactory().Create(), anchors, new CollectDecision(), new CallerRootsArguments(), new RootSlotAllocator(), new YoungObjectStoreFinderFactory().Create(), new NullStackValueFinder(), new VariableCopyStackValueFinder(), new ExceptionalTransferClassifier(), new NoFrameAddresses()) }[0];
         Assert.Throws<CompilerException>(() => analyzer.Analyze(new(method,
             Lookups.Of(new HashSet<EntityKey> { CollectKey }), Lookups.Of(new HashSet<string>()))));
         Assert.Equal(0, anchors.Calls);
@@ -147,7 +147,7 @@ public sealed class StackStorageTypeAnalyzerTests
         });
         var anchors = new RecordingAnchorPlanner();
         var analyzer = new IRootMapAnalyzer[] { new RootMapAnalyzer(repository, storage,
-            new StackStorageContinuationAnalyzerFactory().Create(), anchors, new CollectDecision(), new CallerRootsArguments(), new RootSlotAllocator(), new YoungObjectStoreFinderFactory().Create(), new NullStackValueFinder(), new VariableCopyStackValueFinder(), new ExceptionalTransferClassifier()) }[0];
+            new StackStorageContinuationAnalyzerFactory().Create(), anchors, new CollectDecision(), new CallerRootsArguments(), new RootSlotAllocator(), new YoungObjectStoreFinderFactory().Create(), new NullStackValueFinder(), new VariableCopyStackValueFinder(), new ExceptionalTransferClassifier(), new NoFrameAddresses()) }[0];
         Assert.Throws<CompilerException>(() => analyzer.Analyze(new(method,
             Lookups.Of(new HashSet<EntityKey> { CollectKey }), Lookups.Of(new HashSet<string>()))));
         Assert.Equal(0, anchors.Calls);
@@ -1138,7 +1138,7 @@ public sealed class StackStorageTypeAnalyzerTests
         var storage = new RecordingStorage();
         var analyzer = new[] { new RootMapAnalyzer(repository, storage, new StackStorageContinuationAnalyzerFactory().Create(),
             new StackStorageAnchorPlanner(new StackStorageContinuationAnalyzerFactory().Create(), new ExceptionalTransferClassifier()),
-            new CollectDecision(), new CallerRootsArguments(), new RootSlotAllocator(), new YoungObjectStoreFinderFactory().Create(), new NullStackValueFinder(), new VariableCopyStackValueFinder(), new ExceptionalTransferClassifier()) }
+            new CollectDecision(), new CallerRootsArguments(), new RootSlotAllocator(), new YoungObjectStoreFinderFactory().Create(), new NullStackValueFinder(), new VariableCopyStackValueFinder(), new ExceptionalTransferClassifier(), new NoFrameAddresses()) }
             .Cast<IRootMapAnalyzer>().Single();
         Assert.Empty(analyzer.Analyze(new(method, Lookups.Of(new HashSet<EntityKey>()), Lookups.Of(new HashSet<string>()))).Safepoints);
         Assert.Equal(0, storage.Calls);
@@ -1322,7 +1322,7 @@ public sealed class StackStorageTypeAnalyzerTests
             new StackStorageTypeAnalyzer(repository, repository, repository, repository, new StackStorageContinuationAnalyzerFactory().Create(), new ExceptionalTransferClassifier()),
             new StackStorageContinuationAnalyzerFactory().Create(),
             new StackStorageAnchorPlanner(new StackStorageContinuationAnalyzerFactory().Create(), new ExceptionalTransferClassifier()),
-            new CollectDecision(throwsOnly), new CallerRootsArguments(), new RootSlotAllocator(), new YoungObjectStoreFinderFactory().Create(), new NullStackValueFinder(), new VariableCopyStackValueFinder(), new ExceptionalTransferClassifier()) }[0];
+            new CollectDecision(throwsOnly), new CallerRootsArguments(), new RootSlotAllocator(), new YoungObjectStoreFinderFactory().Create(), new NullStackValueFinder(), new VariableCopyStackValueFinder(), new ExceptionalTransferClassifier(), new NoFrameAddresses()) }[0];
 
     private static ManagedMethodBody Body(Repository repository, MethodDefinitionModel entry,
         ImmutableArray<CliTypeIdentity> locals, params CilInstruction[] instructions)

@@ -12,7 +12,7 @@ namespace NetWasm.Compiler.Pipeline.HotReload;
 // A delegate of a virtual method, or a pointer to one, holds the method that the object answers with.
 internal sealed class VirtualFunctionCaseFinder : ITypeCaseFinder
 {
-    public IEnumerable<TypeCase> Find(IReadOnlyList<ManagedMethodBody> methods, IReadOnlyDictionary<string, DispatchCallSiteModel> sites, IRuntimeIntrinsicRegistry intrinsics)
+    public IEnumerable<TypeCase> Find(IReadOnlyList<ManagedMethodBody> methods, IReadOnlyDictionary<string, DispatchCallSiteModel> sites, ProgramMetadataServices metadata)
     {
         ArgumentNullException.ThrowIfNull(methods);
         ArgumentNullException.ThrowIfNull(sites);

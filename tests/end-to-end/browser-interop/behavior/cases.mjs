@@ -198,7 +198,7 @@ export const cases = {
     tools.equal(performance.now() - started >= 19, true, "the wait");
   },
   "timers run in the order they are due, and a cancelled one ends": async (app, tools) => {
-    tools.equal(await app.timerOrder(), "10 40 cancelled", "the timers");
+    tools.equal(await app.timerOrder(), "10 1000 cancelled", "the timers");
   },
   "a call runs while a timer waits": async (app, tools) => {
     const delayed = app.delayed(3);

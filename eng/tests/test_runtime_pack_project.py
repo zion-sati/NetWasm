@@ -30,7 +30,9 @@ def runtime_tree_files() -> list[str]:
     files = ["LICENSE.txt", "runtime-pack.json", "runtime-policy.json", "runtime-exports.txt"]
     for target in VERIFY.TARGETS:
         files += [f"{target}/allowed-undefined-symbols.txt", f"{target}/libnetwasm-emscripten-support.a",
-                  f"{target}/libnetwasm-emscripten-stand-ins.a", f"{target}/system-libraries/libc.a"]
+                  f"{target}/libnetwasm-emscripten-stand-ins.a", f"{target}/libnetwasm-emscripten-allocator.a",
+                  f"{target}/libnetwasm-emscripten-overwriting-free.a", f"{target}/libnetwasm-emscripten-math.a",
+                  f"{target}/libnetwasm-emscripten-math-speed.a", f"{target}/system-libraries/libc.a"]
         for collector in VERIFY.GARBAGE_COLLECTORS:
             for profile in ("", "speed/"):
                 files += [f"{target}/{collector.lower()}/{profile}{name}" for name in COLLECTOR_FILES]
@@ -89,7 +91,7 @@ class RuntimePackProjectTests(unittest.TestCase):
 
             packed = packed_paths(runtime_root)
 
-        expected = {"README.md", "LICENSE.txt", "buildTransitive/NetWasm.Runtime.Pack.props",
+        expected = {"README.md", "icon.png", "LICENSE.txt", "buildTransitive/NetWasm.Runtime.Pack.props",
                     "buildTransitive/NetWasm.Runtime.Pack.targets",
                     *(f"runtime/{name}" for name in runtime_tree_files() if name != "LICENSE.txt")}
         self.assertEqual(sorted(expected - packed), [], "files the package verifier requires are not packed")

@@ -83,6 +83,17 @@ test("a file that is not the mounting code fails its call, and the next call loa
   assert.deepEqual(calls.attempts, [0, 1]);
 });
 
+test("the end of a worker unlocks the files that the loaded code opened", async () => {
+  const closed = [];
+  const openInPlace = async ({ name }) => ({ lastModified: 0, size: () => 0, close: () => { closed.push(name); } });
+  const mounts = createLoadedFileMounts({ readBlobSync: null, openInPlace }, importMounting);
+  mounts.close();
+  await mounts.mount("/a", { name: "a" }, { inPlace: true });
+  await mounts.mount("/b", { name: "b" }, { inPlace: true });
+  mounts.close();
+  assert.deepEqual([mounts.list(), closed], [[], ["a", "b"]]);
+});
+
 test("what cannot be mounted is refused as by a host that has the code inside", async () => {
   const refusals = async mounts => {
     await mounts.mount("/taken", new Blob(["t"]));

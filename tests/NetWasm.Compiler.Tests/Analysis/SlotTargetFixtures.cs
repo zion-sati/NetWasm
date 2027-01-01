@@ -41,14 +41,14 @@ internal static class SlotTargetFixtures
     }
 
     // An abstract type answers nothing. Remembers what it was asked, from any thread.
-    public sealed class Resolver : IDispatchTargetResolver
+    public sealed class Resolver : IDeclarationTargetResolver
     {
         public ConcurrentQueue<(string Method, string Receiver)> Asked { get; } = [];
 
-        public DispatchTargetModel? Resolve(MethodInstanceModel declaration, CliTypeIdentity receiver)
+        public DispatchTargetModel? Resolve(DispatchDeclaration declaration, CliTypeIdentity receiver)
         {
-            Asked.Enqueue((declaration.Definition.Name, receiver.FullName!));
-            return receiver == Abstract ? null : new(receiver, declaration);
+            Asked.Enqueue((declaration.Declaration.Definition.Name, receiver.FullName!));
+            return receiver == Abstract ? null : new(receiver, declaration.Declaration);
         }
     }
 

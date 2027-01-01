@@ -327,8 +327,8 @@ public sealed class ManagedMethodInlinerTests
 
         Assert.Equal(2, Assert.IsType<CilOperand.BranchTarget>(
             result.Instructions[0].Operand).Offset);
-        Assert.Equal(7, Assert.IsType<CilOperand.BranchTarget>(
-            result.Instructions[5].Operand).Offset);
+        Assert.Equal(5, Assert.IsType<CilOperand.BranchTarget>(
+            result.Instructions[3].Operand).Offset);
         Assert.Equal(
             Enumerable.Range(0, result.Instructions.Length),
             result.Instructions.Select(static instruction => instruction.Offset));
@@ -538,15 +538,13 @@ public sealed class ManagedMethodInlinerTests
                 CilOperation.StoreLocal,
                 CilOperation.LoadLocal,
                 CilOperation.BranchIfFalse,
-                CilOperation.Nop,
                 CilOperation.LoadArgument,
                 CilOperation.Return,
-                CilOperation.Nop,
                 CilOperation.LoadArgument,
                 CilOperation.Return,
             ],
             result.Instructions.Select(static instruction => instruction.Operation));
-        Assert.Equal(7, Assert.IsType<CilOperand.BranchTarget>(
+        Assert.Equal(6, Assert.IsType<CilOperand.BranchTarget>(
             result.Instructions[3].Operand).Offset);
         Assert.Equal(
             [0, 0],

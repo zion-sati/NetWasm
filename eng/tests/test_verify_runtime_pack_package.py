@@ -69,6 +69,11 @@ class RuntimePackPackageTests(unittest.TestCase):
                         "support": self.asset(f"{target}/libnetwasm-emscripten-support.a", b"support"),
                         "standIns": self.asset(f"{target}/libnetwasm-emscripten-stand-ins.a", b"stand-ins"),
                     },
+                    "barebonesAllocator": self.asset(f"{target}/libnetwasm-emscripten-allocator.a", b"allocator"),
+                    "barebonesOverwritingFree": self.asset(
+                        f"{target}/libnetwasm-emscripten-overwriting-free.a", b"overwriting-free"),
+                    "barebonesMath": self.asset(f"{target}/libnetwasm-emscripten-math.a", b"math"),
+                    "barebonesSpeedMath": self.asset(f"{target}/libnetwasm-emscripten-math-speed.a", b"math-speed"),
                     "systemLibraries": {"names": ["libc.a"], "assets": [
                         self.asset(f"{target}/system-libraries/libc.a", b"system")]},
                 })

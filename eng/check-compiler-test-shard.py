@@ -55,6 +55,14 @@ def load_results(paths: list[Path]) -> set[str]:
     return names
 
 
+# What a listing ends a name with that it has cut off; results have the whole name.
+SHORTENED = "···"
+
+
+def is_case(result: str, planned: str) -> bool:
+    return result == planned or planned.endswith(SHORTENED) and result.startswith(planned.removesuffix(SHORTENED))
+
+
 def missing_items(
     plan: list[tuple[str, str | None]], results: set[str]
 ) -> list[str]:
@@ -66,7 +74,7 @@ def missing_items(
     missing = []
     for method, display_name in plan:
         if display_name is not None:
-            if display_name not in results:
+            if display_name not in results and not any(is_case(name, display_name) for name in results):
                 missing.append(display_name)
         elif not any(name == method or name.startswith(f"{method}(") for name in results):
             missing.append(method)
@@ -79,9 +87,10 @@ def unplanned_results(
     """The results the plan does not select, which another shard runs as well."""
     cases = {display_name for _, display_name in plan if display_name is not None}
     methods = {method for method, display_name in plan if display_name is None}
+    shortened = [name for name in cases if name.endswith(SHORTENED)]
     return sorted(
         name for name in results
-        if name not in cases and name.split("(", 1)[0] not in methods
+        if name not in cases and name.split("(", 1)[0] not in methods and not any(is_case(name, case) for case in shortened)
     )
 
 

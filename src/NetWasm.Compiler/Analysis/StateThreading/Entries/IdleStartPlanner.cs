@@ -31,6 +31,8 @@ internal sealed class IdleStartPlanner(
     {
         ArgumentNullException.ThrowIfNull(graph);
         return graph.ReachableRegions.Where(static region => region.Kind is CilExceptionRegionKind.Fault or CilExceptionRegionKind.Finally)
+            // What follows looks through the whole method for each region, and most regions of a long one make no object.
+            .Where(region => MakesObject(graph, Within(graph, region.TryOffset, region.TryLength)))
             .SelectMany(region => _handlers.Select(reader => reader.Read(graph, region) is { } handler ? Split(graph, region, handler) : null)).OfType<RegionSplit>()
             // A protected block is entered with nothing on the stack.
             .FirstOrDefault(split => Crossings(split).All(block => _stacks.Validate(graph).EntryStacks[block].IsEmpty));
@@ -88,7 +90,7 @@ internal sealed class IdleStartPlanner(
     }
 
     // One that makes none leaves nothing to know in the loop, which then needs no second copy.
-    private bool MakesObject(ControlFlowGraph graph, HashSet<int> start) =>
+    private bool MakesObject(ControlFlowGraph graph, IEnumerable<int> start) =>
         start.Any(block => graph.Blocks[block].Instructions.Any(instruction => _objects.Read(instruction) is not null));
 
     // A block protected inside this one stays whole, and is entered from the block before it.

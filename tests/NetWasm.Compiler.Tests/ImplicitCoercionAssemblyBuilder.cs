@@ -8,11 +8,12 @@ namespace NetWasm.Compiler.Tests;
 
 // An assembly whose methods each store or pass an int32 where a native int is declared
 // and the reverse, at every position ECMA-335 III.1.6 allows: locals, arguments,
-// instance and static fields, returns, and the arguments of call, callvirt, newobj and
-// calli, the last two also with a value pushed on two paths below later arguments. A
-// native int carries bits above the low 32 where it is 64-bit, which truncation drops,
-// and each widened int32 is negative, so its high half shows the sign extension, which
-// a native unsigned int parameter gets too (the runtime's ECMA-335 augments).
+// instance and static fields, memory behind an address, boxes, an array's elements,
+// returns, and the arguments of call, callvirt, newobj and calli, the last two also with
+// a value pushed on two paths below later arguments. A native int carries bits above the
+// low 32 where it is 64-bit, which truncation drops, and each widened int32 is negative,
+// so its high half shows the sign extension, which a native unsigned int parameter gets
+// too (the runtime's ECMA-335 augments).
 internal static class ImplicitCoercionAssemblyBuilder
 {
     public static byte[] Build()
@@ -143,6 +144,41 @@ internal static class ImplicitCoercionAssemblyBuilder
             code.Emit(OpCodes.Add);
         });
 
+        // Memory behind an address, boxes, and an element of an int32 array.
+        var places = Method(type, "Places", code =>
+        {
+            var wide = code.DeclareLocal(typeof(nint));
+            var narrow = code.DeclareLocal(typeof(int));
+            code.Emit(OpCodes.Ldloca, wide);
+            Narrow(code, -70);
+            code.Emit(OpCodes.Stind_I);
+            code.Emit(OpCodes.Ldloca, narrow);
+            Wide(code, 14);
+            code.Emit(OpCodes.Stind_I4);
+            code.Emit(OpCodes.Ldloc, wide);
+            Summarize(code, 10);
+            code.Emit(OpCodes.Ldloc, narrow);
+            code.Emit(OpCodes.Add);
+            Narrow(code, -80);
+            code.Emit(OpCodes.Box, typeof(nint));
+            code.Emit(OpCodes.Unbox_Any, typeof(nint));
+            Summarize(code, 100);
+            code.Emit(OpCodes.Add);
+            Wide(code, 15);
+            code.Emit(OpCodes.Box, typeof(int));
+            code.Emit(OpCodes.Unbox_Any, typeof(int));
+            code.Emit(OpCodes.Add);
+            code.Emit(OpCodes.Ldc_I4_1);
+            code.Emit(OpCodes.Newarr, typeof(int));
+            code.Emit(OpCodes.Dup);
+            code.Emit(OpCodes.Ldc_I4_0);
+            Wide(code, 16);
+            code.Emit(OpCodes.Stelem_I4);
+            code.Emit(OpCodes.Ldc_I4_0);
+            code.Emit(OpCodes.Ldelem_I4);
+            code.Emit(OpCodes.Add);
+        });
+
         // Returns: a native int returned as int32 and the reverse.
         var returnNative = Method(type, "ReturnNative", typeof(nint), code => Narrow(code, -13));
         var returnInteger = Method(type, "ReturnInteger", typeof(int), code => Wide(code, 6));
@@ -212,7 +248,7 @@ internal static class ImplicitCoercionAssemblyBuilder
         var run = type.DefineMethod("Run", MethodAttributes.Public | MethodAttributes.Static, typeof(int), [typeof(int)]);
         code = run.GetILGenerator();
         code.Emit(OpCodes.Ldc_I4, 17);
-        foreach (var method in new[] { locals, arguments, fields, returns, unsigned, calls, mergedCall, instanceCalls, indirect })
+        foreach (var method in new[] { locals, arguments, fields, returns, unsigned, calls, mergedCall, instanceCalls, indirect, places })
         {
             code.Emit(OpCodes.Ldc_I4, 31);
             code.Emit(OpCodes.Mul);

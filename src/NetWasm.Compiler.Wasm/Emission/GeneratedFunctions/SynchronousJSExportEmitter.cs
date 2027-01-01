@@ -6,6 +6,7 @@ using System.Linq;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Wasm.Encoding;
 using NetWasm.Compiler.Wasm.Emission.Instructions.Interop;
+using NetWasm.Compiler.Wasm.Emission.Instructions;
 using NetWasm.Compiler.Wasm.Emission.Planning;
 using NetWasm.Compiler.Wasm.Emission.Support;
 
@@ -16,7 +17,9 @@ namespace NetWasm.Compiler.Wasm.Emission.GeneratedFunctions;
 internal sealed class SynchronousJSExportEmitter(
     ITargetLayout layouts,
     IRuntimeImportResolver runtimeImports,
+    IFinalizerSafepointEmitter safepoints,
     IEntryRuntimeInitializer runtimeInitialization,
+    IStaticInitializationEmitter staticInitialization,
     IJavaScriptReferenceArgumentEmitter referenceArguments,
     IJavaScriptValueFramePlanner valueFramePlanner,
     IJavaScriptValueFrameEmitter valueFrames,
@@ -26,6 +29,9 @@ internal sealed class SynchronousJSExportEmitter(
     IValueTypeArgumentConventionFactory argumentConventions,
     IValueTypeResultConventionFactory resultConventions) : ISynchronousJSExportEmitter
 {
+    private readonly IStaticInitializationEmitter _staticInitialization =
+        staticInitialization ?? throw new ArgumentNullException(nameof(staticInitialization));
+
     public byte[] Emit(
         MethodDefinitionModel method,
         RuntimeInitializationPlan initialization,
@@ -119,6 +125,8 @@ internal sealed class SynchronousJSExportEmitter(
                 valueFrames.Emit(
                     code.Instructions, new JavaScriptValueFrameEnter(converted, valueFrameLocal, [.. parameterLocals], interopImports));
             }
+            _staticInitialization.Emit(new(method.DeclaringType, null, Lookups.Of(initialization.StaticInitializerGuards), IsMethodInvocation: true),
+                code.Instructions, functionIndices);
             void EmitCall(IWasmInstructionWriter instructions)
             {
                 for (var index = 0; index < method.Signature.ParameterSignatureTypes.Length; index++)
@@ -184,9 +192,7 @@ internal sealed class SynchronousJSExportEmitter(
             }
             if (hasFinalizers)
             {
-                WriteCall(code, runtimeImports.Resolve(
-                    RuntimeImportSymbol.FinalizerSafepoint,
-                    initialization.RuntimeImportSelection));
+                safepoints.Emit(code.Instructions, initialization);
             }
             if (rootResult)
             {

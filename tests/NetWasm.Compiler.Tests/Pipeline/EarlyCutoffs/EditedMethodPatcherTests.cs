@@ -33,12 +33,15 @@ public sealed class EditedMethodPatcherTests
     private string? _blocked;
     private bool _withoutLedger;
     private EditedAnswers? _planned;
+    private EditedFilters _filters = new(new Dictionary<ExceptionClauseKey, int>(), null, WithStrings);
+    private KeptCompilation? _emittedFor;
     private ExceptionGroupMetadata _emittedWith;
 
     [Theory]
     [InlineData("facts")]
     [InlineData("data")]
     [InlineData("answers")]
+    [InlineData("filters")]
     [InlineData("groups")]
     [InlineData("functions")]
     public void AStepThatCannotGoOnSaysWhy(string step)
@@ -76,6 +79,20 @@ public sealed class EditedMethodPatcherTests
     }
 
     // A program that takes no edits has no ledger to say what a delegate may call.
+    // They follow the functions that the edit adds for other reasons.
+    [Theory]
+    [InlineData(int.MaxValue, 40)]
+    [InlineData(30, 30)]
+    public void TheFunctionsOfNewFiltersFollowThoseOfItsMethods(int appendedFrom, int first)
+    {
+        _filters = _filters with { Added = new([], 40, 41) };
+
+        Assert.True(Patch(Kept() with { AppendedFrom = appendedFrom }).Holds(out _, out _));
+
+        Assert.Same(_filters.Added, _emittedFor!.AddedFilters);
+        Assert.Equal(first, _emittedFor.AppendedFrom);
+    }
+
     [Fact]
     public void WithoutALedgerThePatchHasNone()
     {
@@ -117,9 +134,15 @@ public sealed class EditedMethodPatcherTests
         }),
         Fake<IEditedAnswerPlanner>(_ => Found("answers", _planned = new EditedAnswers([]))),
         Fake<IEditedMethodStructurer>(static _ => new WasmMethodLoweringResult(ImmutableDictionary<EntityKey, StructuredMethod>.Empty, ImmutableDictionary<string, StructuredMethod>.Empty)),
+        Fake<IEditedFilterPlacer>(arguments =>
+        {
+            Assert.Same(WithStrings, arguments[3]);
+            return Found("filters", _filters);
+        }),
         Fake<IEditedExceptionGroupPlanner>(arguments =>
         {
-            Assert.Same(WithStrings, arguments[4]);
+            Assert.Same(_filters.Numbers, arguments[4]);
+            Assert.Same(WithStrings, arguments[5]);
             return Found("groups", new EditedExceptionGroups([KeyValuePair.Create(Group, Clauses)], [new DataSegment(104, [8, 0, 0, 0])], _withoutLedger ? null : WithGroups));
         }),
         Fake<IFunctionIndexResolverFactory>(static _ => null),
@@ -133,6 +156,7 @@ public sealed class EditedMethodPatcherTests
         Fake<IEditedFunctionEmitter>(arguments =>
         {
             Assert.True(((UnitReplay)arguments[3]!).Target.ExceptionMetadata.TryGetValue(Group, out _emittedWith));
+            _emittedFor = (KeptCompilation)arguments[4]!;
             return Found("functions", new EditedMethodPatch(new Dictionary<int, byte[]>(), new([], [])));
         }));
 

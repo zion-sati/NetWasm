@@ -446,12 +446,13 @@ internal static class CompilerTestSupport
             "else accepted=isAssignable(exception,v.getInt32(f.metadata+clause*4,true));" +
             "if(accepted){f.targetClause=clause+1;return;}}}};" +
             "const runtime={memory,initialize:staticEnd=>{" +
-            "if(initialized)return 0;heap=(Number(staticEnd)+3)&~3;initialized=true;return 1;},allocate," +
+            "if(initialized)return 0;heap=(Number(staticEnd)+3)&~3;initialized=true;return 1;},is_initialized:()=>initialized?1:0,allocate," +
             "allocate_finalizable:allocate,allocate_object:allocate," +
             // No runs: address zero holds an exhausted run (the first KiB is unused).
             $"allocation_run:()=>{zeroAddressText},allocation_slot:size=>size,allocation_runs_enabled:z," +
             "allocate_object_fallback:allocate," +
-            "initialize_finalization:z," +
+            $"allocate_string_from_run:()=>{zeroAddressText},allocate_string_fallback:(length,type)=>allocateString(0,length,type)," +
+            "initialize_finalization:z,finalizers_waiting:z," +
             "component_realloc:componentReallocate,component_free:z," +
             "native_alloc:nativeAlloc,native_realloc:nativeRealloc,native_free:p=>nativeSizes.delete(p)," +
             "native_aligned_alloc:nativeAlignedAlloc,native_aligned_realloc:nativeAlignedRealloc," +
@@ -785,7 +786,8 @@ internal static class CompilerTestSupport
         WasmTarget target,
         int staticDataEnd,
         byte[]? typeSymbols = null,
-        byte[]? methodSymbols = null) =>
+        byte[]? methodSymbols = null,
+        string? entryExportName = null) =>
         ExecuteWithStandardWasiNodeCore(
             module,
             directory,
@@ -795,6 +797,7 @@ internal static class CompilerTestSupport
             ImmutableDictionary<string, string>.Empty,
             null,
             methodSymbols,
+            entryExportName: entryExportName,
             typeSymbols: typeSymbols).GetProperty("stdout").GetString()!;
 
     private static System.Text.Json.JsonElement ExecuteWithStandardWasiNodeCore(

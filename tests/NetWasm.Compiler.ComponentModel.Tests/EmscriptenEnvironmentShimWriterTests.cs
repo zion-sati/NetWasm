@@ -13,7 +13,7 @@ public sealed class EmscriptenEnvironmentShimWriterTests
         string addressType)
     {
         var modules = new RecordingModuleWriter();
-        var target = new ComponentTarget(width, "0.2", "utf8");
+        var target = new ComponentTarget(width, "0.3", "utf8");
 
         new EmscriptenEnvironmentShimWriter(modules).Write("environment.wasm", target);
 

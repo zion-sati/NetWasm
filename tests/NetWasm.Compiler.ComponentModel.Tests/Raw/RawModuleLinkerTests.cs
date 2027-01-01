@@ -16,7 +16,7 @@ public sealed class RawModuleLinkerTests
     public void ValidatesThenAcquiresAndTransfersWorkspaceToExecution(string width)
     {
         var stages = new RecordingStages();
-        var request = new RawModuleLinkRequest("application", "runtime", "output", new(width, "0.2", "utf8"));
+        var request = new RawModuleLinkRequest("application", "runtime", "output", new(width, "0.3", "utf8"));
         var linker = CreateLinker(stages);
 
         linker.Link(request);
@@ -34,7 +34,7 @@ public sealed class RawModuleLinkerTests
     {
         var stages = new RecordingStages();
         var debug = new WasmDebugInformation("program.wasm.method-symbols", "project");
-        var request = new RawModuleLinkRequest("application", "runtime", "output", ComponentTarget.Wasm32Wasi02)
+        var request = new RawModuleLinkRequest("application", "runtime", "output", ComponentTarget.Wasm32Wasi03)
         {
             DebugInformation = debug,
         };
@@ -55,7 +55,7 @@ public sealed class RawModuleLinkerTests
         var linker = CreateLinker(stages);
 
         Assert.Same(stages.Failure, Assert.Throws<InvalidOperationException>(() => linker.Link(
-            new("application", "runtime", "output", ComponentTarget.Wasm32Wasi02))));
+            new("application", "runtime", "output", ComponentTarget.Wasm32Wasi03))));
         Assert.Equal(ExpectedStages.Take(calls), stages.Calls);
     }
 

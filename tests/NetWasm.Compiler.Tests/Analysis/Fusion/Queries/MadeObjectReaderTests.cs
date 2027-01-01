@@ -14,11 +14,11 @@ using static QueryBodies;
 public sealed class MadeObjectReaderTests
 {
     [Fact]
-    public void EachObjectHasItsLineAndClass()
+    public void EachObjectHasItsPlaceItsLineAndItsClass()
     {
         var body = Lined(new CilBuilder().New(0).Op(CilOperation.Nop).New(1).Return(), 40, 40, 40, 50);
 
-        Assert.Equal([new(40, Pair.CanonicalName), new(50, Pair.CanonicalName)], new MadeObjectReader(new Types()).Read(body));
+        Assert.Equal([new(0, 40, Pair.CanonicalName), new(3, 50, Pair.CanonicalName)], new MadeObjectReader(new Types()).Read(body));
     }
 
     [Fact]

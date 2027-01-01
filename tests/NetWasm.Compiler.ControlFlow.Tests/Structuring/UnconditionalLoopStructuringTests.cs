@@ -22,7 +22,8 @@ public sealed class UnconditionalLoopStructuringTests
         Assert.Empty(loop.ExitBody.Regions);
         var region = Assert.Single(loop.Body.Regions.OfType<StructuredExceptionRegion>());
         var continuations = method.ExceptionGroups[region.Group].NormalContinuations;
-        Assert.Empty(continuations.Single(continuation => continuation.TargetOffset == 0).Body.Regions);
+        Assert.IsType<StructuredLoopContinue>(Assert.Single(
+            continuations.Single(continuation => continuation.TargetOffset == 0).Body.Regions));
         Assert.IsType<StructuredLoopBreak>(Assert.Single(
             continuations.Single(continuation => continuation.TargetOffset == 7).Body.Regions));
     }

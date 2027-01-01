@@ -159,7 +159,33 @@ public sealed class SdkRoutingTests
             <NetWasmBarebones>true</NetWasmBarebones>
             """);
         Assert.Empty(library.Property("_NetWasmBarebonesModule"));
+        Assert.Empty(project.Property("_NetWasmBarebonesComponent"));
+        Assert.EndsWith("netwasm/barebones/" + project.Property("AssemblyName") + ".wasm", project.Property("_NetWasmBarebonesOutputFile"), StringComparison.Ordinal);
         Assert.EndsWith("/barebones/NetWasm.CoreLib.dll", library.Property("_NetWasmBarebonesLibrary"), StringComparison.Ordinal);
+    }
+
+    // A barebones component is the barebones module, wrapped for NetWasm's command world or the one the project names.
+    [Theory]
+    [InlineData("", "command")]
+    [InlineData("<NetWasmStructuredDiagnostics>true</NetWasmStructuredDiagnostics>", "command")]
+    [InlineData("<NetWasmWorld>service</NetWasmWorld>", "service")]
+    public void ABarebonesComponentIsItsModuleInAWorld(string setting, string world)
+    {
+        using var project = EvaluationProject.Create($"""
+            <TargetFramework>net10.0-netwasm</TargetFramework>
+            <OutputType>Component</OutputType>
+            <AssemblyName>Greeter</AssemblyName>
+            <NetWasmBarebones>true</NetWasmBarebones>
+            {setting}
+            """);
+
+        Assert.Equal("Library", project.Property("OutputType"));
+        Assert.Equal("true", project.Property("_NetWasmBarebonesModule"));
+        Assert.Equal("true", project.Property("_NetWasmBarebonesComponent"));
+        Assert.Equal("false", project.Property("_NetWasmComponentLibrary"));
+        Assert.Equal("false", project.Property("_NetWasmBuildsModule"));
+        Assert.Equal(world, project.Property("NetWasmWorld"));
+        Assert.EndsWith("netwasm/barebones/Greeter.component.wasm", project.Property("_NetWasmBarebonesOutputFile"), StringComparison.Ordinal);
     }
 
     [Theory]
@@ -482,10 +508,15 @@ public sealed class SdkRoutingTests
     [InlineData("service", "serve Greeter.wasm with wasmtime serve -Sp3 -Scli, Spin or wasmCloud")]
     [InlineData("netwasm:command/service@1.0.0", "serve Greeter.wasm with wasmtime serve -Sp3 -Scli, Spin or wasmCloud")]
     [InlineData("example:plugin/plugin", "load Greeter.wasm in a host that implements the world example:plugin/plugin")]
-    public void RunningAComponentSaysHowToHostIt(string world, string advice)
+    [InlineData("command", "run Greeter.wasm with wasmtime run -Sp3")]
+    [InlineData("netwasm:command/command@1.0.0", "run Greeter.wasm with wasmtime run -Sp3")]
+    [InlineData("", "run Greeter.wasm with wasmtime run -Sp3", true)]
+    [InlineData("service", "serve Greeter.wasm with wasmtime serve -Sp3 -Scli, Spin or wasmCloud", true)]
+    public void RunningAComponentSaysHowToHostIt(string world, string advice, bool barebones = false)
     {
         using var project = EvaluationProject.Create($"""
             <TargetFramework>netwasm0.1</TargetFramework>
+            <NetWasmBarebones>{(barebones ? "true" : "false")}</NetWasmBarebones>
             <OutputType>Component</OutputType>
             <AssemblyName>Greeter</AssemblyName>
             <NetWasmWorld>{world}</NetWasmWorld>
@@ -1438,18 +1469,20 @@ public sealed class SdkRoutingTests
         Assert.Equal(package, Path.GetFileName(project.Property("NetWasmWitPath")));
     }
 
-    // net10.0-netwasm is .NET's own target framework on the netwasm platform: NuGet sees .NETCoreApp 10.0 with platform
-    // netwasm 1.0, and the build compiles against NetWasm's framework, not Microsoft.NETCore.App, as a netwasm0.1 build
-    // does. A dual-target library's net10.0 build stays a desktop build.
-    [Fact]
-    public void PlatformTargetFrameworkIsANetWasmGuestBuild()
+    // net10.0-netwasm and net11.0-netwasm are .NET's own target frameworks on the netwasm platform: NuGet sees .NETCoreApp
+    // 10.0 or 11.0 with platform netwasm 1.0, and the build compiles against NetWasm's framework, not
+    // Microsoft.NETCore.App, as a netwasm0.1 build does. A dual-target library's desktop build stays one.
+    [Theory]
+    [InlineData("net10.0", "v10.0")]
+    [InlineData("net11.0", "v11.0")]
+    public void PlatformTargetFrameworkIsANetWasmGuestBuild(string framework, string version)
     {
-        using var project = EvaluationProject.Create("<TargetFramework>net10.0-netwasm</TargetFramework>");
+        using var project = EvaluationProject.Create($"<TargetFramework>{framework}-netwasm</TargetFramework>");
         Assert.Equal("true", project.Property("NetWasmGuestFramework"));
         Assert.Equal(".NETCoreApp", project.Property("TargetFrameworkIdentifier"));
         Assert.Equal("netwasm", project.Property("TargetPlatformIdentifier"));
         Assert.Equal("1.0", project.Property("TargetPlatformVersion"));
-        Assert.Equal(".NETCoreApp,Version=v10.0", project.Property("NuGetTargetMoniker"));
+        Assert.Equal($".NETCoreApp,Version={version}", project.Property("NuGetTargetMoniker"));
         Assert.Equal("true", project.Property("DisableImplicitFrameworkReferences"));
         Assert.Equal("false", project.Property("UseAppHost"));
         // No .NET host file reaches a build or a deployment (a netwasm0.1 build never wrote one).
@@ -1460,12 +1493,13 @@ public sealed class SdkRoutingTests
 
         // dotnet run starts NetWasm's launcher on Node, not the dotnet exec Microsoft.NET.Sdk picks for .NETCoreApp.
         using var executable = EvaluationProject.Create(
-            "<TargetFramework>net10.0-netwasm</TargetFramework><OutputType>Exe</OutputType>");
+            $"<TargetFramework>{framework}-netwasm</TargetFramework><OutputType>Exe</OutputType>");
         Assert.NotEqual("dotnet", executable.Property("RunCommand"));
         Assert.Contains("--netwasm-execution", executable.Property("RunArguments"), StringComparison.Ordinal);
         Assert.DoesNotContain("exec ", executable.Property("RunArguments"), StringComparison.Ordinal);
 
-        using var desktop = EvaluationProject.Create("<TargetFrameworks>net10.0-netwasm;net10.0</TargetFrameworks>", "net10.0");
+        using var desktop = EvaluationProject.Create(
+            $"<TargetFrameworks>{framework}-netwasm;{framework}</TargetFrameworks>", framework);
         Assert.Equal("", desktop.Property("NetWasmGuestFramework"));
         Assert.Equal("", desktop.Property("TargetPlatformIdentifier"));
         Assert.Equal("", desktop.Property("DisableImplicitFrameworkReferences"));
@@ -2209,6 +2243,9 @@ public sealed class SdkRoutingTests
                     <Message Importance="High" Text="__NETWASM_PROP___NetWasmCompileAsLibrary=$(_NetWasmCompileAsLibrary)" />
                     <Message Importance="High" Text="__NETWASM_PROP___NetWasmPlainCoreModule=$(_NetWasmPlainCoreModule)" />
                     <Message Importance="High" Text="__NETWASM_PROP___NetWasmBarebonesModule=$(_NetWasmBarebonesModule)" />
+                    <Message Importance="High" Text="__NETWASM_PROP__AssemblyName=$(AssemblyName)" />
+                    <Message Importance="High" Text="__NETWASM_PROP___NetWasmBarebonesComponent=$(_NetWasmBarebonesComponent)" />
+                    <Message Importance="High" Text="__NETWASM_PROP___NetWasmBarebonesOutputFile=$(_NetWasmBarebonesOutputFile)" />
                     <Message Importance="High" Text="__NETWASM_PROP___NetWasmBarebonesLibrary=$(_NetWasmBarebonesLibrary)" />
                     <Message Importance="High" Text="__NETWASM_PROP__ImplicitUsings=$(ImplicitUsings)" />
                     <Message Importance="High" Text="__NETWASM_PROP__GenerateAssemblyInfo=$(GenerateAssemblyInfo)" />
@@ -2419,7 +2456,10 @@ public sealed class SdkRoutingTests
             return new EvaluationProject(root, parsedProperties, parsedItems);
         }
 
-        public string Property(string name) => properties.GetValueOrDefault(name, string.Empty);
+        // A name the probe doesn't print is a mistake in the test, not an empty property.
+        public string Property(string name) => properties.TryGetValue(name, out var value)
+            ? value
+            : throw new ArgumentException($"The probe does not print the property '{name}'.", nameof(name));
 
         // Runs one SDK target against the same project and returns MSBuild's
         // exit code with its combined output, for diagnostics the probe cannot print.

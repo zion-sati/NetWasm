@@ -278,6 +278,7 @@ public sealed class TypeMaterializationEmitterTests
             layouts,
             imports,
             new ImplicitExceptionEmitter(layouts),
+            new NetWasm.Compiler.Wasm.Emission.Instructions.Objects.Allocation.AllocationFailureCheckEmitter(new AddressInstructionEmitter(layouts), new ImplicitExceptionEmitter(layouts)),
             new CilTypeOperandResolver(new NoTypeIdentities()));
     }
 

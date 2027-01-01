@@ -211,6 +211,22 @@ internal static class WasmRuntimeImports
                 CliValueKind.ManagedReference,
                 CliValueKind.ManagedAddress,
                 CliValueKind.I4))),
+        // A short string's slot from a run, or null: it never collects.
+        new(RuntimeImportSymbol.AllocateStringFromRun, new WasmFunctionImport(
+            RuntimeAbi.RuntimeModule,
+            RuntimeAbi.RuntimeAllocateStringFromRun,
+            WasmFunctionType.Create(
+                CliValueKind.ManagedReference,
+                CliValueKind.I4,
+                CliValueKind.I4))),
+        // What it falls back to, which can.
+        new(RuntimeImportSymbol.AllocateStringFallback, new WasmFunctionImport(
+            RuntimeAbi.RuntimeModule,
+            RuntimeAbi.RuntimeAllocateStringFallback,
+            WasmFunctionType.Create(
+                CliValueKind.ManagedReference,
+                CliValueKind.I4,
+                CliValueKind.I4))),
         new(RuntimeImportSymbol.TypeIsAssignable, new WasmFunctionImport(
             RuntimeAbi.RuntimeModule,
             RuntimeAbi.RuntimeTypeIsAssignable,
@@ -353,6 +369,18 @@ internal static class WasmRuntimeImports
         new(RuntimeImportSymbol.ExtendTypes, new WasmFunctionImport(
             RuntimeAbi.RuntimeModule, RuntimeAbi.RuntimeExtendTypes,
             WasmFunctionType.Create(CliValueKind.Void, CliValueKind.ManagedAddress))),
+        new(RuntimeImportSymbol.IsInitialized, new WasmFunctionImport(
+            RuntimeAbi.RuntimeModule, RuntimeAbi.RuntimeIsInitialized,
+            WasmFunctionType.Create(CliValueKind.I4))),
+        new(RuntimeImportSymbol.StartupSnapshotWaiting, new WasmFunctionImport(
+            RuntimeAbi.RuntimeModule, RuntimeAbi.RuntimeStartupSnapshotWaiting,
+            WasmFunctionType.Create(CliValueKind.I4))),
+        new(RuntimeImportSymbol.FinalizersWaiting, new WasmFunctionImport(
+            RuntimeAbi.RuntimeModule, RuntimeAbi.RuntimeFinalizersWaiting,
+            WasmFunctionType.Create(CliValueKind.I4))),
+        new(RuntimeImportSymbol.TypeSharesNumber, new WasmFunctionImport(
+            RuntimeAbi.RuntimeModule, RuntimeAbi.RuntimeTypeSharesNumber,
+            WasmFunctionType.Create(CliValueKind.I4, CliValueKind.ManagedAddress, CliValueKind.I4, CliValueKind.I4))),
         new(RuntimeImportSymbol.ReportUnobservedTaskException, new WasmFunctionImport(
             RuntimeAbi.RuntimeModule, RuntimeAbi.RuntimeReportUnobservedTaskException,
             WasmFunctionType.Create(CliValueKind.Void)))

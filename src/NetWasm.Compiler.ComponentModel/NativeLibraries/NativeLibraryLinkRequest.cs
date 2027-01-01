@@ -19,4 +19,8 @@ public sealed record NativeLibraryLinkRequest(
     int StaticDataEnd,
     int FunctionTableSize,
     WasmTarget Target,
-    string WorkingDirectory);
+    string WorkingDirectory)
+{
+    // The functions the program calls as a library's and defines itself.
+    public ImmutableHashSet<string> OwnFunctions { get; init; } = [];
+}

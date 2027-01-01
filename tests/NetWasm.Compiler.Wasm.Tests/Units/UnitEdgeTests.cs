@@ -332,6 +332,26 @@ public sealed class UnitTargetViewEdgeTests
             method.CanonicalName, new ProgramNumber(ProgramNumberKind.MethodDescriptor, 6))).GetDescriptorAddress(method));
     }
 
+    // Code that asks whether a type has objects, and code that takes it for granted, get one answer.
+    [Fact]
+    public void AnObjectsLayoutIsKnownWhicheverWayTheLastCompileAskedForIt()
+    {
+        var (type, layout) = (CliTypeIdentity.FromStackKind(CliValueKind.I4), new ObjectLayout(Numbers.Type(4), 16, []));
+        var taken = new ReplayTypeLayoutProvider(Given(UnitQueryKind.ObjectLayout, type.CanonicalName, layout));
+        var looked = new ReplayTypeLayoutProvider(Given(UnitQueryKind.ObjectLayoutLookup, type.CanonicalName, new UnitLookup<ObjectLayout>(true, layout)));
+        var without = new ReplayTypeLayoutProvider(Given(UnitQueryKind.ObjectLayoutLookup, type.CanonicalName, default(UnitLookup<ObjectLayout>)));
+
+        foreach (var layouts in new[] { taken, looked })
+        {
+            Assert.Equal((layout.TypeId, layout.Size), (layouts.GetObjectLayout(type).TypeId, layouts.GetObjectLayout(type).Size));
+            Assert.True(layouts.GetObjectLayout(type, out var found));
+            Assert.Equal((layout.TypeId, layout.Size), (found.TypeId, found.Size));
+        }
+
+        Assert.False(without.GetObjectLayout(type, out _));
+        Assert.ThrowsAny<Exception>(() => without.GetObjectLayout(type));
+    }
+
     [Fact]
     public void AReplayedSiteTheLastCompileDidNotFindIsNotThere()
     {

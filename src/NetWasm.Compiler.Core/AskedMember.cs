@@ -10,8 +10,11 @@ public enum MemberLookupKind
     Field,
     Type,
 
-    // The nullability annotations of a type, by the type's name, which code that lists the type's attributes gets with them.
+    // The nullability annotations of a type and its mark of extension methods, by the type's name, which code that lists the type's attributes gets with them.
     Annotations,
+
+    // The mark of an assembly that has extension methods, by the assembly's name, which code that lists its attributes gets with them.
+    ExtensionMark,
 }
 
 /// <summary>

@@ -7,6 +7,6 @@ namespace NetWasm.Compiler.Pipeline.Barebones;
 
 internal interface INewObjectDescriber
 {
-    // The C# that makes an object of the class: a lambda, an iterator or a plain new.
-    string Describe(CliTypeIdentity type, ProgramReachability program);
+    // What C# makes an object of this type for without a new in the source, or null where the source says new.
+    string? Describe(CliTypeIdentity type, ProgramReachability program);
 }

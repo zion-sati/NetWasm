@@ -988,7 +988,7 @@ public sealed class VirtualDispatchCallEmitterTests
             initializationTriggers ?? new MethodInitializationTriggerClassifier(
                 new FakeProgram(), new PreciseStaticConstructorClassifier(new FakeProgram())),
             initialization ?? new StaticInitializationEmitter(
-                new StaticInitializerGuardResolver(new FakeProgram(), new FakeProgram()), addresses),
+                new StaticInitializerGuardResolver(new FakeProgram(), new FakeProgram()), addresses, new MarkingRootPublication()),
             new DispatchIntrinsicEmitterFinder(known,
             [
                 new(RuntimeIntrinsic.EnumEquals, new EnumEqualsDispatchEmitter(layouts, enumEquals ?? new RecordingEnumEqualsEmitter())),

@@ -3,12 +3,15 @@
 
 using System.Diagnostics;
 using NetWasm.Compiler.Core;
+using NetWasm.TestInfrastructure;
 
 namespace NetWasm.Compiler.Tests;
 
 // Static archives of C and C++ sources, built by the pinned Emscripten's clang without a C library.
 internal static class NativeTestArchive
 {
+    private static readonly string[] s_muslIncludes = ["arch/emscripten", "arch/generic", "src/internal", "src/include", "include"];
+
     public static string Build(string directory, string name, string source, WasmTarget target, params string[] options)
     {
         var tools = Path.Combine(Root(), "upstream", "bin");
@@ -21,6 +24,26 @@ internal static class NativeTestArchive
         return $"{file}.{width}.a";
     }
 
+    // The math archive of the runtime pack: the same sources, of the pinned Emscripten's musl.
+    public static string BuildMath(TestAssets assets, WasmTarget target)
+    {
+        var tools = Path.Combine(Root(), "upstream", "bin");
+        var musl = Path.Combine(Root(), "upstream", "emscripten", "system", "lib", "libc", "musl");
+        var width = target == WasmTarget.Wasm64 ? "wasm64" : "wasm32";
+        var directory = Directory.CreateDirectory(Path.Combine(assets.Directory, $"math-{width}")).FullName;
+        var sources = File.ReadLines(Path.Combine(assets.Root, "src", "NetWasm.Runtime", "speed-libm-sources.txt"))
+            .Where(static line => line.Length != 0 && line[0] != '#').Select(source => Path.Combine(musl, "src", "math", source))
+            .Append(Path.Combine(musl, "src", "fenv", "fenv.c")).ToArray();
+        Run(Path.Combine(tools, "clang"),
+            [$"--target={width}-unknown-emscripten", "-c", "-O2", "-std=c99", "-D_XOPEN_SOURCE=700", "-fno-builtin", "-w", "-ffunction-sections",
+                .. s_muslIncludes.Select(path => $"-I{Path.Combine(musl, path)}"),
+                .. sources], directory);
+        var archive = Path.Combine(directory, "math.a");
+        Run(Path.Combine(tools, "llvm-ar"),
+            ["rcs", archive, .. sources.Select(source => Path.Combine(directory, Path.ChangeExtension(Path.GetFileName(source), ".o")))]);
+        return archive;
+    }
+
     private static string Root()
     {
         var root = Environment.GetEnvironmentVariable("NETWASM_EMSDK_ROOT");
@@ -28,9 +51,9 @@ internal static class NativeTestArchive
         return root!;
     }
 
-    private static void Run(string tool, IEnumerable<string> arguments)
+    private static void Run(string tool, IEnumerable<string> arguments, string directory = "")
     {
-        using var process = Process.Start(new ProcessStartInfo(tool, arguments) { RedirectStandardError = true })!;
+        using var process = Process.Start(new ProcessStartInfo(tool, arguments) { RedirectStandardError = true, WorkingDirectory = directory })!;
         var error = process.StandardError.ReadToEnd();
         ProcessExits.Wait(process, tool);
         Assert.True(process.ExitCode == 0, error);

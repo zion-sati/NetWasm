@@ -13,10 +13,11 @@ public static class CompilationInputReaderFactory
     {
         var signatures = new SignatureContentWriter();
         var names = new DefinitionNameReader();
+        var extensions = new ExtensionMarkFinder();
         return new CompilationInputReader(StateMachineFinderFactory.CreateKickoffs(), StateMachineFinderFactory.CreateIteratorMembers(),
             new AssemblyEntityFingerprinterFactory(new EntityFingerprinterFactory(signatures)),
-            new AssemblyShapeFingerprinter(signatures, new ModuleShapeFingerprinter(), new DefinitionEnumerator(), names,
-                new DefinitionShapeFingerprinter(new ValueTypeBaseChecker())),
+            new AssemblyShapeFingerprinter(signatures, new ModuleShapeFingerprinter(extensions), extensions, new DefinitionEnumerator(), names,
+                new DefinitionShapeFingerprinter(new ValueTypeBaseChecker(), extensions)),
             new MethodBodyContentWriter(signatures, new IlContentWriter()),
             new KeptDefinitionReader(ImageDefinitionReaderFactory.CreateOwners(), ImageDefinitionReaderFactory.Create(), names,
                 new ObjectFieldFingerprinter()));

@@ -200,6 +200,7 @@ internal sealed class ExpressionIntrinsicEmissionFixture : INullableTypeResolver
             int objectLocal,
             CliTypeIdentity targetType,
             OptionalFunctionIndex throwFunction,
+            RuntimeImportSelection runtime,
             ManagedExceptionKind mismatchException = ManagedExceptionKind.InvalidCast) =>
             Requests.Add((objectLocal, targetType));
     }

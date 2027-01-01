@@ -14,5 +14,6 @@ internal interface IBoxedValueTypeValidator
         int objectLocal,
         CliTypeIdentity targetType,
         OptionalFunctionIndex throwFunction,
+        RuntimeImportSelection runtime,
         ManagedExceptionKind mismatchException = ManagedExceptionKind.InvalidCast);
 }

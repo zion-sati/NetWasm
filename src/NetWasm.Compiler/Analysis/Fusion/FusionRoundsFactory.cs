@@ -18,6 +18,7 @@ using NetWasm.Compiler.Analysis.Fusion.ReusedLocals;
 using NetWasm.Compiler.Analysis.Inlining;
 using NetWasm.Compiler.Analysis.Loops;
 using NetWasm.Compiler.Analysis.Loops.FieldLocals;
+using NetWasm.Compiler.Analysis.ReceiverFlow;
 using NetWasm.Compiler.Analysis.StateThreading.Entries;
 using NetWasm.Compiler.Analysis.TypeFacts;
 using NetWasm.Compiler.ComponentModel.Optimization;
@@ -61,7 +62,10 @@ internal static class FusionRoundsFactory
         INonNullBodyFlow nonNull,
         int budget,
         int trialBudget,
-        MadeObjectClassTestPolicy classTests)
+        // Whether to open only what pays in the size modes: constructors that do more than fill their object only in methods with a
+        // loop, and none of the queries for which their budget is too small.
+        bool opensSparingly,
+        ClassTestChoices? classTests)
     {
         if (budget == 0) return rounds;
         var fields = new AccessedFieldReader(fieldRepository);
@@ -72,17 +76,23 @@ internal static class FusionRoundsFactory
         var addresses = FieldAddressUseReaderFactory.Create(takers, fields, calledMethods, keptAddresses, typeDefinitions);
         var methods = new ObjectReplacementMethodReader(graphs, stacks, new HandlerInstructionFinder());
         var uses = new LocalUseReader();
-        var constructions = new ReplaceableConstructionReader(calledMethods, finalizers, new ConstructorFieldStoreReader(methodBodies,
+        var classes = new ReplaceableClassReader(calledMethods, finalizers);
+        var constructions = new ReplaceableConstructionReader(classes, new ConstructorFieldStoreReader(methodBodies,
             calledMethods, initializationTriggers, fields, new ReplaceableFieldClassifier(types), getters));
         var objectLocals = new NewObjectLocalFinder(entries, uses, constructions);
+        var holds = new StackHoldReader(new StackEffectResolver(calledMethods));
+        StackHeldObjectRewriter ObjectsOnTheStack(IObjectLoadFinder loads) => new(
+            entries, holds, loads, graphs, stacks, new StackValueOriginAnalysis(),
+            new HeldObjectTakerReader(fields, calledMethods));
+        var duplicates = new DuplicatedLoadRewriter(entries, new StackEffectResolver(calledMethods), new AddressTakenVariableFinder());
+        var newLocals = new NewObjectLocalRewriter(entries, constructions);
         IMethodRewriteRule[] arrangements =
         [
-            new DuplicatedLoadRewriter(entries, new StackEffectResolver(calledMethods), new AddressTakenVariableFinder()),
+            duplicates,
             new TestedLoadRewriter(new BranchEntryCounter()),
             new LocalCopyRewriter(entries, consumers, uses),
             new StackHeldLoadRewriter(entries, consumers, uses, graphs, stacks, new StackValueOriginAnalysis()),
-            new StackHeldObjectRewriter(entries, new StackHoldReader(new StackEffectResolver(calledMethods)), constructions, uses, graphs, stacks,
-                new StackValueOriginAnalysis(), new HeldObjectTakerReader(fields, calledMethods)),
+            ObjectsOnTheStack(new NewObjectLoadFinder(uses, constructions)),
             new HeldReferenceRewriter(graphs, dominance, entries, uses, new StoreReachDecider()),
             new NullOrObjectLocalRewriter(new NullOrObjectLocalFinder(
                 new NullOrObjectLocalReader(entries, uses, constructions), graphs, dominance, new StoreReachDecider(), new ReachingStores(StoredSlots.LocalsAndTheirStart),
@@ -93,19 +103,19 @@ internal static class FusionRoundsFactory
             new NonNullTestRewriter(nonNull),
             new MethodSpecializer([ConstantBranchFoldingFactory.Create(graphs)]));
         var droppedTypes = new DroppedTypeReadRewriter(nonNull, entries);
-        var exactBodies = new ExactArgumentBodyReader(methodBodies, specializer, new MethodSpecializer([nullTests, droppedTypes, .. arrangements]));
+        var exactBodies = new ExactArgumentBodyReader(methodBodies, specializer, new MethodSpecializer([nullTests, droppedTypes, ObjectsOnTheStack(new ArgumentLoadFinder()), .. arrangements]));
         var argumentUses = new ObjectArgumentUseReader(
             exactBodies,
             entries, methods, takers, classifier);
         var summarizer = new ParameterUseSummarizer(argumentUses);
         var exposer = new MethodSpecializer(
         [
-            new NewObjectLocalRewriter(entries, constructions),
+            newLocals,
             new ReusedLocalRewriter(graphs, uses, new ReachingStores(StoredSlots.LocalsAndTheirStart), new ObjectStoreFinder(constructions), new StoreWebFinder()),
             new MetObjectLocalRewriter(new MetObjectFinder(entries, objectLocals)),
             new UndisposedObjectRewriter(new UndisposedObjectFinder(uses, objectLocals, entries,
                 new EmptyCleanupClassifier(calledMethods, new ExactTargetResolver(dispatchTargets, methodBodies), methodBodies), graphs,
-                new ReachingStores(StoredSlots.LocalsAndTheirStart))),
+                new ReachingStores(StoredSlots.LocalsAndTheirStart), new StoreWebFinder())),
             .. arrangements,
             nullTests,
             new NonNullReceiverCallRewriter(nonNull, calledMethods),
@@ -117,6 +127,7 @@ internal static class FusionRoundsFactory
         var gains = new FusionGainDecider(counter);
         var exposing = new RememberedRounds(new ObjectExposingRounds(rounds, exposer, graphs, stacks));
         var settling = new SettlingRounds(rounds, exposing, graphs, stacks);
+        var constructing = new PlannedCallWriter(new ConstructionExpander(creations));
         var passages = new ObjectPassageReader(takers, classifier, summarizer, new OpenedCalleeClassifier(argumentUses, summarizer));
         var passed = new RememberedObjectInliner(new PassedObjectInliner(
             new FusionPlanner(
@@ -133,7 +144,7 @@ internal static class FusionRoundsFactory
                     new ObjectUseInterruptionDetector(),
                     ObjectFreshnessProverFactory.Create()),
                 new PlannedCallMeasurer(resolver, summarizer)),
-            new PlannedCallWriter(new ConstructionExpander(creations)),
+            constructing,
             new CleanupCallFinder(methodBodies),
             inliner,
             RepeatedCleanupRemoverFactory.Create(graphs, exactBodies, argumentUses, fields,
@@ -153,11 +164,11 @@ internal static class FusionRoundsFactory
         ];
         FusedBodyFinisher Finisher(int queries) => new(finishing, new FusionSizeDecider(budget * queries));
         LeftoverObjectRounds Leftovers(IFusedBodyFinisher finisher, bool isFused) => new(objects, settling, finisher, graphs, stacks, isFused);
-        FusionRounds Fusions(IInliningRounds first, IPassedObjectInliner opened, int queries, int trial, bool isChanged)
+        FusionRounds Fusions(IInliningRounds first, IPassedObjectInliner opened, int queries, bool isChanged)
         {
             var finisher = Finisher(queries);
             var step = new FusionStep(exposing, settling, constructions, opened, graphs, stacks, objects, gains, finisher);
-            return new(first, step, Leftovers(finisher, isFused: false), Leftovers(finisher, isFused: true), graphs, stacks, budget * queries, trial * queries, isChanged);
+            return new(first, step, Leftovers(finisher, isFused: false), Leftovers(finisher, isFused: true), graphs, stacks, budget * queries, trialBudget * queries, isChanged);
         }
 
         var filled = new FilledObjectFinder();
@@ -166,7 +177,7 @@ internal static class FusionRoundsFactory
             new JoinedValueUseFinder(new StackEffectResolver(calledMethods), new ValueCarrierClassifier(calledMethods, typeDefinitions)),
             new PathEndFinder(),
             new PathLocalFinder(),
-            new PathCopier());
+            new PathCopier(new ReturnTailReader()));
         var layout = BlockLayoutRewriterFactory.Create(graphs, dominance);
         var starts = new MethodRewriteSequence(
         [
@@ -174,44 +185,57 @@ internal static class FusionRoundsFactory
             new JoinedStoreSinker(new BranchEntryCounter()),
         ]);
         PathSplitFusions Splits(ImmutableArray<ImmutableHashSet<int>> owners, IPassedObjectInliner opened) => new(
-            Fusions(rounds, opened, owners.Length, budget, isChanged: true),
+            Fusions(rounds, opened, owners.Length, isChanged: true),
             exposing,
             settling,
-            new PassedObjectRounds(opened, constructions, budget * owners.Length),
+            new PassedObjectRounds(opened, constructions, trialBudget * owners.Length),
             new IdleStartPathSplitter(new ObjectPathSplitter(graphs, stacks, joins, paths, layout, owners), starts),
             graphs,
             stacks);
         var madeObjects = new DelegateObjectFinder(filled);
-        var madeThere = new ObjectFactoryCallFinder(calledMethods, new ObjectFactoryClassifier(methodBodies, specializer, objectTypes, madeObjects), graphs, stacks,
-            new StackValueOriginAnalysis());
+        var working = new WorkingConstructorReader(classes, objectTypes, initializationTriggers, summarizer);
+        var fillers = new ObjectFactoryClassifier(methodBodies, specializer, objectTypes, madeObjects);
+        var madeThere = new ObjectFactoryCallFinder(calledMethods, fillers, graphs, stacks, new StackValueOriginAnalysis());
+        var madeWithWork = new ObjectFactoryCallFinder(calledMethods, new WorkingObjectFactoryClassifier(fillers, methodBodies, specializer, entries, working),
+            graphs, stacks, new StackValueOriginAnalysis());
         var madeAnywhere = new ObjectFactoryCallFinder(calledMethods,
             new PassedOnFactoryClassifier(methodBodies, specializer, objectTypes, madeObjects, calledMethods), graphs, stacks, new StackValueOriginAnalysis());
         var made = new MadeObjectReader(objectTypes);
-        var opener = new CallOpener(new ReceiverCheckWriter(calledMethods), inliner, graphs, stacks);
-        QueryFusionPass Opening(IObjectFactoryCallFinder calls, ICallOpener opening) => new(
-            new FactoryCallReader(calls),
+        var staying = new StayingObjectReader(entries, methods, holds, takers, classifier, passages);
+        var constructed = new WorkingConstructionReader(working, staying);
+        var promises = new BroughtObjectPromiseReader(made, new MethodRewriteSequence([newLocals, duplicates]), staying);
+        var constructionOpener = new ConstructionOpener(working, constructing);
+        var opener = new ConstructingCallOpener(new CallOpener(new ReceiverCheckWriter(calledMethods), inliner, graphs, stacks), constructed, constructionOpener);
+        QueryFusionPass Opening(IQueryCallReader calls, ICallOpener opening, IQueryPromiseReader promised) => new(
+            calls,
             new BatchFuser(
                 opening,
                 new ObjectFlowOwnerFinder(calledMethods, graphs, stacks, new StackValueOriginAnalysis(), uses),
+                promised,
                 new FusionAttemptsFactory(
                     (owners, opened) => new SplitPathFusions(
-                        Fusions(rounds, opened, owners.Length, trialBudget, isChanged: true), Splits(owners, opened), graphs, stacks),
+                        Fusions(rounds, opened, owners.Length, isChanged: true), Splits(owners, opened), graphs, stacks),
                     passed, budget),
                 new BroughtObjectGainReader(objects, made)));
-        // Calls that only pass on what another call makes come after the others.
+        // Calls that only pass on what another call makes come after the others, and those whose objects take more than filling, such as
+        // ToList's, after both: a query over such an object goes first.
+        // The second pass reads the first's calls too: what it opens may hold one the first has not seen, as in SkipLast. The size modes
+        // leave the test for a source with a count a call there, so its loop stays behind the source's interface.
         var factories = new QueryFusionRounds(
             new MadeObjectRounds(
-                rounds, constructions, made => Fusions(new SettledRounds(), passed, made, trialBudget, isChanged: false), graphs, stacks),
+                rounds, constructions, made => Fusions(new SettledRounds(), passed, made, isChanged: false), graphs, stacks),
             [
-                Opening(madeThere, opener),
-                Opening(new UntriedFactoryCallFinder(madeAnywhere, madeThere), new PassedOnCallOpener(opener, madeAnywhere)),
+                Opening(new FactoryCallReader(madeThere), opener, promises),
+                Opening(new FactoryCallReader(opensSparingly ? new UntriedFactoryCallFinder(madeAnywhere, madeThere) : madeAnywhere), new PassedOnCallOpener(opener, madeAnywhere), promises),
+                Opening(new FactoryCallReader(new UntriedFactoryCallFinder(madeWithWork, madeThere)), opener, promises),
+                Opening(opensSparingly ? new LoopingMethodCallReader(constructed) : constructed, constructionOpener, new EveryQueryPromiseReader()),
             ]);
         var joined = new QueryFusionRounds(
             factories,
             [
                 new QueryFusionPass(
                     new JoinedObjectReader(graphs, stacks, joins),
-                    new BatchFuser(new OpenedCalls(), new CallLineOwnerFinder(), new FusionAttemptsFactory(Splits, passed, budget), new RemovedObjectGainReader(made))),
+                    new BatchFuser(new OpenedCalls(), new CallLineOwnerFinder(), new EveryQueryPromiseReader(), new FusionAttemptsFactory(Splits, passed, budget), new RemovedObjectGainReader(made))),
             ]);
         var valueRules = new MethodSpecializer(heldValues);
         var known = new KnownClassRounds(
@@ -226,7 +250,7 @@ internal static class FusionRoundsFactory
                 stacks),
             graphs,
             stacks);
-        return classTests == MadeObjectClassTestPolicy.Disabled
+        return classTests is null
             ? known
             : new ClassTestRounds(
                 known,
@@ -237,6 +261,8 @@ internal static class FusionRoundsFactory
                     TypeFactRuleFactory.Reader(calledMethods, typeDefinitions),
                     new ExactTargetResolver(dispatchTargets, methodBodies),
                     new PassedOnFactoryClassifier(methodBodies, specializer, objectTypes, madeObjects, calledMethods)),
+                classTests,
+                new ReceiverDependentCallClassifier(),
                 new ClassTestWriter(),
                 counter,
                 graphs,

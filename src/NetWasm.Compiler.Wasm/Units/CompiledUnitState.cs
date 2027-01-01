@@ -79,6 +79,9 @@ internal sealed class CompiledUnitState(string? directory) : IDisposable
     // The facts each analyzed method's root map was built from, by method identity.
     internal ConcurrentDictionary<string, ImmutableArray<UnitDependency>> RootMapDependencies { get; } =
         new(StringComparer.Ordinal);
+    // What each method asked that keeps no unit (one with an exception filter), its root map's analysis included; null where
+    // no later compile asks for it again.
+    internal ConcurrentBag<ImmutableArray<UnitDependency>>? AskedWithoutUnit { get; init; }
     // The units methods' root maps were taken from, by method identity.
     internal ConcurrentDictionary<string, UnitLocation> RootMapSources { get; } = new(StringComparer.Ordinal);
     // Why units were not reused.

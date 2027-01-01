@@ -91,6 +91,7 @@ internal static class CallEmissionServiceCollectionExtensions
         services.AddInstructionCommandProvider<CallableLoadingEmitter>();
         services.AddSingleton<ICallIndirectTargetMatcher, CallIndirectTargetMatcher>();
         services.AddInstructionCommandProvider<CallIndirectEmitter>();
+        services.AddSingleton<ITargetPublicationClassifier, TargetPublicationClassifier>();
         services.AddInstructionCommandProvider<CallInstructionEmitter>();
         return services;
     }

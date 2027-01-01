@@ -109,7 +109,7 @@ internal sealed class BarebonesModuleEmitter(
                 ],
                 // The memory starts zeroed.
                 [.. data.DataSegments.Where(static segment => segment.Data.Any(static value => value != 0))],
-                false,
+                request.BarebonesExceptions,
                 _layouts.Target.Target)
             {
                 Table = table,
@@ -130,6 +130,7 @@ internal sealed class BarebonesModuleEmitter(
         }) with
         {
             FunctionTableSize = table?.Size ?? 1,
+            BarebonesExceptions = request.BarebonesExceptions,
         };
     }
 }

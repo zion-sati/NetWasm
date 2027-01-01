@@ -23,8 +23,13 @@ internal abstract record ScalarConstant
     // A span of a known length, whatever it holds: a callee's reads of its Length and IsEmpty are constants, and its other
     // reads are left as they are.
     internal sealed record SpanLength(int Length) : ScalarConstant;
+    // A struct whose every field is zero or null, as default(T) is: a callee's reads of its fields are constants.
+    internal sealed record DefaultStruct : ScalarConstant;
     // A literal from ldstr; its identity follows the runtime's literal interning.
     internal sealed record String(string Value) : ScalarConstant;
+    // typeof(T), for a T with no generic parameters: what ConstantCallEvaluator holds while it follows a method that
+    // compares types. No call is replaced by one.
+    internal sealed record TypeOf(CliTypeIdentity Type) : ScalarConstant;
     // A ReadOnlySpan<byte> over read-only static data, such as a UTF-8 literal.
     internal sealed record Bytes(ImmutableArray<byte> Value) : ScalarConstant
     {

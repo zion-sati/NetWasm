@@ -6,6 +6,7 @@ using NetWasm.Compiler.ControlFlow.Draft;
 using NetWasm.Compiler.ControlFlow.Structured;
 using NetWasm.Compiler.ControlFlow.Structuring;
 using System.Collections.Immutable;
+using NetWasm.Compiler.ControlFlow.Tests.Structuring.DispatcherLabels;
 using NetWasm.Compiler.Core;
 using static NetWasm.Compiler.ControlFlow.Tests.ControlFlowTestSupport;
 
@@ -287,10 +288,10 @@ public sealed class DispatcherEliminationTests
         Assert.Null(structurer.Structure(validated, new StructuringRange(validated.Graph.GetBlockAtOffset(24).Index, protectedBlocks)));
     }
 
-    // A finally handler leaves by falling out of its end, which emission writes no branch for, so a handler whose
-    // endfinally labels could place inside an arm (a guard that skips the rest of it) keeps its structure.
+    // An endfinally may stand anywhere in its handler, so labels may place one inside an arm (a guard that skips the rest
+    // of the handler).
     [Fact]
-    public void DeclinesAFinallyHandlerRange()
+    public void LaysOutAFinallyHandlerRange()
     {
         var body = Body(CliValueKind.I4, 1, [CliValueKind.I4],
             I(0, CilOperation.Nop),
@@ -312,9 +313,86 @@ public sealed class DispatcherEliminationTests
             .Select(block => block.Index)
             .ToImmutableHashSet<int>();
 
-        Assert.Null(new ReducibleControlFlowStructurer(new CilConditionalBranchClassifier(), new ElseIfChainPolicy(2), new IrreducibleCycleSplitter(), new OrderedComparisonArmFinder(), new OrderedChainNestingPolicy())
+        Assert.NotNull(new ReducibleControlFlowStructurer(new CilConditionalBranchClassifier(), new ElseIfChainPolicy(2), new IrreducibleCycleSplitter(), new OrderedComparisonArmFinder(), new OrderedChainNestingPolicy())
             .Structure(validated, new StructuringRange(validated.Graph.GetBlockAtOffset(2).Index, handler)));
     }
+
+    // A block outside the range that an edge out of it goes to is laid out where the code that reaches it ends, and what
+    // it goes on to is not. It may even end a finally.
+    [Fact]
+    public void AnExitEndsTheRangesCode()
+    {
+        var validated = Validate(LoopLeftTwiceInAFinallyBody());
+        var graph = validated.Graph;
+        int At(int offset) => graph.GetBlockAtOffset(offset).Index;
+        ImmutableHashSet<int> loop = [At(2), At(4), At(6)];
+
+        var laid = Structurer().Structure(validated, new StructuringRange(At(2), loop) { Exits = [At(7), At(9)] });
+        var blocks = DraftDescendants(Assert.IsType<StructuredSequenceDraft>(laid)).OfType<StructuredBlockDraft>().Select(block => block.Block.Index);
+
+        Assert.Equal([At(6), At(7), At(9)], blocks.Order());
+        Assert.NotNull(Structurer().Structure(validated, new StructuringRange(At(2), loop.Union([At(7), At(9)]))));
+        Assert.Null(Structurer().Structure(validated, new StructuringRange(At(2), loop) { Exits = [At(7), At(10)] }));
+    }
+
+    // Not even where an exit goes back to the range's own blocks: the code after the range takes it there.
+    [Fact]
+    public void AnExitThatGoesBackToTheRangeMakesNoLoop()
+    {
+        var range = new StructuringRange(LoopWithExits.At(3), [LoopWithExits.At(3), LoopWithExits.At(5)])
+        {
+            Exits = [LoopWithExits.At(0), LoopWithExits.At(6)],
+        };
+
+        var laid = DraftDescendants(Assert.IsType<StructuredSequenceDraft>(Structurer().Structure(LoopWithExits.Graph, range))).ToArray();
+
+        Assert.DoesNotContain(laid, region => region is StructuredLabeledLoopDraft);
+        Assert.Contains(laid, region => region is StructuredBlockDraft block && block.Block.Index == LoopWithExits.At(0));
+    }
+
+    // try { 0 } finally { 2: if (x) goto 7; 4: if (x) goto 9; 6: goto 2; 7: nop, goto 9; 9: endfinally } 10: return
+    private static CilMethodBody LoopLeftTwiceInAFinallyBody() => Body(CliValueKind.Void, 1, [],
+        I(0, CilOperation.Nop),
+        I(1, CilOperation.Leave, new CilOperand.BranchTarget(10)),
+        I(2, CilOperation.LoadArgument, new CilOperand.Index(0)),
+        I(3, CilOperation.BranchIfTrue, new CilOperand.BranchTarget(7)),
+        I(4, CilOperation.LoadArgument, new CilOperand.Index(0)),
+        I(5, CilOperation.BranchIfTrue, new CilOperand.BranchTarget(9)),
+        I(6, CilOperation.Branch, new CilOperand.BranchTarget(2)),
+        I(7, CilOperation.Nop),
+        I(8, CilOperation.Branch, new CilOperand.BranchTarget(9)),
+        I(9, CilOperation.EndFinally),
+        I(10, CilOperation.Return)) with
+    {
+        ExceptionRegions = [new(CilExceptionRegionKind.Finally, 0, 2, 2, 8, null, null)],
+    };
+
+    // After a protected block, which keeps the method from being laid out as a whole.
+    [Fact]
+    public void LabelsADispatcherBesideAProtectedBlock()
+    {
+        var body = AfterAProtectedBlock(ExtendedLoopOwnershipTests.BranchOverlapWithContainedLoopBody());
+        Assert.Contains(Descendants(StructureWith(body, DispatcherEliminationPolicy.Disabled).Body), region => region is StructuredDispatcher);
+
+        var method = StructureWith(body, DispatcherEliminationPolicy.Reducible);
+
+        Assert.DoesNotContain(Descendants(method.Body), region => region is StructuredDispatcher);
+    }
+
+    // try { } finally { } 4: the body
+    private static CilMethodBody AfterAProtectedBlock(CilMethodBody body) => body with
+    {
+        Instructions =
+        [
+            I(0, CilOperation.Nop),
+            I(1, CilOperation.Nop),
+            I(2, CilOperation.Leave, new CilOperand.BranchTarget(4)),
+            I(3, CilOperation.EndFinally),
+            .. body.Instructions.Select(instruction => I(instruction.Offset + 4, instruction.Operation,
+                instruction.Operand is CilOperand.BranchTarget target ? new CilOperand.BranchTarget(target.Offset + 4) : instruction.Operand)),
+        ],
+        ExceptionRegions = [new(CilExceptionRegionKind.Finally, 1, 2, 3, 1, null, null)],
+    };
 
     [Fact]
     public void RejectsAMissingCollaborator()

@@ -214,7 +214,8 @@ public sealed record StructuredDispatcherContinue(StructuredBlockId Target) : St
 // A branch to Next inside Body leaves the block (a Wasm block), and Next's
 // code follows it. Origin is set when Next is a copy that splitting an
 // irreducible cycle made, numbered past the method's blocks: the block whose
-// code the copy runs.
+// code the copy runs. It is also set when Next is only the end of code laid
+// out with labels: the block that code starts at.
 public sealed record StructuredLabeledBlock(StructuredBlockId Next, StructuredSequence Body) : StructuredRegion
 {
     public StructuredBlockId? Origin { get; init; }

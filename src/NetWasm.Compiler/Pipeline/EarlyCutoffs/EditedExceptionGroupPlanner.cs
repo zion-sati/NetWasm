@@ -17,69 +17,68 @@ namespace NetWasm.Compiler.Pipeline.EarlyCutoffs;
 
 internal sealed class EditedExceptionGroupPlanner(
     IUnitExceptionGroupDescriber descriptions,
-    IStructuredExceptionGroupKeyFactory keys) : IEditedExceptionGroupPlanner
+    IStructuredExceptionGroupKeyFactory keys,
+    IExceptionClauseTableEncoder tables) : IEditedExceptionGroupPlanner
 {
     private readonly IUnitExceptionGroupDescriber _descriptions = descriptions ?? throw new ArgumentNullException(nameof(descriptions));
     private readonly IStructuredExceptionGroupKeyFactory _keys = keys ?? throw new ArgumentNullException(nameof(keys));
+    private readonly IExceptionClauseTableEncoder _tables = tables ?? throw new ArgumentNullException(nameof(tables));
 
     public CutoffFinding<EditedExceptionGroups> Plan(WrittenMethods written, WasmMethodLoweringResult lowering, UnitStore store,
-        ITypeLayoutProvider types, PatchLedger? ledger)
+        ITypeLayoutProvider types, IReadOnlyDictionary<ExceptionClauseKey, int> filters, PatchLedger? ledger)
     {
         ArgumentNullException.ThrowIfNull(written);
         ArgumentNullException.ThrowIfNull(lowering);
         ArgumentNullException.ThrowIfNull(store);
         ArgumentNullException.ThrowIfNull(types);
+        ArgumentNullException.ThrowIfNull(filters);
         var groups = ImmutableArray.CreateBuilder<KeyValuePair<StructuredExceptionGroupKey, ExceptionGroupMetadata>>();
         var segments = ImmutableArray.CreateBuilder<DataSegment>();
         foreach (var method in written.Analyzed.Methods)
         {
             var name = method.Method.CanonicalName;
             var lowered = lowering.Of(method.Method);
-            if (_descriptions.Describe(lowered, method.Body.Body.ExceptionRegions) is not { } described)
-                return Blocked($"{name} has an exception filter");
-            if (!written.Appended.ContainsKey(name))
+            // A group with a filter has no description to compare, and its filter is one of the edit. A method that had one has no unit.
+            if (!written.Appended.ContainsKey(name) && _descriptions.Describe(lowered, method.Body.Body.ExceptionRegions) is { } described &&
+                store.Find(name) is { } unit)
             {
-                if (store.Find(name) is not { } unit) return Blocked($"{name} has no unit to compare its exception groups with");
                 var record = store.Segments[unit.Segment]!.Record(unit.Offset);
                 if (record.HasExceptionGroups && UnitExceptionGroups.Same(record.ExceptionGroups(), described)) continue;
             }
             if (ledger is null) return Blocked($"{name} changed its exception groups");
             foreach (var (id, group) in lowered.ExceptionGroups)
             {
-                ImmutableArray<int> caught = [.. group.Clauses.Where(static clause => clause.Kind == CilExceptionRegionKind.Catch)
-                    .Select(clause => (clause.CatchTypeIdentity is { } identity
-                        ? types.GetObjectLayout(identity)
-                        : types.GetObjectLayout(clause.CatchType!.Value)).TypeId.Value)];
+                var clauses = _tables.Encode(lowered, group, filters, types);
                 // The code of a group that only cleans up reads no table.
-                if (caught.IsEmpty)
+                if (clauses.Numbers.IsEmpty)
                 {
                     groups.Add(new(_keys.Create(lowered, id), default));
                     continue;
                 }
-                if (Table(ledger, caught) is not { } table)
+                if (Table(ledger, clauses.Numbers) is not { } table)
                 {
-                    // Tables hold 32-bit type IDs.
-                    table = new(caught, ManagedTypeLayoutCompiler.Align(ledger.NextAddress, sizeof(int)));
-                    var end = table.Address + caught.Length * sizeof(int);
+                    // Tables hold 32-bit numbers.
+                    table = new(clauses.Numbers, ManagedTypeLayoutCompiler.Align(ledger.NextAddress, sizeof(int)));
+                    var end = table.Address + clauses.Numbers.Length * sizeof(int);
                     if (end > ledger.EndAddress) return Blocked("the room for the static data of edits is full");
-                    segments.Add(new(table.Address, Bytes(caught)));
+                    segments.Add(new(table.Address, Bytes(clauses.Numbers)));
                     ledger = ledger with { NextAddress = end, ClauseTables = ledger.ClauseTables.Add(table) };
                 }
-                groups.Add(new(_keys.Create(lowered, id), new ExceptionGroupMetadata(table.Address, caught.Length, hasFilters: false)));
+                groups.Add(new(_keys.Create(lowered, id), new ExceptionGroupMetadata(table.Address, clauses.ClauseCount, clauses.HasFilters)));
             }
         }
         return new EditedExceptionGroups(groups.ToImmutable(), segments.ToImmutable(), ledger);
     }
 
-    // A table an earlier edit added, or an earlier group of this one, whose clauses catch the same.
-    private static AppendedClauseTable? Table(PatchLedger ledger, ImmutableArray<int> caught) =>
-        ledger.ClauseTables.FirstOrDefault(table => table.TypeIds.SequenceEqual(caught));
+    // A table an earlier edit added, or an earlier group of this one, with the same clauses. How many they are is the reader's to know.
+    private static AppendedClauseTable? Table(PatchLedger ledger, ImmutableArray<int> clauses) =>
+        ledger.ClauseTables.FirstOrDefault(table => table.Numbers.SequenceEqual(clauses));
 
-    private static ImmutableArray<byte> Bytes(ImmutableArray<int> typeIds)
+    private static ImmutableArray<byte> Bytes(ImmutableArray<int> numbers)
     {
-        var bytes = new byte[typeIds.Length * sizeof(int)];
-        for (var index = 0; index < typeIds.Length; index++)
-            BinaryPrimitives.WriteInt32LittleEndian(bytes.AsSpan(index * sizeof(int)), typeIds[index]);
+        var bytes = new byte[numbers.Length * sizeof(int)];
+        for (var index = 0; index < numbers.Length; index++)
+            BinaryPrimitives.WriteInt32LittleEndian(bytes.AsSpan(index * sizeof(int)), numbers[index]);
         return [.. bytes];
     }
 

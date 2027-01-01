@@ -21,7 +21,7 @@ public sealed class ComponentManifestWriterTests
             writer.Write(new(path, CreateManifest()));
 
             var json = File.ReadAllText(path);
-            Assert.Contains("\"wasiVersion\": \"0.2\"", json, StringComparison.Ordinal);
+            Assert.Contains("\"wasiVersion\": \"0.3\"", json, StringComparison.Ordinal);
             Assert.DoesNotContain("\"WasiVersion\"", json, StringComparison.Ordinal);
             Assert.Contains('\n', json);
             Assert.DoesNotContain('\r', json);
@@ -47,7 +47,7 @@ public sealed class ComponentManifestWriterTests
         "wasi:cli@0.2.11",
         "command",
         "wasm32",
-        "0.2",
+        "0.3",
         "utf8",
         "digest",
         "wasm-tools",

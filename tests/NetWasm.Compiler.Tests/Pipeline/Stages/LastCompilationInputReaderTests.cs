@@ -25,7 +25,6 @@ public sealed class LastCompilationInputReaderTests
         Assert.Null(reader.Read(Options with { CompiledUnits = false }));
         Assert.Null(reader.Read(Options with { DiagnosticTracePath = "trace.txt" }));
         Assert.Null(reader.Read(Options with { IntermediateOutputPath = null }));
-        Assert.Null(reader.Read(Options with { Barebones = true }));
         Assert.Null(reader.Read(Options with { CodeSplitting = true }));
         Assert.Empty(_capabilities.Calls);
     }

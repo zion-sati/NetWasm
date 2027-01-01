@@ -544,7 +544,6 @@ public sealed class CompilationPipelineExecutorTests
                     : CutoffFinding<CompilationPreparation>.Blocked(unread)),
                 new PatchedCompilationKeeper(keptCompiles, inputRecorder, emissionArtifacts),
                 new CompilationAnalysisStage(
-                    Capability<NetWasm.Compiler.Pipeline.Barebones.IBarebonesProgramChecker>("barebones"),
                     new ProgramAnalysisStage(
                         EmissionFixtures.Fake<IKeptProgramAnalyzer>((_, _) => startsFromKept
                             ? (CutoffFinding<ReachableProgram>)Program
@@ -575,8 +574,7 @@ public sealed class CompilationPipelineExecutorTests
                         Obstacles.TryDequeue(out var obstacle) ? throw obstacle : Emission),
                     new EarlyCutoffVerifier(),
                     Capability<NetWasm.Compiler.Splitting.ICodeSplittingModuleCutter>("split-cut"),
-                    Capability<NetWasm.Compiler.Pipeline.Barebones.IBarebonesLibraryLinker>("barebones-link"),
-                    Capability<NetWasm.Compiler.Pipeline.Barebones.IBarebonesModuleOptimizer>("barebones-optimize"),
+                    new LinkedLaterModuleFinisher(),
                     progress,
                     new CompilationStageStarter(),
                     new CompilationRunCounter()),
@@ -655,7 +653,6 @@ public sealed class CompilationPipelineExecutorTests
             yield return "symbols";
             yield return "prepare";
             yield return "entry-artifact";
-            yield return "barebones";
             yield return "analysis";
             yield return "program-artifact";
             yield return "warnings";

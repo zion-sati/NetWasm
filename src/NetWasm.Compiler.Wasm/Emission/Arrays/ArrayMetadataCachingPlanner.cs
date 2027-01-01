@@ -14,12 +14,18 @@ namespace NetWasm.Compiler.Wasm.Emission.Arrays;
 
 internal sealed class ArrayMetadataCachingPlanner(
     IArgumentSignatureTypeResolver arguments,
-    IArrayAccessOriginCollector origins) : IArrayMetadataCachingPlanner
+    IArrayAccessOriginCollector origins,
+    IArrayFirstAccessFinder firstAccesses,
+    IArrayLoopEntryReadFinder entryReads) : IArrayMetadataCachingPlanner
 {
     private readonly IArgumentSignatureTypeResolver _arguments = arguments ??
         throw new ArgumentNullException(nameof(arguments));
     private readonly IArrayAccessOriginCollector _origins = origins ??
         throw new ArgumentNullException(nameof(origins));
+    private readonly IArrayFirstAccessFinder _firstAccesses = firstAccesses ??
+        throw new ArgumentNullException(nameof(firstAccesses));
+    private readonly IArrayLoopEntryReadFinder _entryReads = entryReads ??
+        throw new ArgumentNullException(nameof(entryReads));
 
     public ArrayMetadataCachingPlan Plan(StructuredMethod method, bool enabled, bool hoistNullChecks = false)
     {
@@ -99,21 +105,26 @@ internal sealed class ArrayMetadataCachingPlanner(
             candidate.Describes(method.Header.Instructions, method.Header.Locals, method.Header.LocalSignatureTypes)
             ? candidate
             : null;
-        // Method entry snapshots each argument and each store snapshots its slot, and no loop stores a candidate, so the
-        // snapshot a loop reads is current whenever it starts. Every collector is non-moving, so a snapshot's data address
+        // An earlier access already proves some of these arrays non-null.
+        var unproven = entryChecks
+            .Select(pair => KeyValuePair.Create(pair.Key, pair.Value
+                .Where(check => proof?.ProvesNonNull(check.Offset) != true)
+                .Select(check => check.Slot).ToImmutableArray()))
+            .Where(pair => !pair.Value.IsEmpty)
+            .ToImmutableDictionary();
+        var singleRow = selected.Where(slot => !ranks.ContainsKey(slot)).ToImmutableHashSet();
+        // Method entry snapshots each argument and each store snapshots its slot, or leaves it to the access after it in its
+        // block or to the loop after that block, and no loop stores a candidate, so the snapshot a loop reads is current
+        // whenever it starts. Every collector is non-moving, so a snapshot's data address
         // holds until its slot is stored.
         return new(
             [.. selected.OrderBy(slot => slot.IsArgument).ThenBy(slot => slot.Index)],
             selectedAccesses)
         {
+            FirstAccesses = _firstAccesses.Find(method, singleRow, selectedAccesses),
             Ranks = ranks.Where(pair => selected.Contains(pair.Key)).ToImmutableDictionary(),
-            // An earlier access already proves some of these arrays non-null.
-            EntryNullChecks = entryChecks
-                .Select(pair => KeyValuePair.Create(pair.Key, pair.Value
-                    .Where(check => proof?.ProvesNonNull(check.Offset) != true)
-                    .Select(check => check.Slot).ToImmutableArray()))
-                .Where(pair => !pair.Value.IsEmpty)
-                .ToImmutableDictionary(),
+            EntryNullChecks = unproven,
+            EntryReads = _entryReads.Find(method, unproven, singleRow, selectedAccesses),
             // Candidates are never stored inside a loop, so a slot checked or
             // proven non-null on entry stays non-null for every access in that loop.
             CheckedAccesses = [.. entryChecks.SelectMany(entry => selectedAccesses

@@ -114,7 +114,7 @@ internal sealed class ManagedMethodBodyEmitter(
                     code,
                     emittedMethod,
                     emittedMethod.Body,
-                    context,
+                    context with { ThrownExceptionRelease = target.LibraryAllocations.ThrownExceptionRelease },
                     target,
                     functionIndices),
             target.MethodPlans.NativeImports,

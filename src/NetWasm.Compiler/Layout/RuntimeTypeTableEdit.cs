@@ -13,4 +13,8 @@ namespace NetWasm.Compiler.Layout;
 internal sealed record RuntimeTypeTableEdit(
     ImmutableArray<RuntimeTypeTableEntry> Added,
     IReadOnlyDictionary<int, ImmutableArray<int>> Converted,
-    IReadOnlySet<int> Removed);
+    IReadOnlySet<int> Removed)
+{
+    // The interfaces among those that an array of the program is listed with.
+    public IReadOnlyDictionary<int, ImmutableArray<int>> Listed { get; init; } = ImmutableDictionary<int, ImmutableArray<int>>.Empty;
+}

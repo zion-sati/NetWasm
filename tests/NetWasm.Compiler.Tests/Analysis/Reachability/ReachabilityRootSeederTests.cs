@@ -45,6 +45,22 @@ public sealed class ReachabilityRootSeederTests
         Assert.Empty(_closure.Ledger.ImplicitExceptions);
     }
 
+    // The host calls them, so the constructor that a call of the method runs first is the program's too.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AMethodTheHostCallsBringsItsClassesStaticConstructor(bool isEntryPoint)
+    {
+        World.Define("Test.Program", 0, ".cctor", "Called");
+        World.Triggers.Add(Method("Called").Key);
+
+        Seeder().Seed(_closure.Session, isEntryPoint ? Method("Called") : null, ReachabilityRoots.Empty,
+            isEntryPoint ? [] : [new ProgramExport("called", Method("Called").Key)]);
+
+        Assert.Equal([Method(".cctor").Key], _closure.Ledger.StaticInitializers);
+        Assert.Equal(["Called", ".cctor"], _closure.Ledger.Pending.Select(method => method.Definition.Name));
+    }
+
     // A program that runs may hold objects of a type that no method makes any more.
     [Fact]
     public void AnAllocatedTypeKeepsItsFinalizer()

@@ -23,7 +23,7 @@ internal sealed class ModulePatcher(IAppendedDataWriter data) : IModulePatcher
         if (Read(application) is not { } parsed || patch.Bodies.Keys.Any(position => (uint)position >= (uint)parsed.Bodies.Count)) return null;
         if (!patch.Functions.IsEmpty && parsed.Functions.Count == 0)
             throw WasmMergeRead.Invalid("a hot-reload build needs a module that defines functions");
-        var (types, indices) = Types(parsed, patch.Functions);
+        var (types, indices) = Types(parsed, patch);
         var segments = patch.Data.IsEmpty ? null : _data.Write(parsed, patch.Data).ToArray();
         var output = new ModulePieces();
         output.Add(application.AsMemory(0, WasmBinaryFormat.Header.Length));
@@ -63,14 +63,15 @@ internal sealed class ModulePatcher(IAppendedDataWriter data) : IModulePatcher
     }
 
     // The types the module lacks, and each function's by its index then.
-    private static (List<byte[]> Added, uint[] Types) Types(WasmMergeModule module, ImmutableArray<AppendedModuleFunction> functions)
+    private static (List<byte[]> Added, uint[] Types) Types(WasmMergeModule module, ModulePatch patch)
     {
-        if (functions.IsEmpty) return ([], []);
+        if (patch.Functions.IsEmpty) return ([], []);
         var indices = new Dictionary<string, uint>(StringComparer.Ordinal);
         for (var type = 0; type < module.Types.Count; type++)
             indices.TryAdd(Convert.ToHexString(module.Bytes, module.Types[type].Start, module.Types[type].Length), (uint)type);
-        var added = new List<byte[]>();
-        var types = functions.Select(function =>
+        var added = new List<byte[]>(patch.CallTypes);
+        foreach (var (position, type) in patch.CallTypes.Index()) indices.Add(Convert.ToHexString(type), (uint)(module.Types.Count + position));
+        var types = patch.Functions.Select(function =>
         {
             var key = Convert.ToHexString(function.Type);
             if (indices.TryGetValue(key, out var index)) return index;

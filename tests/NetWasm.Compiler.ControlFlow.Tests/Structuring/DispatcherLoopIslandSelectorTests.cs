@@ -2,7 +2,9 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using System.Collections.Immutable;
+using NetWasm.Compiler.ControlFlow.Draft;
 using NetWasm.Compiler.ControlFlow.Structuring;
+using NetWasm.Compiler.ControlFlow.Tests.Structuring.ExceptionGroups;
 
 namespace NetWasm.Compiler.ControlFlow.Tests.Structuring;
 
@@ -45,6 +47,34 @@ public sealed class DispatcherLoopIslandSelectorTests
             available);
 
         Assert.Empty(selected);
+    }
+
+    // The loop at 2 is 2 and 3, with 4 and 5 after it; the try goes on at one of its blocks.
+    [Theory]
+    [InlineData(1, 6, true, "2345")]
+    [InlineData(1, 4, true, "235")]
+    [InlineData(1, 5, true, "234")]
+    [InlineData(1, 2, true, "")]
+    [InlineData(1, 4, false, "2345")]
+    [InlineData(1, 2, false, "2345")]
+    [InlineData(3, 2, true, "2345")]
+    [InlineData(4, 5, true, "2345")]
+    [InlineData(5, 4, true, "2345")]
+    [InlineData(7, 4, true, "2345")]
+    public void AWayOnIntoALoopStaysTheDispatchers(int protectedBlock, int target, bool needsDispatcher, string island)
+    {
+        var state = ExceptionGroupFixtures.State();
+        state.LoopsByHeader.Add(2, Loop(2, [2, 3], [2, 3, 4], [5]));
+        state.ExceptionGroupsByEntry[protectedBlock] = new(protectedBlock, 1, [], [],
+            [new(6, StructuredSequenceDraft.Empty), new(target, StructuredSequenceDraft.Empty)])
+        {
+            PendingContinuationDispatcher = needsDispatcher ? new([6, target], 1, 9) : null,
+        };
+        var available = ImmutableHashSet.Create(0, 1, 2, 3, 4, 5, 6);
+
+        var selected = Select(new DispatcherLoopIslandSelector(), state, 0, available, available, available);
+
+        Assert.Equal(island, string.Concat(selected.Order()));
     }
 
     [Theory]

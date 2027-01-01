@@ -19,9 +19,9 @@ public sealed class AddedTypeObstacleFinderTests
     [InlineData("static class Added { static int Zero() => 0; }", null)]
     [InlineData("interface Added { }", null)]
     [InlineData("interface Added<T> { }", "is a generic type, which the program can ask for")]
-    [InlineData("enum Added { One }", "is an enum")]
-    [InlineData("delegate void Added();", "is a delegate")]
-    [InlineData("ref struct Added { }", "is a ref struct")]
+    [InlineData("enum Added { One }", null)]
+    [InlineData("delegate void Added();", null)]
+    [InlineData("ref struct Added { ref int number; }", null)]
     [InlineData("class Added : Known { }", null)]
     [InlineData("class Added { static int number = 5; static Added() { } }", null)]
     [InlineData("class Added { public virtual int Number() => 1; }", null)]
@@ -66,7 +66,7 @@ public sealed class AddedTypeObstacleFinderTests
             StringComparison.Ordinal);
     }
 
-    // What an instantiation's own definition says counts, and an array has none.
+    // What an instantiation's own definition says counts. An array has none, and its element is looked at by itself.
     [Theory]
     [InlineData("Plain", null)]
     [InlineData("IPlain", null)]
@@ -74,11 +74,11 @@ public sealed class AddedTypeObstacleFinderTests
     [InlineData("Started", null)]
     [InlineData("Constant", null)]
     [InlineData("Closed", "has a finalizer")]
-    [InlineData("Asked", "is a delegate")]
-    [InlineData("Array", "is an array or a pointer")]
-    [InlineData("System.Collections.Generic.IEnumerable`1", "is an interface that arrays have")]
-    [InlineData("System.Collections.Generic.IList`1", "is an interface that arrays have")]
-    [InlineData("System.Collections.Generic.IEnumerator`1", null)]
+    [InlineData("Asked", null)]
+    [InlineData("Array", null)]
+    [InlineData("Table", null)]
+    [InlineData("Pointer", "is a primitive type or a pointer")]
+    [InlineData("System.Collections.Generic.IEnumerable`1", null)]
     public void AnInstantiationHasMoreObstacles(string name, string? reason)
     {
         using var program = new LoadedFields("""
@@ -87,7 +87,13 @@ public sealed class AddedTypeObstacleFinderTests
             """);
         var argument = CliTypeIdentity.FromStackKind(CliValueKind.I4);
         var definition = program.Metadata.Types.FirstOrDefault(type => type.FullName == name || type.FullName == name + "`1");
-        var type = name == "Array" ? CliTypeIdentity.SzArray(argument) : CliTypeIdentity.GenericInstantiation(Identity(program, definition!), [argument]);
+        var type = name switch
+        {
+            "Array" => CliTypeIdentity.SzArray(argument),
+            "Table" => CliTypeIdentity.Array(argument, 2),
+            "Pointer" => CliTypeIdentity.UnmanagedPointer(argument),
+            _ => CliTypeIdentity.GenericInstantiation(Identity(program, definition!), [argument]),
+        };
         var kept = RoundFixtures.Kept(EditedMethodFixtures.Program() with { DirectMethods = program.Metadata.Assemblies.ToDictionary(static assembly => new EntityKey(assembly.Identity, 0x06000001), static _ => "") });
 
         Assert.Equal(reason is null ? null : $"{type} is new and {reason}", Finder(program).Find(type, kept, Request(program), program.Services));

@@ -9,8 +9,10 @@ using NetWasm.Compiler.Core.NativeInterop;
 
 namespace NetWasm.Compiler.Metadata.Inputs;
 
-internal sealed class ModuleShapeFingerprinter : IModuleShapeFingerprinter
+internal sealed class ModuleShapeFingerprinter(IExtensionMarkFinder extensions) : IModuleShapeFingerprinter
 {
+    private readonly IExtensionMarkFinder _extensions = extensions ?? throw new ArgumentNullException(nameof(extensions));
+
     public InputFingerprint Fingerprint(ManagedAssembly assembly, ShapeHash hash)
     {
         ArgumentNullException.ThrowIfNull(assembly);
@@ -23,7 +25,7 @@ internal sealed class ModuleShapeFingerprinter : IModuleShapeFingerprinter
         return hash.Finish().Shape;
     }
 
-    private static void Identity(MetadataReader reader, ShapeHash hash)
+    private void Identity(MetadataReader reader, ShapeHash hash)
     {
         // The MVID and EnC ids change with any edit; the name and generation do not.
         var module = reader.GetModuleDefinition();
@@ -37,7 +39,8 @@ internal sealed class ModuleShapeFingerprinter : IModuleShapeFingerprinter
         hash.Blob(assembly.PublicKey);
         hash.Int((int)assembly.Flags);
         hash.Int((int)assembly.HashAlgorithm);
-        hash.Attributes(assembly.GetCustomAttributes());
+        // The first extension method brings the mark and the last takes it along. That is compared by itself (AssemblyInputDetail.HasExtensions).
+        hash.Attributes(assembly.GetCustomAttributes(), except: _extensions.Find(reader, assembly.GetCustomAttributes()));
         hash.Security(assembly.GetDeclarativeSecurityAttributes());
     }
 

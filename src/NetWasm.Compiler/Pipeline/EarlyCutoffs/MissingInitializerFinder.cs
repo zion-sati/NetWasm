@@ -11,10 +11,11 @@ using NetWasm.Compiler.Metadata;
 namespace NetWasm.Compiler.Pipeline.EarlyCutoffs;
 
 // No call names a static constructor: whatever uses the type checks that it ran. So a type that is new to the program brings its
-// own, and so does one of which the program used no static field.
-internal sealed class MissingInitializerFinder(IAddedTypeReader types) : IMissingInitializerFinder
+// own, and so does one of which the program used no static field or made no object.
+internal sealed class MissingInitializerFinder(IAddedTypeReader types, IFirstMadeTypeReader made) : IMissingInitializerFinder
 {
     private readonly IAddedTypeReader _types = types ?? throw new ArgumentNullException(nameof(types));
+    private readonly IFirstMadeTypeReader _made = made ?? throw new ArgumentNullException(nameof(made));
 
     public ImmutableArray<WrittenMethod> Find(EditedMethods methods, KeptCompilation kept, EarlyCutoffRequest request, ProgramMetadataServices metadata)
     {
@@ -25,7 +26,8 @@ internal sealed class MissingInitializerFinder(IAddedTypeReader types) : IMissin
         // Only an edit of a hot-reload build may add a type.
         if (kept.Facts.PatchLedger is not { } ledger) return [];
         var added = ledger.Initializers.Select(static initializer => initializer.Constructor).ToHashSet();
-        return [.. _types.Read(methods.Methods, kept.Plans.Numbers, request, metadata).Concat(StaticFieldOwners(methods, metadata)).Distinct()
+        return [.. _types.Read(methods.Methods, kept.Plans.Numbers, request, metadata).Concat(_made.Read(methods.Methods, kept.Plans, request, metadata))
+            .Concat(StaticFieldOwners(methods, metadata)).Distinct()
             .Select(type => Constructor(type, metadata)).OfType<WrittenMethod>()
             .Where(constructor => !kept.Plans.Program.Has(constructor.Definition, constructor.Constructed) && !added.Contains(constructor.Key))];
     }

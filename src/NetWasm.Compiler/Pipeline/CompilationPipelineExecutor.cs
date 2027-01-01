@@ -208,7 +208,7 @@ internal sealed class CompilationPipelineExecutor(
             prepared.OptimizationSettings.BranchPrefixDuplication,
             prepared.OptimizationSettings.DispatcherElimination,
             servedFrom: cutoff?.Module is not null ? cutoff.Kept : null);
-        var program = _rootMaps.Map(run, metadata.Snapshot, layouts, analyzed.Program, units);
+        var program = _rootMaps.Map(run, metadata.Snapshot, layouts, analyzed.Program, prepared.OptimizationSettings.IdleTargets, units);
         var emitted = _emission.Emit(run, metadata, prepared, analyzed with { Program = program }, layouts, units, cutoff);
         _reports.Write(run, metadata.Snapshot, program, emitted.Emission, layouts, prepared.Entry.EntryPoint);
         var manifest = _interopManifests.Build(run, program, prepared, layouts, emitted.Emission);

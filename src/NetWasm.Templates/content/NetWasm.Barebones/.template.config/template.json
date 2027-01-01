@@ -4,10 +4,31 @@
   "classifications": [ "NetWasm", "Wasm", "Barebones" ],
   "identity": "NetWasm.Templates.Barebones",
   "name": "NetWasm Barebones Module",
-  "description": "A WebAssembly module of C# alone: no core library, no garbage collector and no exceptions, C#'s answer to Rust's no_std.",
+  "description": "A WebAssembly module of C# alone: no core library and no garbage collector, C#'s answer to Rust's no_std.",
   "shortName": "netwasm-barebones",
   "sourceName": "NetWasmModule",
   "preferNameDirectory": true,
+  "symbols": {
+    "component": {
+      "type": "parameter",
+      "datatype": "bool",
+      "displayName": "WASI 0.3 component",
+      "description": "Create a component that imports WASI 0.3, for hosts such as Wasmtime, instead of a plain module that any engine runs.",
+      "defaultValue": "false"
+    }
+  },
+  "sources": [
+    {
+      "source": "module",
+      "target": ".",
+      "condition": "(!component)"
+    },
+    {
+      "source": "component",
+      "target": ".",
+      "condition": "(component)"
+    }
+  ],
   "tags": {
     "language": "C#",
     "type": "project"

@@ -130,7 +130,7 @@ internal sealed record CompileCliOptions(
     // A program no JavaScript host runs fails the compile if it reaches JavaScript interop, rather than throwing when
     // called.
     public bool JavaScriptInteropError { get; init; }
-    // -barebones+: a program without exceptions, whose failed checks trap.
+    // -barebones+: a program without a runtime, whose failed checks trap.
     public bool Barebones { get; init; }
     // -receiverflowaudit+: precise dispatch sites check their receivers against the receiver flow analysis's sets.
     public bool ReceiverFlowAudit { get; init; }

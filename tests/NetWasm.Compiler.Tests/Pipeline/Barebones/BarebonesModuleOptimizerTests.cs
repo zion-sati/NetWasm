@@ -23,9 +23,9 @@ public sealed class BarebonesModuleOptimizerTests
 
     // The addresses below 1024 are the program's too, so no pass may take them for unused.
     [Theory]
-    [InlineData(WasmTarget.Wasm32, "wasm32")]
-    [InlineData(WasmTarget.Wasm64, "wasm64")]
-    public void AModuleIsOptimizedAtTheCompilesLevel(WasmTarget target, string width)
+    [InlineData(WasmTarget.Wasm32, "wasm32", true)]
+    [InlineData(WasmTarget.Wasm64, "wasm64", false)]
+    public void AModuleIsOptimizedAtTheCompilesLevel(WasmTarget target, string width, bool exceptions)
     {
         var overrides = new WasmOptimizationOverrides();
         var options = EmissionFixtures.Options with
@@ -36,7 +36,7 @@ public sealed class BarebonesModuleOptimizerTests
             IntermediateOutputPath = "obj",
         };
 
-        Assert.Equal([9], Optimizer().Optimize([1, 2], options));
+        Assert.Equal([9], Optimizer().Optimize([1, 2], options, exceptions));
 
         Assert.Equal([FinalWasmOptimization.O3, overrides], _capabilities.ArgumentsOf<IWasmOptimizationSettingsResolver>());
         Assert.Equal([Path.Combine("obj", "barebones.wasm")], _capabilities.ArgumentsOf<IComponentPackageWorkspaceFactory>());
@@ -47,7 +47,7 @@ public sealed class BarebonesModuleOptimizerTests
         var arguments = _capabilities.ArgumentsOf<IComponentCoreModuleOptimizer>();
         Assert.Equal([Path.Combine("work", "linked.wasm"), optimized], arguments[..2]);
         Assert.Equal(width, Assert.IsType<ComponentTarget>(arguments[2]).Width);
-        Assert.Equal([Settings.BackendPreset, true, false, false, false, Settings.LoopBranchLayout, Settings.CommutativeOperandOrder, LoopValueHoldingPolicy.InnermostLoopsKeepingTraps, true], arguments[3..]);
+        Assert.Equal([Settings.BackendPreset, true, false, false, false, Settings.LoopBranchLayout, Settings.CommutativeOperandOrder, LoopValueHoldingPolicy.InnermostLoopsKeepingTraps, true, exceptions], arguments[3..]);
         Assert.Equal([optimized], _capabilities.ArgumentsOf<IByteFileReader>());
         Assert.Equal(typeof(IDirectoryDeleter), _capabilities.Calls[^1].Capability);
     }
@@ -56,7 +56,7 @@ public sealed class BarebonesModuleOptimizerTests
     [Fact]
     public void ADisabledHoldingStaysDisabled()
     {
-        Optimizer(Settings with { LoopValueHolding = LoopValueHoldingPolicy.Disabled }).Optimize([1], EmissionFixtures.Options);
+        Optimizer(Settings with { LoopValueHolding = LoopValueHoldingPolicy.Disabled }).Optimize([1], EmissionFixtures.Options, false);
 
         Assert.Contains(LoopValueHoldingPolicy.Disabled, _capabilities.ArgumentsOf<IComponentCoreModuleOptimizer>());
     }
@@ -64,7 +64,7 @@ public sealed class BarebonesModuleOptimizerTests
     [Fact]
     public void ACompileWithoutAnIntermediateFolderUsesTheTemporaryOne()
     {
-        Optimizer().Optimize([1], EmissionFixtures.Options);
+        Optimizer().Optimize([1], EmissionFixtures.Options, false);
 
         Assert.Equal([Path.Combine(Path.GetTempPath(), "barebones.wasm")], _capabilities.ArgumentsOf<IComponentPackageWorkspaceFactory>());
     }
@@ -72,8 +72,8 @@ public sealed class BarebonesModuleOptimizerTests
     [Fact]
     public void MissingInputsAreRefused()
     {
-        Assert.Throws<ArgumentNullException>("module", () => Optimizer().Optimize(null!, EmissionFixtures.Options));
-        Assert.Throws<ArgumentNullException>("options", () => Optimizer().Optimize([1], null!));
+        Assert.Throws<ArgumentNullException>("module", () => Optimizer().Optimize(null!, EmissionFixtures.Options, false));
+        Assert.Throws<ArgumentNullException>("options", () => Optimizer().Optimize([1], null!, false));
     }
 
     private BarebonesModuleOptimizer Optimizer(WasmOptimizationSettings? settings = null) => new(

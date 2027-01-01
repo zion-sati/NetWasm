@@ -200,6 +200,19 @@ export function createMemoryFileTree() {
       node.parentNode.children.delete(node.nameInParent);
       node.contents?.close?.();
     },
+    // Unlocks the files used in place, for the next one that wants them. All are, also where one cannot be flushed.
+    close() {
+      const failures = [];
+      for (const { contents } of mounts.values()) {
+        try {
+          contents?.close?.();
+        } catch (error) {
+          failures.push(error);
+        }
+      }
+      mounts.clear();
+      if (failures.length !== 0) throw failures[0];
+    },
     // The mounts, for a worker that should see them too.
     list: () => Object.freeze([...mounts].map(([guestPath, node]) => Object.freeze({ guestPath, source: node.mount }))),
   });

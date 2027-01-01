@@ -32,9 +32,9 @@ public sealed class HotReloadProgramRunner : IDisposable
     public void Dispose() => _services.Dispose();
 
     // Runs the program, then again after each patch; returns every run's value. A newer build whose load patch is for the program
-    // is what it starts as.
+    // is what it starts as. A patch that comes while the program runs reaches it at the first look at the clock in the run after it.
     internal int[] Run(string directory, WasmTarget target, ModuleCompilationResult program, IReadOnlyList<byte[]> patches, int input,
-        string? namesFile = null, ModuleCompilationResult? newer = null, bool collectsAtEveryAllocation = true)
+        string? namesFile = null, ModuleCompilationResult? newer = null, bool collectsAtEveryAllocation = true, bool patchesWhileRunning = false)
     {
         Assert.Equal(newer?.LoadPatch!.Base, newer is null ? null : program.HotReloadBuild!.Id);
         // The runtime pack refuses to link the others.
@@ -79,7 +79,7 @@ public sealed class HotReloadProgramRunner : IDisposable
                 namesFile is not null ? Write(namesFile, (newer ?? program).TypeSymbols!.Bytes) : "",
                 newer is not null ? Write("reload.load.wasm", newer.LoadPatch!.Module) : "",
                 input.ToString(CultureInfo.InvariantCulture),
-                .. patches.Select((patch, number) => Write($"reload.patch{number}.wasm", patch)),
+                .. patches.Select((patch, number) => (patchesWhileRunning ? "+" : "") + Write($"reload.patch{number}.wasm", patch)),
             ], environment.ProcessTimeout), TestContext.Current.CancellationToken);
         Assert.True(run.Succeeded, run.StandardError);
         return [.. run.StandardOutput.Split(',').Select(value => int.Parse(value, CultureInfo.InvariantCulture))];

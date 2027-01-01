@@ -27,8 +27,10 @@ internal sealed class HostInteropManifestBuilder(
     IJSHostModuleImportFinder moduleImports,
     IJavaScriptImportNamer importNamer,
     IJavaScriptImportLinkNamer linkNamer,
-    IHostCallbackExportNamer callbackNamer) : IHostInteropManifestBuilder
+    IHostCallbackExportNamer callbackNamer,
+    IHostImportModuleValidator importModules) : IHostInteropManifestBuilder
 {
+    private readonly IHostImportModuleValidator _importModules = importModules ?? throw new ArgumentNullException(nameof(importModules));
     private readonly IJSHostModuleImportFinder _moduleImports = moduleImports ?? throw new ArgumentNullException(nameof(moduleImports));
     private readonly IJavaScriptImportNamer _importNamer = importNamer ?? throw new ArgumentNullException(nameof(importNamer));
     private readonly IJavaScriptImportLinkNamer _linkNamer = linkNamer ?? throw new ArgumentNullException(nameof(linkNamer));
@@ -43,13 +45,7 @@ internal sealed class HostInteropManifestBuilder(
     {
         ArgumentNullException.ThrowIfNull(program);
         ArgumentNullException.ThrowIfNull(layouts);
-        if (importModules.IsDefault || importModules.Any(module =>
-                string.IsNullOrWhiteSpace(module) || module.Contains('\0') ||
-                !program.Barebones && ReservedImportModuleValidator.IsReserved(module)))
-        {
-            throw new CompilerException(new(DiagnosticCode.NativeInterop,
-                "An import module must be named and cannot be a NetWasm or WASI import module."));
-        }
+        _importModules.Validate(importModules);
         var importNames = _importNamer.Name(program.JSImportMethods);
         var linkNames = _linkNamer.Name(program.JSImportMethods, unchangedImports);
         var imports = program.JSImportMethods

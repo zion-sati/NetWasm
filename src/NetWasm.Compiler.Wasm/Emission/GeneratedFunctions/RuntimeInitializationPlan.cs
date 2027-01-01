@@ -2,7 +2,9 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using System;
+using System.Collections.Generic;
 using System.Collections.Immutable;
+using NetWasm.Compiler.Wasm.Emission.Instructions;
 using NetWasm.Compiler.Wasm.Emission.Planning;
 
 namespace NetWasm.Compiler.Wasm.Emission.GeneratedFunctions;
@@ -37,6 +39,10 @@ internal sealed record RuntimeInitializationPlan
 
     public ImmutableArray<ModuleInitializerCall> ModuleInitializers { get; init; } = [];
 
+    // What a call from the host checks before the method runs: that the static constructor of its class did.
+    public IReadOnlyDictionary<string, StaticInitializerGuard> StaticInitializerGuards { get; init; } =
+        ImmutableDictionary<string, StaticInitializerGuard>.Empty;
+
     public int? NativeCallbackReadinessAddress { get; init; }
 
     // The sidecar descriptor's address, which the initializer stores in the CoreLib word at
@@ -54,6 +60,10 @@ internal sealed record RuntimeInitializationPlan
     // the function every entry calls. With a startup snapshot the build runs that function,
     // and this one resumes from what it left.
     public int? StateInitializerFunctionIndex { get; init; }
+
+    // What an entry the host calls again and again asks before it calls the runtime; null for one that calls it each time,
+    // as an entry that runs once does.
+    public EntryTests? EntryTests { get; init; }
 
     // The generated function the build evaluates for a startup snapshot; null without one.
     public int? StartupSnapshotFunctionIndex { get; init; }

@@ -11,7 +11,6 @@ internal static partial class Number
 
     internal static unsafe bool TryNumberToDecimal(ref NumberBuffer number, ref decimal value)
     {
-        const int DecimalPrecision = 29;
         number.CheckConsistency();
         byte* p = number.DigitsPtr;
         int e = number.Scale;

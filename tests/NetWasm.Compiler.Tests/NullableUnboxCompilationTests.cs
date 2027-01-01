@@ -18,9 +18,9 @@ namespace NetWasm.Compiler.Tests;
 // frame at any level.
 public sealed partial class NullableUnboxCompilationTests
 {
-    // Values that go only to a return or a call's argument, which the struct conventions carry in lanes, so their locals
+    // Values that go only to a return, a call's argument or a field, which take them by their fields, so their locals
     // split at every optimizing level. UnboxPairBelow's Pair argument keeps it a frame of its own.
-    private static readonly string[] PassedOn = ["UnboxBelow", "UnboxArgument", "UnboxGenericArgument", "UnboxReturned"];
+    private static readonly string[] PassedOn = ["UnboxBelow", "UnboxArgument", "UnboxGenericArgument", "UnboxReturned", "UnboxField"];
 
     // Values read through Nullable's accessors, whose locals split once the accessors inline.
     private static readonly string[] ReadInPlace =
@@ -37,9 +37,9 @@ public sealed partial class NullableUnboxCompilationTests
     // Structs unboxed into a local, which splits at every optimizing level.
     private static readonly string[] PlainLocals = ["UnboxPlainLocal", "UnboxPlainNamed", "UnboxPlainUnread"];
 
-    // Values a box, a field, an array element, a virtual call or an escaping address takes whole, which keep their
+    // Values a box, an array element, a virtual call or an escaping address takes whole, which keep their
     // unbox at every level, as does a struct of more fields than a split takes (UnboxWide).
-    private static readonly string[] Whole = ["UnboxBoxed", "UnboxField", "UnboxElement", "UnboxVirtual", "UnboxEscaped", "UnboxWide"];
+    private static readonly string[] Whole = ["UnboxBoxed", "UnboxElement", "UnboxVirtual", "UnboxEscaped", "UnboxWide"];
 
     [Theory]
     [InlineData(FinalWasmOptimization.O0, WasmTarget.Wasm32)]

@@ -9,6 +9,7 @@
 
 void startup_snapshot_begin(void);
 void startup_snapshot_resume(void);
+int startup_snapshot_waiting(void);
 
 static unsigned environment_reads;
 
@@ -29,12 +30,17 @@ int main(void) {
     startup_snapshot_resume();
     assert(environment_reads == EXPECTED_READS);
 
+    assert(startup_snapshot_waiting() == 0);
+
     /* While a snapshot is made, setup reads nothing; the first resume of the instance reads, once. */
     environment_reads = 0;
     startup_snapshot_begin();
     runtime_start_instance();
     assert(environment_reads == 0);
+    /* An entry asks whether the resume is still to come: only where there is something to read. */
+    assert(startup_snapshot_waiting() == (int)EXPECTED_READS);
     startup_snapshot_resume();
+    assert(startup_snapshot_waiting() == 0);
     assert(environment_reads == EXPECTED_READS);
     startup_snapshot_resume();
     assert(environment_reads == EXPECTED_READS);

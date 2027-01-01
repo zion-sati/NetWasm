@@ -47,7 +47,7 @@ internal sealed class AppendedTypeTableWriter(
         var form = new RuntimeTypeTableForm(WasmTargetLayout.For(request.Options.Target).ObjectReferenceSize, RuntimeTypeTableForm.EditedSectionMultiple,
             facts.Attributes, facts.Reads.Interfaces);
         if (_tables.Extend(image.AsSpan(place.Address, place.Size), form,
-            new(added.MoveToImmutable(), types.Converted, _removed.Read(request.Metadata, kept.Plans.Program, numbers))) is not { } table)
+            new(added.MoveToImmutable(), types.Converted, _removed.Read(request.Metadata, kept.Plans.Program, numbers)) { Listed = types.Listed }) is not { } table)
             return Blocked("the type table has no room for the types the edit adds");
         return _differences.Find(new(place.Address, table), image).ToArray();
     }

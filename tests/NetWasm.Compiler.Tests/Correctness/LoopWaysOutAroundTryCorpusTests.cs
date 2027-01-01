@@ -5,7 +5,7 @@ using NetWasm.Compiler.ComponentModel;
 
 namespace NetWasm.Compiler.Tests.Correctness;
 
-// Loops that a return or a goto leaves, beside or around a protected block, at every preset against desktop.
+// Loops that a return, a goto or a break leaves, beside, around or inside a protected block or a handler, at every preset against desktop.
 public sealed class LoopWaysOutAroundTryCorpusTests(CorrectnessTestRunner runner)
 {
     [Theory]
@@ -93,6 +93,22 @@ public sealed class LoopWaysOutAroundTryCorpusTests(CorrectnessTestRunner runner
                     Log(17);
                 }
 
+                [MethodImpl(MethodImplOptions.NoInlining)]
+                private static void OutOfATryInsideACatch(List<int> items, int last)
+                {
+                    try { throw new FormatException(); }
+                    catch (FormatException)
+                    {
+                        foreach (var item in items)
+                        {
+                            try { Work(18); if (item == last) break; Log(item); }
+                            catch (InvalidOperationException) { if (!More(3)) break; Log(19); }
+                        }
+                        Log(20);
+                    }
+                    Log(21);
+                }
+
                 public static int Run(int input)
                 {
                     _log = 1;
@@ -103,6 +119,7 @@ public sealed class LoopWaysOutAroundTryCorpusTests(CorrectnessTestRunner runner
                         ReturnsAfterATry([3, pass, 5], 2);
                         OutOfBothLoops(pass);
                         OutOfBothLoopsPastATry(pass);
+                        OutOfATryInsideACatch([3, pass, 5], 2);
                     }
                     return _log;
                 }

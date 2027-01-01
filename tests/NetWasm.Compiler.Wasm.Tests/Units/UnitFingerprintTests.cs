@@ -124,6 +124,22 @@ public sealed class UnitFingerprintTests
         Assert.NotEqual(Of(map), Of(anchored));
     }
 
+    // Each changes the code of the method: a call that leaves its roots to its targets, and a store that no collector is told of.
+    [Fact]
+    public void ARootMapFingerprintsByItsIdleTargetsAndUnrecordedStores()
+    {
+        var method = new EntityKey(EmitterTestSupport.Assembly, 0x06000001);
+        MethodRootMap Map(params string[] idle) => new(method, ImmutableDictionary<RootSource, int>.Empty,
+            ImmutableDictionary<int, SafepointRootMap>.Empty.Add(4, new(4, [], []) { IdleTargets = [.. idle] }));
+
+        Assert.Equal(Of(Map("A", "B")), Of(Map("B", "A")));
+        Assert.NotEqual(Of(Map()), Of(Map("A")));
+        Assert.NotEqual(Of(Map("A")), Of(Map("B")));
+        Assert.Equal(Of(Map() with { UnrecordedStores = [3, 9] }), Of(Map() with { UnrecordedStores = [9, 3] }));
+        Assert.NotEqual(Of(Map()), Of(Map() with { UnrecordedStores = [3] }));
+        Assert.NotEqual(Of(Map() with { UnrecordedStores = [3] }), Of(Map() with { UnrecordedStores = [9] }));
+    }
+
     [Fact]
     public void ADefaultListFingerprintsApartFromAnEmptyOne()
     {

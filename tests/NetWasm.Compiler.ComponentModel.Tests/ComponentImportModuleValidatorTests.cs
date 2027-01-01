@@ -89,7 +89,7 @@ public sealed class ComponentImportModuleValidatorTests
         "command.wit",
         "command",
         "application.component.wasm",
-        ComponentTarget.Wasm32Wasi02,
+        ComponentTarget.Wasm32Wasi03,
         new(ComponentJavaScriptBoundary.Empty, ComponentAdapterVersions.None) { ImportModules = importModules });
 
     private sealed class RecordingImports(Dictionary<string, ImmutableArray<WasmModuleImport>> files) :

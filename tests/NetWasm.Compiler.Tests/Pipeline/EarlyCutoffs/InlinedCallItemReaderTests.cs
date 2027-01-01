@@ -26,6 +26,19 @@ public sealed class InlinedCallItemReaderTests
             EditedMethodFixtures.Analysis(Caller), NoSites, Program(), EditedMethodFixtures.Metadata(intrinsics: intrinsics)));
     }
 
+    [Theory]
+    [InlineData(RuntimeIntrinsic.GetArrayDataReference, true)]
+    [InlineData(RuntimeIntrinsic.AllocateUninitializedArray, true)]
+    [InlineData(RuntimeIntrinsic.FloatingSquareRoot, true)]
+    [InlineData(RuntimeIntrinsic.ArrayRank, false)]
+    public void WhatTheCodeNeedsBesidesInstructionsDecides(RuntimeIntrinsic intrinsic, bool isHeld)
+    {
+        var called = Method(0x06000002);
+
+        Assert.Equal(isHeld, new InlinedCallItemReader(new CalledMethods(called)).Read(EditedMethodFixtures.Analysis(Caller), NoSites, Program(),
+            EditedMethodFixtures.Metadata(intrinsics: new Intrinsics(new() { [called.Definition.Key] = intrinsic }))).Any());
+    }
+
     [Fact]
     public void NeedsItsInputs()
     {

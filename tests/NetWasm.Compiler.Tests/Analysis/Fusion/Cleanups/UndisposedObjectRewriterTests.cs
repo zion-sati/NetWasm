@@ -5,6 +5,7 @@ using System.Collections.Immutable;
 using NetWasm.Compiler.Analysis;
 using NetWasm.Compiler.Analysis.Fusion;
 using NetWasm.Compiler.Analysis.Fusion.Cleanups;
+using NetWasm.Compiler.Analysis.Fusion.ReusedLocals;
 using NetWasm.Compiler.ControlFlow;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Tests.Analysis.Allocations.ObjectReplacement;
@@ -23,7 +24,7 @@ public sealed class UndisposedObjectRewriterTests
 
     // The cleanups at the offsets given have something to do.
     private static UndisposedObjectFinder Finder(params int[] busy) =>
-        new(new LocalUseReader(), new Made(), new NonFallthroughEntryFinder(), new Cleanups(busy), Graphs, Reaching);
+        new(new LocalUseReader(), new Made(), new NonFallthroughEntryFinder(), new Cleanups(busy), Graphs, Reaching, new StoreWebFinder());
 
     private static CilMethodBody Rewrite(CilMethodBody body, params int[] busy) => new UndisposedObjectRewriter(Finder(busy)).Rewrite(body);
 
@@ -64,9 +65,37 @@ public sealed class UndisposedObjectRewriterTests
             "Leave->15 Return LoadLocal:1 Pop Nop LoadLocal:1 BranchIfFalse->23 LoadLocal:1 CallVirtual EndFinally", Show(body));
     }
 
+    // held = first or second; try { use(held); held = argument; use(held); } finally { … }: the load finds either object, so both go to one local if
+    // their class is the same.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ObjectsMadeAtTwoPlacesShareALocal(bool sameClass)
+    {
+        var start = new CilBuilder().New(0).New(2).Number(1).Branch(CilOperation.BranchIfTrue, "second").Copy(0, 1).Branch(CilOperation.Branch, "read")
+            .Label("second").Copy(2, 1).Label("read");
+        var body = Body(Finally(Used(Other(Used(start))).Branch(CilOperation.Leave, "end")).Label("end").Return(), Region(CilExceptionRegionKind.Finally, 4, 14, 18, 5));
+        var finder = new UndisposedObjectFinder(new LocalUseReader(), new Made(sameClass ? Pair : CliTypeIdentity.SzArray(Pair)), new NonFallthroughEntryFinder(),
+            new AnyCleanup(), Graphs, Reaching, new StoreWebFinder());
+
+        var rewritten = new UndisposedObjectRewriter(finder).Rewrite(body);
+
+        if (!sameClass)
+        {
+            Assert.Same(body, rewritten);
+            return;
+        }
+
+        Assert.Equal("NewObject StoreLocal:0 NewObject StoreLocal:2 LoadInt32 BranchIfTrue->11 LoadLocal:0 StoreLocal:3 LoadNull StoreLocal:1 Branch->15 " +
+            "LoadLocal:2 StoreLocal:3 LoadNull StoreLocal:1 LoadLocal:3 Pop LoadArgument:0 StoreLocal:1 LoadLocal:1 Pop Leave->27 " +
+            "LoadLocal:1 BranchIfFalse->26 LoadLocal:1 CallVirtual EndFinally Return", Show(rewritten));
+        Assert.Equal(body.Locals.Length + 1, rewritten.Locals.Length);
+    }
+
     [Theory]
     [InlineData("there is something to dispose of")]
     [InlineData("a load finds either")]
+    [InlineData("a load finds the start")]
     [InlineData("only the finally reads it")]
     [InlineData("the finally does more")]
     [InlineData("the finally tests nothing")]
@@ -91,6 +120,8 @@ public sealed class UndisposedObjectRewriterTests
         var body = why switch
         {
             "a load finds either" => Body(End(Finally(Leave(Used(Other(Start().Number(1).Branch(CilOperation.BranchIfTrue, "either")).Label("either"))))), Protected(9)),
+            "a load finds the start" => Body(End(Finally(Leave(Used(Other(Used(new CilBuilder().New(0).Number(1).Branch(CilOperation.BranchIfTrue, "read").Copy(0, 1)
+                .Label("read"))))))), Protected(11, start: 2)),
             "only the finally reads it" => Body(End(Finally(Leave(Used(Other(new CilBuilder().New(0).Copy(0, 1)))))), Protected(5)),
             "the finally does more" => Body(End(Finally(Inside().Number(1).Op(CilOperation.Pop))), Protected(7, 7)),
             "the finally tests nothing" => Body(End(Inside().Load(1).Call(Dispose, CilOperation.CallVirtual).Op(CilOperation.EndFinally)), Protected(7, 3)),
@@ -131,26 +162,34 @@ public sealed class UndisposedObjectRewriterTests
 
     [Fact]
     public void AMethodTooLargeToFollowStays() =>
-        Assert.Empty(new UndisposedObjectFinder(new LocalUseReader(), new Made(), new NonFallthroughEntryFinder(), new Cleanups(), Graphs, new Unresolved()).Find(Whole()));
+        Assert.Empty(new UndisposedObjectFinder(new LocalUseReader(), new Made(), new NonFallthroughEntryFinder(), new Cleanups(), Graphs, new Unresolved(), new StoreWebFinder()).Find(Whole()));
 
     [Fact]
     public void EveryArgumentIsRequired()
     {
-        var (uses, made, entries, cleanups) = (new LocalUseReader(), new Made(), new NonFallthroughEntryFinder(), new Cleanups());
-        Assert.Throws<ArgumentNullException>(() => new UndisposedObjectFinder(null!, made, entries, cleanups, Graphs, Reaching));
-        Assert.Throws<ArgumentNullException>(() => new UndisposedObjectFinder(uses, null!, entries, cleanups, Graphs, Reaching));
-        Assert.Throws<ArgumentNullException>(() => new UndisposedObjectFinder(uses, made, null!, cleanups, Graphs, Reaching));
-        Assert.Throws<ArgumentNullException>(() => new UndisposedObjectFinder(uses, made, entries, null!, Graphs, Reaching));
-        Assert.Throws<ArgumentNullException>(() => new UndisposedObjectFinder(uses, made, entries, cleanups, null!, Reaching));
-        Assert.Throws<ArgumentNullException>(() => new UndisposedObjectFinder(uses, made, entries, cleanups, Graphs, null!));
+        var (uses, made, entries, cleanups, webs) = (new LocalUseReader(), new Made(), new NonFallthroughEntryFinder(), new Cleanups(), new StoreWebFinder());
+        Assert.Throws<ArgumentNullException>(() => new UndisposedObjectFinder(null!, made, entries, cleanups, Graphs, Reaching, webs));
+        Assert.Throws<ArgumentNullException>(() => new UndisposedObjectFinder(uses, null!, entries, cleanups, Graphs, Reaching, webs));
+        Assert.Throws<ArgumentNullException>(() => new UndisposedObjectFinder(uses, made, null!, cleanups, Graphs, Reaching, webs));
+        Assert.Throws<ArgumentNullException>(() => new UndisposedObjectFinder(uses, made, entries, null!, Graphs, Reaching, webs));
+        Assert.Throws<ArgumentNullException>(() => new UndisposedObjectFinder(uses, made, entries, cleanups, null!, Reaching, webs));
+        Assert.Throws<ArgumentNullException>(() => new UndisposedObjectFinder(uses, made, entries, cleanups, Graphs, null!, webs));
+        Assert.Throws<ArgumentNullException>(() => new UndisposedObjectFinder(uses, made, entries, cleanups, Graphs, Reaching, null!));
         Assert.Throws<ArgumentNullException>(() => Finder().Find(null!));
         Assert.Throws<ArgumentNullException>(() => new UndisposedObjectRewriter(null!));
         Assert.Throws<ArgumentNullException>(() => new UndisposedObjectRewriter(Finder()).Rewrite(null!));
     }
 
-    private sealed class Made : INewObjectLocalFinder
+    // Local 2 holds a new object too where its class is given.
+    private sealed class Made(CliTypeIdentity? second = null) : INewObjectLocalFinder
     {
-        public IReadOnlyDictionary<int, CliTypeIdentity> Find(CilMethodBody body) => new Dictionary<int, CliTypeIdentity> { [0] = Pair };
+        public IReadOnlyDictionary<int, CliTypeIdentity> Find(CilMethodBody body) =>
+            second is null ? new Dictionary<int, CliTypeIdentity> { [0] = Pair } : new() { [0] = Pair, [2] = second };
+    }
+
+    private sealed class AnyCleanup : IEmptyCleanupClassifier
+    {
+        public bool IsEmpty(CilInstruction call, CliTypeIdentity type) => true;
     }
 
     private sealed class Cleanups(params int[] busy) : IEmptyCleanupClassifier

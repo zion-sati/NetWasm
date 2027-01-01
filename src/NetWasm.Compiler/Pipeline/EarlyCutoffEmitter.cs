@@ -27,7 +27,6 @@ internal sealed class EarlyCutoffEmitter(
     IEarlyCutoffPreconditions preconditions,
     IRemainingTypeJoiner remaining,
     IProgramMetadataServicesFactory metadataServices,
-    IRemovedMemberObstacleFinder removedMembers,
     ILookedUpMemberObstacleFinder lookedUpMembers,
     IWrittenLookupPlacer writtenLookups,
     IKeptCompilationReader keptCompilations,
@@ -53,7 +52,6 @@ internal sealed class EarlyCutoffEmitter(
     private readonly IRemainingTypeJoiner _remaining = remaining ?? throw new ArgumentNullException(nameof(remaining));
     private readonly IProgramMetadataServicesFactory _metadataServices =
         metadataServices ?? throw new ArgumentNullException(nameof(metadataServices));
-    private readonly IRemovedMemberObstacleFinder _removedMembers = removedMembers ?? throw new ArgumentNullException(nameof(removedMembers));
     private readonly ILookedUpMemberObstacleFinder _lookedUpMembers = lookedUpMembers ?? throw new ArgumentNullException(nameof(lookedUpMembers));
     private readonly IWrittenLookupPlacer _writtenLookups = writtenLookups ?? throw new ArgumentNullException(nameof(writtenLookups));
     private readonly IKeptCompilationReader _keptCompilations =
@@ -80,7 +78,6 @@ internal sealed class EarlyCutoffEmitter(
         // The running program keeps the objects of a type that an edit took away, and what they do.
         request = request with { Metadata = _remaining.Join(request.Metadata, request.Inputs.Current) };
         var metadata = _metadataServices.Create(request.Metadata, request.Preparation.OptimizationSettings.RelaxedSimd);
-        if (_removedMembers.Find(request, metadata) is { } shown) return Declined(shown, shown);
         if (!_keptCompilations.Read(request, metadata.Methods, metadata.Fields).Holds(out var kept, out var unread))
             return Declined(unread, "the last build left nothing that an edit can start from");
         using var units = kept.Units;
@@ -121,6 +118,8 @@ internal sealed class EarlyCutoffEmitter(
     {
         if (!_buildIds.Replace(module, names.Renaming.BuildId, kept.Plans.Target.ModuleData.SidecarDescriptorAddress))
             return Declined("the last compile's build ID is not in its module", "the last build cannot be changed in place");
+        var facts = names.Renaming.Facts;
+        names = names with { Renaming = names.Renaming with { Facts = facts with { SlottedFunctions = [.. facts.SlottedFunctions, .. patch.Slotted] } } };
         ServedPatch? served = null;
         if (patch.Ledger is { } ledger && !_servedPatches.Plan(options, kept, names, patch, ledger).Holds(out served, out var unserved)) return Declined(unserved, NoRoom);
         return new(module, patch.Bodies.Count, account)

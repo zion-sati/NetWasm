@@ -12,6 +12,17 @@
     <IsAotCompatible>true</IsAotCompatible>
   </PropertyGroup>
 
+  <!-- Every package of the repository has a README, and NetWasm's icon beside it. -->
+  <PropertyGroup Condition="'$(PackageReadmeFile)' != '' and '$(PackageIcon)' == '' and
+                            ($([System.String]::Copy('$(MSBuildProjectDirectory)').StartsWith('$(NetWasmRepositorySourceRoot)src')) or
+                             $([System.String]::Copy('$(MSBuildProjectDirectory)').StartsWith('$(NetWasmRepositorySourceRoot)tools')))">
+    <PackageIcon>icon.png</PackageIcon>
+    <NetWasmPackageIconPath>$(NetWasmRepositorySourceRoot)eng/package-icon.png</NetWasmPackageIconPath>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(NetWasmPackageIconPath)' != ''">
+    <None Include="$(NetWasmPackageIconPath)" Pack="true" PackagePath="$(PackageIcon)" Visible="false" />
+  </ItemGroup>
+
   <Target Name="UseCanonicalNetWasmSourceLinkRepository"
           AfterTargets="InitializeSourceControlInformationFromSourceControlManager"
           BeforeTargets="TranslateGitHubUrlsInSourceControlInformation"

@@ -227,6 +227,7 @@ public sealed class KeptProgramCodecTests(KeptProgramCodecTests.CompiledProgram 
         return _program with
         {
             Barebones = true,
+            BarebonesExceptions = true,
             ConstructedMethods = ProgramCollections.Adopt(new Dictionary<string, ManagedMethodBody>(StringComparer.Ordinal) { [method.CanonicalName] = Warned(method) }),
             UnplannedAttributeQueries = [new("M", 1, "asks", "unknown", "throws", "name it")],
             Exports = [new("run", key)],
@@ -242,6 +243,7 @@ public sealed class KeptProgramCodecTests(KeptProgramCodecTests.CompiledProgram 
             StructMarshallingFieldNames = true,
             StructMarshallingConstructors = ImmutableDictionary<CliTypeIdentity, MethodInstanceModel>.Empty.Add(type, method),
             SharedArrays = new([type], method),
+            ArrayStoreTests = [new(type, [type])],
             RequiresTypeFacts = true,
             RequiresGenericArguments = true,
             RequiresDeclaringTypes = true,

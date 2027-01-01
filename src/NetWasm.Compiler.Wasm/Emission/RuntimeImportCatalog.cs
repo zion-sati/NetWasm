@@ -101,6 +101,8 @@ internal enum RuntimeImportSymbol
     AllocationSlot,
     AllocationRunsEnabled,
     AllocateObjectFallback,
+    AllocateStringFromRun,
+    AllocateStringFallback,
     TypeIsAssignable,
     AllocateUninitializedValueArray,
     FrameMarkRoot,
@@ -128,6 +130,10 @@ internal enum RuntimeImportSymbol
     CheckedAccess,
     StackTraceRenameSymbol,
     ExtendTypes,
+    IsInitialized,
+    StartupSnapshotWaiting,
+    FinalizersWaiting,
+    TypeSharesNumber,
     ReportUnobservedTaskException,
 }
 
@@ -220,5 +226,6 @@ internal sealed class RuntimeImportCatalog : IRuntimeImportResolver
             IncludeCheckedAccess: true,
             IncludeStackTraceRenaming: true,
             IncludeTypeExtension: true,
-            IncludeUnobservedTaskReport: true);
+            IncludeUnobservedTaskReport: true,
+            IncludeEntryTests: true);
 }

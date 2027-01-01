@@ -10,10 +10,12 @@ using NetWasm.Compiler.Analysis.EditedMethods;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Core.IntermediateRepresentation.Calls;
 using NetWasm.Compiler.Core.Numbering;
+using NetWasm.Compiler.Core.Types;
 using NetWasm.Compiler.Metadata;
 using NetWasm.Compiler.Pipeline;
 using NetWasm.Compiler.Pipeline.EarlyCutoffs;
 using NetWasm.Compiler.Pipeline.HotReload;
+using NetWasm.Compiler.Tests.Pipeline.ModuleEmission;
 using NetWasm.Compiler.Wasm.Units;
 using Xunit;
 using static NetWasm.Compiler.Tests.Pipeline.EarlyCutoffs.EditedMethodFixtures;
@@ -84,6 +86,22 @@ public sealed class NewReceiverRoundRunnerTests
         Assert.Empty(Run([], new([]), new(), hotReload: false, calls: new() { [Edit.Definition.Key] = site }).Added);
     }
 
+    // A struct that was only in fields has a number, and no code has a case for a box of one.
+    [Fact]
+    public void ATypeTheProgramHasBringsTheCodeThatConcernsItWithItsFirstObject()
+    {
+        var concerned = new Concerned(new() { [Second] = ([Calls], [Answer]) });
+        var kept = RoundFixtures.Kept(Program(Edit, Calls) with { AllocatedTypes = [Known] }, Ledger);
+        kept = kept with { Plans = kept.Plans with { Numbers = ProgramNumbers.None with { Types = ImmutableDictionary<string, TypeNumber>.Empty.Add(Known.CanonicalName, new(1, 1)).Add(Second.CanonicalName, new(2, 2)) } } };
+        var runner = new NewReceiverRoundRunner(new Rounds(null), EmissionFixtures.Fake<IAddedTypeReader>(static (_, _) => ImmutableArray<CliTypeIdentity>.Empty), new FirstMadeTypeReader(new NullableTypeResolver(), new ProgramItemHasher()), new Overridden(ChangedOverrides.None), concerned, Answering(), new Members(null));
+
+        Assert.True(runner.Run([new(Edit.Definition.Key)], RoundFixtures.Program with { AllocatedTypes = [Known] }, RoundFixtures.Making(new() { [Edit.Definition.Key] = [Known, Second] }, new Answers()),
+            RoundFixtures.Request(), kept, EditedMethodFixtures.Metadata()).Holds(out var ran, out var obstacle), obstacle);
+
+        Assert.Equal([[Edit.Definition.Key, Calls.Definition.Key, Answer.Definition.Key]], RoundFixtures.Names(ran!));
+        Assert.Equal([[Second]], concerned.Asked);
+    }
+
     [Fact]
     public void AnEditThatMakesOnlyTypesTheProgramHasIsOneRound()
     {
@@ -116,11 +134,12 @@ public sealed class NewReceiverRoundRunnerTests
     public void WhatStopsItIsReported()
     {
         Assert.Equal("unread", Blocked(new(null)));
+        Assert.Equal("listed", Blocked(new([]), listed: "listed"));
         Assert.EndsWith(" answers a virtual call and has no function of its own", Blocked(new(new() { [Added] = ([], [Answer]) }), appendable: false));
-        Assert.False(new NewReceiverRoundRunner(new Stuck(), new Types(), new Overridden(ChangedOverrides.None), new Concerned([]), Answering()).Run([], RoundFixtures.Program, RoundFixtures.Analysis, RoundFixtures.Request(), RoundFixtures.Kept(),
+        Assert.False(new NewReceiverRoundRunner(new Stuck(), new Types(), new FirstMadeTypeReader(new NullableTypeResolver(), new ProgramItemHasher()), new Overridden(ChangedOverrides.None), new Concerned([]), Answering(), new Members(null)).Run([], RoundFixtures.Program, RoundFixtures.Analysis, RoundFixtures.Request(), RoundFixtures.Kept(),
             EditedMethodFixtures.Metadata()).Holds(out _, out var stuck));
         Assert.Equal("stuck", stuck);
-        Assert.False(new NewReceiverRoundRunner(new Stuck(), new Types(), new Overridden(null), new Concerned([]), Answering()).Run([], RoundFixtures.Program, RoundFixtures.Analysis, RoundFixtures.Request(),
+        Assert.False(new NewReceiverRoundRunner(new Stuck(), new Types(), new FirstMadeTypeReader(new NullableTypeResolver(), new ProgramItemHasher()), new Overridden(null), new Concerned([]), Answering(), new Members(null)).Run([], RoundFixtures.Program, RoundFixtures.Analysis, RoundFixtures.Request(),
             RoundFixtures.Kept(ledger: Ledger), EditedMethodFixtures.Metadata()).Holds(out _, out var direct));
         Assert.Equal("called directly", direct);
     }
@@ -131,7 +150,7 @@ public sealed class NewReceiverRoundRunnerTests
         var finder = Answering();
         HashSet<CompiledMethodKey> written = [];
 
-        Assert.Throws<ArgumentNullException>("comparisons", () => new AnsweringMethodFinder(null!, new Appendable(true)));
+        Assert.Throws<ArgumentNullException>("inPlace", () => new AnsweringMethodFinder(null!, new Appendable(true)));
         Assert.Throws<ArgumentNullException>("appendable", () => new AnsweringMethodFinder(new Comparisons(), null!));
         Assert.Throws<ArgumentNullException>("rounds", () => finder.Find(null!, [], written, RoundFixtures.Request(), RoundFixtures.Kept(), EditedMethodFixtures.Metadata()));
         Assert.Throws<ArgumentNullException>("written", () => finder.Find([], [], null!, RoundFixtures.Request(), RoundFixtures.Kept(), EditedMethodFixtures.Metadata()));
@@ -146,11 +165,13 @@ public sealed class NewReceiverRoundRunnerTests
         var runner = Runner(new([]));
         var (program, analysis, request) = (RoundFixtures.Program, RoundFixtures.Analysis, RoundFixtures.Request());
 
-        Assert.Throws<ArgumentNullException>("rounds", () => new NewReceiverRoundRunner(null!, new Types(), new Overridden(ChangedOverrides.None), new Concerned([]), Answering()));
-        Assert.Throws<ArgumentNullException>("types", () => new NewReceiverRoundRunner(new Stuck(), null!, new Overridden(ChangedOverrides.None), new Concerned([]), Answering()));
-        Assert.Throws<ArgumentNullException>("overrides", () => new NewReceiverRoundRunner(new Stuck(), new Types(), null!, new Concerned([]), Answering()));
-        Assert.Throws<ArgumentNullException>("concerned", () => new NewReceiverRoundRunner(new Stuck(), new Types(), new Overridden(ChangedOverrides.None), null!, Answering()));
-        Assert.Throws<ArgumentNullException>("answering", () => new NewReceiverRoundRunner(new Stuck(), new Types(), new Overridden(ChangedOverrides.None), new Concerned([]), null!));
+        Assert.Throws<ArgumentNullException>("rounds", () => new NewReceiverRoundRunner(null!, new Types(), new FirstMadeTypeReader(new NullableTypeResolver(), new ProgramItemHasher()), new Overridden(ChangedOverrides.None), new Concerned([]), Answering(), new Members(null)));
+        Assert.Throws<ArgumentNullException>("types", () => new NewReceiverRoundRunner(new Stuck(), null!, new FirstMadeTypeReader(new NullableTypeResolver(), new ProgramItemHasher()), new Overridden(ChangedOverrides.None), new Concerned([]), Answering(), new Members(null)));
+        Assert.Throws<ArgumentNullException>("made", () => new NewReceiverRoundRunner(new Stuck(), new Types(), null!, new Overridden(ChangedOverrides.None), new Concerned([]), Answering(), new Members(null)));
+        Assert.Throws<ArgumentNullException>("overrides", () => new NewReceiverRoundRunner(new Stuck(), new Types(), new FirstMadeTypeReader(new NullableTypeResolver(), new ProgramItemHasher()), null!, new Concerned([]), Answering(), new Members(null)));
+        Assert.Throws<ArgumentNullException>("concerned", () => new NewReceiverRoundRunner(new Stuck(), new Types(), new FirstMadeTypeReader(new NullableTypeResolver(), new ProgramItemHasher()), new Overridden(ChangedOverrides.None), null!, Answering(), new Members(null)));
+        Assert.Throws<ArgumentNullException>("answering", () => new NewReceiverRoundRunner(new Stuck(), new Types(), new FirstMadeTypeReader(new NullableTypeResolver(), new ProgramItemHasher()), new Overridden(ChangedOverrides.None), new Concerned([]), null!, new Members(null)));
+        Assert.Throws<ArgumentNullException>("members", () => new NewReceiverRoundRunner(new Stuck(), new Types(), new FirstMadeTypeReader(new NullableTypeResolver(), new ProgramItemHasher()), new Overridden(ChangedOverrides.None), new Concerned([]), Answering(), null!));
         Assert.Throws<ArgumentNullException>("program", () => runner.Run([], null!, analysis, request, RoundFixtures.Kept(), EditedMethodFixtures.Metadata()));
         Assert.Throws<ArgumentNullException>("analysis", () => runner.Run([], program, null!, request, RoundFixtures.Kept(), EditedMethodFixtures.Metadata()));
         Assert.Throws<ArgumentNullException>("request", () => runner.Run([], program, analysis, null!, RoundFixtures.Kept(), EditedMethodFixtures.Metadata()));
@@ -160,8 +181,8 @@ public sealed class NewReceiverRoundRunnerTests
 
     private static AnsweringMethodFinder Answering(bool appendable = true) => new(new Comparisons(), new Appendable(appendable));
 
-    private static NewReceiverRoundRunner Runner(Concerned concerned, bool appendable = true, WrittenMethod? later = null, ChangedOverrides? changed = null) =>
-        new(new Rounds(later), new Types(), new Overridden(changed ?? ChangedOverrides.None), concerned, Answering(appendable));
+    private static NewReceiverRoundRunner Runner(Concerned concerned, bool appendable = true, WrittenMethod? later = null, ChangedOverrides? changed = null, string? listed = null) =>
+        new(new Rounds(later), new Types(), new FirstMadeTypeReader(new NullableTypeResolver(), new ProgramItemHasher()), new Overridden(changed ?? ChangedOverrides.None), concerned, Answering(appendable), new Members(listed));
 
     private static EditRounds Run(Dictionary<EntityKey, CliTypeIdentity[]> made, Concerned concerned, Answers answers, bool hotReload = true, WrittenMethod? later = null,
         Dictionary<EntityKey, ManagedCallSite>? calls = null, ChangedOverrides? changed = null)
@@ -171,9 +192,9 @@ public sealed class NewReceiverRoundRunnerTests
         return ran!;
     }
 
-    private static string? Blocked(Concerned concerned, bool appendable = true)
+    private static string? Blocked(Concerned concerned, bool appendable = true, string? listed = null)
     {
-        Assert.False(Runner(concerned, appendable).Run([new(Edit.Definition.Key)], RoundFixtures.Program, RoundFixtures.Making(new() { [Edit.Definition.Key] = [Added] }, new Answers()),
+        Assert.False(Runner(concerned, appendable, listed: listed).Run([new(Edit.Definition.Key)], RoundFixtures.Program, RoundFixtures.Making(new() { [Edit.Definition.Key] = [Added] }, new Answers()),
             RoundFixtures.Request(), RoundFixtures.Kept(Program(Edit), Ledger), EditedMethodFixtures.Metadata()).Holds(out _, out var obstacle));
         return obstacle;
     }
@@ -203,6 +224,11 @@ public sealed class NewReceiverRoundRunnerTests
     {
         public CutoffFinding<ChangedOverrides> Read(EditedProgram program, EarlyCutoffRequest request, KeptCompilation kept, ProgramMetadataServices metadata) =>
             changed ?? CutoffFinding<ChangedOverrides>.Blocked("called directly");
+    }
+
+    private sealed class Members(string? obstacle) : IMemberExecutionObstacleFinder
+    {
+        public string? Find(UnitPlans plans, ImmutableArray<CliTypeIdentity> receivers, ChangedOverrides overrides, IAnsweredDeclarationFinder answered, ProgramMetadataServices metadata) => obstacle;
     }
 
     private sealed class Stuck : IEditRoundRunner
@@ -243,9 +269,9 @@ public sealed class NewReceiverRoundRunnerTests
     }
 
     // Compares is the comparison of a struct with one field, which Field answers for.
-    private sealed class Comparisons : IStructComparisonCallReaderFactory, IStructComparisonCallReader
+    private sealed class Comparisons : IInPlaceAnswerCallReaderFactory, IInPlaceAnswerCallReader
     {
-        public IStructComparisonCallReader Create(MetadataCompilationSnapshot program, ProgramMetadataServices metadata) => this;
+        public IInPlaceAnswerCallReader Create(MetadataCompilationSnapshot program, ProgramMetadataServices metadata) => this;
 
         public IReadOnlyList<MethodInstanceModel>? Read(DispatchTargetModel answer) => answer.Method == Compares ? [Field] : null;
     }

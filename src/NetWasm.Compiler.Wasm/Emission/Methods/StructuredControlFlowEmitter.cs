@@ -85,7 +85,8 @@ internal sealed class StructuredControlFlowEmitter(
                 dispatcherContinueDepth,
                 Level: 0,
                 ImmutableDictionary<StructuredBlockId, int>.Empty,
-                context));
+                context,
+                EndsHandler: !context.BranchesToHandlerEnd));
     }
 
     // Where a sequence's code sits: the relative depths of the enclosing loop's break and continue, the protected
@@ -96,7 +97,9 @@ internal sealed class StructuredControlFlowEmitter(
     // that loop's continues run it themselves (RotatedLoopTest). EndsLoopBody marks a sequence that ends that loop's
     // body (the body, or an arm of an if that ends it) and, for a region, the last region of such a sequence. TestFollows
     // is the test's block where a labeled block named for it ends that body: with nothing between the labeled block and
-    // the test, a branch to that label is a continue.
+    // the test, a branch to that label is a continue. EndsHandler marks code whose end is its finally or fault handler's:
+    // its last region, an arm of an if that ends it, a loop's exit body or a labeled loop's. Falling out of a loop's body
+    // loops back, and out of a labeled block's body reaches the block it is named for.
     private readonly record struct EmissionScope(
         int? LoopBreak,
         int? LoopContinue,
@@ -107,7 +110,8 @@ internal sealed class StructuredControlFlowEmitter(
         MethodEmissionContext Context,
         RotatedLoopTest? RotatedTest = null,
         bool EndsLoopBody = false,
-        StructuredBlockId? TestFollows = null)
+        StructuredBlockId? TestFollows = null,
+        bool EndsHandler = false)
     {
         // Inside so many more Wasm blocks, an if or a loop's own blocks: every target is that much farther.
         public EmissionScope Inside(int levels) => new(
@@ -119,7 +123,8 @@ internal sealed class StructuredControlFlowEmitter(
             Labels,
             Context,
             RotatedTest,
-            TestFollows: TestFollows);
+            TestFollows: TestFollows,
+            EndsHandler: EndsHandler);
 
         // Inside a labeled block or loop, whose own branches go to its label.
         public EmissionScope InsideLabeled(StructuredBlockId label) =>
@@ -130,7 +135,7 @@ internal sealed class StructuredControlFlowEmitter(
         public EmissionScope InsideLabeledBlock(StructuredBlockId next) =>
             EndsLoopBody && RotatedTest?.Condition.Block == next
                 ? InsideLabeled(next) with { EndsLoopBody = true, TestFollows = next }
-                : InsideLabeled(next);
+                : InsideLabeled(next) with { EndsHandler = false };
 
         // A loop's body or continuation: the loop's own blocks define its break and continue, and the loop its test.
         public EmissionScope InsideLoop(int levels, int loopBreak, int loopContinue) => new(
@@ -150,20 +155,22 @@ internal sealed class StructuredControlFlowEmitter(
             dispatcherLoopDepth,
             Level + dispatcherLoopDepth + 2,
             Labels,
-            Context with { BranchesToHandlerEnd = true },
+            Context,
             RotatedTest,
             TestFollows: TestFollows);
 
         // A body an exception group yields starts as a sequence emission of its own would: no labels and no dispatcher
-        // in scope, with the group's targets and context.
-        public static EmissionScope ExceptionBody(ExceptionRegionWork body) => new(
+        // in scope, with the group's targets and context. A continuation's stands after the group's own blocks, so it
+        // keeps the labels around the region this scope is of.
+        public EmissionScope ExceptionBody(ExceptionRegionWork body) => new(
             body.LoopBreakDepth,
             body.LoopContinueDepth,
             body.ExceptionLeaveDepth,
             null,
-            0,
-            ImmutableDictionary<StructuredBlockId, int>.Empty,
-            body.Context);
+            body.ContinuationDepth is int depth ? Level + depth : 0,
+            body.ContinuationDepth is null ? ImmutableDictionary<StructuredBlockId, int>.Empty : Labels,
+            body.Context,
+            EndsHandler: !body.Context.BranchesToHandlerEnd);
 
         public uint LabelDepth(StructuredBlockId target, string outsideMessage) =>
             Labels.TryGetValue(target, out var level)
@@ -250,7 +257,7 @@ internal sealed class StructuredControlFlowEmitter(
 
         // Writes the exception group's code up to its next body or nested group, which goes on the step stack ahead of
         // the rest of the group's code. A nested group starts from the stack too, so trys nest on the heap.
-        private void ContinueExceptionGroup(IEnumerator<ExceptionRegionWork> group)
+        private void ContinueExceptionGroup(IEnumerator<ExceptionRegionWork> group, EmissionScope scope)
         {
             if (!group.MoveNext())
             {
@@ -259,22 +266,18 @@ internal sealed class StructuredControlFlowEmitter(
             }
 
             var work = group.Current;
-            Then(() => ContinueExceptionGroup(group));
+            Then(() => ContinueExceptionGroup(group, scope));
             if (work.Body is { } body)
             {
-                Schedule(body, EmissionScope.ExceptionBody(work));
+                Schedule(body, scope.ExceptionBody(work));
                 return;
             }
 
             var nested = work.Group ?? throw new InvalidOperationException(
                 "An exception group yielded neither a body nor a nested group.");
-            Then(() => ContinueExceptionGroup(emitExceptionRegion(
-                nested,
-                work.Context,
-                null,
-                null,
-                null,
-                work.ExceptionLeaveDepth).GetEnumerator()));
+            Then(() => ContinueExceptionGroup(
+                emitExceptionRegion(nested, work.Context, null, null, null, work.ExceptionLeaveDepth).GetEnumerator(),
+                scope.ExceptionBody(work)));
         }
 
         private void Then(Action then) =>
@@ -298,7 +301,11 @@ internal sealed class StructuredControlFlowEmitter(
                 _steps.Push(new EmissionStep(EmissionStepKind.LeaveTest, scope));
                 _steps.Push(new EmissionStep(
                     EmissionStepKind.Region,
-                    scope with { EndsLoopBody = scope.EndsLoopBody && index == last },
+                    scope with
+                    {
+                        EndsLoopBody = scope.EndsLoopBody && index == last,
+                        EndsHandler = scope.EndsHandler && index == last,
+                    },
                     Region: sequence.Regions[index]));
             }
         }
@@ -319,10 +326,10 @@ internal sealed class StructuredControlFlowEmitter(
             }
         }
 
-        // An endfinally falls out of its handler's end, except where other code of the handler may follow it.
+        // An endfinally falls out of its handler's end where it stands there, and branches to it from anywhere else.
         private void EmitHandlerEnd(StructuredBlockOccurrence occurrence, EmissionScope scope)
         {
-            if (scope.Context.BranchesToHandlerEnd && scope.ExceptionLeave is int handlerEnd &&
+            if (!scope.EndsHandler &&
                 method.Blocks[occurrence.Block].Exit is StructuredTerminalExit
                 {
                     Instruction.Operation: CilOperation.EndFinally,
@@ -330,7 +337,8 @@ internal sealed class StructuredControlFlowEmitter(
             {
                 code.Write(WasmInstruction.WithOperand(
                     WasmOpcodes.Branch,
-                    WasmInstructionOperand.Unsigned((uint)handlerEnd)));
+                    WasmInstructionOperand.Unsigned((uint)(scope.ExceptionLeave ?? throw new InvalidOperationException(
+                        "An endfinally was emitted outside its handler.")))));
             }
         }
 
@@ -405,13 +413,15 @@ internal sealed class StructuredControlFlowEmitter(
                             "structured label branch was emitted outside its labeled region"))));
                     break;
                 case StructuredExceptionRegion exception:
-                    ContinueExceptionGroup(emitExceptionRegion(
-                        exception,
-                        context,
-                        scope.LoopBreak,
-                        scope.LoopContinue,
-                        scope.DispatcherContinue,
-                        scope.ExceptionLeave).GetEnumerator());
+                    ContinueExceptionGroup(
+                        emitExceptionRegion(
+                            exception,
+                            context,
+                            scope.LoopBreak,
+                            scope.LoopContinue,
+                            scope.DispatcherContinue,
+                            scope.ExceptionLeave).GetEnumerator(),
+                        scope);
                     break;
                 case StructuredDispatcher dispatcher:
                     ContinueDispatcher(emitter._dispatchers.Emit(

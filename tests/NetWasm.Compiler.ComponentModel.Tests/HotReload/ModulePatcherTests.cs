@@ -68,6 +68,13 @@ public sealed class ModulePatcherTests
                 Data = [new(64, [8, 9]), new(16, [])],
             }));
 
+    // Calls in the added bodies name them by the place after the module's own; a function of one uses it again.
+    [Fact]
+    public void TheTypesThatCallsNameFollowTheModulesOwn() => Assert.Equal(
+        Module(Section(1, Vec(Nothing, GivesI64, TakesI32)), Section(3, Vec(U(0), U(1), U(2))), Section(10, Vec([2, 0, 0x0b], [2, 0, 0x0b], [2, 0, 0x0b]))),
+        Patcher.Patch(Module(Section(1, Vec(Nothing)), Section(3, Vec(U(0))), Section(10, Vec([2, 0, 0x0b]))),
+            new(new Dictionary<int, byte[]>()) { CallTypes = [GivesI64], Functions = [new([.. GivesI64], [0, 0x0b]), new(TakesI32, [0, 0x0b])] }));
+
     // A 64-bit memory's segment has an i64 address.
     [Fact]
     public void AModuleWithoutDataGainsTheSection() => Assert.Equal(

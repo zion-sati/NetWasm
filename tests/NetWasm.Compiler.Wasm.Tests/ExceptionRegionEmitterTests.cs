@@ -7,6 +7,7 @@ using NetWasm.Compiler.Core;
 using NetWasm.Compiler.TestInfrastructure;
 using NetWasm.Compiler.Wasm.Encoding;
 using NetWasm.Compiler.Wasm.Emission;
+using NetWasm.Compiler.Wasm.Emission.Barebones;
 using NetWasm.Compiler.Wasm.Emission.Methods;
 using NetWasm.Compiler.Wasm.Emission.Planning;
 
@@ -111,6 +112,13 @@ public sealed class ExceptionRegionEmitterTests
     }
 
     [Fact]
+    public void StraightCodeNeedsItsParts()
+    {
+        Assert.Throws<ArgumentNullException>("protectedParts", () => new UnthrownRegionEmitter(null!, new NormalContinuationEmitter()));
+        Assert.Throws<ArgumentNullException>("continuations", () => new UnthrownRegionEmitter(new ProtectedPartsEmitter(), null!));
+    }
+
+    [Fact]
     public void RegionRejectsAnUndefinedExceptionGroup()
     {
         var program = new FakeProgram();
@@ -172,6 +180,36 @@ public sealed class ExceptionRegionEmitterTests
         Assert.Contains(imports.Resolve(RuntimeImportSymbol.ExceptionFrameLeave), calls);
         Assert.Contains(imports.Resolve(RuntimeImportSymbol.ExceptionFrameTargetClause), calls);
         Assert.Contains(imports.Resolve(RuntimeImportSymbol.EndCatch), calls);
+    }
+
+    // The handler of a catch the first pass goes past needs the exception's token, which the block's frame local holds. Another
+    // catch's handler has none.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AHandlerGetsTheTokenOnlyOfACatchTheFirstPassGoesPast(bool passesThrough)
+    {
+        var program = new FakeProgram();
+        var clause = Clause(CilExceptionRegionKind.Catch, TypeKey) with { PassThroughLocal = passesThrough ? 0 : null };
+        var group = Group(0, 1, [new StructuredExceptionCode(StructuredSequence.Empty)], [clause], []);
+        var method = WithGroups(
+            StructureWithLocals(program, program.GetMethod(EntryKey), [CliValueKind.I4],
+                I(0, CilOperation.LoadInt32, new CilOperand.ConstantI4(0)), I(1, CilOperation.Return)),
+            group);
+        var context = CreateContext(group) with
+        {
+            RegionMarkLocals = ImmutableDictionary<StructuredExceptionGroupId, RegionMarkLocals>.Empty
+                .Add(group.Id, new RegionMarkLocals(40, 41, 42)),
+        };
+        var handlers = new List<MethodEmissionContext>();
+
+        CreateEmitter(program, new RecordingLayoutProvider(), WasmRuntimeImports.CreateCatalog()).Emit(
+            new RecordingInstructionWriter(), method, new StructuredExceptionRegion(group.Id, null), context,
+            Lookups.Of(CreateModuleData(group).ExceptionMetadata),
+            (_, inner, _, _, _) => handlers.Add(inner));
+
+        Assert.Equal(passesThrough ? context.ExceptionFrameLocals[group.Id] : null, handlers[^1].ActiveCatchPassThroughToken);
+        Assert.Same(group, handlers[^1].ActiveExceptionGroup);
     }
 
     [Fact]
@@ -1249,7 +1287,7 @@ public sealed class ExceptionRegionEmitterTests
             RootMap = new MethodRootMap(EntryKey, ImmutableDictionary<RootSource, int>.Empty.Add(new(RootSourceKind.Local, 0), 0), []),
             ValueLayout = new ValueFrameLayout(16, [], [], [], []),
         };
-        var planner = new LandingPadRestorePlanner();
+        var planner = new LandingPadRestorePlanner(new AnyProtectedCodeThrows());
 
         Assert.Equal(new LandingPadRestore(ArenaRestoreSource.OwnedFrame, ArenaRestoreSource.OwnedFrame, ArenaRestoreSource.None),
             planner.Plan(WithGroups(plain, group), framed)[group.Id]);
@@ -1261,6 +1299,9 @@ public sealed class ExceptionRegionEmitterTests
             planner.Plan(WithGroups(plain, group), tracing)[group.Id]);
         Assert.Equal(new LandingPadRestore(ArenaRestoreSource.EntryMark, ArenaRestoreSource.EntryMark, ArenaRestoreSource.EntryMark),
             planner.Plan(WithGroups(looped, group), tracing)[group.Id]);
+        // A block that no exception leaves has no landing pad.
+        Assert.Empty(new LandingPadRestorePlanner(new NoProtectedCodeThrows()).Plan(WithGroups(plain, group), tracing));
+        Assert.Throws<ArgumentNullException>("throws", () => new LandingPadRestorePlanner(null!));
         var second = Group(1, 1, [new StructuredExceptionCode(StructuredSequence.Empty)],
             [Clause(CilExceptionRegionKind.Finally, null) with { HandlerOffset = 1, HandlerLength = 1 }], []);
         var both = planner.Plan(WithGroups(plain, group, second), tracing);
@@ -1402,16 +1443,22 @@ public sealed class ExceptionRegionEmitterTests
     internal static IExceptionRegionEmitter CreateEmitter(
         FakeProgram program,
         RecordingLayoutProvider layouts,
-        RuntimeImportCatalog imports)
+        RuntimeImportCatalog imports,
+        IProtectedCodeThrowClassifier? throws = null)
     {
         return new[]
             {
                 new ExceptionRegionEmitter(
-                    layouts,
-                    new ExceptionPayloadBlockEmitter(layouts),
-                    TestExceptionFrames.Steps(layouts, imports),
-                    new PassThroughCatchLocalFinder(),
-                    imports),
+                    throws ?? new AnyProtectedCodeThrows(),
+                    new UnthrownRegionEmitter(new ProtectedPartsEmitter(), new NormalContinuationEmitter()),
+                    new RuntimeThrownRegionEmitter(
+                        layouts,
+                        new ExceptionPayloadBlockEmitter(layouts),
+                        TestExceptionFrames.Steps(layouts, imports),
+                        new PassThroughCatchLocalFinder(),
+                        new ProtectedPartsEmitter(),
+                        new NormalContinuationEmitter(),
+                        imports)),
             }
             .Cast<IExceptionRegionEmitter>()
             .Single();

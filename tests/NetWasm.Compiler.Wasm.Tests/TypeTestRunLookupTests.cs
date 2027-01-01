@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
+using System.Collections.Immutable;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Wasm.Emission.Instructions.Objects;
 using Xunit;
@@ -23,7 +24,7 @@ public sealed class TypeTestRunLookupTests
         Assert.True(lookup.TryGetValue(Shape.CanonicalName, out var second));
 
         Assert.Same(first, second);
-        Assert.Equal("one", Assert.Single(planner.Planned).Caller);
+        Assert.Equal(Shape, Assert.Single(planner.Planned));
     }
 
     [Fact]
@@ -44,11 +45,11 @@ public sealed class TypeTestRunLookupTests
 
     private sealed class CountingPlanner : ITypeTestRunPlanner
     {
-        public List<TypeTestSiteModel> Planned { get; } = [];
+        public List<CliTypeIdentity> Planned { get; } = [];
 
-        public TypeTestRuns Plan(TypeTestSiteModel site)
+        public TypeTestRuns Plan(CliTypeIdentity tested, ImmutableArray<CliTypeIdentity> matching)
         {
-            Planned.Add(site);
+            Planned.Add(tested);
             return new([], []);
         }
     }

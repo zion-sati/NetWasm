@@ -11,5 +11,5 @@ internal interface ICalledMethodReader
 {
     // The calls a method makes whose only need is a function of each method they may run. A method called twice is given
     // twice, and a call that may run several once for each.
-    IEnumerable<CalledMethod> Read(ReachableMethodAnalysis analysis, AnalyzedSites sites, IMethodRepository methods);
+    IEnumerable<CalledMethod> Read(ReachableMethodAnalysis analysis, AnalyzedSites sites, ProgramMetadataServices metadata);
 }

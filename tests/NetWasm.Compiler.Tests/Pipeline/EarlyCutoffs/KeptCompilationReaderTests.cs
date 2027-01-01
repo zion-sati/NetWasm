@@ -1,14 +1,16 @@
 // Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
+using System.Collections.Immutable;
 using NetWasm.Compiler.Analysis;
 using NetWasm.Compiler.ComponentModel;
-using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Core.Types;
-using NetWasm.Compiler.Metadata;
+using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Metadata.Inputs;
-using NetWasm.Compiler.Pipeline;
+using NetWasm.Compiler.Metadata;
 using NetWasm.Compiler.Pipeline.EarlyCutoffs;
+using NetWasm.Compiler.Pipeline.HotReload;
+using NetWasm.Compiler.Pipeline;
 using NetWasm.Compiler.Tests.Pipeline.ModuleEmission;
 using NetWasm.Compiler.Tests.Pipeline.Stages;
 using NetWasm.Compiler.Wasm.Units;
@@ -32,7 +34,7 @@ public sealed class KeptCompilationReaderTests
         bool hasIndices = true)
     {
         var reader = new KeptCompilationReader(new Loader(wasKept ? new([1], hasIndices ? UnitFunctionIndices.Write(new Dictionary<string, int> { ["M"] = 3 }, 0) : [], [], hasFacts ? Facts : []) : null), new Fingerprinter(options),
-            new KeptFunctionIndexReader(), new KeptPlanReader(new RecordingDefinitionsFactory()), new Stores(), new RemainingDefinitionsFactory(), new AppendedTypeJoiner(new NullableTypeResolver()), new AppendedInitializerJoiner());
+            new KeptFunctionIndexReader(), new KeptPlanReader(new RecordingDefinitionsFactory()), new Stores(), new RemainingDefinitionsFactory(), new AppendedTypeJoiner(new NullableTypeResolver()), new MadeTypeJoiner(), new EnumListJoiner(), new AppendedInitializerJoiner(), new AppendedDelegateJoiner());
 
         Assert.False(reader.Read(new(EmissionFixtures.Options, null!, Prepared(entry), StageFixtures.Inputs), ValidationTestData.Methods(),
             ValidationTestData.Fields()).Holds(out _, out var found));
@@ -44,7 +46,7 @@ public sealed class KeptCompilationReaderTests
     [Fact]
     public void ACompileOfOtherInputsIsNotRead()
     {
-        var reader = new KeptCompilationReader(new Loader(new([1], [], [], Facts) { Compile = Guid.NewGuid() }), new Fingerprinter("these options"), new KeptFunctionIndexReader(), new KeptPlanReader(new RecordingDefinitionsFactory()), new Stores(), new RemainingDefinitionsFactory(), new AppendedTypeJoiner(new NullableTypeResolver()), new AppendedInitializerJoiner());
+        var reader = new KeptCompilationReader(new Loader(new([1], [], [], Facts) { Compile = Guid.NewGuid() }), new Fingerprinter("these options"), new KeptFunctionIndexReader(), new KeptPlanReader(new RecordingDefinitionsFactory()), new Stores(), new RemainingDefinitionsFactory(), new AppendedTypeJoiner(new NullableTypeResolver()), new MadeTypeJoiner(), new EnumListJoiner(), new AppendedInitializerJoiner(), new AppendedDelegateJoiner());
 
         Assert.False(reader.Read(new(EmissionFixtures.Options, null!, Prepared(0x06000001), StageFixtures.Inputs), ValidationTestData.Methods(),
             ValidationTestData.Fields()).Holds(out _, out var found));
@@ -97,29 +99,56 @@ public sealed class KeptCompilationReaderTests
         Assert.Same(plans, kept.Plans);
     }
 
+    // Those of the ledger, for the program as the edits before this one left it.
+    [Fact]
+    public void ThePlansHaveWhatEarlierEditsAdded()
+    {
+        var added = (Type: new AppendedType(CliTypeIdentity.Named(new("App"), "", "Added", false), 7, []), Initializer: new AppendedInitializer(new(new(new("App"), 0x06000009)), 11, 12, 104),
+            Delegate: new AppendedDelegate("Asked", new(new(new("App"), 0x06000008)), 13, 14));
+        var enums = AppendedLayout.Of(UnitQueryKind.EnumMetadata, "", ImmutableArray<EnumMetadataLayout>.Empty);
+        var made = CliTypeIdentity.Named(new("App"), "", "Made", true);
+        var ledger = new PatchLedger(0, 0, 1, 15, 20) { Types = [added.Type], MadeTypes = [new(made)], Enums = enums, Initializers = [added.Initializer], Delegates = [added.Delegate] };
+        var facts = new KeptCompilationFacts("these options", 96, StageFixtures.Manifest, [], [], 0x06000001, false, null, null) { PatchLedger = ledger }.In(new([], [], [], [])).Facts;
+        UnitPlans With(params string[] names) => new(null!, null!, null!) { NamedDefinitions = names.Select(static (_, index) => new EntityKey(new("Other"), index)).ToHashSet() };
+        var (kept, typed, objects, listed, initialized, delegated) = (With(), With("one"), With("one", "two"), With("one", "two", "list"), With("one", "two", "list", "three"), With("one", "two", "list", "three", "four"));
+        var joiners = new Joiners(kept, typed, objects, listed, initialized, delegated);
+        var reader = new KeptCompilationReader(new Loader(new([1], UnitFunctionIndices.Write(new Dictionary<string, int> { ["M"] = 3 }, 0), [], facts)), new Fingerprinter("these options"), new KeptFunctionIndexReader(),
+            new Plans(kept, false), new Stores(), new RemainingDefinitionsFactory(), joiners, joiners, joiners, joiners, joiners);
+
+        Assert.True(reader.Read(new(EmissionFixtures.Options, EmissionFixtures.Snapshot, Prepared(0x06000001), StageFixtures.Inputs), ValidationTestData.Methods(), ValidationTestData.Fields()).Holds(out var read, out var obstacle), obstacle);
+
+        Assert.Same(delegated, read.Plans);
+        Assert.Equal([made], joiners.Made);
+        Assert.Equal((enums.Kind, enums.Key), (joiners.Enums!.Kind, joiners.Enums.Key));
+        Assert.Equal((7, 12, added.Delegate), (Assert.Single(joiners.Types).TypeId, Assert.Single(joiners.Initializers).Function, Assert.Single(joiners.Delegates)));
+    }
+
     [Fact]
     public void NeedsEveryInput()
     {
-        var reader = new KeptCompilationReader(new Loader(null), new Fingerprinter(""), new KeptFunctionIndexReader(), new KeptPlanReader(new RecordingDefinitionsFactory()), new Stores(), new RemainingDefinitionsFactory(), new AppendedTypeJoiner(new NullableTypeResolver()), new AppendedInitializerJoiner());
+        var reader = new KeptCompilationReader(new Loader(null), new Fingerprinter(""), new KeptFunctionIndexReader(), new KeptPlanReader(new RecordingDefinitionsFactory()), new Stores(), new RemainingDefinitionsFactory(), new AppendedTypeJoiner(new NullableTypeResolver()), new MadeTypeJoiner(), new EnumListJoiner(), new AppendedInitializerJoiner(), new AppendedDelegateJoiner());
         var request = new EarlyCutoffRequest(EmissionFixtures.Options, null!, null!, StageFixtures.Inputs);
 
         Assert.Throws<ArgumentNullException>(() => reader.Read(null!, ValidationTestData.Methods(), ValidationTestData.Fields()));
         Assert.Throws<ArgumentNullException>(() => reader.Read(request, null!, ValidationTestData.Fields()));
         Assert.Throws<ArgumentNullException>(() => reader.Read(request, ValidationTestData.Methods(), null!));
-        Assert.Throws<ArgumentNullException>("keptCompiles", () => new KeptCompilationReader(null!, new Fingerprinter(""), new KeptFunctionIndexReader(), new KeptPlanReader(new RecordingDefinitionsFactory()), new Stores(), new RemainingDefinitionsFactory(), new AppendedTypeJoiner(new NullableTypeResolver()), new AppendedInitializerJoiner()));
-        Assert.Throws<ArgumentNullException>("optionFingerprints", () => new KeptCompilationReader(new Loader(null), null!, new KeptFunctionIndexReader(), new KeptPlanReader(new RecordingDefinitionsFactory()), new Stores(), new RemainingDefinitionsFactory(), new AppendedTypeJoiner(new NullableTypeResolver()), new AppendedInitializerJoiner()));
-        Assert.Throws<ArgumentNullException>("functionIndices", () => new KeptCompilationReader(new Loader(null), new Fingerprinter(""), null!, new KeptPlanReader(new RecordingDefinitionsFactory()), new Stores(), new RemainingDefinitionsFactory(), new AppendedTypeJoiner(new NullableTypeResolver()), new AppendedInitializerJoiner()));
-        Assert.Throws<ArgumentNullException>("plans", () => new KeptCompilationReader(new Loader(null), new Fingerprinter(""), new KeptFunctionIndexReader(), null!, new Stores(), new RemainingDefinitionsFactory(), new AppendedTypeJoiner(new NullableTypeResolver()), new AppendedInitializerJoiner()));
-        Assert.Throws<ArgumentNullException>("units", () => new KeptCompilationReader(new Loader(null), new Fingerprinter(""), new KeptFunctionIndexReader(), new KeptPlanReader(new RecordingDefinitionsFactory()), null!, new RemainingDefinitionsFactory(), new AppendedTypeJoiner(new NullableTypeResolver()), new AppendedInitializerJoiner()));
-        Assert.Throws<ArgumentNullException>("remaining", () => new KeptCompilationReader(new Loader(null), new Fingerprinter(""), new KeptFunctionIndexReader(), new KeptPlanReader(new RecordingDefinitionsFactory()), new Stores(), null!, new AppendedTypeJoiner(new NullableTypeResolver()), new AppendedInitializerJoiner()));
-        Assert.Throws<ArgumentNullException>("types", () => new KeptCompilationReader(new Loader(null), new Fingerprinter(""), new KeptFunctionIndexReader(), new KeptPlanReader(new RecordingDefinitionsFactory()), new Stores(), new RemainingDefinitionsFactory(), null!, new AppendedInitializerJoiner()));
-        Assert.Throws<ArgumentNullException>("initializers", () => new KeptCompilationReader(new Loader(null), new Fingerprinter(""), new KeptFunctionIndexReader(), new KeptPlanReader(new RecordingDefinitionsFactory()), new Stores(), new RemainingDefinitionsFactory(), new AppendedTypeJoiner(new NullableTypeResolver()), null!));
+        Assert.Throws<ArgumentNullException>("keptCompiles", () => new KeptCompilationReader(null!, new Fingerprinter(""), new KeptFunctionIndexReader(), new KeptPlanReader(new RecordingDefinitionsFactory()), new Stores(), new RemainingDefinitionsFactory(), new AppendedTypeJoiner(new NullableTypeResolver()), new MadeTypeJoiner(), new EnumListJoiner(), new AppendedInitializerJoiner(), new AppendedDelegateJoiner()));
+        Assert.Throws<ArgumentNullException>("optionFingerprints", () => new KeptCompilationReader(new Loader(null), null!, new KeptFunctionIndexReader(), new KeptPlanReader(new RecordingDefinitionsFactory()), new Stores(), new RemainingDefinitionsFactory(), new AppendedTypeJoiner(new NullableTypeResolver()), new MadeTypeJoiner(), new EnumListJoiner(), new AppendedInitializerJoiner(), new AppendedDelegateJoiner()));
+        Assert.Throws<ArgumentNullException>("functionIndices", () => new KeptCompilationReader(new Loader(null), new Fingerprinter(""), null!, new KeptPlanReader(new RecordingDefinitionsFactory()), new Stores(), new RemainingDefinitionsFactory(), new AppendedTypeJoiner(new NullableTypeResolver()), new MadeTypeJoiner(), new EnumListJoiner(), new AppendedInitializerJoiner(), new AppendedDelegateJoiner()));
+        Assert.Throws<ArgumentNullException>("plans", () => new KeptCompilationReader(new Loader(null), new Fingerprinter(""), new KeptFunctionIndexReader(), null!, new Stores(), new RemainingDefinitionsFactory(), new AppendedTypeJoiner(new NullableTypeResolver()), new MadeTypeJoiner(), new EnumListJoiner(), new AppendedInitializerJoiner(), new AppendedDelegateJoiner()));
+        Assert.Throws<ArgumentNullException>("units", () => new KeptCompilationReader(new Loader(null), new Fingerprinter(""), new KeptFunctionIndexReader(), new KeptPlanReader(new RecordingDefinitionsFactory()), null!, new RemainingDefinitionsFactory(), new AppendedTypeJoiner(new NullableTypeResolver()), new MadeTypeJoiner(), new EnumListJoiner(), new AppendedInitializerJoiner(), new AppendedDelegateJoiner()));
+        Assert.Throws<ArgumentNullException>("remaining", () => new KeptCompilationReader(new Loader(null), new Fingerprinter(""), new KeptFunctionIndexReader(), new KeptPlanReader(new RecordingDefinitionsFactory()), new Stores(), null!, new AppendedTypeJoiner(new NullableTypeResolver()), new MadeTypeJoiner(), new EnumListJoiner(), new AppendedInitializerJoiner(), new AppendedDelegateJoiner()));
+        Assert.Throws<ArgumentNullException>("types", () => new KeptCompilationReader(new Loader(null), new Fingerprinter(""), new KeptFunctionIndexReader(), new KeptPlanReader(new RecordingDefinitionsFactory()), new Stores(), new RemainingDefinitionsFactory(), null!, new MadeTypeJoiner(), new EnumListJoiner(), new AppendedInitializerJoiner(), new AppendedDelegateJoiner()));
+        Assert.Throws<ArgumentNullException>("made", () => new KeptCompilationReader(new Loader(null), new Fingerprinter(""), new KeptFunctionIndexReader(), new KeptPlanReader(new RecordingDefinitionsFactory()), new Stores(), new RemainingDefinitionsFactory(), new AppendedTypeJoiner(new NullableTypeResolver()), null!, new EnumListJoiner(), new AppendedInitializerJoiner(), new AppendedDelegateJoiner()));
+        Assert.Throws<ArgumentNullException>("enums", () => new KeptCompilationReader(new Loader(null), new Fingerprinter(""), new KeptFunctionIndexReader(), new KeptPlanReader(new RecordingDefinitionsFactory()), new Stores(), new RemainingDefinitionsFactory(), new AppendedTypeJoiner(new NullableTypeResolver()), new MadeTypeJoiner(), null!, new AppendedInitializerJoiner(), new AppendedDelegateJoiner()));
+        Assert.Throws<ArgumentNullException>("initializers", () => new KeptCompilationReader(new Loader(null), new Fingerprinter(""), new KeptFunctionIndexReader(), new KeptPlanReader(new RecordingDefinitionsFactory()), new Stores(), new RemainingDefinitionsFactory(), new AppendedTypeJoiner(new NullableTypeResolver()), new MadeTypeJoiner(), new EnumListJoiner(), null!, new AppendedDelegateJoiner()));
+        Assert.Throws<ArgumentNullException>("delegates", () => new KeptCompilationReader(new Loader(null), new Fingerprinter(""), new KeptFunctionIndexReader(), new KeptPlanReader(new RecordingDefinitionsFactory()), new Stores(), new RemainingDefinitionsFactory(), new AppendedTypeJoiner(new NullableTypeResolver()), new MadeTypeJoiner(), new EnumListJoiner(), new AppendedInitializerJoiner(), null!));
         Assert.Throws<ArgumentNullException>("definitions", () => new KeptPlanReader(null!));
         Assert.Throws<ArgumentNullException>("kept", () => new KeptPlanReader(new RecordingDefinitionsFactory()).Read(null!, StageFixtures.Inputs, ValidationTestData.Methods(), ValidationTestData.Fields()));
     }
 
     private static KeptCompilationReader Reader(UnitKeptCompile kept, IKeptPlanReader plans) =>
-        new(new Loader(kept), new Fingerprinter("these options"), new KeptFunctionIndexReader(), plans, new Stores(), new RemainingDefinitionsFactory(), new AppendedTypeJoiner(new NullableTypeResolver()), new AppendedInitializerJoiner());
+        new(new Loader(kept), new Fingerprinter("these options"), new KeptFunctionIndexReader(), plans, new Stores(), new RemainingDefinitionsFactory(), new AppendedTypeJoiner(new NullableTypeResolver()), new MadeTypeJoiner(), new EnumListJoiner(), new AppendedInitializerJoiner(), new AppendedDelegateJoiner());
 
     // A program whose entry point has the token, or none at 0.
     private static CompilationPreparation Prepared(int entry)
@@ -161,6 +190,51 @@ public sealed class KeptCompilationReaderTests
         {
             Assert.Same(EmissionFixtures.Options, options);
             return fingerprint;
+        }
+    }
+
+    // Each takes the plans that the one before it made.
+    private sealed class Joiners(UnitPlans kept, UnitPlans typed, UnitPlans objects, UnitPlans listed, UnitPlans initialized, UnitPlans delegated) : IAppendedTypeJoiner, IMadeTypeJoiner, IEnumListJoiner, IAppendedInitializerJoiner, IAppendedDelegateJoiner
+    {
+        public ImmutableArray<AppendedType> Types { get; private set; }
+        public ImmutableArray<CliTypeIdentity> Made { get; private set; }
+        public AppendedLayout? Enums { get; private set; }
+        public ImmutableArray<AppendedInitializer> Initializers { get; private set; }
+        public ImmutableArray<AppendedDelegate> Delegates { get; private set; }
+
+        public UnitPlans Join(UnitPlans plans, ImmutableArray<AppendedType> types)
+        {
+            Assert.Same(kept, plans);
+            Types = types;
+            return typed;
+        }
+
+        public UnitPlans Join(UnitPlans plans, ImmutableArray<CliTypeIdentity> types)
+        {
+            Assert.Same(typed, plans);
+            Made = types;
+            return objects;
+        }
+
+        public UnitPlans Join(UnitPlans plans, AppendedLayout? enums)
+        {
+            Assert.Same(objects, plans);
+            Enums = enums;
+            return listed;
+        }
+
+        public UnitPlans Join(UnitPlans plans, ImmutableArray<AppendedInitializer> initializers)
+        {
+            Assert.Same(listed, plans);
+            Initializers = initializers;
+            return initialized;
+        }
+
+        public UnitPlans Join(UnitPlans plans, ImmutableArray<AppendedDelegate> delegates)
+        {
+            Assert.Same(initialized, plans);
+            Delegates = delegates;
+            return delegated;
         }
     }
 }

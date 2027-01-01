@@ -14,7 +14,8 @@ namespace NetWasm.Compiler.Wasm.Emission.Instructions.Runtime;
 internal sealed class EnumConvertEmitter(
     IEnumStorageResolver storages,
     IImplicitExceptionEmitter exceptions,
-    ITargetLayout layouts) : IEnumConvertEmitter
+    ITargetLayout layouts,
+    INumberConversionEmitter numbers) : IEnumConvertEmitter
 {
     public void EmitConvert(RuntimeIntrinsicEmissionRequest request, IWasmInstructionWriter code)
     {
@@ -388,7 +389,7 @@ internal sealed class EnumConvertEmitter(
             WasmInstructionOperand.Memory(2, (uint)offset)));
     }
 
-    private static void EmitConversion(
+    private void EmitConversion(
         IWasmInstructionWriter code,
         string name,
         CliTypeIdentity underlying,
@@ -403,30 +404,7 @@ internal sealed class EnumConvertEmitter(
             code.Write(WasmInstruction.NoOperand(WasmOpcodes.I32EqualZero));
             return;
         }
-        if (resultKind == CliValueKind.I8 && underlying.StackKind != CliValueKind.I8)
-        {
-            code.Write(WasmInstruction.NoOperand(
-                IsUnsigned(underlying) ? WasmOpcodes.I64ExtendI32Unsigned : WasmOpcodes.I64ExtendI32Signed));
-            return;
-        }
-        if (resultKind == CliValueKind.I4 && underlying.StackKind == CliValueKind.I8)
-        {
-            code.Write(WasmInstruction.NoOperand(WasmOpcodes.I32WrapI64));
-            return;
-        }
-        if (resultKind == CliValueKind.F4)
-        {
-            code.Write(WasmInstruction.NoOperand(underlying.StackKind == CliValueKind.I8
-                ? (IsUnsigned(underlying) ? WasmOpcodes.F32ConvertI64Unsigned : WasmOpcodes.F32ConvertI64Signed)
-                : (IsUnsigned(underlying) ? WasmOpcodes.F32ConvertI32Unsigned : WasmOpcodes.F32ConvertI32Signed)));
-            return;
-        }
-        if (resultKind == CliValueKind.F8)
-        {
-            code.Write(WasmInstruction.NoOperand(underlying.StackKind == CliValueKind.I8
-                ? (IsUnsigned(underlying) ? WasmOpcodes.F64ConvertI64Unsigned : WasmOpcodes.F64ConvertI64Signed)
-                : (IsUnsigned(underlying) ? WasmOpcodes.F64ConvertI32Unsigned : WasmOpcodes.F64ConvertI32Signed)));
-        }
+        numbers.Emit(code, underlying, resultKind);
     }
 
     private static bool IsUnsigned(CliTypeIdentity type) => type.CanonicalName is

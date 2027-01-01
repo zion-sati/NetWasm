@@ -11,7 +11,8 @@ using NetWasm.Compiler.Core;
 namespace NetWasm.Compiler.Analysis.StateThreading.Entries;
 
 // An iterator says in its state whether it has an enumerator to dispose, and its handler tests that first. Each number the
-// state is set to runs the handler: one that leads to its end through tests of the state alone makes it do nothing.
+// state is set to runs the handler: one that leads to its end through tests of the state alone, or of a copy only the handler
+// has, makes it do nothing.
 internal sealed class StateHandlerReader(IStateOperationEvaluator operations) : IIdleHandlerReader
 {
     private readonly IStateOperationEvaluator _operations = operations ?? throw new ArgumentNullException(nameof(operations));
@@ -29,6 +30,7 @@ internal sealed class StateHandlerReader(IStateOperationEvaluator operations) : 
             return null;
         }
 
+        var own = OwnLocals(body, region);
         var idle = new Dictionary<int, bool>();
         var stores = ImmutableHashSet.CreateBuilder<int>();
         foreach (var code in graph.Blocks.Select(static block => block.Instructions))
@@ -37,7 +39,7 @@ internal sealed class StateHandlerReader(IStateOperationEvaluator operations) : 
             {
                 if (code[index].Operation != CilOperation.StoreLocal || !Is(code[index], local) ||
                     code[index - 1] is not { Operation: CilOperation.LoadInt32, Operand: CilOperand.ConstantI4 { Value: var number } }) continue;
-                if (!idle.TryGetValue(number, out var does)) idle.Add(number, does = IsIdle(handler, local, number));
+                if (!idle.TryGetValue(number, out var does)) idle.Add(number, does = IsIdle(handler, own, new() { [local] = number }));
                 if (does) stores.Add(code[index].Offset);
             }
         }
@@ -45,7 +47,8 @@ internal sealed class StateHandlerReader(IStateOperationEvaluator operations) : 
         return stores.Count == 0 ? null : new([local], stores.ToImmutable(), Clears: false);
     }
 
-    private bool IsIdle(CilInstruction[] handler, int local, int number)
+    // Known are the numbers the locals hold.
+    private bool IsIdle(CilInstruction[] handler, HashSet<int> own, Dictionary<int, int> known)
     {
         var stack = new Stack<int>();
         for (var index = 0; ;)
@@ -56,8 +59,11 @@ internal sealed class StateHandlerReader(IStateOperationEvaluator operations) : 
             {
                 case CilOperation.EndFinally:
                     return true;
-                case CilOperation.LoadLocal when Is(instruction, local):
+                case CilOperation.LoadLocal when known.TryGetValue(Local(instruction), out var number):
                     stack.Push(number);
+                    break;
+                case CilOperation.StoreLocal when own.Contains(Local(instruction)):
+                    known[Local(instruction)] = stack.Pop();
                     break;
                 case CilOperation.LoadInt32:
                     stack.Push(((CilOperand.ConstantI4)instruction.Operand).Value);
@@ -83,7 +89,18 @@ internal sealed class StateHandlerReader(IStateOperationEvaluator operations) : 
         }
     }
 
+    // The locals only the handler uses.
+    private static HashSet<int> OwnLocals(CilMethodBody body, CilExceptionRegion region)
+    {
+        var used = body.Instructions
+            .Where(static instruction => instruction.Operation is CilOperation.LoadLocal or CilOperation.StoreLocal or CilOperation.LoadLocalAddress)
+            .ToLookup(instruction => region.Handles(instruction.Offset), Local);
+        return [.. used[true].Except(used[false])];
+    }
+
     private static int Target(CilInstruction branch) => ((CilOperand.BranchTarget)branch.Operand).Offset;
 
-    private static bool Is(CilInstruction instruction, int local) => ((CilOperand.Index)instruction.Operand).Value == local;
+    private static bool Is(CilInstruction instruction, int local) => Local(instruction) == local;
+
+    private static int Local(CilInstruction instruction) => ((CilOperand.Index)instruction.Operand).Value;
 }

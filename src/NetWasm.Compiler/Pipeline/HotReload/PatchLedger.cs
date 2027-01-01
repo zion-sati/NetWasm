@@ -28,11 +28,23 @@ internal sealed record PatchLedger(
     [JsonRequired]
     public ImmutableArray<AppendedClauseTable> ClauseTables { get; init; } = [];
 
+    // The exception filters of the methods edits wrote, as a full compile names them.
+    [JsonRequired]
+    public ImmutableArray<AppendedFilter> Filters { get; init; } = [];
+
     // The types edits added.
     [JsonRequired]
     public ImmutableArray<AppendedType> Types { get; init; } = [];
 
-    // The static constructors of those types.
+    // The types of the last full compile's program that edits were the first to make objects of.
+    [JsonRequired]
+    public ImmutableArray<MadeType> MadeTypes { get; init; } = [];
+
+    // The program's enums, where an edit added or changed one; null before the first.
+    [JsonRequired]
+    public AppendedLayout? Enums { get; init; }
+
+    // The static constructors of the types edits added or were the first to use.
     [JsonRequired]
     public ImmutableArray<AppendedInitializer> Initializers { get; init; } = [];
 
@@ -43,6 +55,10 @@ internal sealed record PatchLedger(
     // The methods edits were the first to make a delegate of.
     [JsonRequired]
     public ImmutableArray<UnitMethodInstance> DelegateTargets { get; init; } = [];
+
+    // The types of delegates that edits were the first to call one of.
+    [JsonRequired]
+    public ImmutableArray<AppendedDelegate> Delegates { get; init; } = [];
 
     // The functions edits added, in index order.
     [JsonRequired]
@@ -76,8 +92,14 @@ internal sealed record PatchLedger(
 /// <summary>A literal an edit added, as UTF-16 code units: one may be half of a surrogate pair, which JSON does not hold.</summary>
 internal sealed record AppendedString(ImmutableArray<ushort> CodeUnits, int Address);
 
-/// <summary>What the clauses of an exception group an edit added catch, in order, and where the table of their type IDs is.</summary>
-internal sealed record AppendedClauseTable(ImmutableArray<int> TypeIds, int Address);
+/// <summary>What the runtime reads of the clauses of an exception group an edit added (ExceptionClauseTable), and where it is.</summary>
+internal sealed record AppendedClauseTable(ImmutableArray<int> Numbers, int Address);
+
+/// <summary>An exception filter an edit added, by its name (FilterNamer), and the number that exception tables have for it.</summary>
+internal sealed record AppendedFilter(string Name, int Number);
 
 /// <summary>A static field an edit gave storage, for a field of an instantiation its name with the type arguments, and the addresses of the references in it, which the collector reads.</summary>
 internal sealed record AppendedStaticField(EntityKey Field, string? Constructed, int Address, int Size, ImmutableArray<int> Roots);
+
+/// <summary>A type that the program had and made no object of before an edit did.</summary>
+internal sealed record MadeType([property: JsonRequired, JsonConverter(typeof(TypeIdentityJsonConverter))] CliTypeIdentity Identity);

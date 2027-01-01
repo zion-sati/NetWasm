@@ -81,6 +81,19 @@ public sealed class ConstantsStackEmitterTests
         Assert.Equal([CliValueKind.I4], pop.Stack);
     }
 
+    // The address of a call's result that stays in locals is none: nothing was pushed for it, so nothing is copied.
+    [Fact]
+    public void TheCopyOfAnAddressThatIsNoneIsNoneToo()
+    {
+        var request = CreateInstructionRequest(CilOperation.Duplicate, [CliValueKind.ManagedAddress], new CilOperand.None(),
+            CreateMethodEmissionContext() with { CallResultLanes = CallResultLanePlan.Empty with { Addresses = [0] } });
+
+        CreateEmitter().Emit(request, GetCodeWriter(request));
+
+        Assert.Equal([CliValueKind.ManagedAddress, CliValueKind.ManagedAddress], request.Stack);
+        Assert.Empty(GetCodeBytes(request));
+    }
+
     [Fact]
     public void Memory64NullUsesI64Constant()
     {

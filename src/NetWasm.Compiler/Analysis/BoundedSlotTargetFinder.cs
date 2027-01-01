@@ -11,10 +11,10 @@ namespace NetWasm.Compiler.Analysis;
 
 // As the closure keeps them: one target per receiver that a site of the slot use admits. The bounds of the sites decide, so the answers
 // are for these sites only.
-internal sealed class BoundedSlotTargetFinder(IDispatchCandidateIndexFactory candidates, IDispatchTargetResolver targets) : ISlotTargetFinder
+internal sealed class BoundedSlotTargetFinder(IDispatchCandidateIndexFactory candidates, IDeclarationTargetResolver targets) : ISlotTargetFinder
 {
     private readonly IDispatchCandidateIndexFactory _candidates = candidates ?? throw new ArgumentNullException(nameof(candidates));
-    private readonly IDispatchTargetResolver _targets = targets ?? throw new ArgumentNullException(nameof(targets));
+    private readonly IDeclarationTargetResolver _targets = targets ?? throw new ArgumentNullException(nameof(targets));
 
     public IReadOnlyDictionary<DispatchSlot, ImmutableArray<DispatchTargetModel>> Find(IReadOnlyCollection<ReachabilityDispatch> sites,
         IReadOnlyCollection<CliTypeIdentity> allocatedTypes)
@@ -26,7 +26,7 @@ internal sealed class BoundedSlotTargetFinder(IDispatchCandidateIndexFactory can
         var index = _candidates.Create();
         foreach (var type in allocatedTypes) index.Index(new DispatchReceiverCandidate(type));
         return sites.SelectMany(site => index.Index(new DispatchDeclarationCandidate(site.Key, site.Declaration)))
-            .Select(candidate => (candidate.Slot, Target: _targets.Resolve(candidate.Declaration.Declaration, candidate.Receiver)))
+            .Select(candidate => (candidate.Slot, Target: _targets.Resolve(candidate.Declaration, candidate.Receiver)))
             .Where(static found => found.Target is not null)
             .GroupBy(static found => found.Slot, static found => found.Target!)
             .ToDictionary(static slot => slot.Key, static slot => slot.OrderBy(static target => target.ReceiverType.CanonicalName, StringComparer.Ordinal).ToImmutableArray());

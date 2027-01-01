@@ -13,8 +13,9 @@ namespace NetWasm.Compiler.Tests;
 // The interop manifest lists each JSHost.ImportAsync call the program reaches, with its module name and URL where
 // each is a constant, so the build can bind the module before the program starts. Every level lists the same calls:
 // parameters are followed through wrappers whether or not a level inlined them, with name and URL kept together. A
-// parameter the wrapper writes, or a local written through a reference, is not known: Prefixed and Redirected listed
-// their callers' URL and the literal stored before the write.
+// parameter the wrapper writes, or a local written through a reference, is not known where the code still does so:
+// Prefixed and Redirected listed their callers' URL and the literal stored before the write. An optimized build makes
+// the write through a reference a store to the local, and knows what it stored.
 public sealed class JSHostModuleImportCompilationTests
 {
     private const string Program = """
@@ -145,6 +146,7 @@ public sealed class JSHostModuleImportCompilationTests
         var pairs = imports.Select(import => (import.Module, import.Url)).Distinct().Order().ToArray();
         // The optimizer calls the method behind a delegate that it knows, so the call names its module there.
         var knowsTheDelegate = optimization != FinalWasmOptimization.O0;
+        var knowsTheReference = optimization != FinalWasmOptimization.O0;
         Assert.Equal(
         [
             .. knowsTheDelegate ? Array.Empty<(string?, string?)>() : [(null, null)],
@@ -161,7 +163,7 @@ public sealed class JSHostModuleImportCompilationTests
             ("instance", "./instance.js"),
             ("local", "./local.js"),
             ("prefixed", null),
-            ("redirected", null),
+            ("redirected", knowsTheReference ? "./redirected.js" : null),
             ("twice", "./twice.js"),
             ("wrapped", null),
         ], pairs);

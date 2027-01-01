@@ -42,7 +42,7 @@ public sealed class ModuleDataPlannerTests
                 new RecordingLayoutProvider(),
                 new RecordingLayoutProvider(),
                 ExceptionGroupShapes.Enumerator(),
-                new StructuredExceptionGroupKeyFactory(), ExceptionGroupShapes.Funclets(), new StaticDataAllocatorFactory()),
+                new StructuredExceptionGroupKeyFactory(), ExceptionGroupShapes.Funclets(), ExceptionGroupShapes.Tables(), new StaticDataAllocatorFactory()),
             [],
             [later, earlier],
             ["z-generic", "a-generic"],
@@ -69,7 +69,7 @@ public sealed class ModuleDataPlannerTests
                 new RecordingLayoutProvider(),
                 new RecordingLayoutProvider(),
                 ExceptionGroupShapes.Enumerator(),
-                new StructuredExceptionGroupKeyFactory(), ExceptionGroupShapes.Funclets(), new StaticDataAllocatorFactory()),
+                new StructuredExceptionGroupKeyFactory(), ExceptionGroupShapes.Funclets(), ExceptionGroupShapes.Tables(), new StaticDataAllocatorFactory()),
             [],
             [],
             [],
@@ -90,7 +90,7 @@ public sealed class ModuleDataPlannerTests
                 new RecordingLayoutProvider(),
                 new RecordingLayoutProvider(),
                 ExceptionGroupShapes.Enumerator(),
-                new StructuredExceptionGroupKeyFactory(), ExceptionGroupShapes.Funclets(), new StaticDataAllocatorFactory()),
+                new StructuredExceptionGroupKeyFactory(), ExceptionGroupShapes.Funclets(), ExceptionGroupShapes.Tables(), new StaticDataAllocatorFactory()),
             [],
             [],
             [],
@@ -115,7 +115,7 @@ public sealed class ModuleDataPlannerTests
             new RecordingLayoutProvider(),
             new RecordingLayoutProvider(),
             ExceptionGroupShapes.Enumerator(),
-            new StructuredExceptionGroupKeyFactory(), ExceptionGroupShapes.Funclets(), new StaticDataAllocatorFactory()).Build(
+            new StructuredExceptionGroupKeyFactory(), ExceptionGroupShapes.Funclets(), ExceptionGroupShapes.Tables(), new StaticDataAllocatorFactory()).Build(
                 [],
                 [],
                 [],
@@ -152,7 +152,7 @@ public sealed class ModuleDataPlannerTests
                 new RecordingLayoutProvider(),
                 new RecordingLayoutProvider(),
                 ExceptionGroupShapes.Enumerator(),
-                new StructuredExceptionGroupKeyFactory(), ExceptionGroupShapes.Funclets(), new StaticDataAllocatorFactory()),
+                new StructuredExceptionGroupKeyFactory(), ExceptionGroupShapes.Funclets(), ExceptionGroupShapes.Tables(), new StaticDataAllocatorFactory()),
             [method],
             [],
             [],
@@ -193,7 +193,7 @@ public sealed class ModuleDataPlannerTests
                 new RecordingLayoutProvider(),
                 new RecordingLayoutProvider(),
                 ExceptionGroupShapes.Enumerator(),
-                new StructuredExceptionGroupKeyFactory(), ExceptionGroupShapes.Funclets(), new StaticDataAllocatorFactory()),
+                new StructuredExceptionGroupKeyFactory(), ExceptionGroupShapes.Funclets(), ExceptionGroupShapes.Tables(), new StaticDataAllocatorFactory()),
             [method],
             [],
             [],
@@ -237,7 +237,7 @@ public sealed class ModuleDataPlannerTests
                 new RecordingLayoutProvider(),
                 new RecordingLayoutProvider(),
                 ExceptionGroupShapes.Enumerator(),
-                new StructuredExceptionGroupKeyFactory(), ExceptionGroupShapes.Funclets(), new StaticDataAllocatorFactory()),
+                new StructuredExceptionGroupKeyFactory(), ExceptionGroupShapes.Funclets(), ExceptionGroupShapes.Tables(), new StaticDataAllocatorFactory()),
             [method],
             [],
             [],
@@ -270,7 +270,7 @@ public sealed class ModuleDataPlannerTests
                     new RecordingLayoutProvider(),
                     new RecordingLayoutProvider(),
                     ExceptionGroupShapes.Enumerator(),
-                    new StructuredExceptionGroupKeyFactory(), ExceptionGroupShapes.Funclets(), new StaticDataAllocatorFactory()),
+                    new StructuredExceptionGroupKeyFactory(), ExceptionGroupShapes.Funclets(), ExceptionGroupShapes.Tables(), new StaticDataAllocatorFactory()),
                 [method],
                 [],
                 [],
@@ -307,7 +307,7 @@ public sealed class ModuleDataPlannerTests
 
         var plan = BuildThroughContract(new ModuleDataPlanner(new RecordingLayoutProvider(),
             layouts, ExceptionGroupShapes.Enumerator(),
-            new StructuredExceptionGroupKeyFactory(), ExceptionGroupShapes.Funclets(), new StaticDataAllocatorFactory()), [method], [], [], false);
+            new StructuredExceptionGroupKeyFactory(), ExceptionGroupShapes.Funclets(), ExceptionGroupShapes.Tables(), new StaticDataAllocatorFactory()), [method], [], [], false);
 
         var data = Assert.Single(plan.DataSegments).Data;
         Assert.Equal(41, BitConverter.ToInt32(data.AsSpan(includeFilter ? 4 : 0, 4)));

@@ -106,7 +106,7 @@ public sealed class KeptDelegateTargetEmitterTests
         new(new UnreachableEmitter(), layouts, layouts, types, new NullStructResultClassifier());
 
     private static DelegateDispatch Dispatch(MethodInstanceModel invoke, ImmutableArray<WasmFunctionType> types) =>
-        new(invoke, new([], Lookups.NoEntries<string, StaticInitializerGuard>()) { KeptTargetTypes = types }, DelegateLocal, ResultLocal, 6, 7);
+        new(invoke, new([], Lookups.NoEntries<string, StaticInitializerGuard>()) { KeptTargetTypes = KeptTargetTypes.First(types) }, DelegateLocal, ResultLocal, 6, 7);
 
     private sealed class UnreachableEmitter : IUnlistedDelegateTargetEmitter
     {

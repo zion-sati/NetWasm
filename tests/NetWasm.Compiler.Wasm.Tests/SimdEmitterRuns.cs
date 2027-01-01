@@ -71,7 +71,7 @@ internal static class SimdEmitterRuns
             .Select(argument => argument < scalars.Length && scalars[argument] is { } scalar ? scalar : vector).ToArray();
         var signature = MethodSignatureModel.Create(returns ?? vector, parameters);
         var instruction = CreateInstructionRequest(CilOperation.Call,
-            [.. parameters.Select(static parameter => parameter.StackKind)], maxStack: arguments);
+            [.. parameters.Select(static parameter => parameter.StackKind)], maxStack: Math.Max(arguments, 1));
         if (relaxed)
         {
             var writer = (RecordingInstructionWriter)GetCodeWriter(instruction);

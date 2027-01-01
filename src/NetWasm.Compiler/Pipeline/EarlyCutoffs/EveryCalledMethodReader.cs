@@ -13,6 +13,6 @@ internal sealed class EveryCalledMethodReader(params IEnumerable<ICalledMethodRe
 {
     private readonly ICalledMethodReader[] _readers = [.. readers ?? throw new ArgumentNullException(nameof(readers))];
 
-    public IEnumerable<CalledMethod> Read(ReachableMethodAnalysis analysis, AnalyzedSites sites, IMethodRepository methods) =>
-        _readers.SelectMany(reader => reader.Read(analysis, sites, methods));
+    public IEnumerable<CalledMethod> Read(ReachableMethodAnalysis analysis, AnalyzedSites sites, ProgramMetadataServices metadata) =>
+        _readers.SelectMany(reader => reader.Read(analysis, sites, metadata));
 }

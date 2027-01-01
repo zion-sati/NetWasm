@@ -54,11 +54,13 @@ internal sealed class AppendingSymbolNumberer(
         var editedMethods = request.Edited.Concat(request.Appended.Select(static method => method.Definition)).ToHashSet();
         var lines = _sourceLocations.Read(request.Metadata, request.Options, changed.Union(editedMethods.Select(static method => method.Assembly.Name)).ToHashSet(StringComparer.Ordinal));
         var appended = ledger.Appended.ToDictionary(static method => method.Method, static method => method.Symbol);
+        // The body of a runtime-async method is a method of its own, and comes with the first edit that has the method or before it.
+        var compiled = editedMethods.Concat(appended.Keys.Select(static method => method.Definition)).Concat(numbering.DirectMethodIds.Keys)
+            .Concat(numbering.ConstructedDefinitions.Values).ToHashSet();
         foreach (var method in request.Appended.Where(method => !appended.ContainsKey(method)).Order())
         {
             var definition = methods.GetMethod(method.Definition);
-            // Its body is its own: an edit adds no runtime-async method.
-            var isShown = _shown.IsShown(definition, ImmutableHashSet<EntityKey>.Empty);
+            var isShown = _shown.IsShown(definition, compiled);
             appended.Add(method, isShown ? names.Add(symbols.Format(definition)) : null);
         }
         var traced = ledger.Methods.ToDictionary(static method => method.Method);

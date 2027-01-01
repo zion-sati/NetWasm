@@ -91,6 +91,27 @@ public sealed class HotReloadTypeFieldTests(HotReloadProgramRunner programs)
         Assert.Equal([45], programs.Run(assets.Directory, target, edits[^1], [], 3));
     }
 
+    // So is an edit that adds the method that asks, which has no code of the last whole compile to differ from.
+    [Theory]
+    [InlineData(WasmTarget.Wasm32)]
+    [InlineData(WasmTarget.Wasm64)]
+    public void AStoreThatComesBackAfterAnEditThatAddsTheMethodThatAsksIsSeen(WasmTarget target)
+    {
+        using var assets = TestAssets.Create();
+        var memory = new UnitStoreMemory();
+        const string store = "_shown = typeof(New);", asks = "{ return Attribute.IsDefined(_shown, typeof(ObsoleteAttribute), false) ? 3 : 5; }";
+        ModuleCompilationResult Compiled(string stores, string ask) => Compile(assets, memory, target, Undone(stores, ask));
+
+        var running = Compiled(store, asks);
+        const string added = "=> Also(); private int Also() " + asks;
+        ModuleCompilationResult[] edits = [Compiled("", asks), Compiled("", added), Compiled(store, added)];
+
+        Assert.All(edits, static edit => Assert.True(edit.Patch is not null, edit.RestartReason));
+        Assert.Equal((true, false), (edits[0].PatchedLastCompile, edits[1].PatchedLastCompile));
+        Assert.Equal([35, 33, 33, 35], programs.Run(assets.Directory, target, running, [.. edits.Select(static edit => edit.Patch!)], 3));
+        Assert.Equal([35], programs.Run(assets.Directory, target, edits[^1], [], 3));
+    }
+
     private static string Undone(string store, string ask) => $$"""
         using System;
         [Obsolete] public class Old;

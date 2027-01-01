@@ -5,6 +5,8 @@ using NetWasm.Compiler.Wasm.Encoding;
 using System;
 using System.Collections.Immutable;
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Wasm.Emission.Instructions.Objects.Allocation;
+using NetWasm.Compiler.Wasm.Emission.Instructions.Objects.ArrayStores;
 using NetWasm.Compiler.Wasm.Emission.Methods;
 using NetWasm.Compiler.Wasm.Emission.Instructions.Memory;
 using NetWasm.Compiler.Wasm.Emission.Instructions.Runtime;
@@ -21,15 +23,18 @@ internal sealed class ArrayInstructionEmitter(
     IValueLayoutProvider values,
     IRuntimeObjectLayout objects,
     ICilTypeOperandResolver types,
-    IRuntimeImportResolver runtimeImports,
+    IArrayStoreTypeTestEmitter storeTypes,
+    IArrayAllocationCallEmitter allocationCalls,
     IImplicitExceptionEmitter exceptions,
+    IAllocationFailureCheckEmitter allocationFailures,
     IArrayLengthAdapter lengths,
     IArrayIndexAdapter indexes,
     IArrayElementAddressEmitter elementAddresses,
     IStaticFieldLayoutProvider staticFields,
     IReferenceWriteBarrierEmitter writeBarrier,
     IReferenceWriteAddressRememberer addressRememberer,
-    IReceiverNullProver receiverNulls) :
+    IReceiverNullProver receiverNulls,
+    IArrayFirstAccessEmitter firstAccesses) :
     InstructionCommandProvider
 {
     // What stelem.ref stores: a reference, whatever the array's element type.
@@ -66,23 +71,18 @@ internal sealed class ArrayInstructionEmitter(
         var elementType = types.Resolve(request.Instruction, request.Header.MethodInstance);
         var arrayType = CliTypeIdentity.SzArray(elementType);
         code.Write(WasmInstruction.WithOperand(WasmOpcodes.LocalGet, WasmInstructionOperand.Unsigned((uint)(lengthLocal))));
-        code.Write(WasmInstruction.Constant(typeLayouts.GetObjectLayout(arrayType).TypeId, wide: false));
-        code.Write(WasmInstruction.Constant(typeLayouts.GetObjectLayout(elementType).TypeId, wide: false));
-        if (elementType.StackKind != CliValueKind.ManagedReference)
-        {
-            code.Write(WasmInstruction.WithOperand(WasmOpcodes.I32Constant, WasmInstructionOperand.Signed(values.GetValueLayout(elementType).Size)));
-            code.Write(WasmInstruction.WithOperand(WasmOpcodes.Call, WasmInstructionOperand.Unsigned((uint)(runtimeImports.Resolve(RuntimeImportSymbol.AllocateValueArray)))));
-        }
-        else
-        {
-            code.Write(WasmInstruction.WithOperand(WasmOpcodes.Call, WasmInstructionOperand.Unsigned((uint)(runtimeImports.Resolve(RuntimeImportSymbol.AllocateReferenceArray)))));
-        }
+        var holdsReferences = elementType.StackKind == CliValueKind.ManagedReference;
+        allocationCalls.Emit(code, request.Target.ObjectAllocation, new(
+            typeLayouts.GetObjectLayout(arrayType).TypeId,
+            typeLayouts.GetObjectLayout(elementType).TypeId,
+            holdsReferences ? layouts.Target.ObjectReferenceSize : values.GetValueLayout(elementType).Size,
+            holdsReferences));
         var arrayLocal = GetStackLocal(
             request.Context,
             lengthSlot,
             CliValueKind.ManagedReference);
         code.Write(WasmInstruction.WithOperand(WasmOpcodes.LocalSet, WasmInstructionOperand.Unsigned((uint)(arrayLocal))));
-        EmitAllocationFailureCheck(code, arrayLocal, request.Context.ManagedThrowFunction);
+        allocationFailures.Emit(code, arrayLocal, request.Context.ManagedThrowFunction);
         request.Stack[lengthSlot] = CliValueKind.ManagedReference;
     }
 
@@ -154,6 +154,7 @@ internal sealed class ArrayInstructionEmitter(
         {
             EmitNullCheck(code, arrayLocal, request.Context.ManagedThrowFunction);
         }
+        firstAccesses.Emit(request, code, arrayLocal);
         if (request.Context.ArrayMetadata.Plan.Accesses.TryGetValue(request.Instruction.Offset, out var slot))
         {
             code.Write(WasmInstruction.WithOperand(WasmOpcodes.LocalGet,
@@ -274,10 +275,7 @@ internal sealed class ArrayInstructionEmitter(
             code.Write(WasmInstruction.NoOperand(WasmOpcodes.I32And));
         }
         code.Write(WasmInstruction.WithOperand(WasmOpcodes.If, WasmInstructionOperand.BlockType(WasmOpcodes.EmptyBlockType)));
-        code.Write(WasmInstruction.WithOperand(WasmOpcodes.LocalGet, WasmInstructionOperand.Unsigned((uint)(valueLocal))));
-        EmitElementTypeId(code, arrayLocal);
-        var selection = request.Target.RuntimeImportSelection;
-        code.Write(WasmInstruction.WithOperand(WasmOpcodes.Call, WasmInstructionOperand.Unsigned((uint)(runtimeImports.Resolve(selection.IsAssignable, selection)))));
+        storeTypes.Emit(request, code, valueLocal, () => EmitElementTypeId(code, arrayLocal));
         code.Write(WasmInstruction.NoOperand(WasmOpcodes.I32EqualZero));
         code.Write(WasmInstruction.WithOperand(WasmOpcodes.If, WasmInstructionOperand.BlockType(WasmOpcodes.EmptyBlockType)));
         exceptions.Emit(code, ManagedExceptionKind.ArrayTypeMismatch, request.Context.ManagedThrowFunction);
@@ -441,12 +439,12 @@ internal sealed class ArrayInstructionEmitter(
             arrayLocal,
             indexLocal,
             elementSize);
-        // A call's result stored whole: its lanes go straight into the element, whose address the value's stack local,
-        // which the call left unwritten, holds.
-        if (request.Context.CallResultLanes.WholeStores.TryGetValue(request.Instruction.Offset, out var whole))
+        // A call's result or an argument in place stored whole: its fields go straight into the element, whose address the
+        // value's stack local, which nothing has written, holds.
+        if (request.Context.LanesStoredAt(request.Instruction.Offset) is { } whole)
         {
             code.Write(WasmInstruction.WithOperand(WasmOpcodes.LocalSet, WasmInstructionOperand.Unsigned((uint)valueLocal)));
-            StructResults.StructFieldStoreEmitter.Emit(code, layouts.Target, whole, request.Context.StructResultLocals.For(whole),
+            StructResults.StructFieldStoreEmitter.Emit(code, layouts.Target, whole,
                 writer => writer.Write(WasmInstruction.WithOperand(WasmOpcodes.LocalGet, WasmInstructionOperand.Unsigned((uint)valueLocal))),
                 request.Context.VectorScratch);
             writeBarrier.Emit(request, code, valueLocal, elementType);
@@ -502,18 +500,6 @@ internal sealed class ArrayInstructionEmitter(
         addresses.Emit(code, AddressOperation.EqualZero);
         code.Write(WasmInstruction.WithOperand(WasmOpcodes.If, WasmInstructionOperand.BlockType(WasmOpcodes.EmptyBlockType)));
         exceptions.Emit(code, ManagedExceptionKind.NullReference, throwFunction);
-        code.Write(WasmInstruction.NoOperand(WasmOpcodes.End));
-    }
-
-    private void EmitAllocationFailureCheck(
-        IWasmInstructionWriter code,
-        int objectLocal,
-        OptionalFunctionIndex throwFunction)
-    {
-        code.Write(WasmInstruction.WithOperand(WasmOpcodes.LocalGet, WasmInstructionOperand.Unsigned((uint)(objectLocal))));
-        addresses.Emit(code, AddressOperation.EqualZero);
-        code.Write(WasmInstruction.WithOperand(WasmOpcodes.If, WasmInstructionOperand.BlockType(WasmOpcodes.EmptyBlockType)));
-        exceptions.Emit(code, ManagedExceptionKind.OutOfMemory, throwFunction);
         code.Write(WasmInstruction.NoOperand(WasmOpcodes.End));
     }
 

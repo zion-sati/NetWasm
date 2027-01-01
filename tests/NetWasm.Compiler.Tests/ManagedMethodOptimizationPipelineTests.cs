@@ -59,7 +59,7 @@ public sealed class ManagedMethodOptimizationPipelineTests
         var identity = new IdentityArrayBounds();
         var none = new Folding(null, null);
         return new(
-            rounds, unknownConstants, accessors, identity, identity, identity, identity, none, identity, identity, identity, identity, identity, identity, identity, identity, identity, identity, identity, identity, identity, identity, identity, identity, identity, identity, identity, identity, identity, identity, identity, identity, identity, identity, identity, identity, none, identity, identity, identity, identity, identity, identity);
+            rounds, unknownConstants, accessors, identity, identity, identity, identity, none, identity, identity, identity, identity, identity, identity, identity, identity, identity, identity, identity, identity, identity, identity, identity, identity, identity, identity, identity, identity, identity, identity, identity, identity, identity, identity, identity, identity, identity, none, identity, identity, identity, identity, identity, identity);
     }
 
     private sealed class IdentityArrayBounds : IArrayBoundsCheckEliminator, IArrayLoopUnroller, IArrayAddressInductionRewriter, IRepeatedArrayAccessEliminator,

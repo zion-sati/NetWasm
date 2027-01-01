@@ -290,20 +290,19 @@ public sealed class ReachabilityInvariantValidatorTests
         Assert.Contains("targets an unreachable method", exception.Message);
     }
 
+    // The pointer can only be null, and the call then stops the program when it runs.
     [Fact]
-    public void RejectsIndirectCallsWithoutCallableTargets()
+    public void AcceptsIndirectCallsWithoutCallableTargets()
     {
         var program = ProgramWithInstructions(
             new CilInstruction(0, 1, CilOperation.CallIndirect, new CilOperand.None()),
             new CilInstruction(1, 2, CilOperation.Return, new CilOperand.None()));
 
-        var exception = Assert.Throws<CompilerException>(() => CreateValidator().Validate(
+        CreateValidator().Validate(
             ValidationTestData.MethodInstances(),
             ValidationTestData.TypeClassifier(),
             program,
-            new EmptyIntrinsicRegistry()));
-
-        Assert.Contains("indirect call has no reachable callable target", exception.Message);
+            new EmptyIntrinsicRegistry());
     }
 
     [Fact]

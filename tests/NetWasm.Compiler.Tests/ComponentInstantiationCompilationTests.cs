@@ -327,7 +327,7 @@ public sealed class ComponentInstantiationCompilationTests
             "--target", "wasm32", "--configuration", "release");
         services.GetRequiredService<IComponentPackager>().Package(new(
             module, witPath, services.GetRequiredService<IWitWorldSpecifierFormatter>().Format(selected), component,
-            ComponentTarget.Wasm32Wasi02, runtime, Optimization: FinalWasmOptimization.None));
+            ComponentTarget.Wasm32Wasi03, runtime, Optimization: FinalWasmOptimization.None));
         return component;
     }
 }

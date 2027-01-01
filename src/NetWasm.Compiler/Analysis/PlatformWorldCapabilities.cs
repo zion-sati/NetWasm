@@ -49,8 +49,11 @@ public sealed record PlatformWorldCapabilities(bool EventLoop, bool MonotonicClo
     // a non-zero code; without it an int Main's result goes to wasi:cli/run's result.
     public bool ProcessExit { get; init; }
 
-    // A program without exceptions (CompilerOptions.Barebones): its failed checks trap.
+    // A program without a runtime (CompilerOptions.Barebones): its failed checks trap.
     public bool Barebones { get; init; }
+
+    // Whether an exception can reach the program's handlers. None does in a barebones program without a throw or a catch.
+    public bool Throws { get; init; } = true;
 
     // The program's declared platform (NetWasmPlatformAttribute), or null for the default one.
     public PlatformServices.DeclaredPlatform? DeclaredPlatform { get; init; }

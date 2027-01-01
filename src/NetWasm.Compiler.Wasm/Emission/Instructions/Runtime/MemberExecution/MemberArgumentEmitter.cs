@@ -61,7 +61,8 @@ internal sealed class MemberArgumentEmitter(
             code.Write(WasmInstruction.WithOperand(
                 WasmOpcodes.LocalSet,
                 WasmInstructionOperand.Unsigned((uint)argumentLocal)));
-            _referenceChecks.Check(code, argumentLocal, parameter, request.Instruction.Context.ManagedThrowFunction);
+            _referenceChecks.Check(code, argumentLocal, parameter, request.Instruction.Context.ManagedThrowFunction,
+                request.Instruction.Target.RuntimeImportSelection);
             if (parameter.StackKind == CliValueKind.ValueType)
             {
                 // A struct goes by its box's contents (a callee that writes its parameter copies it first), its

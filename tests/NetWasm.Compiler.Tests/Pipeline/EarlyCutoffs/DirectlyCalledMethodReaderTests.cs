@@ -72,9 +72,9 @@ public sealed class DirectlyCalledMethodReaderTests
     public void NeedsItsInputs()
     {
         Assert.Throws<ArgumentNullException>("hasher", () => new DirectlyCalledMethodReader(null!));
-        Assert.Throws<ArgumentNullException>("analysis", () => new DirectlyCalledMethodReader(Hasher).Read(null!, NoSites, ValidationTestData.Methods()));
-        Assert.Throws<ArgumentNullException>("methods", () => new DirectlyCalledMethodReader(Hasher).Read(EditedMethodFixtures.Analysis(Caller), NoSites, null!));
-        Assert.Throws<ArgumentNullException>("sites", () => new DirectlyCalledMethodReader(Hasher).Read(EditedMethodFixtures.Analysis(Caller), null!, ValidationTestData.Methods()));
+        Assert.Throws<ArgumentNullException>("analysis", () => new DirectlyCalledMethodReader(Hasher).Read(null!, NoSites, EditedMethodFixtures.Metadata()));
+        Assert.Throws<ArgumentNullException>("metadata", () => new DirectlyCalledMethodReader(Hasher).Read(EditedMethodFixtures.Analysis(Caller), NoSites, null!));
+        Assert.Throws<ArgumentNullException>("sites", () => new DirectlyCalledMethodReader(Hasher).Read(EditedMethodFixtures.Analysis(Caller), null!, EditedMethodFixtures.Metadata()));
     }
 
     private static ManagedCallSite Site(ManagedCallOperation operation, MethodInstanceModel target) =>
@@ -87,7 +87,7 @@ public sealed class DirectlyCalledMethodReaderTests
         return new DirectlyCalledMethodReader(Hasher).Read(analysis with
         {
             Instructions = analysis.Instructions with { Methods = [.. methods], Entities = [.. entities], CallSites = [.. sites] },
-        }, NoSites, new Definitions(callee ?? Callee));
+        }, NoSites, EditedMethodFixtures.Metadata(methods: new Definitions(callee ?? Callee)));
     }
 
     private sealed class Definitions(MethodInstanceModel callee) : IMethodRepository

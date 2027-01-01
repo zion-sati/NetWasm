@@ -22,6 +22,15 @@ internal sealed class InlinedCallItemReader(ICalledMethodReader calls) : IHeldIt
         RuntimeIntrinsic.UnsafeAdd, RuntimeIntrinsic.UnsafeAs, RuntimeIntrinsic.UnsafeAsRef, RuntimeIntrinsic.UnsafeAsRefManaged,
         RuntimeIntrinsic.UnsafeNullRef, RuntimeIntrinsic.UnsafeSizeOf, RuntimeIntrinsic.UnsafeByteOffset,
         RuntimeIntrinsic.UnsafeAddByteOffset, RuntimeIntrinsic.UnsafeObjectAs, RuntimeIntrinsic.UnsafeIsAddressGreaterThan,
+        RuntimeIntrinsic.UnsafeUnbox, RuntimeIntrinsic.GetArrayDataReference, RuntimeIntrinsic.IsKnownConstant, RuntimeIntrinsic.NativeIntegerSize,
+        // Its allocator is one of those that a build which takes edits always has (RuntimeImportSelector).
+        RuntimeIntrinsic.AllocateUninitializedArray,
+        RuntimeIntrinsic.SingleToInt32Bits, RuntimeIntrinsic.Int32BitsToSingle, RuntimeIntrinsic.DoubleToInt64Bits, RuntimeIntrinsic.Int64BitsToDouble,
+        RuntimeIntrinsic.FloatingAbsolute, RuntimeIntrinsic.FloatingCeiling, RuntimeIntrinsic.FloatingFloor, RuntimeIntrinsic.FloatingTruncate,
+        RuntimeIntrinsic.FloatingRound, RuntimeIntrinsic.FloatingSquareRoot, RuntimeIntrinsic.FloatingCopySign, RuntimeIntrinsic.FloatingMaximum,
+        RuntimeIntrinsic.FloatingMinimum, RuntimeIntrinsic.IntegerLeadingZeroCount, RuntimeIntrinsic.IntegerLog2,
+        RuntimeIntrinsic.IntegerPopulationCount, RuntimeIntrinsic.IntegerTrailingZeroCount, RuntimeIntrinsic.IntegerRotateLeft,
+        RuntimeIntrinsic.IntegerRotateRight, RuntimeIntrinsic.IntegerDivRem,
     }.ToFrozenSet();
 
     private readonly ICalledMethodReader _calls = calls ?? throw new ArgumentNullException(nameof(calls));
@@ -33,7 +42,7 @@ internal sealed class InlinedCallItemReader(ICalledMethodReader calls) : IHeldIt
         ArgumentNullException.ThrowIfNull(sites);
         ArgumentNullException.ThrowIfNull(program);
         ArgumentNullException.ThrowIfNull(metadata);
-        return _calls.Read(analysis, sites, metadata.Methods).GroupBy(static call => call.Item)
+        return _calls.Read(analysis, sites, metadata).GroupBy(static call => call.Item)
             .Where(item => item.All(call => metadata.Intrinsics.TryGetIntrinsic(call.Method.Key, out var intrinsic) && Inlined.Contains(intrinsic)))
             .Select(static item => item.Key);
     }

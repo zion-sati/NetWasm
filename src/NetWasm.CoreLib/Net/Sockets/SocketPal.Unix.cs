@@ -1508,11 +1508,9 @@ namespace System.Net.Sockets
 
         public static unsafe SocketError SetSockOpt(SafeSocketHandle handle, SocketOptionLevel optionLevel, SocketOptionName optionName, byte[] optionValue)
         {
-            fixed (byte* pinnedValue = optionValue)
-            {
-                Interop.Error err = Interop.Sys.SetSockOpt(handle, optionLevel, optionName, pinnedValue, optionValue != null ? optionValue.Length : 0);
-                return GetErrorAndTrackSetting(handle, optionLevel, optionName, err);
-            }
+            // NetWasm adaptation: no setsockopt reads the bytes.
+            Interop.Error err = SocketOptionBytes.Set(handle, optionLevel, optionName, optionValue);
+            return GetErrorAndTrackSetting(handle, optionLevel, optionName, err);
         }
 
         public static unsafe SocketError SetRawSockOpt(SafeSocketHandle handle, int optionLevel, int optionName, ReadOnlySpan<byte> optionValue)
@@ -1654,7 +1652,12 @@ namespace System.Net.Sockets
             int optLen = optionLength;
 
             Interop.Error err;
-            if (optionValue == null || optionValue.Length == 0)
+            // NetWasm adaptation: no getsockopt writes the structures.
+            if (SocketOptionBytes.IsStructure(optionLevel, optionName))
+            {
+                err = SocketOptionBytes.Get(handle, optionName, optionValue, out optLen);
+            }
+            else if (optionValue == null || optionValue.Length == 0)
             {
                 optLen = 0;
                 err = Interop.Sys.GetSockOpt(handle, optionLevel, optionName, null, &optLen);

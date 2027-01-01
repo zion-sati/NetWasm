@@ -3,6 +3,7 @@
 
 using System.Collections.Immutable;
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Core.Types;
 using NetWasm.Compiler.Core.Numbering;
 using NetWasm.Compiler.Wasm.Emission;
 using NetWasm.Compiler.Wasm.Emission.GeneratedFunctions;
@@ -46,7 +47,9 @@ public sealed class RequestedExportFunctionAppenderTests
                     entries,
                     new FixedFunctionTypeResolver(),
                     new FixedBoundaryBuilder(),
-                    WasmRuntimeImports.CreateCatalog())),
+                    WasmRuntimeImports.CreateCatalog()),
+                new EmptyFunctionClassifier(),
+                new FixedInitializationTriggers(false)),
         }.Cast<IRequestedExportFunctionAppender>().Single();
         var functions = new List<WasmFunctionDefinition>();
         var indices = new Dictionary<string, int>();
@@ -100,7 +103,9 @@ public sealed class RequestedExportFunctionAppenderTests
                 entries,
                 new FixedFunctionTypeResolver(),
                 new FixedBoundaryBuilder(),
-                WasmRuntimeImports.CreateCatalog()));
+                WasmRuntimeImports.CreateCatalog()),
+            new EmptyFunctionClassifier(),
+            new FixedInitializationTriggers(false));
         var boundaries = new List<ManagedBoundaryPlanEntry>();
         var interop = EmptyInteropImports() with
         {
@@ -125,6 +130,55 @@ public sealed class RequestedExportFunctionAppenderTests
         Assert.Equal(ManagedBoundaryKind.SynchronousExport,
             Assert.Single(boundaries).Kind);
         Assert.True(entries.ReportTerminalExceptions);
+    }
+
+    // An entry whose method does nothing leaves the runtime alone. Module initializers and the class's static constructor
+    // still run before it, and an entry that asks nothing, as an edit's build has it, stays right when an edit gives the
+    // method something to do.
+    [Theory]
+    [InlineData(true, false, false, true, false)]
+    [InlineData(true, false, false, false, true)]
+    [InlineData(true, true, false, true, true)]
+    [InlineData(true, false, true, true, true)]
+    [InlineData(false, false, false, true, true)]
+    public void AnEntryOfAMethodThatDoesNothingLeavesTheRuntimeAlone(
+        bool tests, bool moduleInitializers, bool staticConstructor, bool doesNothing, bool usesRuntime)
+    {
+        var method = new FakeProgram().GetMethod(EmitterTestSupport.EntryKey);
+        var entries = new RecordingEntryPointEmitter();
+        var appender = new RequestedExportFunctionAppender(
+            new OutwardMethodFunctionAppender(
+                new RecordingAsyncWrapperEmitter(),
+                new RecordingAsyncHelperAppender(),
+                entries,
+                new FixedFunctionTypeResolver(),
+                new FixedBoundaryBuilder(),
+                WasmRuntimeImports.CreateCatalog()),
+            new EmptyFunctionClassifier(),
+            new FixedInitializationTriggers(staticConstructor));
+        var initialization = TestRuntimeInitialization.Create(0) with
+        {
+            EntryTests = tests ? new(null, null) : null,
+            ModuleInitializers = moduleInitializers ? [new(256, 37)] : [],
+        };
+
+        appender.Append(
+            [new("method", WasmFunctionType.Create(CliValueKind.Void), doesNothing ? [0, 0x0b] : [0, 0x00, 0x0b])],
+            0,
+            new Dictionary<string, int>(),
+            new Dictionary<string, int>(),
+            "run",
+            CreateInstance(method),
+            ImmutableDictionary<EntityKey, JavaScriptAsyncMethodBinding>.Empty,
+            initialization,
+            true,
+            WasmModuleProfile.ComponentCoreModule,
+            new FixedFunctionIndexResolver(),
+            EmptyInteropImports(),
+            []);
+
+        Assert.Equal([usesRuntime], entries.InitializesRuntime);
+        Assert.Equal([usesRuntime], entries.HasFinalizers);
     }
 
     [Fact]
@@ -187,7 +241,9 @@ public sealed class RequestedExportFunctionAppenderTests
                 new RecordingEntryPointEmitter(),
                 new FixedFunctionTypeResolver(),
                 new FixedBoundaryBuilder(),
-                WasmRuntimeImports.CreateCatalog())),
+                WasmRuntimeImports.CreateCatalog()),
+            new EmptyFunctionClassifier(),
+            new FixedInitializationTriggers(false)),
     }.Cast<IRequestedExportFunctionAppender>().Single();
 
     private static InteropImportPlan EmptyInteropImports() => new(
@@ -273,6 +329,7 @@ public sealed class RequestedExportFunctionAppenderTests
     {
         public int Count { get; private set; }
         public List<bool> InitializesRuntime { get; } = [];
+        public List<bool> HasFinalizers { get; } = [];
         public bool ReportTerminalExceptions { get; private set; }
 
         public byte[] Emit(
@@ -289,6 +346,7 @@ public sealed class RequestedExportFunctionAppenderTests
         {
             Count++;
             InitializesRuntime.Add(initializesRuntime);
+            HasFinalizers.Add(hasFinalizers);
             ReportTerminalExceptions = reportTerminalExceptions;
             return [2];
         }
@@ -301,6 +359,11 @@ public sealed class RequestedExportFunctionAppenderTests
 
         public WasmFunctionType Resolve(MethodInstanceModel method) =>
             WasmFunctionType.Create(CliValueKind.I4);
+    }
+
+    private sealed class FixedInitializationTriggers(bool triggers) : IMethodInitializationTriggerClassifier
+    {
+        public bool Classify(MethodDefinitionModel method) => triggers;
     }
 
     private sealed class FixedFunctionIndexResolver : IFunctionIndexResolver

@@ -5,6 +5,7 @@ using System.Collections.Immutable;
 using NetWasm.Compiler.Analysis;
 using NetWasm.Compiler.Analysis.Constants;
 using NetWasm.Compiler.Analysis.Constants.ArgumentPropagation;
+using NetWasm.Compiler.Analysis.Constants.StructParameters;
 using NetWasm.Compiler.ControlFlow;
 using NetWasm.Compiler.Core;
 
@@ -26,7 +27,7 @@ public sealed class ConstantArgumentSpecializerTests
     private static ConstantSpecialization? Specialize(Steps steps, HashSet<ScalarConstant>?[]? inputs = null,
         ManagedMethodBody? body = null)
     {
-        var specializer = new ConstantArgumentSpecializer(steps, steps, steps, steps, steps, steps, steps);
+        var specializer = new ConstantArgumentSpecializer(steps, steps, steps, steps, steps, steps, steps, steps);
         return specializer.Specialize(body ?? Body, inputs ?? Inputs);
     }
 
@@ -81,6 +82,20 @@ public sealed class ConstantArgumentSpecializerTests
         Assert.Equal(CilOperation.LoadArgument, instructions[0].Operation);
     }
 
+    // The reads of a default struct are found on their own, so a parameter the method stores to is still given to them.
+    [Fact]
+    public void PutsTheFieldOfADefaultStructInPlaceOfItsRead()
+    {
+        var steps = new Steps { Stored = [0], Structs = new() { [3] = Constant(3, 0) } };
+
+        var instructions = Specialize(steps, [[new ScalarConstant.DefaultStruct()], null, null])!.Body.Instructions;
+
+        Assert.Equal(new CilOperand.ConstantI4(0), instructions[3].Operand);
+        Assert.Equal(new ScalarConstant.DefaultStruct(), steps.StructKnown![0]);
+        Assert.Null(steps.NullTestKnown![0]);
+        Assert.Equal(CilOperation.LoadArgument, instructions[0].Operation);
+    }
+
     [Fact]
     public void SaysWhichArgumentsNoCallerPassesNull()
     {
@@ -130,17 +145,18 @@ public sealed class ConstantArgumentSpecializerTests
     public void RejectsMissingSteps()
     {
         var s = new Steps();
-        Assert.Throws<ArgumentNullException>(() => new ConstantArgumentSpecializer(null!, s, s, s, s, s, s));
-        Assert.Throws<ArgumentNullException>(() => new ConstantArgumentSpecializer(s, null!, s, s, s, s, s));
-        Assert.Throws<ArgumentNullException>(() => new ConstantArgumentSpecializer(s, s, null!, s, s, s, s));
-        Assert.Throws<ArgumentNullException>(() => new ConstantArgumentSpecializer(s, s, s, null!, s, s, s));
-        Assert.Throws<ArgumentNullException>(() => new ConstantArgumentSpecializer(s, s, s, s, null!, s, s));
-        Assert.Throws<ArgumentNullException>(() => new ConstantArgumentSpecializer(s, s, s, s, s, null!, s));
-        Assert.Throws<ArgumentNullException>(() => new ConstantArgumentSpecializer(s, s, s, s, s, s, null!));
+        Assert.Throws<ArgumentNullException>(() => new ConstantArgumentSpecializer(null!, s, s, s, s, s, s, s));
+        Assert.Throws<ArgumentNullException>(() => new ConstantArgumentSpecializer(s, null!, s, s, s, s, s, s));
+        Assert.Throws<ArgumentNullException>(() => new ConstantArgumentSpecializer(s, s, null!, s, s, s, s, s));
+        Assert.Throws<ArgumentNullException>(() => new ConstantArgumentSpecializer(s, s, s, null!, s, s, s, s));
+        Assert.Throws<ArgumentNullException>(() => new ConstantArgumentSpecializer(s, s, s, s, null!, s, s, s));
+        Assert.Throws<ArgumentNullException>(() => new ConstantArgumentSpecializer(s, s, s, s, s, null!, s, s));
+        Assert.Throws<ArgumentNullException>(() => new ConstantArgumentSpecializer(s, s, s, s, s, s, null!, s));
+        Assert.Throws<ArgumentNullException>(() => new ConstantArgumentSpecializer(s, s, s, s, s, s, s, null!));
     }
 
     private sealed class Steps : IReliedArgumentFinder, IStoredParameterLoadFinder, IParameterSwitchPruner,
-        IParameterNullTestDecider, IParameterTypeReadFinder, ISpanLengthReadFinder, IMethodSpecializer
+        IParameterNullTestDecider, IParameterTypeReadFinder, ISpanLengthReadFinder, IDefaultStructReadFinder, IMethodSpecializer
     {
         public HashSet<int> Stored { get; init; } = [];
         public StoredParameterLoads Entered { get; init; } = new([], [null, null, null]);
@@ -148,6 +164,8 @@ public sealed class ConstantArgumentSpecializerTests
         public Dictionary<int, CilInstruction> Tested { get; init; } = [];
         public ParameterTypeReads Types { get; init; } = new(new Dictionary<int, CilInstruction>(), new HashSet<int>());
         public Dictionary<int, CilInstruction> Spans { get; init; } = [];
+        public Dictionary<int, CilInstruction> Structs { get; init; } = [];
+        public ScalarConstant?[]? StructKnown { get; private set; }
         public HashSet<ScalarConstant>?[]? ReliedSets { get; private set; }
         public HashSet<ScalarConstant>?[]? SwitchValues { get; private set; }
         public ScalarConstant?[]? NullTestKnown { get; private set; }
@@ -179,6 +197,12 @@ public sealed class ConstantArgumentSpecializerTests
 
         IReadOnlyDictionary<int, CilInstruction> ISpanLengthReadFinder.Find(ImmutableArray<CilInstruction> instructions, int receiver,
             ScalarConstant?[] known) => Spans;
+
+        IReadOnlyDictionary<int, CilInstruction> IDefaultStructReadFinder.Find(ManagedMethodBody method, int receiver, ScalarConstant?[] known)
+        {
+            StructKnown = known;
+            return Structs;
+        }
 
         public CilMethodBody Rewrite(CilMethodBody body) => Written = body;
     }

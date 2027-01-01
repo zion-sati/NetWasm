@@ -13,7 +13,8 @@ using static CompilerTestSupport;
 
 // Adler-32 as a PNG encoder writes it: the running sums arrive by ref, and the loop updates them for every byte.
 // Inlined at the speed level where the caller passes its own locals, the loop updates those locals, which stay in
-// registers, also across the span indexer's bounds check, whose branch around its throw splits the update.
+// registers, also across the span indexer's bounds check, whose branch around its throw splits the update. At Oz the loop stays a
+// call, which takes the sums and returns them.
 public sealed class AddressLoopInliningCompilationTests
 {
     private const string Source = """
@@ -63,7 +64,7 @@ public sealed class AddressLoopInliningCompilationTests
     [InlineData(WasmTarget.Wasm32, FinalWasmOptimization.O3)]
     [InlineData(WasmTarget.Wasm64, FinalWasmOptimization.O3)]
     [InlineData(WasmTarget.Wasm32, FinalWasmOptimization.Oz)]
-    public void SpeedBuildsKeepALoopsByRefSumsInTheCallersRegisters(WasmTarget target, FinalWasmOptimization preset)
+    public void ALoopsByRefSumsStayInTheCallersRegisters(WasmTarget target, FinalWasmOptimization preset)
     {
         using var assets = TestAssets.Create();
         var assembly = assets.CompileOptimizedSource("AddressLoop", Source);
@@ -73,8 +74,7 @@ public sealed class AddressLoopInliningCompilationTests
         // The sums no longer have an address, so the caller keeps no frame in memory for them.
         foreach (var caller in new[] { "EntryPoint::Checksum", "EntryPoint+<>c__DisplayClass1_0::<Run>b__0" })
         {
-            Assert.Equal(preset != FinalWasmOptimization.O3,
-                Function(assets, result, caller).Contains("value_frame_enter", StringComparison.Ordinal));
+            Assert.DoesNotContain("value_frame_enter", Function(assets, result, caller), StringComparison.Ordinal);
         }
 
         // As desktop .NET computes them.

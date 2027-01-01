@@ -24,20 +24,20 @@ internal sealed class TypeTestRunPlanner(
     private readonly INullableTypeResolver _nullableTypes = nullableTypes ?? throw new ArgumentNullException(nameof(nullableTypes));
     private readonly ITypeRunFinder _finder = finder ?? throw new ArgumentNullException(nameof(finder));
 
-    public TypeTestRuns Plan(TypeTestSiteModel site)
+    public TypeTestRuns Plan(CliTypeIdentity tested, ImmutableArray<CliTypeIdentity> matching)
     {
-        ArgumentNullException.ThrowIfNull(site);
-        var ids = ImmutableArray.CreateBuilder<ProgramNumber>(site.MatchingTypes.Length + 2);
-        ids.AddRange(site.MatchingTypes.Where(static type => !SharedArrayShapes.IsShared(type)).Select(TypeId));
+        ArgumentNullException.ThrowIfNull(tested);
+        var ids = ImmutableArray.CreateBuilder<ProgramNumber>(matching.Length + 2);
+        ids.AddRange(matching.Where(static type => !SharedArrayShapes.IsShared(type)).Select(TypeId));
         var matches = ids.Count;
-        var target = _nullableTypes.Resolve(site.TargetType) ?? site.TargetType;
+        var target = _nullableTypes.Resolve(tested) ?? tested;
         if (_typeLayouts.GetObjectLayout(target, out var layout))
         {
             ids.Add(layout.TypeId);
             ids.Add(layout.LastSubtypeId);
         }
         var shared = ids.Count;
-        ids.AddRange(site.MatchingTypes.Where(SharedArrayShapes.IsShared).Select(TypeId));
+        ids.AddRange(matching.Where(SharedArrayShapes.IsShared).Select(TypeId));
 
         return _finder.Find(new(ids.DrainToImmutable(), matches, shared));
     }

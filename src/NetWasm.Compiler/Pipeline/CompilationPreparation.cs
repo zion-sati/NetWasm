@@ -49,7 +49,7 @@ internal sealed record CompilationPreparation
     public WasmOptimizationSettings OptimizationSettings { get; }
 
     // What the selected world and host give CoreLib's world-dependent composition.
-    public PlatformWorldCapabilities World { get; }
+    public PlatformWorldCapabilities World { get; init; }
 
     // The program this one takes the place of; none for one that starts by itself.
     public RunningProgram? Running { get; init; }

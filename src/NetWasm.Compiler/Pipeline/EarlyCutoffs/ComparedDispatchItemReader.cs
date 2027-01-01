@@ -14,12 +14,13 @@ using NetWasm.Compiler.Wasm.Units;
 namespace NetWasm.Compiler.Pipeline.EarlyCutoffs;
 
 /// <summary>
-/// A virtual call that structs answer has their comparisons in its place. A program with such a call of the same method has all that
-/// the comparisons of its structs call, and those of a struct that an edit adds come with the edit (NewReceiverRoundRunner).
+/// A virtual call that structs or enums answer has their comparisons, and what System.Enum answers, in its place. A program with such
+/// a call of the same method has all that those call, and what a type that an edit adds needs comes with the edit (NewReceiverRoundRunner).
 /// </summary>
-internal sealed class ComparedDispatchItemReader(IStructComparisonResolverFactory comparisons, IProgramItemHasher hasher) : IHeldItemReader
+internal sealed class ComparedDispatchItemReader(IStructComparisonResolverFactory comparisons, IEnumAnswerReader enums, IProgramItemHasher hasher) : IHeldItemReader
 {
     private readonly IStructComparisonResolverFactory _comparisons = comparisons ?? throw new ArgumentNullException(nameof(comparisons));
+    private readonly IEnumAnswerReader _enums = enums ?? throw new ArgumentNullException(nameof(enums));
     private readonly IProgramItemHasher _hasher = hasher ?? throw new ArgumentNullException(nameof(hasher));
 
     public IEnumerable<InputFingerprint> Read(ReachableMethodAnalysis analysis, AnalyzedSites sites, UnitProgramFacts program,
@@ -37,7 +38,7 @@ internal sealed class ComparedDispatchItemReader(IStructComparisonResolverFactor
             .Where(dispatch => dispatch.Declaration.Operation == CilOperation.CallVirtual && inPlace.Contains(dispatch.Declaration.Declaration.Definition.Key))
             .Where(dispatch =>
             {
-                var others = sites.DispatchCallSites[dispatch.Key].Targets.Select(static target => target.Method).Where(method => comparisons.Resolve(method) is null).ToArray();
+                var others = sites.DispatchCallSites[dispatch.Key].Targets.Select(static target => target.Method).Where(method => comparisons.Resolve(method) is null && _enums.Read(method, metadata.Intrinsics) is null).ToArray();
                 return others.Length < sites.DispatchCallSites[dispatch.Key].Targets.Length &&
                     others.All(method => program.Has(method.Definition.Key, method.IsConstructed ? method : null));
             })

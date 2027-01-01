@@ -23,6 +23,7 @@ public sealed class ArrayInterfaceDevirtualizationCompilationTests
         {
             private readonly int[] _values = { 2, 7, 1, 8 };
 
+            [MethodImpl(MethodImplOptions.NoInlining)]
             public int Member(int input)
             {
                 IEnumerable<int> values = _values;
@@ -44,6 +45,7 @@ public sealed class ArrayInterfaceDevirtualizationCompilationTests
             [MethodImpl(MethodImplOptions.NoInlining)]
             private static IEnumerable<int> Opaque() => s_values;
 
+            [MethodImpl(MethodImplOptions.NoInlining)]
             public static int Sum()
             {
                 var sum = 0;

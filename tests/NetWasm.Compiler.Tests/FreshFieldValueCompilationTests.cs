@@ -412,15 +412,11 @@ public sealed class FreshFieldValueCompilationTests
     }
 
     // Whether the entry point's method calls the copy, or the method that may make one, or makes one itself where both are inlined:
-    // a second object beside the sequence.
+    // a copy counts itself, which stays when its object goes, and the method sets the count to 0 first.
     private static bool MayCopy(CompilationResult result, string method)
     {
         var body = result.Program.Methods.Values.Single(body => body.Method.DeclaringType.FullName == "EntryPoint" && body.Method.Definition.Name == method).Body;
         return body.Instructions.Any(static instruction => instruction.Operand is CilOperand.MethodInstance { Value.Definition.Name: "Clone" or "GetEnumerator" }) ||
-            body.Instructions.Count(static instruction => instruction is
-            {
-                Operation: CilOperation.NewObject,
-                Operand: CilOperand.MethodInstance { Value.DeclaringType.FullName: "Upto" },
-            }) > 1;
+            body.Instructions.Count(static instruction => instruction.Operation == CilOperation.StoreStaticField) > 1;
     }
 }

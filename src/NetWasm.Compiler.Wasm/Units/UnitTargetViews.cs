@@ -1,13 +1,14 @@
 // Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
-using System;
 using System.Collections.Generic;
+using System.Collections.Immutable;
 using System.Linq;
+using System;
 using NetWasm.Compiler.ControlFlow.Structured;
-using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Core.IntermediateRepresentation.Calls;
 using NetWasm.Compiler.Core.Numbering;
+using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Wasm.Emission.Planning;
 
 namespace NetWasm.Compiler.Wasm.Units;
@@ -33,11 +34,12 @@ internal static class UnitTargetViews
 
     // The target as a compile that replays the last one's answers sees it: its plans as kept,
     // and each map answered from the units' answers; a guard's function index and the method plans from the plans.
-    public static InstructionModuleTarget Replay(InstructionModuleTarget plans, UnitAnswers answers)
+    public static InstructionModuleTarget Replay(InstructionModuleTarget plans, UnitAnswers answers, ImmutableArray<CliTypeIdentity> addedDelegates)
     {
         var view = View(plans, new ReplayTargetMaps(answers));
         return view with
         {
+            DelegateTypes = new ExtendedTypeRead(view.DelegateTypes, addedDelegates),
             StaticInitializerGuards = new ReplayStaticInitializerGuards(view.StaticInitializerGuards,
                 plans.ModuleData.StaticInitializerFunctions),
             // The kept plans hold these whole, so the units keep no values for them.

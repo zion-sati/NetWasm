@@ -9,8 +9,8 @@ usage: qualify-loaded-compiler.py <package directory> <version> <output director
 Every build is one that `dotnet watch` makes, with the SDK's own defaults: nothing here turns the loaded compiler on, so
 packages that leave it off fail. But for the real `dotnet watch` at the end, this process stands in for the development server,
 whose end the loaded compiler waits for. There a saved C# file also has to reach the page without a build, but on Windows, where
-each save is one. A check that only one system can make is named where it is left out. Each command's whole output is kept in
-the output directory."""
+each save is one. That check runs again for net11.0-netwasm, in a project with both frameworks. A check that only one system can
+make is named where it is left out. Each command's whole output is kept in the output directory."""
 
 from __future__ import annotations
 
@@ -69,12 +69,34 @@ public static partial class Greeter
     public static string Text() => "TEXT";
 }
 """
+# For a project with both frameworks: only the newer one compiles this, with the C# that it brings.
+NEWER_PROGRAM = """\
+using System.Collections.Generic;
+using System.Runtime.InteropServices.JavaScript;
+
+public static partial class Greeter
+{
+    [JSExport]
+    public static string Text()
+    {
+#if NET11_0_OR_GREATER
+        List<string> text = [with(capacity: 1), "TEXT"];
+        return text[0];
+#else
+        return "";
+#endif
+    }
+}
+"""
+NEWER_FRAMEWORK = "net11.0-netwasm"
+ONE_FRAMEWORK = "<TargetFramework>net10.0-netwasm</TargetFramework>"
+BOTH_FRAMEWORKS = f"<TargetFrameworks>net10.0-netwasm;{NEWER_FRAMEWORK}</TargetFrameworks>"
 PROJECT = """\
 <Project Sdk="NetWasm.Sdk/VERSION">
   <PropertyGroup>
     <OutputType>JsModule</OutputType>
     <NetWasmJavaScriptHosts>page;worker</NetWasmJavaScriptHosts>
-    <TargetFramework>net10.0-netwasm</TargetFramework>
+    FRAMEWORKS
   </PropertyGroup>
   <ItemGroup>
     <Content Include="index.html" CopyToPublishDirectory="PreserveNewest" />
@@ -224,14 +246,15 @@ class Commands:
         self.last_output = output
         return machine
 
-    def watch(self, folder: Path) -> tuple[subprocess.Popen[bytes], Path]:
+    def watch(self, folder: Path, *arguments: str) -> tuple[subprocess.Popen[bytes], Path]:
         """A `dotnet watch` that runs on, and the file with what it says."""
-        log = self._output / "watch.txt"
+        self._count += 1
+        log = self._output / f"{self._count:02}-watch.txt"
         environment = self._environment | {"DOTNET_WATCH_SUPPRESS_LAUNCH_BROWSER": "1"}
         processes.take_interrupts()
         with log.open("wb") as stream:
             return subprocess.Popen(
-                ["dotnet", "watch", "--non-interactive"], cwd=folder, env=environment, stdin=subprocess.DEVNULL,
+                ["dotnet", "watch", "--non-interactive", *arguments], cwd=folder, env=environment, stdin=subprocess.DEVNULL,
                 stdout=stream, stderr=subprocess.STDOUT, **processes.OWN_GROUP), log
 
     def run_as_basic_user(self, folder: Path, *arguments: str) -> None:
@@ -284,6 +307,14 @@ class Commands:
 class Project:
     """A page and a worker whose text each edit changes."""
 
+    # What the commands add for a project that leaves a choice of frameworks.
+    watch_arguments: tuple[str, ...] = ()
+    _frameworks = ONE_FRAMEWORK
+    _program = PROGRAM
+    _chosen_framework: tuple[str, ...] = ()
+    # dotnet watch lists the C# files before the server that watches them runs, so it sees the first save as well.
+    first_save_is_built = True
+
     def __init__(self, folder: Path, feeds: list[Path], version: str, commands: Commands) -> None:
         self.folder = folder
         self.app = folder / "App"
@@ -302,12 +333,12 @@ class Project:
         self.use(version)
 
     def use(self, version: str) -> None:
-        (self.app / "App.csproj").write_text(PROJECT.replace("VERSION", version))
+        (self.app / "App.csproj").write_text(PROJECT.replace("VERSION", version).replace("FRAMEWORKS", self._frameworks))
 
     def serve(self) -> None:
         """Leaves the file by which a build finds its development server."""
         site = self._commands.run(
-            self.app, "msbuild", "App.csproj", "-getProperty:NetWasmSiteMap", "-nodeReuse:false", WATCHED).split()[-1]
+            self.app, "msbuild", "App.csproj", "-getProperty:NetWasmSiteMap", "-nodeReuse:false", WATCHED, *self._chosen_framework).split()[-1]
         self._server = Path(site + ".server.json")
         self._server.parent.mkdir(parents=True, exist_ok=True)
         self._server.write_text(json.dumps({"token": "none", "port": 1, "pid": os.getpid(), "loadPatches": False}))
@@ -326,7 +357,7 @@ class Project:
 
     def edit(self, text: str) -> None:
         self._text = text
-        (self.app / "App.cs").write_text(PROGRAM.replace("TEXT", text))
+        (self.app / "App.cs").write_text(self._program.replace("TEXT", text))
 
     def build(self, *properties: str) -> None:
         """A build of dotnet watch, whose module has the last edit."""
@@ -403,6 +434,17 @@ class Project:
     @staticmethod
     def _arguments(verb: str, *properties: str) -> tuple[str, ...]:
         return verb, "App.csproj", "--disable-build-servers", "-v:minimal", *properties
+
+
+class ProjectWithBothFrameworks(Project):
+    """One that is built for the newer of its frameworks."""
+
+    watch_arguments = ("--framework", NEWER_FRAMEWORK)
+    _frameworks = BOTH_FRAMEWORKS
+    _program = NEWER_PROGRAM
+    _chosen_framework = (f"-p:TargetFramework={NEWER_FRAMEWORK}",)
+    # With more than one framework to load, dotnet watch often lists them only after that.
+    first_save_is_built = False
 
 
 def create_next_version(packages: Path, version: str, target: Path) -> str:
@@ -573,7 +615,7 @@ class Qualification:
         self._project.clean()
         self._project.stop_serving()
         self._project.edit("watched")
-        watch, log = self._commands.watch(self._project.app)
+        watch, log = self._commands.watch(self._project.app, *self._project.watch_arguments)
         try:
             found = wait_until(lambda: self._project.is_served() or watch.poll() is not None, BUILD_SECONDS)
             require(found is not None and watch.poll() is None, "dotnet watch builds and serves the program")
@@ -596,18 +638,25 @@ class Qualification:
             watch.wait(ENDING_SECONDS)
             self._commands.last_output = log.read_text(encoding="utf-8", errors="replace") + self._project.editor_log()
 
+    def real_watch_of_a_new_project(self) -> None:
+        self._project.restore()
+        self._project.serve()
+        self.real_watch()
+
     def _save_is_built(self) -> None:
         self._project.edit("saved")
         require(wait_until(lambda: self._project.has_edit("*.wasm"), BUILD_SECONDS) is not None, "a save under dotnet watch is built")
         require(not self._project.is_editor_running(), "and no process makes edits without a build, which are off on Windows")
 
     def _save_needs_no_build(self) -> None:
-        """The first save is a build: dotnet watch listed the C# files before the server that watches them ran."""
         first = self._project.last_build()
         require(first is not None, "with the default setting a build allows edits without one")
         self._project.edit("first save")
-        require(wait_until(lambda: self._project.last_build() not in (None, first), BUILD_SECONDS) is not None, "the first save is a build")
-        require(self._project.has_edit("*.wasm"), "whose module has it")
+        if self._project.first_save_is_built:
+            require(wait_until(lambda: self._project.last_build() not in (None, first), BUILD_SECONDS) is not None, "the first save is a build")
+            require(self._project.has_edit("*.wasm"), "whose module has it")
+        else:
+            require(wait_until(lambda: self._project.has_edit("*.wasm"), BUILD_SECONDS) is not None, "the page has the first save")
         time.sleep(EDITOR_OPENS_SECONDS)
         require(self._project.is_editor_running(), "a process waits for the next save")
         build = self._project.last_build()
@@ -676,6 +725,7 @@ def qualify(packages: Path, version: str, output: Path) -> bool:
     following = create_next_version(packages, version, work / "next-version")
     commands = Commands(output, work / "packages")
     project = Project(work / "Watched", [packages, work / "next-version"], version, commands)
+    newer = ProjectWithBothFrameworks(work / "WatchedNewer", [packages], version, commands)
     copies = Copies(Path(os.environ["LOCALAPPDATA"]) / "NetWasm" / "nwc") if processes.WINDOWS else None
     checks = Qualification(project, commands, copies, work / "packages")
     steps = [
@@ -692,6 +742,7 @@ def qualify(packages: Path, version: str, output: Path) -> bool:
         Step("Switched off while it runs", checks.switched_off_while_it_runs),
         Step("A user without administrator rights", checks.basic_user, "elsewhere a user has the same rights in every process"),
         Step("A real dotnet watch", checks.real_watch),
+        Step(f"A real dotnet watch for {NEWER_FRAMEWORK}", Qualification(newer, commands, copies, work / "packages").real_watch_of_a_new_project),
     ]
     left_out = [step for step in steps if step.windows_only is not None and not processes.WINDOWS]
     try:
@@ -707,9 +758,9 @@ def qualify(packages: Path, version: str, output: Path) -> bool:
         print(f"FAILED: {failure}\n\nThe last command's whole output:\n{commands.last_output}", flush=True)
         return False
     finally:
-        loaded = project.loaded()
-        if loaded is not None:
-            os.kill(loaded.pid, signal.SIGTERM)
+        for loaded in (project.loaded(), newer.loaded()):
+            if loaded is not None:
+                os.kill(loaded.pid, signal.SIGTERM)
     print(f"{len(steps) - len(left_out)} of {len(steps)} parts passed, {len(left_out)} skipped"
           + (": " + "; ".join(step.name for step in left_out) if left_out else ""))
     return True

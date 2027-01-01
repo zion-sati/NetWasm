@@ -139,6 +139,7 @@ def inspect(
             f"{expected_id}.nuspec",
             "package/services/metadata/core-properties/core-properties.psmdcp",
             "tools/host-tools-manifest.json",
+            "icon.png",
         }
         # NuGet.org adds a repository signature without changing the payload.
         # This checks its archive shape, not the cryptographic signature trust.
@@ -155,6 +156,8 @@ def inspect(
             data = archive.read(item["path"])
             if len(data) != item["size"] or hashlib.sha256(data).hexdigest() != item["sha256"]:
                 raise ValueError(f"Host-tools package payload digest mismatch: {item['path']}")
+        if archive.read("icon.png") != (ROOT / "eng/package-icon.png").read_bytes():
+            raise ValueError("Host-tools package icon differs from its source.")
         for packaged, source in COMPILER_NOTICES.items():
             if archive.read(packaged) != (ROOT / source).read_bytes():
                 raise ValueError(f"nwc notice differs from its source: {packaged}")

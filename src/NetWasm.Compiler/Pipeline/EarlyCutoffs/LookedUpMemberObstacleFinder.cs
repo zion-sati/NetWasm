@@ -30,6 +30,7 @@ internal sealed class LookedUpMemberObstacleFinder(IChangedMemberReader changed)
     private static string Asks(MemberLookupKind kind, bool byName) => kind switch
     {
         MemberLookupKind.Annotations => "asks a type for them",
+        MemberLookupKind.ExtensionMark => "asks for the attribute that says so",
         _ when !byName => "looks for every member of that kind",
         MemberLookupKind.Type => "looks for a type by that name",
         _ => "looks for a member by that name",

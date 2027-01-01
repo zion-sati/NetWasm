@@ -36,8 +36,8 @@ internal sealed class StructuredEdgeValidator : IStructuredEdgeValidator
 
     private sealed record LoopFrame(StructuredSuccessor Break, StructuredSuccessor Continue);
 
-    // What a region's code sees around it: the innermost loop, the enclosing labels (which do not cross a dispatcher,
-    // an exception region or its continuations), the innermost dispatcher, the program counter's value in a
+    // What a region's code sees around it: the innermost loop, the enclosing labels (which do not cross a dispatcher or
+    // an exception region, but its continuations are emitted with the code around it and see them), the innermost dispatcher, the program counter's value in a
     // dispatcher exit's body, and the exception group whose protected code or handler it is.
     private sealed record Context(
         LoopFrame? Loop,
@@ -332,11 +332,7 @@ internal sealed class StructuredEdgeValidator : IStructuredEdgeValidator
                 }
                 else
                 {
-                    yield return Call(Sequence(continuation.Body, next, context with
-                    {
-                        Labels = ImmutableDictionary<StructuredBlockId, StructuredSuccessor>.Empty,
-                        Dispatcher = null,
-                    }));
+                    yield return Call(Sequence(continuation.Body, next, context with { Dispatcher = null }));
                     reached = Reached;
                 }
                 _expectations.Add(new($"continuation {index} of exception group {group.Id.Value}", continuation.Target,

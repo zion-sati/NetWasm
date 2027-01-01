@@ -46,6 +46,36 @@ public sealed class LazyRootFramePlannerTests
         Assert.Empty(plan.EagerGroups);
     }
 
+    // A value frame that one side of a branch enters leaves the root frame lazy. It does not where the root frame goes with
+    // it, or where an authoritative variable lives in that frame on its side: its register is what it held before.
+    [Theory]
+    [InlineData(false, new int[0], new[] { 0 }, true)]
+    [InlineData(false, new[] { 0 }, new int[0], true)]
+    [InlineData(false, new[] { 1 }, new[] { 0 }, true)]
+    [InlineData(false, new[] { 0 }, new[] { 0 }, false)]
+    [InlineData(true, new int[0], new int[0], false)]
+    public void AValueFrameOnOneSideLeavesTheRootFrameLazy(bool withRoots, int[] inTheFrame, int[] authoritative, bool lazy)
+    {
+        var plan = new TerminalBranchValueFramePlan(new(new(0), StructuredBlockRole.Owner), StructuredSequence.Empty,
+            StructuredSequence.Empty, true, [.. inTheFrame])
+        { DefersRootFrame = withRoots };
+        var context = Context(1);
+        context = context with
+        {
+            TerminalBranchValueFramePlacement = new(plan, context.ValueLayout),
+            AuthoritativeRootSlots = authoritative.ToImmutableDictionary(static local => new RootSource(RootSourceKind.Local, local), static _ => 0),
+        };
+
+        Assert.Equal(lazy, _planner.Plan(Branching(), context) is not null);
+
+        // A parameter never lives in that frame, whatever local has its number there.
+        var parameters = context with
+        {
+            AuthoritativeRootSlots = authoritative.ToImmutableDictionary(static index => new RootSource(RootSourceKind.Argument, index), static _ => 0),
+        };
+        Assert.Equal(!withRoots, _planner.Plan(Branching(), parameters) is not null);
+    }
+
     [Fact]
     public void EveryPathPublishingKeepsTheFrameOnEntry() => Assert.Null(_planner.Plan(Branching(), Context(0)));
 

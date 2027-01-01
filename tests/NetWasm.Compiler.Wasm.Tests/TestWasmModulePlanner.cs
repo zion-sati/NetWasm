@@ -33,7 +33,7 @@ internal static class TestWasmModulePlanner
                 NativeAbiTestSupport.CallSitePlanner()),
             new ManagedDefinitionOrderer(),
             new StackTraceFramePlanner(stackTraceMethods),
-            new DelegateInvokeFinder(program, program, program),
+            new DelegateInvokeFinder(new InvokedDelegateReader(program, program, program)),
             new FunctionIndexAllocator(),
             new InteropConversionBinder(),
             new WasmModulePlanInvariantValidator());

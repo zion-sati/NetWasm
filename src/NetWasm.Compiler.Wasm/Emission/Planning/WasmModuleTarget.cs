@@ -13,6 +13,7 @@ using NetWasm.Compiler.Core.IntermediateRepresentation.Members;
 using NetWasm.Compiler.Core.Numbering;
 using NetWasm.Compiler.Wasm.Emission.GeneratedFunctions.Startup;
 using NetWasm.Compiler.Wasm.Emission.Instructions.Objects;
+using NetWasm.Compiler.Wasm.Emission.Instructions.Objects.ArrayStores;
 using NetWasm.Compiler.Wasm.Emission.Methods;
 
 namespace NetWasm.Compiler.Wasm.Emission.Planning;
@@ -108,7 +109,8 @@ internal sealed record InstructionModuleTarget(
     public bool InlineObjectAllocation { get; init; }
     public bool ReachesFilters { get; init; } = true;
     public bool CreatesBoundedArrays { get; init; } = true;
-    public ObjectAllocationPolicy ObjectAllocation => new(RuntimeImportSelection, InlineObjectAllocation);
+    public LibraryAllocationFunctions LibraryAllocations { get; init; }
+    public ObjectAllocationPolicy ObjectAllocation => new(RuntimeImportSelection, InlineObjectAllocation) { Library = LibraryAllocations };
 
     // What a method's emission reads of the plans.
     public MethodPlanLookups MethodPlans { get; init; } = MethodPlanLookups.Of(Plans);
@@ -120,6 +122,8 @@ internal sealed record InstructionModuleTarget(
     // The shared arrays the program allocates and their GetType (SharedArrayShapes); null when it allocates none. GetType
     // of an object of unknown type asks for them, so every unit's emission depends on them (TargetPlans).
     public SharedArrayPlan? SharedArrays { get; init; }
+    // What each array holds, where the program checks its array stores without a runtime.
+    public ImmutableArray<ArrayStoreRuns> ArrayStores { get; init; } = [];
     // What a test for a type compares with, by the type's canonical name (TypeTestRunLookup).
     public IEntryLookup<string, TypeTestRuns> TypeTests { get; init; } = Lookups.NoEntries<string, TypeTestRuns>();
     public IEntryLookup<string, MethodRootMap> RootMaps { get; init; } = Lookups.NoEntries<string, MethodRootMap>();
@@ -153,7 +157,9 @@ IStructuredMethodEmissionPlanner methodEmissions,
 IStaticInitializerFunctionPlanner staticInitializers,
 IJSImportForwarderPlanner jsImportForwarders,
 IFunctionNumberer functionNumbers,
-ITypeTestRunPlanner typeTests) : IWasmModuleTargetFactory
+ITypeTestRunPlanner typeTests,
+ILibraryAllocationFunctionPlanner libraryAllocations,
+IArrayStoreRunPlanner arrayStores) : IWasmModuleTargetFactory
 {
     public WasmModuleTarget Create(WasmEmissionRequest request)
     {
@@ -166,7 +172,7 @@ ITypeTestRunPlanner typeTests) : IWasmModuleTargetFactory
             plannedMethods,
             request.StaticInitializers,
             request.ConstructedStaticInitializers,
-            request.NativeCallbacks.Count != 0 && !request.Barebones,
+            request.NativeCallbacks.Count != 0 && request.ReservesCallbackReadiness,
             request.Sidecars is { DescriptorSlotAddress: int slot } sidecars
                 ? new SidecarDescriptor(
                     slot,
@@ -194,7 +200,12 @@ ITypeTestRunPlanner typeTests) : IWasmModuleTargetFactory
         };
         return target with
         {
-            Instructions = target.Instructions with { TypeTests = new TypeTestRunLookup(request.TypeTestSites.Values, typeTests) },
+            Instructions = target.Instructions with
+            {
+                TypeTests = new TypeTestRunLookup(request.TypeTestSites.Values, typeTests),
+                ArrayStores = arrayStores.Plan(request.ArrayStoreTests),
+                LibraryAllocations = libraryAllocations.Plan(request.Methods, target.Plan.FunctionIndices),
+            },
         };
     }
 }

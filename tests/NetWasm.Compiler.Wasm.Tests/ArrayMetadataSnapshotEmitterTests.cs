@@ -23,7 +23,7 @@ public sealed class ArrayMetadataSnapshotEmitterTests
     public void AStoreSnapshotsAnSzArrayBehindANullGuard(WasmTarget target)
     {
         var layouts = new RecordingLayoutProvider(WasmTargetLayout.For(target));
-        var emitter = new[] { new ArrayMetadataSnapshotEmitter(layouts, layouts, new RectangularArrayLayoutProvider(layouts, layouts),
+        var emitter = new[] { new ArrayMetadataSnapshotEmitter(layouts, layouts, new RectangularArrayLayoutProvider(layouts, layouts), new ArrayMetadataReadEmitter(layouts, layouts),
                 CreateAddressInstructions(layouts)) }
             .Cast<IArrayMetadataSnapshotEmitter>().Single();
         var slot = new ArrayReferenceSlot(false, 0);
@@ -70,7 +70,7 @@ public sealed class ArrayMetadataSnapshotEmitterTests
     public void RectangularSnapshotReadsEachDimensionAndTheData(WasmTarget target, bool boundedArrays)
     {
         var layouts = new RecordingLayoutProvider(WasmTargetLayout.For(target));
-        var emitter = new ArrayMetadataSnapshotEmitter(layouts, layouts, new RectangularArrayLayoutProvider(layouts, layouts),
+        var emitter = new ArrayMetadataSnapshotEmitter(layouts, layouts, new RectangularArrayLayoutProvider(layouts, layouts), new ArrayMetadataReadEmitter(layouts, layouts),
             CreateAddressInstructions(layouts));
         var slot = new ArrayReferenceSlot(true, 0);
         var context = CreateMethodEmissionContext() with

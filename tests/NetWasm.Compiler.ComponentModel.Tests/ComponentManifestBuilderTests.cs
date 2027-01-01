@@ -33,7 +33,7 @@ public sealed class ComponentManifestBuilderTests
 
         var manifest = ((IComponentManifestBuilder)new ComponentManifestBuilder(
                 new StubWasmTools()))
-            .Build(document, world, ComponentTarget.Wasm32Wasi02, inputs);
+            .Build(document, world, ComponentTarget.Wasm32Wasi03, inputs);
 
         Assert.Equal(["a.module", "z.module"],
             manifest.JavaScript.Imports.Select(import => import.Module));
@@ -48,7 +48,7 @@ public sealed class ComponentManifestBuilderTests
         Assert.Equal("example:component@1.0.0", manifest.Package);
         Assert.Equal("application", manifest.World);
         Assert.Equal("wasm32", manifest.Target);
-        Assert.Equal("0.2", manifest.WasiVersion);
+        Assert.Equal("0.3", manifest.WasiVersion);
         Assert.Equal("utf8", manifest.CanonicalStringEncoding);
         Assert.Equal(64, manifest.NormalizedWitSha256.Length);
         Assert.Empty(manifest.ImportedInterfaces);
@@ -62,8 +62,8 @@ public sealed class ComponentManifestBuilderTests
     }
 
     [Theory]
-    [InlineData("wasm32", "0.1", "unsupported WASI version")]
-    [InlineData("wasm16", "0.2", "unsupported component target width")]
+    [InlineData("wasm32", "0.2", "unsupported WASI version")]
+    [InlineData("wasm16", "0.3", "unsupported component target width")]
     public void RejectsUnsupportedComponentTargets(
         string width,
         string wasiVersion,
@@ -91,7 +91,7 @@ public sealed class ComponentManifestBuilderTests
 
         var exception = Assert.Throws<CompilerException>(() =>
             new ComponentManifestBuilder(new FailingWasmTools())
-                .Build(document, world, ComponentTarget.Wasm32Wasi02,
+                .Build(document, world, ComponentTarget.Wasm32Wasi03,
                     new(ComponentJavaScriptBoundary.Empty, ComponentAdapterVersions.None)));
 
         Assert.Contains("usable version", exception.Diagnostic.Message,
@@ -127,7 +127,7 @@ public sealed class ComponentManifestBuilderTests
         var document = new WitDocument([], [@interface], [world], [], "{}");
 
         var manifest = new ComponentManifestBuilder(new StubWasmTools())
-            .Build(document, world, ComponentTarget.Wasm32Wasi02,
+            .Build(document, world, ComponentTarget.Wasm32Wasi03,
                 new(ComponentJavaScriptBoundary.Empty, ComponentAdapterVersions.None));
 
         Assert.Equal(["example:test/api@1.0.0"], manifest.ImportedInterfaces);
@@ -139,7 +139,7 @@ public sealed class ComponentManifestBuilderTests
     [Fact]
     public void ComponentContractRecordsExposeAllBoundaryMetadata()
     {
-        var target = ComponentTarget.Wasm64Wasi02;
+        var target = ComponentTarget.Wasm64Wasi03;
         var package = new WitPackage(
             2,
             "example:test@1.0.0",

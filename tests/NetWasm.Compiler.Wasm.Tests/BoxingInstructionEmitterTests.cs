@@ -219,11 +219,12 @@ public sealed class BoxingInstructionEmitterTests
             new BoxedValueTypeValidator(
                 layouts,
                 new EmptyEnumStorageResolver(),
+                new FakeProgram(),
                 exceptions, new KeyedDispatchEmitter(new ProgramNumberOrderer())),
             new ValueFrameAddressEmitter(layouts));
         return new BoxingInstructionEmitter(layouts, addresses, layouts, layouts, types,
             allocationCalls,
-            exceptions,
+            new NetWasm.Compiler.Wasm.Emission.Instructions.Objects.Allocation.AllocationFailureCheckEmitter(addresses, exceptions),
             new NullableTypeResolver(),
             new NullableBoxEmitter(
                 layouts,
@@ -255,6 +256,7 @@ public sealed class BoxingInstructionEmitterTests
             new BoxedValueTypeValidator(
                 layouts,
                 new EmptyEnumStorageResolver(),
+                new FakeProgram(),
                 new ImplicitExceptionEmitter(layouts), new KeyedDispatchEmitter(new ProgramNumberOrderer())),
             new ValueFrameAddressEmitter(layouts));
     }

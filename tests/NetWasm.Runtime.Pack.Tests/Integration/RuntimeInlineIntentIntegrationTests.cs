@@ -19,8 +19,8 @@ namespace NetWasm.Runtime.Pack.Tests.Integration;
 public sealed class RuntimeInlineIntentIntegrationTests
 {
     private static readonly string[] ExpectedExports =
-        ["allocate_object", "allocate_object_fallback", "allocate_string", "allocation_run",
-         "allocation_runs_enabled", "allocation_slot", "gc_handle_new", "gc_handle_release",
+        ["allocate_object", "allocate_object_fallback", "allocate_string",
+         "allocate_string_fallback", "allocate_string_from_run", "allocation_run", "allocation_runs_enabled", "allocation_slot", "gc_handle_new", "gc_handle_release",
          "record_reference_write", "root_frame_enter", "root_frame_leave", "value_frame_enter",
          "value_frame_enter_mapped", "value_frame_leave", "value_frame_leave_mapped"];
 
@@ -181,7 +181,7 @@ public sealed class RuntimeInlineIntentIntegrationTests
             runtimePath,
             environmentPath,
             Path.Combine(cell, "merged.wasm"),
-            target == "wasm64" ? ComponentTarget.Wasm64Wasi02 : ComponentTarget.Wasm32Wasi02)
+            target == "wasm64" ? ComponentTarget.Wasm64Wasi03 : ComponentTarget.Wasm32Wasi03)
         {
             ApplicationInlineAnnotations = settings.ManagedInlineAnnotations,
             RuntimeInlineAnnotations = settings.RuntimeInlineAnnotations,

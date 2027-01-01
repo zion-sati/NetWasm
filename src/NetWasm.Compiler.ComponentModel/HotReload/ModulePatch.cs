@@ -12,5 +12,8 @@ public sealed record ModulePatch(IReadOnlyDictionary<int, byte[]> Bodies)
 {
     public ImmutableArray<AppendedModuleFunction> Functions { get; init; } = [];
 
+    // The encoded types that calls in those functions name and the module lacks. They follow its own.
+    public ImmutableArray<byte[]> CallTypes { get; init; } = [];
+
     public ImmutableArray<DataSegment> Data { get; init; } = [];
 }

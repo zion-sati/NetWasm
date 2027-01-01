@@ -82,8 +82,9 @@ internal sealed class ValueFrameEntryEmitter(
                 code.Write(WasmInstruction.WithOperand(WasmOpcodes.LocalTee,
                     WasmInstructionOperand.Unsigned((uint)context.ArgumentLocal(argumentIndex))));
                 code.Write(WasmInstruction.NoOperand(WasmOpcodes.Drop));
-                StructResults.FieldArgumentStoreEmitter.Emit(code, layouts.Target, fieldArgument,
-                    context.ArgumentLocal(argumentIndex), context.VectorScratch);
+                StructResults.StructFieldStoreEmitter.Emit(code, layouts.Target, fieldArgument.Lanes,
+                    writer => writer.Write(WasmInstruction.WithOperand(WasmOpcodes.LocalGet,
+                        WasmInstructionOperand.Unsigned((uint)context.ArgumentLocal(argumentIndex)))), context.VectorScratch);
                 if (aggregateValues.TryInitializeArgument(code, header, context, argumentIndex))
                 {
                     addresses.Emit(code, context, offset);

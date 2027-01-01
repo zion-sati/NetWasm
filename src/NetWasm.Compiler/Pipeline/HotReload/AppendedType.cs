@@ -16,9 +16,12 @@ internal sealed record AppendedType([property: JsonRequired, JsonConverter(typeo
     [JsonRequired]
     public EntityKey? Definition { get; init; }
 
-    // Whether no object can be of the very type, as of a static class.
+    // Whether no object can be of the very type, as of a static class or a ref struct.
     [JsonRequired]
     public bool IsAbstract { get; init; }
+
+    [JsonRequired]
+    public bool IsDelegate { get; init; }
 
     // Where its Type object is; null in a program that has none.
     public int? TypeObject { get; init; }

@@ -7,6 +7,7 @@ using NetWasm.Compiler.Core.IntermediateRepresentation.Members;
 using NetWasm.Compiler.Wasm.Emission;
 using NetWasm.Compiler.Wasm.Emission.Instructions;
 using NetWasm.Compiler.Wasm.Emission.Instructions.Runtime;
+using NetWasm.Compiler.Wasm.Emission.Instructions.Runtime.DynamicArguments;
 using NetWasm.Compiler.Wasm.Emission.NumberOrders;
 using NetWasm.Compiler.Wasm.Emission.Planning;
 using NetWasm.Compiler.Wasm.Emission.Support;
@@ -159,16 +160,18 @@ public sealed class DelegateDynamicInvokeIntrinsicEmitterTests
         var request = InvokeRequest(fixture, CliTypeIdentity.FromStackKind(CliValueKind.Void),
             Type(), number, structure, CliTypeIdentity.ManagedByReference(Type()), CliTypeIdentity.ManagedByReference(number));
 
-        Create(fixture, barrier).Emit(request, fixture.Writer);
+        var recorded = new RecordingArguments();
+        Create(fixture, barrier, recorded).Emit(request, fixture.Writer);
 
         var expected = new EmitterTestSupport.RecordingInstructionWriter();
         var addresses = new AddressInstructionEmitter(fixture.Layouts);
+        var temporary = request.Instruction.Context.ObjectTemporary;
         var arguments = request.Local(2, CliValueKind.ManagedReference);
         expected.Write(Local(WasmOpcodes.LocalGet, request.Local(1, CliValueKind.ManagedReference)));
         Reference(0);
         Reference(1);
-        Payload(number);
-        ManagedMemoryEmitter.EmitLoadByType(expected, fixture.Target, 0, number, 4);
+        expected.Write(Local(WasmOpcodes.LocalSet, temporary));
+        expected.Write(RecordingArguments.Loaded);
         Reference(2);
         Payload(structure);
         Slot(3);
@@ -180,8 +183,7 @@ public sealed class DelegateDynamicInvokeIntrinsicEmitterTests
         var passed = expected.ToInstructions();
         Assert.Equal(passed.AsEnumerable(), code.Skip(call + 1 - passed.Length).Take(passed.Length));
 
-        var temporary = request.Instruction.Context.ObjectTemporary;
-        Assert.Equal([(temporary, number), (temporary, structure)], fixture.TypeValidator.Requests);
+        Assert.Equal([number, structure], recorded.Checked);
         Assert.Equal(
             ["ThrowDynamicInvokeParameterCount", "ThrowDynamicInvokeParameterCount", "ThrowDynamicInvokeArgument",
                 "ThrowDynamicInvokeArgument", "ThrowDynamicInvokeArgument", "ThrowTargetInvocation"],
@@ -191,6 +193,23 @@ public sealed class DelegateDynamicInvokeIntrinsicEmitterTests
         // The array takes the box of the number, the struct and the number passed by reference.
         Assert.Equal([1, 2, 4], barrier.Addresses.Select(address => Array.FindIndex([.. Enumerable.Range(0, 5)],
             index => SlotAddress(index).SequenceEqual(address))));
+        // The target writes into a box of its own, which takes the place of the caller's before the call.
+        var clone = Assert.Single(Enumerable.Range(0, code.Length), index => code[index] == Local(WasmOpcodes.Call, fixture.Imports.Resolve(RuntimeImportSymbol.BoxedValueClone)));
+        Assert.True(clone < call);
+        Assert.Equal([Local(WasmOpcodes.LocalGet, temporary), code[clone], Local(WasmOpcodes.LocalSet, temporary)], code.Skip(clone - 1).Take(3));
+        // After it the array itself stands for what went by value.
+        var marks = new EmitterTestSupport.RecordingInstructionWriter();
+        foreach (var index in (int[])[1, 2])
+        {
+            foreach (var instruction in SlotAddress(index)) marks.Write(instruction);
+            marks.Write(Local(WasmOpcodes.LocalGet, arguments));
+            ManagedMemoryEmitter.EmitStoreBySize(marks, fixture.Target, 0, fixture.Target.ObjectReferenceSize);
+        }
+        var marked = marks.ToInstructions();
+        Assert.Contains(Enumerable.Range(call, code.Length - call), index => code.Skip(index).Take(marked.Length).SequenceEqual(marked));
+        // A reference that went by value cannot change, so nothing is written for it.
+        var mark = marked[^2..];
+        Assert.Equal(2, Enumerable.Range(call, code.Length - call).Count(index => code.Skip(index).Take(mark.Length).SequenceEqual(mark)));
         var result = code.LastIndexOf(Local(WasmOpcodes.LocalSet, request.Local(0, CliValueKind.ManagedReference)),
             code.Length - 1, code.Length - call);
         Assert.True(result > call);
@@ -389,14 +408,15 @@ public sealed class DelegateDynamicInvokeIntrinsicEmitterTests
     }
 
     private static DelegateDynamicInvokeIntrinsicEmitter Create(
-        ExpressionIntrinsicEmissionFixture fixture, IReferenceWriteBarrierEmitter? barrier = null) => new(
+        ExpressionIntrinsicEmissionFixture fixture, IReferenceWriteBarrierEmitter? barrier = null, RecordingArguments? arguments = null) => new(
         fixture.Layouts,
         new AddressInstructionEmitter(fixture.Layouts),
         fixture.Layouts,
         fixture.Layouts,
         fixture.Scalars,
         fixture.Layouts,
-        fixture.TypeValidator,
+        arguments ?? new RecordingArguments(),
+        arguments ?? new RecordingArguments(),
         fixture.Imports,
         fixture.Exceptions,
         fixture.Roots,
@@ -405,5 +425,20 @@ public sealed class DelegateDynamicInvokeIntrinsicEmitterTests
         fixture,
         fixture,
         fixture,
-        barrier ?? new ReferenceWriteBarrierEmitter(fixture.Imports, new ReferenceWriteRecordPolicy(fixture.Scalars)), new NetWasm.Compiler.Wasm.Emission.StructResults.StackArgumentConventionFactory(), new NetWasm.Compiler.Wasm.Emission.StructResults.BufferResultConventionFactory());
+        barrier ?? new ReferenceWriteBarrierEmitter(fixture.Imports, new ReferenceWriteRecordPolicy(fixture.Scalars)),
+        new ValueTemporaryStoreEmitter(new ValueTemporarySelector(fixture.Layouts)), new ValueTemporaryLoadEmitter(new ValueTemporarySelector(fixture.Layouts)), new NetWasm.Compiler.Wasm.Emission.StructResults.StackArgumentConventionFactory(), new NetWasm.Compiler.Wasm.Emission.StructResults.BufferResultConventionFactory());
+
+    // Tells which arguments are checked, and writes a mark where a number is loaded from the object temporary.
+    private sealed class RecordingArguments : IDynamicArgumentCheckEmitter, IDynamicArgumentLoadEmitter
+    {
+        public static WasmInstruction Loaded { get; } = WasmInstruction.WithOperand(WasmOpcodes.I32Constant, WasmInstructionOperand.Signed(7777));
+
+        public List<CliTypeIdentity> Checked { get; } = [];
+
+        void IDynamicArgumentCheckEmitter.Emit(RuntimeIntrinsicEmissionRequest request, IWasmInstructionWriter code, CliTypeIdentity parameter) =>
+            Checked.Add(parameter);
+
+        void IDynamicArgumentLoadEmitter.Emit(RuntimeIntrinsicEmissionRequest request, IWasmInstructionWriter code, CliTypeIdentity parameter) =>
+            code.Write(Loaded);
+    }
 }

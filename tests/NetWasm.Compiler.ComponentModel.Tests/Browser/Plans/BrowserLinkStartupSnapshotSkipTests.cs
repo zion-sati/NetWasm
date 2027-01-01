@@ -12,5 +12,5 @@ public sealed class BrowserLinkStartupSnapshotSkipTests
     [Fact]
     public void LeavesTheModuleAlone() =>
         Assert.IsAssignableFrom<IStartupSnapshotEvaluator>(new BrowserLinkStartupSnapshotSkip())
-            .Evaluate("no such module", ComponentTarget.Wasm32Wasi02, keepNames: true, relaxedSimd: false);
+            .Evaluate("no such module", ComponentTarget.Wasm32Wasi03, keepNames: true, relaxedSimd: false);
 }

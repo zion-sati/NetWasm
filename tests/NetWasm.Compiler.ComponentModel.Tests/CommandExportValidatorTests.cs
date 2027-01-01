@@ -80,7 +80,7 @@ public sealed class CommandExportValidatorTests
         var hooks = new WitInterface(0, "hooks", "pkg:api@1.2.0", ImmutableDictionary<string, int>.Empty,
             [Function("on-start", "async-freestanding").Function!, Function("stop", "freestanding").Function!]);
         return (new("application.wasm", "runtime.wasm", "plugin.wit", "plugin", "component.wasm",
-            memory64 ? ComponentTarget.Wasm64Wasi02 : ComponentTarget.Wasm32Wasi02,
+            memory64 ? ComponentTarget.Wasm64Wasi03 : ComponentTarget.Wasm32Wasi03,
             new(ComponentJavaScriptBoundary.Empty, ComponentAdapterVersions.None), command ? Main : null),
             new([], [hooks], [world], [], "{}"), world);
     }

@@ -15,7 +15,7 @@ public sealed class ManagedInliningPackagingTests
     {
         var inputs = new RecordingExistence();
         var validator = Assert.IsAssignableFrom<IComponentPackageInputValidator>(new ComponentPackageInputValidator(inputs, inputs));
-        var request = new ComponentPackageRequest("core", "wit", null, "output", ComponentTarget.Wasm32Wasi02)
+        var request = new ComponentPackageRequest("core", "wit", null, "output", ComponentTarget.Wasm32Wasi03)
         { OptimizationOverrides = new(hint) };
         var error = Assert.Throws<CompilerException>(() => validator.Validate(request));
         Assert.Contains("require core-module linking", error.Diagnostic.Message, StringComparison.Ordinal);
@@ -29,7 +29,7 @@ public sealed class ManagedInliningPackagingTests
     {
         var inputs = new RecordingExistence();
         var validator = Assert.IsAssignableFrom<IComponentPackageInputValidator>(new ComponentPackageInputValidator(inputs, inputs));
-        validator.Validate(new("core", "wit", null, "output", ComponentTarget.Wasm32Wasi02)
+        validator.Validate(new("core", "wit", null, "output", ComponentTarget.Wasm32Wasi03)
         { OptimizationOverrides = explicitAuto ? new() : null });
         Assert.Equal(2, inputs.Calls);
     }
@@ -39,7 +39,7 @@ public sealed class ManagedInliningPackagingTests
     {
         var inputs = new RecordingExistence();
         var validator = Assert.IsAssignableFrom<IComponentPackageInputValidator>(new ComponentPackageInputValidator(inputs, inputs));
-        validator.Validate(new("core", "wit", null, "output", ComponentTarget.Wasm32Wasi02, "runtime")
+        validator.Validate(new("core", "wit", null, "output", ComponentTarget.Wasm32Wasi03, "runtime")
         { OptimizationOverrides = new(ManagedInliningHints.Preserve) });
         Assert.Equal(2, inputs.Calls);
     }

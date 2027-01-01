@@ -16,12 +16,12 @@ internal sealed class EditedAnswerPlanner(ICalledMethodReader calls) : IEditedAn
 {
     private readonly ICalledMethodReader _calls = calls ?? throw new ArgumentNullException(nameof(calls));
 
-    public CutoffFinding<EditedAnswers> Plan(EditedMethodFacts facts, UnitProgramFacts program, IMethodRepository methods,
+    public CutoffFinding<EditedAnswers> Plan(EditedMethodFacts facts, UnitProgramFacts program, ProgramMetadataServices metadata,
         EarlyCutoffStackTraces? stackTraces, EditedStaticData data, UnitAnswers last)
     {
         ArgumentNullException.ThrowIfNull(facts);
         ArgumentNullException.ThrowIfNull(program);
-        ArgumentNullException.ThrowIfNull(methods);
+        ArgumentNullException.ThrowIfNull(metadata);
         ArgumentNullException.ThrowIfNull(data);
         ArgumentNullException.ThrowIfNull(last);
         var answers = new Dictionary<(UnitQueryKind Kind, string Key), object>();
@@ -40,7 +40,7 @@ internal sealed class EditedAnswerPlanner(ICalledMethodReader calls) : IEditedAn
         // The last compile asked nothing of a method it did not have, or that nothing called where a reference was live. Only
         // a hot-reload build's analyses have items, and only such a build serves an edit that calls one: it may collect.
         foreach (var called in facts.Analyzed.Methods.Where(static method => !method.Items.IsEmpty)
-            .SelectMany(method => _calls.Read(method, facts.Analyzed.Sites, methods)))
+            .SelectMany(method => _calls.Read(method, facts.Analyzed.Sites, metadata)))
         {
             // A call whose code is written in its place, as Unsafe.As, has no function. To say that it may collect costs a root at most.
             var name = called.Constructed?.CanonicalName ?? program.DirectMethods.GetValueOrDefault(called.Method.Key);
@@ -55,6 +55,8 @@ internal sealed class EditedAnswerPlanner(ICalledMethodReader calls) : IEditedAn
             answers[(UnitQueryKind.ByRefEffects, name)] = new UnitLookup<ManagedByRefMethodEffects>(true, effects);
         foreach (var (value, layout) in data.Strings) answers[(UnitQueryKind.StringLayout, value)] = layout;
         foreach (var (field, layout) in data.Fields) answers[field] = layout;
+        foreach (var (type, layout) in data.ConstantTypes) answers[(UnitQueryKind.ValueLayout, type)] = layout;
+        foreach (var (type, address) in data.TypeObjects) answers[(UnitQueryKind.TypeObjectAddress, type)] = new UnitLookup<ProgramNumber>(true, address);
         foreach (var (method, locations) in stackTraces?.EditedLocations ?? [])
             answers[(UnitQueryKind.StackTraceLocationSymbols, UnitTargetKeys.TracedMethod(method))] = locations;
         foreach (var (method, id) in stackTraces?.AppendedMethods ?? [])

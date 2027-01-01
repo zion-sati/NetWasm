@@ -222,8 +222,7 @@ public sealed class BarebonesNativeLibraryCompilationTests
     private static CompilationResult Compile(TestAssets assets, string source, FinalWasmOptimization optimization, WasmTarget target,
         params (string Library, string Path)[] archives)
     {
-        var library = assets.CompileSourceWithoutCoreLib("NetWasm.CoreLib",
-            File.ReadAllText(Path.Combine(assets.Root, "src", "NetWasm.Barebones", "System.cs")));
+        var library = assets.CompileBarebonesLibrary();
         return BarebonesModule.Compile(assets.CompileSourceWithoutCoreLib("BarebonesNativeLibrary", source, library), [library],
             optimization, target, archives);
     }

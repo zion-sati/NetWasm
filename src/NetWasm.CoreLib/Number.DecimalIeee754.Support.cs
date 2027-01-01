@@ -183,22 +183,6 @@ namespace System
             return value;
         }
 
-        internal static void DecimalToNumber(ref decimal value, ref NumberBuffer number)
-        {
-            var bits = decimal.GetBits(value);
-            var magnitude = new UInt128(
-                (ulong)(uint)bits[2],
-                ((ulong)(uint)bits[1] << 32) | (uint)bits[0]);
-            // As upstream, zero has no digits, which is how NumberToString formats a decimal -0 as 0.
-            var digits = magnitude == UInt128.Zero ? string.Empty : UInt128ToDecStr(magnitude);
-            var count = digits.Length;
-            for (var i = 0; i < count; i++) number.Digits[i] = (byte)digits[i];
-            number.Digits[count] = 0;
-            number.DigitsCount = count;
-            number.Scale = count - ((int)(bits[3] >> 16) & 0xff);
-            number.IsNegative = ((uint)bits[3] & 0x8000_0000U) != 0;
-        }
-
         private static TValue NumberToDecimalIeee754<TDecimal, TValue>(ref NumberBuffer number)
             where TDecimal : unmanaged, IDecimalIeee754ParseAndFormatInfo<TDecimal, TValue>
             where TValue : unmanaged, IBinaryInteger<TValue> => NumberToDecimalIeee754Bits<TDecimal, TValue>(ref number);

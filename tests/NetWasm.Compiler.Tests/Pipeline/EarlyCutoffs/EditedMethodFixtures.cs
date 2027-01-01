@@ -90,8 +90,9 @@ internal static class EditedMethodFixtures
     };
 
     public static ProgramMetadataServices Metadata(ITypeRepository? types = null, IMethodRepository? methods = null,
-        IRuntimeIntrinsicRegistry? intrinsics = null, IReadOnlySet<EntityKey>? remaining = null, IFieldRepository? fields = null) => new(types ?? ValidationTestData.Types(), fields ?? ValidationTestData.Fields(),
-        methods ?? ValidationTestData.Methods(), ValidationTestData.Symbols(), ValidationTestData.TypeClassifier(), null!,
+        IRuntimeIntrinsicRegistry? intrinsics = null, IReadOnlySet<EntityKey>? remaining = null, IFieldRepository? fields = null,
+        ITypeDefinitionResolver? definitions = null) => new(types ?? ValidationTestData.Types(), fields ?? ValidationTestData.Fields(),
+        methods ?? ValidationTestData.Methods(), ValidationTestData.Symbols(), ValidationTestData.TypeClassifier(), definitions!,
         new(() => intrinsics!))
         { RemainingTypes = remaining ?? new HashSet<EntityKey>() };
 
@@ -106,7 +107,7 @@ internal static class EditedMethodFixtures
     // Every method calls the given ones.
     internal sealed class CalledMethods(params MethodInstanceModel[] callees) : ICalledMethodReader
     {
-        public IEnumerable<CalledMethod> Read(ReachableMethodAnalysis analysis, AnalyzedSites sites, IMethodRepository methods) =>
+        public IEnumerable<CalledMethod> Read(ReachableMethodAnalysis analysis, AnalyzedSites sites, ProgramMetadataServices metadata) =>
             callees.Select(callee => new CalledMethod(ItemOf(callee), callee.Definition, callee.IsConstructed ? callee : null));
 
         public static InputFingerprint ItemOf(MethodInstanceModel callee) => new(9, (ulong)callee.Definition.Key.MetadataToken);

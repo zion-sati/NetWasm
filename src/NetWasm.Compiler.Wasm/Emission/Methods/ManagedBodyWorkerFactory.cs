@@ -10,6 +10,7 @@ using NetWasm.Compiler.Wasm.Emission.GeneratedFunctions;
 using NetWasm.Compiler.Wasm.Emission.Instructions.Objects;
 using NetWasm.Compiler.Wasm.Emission.Instructions.Runtime;
 using NetWasm.Compiler.Wasm.Emission.NumberOrders;
+using NetWasm.Compiler.Wasm.Emission.PatchedPrograms;
 using NetWasm.Compiler.Wasm.Emission.Planning;
 using NetWasm.Compiler.Wasm.Units;
 using NetWasm.Extensions.DependencyInjection;
@@ -61,6 +62,12 @@ internal sealed class ManagedBodySharedCapabilities(
     public IValueTypeEqualityFieldPlanner? ComparedFields { get; init; }
     // WasmEmissionRequest.Barebones.
     public bool Barebones { get; init; }
+
+    // WasmEmissionRequest.BarebonesExceptions.
+    public bool BarebonesExceptions { get; init; }
+
+    // Whether edits patch the program as it runs (WasmEmissionRequest.PatchReserve).
+    public bool TakesEdits { get; init; }
 }
 
 internal interface IManagedBodyWorkerFactory
@@ -143,6 +150,10 @@ internal static class ManagedBodyWorkerCompositionRoot
             registrations.AddSingleton(answered);
         if (shared.Barebones)
             registrations.UseBarebonesBodies();
+        if (shared.BarebonesExceptions)
+            registrations.UseBarebonesExceptions();
+        if (shared.TakesEdits)
+            registrations.UsePatchedProgramBodies();
         if (shared.Structuring is { } structuring)
             registrations.AddSingleton(structuring);
         var provider = registrations.BuildServiceProvider(
@@ -156,7 +167,7 @@ internal static class ManagedBodyWorkerCompositionRoot
         ManagedBodyReplay? replay = null;
         if (shared.Units!.Replay is { } unitReplay)
             replay = new(Beside(worker, () => Create(unitReplay.Capabilities(shared), unitReplay.Fork)), unitReplay);
-        return new ManagedBodyWorker(provider, worker.Ordinary, worker.Constructed, worker.SharedDispatches, worker.StaticInitializers, worker.AddedTypeObjects, worker.Logger)
+        return new ManagedBodyWorker(provider, worker.Ordinary, worker.Constructed, worker.SharedDispatches, worker.StaticInitializers, worker.AddedTypeObjects, worker.AddedDelegates, worker.AddedFilters, worker.Logger)
         {
             Recording = recording,
             Restorer = restorer,
@@ -193,6 +204,8 @@ internal static class ManagedBodyWorkerCompositionRoot
                 provider.GetRequiredService<ISharedVirtualDispatchFunctionAppender>(),
                 provider.GetRequiredService<IStaticInitializerFunctionEmitter>(),
                 provider.GetRequiredService<IAddedTypeObjectFunctionEmitter>(),
+                provider.GetRequiredService<IAddedDelegateFunctionEmitter>(),
+                provider.GetRequiredService<IAddedFilterFunctionEmitter>(),
                 logger)
             {
                 Recording = recording,
@@ -213,6 +226,8 @@ internal sealed class ManagedBodyWorker(
     ISharedVirtualDispatchFunctionAppender sharedDispatches,
     IStaticInitializerFunctionEmitter staticInitializers,
     IAddedTypeObjectFunctionEmitter addedTypeObjects,
+    IAddedDelegateFunctionEmitter addedDelegates,
+    IAddedFilterFunctionEmitter addedFilters,
     MethodBufferedLogger logger) : IDisposable
 {
     public IManagedDefinitionFunctionAppender Ordinary { get; } = ordinary;
@@ -221,6 +236,8 @@ internal sealed class ManagedBodyWorker(
     public ISharedVirtualDispatchFunctionAppender SharedDispatches { get; } = sharedDispatches;
     public IStaticInitializerFunctionEmitter StaticInitializers { get; } = staticInitializers;
     public IAddedTypeObjectFunctionEmitter AddedTypeObjects { get; } = addedTypeObjects;
+    public IAddedDelegateFunctionEmitter AddedDelegates { get; } = addedDelegates;
+    public IAddedFilterFunctionEmitter AddedFilters { get; } = addedFilters;
     public MethodBufferedLogger Logger { get; } = logger;
     // Records the current method when compiled units are on.
     public ManagedBodyRecording? Recording { get; init; }

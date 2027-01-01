@@ -6,11 +6,29 @@ using NetWasm.Compiler.ControlFlow;
 using NetWasm.Compiler.ControlFlow.Structured;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Wasm.Emission.CallLifetimes;
+using NetWasm.Extensions.DependencyInjection;
 
 namespace NetWasm.Compiler.Wasm.Tests;
 
 public sealed class ScalarCallLifetimePlannerComposedTests
 {
+    private static readonly EntityKey Called = new(new("floating-lifetime-tests"), 0x06000002);
+    private static readonly EntityKey Intrinsic = new(new("floating-lifetime-tests"), 0x06000003);
+
+    // BitOperations.TrailingZeroCount is one instruction: kept in memory around it, a value would cost the method a frame.
+    [Fact]
+    public void TheCompilersPlannerCountsNoIntrinsicAsACall()
+    {
+        var services = new ServiceCollection();
+        services.AddSingleton<IRuntimeIntrinsicRegistry>(new Intrinsics());
+        using var provider = services.AddScalarCallPreservation().BuildServiceProvider();
+
+        var plan = provider.GetRequiredService<IScalarCallLifetimePlanner>().Plan(
+            Create(CliValueKind.I8, [(CilOperation.Call, new CilOperand.Entity(Intrinsic))]).Method, true);
+
+        Assert.Equal([11], plan.CallLocals.Keys);
+    }
+
     [Theory]
     [InlineData(CliValueKind.F4)]
     [InlineData(CliValueKind.F8)]
@@ -247,7 +265,7 @@ public sealed class ScalarCallLifetimePlannerComposedTests
             (CilOperation.BranchIfTrue, new CilOperand.BranchTarget(4)),
         };
         operations.AddRange(beforeCall ?? []);
-        operations.Add((CilOperation.Call, new CilOperand.None()));
+        operations.Add((CilOperation.Call, new CilOperand.Entity(Called)));
         operations.Add(readAfterCall
             ? (CilOperation.LoadLocal, new CilOperand.Index(0))
             : (constant, new CilOperand.None()));
@@ -269,6 +287,15 @@ public sealed class ScalarCallLifetimePlannerComposedTests
     }
 
     private sealed record Fixture(StructuredMethod Method, Graphs Graphs, Loops Loops);
+
+    private sealed class Intrinsics : IRuntimeIntrinsicRegistry
+    {
+        public bool TryGetIntrinsic(EntityKey method, out RuntimeIntrinsic intrinsic)
+        {
+            intrinsic = RuntimeIntrinsic.StringLength;
+            return method == Intrinsic;
+        }
+    }
 
     private sealed class BoxesOnly : ICallingInstructionClassifier
     {

@@ -14,11 +14,11 @@ internal sealed class DispatchedMethodReader(IProgramItemHasher hasher) : ICalle
 {
     private readonly IProgramItemHasher _hasher = hasher ?? throw new ArgumentNullException(nameof(hasher));
 
-    public IEnumerable<CalledMethod> Read(ReachableMethodAnalysis analysis, AnalyzedSites sites, IMethodRepository methods)
+    public IEnumerable<CalledMethod> Read(ReachableMethodAnalysis analysis, AnalyzedSites sites, ProgramMetadataServices metadata)
     {
         ArgumentNullException.ThrowIfNull(analysis);
         ArgumentNullException.ThrowIfNull(sites);
-        ArgumentNullException.ThrowIfNull(methods);
+        ArgumentNullException.ThrowIfNull(metadata);
         var facts = analysis.Instructions;
         var calls = facts.CallSites.ToLookup(static site => site.Key.InstructionOffset);
         return facts.Dispatches.Where(static dispatch => dispatch.Declaration.Operation == CilOperation.CallVirtual).SelectMany(dispatch =>

@@ -219,7 +219,8 @@ internal sealed class NumericConversionInstructionEmitter(
             EmitSaturation(request, code, slot, source, bits, conversion.DestinationUnsigned);
         }
         EmitConversion(request, code, destination, unsignedConversion);
-        if (!saturating)
+        // A checked conversion got here with a value its target holds.
+        if (!saturating && !conversion.Checked)
         {
             EmitNarrowing(request, code, slot, bits, conversion.DestinationUnsigned);
         }
@@ -299,77 +300,53 @@ internal sealed class NumericConversionInstructionEmitter(
                 destinationUnsigned);
             return;
         }
-        var sourceUsesI64 = source == CliValueKind.I8 ||
-                            source == CliValueKind.NativeInt &&
-                            layouts.Target.UsesMemory64;
-        var sourceBits = sourceUsesI64 ? 64 : 32;
-        if (!sourceUnsigned && destinationUnsigned)
-        {
-            EmitIntegerBoundCheck(request, code, slot, source, 0, true, false);
-        }
-        if (!destinationUnsigned)
-        {
-            if (!sourceUnsigned && destinationBits < sourceBits)
-            {
-                EmitIntegerBoundCheck(
-                    request, code, slot,
-                    source,
-                    -(1L << (destinationBits - 1)),
-                    true,
-                    false);
-            }
-            if (destinationBits < sourceBits ||
-                sourceUnsigned && destinationBits <= sourceBits)
-            {
-                var maximum = destinationBits == 64
-                    ? long.MaxValue
-                    : (1L << (destinationBits - 1)) - 1;
-                EmitIntegerBoundCheck(
-                    request, code, slot,
-                    source,
-                    maximum,
-                    false,
-                    sourceUnsigned);
-            }
-        }
-        else if (destinationBits < sourceBits)
-        {
-            var maximum = destinationBits == 32
-                ? uint.MaxValue
-                : (1L << destinationBits) - 1;
-            EmitIntegerBoundCheck(
-                request, code, slot,
-                source,
-                maximum,
-                false,
-                sourceUnsigned);
-        }
+        EmitIntegerBoundsCheck(request, code, GetStackLocal(request.Context, slot, source),
+            source == CliValueKind.I8 || source == CliValueKind.NativeInt && layouts.Target.UsesMemory64,
+            destinationBits, destinationUnsigned, sourceUnsigned);
     }
 
-    private void EmitIntegerBoundCheck(
+    // One comparison tells whether an integer is outside the target's range. A signed target holds the values that
+    // sign-extending their own low bits leaves as they are. An unsigned one holds those from 0 to its maximum: read
+    // without a sign, a negative value is above that too.
+    private void EmitIntegerBoundsCheck(
         InstructionEmissionRequest request, IWasmInstructionWriter code,
-        int slot,
-        CliValueKind source,
-        long bound,
-        bool lower,
-        bool unsigned)
+        int local,
+        bool wide,
+        int destinationBits,
+        bool destinationUnsigned,
+        bool sourceUnsigned)
     {
-        var usesI64 = source == CliValueKind.I8 ||
-                      source == CliValueKind.NativeInt && layouts.Target.UsesMemory64;
-        code.Write(WasmInstruction.WithOperand(WasmOpcodes.LocalGet, WasmInstructionOperand.Unsigned((uint)(GetStackLocal(request.Context, slot, source)))));
-        if (usesI64)
+        var sourceBits = wide ? 64 : 32;
+        var signedInBoth = !sourceUnsigned && !destinationUnsigned;
+        if (destinationBits >= sourceBits && (sourceUnsigned ? destinationUnsigned || destinationBits > sourceBits : signedInBoth)) return;
+        void Value() => code.Write(WasmInstruction.WithOperand(WasmOpcodes.LocalGet, WasmInstructionOperand.Unsigned((uint)local)));
+        void Bound(ulong bound) => code.Write(wide
+            ? WasmInstruction.WithOperand(WasmOpcodes.I64Constant, WasmInstructionOperand.Signed64(unchecked((long)bound)))
+            : WasmInstruction.WithOperand(WasmOpcodes.I32Constant, WasmInstructionOperand.Signed(unchecked((int)bound))));
+
+        Value();
+        if (signedInBoth)
         {
-            code.Write(WasmInstruction.WithOperand(WasmOpcodes.I64Constant, WasmInstructionOperand.Signed64(bound)));
-            if (lower) code.Write(WasmInstruction.NoOperand(WasmOpcodes.I64LessThanSigned));
-            else if (unsigned) code.Write(WasmInstruction.NoOperand(WasmOpcodes.I64GreaterThanUnsigned));
-            else code.Write(WasmInstruction.NoOperand(WasmOpcodes.I64GreaterThanSigned));
+            code.Write(WasmInstruction.NoOperand((destinationBits, wide) switch
+            {
+                (8, false) => WasmOpcodes.I32Extend8Signed,
+                (16, false) => WasmOpcodes.I32Extend16Signed,
+                (8, true) => WasmOpcodes.I64Extend8Signed,
+                (16, true) => WasmOpcodes.I64Extend16Signed,
+                _ => WasmOpcodes.I64Extend32Signed,
+            }));
+            Value();
+            code.Write(WasmInstruction.NoOperand(wide ? WasmOpcodes.I64NotEqual : WasmOpcodes.I32NotEqual));
+        }
+        else if (!sourceUnsigned && destinationBits >= sourceBits)
+        {
+            Bound(0);
+            code.Write(WasmInstruction.NoOperand(wide ? WasmOpcodes.I64LessThanSigned : WasmOpcodes.I32LessThanSigned));
         }
         else
         {
-            code.Write(WasmInstruction.WithOperand(WasmOpcodes.I32Constant, WasmInstructionOperand.Signed(unchecked((int)bound))));
-            if (lower) code.Write(WasmInstruction.NoOperand(WasmOpcodes.I32LessThanSigned));
-            else if (unsigned) code.Write(WasmInstruction.NoOperand(WasmOpcodes.I32GreaterThanUnsigned));
-            else code.Write(WasmInstruction.NoOperand(WasmOpcodes.I32GreaterThanSigned));
+            Bound(ulong.MaxValue >> (64 - destinationBits + (destinationUnsigned ? 0 : 1)));
+            code.Write(WasmInstruction.NoOperand(wide ? WasmOpcodes.I64GreaterThanUnsigned : WasmOpcodes.I32GreaterThanUnsigned));
         }
         EmitOverflowIfTrue(code, request.Context.ManagedThrowFunction);
     }

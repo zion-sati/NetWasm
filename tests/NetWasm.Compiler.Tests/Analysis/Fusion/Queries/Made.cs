@@ -16,8 +16,9 @@ internal sealed class Made : IMadeObjectReader
 
     public CilMethodBody By(string objects)
     {
-        var body = Lined(new CilBuilder().Return(), 0);
-        _objects.Add(body, [.. objects.Split(' ', StringSplitOptions.RemoveEmptyEntries).Select(static made => new MadeObject(made[0] - '0', made[1..]))]);
+        var count = objects.Split(' ', StringSplitOptions.RemoveEmptyEntries).Length;
+        var body = Lined(Enumerable.Range(0, count).Aggregate(new CilBuilder(), static (code, _) => code.Op(CilOperation.NewObject)).Return(), 0);
+        _objects.Add(body, [.. objects.Split(' ', StringSplitOptions.RemoveEmptyEntries).Select(static (made, index) => new MadeObject(index, made[0] - '0', made[1..]))]);
         return body;
     }
 

@@ -6,6 +6,7 @@ using NetWasm.Compiler.Analysis;
 using NetWasm.Compiler.Analysis.Fusion;
 using NetWasm.Compiler.Analysis.Fusion.Guards;
 using NetWasm.Compiler.Analysis.Inlining;
+using NetWasm.Compiler.Analysis.ReceiverFlow;
 using NetWasm.Compiler.ControlFlow;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Tests.Analysis.Allocations.ObjectReplacement;
@@ -19,9 +20,11 @@ public sealed class ClassTestRoundsTests
     private static readonly IControlFlowGraphBuilder Graphs = new ControlFlowGraphBuilderFactory().Create();
     private static readonly MethodInstanceModel Root = Method(0x100, "Run", isStatic: true, Pair);
     private static readonly MethodInstanceModel Own = Method(5, "GetEnumerator", isStatic: true, Pair);
+    private static readonly ReceiverDependentCallClassifier DependentCalls = new();
     private readonly Rounds _rounds = new();
     private readonly Calls _calls = new();
     private readonly Counter _counter = new();
+    private readonly ClassTestChoices _choices = new();
 
     private static CilMethodBody Code(int maximumStack, params MethodInstanceModel[] called)
     {
@@ -31,7 +34,7 @@ public sealed class ClassTestRoundsTests
         return Body(code.Return()) with { MethodInstance = Root, MaxStack = maximumStack };
     }
 
-    private ClassTestRounds Tested() => new(_rounds, _calls, new Tests(), _counter, Graphs, ValidatedStacks.Create());
+    private ClassTestRounds Tested() => new(_rounds, _calls, _choices, DependentCalls, new Tests(), _counter, Graphs, ValidatedStacks.Create());
 
     private CilMethodBody Inline() => Tested().Inline(new(Root, ValidatedStacks.Create().Validate(Graphs.Build(Code(1)))));
 
@@ -95,16 +98,96 @@ public sealed class ClassTestRoundsTests
         Assert.Equal([1, 104, 105, 106, 100], _rounds.Asked);
     }
 
+    // The method's own call may still turn out to run one method, which needs no test. One that inlined code brought is not asked
+    // about again.
+    [Fact]
+    public void TheMethodsOwnCallWaitsUntilItIsChosen()
+    {
+        _calls.Count = 2;
+        var body = Code(10);
+        body = body with { Instructions = body.Instructions.SetItem(1, body.Instructions[1] with { CallSite = 8 }) };
+        _rounds.Results = [body, Code(11, Own), body, Code(11, Own), Code(12)];
+
+        Assert.Equal(10, Inline().MaxStack);
+        Assert.Equal([1, 100], _rounds.Asked);
+
+        Assert.True(_choices.Choose(Root.CanonicalName, 8));
+        Assert.Equal(12, Inline().MaxStack);
+        Assert.Equal([1, 100, 1, 100, 101], _rounds.Asked);
+    }
+
+    [Fact]
+    public void EachOfTheMethodsOwnCallsWaits()
+    {
+        _calls.Count = 2;
+        var body = Code(10);
+        body = body with
+        {
+            Instructions = body.Instructions.SetItem(0, body.Instructions[0] with { CallSite = 8 }).SetItem(1, body.Instructions[1] with { CallSite = 9 }),
+        };
+        _rounds.Results = [body];
+
+        Assert.Same(body, Inline());
+        Assert.True(_choices.Choose(Root.CanonicalName, 8));
+        Assert.True(_choices.Choose(Root.CanonicalName, 9));
+    }
+
+    // No later optimization could test it, so it gets the test now.
+    [Theory]
+    [InlineData(-3, true, false, true)]
+    [InlineData(0, true, false, true)]
+    [InlineData(9, true, false, false)]
+    [InlineData(-3, true, true, false)]
+    [InlineData(-3, false, false, false)]
+    public void TheMethodsOwnCallDoesNotWaitBesideOneAnInlinedBodyBrought(long key, bool isVirtual, bool isFinal, bool isTested)
+    {
+        _calls.Count = 1;
+        var brought = Method(6, "MoveNext", isStatic: false, Pair);
+        brought = brought with { Definition = brought.Definition with { IsVirtual = isVirtual, IsFinal = isFinal } };
+        var body = Code(10);
+        body = body with
+        {
+            Instructions = body.Instructions.SetItem(0, body.Instructions[0] with { CallSite = 8 })
+                .SetItem(5, body.Instructions[5] with { Operation = CilOperation.CallVirtual, Operand = new CilOperand.MethodInstance(brought), CallSite = key }),
+        };
+        _rounds.Results = [body, Code(12)];
+
+        Assert.Equal(isTested ? 12 : 10, Inline().MaxStack);
+    }
+
+    // The call for the other classes keeps the key, also where an inlined body brought it.
+    [Theory]
+    [InlineData(8)]
+    [InlineData(-8)]
+    public void ACallThatHasItsTestGetsNoSecond(long key)
+    {
+        _calls.Count = 2;
+        _choices.Record(Root.CanonicalName, key);
+        _choices.Choose(Root.CanonicalName, key);
+        var body = Code(10);
+        body = body with
+        {
+            Instructions = body.Instructions.SetItem(1, body.Instructions[1] with { CallSite = key })
+                .SetItem(5, body.Instructions[5] with { Operation = CilOperation.GetObjectType, CallSite = key }),
+        };
+        _rounds.Results = [body, Code(12)];
+
+        Assert.Equal(12, Inline().MaxStack);
+        Assert.Equal([1, 100], _rounds.Asked);
+    }
+
     [Fact]
     public void EveryArgumentIsRequired()
     {
         var stacks = ValidatedStacks.Create();
-        Assert.Throws<ArgumentNullException>(() => new ClassTestRounds(null!, _calls, new Tests(), _counter, Graphs, stacks));
-        Assert.Throws<ArgumentNullException>(() => new ClassTestRounds(_rounds, null!, new Tests(), _counter, Graphs, stacks));
-        Assert.Throws<ArgumentNullException>(() => new ClassTestRounds(_rounds, _calls, null!, _counter, Graphs, stacks));
-        Assert.Throws<ArgumentNullException>(() => new ClassTestRounds(_rounds, _calls, new Tests(), null!, Graphs, stacks));
-        Assert.Throws<ArgumentNullException>(() => new ClassTestRounds(_rounds, _calls, new Tests(), _counter, null!, stacks));
-        Assert.Throws<ArgumentNullException>(() => new ClassTestRounds(_rounds, _calls, new Tests(), _counter, Graphs, null!));
+        Assert.Throws<ArgumentNullException>(() => new ClassTestRounds(null!, _calls, _choices, DependentCalls, new Tests(), _counter, Graphs, stacks));
+        Assert.Throws<ArgumentNullException>(() => new ClassTestRounds(_rounds, null!, _choices, DependentCalls, new Tests(), _counter, Graphs, stacks));
+        Assert.Throws<ArgumentNullException>(() => new ClassTestRounds(_rounds, _calls, null!, DependentCalls, new Tests(), _counter, Graphs, stacks));
+        Assert.Throws<ArgumentNullException>(() => new ClassTestRounds(_rounds, _calls, _choices, null!, new Tests(), _counter, Graphs, stacks));
+        Assert.Throws<ArgumentNullException>(() => new ClassTestRounds(_rounds, _calls, _choices, DependentCalls, null!, _counter, Graphs, stacks));
+        Assert.Throws<ArgumentNullException>(() => new ClassTestRounds(_rounds, _calls, _choices, DependentCalls, new Tests(), null!, Graphs, stacks));
+        Assert.Throws<ArgumentNullException>(() => new ClassTestRounds(_rounds, _calls, _choices, DependentCalls, new Tests(), _counter, null!, stacks));
+        Assert.Throws<ArgumentNullException>(() => new ClassTestRounds(_rounds, _calls, _choices, DependentCalls, new Tests(), _counter, Graphs, null!));
         Assert.Throws<ArgumentNullException>(() => Tested().Inline(null!));
     }
 

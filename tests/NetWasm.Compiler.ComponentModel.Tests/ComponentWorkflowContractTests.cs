@@ -38,7 +38,7 @@ public sealed class ComponentWorkflowContractTests
             application,
             runtime,
             output,
-            ComponentTarget.Wasm32Wasi02);
+            ComponentTarget.Wasm32Wasi03);
 
         // The merge takes the inputs as they are, with Oz's selections: the application keeps its
         // AggressiveInlining hints and the runtime does not.
@@ -78,7 +78,7 @@ public sealed class ComponentWorkflowContractTests
             application,
             runtime,
             files.PathFor("component-core.wasm"),
-            ComponentTarget.Wasm32Wasi02));
+            ComponentTarget.Wasm32Wasi03));
 
         Assert.Equal(DiagnosticCode.ComponentToolchain, exception.Diagnostic.Code);
         Assert.Contains("merge failed", exception.Diagnostic.Message);
@@ -113,7 +113,7 @@ public sealed class ComponentWorkflowContractTests
             application,
             runtime,
             output,
-            ComponentTarget.Wasm32Wasi02,
+            ComponentTarget.Wasm32Wasi03,
             entryPoint));
 
         Assert.Equal(1, host.Writes);
@@ -153,10 +153,10 @@ public sealed class ComponentWorkflowContractTests
                 wit,
                 "application",
                 output,
-                ComponentTarget.Wasm32Wasi02));
+                ComponentTarget.Wasm32Wasi03));
 
         Assert.True(File.Exists(output));
-        Assert.Equal(ComponentTarget.Wasm32Wasi02, capability.Target);
+        Assert.Equal(ComponentTarget.Wasm32Wasi03, capability.Target);
         Assert.Equal(
             ["component embed", "component new", "strip", "validate"],
             tools.Operations);
@@ -187,7 +187,7 @@ public sealed class ComponentWorkflowContractTests
                     imports,
                     new RecordingDebugInformation()),
                 new RecordingCapability())),
-            new ComponentPackageRequest(core, wit, null, output, ComponentTarget.Wasm32Wasi02, runtime)
+            new ComponentPackageRequest(core, wit, null, output, ComponentTarget.Wasm32Wasi03, runtime)
             {
                 PlainCoreModule = true,
             });
@@ -225,7 +225,7 @@ public sealed class ComponentWorkflowContractTests
                 wit,
                 null,
                 output,
-                ComponentTarget.Wasm32Wasi02,
+                ComponentTarget.Wasm32Wasi03,
                 runtime)
             { OptimizationOverrides = new(ManagedInliningHints.Preserve) });
 
@@ -261,7 +261,7 @@ public sealed class ComponentWorkflowContractTests
                 new ComponentPackageExecution(new ComponentPackageOperationRunner(tools), linker, new SystemFileMover(),
                     new RecordingImportValidator(), debugLines),
                 new RecordingCapability())),
-            new ComponentPackageRequest(core, wit, null, output, ComponentTarget.Wasm32Wasi02, runtime)
+            new ComponentPackageRequest(core, wit, null, output, ComponentTarget.Wasm32Wasi03, runtime)
             {
                 DebugInformation = debug,
                 PlainCoreModule = plain,
@@ -382,7 +382,8 @@ public sealed class ComponentWorkflowContractTests
             LoopBranchLayoutPolicy loopBranchLayout,
             CommutativeOperandOrderPolicy commutativeOperandOrder,
             LoopValueHoldingPolicy loopValueHolding,
-            bool relaxedSimd)
+            bool relaxedSimd,
+            bool functionEffects)
         {
             Calls++;
             InputPath = inputPath;

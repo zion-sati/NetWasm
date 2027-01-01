@@ -4,6 +4,7 @@
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Layout;
 using NetWasm.Compiler.Metadata;
+using NetWasm.Compiler.Wasm.Emission.Instructions.Objects;
 
 namespace NetWasm.Compiler.Tests;
 
@@ -28,6 +29,34 @@ public sealed class RuntimeTypeFactsEncodingTests
             RuntimeTypeFactsFlags.TypeDefinition, Flags(word));
         Assert.Equal(8, TypeCode(word));
         Assert.Equal(0, Rank(word));
+    }
+
+    // In a hot reload build, unboxing asks the runtime about a number whose TypeCode is from Boolean to Double, and an enum of it.
+    [Theory]
+    [InlineData("Boolean")]
+    [InlineData("Char")]
+    [InlineData("SByte")]
+    [InlineData("Byte")]
+    [InlineData("Int16")]
+    [InlineData("UInt16")]
+    [InlineData("Int32")]
+    [InlineData("UInt32")]
+    [InlineData("Int64")]
+    [InlineData("UInt64")]
+    [InlineData("IntPtr")]
+    [InlineData("UIntPtr")]
+    [InlineData("Single")]
+    [InlineData("Double")]
+    [InlineData("Decimal")]
+    [InlineData("DateTime")]
+    public void TheNumbersThatUnboxingAsksAboutHaveATypeCodeOfTheirOwn(string name)
+    {
+        var (number, kind) = (CliTypeIdentity.Named(Assembly, "System", name, isValueType: true), CliTypeIdentity.Named(Assembly, "Fixtures", "Kind", isValueType: true));
+        var (ofNumber, ofKind) = (Definition("System", name, isValueType: true), Definition("Fixtures", "Kind", isValueType: true) with { IsEnum = true, EnumUnderlyingType = number });
+        var numbers = new EnumNumberClassifier(new Definitions((number, ofNumber), (kind, ofKind)));
+
+        Assert.Equal(TypeCode(Word(number, ofNumber)) is >= 3 and <= 14, numbers.IsEnumNumber(number));
+        Assert.Equal(TypeCode(Word(kind, ofKind)) is >= 3 and <= 14, numbers.IsEnumNumber(kind));
     }
 
     // A generic parameter is a class unless its owner gives it the struct constraint, which makes it a
@@ -248,4 +277,9 @@ public sealed class RuntimeTypeFactsEncodingTests
 
     private static TypeDefinitionModel Definition(string @namespace, string name, bool isValueType) =>
         new(new EntityKey(Assembly, 1), @namespace, name, isValueType, [], []);
+
+    private sealed class Definitions(params (CliTypeIdentity Type, TypeDefinitionModel Definition)[] known) : ITypeDefinitionResolver
+    {
+        public TypeDefinitionModel ResolveTypeIdentity(CliTypeIdentity type) => known.Single(one => one.Type.Equals(type)).Definition;
+    }
 }

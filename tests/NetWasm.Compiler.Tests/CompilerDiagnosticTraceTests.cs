@@ -368,18 +368,20 @@ public sealed class CompilerDiagnosticTraceTests
                     return (int)total;
                 }
 
+                // The two ways out of the first try enter the cycle after it at different places, so they meet nowhere in the loop.
                 private static int MeetInALoop(int count)
                 {
                     var total = 0;
                     while (count-- > 0)
                     {
-                        try { total += int.Parse(count % 2 == 0 ? "x" : "1", CultureInfo.InvariantCulture); }
-                        catch (FormatException) { if (count % 4 == 0) goto Next; }
+                        try { if (int.Parse(count % 2 == 0 ? "x" : "1", CultureInfo.InvariantCulture) == 1) goto Second; }
+                        catch (FormatException) { }
+                    First:
                         total += 10;
-                    Next:
-                        total += 100;
+                    Second:
                         try { total += int.Parse("2", CultureInfo.InvariantCulture); }
                         catch (FormatException) { total = 0; }
+                        if (total % 7 == 3) goto First;
                     }
                     return total;
                 }

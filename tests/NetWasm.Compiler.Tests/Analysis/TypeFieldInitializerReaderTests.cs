@@ -94,9 +94,11 @@ public sealed class TypeFieldInitializerReaderTests
     {
         var definitions = new UnaskedDefinitions();
 
-        Assert.Throws<ArgumentNullException>("types", () => new TypeFieldInitializerReader(null!, definitions));
-        Assert.Throws<ArgumentNullException>("fields", () => new TypeFieldInitializerReader(definitions, null!));
-        Assert.Throws<ArgumentNullException>("analysis", () => new TypeFieldInitializerReader(definitions, definitions).Read(null!));
+        Assert.Throws<ArgumentNullException>("types", () => new TypeFieldInitializerReader(null!, definitions, new HeldTypeFieldClassifier()));
+        Assert.Throws<ArgumentNullException>("fields", () => new TypeFieldInitializerReader(definitions, null!, new HeldTypeFieldClassifier()));
+        Assert.Throws<ArgumentNullException>("held", () => new TypeFieldInitializerReader(definitions, definitions, null!));
+        Assert.Throws<ArgumentNullException>("field", () => new HeldTypeFieldClassifier().Classify(null!));
+        Assert.Throws<ArgumentNullException>("analysis", () => new TypeFieldInitializerReader(definitions, definitions, new HeldTypeFieldClassifier()).Read(null!));
     }
 
     private static string[] Constructor(CilInstruction[] body) => Read(".ctor", isStatic: false, body, Field(Shown));
@@ -108,7 +110,7 @@ public sealed class TypeFieldInitializerReaderTests
     {
         method = method with { Definition = method.Definition with { IsStatic = isStatic } };
         var definitions = new Definitions(fields);
-        return [.. new TypeFieldInitializerReader(definitions, definitions).Read(MethodAnalysis(method) with
+        return [.. new TypeFieldInitializerReader(definitions, definitions, new HeldTypeFieldClassifier()).Read(MethodAnalysis(method) with
         {
             Body = Managed(method, new CilMethodBody(method.Definition, 1, [],
                 [.. body.Append(Plain(CilOperation.Return)).Select(static (instruction, index) => Instruction(index, instruction.Operation, instruction.Operand))])),

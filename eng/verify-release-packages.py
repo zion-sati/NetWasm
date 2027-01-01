@@ -191,6 +191,7 @@ def inspect_package(
     path: Path, manifest: dict[str, object], source_root: Path | None = None
 ) -> dict[str, object]:
     with zipfile.ZipFile(path) as archive:
+        names = set(archive.namelist())
         invalid_entry = archive.testzip()
         if invalid_entry is not None:
             raise ValueError(f"Package archive has an invalid entry: {invalid_entry}")
@@ -221,6 +222,10 @@ def inspect_package(
         raise ValueError(f"{package_id} repository URL does not match the manifest.")
     if repository.get("commit") != manifest["sourceCommit"]:
         raise ValueError(f"{package_id} repository commit does not match the manifest.")
+
+    icon = metadata.find("{*}icon")
+    if icon is None or icon.text not in names:
+        raise ValueError(f"{package_id} has no icon.")
 
     verify_notices(package_id, path)
 

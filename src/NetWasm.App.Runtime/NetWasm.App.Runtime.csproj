@@ -142,6 +142,11 @@
         <PackagePath>README.md</PackagePath>
         <PackKind>Content</PackKind>
       </_NetWasmAppRuntimePackageFile>
+      <_NetWasmAppRuntimePackageFile Include="$(NetWasmPackageIconPath)">
+        <SourcePath>$(NetWasmPackageIconPath)</SourcePath>
+        <PackagePath>$(PackageIcon)</PackagePath>
+        <PackKind>Content</PackKind>
+      </_NetWasmAppRuntimePackageFile>
       <_NetWasmAppRuntimePackageFile Include="$([System.IO.Path]::GetFullPath('$(MSBuildProjectDirectory)/buildTransitive/NetWasm.App.Runtime.targets'))">
         <SourcePath>$([System.IO.Path]::GetFullPath('$(MSBuildProjectDirectory)/buildTransitive/NetWasm.App.Runtime.targets'))</SourcePath>
         <PackagePath>buildTransitive/NetWasm.App.Runtime.targets</PackagePath>
@@ -205,6 +210,7 @@
       PackageProjectUrl="$(PackageProjectUrl)"
       PackageLicenseExpression="$(PackageLicenseExpression)"
       PackageLicenseFile="$(PackageLicenseFile)"
+      PackageIcon="$(PackageIcon)"
       PackageReadmeFile="$(PackageReadmeFile)"
       PackageCopyright="$(Copyright)"
       PackageTags="$(PackageTags)"

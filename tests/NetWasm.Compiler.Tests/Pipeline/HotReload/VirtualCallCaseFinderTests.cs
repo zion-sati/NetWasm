@@ -27,7 +27,7 @@ public sealed class VirtualCallCaseFinderTests
         declaration = declaration with { Definition = declaration.Definition with { IsFinal = isFinal } };
         var sites = TypeCaseFixtures.Sites(TypeCaseFixtures.Site(Calls) with { Declaration = declaration, SharesObjectDispatch = sharesObjectDispatch });
 
-        Assert.Equal(reason is null ? [] : [new TypeCase(Enum.Parse<UnitTypeCaseReason>(reason), declaration, shared ? null : Calls.Method)], new VirtualCallCaseFinder(new Policies(shared)).Find([TypeCaseFixtures.Body(CilOperation.CallVirtual, 2), Calls], sites, NoRuntimeIntrinsics.Instance));
+        Assert.Equal(reason is null ? [] : [new TypeCase(Enum.Parse<UnitTypeCaseReason>(reason), declaration, shared ? null : Calls.Method)], new VirtualCallCaseFinder(new Policies(shared)).Find([TypeCaseFixtures.Body(CilOperation.CallVirtual, 2), Calls], sites, TypeCaseFixtures.NoIntrinsics));
     }
 
     [Fact]
@@ -36,14 +36,24 @@ public sealed class VirtualCallCaseFinderTests
         var finder = new VirtualCallCaseFinder(new Policies(false));
         var sites = TypeCaseFixtures.Sites();
 
-        Assert.Empty(finder.Find([Calls], sites, NoRuntimeIntrinsics.Instance));
+        Assert.Empty(finder.Find([Calls], sites, TypeCaseFixtures.NoIntrinsics));
         // A pointer to a virtual method is found by itself, and another call of the method has its own site.
-        Assert.Empty(finder.Find([TypeCaseFixtures.Body(CilOperation.LoadVirtualFunction)], TypeCaseFixtures.Sites(TypeCaseFixtures.Site(Calls)), NoRuntimeIntrinsics.Instance));
-        Assert.Empty(finder.Find([Calls], TypeCaseFixtures.Sites(TypeCaseFixtures.Site(Calls) with { IlOffset = 1 }), NoRuntimeIntrinsics.Instance));
+        Assert.Empty(finder.Find([TypeCaseFixtures.Body(CilOperation.LoadVirtualFunction)], TypeCaseFixtures.Sites(TypeCaseFixtures.Site(Calls)), TypeCaseFixtures.NoIntrinsics));
+        Assert.Empty(finder.Find([Calls], TypeCaseFixtures.Sites(TypeCaseFixtures.Site(Calls) with { IlOffset = 1 }), TypeCaseFixtures.NoIntrinsics));
         Assert.Throws<ArgumentNullException>("policies", () => new VirtualCallCaseFinder(null!));
-        Assert.Throws<ArgumentNullException>("methods", () => finder.Find(null!, sites, NoRuntimeIntrinsics.Instance));
-        Assert.Throws<ArgumentNullException>("sites", () => finder.Find([Calls], null!, NoRuntimeIntrinsics.Instance));
-        Assert.Throws<ArgumentNullException>("intrinsics", () => finder.Find([Calls], sites, null!));
+        Assert.Throws<ArgumentNullException>("methods", () => finder.Find(null!, sites, TypeCaseFixtures.NoIntrinsics));
+        Assert.Throws<ArgumentNullException>("sites", () => finder.Find([Calls], null!, TypeCaseFixtures.NoIntrinsics));
+        Assert.Throws<ArgumentNullException>("metadata", () => finder.Find([Calls], sites, null!));
+    }
+
+    // A struct's base.Equals has a site only since what it does depends on the object.
+    [Fact]
+    public void ACallThatDependsOnTheObjectHasThemInPlace()
+    {
+        var caller = TypeCaseFixtures.Body(CilOperation.Call);
+
+        Assert.Equal([new(UnitTypeCaseReason.VirtualCall, TypeCaseFixtures.Declaration, caller.Method)],
+            new VirtualCallCaseFinder(new Policies(false)).Find([caller], TypeCaseFixtures.Sites(TypeCaseFixtures.Site(caller)), TypeCaseFixtures.NoIntrinsics));
     }
 
     // However many calls a method has, it is there once.
@@ -53,7 +63,7 @@ public sealed class VirtualCallCaseFinderTests
         var other = TypeCaseFixtures.Body(CilOperation.CallVirtual, 2);
         var sites = TypeCaseFixtures.Sites(TypeCaseFixtures.Site(Calls), TypeCaseFixtures.Site(other));
 
-        Assert.Equal([new(UnitTypeCaseReason.SharedVirtualCall, TypeCaseFixtures.Declaration, null)], new VirtualCallCaseFinder(new Policies(true)).Find([Calls, other], sites, NoRuntimeIntrinsics.Instance));
+        Assert.Equal([new(UnitTypeCaseReason.SharedVirtualCall, TypeCaseFixtures.Declaration, null)], new VirtualCallCaseFinder(new Policies(true)).Find([Calls, other], sites, TypeCaseFixtures.NoIntrinsics));
     }
 
     private sealed class Policies(bool shared) : ISharedVirtualDispatchPolicyFactory, ISharedVirtualDispatchPolicy

@@ -10,8 +10,8 @@ namespace NetWasm.Compiler.ControlFlow.Structuring.ExceptionGroups;
 
 // The join comes after the group, in the code the group is in. It isn't inside a cycle that the continuations enter on their
 // way to it: the code from the join on would go back into blocks laid out with them. And code laid out with them that comes
-// after the join leads to it, or ends there with the method or by going on with the loop: otherwise it is code after the
-// join too, reached past it, and would be laid out for both.
+// after the join leads to it, or ends there with the method or by going on with the loop, or isn't reached from the join:
+// otherwise it is code after the join too, reached past it, and would be laid out for both.
 internal sealed class ContinuationBodyVerifier : IContinuationBodyVerifier
 {
     public bool Verify(ExceptionGroupInputs inputs, ExceptionGroupSource group, RunningContinuations running, int join)
@@ -26,9 +26,11 @@ internal sealed class ContinuationBodyVerifier : IContinuationBodyVerifier
         var blocks = BlocksStarting.ReachedBetween(graph, running.Entries, running.Start, running.End, running.Stops.Add(join));
         if (IsInACycleOf(state, blocks, graph.GetBlockAtOffset(group.TryOffset).Index, join)) return false;
         var leading = LeadingTo(graph, blocks, join);
-        return blocks.All(block => graph.GetBlock(block).StartOffset < offset ||
-            leading.Contains(block) ||
-            graph.Successors[block].All(running.Stops.Contains));
+        var past = blocks.Where(block => graph.GetBlock(block).StartOffset >= offset &&
+            !leading.Contains(block) &&
+            !graph.Successors[block].All(running.Stops.Contains)).ToArray();
+        return past.Length == 0 ||
+            !BlocksStarting.ReachedBetween(graph, [join], running.Start, running.End, running.Stops).Overlaps(past);
     }
 
     // A cycle around the group too is the loop the continuations are in. A loop is entered at its header, so the continuations

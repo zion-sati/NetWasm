@@ -50,6 +50,7 @@ internal sealed class RunningNumbersReader(ISymbolSidecarReader sidecars, IManag
                     new StaticDataKey(StaticDataKind.StaticInitializerGuard, added.GuardKey), new StaticDataPlacement(added.Guard, sizeof(int))))),
             StaticRoots = [.. numbers.StaticRoots, .. ledger.StaticFields.SelectMany(static field => field.Roots)],
             NextFunction = ledger.NextFunction,
+            Filters = numbers.Filters.SetItems(ledger.Filters.Select(static filter => KeyValuePair.Create(filter.Name, filter.Number))),
             Functions = numbers.Functions
                 .SetItems(ledger.Functions.Where(function => defined.ContainsKey(function.Method.Definition)).Select(function => KeyValuePair.Create(
                     WasmFunctionSymbolBuilder.MethodSymbol(function.Method.Constructed ?? defined[function.Method.Definition]), function.Index)))

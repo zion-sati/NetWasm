@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
+using System;
 using System.Buffers.Binary;
 using System.Collections.Immutable;
 using NetWasm.Compiler.Core;
@@ -39,7 +40,7 @@ public sealed class SharedArrayTargetDataBuilderTests
             constructed.ToImmutableDictionary(), new(), target, 0, 0, 0, 0);
         var state = new ManagedStaticDataBuildState();
 
-        new SharedArrayTargetDataBuilder(program, new Definitions(), types, target, state, new StaticDataAllocator(state.Space)).Build();
+        new SharedArrayTargetDataBuilder(program, new Definitions(), types, target, state, new StaticDataAllocator(state.Space), new SharedArrayTargetReader(new ArrayInterfaceClassifier())).Build();
 
         var data = Assert.Single(state.Segments).Data;
         int[] words = [.. Enumerable.Range(0, data.Length / sizeof(int)).Select(index =>
@@ -47,6 +48,7 @@ public sealed class SharedArrayTargetDataBuilderTests
         // The shared vector's id, no other shape, and Leaf[] alone: its element Leaf has id 5.
         Assert.Equal([10, 0, 0, 0, 50, 10, 5], words);
         Assert.Equal(1, state.SharedArrayTargetCount);
+        Assert.Throws<ArgumentNullException>("targets", () => new SharedArrayTargetDataBuilder(program, new Definitions(), types, target, state, new StaticDataAllocator(state.Space), null!));
     }
 
     private static ObjectLayout Layout(int typeId) => new(typeId, 8, []);

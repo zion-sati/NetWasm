@@ -90,6 +90,21 @@ public sealed class RuntimeTypeTableBuilderTests
         Assert.Equal([new MemoryRegion(5, 6)], state.SetupOnlyData);
     }
 
+    // Unboxing asks the table for a type's number in every program that edits patch.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AProgramThatTakesEditsAlwaysSaysWhatItsTypesAre(bool edits)
+    {
+        var state = State();
+        var (encoder, regions) = (new CapturingEncoder(), new CapturingRegions());
+
+        Builder(Program(declaring: false) with { Numbers = ProgramNumbers.None with { SpareTypeIds = edits ? 8 : 0 } }, state, encoder, regions).Build();
+
+        Assert.All(Assert.IsType<RuntimeTypeTableRequest>(encoder.Request).Entries, type => Assert.Equal(edits, type.Flags != 0));
+        Assert.Equal((state.TypeTableAddress, encoder.Bytes, edits, false), regions.Request);
+    }
+
     // With Type.Assembly reachable, each type's assembly takes its index in type ID order, a generic
     // parameter its owner's, and the entry point's assembly is the entry assembly; the order is published
     // for the type-symbols sidecar.

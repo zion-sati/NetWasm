@@ -73,7 +73,6 @@ public sealed class StructuredTargetValidatorTests
         Assert.Equal(1, _rules.Count(Code(1)));
         Assert.Equal(1, _rules.Count(Code(2)));
         Assert.Equal(2, _rules.Count(region));
-        Assert.Equal(2, _rules.Handlers.Count);
     }
 
     [Fact]
@@ -109,6 +108,25 @@ public sealed class StructuredTargetValidatorTests
         Assert.Equal(1, _rules.Count(Code(0)));
     }
 
+    // A continuation's code stands among the code around its region; a group's own code does not.
+    [Fact]
+    public void AContinuationSeesTheLabelsAroundItsRegion()
+    {
+        var branch = new StructuredLabelBranch(Id(1));
+        var group = Group(0, null, Continuation(1, 1) with { Body = Sequence(branch) }) with
+        {
+            ProtectedParts = [new StructuredExceptionCode(Sequence(Code(0)))],
+        };
+
+        Validate((_method with
+        {
+            Body = Sequence(new StructuredLabeledBlock(Id(1), Sequence(new StructuredExceptionRegion(new(0), null)))),
+        }).With(group));
+
+        Assert.Equal((0, "1"), _rules.Seen(branch));
+        Assert.Equal((0, ""), _rules.Seen(Code(0)));
+    }
+
     [Fact]
     public void AGroupsContinuationDispatcherStandsForItsContinuations()
     {
@@ -127,10 +145,9 @@ public sealed class StructuredTargetValidatorTests
     [Fact]
     public void CollaboratorsAreRequired()
     {
-        Assert.Equal("blocks", Missing(() => new StructuredTargetValidator(null!, _rules, _rules, _rules)));
-        Assert.Equal("leaves", Missing(() => new StructuredTargetValidator(_rules, null!, _rules, _rules)));
-        Assert.Equal("regions", Missing(() => new StructuredTargetValidator(_rules, _rules, null!, _rules)));
-        Assert.Equal("handlerEnds", Missing(() => new StructuredTargetValidator(_rules, _rules, _rules, null!)));
+        Assert.Equal("blocks", Missing(() => new StructuredTargetValidator(null!, _rules, _rules)));
+        Assert.Equal("leaves", Missing(() => new StructuredTargetValidator(_rules, null!, _rules)));
+        Assert.Equal("regions", Missing(() => new StructuredTargetValidator(_rules, _rules, null!)));
         Assert.Throws<ArgumentNullException>(() => Validate(null!));
 
         static string? Missing(Func<object> construct) => Assert.Throws<ArgumentNullException>(construct).ParamName;
@@ -141,16 +158,14 @@ public sealed class StructuredTargetValidatorTests
         new(kind, 0, 1, null, null, handler, filter) { HandlerBlock = Id(0) };
 
     private void Validate(StructuredMethod method) =>
-        new StructuredTargetValidator(_rules, _rules, _rules, _rules).Validate(method);
+        new StructuredTargetValidator(_rules, _rules, _rules).Validate(method);
 
-    private sealed class Rules : IStructuredBlockTableValidator, IStructuredLeafValidator, IStructuredRegionValidator,
-        IStructuredHandlerEndValidator
+    private sealed class Rules : IStructuredBlockTableValidator, IStructuredLeafValidator, IStructuredRegionValidator
     {
         private readonly List<(StructuredRegion Region, StructuredValidationScope Scope)> _leaves = [];
 
         public int Tables { get; private set; }
         public List<StructuredRegion> Entered { get; } = [];
-        public List<StructuredSequence> Handlers { get; } = [];
 
         public void Validate(StructuredMethod method) => Tables++;
 
@@ -170,7 +185,5 @@ public sealed class StructuredTargetValidatorTests
 
         void IStructuredRegionValidator.Validate(StructuredRegion region, StructuredMethod method, StructuredValidationScope scope) =>
             Entered.Add(region);
-
-        void IStructuredHandlerEndValidator.Validate(StructuredSequence handler, StructuredMethod method) => Handlers.Add(handler);
     }
 }

@@ -74,6 +74,7 @@ internal sealed class ReachabilityRootSeeder(
         if (entryPoint is not null)
         {
             session.Enqueue(entryPoint);
+            session.EnsureInitializedForCall(session.DirectInstance(entryPoint));
         }
         foreach (var export in exports)
         {
@@ -115,6 +116,8 @@ internal sealed class ReachabilityRootSeeder(
                 }
             }
             session.Enqueue(exportedMethod);
+            // The host calls it, so no code of the program does what a call does first.
+            session.EnsureInitializedForCall(session.DirectInstance(exportedMethod));
         }
     }
 

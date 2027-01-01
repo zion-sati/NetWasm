@@ -88,8 +88,7 @@ public sealed class BarebonesLoopFinalValueCompilationTests
     public void ExportsReturnWhatTheLoopsAddUp(FinalWasmOptimization optimization, WasmTarget target)
     {
         using var assets = TestAssets.Create();
-        var library = assets.CompileSourceWithoutCoreLib("NetWasm.CoreLib",
-            File.ReadAllText(Path.Combine(assets.Root, "src", "NetWasm.Barebones", "System.cs")));
+        var library = assets.CompileBarebonesLibrary();
         var compiled = BarebonesModule.Compile(
             assets.CompileSourceWithoutCoreLib("BarebonesLoops", Program, library), [library], optimization, target);
         // Counts only a computed sum finishes in a test's time.

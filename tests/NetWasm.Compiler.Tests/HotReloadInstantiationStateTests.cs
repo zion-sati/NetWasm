@@ -22,7 +22,9 @@ public sealed class HotReloadInstantiationStateTests(HotReloadProgramRunner prog
         (Types, "Started<Item>.Name.Length * 100 + Started<Item>.Same(new Item())"),
         (Types + "public static class Own<T> { public static int Count = 5; public static T Last; public static readonly string Name = typeof(T).Name; }",
             "Own<int>.Count++ - Own<int>.Count-- + Own<Item>.Name.Length + (Own<string>.Last is null ? 100 : 0)"),
-        (Types, "EqualityComparer<Item>.Default.Equals(new Item(), new Item()) ? 1 : 2"));
+        (Types, "EqualityComparer<Item>.Default.Equals(new Item(), new Item()) ? 1 : 2"),
+        // The program has no array of the edit's type.
+        (Types, "new List<Item> { new Item { Side = value }, new Item() }[1].Side"));
 
     [Theory]
     [MemberData(nameof(Asked))]
@@ -36,17 +38,6 @@ public sealed class HotReloadInstantiationStateTests(HotReloadProgramRunner prog
     public void IsThatOfTheEditBefore(WasmTarget target) =>
         _edits.Follow(target, "over edits", "last, last, last, last", Source("", "0"), Source("", "Started<string>.Name.Length"), Source("", "Started<string>.Name.Length * 2"),
             Source("", "Started<string>.Name.Length + Started<long>.Name.Length"), Source("", "0"));
-
-    // The program has no array of the edit's type.
-    [Theory]
-    [InlineData(WasmTarget.Wasm32)]
-    [InlineData(WasmTarget.Wasm64)]
-    public void AListOfAnAddedTypeIsCompiledWhole(WasmTarget target)
-    {
-        const string Asked = "new List<Item> { new Item { Side = value }, new Item() }[1].Side";
-
-        _edits.Follow(target, "a list", "whole, last", Source("", "0"), Source(Types, Asked), Source(Types, "1000 + " + Asked));
-    }
 
     private static TheoryData<WasmTarget, string, string> Rows(params (string Types, string Asked)[] edits)
     {

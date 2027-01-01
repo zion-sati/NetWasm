@@ -17,6 +17,9 @@ internal sealed record AppendedTypeData(ImmutableArray<DataSegment> Data, Immuta
     // Where the Type objects lie that edits have added since the last full compile. A page that starts after the edit registers them.
     public ImmutableArray<TypeObjectRun> Objects { get; init; } = [];
 
+    // The table of what shared arrays convert to, with the types that edits have added; null where they added none to it.
+    public SharedArrayTargetTable? SharedArrays { get; init; }
+
     // The function that takes the names of types, by its index; none in a program that has it not.
     public int? NameReceiver { get; init; }
 }

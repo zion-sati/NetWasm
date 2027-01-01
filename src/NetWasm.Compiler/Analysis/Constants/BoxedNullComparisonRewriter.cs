@@ -2,19 +2,23 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using System;
+using System.Collections.Immutable;
 using System.Linq;
 using NetWasm.Compiler.ControlFlow;
 using NetWasm.Compiler.Core;
-using NetWasm.Compiler.Core.Types;
 
 namespace NetWasm.Compiler.Analysis.Constants;
 
+// `value is null` on a type parameter compiles to box and a null test, whose answer needs no object once the parameter
+// is a value type. The value is still evaluated.
 internal sealed class BoxedNullComparisonRewriter(
     IControlFlowGraphBuilder graphs,
-    INullableTypeResolver nullableTypes) : IMethodRewriteRule
+    IBoxPresenceReader presences,
+    IBoxedNullTestFolder nullTests) : IMethodRewriteRule
 {
     private readonly IControlFlowGraphBuilder _graphs = graphs ?? throw new ArgumentNullException(nameof(graphs));
-    private readonly INullableTypeResolver _nullableTypes = nullableTypes ?? throw new ArgumentNullException(nameof(nullableTypes));
+    private readonly IBoxPresenceReader _presences = presences ?? throw new ArgumentNullException(nameof(presences));
+    private readonly IBoxedNullTestFolder _nullTests = nullTests ?? throw new ArgumentNullException(nameof(nullTests));
 
     public CilMethodBody Rewrite(CilMethodBody body)
     {
@@ -24,40 +28,11 @@ internal sealed class BoxedNullComparisonRewriter(
         var changed = false;
         foreach (var block in graph.Blocks)
         {
-            var operations = block.Instructions.Where(instruction => instruction.Operation != CilOperation.Nop).ToArray();
+            var operations = block.Instructions.Where(instruction => instruction.Operation != CilOperation.Nop).ToImmutableArray();
             for (var index = 0; index + 1 < operations.Length; index++)
             {
-                var box = operations[index];
-                if (box is not { Operation: CilOperation.Box, Operand: CilOperand.TypeIdentity { Value: var type } } ||
-                    !type.IsValueType || type.ContainsGenericParameters || _nullableTypes.Resolve(type) is not null)
-                    continue;
-
-                var test = operations[index + 1];
-                if (test.Operation is CilOperation.BranchIfTrue or CilOperation.BranchIfFalse)
-                {
-                    rewritten[test.Offset] = test with
-                    {
-                        Operation = test.Operation == CilOperation.BranchIfTrue ? CilOperation.Branch : CilOperation.Nop,
-                        Operand = test.Operation == CilOperation.BranchIfTrue ? test.Operand : new CilOperand.None(),
-                    };
-                }
-                else if (test.Operation == CilOperation.LoadNull && index + 2 < operations.Length &&
-                    operations[index + 2].Operation is CilOperation.CompareEqual or CilOperation.CompareGreaterThanUnsigned)
-                {
-                    var comparison = operations[index + 2];
-                    rewritten[test.Offset] = test with
-                    {
-                        Operation = CilOperation.LoadInt32,
-                        Operand = new CilOperand.ConstantI4(comparison.Operation == CilOperation.CompareEqual ? 0 : 1),
-                    };
-                    rewritten[comparison.Offset] = comparison with { Operation = CilOperation.Nop, Operand = new CilOperand.None() };
-                }
-                else continue;
-
-                // Evaluate the original value (including side effects), but do
-                // not materialize an object whose identity cannot escape.
-                rewritten[box.Offset] = box with { Operation = CilOperation.Pop, Operand = new CilOperand.None() };
-                changed = true;
+                changed |= _presences.Read(operations, index) is { } presence &&
+                    _nullTests.TryFold(operations, index, index + 1, presence, rewritten);
             }
         }
 

@@ -14,6 +14,7 @@ internal sealed class ArrayMetadataSnapshotEmitter(
     ITargetLayout layouts,
     IRuntimeObjectLayout objects,
     IRectangularArrayLayoutProvider rectangularLayouts,
+    IArrayMetadataReadEmitter reads,
     IAddressInstructionEmitter addresses) : IArrayMetadataSnapshotEmitter
 {
     public void Emit(IWasmInstructionWriter code, MethodEmissionContext context)
@@ -47,13 +48,7 @@ internal sealed class ArrayMetadataSnapshotEmitter(
         code.Write(WasmInstruction.NoOperand(WasmOpcodes.I32EqualZero));
         code.Write(WasmInstruction.WithOperand(WasmOpcodes.If,
             WasmInstructionOperand.BlockType(WasmOpcodes.EmptyBlockType)));
-        Get(code, reference);
-        code.Write(WasmInstruction.WithOperand(WasmOpcodes.I32Load,
-            WasmInstructionOperand.Memory(2, (uint)objects.ArrayLengthOffset)));
-        Set(code, snapshot.Length);
-        Get(code, reference);
-        ManagedMemoryEmitter.EmitArrayData(code, layouts.Target, context.InlineArrayData);
-        Set(code, snapshot.Data);
+        reads.Emit(code, context, reference, snapshot);
         code.Write(WasmInstruction.NoOperand(WasmOpcodes.End));
     }
 

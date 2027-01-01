@@ -29,7 +29,7 @@ public sealed class QueryFusionPassTests
         [.. body.Instructions.Where(static instruction => instruction.Operation == CilOperation.Nop).Select(static instruction => instruction.LineOffset)];
 
     private QueryFusionProgress Fuse(CilMethodBody body, long work = Plenty) =>
-        new QueryFusionPass(_parts, _parts).Fuse(Root, new(body, ImmutableDictionary<int, int>.Empty, work));
+        new QueryFusionPass(_parts, _parts).Fuse(Root, new(body, work));
 
     [Fact]
     public void QueriesAreFusedTogether()
@@ -55,6 +55,16 @@ public sealed class QueryFusionPassTests
 
         Assert.Equal([2], Lines(Fuse(Code([1, 2, 3])).Body));
         Assert.Equal(["1,2,3", "1,3"], _parts.Batches);
+    }
+
+    // The next ones wait, since one of them may stay too.
+    [Fact]
+    public void OnlyThoseThatGainedAreTriedAgain()
+    {
+        _parts.Stay = [2, 5];
+
+        Assert.Equal([2, 5], Lines(Fuse(Code([1, 2, 3, 4, 5, 6], ManagedInliningBudget.MaximumInstructions - 1 - 3 * QueryFusionPass.InstructionsPerQuery)).Body));
+        Assert.Equal(["1,2,3", "1,3", "4,5,6", "4,6"], _parts.Batches);
     }
 
     // Each had the room it has alone, so none is tried by itself.
@@ -99,13 +109,23 @@ public sealed class QueryFusionPassTests
 
     [Theory]
     [InlineData(3, "1,2,3")]
-    [InlineData(2, "1,2")]
-    [InlineData(0, "1")]
+    [InlineData(1, "1")]
     public void ABatchHasTheRoomTheMethodLeaves(int queries, string batch)
     {
         Fuse(Code([1, 2, 3, 4], ManagedInliningBudget.MaximumInstructions - 1 - queries * QueryFusionPass.InstructionsPerQuery));
 
         Assert.Equal(batch, _parts.Batches[0]);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-2)]
+    public void AMethodWithoutRoomIsLeft(int queries)
+    {
+        var body = Code([1], ManagedInliningBudget.MaximumInstructions - 1 - queries * QueryFusionPass.InstructionsPerQuery);
+
+        Assert.Same(body, Fuse(body).Body);
+        Assert.Empty(_parts.Batches);
     }
 
     // Each batch opened costs what the body has then, and what its calls bring gives that many times over.
@@ -121,17 +141,20 @@ public sealed class QueryFusionPassTests
         Assert.Equal((50, 5), (Fuse(Code([1, 2, 3, 4]), 150).Work, _parts.Batches.Count));
     }
 
-    // A pass goes on from the one before: its lines are left, and so is the work.
+    // The next pass may open more calls with them. The work goes on from the pass before.
     [Fact]
-    public void WhatWasLeftBeforeIsLeft()
+    public void WhatOnePassLeavesTheNextTries()
     {
-        var first = new QueryFusionPass(_parts, _parts);
         _parts.Stay = [1, 2];
-        var progress = first.Fuse(Root, new(Code([1, 2, 3]), ImmutableDictionary<int, int>.Empty, Plenty));
+        var progress = Fuse(Code([1, 2, 3]));
+        _parts.Stay = [];
         _parts.Batches.Clear();
 
-        Assert.Equal(progress, first.Fuse(Root, progress));
-        Assert.Empty(_parts.Batches);
+        var fused = Fuse(progress.Body, progress.Work);
+
+        Assert.Empty(Lines(fused.Body));
+        Assert.Equal(["1,2"], _parts.Batches);
+        Assert.Equal(progress.Work - 1, fused.Work);
     }
 
     [Fact]
@@ -141,7 +164,7 @@ public sealed class QueryFusionPassTests
 
         Assert.Throws<ArgumentNullException>("queries", () => new QueryFusionPass(null!, _parts));
         Assert.Throws<ArgumentNullException>("fuser", () => new QueryFusionPass(_parts, null!));
-        Assert.Throws<ArgumentNullException>("method", () => pass.Fuse(null!, new(Code([]), ImmutableDictionary<int, int>.Empty, 1)));
+        Assert.Throws<ArgumentNullException>("method", () => pass.Fuse(null!, new(Code([]), 1)));
         Assert.Throws<ArgumentNullException>("progress", () => pass.Fuse(Root, null!));
     }
 

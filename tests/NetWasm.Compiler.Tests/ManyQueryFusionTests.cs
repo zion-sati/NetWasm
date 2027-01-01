@@ -59,7 +59,34 @@ public sealed class ManyQueryFusionTests
     public void AsManyObjectsStayAsWithOneStatementAlone(int alone, string query) =>
         Assert.Equal((alone, 4 * alone), (QueryObjects(Compile(1, query).Program), QueryObjects(Compile(4, query).Program)));
 
-    private static (ReachableProgram Program, long Work) Compile(int count, params string[] queries)
+    // The second call makes its iterator only once it knows which one it is given, so what one attempt left is tried again after
+    // the attempt that fused the first.
+    [Theory]
+    [InlineData(FinalWasmOptimization.O3)]
+    [InlineData(FinalWasmOptimization.Oz)]
+    public void APageOfAFilteredListLeavesNoObjectOfTheQuery(FinalWasmOptimization optimization) => Assert.Equal(0, QueryObjects(
+        Compile(1, optimization, "sum += list.Where(x => x > {0}).Skip(1).Take(2).ToList().Count;").Program));
+
+    // The two iterators read one another, each with states of its own. Where they get no straight paths, an object stays.
+    [Theory]
+    [InlineData(FinalWasmOptimization.O3)]
+    [InlineData(FinalWasmOptimization.Oz)]
+    public void ALoopOverAPageOfAFilteredListLeavesNoObjectOfTheQuery(FinalWasmOptimization optimization) => Assert.Equal(0, QueryObjects(
+        Compile(1, optimization, "foreach (var x in list.Where(x => x > {0}).Skip(1).Take(2)) sum += x;").Program));
+
+    // An iterator that loops over another one it asks for in its protected block, whose handler disposes it.
+    [Theory]
+    [InlineData(FinalWasmOptimization.O3, "SkipLast")]
+    [InlineData(FinalWasmOptimization.O3, "TakeLast")]
+    [InlineData(FinalWasmOptimization.O1, "SkipLast")]
+    [InlineData(FinalWasmOptimization.O1, "TakeLast")]
+    public void ALoopOverTheEndOfAListLeavesNoObjectOfTheQuery(FinalWasmOptimization optimization, string query) => Assert.Equal(0, QueryObjects(
+        Compile(1, optimization, "foreach (var x in list." + query + "(2)) sum += x;").Program));
+
+    private static (ReachableProgram Program, long Work) Compile(int count, params string[] queries) =>
+        Compile(count, FinalWasmOptimization.O3, queries);
+
+    private static (ReachableProgram Program, long Work) Compile(int count, FinalWasmOptimization optimization, params string[] queries)
     {
         using var assets = TestAssets.Create();
         var statements = Enumerable.Range(0, count).Select(index => string.Format(CultureInfo.InvariantCulture, queries[index % queries.Length], index));
@@ -92,7 +119,7 @@ public sealed class ManyQueryFusionTests
         var options = CompilerTestSupport.CreateReactorOptions(assets, assembly, "EntryPoint", "Run", WasmTarget.Wasm32) with
         {
             ReferencePaths = [.. TestAssets.WithFrameworkReferences(assembly, [assets.CoreLib])],
-            Optimization = FinalWasmOptimization.O3,
+            Optimization = optimization,
             FeatureSwitches = ImmutableDictionary<string, bool>.Empty.Add("System.Linq.Enumerable.IsSizeOptimized", false),
         };
         var services = new ServiceCollection().AddNetWasmCompiler();

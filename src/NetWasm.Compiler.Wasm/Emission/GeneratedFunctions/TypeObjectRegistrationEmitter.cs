@@ -26,4 +26,14 @@ internal sealed class TypeObjectRegistrationEmitter(IRuntimeImportResolver runti
                 WasmInstructionOperand.Unsigned((uint)_runtimeImports.Resolve(RuntimeImportSymbol.RegisterTypeObjects, imports))));
         }
     }
+
+    public void Emit(IWasmInstructionWriter code, SharedArrayTargetTable table, RuntimeImportSelection imports)
+    {
+        ArgumentNullException.ThrowIfNull(code);
+        ArgumentNullException.ThrowIfNull(table);
+        _addresses.Emit(code, table.Address);
+        code.Write(WasmInstruction.WithOperand(WasmOpcodes.I32Constant, WasmInstructionOperand.Signed(table.Count)));
+        code.Write(WasmInstruction.WithOperand(WasmOpcodes.Call,
+            WasmInstructionOperand.Unsigned((uint)_runtimeImports.Resolve(RuntimeImportSymbol.RegisterSharedArrays, imports))));
+    }
 }

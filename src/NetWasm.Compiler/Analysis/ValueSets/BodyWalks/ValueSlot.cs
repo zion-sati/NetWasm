@@ -13,14 +13,14 @@ internal readonly record struct ValueSlot(ValueSource Source, int Identity)
     // The integer an instruction pushed as a constant.
     public int? Constant { get; init; }
 
-    // The value a call that gave this one was asked about.
+    // The value a call or a type test that gave this one was asked about.
     public AnsweredSlot? Answered { get; init; }
 }
 
-// A slot passed to a call that gives the value whenever the slot's is null, or zero.
+// A slot passed to a call or a type test that gives the value whenever the slot's is null, or zero.
 internal sealed record AnsweredSlot(ValueSlot Argument, int WhenNull)
 {
-    // What the argument's source may have given where the call gave one of the answers.
+    // What the argument's source may have given where one of the answers was given.
     public ValueSet Before(ValueSet answers) =>
         answers.Contains(WhenNull) ? ValueSet.All : Argument.Source.Transform.Before(ValueSet.NotZero);
 }

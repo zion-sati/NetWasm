@@ -26,7 +26,7 @@ public sealed class NetWasmArtifactClient : INetWasmArtifactClient
             new NetWasmExecutionRequestReader(new NetWasmExecutionRequestValidator()),
             new ProcessNetWasmArtifactLauncher(
                 new ArtifactProcessRunner(),
-                new TemporaryResultChannelFactory(),
+                new TemporaryResultChannelFactory(Path.GetTempPath()),
                 new NetWasmExecutionResultReader(new NetWasmExecutionResultValidator())))
     {
     }

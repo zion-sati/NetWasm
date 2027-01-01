@@ -15,10 +15,10 @@ public sealed class ComponentPackagingCapability : IComponentPackagingCapability
     public void EnsureSupported(ComponentTarget target)
     {
         ArgumentNullException.ThrowIfNull(target);
-        if (target.WasiVersion != "0.2")
+        if (target.WasiVersion != "0.3")
         {
             throw ComponentException.Invalid(
-                "component packaging supports only WASI 0.2");
+                "component packaging supports only WASI 0.3");
         }
         if (target.Width == "wasm64")
         {

@@ -490,12 +490,14 @@ public sealed class CompilationPipelineCompositionTests
             IMethodRepository methods,
             IValueLayoutProvider layouts,
             IEntryLookup<string, DispatchCallSiteModel> dispatchCallSites,
-            ITypeClassifier typeClassifier)
+            ITypeClassifier typeClassifier,
+            ITypeDefinitionResolver typeDefinitions,
+            bool severalMayCollect)
         {
             calls.Add("roots-create");
             TypeClassifier = typeClassifier;
             return new RecordingRootMapAnalyzer(
-                inner.Create(types, fields, methods, layouts, dispatchCallSites, typeClassifier),
+                inner.Create(types, fields, methods, layouts, dispatchCallSites, typeClassifier, typeDefinitions, severalMayCollect),
                 calls);
         }
     }

@@ -7,6 +7,7 @@ using NetWasm.Compiler.Core;
 using NetWasm.Compiler.GarbageCollection;
 using NetWasm.Compiler.Wasm.Emission;
 using NetWasm.Compiler.Wasm.Emission.Instructions.Runtime.DivRem;
+using NetWasm.Compiler.Wasm.Emission.Instructions.Runtime.DynamicArguments;
 using NetWasm.Compiler.Wasm.Emission.Instructions.Runtime.PackedSimd;
 using NetWasm.Compiler.Wasm.Emission.Instructions.Runtime.RootPublication;
 using NetWasm.Compiler.Wasm.Emission.Instructions.Runtime.SimdVectors;
@@ -101,6 +102,7 @@ internal static class RuntimeIntrinsicServiceCollectionExtensions
         services.AddSingleton<ReRegisterForFinalizeIntrinsicEmitter>();
         services.AddSingleton<ReportUnobservedTaskExceptionIntrinsicEmitter>();
         services.AddSingleton<ReportDispatchMissIntrinsicEmitter>();
+        services.AddSingleton<TrapIntrinsicEmitter>();
         services.AddSingleton<ExceptionDispatchPreservedIntrinsicEmitter>();
         services.AddSingleton<IsReferenceOrContainsReferencesIntrinsicEmitter>();
         services.AddSingleton<GetArrayDataReferenceIntrinsicEmitter>();
@@ -186,6 +188,10 @@ internal static class RuntimeIntrinsicServiceCollectionExtensions
         services.AddSingleton<SimdVectorConvertIntrinsicEmitter>();
         services.AddSingleton<SimdVectorWidenIntrinsicEmitter>();
         services.AddSingleton<SimdVectorNarrowIntrinsicEmitter>();
+        services.AddSingleton<SimdVectorNarrowSaturateIntrinsicEmitter>();
+        services.AddSingleton<SimdVectorSaturatingArithmeticIntrinsicEmitter>();
+        services.AddSingleton<SimdVectorReverseIntrinsicEmitter>();
+        services.AddSingleton<SimdVectorIndicesIntrinsicEmitter>();
         services.AddSingleton<SimdVectorReinterpretIntrinsicEmitter>();
         services.AddSingleton(provider => PackedSimdIntrinsicEmitterFactory.Create(provider.GetRequiredService<IImplicitExceptionEmitter>()));
         services.AddSingleton<PackedSimdIsSupportedIntrinsicEmitter>();
@@ -211,6 +217,7 @@ internal static class RuntimeIntrinsicServiceCollectionExtensions
         services.AddSingleton<MemberExecution.IMemberMethodCaseEmitter, MemberExecution.MemberMethodCaseEmitter>();
         services.AddSingleton<MemberExecution.IMemberFieldReadCaseEmitter, MemberExecution.MemberFieldReadCaseEmitter>();
         services.AddSingleton<MemberExecution.IMemberFieldWriteCaseEmitter, MemberExecution.MemberFieldWriteCaseEmitter>();
+        services.AddDynamicArguments();
         services.AddSingleton<DelegateDynamicInvokeIntrinsicEmitter>();
 
         services.AddSingleton<IEnumStorageResolver, EnumStorageResolver>();
@@ -374,6 +381,7 @@ internal static class RuntimeIntrinsicServiceCollectionExtensions
         AddRegistration<ReportUnobservedTaskExceptionIntrinsicEmitter>(
             services, RuntimeIntrinsic.ReportUnobservedTaskException);
         AddRegistration<ReportDispatchMissIntrinsicEmitter>(services, RuntimeIntrinsic.ReportDispatchMiss);
+        AddRegistration<TrapIntrinsicEmitter>(services, RuntimeIntrinsic.Trap);
         AddRegistration<IsReferenceOrContainsReferencesIntrinsicEmitter>(
             services, RuntimeIntrinsic.IsReferenceOrContainsReferences);
         AddRegistration<GetArrayDataReferenceIntrinsicEmitter>(
@@ -541,10 +549,15 @@ internal static class RuntimeIntrinsicServiceCollectionExtensions
         AddRegistrations<SimdVectorStoreIntrinsicEmitter>(services, RuntimeIntrinsic.SimdStore);
         AddRegistrations<SimdVectorPermutationIntrinsicEmitter>(services,
             RuntimeIntrinsic.SimdShuffle, RuntimeIntrinsic.SimdPermute);
+        AddRegistration<SimdVectorReverseIntrinsicEmitter>(services, RuntimeIntrinsic.SimdReverse);
+        AddRegistration<SimdVectorIndicesIntrinsicEmitter>(services, RuntimeIntrinsic.SimdIndices);
         AddRegistration<SimdVectorConvertIntrinsicEmitter>(services, RuntimeIntrinsic.SimdConvert);
         AddRegistrations<SimdVectorWidenIntrinsicEmitter>(services,
             RuntimeIntrinsic.SimdWidenLower, RuntimeIntrinsic.SimdWidenUpper);
         AddRegistration<SimdVectorNarrowIntrinsicEmitter>(services, RuntimeIntrinsic.SimdNarrow);
+        AddRegistration<SimdVectorNarrowSaturateIntrinsicEmitter>(services, RuntimeIntrinsic.SimdNarrowSaturate);
+        AddRegistrations<SimdVectorSaturatingArithmeticIntrinsicEmitter>(services,
+            RuntimeIntrinsic.SimdAddSaturate, RuntimeIntrinsic.SimdSubtractSaturate);
         AddRegistration<SimdVectorReinterpretIntrinsicEmitter>(services, RuntimeIntrinsic.SimdReinterpret);
         AddRegistration<PackedSimdIsSupportedIntrinsicEmitter>(services, RuntimeIntrinsic.PackedSimdIsSupported);
         AddRegistration<PackedSimdIntrinsicEmitter>(services, RuntimeIntrinsic.PackedSimdInstruction);

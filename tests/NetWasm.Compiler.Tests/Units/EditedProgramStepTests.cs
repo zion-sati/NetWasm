@@ -22,6 +22,7 @@ using NetWasm.Compiler.Core.IntermediateRepresentation.Calls;
 using NetWasm.Compiler.Core.IntermediateRepresentation.Identity;
 using NetWasm.Compiler.Diagnostics;
 using NetWasm.Compiler.Metadata;
+using NetWasm.Compiler.Metadata.Inputs;
 using NetWasm.Compiler.Pipeline;
 using NetWasm.Compiler.Pipeline.EarlyCutoffs;
 using NetWasm.Compiler.Pipeline.KeptPrograms;
@@ -264,7 +265,7 @@ public sealed class EditedProgramStepTests
         var program = NetWasmCompiler.Compile(services, options).Program;
         using var lease = services.GetRequiredService<IMetadataCompilationLoader>().Load(options.EntryAssemblyPath, options.ReferencePaths);
         var preparation = services.GetRequiredService<ICompilationPreparationBuilder>().Prepare(lease.Snapshot, options);
-        var analyzer = services.GetRequiredService<IEditedMethodAnalyzerFactory>().Create(lease.Snapshot, preparation).Methods;
+        var analyzer = services.GetRequiredService<IEditedMethodAnalyzerFactory>().Create(lease.Snapshot, preparation, CompilationInputs.Empty).Methods;
         var kept = new EditedProgram(program.AllocatedTypes, program.Methods.Keys.ToDictionary(static key => key, static key => key.ToString()));
         var fields = services.GetRequiredService<IFieldRepositoryFactory>().Create(lease.Snapshot);
         var foldedReads = new FoldedFieldReadFinderFactory().Create(fields, services.GetRequiredService<ITypeRepositoryFactory>().Create(lease.Snapshot),

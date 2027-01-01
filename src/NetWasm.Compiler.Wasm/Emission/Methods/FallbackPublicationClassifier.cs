@@ -11,9 +11,9 @@ namespace NetWasm.Compiler.Wasm.Emission.Methods;
 
 internal interface IFallbackPublicationClassifier
 {
-    // The safepoints, by instruction offset, that may publish their roots only where an allocation falls back to the
-    // collector, which enters a lazy root frame itself; the path through the inline allocation publishes nothing. It
-    // holds every newobj the emitter may defer (more is safe: such a newobj only counts as not entering the frame).
+    // The safepoints, by instruction offset, that may publish their roots on a rare branch alone (RarePublication), which
+    // enters a lazy root frame itself; the path past it publishes nothing. It holds every one the emitter may defer
+    // (more is safe: such a safepoint only counts as not entering the frame).
     ImmutableHashSet<int> Classify(StructuredMethod method, MethodEmissionContext context);
 }
 
@@ -29,14 +29,12 @@ internal sealed class FallbackPublicationClassifier : IFallbackPublicationClassi
     {
         ArgumentNullException.ThrowIfNull(method);
         ArgumentNullException.ThrowIfNull(context);
-        if (!context.ConditionalAllocationRoots) return [];
         return
         [
             .. method.Blocks.Values
                 .SelectMany(static block => block.Instructions)
-                .Where(instruction => instruction.Operation == CilOperation.NewObject &&
-                    context.RootMap.Safepoints.TryGetValue(instruction.Offset, out var point) &&
-                    point.ConstructorCallRoots.IsEmpty)
+                .Where(instruction => context.RootMap.Safepoints.TryGetValue(instruction.Offset, out var point) &&
+                    point.ConstructorCallRoots.IsEmpty && RarePublication.Is(instruction, point, context))
                 .Select(static instruction => instruction.Offset),
         ];
     }

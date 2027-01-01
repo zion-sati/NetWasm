@@ -7,36 +7,28 @@ using NetWasm.TestInfrastructure;
 
 namespace NetWasm.Compiler.Tests;
 
-// A barebones program has no heap, so C# that makes an object does not compile. Each program here is ordinary C#, against
-// a System library that has what the C# compiler asks for.
+// C# that makes an object the source doesn't show with `new` does not compile in a barebones program. Each program here is
+// ordinary C#, against a System library that has what the C# compiler asks for.
 public sealed class BarebonesAllocationCompilationTests
 {
     private const string Closure = "a closure (the variables a lambda captures)";
     private const string Delegate = "a delegate (a lambda or method group)";
-    private const string Array = "new int[] (an array, or a params argument)";
     private const string AllocatesString = "which has a call of System.String::FastAllocateString, which allocates";
 
     public static TheoryData<string, string, string[]> Allocations => new()
     {
-        { "Class", "return new Node().Value;", ["Entry::Run: new Node"] },
-        { "Array", "var values = new int[input]; values[0] = 7; return values[0];", [$"Entry::Run: {Array}"] },
-        { "Params", "return Sum(1, 2, input);", [$"Entry::Run: {Array}"] },
         { "Closure", "System.Func<int, int> add = value => value + input; return add(1);",
             [$"Entry::Run: {Closure}", $"Entry::Run: {Delegate}"] },
         { "MethodGroup", "System.Func<int, int> twice = new(Twice); return twice(input);", [$"Entry::Run: {Delegate}"] },
         { "Boxing", "object boxed = input; return boxed is int value ? value : 0;", ["Entry::Run: boxing int"] },
-        { "InterfaceBoxing", "return Measure(new Square { Side = input });", ["Entry::Run: boxing Square"] },
+        { "InterfaceBoxing", "return Measure(new Square { Side = input });",
+            ["Entry::Run: boxing Square (comparing or hashing it boxes too, unless it implements IEquatable<Square> and GetHashCode, as a record struct does)"] },
         { "Concatenation", "return (Text(input) + \"b\").Length;",
             [$"Entry::Run: a call of System.String::Concat, {AllocatesString}"] },
         { "Interpolation", "return $\"{Text(input)}b\".Length;",
             [$"Entry::Run: a call of System.String::Concat, {AllocatesString}"] },
         { "FormattedInterpolation", "return $\"{input}b\".Length;",
             [$"Entry::Run: a call of System.String::Format, {AllocatesString}", "Entry::Run: boxing int"] },
-        // C# disposes of an enumerator whose class may have a disposable subclass.
-        { "ClassEnumerator", "var sum = 0; foreach (var item in new Bag { Count = input }) sum += item; return sum;",
-            ["Bag::GetEnumerator: new Bag+Enumerator", "Entry::Run: finally (of a try, using, lock or foreach)"] },
-        { "SealedEnumerator", "var sum = 0; foreach (var item in new SealedBag { Count = input }) sum += item; return sum;",
-            ["SealedBag::GetEnumerator: new SealedBag+Enumerator"] },
     };
 
     // The level changes neither whether a program compiles nor what the error says.
@@ -53,6 +45,20 @@ public sealed class BarebonesAllocationCompilationTests
             Assert.Equal(DiagnosticCode.BarebonesConstruct, failure.Diagnostic.Code);
             Assert.Equal(sites.Order(StringComparer.Ordinal), BarebonesCompilationTests.Sites(failure).Order(StringComparer.Ordinal));
         }
+    }
+
+    // A program may bring its own System library, whose allocator `new` then calls.
+    [Theory]
+    [InlineData("return new Node().Value;")]
+    [InlineData("var values = new int[input]; return values[0];")]
+    public void NewNeedsAnAllocatorInTheSystemLibrary(string body)
+    {
+        using var assets = TestAssets.Create();
+
+        var failure = Assert.Throws<CompilerException>(() =>
+            Compile(assets, "BarebonesNew", body, FinalWasmOptimization.Oz, Library));
+
+        Assert.Contains("NetWasm.ObjectAllocator", failure.Message, StringComparison.Ordinal);
     }
 
     // The same C# over structs, pointers and static data makes no object.
@@ -73,9 +79,10 @@ public sealed class BarebonesAllocationCompilationTests
         Assert.Equal(expected.ToString(System.Globalization.CultureInfo.InvariantCulture), BarebonesModule.Run(compiled, assets.Directory, 7));
     }
 
-    private static CompilationResult Compile(TestAssets assets, string name, string body, FinalWasmOptimization optimization)
+    private static CompilationResult Compile(TestAssets assets, string name, string body, FinalWasmOptimization optimization,
+        string? systemLibrary = null)
     {
-        var library = assets.CompileSourceWithoutCoreLib("NetWasm.CoreLib", Library);
+        var library = assets.CompileSourceWithoutCoreLib("NetWasm.CoreLib", systemLibrary ?? Library + BarebonesModule.Allocator);
         var program = assets.CompileSourceWithoutCoreLib(name, Types + $$"""
             public static class Entry
             {
@@ -84,7 +91,6 @@ public sealed class BarebonesAllocationCompilationTests
                     {{body}}
                 }
 
-                private static int Sum(params int[] values) => values[0] + values[1] + values[2];
                 private static int Twice(int value) => value * 2;
                 private static string Text(int value) => value > 0 ? "some" : "none";
                 private static int Measure(IShape shape) => shape.Area();
@@ -102,32 +108,6 @@ public sealed class BarebonesAllocationCompilationTests
         {
             public int Side;
             public int Area() => Side * Side;
-        }
-
-        public struct Bag
-        {
-            public int Count;
-            public Enumerator GetEnumerator() => new Enumerator { Count = Count };
-            public class Enumerator
-            {
-                public int Count;
-                private int _next;
-                public int Current => _next - 1;
-                public bool MoveNext() => _next++ < Count;
-            }
-        }
-
-        public struct SealedBag
-        {
-            public int Count;
-            public Enumerator GetEnumerator() => new Enumerator { Count = Count };
-            public sealed class Enumerator
-            {
-                public int Count;
-                private int _next;
-                public int Current => _next - 1;
-                public bool MoveNext() => _next++ < Count;
-            }
         }
 
         public struct Range
@@ -160,6 +140,5 @@ public sealed class BarebonesAllocationCompilationTests
             public abstract class Delegate { }
             public abstract class MulticastDelegate : Delegate { }
             public delegate TResult Func<in T, out TResult>(T argument);
-            public class ParamArrayAttribute : Attribute { }
         """, StringComparison.Ordinal);
 }

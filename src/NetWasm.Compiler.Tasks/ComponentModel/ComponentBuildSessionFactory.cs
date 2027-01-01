@@ -9,22 +9,23 @@ using NetWasm.Extensions.Logging;
 namespace NetWasm.Compiler.Tasks.ComponentModel;
 
 internal sealed class ComponentBuildSessionFactory(
-    Func<ExternalToolCommand, BinaryenToolRunnerConfiguration, ILoggerProvider,
+    Func<ExternalToolCommand, BinaryenToolRunnerConfiguration, ILoggerProvider, bool,
         IComponentBuildSession> create) : IComponentBuildSessionFactory
 {
-    private readonly Func<ExternalToolCommand, BinaryenToolRunnerConfiguration, ILoggerProvider,
+    private readonly Func<ExternalToolCommand, BinaryenToolRunnerConfiguration, ILoggerProvider, bool,
         IComponentBuildSession> _create =
         create ?? throw new ArgumentNullException(nameof(create));
 
     public IComponentBuildSession Create(
         ExternalToolCommand wasmToolsCommand,
         BinaryenToolRunnerConfiguration binaryenConfiguration,
-        ILoggerProvider progress)
+        ILoggerProvider progress,
+        bool barebones)
     {
         ArgumentNullException.ThrowIfNull(wasmToolsCommand);
         ArgumentNullException.ThrowIfNull(binaryenConfiguration);
         ArgumentNullException.ThrowIfNull(progress);
-        return _create(wasmToolsCommand, binaryenConfiguration, progress);
+        return _create(wasmToolsCommand, binaryenConfiguration, progress, barebones);
     }
 }
 

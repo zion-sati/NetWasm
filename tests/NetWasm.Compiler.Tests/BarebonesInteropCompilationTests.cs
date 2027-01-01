@@ -256,8 +256,7 @@ public sealed class BarebonesInteropCompilationTests
     public void AReferencedLibrarysExportsAreTheProgramsOwn()
     {
         using var assets = TestAssets.Create();
-        var system = assets.CompileSourceWithoutCoreLib("NetWasm.CoreLib",
-            File.ReadAllText(Path.Combine(assets.Root, "src", "NetWasm.Barebones", "System.cs")));
+        var system = assets.CompileBarebonesLibrary();
         var native = assets.CompileSourceWithoutCoreLib("BarebonesNativeExports", """
             public static class NativeExports
             {
@@ -287,5 +286,6 @@ public sealed class BarebonesInteropCompilationTests
     private static CompilationResult Compile(TestAssets assets, string name, string members, FinalWasmOptimization optimization,
         WasmTarget target = WasmTarget.Wasm32, string declarations = "") => BarebonesModule.Compile(
         assets.CompileSourceWithoutCoreLib(name, "using System.Runtime.InteropServices;\n" + MinimalSystemLibraryCompilationTests.SystemLibrary +
+            BarebonesModule.Allocator +
             declarations + $"public static unsafe class Entry\n{{\n{members}\n}}\n"), [], optimization, target);
 }

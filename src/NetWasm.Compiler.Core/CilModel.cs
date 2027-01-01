@@ -231,7 +231,7 @@ public sealed record CilInstruction(
 
     // Which call of the program as read a call is (CallSites), or 0 for a call made since: every copy of a call keeps
     // it, so the module encoder sees the calls the optimizer's copies of one call make as that one call. Only a call's
-    // is read.
+    // is read, and that of a test of a call's receiver (ClassTestWriter).
     public long CallSite { get; init; }
 
     // The methods whose bodies the inliner copied the instruction out of (InlineChain), or null for an instruction of

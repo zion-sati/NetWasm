@@ -7,6 +7,7 @@ using System.Collections.Immutable;
 using System.Linq;
 using NetWasm.Compiler.Analysis.Constants.SpanLengths;
 using NetWasm.Compiler.Analysis.Constants.SpanParameters;
+using NetWasm.Compiler.Analysis.Constants.StructParameters;
 using NetWasm.Compiler.Analysis.NullChecks;
 using NetWasm.Compiler.ControlFlow;
 using NetWasm.Compiler.Core;
@@ -18,8 +19,9 @@ internal sealed class CallArgumentConstantCollector(
     INonNullValueFlow flow,
     IConstantValueFlow constants,
     IStackEffectResolver effects,
-    ISpanAddressReadDecider spanAddresses,
+    IParameterAddressReadDecider addresses,
     ISpanLengthSourceReader spanLengths,
+    IDefaultStructReader defaultStructs,
     INewObjectTypeReader newObjects)
     : ICallArgumentConstantCollector
 {
@@ -31,8 +33,9 @@ internal sealed class CallArgumentConstantCollector(
     private readonly INonNullValueFlow _flow = flow ?? throw new ArgumentNullException(nameof(flow));
     private readonly IConstantValueFlow _constants = constants ?? throw new ArgumentNullException(nameof(constants));
     private readonly IStackEffectResolver _effects = effects ?? throw new ArgumentNullException(nameof(effects));
-    private readonly ISpanAddressReadDecider _spanAddresses = spanAddresses ?? throw new ArgumentNullException(nameof(spanAddresses));
+    private readonly IParameterAddressReadDecider _addresses = addresses ?? throw new ArgumentNullException(nameof(addresses));
     private readonly ISpanLengthSourceReader _spanLengths = spanLengths ?? throw new ArgumentNullException(nameof(spanLengths));
+    private readonly IDefaultStructReader _defaultStructs = defaultStructs ?? throw new ArgumentNullException(nameof(defaultStructs));
     private readonly INewObjectTypeReader _newObjects = newObjects ?? throw new ArgumentNullException(nameof(newObjects));
 
     // Across blocks, references that are not null (NonNullValueFlow) and the constants locals hold (ConstantValueFlow:
@@ -62,7 +65,7 @@ internal sealed class CallArgumentConstantCollector(
         for (var position = 0; position < instructions.Length; position++)
         {
             if (instructions[position].Operation is CilOperation.StoreArgument ||
-                instructions[position].Operation is CilOperation.LoadArgumentAddress && !_spanAddresses.ReadsOnly(instructions, position))
+                instructions[position].Operation is CilOperation.LoadArgumentAddress && !_addresses.ReadsOnly(instructions, position))
                 changed.Add(((CilOperand.Index)instructions[position].Operand).Value);
         }
         // A local whose address the method takes may change through it, so only the others are followed, and only
@@ -165,6 +168,11 @@ internal sealed class CallArgumentConstantCollector(
                     stack.RemoveRange(stack.Count - span.Pops, span.Pops);
                     forwarded.RemoveRange(forwarded.Count - span.Pops, span.Pops);
                     Push(new ScalarConstant.SpanLength(span.Length));
+                    continue;
+                }
+                if (_defaultStructs.Pushes(block.Instructions, position, locals))
+                {
+                    Push(new ScalarConstant.DefaultStruct());
                     continue;
                 }
                 // A call to methods that return no null (a factory, a caching getter) passes on a reference.

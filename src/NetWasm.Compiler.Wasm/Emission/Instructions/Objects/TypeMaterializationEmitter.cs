@@ -9,6 +9,7 @@ using System.Collections.Immutable;
 using System.Collections.Generic;
 using System.Linq;
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Wasm.Emission.Instructions.Objects.Allocation;
 using NetWasm.Compiler.Wasm.Emission.Methods;
 using NetWasm.Compiler.Wasm.Emission.Instructions.Runtime;
 using NetWasm.Compiler.Wasm.Emission.Support;
@@ -23,6 +24,7 @@ internal sealed class TypeMaterializationEmitter(
     IStaticDataLayout staticData,
     IRuntimeImportResolver runtimeImports,
     IImplicitExceptionEmitter exceptions,
+    IAllocationFailureCheckEmitter allocationFailures,
     ICilTypeOperandResolver types) :
     InstructionCommandProvider
 {
@@ -244,7 +246,7 @@ internal sealed class TypeMaterializationEmitter(
         code.Write(WasmInstruction.Constant(typeLayouts.TypeTypeId, wide: false));
         code.Write(WasmInstruction.WithOperand(WasmOpcodes.Call, WasmInstructionOperand.Unsigned((uint)(runtimeImports.Resolve(RuntimeImportSymbol.GetTypeObject)))));
         code.Write(WasmInstruction.WithOperand(WasmOpcodes.LocalSet, WasmInstructionOperand.Unsigned((uint)(typeLocal))));
-        EmitAllocationFailureCheck(code, typeLocal, context.ManagedThrowFunction);
+        allocationFailures.Emit(code, typeLocal, context.ManagedThrowFunction);
         if (cached)
         {
             code.Write(WasmInstruction.NoOperand(WasmOpcodes.Else));
@@ -297,18 +299,6 @@ internal sealed class TypeMaterializationEmitter(
         EmitReferenceEqualZero(code);
         code.Write(WasmInstruction.WithOperand(WasmOpcodes.If, WasmInstructionOperand.BlockType(WasmOpcodes.EmptyBlockType)));
         exceptions.Emit(code, ManagedExceptionKind.NullReference, throwFunction);
-        code.Write(WasmInstruction.NoOperand(WasmOpcodes.End));
-    }
-
-    private void EmitAllocationFailureCheck(
-        IWasmInstructionWriter code,
-        int objectLocal,
-        OptionalFunctionIndex throwFunction)
-    {
-        code.Write(WasmInstruction.WithOperand(WasmOpcodes.LocalGet, WasmInstructionOperand.Unsigned((uint)(objectLocal))));
-        EmitReferenceEqualZero(code);
-        code.Write(WasmInstruction.WithOperand(WasmOpcodes.If, WasmInstructionOperand.BlockType(WasmOpcodes.EmptyBlockType)));
-        exceptions.Emit(code, ManagedExceptionKind.OutOfMemory, throwFunction);
         code.Write(WasmInstruction.NoOperand(WasmOpcodes.End));
     }
 

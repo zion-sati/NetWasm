@@ -557,17 +557,17 @@ public sealed class HotReloadPatchTests(HotReloadProgramRunner programs)
     public void StackTracesAnEditMovedOutliveCollections(WasmTarget target) =>
         ReloadsUnderGcStress(target, Throws, TracedSource, "Edit(int value)", stackTraces: true);
 
-    // An edit that adds an enum takes a whole compile, and always will: every array of integers of its size converts to one of it. Its
+    // An edit that adds a class with a finalizer takes a whole compile. Its
     // module holds the build ID that names the lines as the running program has it, and over it as it is now.
     [Theory]
     [InlineData(WasmTarget.Wasm32)]
     [InlineData(WasmTarget.Wasm64)]
     public void AnEditAfterAWholeCompileIsServedFromIt(WasmTarget target)
     {
-        const string First = "\n    private enum First { None }", Second = "\n    private enum Second { None }";
+        const string First = "\n    private sealed class First { ~First() { } }", Second = "\n    private sealed class Second { ~Second() { } }";
         using var assets = TestAssets.Create();
 
-        var compiles = CompileEdits(assets, target, [Throws[0], Boxes("First.None") + First, Throws[2] + First, Boxes("Second.None") + First + Second, Throws[2] + First + Second],
+        var compiles = CompileEdits(assets, target, [Throws[0], Boxes("new First()") + First, Throws[2] + First, Boxes("new Second()") + First + Second, Throws[2] + First + Second],
             TracedSource, "Edit(int value)", stackTraces: true, fromLastCompile: false, hasWorld: true);
         Assert.True(compiles[0].ApplicationModule.AsSpan().IndexOf(compiles[0].MethodSymbols!.Bytes.AsSpan(8, SymbolSidecarWriter.BuildIdLength * sizeof(char))) > 0);
 
@@ -1132,7 +1132,7 @@ public sealed class HotReloadPatchTests(HotReloadProgramRunner programs)
     }
 
     // The second edit is the first to test for this instantiation, which the type of the first edit converts to by variance alone. The
-    // object is the first edit's. The third is served from the whole compile that the second took.
+    // object is the first edit's.
     private static readonly string[] LaterInterfaces =
     [
         " => value;",
@@ -1149,7 +1149,7 @@ public sealed class HotReloadPatchTests(HotReloadProgramRunner programs)
     public void AnAddedTypeConvertsToAnInterfaceThatALaterEditBrings(WasmTarget target)
     {
         using var assets = TestAssets.Create();
-        var compiles = CompileEdits(assets, target, LaterInterfaces, RelationSource, "Edit(int value)", stackTraces: false, fromLastCompile: false, served: [true, false, true]);
+        var compiles = CompileEdits(assets, target, LaterInterfaces, RelationSource, "Edit(int value)", stackTraces: false, fromLastCompile: false, served: [true, true, true]);
 
         AssertPatchedAsFresh(assets, target, compiles, programs.Run(assets.Directory, target, compiles[0], [.. compiles[1..].Select(static compile => compile.Patch!)], 3));
     }
@@ -1245,15 +1245,15 @@ public sealed class HotReloadPatchTests(HotReloadProgramRunner programs)
     // The edit's own code only says which instantiation it calls. The methods that this brings ask, also one that another only passes its
     // type argument to. The first object is of the edit before, the second of the first program and the third of this edit.
     [Theory]
-    [InlineData(WasmTarget.Wasm32, "(Has<INew>(item) ? 5 : 6)", true)]
-    [InlineData(WasmTarget.Wasm32, "Cast<INew>(item)", true)]
-    [InlineData(WasmTarget.Wasm32, "Named<INew>(item)", false)]
-    [InlineData(WasmTarget.Wasm32, "Passed<INew>(item)", false)]
-    [InlineData(WasmTarget.Wasm64, "(Has<INew>(item) ? 5 : 6)", true)]
-    [InlineData(WasmTarget.Wasm64, "Cast<INew>(item)", true)]
-    [InlineData(WasmTarget.Wasm64, "Named<INew>(item)", false)]
-    [InlineData(WasmTarget.Wasm64, "Passed<INew>(item)", false)]
-    public void AnExistingGenericMethodAsksAboutAnAddedInterface(WasmTarget target, string ask, bool served)
+    [InlineData(WasmTarget.Wasm32, "(Has<INew>(item) ? 5 : 6)")]
+    [InlineData(WasmTarget.Wasm32, "Cast<INew>(item)")]
+    [InlineData(WasmTarget.Wasm32, "Named<INew>(item)")]
+    [InlineData(WasmTarget.Wasm32, "Passed<INew>(item)")]
+    [InlineData(WasmTarget.Wasm64, "(Has<INew>(item) ? 5 : 6)")]
+    [InlineData(WasmTarget.Wasm64, "Cast<INew>(item)")]
+    [InlineData(WasmTarget.Wasm64, "Named<INew>(item)")]
+    [InlineData(WasmTarget.Wasm64, "Passed<INew>(item)")]
+    public void AnExistingGenericMethodAsksAboutAnAddedInterface(WasmTarget target, string ask)
     {
         using var assets = TestAssets.Create();
         var asks = "\n    private static int Ask(object item) => " + ask + ";";
@@ -1263,8 +1263,7 @@ public sealed class HotReloadPatchTests(HotReloadProgramRunner programs)
             " { s_kept = new First(); return Asked(s_kept); }" + News,
             " { s_kept ??= new First(); return Ask(s_kept) + Ask(s_measured) * 1000 + Ask(new Second()) * 1_000_000; }" + News + asks,
         ];
-        var compiles = CompileEdits(assets, target, bodies, AskingSource, "Edit(int value)", stackTraces: false, fromLastCompile: false, served: [true, served],
-            reason: "compares a Type with typeof");
+        var compiles = CompileEdits(assets, target, bodies, AskingSource, "Edit(int value)", stackTraces: false, fromLastCompile: false, served: [true, true]);
 
         AssertPatchedAsFresh(assets, target, compiles, programs.Run(assets.Directory, target, compiles[0], [.. compiles[1..].Select(static compile => compile.Patch!)], 3));
     }
@@ -1316,11 +1315,8 @@ public sealed class HotReloadPatchTests(HotReloadProgramRunner programs)
 
     private static string Late(string added) => "\n    private sealed class Late : Shape {" + added + " }";
 
-    // What such code does with the struct it is given is as in the whole program.
     [Theory]
-    [InlineData(" => new List<Added> { new Added { At = value } }.Contains(new Added { At = value }) ? 1 : 2;", "is new and is a ref struct")]
-    [InlineData(" => new Dictionary<Added, int> { [new Added { At = value }] = 5 }[new Added { At = value }];", "is new and is a ref struct")]
-    [InlineData(" => Mark.Second.ToString().Length;\n    private enum Mark { First, Second }", "Mark is new and is an enum")]
+    [InlineData(" => new Ended().At + 5;\n    private sealed class Ended { public int At = 1; ~Ended() { } }", "Ended is new and has a finalizer")]
     public void AnEditWithATypeOfAKindTheProgramCannotTakeIsCompiledWhole(string body, string reason)
     {
         using var assets = TestAssets.Create();
@@ -1385,8 +1381,8 @@ public sealed class HotReloadPatchTests(HotReloadProgramRunner programs)
         string[] bodies =
         [
             " => Asks(new Plain()) + value;",
-            " { object boxed = Small.One; return Asks(boxed) + value * 2; }\n    private enum Small { One }",
-            " { object boxed = Small.One; return Asks(boxed) + Asks(new Added()); }\n    private enum Small { One }\n    [Mark] private class Added { }",
+            " { object small = new Small(); return Asks(small) + value * 2; }\n    private sealed class Small { ~Small() { } }",
+            " { object small = new Small(); return Asks(small) + Asks(new Added()); }\n    private sealed class Small { ~Small() { } }\n    [Mark] private class Added { }",
         ];
         var source = $$"""
             using System;
@@ -1663,14 +1659,14 @@ public sealed class HotReloadPatchTests(HotReloadProgramRunner programs)
     [InlineData(WasmTarget.Wasm64)]
     public void ALambdaThatAnEditTookAwayMayComeBack(WasmTarget target) => Reloads(target, ReturningLambda, LambdaSource, "Edit(int value)");
 
-    // An enum that an edit adds has it compiled whole.
+    // A class with a finalizer that an edit adds has it compiled whole.
     [Theory]
     [InlineData(WasmTarget.Wasm32)]
     [InlineData(WasmTarget.Wasm64)]
     public void ALambdaMayComeBackInAWholeCompile(WasmTarget target)
     {
         using var assets = TestAssets.Create();
-        string[] bodies = [.. ReturningLambda[..3], " { s_delegate = x => x * 11; return s_delegate(value) + 300 + ((object)Kind.None).GetHashCode(); }" + Scale(7) + "\n    private enum Kind { None }"];
+        string[] bodies = [.. ReturningLambda[..3], " { s_delegate = x => x * 11; return s_delegate(value) + 300 + new Ended().At; }" + Scale(7) + "\n    private sealed class Ended { public int At = 4; ~Ended() { } }"];
 
         var compiles = CompileEdits(assets, target, bodies, LambdaSource, "Edit(int value)", stackTraces: false, fromLastCompile: false);
 
@@ -2350,7 +2346,7 @@ public sealed class HotReloadPatchTests(HotReloadProgramRunner programs)
     // The program with each body in turn after the edited method's name, every compile after the first served from the one
     // before it, unless edits may need an ordinary compile, whose program takes the running one's place.
     private ModuleCompilationResult[] CompileEdits(TestAssets assets, WasmTarget target, string[] bodies, string source, string edited,
-        bool stackTraces, bool fromLastCompile, bool hasWorld = false, bool[]? served = null, string reason = "")
+        bool stackTraces, bool fromLastCompile, bool hasWorld = false, bool[]? served = null)
     {
         var memory = new UnitStoreMemory();
         // The fourth build is one that something asked for whole.
@@ -2363,7 +2359,6 @@ public sealed class HotReloadPatchTests(HotReloadProgramRunner programs)
         }).ToArray();
         Assert.All(compiles[1..], compile => Assert.True(compile.Module.PatchedLastCompile || !fromLastCompile, compile.Report));
         if (served is not null) Assert.All(compiles[1..].Zip(served), static pair => Assert.True(pair.First.Module.PatchedLastCompile == pair.Second, pair.First.Report));
-        Assert.All(compiles[1..].Where(static compile => !compile.Module.PatchedLastCompile), compile => Assert.Contains(reason, compile.Report, StringComparison.Ordinal));
         Assert.All(compiles[1..], compile => Assert.True(compile.Module.Patch is not null, compile.Report));
         Assert.All(compiles.Zip(bodies), pair => AssertClean(assets, target, pair.First.Module, Edited(source, edited, bodies, pair.Second), stackTraces, hasWorld));
         return [.. compiles.Select(compile => Whole(compile.Module))];

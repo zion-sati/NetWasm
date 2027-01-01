@@ -70,6 +70,16 @@ public sealed class ExceptionRegionRemoverTests
         Assert.Equal(2, Removed(Body(own, Inner, Outer), Outer).Regions);
     }
 
+    // while (true) in the protected block: nothing follows the handler, and a body may not end in a nop.
+    [Fact]
+    public void AHandlerThatEndsTheMethodEndsInABranchThatNothingRuns()
+    {
+        var region = new CilExceptionRegion(CilExceptionRegionKind.Fault, 0, 1, 1, 2, null, null);
+        var body = new IntegerCode().Label("loop").Go(CilOperation.Branch, "loop").Op(CilOperation.Call).Op(CilOperation.EndFinally).Body(regions: _ => [region]);
+
+        Assert.Equal(("Branch->0 Nop Branch->2", 0), Removed(body, region));
+    }
+
     // Every other one goes, with its handler and its leave; the regions are given in no order.
     [Fact]
     public void ThousandsOfRegionsSideBySideAreEachRemovedOrKept()

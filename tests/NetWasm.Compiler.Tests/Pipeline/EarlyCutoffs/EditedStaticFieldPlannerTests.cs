@@ -36,6 +36,29 @@ public sealed class EditedStaticFieldPlannerTests
             planned.Ledger.StaticFields.Select(static field => (field.Address, field.Size, field.Roots.Length)));
     }
 
+    // Its type is one that the C# compiler made for the size, which nothing asks for.
+    [Fact]
+    public void AFieldOfConstantsHasItsBytes()
+    {
+        var constants = Field(8, CliTypeIdentity.Named(App, "", "Of9Bytes", true)) with { InitialData = [1, 2, 3, 4, 5, 6, 7, 8, 9] };
+
+        var planned = Plan(Ledger with { NextAddress = 105 }, constants, Field(9, Int));
+
+        var bytes = Assert.Single(planned.Added);
+        Assert.Equal(112, bytes.Address);
+        Assert.Equal(constants.InitialData, bytes.Data);
+        Assert.Equal([(112, 9, 0), (124, 4, 0)], planned.Ledger.StaticFields.Select(static field => (field.Address, field.Size, field.Roots.Length)));
+        Assert.Equal(new ValueLayout(constants.SignatureType, 9, 1, []), Assert.Single(planned.ConstantTypes).Value with { ReferenceOffsets = [] });
+        Assert.Empty(Plan(Ledger, Field(2, Int) with { InitialData = [1, 0, 0, 0] }).ConstantTypes);
+        // The page has them, and code that names them again asks for the type again.
+        var again = Plan(planned.Ledger, constants);
+        Assert.Empty(again.Added);
+        Assert.Equal(planned.ConstantTypes.Keys, again.ConstantTypes.Keys);
+        // An ordinary field that is placed already says nothing of its type.
+        Assert.Empty(Plan(planned.Ledger, constants with { InitialData = [] }).ConstantTypes);
+        Assert.Equal("the room for the static data of edits is full", Obstacle(Ledger with { EndAddress = 112 }, constants));
+    }
+
     // Each instantiation's is placed by itself, and by what the code asks for it.
     [Fact]
     public void AFieldOfAnInstantiationIsPlacedForThatOneAlone()

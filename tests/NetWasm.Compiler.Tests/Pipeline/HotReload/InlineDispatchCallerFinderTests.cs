@@ -22,12 +22,13 @@ public sealed class InlineDispatchCallerFinderTests
             DispatchCallSites = Sites(
                 ("prints", toString),
                 ("compares", BarebonesFixtures.Method(2, "CompareTo", CliTypeIdentity.Named(core, "System", "IComparable", false))),
+                ("compares the fields", BarebonesFixtures.Method(4, "Equals", CliTypeIdentity.Named(core, "System", "ValueType", false))),
                 ("disposes", BarebonesFixtures.Method(3, "Dispose", CliTypeIdentity.Named(core, "System", "IDisposable", false))),
                 ("calls the shared body", toString),
                 ("ends", toString with { Definition = toString.Definition with { IsFinal = true } })),
         };
 
-        Assert.Equal(["compares", "prints"], new InlineDispatchCallerFinder().Find(program, NoRuntimeIntrinsics.Instance).Order(StringComparer.Ordinal));
+        Assert.Equal(["compares", "compares the fields", "prints"], new InlineDispatchCallerFinder().Find(program, NoRuntimeIntrinsics.Instance).Order(StringComparer.Ordinal));
         Assert.Throws<ArgumentNullException>("program", static () => { new InlineDispatchCallerFinder().Find(null!, NoRuntimeIntrinsics.Instance); });
         Assert.Throws<ArgumentNullException>("intrinsics", () => { new InlineDispatchCallerFinder().Find(program, null!); });
     }

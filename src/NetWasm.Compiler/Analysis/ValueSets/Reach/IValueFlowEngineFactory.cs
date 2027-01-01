@@ -12,5 +12,5 @@ internal interface IValueFlowEngineFactory
 {
     // An engine for one run over the program. The types made without IL are receivers from the start.
     IValueFlowEngine Create(IReceiverFlowProgramView view, TypesUsedWithoutIL withoutIL, IUnseenFieldValueReader unseenFields,
-        IMembership<EntityKey> alwaysSet, ValueFlowScope scope);
+        IMembership<EntityKey> alwaysSet, IMembership<EntityKey> constructed, ValueFlowScope scope);
 }

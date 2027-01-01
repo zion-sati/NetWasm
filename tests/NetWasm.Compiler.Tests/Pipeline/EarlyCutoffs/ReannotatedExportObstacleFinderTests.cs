@@ -31,7 +31,7 @@ public sealed class ReannotatedExportObstacleFinderTests : IDisposable
     {
         var obstacle = Find("App", Token(moved));
 
-        Assert.StartsWith("the nullability annotations of ", obstacle, StringComparison.Ordinal);
+        Assert.StartsWith("the annotations of ", obstacle, StringComparison.Ordinal);
         Assert.Contains("Shout", obstacle, StringComparison.Ordinal);
         Assert.EndsWith(" moved, and JavaScript calls it", obstacle, StringComparison.Ordinal);
     }

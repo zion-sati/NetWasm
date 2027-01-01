@@ -8,6 +8,6 @@ namespace NetWasm.Compiler.Analysis.Fusion.Queries;
 
 internal interface IMadeObjectReader
 {
-    // The objects the body makes that can be replaced: the line of each and its class.
+    // The objects the body makes that can be replaced: the index of each, its line and its class.
     ImmutableArray<MadeObject> Read(CilMethodBody body);
 }

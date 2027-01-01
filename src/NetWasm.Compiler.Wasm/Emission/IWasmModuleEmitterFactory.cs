@@ -64,6 +64,8 @@ public sealed record WasmModuleEmissionResult(
     public WasmNativeCallbackSupportArtifact? NativeCallbackSupport { get; init; }
     // The first elements of a barebones module's function table, which the program's own functions take; element 0 is empty.
     public int FunctionTableSize { get; init; } = 1;
+    // WasmEmissionRequest.BarebonesExceptions.
+    public bool BarebonesExceptions { get; init; }
     // Binds the module to its symbols sidecars (issue 225).
     public string BuildId { get; init; } = "";
     // Which function each method compiled to, for code splitting to cut the module by method

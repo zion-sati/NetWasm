@@ -44,7 +44,6 @@ internal sealed class RuntimeTypeTableBuilder(
         "System.Collections.Generic.IEnumerable`1", "System.Collections.Generic.IReadOnlyList`1",
         "System.Collections.Generic.IReadOnlyCollection`1",
     ];
-    private const int PublicSealedSerializable = 0x2101;
 
     private readonly ReachableProgram _program = program ?? throw new ArgumentNullException(nameof(program));
     private readonly WasmTargetLayout _target = target ?? throw new ArgumentNullException(nameof(target));
@@ -96,7 +95,7 @@ internal sealed class RuntimeTypeTableBuilder(
             var owner = type.Identity.Shape == CliTypeShape.GenericTypeParameter
                 ? types[Registered(Owner(type), type, "owner")].Definition
                 : null;
-            var flags = _program.RequiresTypeFacts ? RuntimeTypeFactsEncoding.Word(type.Identity, type.Definition, owner) : 0;
+            var flags = _program.DescribesTypes ? RuntimeTypeFactsEncoding.Word(type.Identity, type.Definition, owner) : 0;
             return new RuntimeTypeTableEntry(
                 typeId,
                 registration.IsInterface ? flags | (uint)RuntimeTypeFactsFlags.Interface : flags,
@@ -141,7 +140,7 @@ internal sealed class RuntimeTypeTableBuilder(
         _state.RuntimeAssemblies = [.. assemblyIndexes.OrderBy(pair => pair.Value).Select(pair => pair.Key)];
         _state.TypeTableAddress = _allocator.Allocate(new(StaticDataKind.TypeTable, ""), table.Length, alignment: 1);
         _state.SetupOnlyData = _setupRegions.Find(
-            _state.TypeTableAddress, table, _program.RequiresTypeFacts, _program.RequiresInterfaces);
+            _state.TypeTableAddress, table, _program.DescribesTypes, _program.RequiresInterfaces);
         _state.Segments.Add(new DataSegment(_state.TypeTableAddress, table));
 
         // None where no edit adds types. The running program's runtime has room for so many, which a module that needs more tells by.
@@ -219,7 +218,7 @@ internal sealed class RuntimeTypeTableBuilder(
         // generic parameter is public.
         int AttributesOf(PendingRuntimeTypeFacts type) => type.Identity.Shape switch
         {
-            CliTypeShape.SzArray or CliTypeShape.Array => PublicSealedSerializable,
+            CliTypeShape.SzArray or CliTypeShape.Array => RuntimeTypeFactsEncoding.ArrayAttributes,
             CliTypeShape.Named or CliTypeShape.Primitive or CliTypeShape.GenericInstantiation => type.Definition!.Attributes,
             _ => Public,
         };

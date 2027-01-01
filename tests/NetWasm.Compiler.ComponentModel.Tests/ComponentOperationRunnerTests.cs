@@ -51,8 +51,8 @@ public sealed class ComponentOperationRunnerTests
     {
         var tools = new RecordingExternalTools();
         var target = width == "wasm64"
-            ? ComponentTarget.Wasm64Wasi02
-            : ComponentTarget.Wasm32Wasi02;
+            ? ComponentTarget.Wasm64Wasi03
+            : ComponentTarget.Wasm32Wasi03;
         var request = new ComponentCoreModuleMergeRequest(
             "application.wasm",
             "runtime.wasm",
@@ -94,7 +94,7 @@ public sealed class ComponentOperationRunnerTests
         var tools = new RecordingExternalTools();
 
         new ComponentCoreModuleMergeRunner(tools, new RecordingSteps(), new RecordingSteps()).Run(new(
-            "application.wasm", "runtime.wasm", "environment.wasm", "merged.wasm", ComponentTarget.Wasm32Wasi02)
+            "application.wasm", "runtime.wasm", "environment.wasm", "merged.wasm", ComponentTarget.Wasm32Wasi03)
         {
             Intermediates = Steps,
             RelaxedSimd = relaxed,
@@ -133,7 +133,7 @@ public sealed class ComponentOperationRunnerTests
         InvokeMerge(
             AsMergeRunner(new ComponentCoreModuleMergeRunner(tools, steps, steps)),
             new ComponentCoreModuleMergeRequest("application.wasm", "runtime.wasm", "environment.wasm",
-                "output.wasm", ComponentTarget.Wasm32Wasi02)
+                "output.wasm", ComponentTarget.Wasm32Wasi03)
             {
                 ApplicationInlineAnnotations = WasmInlineAnnotationSelection.SizeAware,
                 RuntimeInlineAnnotations = WasmInlineAnnotationSelection.Remove,
@@ -160,7 +160,7 @@ public sealed class ComponentOperationRunnerTests
         var runner = new ComponentCoreModuleMergeRunner(tools, steps, steps);
 
         var exception = Assert.Throws<CompilerException>(() => runner.Run(new(
-            "application.wasm", "runtime.wasm", "environment.wasm", "merged.wasm", ComponentTarget.Wasm32Wasi02)));
+            "application.wasm", "runtime.wasm", "environment.wasm", "merged.wasm", ComponentTarget.Wasm32Wasi03)));
 
         Assert.Contains("needs its intermediate modules", exception.Diagnostic.Message, StringComparison.Ordinal);
         Assert.Empty(steps.Calls);
@@ -186,7 +186,7 @@ public sealed class ComponentOperationRunnerTests
                 "runtime.wasm",
                 "environment.wasm",
                 "merged.wasm",
-                ComponentTarget.Wasm32Wasi02)
+                ComponentTarget.Wasm32Wasi03)
             { Intermediates = Steps }));
 
         Assert.Equal(DiagnosticCode.ComponentToolchain, exception.Diagnostic.Code);
@@ -202,7 +202,7 @@ public sealed class ComponentOperationRunnerTests
             "runtime.wasm",
             "environment.wasm",
             "merged.wasm",
-            ComponentTarget.Wasm32Wasi02,
+            ComponentTarget.Wasm32Wasi03,
             "host.wasm",
             "adapter.wasm")
         { Intermediates = Steps };
@@ -231,7 +231,7 @@ public sealed class ComponentOperationRunnerTests
                 "runtime.wasm",
                 "environment.wasm",
                 "merged.wasm",
-                ComponentTarget.Wasm32Wasi02)
+                ComponentTarget.Wasm32Wasi03)
             { Intermediates = Steps }));
 
         Assert.Contains("without an error message", exception.Diagnostic.Message,

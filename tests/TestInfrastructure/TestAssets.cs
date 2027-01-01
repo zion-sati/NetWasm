@@ -6,6 +6,7 @@ using System.Diagnostics;
 using System.Reflection.Metadata;
 using System.Reflection.PortableExecutable;
 using System.Text.RegularExpressions;
+using System.Xml.Linq;
 
 namespace NetWasm.TestInfrastructure;
 
@@ -425,6 +426,23 @@ public sealed class TestAssets : IDisposable
         var output = Path.Combine(Directory, assemblyName + ".dll");
         File.WriteAllText(sourcePath, source);
         Compile(Root, null, output, [sourcePath], allowUnsafe: true, optimize: true, references: references);
+        return output;
+    }
+
+    // The System library the SDK ships for barebones programs.
+    public string CompileBarebonesLibrary()
+    {
+        var project = Path.Combine(Root, "src", "NetWasm.Barebones");
+        var output = Path.Combine(Directory, "NetWasm.CoreLib.dll");
+        var settings = XDocument.Load(Path.Combine(project, "NetWasm.Barebones.csproj"));
+        var defines = settings.Descendants("DefineConstants").Single().Value.Split(';').Where(static name => name[0] != '$').ToArray();
+        var shared = settings.Descendants("Compile")
+            .Select(file => Path.GetFullPath(Path.Combine(project, file.Attribute("Include")!.Value)));
+        var sources = System.IO.Directory.EnumerateFiles(project, "*.cs", SearchOption.AllDirectories)
+            .Where(file => Path.GetRelativePath(project, file).Split(Path.DirectorySeparatorChar)[0] is not ("bin" or "obj"))
+            .Concat(shared)
+            .Order(StringComparer.Ordinal);
+        Compile(Root, null, output, [.. sources], allowUnsafe: true, optimize: true, references: [], defines: defines);
         return output;
     }
 

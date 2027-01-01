@@ -642,7 +642,7 @@ public sealed class EarlyCutoffDeclineTests
         { "plans", Plain, "the kept compile is damaged" },
         { "plans format", Plain, "the last compile's plans cannot be replayed" },
         { "functions", Plain, "the last compile kept no function indices" },
-        { "units", Guarded, "has no unit to compare its exception groups with" },
+        { "units", Guarded, "changed its exception groups" },
         { "patching", Plain, "the last compile's module cannot be patched" },
         { "function", Plain, $"{Run} has no function in the last compile's module" },
         // The edited method's calls dispatched by receiver flow, as the kept inputs list them: none, to another method,

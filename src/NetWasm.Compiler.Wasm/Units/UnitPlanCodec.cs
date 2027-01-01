@@ -13,6 +13,7 @@ using NetWasm.Compiler.Core.IntermediateRepresentation.Delegates;
 using NetWasm.Compiler.Core.IntermediateRepresentation.Members;
 using NetWasm.Compiler.Core.Numbering;
 using NetWasm.Compiler.Wasm.Emission;
+using NetWasm.Compiler.Wasm.Emission.Instructions.Objects.ArrayStores;
 using NetWasm.Compiler.Wasm.Emission.Planning;
 
 namespace NetWasm.Compiler.Wasm.Units;
@@ -144,8 +145,8 @@ internal sealed record UnitRuntimeObjectLayout(
 internal static class UnitPlanCodec
 {
     private const uint Magic = 0x4C504E4E; // "NNPL"
-    // 53: whether the program reports an unobserved task exception.
-    private const int Version = 53;
+    // 63: whether the program reports an unobserved task exception.
+    private const int Version = 63;
 
     // The plans in pieces, of which none is longer than UnitPlanRoom.PieceLength unless one value of the plans is.
     public static ImmutableArray<ReadOnlyMemory<byte>> Encode(InstructionModuleTarget target, IRuntimeObjectLayout runtimeObjects,
@@ -221,6 +222,15 @@ internal static class UnitPlanCodec
             writer.Int(shared.Types.Length);
             foreach (var type in shared.Types) writer.Type(type);
             writer.Method(shared.TypeOf);
+        }
+        Optional(writer, target.LibraryAllocations.Object);
+        Optional(writer, target.LibraryAllocations.Array);
+        Optional(writer, target.LibraryAllocations.ThrownExceptionRelease);
+        writer.Int(target.ArrayStores.Length);
+        foreach (var (elementTypeId, stored) in target.ArrayStores)
+        {
+            writer.Number(elementTypeId);
+            UnitTypeRunCodec.Write(writer, stored);
         }
         UnitNativePlanCodec.Write(writer, target.Plans.NativeImports, target.Plans.NativeCallbacks);
         writer.Int(runtimeObjects.StringLengthOffset);
@@ -315,6 +325,8 @@ internal static class UnitPlanCodec
             CreatesBoundedArrays = reader.Bool(),
             SharedObjectDispatch = SharedObjectDispatch(reader),
             SharedArrays = SharedArrays(reader),
+            LibraryAllocations = new(Optional(reader), Optional(reader)) { ThrownExceptionRelease = Optional(reader) },
+            ArrayStores = ArrayStores(reader),
         };
         var native = UnitNativePlanCodec.Read(reader);
         target = target.With(new InstructionModulePlans
@@ -346,6 +358,13 @@ internal static class UnitPlanCodec
         var answers = new Dictionary<(UnitQueryKind Kind, string Key), ReadOnlyMemory<byte>>(count);
         for (; count > 0; count--) answers.Add(((UnitQueryKind)reader.Byte(), reader.String()!), reader.Section());
         return new(answers);
+    }
+
+    private static ImmutableArray<ArrayStoreRuns> ArrayStores(UnitModelReader reader)
+    {
+        var stores = ImmutableArray.CreateBuilder<ArrayStoreRuns>();
+        for (var left = reader.Int(); left > 0; left--) stores.Add(new(reader.Number(ProgramNumberKind.Type), UnitTypeRunCodec.Read(reader)));
+        return stores.ToImmutable();
     }
 
     private static SharedArrayPlan? SharedArrays(UnitModelReader reader)
@@ -418,6 +437,8 @@ internal static class UnitPlanCodec
             writer.Bool(cases.Declaration is not null);
             if (cases.Declaration is { } declaration) UnitDeclarationCodec.Write(writer, declaration);
             Instances(writer, cases.Methods);
+            writer.Bool(cases.Enum is not null);
+            if (cases.Enum is { } named) writer.Entity(named);
         }
         writer.Types(program.VariantInterfaces);
         writer.Types(program.AskedAttributes);
@@ -433,7 +454,7 @@ internal static class UnitPlanCodec
     {
         var count = reader.Int();
         var cases = ImmutableArray.CreateBuilder<UnitTypeCases>(count);
-        for (var index = 0; index < count; index++) cases.Add(new((UnitTypeCaseReason)reader.Int(), reader.Bool() ? UnitDeclarationCodec.Read(reader) : null, Instances(reader)));
+        for (var index = 0; index < count; index++) cases.Add(new((UnitTypeCaseReason)reader.Int(), reader.Bool() ? UnitDeclarationCodec.Read(reader) : null, Instances(reader)) { Enum = reader.Bool() ? reader.Entity() : null });
         return cases.MoveToImmutable();
     }
 
@@ -835,13 +856,14 @@ internal static class UnitPlanCodec
         writer.Bool(selection.IncludeTypeExtension);
         writer.Bool(selection.IncludeUnobservedTaskReport);
         writer.Bool(selection.HasJavaScriptHost);
+        writer.Bool(selection.IncludeEntryTests);
     }
 
     private static RuntimeImportSelection Runtime(UnitModelReader reader) => new(
         (WasmModuleProfile)reader.Byte(), reader.Bool(), reader.Bool(), reader.Bool(), reader.Bool(), reader.Bool(),
         reader.Bool(), reader.Bool(), reader.Bool(), reader.Bool(), reader.Bool(), reader.Bool(), reader.Bool(),
         reader.Bool(), reader.Bool(), reader.Bool(), reader.Bool(), reader.Bool(), reader.Bool(), reader.Bool(),
-        reader.Bool(), reader.Bool(), reader.Bool(), reader.Bool(), reader.Bool());
+        reader.Bool(), reader.Bool(), reader.Bool(), reader.Bool(), reader.Bool(), reader.Bool());
 
     private static void Adapters(UnitModelWriter writer, ImmutableDictionary<string, ObjectArrayDelegateAdapterPlan> adapters)
     {

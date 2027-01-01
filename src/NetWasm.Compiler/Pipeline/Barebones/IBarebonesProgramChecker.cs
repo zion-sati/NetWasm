@@ -8,5 +8,5 @@ namespace NetWasm.Compiler.Pipeline.Barebones;
 internal interface IBarebonesProgramChecker
 {
     // Fails a barebones compile that reaches code a barebones program may not have, naming every site.
-    void Check(CompilationRun run, ProgramMetadata metadata);
+    BarebonesProgramFacts Check(CompilationRun run, ProgramMetadata metadata);
 }

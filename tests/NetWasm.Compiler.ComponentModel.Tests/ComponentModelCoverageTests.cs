@@ -59,7 +59,7 @@ public sealed class ComponentModelCoverageTests
                 "missing-application.wasm",
                 "missing-runtime.wasm",
                 "output.wasm",
-                ComponentTarget.Wasm32Wasi02)));
+                ComponentTarget.Wasm32Wasi03)));
 
         var package = new ComponentPackageInputValidator(
             new SystemFileExistence(), new SystemDirectoryExistence());
@@ -70,7 +70,7 @@ public sealed class ComponentModelCoverageTests
                 "missing.wit",
                 null,
                 "output.wasm",
-                ComponentTarget.Wasm32Wasi02)));
+                ComponentTarget.Wasm32Wasi03)));
     }
 
     [Fact]
@@ -93,7 +93,7 @@ public sealed class ComponentModelCoverageTests
             witDirectory,
             null,
             files.PathFor("output.wasm"),
-            ComponentTarget.Wasm32Wasi02,
+            ComponentTarget.Wasm32Wasi03,
             ManagedExecutableEntryPoint: entryPoint)));
         Assert.Contains("requires a runtime core module", exception.Diagnostic.Message,
             StringComparison.Ordinal);
@@ -103,7 +103,7 @@ public sealed class ComponentModelCoverageTests
             witDirectory,
             null,
             files.PathFor("output.wasm"),
-            ComponentTarget.Wasm32Wasi02,
+            ComponentTarget.Wasm32Wasi03,
             "runtime.wasm",
             entryPoint));
     }
@@ -158,7 +158,7 @@ public sealed class ComponentModelCoverageTests
             new NoopInlineAnnotations(), new NoopSimilarFunctions(), new NoopLoopBranchLayout(), new NoopOperandOrder(), new NoopHeldValues(), new NoopTrapBranchSplit());
         Assert.Throws<CompilerException>(() => optimizer.Optimize(
             files.PathFor("missing.wasm"), files.PathFor("output.wasm"),
-            ComponentTarget.Wasm32Wasi02, FinalWasmOptimization.Oz));
+            ComponentTarget.Wasm32Wasi03, FinalWasmOptimization.Oz));
 
         var core = files.Create("core.wasm", 0);
         var package = new ComponentPackageInputValidator(
@@ -169,7 +169,7 @@ public sealed class ComponentModelCoverageTests
                 files.PathFor("missing.wit"),
                 null,
                 files.PathFor("output.wasm"),
-                ComponentTarget.Wasm32Wasi02)));
+                ComponentTarget.Wasm32Wasi03)));
     }
 
     [Fact]
@@ -446,7 +446,7 @@ public sealed class ComponentModelCoverageTests
             merged, sanitized, files.PathFor("runtime-sanitized.wasm"));
         var request = new ComponentCoreModuleLinkRequest(
             "application.wasm", "runtime.wasm", "output.wasm",
-            ComponentTarget.Wasm64Wasi02);
+            ComponentTarget.Wasm64Wasi03);
 
         new ComponentCoreModuleLinkExecution(
                 new NoopMerge(),
@@ -544,7 +544,8 @@ public sealed class ComponentModelCoverageTests
             LoopBranchLayoutPolicy loopBranchLayout,
             CommutativeOperandOrderPolicy commutativeOperandOrder,
             LoopValueHoldingPolicy loopValueHolding,
-            bool relaxedSimd)
+            bool relaxedSimd,
+            bool functionEffects)
         {
         }
     }

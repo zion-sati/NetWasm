@@ -49,18 +49,15 @@ internal sealed class CallResultLaneFinder(IStructResultClassifier classifier, I
                 var local = CilOperandReader.GetIndex(instructions[index + 1]);
                 if (method.Header.LocalSignatureTypes[local].CanonicalName != called.Signature.ReturnSignatureType.CanonicalName ||
                     captured.Contains(local) ||
-                    _reads.Plan(instructions, index, local, references[local].Count, shape) is not { IsEmpty: false } found)
+                    _reads.Plan(instructions, index, local, references[local].Count, shape) is not { } found)
                 {
                     continue;
                 }
                 calls[instructions[index].Offset] = shape;
                 stores.Add(instructions[index + 1].Offset);
                 locals.Add(local);
-                foreach (var read in found)
-                {
-                    addresses.Add(read.Address);
-                    loads[read.Load] = (shape, read.Lane);
-                }
+                addresses.UnionWith(found.Addresses);
+                foreach (var (load, lane) in found.Loads) loads[load] = (shape, lane);
             }
         }
         return calls.Count == 0

@@ -104,14 +104,15 @@ public sealed class ConstantCallEvaluatorTests
     public void RejectsMissingDependencies()
     {
         var facts = new MethodFacts();
-        Assert.Throws<ArgumentNullException>(() => new ConstantCallEvaluator(null!, facts, facts, Constructors(facts), facts, Operands(facts), Comparisons(facts), new NetWasm.Compiler.Analysis.MethodSpecializer([])));
-        Assert.Throws<ArgumentNullException>(() => new ConstantCallEvaluator(facts, null!, facts, Constructors(facts), facts, Operands(facts), Comparisons(facts), new NetWasm.Compiler.Analysis.MethodSpecializer([])));
-        Assert.Throws<ArgumentNullException>(() => new ConstantCallEvaluator(facts, facts, null!, Constructors(facts), facts, Operands(facts), Comparisons(facts), new NetWasm.Compiler.Analysis.MethodSpecializer([])));
-        Assert.Throws<ArgumentNullException>(() => new ConstantCallEvaluator(facts, facts, facts, null!, facts, Operands(facts), Comparisons(facts), new NetWasm.Compiler.Analysis.MethodSpecializer([])));
-        Assert.Throws<ArgumentNullException>(() => new ConstantCallEvaluator(facts, facts, facts, Constructors(facts), null!, Operands(facts), Comparisons(facts), new NetWasm.Compiler.Analysis.MethodSpecializer([])));
-        Assert.Throws<ArgumentNullException>(() => new ConstantCallEvaluator(facts, facts, facts, Constructors(facts), facts, null!, Comparisons(facts), new NetWasm.Compiler.Analysis.MethodSpecializer([])));
-        Assert.Throws<ArgumentNullException>(() => new ConstantCallEvaluator(facts, facts, facts, Constructors(facts), facts, Operands(facts), null!, new NetWasm.Compiler.Analysis.MethodSpecializer([])));
-        Assert.Throws<ArgumentNullException>(() => new ConstantCallEvaluator(facts, facts, facts, Constructors(facts), facts, Operands(facts), Comparisons(facts), null!));
+        Assert.Throws<ArgumentNullException>(() => new ConstantCallEvaluator(null!, facts, facts, Constructors(facts), facts, Operands(facts), Comparisons(facts), new NetWasm.Compiler.Analysis.MethodSpecializer([]), ClosedTypeIdentityComparerTests.Comparer()));
+        Assert.Throws<ArgumentNullException>(() => new ConstantCallEvaluator(facts, null!, facts, Constructors(facts), facts, Operands(facts), Comparisons(facts), new NetWasm.Compiler.Analysis.MethodSpecializer([]), ClosedTypeIdentityComparerTests.Comparer()));
+        Assert.Throws<ArgumentNullException>(() => new ConstantCallEvaluator(facts, facts, null!, Constructors(facts), facts, Operands(facts), Comparisons(facts), new NetWasm.Compiler.Analysis.MethodSpecializer([]), ClosedTypeIdentityComparerTests.Comparer()));
+        Assert.Throws<ArgumentNullException>(() => new ConstantCallEvaluator(facts, facts, facts, null!, facts, Operands(facts), Comparisons(facts), new NetWasm.Compiler.Analysis.MethodSpecializer([]), ClosedTypeIdentityComparerTests.Comparer()));
+        Assert.Throws<ArgumentNullException>(() => new ConstantCallEvaluator(facts, facts, facts, Constructors(facts), null!, Operands(facts), Comparisons(facts), new NetWasm.Compiler.Analysis.MethodSpecializer([]), ClosedTypeIdentityComparerTests.Comparer()));
+        Assert.Throws<ArgumentNullException>(() => new ConstantCallEvaluator(facts, facts, facts, Constructors(facts), facts, null!, Comparisons(facts), new NetWasm.Compiler.Analysis.MethodSpecializer([]), ClosedTypeIdentityComparerTests.Comparer()));
+        Assert.Throws<ArgumentNullException>(() => new ConstantCallEvaluator(facts, facts, facts, Constructors(facts), facts, Operands(facts), null!, new NetWasm.Compiler.Analysis.MethodSpecializer([]), ClosedTypeIdentityComparerTests.Comparer()));
+        Assert.Throws<ArgumentNullException>(() => new ConstantCallEvaluator(facts, facts, facts, Constructors(facts), facts, Operands(facts), Comparisons(facts), null!, ClosedTypeIdentityComparerTests.Comparer()));
+        Assert.Throws<ArgumentNullException>(() => new ConstantCallEvaluator(facts, facts, facts, Constructors(facts), facts, Operands(facts), Comparisons(facts), new NetWasm.Compiler.Analysis.MethodSpecializer([]), null!));
     }
 
     [Theory]
@@ -643,6 +644,106 @@ public sealed class ConstantCallEvaluatorTests
             [Instruction(0, CilOperation.LoadString, new CilOperand.UserString("x")), Instruction(1, CilOperation.Return)]);
 
         Assert.Equal(new ScalarConstant.String("x"), AsEvaluator(Evaluator(facts)).Evaluate(new(method, [])));
+    }
+
+    // Type t = typeof(T); return t == typeof(First) || t == typeof(Second), as a generic method asks what it was made for.
+    [Theory]
+    [InlineData("First", 1)]
+    [InlineData("Second", 1)]
+    [InlineData("Third", 0)]
+    public void TypesThatAMethodComparesAreKnown(string made, int expected)
+    {
+        var result = EvaluatePredicate(
+        [
+            Instruction(0, CilOperation.LoadTypeToken, TypeNamed(made)),
+            Instruction(1, CilOperation.MaterializeType),
+            Instruction(2, CilOperation.StoreLocal, new CilOperand.Index(0)),
+            Instruction(3, CilOperation.LoadLocal, new CilOperand.Index(0)),
+            Instruction(4, CilOperation.LoadTypeToken, TypeNamed("First")),
+            Instruction(5, CilOperation.MaterializeType),
+            Instruction(6, CilOperation.BranchIfEqual, new CilOperand.BranchTarget(12)),
+            Instruction(7, CilOperation.LoadLocal, new CilOperand.Index(0)),
+            Instruction(8, CilOperation.LoadTypeToken, TypeNamed("Second")),
+            Instruction(9, CilOperation.MaterializeType),
+            Instruction(10, CilOperation.CompareEqual),
+            Instruction(11, CilOperation.Return),
+            Instruction(12, CilOperation.LoadInt32, new CilOperand.ConstantI4(1)),
+            Instruction(13, CilOperation.Return),
+        ]);
+
+        Assert.Equal(new ScalarConstant.Int32(expected), result);
+    }
+
+    // A Type is an object: it is not null, and no string.
+    [Theory]
+    [InlineData(CilOperation.LoadNull, true)]
+    [InlineData(CilOperation.LoadNull, false)]
+    [InlineData(CilOperation.LoadString, true)]
+    [InlineData(CilOperation.LoadString, false)]
+    public void ATypeIsNoOtherConstant(CilOperation other, bool first)
+    {
+        CilInstruction[] type = [Instruction(1, CilOperation.LoadTypeToken, TypeNamed("First")), Instruction(2, CilOperation.MaterializeType)];
+        CilInstruction Other(int offset) => Instruction(offset, other, other == CilOperation.LoadString ? new CilOperand.UserString("x") : null);
+
+        Assert.Equal(new ScalarConstant.Int32(0), EvaluatePredicate(
+            [.. first ? [Other(0), .. type] : (CilInstruction[])[Instruction(0, CilOperation.Nop), .. type, Other(3)], .. first ? [Instruction(3, CilOperation.Nop)] : (CilInstruction[])[],
+                Instruction(4, CilOperation.CompareEqual), Instruction(5, CilOperation.Return)]));
+    }
+
+    [Fact]
+    public void ATypeIsTrueAsACondition() =>
+        Assert.Equal(new ScalarConstant.Int32(7), EvaluatePredicate(
+        [
+            Instruction(0, CilOperation.LoadTypeToken, TypeNamed("First")),
+            Instruction(1, CilOperation.MaterializeType),
+            Instruction(2, CilOperation.BranchIfFalse, new CilOperand.BranchTarget(5)),
+            Instruction(3, CilOperation.LoadInt32, new CilOperand.ConstantI4(7)),
+            Instruction(4, CilOperation.Return),
+            Instruction(5, CilOperation.LoadInt32, new CilOperand.ConstantI4(8)),
+            Instruction(6, CilOperation.Return),
+        ]));
+
+    // A type with a parameter of its own is another one in each use, and a token alone is no object.
+    [Fact]
+    public void AnOpenTypeOrATokenAloneIsUnknown()
+    {
+        var open = new CilOperand.TypeIdentity(CliTypeIdentity.GenericParameter(false, 0));
+
+        Assert.Null(EvaluatePredicate(
+            [Instruction(0, CilOperation.LoadTypeToken, open), Instruction(1, CilOperation.MaterializeType), Instruction(2, CilOperation.LoadNull),
+                Instruction(3, CilOperation.CompareEqual), Instruction(4, CilOperation.Return)]));
+        Assert.Null(EvaluatePredicate(
+            [Instruction(0, CilOperation.LoadTypeToken, TypeNamed("First")), Instruction(1, CilOperation.LoadNull), Instruction(2, CilOperation.CompareEqual),
+                Instruction(3, CilOperation.Return)]));
+        Assert.Null(EvaluatePredicate([Instruction(0, CilOperation.LoadTypeToken, TypeNamed("First"))]));
+    }
+
+    // Its body only throws, for a member it names that is not there.
+    [Fact]
+    public void AMethodWithoutAUsableBodyHasNoKnownResult()
+    {
+        var facts = new MethodFacts();
+        var method = Predicate();
+        facts.Bodies[method.Definition.Key] = NullPredicate(method) with { MissingMember = new(MissingMemberKind.Method, "Fixture.Gone", "Fixture.Uses", 0, "gone") };
+
+        Assert.Null(AsEvaluator(Evaluator(facts)).Evaluate(new(method, [new ScalarConstant.Null()])));
+    }
+
+    private static CilOperand.TypeIdentity TypeNamed(string name) => new(CliTypeIdentity.Named(new AssemblyIdentity("Fixture"), "Fixture", name, false));
+
+    private static ScalarConstant? EvaluatePredicate(ImmutableArray<CilInstruction> code)
+    {
+        var facts = new MethodFacts();
+        var signature = MethodSignatureModel.Create(CliValueKind.I4);
+        var method = Method() with { Signature = signature };
+        method = method with { Definition = method.Definition with { Signature = signature } };
+        facts.Bodies[method.Definition.Key] = new(method.Definition, 2, [CliValueKind.ManagedReference], code);
+        return AsEvaluator(Evaluator(facts, new TypesByName())).Evaluate(new(method, []));
+    }
+
+    private sealed class TypesByName : IClosedTypeIdentityComparer
+    {
+        public bool? Compare(CliTypeIdentity left, CliTypeIdentity right) => left.FullName == right.FullName;
     }
 
     private static MethodInstanceModel SpanPredicate(CliTypeIdentity parameter, int token = 1)

@@ -251,24 +251,46 @@ class CompilerTestShardFilterTests(unittest.TestCase):
             SHARDS.create_vstest_filter(items, lambda arguments: arguments), written)
         self.assertNotEqual(SHARDS.create_vstest_filter(items), written)
 
-    def test_normal_and_unsafe_theories_remain_atomic(self):
+    def test_a_short_theory_remains_whole(self):
         normal = "NetWasm.Compiler.Tests.NormalTests.Theory"
-        unsafe = "NetWasm.Compiler.Tests.UnsafeTests.Theory"
-        # xUnit writes a NUL as \0, which VSTest's filter rejects as an
-        # unknown escape sequence.
-        escaped = "NetWasm.Compiler.Tests.EscapedTests.Theory"
-        items = SHARDS.create_execution_items(
-            {
-                normal: [f"{normal}(value: 1)", f"{normal}(value: 2)"],
-                unsafe: [f"{unsafe}(value: (1))", f"{unsafe}(value: (2))"],
-                escaped: [f'{escaped}(line: "a\\0b")', f'{escaped}(line: "a")'],
-            },
-            {normal: 299.0, unsafe: 900.0, escaped: 900.0},
-        )
 
-        self.assertEqual(3, len(items))
-        self.assertTrue(all(item.display_name is None for item in items))
-        self.assertEqual([2, 2, 2], [item.cases for item in items])
+        items = SHARDS.create_execution_items({normal: [f"{normal}(value: 1)", f"{normal}(value: 2)"]}, {normal: 299.0})
+
+        self.assertEqual([(None, 2)], [(item.display_name, item.cases) for item in items])
+
+    def test_a_case_with_filter_operators_is_split_and_escaped(self):
+        # A case may show C# source, or a NUL, which xUnit writes as \0. VSTest rejects a filter with an unknown escape
+        # sequence and reads its own operators anywhere in one.
+        method = "NetWasm.Compiler.Tests.SourceTests.Theory"
+        cases = [f'{method}(source: "if (!a | b & c == ~d) x = 1;\\n")', f'{method}(source: "a\\0b")']
+
+        items = SHARDS.create_execution_items({method: cases}, {method: 900.0})
+
+        self.assertEqual(cases, [item.display_name for item in items])
+        self.assertIn(
+            r'DisplayName~\(source: "if \(\!a \| b \& c \=\= \~d\) x \= 1;\\n"\))',
+            SHARDS.create_vstest_filter([items[0]], lambda arguments: arguments))
+        self.assertIn(r'DisplayName~\(source: "a\\0b"\))', SHARDS.create_vstest_filter([items[1]], lambda arguments: arguments))
+
+    def test_a_shortened_name_is_selected_by_what_is_left_of_it(self):
+        # xUnit cuts a long name off, its closing parenthesis included.
+        method = "NetWasm.Compiler.Tests.SourceTests.Theory"
+        cases = [f'{method}(name: "one", source: "class A···', f'{method}(name: "two", source: "class A···']
+
+        items = SHARDS.create_execution_items({method: cases}, {method: 900.0})
+
+        self.assertEqual(cases, [item.display_name for item in items])
+        self.assertIn(
+            r'DisplayName~\(name: "one", source: "class A···)', SHARDS.create_vstest_filter([items[0]], lambda arguments: arguments))
+
+    def test_a_case_that_contains_another_ones_arguments_is_never_split(self):
+        # Selecting the first would also run the second.
+        method = "NetWasm.Compiler.Tests.ShownTests.Theory"
+        cases = [f"{method}(value: 1)", f'{method}(value: "Theory(VALUE: 1)")']
+
+        items = SHARDS.create_execution_items({method: cases}, {method: 900.0})
+
+        self.assertEqual([(None, 2)], [(item.display_name, item.cases) for item in items])
 
     def test_cases_that_differ_only_in_case_are_never_split(self):
         # VSTest's DisplayName filter ignores case, so selecting one of these alone would run the other as well, in
@@ -315,6 +337,18 @@ class CompilerTestShardFilterTests(unittest.TestCase):
             {"NetWasm.Compiler.Tests.SlowTests.Theory(value: 1)": 12.5},
             weights,
         )
+
+    def test_a_long_case_s_time_is_kept_under_the_name_the_listing_gives_it(self):
+        # Results have the whole name; the listing cuts it off at 447 characters.
+        prefix = 'NetWasm.Compiler.Tests.SlowTests.Theory(source: "'
+        fits = prefix + "a" * (447 - len(prefix) - 2) + '")'
+        long = prefix + "b" * 500 + '")'
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary, "timings.json")
+            path.write_text(json.dumps({"schemaVersion": 3, "methods": {}, "cases": {fits: 1.5, long: 2.5}}), encoding="utf-8")
+            weights = SHARDS.load_case_timing_weights(path)
+
+        self.assertEqual({fits: 1.5, long[:444] + "···": 2.5}, weights)
 
     def test_a_selection_without_history_weighs_every_case_equally(self):
         counts = SHARDS.Counter({

@@ -171,26 +171,30 @@ as it is. [Sources, settings and reproduction](docs/size-and-methodology.md)
 
 [Barebones C#](docs/barebones.md) leaves out the core library and the garbage
 collector, as `no_std` does in Rust. The module is then the program alone, and
-adding two numbers takes 55 bytes in either language:
+adding two numbers takes 55 bytes, as it does in Rust, and in C++ after
+`wasm-opt`:
 
-| Program | C# | Rust `no_std` | Rust `no_std`, then `wasm-opt` |
-| --- | ---: | ---: | ---: |
-| Add two numbers | 55 B | 55 B | 55 B |
-| Add up structs in a loop | 81 B | 76 B | 76 B |
-| Test a string for null | 58 B | 58 B | 58 B |
-| CRC-32 and an integer list parser | 341 B | 344 B | 326 B |
-| Print `42` through WASI | 241 B | 220 B | 205 B |
+| Program | C# | Rust `no_std` | Rust, then `wasm-opt` | C++ | C++, then `wasm-opt` |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Add two numbers | 55 B | 55 B | 55 B | 62 B | 55 B |
+| Add up structs in a loop | 81 B | 76 B | 76 B | 83 B | 76 B |
+| Test a string for null | 58 B | 58 B | 58 B | 65 B | 58 B |
+| CRC-32 and an integer list parser | 334 B | 352 B | 322 B | 354 B | 329 B |
+| A linked list with `new` and `Delete` | 2,171 B | 2,695 B | 2,137 B | 2,638 B | 2,093 B |
+| Print `42` through WASI Preview 1 | 186 B | 196 B | 182 B | 203 B | 178 B |
+| The same as a WASI 0.3 component | 1,949 B | 2,004 B | 1,922 B | 1,997 B | 1,904 B |
 
-These are raw sizes: Rust 1.100.0 at the smaller of `opt-level` `z` and `s`,
-with LTO, `panic=abort` and symbols stripped, against an ordinary Release
-publish. [Programs, flags and gzip sizes](docs/barebones.md#size-beside-rusts-no_std)
+These are raw sizes: Rust 1.101.0 and Clang 24 at the smaller of `z` and `s`,
+with LTO, without panics or exceptions and with symbols stripped, against an
+ordinary Release publish. [Programs, flags and gzip sizes](docs/barebones.md#size-beside-rusts-no_std-and-c)
 
 ## Your NuGet packages, native ones included
 
-A NetWasm project targets `net10.0-netwasm`, a .NET platform target framework
-like Blazor's `net10.0-browser`. NuGet restores each package's `net10.0`,
-`net9.0`, `net8.0` or .NET Standard build, newest first, as it does for any
-.NET 10 project, so a package needs no NetWasm build of its own. Of 100 of the
+A NetWasm project targets `net10.0-netwasm` or `net11.0-netwasm`, .NET platform
+target frameworks like Blazor's `net10.0-browser`. NuGet restores each
+package's newest build for that .NET or earlier, or for .NET Standard, as it
+does for any .NET project, so a package needs no NetWasm build of its own. Of
+100 of the
 most-downloaded nuget.org packages that ship a .NET Standard build, **56 run
 their README quick start unchanged**, printing exactly what desktop .NET
 prints: Azure.Core, the AWS SDK's core, MSAL, CsvHelper, MongoDB.Driver, gRPC's
@@ -391,7 +395,7 @@ specializes its generics and links only the runtime support it needs.
 
 - [Getting started](docs/getting-started.md) and the [SDK quickstart](docs/sdk-quickstart.md)
 - [What a project can build](docs/project-kinds.md): programs, page and worker modules, HTTP services, components
-- [Barebones C#](docs/barebones.md): C# without a core library, garbage collector or exceptions, as Rust's `no_std`
+- [Barebones C#](docs/barebones.md): C# without a core library or garbage collector, as Rust's `no_std`
 - [JavaScript interop](docs/javascript-interop.md), [DOM and Canvas](docs/dom-and-canvas.md) and [Web Workers](docs/web-workers.md)
 - [HTTP services](docs/http-services.md) and [files, network and other host capabilities](docs/host-capabilities.md)
 - [Packages and libraries](docs/netstandard-libraries.md) and the [most popular packages](docs/package-compatibility.md)

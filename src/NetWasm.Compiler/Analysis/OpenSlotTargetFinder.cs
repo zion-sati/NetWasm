@@ -15,10 +15,10 @@ namespace NetWasm.Compiler.Analysis;
 /// the answers are found once for all of it, and a type that the edit adds brings only its own. Every class answers the methods of
 /// object, so an edit that adds one asks those of each type of the program.
 /// </summary>
-internal sealed class OpenSlotTargetFinder(IDispatchCandidateIndexFactory candidates, IDispatchTargetResolver targets) : ISlotTargetFinder
+internal sealed class OpenSlotTargetFinder(IDispatchCandidateIndexFactory candidates, IDeclarationTargetResolver targets) : ISlotTargetFinder
 {
     private readonly IDispatchCandidateIndexFactory _candidates = candidates ?? throw new ArgumentNullException(nameof(candidates));
-    private readonly IDispatchTargetResolver _targets = targets ?? throw new ArgumentNullException(nameof(targets));
+    private readonly IDeclarationTargetResolver _targets = targets ?? throw new ArgumentNullException(nameof(targets));
     private readonly HashSet<CliTypeIdentity> _receivers = [];
     private readonly HashSet<DispatchSlot> _slots = [];
     private readonly Dictionary<DispatchSlot, ImmutableArray<DispatchTargetModel>> _found = [];
@@ -58,7 +58,7 @@ internal sealed class OpenSlotTargetFinder(IDispatchCandidateIndexFactory candid
     private void File(ImmutableArray<DispatchCandidate> added)
     {
         // Most of an answer's time is reading the receiver's type for the first time.
-        var answers = OrderedParallel.Map(added.Length, at => _targets.Resolve(added[at].Declaration.Declaration, added[at].Receiver));
+        var answers = OrderedParallel.Map(added.Length, at => _targets.Resolve(added[at].Declaration, added[at].Receiver));
         foreach (var slot in added.Zip(answers).Where(static pair => pair.Second is not null).GroupBy(static pair => pair.First.Slot, static pair => pair.Second!))
         {
             _found[slot.Key] = [.. _found.GetValueOrDefault(slot.Key, []).Concat(slot).OrderBy(static target => target.ReceiverType.CanonicalName, StringComparer.Ordinal)];

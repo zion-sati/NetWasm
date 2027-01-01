@@ -45,14 +45,15 @@ public sealed class ContinuationBodyVerifierTests
     }
 
     // 4 and 5 are a loop: entered at 4 on the way to 5, going on after 5 leads back into code laid out with 2. Entered at 5
-    // it is whole after the join.
+    // it is whole after the join. A loop around the group as well is the loop the continuations are in.
     [Theory]
-    [InlineData(4, false)]
-    [InlineData(5, true)]
-    public void TheJoinIsNotInsideALoopTheContinuationsEnter(int header, bool canBe)
+    [InlineData(4, false, false)]
+    [InlineData(5, false, true)]
+    [InlineData(4, true, true)]
+    public void TheJoinIsNotInsideALoopTheContinuationsEnter(int header, bool holdsTheGroup, bool canBe)
     {
         var state = State([(2, header), (3, header), (4, 5), (5, 4), (header, 6)]);
-        state.LoopsByHeader[header] = Loop(header, exit: 6, 4, 5);
+        state.LoopsByHeader[header] = holdsTheGroup ? Loop(header, exit: 6, 0, 4, 5) : Loop(header, exit: 6, 4, 5);
 
         Assert.Equal(canBe, Verify(state, 5));
     }
@@ -68,6 +69,11 @@ public sealed class ContinuationBodyVerifierTests
 
         Assert.Equal(canBe, Verify(state, 5));
     }
+
+    // 6 goes on to 8 and ends there, which the code from the join on, 5 and 7, doesn't come to.
+    [Fact]
+    public void CodeAfterTheJoinThatOnlyOneComesToIsItsOwn() =>
+        Assert.True(Verify(State([(2, 5), (3, 5), (3, 6), (6, 8), (5, 7)]), 5));
 
     private bool Verify(ControlFlowStructuringState state, int join, int end = 9, int[]? stops = null, ExceptionGroupSource? group = null) =>
         new ContinuationBodyVerifier().Verify(Inputs(Tree(group ?? _group), state), group ?? _group, Running(end, stops ?? []), join);

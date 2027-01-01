@@ -172,7 +172,7 @@ public sealed class MergeSimilarFunctionsCompilationTests
         {
             var output = Path.Combine(assets.Directory, "optimized.wasm");
             services.GetRequiredService<IComponentCoreModuleOptimizer>().Optimize(
-                Input, output, target == WasmTarget.Wasm64 ? ComponentTarget.Wasm64Wasi02 : ComponentTarget.Wasm32Wasi02, level,
+                Input, output, target == WasmTarget.Wasm64 ? ComponentTarget.Wasm64Wasi03 : ComponentTarget.Wasm32Wasi03, level,
                 mergeSimilarFunctions: merge);
             return File.ReadAllBytes(output);
         }

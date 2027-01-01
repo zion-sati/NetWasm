@@ -12,6 +12,7 @@
 #include "runtime_system_initializer.h"
 #include "runtime_finalizer_safepoint.h"
 #include "object_data_address_resolver.h"
+#include "native_block_cache.h"
 #include "unmanaged_allocator.h"
 #include "collector/weak_handle_table.h"
 #include "collector/strong_handle_table.h"
@@ -863,6 +864,14 @@ u32 initialize(netwasm_address_t static_data_limit, u32 required_type_capacity)
     return 1;
 }
 
+/* Whether initialize has run: an entry the host calls again and again asks this first, and calls the program's initializer
+ * only when it has not. Small enough to be inlined at every optimization level. */
+NETWASM_EXPORT("is_initialized")
+u32 is_initialized(void)
+{
+    return (u32)initialized;
+}
+
 NETWASM_FINALIZATION_EXPORT("initialize_finalization")
 void initialize_finalization(void)
 {
@@ -1244,6 +1253,17 @@ void exception_clear_active(void)
     end_catch();
 }
 
+/* Whether a safepoint has anything to run, which an entry the host calls again and again asks before it calls one. */
+NETWASM_FINALIZATION_EXPORT("finalizers_waiting")
+u32 finalizers_waiting(void)
+{
+#ifndef NETWASM_NO_FINALIZATION
+    return collector_has_pending_finalizers();
+#else
+    return 0;
+#endif
+}
+
 NETWASM_FINALIZATION_EXPORT("finalizer_safepoint")
 void finalizer_safepoint(void)
 {
@@ -1572,6 +1592,24 @@ void extend_types(netwasm_address_t table)
         *entry = (TypeDescriptor){0};
     }
     register_types(table);
+}
+
+/* CoreLib's flags, the TypeCode and the rest that RuntimeTypeTableEncoder has in a type's flag word. */
+static u32 type_table_flags(netwasm_address_t table, u32 type_id)
+{
+    u32 widths = type_table_header(table, 2);
+    u32 shape_index_bits = widths >> 6 & 63;
+    u32 shape = type_table_read(table, type_table_header(table, 6) + (uint64_t)type_id * shape_index_bits, shape_index_bits);
+    u32 flags = type_table_read(table, type_table_header(table, 8) + (uint64_t)shape * (widths >> 24 & 63), widths >> 12 & 63);
+    return type_table_read(table, TYPE_TABLE_HEADER_BITS + (uint64_t)flags * 32, 32);
+}
+
+/* Whether objects of the one type hold the same number as those of the other, which is a number with a TypeCode of its own or
+   an enum of one. What an edit adds to the table answers too. Only a hot-reload build imports it. */
+NETWASM_EXPORT("type_shares_number")
+u32 type_shares_number(netwasm_address_t table, u32 type_id, u32 other_type_id)
+{
+    return ((type_table_flags(table, type_id) ^ type_table_flags(table, other_type_id)) >> 24 & 31) == 0;
 }
 
 /* CoreLib's Type.BaseType and IsAssignableFrom ask the registry casting uses. */
@@ -2577,7 +2615,12 @@ netwasm_address_t component_realloc(
 NETWASM_EXPORT("native_alloc")
 netwasm_address_t native_alloc(netwasm_address_t size)
 {
-    return (netwasm_address_t)(uintptr_t)netwasm_unmanaged_allocate((size_t)(size == 0 ? 1 : size));
+    size_t bytes = (size_t)(size == 0 ? 1 : size);
+    void *block = native_block_cache_take(bytes);
+    if (block == NULL) {
+        block = netwasm_unmanaged_allocate(bytes);
+    }
+    return (netwasm_address_t)(uintptr_t)block;
 }
 
 NETWASM_EXPORT("native_realloc")
@@ -2593,7 +2636,10 @@ netwasm_address_t native_realloc(
 NETWASM_EXPORT("native_free")
 void native_free(netwasm_address_t address)
 {
-    netwasm_unmanaged_free((void *)(uintptr_t)address);
+    void *block = (void *)(uintptr_t)address;
+    if (block != NULL && !native_block_cache_keep(block)) {
+        netwasm_unmanaged_free(block);
+    }
 }
 
 NETWASM_EXPORT("native_aligned_alloc")
@@ -3752,12 +3798,12 @@ static NETWASM_ALLOCATION_SLOW_PATH netwasm_reference_t allocate_string_slow(
     return string;
 }
 
-/* A short string takes its slot from a run; the runtime inlines this at O1 to
-   O3, so CoreLib's string allocation bumps the run without a call. A string's
-   characters are followed by a NUL, as CoreCLR guarantees: native code given a
-   pinned string reads up to it. */
-NETWASM_EXPORT("allocate_string")
-netwasm_reference_t allocate_string(u32 value, u32 length, u32 type_id)
+/* A short string's slot from a run, or 0 where the string needs the collector: it
+   never collects, so compiled code that calls this inline publishes its roots only
+   before the fallback. A string's characters are followed by a NUL, as CoreCLR
+   guarantees: native code given a pinned string reads up to it. */
+NETWASM_EXPORT("allocate_string_from_run")
+netwasm_reference_t allocate_string_from_run(u32 length, u32 type_id)
 {
 #if NETWASM_ALLOCATION_RUNS
     if (length < (NETWASM_ALLOCATION_RUN_LIMIT - NETWASM_STRING_DATA_OFFSET) / sizeof(uint16_t) - 1) {
@@ -3769,7 +3815,7 @@ netwasm_reference_t allocate_string(u32 value, u32 length, u32 type_id)
             __builtin_trap();
         }
         if (allocation_hooks_active()) {
-            return allocate_string_slow(value, length, type_id);
+            return 0;
         }
 #endif
         uintptr_t string;
@@ -3778,18 +3824,40 @@ netwasm_reference_t allocate_string(u32 value, u32 length, u32 type_id)
             type_data_kinds[type_id] = NETWASM_OBJECT_DATA_STRING;
             *(u32 *)string = type_id;
             *(u32 *)(string + NETWASM_STRING_LENGTH_OFFSET) = length;
-            uint16_t *characters = (uint16_t *)(string + NETWASM_STRING_DATA_OFFSET);
-            if (value != 0) {
-                for (u32 index = 0; index < length; index++) {
-                    characters[index] = (uint16_t)value;
-                }
-            }
-            characters[length] = 0;
+            *(uint16_t *)(string + NETWASM_STRING_DATA_OFFSET + (size_t)length * sizeof(uint16_t)) = 0;
             return (netwasm_reference_t)string;
         }
     }
+#else
+    (void)length;
+    (void)type_id;
 #endif
-    return allocate_string_slow(value, length, type_id);
+    return 0;
+}
+
+/* What an inline string allocation falls back to: refills the run and can collect. */
+NETWASM_EXPORT("allocate_string_fallback")
+netwasm_reference_t allocate_string_fallback(u32 length, u32 type_id)
+{
+    return allocate_string_slow(0, length, type_id);
+}
+
+/* The two together. The runtime inlines this at O1 to O3, so a short string takes
+   its slot without a call. */
+NETWASM_EXPORT("allocate_string")
+netwasm_reference_t allocate_string(u32 value, u32 length, u32 type_id)
+{
+    netwasm_reference_t string = allocate_string_from_run(length, type_id);
+    if (string == 0) {
+        return allocate_string_slow(value, length, type_id);
+    }
+    if (value != 0) {
+        uint16_t *characters = (uint16_t *)(uintptr_t)(string + NETWASM_STRING_DATA_OFFSET);
+        for (u32 index = 0; index < length; index++) {
+            characters[index] = (uint16_t)value;
+        }
+    }
+    return string;
 }
 
 /* Shallow cloning preserves managed fields but allocates independent collector,

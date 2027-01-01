@@ -6,5 +6,5 @@ namespace NetWasm.Compiler.ControlFlow.Structuring.ExceptionGroups;
 internal interface IContinuationJoiner
 {
     // The group's continuations, ended before the block where those that run on meet, if they do.
-    JoinedContinuations Join(ExceptionGroupInputs inputs, ExceptionGroupSource group, ContinuationTarget[] targets);
+    JoinedContinuations Join(ExceptionGroupInputs inputs, ExceptionGroupSource group, ContinuationTarget[] targets, int continuationBoundary);
 }

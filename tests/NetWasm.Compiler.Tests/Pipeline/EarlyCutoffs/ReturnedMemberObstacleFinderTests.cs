@@ -25,7 +25,7 @@ public sealed class ReturnedMemberObstacleFinderTests : IDisposable
     public void AMemberThatOnlyCodeNamesIsNoObstacle()
     {
         Assert.Null(Find());
-        Assert.Null(Find(Field("Old"), Field("Own"), Method("Later"), Property));
+        Assert.Null(Find(Field("Old"), Field("Own"), Field("One"), Method("Later"), Property));
     }
 
     [Theory]
@@ -50,9 +50,6 @@ public sealed class ReturnedMemberObstacleFinderTests : IDisposable
 
         Assert.Null(new ReturnedMemberObstacleFinder(new LambdaClassClassifier()).Find(Request(constructor) with { Metadata = program.Metadata }, program.Services));
     }
-
-    [Fact]
-    public void AnEnumMayShowItsMembersName() => Assert.Equal("Kind.One is back, and the app may show its name", Find(Field("One")));
 
     [Fact]
     public void NeedsItsInputs()

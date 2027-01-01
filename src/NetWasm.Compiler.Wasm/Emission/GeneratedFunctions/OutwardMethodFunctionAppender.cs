@@ -114,14 +114,14 @@ internal sealed class OutwardMethodFunctionAppender(
                     : synchronousEntries.Emit(
                         request.Method,
                         request.Initialization,
-                        request.HasFinalizers,
+                        request.HasFinalizers && !request.MethodDoesNothing,
                         request.FunctionIndices,
                         request.ReportTerminalExceptions,
                         request.ArgumentFactory,
                         request.EntryCompletion,
                         request.StartupPreflights,
                         request.ProcessExit,
-                        request.InitializesRuntime)));
+                        request.InitializesRuntime && !request.MethodDoesNothing)));
             kind = request.SynchronousKind;
         }
 

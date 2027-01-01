@@ -1085,6 +1085,7 @@ public sealed record MethodInstanceModel(
         MethodArguments = original.MethodArguments;
         Signature = original.Signature;
         KnownArguments = original.KnownArguments;
+        ReturnedArguments = original.ReturnedArguments;
         CreatesOnly = original.CreatesOnly;
         _canonicalName = new();
     }
@@ -1093,14 +1094,26 @@ public sealed record MethodInstanceModel(
     // reach. Its definition stays the method's, so its frames, attributes and metadata are the method's own.
     public KnownArgumentSet? KnownArguments { get; init; }
 
+    // A returned-argument copy: the method compiled to take these arguments by value, where it takes them by reference, and to
+    // return them after its own result. Its signature says so; its definition stays the method's.
+    public ReturnedArgumentSet? ReturnedArguments { get; init; }
+
     // System.Object's constructor named as the class's own: a newobj of it creates an object of the class and runs none of the
     // class's constructors, whose code follows it in the method.
     public bool CreatesOnly { get; init; }
 
-    // The method a known-argument copy was made from, or this instance when it is no copy. What shows the method rather
+    // Whether it is a copy of its method, compiled for the callers that name the copy.
+    public bool IsCopy => KnownArguments is not null || ReturnedArguments is not null;
+
+    // The method a copy was made from, or this instance when it is no copy. What shows the method rather
     // than compiles it (a stack frame's name and source locations) reads this, so a copy's frames are its method's. A
     // method, not a property, since a record prints its properties and this one returns the instance itself.
-    public MethodInstanceModel WithoutKnownArguments() => KnownArguments is null ? this : this with { KnownArguments = null };
+    public MethodInstanceModel WithoutKnownArguments() => KnownArguments is null && ReturnedArguments is null ? this : this with
+    {
+        KnownArguments = null,
+        ReturnedArguments = null,
+        Signature = ReturnedArguments?.Signature ?? Signature,
+    };
 
     // The compiler keys its tables by this name, so it is built once per instance.
     public string CanonicalName => _canonicalName.Get(
@@ -1109,11 +1122,11 @@ public sealed record MethodInstanceModel(
             (method.MethodArguments.IsEmpty
                 ? ""
                 : $"<{string.Join(',', method.MethodArguments.Select(type => type.CanonicalName))}>") +
-            method.KnownArguments?.CanonicalText + (method.CreatesOnly ? "[created]" : ""));
+            method.KnownArguments?.CanonicalText + method.ReturnedArguments?.CanonicalText + (method.CreatesOnly ? "[created]" : ""));
 
     public bool IsConstructed =>
         DeclaringType.Shape is CliTypeShape.GenericInstantiation or CliTypeShape.Array ||
-        !MethodArguments.IsEmpty || KnownArguments is not null || CreatesOnly;
+        !MethodArguments.IsEmpty || IsCopy || CreatesOnly;
 
     // The arguments its IL numbers and a call to it takes from the stack (MethodSignatureModel.ArgumentCount). An
     // instance's signature has its definition's parameters, instantiated.
@@ -1181,6 +1194,7 @@ public sealed record MethodInstanceModel(
             DeclaringType.Equals(other.DeclaringType) &
             MethodArguments.AsSpan().SequenceEqual(other.MethodArguments.AsSpan()) &
             Equals(KnownArguments, other.KnownArguments) &
+            Equals(ReturnedArguments, other.ReturnedArguments) &
             CreatesOnly == other.CreatesOnly &
             HasEquivalentSignature(Signature, other.Signature);
     }
@@ -1570,10 +1584,16 @@ public enum RuntimeIntrinsic
     SimdWidenLower,
     SimdWidenUpper,
     SimdNarrow,
+    // NarrowWithSaturation between integer lanes.
+    SimdNarrowSaturate,
+    SimdAddSaturate,
+    SimdSubtractSaturate,
     SimdMultiplyAddEstimate,
     SimdCompareAll,
     SimdCompareAny,
     SimdPermute,
+    SimdReverse,
+    SimdIndices,
     SimdCreateScalar,
     // A Vector128's Vector64 halves: GetLower and GetUpper, WithLower and WithUpper, Create from two halves, and
     // Vector64's ToVector128 and ToVector128Unsafe.
@@ -1629,6 +1649,8 @@ public enum RuntimeIntrinsic
     // lie one after another (StringDataBuilder), for the table of interned strings.
     StringLiteralsStart,
     StringLiteralsEnd,
+    // Ends the program at once: Wasm's unreachable.
+    Trap,
 }
 
 public static class RuntimeIntrinsicKinds

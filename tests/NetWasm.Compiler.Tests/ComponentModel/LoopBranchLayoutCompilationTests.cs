@@ -157,7 +157,7 @@ public sealed class LoopBranchLayoutCompilationTests
         var world = services.GetRequiredService<IWitWorldSelector>().SelectWorld(services.GetRequiredService<IWitDocumentReader>().Read(toolchainWit), "netwasm:command/command@1.0.0");
         services.GetRequiredService<IComponentPackager>().Package(new(
             application, toolchainWit, services.GetRequiredService<IWitWorldSpecifierFormatter>().Format(world), component,
-            ComponentTarget.Wasm32Wasi02, runtime,
+            ComponentTarget.Wasm32Wasi03, runtime,
             new(ManagedExecutableParameterShape.None, ManagedExecutableReturnShape.ExitCode,
                 ManagedExecutableCompletionShape.Synchronous),
             FinalWasmOptimization.O3));
@@ -192,7 +192,7 @@ public sealed class LoopBranchLayoutCompilationTests
         using var services = Services(counts);
 
         services.GetRequiredService<IRawModuleLinker>().Link(
-            new(application, runtime, linked, ComponentTarget.Wasm32Wasi02, FinalWasmOptimization.O3)
+            new(application, runtime, linked, ComponentTarget.Wasm32Wasi03, FinalWasmOptimization.O3)
             {
                 DebugInformation = new WasmDebugInformation(symbols, assets.Directory),
             });

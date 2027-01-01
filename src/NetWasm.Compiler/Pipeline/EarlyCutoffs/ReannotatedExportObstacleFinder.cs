@@ -20,7 +20,7 @@ internal sealed class ReannotatedExportObstacleFinder : IAddedDefinitionObstacle
         {
             var moved = assembly.Reannotated.ToHashSet();
             if (request.Metadata.Methods.FirstOrDefault(method => method.JSExport is not null && method.Key.Assembly.Name == assembly.Name && Concerns(method)) is { } export)
-                return $"the nullability annotations of {metadata.Symbols.Format(export)} moved, and JavaScript calls it";
+                return $"the annotations of {metadata.Symbols.Format(export)} moved, and JavaScript calls it";
 
             bool Concerns(MethodDefinitionModel method)
             {

@@ -89,7 +89,8 @@ internal sealed class MemberFieldWriteCaseEmitter(
             else
             {
                 _referenceChecks.Check(code, receiverLocal,
-                    field.DeclaringType.IsValueType ? field.DeclaringType : null, throwFunction);
+                    field.DeclaringType.IsValueType ? field.DeclaringType : null, throwFunction,
+                    request.Instruction.Target.RuntimeImportSelection);
             }
             var fieldType = field.FieldType;
             var valueLayout = _values.GetValueLayout(fieldType);
@@ -110,7 +111,7 @@ internal sealed class MemberFieldWriteCaseEmitter(
             }
             else
             {
-                _referenceChecks.Check(code, valueLocal, fieldType, throwFunction);
+                _referenceChecks.Check(code, valueLocal, fieldType, throwFunction, request.Instruction.Target.RuntimeImportSelection);
                 if (fieldType.StackKind == CliValueKind.ValueType)
                 {
                     _fieldLocations.Emit(code, receiverLocal, field, address: true);

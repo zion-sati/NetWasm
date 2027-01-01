@@ -337,7 +337,7 @@
       "id": "jco.closure-integrity",
       "version": "1",
       "relativePath": "tools/jco/closure-integrity.json",
-      "sha256": "f01045c73ee837530926676303ca8bbd9e801556673e5d187eca3ca328ede943"
+      "sha256": "e9ac293a37862e644527b00067d5d9e2d574da06c64d903f49b7b98abaa6fb88"
     },
     {
       "id": "jco.notices",
@@ -353,9 +353,9 @@
     },
     {
       "id": "jco.bindgen-patch",
-      "version": "1.44.0+netwasm.1",
+      "version": "1.44.0+netwasm.2",
       "relativePath": "tools/jco/patch-provenance.json",
-      "sha256": "4676a3dc2368ceff77300790a154957c518b8f2ade418c3ae876436c7690656f"
+      "sha256": "fcacff43782ea070d706d8fd62af64e815043bdc285c7f74ecb9c0bce1febb9c"
     },
     {
       "id": "hosting-bundle.command",

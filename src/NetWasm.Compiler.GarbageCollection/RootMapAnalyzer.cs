@@ -22,6 +22,7 @@ public sealed class RootMapAnalyzer(
     INullStackValueFinder nullStackValues,
     IVariableCopyStackValueFinder variableCopies,
     IExceptionalTransferClassifier transfers,
+    IFrameAddressFinder frameAddresses,
     IAllocationTemporaryCallClassifier? allocationCalls = null) :
     IRootMapAnalyzer
 {
@@ -48,6 +49,8 @@ public sealed class RootMapAnalyzer(
         variableCopies ?? throw new ArgumentNullException(nameof(variableCopies));
     private readonly IExceptionalTransferClassifier _transfers = transfers ??
         throw new ArgumentNullException(nameof(transfers));
+    private readonly IFrameAddressFinder _frameAddresses = frameAddresses ??
+        throw new ArgumentNullException(nameof(frameAddresses));
 
     public MethodRootMap Analyze(RootMapAnalysisRequest request)
     {
@@ -119,6 +122,7 @@ public sealed class RootMapAnalyzer(
         var points = selected.Select(static point => point.Instruction.Offset).ToHashSet();
         var nulls = _nullStackValues.Find(method, points);
         var copies = _variableCopies.Find(method, points);
+        var frameAddresses = _frameAddresses.Find(method, points);
         var pending = new List<(CilInstruction Instruction, ImmutableHashSet<RootSource> Roots,
             ImmutableHashSet<RootSource>? Kept)>();
         var demands = ImmutableDictionary.CreateBuilder<int, ImmutableHashSet<StackStorageAnchor>>();
@@ -152,6 +156,8 @@ public sealed class RootMapAnalyzer(
                         new(StackStorageLocationKind.EvaluationStack, index), demanded);
                 }
             }
+            // Nor is an address in a frame: it keeps no object alive.
+            roots.ExceptWith(frameAddresses.GetValueOrDefault(instruction.Offset, []));
             // What a throw-only point must still publish: what its handlers read, and storage that stays a root wherever
             // its address reaches.
             var kept = throwingBlock is { } thrower

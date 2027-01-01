@@ -81,7 +81,7 @@ public sealed class ReturnedLanesTests
     }
 
     private static ReturnLanePlan? Find(StructuredMethod method) =>
-        new ReturnedLaneFinder(new ReturnedLaneAccessPlanner(new FirstField(), new LanePreservationClassifier()))
+        new ReturnedLaneFinder(new ReturnedLaneAccessPlanner(new LaneAccessReader(new FirstField()), new LanePreservationClassifier()))
             .Find(method, PairShape, new LocalReferenceReader().Read(method), new HashSet<int>());
 
     private sealed class FirstField : IInstanceFieldPlaceReader

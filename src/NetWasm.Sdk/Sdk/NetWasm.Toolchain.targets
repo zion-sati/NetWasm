@@ -2295,9 +2295,10 @@
        NetWasmSdkComputeRunArguments so it fails before that target resolves the build. -->
   <Target Name="NetWasmSdkRejectComponentRun"
           BeforeTargets="ComputeRunArguments"
-          Condition="'$(NetWasmGuestFramework)' == 'true' AND '$(_NetWasmComponentLibrary)' == 'true'">
+          Condition="'$(NetWasmGuestFramework)' == 'true' AND ('$(_NetWasmComponentLibrary)' == 'true' OR ('$(_NetWasmBarebonesComponent)' == 'true' AND !Exists('$(MSBuildProjectDirectory)/run.mjs')))">
     <PropertyGroup>
       <_NetWasmComponentRunGuidance>A component is not run with dotnet run. Publish it with dotnet publish and load $(AssemblyName).wasm in a host that implements the world $(NetWasmWorld).</_NetWasmComponentRunGuidance>
+      <_NetWasmComponentRunGuidance Condition="'$(NetWasmWorld)' == 'command' OR '$(NetWasmWorld)' == 'netwasm:command/command@1.0.0' OR '$(NetWasmWorld)' == 'netwasm:command@1.0.0/command'">A component is not run with dotnet run. Publish it with dotnet publish and run $(AssemblyName).wasm with wasmtime run -Sp3, or load it in another host that runs WASI 0.3 commands.</_NetWasmComponentRunGuidance>
       <_NetWasmComponentRunGuidance Condition="'$(NetWasmWorld)' == 'service' OR '$(NetWasmWorld)' == 'netwasm:command/service@1.0.0' OR '$(NetWasmWorld)' == 'netwasm:command@1.0.0/service'">An HTTP service is not run with dotnet run. Publish it with dotnet publish and serve $(AssemblyName).wasm with wasmtime serve -Sp3 -Scli, Spin or wasmCloud.</_NetWasmComponentRunGuidance>
     </PropertyGroup>
     <Error Code="NWSDK103" Text="$(_NetWasmComponentRunGuidance)" />

@@ -32,7 +32,7 @@ internal sealed class ReceiverAddressedLocalFinder(IReceiverLocalReader receiver
         var calls = new Dictionary<int, List<LocalReceiverCall>>();
         for (var index = 0; index < instructions.Length; index++)
         {
-            if (index > 0 && instructions[index - 1].Operation == CilOperation.Constrained ||
+            if (CilPrefixes.IsConstrained(instructions, index) ||
                 _receivers.Read(producers, index) is not { } local)
             {
                 continue;

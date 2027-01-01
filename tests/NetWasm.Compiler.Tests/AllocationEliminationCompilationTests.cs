@@ -82,9 +82,9 @@ public sealed class AllocationEliminationCompilationTests
             .Select(static instruction => ((CilOperand.MethodInstance)instruction.Operand).Value.DeclaringType.FullName)
             .ToHashSet();
 
-        // The constructor with an effect and the finalizable object always stay.
-        Assert.Contains("Counted", allocated);
+        // The finalizable object always stays. Of the one whose constructor has an effect only the effect does, which the result shows.
         Assert.Contains("Tracked", allocated);
+        Assert.Equal(preset == FinalWasmOptimization.None, allocated.Contains("Counted"));
         Assert.Equal(preset == FinalWasmOptimization.None, allocated.Contains("Point"));
         // At O3, and at Oz because the call is inside the loop, Sides<Square> inlines, so its Square goes as well.
         Assert.Equal(preset != FinalWasmOptimization.None, !allocated.Contains("Square") &&
@@ -97,7 +97,7 @@ public sealed class AllocationEliminationCompilationTests
     }
 
     // Constructors that store what a static getter returns, as an iterator's stores the managed thread's id. Nothing reads the
-    // objects, so they go where the getter only returns a constant; a getter that does more is still called.
+    // objects, so they go; a getter that does more than return a constant is still called.
     private const string GetterSource = """
         using System;
         using System.Runtime.CompilerServices;
@@ -170,10 +170,8 @@ public sealed class AllocationEliminationCompilationTests
             Target: target, Optimization: preset));
         var run = result.Program.Methods.Values.Single(body => body.Method.Definition.LoopTwinOf is null && body.Method.Definition.Name == "Run");
 
-        Assert.Equal(["Called", "Initializing", "Numbered"], run.Body.Instructions
-            .Where(static instruction => instruction.Operation == CilOperation.NewObject)
-            .Select(static instruction => ((CilOperand.MethodInstance)instruction.Operand).Value.DeclaringType.FullName).Distinct().Order());
-        // As desktop .NET computes them, each input in a new process.
+        Assert.DoesNotContain(run.Body.Instructions, static instruction => instruction.Operation == CilOperation.NewObject);
+        // What the getters do is still done, as desktop .NET does it, each input in a new process.
         foreach (var (input, expected) in new[] { (0, 0), (1, 107), (6, 15607) })
         {
             Assert.Equal(expected,

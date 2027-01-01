@@ -38,4 +38,13 @@ internal enum UnitTypeCaseReason
 
     // It lists the types of delegates.
     DelegateTypes,
+
+    // It lists the enums.
+    EnumTypes,
+
+    // It puts a value of an enum that it names into text.
+    NamedEnumText,
+
+    // It reads the table of any enum it is given. The enums it lists are EnumTypes.
+    EnumTables,
 }

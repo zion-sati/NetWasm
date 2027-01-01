@@ -144,7 +144,7 @@
     <!-- JavaScript interop a program reaches where no JavaScript host runs it (a WASI component) compiles to code that
          throws PlatformNotSupportedException, with warning NW1023; true makes NW1023 an error. -->
     <NetWasmJavaScriptInteropAsError Condition="'$(NetWasmJavaScriptInteropAsError)' == ''">false</NetWasmJavaScriptInteropAsError>
-    <!-- A program without exceptions: a failed check traps, and throw, try, catch and finally fail the compile (NW1028).
+    <!-- A program without a runtime: a failed check traps, and what needs a garbage collector fails the compile (NW1028).
          It behaves differently from .NET, so no optimization level turns it on. -->
     <NetWasmBarebones Condition="'$(NetWasmBarebones)' == ''">false</NetWasmBarebones>
     <!-- Qualification only: dispatch sites the receiver flow analysis follows precisely fail fast on a receiver

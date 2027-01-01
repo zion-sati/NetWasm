@@ -24,7 +24,7 @@ public sealed class RawModuleLinkExecutionTests
         var stages = new RecordingStages();
         var resolver = new RecordingSettingsResolver();
         var options = new WasmOptimizationOverrides(ManagedInliningHints.Preserve);
-        var request = new RawModuleLinkRequest("application", "runtime", "output", ComponentTarget.Wasm32Wasi02)
+        var request = new RawModuleLinkRequest("application", "runtime", "output", ComponentTarget.Wasm32Wasi03)
         { OptimizationOverrides = options };
         var execution = Assert.IsAssignableFrom<IRawModuleLinkExecution>(new RawModuleLinkExecution(
             stages, stages, stages, stages, stages, resolver, stages, stages));
@@ -49,7 +49,7 @@ public sealed class RawModuleLinkExecutionTests
     public void InvalidOverrideDisposesWorkspaceWithoutStartingLinkWork()
     {
         var stages = new RecordingStages();
-        var request = new RawModuleLinkRequest("application", "runtime", "output", ComponentTarget.Wasm32Wasi02,
+        var request = new RawModuleLinkRequest("application", "runtime", "output", ComponentTarget.Wasm32Wasi03,
             FinalWasmOptimization.None)
         { OptimizationOverrides = new(ManagedInliningHints.Preserve) };
         Assert.Throws<ArgumentException>(() => CreateExecution(stages).Run(request, CreateWorkspace(stages)));
@@ -86,7 +86,7 @@ public sealed class RawModuleLinkExecutionTests
     public void PreservesRawExportsAndPublishesOnlyAfterOptimization(string width)
     {
         var stages = new RecordingStages();
-        var request = new RawModuleLinkRequest("application", "runtime", "output", new(width, "0.2", "utf8"));
+        var request = new RawModuleLinkRequest("application", "runtime", "output", new(width, "0.3", "utf8"));
 
         CreateExecution(stages).Run(request, CreateWorkspace(stages));
 
@@ -114,7 +114,7 @@ public sealed class RawModuleLinkExecutionTests
         var stages = new RecordingStages();
         var host = new ModuleHostInterface("interop.json", "1.0");
         CreateExecution(stages).Run(
-            new("application", "runtime", "output", ComponentTarget.Wasm32Wasi02) { HostInterface = host }, CreateWorkspace(stages));
+            new("application", "runtime", "output", ComponentTarget.Wasm32Wasi03) { HostInterface = host }, CreateWorkspace(stages));
         Assert.Equal(["environment", "merge", "snapshot", "optimize", "interface", "publish", "delete"], stages.Calls);
         Assert.Equal(("linked", host), stages.Interface);
     }
@@ -130,7 +130,7 @@ public sealed class RawModuleLinkExecutionTests
         var stages = new RecordingStages { FailingStage = stage };
 
         Assert.Same(stages.Failure, Assert.Throws<InvalidOperationException>(() => CreateExecution(stages).Run(
-            new("application", "runtime", "output", ComponentTarget.Wasm64Wasi02), CreateWorkspace(stages))));
+            new("application", "runtime", "output", ComponentTarget.Wasm64Wasi03), CreateWorkspace(stages))));
 
         Assert.Equal(ExpectedStages.Take(count).Append("delete"), stages.Calls);
         Assert.Equal("temporary", stages.DeletedDirectory);
@@ -144,7 +144,7 @@ public sealed class RawModuleLinkExecutionTests
         var execution = CreateExecution(stages);
         Assert.Throws<ArgumentNullException>(() => execution.Run(null!, CreateWorkspace(stages)));
         Assert.Throws<ArgumentNullException>(() => execution.Run(
-            new("application", "runtime", "output", ComponentTarget.Wasm32Wasi02), null!));
+            new("application", "runtime", "output", ComponentTarget.Wasm32Wasi03), null!));
         Assert.Empty(stages.Calls);
     }
 
@@ -168,7 +168,7 @@ public sealed class RawModuleLinkExecutionTests
     {
         var stages = new RecordingStages();
         Assert.Throws<ArgumentOutOfRangeException>(() => CreateExecution(stages).Run(
-            new("application", "runtime", "output", ComponentTarget.Wasm32Wasi02,
+            new("application", "runtime", "output", ComponentTarget.Wasm32Wasi03,
                 (FinalWasmOptimization)255), CreateWorkspace(stages)));
         Assert.Equal(["delete"], stages.Calls);
     }
@@ -179,7 +179,7 @@ public sealed class RawModuleLinkExecutionTests
     public void TheMergeRemovesOnlyPlannedInternalExportsBeforeOptimization(FinalWasmOptimization optimization)
     {
         var stages = new RecordingStages();
-        var request = new RawModuleLinkRequest("application", "runtime", "output", ComponentTarget.Wasm64Wasi02, optimization)
+        var request = new RawModuleLinkRequest("application", "runtime", "output", ComponentTarget.Wasm64Wasi03, optimization)
         {
             InternalRuntimeExports = [new("native", 0), new("__heap_base", 3)],
             InternalApplicationExports = [new("callback", 0)],
@@ -208,7 +208,7 @@ public sealed class RawModuleLinkExecutionTests
         bool runtimeFacts)
     {
         var stages = new RecordingStages();
-        var request = new RawModuleLinkRequest("application", "runtime", "output", ComponentTarget.Wasm32Wasi02)
+        var request = new RawModuleLinkRequest("application", "runtime", "output", ComponentTarget.Wasm32Wasi03)
         {
             InternalRuntimeExports = runtimeFacts ? default : [],
             InternalApplicationExports = runtimeFacts ? [] : default,
@@ -223,7 +223,7 @@ public sealed class RawModuleLinkExecutionTests
     public void OptimizesEachPieceAsTheLinkedModuleAndPublishesItAfterIt()
     {
         var stages = new RecordingStages();
-        var request = new RawModuleLinkRequest("application", "runtime", "output", ComponentTarget.Wasm32Wasi02)
+        var request = new RawModuleLinkRequest("application", "runtime", "output", ComponentTarget.Wasm32Wasi03)
         {
             Pieces = [new("app.editor.lazy.wasm", "out.editor.lazy.wasm"), new("app.reports.lazy.wasm", "out.reports.lazy.wasm")],
         };
@@ -240,7 +240,7 @@ public sealed class RawModuleLinkExecutionTests
     public void AHostsModuleAndPiecesGetOneBuildId()
     {
         var stages = new RecordingStages();
-        var request = new RawModuleLinkRequest("application", "runtime", "output", ComponentTarget.Wasm32Wasi02)
+        var request = new RawModuleLinkRequest("application", "runtime", "output", ComponentTarget.Wasm32Wasi03)
         {
             HostInterface = new("interop.json", "1.0"),
             Pieces = [new("app.editor.lazy.wasm", "out.editor.lazy.wasm")],
@@ -256,7 +256,7 @@ public sealed class RawModuleLinkExecutionTests
     public void RejectsUninitializedPiecesBeforeCallingAnyStage()
     {
         var stages = new RecordingStages();
-        var request = new RawModuleLinkRequest("application", "runtime", "output", ComponentTarget.Wasm32Wasi02)
+        var request = new RawModuleLinkRequest("application", "runtime", "output", ComponentTarget.Wasm32Wasi03)
         {
             Pieces = default,
         };
@@ -322,7 +322,8 @@ public sealed class RawModuleLinkExecutionTests
             LoopBranchLayoutPolicy loopBranchLayout,
             CommutativeOperandOrderPolicy commutativeOperandOrder,
             LoopValueHoldingPolicy loopValueHolding,
-            bool relaxedSimd)
+            bool relaxedSimd,
+            bool functionEffects)
         {
             RelaxedSimd = relaxedSimd;
             LoopBranchLayout = loopBranchLayout;

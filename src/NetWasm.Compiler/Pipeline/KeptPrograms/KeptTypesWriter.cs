@@ -39,5 +39,10 @@ internal sealed class KeptTypesWriter : IKeptProgramPartWriter
             writer.Many(arrays.Types, writer.Type);
             writer.Method(arrays.TypeOf);
         });
+        writer.Many(program.ArrayStoreTests, test =>
+        {
+            writer.Type(test.ElementType);
+            writer.Many(test.StoredTypes, writer.Type);
+        });
     }
 }

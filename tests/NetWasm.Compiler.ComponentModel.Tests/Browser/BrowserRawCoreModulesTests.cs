@@ -99,7 +99,7 @@ public sealed class BrowserRawCoreModulesTests
     }
 
     private static RawModuleLinkRequest Request(FinalWasmOptimization optimization) =>
-        new("v/application.wasm", "v/runtime.wasm", "v/output.wasm", ComponentTarget.Wasm32Wasi02, optimization);
+        new("v/application.wasm", "v/runtime.wasm", "v/output.wasm", ComponentTarget.Wasm32Wasi03, optimization);
 
     private static BrowserRawCoreModuleWorkspace Workspace() => new("v/tmp", "v/tmp/linked.wasm");
 }

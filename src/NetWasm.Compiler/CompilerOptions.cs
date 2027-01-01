@@ -117,8 +117,8 @@ public sealed record CompilerOptions(
     // compile warns NW1023 for it.
     public bool JavaScriptInteropAsError { get; init; }
 
-    // A program without exceptions: a check that fails traps, and code that throws or handles an exception fails the
-    // compile (NW1028), naming every site. Its behavior differs from .NET's, so no optimization level turns it on.
+    // A program without a runtime: a check that fails traps, and code that needs a garbage collector fails the compile
+    // (NW1028), naming every site. Its behavior differs from .NET's, so no optimization level turns it on.
     public bool Barebones { get; init; }
 
     // Qualification: dispatch sites whose receivers the receiver flow analysis follows precisely check each receiver

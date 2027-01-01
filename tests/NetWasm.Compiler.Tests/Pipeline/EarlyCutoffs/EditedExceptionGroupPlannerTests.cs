@@ -23,6 +23,7 @@ public sealed class EditedExceptionGroupPlannerTests
     private static readonly EntityKey Overflow = new(App, 0x02000008);
     private static readonly EntityKey DivideByZero = new(App, 0x02000009);
     private static readonly PatchLedger Ledger = new(101, 200, 1, 10, 20);
+    private static readonly ImmutableDictionary<ExceptionClauseKey, int> Filters = ImmutableDictionary<ExceptionClauseKey, int>.Empty;
 
     // The table is aligned, and holds each clause's type ID in order.
     [Fact]
@@ -36,7 +37,7 @@ public sealed class EditedExceptionGroupPlannerTests
         Assert.Equal(112, planned.Ledger!.NextAddress);
         var table = Assert.Single(planned.Ledger.ClauseTables);
         Assert.Equal(104, table.Address);
-        Assert.Equal([8, 9], table.TypeIds);
+        Assert.Equal([8, 9], table.Numbers);
     }
 
     [Fact]
@@ -60,6 +61,59 @@ public sealed class EditedExceptionGroupPlannerTests
         Assert.Equal(108, Assert.Single(second.Added).Address);
     }
 
+    // It has nothing to compare with the last compile's groups, so its method gets a table also where a full compile wrote it before.
+    [Fact]
+    public void AGroupWithAFilterGetsATableThatSaysSo()
+    {
+        var body = Body(New, [Catch(Overflow)]);
+        var lowered = Lowering(body);
+        var method = lowered.Of(New);
+        var (id, group) = method.ExceptionGroups.Single();
+        var clause = group.Clauses[0];
+        method = method with { ExceptionGroups = method.ExceptionGroups.SetItem(id, group with { Clauses = [clause with { Kind = CilExceptionRegionKind.Filter, FilterOffset = 1, CatchType = null }, clause] }) };
+        var filters = Filters.Add(new(new StructuredExceptionGroupKeyFactory().Create(method, id), 0), 12);
+
+        Assert.True(Planner(filtered: true).Plan(Written(Edited(EditedMethodFixtures.Analysis(New) with { Body = body })),
+            new(ImmutableDictionary<EntityKey, StructuredMethod>.Empty.Add(New.Definition.Key, method), ImmutableDictionary<string, StructuredMethod>.Empty), UnitStore.Empty, new Types(), filters, Ledger).Holds(out var planned, out _));
+
+        Assert.Equal([1, 12, 0, 0, 8, 0], Assert.Single(planned.Ledger!.ClauseTables).Numbers);
+        Assert.Equal(new(104, unchecked((int)0x80000002), true), Assert.Single(planned.Groups).Value);
+        Assert.Equal(104 + 6 * sizeof(int), planned.Ledger.NextAddress);
+    }
+
+    // A method that had a filter has no unit of the last compile.
+    [Fact]
+    public void AMethodWithoutAUnitGetsATable()
+    {
+        var body = Body(New, [Catch(Overflow)]);
+
+        Assert.True(Planner(false).Plan(Written(Edited(EditedMethodFixtures.Analysis(New) with { Body = body })), Lowering(body), UnitStore.Empty,
+            new Types(), Filters, Ledger).Holds(out var planned, out var obstacle), obstacle);
+
+        Assert.Equal(new DataSegment(104, [8, 0, 0, 0]), Assert.Single(planned.Added), SameSegment);
+        Assert.Equal(new(104, 1, false), Assert.Single(planned.Groups).Value);
+    }
+
+    // The last compile's table answers a method whose groups are laid out as before, wherever they sit in the body now.
+    [Theory]
+    [InlineData(0, 0)]
+    [InlineData(1, 1)]
+    [InlineData(null, 1)]
+    public void AMethodKeepsTheTableOfTheLastCompileWhereItsGroupsAreTheSame(int? clause, int tables)
+    {
+        var body = Body(New, [Catch(Overflow)]);
+        UnitExceptionGroup now = new(0, -1, 0, 2, [0]);
+        ImmutableArray<UnitExceptionGroup>? kept = clause is { } number ? [now with { TryOffset = 5, Regions = [number] }] : null;
+        using var store = Store(New.CanonicalName, kept);
+
+        Assert.True(new EditedExceptionGroupPlanner(new Descriptions([now]), new StructuredExceptionGroupKeyFactory(), Tables()).Plan(
+            Written(Edited(EditedMethodFixtures.Analysis(New) with { Body = body })), Lowering(body), store,
+            new Types(), Filters, Ledger).Holds(out var planned, out var obstacle), obstacle);
+
+        Assert.Equal(tables, planned.Added.Length);
+        Assert.Equal(tables, planned.Groups.Length);
+    }
+
     [Fact]
     public void AGroupThatOnlyCleansUpNeedsNone()
     {
@@ -76,9 +130,7 @@ public sealed class EditedExceptionGroupPlannerTests
     [Fact]
     public void WhatOnlyAFullCompileMakesIsNamed()
     {
-        Assert.Equal($"{New.CanonicalName} has an exception filter", Obstacle(Ledger, filtered: true));
         Assert.Equal("the room for the static data of edits is full", Obstacle(Ledger with { EndAddress = 107 }));
-        Assert.Equal($"{New.CanonicalName} has no unit to compare its exception groups with", Obstacle(Ledger, appended: false));
         Assert.Equal($"{New.CanonicalName} changed its exception groups", Obstacle(null));
         Assert.Equal(108, Plan(Ledger with { EndAddress = 108 }, (New, [Catch(Overflow)])).Ledger!.NextAddress);
     }
@@ -90,12 +142,14 @@ public sealed class EditedExceptionGroupPlannerTests
         var written = Written(Edited());
         var lowering = Lowering();
 
-        Assert.Throws<ArgumentNullException>("written", () => planner.Plan(null!, lowering, UnitStore.Empty, new Types(), Ledger));
-        Assert.Throws<ArgumentNullException>("lowering", () => planner.Plan(written, null!, UnitStore.Empty, new Types(), Ledger));
-        Assert.Throws<ArgumentNullException>("store", () => planner.Plan(written, lowering, null!, new Types(), Ledger));
-        Assert.Throws<ArgumentNullException>("types", () => planner.Plan(written, lowering, UnitStore.Empty, null!, Ledger));
-        Assert.Throws<ArgumentNullException>("descriptions", () => new EditedExceptionGroupPlanner(null!, new StructuredExceptionGroupKeyFactory()));
-        Assert.Throws<ArgumentNullException>("keys", () => new EditedExceptionGroupPlanner(new Descriptions(false), null!));
+        Assert.Throws<ArgumentNullException>("written", () => planner.Plan(null!, lowering, UnitStore.Empty, new Types(), Filters, Ledger));
+        Assert.Throws<ArgumentNullException>("lowering", () => planner.Plan(written, null!, UnitStore.Empty, new Types(), Filters, Ledger));
+        Assert.Throws<ArgumentNullException>("store", () => planner.Plan(written, lowering, null!, new Types(), Filters, Ledger));
+        Assert.Throws<ArgumentNullException>("types", () => planner.Plan(written, lowering, UnitStore.Empty, null!, Filters, Ledger));
+        Assert.Throws<ArgumentNullException>("filters", () => planner.Plan(written, lowering, UnitStore.Empty, new Types(), null!, Ledger));
+        Assert.Throws<ArgumentNullException>("descriptions", () => new EditedExceptionGroupPlanner(null!, new StructuredExceptionGroupKeyFactory(), Tables()));
+        Assert.Throws<ArgumentNullException>("keys", () => new EditedExceptionGroupPlanner(new Descriptions([]), null!, Tables()));
+        Assert.Throws<ArgumentNullException>("tables", () => new EditedExceptionGroupPlanner(new Descriptions([]), new StructuredExceptionGroupKeyFactory(), null!));
     }
 
     private static bool SameSegment(DataSegment expected, DataSegment actual) =>
@@ -121,7 +175,9 @@ public sealed class EditedExceptionGroupPlannerTests
         return ValidationTestData.ManagedMethodBody(instructions, method.Definition, method, [.. regions]);
     }
 
-    private static EditedExceptionGroupPlanner Planner(bool filtered) => new(new Descriptions(filtered), new StructuredExceptionGroupKeyFactory());
+    private static EditedExceptionGroupPlanner Planner(bool filtered) => new(new Descriptions(filtered ? null : []), new StructuredExceptionGroupKeyFactory(), Tables());
+
+    private static ExceptionClauseTableEncoder Tables() => new(new StructuredExceptionGroupKeyFactory());
 
     private static WasmMethodLoweringResult Lowering(params ManagedMethodBody[] bodies)
     {
@@ -136,22 +192,34 @@ public sealed class EditedExceptionGroupPlannerTests
         Assert.True(Planner(false).Plan(
             Written(Edited([.. methods.Select((method, index) => EditedMethodFixtures.Analysis(method.Method) with { Body = bodies[index] })]),
                 [.. methods.Select(static method => method.Method)]),
-            Lowering(bodies), UnitStore.Empty, new Types(), ledger).Holds(out var planned, out var obstacle), obstacle);
+            Lowering(bodies), UnitStore.Empty, new Types(), Filters, ledger).Holds(out var planned, out var obstacle), obstacle);
         return planned;
     }
 
-    private static string? Obstacle(PatchLedger? ledger, bool filtered = false, bool appended = true)
+    // A last compile that kept the one method.
+    private static UnitStore Store(string name, ImmutableArray<UnitExceptionGroup>? groups)
+    {
+        var writer = new UnitSegmentWriter();
+        writer.Add(new(name, default, [], [0x00, 0x0B], [], 1) { FunctionName = "f", ExceptionGroups = groups });
+        var bytes = GC.AllocateUninitializedArray<byte>(checked((int)writer.Length), pinned: true);
+        using (var stream = new MemoryStream(bytes, writable: true)) writer.WriteTo(stream);
+        var manifest = UnitManifestFormat.Write(
+            [new(1, writer.Count, writer.Length, writer.QueryCount, UnitQueryBits.All(writer.QueryCount), [])],
+            [.. writer.Entries.Select(static entry => new UnitManifestEntry(entry.Hash, 0, entry.Offset))], 2);
+        return UnitStoreReader.Read(manifest, _ => new PinnedUnitSegmentMemory(bytes));
+    }
+
+    private static string? Obstacle(PatchLedger? ledger)
     {
         var body = Body(New, [Catch(Overflow)]);
-        Assert.False(Planner(filtered).Plan(Written(Edited(EditedMethodFixtures.Analysis(New) with { Body = body }), appended ? [New] : []),
-            Lowering(body), UnitStore.Empty, new Types(), ledger).Holds(out _, out var obstacle));
+        Assert.False(Planner(false).Plan(Written(Edited(EditedMethodFixtures.Analysis(New) with { Body = body }), [New]),
+            Lowering(body), UnitStore.Empty, new Types(), Filters, ledger).Holds(out _, out var obstacle));
         return obstacle;
     }
 
-    private sealed class Descriptions(bool filtered) : IUnitExceptionGroupDescriber
+    private sealed class Descriptions(ImmutableArray<UnitExceptionGroup>? described) : IUnitExceptionGroupDescriber
     {
-        public ImmutableArray<UnitExceptionGroup>? Describe(StructuredMethod method, ImmutableArray<CilExceptionRegion> regions) =>
-            filtered ? null : [];
+        public ImmutableArray<UnitExceptionGroup>? Describe(StructuredMethod method, ImmutableArray<CilExceptionRegion> regions) => described;
     }
 
     // A definition's ID is its row, and an identity's 77.

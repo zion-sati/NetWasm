@@ -30,6 +30,8 @@ internal sealed class OneMethodCallProgramReducer(
     IDelegateTypeRecognizer delegates,
     ICompilerHandledCallClassifier handledCalls,
     ITypeDefinitionResolver typeDefinitions,
+    IReceiverDependentCallClassifier receiverDependentCalls,
+    IDispatchingMethodCollector dispatching,
     RenamedCalls renames) : IReachableProgramReducer
 {
     private readonly IDelegateTypeRecognizer _delegates = delegates ?? throw new ArgumentNullException(nameof(delegates));
@@ -38,16 +40,16 @@ internal sealed class OneMethodCallProgramReducer(
     private readonly ITypeDefinitionResolver _typeDefinitions =
         typeDefinitions ?? throw new ArgumentNullException(nameof(typeDefinitions));
     private readonly RenamedCalls _renames = renames ?? throw new ArgumentNullException(nameof(renames));
-    // Each method that has had a call whose targets depend on its receivers, in this round or an earlier one.
-    private readonly HashSet<string> _dispatching = new(StringComparer.Ordinal);
+    private readonly IReceiverDependentCallClassifier _receiverDependentCalls =
+        receiverDependentCalls ?? throw new ArgumentNullException(nameof(receiverDependentCalls));
+    private readonly IDispatchingMethodCollector _dispatching = dispatching ?? throw new ArgumentNullException(nameof(dispatching));
 
     public ImmutableDictionary<string, CilMethodBody> Reduce(ReachableProgram program, ReachabilityRoots roots)
     {
         ArgumentNullException.ThrowIfNull(program);
         var result = ImmutableDictionary.CreateBuilder<string, CilMethodBody>(StringComparer.Ordinal);
         var named = new List<(int Index, string Site, MethodInstanceModel Called, MethodInstanceModel Target)>();
-        _dispatching.UnionWith(program.DispatchCallSites.Values.Where(static site => DependsOnReceivers(site.Declaration))
-            .Select(static site => site.Caller));
+        var dispatching = _dispatching.Collect(program);
         foreach (var method in program.Methods.Values.Concat(program.ConstructedMethods.Values)
             .DistinctBy(body => body.Method.CanonicalName, StringComparer.Ordinal))
         {
@@ -67,9 +69,9 @@ internal sealed class OneMethodCallProgramReducer(
                 }
                 var site = $"{caller}@{instructions[index].Offset:x8}";
                 if (!program.DispatchCallSites.TryGetValue(site, out var model)) continue;
-                if (Named(instructions, index, model) is not { } target)
+                if (Named(instructions, index, model, dispatching) is not { } target)
                 {
-                    dispatches |= !IsOwn(instructions[index]) && DependsOnReceivers(model.Declaration);
+                    dispatches |= !IsOwn(instructions[index]) && _receiverDependentCalls.DependsOnReceivers(model.Declaration);
                     continue;
                 }
                 named.Add((index, site, ((CilOperand.MethodInstance)instructions[index].Operand).Value, target));
@@ -102,20 +104,16 @@ internal sealed class OneMethodCallProgramReducer(
     // A call the method was read with, not one an inlined body brought (CilInstruction.CallSite).
     private static bool IsOwn(CilInstruction call) => call.CallSite > 0;
 
-    // A dispatched call whose targets may depend on what reaches it: any but a final method's (a call the receiver's type
-    // decides, such as an intrinsic's, counts too).
-    private static bool DependsOnReceivers(MethodInstanceModel declaration) =>
-        !declaration.Definition.IsVirtual || !declaration.Definition.IsFinal;
-
     // The method a dispatched call names instead of its declaration, if any. A final method with dispatched calls of its
     // own is not: inlining it would move them into the caller.
-    private MethodInstanceModel? Named(ImmutableArray<CilInstruction> instructions, int index, DispatchCallSiteModel site)
+    private MethodInstanceModel? Named(
+        ImmutableArray<CilInstruction> instructions, int index, DispatchCallSiteModel site, IReadOnlySet<string> dispatching)
     {
         if (instructions[index] is not
             {
                 Operation: CilOperation.CallVirtual, Operand: CilOperand.MethodInstance { Value: var called },
             } ||
-            index > 0 && instructions[index - 1].Operation == CilOperation.Constrained ||
+            CilPrefixes.IsConstrained(instructions, index) ||
             called.Definition.IsStatic || called.DeclaringType.IsValueType || _delegates.Recognize(called.DeclaringType) ||
             !site.RunsOneMethod)
         {
@@ -124,7 +122,7 @@ internal sealed class OneMethodCallProgramReducer(
         var target = site.Targets[0].Method;
         return !string.Equals(target.CanonicalName, called.CanonicalName, StringComparison.Ordinal) &&
             site.Targets.All(static receiving => !receiving.ReceiverType.IsValueType) && OnlyItsTypeRuns(target) &&
-            !(target.Definition.IsFinal && _dispatching.Contains(target.CanonicalName))
+            !(target.Definition.IsFinal && dispatching.Contains(target.CanonicalName))
             ? target
             : null;
     }

@@ -29,12 +29,12 @@ public sealed class HotReloadInitialValueTests(HotReloadProgramRunner programs)
             Source("public static int Count = 5; public static int Twice() => Count * 2;", "return Plain.Twice() + 100;")], 110, "last" },
         { "beside a field the class has", [Source("public static int Old;", "return Plain.Old = 7;"),
             Source("public static int Old; public static int Count = 5;", "return Plain.Old * 100 + Plain.Count;")], 705, "last" },
-        // Whole: its code is the first of the program to use a ReadOnlySpan<long>, and a ref struct that is new is compiled whole.
+        // Its code is the first of the program to use a ReadOnlySpan<long>.
         { "of a library's class", [Source("", "return Plain.Read();"),
-            Source("public static readonly List<string> All = [];", "Plain.All.Add(Text(value)); GC.Collect(); Text(7); return Plain.All[0].Length * 100 + Plain.All.Count;")], 201, "whole" },
-        // Whole for the same reason.
+            Source("public static readonly List<string> All = [];", "Plain.All.Add(Text(value)); GC.Collect(); Text(7); return Plain.All[0].Length * 100 + Plain.All.Count;")], 201, "last" },
+        // The constants are bytes that the C# compiler puts in the assembly, and the edit brings them.
         { "an array of constants, across collections", [Source("", "return Plain.Read();"),
-            Source("public static readonly int[] All = [4, 5, 6, 7];", "GC.Collect(); Text(7); return Plain.All[3] * 100 + Plain.All.Length;")], 704, "whole" },
+            Source("public static readonly int[] All = [4, 5, 6, 7];", "GC.Collect(); Text(7); return Plain.All[3] * 100 + Plain.All.Length;")], 704, "last" },
         { "of a struct", [Source("", "return new Part().Read();"),
             Source("", "return Part.Count * 100 + new Part().Read();", part: "public static int Count = 5;")], 502, "last" },
         { "of a class whose static constructor has not run", [Source("public static int First = 3;", "return value > 100 ? Plain.First : value;"),
@@ -54,19 +54,19 @@ public sealed class HotReloadInitialValueTests(HotReloadProgramRunner programs)
         { "another, before the first one's constructor ran", [Source("", "return Plain.Read();"), Source("public static int Count = 5;", "return value > 100 ? Plain.Count : value;"),
             Source("public static int Count = 6; public static int More = 7;", "return value > 100 ? Plain.Count : value;"),
             Source("public static int Count = 6; public static int More = 8;", "return Plain.Count * 100 + Plain.More;")], 608, "last, last, last" },
-        // Whole: it is the first use of a Span<int>, a ref struct.
+        // And this is the first use of a Span<int>.
         { "a list of constants", [Source("", "return Plain.Read();"),
-            Source("public static List<int> All = [4, 5, 6];", "return Plain.All[2] * 100 + Plain.All.Count;")], 603, "whole" },
-        // Whole: no code of the program sets a Part to its default, which the constructor does first.
+            Source("public static List<int> All = [4, 5, 6];", "return Plain.All[2] * 100 + Plain.All.Count;")], 603, "last" },
+        // No code of the program sets a Part to its default, which the constructor does first.
         { "a struct that differs from one the class has", [Source("public static Part Old;", "Plain.Old.Own = 4; return 1;"),
-            Source("public static Part Old; public static Part Next = new() { Own = 5 };", "return Plain.Next.Own * 100 + Plain.Old.Own;")], 504, "whole" },
+            Source("public static Part Old; public static Part Next = new() { Own = 5 };", "return Plain.Next.Own * 100 + Plain.Old.Own;")], 504, "last" },
         { "from an element of an array the class has", [Source("public static int[] Ids;", "Plain.Ids = [7]; return 1;"),
             Source("public static int[] Ids; public static int[] Twice = [Ids[0], Ids[0] * 2];", "return Plain.Twice[1] * 100 + Plain.Twice[0];")], 1407, "last" },
         // The app's first method uses the array's members, so the edit leaves their rows where they are: one that moves them starts the app again (ModuleShapeFingerprinter).
         { "a rectangular array", [Source(Grids, "return Plain.Used();"),
             Source(Grids + "public static int[,] Grid = new int[2, 3]; public static int Last = Grid[1, 1] + 6;", "return Plain.Used() + Plain.Grid[1, 2] * 100 + Plain.Last;")], 6, "last" },
-        // Whole: the constants are in a field of the compiler's own class, which the program does not have.
-        { "an array of constants", [Source("", "return Plain.Read();"), Source("public static int[] Ids = [1, 2, 3, 4, 5];", "return Plain.Ids[4] * 100 + Plain.Ids[0];")], 501, "whole" },
+        // The constants are in a field of the compiler's own class, which comes with the edit.
+        { "an array of constants", [Source("", "return Plain.Read();"), Source("public static int[] Ids = [1, 2, 3, 4, 5];", "return Plain.Ids[4] * 100 + Plain.Ids[0];")], 501, "last" },
         { "from a field that the app changed", [Source("public static int Old = 3;", "return Plain.Old = 7;"),
             Source("public static int Old = 3; public static int Twice = Old * 2;", "return Plain.Twice * 100 + Plain.Old;")], 7, "last" },
         { "from a field without a value that the app changed", [Source("public static int Old;", "return Plain.Old = 7;"),
@@ -75,8 +75,7 @@ public sealed class HotReloadInitialValueTests(HotReloadProgramRunner programs)
         { "of a property", [Source("", "return Plain.Read();"), Source("public static string Added { get; set; } = \"p\";", "return (Plain.Added ?? \"\").Length * 100;")], 100, "last" },
         { "of a property that a later edit reads first", [Source("", "return Plain.Read();"), Source("public static string Added { get; set; } = \"p\";", "return Plain.Read();"),
             Source("public static string Added { get; set; } = \"p\";", "return (Plain.Added ?? \"\").Length * 100;")], 100, "last, last" },
-        // Whole: String.Concat of two strings calls a method in a way in which nothing of the program does.
-        { "of a property the edit writes", [Source("", "return Plain.Read();"), Source("public static string Added { get; set; } = \"p\";", "Plain.Added += \"qr\"; return Plain.Added.Length * 100;")], 300, "whole" },
+        { "of a property the edit writes", [Source("", "return Plain.Read();"), Source("public static string Added { get; set; } = \"p\";", "Plain.Added += \"qr\"; return Plain.Added.Length * 100;")], 300, "last" },
         { "of a property, once a field's constructor ran", [Source("", "return Plain.Read();"), Source("public static int Count = 5;", "return Plain.Count;"),
             Source("public static int Count = 5; public static string Added { get; set; } = \"p\";", "return Plain.Count * 100 + (Plain.Added ?? \"\").Length;")], 500, "last, last" },
         // Whole: the class has its static constructor back, a new one that has not run.
@@ -296,8 +295,9 @@ public sealed class HotReloadInitialValueTests(HotReloadProgramRunner programs)
         public static class EntryPoint
         {
             public static int Total;
-            // The program has a static constructor, as every one but the smallest does.
-            public static int Run(int value) => Edit(value) + Total + Started.Value - 6;
+            // The program has a static constructor, a copied array, a text it makes and a collection, as every one but the smallest does.
+            public static int Run(int value) => Edit(value) + Total + Started.Value - 6 + (value == 77 ? Swept() : 0);
+            private static int Swept() { GC.Collect(); Array.Copy(new int[1], new int[1], 1); return Text(1).Length; }
             private static string Text(int value) => value + "a";
             private static int Edit(int value) { {{edit}} }
         }

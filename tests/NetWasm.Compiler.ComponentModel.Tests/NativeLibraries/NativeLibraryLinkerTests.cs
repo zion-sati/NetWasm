@@ -37,6 +37,24 @@ public sealed class NativeLibraryLinkerTests
         Assert.Equal((false, null, null), (merged[1].HasInternalExports, merged[1].StartExport, merged[1].Redirection));
     }
 
+    // A program that defines the allocator its library calls imports the functions from itself.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void TheProgramsOwnFunctionsAreTakenFromIt(bool archives)
+    {
+        _recorder.Expected = Request with { OwnFunctions = ["malloc", "free"], Archives = archives ? Request.Archives : [] };
+
+        Assert.Equal([9], Linker().Link([1], _recorder.Expected));
+
+        Assert.Equal(archives ? ["netwasm.runtime.v1", "netwasm.application.v1"] : ["netwasm.application.v1"],
+            _recorder.Merged.Select(static input => input.Name));
+        Assert.Equal(archives, _recorder.Ran.Length != 0);
+        var redirection = _recorder.Merged[^1].Redirection!;
+        Assert.Equal(("netwasm.runtime.v1", "netwasm.application.v1"), (redirection.From, redirection.To));
+        Assert.Equal(["free", "malloc"], redirection.Names.Order(StringComparer.Ordinal));
+    }
+
     [Fact]
     public void AFailedLinkIsExplained()
     {
@@ -126,6 +144,7 @@ public sealed class NativeLibraryLinkerTests
     private sealed class Recorder : INativeLibraryLinkArgumentBuilder, IExportedFunctionNameReader, IComponentPackageWorkspaceFactory,
         IDirectoryDeleter, IByteFileWriter, IByteFileReader, IExternalToolRunner, IWasmCoreModuleMerger
     {
+        public NativeLibraryLinkRequest Expected { get; set; } = Request;
         public string? Workspace { get; private set; }
         public (string Path, string Text) Written { get; private set; }
         public string[] Ran { get; private set; } = [];
@@ -135,7 +154,7 @@ public sealed class NativeLibraryLinkerTests
 
         public ImmutableArray<string> Build(NativeLibraryLinkRequest request, string allowedUndefinedPath, string outputPath)
         {
-            Assert.Same(Request, request);
+            Assert.Same(Expected, request);
             return [allowedUndefinedPath, outputPath];
         }
 

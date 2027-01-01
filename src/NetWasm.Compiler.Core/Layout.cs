@@ -172,6 +172,9 @@ public interface IStaticFieldLayoutProvider
 /// <summary>Static Type objects that lie Size bytes apart.</summary>
 public readonly record struct TypeObjectRun(int Address, int Count, int Size);
 
+// The table of what shared arrays convert to by their element, and how many entries follow its shapes.
+public sealed record SharedArrayTargetTable(int Address, int Count);
+
 public interface IStaticDataLayout
 {
     StringLayout GetStringLayout(string value);
@@ -336,6 +339,10 @@ public static class RuntimeAbi
         "exception_frame_set_environment";
     public const string ManagedFilterDispatcher = "netwasm.filter";
     public const string RuntimeFinalizerSafepoint = "finalizer_safepoint";
+    // What an entry the host calls again and again asks before it calls the runtime.
+    public const string RuntimeFinalizersWaiting = "finalizers_waiting";
+    public const string RuntimeIsInitialized = "is_initialized";
+    public const string RuntimeStartupSnapshotWaiting = "startup_snapshot_waiting";
     public const string RuntimeBeginThrow = "begin_throw";
     public const string RuntimeBeginRethrow = "begin_rethrow";
     public const string RuntimeAllocate = "allocate";
@@ -376,9 +383,13 @@ public static class RuntimeAbi
     public const string RuntimeArrayClear = "array_clear";
     public const string RuntimeArrayClone = "array_clone";
     public const string RuntimeAllocateString = "allocate_string";
+    public const string RuntimeAllocateStringFromRun = "allocate_string_from_run";
+    public const string RuntimeAllocateStringFallback = "allocate_string_fallback";
     public const string RuntimeGetTypeObject = "get_type_object";
     // Registers the types an edit of a running program added, and the interfaces it gave those it had.
     public const string RuntimeExtendTypes = "extend_types";
+    // Whether two types are of the same number: itself or an enum of it.
+    public const string RuntimeTypeSharesNumber = "type_shares_number";
     public const string RuntimeRegisterTypeObjects = "register_type_objects";
     public const string RuntimeRegisterSharedArrays = "register_shared_arrays";
     public const string RuntimeIsAssignableShared = "is_assignable_shared";
