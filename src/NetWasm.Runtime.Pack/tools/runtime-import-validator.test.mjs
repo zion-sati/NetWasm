@@ -42,8 +42,8 @@ for (const target of ['wasm32', 'wasm64']) {
       assert.doesNotThrow(() => validateRuntimeImports(allowed, target, collector));
     }
   });
-  test(`${target}: accepts required imports without optional output or termination`, () => {
-    assert.doesNotThrow(() => validateRuntimeImports(allowed.slice(0, 4), target));
+  test(`${target}: accepts required imports without the environment, output or termination`, () => {
+    assert.doesNotThrow(() => validateRuntimeImports(allowed.slice(0, 3), target));
   });
   test(`${target}: accepts pruned finalization for every collector`, () => {
     for (const collector of [undefined, 'compact', 'netwasm', 'netwasmgen', 'bump']) {
@@ -81,7 +81,7 @@ for (const target of ['wasm32', 'wasm64']) {
   test(`${target}: rejects an empty import surface`, () => {
     assert.throws(() => validateRuntimeImports([], target), /Missing runtime import/);
   });
-  for (const missing of allowed.slice(0, 4).filter(entry => entry.name !== 'netwasm.finalize')) {
+  for (const missing of allowed.slice(0, 3).filter(entry => entry.name !== 'netwasm.finalize')) {
     test(`${target}: rejects a missing required import ${missing.name}`, () => {
       assert.throws(() => validateRuntimeImports(
         allowed.filter(entry => entry !== missing), target),

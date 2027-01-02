@@ -2,8 +2,9 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using System;
-using Microsoft.Extensions.DependencyInjection;
 using NetWasm.Compiler.Validation.Delegates;
+using NetWasm.Extensions.DependencyInjection;
+using NetWasm.Extensions.DependencyInjection.Extensions;
 
 namespace NetWasm.Compiler.Validation;
 
@@ -13,7 +14,7 @@ internal static class ValidationServiceCollectionExtensions
     {
         ArgumentNullException.ThrowIfNull(services);
         services.AddDelegateValidation();
-        services.AddSingleton<IMetadataInvariantValidator,
+        services.TryAddSingleton<IMetadataInvariantValidator,
             MetadataInvariantValidator>();
         services.AddSingleton<IStructuredProgramInvariantValidator,
             StructuredProgramInvariantValidator>();

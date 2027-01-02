@@ -45,7 +45,8 @@ public sealed class ManagedStaticDataEnumIntegrationTests
             phases,
             phases,
             phases,
-            enumBuilder).Build();
+            enumBuilder,
+            phases).Build();
 
         Assert.True(enumBuilder.Called);
         Assert.Equal(metadata, Assert.Single(result.EnumMetadata));
@@ -62,6 +63,7 @@ public sealed class ManagedStaticDataEnumIntegrationTests
         var result = new ManagedStaticDataBuilder(
             EmptyLayouts(),
             state,
+            phases,
             phases,
             phases,
             phases,
@@ -111,6 +113,7 @@ public sealed class ManagedStaticDataEnumIntegrationTests
             phases,
             phases,
             phases,
+            phases,
             phases).Build();
 
         Assert.True(table.SawMemberDescriptors);
@@ -123,12 +126,12 @@ public sealed class ManagedStaticDataEnumIntegrationTests
         var types = EmptyLayouts();
         var state = new ManagedStaticDataBuildState();
         var phases = new NoOpStaticBuildPhase();
-        object?[] arguments = [types, state, .. Enumerable.Repeat<object>(phases, 12)];
+        object?[] arguments = [types, state, .. Enumerable.Repeat<object>(phases, 13)];
         string[] names =
         [
             "types", "state", "staticFields", "typeDescriptors", "constructedTypeDescriptors",
             "valueTypeDescriptors", "genericArguments", "typeTable", "memberDescriptors", "strings",
-            "exceptionObjects", "typeObjects", "enumMetadataCollector", "enumMetadata",
+            "exceptionObjects", "typeObjects", "enumMetadataCollector", "enumMetadata", "staticRootTable",
         ];
 
         for (var index = 0; index < arguments.Length; index++)
@@ -140,7 +143,45 @@ public sealed class ManagedStaticDataEnumIntegrationTests
         Assert.Throws<ArgumentNullException>(() => Create([types with { Target = null! }, .. arguments[1..]]));
     }
 
-    private static ManagedStaticDataBuilder Create(object?[] arguments) => new(
+    [Fact]
+    public void BuildPublishesTheTypesAllocatedWithoutAConstructor()
+    {
+        var phases = new NoOpStaticBuildPhase();
+        var type = CliTypeIdentity.Named(
+            new AssemblyIdentity("ManagedStaticDataEnumTests"), "Tests", "Raw", false, CliValueKind.ManagedReference);
+        object?[] arguments =
+            [EmptyLayouts(), new ManagedStaticDataBuildState(), .. Enumerable.Repeat<object>(phases, 13)];
+
+        Assert.Equal([type], Create(arguments, [type]).Build().UninitializedObjectTypes);
+        Assert.Empty(Create(arguments).Build().UninitializedObjectTypes);
+    }
+
+    // A root the runtime doesn't know of is an object the collector frees or moves under its field.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ARootTheTableLacksFailsTheBuild(bool listed)
+    {
+        var state = new ManagedStaticDataBuildState();
+        state.StaticRoots.Add(24);
+        var phases = new NoOpStaticBuildPhase();
+        var table = new FixedStaticRootTableBuilder(state, listed ? [24] : []);
+        object?[] arguments = [EmptyLayouts(), state, .. Enumerable.Repeat<object>(phases, 12), table];
+
+        if (listed)
+        {
+            var data = Create(arguments).Build();
+            Assert.Equal([24], data.StaticRootAddresses);
+            Assert.Equal(640, data.StaticRootTableAddress);
+            return;
+        }
+        var error = Assert.Throws<CompilerException>(() => Create(arguments).Build());
+        Assert.Equal(DiagnosticCode.RuntimeContract, error.Diagnostic.Code);
+        Assert.Contains("holds 0 of 1 roots", error.Message, StringComparison.Ordinal);
+    }
+
+    private static ManagedStaticDataBuilder Create(
+        object?[] arguments, ImmutableArray<CliTypeIdentity> uninitializedObjectTypes = default) => new(
         (ManagedTypeLayouts)arguments[0]!,
         (ManagedStaticDataBuildState)arguments[1]!,
         (IStaticFieldStorageBuilder)arguments[2]!,
@@ -154,7 +195,9 @@ public sealed class ManagedStaticDataEnumIntegrationTests
         (IExceptionObjectBuilder)arguments[10]!,
         (ITypeObjectDataBuilder)arguments[11]!,
         (IEnumMetadataCollector)arguments[12]!,
-        (IEnumMetadataBuilder)arguments[13]!);
+        (IEnumMetadataBuilder)arguments[13]!,
+        (IStaticRootTableBuilder)arguments[14]!,
+        uninitializedObjectTypes: uninitializedObjectTypes);
 
     private static ManagedTypeLayouts EmptyLayouts() =>
         new(
@@ -179,6 +222,16 @@ public sealed class ManagedStaticDataEnumIntegrationTests
         {
             Called = true;
             state.EnumMetadata.Add(metadata);
+        }
+    }
+
+    private sealed class FixedStaticRootTableBuilder(ManagedStaticDataBuildState state, ImmutableArray<int> roots) :
+        IStaticRootTableBuilder
+    {
+        public void Build()
+        {
+            state.StaticRootAddresses = roots;
+            state.StaticRootTableAddress = 640;
         }
     }
 
@@ -214,7 +267,8 @@ public sealed class ManagedStaticDataEnumIntegrationTests
         IExceptionObjectBuilder,
         ITypeObjectDataBuilder,
         IEnumMetadataCollector,
-        IEnumMetadataBuilder
+        IEnumMetadataBuilder,
+        IStaticRootTableBuilder
     {
         public void Build()
         {

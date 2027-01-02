@@ -3,6 +3,7 @@
 
 using System.Collections.Immutable;
 using NetWasm.Compiler.Analysis;
+using NetWasm.Compiler.ComponentModel.Optimization;
 using NetWasm.Compiler.ControlFlow;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Core.Types;
@@ -18,9 +19,31 @@ public sealed class TypeTestPlannerTests
         var planner = new TypeTestPlannerFactory(new NullableTypeResolver()).Create(
             new RecordingTypeOperandResolver(target),
             new FixedRelationshipClassifier(isAssignmentCompatible: true),
-            UnboundedTypeRelationshipKeys.Instance);
+            UnboundedTypeRelationshipKeys.Instance,
+            ProgramTypesPolicy.Closed);
 
         Assert.IsType<TypeTestPlanner>(planner);
+    }
+
+    // No test of a program a patch may add types to knows every type that passes it: it has no site, so it asks the
+    // runtime.
+    [Fact]
+    public void AProgramOpenToMoreTypesPlansNoSite()
+    {
+        var target = CreateReferenceType("Marker");
+        var factory = new TypeTestPlannerFactory(new NullableTypeResolver());
+        var planner = Create(ProgramTypesPolicy.Open);
+
+        Assert.Empty(planner.Build(
+            [CreateManagedMethodBody([CreateTypeInstruction(CilOperation.UnboxAny)], instance: CreateMethodInstance(target))],
+            [CreateReferenceType("MarkerImplementation")]));
+        Assert.Throws<ArgumentOutOfRangeException>("programTypes", () => Create((ProgramTypesPolicy)2));
+
+        ITypeTestPlanner Create(ProgramTypesPolicy programTypes) => factory.Create(
+            new RecordingTypeOperandResolver(target),
+            new FixedRelationshipClassifier(isAssignmentCompatible: true),
+            UnboundedTypeRelationshipKeys.Instance,
+            programTypes);
     }
 
     [Fact]

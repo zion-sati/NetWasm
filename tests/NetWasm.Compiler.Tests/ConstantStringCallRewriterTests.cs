@@ -3,6 +3,7 @@
 
 using System.Diagnostics.CodeAnalysis;
 using NetWasm.Compiler.Analysis;
+using NetWasm.Compiler.Analysis.LibraryMessages;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Core.Types;
 using NetWasm.Compiler.Metadata;
@@ -24,6 +25,30 @@ public sealed class ConstantStringCallRewriterTests
         var load = Assert.Single(rewritten.Instructions);
         Assert.Equal(CilOperation.LoadString, load.Operation);
         Assert.Equal("Arg_Key", Assert.IsType<CilOperand.UserString>(load.Operand).Value);
+    }
+
+    // As .NET's own SR members are compiled: the key passed to a lookup that gives it back, or that reads a table.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ACallToAMethodReturningALookupOfOneStringBecomesTheStringTheLookupGivesBack(bool givesBack)
+    {
+        var body = Body(Method());
+
+        var rewritten = Rewriter(lookup: givesBack).Rewrite(body);
+
+        if (givesBack)
+            Assert.Equal("Arg_Key", Assert.IsType<CilOperand.UserString>(Assert.Single(rewritten.Instructions).Operand).Value);
+        else
+            Assert.Same(body, rewritten);
+    }
+
+    [Fact]
+    public void ALookupThatDoesNotResolveStays()
+    {
+        var body = Body(Method());
+
+        Assert.Same(body, Rewriter(lookup: true, resolvesLookup: false).Rewrite(body));
     }
 
     [Fact]
@@ -51,18 +76,26 @@ public sealed class ConstantStringCallRewriterTests
         var calls = new Calls();
         var bodies = new Bodies();
         var pruner = new Pruner();
+        var returned = new Returned(true);
         var types = new Types();
         var constructors = new Constructors();
-        Assert.Throws<ArgumentNullException>(() => new ConstantStringCallRewriter(null!, bodies, pruner, types, constructors));
-        Assert.Throws<ArgumentNullException>(() => new ConstantStringCallRewriter(calls, null!, pruner, types, constructors));
-        Assert.Throws<ArgumentNullException>(() => new ConstantStringCallRewriter(calls, bodies, null!, types, constructors));
-        Assert.Throws<ArgumentNullException>(() => new ConstantStringCallRewriter(calls, bodies, pruner, null!, constructors));
-        Assert.Throws<ArgumentNullException>(() => new ConstantStringCallRewriter(calls, bodies, pruner, types, null!));
+        var constants = new ConstantStringMethodReader(calls, bodies, pruner, returned, types, constructors);
+        Assert.Throws<ArgumentNullException>(() => new ConstantStringCallRewriter(null!, constants));
+        Assert.Throws<ArgumentNullException>(() => new ConstantStringCallRewriter(calls, null!));
+        Assert.Throws<ArgumentNullException>(() => constants.Read(null!));
+        Assert.Throws<ArgumentNullException>(() => new ConstantStringMethodReader(null!, bodies, pruner, returned, types, constructors));
+        Assert.Throws<ArgumentNullException>(() => new ConstantStringMethodReader(calls, null!, pruner, returned, types, constructors));
+        Assert.Throws<ArgumentNullException>(() => new ConstantStringMethodReader(calls, bodies, null!, returned, types, constructors));
+        Assert.Throws<ArgumentNullException>(() => new ConstantStringMethodReader(calls, bodies, pruner, returned, null!, constructors));
+        Assert.Throws<ArgumentNullException>(() => new ConstantStringMethodReader(calls, bodies, pruner, returned, types, null!));
+        Assert.Throws<ArgumentNullException>(() => new ConstantStringMethodReader(calls, bodies, pruner, null!, types, constructors));
         Assert.Throws<ArgumentNullException>(() => Rewriter().Rewrite(null!));
     }
 
-    private static ConstantStringCallRewriter Rewriter(bool readable = true, bool precise = false) =>
-        new(new Calls(), new Bodies(readable), new Pruner(), new Types(), new Constructors(precise));
+    // The callee passes its string to a lookup, which gives it back or not, where one is asked for.
+    private static ConstantStringCallRewriter Rewriter(bool readable = true, bool precise = false, bool? lookup = null, bool resolvesLookup = true) =>
+        new(new Calls(), new ConstantStringMethodReader(new Calls(), new Bodies(readable, lookup is null ? null : resolvesLookup ? new CilOperand.MethodInstance(Method()) : new CilOperand.None()),
+            new Pruner(), new Returned(lookup == true), new Types(), new Constructors(precise)));
 
     private static MethodInstanceModel Method(bool isVirtual = false)
     {
@@ -86,8 +119,8 @@ public sealed class ConstantStringCallRewriterTests
             instruction.Operand is CilOperand.MethodInstance { Value: var method } ? method : null;
     }
 
-    // Every callee returns "Arg_Key", or none can be read.
-    private sealed class Bodies(bool readable = true) : ICalleeMethodBodyReader
+    // Every callee returns "Arg_Key", through the lookup if there is one, or none can be read.
+    private sealed class Bodies(bool readable = true, CilOperand? lookup = null) : ICalleeMethodBodyReader
     {
         public bool TryReadMethodBody(MethodDefinitionModel method, [NotNullWhen(true)] out CilMethodBody? body)
         {
@@ -95,7 +128,8 @@ public sealed class ConstantStringCallRewriterTests
                 ? new CilMethodBody(method, 1, [],
                 [
                     new CilInstruction(0, 5, CilOperation.LoadString, new CilOperand.UserString("Arg_Key")),
-                    new CilInstruction(5, 6, CilOperation.Return, new CilOperand.None()),
+                    .. lookup is null ? Array.Empty<CilInstruction>() : [new CilInstruction(5, 10, CilOperation.Call, lookup)],
+                    new CilInstruction(10, 11, CilOperation.Return, new CilOperand.None()),
                 ])
                 : null;
             return readable;
@@ -103,6 +137,11 @@ public sealed class ConstantStringCallRewriterTests
 
         public bool TryReadMethodBody(MethodInstanceModel method, [NotNullWhen(true)] out CilMethodBody? body) =>
             TryReadMethodBody(method.Definition, out body);
+    }
+
+    private sealed class Returned(bool givesBack) : ILookupResultReader
+    {
+        public string? Read(MethodInstanceModel lookup, string key) => givesBack ? key : null;
     }
 
     private sealed class Pruner : ISwitchDecidedBranchPruner

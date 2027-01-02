@@ -6,6 +6,7 @@ using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Linq;
 using NetWasm.Compiler.Analysis.Constants.ArgumentPropagation;
+using NetWasm.Compiler.Analysis.Contradictions;
 using NetWasm.Compiler.Core;
 
 namespace NetWasm.Compiler.Analysis.Constants;
@@ -14,8 +15,8 @@ namespace NetWasm.Compiler.Analysis.Constants;
 // dispatch sites' (each passes its arguments to every target the site lists); a site sharing the object dispatch body,
 // a call on object's own methods, a constrained call left unresolved or a site the program no longer lists leaves its
 // targets open, as do methods called other than from IL (exports, callbacks, descriptors, generated callers). A span
-// parameter every caller passes empty answers its Length and IsEmpty reads: a number type's TryFormat that an object
-// hole calls with no format then keeps only its default format, not every format's parser. Where the direct callers pass
+// parameter every caller passes at one length answers its Length and IsEmpty reads: a number type's TryFormat that an
+// object hole calls with no format then keeps only its default format, not every format's parser. Where the direct callers pass
 // one of a few integer constants, or pass on a parameter of their own that holds one, a switch on the parameter keeps
 // only those cases: ThrowHelper.GetArgumentName's switch over every ExceptionArgument then keeps the names a program's
 // reachable throws pass, so a program carries only their strings, not every one CoreLib has. A rewrite folds branches
@@ -38,10 +39,13 @@ internal sealed class ConstantArgumentProgramReducer(
     IOpenMethodFinder boundaries,
     IUnseenSiteOpener unseen,
     IParameterInputSolver solver,
-    IConstantRelianceVerifier verifier,
+    IBrokenRelianceFinder broken,
+    IUnsettledRelianceFinder unsettled,
+    IProgramContradictionRecorder contradictions,
     IConstantRelianceRecorder recorder,
     IConstantArgumentSpecializer specializer,
-    IRewrittenCallReader rewrittenCalls) : IReachableProgramReducer
+    IRewrittenCallReader rewrittenCalls,
+    ConstantReliances reliances) : IReachableProgramReducer
 {
     private readonly ICallArgumentConstantCollector _arguments = arguments ?? throw new ArgumentNullException(nameof(arguments));
     private readonly INonNullReturnFinder _returns = returns ?? throw new ArgumentNullException(nameof(returns));
@@ -49,15 +53,14 @@ internal sealed class ConstantArgumentProgramReducer(
     private readonly IOpenMethodFinder _boundaries = boundaries ?? throw new ArgumentNullException(nameof(boundaries));
     private readonly IUnseenSiteOpener _unseen = unseen ?? throw new ArgumentNullException(nameof(unseen));
     private readonly IParameterInputSolver _solver = solver ?? throw new ArgumentNullException(nameof(solver));
-    private readonly IConstantRelianceVerifier _verifier = verifier ?? throw new ArgumentNullException(nameof(verifier));
+    private readonly IBrokenRelianceFinder _broken = broken ?? throw new ArgumentNullException(nameof(broken));
+    private readonly IUnsettledRelianceFinder _unsettled = unsettled ?? throw new ArgumentNullException(nameof(unsettled));
+    private readonly IProgramContradictionRecorder _contradictions =
+        contradictions ?? throw new ArgumentNullException(nameof(contradictions));
     private readonly IConstantRelianceRecorder _recorder = recorder ?? throw new ArgumentNullException(nameof(recorder));
     private readonly IConstantArgumentSpecializer _specializer = specializer ?? throw new ArgumentNullException(nameof(specializer));
     private readonly IRewrittenCallReader _rewrittenCalls = rewrittenCalls ?? throw new ArgumentNullException(nameof(rewrittenCalls));
-
-    // What each method this reducer specialized relied on its callers passing, by parameter (null where it relied on
-    // nothing), across every specialization of it this compile: a later call passing another value is one none of them
-    // saw, and the specialized body would read the wrong value (IConstantRelianceVerifier).
-    private readonly Dictionary<string, HashSet<ScalarConstant>?[]> _relied = new(StringComparer.Ordinal);
+    private readonly ConstantReliances _reliances = reliances ?? throw new ArgumentNullException(nameof(reliances));
 
     public ImmutableDictionary<string, CilMethodBody> Reduce(ReachableProgram program, ReachabilityRoots roots)
     {
@@ -95,16 +98,26 @@ internal sealed class ConstantArgumentProgramReducer(
         {
             var open = _unseen.Open(boundary, calls, sites, declarations, places);
             var inputs = _solver.Solve(calls, callTargets, open);
-            _verifier.Verify(_relied, bodies, open, inputs, calls, callTargets);
+            var broken = _broken.Find(_reliances.Relied, bodies, open, inputs, calls, callTargets);
+            if (result.Count == 0)
+            {
+                broken = broken.AddRange(_unsettled.Find(_reliances.Broken, _reliances.Relied, bodies, open, inputs, calls, callTargets));
+                foreach (var reliance in broken) _contradictions.Record(reliance.Text);
+            }
+            // What this reduction specialized relied on the calls as they were then: the next round's program tells whether the
+            // call is still in it.
+            _reliances.Broken = broken;
+            if (!broken.IsEmpty) return result.ToImmutable();
             var changed = false;
             for (var position = 0; position < bodies.Length; position++)
             {
                 var method = bodies[position];
                 // The generic cycle cutoff's body of an instance only throws, and each round's closure makes it again.
                 if (open[position] || method.Body.GenericRecursion is not null || inputs[position] is not { } known) continue;
+                if (_reliances.Withdrawn.Contains(method.Method.CanonicalName)) continue;
                 if (_specializer.Specialize(method, known) is not { } specialization) continue;
                 result[method.Method.CanonicalName] = specialization.Body;
-                _recorder.Record(_relied, method.Method.CanonicalName, specialization.Relied);
+                _recorder.Record(_reliances.Relied, method.Method.CanonicalName, specialization.Relied);
                 var read = _rewrittenCalls.Read(started[position], specialization.Body, reach, rewrittenNonNull);
                 (bodies[position], calls[position], callTargets[position]) = (read.Body, read.Calls, read.Targets);
                 changed = true;

@@ -64,7 +64,7 @@ internal sealed class FunctionPointerStubLayer : IFunctionPointerStubLayer
         }
         var token = NativeMarshallingStubSignature.NativeMethodToken(MetadataTokens.GetToken(handle));
         var key = new EntityKey(definitions.Identity, token);
-        var module = new EntityKey(definitions.Identity, MetadataTokens.GetToken(MetadataTokens.TypeDefinitionHandle(1)));
+        var module = new EntityKey(definitions.Identity, definitions.Tokens.Of(MetadataTokens.TypeDefinitionHandle(1)));
         definitions.Methods[token] = new MethodDefinitionModel(key, module, $"<calli>{row:x}", IsStatic: true,
             new MethodSignatureModel(returnType, [.. decoded.ParameterTypes, CliTypeIdentity.FromStackKind(CliValueKind.NativeInt)]),
             RelativeVirtualAddress: 0)

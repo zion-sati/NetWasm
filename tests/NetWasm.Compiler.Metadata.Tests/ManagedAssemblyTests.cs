@@ -1,7 +1,6 @@
 // Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
-using System.Collections.Frozen;
 using System.Collections.Immutable;
 using System.Reflection;
 using System.Reflection.Emit;
@@ -152,7 +151,7 @@ public sealed class ManagedAssemblyTests
         var symbols = Symbols(assembly);
         Assert.Equal("NetWasm.Fixtures.Application.Counter::Add", symbols.Format(add));
         Assert.False(assembly.Metadata.BaseTypes[counter.Key.MetadataToken].IsNil);
-        var bodies = new MetadataMethodBodyBlockReader(symbols);
+        var bodies = new MetadataMethodBodyBlockReader(symbols, new MethodCodeLedger());
         Assert.NotEmpty(
             ((IMetadataMethodBodyBlockReader)bodies)
                 .Read(assembly.PortableExecutableReader, add).GetILBytes()!);
@@ -353,7 +352,7 @@ public sealed class ManagedAssemblyTests
             candidate.RelativeVirtualAddress == relativeVirtualAddress);
 
         var symbols = Symbols(assembly);
-        var bodies = new MetadataMethodBodyBlockReader(symbols);
+        var bodies = new MetadataMethodBodyBlockReader(symbols, new MethodCodeLedger());
         var exception = Assert.Throws<CompilerException>(() =>
             ((IMetadataMethodBodyBlockReader)bodies)
                 .Read(assembly.PortableExecutableReader, method));
@@ -823,7 +822,7 @@ public sealed class ManagedAssemblyTests
     private static MetadataSymbolFormatter Symbols(ManagedAssembly assembly) =>
         new MetadataSymbolFormatter(
             new MetadataTypeRepository(
-                assembly.Types.Values.ToFrozenDictionary(type => type.Key),
+                DefinitionTable<TypeDefinitionModel>.Of(assembly.Types.Values, type => type.Key),
                 MetadataActorTestData.CreateAvailabilityValidator()));
 
     private static int FindBlob(byte[] image, byte[] blob) =>
@@ -852,7 +851,9 @@ public sealed class ManagedAssemblyTests
         var structs = new NetWasm.Compiler.Metadata.Assemblies.StructStubs.AssemblyStructSource(definitions);
         var layer = new NetWasm.Compiler.Metadata.Assemblies.StructStubs.CrossAssemblyStructStubLayer(
             new NetWasm.Compiler.Metadata.Assemblies.StructStubs.NativeStructStubLayer(new NativeStructLayoutPlannerFactory(), new NativeMarshallingStubPlanner()),
-            new NetWasm.Compiler.Metadata.Assemblies.StructStubs.FunctionPointerStubLayer(new NativeStructLayoutPlannerFactory(), new NativeMarshallingStubPlanner()));
+            new NetWasm.Compiler.Metadata.Assemblies.StructStubs.FunctionPointerStubLayer(new NativeStructLayoutPlannerFactory(), new NativeMarshallingStubPlanner()),
+            new NetWasm.Compiler.Metadata.Assemblies.StructStubs.DelegateStubLayer(new NativeStructLayoutPlannerFactory(), new NativeMarshallingStubPlanner(),
+                new NetWasm.Compiler.Metadata.Assemblies.StructStubs.NativeDelegateDeclarationReader(NetWasm.Compiler.Metadata.Tests.Assemblies.CompiledAssembly.Attributes, new NativeParameterFactsReader())));
         var resources = new NetWasm.Compiler.Metadata.Assemblies.ManifestResourceReader();
 
         Assert.Throws<ArgumentNullException>("path", () => new ManagedAssembly(null!, assembly.Bytes, assembly.Image, definitions, parsed.Metadata, structs, layer, resources));

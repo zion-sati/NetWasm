@@ -43,6 +43,11 @@ internal sealed class NativeCallbackObjectWriter : INativeCallbackObjectWriter
     private const byte LocalGet = 0x20;
     private const byte Call = 0x10;
     private const byte CallIndirect = 0x11;
+    private const byte I32LessThanZero = 0x48;
+    private const byte I64LessThanZero = 0x53;
+    private const byte If = 0x04;
+    private const byte Else = 0x05;
+    private const byte NoResult = 0x40;
     private const byte End = 0x0b;
     private const byte FunctionIndexLebRelocation = 0;
     private const byte TableIndexSlebRelocation = 1;
@@ -319,37 +324,85 @@ internal sealed class NativeCallbackObjectWriter : INativeCallbackObjectWriter
             }
             for (var index = 0; index < trampolines.Length; index++)
             {
-                // local.get each argument, then the pointer; call_indirect (type) (table).
-                var arguments = trampolines[index].Type.Parameters.Length;
+                var trampoline = trampolines[index];
+                var type = TrampolineTypeBase(callbacks) + index * 2;
+                var table = TableSymbolIndex(callbacks, named.Length, trampolines);
                 var bodyBuffer = new WasmBinaryBuffer();
                 var body = _writers(bodyBuffer);
-                WriteCount(body, 0);
-                for (var parameter = 0; parameter < arguments; parameter++)
+                var holes = new List<ObjectRelocation>();
+                void Hole(byte kind, int symbol)
                 {
-                    body.Write([LocalGet]);
-                    WriteCount(body, parameter);
+                    holes.Add(new(kind, bodyBuffer.Length, symbol));
+                    WritePaddedZero(body, 5);
                 }
-                body.Write([CallIndirect]);
-                var typeOffset = bodyBuffer.Length;
-                WritePaddedZero(body, 5);
-                var tableOffset = bodyBuffer.Length;
-                WritePaddedZero(body, 5);
+                void CallThroughTable(int functionType)
+                {
+                    body.Write([CallIndirect]);
+                    Hole(TypeIndexLebRelocation, functionType);
+                    Hole(TableNumberLebRelocation, table);
+                }
+                WriteCount(body, 0);
+                if (trampoline.DelegateStubFinder is { } finder)
+                {
+                    // A managed delegate's pointer has its top bit set, which no table index has, so it is negative. The
+                    // function it stands for has the trampoline's own type: it takes the pointer too.
+                    WritePointer(body, trampoline);
+                    body.Write(target.UsesMemory64 ? [I64Const, 0, I64LessThanZero, If] : [I32Const, 0, I32LessThanZero, If]);
+                    body.Write([trampoline.Type.Result == CliValueKind.Void
+                        ? NoResult
+                        : (byte)WasmValueTypes.FromCli(trampoline.Type.Result, target)]);
+                    WriteArguments(body, trampoline);
+                    WritePointer(body, trampoline);
+                    body.Write([Call]);
+                    Hole(FunctionIndexLebRelocation, FinderIndex(callbacks, finder));
+                    CallThroughTable(type);
+                    body.Write([Else]);
+                }
+                // local.get each argument, then the pointer; call_indirect (type) (table).
+                WriteArguments(body, trampoline);
+                CallThroughTable(type + 1);
+                if (trampoline.DelegateStubFinder is not null)
+                {
+                    body.Write([End]);
+                }
                 body.Write([End]);
 
                 WriteCount(payload, bodyBuffer.Length);
                 var bodyOffset = payloadLength();
                 payload.Write(bodyBuffer.Snapshot());
-                relocations.Add(new(
-                    TypeIndexLebRelocation,
-                    bodyOffset + typeOffset,
-                    TrampolineTypeBase(callbacks) + index * 2 + 1));
-                relocations.Add(new(
-                    TableNumberLebRelocation,
-                    bodyOffset + tableOffset,
-                    TableSymbolIndex(callbacks, named.Length, trampolines)));
+                relocations.AddRange(holes.Select(hole => hole with { Offset = bodyOffset + hole.Offset }));
             }
         });
         return relocations;
+    }
+
+    private void WritePointer(IWasmBinaryWriter body, NativeCallTrampoline trampoline)
+    {
+        body.Write([LocalGet]);
+        WriteCount(body, trampoline.Type.Parameters.Length - 1);
+    }
+
+    private void WriteArguments(IWasmBinaryWriter body, NativeCallTrampoline trampoline)
+    {
+        for (var parameter = 0; parameter < trampoline.Type.Parameters.Length; parameter++)
+        {
+            body.Write([LocalGet]);
+            WriteCount(body, parameter);
+        }
+    }
+
+    // The callbacks' imports are the object's first functions and first symbols, in order.
+    private static int FinderIndex(NativeCallbackPlan callbacks, string finder)
+    {
+        for (var index = 0; index < callbacks.Methods.Length; index++)
+        {
+            if (callbacks.Methods[index].RuntimeImportSymbol == finder)
+            {
+                return index;
+            }
+        }
+        throw new CompilerException(new(DiagnosticCode.CompilerInvariant,
+            $"No native callback is the delegate stub finder {finder}."));
     }
 
     // The symbol table lists the callback imports, the named callbacks, the getters, the

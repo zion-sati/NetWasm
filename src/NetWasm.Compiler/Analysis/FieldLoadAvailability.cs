@@ -40,18 +40,25 @@ internal sealed class FieldLoadAvailability
     // Whether a static of the declaring type is available, which says its initializer has run.
     internal bool HoldsStaticOf(string declaringType)
     {
-        var (start, end) = _keys.StaticsOfType(declaringType);
-        return _first.Any(start, end);
+        foreach (var (start, end) in _keys.StaticsOfType(declaringType))
+        {
+            if (_first.Any(start, end)) return true;
+        }
+        return false;
     }
 
     // Without the slots' fields of the definition, which a store to that field of any object may change.
     internal FieldLoadAvailability WithoutSlotFieldsOf(EntityKey definition) =>
-        WithoutFirst(_keys.SlotFieldsOf(definition));
+        WithoutFirst(_keys.SlotFieldsOf(definition), null);
 
-    // Without the slots' fields living in that kind of value or a later one, which a store of a whole value may change
-    // through a managed pointer into the memory it writes.
-    internal FieldLoadAvailability WithoutSlotFieldsFrom(FieldContainer container) =>
-        WithoutFirst(_keys.SlotFieldsFrom(container));
+    // Without the fields a store may change besides the one it names.
+    internal FieldLoadAvailability Without(FieldOverwrite overwrite)
+    {
+        var spared = overwrite.Spared is { } owner ? _keys.OwnedBy(owner) : null;
+        var left = this;
+        foreach (var run in _keys.Overwritten(overwrite)) left = left.WithoutFirst(run, spared);
+        return left;
+    }
 
     // Without the fields of the slot, which a store to the slot changes.
     internal FieldLoadAvailability WithoutFieldsOf(Slot slot) => WithoutSecond(_keys.FieldsOf(slot));
@@ -66,11 +73,11 @@ internal sealed class FieldLoadAvailability
         return Changed(_first.Intersect(other._first), _second.Intersect(other._second));
     }
 
-    private FieldLoadAvailability WithoutFirst((int Start, int End) run)
+    private FieldLoadAvailability WithoutFirst((int Start, int End) run, PersistentBitSet? spared)
     {
         if (run.Start == run.End) return this;
         var removed = new List<int>();
-        var first = _first.Without(run.Start, run.End, removed);
+        var first = _first.Without(run.Start, run.End, removed, spared);
         var second = _second;
         foreach (var key in removed) second = second.Without(_keys.SecondPlaceOf(key));
         return Changed(first, second);

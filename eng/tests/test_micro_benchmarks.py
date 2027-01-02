@@ -72,7 +72,7 @@ class TableTests(unittest.TestCase):
     def test_reads_the_removed_cases_without_comments(self) -> None:
         removed = TABLE.read_cases(HARNESS / "mono-removed.txt")
 
-        self.assertEqual(2, len(removed))
+        self.assertEqual(12, len(removed))
         self.assertIn("PerfLabTests.LowLevelPerf.NewDelegateClassEmptyInstanceFn()", removed)
 
     def test_reads_the_cases_netwasm_removes(self) -> None:

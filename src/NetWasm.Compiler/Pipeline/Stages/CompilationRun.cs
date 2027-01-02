@@ -22,5 +22,14 @@ internal sealed class CompilationRun(CompilerOptions options, CompilationMetrics
     public IReadOnlyDictionary<string, ImmutableStack<CompilerDependencyStep>> TypeDependencyPaths { get; set; } =
         ImmutableDictionary<string, ImmutableStack<CompilerDependencyStep>>.Empty;
 
+    // The program started from the last compile's, so what only a whole analysis decides shows later, as an obstacle.
+    public bool StartsFromKeptProgram { get; set; }
+
+    // A program that started so met an obstacle.
+    public bool AnalyzesEveryMethod { get; set; }
+
+    // How the program was analyzed, for the account kept with the inputs.
+    public string AnalysisAccount { get; set; } = "";
+
     public ImmutableArray<CompilationAssemblySource> AssemblySources { get; set; } = [];
 }

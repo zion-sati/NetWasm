@@ -19,7 +19,7 @@ internal sealed class DefaultComparerCallRewriter(
     ISymbolFormatter symbols,
     IConstrainedCallTargetResolver targets,
     IStackValueConsumerFinder consumers,
-    ICalleeMethodBodyReader calleeBodies,
+    IFirstArgumentReadDetector receivers,
     INonFallthroughEntryFinder entries,
     bool devirtualize) : IMethodRewriteRule
 {
@@ -30,7 +30,7 @@ internal sealed class DefaultComparerCallRewriter(
     private readonly ISymbolFormatter _symbols = symbols ?? throw new ArgumentNullException(nameof(symbols));
     private readonly IConstrainedCallTargetResolver _targets = targets ?? throw new ArgumentNullException(nameof(targets));
     private readonly IStackValueConsumerFinder _consumers = consumers ?? throw new ArgumentNullException(nameof(consumers));
-    private readonly ICalleeMethodBodyReader _calleeBodies = calleeBodies ?? throw new ArgumentNullException(nameof(calleeBodies));
+    private readonly IFirstArgumentReadDetector _receivers = receivers ?? throw new ArgumentNullException(nameof(receivers));
     private readonly INonFallthroughEntryFinder _entries = entries ?? throw new ArgumentNullException(nameof(entries));
 
     public CilMethodBody Rewrite(CilMethodBody body)
@@ -129,7 +129,7 @@ internal sealed class DefaultComparerCallRewriter(
             // comparer's Equals, Compare and GetHashCode) the call needs no receiver: the getter and the comparer
             // class's initialization check it makes go, as the JIT finds the class initialized and drops the unused
             // receiver. The class is beforefieldinit, so its initialization may wait for a read of its field.
-            if (!ReadsReceiver(direct))
+            if (!_receivers.Reads(direct))
             {
                 instructions[index] = instructions[index] with
                 {
@@ -141,14 +141,4 @@ internal sealed class DefaultComparerCallRewriter(
         }
         return changed;
     }
-
-    // Whether the method reads, writes or takes the address of its this argument; true where its body is unknown.
-    private bool ReadsReceiver(MethodInstanceModel method) =>
-        !_calleeBodies.TryReadMethodBody(method, out var body) ||
-        body.Instructions.Any(static instruction =>
-            instruction is
-            {
-                Operation: CilOperation.LoadArgument or CilOperation.LoadArgumentAddress or CilOperation.StoreArgument,
-                Operand: CilOperand.Index { Value: 0 },
-            });
 }

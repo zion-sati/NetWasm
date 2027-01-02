@@ -10,5 +10,5 @@ internal interface IArrayLoopIdiomMatcher
 {
     // The call for the loop whose entry jump is at jump and whose test starts at condition, when its body is one array
     // store and the increment of a counter that its test compares with a bound.
-    IdiomCall? Match(ImmutableArray<CilInstruction> instructions, int jump, int condition, LoopFacts facts);
+    IdiomCall? Match(CilMethodBody method, int jump, int condition, LoopFacts facts);
 }

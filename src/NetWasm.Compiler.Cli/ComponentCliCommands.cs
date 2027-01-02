@@ -52,13 +52,15 @@ internal sealed class ComponentizeCliCommand(
         var optimizationOverrides = _inlineHints.Parse(options.ManagedInliningHints);
         if (options.Converge)
             optimizationOverrides = (optimizationOverrides ?? new()) with { Converge = true };
-        if (options.MergeSimilarFunctions)
-            optimizationOverrides = (optimizationOverrides ?? new()) with { MergeSimilarFunctions = true };
+        if (options.MergeSimilarFunctions is { } merge)
+            optimizationOverrides = (optimizationOverrides ?? new()) with { MergeSimilarFunctions = merge };
+        if (options.RelaxedSimd)
+            optimizationOverrides = (optimizationOverrides ?? new()) with { RelaxedSimd = true };
         if (options.LowMemoryUnused is { } lowMemoryUnused)
             optimizationOverrides = (optimizationOverrides ?? new()) with { LowMemoryUnused = lowMemoryUnused };
         var target = options.Platform == WasmTarget.Wasm32
-            ? ComponentTarget.Wasm32Wasi02
-            : ComponentTarget.Wasm64Wasi02;
+            ? ComponentTarget.Wasm32Wasi03
+            : ComponentTarget.Wasm64Wasi03;
         var document = _documents.Read(options.Wit);
         var world = _worldSelector.SelectWorld(document, options.World);
         _validator.Validate(document, world);

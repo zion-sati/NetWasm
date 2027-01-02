@@ -300,6 +300,8 @@ public sealed class AllocationCapabilityAnalyzer(
         var dispatchKey = $"{caller}@{instruction.Offset:x8}";
         if (dispatchCallSites.TryGetValue(dispatchKey, out var dispatch))
         {
+            // A type a patch adds may bring a method that collects.
+            if (dispatch.OpenReceivers) return true;
             foreach (var dispatched in dispatch.Targets)
             {
                 if (HasAllocatingInitializer(dispatched.Method.Definition, dispatched.Method.DeclaringType,

@@ -10,90 +10,57 @@ using NetWasm.Compiler.Wasm.Emission.Planning;
 
 namespace NetWasm.Compiler.Wasm.Emission.GeneratedFunctions;
 
-// The object's type id picks its finalizer, searched among the finalizable types' ids.
+// The object's type id picks its finalizer, searched among the finalizable types' ids. An exception that leaves a
+// finalizer ends the program there, as one on .NET's finalizer thread does.
 internal sealed class FinalizerDispatcherEmitter(
     ITargetLayout layouts,
-    IExceptionPayloadBlockEmitter exceptions,
     IGeneratedFunctionWriterFactory writers,
-    IKeyedDispatchEmitter keyedDispatch) : IFinalizerDispatcherEmitter
+    IKeyedDispatchEmitter keyedDispatch,
+    IUnhandledExceptionBoundaryEmitter unhandledExceptions) : IFinalizerDispatcherEmitter
 {
+    private const int ObjectParameter = 0;
+    private const int TypeIdParameter = 1;
+    private const int FirstLocal = 2;
+
+    private readonly ITargetLayout _layouts = layouts ?? throw new ArgumentNullException(nameof(layouts));
+    private readonly IGeneratedFunctionWriterFactory _writers = writers ?? throw new ArgumentNullException(nameof(writers));
+    private readonly IKeyedDispatchEmitter _keyedDispatch =
+        keyedDispatch ?? throw new ArgumentNullException(nameof(keyedDispatch));
+    private readonly IUnhandledExceptionBoundaryEmitter _unhandledExceptions =
+        unhandledExceptions ?? throw new ArgumentNullException(nameof(unhandledExceptions));
+
     public byte[] Emit(
         FinalizerDispatchPlan[] finalizableTypes,
+        RuntimeImportSelection runtimeImports,
         IFunctionIndexResolver functionIndices)
     {
-        if (finalizableTypes.Length == 0)
-        {
-            var empty = writers.Create();
-            empty.Bytes.Write([0]);
-            empty.Instructions.Write(WasmInstruction.WithOperand(
-                WasmOpcodes.I32Constant,
-                WasmInstructionOperand.Signed(2)));
-            empty.Instructions.Write(WasmInstruction.NoOperand(WasmOpcodes.End));
-            return empty.Snapshots.Read();
-        }
-
-        const int objectParameter = 0;
-        const int typeIdParameter = 1;
-        const int statusLocal = 2;
-        const int exceptionLocal = 3;
-        var code = writers.Create();
+        ArgumentNullException.ThrowIfNull(finalizableTypes);
+        ArgumentNullException.ThrowIfNull(functionIndices);
+        var code = _writers.Create();
         WasmLocalDeclarationWriter.Write(
-            code.Bytes,
-            [CliValueKind.I4, CliValueKind.ManagedReference],
-            layouts.Target);
-        code.Instructions.Write(WasmInstruction.WithOperand(
-            WasmOpcodes.I32Constant,
-            WasmInstructionOperand.Signed(2)));
-        code.Instructions.Write(WasmInstruction.WithOperand(
-            WasmOpcodes.LocalSet,
-            WasmInstructionOperand.Unsigned((uint)statusLocal)));
-        code.Instructions.Write(WasmInstruction.WithOperand(WasmOpcodes.Block, WasmInstructionOperand.BlockType(WasmOpcodes.EmptyBlockType)));
-        exceptions.Emit(code.Instructions);
-        code.Instructions.Write(WasmInstruction.WithOperand(
-            WasmOpcodes.TryTable,
-            WasmInstructionOperand.TryTableCatch(
-                WasmOpcodes.EmptyBlockType,
-                0,
-                0)));
-        keyedDispatch.Emit(code.Instructions, KeyedDispatch.Of(
-            typeIdParameter,
-            wide: false,
-            finalizableTypes.Select(descriptor => ((long)descriptor.TypeId, (Action)(() =>
-            {
-                code.Instructions.Write(WasmInstruction.WithOperand(
-                    WasmOpcodes.LocalGet,
-                    WasmInstructionOperand.Unsigned((uint)objectParameter)));
-                code.Instructions.Write(WasmInstruction.WithOperand(
-                    WasmOpcodes.Call,
-                    WasmInstructionOperand.Unsigned((uint)functionIndices.Resolve(
-                        descriptor.Finalizer))));
-                code.Instructions.Write(WasmInstruction.WithOperand(
-                    WasmOpcodes.I32Constant,
-                    WasmInstructionOperand.Signed(0)));
-                code.Instructions.Write(WasmInstruction.WithOperand(
-                    WasmOpcodes.LocalSet,
-                    WasmInstructionOperand.Unsigned((uint)statusLocal)));
-            }))),
-            () => { }));
-        code.Instructions.Write(WasmInstruction.NoOperand(WasmOpcodes.End));
-        code.Instructions.Write(WasmInstruction.WithOperand(
-            WasmOpcodes.Branch,
-            WasmInstructionOperand.Unsigned(1)));
-        code.Instructions.Write(WasmInstruction.NoOperand(WasmOpcodes.End));
-        code.Instructions.Write(WasmInstruction.WithOperand(
-            WasmOpcodes.LocalSet,
-            WasmInstructionOperand.Unsigned((uint)exceptionLocal)));
-        code.Instructions.Write(WasmInstruction.WithOperand(
-            WasmOpcodes.I32Constant,
-            WasmInstructionOperand.Signed(1)));
-        code.Instructions.Write(WasmInstruction.WithOperand(
-            WasmOpcodes.LocalSet,
-            WasmInstructionOperand.Unsigned((uint)statusLocal)));
-        code.Instructions.Write(WasmInstruction.NoOperand(WasmOpcodes.End));
-        code.Instructions.Write(WasmInstruction.WithOperand(
-            WasmOpcodes.LocalGet,
-            WasmInstructionOperand.Unsigned((uint)statusLocal)));
+            code.Bytes, finalizableTypes.Length == 0 ? [] : UnhandledExceptionBoundary.LocalKinds, _layouts.Target);
+        if (finalizableTypes.Length != 0)
+        {
+            _unhandledExceptions.Emit(
+                code.Instructions,
+                new(runtimeImports, FirstLocal, CliValueKind.Void, ResultLocal: 0, WithinProgram: true),
+                () => EmitCalls(code.Instructions, finalizableTypes, functionIndices));
+        }
         code.Instructions.Write(WasmInstruction.NoOperand(WasmOpcodes.End));
         return code.Snapshots.Read();
     }
+
+    private void EmitCalls(
+        IWasmInstructionWriter code, FinalizerDispatchPlan[] finalizableTypes, IFunctionIndexResolver functionIndices) =>
+        _keyedDispatch.Emit(code, KeyedDispatch.Of(
+            TypeIdParameter,
+            wide: false,
+            finalizableTypes.Select(descriptor => ((long)descriptor.TypeId, (Action)(() =>
+            {
+                code.Write(WasmInstruction.WithOperand(
+                    WasmOpcodes.LocalGet, WasmInstructionOperand.Unsigned(ObjectParameter)));
+                code.Write(WasmInstruction.WithOperand(
+                    WasmOpcodes.Call, WasmInstructionOperand.Unsigned((uint)functionIndices.Resolve(descriptor.Finalizer))));
+            }))),
+            () => { }));
 }

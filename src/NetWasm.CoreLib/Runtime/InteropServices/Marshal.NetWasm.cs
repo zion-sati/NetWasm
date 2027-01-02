@@ -19,26 +19,27 @@ namespace System.Runtime.InteropServices
         internal static bool IsPinnable(object? obj) =>
             obj is null || !RuntimeHelpers.ObjectContainsReferences(obj);
 
-        // Native AOT's (PInvokeMarshal.t_lastError): the value LibraryImport's generated code stores after a call with
-        // SetLastError. A thread-static there; NetWasm has one thread.
-        private static int s_lastPInvokeError;
+        // Native AOT's PInvokeMarshal.t_lastError: the value an import with SetLastError stores after its call. A
+        // thread-static there; NetWasm has one thread. A class of its own, as there, so that such a call does not run
+        // Marshal's static constructor.
+        private static class PInvokeMarshal
+        {
+            internal static int s_lastError;
+        }
 
-        public static int GetLastPInvokeError() => s_lastPInvokeError;
+        public static int GetLastPInvokeError() => PInvokeMarshal.s_lastError;
 
-        public static void SetLastPInvokeError(int error) => s_lastPInvokeError = error;
+        public static void SetLastPInvokeError(int error) => PInvokeMarshal.s_lastError = error;
 
-        // Upstream's Unix GetPInvokeErrorMessage: the C library's message for the error, from NetWasm's table of the
-        // WASI C library's messages.
-        public static string GetPInvokeErrorMessage(int error) => Interop.Sys.StrError(error);
+        // Upstream's Unix GetPInvokeErrorMessage: the C library's message for the error.
+        public static string GetPInvokeErrorMessage(int error) => Interop.Sys.GetErrNoMessage(error);
 
         public static string GetLastPInvokeErrorMessage() => GetPInvokeErrorMessage(GetLastPInvokeError());
 
-        // Upstream's Unix pair reads and writes errno. NetWasm's system calls are managed shims, which keep the
-        // last one's error in Interop.Sys; an errno no shim reports reads back as ENONSTANDARD's value.
-        public static int GetLastSystemError() => Interop.Sys.ConvertErrorPalToPlatform(Interop.Sys.GetLastError());
+        // Upstream's Unix pair (Marshal.Unix.cs): the linked C library's errno.
+        public static int GetLastSystemError() => Interop.Sys.GetErrNo();
 
-        public static void SetLastSystemError(int error) =>
-            Interop.Sys.SetLastError(Interop.Sys.ConvertErrorPlatformToPal(error));
+        public static void SetLastSystemError(int error) => Interop.Sys.SetErrNo(error);
 
         // Upstream's NativeAOT and Mono body: there are no Windows exception pointers.
         public static IntPtr GetExceptionPointers()

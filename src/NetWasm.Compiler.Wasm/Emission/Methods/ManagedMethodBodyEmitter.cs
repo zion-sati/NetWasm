@@ -62,7 +62,7 @@ internal sealed class ManagedMethodBodyEmitter(
             ? _heapSampler.Sample()
             : (long?)null;
         ManagedMethodSequenceEmission? sequenceEmission = null;
-        var stackTraceMethodId = stackTraceMethodIds.GetId(
+        var stackTraceMethod = stackTraceMethodIds.GetId(
             target.StackTraceLookups,
             method,
             methodInstance);
@@ -107,18 +107,18 @@ internal sealed class ManagedMethodBodyEmitter(
             structured,
             managedValuePlan.EmissionRootMap,
             methodInstance,
-            stackTraceMethodId,
+            stackTraceMethod,
             target.RuntimeImportSelection,
             (code, emittedMethod, context) =>
                 sequenceEmission = sequences.Emit(
                     code,
                     emittedMethod,
                     emittedMethod.Body,
-                    context,
+                    context with { ThrownExceptionRelease = target.LibraryAllocations.ThrownExceptionRelease },
                     target,
                     functionIndices),
-            target.NativeImports,
-            target.MemberExecution,
+            target.MethodPlans.NativeImports,
+            target.MethodPlans.MemberExecution,
             target.ManagedByRefEffects.TryGetValue(
                 callerIdentity.CanonicalName,
                 out var byRefEffects)
@@ -130,7 +130,7 @@ internal sealed class ManagedMethodBodyEmitter(
             managedValuePlan.Aggregates,
             target.BranchPrefixDuplication,
             target.EnableArrayMetadataCaching,
-            target.EnableScalarCallPreservation,
+            target.ScalarCallPreservation,
             target.HoistArrayNullChecks,
             target.LoopRotation,
             target.EliminateArrayStoreChecks,
@@ -138,7 +138,8 @@ internal sealed class ManagedMethodBodyEmitter(
             target.InlineSmallBlockOperations,
             target.InlineArrayData,
             target.InlineObjectAllocation,
-            target.ReachesFilters);
+            target.ReachesFilters,
+            target.CreatesBoundedArrays);
         return new ManagedMethodBodyEmission(
             emission.Body,
             emission.WasmInstructionCount,

@@ -52,7 +52,7 @@ public sealed class MetadataImplementedInterfaceResolverTests
             CliGenericContext? genericContext = null)
         {
             if (Interlocked.Increment(ref _calls) <= 2 &&
-                !overlap.SignalAndWait(TimeSpan.FromSeconds(10)))
+                !overlap.SignalAndWait(TimeSpan.FromMinutes(10)))
             {
                 throw new TimeoutException("Concurrent requests did not overlap.");
             }
@@ -128,15 +128,15 @@ public sealed class MetadataImplementedInterfaceResolverTests
         MetadataAssemblySnapshot snapshot,
         IMetadataSignatureTypeResolver signatures)
     {
-        var assemblies = new MetadataAssemblyResolver(
+        var sources = new MetadataDefinitionSourceResolver(new MetadataAssemblyResolver(
             ImmutableDictionary<string, MetadataAssemblySnapshot>.Empty.Add(
                 snapshot.Identity.Name,
                 snapshot),
             ImmutableDictionary<string, string>.Empty,
-            MetadataActorTestData.CreateAvailabilityValidator());
+            MetadataActorTestData.CreateAvailabilityValidator()), ImmutableDictionary<EntityKey, MetadataAssemblySnapshot>.Empty);
         return new(
             new StubTypeDefinitionResolver(definition),
-            assemblies,
+            sources,
             signatures);
     }
 

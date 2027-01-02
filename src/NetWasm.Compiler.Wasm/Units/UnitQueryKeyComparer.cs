@@ -21,5 +21,5 @@ internal sealed class UnitQueryKeyComparer : IEqualityComparer<(UnitQueryKind Ki
         x.Kind == y.Kind && string.Equals(x.Key, y.Key, StringComparison.Ordinal);
 
     public int GetHashCode((UnitQueryKind Kind, string Key) obj) =>
-        (int)XxHash3.HashToUInt64(MemoryMarshal.AsBytes(obj.Key.AsSpan()), (long)obj.Kind);
+        (int)UnitStoreFormat.HashOf(obj.Kind, obj.Key);
 }

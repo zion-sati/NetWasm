@@ -36,15 +36,15 @@ internal static class UnitRootMapWriter
             Roots(writer, safepoint.Roots);
             Roots(writer, safepoint.ConstructorCallRoots);
             Roots(writer, safepoint.Deferrable);
+            Word(writer, safepoint.IdleTargets.Count);
+            foreach (var target in safepoint.IdleTargets.Order(StringComparer.Ordinal)) Text(writer, target);
         }
         Word(writer, map.AnchorPlan.Anchors.Length);
         foreach (var anchor in map.AnchorPlan.Anchors)
         {
             Word(writer, (int)anchor.Location.Kind);
             Word(writer, anchor.Location.Index);
-            var name = anchor.BackingType.CanonicalName;
-            Word(writer, name.Length);
-            writer.Write(MemoryMarshal.AsBytes(name.AsSpan()));
+            Text(writer, anchor.BackingType.CanonicalName);
         }
         Word(writer, map.AnchorPlan.Assignments.Count);
         foreach (var (offset, assignments) in map.AnchorPlan.Assignments)
@@ -84,6 +84,12 @@ internal static class UnitRootMapWriter
     {
         BinaryPrimitives.WriteInt32LittleEndian(writer.GetSpan(4), value);
         writer.Advance(4);
+    }
+
+    private static void Text(ArrayBufferWriter<byte> writer, string text)
+    {
+        Word(writer, text.Length);
+        writer.Write(MemoryMarshal.AsBytes(text.AsSpan()));
     }
 
     private static void Root(ArrayBufferWriter<byte> writer, RootSource source)

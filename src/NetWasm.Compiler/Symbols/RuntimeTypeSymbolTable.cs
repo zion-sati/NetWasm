@@ -10,4 +10,8 @@ namespace NetWasm.Compiler.Symbols;
 public sealed record RuntimeTypeSymbolTable(
     ImmutableArray<RuntimeTypeSymbol> Symbols,
     ImmutableHashSet<int> ExceptionTypeIds,
-    ImmutableArray<byte> Digest);
+    ImmutableArray<byte> Digest)
+{
+    // The types whose names the program can never read. A type-symbols file names one only where it is an exception type.
+    public ImmutableHashSet<int> UnnamedTypeIds { get; init; } = [];
+}

@@ -47,10 +47,10 @@ internal sealed class PlatformTypes : ITypeFinder, ITypeDefinitionResolver, ITyp
         return identity;
     }
 
-    public TypeDefinitionModel FindType(string fullName) =>
+    public TypeDefinitionModel FindType(string fullName, string feature) =>
         _types.Values.Single(type => type.Definition.FullName == fullName).Definition;
 
-    public CliTypeIdentity FindIdentity(string fullName) => GetTypeIdentity(FindType(fullName).Key);
+    public CliTypeIdentity FindIdentity(string fullName) => GetTypeIdentity(FindType(fullName, "a test").Key);
 
     public TypeDefinitionModel ResolveTypeIdentity(CliTypeIdentity type) => _types[type].Definition;
 

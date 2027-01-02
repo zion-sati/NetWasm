@@ -42,7 +42,7 @@ test("selects and snapshots the deployment's timezone sidecar", () => {
 // Issue 225: a program's symbols sidecars are mounted whenever its deployment has them.
 test("selects the symbols sidecars with or without time zone data", () => {
   const typeSymbols = artifact("publish/My App.wasm.type-symbols", "type-symbols",
-    "application/vnd.netwasm.type-symbols;version=1", digest("c"), 1);
+    "application/vnd.netwasm.type-symbols;version=2", digest("c"), 1);
   const methodSymbols = artifact("publish/My App.wasm.method-symbols", "method-symbols",
     "application/vnd.netwasm.method-symbols;version=1", digest("d"), 1);
 

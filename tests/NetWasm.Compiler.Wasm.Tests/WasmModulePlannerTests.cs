@@ -6,7 +6,10 @@ using NetWasm.Compiler.Core.IntermediateRepresentation.Identity;
 using System.Linq;
 using NetWasm.Compiler.ControlFlow.Structured;
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Core.Numbering;
+using NetWasm.Compiler.Core.StaticData;
 using NetWasm.Compiler.Core.NativeInterop;
+using NetWasm.Compiler.TestInfrastructure;
 using NetWasm.Compiler.Wasm.Emission;
 using NetWasm.Compiler.Wasm.Emission.Methods;
 using NetWasm.Compiler.Wasm.Emission.Planning;
@@ -14,6 +17,11 @@ using NetWasm.Compiler.Wasm.Emission.Planning;
 namespace NetWasm.Compiler.Wasm.Tests;
 
 using static EmitterTestSupport;
+using NetWasm.Compiler.Wasm.Units;
+using NetWasm.Compiler.Core.Types;
+using NetWasm.Compiler.Wasm.Emission.Instructions.Objects;
+using NetWasm.Compiler.Wasm.Emission.Instructions.Objects.ArrayStores;
+using NetWasm.Compiler.Wasm.Emission.NumberOrders;
 
 public sealed class WasmModulePlannerTests
 {
@@ -21,7 +29,7 @@ public sealed class WasmModulePlannerTests
     public void FinalizationPlanSelectsItsRuntimeImportsAndFlowsToEmission()
     {
         var program = new FakeProgram();
-        var finalization = new FinalizationPlan(ImmutableHashSet.Create(9), false);
+        var finalization = new FinalizationPlan(Numbers.Types(9), false);
         var finalizationPlans = new FixedFinalizationPlanBuilder(finalization);
         var planner = TestWasmModulePlanner.Create(
             program, new FakeIntrinsics(), WasmRuntimeImports.CreateCatalog(),
@@ -323,12 +331,11 @@ public sealed class WasmModulePlannerTests
             witImportMethods: [witImport, equivalentWitImport],
             hostCallbacks:
             [
-                new HostCallbackDeclaration(EntryKey, 0, invoke, "invoke"),
+                new HostCallbackDeclaration(EntryKey, 0, invoke),
                 new HostCallbackDeclaration(
                     EntryKey,
                     1,
-                    program.SecondInvokeInstance,
-                    "second"),
+                    program.SecondInvokeInstance),
             ],
             callableMethods: CreateCallableMethods(program, methods.Keys)) with
         {
@@ -342,7 +349,7 @@ public sealed class WasmModulePlannerTests
         var expectedMethodEmissions = new StructuredMethodEmissionPlanner(
             new ManagedMethodIdentityFactory(),
             new TestCilTypeIdentityResolver(),
-            Microsoft.Extensions.Logging.Abstractions.NullLogger<StructuredMethodEmissionPlanner>.Instance).Plan(request);
+            NetWasm.Extensions.Logging.Abstractions.NullLogger<StructuredMethodEmissionPlanner>.Instance).Plan(request);
         var expectedConstructedIdentities = expectedMethodEmissions
             .Where(method => request.ConstructedMethods.ContainsKey(method.Identity.CanonicalName))
             .Select(method => method.Identity);
@@ -625,7 +632,7 @@ public sealed class WasmModulePlannerTests
             [],
             ImmutableDictionary<string, EntityKey>.Empty,
             hostCallbacks:
-            [new HostCallbackDeclaration(EntryKey, 0, invoke, "callback")],
+            [new HostCallbackDeclaration(EntryKey, 0, invoke)],
             componentContract: componentContract,
             moduleProfile: WasmModuleProfile.ComponentCoreModule,
             entryPointProfile: WasmEntryPointProfile.Internal,
@@ -747,13 +754,15 @@ public sealed class WasmModulePlannerTests
                 layouts,
                 layouts,
                 ExceptionGroupShapes.Enumerator(),
-                new StructuredExceptionGroupKeyFactory()),
+                new StructuredExceptionGroupKeyFactory(), ExceptionGroupShapes.Funclets(), ExceptionGroupShapes.Tables(), new StaticDataAllocatorFactory()),
             new SymbolBuildIdCalculator(),
             new TestStructuredMethodEmissionPlanner(
                 new ManagedMethodIdentityFactory(),
                 new TestCilTypeIdentityResolver()),
-            new StaticInitializerFunctionPlanner(layouts, program),
-            new JSImportForwarderPlanner(program));
+            new StaticInitializerFunctionPlanner(new StaticInitializerFailurePlanner(layouts, program, new StaticDataAllocatorFactory())),
+            new JSImportForwarderPlanner(program),
+            new FunctionNumberer(new WasmFunctionSymbolBuilder()),
+            new TypeTestRunPlanner(layouts, new NullableTypeResolver(), new TypeRunFinder(new ProgramNumberOrderer())), new NoLibraryAllocations(), new ArrayStoreRunPlanner(layouts, new TypeTestRunPlanner(layouts, new NullableTypeResolver(), new TypeRunFinder(new ProgramNumberOrderer()))));
 
         var target = targetFactory.Create(request);
 
@@ -794,7 +803,7 @@ public sealed class WasmModulePlannerTests
 
         public StackTraceMethodPlan Build(bool enabled, ImmutableArray<EntityKey> directMethods,
             ImmutableArray<StackTraceConstructedMethod> constructedMethods,
-            ImmutableDictionary<EntityKey, ImmutableArray<WasmSourceLocation>> sourceLocations)
+            ImmutableDictionary<EntityKey, ImmutableArray<WasmSourceLocation>> sourceLocations, StackTraceNumbers? running)
         {
             Enabled = enabled;
             DirectMethods = directMethods;
@@ -809,7 +818,7 @@ public sealed class WasmModulePlannerTests
             var methodEmissions = new StructuredMethodEmissionPlanner(
             new ManagedMethodIdentityFactory(),
             new TestCilTypeIdentityResolver(),
-            Microsoft.Extensions.Logging.Abstractions.NullLogger<StructuredMethodEmissionPlanner>.Instance).Plan(request);
+            NetWasm.Extensions.Logging.Abstractions.NullLogger<StructuredMethodEmissionPlanner>.Instance).Plan(request);
             return planner.Build(request, methodEmissions);
         };
 

@@ -104,8 +104,9 @@ internal sealed class InteropDeclarationValidator(
         }
     }
 
-    // Built-ins are bracketed core names in `$root`, an `[export]` module, or an
-    // interface at its full version; anything else is a WIT function.
+    // Built-ins are bracketed core names in `$root`, an `[export]` module, or an interface as its world names it: at its
+    // package's full version, if that has one, or by a plain name if the world declares it in place. Anything else is a
+    // WIT function.
     private static void ValidateComponentBuiltIn(
         ISymbolFormatter symbols,
         MethodDefinitionModel method,
@@ -116,15 +117,15 @@ internal sealed class InteropDeclarationValidator(
             ? module["[export]".Length..]
             : module;
         // `[export]$root` is the module of a world function's task.return.
-        var moduleIsValid = interfaceName == "$root" ||
-            (interfaceName.Contains('/', StringComparison.Ordinal) &&
-                interfaceName.IndexOf('@', StringComparison.Ordinal) is var version and > 0 &&
-                interfaceName[(version + 1)..].Split('.').Length >= 3);
+        var moduleIsValid = interfaceName.IndexOf('@', StringComparison.Ordinal) is var version and >= 0
+            ? interfaceName[..version].Contains('/', StringComparison.Ordinal) &&
+                interfaceName[(version + 1)..].Split('.').Length >= 3
+            : interfaceName.Length != 0;
         if (!moduleIsValid || !builtIn.FunctionName.StartsWith('['))
         {
             throw Invalid(symbols, method,
-                "ComponentBuiltIn must name '$root', '[export]' and the world or an interface, or an interface " +
-                "at its full version, and a bracketed built-in name");
+                "ComponentBuiltIn must name '$root' or an interface, at its full version if it has one, after '[export]' " +
+                "for an export's, and a bracketed built-in name");
         }
     }
 

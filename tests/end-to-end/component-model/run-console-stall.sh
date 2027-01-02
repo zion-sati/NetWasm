@@ -75,7 +75,8 @@ shipped="$artifact_root/shipped-jco/node_modules"
 rm -rf "$artifact_root/shipped-jco"
 mkdir -p "$shipped/@bytecodealliance"
 cp -R "$modules/@bytecodealliance/jco" "$modules/@bytecodealliance/jco-transpile" "$shipped/@bytecodealliance/"
-cp "${patches[0]}" "$shipped/@bytecodealliance/jco-transpile/vendor/js-component-bindgen-component.core.wasm"
+# The bindgen's core modules and the bindings that instantiate them are one build: all of them or none.
+cp "${patches[0]%/*}"/js-component-bindgen-component* "$shipped/@bytecodealliance/jco-transpile/vendor/"
 # The copies' other dependencies resolve, by walking up, to links into the pinned install.
 for entry in "$modules"/* "$modules"/@bytecodealliance/*; do
   name="${entry#"$modules"/}"

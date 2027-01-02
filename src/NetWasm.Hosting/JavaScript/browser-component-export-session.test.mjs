@@ -89,7 +89,7 @@ function fixture({
   }
   if (typeSymbolsBytes !== null) {
     artifacts.push(artifact("worker.wasm.type-symbols", "type-symbols",
-      "application/vnd.netwasm.type-symbols;version=1", typeSymbolsBytes, 1));
+      "application/vnd.netwasm.type-symbols;version=2", typeSymbolsBytes, 1));
   }
   const manifest = {
     schemaVersion: 1,

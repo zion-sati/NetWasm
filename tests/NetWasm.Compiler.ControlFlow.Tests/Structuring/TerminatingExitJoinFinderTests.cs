@@ -132,7 +132,7 @@ public sealed class TerminatingExitJoinFinderTests
     {
         public int Asked { get; private set; }
 
-        public IReadOnlyList<int> Rank(ControlFlowGraph graph, IReadOnlyCollection<int> exits, ImmutableHashSet<int> loop,
+        public IEnumerable<int> Rank(ControlFlowGraph graph, IReadOnlyCollection<int> exits, ImmutableHashSet<int> loop,
             ImmutableHashSet<int> allowed)
         {
             Asked++;

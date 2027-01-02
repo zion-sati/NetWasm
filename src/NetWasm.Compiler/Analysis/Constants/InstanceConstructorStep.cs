@@ -90,7 +90,7 @@ internal sealed class InstanceConstructorStep(
 
     private void Construct(MethodInstanceModel callee, ConstructorBlockState state)
     {
-        if (callee.Definition.DeclaringType == state.Owner)
+        if (callee.Definition.DeclaringType == state.Constructor.Definition.DeclaringType)
         {
             foreach (var field in _chained(callee) ?? []) _accesses.Record(field, isStore: true, state);
             if (!_keeps(callee)) _escapes.Record(state);

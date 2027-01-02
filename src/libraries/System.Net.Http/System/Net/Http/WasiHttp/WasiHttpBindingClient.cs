@@ -20,7 +20,7 @@ internal sealed class WasiHttpBindingClient : IWasiHttpClient
     {
         ArgumentNullException.ThrowIfNull(request);
         cancellationToken.ThrowIfCancellationRequested();
-        var sent = await Bindings.ClientImports.Send(CreateRequest(request)).ConfigureAwait(false);
+        var sent = await Bindings.ClientImports.Send(CreateRequest(request), cancellationToken).ConfigureAwait(false);
         if (!sent.IsOk)
         {
             throw new WasiHttpTransportFailureException(Map(sent.Error));

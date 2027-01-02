@@ -13,11 +13,11 @@ public sealed record ComponentTarget(
     string WasiVersion,
     string CanonicalStringEncoding)
 {
-    public static ComponentTarget Wasm32Wasi02 { get; } =
-        new("wasm32", "0.2", "utf8");
+    public static ComponentTarget Wasm32Wasi03 { get; } =
+        new("wasm32", "0.3", "utf8");
 
-    public static ComponentTarget Wasm64Wasi02 { get; } =
-        new("wasm64", "0.2", "utf8");
+    public static ComponentTarget Wasm64Wasi03 { get; } =
+        new("wasm64", "0.3", "utf8");
 }
 
 public sealed record WitFunction(

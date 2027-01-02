@@ -75,7 +75,7 @@ public sealed class NeverNullFieldFinderTests
         var chains = new BaseTypeChainReader(new NoBaseTypes(), new Definitions());
         var finder = new NeverNullFieldFinder(
             new NeverNullFieldCandidateFinder(new Fields(), new Defaults(), new RuntimeFields(), new BuiltWithIL(), chains),
-            new InitializedFieldFinder(new InstanceStores(handedTo), new Keeping(), new ClassStores(), chains),
+            new InitializedFieldFinder(new InstanceStores(handedTo), new Keeping(), new ClassStores(), new CreatingMethodFinder(), new NoCreatedStores(), chains),
             new NonNullStoredFieldFinder(new RecordedFlow(stores), new Returns()));
         return finder.Find(program);
     }
@@ -112,6 +112,12 @@ public sealed class NeverNullFieldFinderTests
     private sealed class Keeping : IConstructorObjectKeeping
     {
         public bool Keeps(ManagedMethodBody constructor, Func<MethodInstanceModel, bool> keeps) => true;
+    }
+
+    private sealed class NoCreatedStores : ICreatedObjectFieldStores
+    {
+        public ImmutableHashSet<EntityKey> Stored(ManagedMethodBody method, IReadOnlyCollection<EntityKey> fields, Func<MethodInstanceModel, bool> keeps) =>
+            throw new InvalidOperationException("no method of the program creates an object itself");
     }
 
     private sealed class ClassStores : IClassConstructorFieldStores

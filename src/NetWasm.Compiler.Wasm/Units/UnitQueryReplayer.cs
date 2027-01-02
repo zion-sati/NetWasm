@@ -9,6 +9,9 @@ using System.Linq;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Core.IntermediateRepresentation.Calls;
 using NetWasm.Compiler.Core.IntermediateRepresentation.Identity;
+using NetWasm.Compiler.Core.Numbering;
+using NetWasm.Compiler.Core.StructComparisons;
+using NetWasm.Compiler.Wasm.Emission.Instructions.Runtime;
 using NetWasm.Compiler.Wasm.Emission.Planning;
 
 namespace NetWasm.Compiler.Wasm.Units;
@@ -22,8 +25,8 @@ internal enum UnitQueryStatus
     Failed,
 }
 
-/// <summary>This compile's answer to a recorded query, fingerprinted as emission recorded it.</summary>
-internal readonly record struct UnitQueryAnswer(UnitQueryStatus Status, UnitFingerprint Fingerprint);
+/// <summary>This compile's answer to a recorded query, as emission records it.</summary>
+internal readonly record struct UnitQueryAnswer(UnitQueryStatus Status, UnitAnswer Answer);
 
 internal interface IUnitQueryReplayer
 {
@@ -47,6 +50,7 @@ internal sealed class UnitQueryReplayer(
     ITypeLayoutProvider types,
     IValueLayoutProvider values,
     IInstanceFieldLayoutProvider fields,
+    IValueTypeEqualityFieldPlanner comparedFields,
     IStaticFieldLayoutProvider statics,
     IStaticDataLayout data,
     IMemberDescriptorLayout descriptors,
@@ -132,6 +136,12 @@ internal sealed class UnitQueryReplayer(
                 if (!TryParse(key, out definition)) return false;
                 _ = fields.GetFieldLayout(definition);
                 return true;
+            case UnitQueryKind.StructEquality:
+            case UnitQueryKind.StructHashCode:
+                if (typeResolver.Resolve(key, arguments) is not { } compared) return false;
+                _ = comparedFields.Plan(compared,
+                    kind == UnitQueryKind.StructEquality ? StructComparison.Equality : StructComparison.HashCode);
+                return true;
             case UnitQueryKind.StaticField:
                 if (!TryField(key, arguments, out field)) return false;
                 _ = statics.GetStaticFieldLayout(field);
@@ -143,11 +153,14 @@ internal sealed class UnitQueryReplayer(
             case UnitQueryKind.StringLayout:
                 _ = data.GetStringLayout(key);
                 return true;
+            case UnitQueryKind.StringLiterals:
+                _ = key == "start" ? data.StringLiteralsStart : data.StringLiteralsEnd;
+                return true;
             case UnitQueryKind.StaticDataEnd:
                 _ = data.StaticDataEnd;
                 return true;
-            case UnitQueryKind.StaticRootAddresses:
-                _ = data.StaticRootAddresses;
+            case UnitQueryKind.StaticRootTable:
+                _ = data.StaticRootTableAddress;
                 return true;
             case UnitQueryKind.DataSegments:
                 _ = data.DataSegments;
@@ -158,14 +171,8 @@ internal sealed class UnitQueryReplayer(
             case UnitQueryKind.TypeObjectAddress:
                 _ = data.TypeObjectAddresses.TryGetValue(key, out _);
                 return true;
-            case UnitQueryKind.TypeObjectTable:
-                _ = key switch
-                {
-                    "address" => data.TypeObjectTableAddress,
-                    "cache" => data.TypeObjectCacheAddress,
-                    "count" => data.TypeObjectCount,
-                    _ => data.TypeObjectSize,
-                };
+            case UnitQueryKind.TypeObjectCache:
+                _ = data.TypeObjectCacheAddress;
                 return true;
             case UnitQueryKind.MethodDescriptorAddress:
                 if (!arguments.Methods.TryGetValue(key, out var method)) return false;
@@ -226,6 +233,9 @@ internal sealed class UnitQueryReplayer(
             case UnitQueryKind.TypeTestSite:
                 _ = view.TypeTestSites.TryGetValue(key, out _);
                 return true;
+            case UnitQueryKind.TypeTestRuns:
+                _ = view.TypeTests.TryGetValue(key, out _);
+                return true;
             case UnitQueryKind.RootMap:
                 _ = view.RootMaps.TryGetValue(key, out _);
                 return true;
@@ -235,12 +245,12 @@ internal sealed class UnitQueryReplayer(
                         ? view.FunctionIndices.TryGetConstructedMethod(key[2..], out var index)
                         : TryParse(key[2..], out var function) & view.FunctionIndices.TryGetMethod(function, out index);
                     recorder.Record(UnitQueryKind.FunctionAddress, key,
-                        UnitTargetAnswers.FunctionAddress(found, found ? index.Value : -1));
+                        UnitTargetAnswers.FunctionAddress(found ? new(ProgramNumberKind.TableSlot, view.FunctionIndices.GetAddress(index)) : null));
                     return true;
                 }
             case UnitQueryKind.Finalizable:
-                if (!int.TryParse(key, NumberStyles.Integer, CultureInfo.InvariantCulture, out var typeId)) return false;
-                _ = view.FinalizableTypeIds.Contains(typeId);
+                if (typeResolver.Resolve(key, arguments) is not { } allocated) return false;
+                _ = view.FinalizableTypes.Contains(new(allocated, types.GetObjectLayout(allocated).TypeId));
                 return true;
             case UnitQueryKind.DelegateTypes:
                 _ = view.DelegateTypes.Read();
@@ -251,6 +261,27 @@ internal sealed class UnitQueryReplayer(
             case UnitQueryKind.TargetPlans:
                 recorder.Record(UnitQueryKind.TargetPlans, key, UnitTargetFingerprint.Of(view));
                 return true;
+            case UnitQueryKind.HostCallback:
+                if (!UnitTargetKeys.TryParseHostCallback(key, out var callback)) return false;
+                _ = view.MethodPlans.HostCallbacks.TryGetValue(callback, out _);
+                return true;
+            case UnitQueryKind.JavaScriptAsyncBinding:
+                if (!TryParse(key, out definition)) return false;
+                _ = view.MethodPlans.JavaScriptAsyncBindings.TryGetValue(definition, out _);
+                return true;
+            case UnitQueryKind.ObjectArrayDelegateAdapter:
+                _ = view.MethodPlans.ObjectArrayDelegateAdapters.TryGetValue(key, out _);
+                return true;
+            case UnitQueryKind.MemberExecution:
+                _ = view.MethodPlans.MemberExecution.Plan.Read();
+                return true;
+            case UnitQueryKind.NativeImport:
+                if (!TryParse(key, out definition)) return false;
+                _ = view.MethodPlans.NativeImports.ByMethod.TryGetValue(definition, out _);
+                return true;
+            case UnitQueryKind.NativeCallback:
+                _ = view.MethodPlans.NativeCallbacks.TryGetValue(key, out _);
+                return true;
             case UnitQueryKind.StackTraceDirectMethodId:
                 if (!TryParse(key, out definition)) return false;
                 _ = view.StackTraceLookups.DirectMethodIds.TryGetValue(definition, out _);
@@ -259,8 +290,8 @@ internal sealed class UnitQueryReplayer(
                 _ = view.StackTraceLookups.ConstructedMethodIds.TryGetValue(key, out _);
                 return true;
             case UnitQueryKind.StackTraceLocationSymbols:
-                if (!int.TryParse(key, NumberStyles.Integer, CultureInfo.InvariantCulture, out var methodId)) return false;
-                _ = view.StackTraceLookups.LocationSymbols.TryGetValue(methodId, out _);
+                if (Traced(key, view.StackTraceLookups) is not { } traced) return false;
+                _ = view.StackTraceLookups.LocationSymbols.TryGetValue(traced, out _);
                 return true;
             case UnitQueryKind.StaticInitializerGuard:
                 _ = view.StaticInitializerGuards.TryGetValue(key, out _);
@@ -272,6 +303,19 @@ internal sealed class UnitQueryReplayer(
             default:
                 return false;
         }
+    }
+
+    // A traced method by its key (UnitTargetKeys), with the number stack traces give it now.
+    private static TracedMethod? Traced(string key, StackTraceMethodLookups lookups)
+    {
+        if (key.StartsWith("c:", StringComparison.Ordinal))
+        {
+            _ = lookups.ConstructedMethodIds.TryGetValue(key[2..], out var constructed);
+            return new(default, key[2..], new(ProgramNumberKind.TracedMethod, constructed));
+        }
+        if (!key.StartsWith("d:", StringComparison.Ordinal) || !TryParse(key[2..], out var definition)) return null;
+        _ = lookups.DirectMethodIds.TryGetValue(definition, out var direct);
+        return new(definition, null, new(ProgramNumberKind.TracedMethod, direct));
     }
 
     // A field by canonical name: one the arguments name, or a field of a type they name,
@@ -336,12 +380,13 @@ internal sealed record UnitQueryArguments(
     {
         ArgumentNullException.ThrowIfNull(method);
         var definitions = ImmutableArray.CreateBuilder<EntityKey>();
-        foreach (var instruction in method.Body.Instructions)
+        var facts = method.Facts;
+        foreach (var instruction in facts.Instructions)
         {
             if (instruction.Operand is CilOperand.Entity entity) definitions.Add(entity.Key);
         }
-        return Of(method.Method, method.Body.Method, method.Body.LocalSignatureTypes, method.Body.Instructions,
-            method.Body.ExceptionRegions.Select(region => region.CatchTypeIdentity)) with
+        return Of(method.Method, method.Method.Definition, facts.LocalTypes, facts.Instructions,
+            facts.ExceptionRegions.Select(region => region.CatchTypeIdentity)) with
         {
             Definitions = definitions.ToImmutable(),
         };
@@ -351,7 +396,7 @@ internal sealed record UnitQueryArguments(
     public static UnitQueryArguments Of(IEnumerable<NetWasm.Compiler.ControlFlow.ManagedMethodBody> all) =>
         Over(UnitQueryIdentities.Of(all));
 
-    private static UnitQueryArguments Over(UnitQueryIdentities identities) =>
+    internal static UnitQueryArguments Over(UnitQueryIdentities identities) =>
         new(Lookups.Of(identities.Types), Lookups.Of(identities.Fields), Lookups.Of(identities.Methods));
 
     private static UnitQueryArguments Of(
@@ -386,8 +431,9 @@ internal sealed record UnitQueryIdentities(
         var index = new Index();
         foreach (var method in all)
         {
-            index.AddBody(method.Method, method.Body.Method, method.Body.LocalSignatureTypes, method.Body.Instructions,
-                method.Body.ExceptionRegions.Select(region => region.CatchTypeIdentity));
+            var facts = method.Facts;
+            index.AddBody(method.Method, method.Method.Definition, facts.LocalTypes, facts.Instructions,
+                facts.ExceptionRegions.Select(region => region.CatchTypeIdentity));
         }
         return index.ToIdentities();
     }

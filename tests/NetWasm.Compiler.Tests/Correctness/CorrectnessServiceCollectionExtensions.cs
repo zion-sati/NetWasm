@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
-using Microsoft.Extensions.DependencyInjection;
+using NetWasm.Extensions.DependencyInjection;
 
 namespace NetWasm.Compiler.Tests.Correctness;
 
@@ -82,6 +82,11 @@ internal static class CorrectnessServiceCollectionExtensions
         services.AddSingleton<IGeneratedCorpusRunner, GeneratedCorpusRunner>();
         services.AddSingleton<IValidCSharpFuzzGenerator,
             ValidCSharpFuzzGenerator>();
+        services.AddSingleton<IProtectedRegionMethodWriter, ProtectedRegionMethodWriter>();
+        services.AddSingleton<IProtectedRegionFuzzGenerator, ProtectedRegionFuzzGenerator>();
+        services.AddSingleton<IStructLoopBodyWriter, StructLoopBodyWriter>();
+        services.AddSingleton<IStructLoopMethodWriter, StructLoopMethodWriter>();
+        services.AddSingleton<IStructLoopFuzzGenerator, StructLoopFuzzGenerator>();
         services.AddSingleton<ICfgPropertyCorpusGenerator,
             CfgPropertyCorpusGenerator>();
         services.AddSingleton<ICfgPropertyRunner, CfgPropertyRunner>();

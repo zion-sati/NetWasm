@@ -10,6 +10,8 @@ namespace NetWasm.Compiler.Wasm.Emission.GeneratedFunctions;
 internal sealed record AsyncTaskCompletionPlan(
     int ObserveFunctionIndex,
     int CaptureFunctionIndex,
+    // CoreLib's method that has the task tell the host when it completes.
+    int NotifyFunctionIndex,
     // A JavaScript export's offer of a JSException's error (JavaScriptConversion.ExportFailure), called in the catch.
     int? ExceptionObserverFunctionIndex = null);
 

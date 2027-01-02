@@ -19,11 +19,14 @@ internal sealed class MetadataMethodBodyReader(
     ISymbolFormatter symbols,
     IUnsafeAccessorTargetResolverFactory accessors,
     IUnsafeAccessorBodyBuilder accessorBodies,
+    IAccessorTypeNameReader accessorTypeNames,
     IDelegateAsynchronousCallBodyBuilder delegateAsynchronousCalls,
     IUnsafeIntrinsicBodyBuilder unsafeIntrinsics,
+    INativeDelegateBodyBuilder nativeDelegates,
     IUnboundNativeImportBodyBuilder unboundNativeImports,
     IHostlessJavaScriptImportBodyBuilder hostlessJavaScriptImports,
     INativeMarshallingStubBodyBuilder nativeMarshallingStubs,
+    INativeDelegateCallbackBodyBuilder nativeDelegateCallbacks,
     IMissingMemberBodyBuilder missingMembers,
     IMissingTypeFinder missingTypes,
     IRuntimeAsyncBodyBuilder runtimeAsync,
@@ -34,7 +37,8 @@ internal sealed class MetadataMethodBodyReader(
     IRuntimeAsyncBodyPlacement runtimeAsyncBodies,
     IRuntimeAsyncOwnerResolver runtimeAsyncOwners,
     INativeImportForwarderBodyBuilder nativeImportForwarders,
-    INativeImportAddressRedirector nativeImportAddresses) : IMethodBodyReader
+    INativeImportAddressRedirector nativeImportAddresses,
+    IMetadataUpdateNotificationBodyBuilder metadataUpdates) : IMethodBodyReader
 {
     private readonly Lazy<IUnsafeAccessorTargetResolver> _accessors = new(accessors.Create);
 
@@ -61,12 +65,15 @@ internal sealed class MetadataMethodBodyReader(
         { HasBody: false, RequiresJavaScriptHost: true } or { HasBody: false, UnboundJSImport: not null } =>
             hostlessJavaScriptImports.Build(method),
         { HasBody: false, NativeMarshallingStub: not null } => nativeMarshallingStubs.Build(method),
+        { HasBody: false, NativeDelegateCallbackOf: not null } => nativeDelegateCallbacks.Build(method),
         { HasBody: false, ForwardsNativeImport: not null } => nativeImportForwarders.Build(method),
         { HasBody: false, RuntimeAsyncResumer: not null } => runtimeAsyncResumers.Build(method),
         // A loop twin runs its method's body as read, under its own definition and instance.
         { HasBody: false, LoopTwinOf: not null } =>
             ReadMethodBody(LoopTwins.Original(methods, method)) with { Method = method.Definition, MethodInstance = method },
         _ when unsafeIntrinsics.Build(method) is { } intrinsic => intrinsic,
+        _ when nativeDelegates.Build(method) is { } provided => provided,
+        _ when metadataUpdates.Build(method) is { } notification => notification,
         _ => Decode(method),
     };
 
@@ -76,6 +83,9 @@ internal sealed class MetadataMethodBodyReader(
     {
         var binding = _accessors.Value.Resolve(method);
         var body = accessorBodies.Build(method, binding);
+        // The body calls the member that was found, or throws for want of it or of a type that the accessor names.
+        AskedMember[] asked = [.. accessorTypeNames.Read(method.Definition.UnsafeAccessor!), .. binding.Asked is { } member ? [member] : Array.Empty<AskedMember>()];
+        if (asked.Length != 0) body = body with { AskedMembers = [.. asked] };
         return binding is UnsafeAccessorBinding.Failure { Undefined: { } reason }
             ? body with { UndefinedAccessor = new(symbols.Format(method.Definition), reason) }
             : body;

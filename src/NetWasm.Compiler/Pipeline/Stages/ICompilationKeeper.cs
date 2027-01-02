@@ -10,5 +10,5 @@ internal interface ICompilationKeeper
 {
     // Records the compile's inputs and keeps the compile for the next to patch.
     void Keep(CompilerOptions options, CompilationInputObservation? inputs, EarlyCutoffEmission? cutoff, CompiledUnitState? units,
-        ReachableProgram program, ModuleCompilationResult module, RuntimeTypeSymbolTable typeSymbols);
+        ReachableProgram program, ModuleCompilationResult module, CompilationEmission emission);
 }

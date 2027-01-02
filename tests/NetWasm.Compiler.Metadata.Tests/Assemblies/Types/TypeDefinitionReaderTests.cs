@@ -26,6 +26,7 @@ public sealed class TypeDefinitionReaderTests
                 public enum Plain { Zero }
                 public struct ValueType { }
                 public struct Enum { }
+                public delegate void Handler();
             }
             """);
         var types = assembly.Definitions().Types.Values.ToDictionary(type => type.Name);
@@ -51,5 +52,6 @@ public sealed class TypeDefinitionReaderTests
         // The core library's own two are no value types.
         Assert.False(types["ValueType"].IsValueType || types["Enum"].IsValueType);
         Assert.Empty(types["Sealed"].EnumMembers);
+        Assert.Equal(["Handler"], types.Values.Where(type => type.IsDelegate).Select(type => type.Name));
     }
 }

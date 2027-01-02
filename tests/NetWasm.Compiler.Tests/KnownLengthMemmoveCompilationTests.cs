@@ -334,7 +334,7 @@ public sealed class KnownLengthMemmoveCompilationTests
     }
 
     private static bool CopiesInline(CilMethodBody body) =>
-        body.Instructions.Any(static instruction => instruction.Operation == CilOperation.CopyBlock) &&
+        body.Instructions.Any(static instruction => instruction.Operation is CilOperation.CopyBlock or CilOperation.Unaligned) &&
         !body.Instructions.Any(static instruction => instruction.Operation is CilOperation.Call or CilOperation.CallVirtual &&
             instruction.Operand is CilOperand.MethodInstance { Value.Definition.Name: "Memmove" or "MemoryCopy" or "CopyTo" or "TryCopyTo" });
 

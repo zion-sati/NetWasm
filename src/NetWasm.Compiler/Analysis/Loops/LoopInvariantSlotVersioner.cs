@@ -42,6 +42,7 @@ internal sealed class LoopInvariantSlotVersioner(
     ILoopInvariantSlotPlanner planner,
     ILoopVersionFallback fallback,
     IVectorLoopMethodResolver methods,
+    IMovedProofCarrier proofs,
     bool enabled) : ILoopInvariantSlotVersioner
 {
     private readonly IControlFlowGraphBuilder _graphs = graphs ?? throw new ArgumentNullException(nameof(graphs));
@@ -49,6 +50,7 @@ internal sealed class LoopInvariantSlotVersioner(
     private readonly ILoopInvariantSlotPlanner _planner = planner ?? throw new ArgumentNullException(nameof(planner));
     private readonly ILoopVersionFallback _fallback = fallback ?? throw new ArgumentNullException(nameof(fallback));
     private readonly IVectorLoopMethodResolver _methods = methods ?? throw new ArgumentNullException(nameof(methods));
+    private readonly IMovedProofCarrier _proofs = proofs ?? throw new ArgumentNullException(nameof(proofs));
 
     public CilMethodBody Rewrite(CilMethodBody body)
     {
@@ -61,6 +63,8 @@ internal sealed class LoopInvariantSlotVersioner(
         var instructions = body.Instructions;
         var replacements = instructions.Select(static instruction => new List<CilInstruction> { instruction }).ToArray();
         var versioned = false;
+        // Where the loops' instructions are in their copies, from the start of what replaces the jump.
+        var copied = new List<(int Jump, IReadOnlyDictionary<int, int> Positions)>();
         var depth = Math.Max(1, body.MaxStack);
         // Enclosing loops before the loops they hold; loops nest or keep apart.
         var copiedThrough = -1;
@@ -74,7 +78,8 @@ internal sealed class LoopInvariantSlotVersioner(
             }
             var twin = loop.Slots.Any(static slot => slot.StoredPast) ? [] : _fallback.Fallback(body, jump, loop.Entries);
             if (loop.Nested && twin.IsEmpty) continue;
-            replacements[jump] = Versioned(body, loop, twin);
+            (replacements[jump], var positions) = Versioned(body, loop, twin);
+            copied.Add((jump, positions));
             // A mark pushes the array over the index it marks.
             if (loop.Ranges is { } ranges) depth = Math.Max(depth, Math.Max(ranges.Stack, body.MaxStack + 1));
             var entry = new CilOperand.BranchTarget(instructions[jump].Offset);
@@ -83,15 +88,23 @@ internal sealed class LoopInvariantSlotVersioner(
             versioned = true;
         }
         if (!versioned) return body;
-        return RenumberedInstructions.Splice(body, replacements) with
+        var starts = new int[replacements.Length];
+        for (var index = 1; index < starts.Length; index++) starts[index] = starts[index - 1] + replacements[index - 1].Count;
+        var spliced = RenumberedInstructions.Splice(body, replacements) with
         {
             // A test pushes one slot; a fallback to the twin pushes every argument.
             MaxStack = Math.Max(depth, body.Method.WasmParameterTypes.Length),
         };
+        return _proofs.Carry(body, new(spliced,
+        [
+            .. Enumerable.Range(0, starts.Length).Where(index => replacements[index].Count == 1).Select(index => (index, starts[index])),
+            .. copied.SelectMany(loop => loop.Positions.Select(place => (place.Key, starts[loop.Jump] + place.Value))),
+        ]));
     }
 
-    // The tests, the copy and the way out of it past the loop, then what a failed test runs.
-    private List<CilInstruction> Versioned(CilMethodBody body, InvariantSlotLoop loop, ImmutableArray<CilInstruction> twin)
+    // The tests, the copy and the way out of it past the loop, then what a failed test runs; and where in it the loop's
+    // instructions are.
+    private (List<CilInstruction> Code, IReadOnlyDictionary<int, int> Positions) Versioned(CilMethodBody body, InvariantSlotLoop loop, ImmutableArray<CilInstruction> twin)
     {
         var instructions = body.Instructions;
         var list = new List<CilInstruction>();
@@ -164,7 +177,7 @@ internal sealed class LoopInvariantSlotVersioner(
                 list[index] = list[index] with { Operand = RenumberedInstructions.Local(original) };
             }
         }
-        return list;
+        return (list, positions);
     }
 
     // The mark a copied load of an address slot takes.

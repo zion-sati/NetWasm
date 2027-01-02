@@ -107,6 +107,32 @@ public sealed class BuildEnvironmentCacheTests : IDisposable
         Assert.Null(new BuildEnvironmentCacheReader().Read(path, "stamp"));
     }
 
+    // As Linux names a tool: when the link leads to another version, the version read before is no longer the tool's.
+    [Fact]
+    public void ALinkedToolThatLeadsToAnotherFileIsLookedUpAgain()
+    {
+        var older = Path.Combine(_root, "wasm-ld-24");
+        var newer = Path.Combine(_root, "wasm-ld-25");
+        File.WriteAllText(older, "24");
+        File.WriteAllText(newer, "25.1");
+        var tool = Path.Combine(_root, "wasm-ld");
+        File.CreateSymbolicLink(tool, older);
+        var path = Path.Combine(_root, "build-environment.json");
+        new BuildEnvironmentCacheWriter().Write(path, "stamp", new Dictionary<string, string> { ["WasmLdPath"] = tool });
+
+        Assert.NotNull(new BuildEnvironmentCacheReader().Read(path, "stamp"));
+        Assert.Equal(BuildEnvironmentFileStamp.Of(older), BuildEnvironmentFileStamp.Of(tool));
+
+        File.Delete(tool);
+        File.CreateSymbolicLink(tool, newer);
+
+        Assert.Null(new BuildEnvironmentCacheReader().Read(path, "stamp"));
+
+        File.Delete(newer);
+
+        Assert.Null(BuildEnvironmentFileStamp.Of(tool));
+    }
+
     [Fact]
     public void WritingWhereItCannotLeavesNoCache()
     {

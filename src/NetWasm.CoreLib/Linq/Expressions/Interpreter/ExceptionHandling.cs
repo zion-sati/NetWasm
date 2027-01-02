@@ -1,99 +1,149 @@
 // Portions derived from dotnet/runtime System.Linq.Expressions at commit
-// deae2e32bf0e018e09d64597b7c59b62b73bb3ce (Interpreter/ControlFlowInstructions.cs, ExceptionHandler).
+// deae2e32bf0e018e09d64597b7c59b62b73bb3ce.
 // Licensed to the .NET Foundation under one or more agreements. The .NET
 // Foundation licenses this file to you under the MIT license.
-// NetWasm adaptation: the interpreter keeps one table of try regions. An exception an instruction throws is matched
-// against the innermost region around it: a catch in its try body takes it, and a finally or fault block runs with
-// the exception held in a local, which the block's end rethrows with its original stack.
+// NetWasm adaptation: a handler also keeps the exception it takes in a local of its own, which a rethrow throws again,
+// where upstream throws a RethrowException that the handler's try instruction turns into a rethrow; a try nested in the
+// handler then sees the exception itself.
 
 using System.Runtime.ExceptionServices;
 
 namespace System.Linq.Expressions.Interpreter
 {
-    internal sealed class CatchHandler(Type test, int start, int exceptionLocal)
+    internal sealed class ExceptionFilter(int labelIndex, int start, int end)
     {
-        internal Type Test { get; } = test;
+        internal int LabelIndex { get; } = labelIndex;
 
-        internal int Start { get; } = start;
+        internal int StartIndex { get; } = start;
+
+        internal int EndIndex { get; } = end;
+    }
+
+    internal sealed class ExceptionHandler(
+        int labelIndex,
+        int handlerStartIndex,
+        int handlerEndIndex,
+        Type exceptionType,
+        int exceptionLocal,
+        ExceptionFilter? filter)
+    {
+        internal int LabelIndex { get; } = labelIndex;
+
+        internal int HandlerStartIndex { get; } = handlerStartIndex;
+
+        internal int HandlerEndIndex { get; } = handlerEndIndex;
 
         internal int ExceptionLocal { get; } = exceptionLocal;
+
+        internal ExceptionFilter? Filter { get; } = filter;
+
+        internal bool Matches(Exception exception) => exceptionType.IsInstanceOfType(exception);
     }
 
-    internal sealed class TryRegion
+    internal sealed class TryCatchFinallyHandler(
+        int tryStart,
+        int tryEnd,
+        int gotoEndTargetIndex,
+        int finallyStart,
+        int finallyEnd,
+        ExceptionHandler[] handlers)
     {
-        // [TryStart, TryEnd) is the try body; the catch handlers follow up to HandlersEnd; a finally or fault block,
-        // if any, is [FinallyStart, FinallyEnd).
-        internal int TryStart { get; set; }
+        // The start of the finally block of a try without one.
+        internal const int NoFinally = -1;
 
-        internal int TryEnd { get; set; }
+        internal int TryStartIndex { get; } = tryStart;
 
-        internal int HandlersEnd { get; set; }
+        internal int TryEndIndex { get; } = tryEnd;
 
-        internal int FinallyStart { get; set; } = -1;
+        internal int GotoEndTargetIndex { get; } = gotoEndTargetIndex;
 
-        internal int FinallyEnd { get; set; }
+        internal int FinallyStartIndex { get; } = finallyStart;
 
-        // The evaluation stack depth when the try began, which a handler starts from.
-        internal int StackDepth { get; set; }
+        internal int FinallyEndIndex { get; } = finallyEnd;
 
-        // The local an exceptional entry to the finally or fault block stores the exception in.
-        internal int PendingLocal { get; set; }
+        internal bool IsFinallyBlockExist => FinallyStartIndex != NoFinally;
 
-        internal CatchHandler[] Catches { get; set; } = [];
-
-        internal int End => FinallyStart >= 0 ? FinallyEnd : HandlersEnd;
-
-        // Where execution continues after an exception at the instruction index, or -1 when this region does not
-        // handle it: a catch of its try body that matches, else its finally or fault block for an exception in its
-        // try body or a catch handler.
-        internal int Handle(InterpretedFrame frame, int localCount, int index, Exception exception)
+        // The first handler that takes the exception, with the exception its variable starts with, which its filter may
+        // have replaced.
+        internal bool HasHandler(
+            InterpretedFrame frame,
+            Exception exception,
+            [Diagnostics.CodeAnalysis.NotNullWhen(true)] out ExceptionHandler? handler,
+            out object? handled)
         {
-            if (index < TryEnd)
+            handled = exception;
+            foreach (var candidate in handlers)
             {
-                foreach (var handler in Catches)
+                if (candidate.Matches(exception) &&
+                    (candidate.Filter is null || FilterPasses(frame, ref handled, candidate.Filter)))
                 {
-                    if (handler.Test.IsInstanceOfType(exception))
-                    {
-                        frame.StackIndex = localCount + StackDepth;
-                        frame.Data[handler.ExceptionLocal] = exception;
-                        return handler.Start;
-                    }
+                    handler = candidate;
+                    return true;
                 }
             }
-            if (index < HandlersEnd && FinallyStart >= 0)
+            handler = null;
+            return false;
+        }
+
+        // The filter runs before the finally blocks between the throw and its try do. It starts from the stack depth and the
+        // continuations its try has: nothing reads what the throwing expression left on the stack above them, and
+        // the finally blocks still to run get their continuations back.
+        private static bool FilterPasses(InterpretedFrame frame, ref object? exception, ExceptionFilter filter)
+        {
+            var stackIndex = frame.StackIndex;
+            var frameIndex = frame.InstructionIndex;
+            var continuationIndex = frame.ContinuationIndex;
+            try
             {
-                frame.StackIndex = localCount + StackDepth;
-                frame.Data[PendingLocal] = exception;
-                return FinallyStart;
+                var label = frame.Labels[filter.LabelIndex];
+                frame.InstructionIndex = label.Index;
+                frame.SetStackDepth(label.StackDepth - 1);
+                frame.ContinuationIndex = label.ContinuationStackDepth;
+                frame.Push(exception);
+                frame.Run(filter.StartIndex, filter.EndIndex);
+
+                // The exception is stored in a local at the start of the filter and loaded from it at the end, so it is
+                // now on the top of the stack. It may have been assigned to in the course of the filter running. That
+                // change is visible to the handler only when the filter passes.
+                var exceptionLocal = frame.Pop();
+                if ((bool)frame.Pop()!)
+                {
+                    exception = exceptionLocal;
+                    return true;
+                }
             }
-            return -1;
+            catch
+            {
+                // Silently eating exceptions and returning false matches the CLR behavior.
+            }
+            finally
+            {
+                frame.ContinuationIndex = continuationIndex;
+            }
+
+            frame.StackIndex = stackIndex;
+            frame.InstructionIndex = frameIndex;
+            return false;
         }
     }
 
-    // The end of a finally or fault block: an exception that entered it is thrown again, with its original stack.
-    internal sealed class EndFinallyInstruction(int pendingLocal) : Instruction
+    internal sealed class TryFaultHandler(int tryStart, int tryEnd, int finallyStart, int finallyEnd)
     {
-        private readonly int _pendingLocal = pendingLocal;
+        internal int TryStartIndex { get; } = tryStart;
 
-        internal override int Run(InterpretedFrame frame)
-        {
-            if (frame.Data[_pendingLocal] is Exception pending)
-            {
-                frame.Data[_pendingLocal] = null;
-                ExceptionDispatchInfo.Capture(pending).Throw();
-            }
-            return 1;
-        }
+        internal int TryEndIndex { get; } = tryEnd;
+
+        internal int FinallyStartIndex { get; } = finallyStart;
+
+        internal int FinallyEndIndex { get; } = finallyEnd;
     }
 
     // Rethrow: the exception the enclosing catch took, with its original stack.
     internal sealed class RethrowInstruction(int exceptionLocal) : Instruction
     {
-        private readonly int _exceptionLocal = exceptionLocal;
-
         internal override int Run(InterpretedFrame frame)
         {
-            ExceptionDispatchInfo.Capture((Exception)frame.Data[_exceptionLocal]!).Throw();
+            ExceptionDispatchInfo.Capture((Exception)frame.Data[exceptionLocal]!).Throw();
             return 1;
         }
     }

@@ -10,9 +10,9 @@ namespace NetWasm.Compiler.ControlFlow.ExactArrayStores;
 
 public interface IExactArrayStateSolver
 {
-    // Whether each stack slot holds an array whose element type is exact, on every path to each instruction, by the
-    // instruction's index; null for one control never reaches. The entry stacks give each reachable instruction's stack.
-    bool[]?[] Solve(
+    // What is known of each stack slot on every path to each instruction, by the instruction's index; null for one control
+    // never reaches. The entry stacks give each reachable instruction's stack.
+    StackSlot[]?[] Solve(
         ImmutableArray<CilInstruction> instructions,
         IReadOnlyDictionary<int, ImmutableArray<CliValueKind>> instructionEntryStacks,
         ImmutableArray<CliTypeIdentity> localSignatureTypes,

@@ -3,14 +3,14 @@
 
 using System.Collections.Concurrent;
 using System.Collections.Immutable;
-using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Logging;
 using NetWasm.Compiler.ComponentModel;
 using NetWasm.Compiler.ComponentModel.Splitting;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Metadata;
 using NetWasm.Compiler.Pipeline;
 using NetWasm.Compiler.Splitting;
+using NetWasm.Extensions.DependencyInjection;
+using NetWasm.Extensions.Logging;
 using NetWasm.TestInfrastructure;
 
 namespace NetWasm.Compiler.Tests;
@@ -319,8 +319,8 @@ public sealed class CodeSplittingCompilationTests
 
     // Only the piece names Monitor.Exit and Monitor.IsEntered, so over the whole program Monitor.OwnershipObserved is
     // true and the main module's lock records the object it enters. The program without the piece answers false, where
-    // entering a monitor records nothing: before the planner held the whole program's answers, the recording moved to
-    // the piece and the lock ran the piece's code before it loaded.
+    // entering a monitor records nothing: with the recording in the piece, the lock would run the piece's code before
+    // it loaded.
     private const string MonitorOwnershipSource = """
         using System;
         using System.Threading;
@@ -358,6 +358,42 @@ public sealed class CodeSplittingCompilationTests
                 }
                 if (input > 100) Shared.Count += LazyModule.LoadAsync("reports", () => Reports.Make()).GetAwaiter().GetResult();
                 return Shared.Count;
+            }
+        }
+        """;
+
+    // The main module calls Mix twice and the piece calls it once more. Three calls are too many to inline at each, so the
+    // main module calls it; the program without the piece has only two, and inlines both.
+    private const string CallCountSource = """
+        using NetWasm.Splitting;
+
+        public static class Mixer
+        {
+            public static int Mix(int v)
+            {
+                var a = v ^ (v >>> 7); a += v * 31; a ^= a << 9; a -= v / 3; a = (a ^ (a >>> 5)) * 17; a += a % 1021; a ^= a >> 3;
+                var b = a * 7 + v; b ^= b << 13; b ^= b >>> 17; b ^= b << 5; b += a % 509; b = b * 33 ^ a; b -= b / 7; b ^= a >> 11;
+                var c = a - b; c = c * 41 + (b >>> 3); c ^= c << 7; c += b % 251; c = (c ^ (c >>> 9)) * 13; c -= a / 11; c ^= b << 2;
+                var d = c + b * 3; d ^= d >>> 12; d ^= d << 25; d ^= d >>> 27; d += c % 127; d = d * 19 ^ b; d -= c / 13; d ^= a << 4;
+                a = d * 5 + c; a ^= a << 3; a += b / 17; a = (a ^ (a >>> 6)) * 11; a -= d % 97; a ^= c >> 2; a += d << 1;
+                b = a * 29 - d; b ^= b >>> 4; b += c / 19; b = (b ^ (b << 11)) * 3; b -= a % 89; b ^= d >> 5; b += c << 2;
+                return (a ^ b ^ c ^ d) & 0xffff;
+            }
+        }
+
+        public static class Reports
+        {
+            public static int Make(int x) => Mixer.Mix(x + 5) * 3;
+        }
+
+        public static class EntryPoint
+        {
+            public static int Run(int input)
+            {
+                var total = Mixer.Mix(input);
+                total += Mixer.Mix(input + 1) >> 1;
+                if (input > 100) total += LazyModule.LoadAsync("reports", () => Reports.Make(input)).GetAwaiter().GetResult();
+                return total;
             }
         }
         """;
@@ -897,7 +933,7 @@ public sealed class CodeSplittingCompilationTests
         if (logs is not null) collection.AddSingleton(logs);
         configure?.Invoke(collection);
         using var services = collection.BuildServiceProvider();
-        return services.GetRequiredService<INetWasmCompiler>().Compile(options);
+        return NetWasmCompiler.Compile(services, options);
     }
 
     [Theory]
@@ -974,8 +1010,8 @@ public sealed class CodeSplittingCompilationTests
 
     // A program-fact answer the whole program gives only because of the piece's code. The main module is compiled with
     // that answer and runs before the piece loads, so the code the answer keeps stays in the main module: the await's
-    // direct-call request (RuntimeAsync.CallDirectVirtual and DeclineDirect), a lock's ownership record, and the entry
-    // that catches for an ambient context.
+    // direct-call request (RuntimeAsync.CallDirectVirtual and DeclineDirect), a lock's ownership record, the entry that
+    // catches for an ambient context, and a method the piece's call leaves too many call sites to inline.
     [Theory]
     [InlineData("SplitDirectRequest", FinalWasmOptimization.O0, "Reports::Make", 5, 6, 500, 501 + 50000)]
     [InlineData("SplitDirectRequest", FinalWasmOptimization.O2, "<Open>b__", 5, 6, 500, 501 + 50000)]
@@ -983,6 +1019,8 @@ public sealed class CodeSplittingCompilationTests
     [InlineData("SplitContextChange", FinalWasmOptimization.O2, "<Open>b__", 5, 6, 500, 501 + 9000)]
     [InlineData("SplitMonitorOwnership", FinalWasmOptimization.O0, "Reports::Make", 5, 5, 500, 507)]
     [InlineData("SplitMonitorOwnership", FinalWasmOptimization.O2, "Reports::Make", 5, 5, 500, 507)]
+    [InlineData("SplitCallCount", FinalWasmOptimization.O1, "<Run>b__", 5, 54718, 105, 212133)]
+    [InlineData("SplitCallCount", FinalWasmOptimization.O3, "<Run>b__", 5, 54718, 105, 212133)]
     public void CodeAWholeProgramFactKeepsBecauseOfAPieceStaysInTheMainModule(
         string name, FinalWasmOptimization optimization, string pieceMethod, int early, int earlyResult, int late, int lateResult)
     {
@@ -991,6 +1029,7 @@ public sealed class CodeSplittingCompilationTests
         {
             "SplitDirectRequest" => DirectRequestSource,
             "SplitContextChange" => ContextChangeSource,
+            "SplitCallCount" => CallCountSource,
             _ => MonitorOwnershipSource,
         };
         var split = Compile(assets, name, source, split: true, optimization: optimization);
@@ -1364,6 +1403,8 @@ public sealed class CodeSplittingCompilationTests
             new CompilerOptions(assembly, [assets.CoreLib], "EntryPoint", "Run", [],
                 EntryPointKind: CompilerEntryPointKind.Library, WitPath: wit) { PlainCoreModule = true, CodeSplitting = true },
             new CompilerOptions(assembly, [assets.CoreLib], "EntryPoint", "Run", [], WitPath: wit) { CodeSplitting = true },
+            new CompilerOptions(assembly, [assets.CoreLib], "EntryPoint", "Run", [],
+                EntryPointKind: CompilerEntryPointKind.Library) { Barebones = true, CodeSplitting = true },
         })
         {
             var exception = Assert.Throws<CompilerException>(() => NetWasmCompiler.Compile(options));
@@ -1599,9 +1640,7 @@ public sealed class CodeSplittingCompilationTests
         using var assets = TestAssets.Create();
         var exception = Assert.Throws<CompilerException>(() => Compile(assets, "SplitUnanalyzed", TwoPieceSource,
             split: true, configure: services => services
-                .AddSingleton<ProgramReachabilityBuilder>()
-                .AddSingleton<IProgramReachabilityBuilder>(provider =>
-                    new FailingPieceReachability(provider.GetRequiredService<ProgramReachabilityBuilder>()))));
+                .AddSingleton<IBeforeLoadAnalyzer>(static _ => new FailingBeforeLoadAnalyzer())));
         Assert.Equal(DiagnosticCode.CompilerInvariant, exception.Diagnostic.Code);
         Assert.Equal("code splitting: lazily loaded piece 'editor' could not be analyzed on its own: no piece analysis",
             exception.Diagnostic.Message);
@@ -1619,14 +1658,12 @@ public sealed class CodeSplittingCompilationTests
         }
     }
 
-    // Fails every piece's analysis, and nothing else.
-    private sealed class FailingPieceReachability(IProgramReachabilityBuilder inner) : IProgramReachabilityBuilder
+    // Fails every piece's analysis.
+    private sealed class FailingBeforeLoadAnalyzer : IBeforeLoadAnalyzer
     {
-        public ProgramReachability Reach(
-            MetadataCompilationSnapshot metadata, CompilationPreparation preparation, CodeSplittingStubs? stubs) =>
-            stubs is null
-                ? inner.Reach(metadata, preparation, stubs)
-                : throw new CompilerException(new CompilerDiagnostic(DiagnosticCode.CompilerInvariant, "no piece analysis"));
+        public MethodsBeforeLoad Analyze(MetadataCompilationSnapshot metadata, CompilationPreparation preparation,
+            SettledProgram program, IReadOnlySet<EntityKey> lambdas, MethodInstanceModel unknown) =>
+            throw new CompilerException(new CompilerDiagnostic(DiagnosticCode.CompilerInvariant, "no piece analysis"));
     }
 
     // Each import as "module/name" and each export's name, by kind.

@@ -5,6 +5,7 @@ using System;
 using System.Buffers.Binary;
 using System.Collections.Immutable;
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Core.StaticData;
 
 namespace NetWasm.Compiler.Layout;
 
@@ -14,9 +15,11 @@ namespace NetWasm.Compiler.Layout;
 /// </summary>
 internal sealed class EnumRuntimeDescriptorWriter(
     ManagedStaticDataBuildState state,
+    IStaticDataAllocator allocator,
     WasmTargetLayout target) : IEnumRuntimeDescriptorWriter
 {
     private readonly ManagedStaticDataBuildState _state = state ?? throw new ArgumentNullException(nameof(state));
+    private readonly IStaticDataAllocator _allocator = allocator ?? throw new ArgumentNullException(nameof(allocator));
     private readonly WasmTargetLayout _target = target ?? throw new ArgumentNullException(nameof(target));
 
     public int Write(
@@ -25,23 +28,23 @@ internal sealed class EnumRuntimeDescriptorWriter(
         ImmutableArray<EnumMetadataMemberLayout> members)
     {
         ArgumentNullException.ThrowIfNull(pending);
-        var address = ManagedTypeLayoutCompiler.Align(_state.Cursor, sizeof(long));
         var headerSize = checked(16 + (2 * _target.AddressSize));
         var hasValues = (pending.Payload & EnumMetadataPayload.Values) != 0;
         var hasNames = (pending.Payload & EnumMetadataPayload.Names) != 0;
-        var valuesAddress = hasValues && members.Length != 0
-            ? ManagedTypeLayoutCompiler.Align(address + headerSize, sizeof(ulong))
+        // Offsets from the descriptor's start, which is aligned for the widest of what it holds.
+        var valuesOffset = hasValues && members.Length != 0
+            ? ManagedTypeLayoutCompiler.Align(headerSize, sizeof(ulong))
             : 0;
-        var afterValues = valuesAddress == 0
-            ? address + headerSize
-            : checked(valuesAddress + (members.Length * sizeof(ulong)));
-        var namesAddress = hasNames && members.Length != 0
+        var afterValues = valuesOffset == 0
+            ? headerSize
+            : checked(valuesOffset + (members.Length * sizeof(ulong)));
+        var namesOffset = hasNames && members.Length != 0
             ? ManagedTypeLayoutCompiler.Align(afterValues, _target.ObjectReferenceAlignment)
             : 0;
-        var endAddress = namesAddress == 0
+        var bytes = new byte[namesOffset == 0
             ? afterValues
-            : checked(namesAddress + (members.Length * _target.AddressSize));
-        var bytes = new byte[checked(endAddress - address)];
+            : checked(namesOffset + (members.Length * _target.AddressSize))];
+        var address = _allocator.Allocate(new(StaticDataKind.EnumDescriptor, pending.EnumType.CanonicalName), bytes.Length, sizeof(long));
 
         BinaryPrimitives.WriteInt32LittleEndian(bytes, 1);
         BinaryPrimitives.WriteInt32LittleEndian(bytes.AsSpan(4), underlyingTypeCode);
@@ -49,27 +52,26 @@ internal sealed class EnumRuntimeDescriptorWriter(
             bytes.AsSpan(8),
             (pending.IsFlags ? 1 : 0) | (hasValues ? 2 : 0) | (hasNames ? 4 : 0));
         BinaryPrimitives.WriteInt32LittleEndian(bytes.AsSpan(12), members.Length);
-        WriteAddress(bytes.AsSpan(16), valuesAddress);
-        WriteAddress(bytes.AsSpan(16 + _target.AddressSize), namesAddress);
+        WriteAddress(bytes.AsSpan(16), valuesOffset == 0 ? 0 : address + valuesOffset);
+        WriteAddress(bytes.AsSpan(16 + _target.AddressSize), namesOffset == 0 ? 0 : address + namesOffset);
 
         for (var index = 0; index < members.Length; index++)
         {
             if (hasValues)
             {
                 BinaryPrimitives.WriteUInt64LittleEndian(
-                    bytes.AsSpan(valuesAddress - address + (index * sizeof(ulong))),
+                    bytes.AsSpan(valuesOffset + (index * sizeof(ulong))),
                     members[index].RawValue);
             }
             if (hasNames)
             {
                 WriteAddress(
-                    bytes.AsSpan(namesAddress - address + (index * _target.AddressSize)),
-                    members[index].NameLayout.Address);
+                    bytes.AsSpan(namesOffset + (index * _target.AddressSize)),
+                    members[index].NameLayout.Address.Value);
             }
         }
 
         _state.Segments.Add(new DataSegment(address, [.. bytes]));
-        _state.Cursor = endAddress;
         return address;
     }
 

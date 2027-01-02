@@ -54,10 +54,10 @@ public sealed class ArrayAddressInductionWriterTests
     {
         var writer = Writer(new Loops(new CountedLoop(DoWhileLoop, [Counter])), new Accesses((0, [DoWhileAccess])));
 
-        var induction = writer.Write(DoWhile)!;
+        var induction = writer.Write(DoWhile, [])!;
 
         Assert.Equal(DoWhileRewritten, Render(induction.Body));
-        Assert.Equal([2], induction.UnprovenDataReferences);
+        Assert.Equal([new(2, 2)], induction.UnprovenDataReferences);
         Assert.Equal(DoWhile.MaxStack + 3, induction.Body.MaxStack);
         Assert.Equal([.. DoWhile.Locals, CliValueKind.ManagedAddress], induction.Body.Locals);
         Assert.Equal([.. DoWhile.LocalSignatureTypes, CliTypeIdentity.ManagedByReference(Int32)], induction.Body.LocalSignatureTypes);
@@ -86,7 +86,7 @@ public sealed class ArrayAddressInductionWriterTests
             new(13, 14, 14, 15, 0, ArrayElementAccessKind.Address, Int32, (false, 1)),
         ])), lengthReads: lengthReads);
 
-        var induction = writer.Write(body)!;
+        var induction = writer.Write(body, [])!;
 
         Assert.Equal(
         [
@@ -105,8 +105,42 @@ public sealed class ArrayAddressInductionWriterTests
             "LoadLocal 0", "LoadLocal 1", "LoadArrayLength", "ConvertInt32", "BranchIfLessThanSigned 17", "Return",
         ], Render(induction.Body));
         // The condition reads the int array's length first, not the long array's.
-        Assert.Equal([10], induction.UnprovenDataReferences);
+        Assert.Equal([new(10, 9)], induction.UnprovenDataReferences);
         Assert.Equal([(21, 25, (false, 1)), (21, 25, (true, 0))], lengthReads.Asked);
+    }
+
+    // Both accesses of the local's array read through the one reference; the argument's has its own.
+    [Fact]
+    public void ASkippedReferencesAccessesStay()
+    {
+        var body = Body(
+            Op(CilOperation.Nop),
+            Local(CilOperation.LoadLocal, 1), Local(CilOperation.LoadLocal, 0), Element(CilOperation.LoadArrayElement, Int32), Op(CilOperation.Pop),
+            Local(CilOperation.LoadLocal, 1), Local(CilOperation.LoadLocal, 0), Element(CilOperation.LoadArrayElementAddress, Int32), Op(CilOperation.Pop),
+            Local(CilOperation.LoadArgument, 0), Local(CilOperation.LoadLocal, 0), Element(CilOperation.LoadArrayElement, Int32), Op(CilOperation.Pop),
+            Local(CilOperation.LoadLocal, 0), Int(1), Op(CilOperation.Add), Local(CilOperation.StoreLocal, 0),
+            Local(CilOperation.LoadLocal, 0), To(CilOperation.BranchIfTrue, 1), Op(CilOperation.Return));
+        var writer = Writer(new Loops(new CountedLoop(new(1, 18, 1, []), [new(0, 13, 16, 1)])), new Accesses((0,
+        [
+            new(1, 2, 2, 3, 0, ArrayElementAccessKind.Load, Int32, (false, 1)),
+            new(5, 6, 6, 7, 0, ArrayElementAccessKind.Address, Int32, (false, 1)),
+            new(9, 10, 10, 11, 0, ArrayElementAccessKind.Load, Int32, (true, 0)),
+        ])));
+
+        var induction = writer.Write(body, [1])!;
+
+        Assert.Equal(
+        [
+            "Nop", "LoadArgument 0", "Call GetArrayDataReference<primitive:i4>", "LoadLocal 0", "Call Add<primitive:i4>", "LoadInt32 -1",
+            "Call Add<primitive:i4>", "StoreLocal 4",
+            "LoadLocal 4", "LoadInt32 1", "Call Add<primitive:i4>", "StoreLocal 4",
+            "LoadLocal 1", "LoadLocal 0", "LoadArrayElement primitive:i4", "Pop",
+            "LoadLocal 1", "LoadLocal 0", "LoadArrayElementAddress primitive:i4", "Pop",
+            "LoadLocal 4", "Call Of<primitive:i4>", "LoadObject primitive:i4", "Pop",
+            "LoadLocal 0", "LoadInt32 1", "Add", "StoreLocal 0", "LoadLocal 0", "BranchIfTrue 8", "Return",
+        ], Render(induction.Body));
+        Assert.Equal([new(2, 9)], induction.UnprovenDataReferences);
+        Assert.Null(writer.Write(body, [1, 9]));
     }
 
     public static TheoryData<string> Untouched() =>
@@ -136,7 +170,7 @@ public sealed class ArrayAddressInductionWriterTests
         var writer = Writer(new Loops(loops), new Accesses((0, shape == "no access" ? [] : [DoWhileAccess])),
             new HeadAdvance(shape != "no advance at the head"));
 
-        Assert.Null(writer.Write(body));
+        Assert.Null(writer.Write(body, []));
     }
 
     [Fact]
@@ -145,7 +179,7 @@ public sealed class ArrayAddressInductionWriterTests
         var accesses = new Accesses((2, []), (0, [DoWhileAccess]));
         var writer = Writer(new Loops(new CountedLoop(DoWhileLoop, [Counter with { Local = 2 }, Counter, Counter with { Local = 3 }])), accesses);
 
-        Assert.Equal(DoWhileRewritten, Render(writer.Write(DoWhile)!.Body));
+        Assert.Equal(DoWhileRewritten, Render(writer.Write(DoWhile, [])!.Body));
         Assert.Equal([2, 0], accesses.Asked);
     }
 
@@ -155,7 +189,7 @@ public sealed class ArrayAddressInductionWriterTests
         var writer = Writer(new Loops(new CountedLoop(DoWhileLoop, [Counter]), new CountedLoop(DoWhileLoop, [Counter])),
             new Accesses((0, [DoWhileAccess])));
 
-        Assert.Equal(DoWhileRewritten, Render(writer.Write(DoWhile)!.Body));
+        Assert.Equal(DoWhileRewritten, Render(writer.Write(DoWhile, [])!.Body));
     }
 
     [Fact]
@@ -176,7 +210,8 @@ public sealed class ArrayAddressInductionWriterTests
         Assert.Throws<ArgumentNullException>(() => new ArrayAddressInductionWriter(layouts, addressed, loops, accesses, null!, lengthReads, methods));
         Assert.Throws<ArgumentNullException>(() => new ArrayAddressInductionWriter(layouts, addressed, loops, accesses, headAdvance, null!, methods));
         Assert.Throws<ArgumentNullException>(() => new ArrayAddressInductionWriter(layouts, addressed, loops, accesses, headAdvance, lengthReads, null!));
-        Assert.Throws<ArgumentNullException>(() => Writer(loops, accesses).Write(null!));
+        Assert.Throws<ArgumentNullException>(() => Writer(loops, accesses).Write(null!, []));
+        Assert.Throws<ArgumentNullException>(() => Writer(loops, accesses).Write(DoWhile, null!));
     }
 
     private static ArrayAddressInductionWriter Writer(

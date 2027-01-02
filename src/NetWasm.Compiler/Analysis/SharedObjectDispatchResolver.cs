@@ -8,14 +8,15 @@ using NetWasm.Compiler.Metadata;
 
 namespace NetWasm.Compiler.Analysis;
 
-// The shared body (CoreLib's SharedObjectDispatch) for a virtual call on object's Equals, GetHashCode or
-// ToString; null for any other declaration.
+// The shared body (CoreLib's SharedObjectDispatch) for a virtual call of a declaration that the namer names one for; null
+// for any other.
 internal interface ISharedObjectDispatchResolver
 {
     MethodInstanceModel? Resolve(MethodInstanceModel declaration);
 }
 
 internal sealed class SharedObjectDispatchResolver(
+    ISharedDispatchBodyNamer names,
     ITypeFinder typeFinder,
     IMethodRepository methods,
     IMethodInstanceResolver methodInstances,
@@ -23,6 +24,7 @@ internal sealed class SharedObjectDispatchResolver(
 {
     private const string HelperType = "System.Runtime.CompilerServices.SharedObjectDispatch";
 
+    private readonly ISharedDispatchBodyNamer _names = names ?? throw new ArgumentNullException(nameof(names));
     private readonly ITypeFinder _typeFinder = typeFinder ?? throw new ArgumentNullException(nameof(typeFinder));
     private readonly IMethodRepository _methods = methods ?? throw new ArgumentNullException(nameof(methods));
     private readonly IMethodInstanceResolver _methodInstances = methodInstances ??
@@ -32,23 +34,12 @@ internal sealed class SharedObjectDispatchResolver(
     public MethodInstanceModel? Resolve(MethodInstanceModel declaration)
     {
         ArgumentNullException.ThrowIfNull(declaration);
-        var definition = declaration.Definition;
-        if (definition.IsStatic || declaration.DeclaringType.CanonicalName != "primitive:object")
-        {
-            return null;
-        }
-        var helperName = (definition.Name, definition.Signature.ParameterTypes.Length) switch
-        {
-            ("Equals", 1) => "DispatchEquals",
-            ("GetHashCode", 0) => "DispatchGetHashCode",
-            ("ToString", 0) => "DispatchToString",
-            _ => null,
-        };
+        var helperName = _names.Name(declaration);
         if (helperName is null)
         {
             return null;
         }
-        var candidates = _typeFinder.FindType(HelperType).Methods
+        var candidates = _typeFinder.FindType(HelperType, "a call to a method that any object may answer").Methods
             .Select(_methods.GetMethod)
             .Where(static method => method.IsStatic)
             .Where(method => method.Name == helperName)

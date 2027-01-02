@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using System;
+using System.Collections.Immutable;
 using System.Linq;
 using NetWasm.Compiler.Analysis;
 using NetWasm.Compiler.ComponentModel;
@@ -36,13 +37,21 @@ internal sealed class CompilationPreparationBuilder(
     IManagedExecutableExitResolver exits,
     IWasmOptimizationSettingsResolver optimizationSettings,
     Analysis.PlatformServices.IPlatformServiceBindingResolverFactory platformServices,
-    IDeclinedJavaScriptBindingReporter declinedJavaScriptBindings) :
+    IDeclinedJavaScriptBindingReporter declinedJavaScriptBindings,
+    IPlatformWorldNarrower worlds) :
     ICompilationPreparationBuilder
 {
-    // CoreLib's ProgramSidecars.TypeNamesSwitch.
-    private const string TypeNamesSwitch = "NetWasm.Runtime.TypeNames";
     // CoreLib's GC.GenerationsSwitch.
     private const string GenerationsSwitch = "NetWasm.Runtime.Generations";
+
+    // CoreLib's RuntimeTypeTable.EditsSwitch.
+    private const string EditsSwitch = "NetWasm.Runtime.TakesEdits";
+
+    // The switches decided where a project does not set them. A framework library's messages are then full text, as .NET
+    // shows them: Microsoft's assemblies name no default (featuredefault), and an undecided lookup keeps the resource
+    // reader, and with it host imports a program without a WIT world cannot have.
+    private static readonly ImmutableDictionary<string, bool> DefaultSwitches =
+        ImmutableDictionary<string, bool>.Empty.Add("System.Resources.UseSystemResourceKeys", false);
 
     private readonly IBaseTypeResolverFactory _baseTypes = baseTypes ??
         throw new ArgumentNullException(nameof(baseTypes));
@@ -52,6 +61,7 @@ internal sealed class CompilationPreparationBuilder(
         throw new ArgumentNullException(nameof(contracts));
     private readonly IDeclinedJavaScriptBindingReporter _declinedJavaScriptBindings = declinedJavaScriptBindings ??
         throw new ArgumentNullException(nameof(declinedJavaScriptBindings));
+    private readonly IPlatformWorldNarrower _worlds = worlds ?? throw new ArgumentNullException(nameof(worlds));
     private readonly IInteropDeclarationValidator _interop = interop ??
         throw new ArgumentNullException(nameof(interop));
     private readonly ICompilationEntryResolver _entries = entries ??
@@ -150,7 +160,7 @@ internal sealed class CompilationPreparationBuilder(
             .Select(method => method.Key);
         // The receiver flow audit fails through CoreLib's ReceiverFlowAudit.Fail(string, int).
         var auditFailure = options.ReceiverFlowAudit
-            ? types.FindType("System.Runtime.CompilerServices.ReceiverFlowAudit").Methods.Select(methods.GetMethod)
+            ? types.FindType("System.Runtime.CompilerServices.ReceiverFlowAudit", "the receiver flow audit").Methods.Select(methods.GetMethod)
                 .ContractMember(static method => method.Name == "Fail",
                     "System.Runtime.CompilerServices.ReceiverFlowAudit", "Fail").Key
             : (EntityKey?)null;
@@ -164,19 +174,26 @@ internal sealed class CompilationPreparationBuilder(
                     .Distinct(),
             ],
         };
+        var settings = _optimizationSettings.Resolve(options.Optimization, options.OptimizationOverrides);
         var world = PlatformWorldCapabilities.From(
             componentContract,
             WasmTargetLayout.For(options.Target).AddressSize,
             options.UseJavaScriptExportBoundary || options.WitPath is null) with
         {
             HostEventLoop = options.UseJavaScriptExportBoundary,
+            HostFilesCanComeLater = options.UseJavaScriptExportBoundary && !options.HostFilesAnswerAtOnce,
+            HostTakesOutput = options.UseJavaScriptExportBoundary && options.HostTakesOutput,
+            HostGivesSymbols = options.UseJavaScriptExportBoundary && options.HostGivesSymbols,
+            Barebones = options.Barebones,
             // CoreLib's type-names switch follows NetWasmTypeNames, so a program built without names carries no
             // loader for them.
             // CoreLib's generations switch follows the collector, so GC.MaxGeneration is a constant and a program
             // for a collector without generations asks the runtime nothing about them.
-            FeatureSwitches = options.FeatureSwitches
-                .SetItem(TypeNamesSwitch, options.EmitTypeNames)
+            FeatureSwitches = DefaultSwitches.SetItems(options.FeatureSwitches)
+                .SetItem(Symbols.TypeNamesFeatureSwitch.Name, options.EmitTypeNames)
                 .SetItem(GenerationsSwitch, options.Collector?.HasGenerations ?? false)
+                // Only a program that an edit can change has types that are not to be found any more.
+                .SetItem(EditsSwitch, settings.ProgramTypes == ProgramTypesPolicy.Open)
                 // NetWasm.Splitting.LazyModule asks the host for pieces only in a build that cuts them.
                 .SetItem(Splitting.CodeSplittingPartitioner.FeatureSwitch, options.CodeSplitting),
             RuntimeProperties = options.RuntimeProperties,
@@ -189,15 +206,8 @@ internal sealed class CompilationPreparationBuilder(
                     DiagnosticCode.ComponentContract,
                     "a plain core module is a library build of a selected WIT world"));
             }
-            world = world with
-            {
-                EventLoop = false,
-                MonotonicClock = false,
-                ProcessExit = false,
-                HostEventLoop = false,
-                Wasi = false,
-            };
         }
+        world = _worlds.Narrow(world, options);
         return new CompilationPreparation(
             componentContract,
             entry,
@@ -205,9 +215,7 @@ internal sealed class CompilationPreparationBuilder(
             reachabilityRoots,
             argumentFactory,
             exit,
-            _optimizationSettings.Resolve(
-                options.Optimization,
-                options.OptimizationOverrides),
+            settings,
             world with
             {
                 DeclaredPlatform = _platformServices
@@ -219,10 +227,11 @@ internal sealed class CompilationPreparationBuilder(
             InliningExcludedMethods = options.InliningExcludedMethods,
             MissingApiAsError = options.MissingApiAsError,
             JavaScriptInteropAsError = options.JavaScriptInteropAsError,
-            CollectorHasGenerations = options.Collector?.HasGenerations == true,
+            ProvesYoungConstructors = options.Collector?.HasGenerations == true,
             ReportsReceiverFlow = options.ReceiverFlowAudit || options.DiagnosticTracePath is not null ||
-                options.DiagnosticLogLevel <= Microsoft.Extensions.Logging.LogLevel.Trace,
+                options.DiagnosticLogLevel <= NetWasm.Extensions.Logging.LogLevel.Trace,
             ReceiverFlowAuditFailure = auditFailure,
+            AuditsValueSets = options.ValueSetAudit,
             VerifiesRoundReuse = options.VerifyRoundReuse,
             ClosureOrderSeed = options.ClosureOrderSeed,
         };

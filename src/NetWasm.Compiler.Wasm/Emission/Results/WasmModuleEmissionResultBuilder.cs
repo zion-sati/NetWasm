@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using System;
+using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Linq;
 using System.Security.Cryptography;
@@ -68,33 +69,27 @@ internal sealed class WasmModuleEmissionResultBuilder(
                     callback.GetterName!), .. trampolines])
             {
                 Trampolines = trampolines,
+                AskingTrampolines = [.. request.NativeImports.CallSites.Trampolines
+                    .Where(trampoline => trampoline.DelegateStubFinder is not null)
+                    .Select(trampoline => trampoline.Symbol)],
             };
         return new(
-            modules.Build(
-                module.FunctionImports,
-                module.MemoryImportModule,
-                module.MemoryImportName,
-                module.Functions,
-                module.Exports,
-                module.DataSegments,
-                module.IncludeManagedExceptionTag,
-                module.Target,
-                module.IncludeNameSection),
+            modules.Build(module),
             request.StaticDataEnd,
             metrics.Project(request.ManagedMethodEmissions),
             request.StackTraceSymbols)
         {
-            FunctionImports = [.. module.FunctionImports],
+            // In place of an import nothing calls stands another one of the list (UnusedRuntimeImportReplacer); what
+            // links the module names each once. Two imports of one name are still both listed, and the link rejects them.
+            FunctionImports = [.. module.FunctionImports.Distinct(ReferenceEqualityComparer.Instance).Cast<WasmFunctionImport>()],
             NativeImports = nativeImports,
-            ImportModules = [.. request.NativeImports.Methods
-                .Where(import => import.Abi.Import.HasWasmImportLinkage)
-                .Select(import => import.Abi.Import.LibraryName)
-                .Distinct(StringComparer.Ordinal)
-                .Order(StringComparer.Ordinal)],
+            UnchangedImports = request.NativeImports.UnchangedImports,
             RuntimeFeatures = request.RuntimeFeatures,
             NativeCallbackSupport = callbackSupport,
             BuildId = request.BuildId,
             FunctionIndices = request.FunctionIndices,
+            Parts = request.Parts,
+            FunctionCount = module.FunctionImports.Count + module.Functions.Count,
         };
     }
 }

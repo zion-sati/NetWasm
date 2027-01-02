@@ -5,6 +5,7 @@ using System;
 using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Linq;
+using NetWasm.Compiler.Analysis.Reachability;
 using NetWasm.Compiler.Core;
 
 namespace NetWasm.Compiler.Analysis.Constants;
@@ -23,11 +24,13 @@ internal sealed class UnimplementedVirtualCallProgramReducer(
     IDelegateTypeRecognizer delegates,
     IMethodSpecializer rewrites,
     IBranchTargetFinder branchTargets,
+    IFailedCheckClassifier failedChecks,
     bool auditsReceivers = false) : IReachableProgramReducer
 {
     private readonly IDelegateTypeRecognizer _delegates = delegates ?? throw new ArgumentNullException(nameof(delegates));
     private readonly IMethodSpecializer _rewrites = rewrites ?? throw new ArgumentNullException(nameof(rewrites));
     private readonly IBranchTargetFinder _branchTargets = branchTargets ?? throw new ArgumentNullException(nameof(branchTargets));
+    private readonly IFailedCheckClassifier _failedChecks = failedChecks ?? throw new ArgumentNullException(nameof(failedChecks));
 
     public ImmutableDictionary<string, CilMethodBody> Reduce(ReachableProgram program, ReachabilityRoots roots)
     {
@@ -45,7 +48,7 @@ internal sealed class UnimplementedVirtualCallProgramReducer(
                     {
                         Operation: CilOperation.CallVirtual, Operand: CilOperand.MethodInstance { Value: var called },
                     } call ||
-                    index > 0 && instructions[index - 1].Operation == CilOperation.Constrained ||
+                    CilPrefixes.IsConstrained(instructions, index) ||
                     called.Definition.IsStatic || called.DeclaringType.IsValueType || _delegates.Recognize(called.DeclaringType) ||
                     !program.DispatchCallSites.TryGetValue($"{method.Method.CanonicalName}@{call.Offset:x8}", out var site) ||
                     site.Targets.IsDefault || !site.Targets.IsEmpty ||
@@ -78,7 +81,7 @@ internal sealed class UnimplementedVirtualCallProgramReducer(
                 {
                     replacement.Add(call with { Operation = CilOperation.Pop, Operand = new CilOperand.None() });
                 }
-                replacement.Add(call with { Operation = CilOperation.Throw, Operand = new CilOperand.None() });
+                replacement.Add(call with { Operation = CilOperation.Throw, Operand = Thrown() });
                 replacements[index] = replacement;
             }
             if (replacements is not null)
@@ -88,6 +91,10 @@ internal sealed class UnimplementedVirtualCallProgramReducer(
         }
         return result.ToImmutable();
     }
+
+    // Where a failed check stops the program, so does this one, and the program needs nothing that throws.
+    private CilOperand Thrown() =>
+        _failedChecks.Throws(ManagedExceptionKind.NullReference) ? new CilOperand.None() : new CilOperand.NeverRuns();
 
     private static CilInstruction Nop(CilInstruction instruction) =>
         instruction with { Operation = CilOperation.Nop, Operand = new CilOperand.None() };

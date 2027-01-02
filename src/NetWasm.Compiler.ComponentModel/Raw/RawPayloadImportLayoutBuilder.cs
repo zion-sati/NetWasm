@@ -47,5 +47,6 @@ public sealed class RawPayloadImportLayoutBuilder(
 
     private static bool IsStreamOperation(RawPayloadOperation operation) => operation is
         RawPayloadOperation.StreamNew or RawPayloadOperation.StreamRead or RawPayloadOperation.StreamWrite
+        or RawPayloadOperation.StreamCancelRead or RawPayloadOperation.StreamCancelWrite
         or RawPayloadOperation.StreamDropReadable or RawPayloadOperation.StreamDropWritable;
 }

@@ -60,6 +60,16 @@ public sealed class RawCilInstructionReaderTests
         Assert.All(instructions, instruction => Assert.Equal<int>([7, 9], instruction.BranchTargets));
     }
 
+    // An entity's token and a literal's are apart, since a literal is in no table.
+    [Fact]
+    public void ALiteralHasATokenOfItsOwn()
+    {
+        var instructions = Read(RawCilReaders.Create(), [0x72, 5, 0, 0, 0x70, 0x28, 1, 0, 0, 0x0a, 0x2a]);
+
+        Assert.Equal([(null, 0x70000005), (0x0a000001, null), (null, null)],
+            instructions.Select(static instruction => (instruction.Token, instruction.StringToken)));
+    }
+
     [Fact]
     public void AMissingBranchTargetReaderIsRejected() =>
         Assert.Throws<ArgumentNullException>(() => new RawCilInstructionReader(null!));

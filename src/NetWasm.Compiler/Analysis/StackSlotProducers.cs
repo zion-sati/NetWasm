@@ -54,7 +54,7 @@ internal sealed record StackSlotProducers(
         CilOperation.ShiftLeft, CilOperation.ShiftRightSigned, CilOperation.ShiftRightUnsigned, CilOperation.Negate,
         CilOperation.OnesComplement, CilOperation.CompareEqual, CilOperation.CompareGreaterThanSigned,
         CilOperation.CompareGreaterThanUnsigned, CilOperation.CompareLessThanSigned, CilOperation.CompareLessThanUnsigned,
-        CilOperation.Select, CilOperation.ShuffleConstant, CilOperation.ConvertInt32, CilOperation.ConvertInt32Unsigned,
+        CilOperation.Select, CilOperation.ShuffleConstant, CilOperation.ShufflePairConstant, CilOperation.ConvertInt32, CilOperation.ConvertInt32Unsigned,
         CilOperation.ConvertInt64, CilOperation.ConvertInt64Unsigned, CilOperation.ConvertFloat32, CilOperation.ConvertFloat64,
         CilOperation.ConvertFloatUnsigned, CilOperation.CheckFinite, CilOperation.SizeOf, CilOperation.LocalAllocate,
         CilOperation.DefaultValue, CilOperation.LoadTypeToken, CilOperation.LoadFieldToken, CilOperation.LoadMethodToken,

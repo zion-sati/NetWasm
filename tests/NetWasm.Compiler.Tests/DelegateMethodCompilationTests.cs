@@ -20,7 +20,7 @@ public sealed class DelegateMethodCompilationTests
     {
         using var assets = TestAssets.Create();
         var application = assets.CompileSource("DelegateMethodProbe", Source);
-        var result = NetWasmCompiler.Compile(new(application, [assets.CoreLib, .. TestAssets.FrameworkAssemblies(assets.Root)],
+        var result = NetWasmCompiler.Compile(new(application, [assets.CoreLib, .. TestAssets.FrameworkReferences(assets.Root)],
             "DelegateMethodProbe.EntryPoint", "Run", [new("run", "DelegateMethodProbe.EntryPoint", "Run")], Target: target,
             WitPath: Path.Combine(assets.Root, "wit", "netwasm-platform-1.0.0"),
             WitWorld: "netwasm:platform@1.0.0/platform"));
@@ -37,7 +37,7 @@ public sealed class DelegateMethodCompilationTests
     {
         using var assets = TestAssets.Create();
         var application = assets.CompileSource("QueryableProbe", QueryableSource);
-        var result = NetWasmCompiler.Compile(new(application, [assets.CoreLib, .. TestAssets.FrameworkAssemblies(assets.Root)],
+        var result = NetWasmCompiler.Compile(new(application, [assets.CoreLib, .. TestAssets.FrameworkReferences(assets.Root)],
             "QueryableProbe.EntryPoint", "Run", [new("run", "QueryableProbe.EntryPoint", "Run")], Target: target,
             WitPath: Path.Combine(assets.Root, "wit", "netwasm-platform-1.0.0"),
             WitWorld: "netwasm:platform@1.0.0/platform"));

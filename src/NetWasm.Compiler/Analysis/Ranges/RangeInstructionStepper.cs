@@ -13,16 +13,17 @@ namespace NetWasm.Compiler.Analysis.Ranges;
 // With declared ranges, a load or call of a narrow integer type pushes that type's values rather than its kind's, a
 // load of a local or argument whose address the method takes among them.
 internal sealed class RangeInstructionStepper(IStackEffectResolver effects, IDeclaredValueRanges declared,
-    IRangeCalculator calculator, IIdentityOperandReader identities, IComparisonTestReader tests) : IRangeInstructionStepper
+    IRangeCalculator calculator, IIdentityOperandReader identities, IComparisonTestReader tests, ISlotSumReader sums) : IRangeInstructionStepper
 {
     private readonly IStackEffectResolver _effects = effects ?? throw new ArgumentNullException(nameof(effects));
     private readonly IDeclaredValueRanges _declared = declared ?? throw new ArgumentNullException(nameof(declared));
     private readonly IRangeCalculator _calculator = calculator ?? throw new ArgumentNullException(nameof(calculator));
     private readonly IIdentityOperandReader _identities = identities ?? throw new ArgumentNullException(nameof(identities));
     private readonly IComparisonTestReader _tests = tests ?? throw new ArgumentNullException(nameof(tests));
+    private readonly ISlotSumReader _sums = sums ?? throw new ArgumentNullException(nameof(sums));
 
     // What one instruction that is not a branch does to the slots and the stack.
-    public void Step(CilInstruction instruction, IntegerRange?[] slots, ImmutableList<RangeValue>.Builder stack,
+    public void Step(CilInstruction instruction, RangeSlotsBuilder slots, ImmutableList<RangeValue>.Builder stack,
         ValidatedControlFlowGraph controlFlow, RangeSlotPlan plan)
     {
         var after = controlFlow.InstructionEntryStacks.GetValueOrDefault(instruction.NextOffset);
@@ -48,13 +49,17 @@ internal sealed class RangeInstructionStepper(IStackEffectResolver effects, IDec
                 var value = RangeStacks.Pop(stack);
                 if (plan.Bounds[stored] is { } range)
                 {
-                    slots[stored] = value.Range is { } known && known.Within(range) ? known : range;
+                    var fits = value.Range is { } known && known.Within(range);
+                    slots[stored] = fits ? value.Range : range;
+                    // A store to a narrow slot keeps a value that fits.
+                    slots.Sums = slots.Sums.Stored(stored, fits ? value.Sum : null);
                 }
-                // The slot no longer holds what was loaded from it, or what a comparison still on the stack compared.
+                // The slot no longer holds what was loaded from it or added to, or what a comparison still on the stack compared.
                 for (var index = 0; index < stack.Count; index++)
                 {
                     if (stack[index].Slot == stored) stack[index] = stack[index] with { Slot = -1 };
-                    if (stack[index].Test is { } test && (test.Left.Slot == stored || test.Right.Slot == stored))
+                    if (stack[index].Sum?.Slot == stored) stack[index] = stack[index] with { Sum = null };
+                    if (stack[index].Test is { } test && (test.Left.Reads(stored) || test.Right.Reads(stored)))
                     {
                         stack[index] = stack[index] with { Test = null };
                     }
@@ -71,9 +76,10 @@ internal sealed class RangeInstructionStepper(IStackEffectResolver effects, IDec
             return;
         }
         var compared = _tests.Read(instruction.Operation, stack);
+        var sum = _sums.Read(instruction.Operation, stack, kind);
         if (_calculator.Calculate(instruction, stack, kind, controlFlow) is { } computed)
         {
-            stack.Add(new(computed, -1, compared));
+            stack.Add(new(computed, -1, compared, sum));
             return;
         }
         // Anything else leaves values of their types, or, when its effect is unknown, the stack the next instruction

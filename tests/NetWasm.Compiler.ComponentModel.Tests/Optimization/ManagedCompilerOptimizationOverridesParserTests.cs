@@ -13,7 +13,7 @@ public sealed class ManagedCompilerOptimizationOverridesParserTests
         get
         {
             var data = new TheoryData<int, string?>();
-            for (var feature = 0; feature < 38; feature++)
+            for (var feature = 0; feature <= 40; feature++)
                 foreach (var value in new string?[] { null, "Auto", "Disabled", "Enabled", "enabled", "", "2" })
                     data.Add(feature, value);
             return data;
@@ -63,7 +63,10 @@ public sealed class ManagedCompilerOptimizationOverridesParserTests
             tailRecursionElimination: feature == 34 ? value : null,
             deadValueElimination: feature == 35 ? value : null,
             staticPreinitialization: feature == 36 ? value : null,
-            constantMathFolding: feature == 37 ? value : null);
+            constantMathFolding: feature == 37 ? value : null,
+            startupSnapshot: feature == 38 ? value : null,
+            conditionalLoopVectorization: feature == 39 ? value : null,
+            untakenBranchElimination: feature == 40 ? value : null);
         if (value is null or "Auto")
         {
             Assert.Null(Parse());
@@ -151,8 +154,14 @@ public sealed class ManagedCompilerOptimizationOverridesParserTests
                 ? ManagedDeadValueElimination.Enabled : ManagedDeadValueElimination.Disabled),
             36 => new WasmOptimizationOverrides(StaticPreinitialization: enabled
                 ? ManagedStaticPreinitialization.Enabled : ManagedStaticPreinitialization.Disabled),
-            _ => new WasmOptimizationOverrides(ConstantMathFolding: enabled
+            37 => new WasmOptimizationOverrides(ConstantMathFolding: enabled
                 ? ManagedConstantMathFolding.Enabled : ManagedConstantMathFolding.Disabled),
+            39 => new WasmOptimizationOverrides(ConditionalLoopVectorization: enabled
+                ? ManagedConditionalLoopVectorization.Enabled : ManagedConditionalLoopVectorization.Disabled),
+            40 => new WasmOptimizationOverrides(UntakenBranchElimination: enabled
+                ? ManagedUntakenBranchElimination.Enabled : ManagedUntakenBranchElimination.Disabled),
+            _ => new WasmOptimizationOverrides(StartupSnapshot: enabled
+                ? ManagedStartupSnapshot.Enabled : ManagedStartupSnapshot.Disabled),
         };
         Assert.Equal(expected, Parse());
     }
@@ -325,6 +334,15 @@ public sealed class ManagedCompilerOptimizationOverridesParserTests
     }
 
     [Fact]
+    public void RejectsAnUnknownStartupSnapshotSelection()
+    {
+        var error = Assert.Throws<CompilerException>(() =>
+            new ManagedCompilerOptimizationOverridesParser().Parse("Auto", "Auto", "Auto", startupSnapshot: "enabled"));
+
+        Assert.Contains("Startup snapshot must be Auto, Disabled or Enabled.", error.Diagnostic.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void RejectsUnknownBranchPrefixDuplicationSelection()
     {
         var error = Assert.Throws<CompilerException>(() =>
@@ -339,5 +357,17 @@ public sealed class ManagedCompilerOptimizationOverridesParserTests
             StringComparison.OrdinalIgnoreCase);
         Assert.Contains("Auto, Disabled or Enabled", error.Diagnostic.Message,
             StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ParsesTheCheckedMode()
+    {
+        var parser = new ManagedCompilerOptimizationOverridesParser();
+
+        Assert.Null(parser.Parse(null, null, null, checkedMode: "Disabled"));
+        Assert.Equal(new WasmOptimizationOverrides(CheckedMode: ManagedCheckedMode.Proofs), parser.Parse(null, null, null, checkedMode: "Proofs"));
+        Assert.Equal(new WasmOptimizationOverrides(CheckedMode: ManagedCheckedMode.Memory), parser.Parse(null, null, null, checkedMode: "Memory"));
+        var error = Assert.Throws<CompilerException>(() => parser.Parse(null, null, null, checkedMode: "Enabled"));
+        Assert.Contains("Disabled, Proofs or Memory", error.Diagnostic.Message, StringComparison.Ordinal);
     }
 }

@@ -1,0 +1,27 @@
+name: Upstream security
+
+# Reads main's pinned versions once a day and reports published security fixes they lack. Nothing waits for it: what it
+# finds is planned for the next release.
+on:
+  schedule:
+    - cron: '23 5 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      GITHUB_TOKEN: ${{ github.token }}
+    steps:
+      - name: Check out source
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - name: Check the third-party parts for published advisories
+        run: python3 eng/check-upstream-security.py
+      - name: Check the ported source against what .NET shipped
+        if: always()
+        run: python3 eng/check-shipped-source.py

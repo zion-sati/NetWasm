@@ -7,19 +7,19 @@ using NetWasm.Compiler.Core;
 namespace NetWasm.Compiler.Analysis.Constants;
 
 // One block of a constructor as the walk and its step read it: the fields set so far, what each stack value and local
-// holds, and what the reading found. Owner is the constructor's own type and Fields the fields the walk follows, each
+// holds, and what the reading found. Constructor is the one the walk reads and Fields the fields it follows, each
 // with its index in Stored and Failures. Without failures (the walk's first pass) nothing fails and nothing is seen;
 // with them, a field fails where it is loaded before it is set, and every field not set yet fails where the object is
 // seen and at a ret.
 internal sealed class ConstructorBlockState(
-    EntityKey owner,
+    MethodInstanceModel constructor,
     IReadOnlyDictionary<EntityKey, int> fields,
     bool[] stored,
     List<ConstructorValue> stack,
     ConstructorValue[] locals,
     bool[]? failures)
 {
-    public EntityKey Owner { get; } = owner;
+    public MethodInstanceModel Constructor { get; } = constructor;
 
     public IReadOnlyDictionary<EntityKey, int> Fields { get; } = fields;
 

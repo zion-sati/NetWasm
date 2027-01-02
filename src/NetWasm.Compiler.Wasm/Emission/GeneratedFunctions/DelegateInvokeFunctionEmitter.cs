@@ -18,7 +18,11 @@ internal sealed record DelegateInvokeTarget(
     ImmutableArray<ManagedDelegateBinding> Bindings,
     IEntryLookup<string, StaticInitializerGuard> StaticInitializerGuards,
     bool InlineArrayData = false,
-    bool InlineMulticastDispatch = false);
+    bool InlineMulticastDispatch = false)
+{
+    // None where every delegate's target has a binding.
+    public KeptTargetTypes KeptTargetTypes { get; init; } = KeptTargetTypes.None;
+}
 
 // A delegate's Invoke: a single-cast delegate calls its target and returns, rooting
 // nothing, since nothing is read once the target runs. A delegate with an invocation

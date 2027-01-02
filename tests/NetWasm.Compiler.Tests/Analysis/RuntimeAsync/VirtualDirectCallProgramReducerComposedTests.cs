@@ -35,11 +35,10 @@ public sealed class VirtualDirectCallProgramReducerComposedTests
     [Fact]
     public void RejectsMissingCollaborators()
     {
-        Assert.Throws<ArgumentNullException>(() => VirtualDirectCallProgramReducerFactory.Create(null!, _runtime, new Delegates(), new Intrinsics(), UnrecordedProgramFacts.Instance));
-        Assert.Throws<ArgumentNullException>(() => VirtualDirectCallProgramReducerFactory.Create(_runtime, null!, new Delegates(), new Intrinsics(), UnrecordedProgramFacts.Instance));
-        Assert.Throws<ArgumentNullException>(() => VirtualDirectCallProgramReducerFactory.Create(_runtime, _runtime, null!, new Intrinsics(), UnrecordedProgramFacts.Instance));
-        Assert.Throws<ArgumentNullException>(() => VirtualDirectCallProgramReducerFactory.Create(_runtime, _runtime, new Delegates(), null!, UnrecordedProgramFacts.Instance));
-        Assert.Throws<ArgumentNullException>(() => VirtualDirectCallProgramReducerFactory.Create(_runtime, _runtime, new Delegates(), new Intrinsics(), null!));
+        Assert.Throws<ArgumentNullException>(() => VirtualDirectCallProgramReducerFactory.Create(null!, _runtime, new Delegates(), new Intrinsics()));
+        Assert.Throws<ArgumentNullException>(() => VirtualDirectCallProgramReducerFactory.Create(_runtime, null!, new Delegates(), new Intrinsics()));
+        Assert.Throws<ArgumentNullException>(() => VirtualDirectCallProgramReducerFactory.Create(_runtime, _runtime, null!, new Intrinsics()));
+        Assert.Throws<ArgumentNullException>(() => VirtualDirectCallProgramReducerFactory.Create(_runtime, _runtime, new Delegates(), null!));
         Assert.Throws<ArgumentNullException>(() => Reducer().Reduce(null!, ReachabilityRoots.Empty));
     }
 
@@ -70,25 +69,16 @@ public sealed class VirtualDirectCallProgramReducerComposedTests
         Assert.Equal(Managed(ordinary).Body.Instructions.Length + 1, result[ordinary.CanonicalName].Instructions.Length);
     }
 
-    // A call no lowered override takes drops its request, unless the analysis is held to a whole program in which the
-    // caller kept one: there the request stays and the ordinary target declines it. A kept request is recorded.
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void AHeldCallerKeepsItsRequest(bool held)
+    [Fact]
+    public void ACallNoLoweredOverrideTakesDropsItsRequest()
     {
         var ordinary = Method(11, "Ordinary");
         var declaration = Method(13, "Declared");
         var caller = Caller(20, declaration, Await("SuspendVirtual"));
-        var facts = new ProgramFactRecorder(held
-            ? new ProgramFactAnswers(OwnershipObserved: true, ContextsMayChange: true, [caller.Method.CanonicalName])
-            : null);
 
-        var result = VirtualDirectCallProgramReducerFactory.Create(_runtime, _runtime, new Delegates(), new Intrinsics(), facts)
-            .Reduce(Program([caller, Managed(ordinary)], Site(caller, declaration, ordinary)), ReachabilityRoots.Empty);
+        var result = Reducer().Reduce(Program([caller, Managed(ordinary)], Site(caller, declaration, ordinary)), ReachabilityRoots.Empty);
 
-        Assert.Equal(held ? ordinary.CanonicalName : caller.Method.CanonicalName, Assert.Single(result).Key);
-        Assert.Equal(held ? [caller.Method.CanonicalName] : [], facts.Answers.DirectVirtualCallers);
+        Assert.Equal(caller.Method.CanonicalName, Assert.Single(result).Key);
     }
 
     // A call to a lowered method that binds no dispatch site needs nothing.
@@ -223,8 +213,7 @@ public sealed class VirtualDirectCallProgramReducerComposedTests
     }
 
     private VirtualDirectCallProgramReducer Reducer(Delegates? delegates = null, Intrinsics? intrinsics = null) =>
-        VirtualDirectCallProgramReducerFactory.Create(_runtime, _runtime, delegates ?? new Delegates(), intrinsics ?? new Intrinsics(),
-            UnrecordedProgramFacts.Instance);
+        VirtualDirectCallProgramReducerFactory.Create(_runtime, _runtime, delegates ?? new Delegates(), intrinsics ?? new Intrinsics());
 
     private static void AssertDowngraded(CilMethodBody body)
     {
@@ -379,7 +368,7 @@ public sealed class VirtualDirectCallProgramReducerComposedTests
                 : new(definition, RuntimeType, [], definition.Signature);
         }
 
-        public TypeDefinitionModel FindType(string fullName) =>
+        public TypeDefinitionModel FindType(string fullName, string feature) =>
             fullName == "System.Runtime.CompilerServices.RuntimeAsync" ? _type : throw new KeyNotFoundException(fullName);
 
         public MethodDefinitionModel GetMethod(EntityKey key) => _methods[key];

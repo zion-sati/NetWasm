@@ -14,7 +14,7 @@ namespace NetWasm.Compiler.Wasm.Units;
 /// functions the module imports (a defined function's code entry is its index less those).
 /// Written by identity (ordinal), so two compiles of the same module write the same bytes.
 /// </summary>
-internal sealed record UnitFunctionIndices(FrozenDictionary<string, int> Functions, int ImportedFunctions)
+internal sealed record UnitFunctionIndices(IReadOnlyDictionary<string, int> Functions, int ImportedFunctions)
 {
     private const uint Magic = 0x49464E4E; // "NNFI"
     private const int Version = 2;

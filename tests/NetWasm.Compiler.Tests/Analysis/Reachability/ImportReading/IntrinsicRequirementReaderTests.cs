@@ -17,20 +17,23 @@ public sealed class IntrinsicRequirementReaderTests
     private readonly Enums _enums = new();
     private readonly Strings _strings = new();
     private readonly Helpers _helpers = new();
+    private readonly Exceptions _exceptions = new();
     private readonly ReachabilityRequirements _into = new();
 
+    // A dispatched call names another method, so only the virtual method that it reaches says what it throws.
     [Theory]
-    [InlineData(nameof(RuntimeIntrinsic.EnumCompareTo), false, "Argument")]
-    [InlineData(nameof(RuntimeIntrinsic.EnumToObject), false, "Argument,ArgumentNull")]
-    [InlineData(nameof(RuntimeIntrinsic.EnumGetValues), false, "NotSupported")]
-    [InlineData(nameof(RuntimeIntrinsic.EnumGetValues), true, "")]
-    [InlineData(nameof(RuntimeIntrinsic.EnumConvert), false, "ArgumentNull,InvalidCast")]
-    [InlineData(nameof(RuntimeIntrinsic.EnumHasFlag), false, "")]
-    public void EachIntrinsicRaisesItsOwnExceptions(string intrinsic, bool closed, string expected)
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AVirtualIntrinsicRaisesItsOwnExceptions(bool isVirtual)
     {
-        Reader().Read(Call(closed), Enum.Parse<RuntimeIntrinsic>(intrinsic), _into);
+        var call = Call(false);
+        call = call with { Definition = call.Definition with { IsVirtual = isVirtual } };
 
-        Assert.Equal(expected, string.Join(",", _into.Exceptions.Select(requirement => requirement.Kind)));
+        Reader().Read(call, RuntimeIntrinsic.EnumCompareTo, _into);
+
+        ReachabilityExceptionRequirement[] expected = isVirtual ? [.. _exceptions.Value] : [];
+        Assert.Equal(expected, _into.Exceptions);
+        Assert.Equal(isVirtual ? call.Definition : null, _exceptions.Last);
         Assert.Equal(0, _strings.Reads);
         Assert.Empty(_into.EnqueuedMethods);
     }
@@ -61,14 +64,16 @@ public sealed class IntrinsicRequirementReaderTests
     public void CollaboratorsAreRequired()
     {
         Assert.Equal("enums",
-            Assert.Throws<ArgumentNullException>(() => new IntrinsicRequirementReader(null!, _strings, _helpers)).ParamName);
+            Assert.Throws<ArgumentNullException>(() => new IntrinsicRequirementReader(null!, _strings, _helpers, _exceptions)).ParamName);
         Assert.Equal("strings",
-            Assert.Throws<ArgumentNullException>(() => new IntrinsicRequirementReader(_enums, null!, _helpers)).ParamName);
+            Assert.Throws<ArgumentNullException>(() => new IntrinsicRequirementReader(_enums, null!, _helpers, _exceptions)).ParamName);
         Assert.Equal("helpers",
-            Assert.Throws<ArgumentNullException>(() => new IntrinsicRequirementReader(_enums, _strings, null!)).ParamName);
+            Assert.Throws<ArgumentNullException>(() => new IntrinsicRequirementReader(_enums, _strings, null!, _exceptions)).ParamName);
+        Assert.Equal("exceptions",
+            Assert.Throws<ArgumentNullException>(() => new IntrinsicRequirementReader(_enums, _strings, _helpers, null!)).ParamName);
     }
 
-    private IntrinsicRequirementReader Reader() => new IntrinsicRequirementReader(_enums, _strings, _helpers);
+    private IntrinsicRequirementReader Reader() => new IntrinsicRequirementReader(_enums, _strings, _helpers, _exceptions);
 
     private static MethodInstanceModel Call(bool closed) => ImportFixtures.Instance(
         ImportFixtures.Method(1, "Call", MethodSignatureModel.Create(CliValueKind.Void)),
@@ -91,6 +96,19 @@ public sealed class IntrinsicRequirementReaderTests
     {
         public int Reads { get; private set; }
         public void Read(ReachabilityRequirements into) => Reads++;
+    }
+
+    private sealed class Exceptions : IRuntimeIntrinsicExceptionRequirementProvider
+    {
+        public ImmutableArray<ReachabilityExceptionRequirement> Value { get; } =
+            [new(ManagedExceptionKind.Argument, "System.ArgumentException"), new(ManagedExceptionKind.Overflow, "System.OverflowException")];
+        public MethodDefinitionModel? Last { get; private set; }
+
+        public ImmutableArray<ReachabilityExceptionRequirement> Discover(MethodDefinitionModel method)
+        {
+            Last = method;
+            return Value;
+        }
     }
 
     private sealed class Helpers : IIntrinsicHelperResolver

@@ -27,7 +27,7 @@ internal sealed class MemberReferenceCheckEmitter(
     private readonly IBoxedValueTypeValidator _typeValidator = typeValidator ??
         throw new ArgumentNullException(nameof(typeValidator));
 
-    public void Check(IWasmInstructionWriter code, int local, CliTypeIdentity? boxedType, OptionalFunctionIndex throwFunction)
+    public void Check(IWasmInstructionWriter code, int local, CliTypeIdentity? boxedType, OptionalFunctionIndex throwFunction, RuntimeImportSelection runtime)
     {
         ArgumentNullException.ThrowIfNull(code);
         code.Write(WasmInstruction.WithOperand(
@@ -41,7 +41,7 @@ internal sealed class MemberReferenceCheckEmitter(
         code.Write(WasmInstruction.NoOperand(WasmOpcodes.End));
         if (boxedType is not null)
         {
-            _typeValidator.Validate(code, local, boxedType, throwFunction);
+            _typeValidator.Validate(code, local, boxedType, throwFunction, runtime);
         }
     }
 }

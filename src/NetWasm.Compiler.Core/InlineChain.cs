@@ -13,26 +13,27 @@ public sealed record InlineChain(string Method, InlineChain? Outer)
 {
     public string Method { get; } = Method ?? throw new ArgumentNullException(nameof(Method));
 
+    // The method itself, where what made the link had it. Its name says as much, so two links that differ only here are
+    // the same.
+    public MethodInstanceModel? Copied { get; init; }
+
+    public static InlineChain Of(MethodInstanceModel method, InlineChain? outer)
+    {
+        ArgumentNullException.ThrowIfNull(method);
+        return new(method.CanonicalName, outer) { Copied = method };
+    }
+
     // The chain of an instruction once the callee body it is in is copied in at a call, where outer is the callee
     // followed by the call's chain: the instruction's own chain (null for one of the callee's own instructions), then
     // outer. Only the links the instruction brought are made again; outer is shared.
     public static InlineChain Behind(InlineChain? brought, InlineChain outer)
     {
         ArgumentNullException.ThrowIfNull(outer);
-        return brought is null ? outer : new(brought.Method, Behind(brought.Outer, outer));
+        return brought is null ? outer : brought with { Outer = Behind(brought.Outer, outer) };
     }
 
-    // Whether the method is on the chain.
-    public static bool Contains(InlineChain? chain, string method)
-    {
-        ArgumentNullException.ThrowIfNull(method);
-        for (var link = chain; link is not null; link = link.Outer)
-        {
-            if (string.Equals(link.Method, method, StringComparison.Ordinal))
-            {
-                return true;
-            }
-        }
-        return false;
-    }
+    public bool Equals(InlineChain? other) =>
+        other is not null && string.Equals(Method, other.Method, StringComparison.Ordinal) && Equals(Outer, other.Outer);
+
+    public override int GetHashCode() => HashCode.Combine(Method, Outer);
 }

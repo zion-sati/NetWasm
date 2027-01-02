@@ -5,8 +5,11 @@ using System.Collections.Immutable;
 
 namespace NetWasm.Compiler.Core.IntermediateRepresentation.Members;
 
+// Descriptor is the member a tree names, and Callee the method that runs for it: the member itself unless its result can't
+// be allocated before it runs.
 public sealed record MemberMethodExecutionPlan(
     MethodInstanceModel Descriptor,
+    MethodInstanceModel Callee,
     bool RequiresDispatch,
     ImmutableArray<DispatchTargetModel> Targets);
 

@@ -35,7 +35,7 @@ internal sealed class EnumDefinitionValidator : IEnumDefinitionValidator
                 if (reader.StringComparer.Equals(reader.GetFieldDefinition(field).Name, "value__")) valueFields++;
             }
             if (valueFields == 1) continue;
-            var (typeNamespace, typeName) = _names.Read(reader, handle);
+            var (typeNamespace, typeName) = _names.Read(reader, DefinitionNames.Image, handle);
             throw new CompilerException(new CompilerDiagnostic(
                 DiagnosticCode.UnsupportedMetadata,
                 $"type '{(typeNamespace.Length == 0 ? typeName : typeNamespace + "." + typeName)}' in '{path}' derives " +

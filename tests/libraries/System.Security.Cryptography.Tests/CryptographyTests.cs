@@ -207,7 +207,9 @@ public sealed class CryptographyTests
         "ecdh hmac 8A93A5640C2AD4AC58D244A1F7199F69C3D451B27D69C1D4BB06428A1CFF6D8BAD9A19F17DA896A4B74D7AE715B0C171",
         EcdhTls,
         "ecdh material 64182DD91BAA665101FE746096626981D414132F8A194F10EE272AA0C3DC140E",
-        "ecdh curves ArgumentException");
+        "ecdh curves ArgumentException",
+        "matched pair none", "mismatched pair CryptographicException",
+        "matched pair none", "mismatched pair CryptographicException");
 
     [Test]
     public async Task DsaMatchesDesktop() => await Matches(CryptographyCases.Dsa(),

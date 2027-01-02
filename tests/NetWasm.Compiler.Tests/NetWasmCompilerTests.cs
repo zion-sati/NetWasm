@@ -127,7 +127,7 @@ public sealed class NetWasmCompilerTests
         var arities = GenericArities(assets.Application, assets.Library, assets.CoreLib);
         var typeIds = first.Program.Types
             .Where(type => arities[type] == 0 || first.Program.RuntimeTypeDefinitions.Contains(type))
-            .Select(type => first.Layouts.ObjectLayouts[type].TypeId)
+            .Select(type => first.Layouts.ObjectLayouts[type].TypeId.Value)
             .ToArray();
         Assert.Equal(typeIds.Length, typeIds.Distinct().Count());
         Assert.All(typeIds, typeId => Assert.True(typeId > 0));
@@ -136,7 +136,7 @@ public sealed class NetWasmCompilerTests
 
         var textLayout = first.Layouts.StaticData.Strings["aΩ😀\0\ud800"];
         var segment = first.Layouts.DataSegments.Single(
-            candidate => candidate.Address == textLayout.Address);
+            candidate => candidate.Address == textLayout.Address.Value);
         Assert.Equal(6, BinaryPrimitives.ReadInt32LittleEndian(
             segment.Data.AsSpan()[first.Layouts.StringLengthOffset..]));
         var codeUnits = Enumerable.Range(0, 6)

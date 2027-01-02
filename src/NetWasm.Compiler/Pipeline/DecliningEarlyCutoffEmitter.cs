@@ -3,6 +3,8 @@
 
 using System;
 using System.IO;
+using NetWasm.Compiler.Metadata.RemainingTypes;
+using NetWasm.Compiler.Pipeline.EarlyCutoffs;
 using NetWasm.Compiler.Wasm.Units;
 
 namespace NetWasm.Compiler.Pipeline;
@@ -24,11 +26,19 @@ internal sealed class DecliningEarlyCutoffEmitter(IEarlyCutoffEmitter inner) : I
         }
         catch (UnitReplayMissException miss)
         {
-            return EarlyCutoffEmission.Declined($"the last compile does not answer: {miss.Message}");
+            return EarlyCutoffEmission.Declined($"the last compile does not answer: {miss.Message}", "it needs something that the last build did not keep");
+        }
+        catch (RemovedDefinitionException removed)
+        {
+            return EarlyCutoffEmission.Declined(removed.Message, removed.Message);
+        }
+        catch (RemainingMethodCodeException removed)
+        {
+            return EarlyCutoffEmission.Declined(removed.Message, removed.Message);
         }
         catch (InvalidDataException damaged)
         {
-            return EarlyCutoffEmission.Declined($"the kept compile is damaged: {damaged.Message}");
+            return EarlyCutoffEmission.Declined($"the kept compile is damaged: {damaged}", "the files of the last build are damaged");
         }
     }
 }

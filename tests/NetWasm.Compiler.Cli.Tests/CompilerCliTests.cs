@@ -44,7 +44,7 @@ public sealed class CompilerCliTests
         var console = new RecordingConsole();
         var compile = new RecordingCommand(string.Empty);
         var files = new InMemoryTextFiles(new() { ["quiet.rsp"] = "-nologo" });
-        var cli = new CompilerCli([compile], new NwcArgumentReader(new NwcResponseFileReader(files)), console, NwcTestArguments.ConsoleLogger<CompilerCli>(console));
+        var cli = new CompilerCli([compile], new NwcArgumentReader(new NwcResponseFileReader(files)), console, NwcTestArguments.ConsoleLogger(console));
 
         cli.Run([]);
         var bannerLines = console.Lines.ToArray();
@@ -112,7 +112,7 @@ public sealed class CompilerCliTests
     {
         var console = new RecordingConsole();
         var reader = new NwcArgumentReader(new NwcResponseFileReader(new InMemoryTextFiles()));
-        var logger = NwcTestArguments.ConsoleLogger<CompilerCli>(console);
+        var logger = NwcTestArguments.ConsoleLogger(console);
 
         Assert.Throws<ArgumentNullException>(() => Create(console).Run(null!));
         Assert.Throws<ArgumentNullException>(() => new CompilerCli([], null!, console, logger));
@@ -121,7 +121,7 @@ public sealed class CompilerCliTests
     }
 
     private static CompilerCli Create(RecordingConsole console, params ICompilerCliCommand[] commands) =>
-        new(commands, new NwcArgumentReader(new NwcResponseFileReader(new InMemoryTextFiles())), console, NwcTestArguments.ConsoleLogger<CompilerCli>(console));
+        new(commands, new NwcArgumentReader(new NwcResponseFileReader(new InMemoryTextFiles())), console, NwcTestArguments.ConsoleLogger(console));
 
     private sealed class RecordingCommand(string name, params string[] options) : ICompilerCliCommand
     {

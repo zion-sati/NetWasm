@@ -14,12 +14,14 @@ using static CompilerTestSupport;
 // follows each foreach's enumerator from the GetEnumerator call that made it:
 // iterating ints never dispatches to a string enumerator, and its dispatch code
 // does not test for one. (The enumerator local's declared type bounds nothing:
-// code that re-types memory can put another type's object behind it.)
+// code that re-types memory can put another type's object behind it.) The loops are
+// in methods that aren't inlined, as each would be one with its iterator there.
 public sealed class DispatchReceiverBoundCompilationTests
 {
     private const string Source = """
         public static class EntryPoint
         {
+            [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
             private static int Sum(System.Collections.Generic.IEnumerable<int> values)
             {
                 var sum = 0;
@@ -27,6 +29,7 @@ public sealed class DispatchReceiverBoundCompilationTests
                 return sum;
             }
 
+            [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
             private static int Length(System.Collections.Generic.IEnumerable<string> values)
             {
                 var length = 0;
@@ -46,7 +49,8 @@ public sealed class DispatchReceiverBoundCompilationTests
 
             public static int Run(int input) =>
                 Sum(Numbers(input + 3)) * 1000 + Sum(new System.Collections.Generic.List<int> { 1, 2, input }) * 100 +
-                Length(Words(input + 2)) * 10 + Length(new[] { "a", "bc" });
+                Length(Words(input + 2)) * 10 + Length(new[] { "a", "bc" }) +
+                Length(new System.Collections.Generic.List<string> { "def", "g" });
         }
         """;
 
@@ -61,24 +65,30 @@ public sealed class DispatchReceiverBoundCompilationTests
         var result = NetWasmCompiler.Compile(new CompilerOptions(assembly, [assets.CoreLib], "EntryPoint", "Run", [],
             Target: target, Optimization: preset));
 
-        var enumeratorSites = result.Program.DispatchCallSites.Values
-            .Where(static site => site.Declaration.Definition.Name is "MoveNext" or "Dispose" &&
-                site.Targets.Any(static target => IsIterator(target, "Numbers") || IsIterator(target, "Words")))
+        // The calls on the lists' and arrays' enumerators stay dispatched; those on the iterators may all be direct.
+        var elements = result.Program.DispatchCallSites.Values
+            .Where(static site => site.Declaration.Definition.Name is "MoveNext" or "Dispose")
+            .Select(static site => (site.Key, Elements: string.Join(" and ", site.Targets.Select(ElementOf).OfType<string>().Distinct().Order())))
             .ToArray();
-        Assert.NotEmpty(enumeratorSites);
-        Assert.All(enumeratorSites, static site => Assert.False(
-            site.Targets.Any(static target => IsIterator(target, "Numbers")) &&
-            site.Targets.Any(static target => IsIterator(target, "Words")),
-            $"{site.Key} dispatches to the iterators of both element types."));
+        Assert.Contains(elements, static site => site.Elements == "int");
+        Assert.Contains(elements, static site => site.Elements == "string");
+        Assert.DoesNotContain(elements, static site => site.Elements == "int and string");
 
         // As desktop .NET computes them.
-        foreach (var (input, expected) in new[] { (0, 3333), (1, 6463), (7, 46453) })
+        foreach (var (input, expected) in new[] { (0, 3337), (1, 6467), (7, 46457) })
         {
             Assert.Equal(expected,
                 ExecuteWithStandardWasiNode(result.ApplicationModule, assets.Directory, input, target, result.StaticDataEnd));
         }
     }
 
-    private static bool IsIterator(DispatchTargetModel target, string method) =>
-        target.ReceiverType.CanonicalName.Contains($"<{method}>", StringComparison.Ordinal);
+    // What the enumerator a call can reach gives, or null for any other object.
+    private static string? ElementOf(DispatchTargetModel target) => target.ReceiverType.CanonicalName switch
+    {
+        var name when name.Contains("<Numbers>", StringComparison.Ordinal) || name.EndsWith("Enumerator<primitive:i4>", StringComparison.Ordinal) ||
+            name.EndsWith("Enumerator`1<primitive:i4>", StringComparison.Ordinal) => "int",
+        var name when name.Contains("<Words>", StringComparison.Ordinal) || name.EndsWith("Enumerator<primitive:string>", StringComparison.Ordinal) ||
+            name.EndsWith("Enumerator`1<primitive:string>", StringComparison.Ordinal) => "string",
+        _ => null,
+    };
 }

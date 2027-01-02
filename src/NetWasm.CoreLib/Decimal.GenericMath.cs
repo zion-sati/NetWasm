@@ -41,30 +41,25 @@ namespace System
 
         static decimal IFloatingPointConstants<decimal>.Tau => 6.2831853071795864769252867666m;
 
-        public static decimal E => 2.7182818284590452353602874714m;
+        static decimal INumber<decimal>.MaxNumber(decimal x, decimal y) => Max(x, y);
 
-        public static decimal Pi => 3.1415926535897932384626433833m;
+        static decimal INumber<decimal>.MinNumber(decimal x, decimal y) => Min(x, y);
 
-        public static decimal Tau => 6.2831853071795864769252867666m;
+        static decimal INumber<decimal>.MaxNative(decimal x, decimal y) => x > y ? x : y;
 
-        public static decimal MaxNumber(decimal x, decimal y) => Max(x, y);
+        static decimal INumber<decimal>.MinNative(decimal x, decimal y) => x < y ? x : y;
 
-        public static decimal MinNumber(decimal x, decimal y) => Min(x, y);
-
-        public static decimal MaxNative(decimal x, decimal y) => x > y ? x : y;
-
-        public static decimal MinNative(decimal x, decimal y) => x < y ? x : y;
-
-        public static decimal ClampNative(decimal value, decimal min, decimal max)
+        static decimal INumber<decimal>.ClampNative(decimal value, decimal min, decimal max)
         {
             if (min > max)
             {
                 throw new ArgumentException();
             }
-            return MinNative(MaxNative(value, min), max);
+            var raised = value > min ? value : min;
+            return raised < max ? raised : max;
         }
 
-        public static decimal MultiplyAddEstimate(decimal left, decimal right, decimal addend) =>
+        static decimal INumberBase<decimal>.MultiplyAddEstimate(decimal left, decimal right, decimal addend) =>
             (left * right) + addend;
 
         public static TInteger ConvertToInteger<TInteger>(decimal value)
@@ -161,9 +156,7 @@ namespace System
             return remainder != 0;
         }
 
-        public static bool IsComplexNumber(decimal value) => false;
-
-        static bool INumberBase<decimal>.IsComplexNumber(decimal value) => IsComplexNumber(value);
+        static bool INumberBase<decimal>.IsComplexNumber(decimal value) => false;
 
         public static bool IsEvenInteger(decimal value)
         {
@@ -171,33 +164,21 @@ namespace System
             return value == truncated && (truncated.Low & 1U) == 0;
         }
 
-        public static bool IsFinite(decimal value) => true;
+        static bool INumberBase<decimal>.IsFinite(decimal value) => true;
 
-        static bool INumberBase<decimal>.IsFinite(decimal value) => IsFinite(value);
+        static bool INumberBase<decimal>.IsImaginaryNumber(decimal value) => false;
 
-        public static bool IsImaginaryNumber(decimal value) => false;
-
-        static bool INumberBase<decimal>.IsImaginaryNumber(decimal value) => IsImaginaryNumber(value);
-
-        public static bool IsInfinity(decimal value) => false;
-
-        static bool INumberBase<decimal>.IsInfinity(decimal value) => IsInfinity(value);
+        static bool INumberBase<decimal>.IsInfinity(decimal value) => false;
 
         public static bool IsInteger(decimal value) => value == Truncate(value);
 
-        public static bool IsNaN(decimal value) => false;
-
-        static bool INumberBase<decimal>.IsNaN(decimal value) => IsNaN(value);
+        static bool INumberBase<decimal>.IsNaN(decimal value) => false;
 
         static bool INumberBase<decimal>.IsNegative(decimal value) => value.IsNegativeValue;
 
-        public static bool IsNegativeInfinity(decimal value) => false;
+        static bool INumberBase<decimal>.IsNegativeInfinity(decimal value) => false;
 
-        static bool INumberBase<decimal>.IsNegativeInfinity(decimal value) => IsNegativeInfinity(value);
-
-        public static bool IsNormal(decimal value) => !value.IsZero;
-
-        static bool INumberBase<decimal>.IsNormal(decimal value) => IsNormal(value);
+        static bool INumberBase<decimal>.IsNormal(decimal value) => !value.IsZero;
 
         public static bool IsOddInteger(decimal value)
         {
@@ -209,17 +190,11 @@ namespace System
 
         static bool INumberBase<decimal>.IsPositive(decimal value) => IsPositive(value);
 
-        public static bool IsPositiveInfinity(decimal value) => false;
+        static bool INumberBase<decimal>.IsPositiveInfinity(decimal value) => false;
 
-        static bool INumberBase<decimal>.IsPositiveInfinity(decimal value) => IsPositiveInfinity(value);
+        static bool INumberBase<decimal>.IsRealNumber(decimal value) => true;
 
-        public static bool IsRealNumber(decimal value) => true;
-
-        static bool INumberBase<decimal>.IsRealNumber(decimal value) => IsRealNumber(value);
-
-        public static bool IsSubnormal(decimal value) => false;
-
-        static bool INumberBase<decimal>.IsSubnormal(decimal value) => IsSubnormal(value);
+        static bool INumberBase<decimal>.IsSubnormal(decimal value) => false;
 
         static bool INumberBase<decimal>.IsZero(decimal value) => value.IsZero;
 
@@ -229,10 +204,6 @@ namespace System
             value.High,
             sign.IsNegativeValue,
             value.Scale);
-
-        static decimal INumber<decimal>.MaxNumber(decimal x, decimal y) => MaxNumber(x, y);
-
-        static decimal INumber<decimal>.MinNumber(decimal x, decimal y) => MinNumber(x, y);
 
         public static decimal MaxMagnitude(decimal x, decimal y)
         {
@@ -248,9 +219,7 @@ namespace System
             return y;
         }
 
-        public static decimal MaxMagnitudeNumber(decimal x, decimal y) => MaxMagnitude(x, y);
-
-        static decimal INumberBase<decimal>.MaxMagnitudeNumber(decimal x, decimal y) => MaxMagnitudeNumber(x, y);
+        static decimal INumberBase<decimal>.MaxMagnitudeNumber(decimal x, decimal y) => MaxMagnitude(x, y);
 
         public static decimal MinMagnitude(decimal x, decimal y)
         {
@@ -266,9 +235,7 @@ namespace System
             return y;
         }
 
-        public static decimal MinMagnitudeNumber(decimal x, decimal y) => MinMagnitude(x, y);
-
-        static decimal INumberBase<decimal>.MinMagnitudeNumber(decimal x, decimal y) => MinMagnitudeNumber(x, y);
+        static decimal INumberBase<decimal>.MinMagnitudeNumber(decimal x, decimal y) => MinMagnitude(x, y);
 
         public static decimal Parse(string s, NumberStyles style, IFormatProvider? provider)
         {

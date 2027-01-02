@@ -10,29 +10,31 @@ namespace NetWasm.Compiler.Analysis.Loops.ArrayIdioms;
 internal sealed class ArrayLoopIdiomMatcher : IArrayLoopIdiomMatcher
 {
     private readonly ILoopBoundReader _bounds;
-    private readonly ICounterIncrementChecker _increments;
+    private readonly IIntCounterStepReader _steps;
     private readonly IFillIdiomMatcher _fills;
     private readonly ICopyIdiomMatcher _copies;
 
     public ArrayLoopIdiomMatcher(
         ILoopBoundReader bounds,
-        ICounterIncrementChecker increments,
+        IIntCounterStepReader steps,
         IFillIdiomMatcher fills,
         ICopyIdiomMatcher copies)
     {
         _bounds = bounds ?? throw new ArgumentNullException(nameof(bounds));
-        _increments = increments ?? throw new ArgumentNullException(nameof(increments));
+        _steps = steps ?? throw new ArgumentNullException(nameof(steps));
         _fills = fills ?? throw new ArgumentNullException(nameof(fills));
         _copies = copies ?? throw new ArgumentNullException(nameof(copies));
     }
 
-    public IdiomCall? Match(ImmutableArray<CilInstruction> instructions, int jump, int condition, LoopFacts facts)
+    public IdiomCall? Match(CilMethodBody method, int jump, int condition, LoopFacts facts)
     {
+        ArgumentNullException.ThrowIfNull(method);
+        var instructions = method.Instructions;
         if (instructions[condition] is not { Operation: CilOperation.LoadLocal, Operand: CilOperand.Index { Value: var counter } } ||
             _bounds.Read(instructions, condition + 1, counter) is not { } test ||
             instructions[test.Branch].Operand is not CilOperand.BranchTarget { Offset: var start } ||
             start != instructions[jump + 1].Offset ||
-            !_increments.Check(instructions, jump, condition, counter))
+            condition - 4 <= jump || _steps.Read(instructions.AsSpan()[(condition - 4)..], method.LocalSignatureTypes) != counter)
         {
             return null;
         }

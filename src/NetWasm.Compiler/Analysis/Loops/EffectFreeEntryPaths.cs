@@ -43,7 +43,8 @@ internal sealed class EffectFreeEntryPaths(IControlFlowGraphBuilder graphs, IRun
         CilOperation.LoadArrayElement, CilOperation.LoadArrayElementReference, CilOperation.LoadArrayElementAddress,
         CilOperation.LoadRectangularArrayElement, CilOperation.LoadRectangularArrayElementAddress, CilOperation.CastClass,
         CilOperation.IsInstance, CilOperation.Unbox, CilOperation.UnboxAny, CilOperation.Volatile, CilOperation.Readonly,
-        CilOperation.Unaligned, CilOperation.Select, CilOperation.ShuffleConstant, CilOperation.LoadStaticDataElement,
+        CilOperation.Unaligned, CilOperation.Select, CilOperation.ShuffleConstant, CilOperation.ShufflePairConstant,
+        CilOperation.LoadStaticDataElement,
     }.ToFrozenSet();
 
     private readonly IControlFlowGraphBuilder _graphs = graphs ?? throw new ArgumentNullException(nameof(graphs));

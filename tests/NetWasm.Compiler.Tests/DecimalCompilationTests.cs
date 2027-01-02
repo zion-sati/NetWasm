@@ -69,7 +69,7 @@ public sealed class DecimalCompilationTests
         var (layout, placed) = CompiledValueFrames.Place(assets, assembly, compilation.Layouts, structured, roots);
         Assert.Empty(layout.ArgumentOffsets);
         Assert.Empty(layout.NativeArgumentOffsets);
-        Assert.Empty(layout.MemberResultOffsets);
+        Assert.Empty(layout.MemberScratchOffsets);
         Assert.Empty(layout.CallReceiverOffsets);
         Assert.Equal(aggregate, Assert.Single(layout.LocalOffsets.Keys));
         Assert.Empty(layout.SpilledScalarLocals);

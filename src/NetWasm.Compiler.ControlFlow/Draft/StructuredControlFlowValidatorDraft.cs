@@ -4,6 +4,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using NetWasm.Compiler.ControlFlow.Structured;
 
 namespace NetWasm.Compiler.ControlFlow.Draft;
 
@@ -27,9 +28,9 @@ internal sealed class StructuredControlFlowValidatorDraft : IStructuredControlFl
 
         if (missing.Length != 0 || foreign.Length != 0 || invalidOwners.Length != 0)
         {
-            throw new InvalidOperationException(
+            throw new StructuredMethodValidationException(new(
                 $"Invalid structured control flow: missing [{string.Join(", ", missing)}], " +
-                $"foreign [{string.Join(", ", foreign)}], ownership [{string.Join(", ", invalidOwners)}].");
+                $"foreign [{string.Join(", ", foreign)}], ownership [{string.Join(", ", invalidOwners)}]."));
         }
     }
 

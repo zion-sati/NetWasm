@@ -33,9 +33,11 @@ The template prints `42`. Edit `Program.cs` as you would for desktop .NET and
 run again; a Debug build recompiles only the methods you changed.
 
 The project targets `net10.0-netwasm`, so NuGet packages restore as they would
-for `net10.0`. Most of the base class library works, with files, sockets and
-`HttpClient` going through what the host grants; there are no threads and no
-subprocesses. See [support status](support-status.md) for the full picture.
+for `net10.0`. With the .NET 11 SDK it can target `net11.0-netwasm`
+[instead](project-kinds.md#net100-netwasm-or-net110-netwasm). Most of the base
+class library works, with files, sockets and `HttpClient` going through what
+the host grants; there are no threads and no subprocesses. See
+[support status](support-status.md) for the full picture.
 
 ## Publish it
 

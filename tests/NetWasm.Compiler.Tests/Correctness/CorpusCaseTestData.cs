@@ -268,12 +268,21 @@ internal static class CorpusCaseTestData
     public static CorpusCaseManifest Get(string caseId) =>
         new CorpusCaseProfileSelector(new CorpusMatrixExpander()).Select(Catalog.Cases[caseId], ProfileOverride);
 
+    // A known difference belongs to the target a test runs on, which a linked sweep chooses.
+    private static readonly CorpusBackendOverride Backend =
+        CorpusBackendOverride.Parse(Environment.GetEnvironmentVariable("NETWASM_CORPUS_BACKEND"));
+
+    // Cells that run the same program, as most of a linked sweep's do, are one test.
+    private static IEnumerable<CorpusMatrixCell> Selected(CorpusCaseManifest manifest) =>
+        new CorpusMatrixExpander().Expand(manifest.InputKind, new(manifest.MatrixProfile, Backend: manifest.ExecutionBackend))
+            .DistinctBy(Backend.Run);
+
     public static KnownNonBugCorpusPartition Partition(string caseId, string cellId)
     {
         var manifest = Get(caseId);
         var cell = new CorpusMatrixExpander().Expand(manifest.InputKind,
             new(manifest.MatrixProfile, cellId, manifest.ExecutionBackend)).Single();
-        return KnownNonBugCorpusPartitioner.Partition(manifest, cell);
+        return KnownNonBugCorpusPartitioner.Partition(manifest, Backend.Run(cell));
     }
 
     public static CorpusCaseManifest Active(string caseId, string cellId) =>
@@ -283,7 +292,7 @@ internal static class CorpusCaseTestData
     {
         var manifest = Get(caseId);
         var rows = new TheoryData<string, string>();
-        foreach (var cell in new CorpusMatrixExpander().Expand(manifest.InputKind, new(manifest.MatrixProfile, Backend: manifest.ExecutionBackend)))
+        foreach (var cell in Selected(manifest))
         {
             rows.Add(manifest.CaseId, cell.Id);
         }
@@ -296,7 +305,7 @@ internal static class CorpusCaseTestData
         var rows = new TheoryData<int, string, string>();
         foreach (var input in manifest.Inputs)
         {
-            foreach (var cell in new CorpusMatrixExpander().Expand(manifest.InputKind, new(manifest.MatrixProfile, Backend: manifest.ExecutionBackend)))
+            foreach (var cell in Selected(manifest))
             {
                 rows.Add(input, manifest.CaseId, cell.Id);
             }
@@ -308,10 +317,9 @@ internal static class CorpusCaseTestData
     {
         var manifest = Get(caseId);
         var rows = new TheoryData<int, string, string>();
-        foreach (var cell in new CorpusMatrixExpander().Expand(manifest.InputKind,
-                     new(manifest.MatrixProfile, Backend: manifest.ExecutionBackend)))
+        foreach (var cell in Selected(manifest))
         {
-            foreach (var input in KnownNonBugCorpusPartitioner.Partition(manifest, cell)
+            foreach (var input in KnownNonBugCorpusPartitioner.Partition(manifest, Backend.Run(cell))
                          .ActiveManifest.Inputs)
             {
                 rows.Add(input, manifest.CaseId, cell.Id);

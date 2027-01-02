@@ -80,7 +80,7 @@ public sealed class BranchValueFrameArgumentTests(CorrectnessTestRunner runner)
             {
                 if (cold)
                 {
-                    Replace(ref text);
+                    Replace(ref text, ref text);
                     Churn();
                     return text.Length * 3 + text[^1];
                 }
@@ -94,17 +94,18 @@ public sealed class BranchValueFrameArgumentTests(CorrectnessTestRunner runner)
                 value += 3;
                 if (cold)
                 {
-                    Mutate(ref value);
+                    Mutate(ref value, ref value);
                     return value;
                 }
                 return value * 2;
             }
 
             [MethodImpl(MethodImplOptions.NoInlining)]
-            private static void Replace(ref string text) => text = new string('x', text.Length + 2) + "!";
+            // The argument twice, so that it cannot be given and returned by value.
+            private static void Replace(ref string text, ref string again) => again = new string('x', text.Length + 2) + "!";
 
             [MethodImpl(MethodImplOptions.NoInlining)]
-            private static void Mutate(ref long value) => value = value * 5 + 1;
+            private static void Mutate(ref long value, ref long again) => again = value * 5 + 1;
 
             [MethodImpl(MethodImplOptions.NoInlining)]
             private static void Churn()

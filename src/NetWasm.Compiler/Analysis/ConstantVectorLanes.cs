@@ -5,7 +5,7 @@ using NetWasm.Compiler.Core;
 
 namespace NetWasm.Compiler.Analysis;
 
-// What the constant vector rules (ConstantVectorRewriter, ConstantShuffleRewriter) read of a call and of a vector type.
+// What the constant vector rules (ConstantVectorRewriter, ConstantVectorFolder, ShuffleSiteFinder) read of a call and of a vector type.
 internal static class ConstantVectorLanes
 {
     // The element size in bytes of a Vector128<T> or Vector<T> (one type argument) of a fixed-size integer, or of a

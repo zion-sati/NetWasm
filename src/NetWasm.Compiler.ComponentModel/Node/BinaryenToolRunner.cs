@@ -11,8 +11,9 @@ public static class BinaryenToolIds
 {
     public const string WasmOpt = "wasm-opt";
     public const string WasmMerge = "wasm-merge";
+    public const string WasmCtorEval = "wasm-ctor-eval";
 
-    public static ImmutableArray<string> Required { get; } = [WasmOpt, WasmMerge];
+    public static ImmutableArray<string> Required { get; } = [WasmOpt, WasmMerge, WasmCtorEval];
 }
 
 public sealed record BinaryenToolScript(string ToolId, string AbsolutePath);
@@ -22,7 +23,11 @@ public sealed record BinaryenNativeTool(string ToolId, string AbsolutePath);
 public sealed record BinaryenToolRunnerConfiguration(
     string NodePath,
     ImmutableArray<BinaryenToolScript> Scripts,
-    ImmutableArray<BinaryenNativeTool> NativeTools = default);
+    ImmutableArray<BinaryenNativeTool> NativeTools = default)
+{
+    // The most threads the native wasm-opt runs on (NetWasmMaxCpuCount); null for one per core.
+    public int? MaximumThreads { get; init; }
+}
 
 public interface IBinaryenToolRunner
 {
@@ -164,7 +169,7 @@ public sealed class BinaryenToolRunner : IBinaryenToolRunner
         if (result.Count != BinaryenToolIds.Required.Length)
         {
             throw new ArgumentException(
-                "Both wasm-opt and wasm-merge scripts must be configured.",
+                "The wasm-opt, wasm-merge and wasm-ctor-eval scripts must be configured.",
                 nameof(scripts));
         }
 

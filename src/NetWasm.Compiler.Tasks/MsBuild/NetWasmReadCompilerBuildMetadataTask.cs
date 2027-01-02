@@ -6,6 +6,7 @@ using Microsoft.Build.Utilities;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Tasks.Artifacts;
 using NetWasm.Compiler.Tasks.Composition;
+using NetWasm.Hosting.Build.MsBuild;
 
 namespace NetWasm.Compiler.Tasks.MsBuild;
 
@@ -45,10 +46,10 @@ public sealed class NetWasmReadCompilerBuildMetadataTask : Microsoft.Build.Utili
         {
             var metadata = _metadata.Read(MetadataPath);
             Target = metadata.Target;
-            RuntimeFeatures = [.. metadata.RuntimeFeatures.Select(feature => new TaskItem(feature))];
+            RuntimeFeatures = [.. metadata.RuntimeFeatures.Select(feature => LiteralItem.Of(feature))];
             DeploymentRuntimeFeatures = [.. metadata.RuntimeFeatures
                 .Where(feature => feature == NetWasmRuntimeFeatureIds.LocalTime)
-                .Select(feature => new TaskItem(feature))];
+                .Select(feature => LiteralItem.Of(feature))];
             return true;
         }
         catch (Exception exception)

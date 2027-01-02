@@ -26,7 +26,8 @@ internal readonly record struct RuntimeIntrinsicDemands(
     bool BoxEnums = false,
     bool BoxArrayElements = false,
     bool EnumValues = false,
-    bool TypeBasedEnumValues = false)
+    bool TypeBasedEnumValues = false,
+    bool EnumUnderlyingTypes = false)
 {
     internal bool Any => this != default;
 }

@@ -3,6 +3,7 @@
 
 using System.Collections.Immutable;
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Core.Numbering;
 using NetWasm.Compiler.Wasm.Emission;
 using NetWasm.Compiler.Wasm.Emission.Planning;
 using NetWasm.Compiler.Wasm.Emission.Planning.ModulePlans;
@@ -78,7 +79,7 @@ public sealed class StackTraceFramePlannerTests
 
         public StackTraceMethodPlan Build(bool enabled, ImmutableArray<EntityKey> directMethods,
             ImmutableArray<StackTraceConstructedMethod> constructedMethods,
-            ImmutableDictionary<EntityKey, ImmutableArray<WasmSourceLocation>> sourceLocations)
+            ImmutableDictionary<EntityKey, ImmutableArray<WasmSourceLocation>> sourceLocations, StackTraceNumbers? running)
         {
             (Enabled, Direct, Constructed, Locations) = (enabled, directMethods, constructedMethods, sourceLocations);
             return Result;

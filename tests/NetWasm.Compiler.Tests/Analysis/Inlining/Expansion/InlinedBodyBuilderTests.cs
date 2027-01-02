@@ -22,6 +22,10 @@ public sealed class InlinedBodyBuilderTests
         output.Locals.Add(Point.StackKind);
         output.LocalTypes.Add(Point);
         output.Pinned.Add(1);
+        var inlined = new CilExceptionRegion(CilExceptionRegionKind.Finally, 1, 1, 2, 1, null, null);
+        var around = inlined with { TryOffset = 0, TryLength = 2 };
+        output.Regions.Add(inlined);
+        output.Regions.Add(around);
         output.Offsets.Add(0, 0);
         output.Keep(body.Instructions[0]);
         output.Add(ExpansionShapes.Made(CilOperation.Branch, Target(1)));
@@ -40,7 +44,9 @@ public sealed class InlinedBodyBuilderTests
         Assert.Equal([Integer, Point], built.LocalSignatureTypes);
         Assert.Equal([CliValueKind.I4, CliValueKind.ValueType], built.Locals);
         Assert.Equal([1], built.PinnedLocals);
-        Assert.Equal([region with { TryLength = 2, HandlerOffset = 2 }], built.ExceptionRegions);
+        // An inlined callee's regions keep their order, the inner one first, and come before the caller's. They are at their final
+        // offsets already.
+        Assert.Equal([inlined, around, region with { TryLength = 2, HandlerOffset = 2 }], built.ExceptionRegions);
         Assert.Throws<ArgumentNullException>(() => _builder.Build(null!, output));
         Assert.Throws<ArgumentNullException>(() => _builder.Build(body, null!));
     }

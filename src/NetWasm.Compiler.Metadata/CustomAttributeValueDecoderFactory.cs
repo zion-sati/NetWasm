@@ -24,7 +24,7 @@ public sealed class CustomAttributeValueDecoderFactory : ICustomAttributeValueDe
         var stacks = new MetadataStackTypeResolver(definitions);
         var blobs = sources.ToImmutableDictionary(pair => pair.Key,
             pair => (ICustomAttributeBlobDecoder)new CustomAttributeBlobDecoder(new CustomAttributeTypeProvider(pair.Value,
-                SignatureTypeProviderFactory.Create(pair.Key, pair.Value.Reader, pair.Value.AssemblyIdentityAliases),
+                SignatureTypeProviderFactory.Create(pair.Key, pair.Value.Reader, pair.Value.AssemblyIdentityAliases, names: pair.Value.Names),
                 signatures, names, definitions, typeIdentity), stacks));
         return new CustomAttributeValueDecoder(sources, blobs, methods);
     }

@@ -8,7 +8,7 @@ namespace NetWasm.Compiler.Analysis.Constants.SpanParameters;
 
 internal interface ISpanFieldReadReader
 {
-    // The character span field loads that follow the ldarga at position: one directly after it, or the ones scalar
+    // The span field loads that follow the ldarga at position: one directly after it, or the ones scalar
     // replacement writes for an inlined callee's copy (ldarga; dup; ldfld; stloc; ldfld).
     SpanFieldReads Read(ImmutableArray<CilInstruction> instructions, int position);
 }

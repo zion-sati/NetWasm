@@ -31,8 +31,9 @@ internal static class CallSiteStamps
     {
         var source = stamped.Instructions[index];
         var copies = rewritten.Instructions.Where(instruction => instruction.CallSite == source.CallSite).ToArray();
-        // A copy of a call keeps the methods it was inlined through with its key.
-        Assert.All(copies, copy => Assert.Equal(source.InlinedFrom, copy.InlinedFrom));
+        // A copy of a call keeps the methods it was inlined through with its key, and an exception from any copy names the line
+        // the code was at.
+        Assert.All(copies, copy => Assert.Equal((source.InlinedFrom, source.LineOffset), (copy.InlinedFrom, copy.LineOffset)));
         if (source.Operation is CilOperation.Call or CilOperation.CallVirtual or CilOperation.NewObject)
             Assert.All(copies, copy => Assert.Equal(source.Operation, copy.Operation));
         return copies.Length;

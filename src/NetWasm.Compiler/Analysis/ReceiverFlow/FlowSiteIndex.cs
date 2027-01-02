@@ -34,7 +34,7 @@ internal sealed class FlowSiteIndex(Func<CliTypeIdentity, FlowBound, bool> withi
     {
         public FlowBound Bound { get; } = bound;
         public List<int> Sites { get; } = [];
-        public List<CliTypeIdentity> Within { get; } = [];
+        public ReceiverNumberSet Within { get; } = new();
         // Whether each receiver the group tested is within its bound, by the receiver's number.
         public List<bool> Admits { get; } = [];
         public int Checked { get; set; }
@@ -56,10 +56,12 @@ internal sealed class FlowSiteIndex(Func<CliTypeIdentity, FlowBound, bool> withi
         sites.Add(site);
     }
 
-    // A bound the call numbered site gained, and the list's receivers within it in the order the list gained them.
-    internal IReadOnlyList<CliTypeIdentity> Bounded(int site, FlowBound bound)
+    // A bound the call numbered site gained, and the numbers of the list's receivers within it that the call has not
+    // dispatched for, in the order the list gained them.
+    internal IEnumerable<int> Bounded(int site, FlowBound bound, ReceiverNumberSet dispatched)
     {
         ArgumentNullException.ThrowIfNull(bound);
+        ArgumentNullException.ThrowIfNull(dispatched);
         if (!_groupsByTypes.TryGetValue(bound.Types, out var group))
         {
             group = new BoundGroup(bound);
@@ -68,7 +70,7 @@ internal sealed class FlowSiteIndex(Func<CliTypeIdentity, FlowBound, bool> withi
         }
         group.Sites.Add(site);
         Check(group, _receivers.Count);
-        return group.Within;
+        return group.Within.Beyond(dispatched);
     }
 
     // Tests the group's bound against the list's receivers up to count, in the order the list gained them.
@@ -79,7 +81,7 @@ internal sealed class FlowSiteIndex(Func<CliTypeIdentity, FlowBound, bool> withi
             var receiver = _receivers[group.Checked];
             var admits = _within(receiver, group.Bound);
             group.Admits.Add(admits);
-            if (admits) group.Within.Add(receiver);
+            if (admits) group.Within.Add(group.Checked);
         }
     }
 
@@ -105,21 +107,5 @@ internal sealed class FlowSiteIndex(Func<CliTypeIdentity, FlowBound, bool> withi
         }
         sites.RemoveRange(kept, sites.Count - kept);
         return sites;
-    }
-
-    // Type lists equal when they hold the same types in the same order.
-    private sealed class TypeSequenceComparer : IEqualityComparer<ImmutableArray<CliTypeIdentity>>
-    {
-        public static TypeSequenceComparer Instance { get; } = new();
-
-        public bool Equals(ImmutableArray<CliTypeIdentity> x, ImmutableArray<CliTypeIdentity> y) =>
-            x.AsSpan().SequenceEqual(y.AsSpan());
-
-        public int GetHashCode(ImmutableArray<CliTypeIdentity> types)
-        {
-            var hash = new HashCode();
-            foreach (var type in types) hash.Add(type);
-            return hash.ToHashCode();
-        }
     }
 }

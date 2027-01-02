@@ -30,7 +30,7 @@ internal sealed class MethodBranchLayoutReader(INonFallthroughEntryFinder entrie
         stops[instructions.Length] = instructions.Length;
         for (var index = instructions.Length - 1; index >= 0; index--)
         {
-            stops[index] = instructions[index].Operation is CilOperation.Return or CilOperation.Throw or CilOperation.Leave
+            stops[index] = instructions[index].Operation is CilOperation.Return or CilOperation.Leave
                 ? index
                 : stops[index + 1];
         }

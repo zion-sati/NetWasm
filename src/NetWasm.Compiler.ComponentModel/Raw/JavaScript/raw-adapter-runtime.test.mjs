@@ -177,6 +177,14 @@ test("accepts only plain objects with exactly the expected names", () => {
   }
 });
 
+test("reads an optional name that is left out as undefined", () => {
+  assert.deepEqual(rcObject({ c: 3, a: 1 }, ["a", "b", "c"], "record", ["b", "c"]), [1, undefined, 3]);
+  assert.deepEqual(rcObject({ a: 1, b: undefined, c: 3 }, ["a", "b", "c"], "record", ["b", "c"]), [1, undefined, 3]);
+  for (const value of [{ b: 2, c: 3 }, { a: 1, d: 4 }, { a: 1, b: 2, c: 3, d: 4 }]) {
+    assert.throws(() => rcObject(value, ["a", "b", "c"], "record", ["b", "c"]), /record value/);
+  }
+});
+
 test("reads a tagged value's case and payload", () => {
   assert.deepEqual(rcTagged({ tag: "b", val: 3 }, ["a", "b"], [false, true], "variant"), { index: 1, value: 3 });
   assert.deepEqual(rcTagged({ tag: "a" }, ["a", "b"], [false, true], "variant"), { index: 0, value: undefined });
@@ -204,6 +212,10 @@ test("lowers enums and flags", () => {
   const value = Object.fromEntries(names.map((name, index) => [name, index === 31 || index === 32]));
   assert.deepEqual(rcFlagWords(value, names, 2), [0x8000_0000, 1]);
   assert.throws(() => rcFlagWords({ f0: 1 }, ["f0"], 1), /flags value/);
+  // A flag left out, or undefined, is not set; an unknown one is a mistake.
+  assert.deepEqual(rcFlagWords({ f1: true, f2: undefined }, names, 2), [2, 0]);
+  assert.deepEqual(rcFlagWords({}, names, 2), [0, 0]);
+  assert.throws(() => rcFlagWords({ f1: true, F2: true }, names, 2), /flags value/);
 });
 
 test("transfers lifted owned handles only on commit", () => {
@@ -344,6 +356,12 @@ test("settles an async provider's result from its value, promise or failure", as
   assert.deepEqual({ ...await rcSettleResult(() => thenable, true, true) }, { tag: "ok", val: 7 });
   const callable = Object.assign(() => {}, { then: undefined });
   assert.equal(rcSettleResult(() => callable, true, true).val, callable);
+  const stopped = [];
+  const work = Object.assign(Promise.resolve(8), { [Symbol.for("dispose")]() { stopped.push(this === work); } });
+  const settling = rcSettleResult(() => work, true, true);
+  settling[Symbol.for("dispose")]();
+  assert.deepEqual(stopped, [true]);
+  assert.deepEqual({ ...await settling }, { tag: "ok", val: 8 });
 });
 
 test("binds provider functions, statics, constructors and methods", () => {

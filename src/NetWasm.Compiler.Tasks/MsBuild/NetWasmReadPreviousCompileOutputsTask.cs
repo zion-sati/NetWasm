@@ -6,6 +6,7 @@ using Microsoft.Build.Utilities;
 using NetWasm.Compiler.Tasks.Artifacts;
 using NetWasm.Compiler.Tasks.Composition;
 using MsBuildTask = Microsoft.Build.Utilities.Task;
+using NetWasm.Hosting.Build.MsBuild;
 
 namespace NetWasm.Compiler.Tasks.MsBuild;
 
@@ -64,7 +65,7 @@ public sealed class NetWasmReadPreviousCompileOutputsTask : MsBuildTask
                 return true;
             }
 
-            ConditionalOutputs = [new TaskItem(NativeCallbackObjectPath)];
+            ConditionalOutputs = [LiteralItem.Of(NativeCallbackObjectPath)];
             return true;
         }
         catch (Exception exception)

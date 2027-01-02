@@ -32,17 +32,22 @@ internal sealed class AssemblyDefinitionTableReader : IAssemblyDefinitionTableRe
         _iterators = iterators ?? throw new ArgumentNullException(nameof(iterators));
     }
 
-    public AssemblyDefinitionTables Read(MetadataReader reader, AssemblyIdentity identity, AssemblyIdentityAliases aliases)
+    public AssemblyDefinitionTables Read(MetadataReader reader, AssemblyIdentity identity, AssignedDefinitions known,
+        AssemblyIdentityAliases aliases)
     {
         ArgumentNullException.ThrowIfNull(reader);
+        ArgumentNullException.ThrowIfNull(known);
         var disablesRuntimeMarshalling = _attributes.Find(reader, reader.GetAssemblyDefinition().GetCustomAttributes(),
             "System.Runtime.CompilerServices.DisableRuntimeMarshallingAttribute") is not null;
         var constants = Enumerable.Range(1, reader.GetTableRowCount(TableIndex.Constant))
             .Select(index => reader.GetConstant(MetadataTokens.ConstantHandle(index)))
-            .ToDictionary(constant => MetadataTokens.GetToken(constant.Parent));
-        var signatures = SignatureTypeProviderFactory.Create(identity, reader, aliases);
-        var native = _nativeImports.Read(reader, signatures);
-        return new(reader, identity, signatures, constants, native.Imports, native.VariadicCalls, _kickoffs.Find(reader),
-            _iterators.Find(reader), disablesRuntimeMarshalling);
+            .ToDictionary(constant => known.Tokens.Of(constant.Parent));
+        var signatures = SignatureTypeProviderFactory.Create(identity, reader, aliases, names: known.Names);
+        var native = _nativeImports.Read(reader, known.Tokens, signatures);
+        return new(reader, identity, known.Tokens, known.Names, signatures, constants, native.Imports, native.VariadicCalls, _kickoffs.Find(reader),
+            _iterators.Find(reader), disablesRuntimeMarshalling)
+        {
+            FieldsBesideObjects = known.FieldsBesideObjects,
+        };
     }
 }

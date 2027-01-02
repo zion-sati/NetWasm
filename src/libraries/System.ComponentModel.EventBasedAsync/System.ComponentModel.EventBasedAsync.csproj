@@ -1,22 +1,12 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <AssemblyName>System.ComponentModel.EventBasedAsync</AssemblyName>
-    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <NetWasmMicrosoftAssembly>true</NetWasmMicrosoftAssembly>
   </PropertyGroup>
-
+  <!-- What the assembly itself references: a library compiled against it needs these for the types in its API. -->
   <ItemGroup>
+    <ProjectReference Include="../System.ComponentModel/System.ComponentModel.csproj" />
     <ProjectReference Include="../System.ComponentModel.Primitives/System.ComponentModel.Primitives.csproj" />
-  </ItemGroup>
-
-  <ItemGroup>
-    <!-- Sources: every .cs file under this folder, in path order. -->
-    <Compile Include="System/ComponentModel/AsyncCompletedEvent.cs" />
-    <Compile Include="System/ComponentModel/AsyncOperation.cs" />
-    <Compile Include="System/ComponentModel/AsyncOperationManager.cs" />
-    <Compile Include="System/ComponentModel/BackgroundWorker.cs" />
-    <Compile Include="System/ComponentModel/DoWorkEvent.cs" />
-    <Compile Include="System/ComponentModel/ProgressChangedEvent.cs" />
-    <Compile Include="System/ComponentModel/RunWorkerCompletedEvent.cs" />
-    <Compile Include="System/SR.cs" />
+    <ProjectReference Include="../System.Threading/System.Threading.csproj" />
   </ItemGroup>
 </Project>

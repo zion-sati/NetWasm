@@ -55,6 +55,7 @@ internal static class WasmSimdOpcodes
     internal const uint I16x8GreaterOrEqualSigned = 0x35;
     internal const uint I16x8GreaterOrEqualUnsigned = 0x36;
     internal const uint I32x4Equal = 0x37;
+    internal const uint I32x4NotEqual = 0x38;
     internal const uint I32x4LessThanSigned = 0x39;
     internal const uint I32x4LessThanUnsigned = 0x3a;
     internal const uint I32x4GreaterThanSigned = 0x3b;
@@ -97,20 +98,31 @@ internal static class WasmSimdOpcodes
     internal const uint I8x16Negate = 0x61;
     internal const uint I8x16AllTrue = 0x63;
     internal const uint I8x16BitMask = 0x64;
+    internal const uint I8x16NarrowI16x8Signed = 0x65;
+    internal const uint I8x16NarrowI16x8Unsigned = 0x66;
     internal const uint I8x16ShiftLeft = 0x6b;
     internal const uint I8x16ShiftRightSigned = 0x6c;
     internal const uint I8x16ShiftRightUnsigned = 0x6d;
     internal const uint I8x16Add = 0x6e;
+    internal const uint I8x16AddSaturateSigned = 0x6f;
+    internal const uint I8x16AddSaturateUnsigned = 0x70;
     internal const uint I8x16Subtract = 0x71;
+    internal const uint I8x16SubtractSaturateSigned = 0x72;
+    internal const uint I8x16SubtractSaturateUnsigned = 0x73;
     internal const uint I8x16MinimumSigned = 0x76;
     internal const uint I8x16MinimumUnsigned = 0x77;
     internal const uint I8x16MaximumSigned = 0x78;
     internal const uint I8x16MaximumUnsigned = 0x79;
 
+    internal const uint I16x8AddPairwiseI8x16Unsigned = 0x7d;
+    internal const uint I32x4AddPairwiseI16x8Unsigned = 0x7f;
+
     internal const uint I16x8Absolute = 0x80;
     internal const uint I16x8Negate = 0x81;
     internal const uint I16x8AllTrue = 0x83;
     internal const uint I16x8BitMask = 0x84;
+    internal const uint I16x8NarrowI32x4Signed = 0x85;
+    internal const uint I16x8NarrowI32x4Unsigned = 0x86;
     internal const uint I16x8ExtendLowI8x16Signed = 0x87;
     internal const uint I16x8ExtendHighI8x16Signed = 0x88;
     internal const uint I16x8ExtendLowI8x16Unsigned = 0x89;
@@ -119,7 +131,11 @@ internal static class WasmSimdOpcodes
     internal const uint I16x8ShiftRightSigned = 0x8c;
     internal const uint I16x8ShiftRightUnsigned = 0x8d;
     internal const uint I16x8Add = 0x8e;
+    internal const uint I16x8AddSaturateSigned = 0x8f;
+    internal const uint I16x8AddSaturateUnsigned = 0x90;
     internal const uint I16x8Subtract = 0x91;
+    internal const uint I16x8SubtractSaturateSigned = 0x92;
+    internal const uint I16x8SubtractSaturateUnsigned = 0x93;
     internal const uint I16x8Multiply = 0x95;
     internal const uint I16x8MinimumSigned = 0x96;
     internal const uint I16x8MinimumUnsigned = 0x97;
@@ -176,6 +192,8 @@ internal static class WasmSimdOpcodes
     internal const uint F32x4Divide = 0xe7;
     internal const uint F32x4Minimum = 0xe8;
     internal const uint F32x4Maximum = 0xe9;
+    internal const uint F32x4PseudoMinimum = 0xea;
+    internal const uint F32x4PseudoMaximum = 0xeb;
     internal const uint F64x2Absolute = 0xec;
     internal const uint F64x2Negate = 0xed;
     internal const uint F64x2SquareRoot = 0xef;
@@ -185,9 +203,22 @@ internal static class WasmSimdOpcodes
     internal const uint F64x2Divide = 0xf3;
     internal const uint F64x2Minimum = 0xf4;
     internal const uint F64x2Maximum = 0xf5;
+    internal const uint F64x2PseudoMinimum = 0xf6;
+    internal const uint F64x2PseudoMaximum = 0xf7;
 
     internal const uint I32x4TruncateSaturateF32x4Signed = 0xf8;
     internal const uint I32x4TruncateSaturateF32x4Unsigned = 0xf9;
     internal const uint F32x4ConvertI32x4Signed = 0xfa;
     internal const uint F32x4ConvertI32x4Unsigned = 0xfb;
+
+    // Relaxed SIMD: each engine picks one of the results the instruction allows.
+    internal const uint I8x16RelaxedSwizzle = 0x100;
+    internal const uint I32x4RelaxedTruncateF32x4Signed = 0x101;
+    internal const uint I32x4RelaxedTruncateF32x4Unsigned = 0x102;
+    internal const uint F32x4RelaxedMultiplyAdd = 0x105;
+    internal const uint F64x2RelaxedMultiplyAdd = 0x107;
+    internal const uint F32x4RelaxedMinimum = 0x10d;
+    internal const uint F32x4RelaxedMaximum = 0x10e;
+    internal const uint F64x2RelaxedMinimum = 0x10f;
+    internal const uint F64x2RelaxedMaximum = 0x110;
 }

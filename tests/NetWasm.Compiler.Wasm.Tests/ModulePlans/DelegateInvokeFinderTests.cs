@@ -64,7 +64,7 @@ public sealed class DelegateInvokeFinderTests
 
         var invokes = Find(program, Request() with
         {
-            HostCallbacks = [new(EntryKey, 0, second, "invoke")],
+            HostCallbacks = [new(EntryKey, 0, second)],
             MemberExecution = MemberExecutionPlan.Empty with
             {
                 DelegateInvocation = new(ImmutableDictionary<string, MethodInstanceModel>.Empty.Add("first", first), [], second, second, second, second),
@@ -75,10 +75,20 @@ public sealed class DelegateInvokeFinderTests
     }
 
     [Fact]
-    public void NeedsARequest() => Assert.Throws<ArgumentNullException>(() => Find(new Program(), null!));
+    public void NeedsItsInputs()
+    {
+        var program = new Program();
+
+        Assert.Throws<ArgumentNullException>("request", () => Find(program, null!));
+        Assert.Throws<ArgumentNullException>("invoked", () => new DelegateInvokeFinder(null!));
+        Assert.Throws<ArgumentNullException>("types", () => new InvokedDelegateReader(null!, program, program));
+        Assert.Throws<ArgumentNullException>("methods", () => new InvokedDelegateReader(program, null!, program));
+        Assert.Throws<ArgumentNullException>("typeClassifier", () => new InvokedDelegateReader(program, program, null!));
+        Assert.Throws<ArgumentNullException>("instructions", () => new InvokedDelegateReader(program, program, program).Read(null!));
+    }
 
     private static ImmutableArray<MethodInstanceModel> Find(Program program, WasmEmissionRequest request) =>
-        new DelegateInvokeFinder(program, program, program).Find(request);
+        new DelegateInvokeFinder(new InvokedDelegateReaderFactory().Create(program, program, program)).Find(request);
 
     // Types 0x02000030 and 0x02000031 are delegates, and method 0x06000030 is the first's Invoke.
     private sealed class Program : ITypeRepository, IMethodRepository, ITypeClassifier

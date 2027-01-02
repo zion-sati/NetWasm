@@ -25,6 +25,9 @@ namespace NetWasm.Compiler.Analysis.DynamicCasts;
 //   missing: call MissingImplementation; throw
 //   static: ldloc receiver; ldloc args...; callvirt I.M
 //   end:
+//
+// The isinst and the callvirt this keeps go on Implementation<I>'s chain (CilInstruction.InlinedFrom), so a later round
+// that sees the body again leaves them alone (IAskedInstructionClassifier) and still asks at code inlined since.
 internal sealed class DynamicCastBodyRewriter(
     ITypeOperandResolver typeOperands,
     ICalledMethodResolver calls,
@@ -32,6 +35,7 @@ internal sealed class DynamicCastBodyRewriter(
     IDynamicImplementationInterfaceFinder implementations,
     IDispatchTargetResolver dispatchTargets,
     IDynamicCastHelperResolver helpers,
+    IAskedInstructionClassifier asked,
     CliTypeIdentity castable) : IDynamicCastBodyRewriter
 {
     private readonly ITypeOperandResolver _typeOperands = typeOperands ?? throw new ArgumentNullException(nameof(typeOperands));
@@ -41,6 +45,7 @@ internal sealed class DynamicCastBodyRewriter(
         throw new ArgumentNullException(nameof(implementations));
     private readonly IDispatchTargetResolver _dispatchTargets = dispatchTargets ?? throw new ArgumentNullException(nameof(dispatchTargets));
     private readonly IDynamicCastHelperResolver _helpers = helpers ?? throw new ArgumentNullException(nameof(helpers));
+    private readonly IAskedInstructionClassifier _asked = asked ?? throw new ArgumentNullException(nameof(asked));
     private readonly CliTypeIdentity _castable = castable ?? throw new ArgumentNullException(nameof(castable));
 
     public CilMethodBody Rewrite(ManagedMethodBody method)
@@ -64,7 +69,7 @@ internal sealed class DynamicCastBodyRewriter(
                 index += 2;
                 continue;
             }
-            var replacement = instruction.Operation switch
+            var replacement = _asked.IsAsked(instruction) ? null : instruction.Operation switch
             {
                 CilOperation.CastClass or CilOperation.IsInstance or CilOperation.UnboxAny =>
                     Cast(instruction, method.Method),
@@ -125,7 +130,7 @@ internal sealed class DynamicCastBodyRewriter(
             code =>
             {
                 LoadArguments(code, receiver, arguments);
-                code.Add(Op(instruction.Operation, instruction.Operand));
+                code.Add(Asked(instruction, implementation));
             },
             instruction.NextOffset);
     }
@@ -148,7 +153,7 @@ internal sealed class DynamicCastBodyRewriter(
             body.Instructions[index + 1] is not { Operation: CilOperation.LoadVirtualFunction } load ||
             body.Instructions[index + 2] is not { Operation: CilOperation.NewObject } creation ||
             targets.Contains(load.Offset) || targets.Contains(creation.Offset) ||
-            _calls.Resolve(load) is not { Definition.IsStatic: false } target || !IsInterface(target.DeclaringType) ||
+            _asked.IsAsked(load) || _calls.Resolve(load) is not { Definition.IsStatic: false } target || !IsInterface(target.DeclaringType) ||
             target.MethodArguments.Any(argument => argument.ContainsGenericParameters) ||
             _calls.Resolve(creation) is not { Signature.ParameterTypes.Length: 2 })
         {
@@ -169,7 +174,7 @@ internal sealed class DynamicCastBodyRewriter(
             {
                 code.Add(Op(CilOperation.LoadLocal, new CilOperand.Index(receiver)));
                 code.Add(Op(CilOperation.Duplicate, new CilOperand.None()));
-                code.Add(Op(load.Operation, load.Operand));
+                code.Add(Asked(load, implementation));
                 code.Add(Op(creation.Operation, creation.Operand));
             },
             creation.NextOffset);
@@ -190,7 +195,7 @@ internal sealed class DynamicCastBodyRewriter(
         staticBranches.Add(code.Count);
         code.Add(Op(CilOperation.BranchIfFalse, new CilOperand.None()));
         code.Add(Op(CilOperation.LoadLocal, new CilOperand.Index(receiver)));
-        code.Add(Op(CilOperation.IsInstance, new CilOperand.TypeIdentity(interfaceType)));
+        code.Add(Asked(Op(CilOperation.IsInstance, new CilOperand.TypeIdentity(interfaceType)), implementation));
         staticBranches.Add(code.Count);
         code.Add(Op(CilOperation.BranchIfTrue, new CilOperand.None()));
         code.Add(Op(CilOperation.LoadLocal, new CilOperand.Index(receiver)));
@@ -260,6 +265,9 @@ internal sealed class DynamicCastBodyRewriter(
         localTypes.Add(type);
         return localTypes.Count - 1;
     }
+
+    private static CilInstruction Asked(CilInstruction instruction, MethodInstanceModel implementation) =>
+        instruction with { InlinedFrom = new InlineChain(implementation.CanonicalName, instruction.InlinedFrom) };
 
     private static CilInstruction Call(MethodInstanceModel method) => Op(CilOperation.Call, new CilOperand.MethodInstance(method));
 

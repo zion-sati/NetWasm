@@ -70,7 +70,7 @@ namespace System.Threading
                 ExecutionContext.Capture()) ?? default;
         }
 
-        public CancellationTokenRegistration Register(
+        internal CancellationTokenRegistration Register(
             Action<object?, CancellationToken> callback,
             object? state,
             bool useSynchronizationContext)
@@ -113,8 +113,8 @@ namespace System.Threading
 
         public bool Equals(CancellationToken other) => _source == other._source;
 
-        public override bool Equals(object? value) =>
-            value is CancellationToken other && Equals(other);
+        public override bool Equals(object? other) =>
+            other is CancellationToken token && Equals(token);
 
         public override int GetHashCode() => _source?.GetHashCode() ?? 0;
 
@@ -150,8 +150,8 @@ namespace System.Threading
 
         public bool Equals(CancellationTokenRegistration other) => _node == other._node;
 
-        public override bool Equals(object? value) =>
-            value is CancellationTokenRegistration other && Equals(other);
+        public override bool Equals(object? obj) =>
+            obj is CancellationTokenRegistration other && Equals(other);
 
         public override int GetHashCode() => _node?.GetHashCode() ?? 0;
 
@@ -547,12 +547,14 @@ namespace System.Threading
         private ITimer EnsureTimer() => _scheduledCancellation ??=
             CreateTimer(Timeout.InfiniteTimeSpan);
 
+        internal static readonly TimerCallback s_timerCallback = static state => ((CancellationTokenSource)state!).Cancel();
+
         private ITimer CreateTimer(TimeSpan dueTime)
         {
             using (ExecutionContext.SuppressFlowWhileCreatingTimer())
             {
                 return (_timeProvider ?? TimeProvider.System).CreateTimer(
-                    static state => ((CancellationTokenSource)state!).Cancel(),
+                    s_timerCallback,
                     this,
                     dueTime,
                     Timeout.InfiniteTimeSpan);

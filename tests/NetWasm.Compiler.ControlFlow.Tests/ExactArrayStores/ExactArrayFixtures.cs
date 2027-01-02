@@ -26,6 +26,10 @@ internal static class ExactArrayFixtures
     public static readonly CliTypeIdentity OpenBoxType =
         CliTypeIdentity.GenericInstantiation(Class("Box`1"), [CliTypeIdentity.GenericParameter(false, 0)]);
 
+    // The sealed `delegate T Make<out T>()`.
+    public static readonly CliTypeIdentity MakeOfString = CliTypeIdentity.GenericInstantiation(Class("SealedMake`1"), [StringType]);
+    public static readonly CliTypeIdentity MakeOfInt32 = CliTypeIdentity.GenericInstantiation(Class("SealedMake`1"), [Int32Type]);
+
     public static CilOperand None => new CilOperand.None();
 
     public static CliTypeIdentity Class(string name) => CliTypeIdentity.Named(FixtureAssembly, "Fixture", name, false);
@@ -37,6 +41,14 @@ internal static class ExactArrayFixtures
     public static CilOperand.FieldInstance Resolved(CliTypeIdentity element) => new(new(
         new FieldDefinitionModel(new(FixtureAssembly, 0x04000003), HolderKey, "Items", CliValueKind.ManagedReference, false),
         CliTypeIdentity.Named(FixtureAssembly, "Fixture", "Holder", false), Of(element)));
+
+    // A method of the type, which takes nothing and gives the result.
+    public static CilOperand.MethodInstance Method(CliTypeIdentity declaringType, CliTypeIdentity result)
+    {
+        var signature = MethodSignatureModel.Create(result.StackKind) with { ReturnSignatureType = result };
+        return new(new(new MethodDefinitionModel(new(FixtureAssembly, 0x06000001), HolderKey, "Run", true, signature, 0),
+            declaringType, [], signature));
+    }
 
     // An instruction whose offset is its index.
     public static CilInstruction At(int offset, CilOperation operation, CilOperand? operand = null) =>
@@ -61,6 +73,7 @@ internal sealed class FixtureTypes : ITypeDefinitionResolver
             IsSealed = name.Contains("Sealed", StringComparison.Ordinal) || name.Contains("Box`1", StringComparison.Ordinal) ||
                 name.Contains("Interface", StringComparison.Ordinal),
             IsInterface = name.Contains("Interface", StringComparison.Ordinal),
+            GenericParameterVariances = name.Contains("Make", StringComparison.Ordinal) ? [CliGenericVariance.Covariant] : [],
         };
     }
 }

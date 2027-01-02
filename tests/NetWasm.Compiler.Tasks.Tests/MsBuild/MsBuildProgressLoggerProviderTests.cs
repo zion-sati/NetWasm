@@ -3,8 +3,8 @@
 
 using Microsoft.Build.Framework;
 using Microsoft.Build.Utilities;
-using Microsoft.Extensions.Logging;
 using NetWasm.Compiler.Tasks.MsBuild;
+using NetWasm.Extensions.Logging;
 
 namespace NetWasm.Compiler.Tasks.Tests.MsBuild;
 

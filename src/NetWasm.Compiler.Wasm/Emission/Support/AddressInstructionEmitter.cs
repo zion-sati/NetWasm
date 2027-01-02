@@ -3,6 +3,7 @@
 
 using System;
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Core.Numbering;
 using NetWasm.Compiler.Wasm.Encoding;
 
 namespace NetWasm.Compiler.Wasm.Emission.Support;
@@ -25,6 +26,9 @@ internal sealed class AddressInstructionEmitter(ITargetLayout layouts) :
                 WasmInstructionOperand.Signed(constant)));
         }
     }
+
+    public void Emit(IWasmInstructionWriter code, ProgramNumber address) =>
+        code.Write(WasmInstruction.Constant(address, layouts.Target.UsesMemory64));
 
     public void Emit(IWasmInstructionWriter code, AddressOperation operation)
     {

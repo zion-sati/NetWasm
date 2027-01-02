@@ -414,17 +414,17 @@ namespace System.Threading
 
         public void Dispose() => Undo();
 
-        public bool Equals(AsyncFlowControl other) => _token == other._token;
+        public bool Equals(AsyncFlowControl obj) => _token == obj._token;
 
         public override bool Equals(object? obj) =>
             obj is AsyncFlowControl other && Equals(other);
 
         public override int GetHashCode() => _token;
 
-        public static bool operator ==(AsyncFlowControl left, AsyncFlowControl right) =>
-            left.Equals(right);
+        public static bool operator ==(AsyncFlowControl a, AsyncFlowControl b) =>
+            a.Equals(b);
 
-        public static bool operator !=(AsyncFlowControl left, AsyncFlowControl right) =>
-            !left.Equals(right);
+        public static bool operator !=(AsyncFlowControl a, AsyncFlowControl b) =>
+            !a.Equals(b);
     }
 }

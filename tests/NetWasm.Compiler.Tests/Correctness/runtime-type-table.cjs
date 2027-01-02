@@ -7,6 +7,7 @@
 // table's start.
 
 const FINALIZER = 2 ** 29;
+const TYPE_CODE = 2 ** 24;
 const VALUE_LAYOUT = 2 ** 30;
 const REGISTERED = 2 ** 31;
 const INTERFACE = 4;
@@ -83,6 +84,7 @@ const readRuntimeTypeTable = (bytes, table) => {
       size: read(layout, sizeBits),
       assignable: ids,
       isInterface: (flags & INTERFACE) !== 0,
+      typeCode: Math.floor(flags / TYPE_CODE) % 32,
       hasFinalizer: Math.floor(flags / FINALIZER) % 2 === 1,
       references: hasReferences(read(layout + sizeBits, bitmapIndexBits)),
       value: Math.floor(flags / VALUE_LAYOUT) % 2 === 1

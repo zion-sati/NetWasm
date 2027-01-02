@@ -9,6 +9,7 @@ using NetWasm.Compiler.Analysis.ReceiverFlow;
 using NetWasm.Compiler.ComponentModel.Optimization;
 using NetWasm.Compiler.ControlFlow;
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Layout;
 using NetWasm.Compiler.Metadata;
 using static NetWasm.Compiler.Tests.Analysis.Constants.ConstantArgumentProgramReducerTests;
 
@@ -29,13 +30,13 @@ public sealed class ReceiverFlowSummaryMemoTests
         ReceiverFlowSummaryMemo Seeded()
         {
             var memo = new ReceiverFlowSummaryMemo();
-            Assert.Equal(new ReceiverFlowSummaryRecall(summary, Made: true), memo.Recall(body,
-                new Dictionary<int, int> { [4] = 0 }, asBefore, () => summary, [("M@4", true), ("M@9", false)]));
+            Assert.Equal(new ReceiverFlowSummaryRecall(summary, Made: true), memo.Recall(
+                new(body, new Dictionary<int, int> { [4] = 0 }), asBefore, () => new(summary, [("M@4", true), ("M@9", false)])));
             return memo;
         }
 
         Assert.Equal(new ReceiverFlowSummaryRecall(summary, Made: false),
-            Seeded().Recall(body, new Dictionary<int, int> { [4] = 0 }, asBefore, Unexpected, []));
+            Seeded().Recall(new(body, new Dictionary<int, int> { [4] = 0 }), asBefore, Unexpected));
         Assert.True(Remade(Seeded(), body, new Dictionary<int, int> { [4] = 0 }, static _ => true));
         Assert.True(Remade(Seeded(), body, new Dictionary<int, int> { [4] = 0 }, static _ => false));
         Assert.True(Remade(Seeded(), body, null, asBefore));
@@ -44,7 +45,7 @@ public sealed class ReceiverFlowSummaryMemoTests
         Assert.True(Remade(Seeded(), Rewritten(body), new Dictionary<int, int> { [4] = 0 }, asBefore));
         Assert.True(Remade(new ReceiverFlowSummaryMemo(), body, new Dictionary<int, int> { [4] = 0 }, asBefore));
         var unguarded = new ReceiverFlowSummaryMemo();
-        unguarded.Recall(body, null, asBefore, () => summary, []);
+        unguarded.Recall(new(body, null), asBefore, () => new(summary, []));
         Assert.True(Remade(unguarded, body, new Dictionary<int, int> { [4] = 0 }, asBefore));
     }
 
@@ -55,11 +56,11 @@ public sealed class ReceiverFlowSummaryMemoTests
         var memo = new ReceiverFlowSummaryMemo(verifies: true);
         var body = Managed();
         var summary = Summary();
-        memo.Recall(body, null, static _ => false, () => summary, []);
+        memo.Recall(new(body, null), static _ => false, () => new(summary, []));
 
-        Assert.Same(summary, memo.Recall(body, null, static _ => false, static () => Summary(), []).Summary);
+        Assert.Same(summary, memo.Recall(new(body, null), static _ => false, static () => new(Summary(), [])).Summary);
         var error = Assert.Throws<InvalidOperationException>(() =>
-            memo.Recall(body, null, static _ => false, static () => Summary() with { Allocated = [Made] }, []));
+            memo.Recall(new(body, null), static _ => false, static () => new(Summary() with { Allocated = [Made] }, [])));
         Assert.Contains(body.Method.CanonicalName, error.Message, StringComparison.Ordinal);
     }
 
@@ -69,9 +70,9 @@ public sealed class ReceiverFlowSummaryMemoTests
     {
         var summary = Summary();
         Assert.Equal(new ReceiverFlowSummaryRecall(summary, Made: true),
-            NoReceiverFlowSummaryMemo.Instance.Recall(Managed(), null, static _ => false, () => summary, []));
+            NoReceiverFlowSummaryMemo.Instance.Recall(new(Managed(), null), static _ => false, () => new(summary, [])));
         Assert.Throws<ArgumentNullException>(() =>
-            NoReceiverFlowSummaryMemo.Instance.Recall(Managed(), null, static _ => false, null!, []));
+            NoReceiverFlowSummaryMemo.Instance.Recall(new(Managed(), null), static _ => false, null!));
     }
 
     // The observer is told each summary once: a restart's flow tells it only those it makes. A replay summarizes nothing
@@ -82,7 +83,7 @@ public sealed class ReceiverFlowSummaryMemoTests
         var observer = new CountingObserver();
         var restart = new ReceiverFlowRestart();
         var factory = new ClosureReceiverFlowFactory(Services(), ReceiverFlowDispatchPolicy.EveryVirtualCall,
-            failOnUnreachedBodies: false, observer, new ReplayedExpansions(verifies: false), new RenamedCalls(), restart);
+            failOnUnreachedBodies: false, observer, SharedReceiverExpansions.Create(verifies: false), new RenamedCalls(), restart);
         var body = Managed();
 
         Finish(factory.Create(Ledger(body), null, [], ReachabilityRoots.Empty));
@@ -102,23 +103,45 @@ public sealed class ReceiverFlowSummaryMemoTests
         Assert.Equal(3, observer.Count);
     }
 
+    // A flow that runs again sees the calls as they are named by then; the builds that replay it look for no older name.
+    [Fact]
+    public void ARestartForgetsTheCallsRenamedBeforeIt()
+    {
+        var restart = new ReceiverFlowRestart();
+        var renames = new RenamedCalls();
+        var factory = new ClosureReceiverFlowFactory(Services(), ReceiverFlowDispatchPolicy.EveryVirtualCall,
+            failOnUnreachedBodies: false, new CountingObserver(), SharedReceiverExpansions.Create(verifies: false), renames, restart);
+        var body = Managed();
+        Finish(factory.Create(Ledger(body), null, [], ReachabilityRoots.Empty));
+        Assert.False(restart.Replays);
+        renames.Record("Caller", 4, new RenamedCall("Caller@4", "Declared", "Sealed"));
+
+        Assert.Throws<InvalidOperationException>(() => factory.Create(Ledger(body), null, [], ReachabilityRoots.Empty));
+        restart.Requested = true;
+        Finish(factory.Create(Ledger(body), null, [], ReachabilityRoots.Empty));
+
+        Assert.Empty(renames.All);
+        Assert.Null(renames.Of("Caller"));
+        Assert.False(restart.Replays);
+        Finish(factory.Create(Ledger(body), null, [], ReachabilityRoots.Empty));
+        Assert.True(restart.Replays);
+    }
+
     [Fact]
     public void RejectsMissingArguments()
     {
         var memo = new ReceiverFlowSummaryMemo();
         var body = Managed();
-        Assert.Throws<ArgumentNullException>(() => memo.Recall(null!, null, static _ => false, Unexpected, []));
-        Assert.Throws<ArgumentNullException>(() => memo.Recall(body, null, null!, Unexpected, []));
-        Assert.Throws<ArgumentNullException>(() => memo.Recall(body, null, static _ => false, null!, []));
-        Assert.Throws<ArgumentNullException>(() => memo.Recall(body, null, static _ => false, Unexpected, null!));
+        Assert.Throws<ArgumentNullException>(() => memo.Recall(new(body, null), null!, Unexpected));
+        Assert.Throws<ArgumentNullException>(() => memo.Recall(new(body, null), static _ => false, null!));
     }
 
     private static bool Remade(ReceiverFlowSummaryMemo memo, ManagedMethodBody body, IReadOnlyDictionary<int, int>? guarded,
-        Func<string, bool> isDispatchSite) => memo.Recall(body, guarded, isDispatchSite, static () => Summary(), []).Made;
+        Func<string, bool> isDispatchSite) => memo.Recall(new(body, guarded), isDispatchSite, static () => new(Summary(), [])).Made;
 
     private static ReceiverFlowSummary Summary() => new([], [], [], [], []);
 
-    private static ReceiverFlowSummary Unexpected() => throw new InvalidOperationException("summarized again");
+    private static MadeReceiverFlowSummary Unexpected() => throw new InvalidOperationException("summarized again");
 
     // The same method's body as a reduction gives it back: the same code, read again.
     private static ManagedMethodBody Rewritten(ManagedMethodBody body) => new(body.Method, body.ControlFlow with { });
@@ -144,11 +167,11 @@ public sealed class ReceiverFlowSummaryMemoTests
     }
 
     private static ReceiverFlowServices Services() => new(
-        new ReceiverFlowSummarizerFactory(Unused<ICalledMethodResolver>(), Unused<ITypeOperandResolver>(), Unused<IFieldRepository>(),
-            Unused<IDelegateTypeRecognizer>(), Unused<IDispatchSiteKeyBuilder>(), Unused<IRuntimeWrittenFields>(),
-            Unused<IReflectionObjectBounds>(), Unused<ITypeIdentityResolver>(), Unused<IReceiverFlowInlineArrays>()),
+        new ReceiverFlowBatchSummarizerFactory(new ReceiverFlowSummarizerFactory(Unused<ICalledMethodResolver>(),
+            Unused<ITypeOperandResolver>(), Unused<IFieldRepository>(), Unused<IDelegateTypeRecognizer>(), Unused<IDispatchSiteKeyBuilder>(), Unused<IRuntimeWrittenFields>(),
+            Unused<IReflectionObjectBounds>(), Unused<ITypeIdentityResolver>(), Unused<IReceiverFlowInlineArrays>(), Unused<IPlacedReferenceReader>())),
         Unused<IAddressCallClassifier>(), Unused<IDelegateTypeRecognizer>(), Unused<ITypeRelationshipClassifier>(),
-        Unused<ITypeRelationshipKeyResolver>(), new NoIntrinsics(), new TypeNumbering(), Unused<IReceiverFlowFieldLayouts>(),
+        Unused<ITypeRelationshipKeyResolver>(), new NoIntrinsics(), new TypeNumbering(), Unused<IRetypedReferenceClassifier>(), Unused<IReceiverFlowFieldLayouts>(),
         Unused<IReceiverFlowBaseTypes>(), new ReceiverFlowArgumentTypeReader(new ArgumentTypeReader()));
 
     private sealed class NoIntrinsics : IRuntimeIntrinsicRegistry

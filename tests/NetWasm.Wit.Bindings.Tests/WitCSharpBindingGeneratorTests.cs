@@ -98,11 +98,11 @@ public sealed class WitCSharpBindingGeneratorTests
         var source = WitBindingCompositionRoot.Create().Generate(document, world);
 
         Assert.Contains(
-            "public static Choice TagCase_() => new(ChoiceTag.Tag);",
+            "public static Choice TagCase_() => new() { Tag = ChoiceTag.Tag };",
             source,
             StringComparison.Ordinal);
         Assert.Contains(
-            "public static Choice TagCase() => new(ChoiceTag.TagCase);",
+            "public static Choice TagCase() => new() { Tag = ChoiceTag.TagCase };",
             source,
             StringComparison.Ordinal);
         Assert.Contains("0 => Choice.TagCase_()", source, StringComparison.Ordinal);
@@ -178,6 +178,30 @@ public sealed class WitCSharpBindingGeneratorTests
             source, StringComparison.Ordinal);
         Assert.Contains("private static extern int __CanonicalExampleSmokeHost100_TransformValue(int __f0, nuint __result);",
             source, StringComparison.Ordinal);
+    }
+
+    // A program that never cancels calls the overload without a token, and links nothing for cancelling.
+    [Theory]
+    [InlineData("input-value", "inputValue", "cancellationToken")]
+    [InlineData("cancellation-token", "cancellationToken", "cancellationToken_")]
+    public void AsyncImportsHaveAnOverloadWithAToken(string parameter, string name, string token)
+    {
+        var import = new WitFunction(
+            "transform-value",
+            [new(parameter, new WitTypeReference.Primitive("u32"))],
+            null,
+            new WitFunctionKind("async-freestanding"));
+        var export = new WitFunction("run", [], null, new WitFunctionKind("freestanding"));
+        var document = Document(import, export);
+
+        var source = CreateGenerator().Generate(document, document.Worlds[0]);
+
+        const string Method = "public static async global::System.Threading.Tasks.Task TransformValue";
+        Assert.Contains($"{Method}(uint {name})", source, StringComparison.Ordinal);
+        Assert.Contains($"{Method}(uint {name}, global::System.Threading.CancellationToken {token})", source, StringComparison.Ordinal);
+        Assert.Contains($"{token}.ThrowIfCancellationRequested();", source, StringComparison.Ordinal);
+        Assert.Contains($", null, {token});", source, StringComparison.Ordinal);
+        Assert.Single(System.Text.RegularExpressions.Regex.Matches(source, "private static extern .* __CanonicalExampleSmokeHost100_TransformValue"));
     }
 
     // An async func export is lifted with a callback: the start hands the user's Task to the

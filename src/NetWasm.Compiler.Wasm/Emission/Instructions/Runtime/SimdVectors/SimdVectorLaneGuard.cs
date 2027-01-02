@@ -21,10 +21,10 @@ internal sealed class SimdVectorLaneGuard(IImplicitExceptionEmitter exceptions) 
         var signature = request.Method.Signature;
         var vector = !request.Method.Definition.IsStatic ? request.Method.DeclaringType : request.Intrinsic switch
         {
-            // A product may take its scalar first.
+            // Indices has no operand, and a product may take its scalar first.
             RuntimeIntrinsic.SimdCreateBroadcast or RuntimeIntrinsic.SimdCreateElements or
                 RuntimeIntrinsic.SimdCreateScalar or RuntimeIntrinsic.SimdLoad or
-                RuntimeIntrinsic.SimdMultiply => signature.ReturnSignatureType,
+                RuntimeIntrinsic.SimdMultiply or RuntimeIntrinsic.SimdIndices => signature.ReturnSignatureType,
             // Vector.ConditionalSelect(Vector<int>, Vector<float>, Vector<float>)
             // takes its condition with a different element type.
             RuntimeIntrinsic.SimdConditionalSelect => signature.ParameterSignatureTypes[1],

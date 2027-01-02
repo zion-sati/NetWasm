@@ -22,7 +22,7 @@ public sealed class FrameworkSurfaceAuditTests
         var coreLib = Path.Combine(root, "src", "NetWasm.CoreLib", "bin", "Release", "net10.0", "ref", "NetWasm.CoreLib.dll");
         var audit = FrameworkSurfaceAudit.Compute(
             [.. TestAssets.FrameworkAssemblies(root).Select(path => MetadataReference.CreateFromFile(path))],
-            [MetadataReference.CreateFromFile(coreLib)],
+            [.. TestAssets.FrameworkFacades(root).Prepend(coreLib).Select(path => MetadataReference.CreateFromFile(path))],
             [.. Directory.EnumerateFiles(UpstreamReferencePack.Directory(), "*.dll").Order().Select(path => MetadataReference.CreateFromFile(path))]);
         if (Environment.GetEnvironmentVariable(UpdateVariable) == "1")
         {

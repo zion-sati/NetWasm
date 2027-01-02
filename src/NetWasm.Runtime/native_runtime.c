@@ -12,11 +12,13 @@
 #include "runtime_system_initializer.h"
 #include "runtime_finalizer_safepoint.h"
 #include "object_data_address_resolver.h"
+#include "native_block_cache.h"
 #include "unmanaged_allocator.h"
 #include "collector/weak_handle_table.h"
 #include "collector/strong_handle_table.h"
 #include "collector/gc_handle_table.h"
 #include "collector/collector_allocation.h"
+#include "collector/collector_checked_access.h"
 #include "collector/collector_collection.h"
 #include "collector/collector_finalization.h"
 #include "collector/collector_identity_hash.h"
@@ -27,18 +29,7 @@
 #include "collector/collector_roots.h"
 #include "collector/collector_weak_reference.h"
 
-#ifdef NETWASM_RUNTIME_PACK
-#define NETWASM_EXPORT(name)
-#define NETWASM_TEST_EXPORT(name)
-#else
-#define NETWASM_EXPORT(name) __attribute__((export_name(name)))
-#define NETWASM_TEST_EXPORT(name) __attribute__((export_name(name)))
-#endif
-#if defined(NETWASM_RUNTIME_PACK) || defined(NETWASM_NO_FINALIZATION)
-#define NETWASM_FINALIZATION_EXPORT(name)
-#else
-#define NETWASM_FINALIZATION_EXPORT(name) __attribute__((export_name(name)))
-#endif
+#include "runtime_export.h"
 
 typedef uint32_t u32;
 typedef uint64_t u64;
@@ -177,8 +168,8 @@ typedef struct {
 static TypeDescriptor *type_descriptors;
 static uint8_t *type_data_kinds;
 static u32 type_capacity;
-static netwasm_address_t *static_roots;
-static u32 static_root_capacity;
+/* The addresses of the program's static roots in ascending order, in its static data. */
+static const u32 *static_roots;
 static u32 static_root_count;
 static FrameArena root_frame_arena;
 static ValueFrame *value_frame;
@@ -228,36 +219,25 @@ u32 netwasm_evaluate_filter(
 #ifndef NETWASM_NO_FINALIZATION
 static uintptr_t finalizer_root;
 static u32 finalizer_count;
-static u32 escaped_finalizer_status;
 static int finalization_initialized;
 
 __attribute__((import_module("netwasm.application.v1"),
                import_name("netwasm.finalize")))
-u32 netwasm_managed_finalize(netwasm_reference_t object, u32 type_id);
+void netwasm_managed_finalize(netwasm_reference_t object, u32 type_id);
 
 static void managed_finalizer(void *raw_object, void *client_data)
 {
     netwasm_reference_t object = (netwasm_reference_t)(uintptr_t)raw_object;
     u32 type_id = (u32)(uintptr_t)client_data;
-    u32 status;
     finalizer_root = (uintptr_t)raw_object;
-    if (escaped_finalizer_status != 0) {
-        collector_register_finalizer(
-            raw_object,
-            managed_finalizer,
-            client_data,
-            NULL,
-            NULL);
-        finalizer_root = 0;
-        return;
-    }
     FrameMarks marks = frame_marks_capture();
-    status = netwasm_managed_finalize(object, type_id);
+    u32 saved_floor = filter_search_floor;
+    /* .NET runs a finalizer on a thread of its own: no catch of the code that waits for it sees what it throws. */
+    filter_search_floor = exception_frame_top;
+    netwasm_managed_finalize(object, type_id);
+    filter_search_floor = saved_floor;
     frame_marks_restore(&marks);
     finalizer_count++;
-    if (status != 0 && escaped_finalizer_status == 0) {
-        escaped_finalizer_status = status;
-    }
     finalizer_root = 0;
 }
 #endif
@@ -477,6 +457,23 @@ void stack_trace_register_symbol(
     stack_trace_symbols[method_id].length = length;
 }
 
+/* Names a symbol whether or not it has a name: a hot-reload patch moves the lines of the methods below an edit, and
+   gives new lines names of their own. Only a hot-reload build imports it. */
+NETWASM_EXPORT("stack_trace_rename_symbol")
+void stack_trace_rename_symbol(
+    u32 method_id,
+    netwasm_address_t characters,
+    u32 length)
+{
+    if (method_id < stack_trace_symbol_capacity &&
+        stack_trace_symbols[method_id].characters != NULL) {
+        collector_release_metadata(
+            stack_trace_symbols[method_id].characters);
+        stack_trace_symbols[method_id].characters = NULL;
+    }
+    stack_trace_register_symbol(method_id, characters, length);
+}
+
 static u32 decimal_digit_count(u32 value)
 {
     u32 count = 1;
@@ -653,6 +650,49 @@ void record_reference_writes(netwasm_address_t address, netwasm_address_t bytes)
     collector_record_reference_writes((uintptr_t)address, (size_t)bytes);
 }
 
+#ifdef NETWASM_GC_STRESS
+/* The first 1,024 bytes hold nothing: an access there went through a null or small invalid address. */
+#define CHECKED_ACCESS_FIRST_ADDRESS 1024u
+
+/* Stops when the access starts in one of the arena's chunks and is not all inside its frames. Whether it starts in one. */
+static bool frame_arena_check_access(const FrameArena *arena, uintptr_t address, size_t bytes)
+{
+    FrameArenaChunk *chunk = arena->current;
+    /* The chunks after the current one are kept for later and hold no frame. */
+    for (FrameArenaChunk *next = chunk == NULL ? NULL : chunk->next; next != NULL; next = next->next) {
+        if (address - (uintptr_t)frame_arena_bytes(next) < next->capacity)
+            collector_stop_access("a frame that was left", address, bytes);
+    }
+    for (uintptr_t end = arena->cursor; chunk != NULL; chunk = chunk->previous) {
+        uintptr_t begin = (uintptr_t)frame_arena_bytes(chunk);
+        if (address - begin < chunk->capacity) {
+            if (address >= end || bytes > end - address)
+                collector_stop_access("memory outside the live frames", address, bytes);
+            return true;
+        }
+        if (chunk->previous != NULL) end = chunk->previous->saved_cursor;
+    }
+    return false;
+}
+
+/* Qualification: a program compiled in the checked mode's Memory setting calls this before each access managed code
+ * makes. An access outside live memory stops the program there, whatever removed its check. Only the stress build has
+ * it: that build keeps no allocation runs, so all collected memory outside its objects is free, and it collects before
+ * every allocation, so an object nothing roots is freed at once. */
+NETWASM_TEST_EXPORT("checked_access")
+void checked_access(netwasm_address_t address, netwasm_address_t bytes)
+{
+    uintptr_t first = (uintptr_t)address;
+    size_t size = (size_t)bytes;
+    if (size == 0) return;
+    if (first < CHECKED_ACCESS_FIRST_ADDRESS || size > UINTPTR_MAX - first)
+        collector_stop_access("an invalid address", first, size);
+    if (frame_arena_check_access(&root_frame_arena, first, size) ||
+        frame_arena_check_access(&value_frame_arena, first, size)) return;
+    collector_check_access(first, size);
+}
+#endif
+
 /* GC.GetGeneration: the oldest generation once the object has survived a collection, for a collector with
  * generations, and 0 otherwise. Only a program that asks imports it. */
 NETWASM_EXPORT("gc_object_generation")
@@ -779,14 +819,13 @@ static void enumerate_managed_roots(void)
     }
 }
 
+/* Returns 1 when this call initialized the runtime, so that the program registers its types and roots once, and 0 when
+   an earlier one had. */
 NETWASM_EXPORT("initialize")
-void initialize(
-    netwasm_address_t static_data_limit,
-    u32 required_type_capacity,
-    u32 required_static_root_capacity)
+u32 initialize(netwasm_address_t static_data_limit, u32 required_type_capacity)
 {
     if (initialized) {
-        return;
+        return 0;
     }
     static_data_end = static_data_limit;
 
@@ -800,9 +839,7 @@ void initialize(
      */
     if (required_type_capacity == 0 ||
         (size_t)required_type_capacity > SIZE_MAX / sizeof(TypeDescriptor) ||
-        (size_t)required_type_capacity > SIZE_MAX / sizeof(netwasm_reference_t) ||
-        (size_t)required_static_root_capacity >
-            SIZE_MAX / sizeof(netwasm_address_t)) {
+        (size_t)required_type_capacity > SIZE_MAX / sizeof(netwasm_reference_t)) {
         __builtin_trap();
     }
     runtime_initialize_system();
@@ -813,12 +850,7 @@ void initialize(
     type_data_kinds = collector_allocate_metadata(required_type_capacity * sizeof(uint8_t));
     type_object_cache = (netwasm_reference_t *)collector_allocate_metadata(
         (size_t)required_type_capacity * sizeof(netwasm_reference_t));
-    if (required_static_root_capacity != 0) {
-        static_roots = (netwasm_address_t *)collector_allocate_metadata(
-            (size_t)required_static_root_capacity * sizeof(netwasm_address_t));
-    }
-    if (type_descriptors == NULL || type_data_kinds == NULL || type_object_cache == NULL ||
-        (required_static_root_capacity != 0 && static_roots == NULL)) {
+    if (type_descriptors == NULL || type_data_kinds == NULL || type_object_cache == NULL) {
         __builtin_trap();
     }
     memset(type_descriptors, 0,
@@ -826,14 +858,18 @@ void initialize(
     memset(type_data_kinds, 0, required_type_capacity * sizeof(uint8_t));
     memset(type_object_cache, 0,
            (size_t)required_type_capacity * sizeof(netwasm_reference_t));
-    if (required_static_root_capacity != 0) {
-        memset(static_roots, 0,
-               (size_t)required_static_root_capacity * sizeof(netwasm_address_t));
-    }
     type_capacity = required_type_capacity;
-    static_root_capacity = required_static_root_capacity;
     collector_set_root_enumerator(enumerate_managed_roots);
     initialized = 1;
+    return 1;
+}
+
+/* Whether initialize has run: an entry the host calls again and again asks this first, and calls the program's initializer
+ * only when it has not. Small enough to be inlined at every optimization level. */
+NETWASM_EXPORT("is_initialized")
+u32 is_initialized(void)
+{
+    return (u32)initialized;
 }
 
 NETWASM_FINALIZATION_EXPORT("initialize_finalization")
@@ -1215,22 +1251,24 @@ NETWASM_EXPORT("exception_clear_active")
 void exception_clear_active(void)
 {
     end_catch();
+}
+
+/* Whether a safepoint has anything to run, which an entry the host calls again and again asks before it calls one. */
+NETWASM_FINALIZATION_EXPORT("finalizers_waiting")
+u32 finalizers_waiting(void)
+{
 #ifndef NETWASM_NO_FINALIZATION
-    escaped_finalizer_status = 0;
+    return collector_has_pending_finalizers();
+#else
+    return 0;
 #endif
 }
 
 NETWASM_FINALIZATION_EXPORT("finalizer_safepoint")
-netwasm_reference_t finalizer_safepoint(void)
+void finalizer_safepoint(void)
 {
 #ifndef NETWASM_NO_FINALIZATION
-    if (escaped_finalizer_status != 0) {
-        return dispatch_root;
-    }
     runtime_run_queued_finalizers();
-    return escaped_finalizer_status == 0 ? 0 : dispatch_root;
-#else
-    return 0;
 #endif
 }
 
@@ -1522,6 +1560,58 @@ void register_types(netwasm_address_t table)
     }
 }
 
+/* Registers every type again as an edit of a running program wrote the table: a type the program had keeps its id and the
+   layout of its objects, but the edit may be the first to make objects of it or to give it a finalizer, and it may convert
+   to a type the edit added. A type the table no longer has stays as it was. Only a hot-reload build imports it. */
+NETWASM_EXPORT("extend_types")
+void extend_types(netwasm_address_t table)
+{
+    u32 capacity = type_table_header(table, 1);
+    u32 widths = type_table_header(table, 2);
+    u32 shape_index_bits = widths >> 6 & 63;
+    u32 flag_index_bits = widths >> 12 & 63;
+    u32 shape_bits = widths >> 24 & 63;
+    if (capacity > type_capacity) {
+        __builtin_trap();
+    }
+    for (u32 id = 1; id < capacity; id++) {
+        TypeDescriptor *entry = &type_descriptors[id];
+        u32 shape = type_table_read(table, type_table_header(table, 6) + (uint64_t)id * shape_index_bits, shape_index_bits);
+        if (type_table_read(table, type_table_header(table, 8) + (uint64_t)shape * shape_bits, flag_index_bits) == 0) {
+            continue;
+        }
+        if (entry->reference_count != 0) {
+            collector_release_metadata((void *)entry->reference_offsets);
+        }
+        if (entry->value_reference_count != 0) {
+            collector_release_metadata((void *)entry->value_reference_offsets);
+        }
+        if (entry->assignable_type_id_count != 0) {
+            collector_release_metadata((void *)(uintptr_t)entry->assignable_type_ids_address);
+        }
+        *entry = (TypeDescriptor){0};
+    }
+    register_types(table);
+}
+
+/* CoreLib's flags, the TypeCode and the rest that RuntimeTypeTableEncoder has in a type's flag word. */
+static u32 type_table_flags(netwasm_address_t table, u32 type_id)
+{
+    u32 widths = type_table_header(table, 2);
+    u32 shape_index_bits = widths >> 6 & 63;
+    u32 shape = type_table_read(table, type_table_header(table, 6) + (uint64_t)type_id * shape_index_bits, shape_index_bits);
+    u32 flags = type_table_read(table, type_table_header(table, 8) + (uint64_t)shape * (widths >> 24 & 63), widths >> 12 & 63);
+    return type_table_read(table, TYPE_TABLE_HEADER_BITS + (uint64_t)flags * 32, 32);
+}
+
+/* Whether objects of the one type hold the same number as those of the other, which is a number with a TypeCode of its own or
+   an enum of one. What an edit adds to the table answers too. Only a hot-reload build imports it. */
+NETWASM_EXPORT("type_shares_number")
+u32 type_shares_number(netwasm_address_t table, u32 type_id, u32 other_type_id)
+{
+    return ((type_table_flags(table, type_id) ^ type_table_flags(table, other_type_id)) >> 24 & 31) == 0;
+}
+
 /* CoreLib's Type.BaseType and IsAssignableFrom ask the registry casting uses. */
 NETWASM_EXPORT("type_base_id")
 u32 type_base_id(u32 type_id)
@@ -1537,18 +1627,16 @@ u32 type_is_assignable(u32 actual_type_id, u32 target_type_id)
     return is_type_assignable(actual_type_id, target_type_id);
 }
 
-NETWASM_EXPORT("register_static_root")
-void register_static_root(netwasm_address_t address)
+/* The program's static roots: a count, then each root's address (StaticRootTableBuilder). The collector reads the table
+   in place, so a second one, whose roots would replace the first one's, traps. */
+NETWASM_EXPORT("register_static_roots")
+void register_static_roots(netwasm_address_t table)
 {
-    for (u32 index = 0; index < static_root_count; index++) {
-        if (static_roots[index] == address) {
-            return;
-        }
-    }
-    if (static_root_count >= static_root_capacity) {
+    if (static_roots != NULL) {
         __builtin_trap();
     }
-    static_roots[static_root_count++] = address;
+    static_root_count = *(const u32 *)(uintptr_t)table;
+    static_roots = (const u32 *)(uintptr_t)table + 1;
 }
 
 static NetWasmStrongHandleTable strong_handle_table;
@@ -1629,16 +1717,25 @@ static void *frame_arena_allocate_slow(
     return (void *)start;
 }
 
-static inline __attribute__((always_inline)) void *frame_arena_allocate(
-    FrameArena *arena,
-    size_t size)
+/* Whether the value arena ever had a chunk: only entering a value frame gives it one. Unwinding asks this before it
+   writes the arena or the list, so a link without the functions that enter value frames drops everything that handles
+   them. The arena's own fields cannot tell the link that, since unwinding writes marks it read from memory to them. */
+static bool value_arena_started;
+
+static __attribute__((noinline)) void *value_frame_allocate_slow(size_t size)
 {
-    uintptr_t cursor = arena->cursor;
-    if (size <= arena->limit - cursor) {
-        arena->cursor = cursor + size;
+    value_arena_started = true;
+    return frame_arena_allocate_slow(&value_frame_arena, size);
+}
+
+static inline __attribute__((always_inline)) void *value_frame_allocate(size_t size)
+{
+    uintptr_t cursor = value_frame_arena.cursor;
+    if (size <= value_frame_arena.limit - cursor) {
+        value_frame_arena.cursor = cursor + size;
         return (void *)cursor;
     }
-    return frame_arena_allocate_slow(arena, size);
+    return value_frame_allocate_slow(size);
 }
 
 static inline __attribute__((always_inline)) void frame_arena_rewind(
@@ -1671,11 +1768,17 @@ NETWASM_EXPORT("handle_release") void handle_release(u32 handle)
 }
 
 
-/* root_frame_enter's cold half: a frame of no slots, the arena's first chunk (sized for a deep call chain), or the next
-   chunk. A frame of no slots takes the cursor and stays in the current chunk, even a full one. Binaryen inlines it into
-   its one caller, and so into every framed method, where it costs code but no executed instructions. */
-static netwasm_address_t root_frame_enter_slow(size_t slot_bytes)
+/* root_frame_enter's cold half: a frame of no slots, the arena's first chunk (sized for a deep call chain), the next
+   chunk, or a frame too large to address. A frame of no slots takes the cursor and stays in the current chunk, even a
+   full one. The runtime policy keeps it a function of its own: Binaryen would inline it into its one caller, and a
+   browser that inlines the frame entry into a method would spend its limited inlining budget on it. */
+NETWASM_EXPORT("root_frame_enter_slow")
+netwasm_address_t root_frame_enter_slow(u32 slot_count)
 {
+    if ((size_t)slot_count > SIZE_MAX / sizeof(netwasm_reference_t)) {
+        frame_arena_exhausted();
+    }
+    size_t slot_bytes = (size_t)slot_count * sizeof(netwasm_reference_t);
     if (slot_bytes == 0 && root_frame_arena.current != NULL) {
         return (netwasm_address_t)root_frame_arena.cursor;
     }
@@ -1689,28 +1792,30 @@ static netwasm_address_t root_frame_enter_slow(size_t slot_bytes)
     return (netwasm_address_t)(uintptr_t)frame_arena_allocate_slow(&root_frame_arena, slot_bytes);
 }
 
-/* Inlined into every method with roots, so the common path is one bound test and a bump: an empty arena (all of its
-   fields 0) and a frame of no slots both fail the test and take the cold half. */
+/* Inlined into every method with roots, so the common path is one bound test and a bump. The test counts slots, which
+   cannot overflow as bytes can: an empty arena (all of its fields 0), a frame of no slots and one too large to address
+   all fail it and take the cold half. */
 NETWASM_EXPORT("root_frame_enter")
 netwasm_address_t root_frame_enter(u32 slot_count)
 {
-    if ((size_t)slot_count > SIZE_MAX / sizeof(netwasm_reference_t)) {
-        frame_arena_exhausted();
-    }
-    size_t slot_bytes = (size_t)slot_count * sizeof(netwasm_reference_t);
     /* Every managed root slot is published before a collecting safepoint. */
     uintptr_t cursor = root_frame_arena.cursor;
-    if (__builtin_expect(slot_bytes - 1u < root_frame_arena.limit - cursor, 1)) {
-        root_frame_arena.cursor = cursor + slot_bytes;
+    if (__builtin_expect(
+            (size_t)slot_count - 1u < (root_frame_arena.limit - cursor) / sizeof(netwasm_reference_t), 1)) {
+        root_frame_arena.cursor = cursor + (size_t)slot_count * sizeof(netwasm_reference_t);
         return (netwasm_address_t)cursor;
     }
-    return root_frame_enter_slow(slot_bytes);
+    return root_frame_enter_slow(slot_count);
 }
 
-/* root_frame_leave's cold half: a frame at the start of its chunk returns to the chunk before it, if any. */
-static void root_frame_leave_chunk(uintptr_t address)
+/* root_frame_leave's cold half: a frame at the start of its chunk returns to the chunk before it, if any. Every other
+   frame traps, as does any frame of an empty arena, whose fields are all 0. A function of its own for the reason
+   root_frame_enter's is. */
+NETWASM_EXPORT("root_frame_leave_slow")
+void root_frame_leave_slow(netwasm_address_t frame)
 {
-    if (root_frame_arena.current == NULL) {
+    uintptr_t address = (uintptr_t)frame;
+    if (address != root_frame_arena.begin || root_frame_arena.current == NULL) {
         __builtin_trap();
     }
     if (root_frame_arena.current->previous != NULL) {
@@ -1724,23 +1829,24 @@ static void root_frame_leave_chunk(uintptr_t address)
     }
 }
 
-/* Traps unless the frame lies in the current chunk, at or below the cursor, on a slot boundary: one unsigned compare
-   covers both ends (an empty arena's begin and cursor are 0, so any frame but 0 traps and 0 reaches the cold half,
-   which traps). Inlined into every method with roots. */
+/* Traps unless the frame lies in the current chunk, at or below the cursor, on a slot boundary. One unsigned compare
+   covers all of it: the frame's offset in the chunk, rotated so that the bits a slot boundary has clear come first, is
+   a slot number for a frame on a boundary and larger than any for another. The chunk's first slot, 0 minus one, fails
+   the compare with the frames that trap, and the cold half tells them apart. Inlined into every method with roots. */
 NETWASM_EXPORT("root_frame_leave")
 void root_frame_leave(netwasm_address_t frame)
 {
     uintptr_t address = (uintptr_t)frame;
     uintptr_t begin = root_frame_arena.begin;
-    if (__builtin_expect(((address - begin) > (root_frame_arena.cursor - begin)) |
-                         ((address % sizeof(netwasm_reference_t)) != 0), 0)) {
-        __builtin_trap();
-    }
-    if (__builtin_expect(address == begin, 0)) {
-        root_frame_leave_chunk(address);
+    uintptr_t offset = address - begin;
+    uintptr_t slot = offset / sizeof(netwasm_reference_t) |
+        offset % sizeof(netwasm_reference_t) * (UINTPTR_MAX / sizeof(netwasm_reference_t) + 1u);
+    if (__builtin_expect(
+            slot - 1u < (root_frame_arena.cursor - begin) / sizeof(netwasm_reference_t), 1)) {
+        root_frame_arena.cursor = address;
         return;
     }
-    root_frame_arena.cursor = address;
+    root_frame_leave_slow(frame);
 }
 
 /* A landing pad's cell for the exception in flight: a one-slot root frame of its own, entered after the pad rewound the
@@ -1780,8 +1886,7 @@ static inline __attribute__((always_inline)) unsigned char *value_frame_push(
     if ((size_t)aligned_count > SIZE_MAX - sizeof(ValueFrame) - extra) {
         frame_arena_exhausted();
     }
-    frame = (ValueFrame *)frame_arena_allocate(
-        &value_frame_arena,
+    frame = (ValueFrame *)value_frame_allocate(
         sizeof(ValueFrame) + (size_t)aligned_count + extra);
     frame->previous = value_frame;
     frame->chunk = value_frame_arena.current;
@@ -1963,6 +2068,12 @@ static void root_frame_rewind(uintptr_t mark)
    then. A mark taken before the arena had a chunk rewinds to its first. */
 static void value_frame_rewind(const FrameMarks *marks)
 {
+    if (!value_arena_started) {
+        if (marks->value != NULL || marks->value_chunk != NULL) {
+            __builtin_trap();
+        }
+        return;
+    }
     for (ValueFrame *frame = value_frame; frame != marks->value; frame = frame->previous) {
         if (frame == NULL) {
             __builtin_trap();
@@ -1992,6 +2103,12 @@ static void value_frame_rewind(const FrameMarks *marks)
    frames enter the list in arena order. */
 static void value_frame_rewind_to_cursor(uintptr_t cursor)
 {
+    if (!value_arena_started) {
+        if (cursor != 0) {
+            __builtin_trap();
+        }
+        return;
+    }
     FrameArenaChunk *current = value_frame_arena.current;
     if (cursor == 0) {
         value_frame = NULL;
@@ -2498,7 +2615,12 @@ netwasm_address_t component_realloc(
 NETWASM_EXPORT("native_alloc")
 netwasm_address_t native_alloc(netwasm_address_t size)
 {
-    return (netwasm_address_t)(uintptr_t)netwasm_unmanaged_allocate((size_t)(size == 0 ? 1 : size));
+    size_t bytes = (size_t)(size == 0 ? 1 : size);
+    void *block = native_block_cache_take(bytes);
+    if (block == NULL) {
+        block = netwasm_unmanaged_allocate(bytes);
+    }
+    return (netwasm_address_t)(uintptr_t)block;
 }
 
 NETWASM_EXPORT("native_realloc")
@@ -2514,7 +2636,10 @@ netwasm_address_t native_realloc(
 NETWASM_EXPORT("native_free")
 void native_free(netwasm_address_t address)
 {
-    netwasm_unmanaged_free((void *)(uintptr_t)address);
+    void *block = (void *)(uintptr_t)address;
+    if (block != NULL && !native_block_cache_keep(block)) {
+        netwasm_unmanaged_free(block);
+    }
 }
 
 NETWASM_EXPORT("native_aligned_alloc")
@@ -3673,12 +3798,12 @@ static NETWASM_ALLOCATION_SLOW_PATH netwasm_reference_t allocate_string_slow(
     return string;
 }
 
-/* A short string takes its slot from a run; the runtime inlines this at O1 to
-   O3, so CoreLib's string allocation bumps the run without a call. A string's
-   characters are followed by a NUL, as CoreCLR guarantees: native code given a
-   pinned string reads up to it. */
-NETWASM_EXPORT("allocate_string")
-netwasm_reference_t allocate_string(u32 value, u32 length, u32 type_id)
+/* A short string's slot from a run, or 0 where the string needs the collector: it
+   never collects, so compiled code that calls this inline publishes its roots only
+   before the fallback. A string's characters are followed by a NUL, as CoreCLR
+   guarantees: native code given a pinned string reads up to it. */
+NETWASM_EXPORT("allocate_string_from_run")
+netwasm_reference_t allocate_string_from_run(u32 length, u32 type_id)
 {
 #if NETWASM_ALLOCATION_RUNS
     if (length < (NETWASM_ALLOCATION_RUN_LIMIT - NETWASM_STRING_DATA_OFFSET) / sizeof(uint16_t) - 1) {
@@ -3690,7 +3815,7 @@ netwasm_reference_t allocate_string(u32 value, u32 length, u32 type_id)
             __builtin_trap();
         }
         if (allocation_hooks_active()) {
-            return allocate_string_slow(value, length, type_id);
+            return 0;
         }
 #endif
         uintptr_t string;
@@ -3699,18 +3824,40 @@ netwasm_reference_t allocate_string(u32 value, u32 length, u32 type_id)
             type_data_kinds[type_id] = NETWASM_OBJECT_DATA_STRING;
             *(u32 *)string = type_id;
             *(u32 *)(string + NETWASM_STRING_LENGTH_OFFSET) = length;
-            uint16_t *characters = (uint16_t *)(string + NETWASM_STRING_DATA_OFFSET);
-            if (value != 0) {
-                for (u32 index = 0; index < length; index++) {
-                    characters[index] = (uint16_t)value;
-                }
-            }
-            characters[length] = 0;
+            *(uint16_t *)(string + NETWASM_STRING_DATA_OFFSET + (size_t)length * sizeof(uint16_t)) = 0;
             return (netwasm_reference_t)string;
         }
     }
+#else
+    (void)length;
+    (void)type_id;
 #endif
-    return allocate_string_slow(value, length, type_id);
+    return 0;
+}
+
+/* What an inline string allocation falls back to: refills the run and can collect. */
+NETWASM_EXPORT("allocate_string_fallback")
+netwasm_reference_t allocate_string_fallback(u32 length, u32 type_id)
+{
+    return allocate_string_slow(0, length, type_id);
+}
+
+/* The two together. The runtime inlines this at O1 to O3, so a short string takes
+   its slot without a call. */
+NETWASM_EXPORT("allocate_string")
+netwasm_reference_t allocate_string(u32 value, u32 length, u32 type_id)
+{
+    netwasm_reference_t string = allocate_string_from_run(length, type_id);
+    if (string == 0) {
+        return allocate_string_slow(value, length, type_id);
+    }
+    if (value != 0) {
+        uint16_t *characters = (uint16_t *)(uintptr_t)(string + NETWASM_STRING_DATA_OFFSET);
+        for (u32 index = 0; index < length; index++) {
+            characters[index] = (uint16_t)value;
+        }
+    }
+    return string;
 }
 
 /* Shallow cloning preserves managed fields but allocates independent collector,
@@ -3787,9 +3934,11 @@ void reregister_for_finalize(netwasm_reference_t object)
     }
     type_id = *(u32 *)(uintptr_t)object;
 #ifndef NETWASM_NO_FINALIZATION
-    if (type_id >= type_capacity || !type_descriptors[type_id].registered ||
-        !type_descriptors[type_id].has_finalizer) {
+    if (type_id >= type_capacity || !type_descriptors[type_id].registered) {
         __builtin_trap();
+    }
+    if (!type_descriptors[type_id].has_finalizer) {
+        return;
     }
     allocation_root = object;
     collector_register_finalizer(
@@ -3931,11 +4080,9 @@ u32 test_make_finalizers_pending(void)
 }
 
 NETWASM_TEST_EXPORT("test_drain_finalizers")
-u32 test_drain_finalizers(void)
+void test_drain_finalizers(void)
 {
-    escaped_finalizer_status = 0;
     (void)collector_invoke_finalizers();
-    return escaped_finalizer_status;
 }
 
 NETWASM_TEST_EXPORT("test_finalizer_count")
@@ -4037,7 +4184,5 @@ NETWASM_EXPORT("object_identity_hash") u32 object_identity_hash(netwasm_referenc
 NETWASM_FINALIZATION_EXPORT("gc_wait_for_pending_finalizers")
 void gc_wait_for_pending_finalizers(void)
 {
-    while (collector_has_pending_finalizers()) {
-        collector_invoke_finalizers();
-    }
+    runtime_wait_for_finalizers();
 }

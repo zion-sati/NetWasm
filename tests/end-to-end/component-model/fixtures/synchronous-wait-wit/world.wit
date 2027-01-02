@@ -1,0 +1,13 @@
+package netwasm:test-waits@1.0.0;
+
+// Synchronous waits for a clock, and for standard input whose data has not arrived. The synchronous exports put the
+// world among those whose code can run inside one, and the host lets neither of them block; the asynchronous one
+// outlives the read.
+world synchronous-wait {
+  import wasi:cli/stdin@0.3.2;
+  import wasi:clocks/monotonic-clock@0.3.2;
+
+  export touch: func() -> u32;
+  export probe: async func(reads: bool) -> string;
+  export probe-timed: func() -> string;
+}

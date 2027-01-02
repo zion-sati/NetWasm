@@ -9,10 +9,13 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
-const [output, target, staticDataEnd = "0"] = process.argv.slice(2);
+// Without an application the runtime's data starts where an application's would: above the native stack.
+const { nativeStackSizeBytes } = JSON.parse(fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)),
+  "../runtime/runtime-policy.json"), "utf8"));
+const [output, target, staticDataEnd = nativeStackSizeBytes] = process.argv.slice(2);
 const applicationStaticDataEnd = Number(staticDataEnd);
 if (!output || (target !== "wasm32" && target !== "wasm64")
-    || !Number.isSafeInteger(applicationStaticDataEnd) || applicationStaticDataEnd < 0) {
+    || !Number.isSafeInteger(applicationStaticDataEnd) || applicationStaticDataEnd < nativeStackSizeBytes) {
   process.stderr.write("usage: write-complete-runtime-layout.mjs <output> <wasm32|wasm64> [applicationStaticDataEnd]\n");
   process.exit(2);
 }

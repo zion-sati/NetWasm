@@ -3,6 +3,7 @@
 
 using System.Collections.Generic;
 using NetWasm.Compiler.Analysis;
+using NetWasm.Compiler.Analysis.FieldLoadReuse;
 using NetWasm.Compiler.ControlFlow;
 using NetWasm.Compiler.Core;
 using Slot = (bool IsArgument, int Index);
@@ -24,8 +25,10 @@ internal static class FieldReuseFixtures
     public static CilOperand On(FieldDefinitionModel field) => new CilOperand.Entity(field.Key);
 
     public static FieldLoadKey Key(Slot? owner, FieldDefinitionModel field,
-        FieldContainer container = FieldContainer.Object) =>
-        new(owner, field.Key.ToString(), field.Key, field.DeclaringType.ToString(), container);
+        FieldContainer container = FieldContainer.Object, FieldStorage storage = FieldStorage.Values) =>
+        new(owner, field.Key.ToString(), field.Key, field.DeclaringType.ToString(), field.DeclaringType, container, storage);
+
+    public static IFieldLoadKeyReader Keys(IFieldContainers containers) => new FieldLoadKeyReader(containers, new FieldStorageClassifier());
 
     public static CilMethodBody Body(CilBuilder code) => new(
         new MethodDefinitionModel(new(Assembly, 0x06000001), Holder, "Run", true,

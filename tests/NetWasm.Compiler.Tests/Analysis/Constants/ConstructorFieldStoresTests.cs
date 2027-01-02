@@ -6,6 +6,7 @@ using NetWasm.Compiler.Analysis;
 using NetWasm.Compiler.Analysis.Constants;
 using NetWasm.Compiler.ControlFlow;
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Core.Types;
 using Code = (NetWasm.Compiler.Core.CilOperation Operation, NetWasm.Compiler.Core.CilOperand? Operand);
 
 namespace NetWasm.Compiler.Tests.Analysis.Constants;
@@ -224,7 +225,7 @@ public sealed class ConstructorFieldStoresTests
         new ConstructorObjectKeeping(InstanceFlow()).Keeps(Body(Constructor, code), keeps ?? (_ => false));
 
     private static ImmutableHashSet<EntityKey> First(Code[] code, CilExceptionRegion[]? regions = null) =>
-        new ClassConstructorFieldStores(Walk(), new ClassConstructorStep(FieldRepository(), new ConstructorFieldAccessRecorder(), new ConstructorEscapeRecorder(new UnsetFieldFailer()), new ConstructorCallReader())).StoredFirst(Body(ClassConstructor, code, regions: regions), [Static.Key]);
+        new ClassConstructorFieldStores(Walk(), new ClassConstructorStep(new OwnStaticFieldClassifier(new StaticFieldOwnerReader(FieldRepository())), new ConstructorFieldAccessRecorder(), new ConstructorEscapeRecorder(new UnsetFieldFailer()), new ConstructorCallReader())).StoredFirst(Body(ClassConstructor, code, regions: regions), [Static.Key]);
 
     private static InstanceConstructorFieldFlow InstanceFlow() => new(Walk(), new InstanceConstructorStepFactory(new BaseConstructedFieldReader(FieldRepository(), new Bases()), new ConstructorFieldAccessRecorder(), new ConstructorEscapeRecorder(new UnsetFieldFailer()), new ConstructorCallReader()));
 

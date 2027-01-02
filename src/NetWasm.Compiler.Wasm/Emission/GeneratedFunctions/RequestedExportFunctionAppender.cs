@@ -4,12 +4,15 @@
 using System;
 using System.Collections.Generic;
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Core.Types;
 using NetWasm.Compiler.Wasm.Emission.Planning;
 
 namespace NetWasm.Compiler.Wasm.Emission.GeneratedFunctions;
 
 internal sealed class RequestedExportFunctionAppender(
-    IOutwardMethodFunctionAppender outwardMethods) :
+    IOutwardMethodFunctionAppender outwardMethods,
+    IEmptyFunctionClassifier emptyFunctions,
+    IMethodInitializationTriggerClassifier initializationTriggers) :
     IRequestedExportFunctionAppender
 {
     public void Append(
@@ -54,7 +57,7 @@ internal sealed class RequestedExportFunctionAppender(
             asyncBinding,
             asyncBinding is null
                 ? null
-                : ManagedAsyncBoundaryNames.ForExport(asyncBinding),
+                : ManagedAsyncBoundaryNames.ForExport(asyncBinding, exportName),
             asyncBinding is null
                 ? null
                 : ManagedAsyncBoundaryKinds.Export with
@@ -74,7 +77,11 @@ internal sealed class RequestedExportFunctionAppender(
                 : ManagedBoundaryKind.ComponentAdapter,
             functionIndices,
             boundaryEntries,
-            InteropImports: interopImports));
+            InteropImports: interopImports,
+            // A module initializer and a class's own static constructor run before a method that does nothing too.
+            MethodDoesNothing: initialization.EntryTests is not null && initialization.ModuleInitializers.IsEmpty &&
+                !initializationTriggers.Classify(method.Definition) &&
+                emptyFunctions.IsEmpty(functions[functionIndices.Resolve(method.Definition.Key) - importCount])));
         requestedExportIndices.Add(exportName, requestedExportIndex);
     }
 }

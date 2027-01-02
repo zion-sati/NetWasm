@@ -104,26 +104,30 @@ public sealed class WitBindingIntrinsicsSectionWriter(
     private static void WriteByteStream(CodeWriter writer, int id, (string Module, string Function, int Index) source)
     {
         var (module, function, index) = source;
-        writer.Line($"internal sealed class Stream{id} : WitStreamIntrinsics");
+        writer.Line($"internal sealed class Stream{id} : WitCancellableStreamIntrinsics");
         writer.Line("{");
         writer.Indent();
         writer.Line($"internal static readonly Stream{id} Instance = new();");
         writer.Line();
-        writer.Line("internal static global::System.IO.Stream Lift(int readable) => CanonicalAbi.LiftByteStream(readable, Instance);");
+        writer.Line($"internal static global::System.IO.Stream Lift(int readable) => CanonicalAbi.LiftCancellableByteStream(readable, Instance);");
         writer.Line();
-        writer.Line("internal static int Lower(global::System.IO.Stream source) => CanonicalAbi.LowerByteStream(source, Instance);");
+        WriteLower(writer, "global::System.IO.Stream source", "CanonicalAbi.LowerByteStream(source, Instance)");
         writer.Line();
         writer.Line("public override long New() => __New();");
         writer.Line("public override int Read(int readable, nuint buffer, nuint count) => __Read(readable, buffer, count);");
         writer.Line("public override int Write(int writable, nuint buffer, nuint count) => __Write(writable, buffer, count);");
         writer.Line("public override void DropReadable(int readable) => __DropReadable(readable);");
         writer.Line("public override void DropWritable(int writable) => __DropWritable(writable);");
+        writer.Line("public override int CancelRead(int readable) => __CancelRead(readable);");
+        writer.Line("public override int CancelWrite(int writable) => __CancelWrite(writable);");
         writer.Line();
         BuiltIn(writer, module, $"[stream-new-{index}]{function}", "long __New()");
         BuiltIn(writer, module, $"[async-lower][stream-read-{index}]{function}", "int __Read(int readable, nuint buffer, nuint count)");
         BuiltIn(writer, module, $"[async-lower][stream-write-{index}]{function}", "int __Write(int writable, nuint buffer, nuint count)");
         BuiltIn(writer, module, $"[stream-drop-readable-{index}]{function}", "void __DropReadable(int readable)");
         BuiltIn(writer, module, $"[stream-drop-writable-{index}]{function}", "void __DropWritable(int writable)");
+        BuiltIn(writer, module, $"[stream-cancel-read-{index}]{function}", "int __CancelRead(int readable)");
+        BuiltIn(writer, module, $"[stream-cancel-write-{index}]{function}", "int __CancelWrite(int writable)");
         writer.Unindent();
         writer.Line("}");
     }
@@ -145,8 +149,10 @@ public sealed class WitBindingIntrinsicsSectionWriter(
         writer.Line($"internal static global::System.Collections.Generic.IAsyncEnumerable<{name}> Lift(int readable) =>");
         writer.Line($"    CanonicalAbi.LiftStream(readable, Instance, {size}, {alignment}, LiftElement);");
         writer.Line();
-        writer.Line($"internal static int Lower(global::System.Collections.Generic.IAsyncEnumerable<{name}> source) =>");
-        writer.Line($"    CanonicalAbi.LowerStream(source, Instance, {size}, {alignment}, LowerElement, ReleaseElement);");
+        WriteLower(
+            writer,
+            $"global::System.Collections.Generic.IAsyncEnumerable<{name}> source",
+            $"CanonicalAbi.LowerStream(source, Instance, {size}, {alignment}, LowerElement, ReleaseElement)");
         writer.Line();
         WritePayloadHelpers(writer, name, "Element", lift, lower, release);
         writer.Line("public override long New() => __New();");
@@ -160,6 +166,19 @@ public sealed class WitBindingIntrinsicsSectionWriter(
         BuiltIn(writer, module, $"[async-lower][stream-write-{index}]{function}", "int __Write(int writable, nuint buffer, nuint count)");
         BuiltIn(writer, module, $"[stream-drop-readable-{index}]{function}", "void __DropReadable(int readable)");
         BuiltIn(writer, module, $"[stream-drop-writable-{index}]{function}", "void __DropWritable(int writable)");
+        writer.Unindent();
+        writer.Line("}");
+    }
+
+    // Makes the readable end a call passes, and keeps it in `sent` for a call that may take it back.
+    private static void WriteLower(CodeWriter writer, string source, string lowering)
+    {
+        writer.Line($"internal static int Lower({source}, WitSentHandles? sent = null)");
+        writer.Line("{");
+        writer.Indent();
+        writer.Line($"var readable = {lowering};");
+        writer.Line("sent?.Add(readable, static dropped => __DropReadable(dropped));");
+        writer.Line("return readable;");
         writer.Unindent();
         writer.Line("}");
     }
@@ -229,8 +248,7 @@ public sealed class WitBindingIntrinsicsSectionWriter(
             writer.Line("internal static global::System.Threading.Tasks.Task Lift(int readable) =>");
             writer.Line("    CanonicalAbi.LiftFuture(readable, Instance);");
             writer.Line();
-            writer.Line("internal static int Lower(global::System.Threading.Tasks.Task value) =>");
-            writer.Line("    CanonicalAbi.LowerFuture(value, Instance);");
+            WriteLower(writer, "global::System.Threading.Tasks.Task value", "CanonicalAbi.LowerFuture(value, Instance)");
             writer.Line();
         }
         else
@@ -239,8 +257,10 @@ public sealed class WitBindingIntrinsicsSectionWriter(
             writer.Line($"internal static global::System.Threading.Tasks.Task<{name}> Lift(int readable) =>");
             writer.Line($"    CanonicalAbi.LiftFuture(readable, Instance, {size}, {alignment}, LiftPayload);");
             writer.Line();
-            writer.Line($"internal static int Lower(global::System.Threading.Tasks.Task<{name}> value) =>");
-            writer.Line($"    CanonicalAbi.LowerFuture(value, Instance, {size}, {alignment}, LowerPayload, ReleasePayload);");
+            WriteLower(
+                writer,
+                $"global::System.Threading.Tasks.Task<{name}> value",
+                $"CanonicalAbi.LowerFuture(value, Instance, {size}, {alignment}, LowerPayload, ReleasePayload)");
             writer.Line();
             WritePayloadHelpers(writer, name, "Payload", lift, lower, release);
         }

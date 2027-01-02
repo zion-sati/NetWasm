@@ -4,12 +4,12 @@
 using System.Collections.Immutable;
 using System.Reflection;
 using System.Reflection.Metadata;
-using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.Logging.Abstractions;
 using NetWasm.Compiler.ControlFlow;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Metadata;
 using NetWasm.Compiler.Splitting;
+using NetWasm.Extensions.Logging;
+using NetWasm.Extensions.Logging.Abstractions;
 
 namespace NetWasm.Compiler.Tests.Splitting;
 

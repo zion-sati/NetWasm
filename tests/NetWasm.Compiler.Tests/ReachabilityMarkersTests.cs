@@ -37,6 +37,7 @@ public sealed class ReachabilityMarkersTests
         Assert.Equal(method == "get_Name" && type == "MemberInfo", ReachabilityMarkers.RequiresMemberNames(instance));
         Assert.Equal(method == "MakeArrayType" && type == "Type", ReachabilityMarkers.MakesArrayTypes(instance));
         Assert.Equal(scan, ReachabilityMarkers.ScansTypeTable(instance));
+        Assert.Equal(method == "FindConstructedType", ReachabilityMarkers.FindsConstructedType(instance));
     }
 
     private static MethodInstanceModel Method(string ns, string type, string name)

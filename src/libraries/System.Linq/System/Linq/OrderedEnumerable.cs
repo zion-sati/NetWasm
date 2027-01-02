@@ -477,27 +477,27 @@ namespace System.Linq
 
             protected override void QuickSort(int[] keys, int lo, int hi)
             {
-                Comparison<int> comparison;
+                Span<int> span = new Span<int>(keys, lo, hi - lo + 1);
 
+                // NetWasm: each branch sorts with a delegate of its own, over a method that is not virtual, so the compiler can see
+                // which method the sort calls and make a copy of the sort for it.
                 if (typeof(TKey).IsValueType && _next is null && _comparer == Comparer<TKey>.Default)
                 {
                     // We can use Comparer<TKey>.Default.Compare and benefit from devirtualization and inlining.
                     // We can also avoid extra steps to check whether we need to deal with a subsequent tie breaker (_next).
                     if (!_descending)
                     {
-                        comparison = CompareAnyKeys_DefaultComparer_NoNext_Ascending;
+                        span.Sort(CompareAnyKeys_DefaultComparer_NoNext_Ascending);
                     }
                     else
                     {
-                        comparison = CompareAnyKeys_DefaultComparer_NoNext_Descending;
+                        span.Sort(CompareAnyKeys_DefaultComparer_NoNext_Descending);
                     }
                 }
                 else
                 {
-                    comparison = CompareAnyKeys;
+                    span.Sort((index1, index2) => CompareAnyKeys(index1, index2));
                 }
-
-                new Span<int>(keys, lo, hi - lo + 1).Sort(comparison);
             }
 
             // Sorts the k elements between minIdx and maxIdx without sorting all elements

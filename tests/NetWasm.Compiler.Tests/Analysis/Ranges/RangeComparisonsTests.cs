@@ -34,10 +34,10 @@ public sealed class RangeComparisonsTests
     [InlineData(CilOperation.BranchIfLessThanOrEqualSigned, RangeComparison.LessOrEqual, RangeComparison.Greater)]
     [InlineData(CilOperation.BranchIfGreaterThanSigned, RangeComparison.Greater, RangeComparison.LessOrEqual)]
     [InlineData(CilOperation.BranchIfGreaterThanOrEqualSigned, RangeComparison.GreaterOrEqual, RangeComparison.Less)]
-    [InlineData(CilOperation.BranchIfLessThanUnsigned, RangeComparison.Unsigned, RangeComparison.Unsigned)]
-    [InlineData(CilOperation.BranchIfLessThanOrEqualUnsigned, RangeComparison.Unsigned, RangeComparison.Unsigned)]
-    [InlineData(CilOperation.BranchIfGreaterThanUnsigned, RangeComparison.Unsigned, RangeComparison.Unsigned)]
-    [InlineData(CilOperation.BranchIfGreaterThanOrEqualUnsigned, RangeComparison.Unsigned, RangeComparison.Unsigned)]
+    [InlineData(CilOperation.BranchIfLessThanUnsigned, RangeComparison.LessUnsigned, RangeComparison.GreaterOrEqualUnsigned)]
+    [InlineData(CilOperation.BranchIfLessThanOrEqualUnsigned, RangeComparison.LessOrEqualUnsigned, RangeComparison.GreaterUnsigned)]
+    [InlineData(CilOperation.BranchIfGreaterThanUnsigned, RangeComparison.GreaterUnsigned, RangeComparison.LessOrEqualUnsigned)]
+    [InlineData(CilOperation.BranchIfGreaterThanOrEqualUnsigned, RangeComparison.GreaterOrEqualUnsigned, RangeComparison.LessUnsigned)]
     public void ABranchsEdgesSatisfyItsComparisonAndTheOpposite(CilOperation operation, object taken, object notTaken)
     {
         Assert.Equal((RangeComparison)taken, RangeComparisons.Of(operation, true));

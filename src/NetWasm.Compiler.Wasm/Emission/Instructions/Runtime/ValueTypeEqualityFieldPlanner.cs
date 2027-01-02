@@ -5,70 +5,29 @@ using System;
 using System.Collections.Immutable;
 using System.Linq;
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Core.StructComparisons;
 
 namespace NetWasm.Compiler.Wasm.Emission.Instructions.Runtime;
 
 internal sealed class ValueTypeEqualityFieldPlanner(
-    ITypeDefinitionResolver types,
-    IFieldRepository fields,
+    IStructComparisonPlanner comparisons,
+    IStructFieldMethodResolver methods,
     IInstanceFieldLayoutProvider layouts,
     IValueLayoutProvider values) : IValueTypeEqualityFieldPlanner
 {
-    public ImmutableArray<ValueTypeEqualityField> Plan(CliTypeIdentity type)
-    {
-        var result = ImmutableArray.CreateBuilder<ValueTypeEqualityField>();
-        Add(type, 0, [], result);
-        return result.ToImmutable();
-    }
+    private readonly IStructComparisonPlanner _comparisons = comparisons ?? throw new ArgumentNullException(nameof(comparisons));
+    private readonly IStructFieldMethodResolver _methods = methods ?? throw new ArgumentNullException(nameof(methods));
+    private readonly IInstanceFieldLayoutProvider _layouts = layouts ?? throw new ArgumentNullException(nameof(layouts));
+    private readonly IValueLayoutProvider _values = values ?? throw new ArgumentNullException(nameof(values));
 
-    private void Add(
-        CliTypeIdentity type,
-        int baseOffset,
-        ImmutableHashSet<string> active,
-        ImmutableArray<ValueTypeEqualityField>.Builder result)
-    {
-        // A pointer, function pointer or by-reference field compares as its bits, as .NET's ValueType.Equals does.
-        if (!type.IsValueType || type.Shape == CliTypeShape.Primitive ||
-            type.Shape is CliTypeShape.ManagedByReference or
-                CliTypeShape.UnmanagedPointer or CliTypeShape.FunctionPointer)
+    public ImmutableArray<ValueTypeEqualityField> Plan(CliTypeIdentity type, StructComparison comparison) =>
+    [
+        .. _comparisons.Plan(type, comparison).Select(field => new ValueTypeEqualityField(field.Path.Sum(Offset), field.Type)
         {
-            result.Add(new(baseOffset, type));
-            return;
-        }
+            Method = field.Answer == FieldAnswer.Value ? null : _methods.Resolve(field, comparison),
+        }),
+    ];
 
-        if (active.Contains(type.CanonicalName))
-        {
-            throw new InvalidOperationException(
-                $"recursive value equality layout for '{type.CanonicalName}'");
-        }
-        var next = active.Add(type.CanonicalName);
-        var definitionIdentity = type.Shape == CliTypeShape.GenericInstantiation
-            ? type.ElementType!
-            : type;
-        var definition = types.ResolveTypeIdentity(definitionIdentity);
-        var typeArguments = type.Shape == CliTypeShape.GenericInstantiation
-            ? type.TypeArguments
-            : [];
-        foreach (var field in definition.Fields
-                     .Select(fields.GetField)
-                     .Where(field => !field.IsStatic)
-                     .OrderBy(field => field.Key.MetadataToken))
-        {
-            var fieldType = field.SignatureType.Substitute(typeArguments);
-            var instance = new FieldInstanceModel(field, type, fieldType);
-            var layout = layouts.GetFieldLayout(instance);
-            var repetitions = definition.InlineArrayLength == 0
-                ? 1
-                : definition.InlineArrayLength;
-            var fieldSize = values.GetValueLayout(fieldType).Size;
-            for (var index = 0; index < repetitions; index++)
-            {
-                Add(
-                    fieldType,
-                    checked(baseOffset + layout.Offset + index * fieldSize),
-                    next,
-                    result);
-            }
-        }
-    }
+    private int Offset(StructFieldStep step) =>
+        checked(_layouts.GetFieldLayout(step.Field).Offset + step.Element * _values.GetValueLayout(step.Field.FieldType).Size);
 }

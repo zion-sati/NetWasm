@@ -314,7 +314,7 @@ tasks. Type names and exception messages are also NetWasm's own (see
   | When you add | Update | Checked by |
   | --- | --- | --- |
   | A class whose constructor takes `CorrectnessTestRunner` | `eng/compiler-gc-stress-classes.txt` | `GcStressClassListTests` |
-  | A compiler test class pull request CI should run | `eng/compiler-test-pr-tier.txt`, with the class's entries copied from `eng/compiler-test-full-durations.json` into `eng/compiler-test-durations.json` so the shards stay balanced. A class new to the repository has no entries yet: say so, and a maintainer adds it to the tier once a full run has timed it | The shard planner |
+  | A compiler test class | `eng/compiler-test-pr-tier.txt`, whose classes pull request CI runs, or `eng/compiler-test-release-only.txt` if the class takes over 10 seconds. The times in `eng/compiler-test-durations.json` keep the shards balanced; a maintainer adds a new class's | `eng/tests/test_compiler_test_tiers.py` |
   | A change to NetWasm.App's public surface | `tests/NetWasm.Compiler.Tests/FrameworkSurfaceAudit.tsv` (rerun with `NETWASM_UPDATE_SURFACE_AUDIT=1`, then review the diff) | `FrameworkSurfaceAuditTests` |
   | A package served in the box | The pruned-package count in `tests/NetWasm.Sdk.Tests/SdkRoutingTests.cs` | `SdkRoutingTests` |
   | A change to the final size | `eng/size-canary/expected-*-bytes.txt` | The size canary |
@@ -326,7 +326,8 @@ tasks. Type names and exception messages are also NetWasm's own (see
   or the whole compiler suite (`python3 eng/run-compiler-tests-sharded.py`).
   The Coverage workflow runs the whole suite at the default `Oz`. The Validation
   workflow runs it at `O0` and `O3`, and the differential classes under GC stress
-  with each collector and on the linked runtime at `O3` and the dev-loop levels.
+  with each collector, on wasm64 with NetWasmGen, and on the linked runtime at
+  `O3` and the dev-loop levels.
   A release runs both.
 - **Run what CI runs on every change:**
   `dotnet format whitespace NetWasm.slnx --no-restore --verify-no-changes`, and

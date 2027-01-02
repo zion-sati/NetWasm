@@ -2753,7 +2753,8 @@ namespace System
         /// If <paramref name="trimChars"/> is empty, white-space characters are removed instead.
         /// If no characters can be trimmed from the current instance, the method returns the current instance unchanged.
         /// </returns>
-        public unsafe string Trim(params ReadOnlySpan<char> trimChars)
+        // .NET has no such public overloads: they would win over an extension method that takes a string, as in TrimStart("prefix").
+        internal unsafe string Trim(params ReadOnlySpan<char> trimChars)
         {
             if (trimChars.IsEmpty)
             {
@@ -2820,7 +2821,7 @@ namespace System
         /// If <paramref name="trimChars"/> is empty, white-space characters are removed instead.
         /// If no characters can be trimmed from the current instance, the method returns the current instance unchanged.
         /// </returns>
-        public unsafe string TrimStart(params ReadOnlySpan<char> trimChars)
+        internal unsafe string TrimStart(params ReadOnlySpan<char> trimChars)
         {
             if (trimChars.IsEmpty)
             {
@@ -2887,7 +2888,7 @@ namespace System
         /// If <paramref name="trimChars"/> is empty, white-space characters are removed instead.
         /// If no characters can be trimmed from the current instance, the method returns the current instance unchanged.
         /// </returns>
-        public unsafe string TrimEnd(params ReadOnlySpan<char> trimChars)
+        internal unsafe string TrimEnd(params ReadOnlySpan<char> trimChars)
         {
             if (trimChars.IsEmpty)
             {

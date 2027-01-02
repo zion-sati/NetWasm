@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using NetWasm.Compiler.Analysis;
+using NetWasm.Compiler.Analysis.AddressLifetimes;
 using NetWasm.Compiler.Analysis.Allocations;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Core.Types;
@@ -45,16 +46,25 @@ internal static class BoxedReceiverFixtures
 
     // What the finder and the rule resolve their questions with: a value type that is, or is not, an enum, a method
     // implementation, and whether a cast of the value to the interface can fail.
-    internal sealed class Environment(MethodDefinitionModel? implementation = null, bool assignable = true, bool isEnum = false) :
-        ITypeDefinitionResolver, IMethodRepository, ICalledMethodResolver, IConstrainedCallTargetResolver
+    internal sealed class Environment(MethodDefinitionModel? implementation = null, bool assignable = true, bool isEnum = false,
+        bool handsOut = false) :
+        ITypeDefinitionResolver, IMethodRepository, ICalledMethodResolver, IReceiverReferenceClassifier, IConstrainedCallTargetResolver
     {
         internal TestTypeRelationshipClassifier Relationships { get; } = new(assignable);
 
+        internal List<MethodInstanceModel> Asked { get; } = [];
+
         internal BoxedReceiverSiteFinder Finder() =>
-            new(this, new NullableTypeResolver(), Relationships, new StackEffectResolver(this), new NonFallthroughEntryFinder());
+            new(this, this, new NullableTypeResolver(), Relationships, new StackEffectResolver(this), new NonFallthroughEntryFinder());
 
         public TypeDefinitionModel ResolveTypeIdentity(CliTypeIdentity identity) =>
             new(ValueKey, "Fixture", "Value", true, [], [Implementation.Key]) { IsEnum = isEnum };
+
+        public bool HandsOut(MethodInstanceModel method)
+        {
+            Asked.Add(method);
+            return handsOut;
+        }
 
         public MethodDefinitionModel GetMethod(EntityKey key) => Declaration;
 

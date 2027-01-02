@@ -2,9 +2,9 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using System.Text.RegularExpressions;
-using Microsoft.Extensions.DependencyInjection;
 using NetWasm.Compiler.ComponentModel;
 using NetWasm.Compiler.Core;
+using NetWasm.Extensions.DependencyInjection;
 using NetWasm.TestInfrastructure;
 
 namespace NetWasm.Compiler.Tests;
@@ -218,6 +218,87 @@ public sealed partial class FewCallSiteInliningCompilationTests
                 ExecuteWithStandardWasiNode(result.ApplicationModule, assets.Directory, input, target, result.StaticDataEnd));
         }
     }
+
+    // Mix never sees Kind.None, so the code only that value runs is cut: Name's text, and the call of it here, without which
+    // Mix makes no call and could be inlined into its two callers. Run joins only strings that are not null, so
+    // string.Concat loses its code for null, which Name's text would run. Large holds more locals than the check of the cut
+    // follows through every block: were Mix inlined there after the cut, as it was written, Name's text would look reached.
+    private static readonly string ManyLocalsSource = $$"""
+        using System.Runtime.CompilerServices;
+
+        public enum Kind { None, Text, Number }
+
+        public static class EntryPoint
+        {
+            private static readonly string[] s_log = new string[2];
+
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            private static Kind Of(int n) => (n & 1) != 0 ? Kind.Text : Kind.Number;
+
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            private static string Text(int n) => (n & 1) != 0 ? "odd" : "even";
+
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            private static int Name(Kind kind, int x)
+            {
+                if (kind == Kind.Number)
+                {
+                    s_log[x & 1] = "number " + x;
+                    return s_log.Length;
+                }
+                return x + 5;
+            }
+
+            private static int Mix(Kind a, Kind b, int[] v, int x)
+            {
+                Kind k;
+                if (x > 3) k = a; else k = b;
+                {{Lines(24, static i => $"if ((v[{i % 8}] & {1 << (i % 5)}) != 0) v[{(i + 1) % 8}] += {i + 3}; else v[{(i + 3) % 8}] ^= {i * 5 + 1};")}}
+                return k == Kind.None ? Name(Kind.Number, x) : v[1] + (int)k;
+            }
+
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            private static int Small(int[] v, int x) => Mix(Of(x), Of(x + 1), v, x) + Name(Kind.Text, x);
+
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            private static int Large(int[] v, int x)
+            {
+                {{Lines(100, static i => $"var s{i} = Of(x + {i});")}}
+                var r = Mix(Of(x), Of(x + 2), v, x);
+                {{Lines(100, static i => $"r = r * 3 + (int)s{i};")}}
+                return r;
+            }
+
+            public static int Run(int input)
+            {
+                var v = new int[8];
+                for (var i = 0; i < v.Length; i++) v[i] = i * 11 + input;
+                if (input > 100) s_log[0] = string.Concat(Text(input), Text(input + 1));
+                return Small(v, input) * 31 + Large(v, input + 3);
+            }
+        }
+        """;
+
+    [Theory]
+    [InlineData(WasmTarget.Wasm32, FinalWasmOptimization.O1)]
+    [InlineData(WasmTarget.Wasm32, FinalWasmOptimization.O3)]
+    [InlineData(WasmTarget.Wasm64, FinalWasmOptimization.O3)]
+    [InlineData(WasmTarget.Wasm32, FinalWasmOptimization.Oz)]
+    public void ACallerOfManyLocalsTakesACalleeWhoseCodeWasCut(WasmTarget target, FinalWasmOptimization preset)
+    {
+        using var assets = TestAssets.Create();
+        var assembly = assets.CompileOptimizedSource("FewCallSiteManyLocals", ManyLocalsSource);
+        var result = NetWasmCompiler.Compile(new CompilerOptions(assembly, [assets.CoreLib], "EntryPoint", "Run", [],
+            Target: target, Optimization: preset));
+
+        foreach (var (input, expected) in new[] { (0, 1478755170), (1, 337510632), (5, 134584881) })
+        {
+            Assert.Equal(expected,
+                ExecuteWithStandardWasiNode(result.ApplicationModule, assets.Directory, input, target, result.StaticDataEnd));
+        }
+    }
+
+    private static string Lines(int count, Func<int, string> line) => string.Join(" ", Enumerable.Range(0, count).Select(line));
 
     private static string Print(TestAssets assets, CompilationResult result)
     {

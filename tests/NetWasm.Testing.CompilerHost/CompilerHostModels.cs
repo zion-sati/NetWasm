@@ -4,6 +4,7 @@
 using System.Collections.Immutable;
 using NetWasm.Compiler;
 using NetWasm.Compiler.ComponentModel;
+using NetWasm.Compiler.ComponentModel.Optimization;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Diagnostics;
 
@@ -33,7 +34,10 @@ internal sealed record CompilationRequest(
     bool StructuredDiagnostics = false,
     FinalWasmOptimization Optimization = FinalWasmOptimization.Oz,
     string? GarbageCollector = null,
-    ImmutableDictionary<string, bool>? FeatureSwitches = null);
+    ImmutableDictionary<string, bool>? FeatureSwitches = null,
+    string? CallReplacementsPath = null,
+    ManagedCheckedMode CheckedMode = ManagedCheckedMode.Disabled,
+    bool InlineProtectedMethods = false);
 
 internal sealed record CompilationResponse(
     ImmutableDictionary<int, string> TypeNames,

@@ -29,6 +29,13 @@ public interface ICommandRunModuleWriter
 
 public sealed partial class CommandRunModuleWriter : ICommandRunModuleWriter
 {
+    private readonly ICommandRunDeclarationWriter _declarations;
+
+    public CommandRunModuleWriter() : this(new CommandRunDeclarationWriter()) { }
+
+    internal CommandRunModuleWriter(ICommandRunDeclarationWriter declarations) =>
+        _declarations = declarations ?? throw new ArgumentNullException(nameof(declarations));
+
     public void Write(CommandRunModuleRequest request)
     {
         Validate(request);
@@ -49,40 +56,8 @@ public sealed partial class CommandRunModuleWriter : ICommandRunModuleWriter
         source.AppendLine("  return runNetWasm(Object.freeze({ configuration, options, startup }));");
         source.AppendLine("}");
         Write(request.OutputPath, source.ToString());
-        Write(request.DeclarationPath, Declaration);
+        Write(request.DeclarationPath, _declarations.Write(fileMounts: true));
     }
-
-    private const string Declaration = """
-        export interface NetWasmRunOptions {
-          arguments?: readonly string[];
-          environment?: Record<string, string>;
-          signal?: AbortSignal | null;
-          stderr?: (line: string) => void;
-          stdout?: (line: string) => void;
-        }
-        export interface NetWasmExecutionFailure {
-          readonly phase: "validation" | "instantiation" | "execution" | "observation" | "cleanup" | "output";
-          readonly code: string;
-          readonly message: string;
-          readonly detail?: string;
-        }
-        export interface NetWasmExecutionResult {
-          readonly schemaVersion: 1;
-          readonly completionKind: "normal" | "managedFailure" | "managedCancellation" | "callerCancellation" | "contractFailure" | "hostFailure";
-          readonly exitCode: number | null;
-          readonly primaryFailure: NetWasmExecutionFailure | null;
-          readonly cleanupFailures: readonly NetWasmExecutionFailure[];
-        }
-        export declare function run(options?: NetWasmRunOptions): Promise<NetWasmExecutionResult>;
-        /** What the user picked: a File or Blob mounts read-only; a handle mounts read-write. */
-        export type NetWasmMountSource = Blob | FileSystemFileHandle | FileSystemDirectoryHandle;
-        /** Mounts a picked file or directory at an absolute path the program's File APIs see. */
-        export declare function mount(guestPath: string, source: NetWasmMountSource): Promise<void>;
-        export declare function unmount(guestPath: string): void;
-        /** Writes a handle mount's changes back to what the user picked. */
-        export declare function sync(guestPath: string): Promise<void>;
-
-        """;
 
     private static void Validate(CommandRunModuleRequest request)
     {

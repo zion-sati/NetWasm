@@ -40,6 +40,15 @@ public sealed class ArrayLoopVersionPlannerTests
         Assert.Equal([2], _fakes.Entries!.Value);
     }
 
+    // The test ahead of a version pushes as if the stack were empty, and may return.
+    [Fact]
+    public void PlansNoVersionOfALoopThatStartsWithValuesOnTheStack()
+    {
+        _fakes.Proved = true;
+
+        Assert.Empty(Plan(SpanLoop(_flow) with { StartsOnEmptyStack = false }));
+    }
+
     // The index, a local the loop stores and one whose address is taken may change; any other stays put.
     [Fact]
     public void TellsTheScannerWhichLocalsTheLoopLeavesAlone()

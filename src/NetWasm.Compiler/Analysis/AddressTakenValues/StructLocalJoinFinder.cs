@@ -32,6 +32,10 @@ internal sealed class StructLocalJoinFinder : IStructLocalJoinFinder
         for (var index = 0; index < instructions.Length; index++)
         {
             if (instructions[index].Operand is CilOperand.BranchTarget { Offset: var target }) Entries(target).Add(index);
+            if (instructions[index].Operand is CilOperand.SwitchTargets { Offsets: var targets })
+            {
+                foreach (var offset in targets) Entries(offset).Add(index);
+            }
         }
         List<int> Entries(int offset) => entries.TryGetValue(offset, out var list) ? list : entries[offset] = [];
 

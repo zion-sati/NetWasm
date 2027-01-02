@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Linq;
@@ -11,7 +12,8 @@ namespace NetWasm.Compiler.Analysis.GenericCycles;
 
 internal sealed class InstantiationGrowthDetector : IInstantiationGrowthDetector
 {
-    private readonly Dictionary<CliTypeIdentity, int> _sizes = [];
+    // The inliner asks from many methods at once.
+    private readonly ConcurrentDictionary<CliTypeIdentity, int> _sizes = new();
 
     // Larger, and built from the earlier instantiation, in the parameters the method's code names: an argument
     // properly contains the earlier argument in its position (Box<T> to Box<Box<T>>), or rebuilds the same generic
@@ -106,7 +108,7 @@ internal sealed class InstantiationGrowthDetector : IInstantiationGrowthDetector
                 CliTypeShape.UnmanagedPointer or CliTypeShape.Modified => Size(type.ElementType!),
             _ => 0,
         };
-        _sizes.Add(type, size);
+        _sizes[type] = size;
         return size;
     }
 }

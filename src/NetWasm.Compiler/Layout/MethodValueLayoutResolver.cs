@@ -27,8 +27,7 @@ internal sealed class MethodValueLayoutResolver(
 
     private void ResolveMethod(ManagedMethodBody method)
     {
-        var body = method.Body;
-        foreach (var type in body.LocalSignatureTypes)
+        foreach (var type in method.Facts.LocalTypes)
             ResolveClosedValueLayout(type);
         var signature = method.Method.Signature;
         foreach (var type in signature.ParameterSignatureTypes)

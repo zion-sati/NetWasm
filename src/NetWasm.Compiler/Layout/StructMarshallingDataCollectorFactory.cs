@@ -3,6 +3,7 @@
 
 using System.Collections.Immutable;
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Analysis;
 using NetWasm.Compiler.Metadata;
 using NetWasm.Compiler.Metadata.NativeStructs;
 
@@ -17,8 +18,9 @@ internal static class StructMarshallingDataCollectorFactory
         ImmutableArray<MethodDefinitionModel> methods,
         IMetadataIdentityBaseTypeResolver baseTypes,
         INativeStructSource structs,
+        INativeDelegateMarshallerResolver delegateMarshallers,
         ReachableProgram program,
         ManagedTypeLayouts types,
         ManagedStaticDataBuildState state) =>
-        new(typeDefinitions, fields, methods, NativeStructurePlannerFactory.Create(structs, baseTypes), program, types, state);
+        new(typeDefinitions, fields, methods, NativeStructurePlannerFactory.Create(structs, baseTypes), delegateMarshallers, program, types, state);
 }

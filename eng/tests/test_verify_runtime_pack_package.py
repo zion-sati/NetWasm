@@ -69,6 +69,11 @@ class RuntimePackPackageTests(unittest.TestCase):
                         "support": self.asset(f"{target}/libnetwasm-emscripten-support.a", b"support"),
                         "standIns": self.asset(f"{target}/libnetwasm-emscripten-stand-ins.a", b"stand-ins"),
                     },
+                    "barebonesAllocator": self.asset(f"{target}/libnetwasm-emscripten-allocator.a", b"allocator"),
+                    "barebonesOverwritingFree": self.asset(
+                        f"{target}/libnetwasm-emscripten-overwriting-free.a", b"overwriting-free"),
+                    "barebonesMath": self.asset(f"{target}/libnetwasm-emscripten-math.a", b"math"),
+                    "barebonesSpeedMath": self.asset(f"{target}/libnetwasm-emscripten-math-speed.a", b"math-speed"),
                     "systemLibraries": {"names": ["libc.a"], "assets": [
                         self.asset(f"{target}/system-libraries/libc.a", b"system")]},
                 })
@@ -120,7 +125,7 @@ class RuntimePackPackageTests(unittest.TestCase):
                     MODULE.inspect(self.package(manifest), self.root, self.version)
 
     def test_rejects_missing_or_invalid_speed_contract(self) -> None:
-        for speed in (None, {}, {"runtimeFootprintBytes": 65_535}, {"runtimeFootprintBytes": "74096"}):
+        for speed in (None, {}, {"runtimeFootprintBytes": 0}, {"runtimeFootprintBytes": "74096"}):
             with self.subTest(speed=speed):
                 manifest = copy.deepcopy(self.manifest)
                 manifest["targets"][0]["speed"] = speed

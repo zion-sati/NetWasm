@@ -38,7 +38,7 @@ internal sealed class PlatformServiceBindingResolver(
 
         var (assembly, attribute) = _selector.Select(declarations, metadata.EntryAssemblyIdentity);
         var decoder = _values.Create(
-            metadata, _typeDefinitions, _identities, _methodInstances, _types.FindType("System.Type").Key);
+            metadata, _typeDefinitions, _identities, _methodInstances, _types.FindType("System.Type", "a [NetWasmPlatform] attribute").Key);
         if (decoder.Decode(attribute).FixedArguments is not [{ Value: CliTypeIdentity platform }])
         {
             throw InvalidPlatform.Because($"the NetWasmPlatformAttribute in '{assembly.Name}' must name a platform type");

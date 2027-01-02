@@ -38,6 +38,8 @@ public sealed class RawInspectionToolchainPathResolverTests
             result.WasmOptPath);
         Assert.Equal(AssetPath(ToolchainPlatformAssetIds.BinaryenWasmMerge),
             result.WasmMergePath);
+        Assert.Equal(AssetPath(ToolchainPlatformAssetIds.BinaryenWasmCtorEval),
+            result.WasmCtorEvalPath);
     }
 
     [Fact]
@@ -172,6 +174,19 @@ public sealed class RawInspectionToolchainPathResolverTests
 
         Assert.Throws<InvalidOperationException>(() => resolver.Resolve(
             CreateExecutable(), CreateCompatibility()));
+    }
+
+    [Theory]
+    [InlineData(ToolchainPlatformAssetIds.BinaryenWasmMerge)]
+    [InlineData(ToolchainPlatformAssetIds.BinaryenWasmCtorEval)]
+    public void ResolveRejectsABinaryenToolOfAnotherVersion(string id)
+    {
+        var resolver = new RawInspectionToolchainPathResolver(
+            new RecordingAssetResolver(id, CreateAsset(id) with { Version = "131" }));
+
+        var error = Assert.Throws<InvalidOperationException>(() => resolver.Resolve(CreateExecutable(), CreateCompatibility()));
+
+        Assert.Equal("Binaryen wasm-opt, wasm-merge and wasm-ctor-eval must have one pinned version.", error.Message);
     }
 
     private static ResolvedHostExecutable CreateExecutable() => new(

@@ -2,9 +2,9 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using System;
-using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Logging;
 using NetWasm.Compiler.Core;
+using NetWasm.Extensions.DependencyInjection;
+using NetWasm.Extensions.Logging;
 
 namespace NetWasm.Compiler.Cli;
 
@@ -14,7 +14,7 @@ internal static class Program
     {
         // The command runs on a large-stack thread: a pass recurses as deep as the program's code nests.
         var result = 0;
-        LargeStackWorkRunner.Shared.Run(1, _ => result = Run(args, new SystemConsole()));
+        LargeStackWorkRunnerFactory.Shared.Run(1, _ => result = Run(args, new SystemConsole()));
         // A plain account of the compile's garbage collection, for tuning.
         if (Environment.GetEnvironmentVariable("NETWASM_GC_STATS") == "1")
         {

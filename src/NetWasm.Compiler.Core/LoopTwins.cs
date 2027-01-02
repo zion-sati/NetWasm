@@ -55,6 +55,7 @@ public static class LoopTwins
         return new(Definition(method.Definition), method.DeclaringType, method.MethodArguments, method.Signature)
         {
             KnownArguments = method.KnownArguments,
+            ReturnedArguments = method.ReturnedArguments,
         };
     }
 
@@ -68,6 +69,7 @@ public static class LoopTwins
         return new(methods.GetMethod(original), twin.DeclaringType, twin.MethodArguments, twin.Signature)
         {
             KnownArguments = twin.KnownArguments,
+            ReturnedArguments = twin.ReturnedArguments,
         };
     }
 

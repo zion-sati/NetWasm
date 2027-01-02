@@ -17,10 +17,13 @@ public sealed class IntegerRangeAnalysisStepTests
 {
     // A plan of one followed slot, the back edges given, blocks that leave the states scripted for them, and joins
     // that keep making new states until they are told to stop.
-    private sealed class Steps : IRangeSlotPlanner, IBackEdgeFinder, IRangeBlockRunner, IRangeStateJoiner
+    private sealed class Steps : IRangeSlotPlanner, IBlockWalker, IRangeBlockOrderer, IRangeBlockRunner, IRangeStateJoiner
     {
+        private BlockWalk? _walk;
+
         public bool Planned { get; init; } = true;
         public HashSet<(int From, int To)> Back { get; init; } = [];
+        public ImmutableArray<int>? Places { get; init; }
         public Dictionary<int, int[]> Successors { get; init; } = [];
         public int NewStates { get; init; }
         public List<int> Ran { get; } = [];
@@ -30,10 +33,16 @@ public sealed class IntegerRangeAnalysisStepTests
 
         public RangeSlotPlan? Plan(ControlFlowGraph graph) => Planned ? new(0, [R(0, 9)]) : null;
 
-        public IReadOnlySet<(int From, int To)> Find(ControlFlowGraph graph, IEnumerable<int> roots)
+        public BlockWalk Walk(ControlFlowGraph graph, IEnumerable<int> roots)
         {
             Roots.AddRange(roots);
-            return Back;
+            return _walk = new([.. graph.Blocks.Select(static block => block.Index)], [], Back, []);
+        }
+
+        public ImmutableArray<int> Order(BlockWalk walk)
+        {
+            Assert.Same(_walk, walk);
+            return Places ?? walk.Entered;
         }
 
         public IEnumerable<(int Successor, RangeState State)> Run(BasicBlock block, RangeState entry, RangeRunRequest request)
@@ -52,7 +61,7 @@ public sealed class IntegerRangeAnalysisStepTests
         }
     }
 
-    private static IntegerRangeAnalysis Analysis(Steps steps) => new(steps, steps, steps, steps);
+    private static IntegerRangeAnalysis Analysis(Steps steps) => new(steps, steps, steps, steps, steps);
 
     private static readonly ValidatedControlFlowGraph Branches = Validated(Body([IntType], [],
         Code(CilOperation.LoadArgument, 0), Jump(CilOperation.BranchIfTrue, 3), Code(CilOperation.Return),
@@ -80,6 +89,17 @@ public sealed class IntegerRangeAnalysisStepTests
         Assert.Equal("1: [1,1] | ", steps.Entries[1]);
         Assert.Equal([0, 2, 3], stacks.Keys.Order());
         Assert.Empty(steps.Widenings);
+    }
+
+    // By their indices the last block would run after the one it leads to, which then ran again.
+    [Fact]
+    public void RunsTheBlocksInTheOrderGiven()
+    {
+        var steps = new Steps { Places = [0, 2, 1], Successors = new() { [0] = [1, 2], [2] = [1] }, NewStates = 1 };
+
+        Analysis(steps).StacksAt(Branches, new HashSet<int>());
+
+        Assert.Equal([0, 2, 1], steps.Ran);
     }
 
     [Fact]
@@ -154,10 +174,11 @@ public sealed class IntegerRangeAnalysisStepTests
     public void RejectsMissingCollaboratorsAndArguments()
     {
         var s = new Steps();
-        Assert.Throws<ArgumentNullException>(() => new IntegerRangeAnalysis(null!, s, s, s));
-        Assert.Throws<ArgumentNullException>(() => new IntegerRangeAnalysis(s, null!, s, s));
-        Assert.Throws<ArgumentNullException>(() => new IntegerRangeAnalysis(s, s, null!, s));
-        Assert.Throws<ArgumentNullException>(() => new IntegerRangeAnalysis(s, s, s, null!));
+        Assert.Throws<ArgumentNullException>(() => new IntegerRangeAnalysis(null!, s, s, s, s));
+        Assert.Throws<ArgumentNullException>(() => new IntegerRangeAnalysis(s, null!, s, s, s));
+        Assert.Throws<ArgumentNullException>(() => new IntegerRangeAnalysis(s, s, null!, s, s));
+        Assert.Throws<ArgumentNullException>(() => new IntegerRangeAnalysis(s, s, s, null!, s));
+        Assert.Throws<ArgumentNullException>(() => new IntegerRangeAnalysis(s, s, s, s, null!));
         Assert.Throws<ArgumentNullException>(() => Analysis(s).StacksAt(null!, new HashSet<int>()));
         Assert.Throws<ArgumentNullException>(() => Analysis(s).StacksAt(Branches, null!));
     }

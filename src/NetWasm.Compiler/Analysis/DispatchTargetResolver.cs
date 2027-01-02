@@ -7,6 +7,7 @@ using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Linq;
 using NetWasm.Compiler;
+using NetWasm.Compiler.Analysis.InterfaceMembers;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Metadata;
 
@@ -21,7 +22,12 @@ internal sealed class DispatchTargetResolver(
     IMethodInstanceResolver methodInstances,
     ISymbolFormatter symbols,
     ITypeRelationshipClassifier relationships,
-    IBaseTypeResolver baseTypes) : IDispatchTargetResolver
+    IBaseTypeResolver baseTypes,
+    IMethodArgumentBinder arguments,
+    IExplicitImplementationFinder explicitImplementations,
+    IDefaultImplementationFinder defaultImplementations,
+    IVariantDeclarationReader declarations,
+    IInterfaceMapReader interfaceMaps) : IDispatchTargetResolver
 {
     // The managed optimizer's devirtualization resolves through one resolver from every analysis worker at once.
     private readonly ConcurrentDictionary<(string Declaration, string Receiver), DispatchTargetModel?> _targets = new();
@@ -55,7 +61,7 @@ internal sealed class DispatchTargetResolver(
             ResolveArrayHelperName(declaration) is { } helperName)
         {
             var helperType = types.FindType(
-                "System.Collections.Generic.SZArrayHelper");
+                "System.Collections.Generic.SZArrayHelper", "an array used as a generic collection interface");
             var helper = helperType.Methods
                 .Select(methods.GetMethod)
                 .ContractMember(method => method.Name == helperName &&
@@ -75,80 +81,67 @@ internal sealed class DispatchTargetResolver(
     // method, or that declares the interface and so maps the method to its own or
     // a base type's public virtual method of that name and signature, provides
     // the slot; a type that does not declare the interface keeps its base type's
-    // mapping. The receiver runs that slot's override. An exact implementation
-    // of the interface comes before a variant one, and with no class
-    // implementation the most specific default implementation runs.
+    // mapping. The receiver runs that slot's override. As in CoreCLR, one type's
+    // exact implementation comes before its variant ones, and both before its base
+    // type's; with no class implementation the most specific default one runs.
     private MethodInstanceModel? ResolveInterfaceImplementation(
         CliTypeIdentity receiver,
         MethodInstanceModel declaration)
     {
-        foreach (var variant in (ReadOnlySpan<bool>)[false, true])
+        for (var current = receiver;
+             current is not null;
+             current = baseTypes.Resolve(current))
         {
-            for (var current = receiver;
-                 current is not null;
-                 current = baseTypes.Resolve(current))
+            if (current.Shape is CliTypeShape.SzArray or CliTypeShape.Array)
             {
-                if (current.Shape is CliTypeShape.SzArray or CliTypeShape.Array)
+                continue;
+            }
+            foreach (var declared in declarations.Read(current, declaration))
+            {
+                if ((explicitImplementations.Find(current, declared, variant: false) ??
+                     ImplicitImplementation(current, declared)) is { } slot)
                 {
-                    continue;
-                }
-                if (ExplicitImplementation(current, declaration, variant) is { } body)
-                {
-                    return ResolveOverride(receiver, body);
-                }
-                if (DeclaredInterface(current, declaration.DeclaringType, variant) is not { } declared)
-                {
-                    continue;
-                }
-                var expected = ResolveInstance(
-                    declaration.Definition,
-                    declared.Shape == CliTypeShape.GenericInstantiation ? declared.TypeArguments : [],
-                    declaration.MethodArguments);
-                for (var holder = current; holder is not null; holder = baseTypes.Resolve(holder))
-                {
-                    if (ImplicitImplementation(holder, declaration, expected) is { } slot)
-                    {
-                        return ResolveOverride(receiver, slot);
-                    }
+                    return ResolveOverride(receiver, slot);
                 }
             }
         }
-        return DefaultImplementation(receiver, declaration);
+        return defaultImplementations.Find(receiver, declaration);
     }
 
-    private MethodInstanceModel? ExplicitImplementation(
-        CliTypeIdentity type,
-        MethodInstanceModel declaration,
-        bool variant) =>
-        methodImplementations.GetMethodImplementations(type)
-            .Where(mapping => Implements(mapping.Declaration, declaration, variant))
-            .Select(mapping => WithMethodArguments(mapping.Body, declaration.MethodArguments))
-            .FirstOrDefault();
-
-    private bool Implements(MethodInstanceModel implemented, MethodInstanceModel declaration, bool variant) =>
-        implemented.Definition.Key == declaration.Definition.Key &&
-        (variant
-            ? relationships.Classify(implemented.DeclaringType, declaration.DeclaringType)
-                .RequiresVariantMethodResolution
-            : implemented.DeclaringType.Equals(declaration.DeclaringType) &&
-              SameSignature(
-                  WithMethodArguments(implemented, declaration.MethodArguments).Signature,
-                  declaration.Signature));
-
-    private CliTypeIdentity? DeclaredInterface(CliTypeIdentity type, CliTypeIdentity interfaceType, bool variant) =>
-        implementedInterfaces.GetInterfaces(type).FirstOrDefault(declared => variant
-            ? relationships.Classify(declared, interfaceType).RequiresVariantMethodResolution
-            : declared.Equals(interfaceType));
+    // A type that declares an interface its base type already has replaces the base's mapping only with a method of its own.
+    private MethodInstanceModel? ImplicitImplementation(CliTypeIdentity type, MethodInstanceModel declared)
+    {
+        if (!implementedInterfaces.GetInterfaces(type).Contains(declared.DeclaringType))
+        {
+            return null;
+        }
+        if (PublicVirtualMethod(type, declared) is { } own)
+        {
+            return own;
+        }
+        var holder = baseTypes.Resolve(type);
+        if (holder is not null && interfaceMaps.Read(holder).Contains(declared.DeclaringType))
+        {
+            return null;
+        }
+        for (; holder is not null; holder = baseTypes.Resolve(holder))
+        {
+            if (PublicVirtualMethod(holder, declared) is { } inherited)
+            {
+                return inherited;
+            }
+        }
+        return null;
+    }
 
     // The type's public virtual method with the interface method's name and its
     // signature as the declared interface gives it.
-    private MethodInstanceModel? ImplicitImplementation(
+    private MethodInstanceModel? PublicVirtualMethod(
         CliTypeIdentity holder,
-        MethodInstanceModel declaration,
         MethodInstanceModel expected)
     {
         var definition = typeDefinitions.ResolveTypeIdentity(holder);
-        var matching = VirtualMethods(holder, definition, declaration.Definition.Name, declaration.MethodArguments)
+        var matching = VirtualMethods(holder, definition, expected.Definition.Name, expected.MethodArguments)
             .Where(method => method.Definition.IsPublic && SameSignature(method.Signature, expected.Signature))
             .ToArray();
         return matching.Length > 1
@@ -191,7 +184,7 @@ internal sealed class DispatchTargetResolver(
                 replacing.Contains(mapping.Declaration.Definition.Key));
             if (replaced is not null)
             {
-                body = WithMethodArguments(replaced.Body, slot.MethodArguments);
+                body = arguments.Bind(replaced.Body, slot.MethodArguments);
                 replacing.Add(body.Definition.Key);
                 if (!body.Definition.IsNewSlot)
                 {
@@ -266,62 +259,6 @@ internal sealed class DispatchTargetResolver(
                              method.GenericArity == methodArguments.Length)
             .Select(method => InstanceFor(method, type, methodArguments));
 
-    // With no class implementation, the default implementations the receiver's
-    // interfaces provide: the interface method's own body and each interface's
-    // MethodImpl for it. The most specific is the one whose interface derives
-    // from every other's; with none, there is no implementation.
-    private MethodInstanceModel? DefaultImplementation(
-        CliTypeIdentity receiver,
-        MethodInstanceModel declaration)
-    {
-        var interfaces = AllInterfaces(receiver);
-        var candidates = new List<(CliTypeIdentity Owner, MethodInstanceModel Body)>();
-        if (!declaration.Definition.IsAbstract)
-        {
-            candidates.Add((declaration.DeclaringType, declaration));
-        }
-        foreach (var owner in interfaces)
-        {
-            foreach (var variant in (ReadOnlySpan<bool>)[false, true])
-            {
-                if (ExplicitImplementation(owner, declaration, variant) is { } body)
-                {
-                    candidates.Add((owner, body));
-                    break;
-                }
-            }
-        }
-        var specific = candidates
-            .Where(candidate => candidates.All(other =>
-                other.Owner.Equals(candidate.Owner) || AllInterfaces(candidate.Owner).Contains(other.Owner)))
-            .ToArray();
-        return specific.Length == 1 ? specific[0].Body : null;
-    }
-
-    private HashSet<CliTypeIdentity> AllInterfaces(CliTypeIdentity type)
-    {
-        var all = new HashSet<CliTypeIdentity>();
-        var pending = new Stack<CliTypeIdentity>();
-        for (var current = type; current is not null; current = baseTypes.Resolve(current))
-        {
-            if (current.Shape is not (CliTypeShape.SzArray or CliTypeShape.Array))
-            {
-                pending.Push(current);
-            }
-        }
-        while (pending.TryPop(out var next))
-        {
-            foreach (var implemented in implementedInterfaces.GetInterfaces(next))
-            {
-                if (all.Add(implemented))
-                {
-                    pending.Push(implemented);
-                }
-            }
-        }
-        return all;
-    }
-
     private string? ResolveArrayHelperName(MethodInstanceModel declaration)
     {
         var interfaceName = typeDefinitions.ResolveTypeIdentity(
@@ -372,16 +309,6 @@ internal sealed class DispatchTargetResolver(
             symbols.Format(method),
             0,
             new CliGenericContext(typeArguments, methodArguments));
-
-    private MethodInstanceModel WithMethodArguments(
-        MethodInstanceModel method,
-        ImmutableArray<CliTypeIdentity> methodArguments) =>
-        ResolveInstance(
-            method.Definition,
-            method.DeclaringType.Shape == CliTypeShape.GenericInstantiation
-                ? method.DeclaringType.TypeArguments
-                : [],
-            methodArguments);
 
     // Overloads such as Box<T>.N(T) and N(int) coincide once T is int. The
     // implementation is the one whose declared signature matches the interface

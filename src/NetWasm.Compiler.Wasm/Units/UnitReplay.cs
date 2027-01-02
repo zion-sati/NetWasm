@@ -4,7 +4,10 @@
 using System.Globalization;
 using System.Threading;
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Core.StructComparisons;
+using NetWasm.Compiler.Core.Types;
 using NetWasm.Compiler.Wasm.Emission;
+using NetWasm.Compiler.Wasm.Emission.Instructions.Runtime;
 using NetWasm.Compiler.Wasm.Emission.Methods;
 using NetWasm.Compiler.Wasm.Emission.Planning;
 
@@ -22,12 +25,14 @@ internal sealed class UnitReplay(UnitAnswers answers, UnitPlans plans, IFunction
     private int _missed;
     private string? _firstMiss;
 
-    internal InstructionModuleTarget Target { get; } = UnitTargetViews.Replay(plans.Target, answers);
+    internal InstructionModuleTarget Target { get; } = UnitTargetViews.Replay(plans.Target, answers, plans.Program.AddedLists.Delegates);
 
     internal IFunctionIndexResolver Indices { get; } = indices;
 
     internal ManagedLayoutFork Fork { get; } = new(new ReplayValueLayoutProvider(answers),
         new ReplayInstanceFieldLayoutProvider(answers));
+
+    internal ITypeLayoutProvider Types { get; } = new ReplayTypeLayoutProvider(answers);
 
     // The value layouts, as root-map analysis reads them too.
     internal IValueLayoutProvider Values => Fork.Values;
@@ -41,14 +46,18 @@ internal sealed class UnitReplay(UnitAnswers answers, UnitPlans plans, IFunction
     internal ManagedBodySharedCapabilities Capabilities(ITypeRepository types, ITypeDefinitionResolver typeDefinitions,
         IFieldRepository fields, IMethodRepository methods, ISymbolFormatter symbols, ITypeClassifier typeClassifier,
         IRuntimeIntrinsicRegistry intrinsics, ITargetLayout targetLayout,
-        Microsoft.Extensions.Logging.ILogger<WasmModuleEmitterFactory> logger, IWasmMethodLowerer? structuring) => new(
+        NetWasm.Extensions.Logging.ILogger<WasmModuleEmitterFactory> logger, IWasmMethodLowerer? structuring) => new(
         types, typeDefinitions, fields, methods, symbols, typeClassifier, intrinsics, targetLayout,
-        new ReplayTypeLayoutProvider(answers), new ReplayStaticFieldLayoutProvider(answers),
+        Types, new ReplayStaticFieldLayoutProvider(answers),
         new ReplayStaticDataLayout(answers), new ReplayMemberDescriptorLayout(answers),
         plans.RuntimeObjects, new ReplayManagedExceptionObjectProvider(answers),
-        new ReplayTypeDescriptorSource(answers), logger)
+        new ReplayTypeDescriptorSource(answers, plans.Program.AddedLists), logger)
         {
             Structuring = structuring,
+            TakesEdits = Target.RuntimeImportSelection.IncludeTypeExtension,
+            ComparedFields = new ReplayValueTypeEqualityFieldPlanner(answers, new ValueTypeEqualityFieldPlanner(
+                new StructComparisonPlanner(typeDefinitions, fields, methods, new NullableTypeResolver()),
+                new StructFieldMethodResolver(typeDefinitions, methods, new NullableTypeResolver()), Fork.Fields, Fork.Values)),
         };
 
     internal void Replayed() => Interlocked.Increment(ref _replayed);

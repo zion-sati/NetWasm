@@ -53,6 +53,19 @@ public sealed class StackDictionary : IReadOnlyDictionary<int, ImmutableArray<Cl
         return new(keys, values);
     }
 
+    // A table of stacks that are shared already, their keys in ascending order.
+    internal static StackDictionary Ordered(int[] keys, ImmutableArray<CliValueKind>[] stacks)
+    {
+        ArgumentNullException.ThrowIfNull(keys);
+        ArgumentNullException.ThrowIfNull(stacks);
+        if (keys.Length != stacks.Length) throw new ArgumentException($"{keys.Length} keys have {stacks.Length} stacks", nameof(stacks));
+        for (var index = 1; index < keys.Length; index++)
+        {
+            if (keys[index] <= keys[index - 1]) throw new ArgumentException($"key {keys[index]} follows key {keys[index - 1]}", nameof(keys));
+        }
+        return keys.Length == 0 ? Empty : new(keys, stacks);
+    }
+
     // A table of the given stacks, for a collection expression.
     public static StackDictionary Create(ReadOnlySpan<KeyValuePair<int, ImmutableArray<CliValueKind>>> stacks) =>
         stacks.IsEmpty ? Empty : From(stacks.ToArray());
@@ -72,11 +85,11 @@ public sealed class StackDictionary : IReadOnlyDictionary<int, ImmutableArray<Cl
 
     public IEnumerable<ImmutableArray<CliValueKind>> Values => _stacks;
 
-    public bool ContainsKey(int key) => Array.BinarySearch(_keys, key) >= 0;
+    public bool ContainsKey(int key) => IndexOf(key) >= 0;
 
     public bool TryGetValue(int key, [MaybeNullWhen(false)] out ImmutableArray<CliValueKind> value)
     {
-        var index = Array.BinarySearch(_keys, key);
+        var index = IndexOf(key);
         if (index >= 0)
         {
             value = _stacks[index];
@@ -89,7 +102,7 @@ public sealed class StackDictionary : IReadOnlyDictionary<int, ImmutableArray<Cl
     // A copy with the stack at the key set, whether or not the key had one.
     public StackDictionary SetItem(int key, ImmutableArray<CliValueKind> stack)
     {
-        var index = Array.BinarySearch(_keys, key);
+        var index = IndexOf(key);
         if (index >= 0)
         {
             var stacks = (ImmutableArray<CliValueKind>[])_stacks.Clone();
@@ -102,7 +115,7 @@ public sealed class StackDictionary : IReadOnlyDictionary<int, ImmutableArray<Cl
     // A copy with a stack at a key that had none.
     public StackDictionary Add(int key, ImmutableArray<CliValueKind> stack)
     {
-        var index = Array.BinarySearch(_keys, key);
+        var index = IndexOf(key);
         return index >= 0
             ? throw new ArgumentException($"key {key} already has a stack", nameof(key))
             : Insert(~index, key, stack);
@@ -111,7 +124,7 @@ public sealed class StackDictionary : IReadOnlyDictionary<int, ImmutableArray<Cl
     // A copy without the key's stack.
     public StackDictionary Remove(int key)
     {
-        var index = Array.BinarySearch(_keys, key);
+        var index = IndexOf(key);
         if (index < 0) return this;
         var keys = new int[_keys.Length - 1];
         var stacks = new ImmutableArray<CliValueKind>[keys.Length];
@@ -121,6 +134,9 @@ public sealed class StackDictionary : IReadOnlyDictionary<int, ImmutableArray<Cl
         Array.Copy(_stacks, index + 1, stacks, index, stacks.Length - index);
         return new(keys, stacks);
     }
+
+    // A rewritten body numbers its instructions one after another, so most keys are at their own place.
+    private int IndexOf(int key) => (uint)key < (uint)_keys.Length && _keys[key] == key ? key : Array.BinarySearch(_keys, key);
 
     private StackDictionary Insert(int index, int key, ImmutableArray<CliValueKind> stack)
     {

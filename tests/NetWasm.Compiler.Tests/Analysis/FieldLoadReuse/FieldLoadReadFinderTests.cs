@@ -18,7 +18,7 @@ public sealed class FieldLoadReadFinderTests
     private readonly Containers _containers = new();
 
     private Dictionary<int, FieldLoadRead> Find(CilBuilder code, FieldLoadScan? scan = null) =>
-        new FieldLoadReadFinder(Fields, _containers).Find(Body(code), scan ?? Scan());
+        new FieldLoadReadFinder(Fields, Keys(_containers)).Find(Body(code), scan ?? Scan());
 
     private static FieldLoadScan Scan(int[]? starts = null, int[]? filter = null, Slot[]? exposed = null,
         EntityKey[]? addressed = null) =>
@@ -74,9 +74,9 @@ public sealed class FieldLoadReadFinderTests
 
     [Theory]
     [InlineData("fields")]
-    [InlineData("containers")]
+    [InlineData("keys")]
     public void CollaboratorsAreRequired(string missing) => Assert.Equal(missing, Assert.Throws<ArgumentNullException>(
-        () => new FieldLoadReadFinder(missing == "fields" ? null! : Fields, missing == "containers" ? null! : _containers)).ParamName);
+        () => new FieldLoadReadFinder(missing == "fields" ? null! : Fields, missing == "keys" ? null! : Keys(_containers))).ParamName);
 
     private sealed class Containers : IFieldContainers
     {

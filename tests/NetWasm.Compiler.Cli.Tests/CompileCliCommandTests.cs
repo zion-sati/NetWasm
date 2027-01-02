@@ -7,6 +7,7 @@ using NetWasm.Compiler.ComponentModel;
 using NetWasm.Compiler.ComponentModel.Optimization;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Core.ManagedExecutables;
+using NetWasm.Compiler.Metadata.CallReplacements;
 using NetWasm.Compiler.Diagnostics;
 
 namespace NetWasm.Compiler.Cli.Tests;
@@ -118,6 +119,23 @@ public sealed class CompileCliCommandTests
         Assert.False(warning.Sessions.Options!.MissingApiAsError);
     }
 
+    // -relaxedsimd+ is an opt-in beside whatever managed overrides the command line has.
+    [Fact]
+    public void PassesTheRelaxedSimdChoice()
+    {
+        var relaxed = new Harness(entryPoint: null);
+        relaxed.Run("App.dll", "-out:app.wasm", "-target:library", "-relaxedsimd+", "-managedmethodinlining:Disabled");
+        var alone = new Harness(entryPoint: null);
+        alone.Run("App.dll", "-out:app.wasm", "-target:library", "-relaxedsimd+");
+        var plain = new Harness(entryPoint: null);
+        plain.Run("App.dll", "-out:app.wasm", "-target:library");
+
+        Assert.True(relaxed.Sessions.Options!.OptimizationOverrides!.RelaxedSimd);
+        Assert.Equal(ManagedMethodInlining.Disabled, relaxed.Sessions.Options.OptimizationOverrides.ManagedMethodInlining);
+        Assert.True(alone.Sessions.Options!.OptimizationOverrides!.RelaxedSimd);
+        Assert.False(plain.Sessions.Options!.OptimizationOverrides?.RelaxedSimd ?? false);
+    }
+
     // -javascriptinteroperror+ makes JavaScript interop a program without a JavaScript host reaches fail the compile.
     [Fact]
     public void PassesTheJavaScriptInteropErrorChoice()
@@ -145,7 +163,7 @@ public sealed class CompileCliCommandTests
             "-compilermetadata:metadata.json", "-typesymbols:app.wasm.type-symbols", "-typenames:Full", "-gc:NetWasmGen",
             "-methodsymbols:app.wasm.method-symbols", "-callbackobject:native/callbacks.o", "-wit:contract.wit",
             "-world:example:test/test", "-importmodule:host_ui", "-diagnostictrace:trace.json",
-            "-diagnosticlog:compiler.jsonl", "-diagnosticloglevel:Trace", "-jsexportboundary+",
+            "-diagnosticlog:compiler.jsonl", "-diagnosticloglevel:Trace", "-jsexportboundary+", "-hostfilesatonce+", "-hosttakesoutput+", "-hostgivessymbols+",
             "-structureddiagnostics+", "-verifycompiledunits+",
             "-projectdirectory:/project", "-intermediatedirectory:/project/obj", "-wasmtoolsnode:node",
             "-wasmtoolscommand:run.mjs", "-wasmtoolsmodule:wasm-tools.wasm",
@@ -158,6 +176,10 @@ public sealed class CompileCliCommandTests
             "-managedknownargumentspecialization:Disabled", "-manageddeadloopdeletion:Disabled",
             "-managedtailrecursionelimination:Disabled", "-manageddeadvalueelimination:Disabled",
             "-managedstaticpreinitialization:Disabled", "-managedconstantmathfolding:Disabled",
+            "-startupsnapshot:Disabled",
+            "-managedconditionalloopvectorization:Disabled",
+            "-manageduntakenbranchelimination:Disabled",
+            "-managedcheckedmode:Proofs",
             "-manageddevirtualization:Disabled", "-managedallocationelimination:Enabled",
             "-managedlooprotation:Enabled", "-managedarraystorecheckelimination:Disabled",
             "-manageddispatcherelimination:Disabled",
@@ -203,8 +225,11 @@ public sealed class CompileCliCommandTests
         Assert.Equal(["host_ui"], options.ImportModules);
         Assert.Equal("trace.json", options.DiagnosticTracePath);
         Assert.Equal("compiler.jsonl", options.DiagnosticLogPath);
-        Assert.Equal(Microsoft.Extensions.Logging.LogLevel.Trace, options.DiagnosticLogLevel);
+        Assert.Equal(NetWasm.Extensions.Logging.LogLevel.Trace, options.DiagnosticLogLevel);
         Assert.True(options.UseJavaScriptExportBoundary);
+        Assert.True(options.HostFilesAnswerAtOnce);
+        Assert.True(options.HostTakesOutput);
+        Assert.True(options.HostGivesSymbols);
         Assert.True(options.StructuredDiagnostics);
         Assert.True(options.CompiledUnits);
         Assert.True(options.VerifyCompiledUnits);
@@ -227,6 +252,10 @@ public sealed class CompileCliCommandTests
         Assert.Equal(ManagedDeadValueElimination.Disabled, overrides.DeadValueElimination);
         Assert.Equal(ManagedStaticPreinitialization.Disabled, overrides.StaticPreinitialization);
         Assert.Equal(ManagedConstantMathFolding.Disabled, overrides.ConstantMathFolding);
+        Assert.Equal(ManagedStartupSnapshot.Disabled, overrides.StartupSnapshot);
+        Assert.Equal(ManagedConditionalLoopVectorization.Disabled, overrides.ConditionalLoopVectorization);
+        Assert.Equal(ManagedUntakenBranchElimination.Disabled, overrides.UntakenBranchElimination);
+        Assert.Equal(ManagedCheckedMode.Proofs, overrides.CheckedMode);
         Assert.Equal(ManagedDevirtualization.Disabled, overrides.Devirtualization);
         Assert.Equal(ManagedAllocationElimination.Enabled, overrides.AllocationElimination);
         Assert.Equal(ManagedLoopRotation.Enabled, overrides.LoopRotation);
@@ -333,14 +362,57 @@ public sealed class CompileCliCommandTests
         var artifacts = new RecordingArtifactWriter();
         var overrides = new ManagedCompilerOptimizationOverridesParser();
         var modes = new ManagedOptimizationModeResolver();
+        var files = new Files("list.txt", "");
+        var lists = new CallReplacementListReader();
+        var builds = new NetWasm.Compiler.Cli.Artifacts.HotReloadBuildFileReader(files);
         var console = new LinesConsole();
+        var timings = new NwcTimingsObserver(console);
+        var restarts = new RestartReporter(console);
 
-        Assert.Throws<ArgumentNullException>(() => new CompileCliCommand(null!, entryPoints, artifacts, overrides, modes, console));
-        Assert.Throws<ArgumentNullException>(() => new CompileCliCommand(sessions, null!, artifacts, overrides, modes, console));
-        Assert.Throws<ArgumentNullException>(() => new CompileCliCommand(sessions, entryPoints, null!, overrides, modes, console));
-        Assert.Throws<ArgumentNullException>(() => new CompileCliCommand(sessions, entryPoints, artifacts, null!, modes, console));
-        Assert.Throws<ArgumentNullException>(() => new CompileCliCommand(sessions, entryPoints, artifacts, overrides, null!, console));
-        Assert.Throws<ArgumentNullException>(() => new CompileCliCommand(sessions, entryPoints, artifacts, overrides, modes, null!));
+        var places = new CompileFilePlacer();
+        Assert.Throws<ArgumentNullException>("places", () => new CompileRequestReader(null!, entryPoints, overrides, modes, files, lists, builds, timings));
+        Assert.Throws<ArgumentNullException>("entryPoints", () => new CompileRequestReader(places, null!, overrides, modes, files, lists, builds, timings));
+        Assert.Throws<ArgumentNullException>("optimizationOverrides", () => new CompileRequestReader(places, entryPoints, null!, modes, files, lists, builds, timings));
+        Assert.Throws<ArgumentNullException>("optimizationModes", () => new CompileRequestReader(places, entryPoints, overrides, null!, files, lists, builds, timings));
+        Assert.Throws<ArgumentNullException>("files", () => new CompileRequestReader(places, entryPoints, overrides, modes, null!, lists, builds, timings));
+        Assert.Throws<ArgumentNullException>("callReplacements", () => new CompileRequestReader(places, entryPoints, overrides, modes, files, null!, builds, timings));
+        Assert.Throws<ArgumentNullException>("builds", () => new CompileRequestReader(places, entryPoints, overrides, modes, files, lists, null!, timings));
+        Assert.Throws<ArgumentNullException>("timings", () => new CompileRequestReader(places, entryPoints, overrides, modes, files, lists, builds, null!));
+        var requests = new CompileRequestReader(places, entryPoints, overrides, modes, files, lists, builds, timings);
+        Assert.Throws<ArgumentNullException>("requests", () => new CompileCliCommand(null!, sessions, artifacts, restarts));
+        Assert.Throws<ArgumentNullException>("sessions", () => new CompileCliCommand(requests, null!, artifacts, restarts));
+        Assert.Throws<ArgumentNullException>("artifacts", () => new CompileCliCommand(requests, sessions, null!, restarts));
+        Assert.Throws<ArgumentNullException>("restarts", () => new CompileCliCommand(requests, sessions, artifacts, null!));
+    }
+
+    [Fact]
+    public void HandsTheCompileTheListedCallReplacements()
+    {
+        var replacement = new CallReplacement(new("App", Guid.NewGuid(), 0x06000001), 0x1a, new("Better", Guid.NewGuid(), 0x06000002));
+        var harness = new Harness(entryPoint: null, files: new("calls.txt", new CallReplacementListWriter().Write([replacement])));
+
+        harness.Run("App.dll", "-out:app.wasm", "-target:library", "-callreplacements:calls.txt");
+
+        Assert.Equal([replacement], harness.Sessions.Options!.CallReplacements);
+    }
+
+    [Fact]
+    public void WithoutAListNoCallIsReplaced()
+    {
+        var harness = new Harness(entryPoint: null);
+
+        harness.Run("App.dll", "-out:app.wasm", "-target:library");
+
+        Assert.Empty(harness.Sessions.Options!.CallReplacements);
+    }
+
+    private sealed class Files(string path, string text) : ITextFileReader
+    {
+        public string Read(string name)
+        {
+            Assert.Equal(path, name);
+            return text;
+        }
     }
 
     // -timings+ hands the compile an observer that writes one line of stage timings to nwc's output.
@@ -372,6 +444,57 @@ public sealed class CompileCliCommandTests
         Assert.Null(harness.Sessions.Options!.MetricsObserver);
     }
 
+    // Without the option the module is written whole, whatever is there.
+    [Theory]
+    [InlineData("-loadpatch+", "b0")]
+    [InlineData("-loadpatch-", null)]
+    [InlineData("-timings-", null)]
+    public void TellsTheCompileWhichModuleMayStay(string option, string? expected)
+    {
+        var harness = new Harness(entryPoint: null, files: new("app.wasm.hot-reload.json", """{"program":"App","build":"b2","module":"b0"}"""));
+
+        harness.Run("App.dll", "-out:app.wasm", "-target:library", option);
+
+        Assert.Equal(expected, harness.Sessions.Options!.HotReloadBase);
+    }
+
+    // The module that may stay is the last build's. All that is kept of the compile goes by the build's assembly.
+    [Fact]
+    public void AnEditIsReadAndWrittenInItsOwnFolder()
+    {
+        const string edit = "0123456789abcdef0123456789abcdef";
+        var harness = new Harness(new ManagedEntryPoint("App.Program", "Main", 0x06000001, AsyncMain), files: new("app.wasm.hot-reload.json", """{"program":"App","build":"b2","module":"b0"}"""));
+
+        harness.Run("obj/App.dll", "-out:app.wasm", "-loadpatch+", "-editfolder:edits", $"-edit:{edit}");
+
+        var options = harness.Sessions.Options!;
+        var assembly = Path.Combine("edits", edit, "App.dll");
+        Assert.Equal(("obj/App.dll", assembly, "b0"), (options.EntryAssemblyPath, options.EntryAssemblyImagePath, options.HotReloadBase));
+        Assert.Equal([assembly], harness.EntryPoints.Reads);
+        Assert.Equal(Path.Combine("edits", edit, "app.wasm"), harness.Artifacts.Request!.CoreModulePath);
+    }
+
+    [Fact]
+    public void NoModuleMayStayWhereNoneIsKnown()
+    {
+        var harness = new Harness(entryPoint: null);
+
+        harness.Run("App.dll", "-out:app.wasm", "-target:library", "-loadpatch+");
+
+        Assert.Null(harness.Sessions.Options!.HotReloadBase);
+    }
+
+    // Once the build's files are written.
+    [Fact]
+    public void SaysWhyARunningAppStartsAgain()
+    {
+        var harness = new Harness(entryPoint: null, CliTestData.Compilation() with { RestartReason = "Shape is gone" });
+
+        harness.Run("App.dll", "-out:app.wasm", "-target:library");
+
+        Assert.Equal(["NetWasm: Hot reload starts the app again: Shape is gone."], harness.Console.Lines);
+    }
+
     internal sealed class LinesConsole : IConsole
     {
         public List<string> Lines { get; } = [];
@@ -381,13 +504,15 @@ public sealed class CompileCliCommandTests
 
     private sealed class Harness
     {
-        public Harness(ManagedEntryPoint? entryPoint, ManagedModuleCompilation? compilation = null)
+        public Harness(ManagedEntryPoint? entryPoint, ManagedModuleCompilation? compilation = null, Files? files = null)
         {
             EntryPoints = new RecordingEntryPointReader(entryPoint);
             Sessions = new RecordingSessionFactory(compilation ?? CliTestData.Compilation());
             Command = new CompileCliCommand(
-                Sessions, EntryPoints, Artifacts, new ManagedCompilerOptimizationOverridesParser(),
-                new ManagedOptimizationModeResolver(), Console);
+                new CompileRequestReader(new EditFilePlacer(new CompileFilePlacer()), EntryPoints, new ManagedCompilerOptimizationOverridesParser(), new ManagedOptimizationModeResolver(),
+                    files ?? new Files("none", ""), new CallReplacementListReader(),
+                    new NetWasm.Compiler.Cli.Artifacts.HotReloadBuildFileReader(files ?? new Files("app.wasm.hot-reload.json", "")), new NwcTimingsObserver(Console)),
+                Sessions, Artifacts, new RestartReporter(Console));
         }
 
         public RecordingEntryPointReader EntryPoints { get; }

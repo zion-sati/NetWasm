@@ -3,12 +3,13 @@
 
 using System;
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Core.Numbering;
 
 namespace NetWasm.Compiler.Wasm.Emission.Planning;
 
 internal sealed class StackTraceMethodIdProvider : IStackTraceMethodIdProvider
 {
-    public int GetId(
+    public TracedMethod GetId(
         StackTraceMethodLookups lookups,
         MethodDefinitionModel method,
         MethodInstanceModel? methodInstance)
@@ -27,14 +28,10 @@ internal sealed class StackTraceMethodIdProvider : IStackTraceMethodIdProvider
 
         if (methodInstance is { IsConstructed: true })
         {
-            return lookups.ConstructedMethodIds.TryGetValue(
-                methodInstance.CanonicalName,
-                out var constructedId)
-                ? constructedId
-                : 0;
+            _ = lookups.ConstructedMethodIds.TryGetValue(methodInstance.CanonicalName, out var constructedId);
+            return new(method.Key, methodInstance.CanonicalName, new(ProgramNumberKind.TracedMethod, constructedId));
         }
-        return lookups.DirectMethodIds.TryGetValue(method.Key, out var directId)
-            ? directId
-            : 0;
+        _ = lookups.DirectMethodIds.TryGetValue(method.Key, out var directId);
+        return new(method.Key, null, new(ProgramNumberKind.TracedMethod, directId));
     }
 }

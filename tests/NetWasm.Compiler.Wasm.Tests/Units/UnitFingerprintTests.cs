@@ -6,6 +6,7 @@ using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Linq;
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.TestInfrastructure;
 using NetWasm.Compiler.Wasm.Units;
 
 namespace NetWasm.Compiler.Wasm.Tests.Units;
@@ -15,11 +16,11 @@ public sealed class UnitFingerprintTests
     [Fact]
     public void EqualContentFingerprintsEquallyAndAnyFieldChangesIt()
     {
-        var layout = new ObjectLayout(7, 24, [8, 16]) { LastSubtypeId = 9 };
+        var layout = new ObjectLayout(7, 24, [8, 16]) { LastSubtypeId = Numbers.LastSubtype(9) };
 
         Assert.Equal(Of(layout), Of(layout with { ReferenceOffsets = [8, 16] }));
-        Assert.NotEqual(Of(layout), Of(layout with { TypeId = 8 }));
-        Assert.NotEqual(Of(layout), Of(layout with { LastSubtypeId = 10 }));
+        Assert.NotEqual(Of(layout), Of(layout with { TypeId = Numbers.Type(8) }));
+        Assert.NotEqual(Of(layout), Of(layout with { LastSubtypeId = Numbers.LastSubtype(10) }));
         Assert.NotEqual(Of(layout), Of(layout with { Size = 32 }));
         Assert.NotEqual(Of(layout), Of(layout with { ReferenceOffsets = [8] }));
     }
@@ -121,6 +122,22 @@ public sealed class UnitFingerprintTests
         Assert.Equal(Of(map), Of(map with { }));
         Assert.NotEqual(Of(map), Of(rooted));
         Assert.NotEqual(Of(map), Of(anchored));
+    }
+
+    // Each changes the code of the method: a call that leaves its roots to its targets, and a store that no collector is told of.
+    [Fact]
+    public void ARootMapFingerprintsByItsIdleTargetsAndUnrecordedStores()
+    {
+        var method = new EntityKey(EmitterTestSupport.Assembly, 0x06000001);
+        MethodRootMap Map(params string[] idle) => new(method, ImmutableDictionary<RootSource, int>.Empty,
+            ImmutableDictionary<int, SafepointRootMap>.Empty.Add(4, new(4, [], []) { IdleTargets = [.. idle] }));
+
+        Assert.Equal(Of(Map("A", "B")), Of(Map("B", "A")));
+        Assert.NotEqual(Of(Map()), Of(Map("A")));
+        Assert.NotEqual(Of(Map("A")), Of(Map("B")));
+        Assert.Equal(Of(Map() with { UnrecordedStores = [3, 9] }), Of(Map() with { UnrecordedStores = [9, 3] }));
+        Assert.NotEqual(Of(Map()), Of(Map() with { UnrecordedStores = [3] }));
+        Assert.NotEqual(Of(Map() with { UnrecordedStores = [3] }), Of(Map() with { UnrecordedStores = [9] }));
     }
 
     [Fact]
@@ -237,10 +254,10 @@ public sealed class UnitFingerprintTests
         return builder.Finish();
     }
 
-    private static UnitFingerprint Of(ObjectLayout layout)
+    private static UnitAnswer Of(ObjectLayout layout)
     {
         var builder = new UnitFingerprintBuilder();
         builder.Add(layout);
-        return builder.Finish();
+        return builder.Answer();
     }
 }

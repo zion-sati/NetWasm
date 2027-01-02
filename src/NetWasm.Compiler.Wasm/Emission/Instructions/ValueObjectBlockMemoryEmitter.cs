@@ -16,7 +16,7 @@ internal sealed class ValueObjectBlockMemoryEmitter(
     ITargetLayout layouts,
     IValueLayoutProvider values,
     ICilTypeOperandResolver types,
-    IRuntimeImportResolver runtimeImports,
+    IValueFrameAllocator frames,
     IAddressTakenAggregateProjectionEmitter aggregateProjections,
     IReferenceWriteBarrierEmitter writeBarrier,
     INullDereferenceCheckEmitter nullChecks) : InstructionCommandProvider
@@ -79,12 +79,9 @@ internal sealed class ValueObjectBlockMemoryEmitter(
         var layout = values.GetValueLayout(types.Resolve(request.Instruction, request.Header.MethodInstance));
         var address = GetStackLocal(request.Context, slot, request.Stack[slot]);
         nullChecks.Emit(request, code, address, request.Stack[slot]);
-        if (!SmallBlockEmitter.TryEmitKnownSizeZero(code, address, layout.Size))
+        if (!SmallBlockEmitter.TryEmitKnownSizeZero(code, address, layout.Size, request.Target.InlineSmallBlockOperations))
         {
-            code.Write(WasmInstruction.WithOperand(WasmOpcodes.LocalGet, WasmInstructionOperand.Unsigned((uint)address)));
-            code.Write(WasmInstruction.WithOperand(WasmOpcodes.I32Constant, WasmInstructionOperand.Signed(0)));
-            EmitAddressConstant(code, layout.Size);
-            code.Write(WasmInstruction.WithOperand(WasmOpcodes.Prefixed, WasmInstructionOperand.PrefixedPair(WasmOpcodes.MemoryFill, 0)));
+            EmitZeroFill(code, address, layout.Size);
         }
         request.Stack.RemoveAt(slot);
     }
@@ -92,13 +89,21 @@ internal sealed class ValueObjectBlockMemoryEmitter(
     private void EmitLocalAllocate(InstructionEmissionRequest request, IWasmInstructionWriter code)
     {
         var slot = request.Stack.Count - 1;
-        var sizeType = request.Stack[slot];
-        code.Write(WasmInstruction.WithOperand(WasmOpcodes.LocalGet, WasmInstructionOperand.Unsigned((uint)(GetStackLocal(request.Context, slot, sizeType)))));
-        if (layouts.Target.UsesMemory64 && sizeType == CliValueKind.I4)
+        if (request.Context.ValueLayout.FixedStackBlocks.TryGetValue(request.Instruction.Offset, out var block))
         {
-            code.Write(WasmInstruction.NoOperand(WasmOpcodes.I64ExtendI32Unsigned));
+            EmitFixedStackBlock(request, code, slot, block);
+            return;
         }
-        code.Write(WasmInstruction.WithOperand(WasmOpcodes.Call, WasmInstructionOperand.Unsigned((uint)(runtimeImports.Resolve(RuntimeImportSymbol.ValueFrameEnter)))));
+        var sizeType = request.Stack[slot];
+        frames.Allocate(code, writer =>
+        {
+            writer.Write(WasmInstruction.WithOperand(WasmOpcodes.LocalGet,
+                WasmInstructionOperand.Unsigned((uint)GetStackLocal(request.Context, slot, sizeType))));
+            if (layouts.Target.UsesMemory64 && sizeType == CliValueKind.I4)
+            {
+                writer.Write(WasmInstruction.NoOperand(WasmOpcodes.I64ExtendI32Unsigned));
+            }
+        });
         if (request.Header.InitializesLocals)
         {
             EmitZeroLocalAllocation(request, code, GetStackLocal(request.Context, slot, sizeType), sizeType);
@@ -108,6 +113,28 @@ internal sealed class ValueObjectBlockMemoryEmitter(
             slot,
             CliValueKind.NativeInt)))));
         request.Stack[slot] = CliValueKind.NativeInt;
+    }
+
+    // The size on the stack is the one the frame was planned with.
+    private void EmitFixedStackBlock(InstructionEmissionRequest request, IWasmInstructionWriter code, int slot, FixedStackBlock block)
+    {
+        var address = GetStackLocal(request.Context, slot, CliValueKind.NativeInt);
+        EmitValueFrameAddress(code, request.Context, block.FrameOffset);
+        code.Write(WasmInstruction.WithOperand(WasmOpcodes.LocalSet, WasmInstructionOperand.Unsigned((uint)address)));
+        if (request.Header.InitializesLocals && !(request.Target.InlineSmallBlockOperations &&
+                SmallBlockEmitter.TryEmitKnownSizeZero(code, address, block.Size, true)))
+        {
+            EmitZeroFill(code, address, block.Size);
+        }
+        request.Stack[slot] = CliValueKind.NativeInt;
+    }
+
+    private void EmitZeroFill(IWasmInstructionWriter code, int address, int size)
+    {
+        code.Write(WasmInstruction.WithOperand(WasmOpcodes.LocalGet, WasmInstructionOperand.Unsigned((uint)address)));
+        code.Write(WasmInstruction.WithOperand(WasmOpcodes.I32Constant, WasmInstructionOperand.Signed(0)));
+        EmitAddressConstant(code, size);
+        code.Write(WasmInstruction.WithOperand(WasmOpcodes.Prefixed, WasmInstructionOperand.PrefixedPair(WasmOpcodes.MemoryFill, 0)));
     }
 
     // Under localsinit, localloc's block is zeroed (ECMA-335 III.3.47). The block's address,
@@ -198,12 +225,10 @@ internal sealed class ValueObjectBlockMemoryEmitter(
             request.Instruction.Offset];
         EmitValueFrameAddress(code, request.Context, offset);
         code.Write(WasmInstruction.WithOperand(WasmOpcodes.LocalSet, WasmInstructionOperand.Unsigned((uint)(request.Context.ObjectTemporary))));
-        if (!SmallBlockEmitter.TryEmitKnownSizeZero(code, request.Context.ObjectTemporary, layout.Size))
+        if (!SmallBlockEmitter.TryEmitKnownSizeZero(code, request.Context.ObjectTemporary, layout.Size,
+                request.Target.InlineSmallBlockOperations))
         {
-            code.Write(WasmInstruction.WithOperand(WasmOpcodes.LocalGet, WasmInstructionOperand.Unsigned((uint)(request.Context.ObjectTemporary))));
-            code.Write(WasmInstruction.WithOperand(WasmOpcodes.I32Constant, WasmInstructionOperand.Signed(0)));
-            EmitAddressConstant(code, layout.Size);
-            code.Write(WasmInstruction.WithOperand(WasmOpcodes.Prefixed, WasmInstructionOperand.PrefixedPair(WasmOpcodes.MemoryFill, 0)));
+            EmitZeroFill(code, request.Context.ObjectTemporary, layout.Size);
         }
         code.Write(WasmInstruction.WithOperand(WasmOpcodes.LocalGet, WasmInstructionOperand.Unsigned((uint)(request.Context.ObjectTemporary))));
         PushLocal(request, code, CliValueKind.ValueType);
@@ -270,9 +295,9 @@ internal sealed class ValueObjectBlockMemoryEmitter(
 
     private void EmitStoreObject(InstructionEmissionRequest request, IWasmInstructionWriter code)
     {
-        if (request.Context.CallResultLanes.WholeStores.TryGetValue(request.Instruction.Offset, out var whole))
+        if (request.Context.LanesStoredAt(request.Instruction.Offset) is { } whole)
         {
-            EmitStoreCallResult(request, code, whole);
+            EmitStoreLanes(request, code, whole);
             return;
         }
         if (aggregateProjections.TryEmit(request, code))
@@ -311,21 +336,21 @@ internal sealed class ValueObjectBlockMemoryEmitter(
         request.Stack.RemoveRange(destination, 2);
     }
 
-    // A call's result stored whole: after the address's null check, its lanes go straight to the address.
-    private void EmitStoreCallResult(InstructionEmissionRequest request, IWasmInstructionWriter code,
-        StructResults.StructResultShape shape)
+    // A call's result or an argument in place stored whole: after the address's null check, its fields go straight to the address.
+    private void EmitStoreLanes(InstructionEmissionRequest request, IWasmInstructionWriter code,
+        StructResults.StoredLanes lanes)
     {
         // The planner gives no such store to a projection.
         if (request.Context.AddressTakenAggregatePromotions.Plan.Projections.ContainsKey(request.Instruction.Offset) ||
             request.Context.ManagedByRefAggregatePromotions.Plan.Projections.ContainsKey(request.Instruction.Offset))
         {
             throw new InvalidOperationException(
-                $"the call result stored whole at IL_{request.Instruction.Offset:x4} goes through an aggregate projection");
+                $"the value stored whole at IL_{request.Instruction.Offset:x4} goes through an aggregate projection");
         }
         var destination = request.Stack.Count - 2;
         var address = GetStackLocal(request.Context, destination, request.Stack[destination]);
         nullChecks.Emit(request, code, address, request.Stack[destination]);
-        StructResults.StructFieldStoreEmitter.Emit(code, layouts.Target, shape, request.Context.StructResultLocals.For(shape),
+        StructResults.StructFieldStoreEmitter.Emit(code, layouts.Target, lanes,
             writer => writer.Write(WasmInstruction.WithOperand(WasmOpcodes.LocalGet, WasmInstructionOperand.Unsigned((uint)address))),
             request.Context.VectorScratch);
         writeBarrier.Emit(request, code, address, types.Resolve(request.Instruction, request.Header.MethodInstance));

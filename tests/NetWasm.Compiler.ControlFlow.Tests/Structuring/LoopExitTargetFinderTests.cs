@@ -24,7 +24,7 @@ public sealed class LoopExitTargetFinderTests
              I(4, CilOperation.Return)],
             [0, 1, 2, 3, 4]);
 
-        Assert.Equal([2], new LoopExitTargetFinder(new CatchContinuationFinder()).Find(graph, [0, 1]));
+        Assert.Equal([2], LoopTargets.Exits().Find(graph, [0, 1]));
     }
 
     // do { try { } catch { leave 4 or, for a finally, end } 2: } while (a): the loop enters the try at its start, so the
@@ -45,12 +45,49 @@ public sealed class LoopExitTargetFinderTests
              I(4, CilOperation.Return)],
             [0, 1, 2, 3, 4]);
 
-        Assert.Equal(first == 4 ? [3, 4] : [3], new LoopExitTargetFinder(new CatchContinuationFinder()).Find(graph, [0, 2]).Order());
+        Assert.Equal(first == 4 ? [3, 4] : [3], LoopTargets.Exits().Find(graph, [0, 2]).Order());
     }
 
     [Fact]
-    public void RejectsAMissingFinder() =>
-        Assert.Throws<ArgumentNullException>(() => new LoopExitTargetFinder(null!));
+    public void EveryPartIsNeeded()
+    {
+        Assert.Throws<ArgumentNullException>("continuations", () => new LoopExitTargetFinder(null!, new EnteredProtectedBlockFinder()));
+        Assert.Throws<ArgumentNullException>("protectedBlocks", () => new LoopExitTargetFinder(new CatchContinuationFinder(), null!));
+        Assert.Throws<ArgumentNullException>("continuations", () => new LoopLeaveTargetFinder(null!, new EnteredProtectedBlockFinder()));
+        Assert.Throws<ArgumentNullException>("protectedBlocks", () => new LoopLeaveTargetFinder(new CatchContinuationFinder(), null!));
+    }
+
+    [Fact]
+    public void EveryInputIsNeeded()
+    {
+        var graph = Graph([], [I(0, CilOperation.Return)], [0]);
+        Assert.Throws<ArgumentNullException>("graph", () => { new EnteredProtectedBlockFinder().Find(null!, []); });
+        Assert.Throws<ArgumentNullException>("loop", () => { new EnteredProtectedBlockFinder().Find(graph, null!); });
+        Assert.Throws<ArgumentNullException>("graph", () => { LoopTargets.Leaves().Find(null!, []); });
+        Assert.Throws<ArgumentNullException>("loop", () => { LoopTargets.Leaves().Find(graph, null!); });
+    }
+
+    // do { try { 0: leave 4 or go on; 1: leave 3 } catch { 2: leave 5 } 3: } while (a): 0 leaves the loop, 1 stays in it and
+    // the catch leaves it. A block that isn't reached leaves for nothing.
+    [Theory]
+    [InlineData(true, new[] { 4, 5 })]
+    [InlineData(false, new[] { 5 })]
+    public void AProtectedBlockInTheLoopLeavesForWhatItsCodeAndItsCatchesDo(bool reached, int[] targets)
+    {
+        var graph = Graph(
+            [new(CilExceptionRegionKind.Catch, 0, 2, 2, 1, TypeKey, null)],
+            [I(0, CilOperation.Leave, new CilOperand.BranchTarget(4)),
+             I(1, CilOperation.Leave, new CilOperand.BranchTarget(3)),
+             I(2, CilOperation.Leave, new CilOperand.BranchTarget(5)),
+             I(3, CilOperation.BranchIfTrue, new CilOperand.BranchTarget(0)),
+             I(4, CilOperation.Return),
+             I(5, CilOperation.Return)],
+            reached ? [0, 1, 2, 3, 4, 5] : [1, 2, 3, 4, 5]);
+
+        Assert.Equal(targets, LoopTargets.Leaves().Find(graph, [0, 1, 3]).Order());
+        Assert.Empty(LoopTargets.Leaves().Find(graph, [1, 3]));
+        Assert.Empty(LoopTargets.Leaves().Find(graph, [0, 1]));
+    }
 
     private static ControlFlowGraph Graph(
         ImmutableArray<CilExceptionRegion> regions,

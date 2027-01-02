@@ -23,7 +23,16 @@ namespace System.Runtime.InteropServices.WebAssembly
         // CanonicalAbi.Free then keeps the blocks it is given, the operation's among them.
         internal static bool KeepsFreedBlocks { get; private set; }
 
-        internal static void KeepFreedBlocks() => KeepsFreedBlocks = true;
+        // Throws where the program cannot wait for an operation in progress, whose buffers are then kept.
+        internal static void RequireWait()
+        {
+            if (PlatformWorld.HasSynchronousExports() && Depth != 0)
+            {
+                KeepsFreedBlocks = true;
+                throw new InvalidOperationException(
+                    "A synchronous WIT export cannot wait for asynchronous I/O before it returns; use the asynchronous API or declare the export an async func.");
+            }
+        }
 
         internal static SynchronousExportScope Enter()
         {

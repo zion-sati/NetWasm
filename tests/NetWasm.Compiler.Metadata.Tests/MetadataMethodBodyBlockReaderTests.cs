@@ -12,7 +12,8 @@ public sealed class MetadataMethodBodyBlockReaderTests
     [Fact]
     public void ReadReportsMethodsWithoutBodiesThroughItsInterface()
     {
-        var reader = new MetadataMethodBodyBlockReader(new FixedSymbols());
+        var ledger = new MethodCodeLedger();
+        var reader = new MetadataMethodBodyBlockReader(new FixedSymbols(), ledger);
         var source = (PEReader)RuntimeHelpers.GetUninitializedObject(typeof(PEReader));
 
         var exception = Assert.Throws<CompilerException>(() =>
@@ -22,6 +23,24 @@ public sealed class MetadataMethodBodyBlockReaderTests
         Assert.Equal(DiagnosticCode.InvalidCil, exception.Diagnostic.Code);
         Assert.Equal("Test.Namespace.Sample::Run", exception.Diagnostic.Method);
         Assert.Contains("method has no CIL body", exception.Message);
+        Assert.Empty(ledger.Methods);
+    }
+
+    // Before it is read, so that one whose code is malformed counts too.
+    [Fact]
+    public void AMethodThatIsReadIsNotedOnce()
+    {
+        using var image = new PEReader(File.OpenRead(typeof(MetadataMethodBodyBlockReaderTests).Assembly.Location));
+        var metadata = System.Reflection.Metadata.PEReaderExtensions.GetMetadataReader(image);
+        var address = metadata.MethodDefinitions.Select(metadata.GetMethodDefinition).First(static method => method.RelativeVirtualAddress != 0).RelativeVirtualAddress;
+        var method = MetadataActorTestData.Method with { RelativeVirtualAddress = address };
+        var ledger = new MethodCodeLedger();
+        var reader = new MetadataMethodBodyBlockReader(new FixedSymbols(), ledger);
+
+        Assert.NotEmpty(reader.Read(image, method).GetILBytes()!);
+        reader.Read(image, method);
+
+        Assert.Equal([method.Key], ledger.Methods);
     }
 
     private sealed class FixedSymbols : ISymbolFormatter

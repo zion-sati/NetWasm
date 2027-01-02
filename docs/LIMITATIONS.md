@@ -43,11 +43,15 @@ evidence of support.
   [.NET Standard libraries](netstandard-libraries.md) for turning off
   Microsoft.Extensions.Hosting's configuration reload).
 - Networking is a WASI 0.3 subset. `System.Net.Sockets` (TCP, UDP, listeners),
-  `Dns`, `ws://` WebSockets and `HttpClient` work where the host grants the
-  network, but sockets cannot be made non-blocking, socket timeouts, `Poll` and
-  `Select`, Unix domain sockets, multicast and broadcast, binding a dual-mode
-  socket to the IPv6 wildcard, and reverse DNS are not available, and `wss://`
-  waits for WASI's TLS interface.
+  `Dns`, WebSockets and `HttpClient` work where the host grants the network.
+  `wss://` and `SslStream` also need a host with `wasi:tls`, which has no TLS
+  servers. Non-blocking connect, accept and datagrams, `Poll` and `Select`,
+  Unix domain sockets, multicast and broadcast, binding a dual-mode socket to
+  the IPv6 wildcard, and reverse DNS are not available. `ReceiveTimeout` and
+  `SendTimeout` end blocking sends and receives only, as on desktop, and a
+  platform's own `INetwork` cannot keep to them, so setting one there fails
+  with `SocketError.OperationNotSupported`. See
+  [support status](support-status.md) for the full list.
 - Process creation and discovery are missing. Selected CLI arguments,
   environment, output and exit plumbing do not provide
   `System.Diagnostics.Process`, subprocess creation, shell execution or process
@@ -57,8 +61,9 @@ evidence of support.
   WASI's asynchronous operations on hosts that can suspend (Wasmtime, Spin,
   wasmCloud, NetWasm's Node.js launcher). In a JavaScript host that cannot
   suspend the guest, such as a `JsModule`'s page or worker, a call that must
-  wait for I/O (`Console.ReadLine`, a synchronous socket call) throws
-  `PlatformNotSupportedException`; use the async API there. File APIs never wait in NetWasm's JavaScript hosts; managed threads,
+  wait for I/O (a synchronous socket call) throws
+  `PlatformNotSupportedException`; use the async API there. Standard input is
+  empty in a page and a worker. File APIs never wait in NetWasm's JavaScript hosts; managed threads,
   shared-heap workers, a thread pool, `Task.Run` parallelism, blocking waits on
   a task and shared-memory/atomic threading semantics are not.
 - User-defined WIT functions may be `async func`, bound to `Task`; `stream<T>`
@@ -87,8 +92,8 @@ evidence of support.
 
 ## Compatibility and release status
 
-- Released SDK/template packages target `net10.0-netwasm`; the deprecated
-  `netwasm0.1` still builds and is removed by 1.0. A 0.x release does not
+- Released SDK/template packages target `net10.0-netwasm` and
+  `net11.0-netwasm`; the deprecated `netwasm0.1` still builds and is removed by 1.0. A 0.x release does not
   carry the 1.x compatibility commitment described in the root roadmap.
 - Changes to CIL support, CoreLib APIs, runtime ABI, generated manifests, and
   build output remain possible.

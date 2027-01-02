@@ -33,9 +33,15 @@ public sealed class CompilationInputComparerTests
         AssertChange(AssemblyInputChange.Unchanged, WithoutDetail("App", 1), Assembly("App", 1));
 
     [Fact]
+    public void AnAssemblyTheLastCompileLackedJoins()
+    {
+        AssertChange(AssemblyInputChange.Joined, null, Assembly("App", 1));
+        AssertChange(AssemblyInputChange.Joined, null, WithoutDetail("App", 1));
+    }
+
+    [Fact]
     public void AnAssemblyWithoutItsLastDetailIsUnknown()
     {
-        AssertChange(AssemblyInputChange.Unknown, null, Assembly("App", 1));
         AssertChange(AssemblyInputChange.Unknown, WithoutDetail("App", 1), Assembly("App", 2));
         AssertChange(AssemblyInputChange.Unknown, Assembly("App", 1), WithoutDetail("App", 2));
     }

@@ -82,7 +82,7 @@ public sealed class StructuredControlFlowValidatorTests
             [],
             []);
 
-        Assert.Throws<InvalidOperationException>(() =>
+        Assert.Throws<NetWasm.Compiler.ControlFlow.Structured.StructuredMethodValidationException>(() =>
             ((NwDraft.IStructuredControlFlowValidatorDraft)new NwDraft.StructuredControlFlowValidatorDraft()).Validate(method));
     }
 
@@ -100,7 +100,7 @@ public sealed class StructuredControlFlowValidatorTests
             [],
             []);
 
-        Assert.Throws<InvalidOperationException>(() =>
+        Assert.Throws<NetWasm.Compiler.ControlFlow.Structured.StructuredMethodValidationException>(() =>
             ((NwDraft.IStructuredControlFlowValidatorDraft)new NwDraft.StructuredControlFlowValidatorDraft()).Validate(method));
     }
 

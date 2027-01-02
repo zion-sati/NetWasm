@@ -20,17 +20,21 @@ internal sealed class ContinuationTargetPlanner(
         var placement = inputs.Tree.Placements.GetValueOrDefault(group);
         // A group laid out as a part of its parent's protected code has no sequence to fall through into: its
         // first continuation runs inside it.
-        var isPart = placement is { Scope.Kind: ExceptionScopeKind.Protected } && !inputs.OneRangeGroups.Contains(placement.Parent);
+        var isPart = inputs.IsPart(group);
+        // A leave on through its parent, to one of the parent's own leave targets, goes on in the parent's continuation: this
+        // group's has no code. A copy here would be of code outside the parent, and nothing would run it.
+        var passedOn = placement is null ? [] : inputs.LeaveTargets[placement.Parent];
         return [.. inputs.LeaveTargets[group].Select(Target)];
 
         ContinuationTarget Target(int target, int index)
         {
             var loop = _loops.Find(inputs, group, target);
-            // Falling out of the region continues the loop, so only a target
-            // inside the loop may leave its first continuation empty; the
-            // loop's exit needs an explicit break.
-            var fallsIntoLoop = index == 0 && !isPart && loop is not null && loop.Exit != graph.GetBlockAtOffset(target).Index;
-            return new(target, loop, fallsIntoLoop ? null : End(target));
+            // The first continuation goes on where the region falls out to, so one to a block inside the loop may stay
+            // empty. The loop's exit needs an explicit break, and its next step an explicit continue: where the region
+            // stands in an arm in the loop, it falls out to the code after the arms.
+            var block = graph.GetBlockAtOffset(target).Index;
+            var fallsIntoLoop = index == 0 && !isPart && loop is not null && loop.Exit != block && loop.Continue != block;
+            return new(target, loop, fallsIntoLoop || passedOn.Contains(target) ? null : End(target));
         }
 
         // A leave from the scope its parent holds it in to a target in that scope runs on in the scope: code after the scope

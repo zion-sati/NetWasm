@@ -2,13 +2,14 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using System.Collections.Immutable;
+using NetWasm.Compiler.TestInfrastructure;
 
 namespace NetWasm.Compiler.Wasm.Emission.Planning;
 
 // Plans for emitters a test runs without finalizable types or module data.
 internal static class EmptyFinalizationPlan
 {
-    private static readonly FinalizationPlan NoFinalization = new(ImmutableHashSet<int>.Empty, false);
+    private static readonly FinalizationPlan NoFinalization = new(Numbers.Types(), false);
 
     extension(FinalizationPlan)
     {

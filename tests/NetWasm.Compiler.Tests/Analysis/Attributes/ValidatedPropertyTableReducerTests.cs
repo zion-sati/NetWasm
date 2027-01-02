@@ -28,6 +28,7 @@ public sealed class ValidatedPropertyTableReducerTests
     public void AnswersEachCallWithTheTypesThatHaveAnEntry()
     {
         var caller = Body(10, Of, Ordinary, GetValue, UnattributedOf);
+        caller = Asking(caller, Type("Earlier"));
         _steps.Without.Add(Type("Plain"));
 
         var reduced = Reducer().Reduce(Program([Type("Second"), Type("Plain")], [Type("First"), Type("Second")], caller), ReachabilityRoots.Empty);
@@ -35,6 +36,8 @@ public sealed class ValidatedPropertyTableReducerTests
         var body = Assert.Single(reduced);
         Assert.Equal(caller.Method.CanonicalName, body.Key);
         Assert.True(body.Value.OptimizesAgain);
+        Assert.Equal([Type("Earlier"), Type("Validation"), Type("Display")], body.Value.AskedAttributes);
+        Assert.Equal([new(MemberLookupKind.Method, "Earlier"), new(MemberLookupKind.Field, "Set"), new(MemberLookupKind.Property, null)], body.Value.AskedMembers);
         Assert.Equal(
         [
             (ValidatedPropertyTableCall.Of, 1, 0),
@@ -92,7 +95,7 @@ public sealed class ValidatedPropertyTableReducerTests
     }
 
     private ValidatedPropertyTableReducer Reducer() =>
-        new(_steps, Of.Definition.Key, GetValue.Definition.Key, UnattributedOf.Definition.Key, _steps, _steps, _steps);
+        new(_steps, Of.Definition.Key, GetValue.Definition.Key, UnattributedOf.Definition.Key, [Type("Validation"), Type("Display")], _steps, _steps, _steps);
 
     private static CliTypeIdentity Type(string name) => CliTypeIdentity.Named(Assembly, "Test", name, isValueType: false);
 
@@ -101,6 +104,13 @@ public sealed class ValidatedPropertyTableReducerTests
         var signature = new MethodSignatureModel(Text, [.. parameters]);
         return new(new MethodDefinitionModel(new EntityKey(Assembly, 0x06000000 + token), new EntityKey(Assembly, 0x02000001), name, true,
             signature, 1), Type("Owner"), [], signature);
+    }
+
+    // The method after another query of it became a switch.
+    private static ManagedMethodBody Asking(ManagedMethodBody method, CliTypeIdentity asked)
+    {
+        var graph = ((IControlFlowGraphBuilderFactory)new ControlFlowGraphBuilderFactory()).Create().Build(method.Body with { AskedAttributes = [asked], AskedMembers = [new(MemberLookupKind.Method, "Earlier")] });
+        return new(method.Method, method.ControlFlow with { Graph = graph });
     }
 
     private static ManagedMethodBody Body(int token, params MethodInstanceModel[] calls)
@@ -156,7 +166,7 @@ public sealed class ValidatedPropertyTableReducerTests
         {
             Rewritten.Add(body);
             Replaced.Add(replacements.Keys);
-            return body with { };
+            return body with { AskedMembers = [.. body.AskedMembers, new(MemberLookupKind.Field, "Set")] };
         }
     }
 }

@@ -18,6 +18,14 @@ public sealed class ContinuationBuilderTests
     private readonly ExceptionGroupSource _group = Group(Finally(1, 3));
 
     [Fact]
+    public void EveryActorIsNeeded()
+    {
+        Assert.Throws<ArgumentNullException>("ranges", () => new ContinuationBuilder(null!, _loops, new Blocks()));
+        Assert.Throws<ArgumentNullException>("loopContinuations", () => new ContinuationBuilder(_ranges, null!, new Blocks()));
+        Assert.Throws<ArgumentNullException>("returnContinuations", () => new ContinuationBuilder(_ranges, _loops, null!));
+    }
+
+    [Fact]
     public void AContinuationWithNoEndHasNoCode()
     {
         var continuation = Assert.Single(Build(new ContinuationTarget(6, null, null)));
@@ -31,9 +39,10 @@ public sealed class ContinuationBuilderTests
     [Fact]
     public void CodeMayBeginBeforeItsTargetAfterTheGroup()
     {
-        var continuations = Build(new(7, null, 9), new(3, null, 8));
+        var continuations = Build(new(7, null, 9) { Join = 8 }, new(3, null, 8));
 
-        Assert.Equal([(7, 5, 9), (3, 3, 8)], _ranges.Ranges.Select(range => (range.Entry, range.Start, range.End)));
+        Assert.Equal<(int, int, int, int?)>([(7, 5, 9, 8), (3, 3, 8, null)],
+            _ranges.Ranges.Select(range => (range.Entry, range.Start, range.End, range.Join)));
         Assert.Equal([7, 3], continuations.Select(continuation => continuation.TargetOffset));
         Assert.Equal(Code(7).Regions, continuations[0].Body.Regions);
         Assert.Empty(_state.ContinuationOwnedBlocks);
@@ -44,10 +53,10 @@ public sealed class ContinuationBuilderTests
     {
         var loop = Loop(header: 0, exit: 9, 7);
 
-        var continuation = Assert.Single(Build(new ContinuationTarget(7, loop, 9)));
+        var continuation = Assert.Single(Build(new ContinuationTarget(7, loop, 9) { Join = 8 }));
 
         Assert.Equal(Code(70).Regions, continuation.Body.Regions);
-        Assert.Equal([(7, 5, 9, loop)], _loops.Built);
+        Assert.Equal([(7, 5, 9, loop, 8)], _loops.Built);
         Assert.Empty(_ranges.Ranges);
     }
 
@@ -78,11 +87,11 @@ public sealed class ContinuationBuilderTests
 
     private sealed class Loops : ILoopContinuationBuilder
     {
-        public List<(int Entry, int Start, int End, LoopRegion Loop)> Built { get; } = [];
+        public List<(int Entry, int Start, int End, LoopRegion Loop, int? Join)> Built { get; } = [];
 
-        public StructuredSequenceDraft Build(ControlFlowStructuringState state, int entry, int start, int end, LoopRegion loop)
+        public StructuredSequenceDraft Build(ControlFlowStructuringState state, int entry, int start, int end, LoopRegion loop, int? join)
         {
-            Built.Add((entry, start, end, loop));
+            Built.Add((entry, start, end, loop, join));
             return Code(70);
         }
     }

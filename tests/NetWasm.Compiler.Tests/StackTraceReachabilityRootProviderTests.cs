@@ -57,7 +57,7 @@ public sealed class StackTraceReachabilityRootProviderTests
 
     private sealed class TypeFinder : ITypeFinder
     {
-        public TypeDefinitionModel FindType(string fullName) => fullName switch
+        public TypeDefinitionModel FindType(string fullName, string feature) => fullName switch
         {
             "System.Exception" => new(ExceptionKey, "System", "Exception", false, [StackTraceKey], []),
             "System.String" => new(StringKey, "System", "String", false, [], []),

@@ -92,7 +92,7 @@ public sealed class DataReferenceBridgesTests
 
     private static (ReceiverFlowGraph, DataReferenceBridges, List<(CliTypeIdentity, FlowNodeKey)>) Make()
     {
-        var graph = new ReceiverFlowGraph(new Compatible(), UnboundedTypeRelationshipKeys.Instance, new TypePairMemo());
+        var graph = new ReceiverFlowGraph(new Compatible(), UnboundedTypeRelationshipKeys.Instance, new TypePairMemo(), new RetypedReferences());
         var claims = new List<(CliTypeIdentity, FlowNodeKey)>();
         return (graph, new DataReferenceBridges(graph, new Layouts(), (type, source) => claims.Add((type, source))), claims);
     }

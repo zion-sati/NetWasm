@@ -9,7 +9,7 @@ public abstract partial class Assembly : ICustomAttributeProvider, ISerializable
 {
     protected Assembly() { }
     public virtual ManifestResourceInfo? GetManifestResourceInfo(string resourceName) => throw new PlatformNotSupportedException("Runtime assembly resource discovery is not supported on NetWasm.");
-    public override bool Equals(object? value) => base.Equals(value);
+    public override bool Equals(object? o) => base.Equals(o);
     public override int GetHashCode() => base.GetHashCode();
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static bool operator ==(Assembly? left, Assembly? right)

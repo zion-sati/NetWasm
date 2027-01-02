@@ -1,0 +1,36 @@
+{
+  "$schema": "http://json.schemastore.org/template",
+  "author": "NetWasm",
+  "classifications": [ "NetWasm", "Wasm", "Barebones" ],
+  "identity": "NetWasm.Templates.Barebones",
+  "name": "NetWasm Barebones Module (experimental)",
+  "description": "C# syntax, C++'s rules: a WebAssembly module without a core library or a garbage collector.",
+  "shortName": "netwasm-barebones",
+  "sourceName": "NetWasmModule",
+  "preferNameDirectory": true,
+  "symbols": {
+    "component": {
+      "type": "parameter",
+      "datatype": "bool",
+      "displayName": "WASI 0.3 component",
+      "description": "Create a component that imports WASI 0.3, for hosts such as Wasmtime, instead of a plain module that any engine runs.",
+      "defaultValue": "false"
+    }
+  },
+  "sources": [
+    {
+      "source": "module",
+      "target": ".",
+      "condition": "(!component)"
+    },
+    {
+      "source": "component",
+      "target": ".",
+      "condition": "(component)"
+    }
+  ],
+  "tags": {
+    "language": "C#",
+    "type": "project"
+  }
+}

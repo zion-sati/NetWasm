@@ -307,10 +307,60 @@ public sealed class RuntimeMaterializationCacheStoreTests
         var entry = RuntimeMaterializationCachePaths.Entry(directory.Path, Slot);
         Directory.CreateDirectory(entry);
 
-        Assert.ThrowsAny<IOException>(() =>
-            new RuntimeMaterializationCacheWriter().Write(directory.Path, Slot, Key, bytes, Digest(bytes)));
+        // A directory in the file's place: Windows answers that access is denied.
+        Assert.True(Record.Exception(() =>
+            new RuntimeMaterializationCacheWriter().Write(directory.Path, Slot, Key, bytes, Digest(bytes)))
+            is IOException or UnauthorizedAccessException);
 
         Assert.Empty(Directory.EnumerateFiles(Path.GetDirectoryName(entry)!, "*.tmp"));
+    }
+
+    [Fact]
+    public void AnEntryAnotherBuildHoldsForAMomentIsReplacedOnceItIsFree()
+    {
+        using var directory = new TemporaryDirectory();
+        var bytes = new byte[] { 0, 97, 115, 109, 42 };
+        var attempts = 0;
+        var pauses = new List<TimeSpan>();
+        var writer = new RuntimeMaterializationCacheWriter(
+            (from, to) =>
+            {
+                attempts++;
+                if (attempts == 1) throw new UnauthorizedAccessException();
+                if (attempts == 2) throw new IOException();
+                File.Move(from, to, overwrite: true);
+            },
+            pauses.Add);
+
+        writer.Write(directory.Path, Slot, Key, bytes, Digest(bytes));
+
+        Assert.Equal(3, attempts);
+        Assert.Equal(2, pauses.Count);
+        Assert.True(pauses[0] > TimeSpan.Zero && pauses[1] > pauses[0]);
+        Assert.Equal(bytes, new RuntimeMaterializationCacheReader().Read(directory.Path, Slot, Key).Bytes);
+    }
+
+    [Fact]
+    public void AnEntryThatStaysHeldIsGivenUpAfterTheLastAttempt()
+    {
+        using var directory = new TemporaryDirectory();
+        var bytes = new byte[] { 0, 97, 115, 109, 42 };
+        var attempts = 0;
+        var pauses = new List<TimeSpan>();
+        var writer = new RuntimeMaterializationCacheWriter(
+            (_, _) =>
+            {
+                attempts++;
+                throw new UnauthorizedAccessException();
+            },
+            pauses.Add);
+
+        Assert.Throws<UnauthorizedAccessException>(() => writer.Write(directory.Path, Slot, Key, bytes, Digest(bytes)));
+
+        Assert.Equal(RuntimeMaterializationCacheWriter.Attempts, attempts);
+        Assert.Equal(RuntimeMaterializationCacheWriter.Attempts - 1, pauses.Count);
+        Assert.True(pauses.Sum(pause => pause.TotalMilliseconds) < 1000);
+        Assert.Empty(Directory.EnumerateFiles(directory.Path, "*.tmp", SearchOption.AllDirectories));
     }
 
     [Theory]

@@ -14,7 +14,7 @@ public sealed class ReachableCatchTypeApplierTests
 
     // Testing a catch reads its type's identity, so a constructed one keeps its own.
     [Fact]
-    public void EachCatchesTypeIsMadeAndCaught()
+    public void EachCatchesTypeIsARunTimeTypeTheCatchOnlyNames()
     {
         var (failure, failureType) = _closure.World.Define("Test.Failure");
         var (box, boxType) = _closure.World.Define("Test.Box", 1);
@@ -24,6 +24,7 @@ public sealed class ReachableCatchTypeApplierTests
         _applier.Apply(_closure.Session, [Region(failureType), Region(null), Region(constructed)]);
 
         Assert.Equal([failureType, constructed], _closure.Ledger.RuntimeTypes);
+        Assert.Empty(_closure.Ledger.TypeObjects);
         Assert.Equal([failure, box], _closure.Ledger.Types);
         Assert.Equal([constructed], _closure.Ledger.ConstructedTypes);
         Assert.Empty(_closure.Ledger.AllocatedTypes);

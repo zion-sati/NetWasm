@@ -13,5 +13,6 @@ internal static class CilExceptionRegionValidatorFactory
         new ExceptionClauseValidator(),
         new ExceptionZoneIndexer(new ExceptionZoneLister(), new NestedZoneBuilder(), new ZoneSetBuilder()),
         new ExceptionRegionPlacementValidator(),
+        new LocalAllocationPlacementValidator(),
         new ExceptionTransferValidator());
 }

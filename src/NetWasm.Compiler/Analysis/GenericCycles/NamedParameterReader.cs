@@ -14,8 +14,8 @@ internal sealed class NamedParameterReader(ICalleeMethodBodyReader bodies) : INa
         bodies ?? throw new ArgumentNullException(nameof(bodies));
 
     // Which of a method's type parameters (its declaring type's, then its own) the code of its definition names in the
-    // methods, fields and types its instructions use; null when the definition has no IL of its own (an intrinsic or a
-    // body the compiler provides for each instance, which a definition alone cannot build) or its body cannot be read. A
+    // methods, fields and types its instructions use; null when the definition has no IL of its own (an intrinsic, or a
+    // body the compiler provides that only an instance can build, unlike those of Unsafe) or its body cannot be read. A
     // callee's signature is in the callee's own parameters, so only its declaring type and method arguments are this
     // method's.
     public ImmutableArray<bool>? Read(MethodInstanceModel method)

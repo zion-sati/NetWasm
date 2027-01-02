@@ -21,7 +21,7 @@ public sealed class FieldArgumentUseReaderTests
         new(new Forwards(_asked, forwarded), new Returns(_asked, returned), new Stores(_asked, stored), new Chains(_asked, chain));
 
     private static FieldArgumentScan Scan(bool hasFilters = false) =>
-        new(Method([], Block(0, Return(9), Arg(0, CilOperation.LoadArgument))), PairShape, new HashSet<int>(), hasFilters);
+        new(Method([], Block(0, Return(9), Arg(0, CilOperation.LoadArgument))), PairShape, new HashSet<int>(), new HashSet<int>(), hasFilters);
 
     private static FieldArgumentUses? Read(FieldArgumentUseReader reader, CilOperation operation, bool hasFilters = false) =>
         reader.Read(Scan(hasFilters), Block(0, Return(9), Arg(4, operation)), 0, PairArgument);
@@ -73,7 +73,7 @@ public sealed class FieldArgumentUseReaderTests
     }
 
     [Fact]
-    public void AWholeLoadAnStlocStoresIsStored()
+    public void AWholeLoadAStoreTakesIsStored()
     {
         var uses = Read(Create(stored: 6), CilOperation.LoadArgument);
 
@@ -129,10 +129,9 @@ public sealed class FieldArgumentUseReaderTests
         }
     }
 
-    private sealed class Stores(List<string> asked, int? found) : IStoringLocalFinder
+    private sealed class Stores(List<string> asked, int? found) : IStoringInstructionFinder
     {
-        public int? Find(StructuredMethod method, ImmutableArray<CilInstruction> instructions, int index, CliTypeIdentity type,
-            IReadOnlySet<int> laneLocals)
+        public int? Find(FieldArgumentScan scan, ImmutableArray<CilInstruction> instructions, int index, CliTypeIdentity type)
         {
             asked.Add("store");
             return found;

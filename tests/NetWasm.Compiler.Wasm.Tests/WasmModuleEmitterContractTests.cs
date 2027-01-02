@@ -25,10 +25,29 @@ public sealed class WasmModuleEmitterContractTests
     [InlineData(WasmTarget.Wasm64, 3)]
     [InlineData(WasmTarget.Wasm32, 4)]
     [InlineData(WasmTarget.Wasm64, 4)]
+    [InlineData(WasmTarget.Wasm32, 5)]
+    [InlineData(WasmTarget.Wasm64, 5)]
+    [InlineData(WasmTarget.Wasm32, 6)]
+    [InlineData(WasmTarget.Wasm64, 6)]
+    [InlineData(WasmTarget.Wasm32, 7)]
+    [InlineData(WasmTarget.Wasm64, 7)]
+    [InlineData(WasmTarget.Wasm32, 8)]
+    [InlineData(WasmTarget.Wasm64, 8)]
+    [InlineData(WasmTarget.Wasm32, 9)]
+    [InlineData(WasmTarget.Wasm64, 9)]
+    [InlineData(WasmTarget.Wasm32, 10)]
+    [InlineData(WasmTarget.Wasm64, 10)]
+    [InlineData(WasmTarget.Wasm32, 11)]
+    [InlineData(WasmTarget.Wasm64, 11)]
+    [InlineData(WasmTarget.Wasm32, 12)]
+    [InlineData(WasmTarget.Wasm64, 12)]
     public void PublishesOnlyTheSelectedOptionalRuntimeFeature(WasmTarget width, int feature)
     {
         var fixture = new Fixture(width, false, ephemerons: feature == 0,
-            weakHandles: feature == 1, diagnostics: feature == 2, randomSeed: feature == 3, objectClone: feature == 4);
+            weakHandles: feature == 1, diagnostics: feature == 2, randomSeed: feature == 3, objectClone: feature == 4,
+            objectGeneration: feature == 5, youngCollection: feature == 6, typeExtension: feature == 7, stackTraceRenaming: feature == 8,
+            dispatchMissReport: feature == 9, unhandledExceptionHint: feature == 10, unobservedTaskReport: feature == 11,
+            stackTrace: feature == 12);
         var expected = feature switch
         {
             0 => NetWasmRuntimeFeatureIds.EphemeronHandles,
@@ -37,6 +56,18 @@ public sealed class WasmModuleEmitterContractTests
             3 => NetWasmRuntimeFeatureIds.RandomSeed,
             // MemberwiseClone's runtime copy, only where an object is cloned.
             4 => NetWasmRuntimeFeatureIds.ObjectClone,
+            // What GC.GetGeneration and GC.Collect(0) ask of a collector with generations.
+            5 => NetWasmRuntimeFeatureIds.ObjectGeneration,
+            6 => NetWasmRuntimeFeatureIds.YoungCollection,
+            // What a hot-reload build's patches tell the runtime.
+            7 => NetWasmRuntimeFeatureIds.TypeExtension,
+            8 => NetWasmRuntimeFeatureIds.StackTraceRenaming,
+            // The runtime's own lines on standard error, only where the program can cause what they report.
+            9 => NetWasmRuntimeFeatureIds.DispatchMissReport,
+            10 => NetWasmRuntimeFeatureIds.UnhandledExceptionReport,
+            11 => NetWasmRuntimeFeatureIds.UnobservedTaskReport,
+            // The runtime's stack-trace recorder, only where the program records stack traces.
+            12 => NetWasmRuntimeFeatureIds.StackTrace,
             _ => NetWasmRuntimeFeatureIds.StructuredCommandDiagnostics,
         };
 
@@ -44,6 +75,31 @@ public sealed class WasmModuleEmitterContractTests
 
         var built = Assert.IsType<WasmModuleEmissionBuildRequest>(fixture.Arguments("result")[0]);
         Assert.Equal(new[] { "feature", expected }.Order(StringComparer.Ordinal), built.RuntimeFeatures);
+    }
+
+    // The accesses are checked after the last pass that writes code, by the import the module selected.
+    [Fact]
+    public void TheCheckedModeChecksTheAccessesOfTheFinishedFunctions()
+    {
+        var fixture = new Fixture(WasmTarget.Wasm32, initializes: false);
+        var plan = fixture.Target.Plan with
+        {
+            RuntimeImportSelection = fixture.Target.Plan.RuntimeImportSelection with { IncludeCheckedAccess = true },
+        };
+        var target = fixture.Target with
+        {
+            Request = fixture.Target.Request with { CheckAccesses = true, FoldImplicitThrows = true },
+            Plan = plan,
+        };
+
+        fixture.Emitter.Emit(target);
+
+        var calls = fixture.Calls.Select(call => call.Capability).ToList();
+        Assert.Equal(calls.IndexOf("implicitThrows") + 1, calls.IndexOf("checkedAccesses"));
+        var arguments = fixture.Arguments("checkedAccesses");
+        Assert.Same(fixture.Arguments("implicitThrows")[0], arguments[0]);
+        Assert.Equal(fixture.Imports.Length, arguments[1]);
+        Assert.Equal(WasmRuntimeImports.CreateCatalog().Resolve(RuntimeImportSymbol.CheckedAccess, plan.RuntimeImportSelection), arguments[2]);
     }
 
     [Theory]
@@ -73,6 +129,8 @@ public sealed class WasmModuleEmitterContractTests
         Assert.Equal(width, built.Module.Target);
         Assert.Equal(!initializes, built.Module.IncludeNameSection);
         Assert.Equal(["feature"], built.RuntimeFeatures.ToArray());
+        Assert.Equal(Fixture.KeptTargetTypes, built.Module.CallTypes);
+        Assert.Equal(Fixture.KeptTargetTypes, Assert.IsType<DelegateInvokeTarget>(fixture.Arguments("delegates")[2]).KeptTargetTypes.Types.Select(static type => type.Type));
         Assert.Equal(fixture.Target.Plan.StackTraceMethods.Symbols.ToArray(), built.StackTraceSymbols.ToArray());
         var runtime = fixture.Arguments("runtime");
         Assert.Equal(fixture.Imports.Length, Assert.IsType<int>(runtime[1]));
@@ -128,6 +186,32 @@ public sealed class WasmModuleEmitterContractTests
         Assert.Empty(fixture.Calls);
     }
 
+    // The outlined regions' functions follow all others, so they come before the exports and boundary are checked.
+    [Theory]
+    [InlineData(null)]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void EmitOutlinesOnlyWhereTheRequestAsksAndASelectorIsFound(bool? selectorFound)
+    {
+        var fixture = new Fixture(WasmTarget.Wasm32, false, outlines: selectorFound);
+
+        fixture.Emitter.Emit(fixture.Target);
+
+        var order = fixture.Calls.Select(call => call.Capability).ToArray();
+        if (selectorFound is not true)
+        {
+            Assert.Equal(Fixture.SuccessOrder, order);
+            return;
+        }
+        Assert.Equal(Fixture.SuccessOrder, order.Where(capability => capability != "outliner"));
+        Assert.Equal(Array.IndexOf(order, "exportValidation") - 1, Array.IndexOf(order, "outliner"));
+        var outlined = fixture.Arguments("outliner");
+        var built = Assert.IsType<WasmModuleEmissionBuildRequest>(fixture.Arguments("result")[0]);
+        Assert.Same(built.Module.Functions, outlined[0]);
+        Assert.Equal(fixture.Imports.Length, Assert.IsType<int>(outlined[1]));
+        Assert.Same(fixture.Selector, outlined[2]);
+    }
+
     [Fact]
     public void EmitPublishesSelectedFinalizationRuntimeFeature()
     {
@@ -143,6 +227,65 @@ public sealed class WasmModuleEmitterContractTests
         Assert.Equal(
             ["feature", NetWasmRuntimeFeatureIds.Finalization],
             built.RuntimeFeatures.ToArray());
+    }
+
+    // A hot-reload build with stack traces records them and names them again; the runtime pack reads the list in order.
+    [Fact]
+    public void EmitPublishesTheStackTraceFeaturesInOrder()
+    {
+        var fixture = new Fixture(WasmTarget.Wasm32, initializes: false, stackTraceRenaming: true, stackTrace: true);
+
+        fixture.Emitter.Emit(fixture.Target);
+
+        var built = Assert.IsType<WasmModuleEmissionBuildRequest>(fixture.Arguments("result")[0]);
+        Assert.Equal(
+            ["feature", NetWasmRuntimeFeatureIds.StackTrace, NetWasmRuntimeFeatureIds.StackTraceRenaming],
+            built.RuntimeFeatures.ToArray());
+    }
+
+    [Fact]
+    public void EmitPublishesTheStartupSnapshotRuntimeFeature()
+    {
+        var fixture = new Fixture(WasmTarget.Wasm32, initializes: false, startupSnapshot: true);
+
+        fixture.Emitter.Emit(fixture.Target);
+
+        var built = Assert.IsType<WasmModuleEmissionBuildRequest>(fixture.Arguments("result")[0]);
+        Assert.Equal(["feature", NetWasmRuntimeFeatureIds.StartupSnapshot], built.RuntimeFeatures.ToArray());
+    }
+
+    // The link leaves out what no function of the module calls; an edit of the running program may be the first to call it.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AModuleThatTakesEditsKeepsTheImportsNothingCalls(bool takesEdits)
+    {
+        var type = WasmFunctionType.Create(CliValueKind.Void);
+        ImmutableArray<WasmFunctionImport> imports =
+        [
+            new(RuntimeAbi.RuntimeModule, RuntimeAbi.RuntimeInitialize, type),
+            new(RuntimeAbi.RuntimeModule, RuntimeAbi.RuntimeValueFrameEnter, type),
+            new(RuntimeAbi.RuntimeModule, RuntimeAbi.RuntimeHandleNew, type),
+        ];
+        var fixture = new Fixture(WasmTarget.Wasm32, initializes: false, imports: imports);
+
+        fixture.Emitter.Emit(fixture.Target with
+        {
+            Request = fixture.Target.Request with { PatchReserve = takesEdits ? PatchReserve.HotReload : PatchReserve.None },
+        });
+
+        var built = Assert.IsType<WasmModuleEmissionBuildRequest>(fixture.Arguments("result")[0]);
+        ImmutableArray<WasmFunctionImport> kept = takesEdits ? imports : [imports[0], imports[0], imports[0]];
+        ImmutableArray<string> features = takesEdits
+            ? ["feature", NetWasmRuntimeFeatureIds.StrongHandles, NetWasmRuntimeFeatureIds.ValueFrames]
+            : ["feature"];
+        Assert.Equal(kept, built.Module.FunctionImports);
+        Assert.Equal(features, built.RuntimeFeatures);
+        // Only code and exports are searched for a use, so nothing else in the module may name a function.
+        Assert.Null(built.Module.Table);
+        Assert.Null(built.Module.SharedStorage);
+        Assert.Null(built.Module.DefinedMemory);
+        Assert.Null(built.Module.StartFunction);
     }
 
     [Fact]
@@ -165,11 +308,13 @@ public sealed class WasmModuleEmitterContractTests
 
     private sealed class Fixture
     {
+        public static ImmutableArray<WasmFunctionType> KeptTargetTypes { get; } = [WasmFunctionType.Create(CliValueKind.I4, CliValueKind.I8)];
+
         public static readonly string[] SuccessOrder =
         [
-            "entry", "indices", "imports", "managed", "constructed", "managedThrow",
+            "entry", "indices", "keptDelegateTargets", "imports", "managed", "constructed", "managedThrow", "ruledOutThrow",
             "delegates", "sharedDispatches", "jsImportForwarders", "static",
-            "nativeCallbacks", "runtimeInitializer", "callbacks", "async", "filters", "runtime", "requested", "exports", "component", "exportValidation", "boundary", "result",
+            "nativeCallbacks", "runtimeInitializer", "callbacks", "async", "filters", "runtime", "requested", "exports", "snapshotExport", "component", "exportValidation", "boundary", "result",
         ];
 
         public Fixture(
@@ -180,8 +325,20 @@ public sealed class WasmModuleEmitterContractTests
             bool weakHandles = false,
             bool diagnostics = false,
             bool randomSeed = false,
-            bool objectClone = false)
+            bool objectClone = false,
+            bool objectGeneration = false,
+            bool youngCollection = false,
+            bool? outlines = null,
+            bool startupSnapshot = false,
+            bool typeExtension = false,
+            bool stackTraceRenaming = false,
+            bool dispatchMissReport = false,
+            bool unhandledExceptionHint = false,
+            bool unobservedTaskReport = false,
+            bool stackTrace = false,
+            ImmutableArray<WasmFunctionImport>? imports = null)
         {
+            if (imports is { } given) Imports = given;
             var (request, plan) = WasmModulePlanInvariantValidatorTests.CreateNativePlan();
             plan = plan with
             {
@@ -192,9 +349,18 @@ public sealed class WasmModuleEmitterContractTests
                     IncludeWeakHandles = weakHandles,
                     IncludeRandomSeed = randomSeed,
                     IncludeObjectClone = objectClone,
+                    IncludeStartupSnapshot = startupSnapshot,
+                    IncludeObjectGeneration = objectGeneration,
+                    IncludeYoungCollection = youngCollection,
+                    IncludeTypeExtension = typeExtension,
+                    IncludeStackTraceRenaming = stackTraceRenaming,
+                    IncludeDispatchMissReport = dispatchMissReport,
+                    IncludeUnhandledExceptionHint = unhandledExceptionHint,
+                    IncludeUnobservedTaskReport = unobservedTaskReport,
+                    IncludeStackTrace = stackTrace,
                 },
             };
-            request = request with { StructuredDiagnostics = diagnostics };
+            request = request with { StructuredDiagnostics = diagnostics, OutlineSuspendPaths = outlines is not null };
             var data = ModuleDataPlan.Empty with { StaticDataEnd = 96 };
             if (initializes)
             {
@@ -213,14 +379,16 @@ public sealed class WasmModuleEmitterContractTests
                 Capability<IManagedDefinitionSetAppender>("managed"),
                 Capability<IConstructedMethodSetAppender>("constructed"),
                 Capability<IManagedThrowFunctionAppender>("managedThrow"),
+                Capability<IRuledOutThrowFunctionAppender>("ruledOutThrow"),
                 Capability<IDelegateFunctionAppender>("delegates"),
+                Capability<IKeptDelegateTargetTypeReader>("keptDelegateTargets", KeptTargetTypes),
                 Capability<ISharedVirtualDispatchFunctionAppender>("sharedDispatches"),
                 Capability<IJSImportForwarderFunctionAppender>("jsImportForwarders"),
                 Capability<INativeCallbackFunctionAppender>("nativeCallbacks"),
                 Capability<IHostCallbackSetAppender>("callbacks"),
                 Capability<IAsyncJSImportSetAppender>("async"),
                 Capability<IFilterFunctionSetAppender>("filters"),
-                Capability<IRuntimeFunctionAppender>("runtime", new RuntimeFunctionAppendResult(22, 23, 21, false)),
+                Capability<IRuntimeFunctionAppender>("runtime", new RuntimeFunctionAppendResult(22, 23, 21)),
                 new NoStartupPreflights(),
                 Capability<IRequestedExportSetAppender>("requested"),
                 Capability<IComponentFunctionAppender>("component", ImmutableArray.Create("feature")),
@@ -233,17 +401,32 @@ public sealed class WasmModuleEmitterContractTests
                 Capability<IWasmModuleEmissionResultBuilder>("result", Result),
                 Capability<IStaticInitializerFunctionAppender>("static"),
                 Capability<IRuntimeInitializerFunctionAppender>("runtimeInitializer", AppendedInitializers),
+                Capability<IStartupSnapshotExportAppender>("snapshotExport"),
                 new NetWasm.Compiler.Wasm.Units.CompiledUnitSymbolBinder(
                     new NetWasm.Compiler.Wasm.Units.CompiledUnitState(null),
                     new NetWasm.Compiler.Wasm.Units.WasmFunctionSymbolBuilder()),
                 new NetWasm.Compiler.Wasm.Units.CompiledUnitPublisher(
-                    new NetWasm.Compiler.Wasm.Units.CompiledUnitState(null)),
+                    new NetWasm.Compiler.Wasm.Units.CompiledUnitState(null),
+                    new NetWasm.Compiler.Wasm.Units.UnitAskedQueryReader(),
+                    new NetWasm.Compiler.Wasm.Units.UnitRecordReader(
+                        new NetWasm.Compiler.Wasm.Units.UnitCodeRenumberer(new NetWasm.Compiler.Wasm.Emission.NumberOrders.ProgramNumberOrderer()),
+                        new NetWasm.Compiler.Wasm.Units.UnitBodyRewriter())),
                 Capability<NetWasm.Compiler.Wasm.Emission.ImplicitThrows.IImplicitThrowFolder>("implicitThrows"),
                 Capability<NetWasm.Compiler.Wasm.Outlining.IWasmFunctionOutliner>("outliner"),
-                Capability<NetWasm.Compiler.Wasm.Outlining.IWasmOutlineRegionSelectorProvider>("outlineSelectors"), new RequestedExportMethodSelector());
+                new FixedOutlineSelectors(outlines is true ? Selector : null),
+                new RequestedExportMethodSelector(),
+                Capability<NetWasm.Compiler.Wasm.Emission.CheckedAccesses.IMemoryAccessInstrumenter>("checkedAccesses"),
+                WasmRuntimeImports.CreateCatalog(),
+                new NetWasm.Compiler.Wasm.Emission.UnusedImports.UnusedRuntimeImportReplacer(
+                    new NetWasm.Compiler.Wasm.Emission.UnusedImports.ImportFeatureReader(),
+                    new NetWasm.Compiler.Wasm.Emission.UnusedImports.NamedFeatureReader(
+                        new NetWasm.Compiler.Wasm.Units.WasmIndexOperandScanner())),
+                Capability<IModulePartsReader>("parts", new ModuleParts(
+                    ImmutableDictionary<string, int>.Empty, [], [], 0)));
         }
 
         public WasmModuleEmitter Emitter { get; }
+        public NetWasm.Compiler.Wasm.Outlining.IWasmOutlineRegionSelector Selector { get; } = new UnaskedSelector();
         public WasmModuleTarget Target { get; }
         public WasmModuleEmissionResult Result { get; } = new([41, 42], 96);
         public ImmutableArray<WasmFunctionImport> Imports { get; } =
@@ -317,6 +500,19 @@ public sealed class WasmModuleEmitterContractTests
 
         protected override object? Invoke(MethodInfo? targetMethod, object?[]? args) =>
             InvokeCapability(targetMethod!, args ?? []);
+    }
+
+    private sealed class FixedOutlineSelectors(NetWasm.Compiler.Wasm.Outlining.IWasmOutlineRegionSelector? selector) :
+        NetWasm.Compiler.Wasm.Outlining.IWasmOutlineRegionSelectorProvider
+    {
+        public NetWasm.Compiler.Wasm.Outlining.IWasmOutlineRegionSelector? Create(
+            IReadOnlyList<WasmFunctionDefinition> functions, int importedFunctionCount) => selector;
+    }
+
+    private sealed class UnaskedSelector : NetWasm.Compiler.Wasm.Outlining.IWasmOutlineRegionSelector
+    {
+        public ImmutableArray<NetWasm.Compiler.Wasm.Outlining.WasmOutlineRegion> Select(
+            NetWasm.Compiler.Wasm.Outlining.WasmBody body) => throw new NotSupportedException();
     }
 
     private sealed class NoStartupPreflights :

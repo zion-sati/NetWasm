@@ -29,7 +29,7 @@ internal sealed class PlatformDeclarationReader(
     public ImmutableArray<PlatformDeclaration> Read(MetadataCompilationSnapshot metadata)
     {
         ArgumentNullException.ThrowIfNull(metadata);
-        var coreLib = _types.FindType("System.Object").Key.Assembly;
+        var coreLib = _types.FindType("System.Object", "the root of every type").Key.Assembly;
         var descriptors = _attributes.Create(metadata, _typeDefinitions, _identities);
         return
         [

@@ -35,12 +35,12 @@ internal sealed class ImplicitObjectLayoutBuilder(
         if (!_program.StringLiterals.IsEmpty ||
             _state.Objects.Keys.Any(type => _typeRepository.GetTypeDefinition(type).IsEnum))
         {
-            _objectLayouts.Build(_types.FindType("System.String").Key);
+            _objectLayouts.Build(_types.FindType("System.String", "a string literal or an enum's names").Key);
         }
         foreach (var kind in _program.ImplicitExceptions.Order().Where(kind => !RuntimeExceptionGetters.Stops(kind)))
         {
             _objectLayouts.Build(
-                _types.FindType(_exceptionTypeNames.Resolve(kind)).Key);
+                _types.FindType(_exceptionTypeNames.Resolve(kind), RuntimeExceptionGetters.Feature(kind)).Key);
         }
     }
 }

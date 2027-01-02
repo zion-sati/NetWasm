@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
+using System.Text.RegularExpressions;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
@@ -57,6 +58,30 @@ public sealed partial class CompilerArchitectureTests
             """, cancellationToken: TestContext.Current.CancellationToken).GetRoot(TestContext.Current.CancellationToken);
         Assert.Equal(["DraftRegion"], FindDraftControlFlowReferences([draft, downstream]));
     }
+
+    // Predecessors lists a block's branch edges only: the method's caller, a throw and a finally enter blocks too, which
+    // SolePredecessor counts. A block with one listed predecessor may have another way in.
+    [Fact]
+    public void OnlyTheGraphDecidesThatABlockHasOnePredecessor() =>
+        Assert.Equal(["ControlFlowGraph.cs"], EnumerateCompilerSourceFiles()
+            .Where(static path => SinglePredecessorRead().IsMatch(File.ReadAllText(path)))
+            .Select(Path.GetFileName));
+
+    [Theory]
+    [InlineData("graph.Predecessors[block] is [var only]", true)]
+    [InlineData("graph.Predecessors[blocks[at].Index] is not [_]", true)]
+    [InlineData("graph.Predecessors[block].Length == 1", true)]
+    [InlineData("graph.Predecessors[block].Length != 1", true)]
+    [InlineData("graph.Predecessors[block].Single()", true)]
+    [InlineData("graph.Predecessors[block] is []", false)]
+    [InlineData("graph.Predecessors[block] is [var first, var second]", false)]
+    [InlineData("graph.Predecessors[block].Length > 1", false)]
+    [InlineData("graph.SolePredecessor(block) is { } only", false)]
+    public void ASinglePredecessorReadIsRecognized(string source, bool recognized) =>
+        Assert.Equal(recognized, SinglePredecessorRead().IsMatch(source));
+
+    [GeneratedRegex(@"\bPredecessors\[[^\n]+?\](\s+is\s+(not\s+)?\[[^,\]]+\]|\.Length\s*[=!]=\s*1\b|\.Single\()")]
+    private static partial Regex SinglePredecessorRead();
 
     private static string[] FindDraftControlFlowReferences(
         (string Path, CompilationUnitSyntax Root)[] sources)

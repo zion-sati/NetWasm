@@ -7,6 +7,8 @@ using System.Collections.Immutable;
 using NetWasm.Compiler.ControlFlow.Structured;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Wasm.Emission.Instructions;
+using NetWasm.Compiler.Wasm.Emission.Instructions.ProofVerification;
+using NetWasm.Compiler.Wasm.Emission.Methods.BlockFrameAddresses;
 using NetWasm.Compiler.Wasm.Emission.Planning;
 using NetWasm.Compiler.Wasm.Encoding;
 using NetWasm.Compiler.Wasm.Emission.Values;
@@ -25,7 +27,9 @@ internal sealed class ManagedMethodSequenceEmitter(
     IManagedAggregateValueInstructionEmitter managedAggregateValues,
     IManagedAggregateValueReloadEmitter managedAggregateReloads,
     ITerminalBranchValueFrameEmitter branchValueFrames,
-    IScalarCallPreservationEmitter scalarCalls) :
+    IScalarCallPreservationEmitter scalarCalls,
+    IProofVerificationRequestFactory proofVerification,
+    IBlockFrameAddressEmitter blockFrameAddresses) :
     IManagedMethodSequenceEmitter
 {
     public ManagedMethodSequenceEmission Emit(
@@ -170,6 +174,7 @@ internal sealed class ManagedMethodSequenceEmitter(
         }
         var stack = new List<CliValueKind>(
             definition.EntryStack);
+        blockFrameAddresses.Emit(code, context, occurrence.Block);
         foreach (var instruction in definition.Instructions)
         {
             EmitInstruction(
@@ -283,22 +288,22 @@ internal sealed class ManagedMethodSequenceEmitter(
         InstructionModuleTarget target,
         IFunctionIndexResolver functionIndices)
     {
-        if (context.StackTraceMethodId != 0)
+        if (!context.StackTraceMethodId.IsNone)
         {
             stackTraceLocations.Update(
                 code,
                 context.StackTraceMethodId,
                 target.StackTraceLookups.ResolveSymbolId(
-                    context.StackTraceMethodId,
+                    context.StackTraceMethod,
                     instruction.LineOffset),
                 context.RuntimeImportSelection);
         }
-        var request = new InstructionEmissionRequest(
+        var request = proofVerification.Create(new(
             header,
             instruction,
             stack,
             context,
-            target);
+            target));
         scalarCalls.Emit(request, code, ScalarCallPreservationPhase.BeforeCall);
         if (!managedAggregateValues.TryEmit(request, code))
         {

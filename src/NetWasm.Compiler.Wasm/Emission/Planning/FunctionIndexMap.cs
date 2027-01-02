@@ -33,6 +33,17 @@ internal sealed record FunctionIndexMap(
     public OptionalFunctionIndex ManagedRethrowFunctionIndex { get; init; } =
         OptionalFunctionIndex.Missing;
 
+    // The first of the functions that trap on an exception a proof ruled out, one for each set of RuledOutExceptions in
+    // the order of their values, when the module verifies its proofs.
+    public OptionalFunctionIndex FirstRuledOutThrow { get; init; } = OptionalFunctionIndex.Missing;
+
+    public OptionalFunctionIndex GetRuledOutThrow(RuledOutExceptions ruledOut)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThanOrEqual((int)ruledOut, (int)RuledOutExceptions.None, nameof(ruledOut));
+        ArgumentOutOfRangeException.ThrowIfGreaterThan((int)ruledOut, (int)RuledOutExceptions.All, nameof(ruledOut));
+        return OptionalFunctionIndex.At(FirstRuledOutThrow.Value + (int)ruledOut - 1);
+    }
+
     // Each delegate type's multicast function, which its invoke function calls for a
     // delegate with an invocation list.
     public ImmutableDictionary<string, WasmFunctionIndex> DelegateMulticastHelpers { get; init; } =
@@ -54,6 +65,13 @@ internal sealed record FunctionIndexMap(
     // Each shared virtual dispatch function, by the canonical name of the declaration it dispatches.
     public ImmutableDictionary<string, WasmFunctionIndex> SharedVirtualDispatches { get; init; } =
         ImmutableDictionary<string, WasmFunctionIndex>.Empty;
+
+    // The index each function has in the running program the module takes the place of, by its index here; empty where it
+    // starts by itself (IFunctionNumberer).
+    public ImmutableDictionary<int, int> RunningIndices { get; init; } = ImmutableDictionary<int, int>.Empty;
+
+    // What a function pointer to the function holds.
+    public int GetAddress(WasmFunctionIndex function) => RunningIndices.GetValueOrDefault(function.Value, function.Value);
 
     public bool TryGetMethod(EntityKey method, out WasmFunctionIndex index) =>
         DirectMethods.TryGetValue(method, out index) ||

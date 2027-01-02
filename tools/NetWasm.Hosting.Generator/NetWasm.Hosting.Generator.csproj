@@ -15,5 +15,6 @@
   <ItemGroup>
     <ProjectReference Include="../../src/NetWasm.Compiler.ComponentModel/NetWasm.Compiler.ComponentModel.csproj" />
     <ProjectReference Include="../../src/NetWasm.Hosting/NetWasm.Hosting.csproj" />
+    <ProjectReference Include="../../src/NetWasm.Hosting.Generation/NetWasm.Hosting.Generation.csproj" />
   </ItemGroup>
 </Project>

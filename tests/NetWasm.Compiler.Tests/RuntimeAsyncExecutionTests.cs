@@ -6,11 +6,11 @@ using System.Reflection.Metadata;
 using System.Reflection.Metadata.Ecma335;
 using System.Reflection.PortableExecutable;
 using System.Text.Json;
-using Microsoft.Extensions.DependencyInjection;
 using NetWasm.Compiler.ComponentModel;
 using NetWasm.Compiler.ComponentModel.Worlds;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Core.ManagedExecutables;
+using NetWasm.Extensions.DependencyInjection;
 using NetWasm.TestInfrastructure;
 
 namespace NetWasm.Compiler.Tests;
@@ -2500,7 +2500,7 @@ public sealed class RuntimeAsyncExecutionTests
         var world = services.GetRequiredService<IWitWorldSelector>().SelectWorld(services.GetRequiredService<IWitDocumentReader>().Read(toolchainWit), "netwasm:command/command@1.0.0");
         services.GetRequiredService<IComponentPackager>().Package(new(
             application, toolchainWit, services.GetRequiredService<IWitWorldSpecifierFormatter>().Format(world), component,
-            ComponentTarget.Wasm32Wasi02, runtime,
+            ComponentTarget.Wasm32Wasi03, runtime,
             new(ManagedExecutableParameterShape.None, ManagedExecutableReturnShape.ExitCode,
                 ManagedExecutableCompletionShape.Asynchronous),
             optimization));

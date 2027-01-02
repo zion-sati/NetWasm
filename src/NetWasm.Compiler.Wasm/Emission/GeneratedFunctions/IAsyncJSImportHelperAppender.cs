@@ -15,6 +15,7 @@ internal interface IAsyncJSImportHelperAppender
         int importCount,
         ImmutableDictionary<string, int>.Builder indices,
         JavaScriptAsyncMethodBinding binding,
+        string importName,
         IFunctionIndexResolver functionIndices,
         InteropImportPlan interopImports,
         IList<ManagedBoundaryPlanEntry> boundaryEntries);

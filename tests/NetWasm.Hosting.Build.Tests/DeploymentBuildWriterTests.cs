@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using NetWasm.Hosting.Build.Deployment;
+using NetWasm.Hosting.Build.Digests;
 using NetWasm.Hosting.Deployment;
 
 namespace NetWasm.Hosting.Build.Tests;
@@ -85,14 +86,16 @@ public sealed class DeploymentBuildWriterTests
         var hashes = new Sha256ContentHasher();
         var manifests = new DeploymentManifestWriter(new DeploymentManifestValidator());
 
-        Assert.Throws<ArgumentNullException>(() => new DeploymentBuildWriter(null!, hashes, manifests));
-        Assert.Throws<ArgumentNullException>(() => new DeploymentBuildWriter(store, null!, manifests));
-        Assert.Throws<ArgumentNullException>(() => new DeploymentBuildWriter(store, hashes, null!));
+        Assert.Throws<ArgumentNullException>(() => new DeploymentBuildWriter(null!, hashes, new FileDigestReader(), manifests));
+        Assert.Throws<ArgumentNullException>(() => new DeploymentBuildWriter(store, null!, new FileDigestReader(), manifests));
+        Assert.Throws<ArgumentNullException>(() => new DeploymentBuildWriter(store, hashes, null!, manifests));
+        Assert.Throws<ArgumentNullException>(() => new DeploymentBuildWriter(store, hashes, new FileDigestReader(), null!));
     }
 
     private static DeploymentBuildWriter Create() => new(
         new BuildArtifactStore(),
         new Sha256ContentHasher(),
+        new FileDigestReader(),
         new DeploymentManifestWriter(new DeploymentManifestValidator()));
 
     private static DeploymentBuildRequest Request(

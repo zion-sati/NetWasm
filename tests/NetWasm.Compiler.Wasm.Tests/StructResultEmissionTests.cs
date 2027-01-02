@@ -7,6 +7,8 @@ using System.Collections.Immutable;
 using System.Linq;
 using NetWasm.Compiler.ControlFlow.Structured;
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Core.IntermediateRepresentation.Members;
+using NetWasm.Compiler.Wasm.Emission.Planning;
 using NetWasm.Compiler.Wasm.Emission.StructResults;
 using NetWasm.Compiler.Wasm.Encoding;
 
@@ -54,6 +56,44 @@ public sealed class StructResultEmissionTests
             [CliValueKind.I4, CliValueKind.I4, CliValueKind.I8, CliValueKind.ManagedReference],
             kinds.AsEnumerable());
         Assert.Empty(new StructResultScratchPlanner(new NullStructResultClassifier()).Plan(header));
+        // An instantiation's own signature says what it returns, not its definition's.
+        var instantiated = header with { MethodInstance = new(Method(Task), Wide, [], new(Wide, [])), Instructions = [] };
+        Assert.Equal([CliValueKind.I8, CliValueKind.ManagedReference],
+            new StructResultScratchPlanner(new Classifier()).Plan(instantiated).AsEnumerable());
+        Assert.Throws<ArgumentNullException>(() => new StructResultScratchPlanner(null!));
+    }
+
+    // A call of a member invoker moves the result of each method that runs for a member, not of the member named, and of
+    // its dispatch targets; a call of a delegate invoker that of each delegate's Invoke.
+    [Fact]
+    public void TheScratchPlanCountsWhatTheMemberAndDelegateInvokersRun()
+    {
+        var memberInvoker = new EntityKey(Assembly, 5);
+        var delegateInvoker = new EntityKey(Assembly, 6);
+        var support = Instance(Int32);
+        var plan = new MemberExecutionPlan(
+            ImmutableDictionary<string, MemberMethodExecutionPlan>.Empty.Add("member",
+                new(Instance(Task), Instance(Pair), true, [new(Wide, Instance(Wide))])),
+            ImmutableDictionary<string, FieldInstanceModel>.Empty,
+            support)
+        {
+            MethodInvokers = [memberInvoker],
+            DelegateInvocation = new(
+                ImmutableDictionary<string, MethodInstanceModel>.Empty.Add("invoke", Instance(Task)),
+                [delegateInvoker], support, support, support, support),
+        };
+        var reads = MemberExecutionReads.Of(plan);
+        var planner = new StructResultScratchPlanner(new Classifier());
+
+        Assert.Equal([CliValueKind.I4, CliValueKind.I4, CliValueKind.I8, CliValueKind.ManagedReference],
+            planner.Plan([CallOf(memberInvoker)], reads).AsEnumerable());
+        Assert.Equal([CliValueKind.I4, CliValueKind.I4, CliValueKind.ManagedReference],
+            planner.Plan([CallOf(delegateInvoker)], reads).AsEnumerable());
+        Assert.Empty(planner.Plan([CallOf(new(Assembly, 7))], reads));
+        Assert.Empty(planner.Plan([CallOf(memberInvoker), CallOf(delegateInvoker)]));
+
+        static CilInstruction CallOf(EntityKey called) => new(0, 5, CilOperation.Call, new CilOperand.Entity(called));
+        static MethodInstanceModel Instance(CliTypeIdentity returned) => new(Method(returned), returned, [], new(returned, []));
     }
 
     [Fact]

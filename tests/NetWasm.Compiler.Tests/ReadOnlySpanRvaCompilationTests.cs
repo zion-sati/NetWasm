@@ -365,6 +365,56 @@ public sealed class ReadOnlySpanRvaCompilationTests
             [])));
     }
 
+    private const string LoopTableSource = """
+        using System;
+        using System.Runtime.CompilerServices;
+        using System.Runtime.InteropServices;
+
+        public static class EntryPoint
+        {
+            private static ReadOnlySpan<ulong> Table => [3, 5, 7, 11];
+
+            public static int Run(int input)
+            {
+                var total = 0ul;
+                for (var index = 0; index < 100; index++)
+                {
+                    var value = index + input;
+                    total += (value & 8) != 0 ? 1 : Unsafe.Add(ref MemoryMarshal.GetReference(Table), value & 3) * (ulong)value;
+                }
+                return (int)total;
+            }
+        }
+        """;
+
+    // The table's span is made again in each iteration that reads the table. A loop that kept its address in a local of its own would hide the
+    // span from the pass that reads it as constant data, and store it to the frame in every iteration.
+    [Theory]
+    [InlineData(FinalWasmOptimization.O3)]
+    [InlineData(FinalWasmOptimization.Oz)]
+    public void ALoopReadsATableWithoutMakingItsSpan(FinalWasmOptimization optimization)
+    {
+        using var assets = TestAssets.Create();
+        var assembly = assets.CompileOptimizedSource($"ReadOnlySpanRvaLoop{optimization}", LoopTableSource);
+        var compilation = NetWasmCompiler.Compile(new CompilerOptions(
+            assembly,
+            [assets.CoreLib],
+            "EntryPoint",
+            "Run",
+            [],
+            Optimization: optimization));
+        var entry = compilation.Program.Methods.Values.Single(method =>
+            method.Method.Definition.LoopTwinOf is null && method.Method.Definition.Name == "Run");
+
+        Assert.Equal([], entry.Body.Instructions
+            .Select(instruction => instruction.Operation)
+            .Where(operation => operation is CilOperation.CreateReadOnlySpanFromRva or CilOperation.LoadLocalAddress));
+        Assert.Contains(entry.Body.Instructions, instruction => instruction.Operation == CilOperation.LoadStaticFieldAddress);
+        int[] table = [3, 5, 7, 11];
+        var expected = Enumerable.Range(2, 100).Sum(value => (value & 8) != 0 ? 1 : table[value & 3] * value);
+        Assert.Equal(expected, ExecuteWithNode(compilation.ApplicationModule, assets.Directory, 2));
+    }
+
     [Fact]
     public void O3EliminatesEveryReachableDecimalPowersTableView()
     {

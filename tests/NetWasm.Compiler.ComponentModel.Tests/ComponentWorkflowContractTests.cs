@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using NetWasm.Compiler.ComponentModel.Debugging;
+using NetWasm.Compiler.ComponentModel.Snapshots;
 using NetWasm.Compiler.ComponentModel.Tests.Debugging;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.ComponentModel.Inlining;
@@ -32,11 +33,12 @@ public sealed class ComponentWorkflowContractTests
                     environment,
                     new RecordingHostShim(),
                     new RecordingManagedExecutableAdapter(),
+                    new NoopSnapshots(),
                     optimizer, new WasmOptimizationSettingsResolver(new ManagedOptimizationModeResolver())))),
             application,
             runtime,
             output,
-            ComponentTarget.Wasm32Wasi02);
+            ComponentTarget.Wasm32Wasi03);
 
         // The merge takes the inputs as they are, with Oz's selections: the application keeps its
         // AggressiveInlining hints and the runtime does not.
@@ -71,11 +73,12 @@ public sealed class ComponentWorkflowContractTests
                     new RecordingEnvironmentShim(),
                     new RecordingHostShim(),
                     new RecordingManagedExecutableAdapter(),
+                    new NoopSnapshots(),
                     optimizer, new WasmOptimizationSettingsResolver(new ManagedOptimizationModeResolver())))),
             application,
             runtime,
             files.PathFor("component-core.wasm"),
-            ComponentTarget.Wasm32Wasi02));
+            ComponentTarget.Wasm32Wasi03));
 
         Assert.Equal(DiagnosticCode.ComponentToolchain, exception.Diagnostic.Code);
         Assert.Contains("merge failed", exception.Diagnostic.Message);
@@ -103,13 +106,14 @@ public sealed class ComponentWorkflowContractTests
                 new RecordingEnvironmentShim(),
                 host,
                 adapter,
+                new NoopSnapshots(),
                 new RecordingOptimizer(), new WasmOptimizationSettingsResolver(new ManagedOptimizationModeResolver()))));
 
         linker.Link(new(
             application,
             runtime,
             output,
-            ComponentTarget.Wasm32Wasi02,
+            ComponentTarget.Wasm32Wasi03,
             entryPoint));
 
         Assert.Equal(1, host.Writes);
@@ -149,10 +153,10 @@ public sealed class ComponentWorkflowContractTests
                 wit,
                 "application",
                 output,
-                ComponentTarget.Wasm32Wasi02));
+                ComponentTarget.Wasm32Wasi03));
 
         Assert.True(File.Exists(output));
-        Assert.Equal(ComponentTarget.Wasm32Wasi02, capability.Target);
+        Assert.Equal(ComponentTarget.Wasm32Wasi03, capability.Target);
         Assert.Equal(
             ["component embed", "component new", "strip", "validate"],
             tools.Operations);
@@ -183,7 +187,7 @@ public sealed class ComponentWorkflowContractTests
                     imports,
                     new RecordingDebugInformation()),
                 new RecordingCapability())),
-            new ComponentPackageRequest(core, wit, null, output, ComponentTarget.Wasm32Wasi02, runtime)
+            new ComponentPackageRequest(core, wit, null, output, ComponentTarget.Wasm32Wasi03, runtime)
             {
                 PlainCoreModule = true,
             });
@@ -221,7 +225,7 @@ public sealed class ComponentWorkflowContractTests
                 wit,
                 null,
                 output,
-                ComponentTarget.Wasm32Wasi02,
+                ComponentTarget.Wasm32Wasi03,
                 runtime)
             { OptimizationOverrides = new(ManagedInliningHints.Preserve) });
 
@@ -257,7 +261,7 @@ public sealed class ComponentWorkflowContractTests
                 new ComponentPackageExecution(new ComponentPackageOperationRunner(tools), linker, new SystemFileMover(),
                     new RecordingImportValidator(), debugLines),
                 new RecordingCapability())),
-            new ComponentPackageRequest(core, wit, null, output, ComponentTarget.Wasm32Wasi02, runtime)
+            new ComponentPackageRequest(core, wit, null, output, ComponentTarget.Wasm32Wasi03, runtime)
             {
                 DebugInformation = debug,
                 PlainCoreModule = plain,
@@ -353,6 +357,13 @@ public sealed class ComponentWorkflowContractTests
         public void Write(string outputPath, ComponentTarget target) => Writes++;
     }
 
+    private sealed class NoopSnapshots : IStartupSnapshotEvaluator
+    {
+        public void Evaluate(string modulePath, ComponentTarget target, bool keepNames, bool relaxedSimd)
+        {
+        }
+    }
+
     private sealed class RecordingOptimizer : IComponentCoreModuleOptimizer
     {
         public int Calls { get; private set; }
@@ -369,7 +380,10 @@ public sealed class ComponentWorkflowContractTests
             bool keepNames,
             bool mergeSimilarFunctions,
             LoopBranchLayoutPolicy loopBranchLayout,
-            CommutativeOperandOrderPolicy commutativeOperandOrder)
+            CommutativeOperandOrderPolicy commutativeOperandOrder,
+            LoopValueHoldingPolicy loopValueHolding,
+            bool relaxedSimd,
+            bool functionEffects)
         {
             Calls++;
             InputPath = inputPath;

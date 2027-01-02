@@ -8,5 +8,5 @@ namespace NetWasm.Compiler.Metadata.TypeNames;
 // Reads a type definition's name: its outermost type's namespace, and its name after its declaring types' ("Outer+Inner").
 internal interface ITypeDefinitionNameReader
 {
-    (string Namespace, string Name) Read(MetadataReader reader, TypeDefinitionHandle handle);
+    (string Namespace, string Name) Read(MetadataReader reader, DefinitionNames names, TypeDefinitionHandle handle);
 }

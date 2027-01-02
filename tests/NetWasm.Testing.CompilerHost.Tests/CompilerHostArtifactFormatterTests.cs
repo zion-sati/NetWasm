@@ -71,6 +71,52 @@ public sealed class CompilerHostArtifactFormatterTests
     }
 
     [Fact]
+    public void NativeCallbacksBringTheirObjectFileAndTheLayoutThatNamesIt()
+    {
+        var result = Result with
+        {
+            NativeCallbackSupport = new(
+                [7, 8, 9], "digest",
+                [
+                    new("native_a", "runtime_a", "export_a", "getter_a", [WasmValueType.I32, WasmValueType.F64], WasmValueType.I64),
+                    new("native_b", "runtime_b", "export_b", null, [], null),
+                ],
+                ["export_a", "export_b"], ["getter_a", "calli_1", "calli_2"])
+            {
+                Trampolines = ["calli_1", "calli_2"],
+                AskingTrampolines = ["calli_2"],
+            },
+        };
+
+        var artifacts = ((ICompilerHostArtifactFormatter)_formatter).Format(
+            Request with { RuntimeLayoutPath = Path.Combine("run", "layout.json") }, result);
+
+        Assert.Equal(["module.wasm", Path.Combine("run", "layout.callbacks.o"), Path.Combine("run", "layout.json")],
+            artifacts.Select(artifact => artifact.Path));
+        Assert.Equal(new byte[] { 7, 8, 9 }, artifacts[1].Bytes);
+        using var layout = JsonDocument.Parse(artifacts[2].Bytes.AsMemory());
+        Assert.Equal(4, layout.RootElement.GetProperty("schemaVersion").GetInt32());
+        var support = layout.RootElement.GetProperty("nativeCallbackSupport");
+        Assert.Equal("layout.callbacks.o", support.GetProperty("fileName").GetString());
+        Assert.Equal("digest", support.GetProperty("sha256").GetString());
+        Assert.Equal(["export_a", "export_b"], Names(support, "temporaryApplicationExports"));
+        Assert.Equal(["getter_a", "calli_1", "calli_2"], Names(support, "temporaryRuntimeExports"));
+        Assert.Equal(["calli_1", "calli_2"], Names(support, "trampolines"));
+        Assert.Equal(["calli_2"], Names(support, "askingTrampolines"));
+        var callbacks = support.GetProperty("callbacks").EnumerateArray().ToArray();
+        Assert.Equal(["native_a", "native_b"], callbacks.Select(callback => callback.GetProperty("nativeSymbol").GetString()));
+        Assert.Equal(["runtime_a", "runtime_b"], callbacks.Select(callback => callback.GetProperty("runtimeImportSymbol").GetString()));
+        Assert.Equal(["export_a", "export_b"], callbacks.Select(callback => callback.GetProperty("applicationExportName").GetString()));
+        Assert.Equal(["getter_a", null], callbacks.Select(callback => callback.GetProperty("runtimeGetterExportName").GetString()));
+        Assert.Equal(["i32", "f64"], Names(callbacks[0], "parameters"));
+        Assert.Equal("i64", callbacks[0].GetProperty("returnType").GetString());
+        Assert.Equal(JsonValueKind.Null, callbacks[1].GetProperty("returnType").ValueKind);
+
+        static IEnumerable<string?> Names(JsonElement owner, string property) =>
+            owner.GetProperty(property).EnumerateArray().Select(name => name.GetString());
+    }
+
+    [Fact]
     public void RequestsWithoutSidecarsGetASnapshotOfTheModuleBytes()
     {
         var result = Result with { InteropManifest = null!, MethodSymbols = null };

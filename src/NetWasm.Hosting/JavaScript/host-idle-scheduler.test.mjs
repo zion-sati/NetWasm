@@ -57,9 +57,6 @@ test("uses a short timer in a worker and in Node.js, where it does not keep the 
 test("has no scheduler for a host without an idle callback or a timer", () => {
   assert.equal(selectIdleScheduler({ document: {} }), null);
   assert.equal(selectIdleScheduler({}), null);
-  for (const scope of [null, undefined, "window"]) {
-    assert.throws(() => selectIdleScheduler(scope), /scope is invalid/u);
-  }
 });
 
 test("offers a host's timer and clock for the quiet collection", () => {
@@ -95,7 +92,4 @@ test("has no quiet timer for a host without a timer or a clock", () => {
   assert.equal(selectQuietTimer({ performance: null, setTimeout() {} }), null);
   assert.equal(selectQuietTimer({ performance: "clock", setTimeout() {} }), null);
   assert.equal(selectQuietTimer({ performance: {}, setTimeout() {} }), null);
-  for (const scope of [null, undefined, "window"]) {
-    assert.throws(() => selectQuietTimer(scope), /scope is invalid/u);
-  }
 });

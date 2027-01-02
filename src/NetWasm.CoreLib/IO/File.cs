@@ -874,6 +874,12 @@ namespace System.IO
         {
             ArgumentException.ThrowIfNullOrEmpty(path);
 
+            // NetWasm adaptation: a program whose host may open the file later waits for it on the event loop.
+            if (Runtime.InteropServices.PlatformWorld.HostFilesCanComeLater() && !cancellationToken.IsCancellationRequested)
+            {
+                return WriteAllBytesToHostAsync(path, FileMode.Append, bytes, cancellationToken);
+            }
+
             return cancellationToken.IsCancellationRequested
                 ? Task.FromCanceled(cancellationToken)
                 : Core(path, bytes, cancellationToken);
@@ -934,6 +940,12 @@ namespace System.IO
         public static IAsyncEnumerable<string> ReadLinesAsync(string path, Encoding encoding, CancellationToken cancellationToken = default)
         {
             Validate(path, encoding);
+
+            // NetWasm adaptation: a program whose host may open the file later waits for it on the event loop.
+            if (Runtime.InteropServices.PlatformWorld.HostFilesCanComeLater())
+            {
+                return ReadLinesFromHostAsync(path, encoding, cancellationToken);
+            }
 
             StreamReader sr = AsyncStreamReader(path, encoding); // Move first streamReader allocation here so to throw related file exception upfront, which will cause known leaking if user never actually foreach's over the enumerable
             return IterateFileLinesAsync(sr, path, encoding, cancellationToken);
@@ -1118,13 +1130,14 @@ namespace System.IO
                 : InternalReadAllTextAsync(path, encoding, cancellationToken);
         }
 
-        private static async Task<string> InternalReadAllTextAsync(string path, Encoding encoding, CancellationToken cancellationToken)
+        private static async Task<string> InternalReadAllTextAsync(string path, Encoding encoding, HandleOpening? opened, CancellationToken cancellationToken)
         {
             Debug.Assert(!string.IsNullOrEmpty(path));
             Debug.Assert(encoding != null);
 
             char[]? buffer = null;
-            StreamReader sr = AsyncStreamReader(path, encoding);
+            // NetWasm adaptation: a program whose host may open the file later has opened it.
+            StreamReader sr = Runtime.InteropServices.PlatformWorld.HostFilesCanComeLater() ? opened!.CreateReader(encoding) : AsyncStreamReader(path, encoding);
             try
             {
                 cancellationToken.ThrowIfCancellationRequested();
@@ -1200,6 +1213,13 @@ namespace System.IO
 
             // SequentialScan is a perf hint that requires extra sys-call on non-Windows OSes.
             FileOptions options = FileOptions.Asynchronous | (OperatingSystem.IsWindows() ? FileOptions.SequentialScan : FileOptions.None);
+
+            // NetWasm adaptation: a program whose host may open the file later waits for it on the event loop.
+            if (Runtime.InteropServices.PlatformWorld.HostFilesCanComeLater())
+            {
+                return ReadAllBytesFromHostAsync(path, options, cancellationToken);
+            }
+
             SafeFileHandle sfh = OpenHandle(path, FileMode.Open, FileAccess.Read, FileShare.Read, options);
 
             long fileLength = 0L;
@@ -1303,6 +1323,12 @@ namespace System.IO
         {
             ArgumentException.ThrowIfNullOrEmpty(path);
 
+            // NetWasm adaptation: a program whose host may open the file later waits for it on the event loop.
+            if (Runtime.InteropServices.PlatformWorld.HostFilesCanComeLater() && !cancellationToken.IsCancellationRequested)
+            {
+                return WriteAllBytesToHostAsync(path, FileMode.Create, bytes, cancellationToken);
+            }
+
             return cancellationToken.IsCancellationRequested
                 ? Task.FromCanceled(cancellationToken)
                 : Core(path, bytes, cancellationToken);
@@ -1326,12 +1352,13 @@ namespace System.IO
                 : InternalReadAllLinesAsync(path, encoding, cancellationToken);
         }
 
-        private static async Task<string[]> InternalReadAllLinesAsync(string path, Encoding encoding, CancellationToken cancellationToken)
+        private static async Task<string[]> InternalReadAllLinesAsync(string path, Encoding encoding, HandleOpening? opened, CancellationToken cancellationToken)
         {
             Debug.Assert(!string.IsNullOrEmpty(path));
             Debug.Assert(encoding != null);
 
-            using (StreamReader sr = AsyncStreamReader(path, encoding))
+            // NetWasm adaptation: a program whose host may open the file later has opened it.
+            using (StreamReader sr = Runtime.InteropServices.PlatformWorld.HostFilesCanComeLater() ? opened!.CreateReader(encoding) : AsyncStreamReader(path, encoding))
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 string? line;
@@ -1359,6 +1386,12 @@ namespace System.IO
             if (cancellationToken.IsCancellationRequested)
             {
                 return Task.FromCanceled(cancellationToken);
+            }
+
+            // NetWasm adaptation: a program whose host may open the file later waits for it on the event loop.
+            if (Runtime.InteropServices.PlatformWorld.HostFilesCanComeLater())
+            {
+                return WriteAllLinesToHostAsync(path, encoding, append, contents, cancellationToken);
             }
 
             StreamWriter writer;
@@ -1606,13 +1639,17 @@ namespace System.IO
             }
         }
 
-        private static async Task WriteToFileAsync(string path, FileMode mode, ReadOnlyMemory<char> contents, Encoding encoding, CancellationToken cancellationToken)
+        private static async Task WriteToFileAsync(string path, FileMode mode, ReadOnlyMemory<char> contents, Encoding encoding, HandleOpening? opened, CancellationToken cancellationToken)
         {
             ReadOnlyMemory<byte> preamble = encoding.GetPreamble();
             int preambleSize = preamble.Length;
 
-            using SafeFileHandle fileHandle = OpenHandle(path, mode, FileAccess.Write, FileShare.Read, FileOptions.Asynchronous, GetPreallocationSize(mode, contents.Span, encoding, preambleSize));
-            long fileOffset = mode == FileMode.Append && fileHandle.CanSeek ? RandomAccess.GetLength(fileHandle) : 0;
+            // NetWasm adaptation: a program whose host may open the file later has opened it, and knows its length.
+            using SafeFileHandle fileHandle = Runtime.InteropServices.PlatformWorld.HostFilesCanComeLater()
+                ? opened!.Handle
+                : OpenHandle(path, mode, FileAccess.Write, FileShare.Read, FileOptions.Asynchronous, GetPreallocationSize(mode, contents.Span, encoding, preambleSize));
+            long fileOffset = mode != FileMode.Append || !fileHandle.CanSeek ? 0
+                : Runtime.InteropServices.PlatformWorld.HostFilesCanComeLater() ? opened!.Length : RandomAccess.GetLength(fileHandle);
 
             if (contents.IsEmpty)
             {

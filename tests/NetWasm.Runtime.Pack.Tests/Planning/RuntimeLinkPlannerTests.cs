@@ -11,6 +11,9 @@ namespace NetWasm.Runtime.Pack.Tests.Planning;
 
 public sealed class RuntimeLinkPlannerTests
 {
+    // 948 bytes of data above the native stack, which is at the bottom of memory.
+    private const int ApplicationStaticDataEnd = 65_536 + 948;
+
     [Theory]
     [InlineData(RuntimeLinkPlanNativeValueType.I32)]
     [InlineData(RuntimeLinkPlanNativeValueType.I64)]
@@ -18,7 +21,7 @@ public sealed class RuntimeLinkPlannerTests
     [InlineData(RuntimeLinkPlanNativeValueType.F64)]
     public void MapsNativeContractsAndVoidResults(RuntimeLinkPlanNativeValueType type)
     {
-        var request = new RuntimeLinkPlanRequest(JsonSerializer.Serialize(RuntimePackTestData.Manifest()), "wasm32", 948,
+        var request = new RuntimeLinkPlanRequest(JsonSerializer.Serialize(RuntimePackTestData.Manifest()), "wasm32", ApplicationStaticDataEnd,
             SystemLibraries: SystemLibraries(RuntimePackTestData.Target("wasm32")))
         {
             NativeImports = [new("sample", "probe", [type], type), new("sample", "consume", [type], null)],
@@ -35,7 +38,7 @@ public sealed class RuntimeLinkPlannerTests
     [Fact]
     public void CLibraryImportsNeedNoNativeLibrary()
     {
-        var request = new RuntimeLinkPlanRequest(JsonSerializer.Serialize(RuntimePackTestData.Manifest()), "wasm32", 948,
+        var request = new RuntimeLinkPlanRequest(JsonSerializer.Serialize(RuntimePackTestData.Manifest()), "wasm32", ApplicationStaticDataEnd,
             SystemLibraries: SystemLibraries(RuntimePackTestData.Target("wasm32")))
         {
             NativeImports =
@@ -57,7 +60,7 @@ public sealed class RuntimeLinkPlannerTests
     [Fact]
     public void RejectsUninitializedOrInvalidNativeContracts()
     {
-        var request = new RuntimeLinkPlanRequest(JsonSerializer.Serialize(RuntimePackTestData.Manifest()), "wasm32", 948,
+        var request = new RuntimeLinkPlanRequest(JsonSerializer.Serialize(RuntimePackTestData.Manifest()), "wasm32", ApplicationStaticDataEnd,
             SystemLibraries: SystemLibraries(RuntimePackTestData.Target("wasm32")));
         Assert.Equal("The native link-plan inputs must be initialized.",
             Assert.Throws<InvalidOperationException>(() => RuntimeLinkPlanner.Plan(request with { NativeImports = default })).Message);
@@ -82,7 +85,7 @@ public sealed class RuntimeLinkPlannerTests
             DefaultGarbageCollector = "Bump",
             Exports = [.. RuntimePackTestData.Manifest().Exports, "allocate_finalizable", "ephemeron_handle_new"],
         };
-        var request = new RuntimeLinkPlanRequest(JsonSerializer.Serialize(manifest), target, 948,
+        var request = new RuntimeLinkPlanRequest(JsonSerializer.Serialize(manifest), target, ApplicationStaticDataEnd,
             SystemLibraries: SystemLibraries(RuntimePackTestData.Target(target)))
         {
             RuntimeFeatures = ["ephemeron-handles", "finalization", "weak-handles"],
@@ -114,7 +117,7 @@ public sealed class RuntimeLinkPlannerTests
             RuntimeArchive = original.Speed.RuntimeArchive with { Sha256 = new string('b', 64) },
         };
         manifest = manifest with { Targets = manifest.Targets.SetItem(index, original with { Speed = speed }) };
-        var request = new RuntimeLinkPlanRequest(JsonSerializer.Serialize(manifest), targetName, 948,
+        var request = new RuntimeLinkPlanRequest(JsonSerializer.Serialize(manifest), targetName, ApplicationStaticDataEnd,
             SystemLibraries: SystemLibraries(original))
         { RuntimeFeatures = [] };
         var sizePlan = RuntimeLinkPlanner.Plan(request);
@@ -150,7 +153,7 @@ public sealed class RuntimeLinkPlannerTests
     public void SelectsMatchedPairAndTracksResolvedDefault(string target, string collector)
     {
         var manifest = RuntimePackTestData.Manifest() with { DefaultGarbageCollector = collector };
-        var request = new RuntimeLinkPlanRequest(JsonSerializer.Serialize(manifest), target, 948,
+        var request = new RuntimeLinkPlanRequest(JsonSerializer.Serialize(manifest), target, ApplicationStaticDataEnd,
             SystemLibraries: SystemLibraries(RuntimePackTestData.Target(target)));
         var defaultPlan = RuntimeLinkPlanner.Plan(request);
         var explicitPlan = RuntimeLinkPlanner.Plan(request with { GarbageCollector = collector });
@@ -175,8 +178,8 @@ public sealed class RuntimeLinkPlannerTests
         var target = manifest.Targets.Single(item => item.Target == targetName && item.GarbageCollector == "Compact");
         var systemLibraries = SystemLibraries(target);
         var request = new RuntimeLinkPlanRequest(
-            JsonSerializer.Serialize(manifest), targetName, 948, SystemLibraries: systemLibraries);
-        var layout = new RuntimeMemoryLayoutCalculator(new RuntimeMemoryPlanBuilder()).Calculate(new(target, manifest.WasmPageSize, 948, null, null));
+            JsonSerializer.Serialize(manifest), targetName, ApplicationStaticDataEnd, SystemLibraries: systemLibraries);
+        var layout = new RuntimeMemoryLayoutCalculator(new RuntimeMemoryPlanBuilder()).Calculate(new(target, manifest.WasmPageSize, ApplicationStaticDataEnd, null, null));
         var native = new RuntimeLinkArgumentBuilder(new RuntimeLinkExportPlanBuilder()).Build(new(
             manifest, target, new RuntimeLinkMemoryLimits(layout.RuntimeGlobalBase, layout.InitialMemorySizeBytes,
                 layout.MaximumMemorySizeBytes), request.AssetRoot,
@@ -238,7 +241,7 @@ public sealed class RuntimeLinkPlannerTests
         var target = manifestModel.Targets.Single(item =>
             item.Target == targetName && item.GarbageCollector == collector);
         var request = new RuntimeLinkPlanRequest(
-            manifest, targetName, 948, SystemLibraries: SystemLibraries(target))
+            manifest, targetName, ApplicationStaticDataEnd, SystemLibraries: SystemLibraries(target))
         {
             GarbageCollector = collector,
         };
@@ -288,7 +291,7 @@ public sealed class RuntimeLinkPlannerTests
         var manifest = JsonSerializer.Serialize(RuntimePackTestData.Manifest());
         var target = RuntimePackTestData.Target("wasm32");
         var libraries = SystemLibraries(target);
-        var small = RuntimeLinkPlanner.Plan(new(manifest, "wasm32", 948, SystemLibraries: libraries));
+        var small = RuntimeLinkPlanner.Plan(new(manifest, "wasm32", ApplicationStaticDataEnd, SystemLibraries: libraries));
         var large = RuntimeLinkPlanner.Plan(new(manifest, "wasm32", 200_000, SystemLibraries: libraries));
         Assert.True(large.RuntimeGlobalBase > small.RuntimeGlobalBase);
         Assert.True(large.InitialMemorySizeBytes > small.InitialMemorySizeBytes);
@@ -302,7 +305,7 @@ public sealed class RuntimeLinkPlannerTests
     {
         var manifest = JsonSerializer.Serialize(RuntimePackTestData.Manifest());
         var target = RuntimePackTestData.Target("wasm32");
-        var request = new RuntimeLinkPlanRequest(manifest, "wasm32", 948,
+        var request = new RuntimeLinkPlanRequest(manifest, "wasm32", ApplicationStaticDataEnd,
             SystemLibraries: SystemLibraries(target))
         {
             NativeImports =
@@ -336,12 +339,48 @@ public sealed class RuntimeLinkPlannerTests
         Assert.Empty(withoutNative.InternalRuntimeExports);
     }
 
+    // One native library the program reaches, at the path a caller wrote.
+    private static RuntimeLinkPlanRequest WithLibraryAt(string path) => new(
+        JsonSerializer.Serialize(RuntimePackTestData.Manifest()), "wasm32", ApplicationStaticDataEnd,
+        SystemLibraries: SystemLibraries(RuntimePackTestData.Target("wasm32")))
+    {
+        NativeImports = [new("sample", "probe", [], null)],
+        NativeLibraries = [new("sample", "wasm32", path, RuntimePackTestData.Digest)],
+    };
+
+    [Theory]
+    [InlineData("/native/libsample.a")]
+    [InlineData("/native//libsample.a")]
+    public void ANativeLibraryHasOneVirtualPathOnEveryPlatform(string path)
+    {
+        var plan = RuntimeLinkPlanner.Plan(WithLibraryAt(path));
+
+        Assert.Contains("/native/libsample.a", plan.Arguments);
+        Assert.Contains(plan.Inputs, static input => input.Path == "/native/libsample.a");
+    }
+
+    [Theory]
+    [InlineData("/native/libsample.a")]
+    [InlineData("/native//libsample.a")]
+    public void TheOutputCannotOverwriteANativeLibrary(string path) =>
+        Assert.Throws<ArgumentException>(() => RuntimeLinkPlanner.Plan(WithLibraryAt(path) with { OutputPath = "/native/libsample.a" }));
+
+    [Theory]
+    [InlineData("relative/libsample.a")]
+    [InlineData("C:/native/libsample.a")]
+    [InlineData("/native\\libsample.a")]
+    [InlineData("/native/../libsample.a")]
+    [InlineData("/native/")]
+    [InlineData(" ")]
+    public void RejectsANativeLibraryWithoutAVirtualPath(string path) =>
+        Assert.Throws<ArgumentException>(() => RuntimeLinkPlanner.Plan(WithLibraryAt(path)));
+
     [Fact]
     public void RejectsMissingConflictingAndUnsafeNativeProviders()
     {
         var manifest = JsonSerializer.Serialize(RuntimePackTestData.Manifest());
         var target = RuntimePackTestData.Target("wasm32");
-        var request = new RuntimeLinkPlanRequest(manifest, "wasm32", 948,
+        var request = new RuntimeLinkPlanRequest(manifest, "wasm32", ApplicationStaticDataEnd,
             SystemLibraries: SystemLibraries(target))
         {
             NativeImports = [new("sample", "native_add", [], RuntimeLinkPlanNativeValueType.I32)],
@@ -362,14 +401,15 @@ public sealed class RuntimeLinkPlannerTests
         }));
     }
 
+    // Above O1 the link with the application optimizes the runtime at the level asked for.
     [Theory]
     [InlineData(RuntimeWasmOptimization.None, null)]
     [InlineData(RuntimeWasmOptimization.O0, "-O0")]
     [InlineData(RuntimeWasmOptimization.O1, "-O1")]
-    [InlineData(RuntimeWasmOptimization.O2, "-O2")]
-    [InlineData(RuntimeWasmOptimization.O3, "-O3")]
-    [InlineData(RuntimeWasmOptimization.Os, "-Os")]
-    [InlineData(RuntimeWasmOptimization.Oz, "-Oz")]
+    [InlineData(RuntimeWasmOptimization.O2, "-O1")]
+    [InlineData(RuntimeWasmOptimization.O3, "-O1")]
+    [InlineData(RuntimeWasmOptimization.Os, "-O1")]
+    [InlineData(RuntimeWasmOptimization.Oz, "-O1")]
     public void PlansAuthoritativeOptimizationArguments(
         RuntimeWasmOptimization optimization,
         string? optimizationFlag)
@@ -378,7 +418,7 @@ public sealed class RuntimeLinkPlannerTests
         var plan = RuntimeLinkPlanner.Plan(new(
             JsonSerializer.Serialize(RuntimePackTestData.Manifest()),
             "wasm32",
-            948,
+            ApplicationStaticDataEnd,
             SystemLibraries: SystemLibraries(target),
             Optimization: optimization));
 
@@ -399,7 +439,7 @@ public sealed class RuntimeLinkPlannerTests
         Assert.Throws<ArgumentOutOfRangeException>(() => RuntimeLinkPlanner.Plan(new(
             JsonSerializer.Serialize(RuntimePackTestData.Manifest()),
             "wasm32",
-            948,
+            ApplicationStaticDataEnd,
             SystemLibraries: SystemLibraries(target),
             Optimization: (RuntimeWasmOptimization)42)));
     }
@@ -414,8 +454,8 @@ public sealed class RuntimeLinkPlannerTests
     {
         var json = JsonSerializer.Serialize(RuntimePackTestData.Manifest());
         var libraries = SystemLibraries(RuntimePackTestData.Target("wasm32"));
-        Assert.Throws<ArgumentException>(() => RuntimeLinkPlanner.Plan(new(json, "wasm32", 948, AssetRoot: path, SystemLibraries: libraries)));
-        Assert.Throws<ArgumentException>(() => RuntimeLinkPlanner.Plan(new(json, "wasm32", 948, OutputPath: path, SystemLibraries: libraries)));
+        Assert.Throws<ArgumentException>(() => RuntimeLinkPlanner.Plan(new(json, "wasm32", ApplicationStaticDataEnd, AssetRoot: path, SystemLibraries: libraries)));
+        Assert.Throws<ArgumentException>(() => RuntimeLinkPlanner.Plan(new(json, "wasm32", ApplicationStaticDataEnd, OutputPath: path, SystemLibraries: libraries)));
     }
 
     [Fact]
@@ -426,11 +466,11 @@ public sealed class RuntimeLinkPlannerTests
         Assert.Throws<InvalidOperationException>(() => RuntimeLinkPlanner.Plan(new(
             json,
             "wasm32",
-            948)));
+            ApplicationStaticDataEnd)));
         Assert.Throws<InvalidOperationException>(() => RuntimeLinkPlanner.Plan(new(
             json,
             "wasm32",
-            948,
+            ApplicationStaticDataEnd,
             SystemLibraries: [])));
     }
 
@@ -444,7 +484,7 @@ public sealed class RuntimeLinkPlannerTests
         Assert.Throws<InvalidOperationException>(() => RuntimeLinkPlanner.Plan(new(
             json,
             "wasm32",
-            948,
+            ApplicationStaticDataEnd,
             SystemLibraries: [new(path, digest)])));
     }
 
@@ -452,8 +492,8 @@ public sealed class RuntimeLinkPlannerTests
     public void RejectsMissingTargetAndOutputThatOverwritesInput()
     {
         var json = JsonSerializer.Serialize(RuntimePackTestData.Manifest());
-        Assert.Throws<InvalidOperationException>(() => RuntimeLinkPlanner.Plan(new(json, "unsupported", 948)));
-        Assert.Throws<ArgumentException>(() => RuntimeLinkPlanner.Plan(new(json, "wasm32", 948,
+        Assert.Throws<InvalidOperationException>(() => RuntimeLinkPlanner.Plan(new(json, "unsupported", ApplicationStaticDataEnd)));
+        Assert.Throws<ArgumentException>(() => RuntimeLinkPlanner.Plan(new(json, "wasm32", ApplicationStaticDataEnd,
             OutputPath: "/runtime/wasm32/compact/libnetwasm-runtime.a",
             SystemLibraries: SystemLibraries(RuntimePackTestData.Target("wasm32")))));
     }

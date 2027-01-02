@@ -24,17 +24,15 @@ internal static class StructFieldStoreEmitter
         }
     }
 
-    public static void Emit(IWasmInstructionWriter code, WasmTargetLayout target, StructResultShape shape,
-        IReadOnlyList<int> locals, Action<IWasmInstructionWriter> emitAddress, VectorScratch? scratch, int offset = 0)
+    public static void Emit(IWasmInstructionWriter code, WasmTargetLayout target, StoredLanes lanes,
+        Action<IWasmInstructionWriter> emitAddress, VectorScratch? scratch, int offset = 0)
     {
         ArgumentNullException.ThrowIfNull(code);
         ArgumentNullException.ThrowIfNull(target);
-        ArgumentNullException.ThrowIfNull(shape);
-        ArgumentNullException.ThrowIfNull(locals);
+        ArgumentNullException.ThrowIfNull(lanes);
         ArgumentNullException.ThrowIfNull(emitAddress);
-        if (locals.Count != shape.Fields.Length)
-            throw new ArgumentException("One local per field is required.", nameof(locals));
-        for (var index = 0; index < locals.Count; index++)
+        var (shape, locals) = (lanes.Shape, lanes.Locals);
+        for (var index = 0; index < locals.Length; index++)
         {
             var field = shape.Fields[index];
             emitAddress(code);

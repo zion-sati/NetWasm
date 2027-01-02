@@ -75,12 +75,13 @@ public sealed class ConstructibleTypeCheckerTests
     }
 
     [Fact]
-    public void AStringIsNotConstructible()
+    public void ANativeIntegerIsConstructibleWithoutAskingAboutStructs()
     {
         var f = new ExecutionPlannerFixture();
-        var text = CliTypeIdentity.Primitive("string", CliValueKind.ManagedReference, isValueType: false);
+        var structs = new TypeAnswers(false);
 
-        Assert.False(Check(f, new TypeAnswers(true), text));
+        Assert.True(Check(f, structs, CliTypeIdentity.Primitive("nativeint", CliValueKind.NativeInt)));
+        Assert.Empty(structs.Asked);
         Assert.Empty(f.DefinitionLookups);
     }
 
@@ -130,17 +131,24 @@ public sealed class ConstructibleTypeCheckerTests
 
 public sealed class SupportedParameterCheckerTests
 {
+    private static readonly CliTypeIdentity Pair = Type("Pair", valueType: true);
+
+    private static bool Check(ExecutionPlannerFixture f, TypeAnswers structs, CliTypeIdentity type) =>
+        new SupportedParameterChecker(structs, f).Check(type);
+
     [Theory]
     [InlineData(CliValueKind.ManagedReference)]
     [InlineData(CliValueKind.I4)]
     [InlineData(CliValueKind.I8)]
     [InlineData(CliValueKind.F4)]
     [InlineData(CliValueKind.F8)]
-    public void AReferenceOrAnIntegerOrFloatIsSupportedWithoutAskingAboutStructs(CliValueKind kind)
+    [InlineData(CliValueKind.NativeInt)]
+    [InlineData(CliValueKind.V128)]
+    public void AReferenceANumberOrAVectorIsSupportedWithoutAskingAboutStructs(CliValueKind kind)
     {
         var structs = new TypeAnswers(false);
 
-        Assert.True(new SupportedParameterChecker(structs).Check(CliTypeIdentity.FromStackKind(kind)));
+        Assert.True(Check(new(), structs, CliTypeIdentity.FromStackKind(kind)));
         Assert.Empty(structs.Asked);
     }
 
@@ -150,79 +158,125 @@ public sealed class SupportedParameterCheckerTests
     public void AnythingElseIsSupportedWhenTheStructCheckSupportsIt(bool supported)
     {
         var structs = new TypeAnswers(supported);
-        var type = CliTypeIdentity.FromStackKind(CliValueKind.NativeInt);
 
-        Assert.Equal(supported, new SupportedParameterChecker(structs).Check(type));
-        Assert.Equal([type], structs.Asked);
+        Assert.Equal(supported, Check(new(), structs, Pair));
+        Assert.Equal([Pair], structs.Asked);
     }
 
+    // The struct check refuses a pointer, which has a native integer's kind, and an open vector.
     [Fact]
-    public void RejectsAMissingStructCheck() =>
-        Assert.Throws<ArgumentNullException>(() => new SupportedParameterChecker(null!));
-}
-
-public sealed class SupportedResultCheckerTests
-{
-    private static readonly CliTypeIdentity Pair = Type("Pair", valueType: true);
-
-    private static bool Check(ExecutionPlannerFixture f, bool parameters, CliTypeIdentity type) =>
-        new SupportedResultChecker(new TypeAnswers(parameters), f).Check(type);
-
-    [Fact]
-    public void WhatAParameterMayBeIsAResultWithoutAskingAboutNullables()
+    public void APointerOrAVectorWithGenericParametersIsAskedAboutAsAStruct()
     {
-        var f = new ExecutionPlannerFixture();
+        var structs = new TypeAnswers(false);
+        var function = CliTypeIdentity.FunctionPointer(new(0, 0, 0, MethodSignatureModel.Create(MemberExecutionFixtures.Void, [])));
+        CliTypeIdentity[] refused = [CliTypeIdentity.UnmanagedPointer(Scalar), function, OpenVector()];
 
-        Assert.True(Check(f, parameters: true, Pair));
+        Assert.All(refused, type => Assert.False(Check(new(), structs, type)));
+        Assert.Equal(refused, structs.Asked);
     }
+
+    private static CliTypeIdentity OpenVector() => CliTypeIdentity.GenericInstantiation(
+        CliTypeIdentity.Named(Assembly, "Fixture", "Vector`1", isValueType: true, CliValueKind.V128), [CliTypeIdentity.GenericParameter(true, 0)]);
 
     [Theory]
     [InlineData(CliValueKind.I4, true)]
     [InlineData(CliValueKind.I8, true)]
     [InlineData(CliValueKind.F4, true)]
     [InlineData(CliValueKind.F8, true)]
-    [InlineData(CliValueKind.NativeInt, false)]
-    public void ANullableOfAnIntegerOrFloatIsAResult(CliValueKind underlying, bool supported)
+    [InlineData(CliValueKind.NativeInt, true)]
+    [InlineData(CliValueKind.V128, true)]
+    [InlineData(CliValueKind.ManagedAddress, false)]
+    public void ANullableIsSupportedWhenItsValueIs(CliValueKind underlying, bool supported)
     {
         var f = new ExecutionPlannerFixture();
         f.NullableTypes[Pair] = CliTypeIdentity.FromStackKind(underlying);
 
-        Assert.Equal(supported, Check(f, parameters: false, Pair));
+        Assert.Equal(supported, Check(f, new(false), Pair));
     }
 
-    [Fact]
-    public void AStructThatIsNoNullableIsNoResultWhenAParameterMayNotBeIt()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ANullableOfAStructIsSupportedWhenTheStructIs(bool supported)
     {
         var f = new ExecutionPlannerFixture();
+        var structs = new TypeAnswers(supported);
+        f.NullableTypes[Pair] = Type("Point", valueType: true);
 
-        Assert.False(Check(f, parameters: false, Pair));
+        Assert.Equal(supported, Check(f, structs, Pair));
+        Assert.Equal([Type("Point", valueType: true)], structs.Asked);
     }
 
+    // The struct check refuses it, as it refuses every open type.
     [Fact]
-    public void ATypeThatIsNoStructIsNoResultWhenAParameterMayNotBeIt()
+    public void ANullableWithGenericParametersIsAskedAboutAsAStruct()
     {
         var f = new ExecutionPlannerFixture();
-        f.NullableTypes[Type("Reference")] = Scalar;
+        var structs = new TypeAnswers(false);
+        var open = MemberExecutionFixtures.OpenGeneric("Nullable`1");
+        f.NullableTypes[open] = Scalar;
 
-        Assert.False(Check(f, parameters: false, Type("Reference")));
+        Assert.False(Check(f, structs, open));
+        Assert.Equal([open], structs.Asked);
     }
 
     [Fact]
-    public void ANullableWithGenericParametersIsNoResult()
+    public void RejectsMissingCollaborators()
+    {
+        Assert.Throws<ArgumentNullException>(() => new SupportedParameterChecker(null!, new ExecutionPlannerFixture()));
+        Assert.Throws<ArgumentNullException>(() => new SupportedParameterChecker(new TypeAnswers(true), null!));
+    }
+}
+
+public sealed class SupportedReceiverCheckerTests
+{
+    private static readonly CliTypeIdentity Maybe = Type("Maybe", valueType: true);
+
+    private static bool Check(ExecutionPlannerFixture f, bool owner, TypeAnswers parameters, CliTypeIdentity type) =>
+        new SupportedReceiverChecker(new TypeAnswers(owner), parameters, f).Check(type);
+
+    [Fact]
+    public void AMembersOwnerIsAReceiver()
+    {
+        var parameters = new TypeAnswers(false);
+
+        Assert.True(Check(new(), owner: true, parameters, Maybe));
+        Assert.Empty(parameters.Asked);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ANullableIsAReceiverWhenAParameterMayBeIt(bool supported)
+    {
+        var f = new ExecutionPlannerFixture();
+        f.NullableTypes[Maybe] = Scalar;
+
+        Assert.Equal(supported, Check(f, owner: false, new(supported), Maybe));
+    }
+
+    [Fact]
+    public void AStructNoMemberCanBelongToIsNoReceiver() =>
+        Assert.False(Check(new(), owner: false, new(true), Maybe));
+
+    [Fact]
+    public void AnOpenNullableIsNoReceiver()
     {
         var f = new ExecutionPlannerFixture();
         var open = MemberExecutionFixtures.OpenGeneric("Nullable`1");
         f.NullableTypes[open] = Scalar;
 
-        Assert.False(Check(f, parameters: false, open));
+        Assert.False(Check(f, owner: false, new(true), open));
     }
 
     [Fact]
     public void RejectsMissingCollaborators()
     {
         var f = new ExecutionPlannerFixture();
+        var answers = new TypeAnswers(true);
 
-        Assert.Throws<ArgumentNullException>(() => new SupportedResultChecker(null!, f));
-        Assert.Throws<ArgumentNullException>(() => new SupportedResultChecker(new TypeAnswers(true), null!));
+        Assert.Throws<ArgumentNullException>("owners", () => new SupportedReceiverChecker(null!, answers, f));
+        Assert.Throws<ArgumentNullException>("parameters", () => new SupportedReceiverChecker(answers, null!, f));
+        Assert.Throws<ArgumentNullException>("nullableTypes", () => new SupportedReceiverChecker(answers, answers, null!));
     }
 }

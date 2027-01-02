@@ -5,6 +5,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Core.Numbering;
 using NetWasm.Compiler.Wasm.Emission.Instructions.Dispatch;
 using NetWasm.Compiler.Wasm.Emission.Support;
 using NetWasm.Compiler.Wasm.Encoding;
@@ -27,7 +28,7 @@ internal sealed class EnumGetMetadataIntrinsicEmitter(
                 .SingleOrDefault(candidate => candidate.EnumType.Equals(enumType));
             // Enum.Parse<TEnum> and its siblings constrain TEnum only to a struct,
             // so it may name no enum: that throws, as a Type naming none does.
-            if (entry.TypeId == 0)
+            if (entry.TypeId.IsNone)
             {
                 exceptions.Emit(code, ManagedExceptionKind.Argument, request.Instruction.Context.ManagedThrowFunction);
                 return;
@@ -44,7 +45,7 @@ internal sealed class EnumGetMetadataIntrinsicEmitter(
         addresses.Emit(code, 0);
         SetResult(request, code);
         // The enum type's id picks its metadata, searched among the enums the program describes.
-        var cases = new List<(long Key, Action Emit)>();
+        var cases = new List<(ProgramNumber Key, Action Emit)>();
         foreach (var entry in metadata.EnumMetadata)
         {
             cases.Add((entry.TypeId, () =>
@@ -54,7 +55,7 @@ internal sealed class EnumGetMetadataIntrinsicEmitter(
             }
             ));
         }
-        keyedDispatch.Emit(code, KeyedDispatch.Of(typeId, false, cases, () => { }));
+        keyedDispatch.Emit(code, new NumberedDispatch(typeId, false, cases, () => { }));
     }
 
     private static void SetResult(

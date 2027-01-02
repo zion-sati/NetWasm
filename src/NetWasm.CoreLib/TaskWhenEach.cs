@@ -25,7 +25,7 @@ namespace System.Threading.Tasks
             for (var index = 0; index < tasks.Length; index++)
             {
                 materialized[index] = tasks[index]
-                    ?? throw new ArgumentException(nameof(tasks));
+                    ?? throw new ArgumentException(System.SR.Task_MultiTaskContinuation_NullTask, nameof(tasks));
             }
 
             return WhenEachState.Iterate<Task>(WhenEachState.Create(materialized));
@@ -49,7 +49,7 @@ namespace System.Threading.Tasks
             for (var index = 0; index < tasks.Length; index++)
             {
                 materialized[index] = tasks[index]
-                    ?? throw new ArgumentException(nameof(tasks));
+                    ?? throw new ArgumentException(System.SR.Task_MultiTaskContinuation_NullTask, nameof(tasks));
             }
 
             return WhenEachState.Iterate<Task<TResult>>(

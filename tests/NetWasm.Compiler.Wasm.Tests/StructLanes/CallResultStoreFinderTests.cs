@@ -14,41 +14,35 @@ namespace NetWasm.Compiler.Wasm.Tests.StructLanes;
 
 public sealed class CallResultStoreFinderTests
 {
-    // The operand's type is read for an element and through an address, the field's for a field, the local's for a local.
     [Theory]
-    [InlineData(CilOperation.StoreArrayElement)]
-    [InlineData(CilOperation.StoreObject)]
-    [InlineData(CilOperation.StoreField)]
-    [InlineData(CilOperation.StoreLocal)]
-    public void AResultStoredWholeRightAfterItsCallIsFound(CilOperation operation)
+    [InlineData(CilOperation.Call)]
+    [InlineData(CilOperation.CallVirtual)]
+    public void AResultStoredWholeRightAfterItsCallIsFound(CilOperation call)
     {
-        var store = operation == CilOperation.StoreLocal ? Store(1) : At(1, operation);
+        var stores = new Stores(Pair);
 
-        Assert.Equal([KeyValuePair.Create(1, (0, PairShape))], Find(Calling(MakePair(0), store)));
-        Assert.Equal([KeyValuePair.Create(1, (0, PairShape))],
-            Find(Calling(Call(0, new(Pair, []), operation: CilOperation.CallVirtual), store)));
+        Assert.Equal([KeyValuePair.Create(1, (0, PairShape))], Find(Calling(Call(0, new(Pair, []), operation: call), Store(1)), stores));
+        Assert.Equal([(1, 5, 6)], stores.Asked);
     }
 
-    // Another plan's store, a local without a frame slot or of no value type, a store of another type, no store, and a call
-    // that names no instance, returns no value type, or one by no convention or of no shape.
+    // No storage or one of another type, no instruction after the call, and a call that names no instance, returns no value type, or one by no
+    // convention or of no shape.
     [Fact]
     public void AnyOtherResultIsLeftAlone()
     {
-        Assert.Empty(Find(Calling(MakePair(0), At(1, CilOperation.StoreObject)), owned: 1));
-        Assert.Empty(Find(Calling(MakePair(0), Store(1)), unframed: 0));
-        Assert.Empty(Find(Calling(MakePair(0), Store(1, 1))));
-        Assert.Empty(Find(Calling(MakePair(0), Store(1, 2))));
-        Assert.Empty(Find(Calling(MakePair(0), At(1, CilOperation.Pop))));
-        Assert.Empty(Find(Calling(At(0, CilOperation.Call), Store(1))));
-        Assert.Empty(Find(Calling(Call(0, new(IntType, [])), Store(1))));
-        Assert.Empty(Find(Calling(MakePair(0), Store(1)), byConvention: false));
-        Assert.Empty(Find(Calling(Call(0, new(Other, [])), Store(1, 2))));
+        Assert.Empty(Find(Calling(MakePair(0), Store(1)), new(null)));
+        Assert.Empty(Find(Calling(MakePair(0), Store(1)), new(Other)));
+        Assert.Empty(Find(Calling(MakePair(0)), new(Pair)));
+        Assert.Empty(Find(Calling(At(0, CilOperation.Call), Store(1)), new(Pair)));
+        Assert.Empty(Find(Calling(Call(0, new(IntType, [])), Store(1)), new(IntType)));
+        Assert.Empty(Find(Calling(MakePair(0), Store(1)), new(Pair), byConvention: false));
+        Assert.Empty(Find(Calling(Call(0, new(Other, [])), Store(1)), new(Other)));
     }
 
     [Fact]
     public void NeedsItsInputs()
     {
-        var finder = new CallResultStoreFinder(new PairShapes(), new ResultsByConvention(), new Storage(), new Storage());
+        var finder = new CallResultStoreFinder(new PairShapes(), new ResultsByConvention(), new Stores(Pair));
         var method = Calling();
         Assert.Throws<ArgumentNullException>(() => finder.Find(null!, Locals(), Locals()));
         Assert.Throws<ArgumentNullException>(() => finder.Find(method, null!, Locals()));
@@ -59,15 +53,17 @@ public sealed class CallResultStoreFinderTests
         Method([Pair, IntType, Other], Block(0, Return(9), instructions));
 
     private static ImmutableDictionary<int, (int, NetWasm.Compiler.Wasm.Emission.StructResults.StructResultShape)> Find(
-        StructuredMethod method, bool byConvention = true, int owned = -1, int unframed = -1) =>
-        new CallResultStoreFinder(new PairShapes(), new ResultsByConvention(byConvention), new Storage(), new Storage())
-            .Find(method, Locals(owned), Locals(unframed));
+        StructuredMethod method, Stores stores, bool byConvention = true) =>
+        new CallResultStoreFinder(new PairShapes(), new ResultsByConvention(byConvention), stores).Find(method, Locals(5), Locals(6));
 
-    // Every element, address and field stores a Pair.
-    private sealed class Storage : NetWasm.Compiler.Wasm.Emission.Methods.IInstanceFieldPlaceReader, ICilTypeOperandResolver
+    private sealed class Stores(CliTypeIdentity? type) : IWholeStoreTypeReader
     {
-        public NetWasm.Compiler.Wasm.Emission.Methods.InstanceFieldPlace? Read(CilInstruction instruction) => new(0, 8, Pair);
+        public List<(int Store, int Owned, int Unframed)> Asked { get; } = [];
 
-        public CliTypeIdentity Resolve(CilInstruction instruction, MethodInstanceModel? methodInstance) => Pair;
+        public CliTypeIdentity? Read(StructuredMethod method, CilInstruction store, IReadOnlySet<int> ownedStores, IReadOnlySet<int> unframedLocals)
+        {
+            Asked.Add((store.Offset, Assert.Single(ownedStores), Assert.Single(unframedLocals)));
+            return type;
+        }
     }
 }

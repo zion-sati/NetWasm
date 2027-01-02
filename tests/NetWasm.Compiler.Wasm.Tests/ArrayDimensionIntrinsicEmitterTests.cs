@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Core.Numbering;
 using NetWasm.Compiler.Wasm.Emission;
 using NetWasm.Compiler.Wasm.Emission.Instructions.Runtime;
 using NetWasm.Compiler.Wasm.Emission.Instructions;
@@ -121,6 +122,8 @@ public sealed class ArrayDimensionIntrinsicEmitterTests
 
     private sealed class RecordingAddressEmitter : IAddressInstructionEmitter
     {
+        public void Emit(IWasmInstructionWriter code, ProgramNumber address) => Emit(code, address.Value + address.Offset);
+
         public List<AddressOperation> Operations { get; } = [];
 
         public void Emit(IWasmInstructionWriter code, int constant) =>

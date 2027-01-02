@@ -15,6 +15,13 @@ using static PropagationFixtures;
 
 public sealed class ConstantRelianceRecorderTests
 {
+    private static readonly ScalarConstant Text =
+        new ScalarConstant.ExactObject(CliTypeIdentity.Primitive("string", CliValueKind.ManagedReference, isValueType: false));
+    private static readonly ScalarConstant Number =
+        new ScalarConstant.ExactObject(CliTypeIdentity.Primitive("int32", CliValueKind.I4, isValueType: true));
+    private static readonly ScalarConstant Several = new ScalarConstant.ObjectOfSeveralTypes();
+    private static readonly ScalarConstant NotNull = new ScalarConstant.NonNull();
+
     [Fact]
     public void KeepsOnlyWhatEverySpecializationOfAMethodReliedOn()
     {
@@ -32,5 +39,21 @@ public sealed class ConstantRelianceRecorderTests
         Assert.NotSame(earlier[2], kept[2]);
         Assert.Null(kept[3]);
         Assert.Equal([7], Values(kept[4]));
+    }
+
+    [Fact]
+    public void KeepsTheClassOneOfTheSpecializationsReliedOn()
+    {
+        var relied = new Dictionary<string, HashSet<ScalarConstant>?[]>(StringComparer.Ordinal);
+        var recorder = new ConstantRelianceRecorder();
+
+        recorder.Record(relied, "m", [[NotNull], [Text], [Text], [Several]]);
+        recorder.Record(relied, "m", [[Text], [NotNull], [Number], [NotNull]]);
+
+        var kept = relied["m"];
+        Assert.Equal([Text], kept[0]!);
+        Assert.Equal([Text], kept[1]!);
+        Assert.Empty(kept[2]!);
+        Assert.Equal(2, kept[3]!.Count);
     }
 }

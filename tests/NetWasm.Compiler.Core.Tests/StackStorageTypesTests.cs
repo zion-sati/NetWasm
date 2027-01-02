@@ -24,6 +24,11 @@ public sealed class StackStorageTypesTests
         Assert.Equal(1, definitions.Resolved);
     }
 
+    // Whatever kind the identity has: only the storage type itself says that the definition was read.
+    [Fact]
+    public void AnEnumOfAKindWithoutItsUnderlyingTypeTakesItsDefinitions() =>
+        Assert.Equal(I4, StackStorageTypes.Of(State.WithStackKind(CliValueKind.I4), new Definitions()));
+
     // An identity's own storage type wins without a lookup; types that are neither enums nor carry one have none.
     [Fact]
     public void OtherTypesHaveNoneOrTheirOwn()
@@ -34,9 +39,23 @@ public sealed class StackStorageTypesTests
         Assert.Null(StackStorageTypes.Of(I4, definitions));
         Assert.Null(StackStorageTypes.Of(Shape, definitions));
         Assert.Null(StackStorageTypes.Of(CliTypeIdentity.SzArray(State), definitions));
+        Assert.Null(StackStorageTypes.Of(CliTypeIdentity.FromStackKind(CliValueKind.V128), definitions));
         Assert.Equal(0, definitions.Resolved);
         Assert.Null(StackStorageTypes.Of(Point, definitions));
         Assert.Equal(1, definitions.Resolved);
+    }
+
+    // The two identities of an enum are one afterwards; any other type stays the identity it was.
+    [Fact]
+    public void ASettledTypeHasItsStorage()
+    {
+        var definitions = new Definitions();
+
+        Assert.Same(I4, StackStorageTypes.Settle(State, definitions).StackStorageType);
+        Assert.Equal(CliValueKind.I4, StackStorageTypes.Settle(State, definitions).StackKind);
+        Assert.Same(I4, StackStorageTypes.Settle(State.WithStackStorageType(I4), definitions).StackStorageType);
+        Assert.Same(Point, StackStorageTypes.Settle(Point, definitions));
+        Assert.Same(Shape, StackStorageTypes.Settle(Shape, definitions));
     }
 
     private sealed class Definitions : ITypeDefinitionResolver

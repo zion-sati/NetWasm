@@ -2,8 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using System;
-using System.Collections.Immutable;
-using System.Linq;
+using System.Collections.Generic;
 using NetWasm.Compiler.Core;
 
 namespace NetWasm.Compiler.Wasm.Emission.GeneratedFunctions.Startup;
@@ -16,19 +15,11 @@ namespace NetWasm.Compiler.Wasm.Emission.GeneratedFunctions.Startup;
 // symbols files and reads type and method IDs. A JavaScript host's raw module still loads them, as its host
 // completes the read or answers that it cannot.
 internal sealed class StartupPreflightMethodSelector(
-    ITypeRepository types,
+    IStartupPreflightClassifier preflights,
     IMethodRepository methods) : IStartupPreflightMethodSelector
 {
-    private static readonly ImmutableArray<(string Namespace, string Type, string Method)> Preflights =
-    [
-        ("System.Runtime.InteropServices", "ProgramSidecars", "LoadTypeSymbols"),
-        ("System.Runtime.InteropServices", "ProgramSidecars", "LoadMethodSymbols"),
-        ("System.Runtime.InteropServices", "PlatformServices", "EnsureLocalTimeReady"),
-    ];
-    private const int LocalTimeIndex = 2;
-
-    private readonly ITypeRepository _types =
-        types ?? throw new ArgumentNullException(nameof(types));
+    private readonly IStartupPreflightClassifier _preflights =
+        preflights ?? throw new ArgumentNullException(nameof(preflights));
     private readonly IMethodRepository _methods =
         methods ?? throw new ArgumentNullException(nameof(methods));
 
@@ -37,36 +28,15 @@ internal sealed class StartupPreflightMethodSelector(
         ArgumentNullException.ThrowIfNull(request);
 
         var loadsSymbols = request.LoadsSymbols;
-        var found = new EntityKey?[Preflights.Length];
+        var found = new SortedDictionary<StartupPreflight, EntityKey>();
         foreach (var key in request.Methods.Keys)
         {
-            var method = _methods.GetMethod(key);
-            if (!IsPreflightSignature(method))
+            if (_preflights.Classify(_methods.GetMethod(key)) is { } preflight && (preflight == StartupPreflight.LocalTime || loadsSymbols))
             {
-                continue;
-            }
-
-            var type = _types.GetTypeDefinition(method.DeclaringType);
-            var index = Preflights.IndexOf((type.Namespace, type.Name, method.Name));
-            if (index == LocalTimeIndex || index >= 0 && loadsSymbols)
-            {
-                found[index] = key;
+                found[preflight] = key;
             }
         }
-
-        var selected = ImmutableArray.CreateBuilder<EntityKey>();
-        foreach (var key in found)
-        {
-            if (key is { } preflight)
-            {
-                selected.Add(preflight);
-            }
-        }
-        return new(selected.ToImmutable(), found[LocalTimeIndex] is not null);
+        if (!request.PreloadsTypeNames) found.Remove(StartupPreflight.TypeSymbols);
+        return new([.. found.Values], found.ContainsKey(StartupPreflight.LocalTime));
     }
-
-    private static bool IsPreflightSignature(MethodDefinitionModel method) =>
-        method.IsStatic &&
-        method.Signature.ReturnType == CliValueKind.Void &&
-        method.Signature.ParameterTypes.IsEmpty;
 }

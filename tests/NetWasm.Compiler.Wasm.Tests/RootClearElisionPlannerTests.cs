@@ -93,6 +93,35 @@ public sealed class RootClearElisionPlannerTests
         Assert.Equal(!conditional, plan[(2, false)].Contains(1));
     }
 
+    // So do a static field access and an inline string allocation.
+    [Theory]
+    [InlineData(CilOperation.LoadStaticField, false)]
+    [InlineData(CilOperation.Call, true)]
+    public void EveryRarePublicationKeepsOnlyZeroFactsFromBeforeIt(CilOperation operation, bool stringAllocation)
+    {
+        var other = new RootSource(RootSourceKind.Local, 1);
+        var context = TwoSlots(Context([new(0, [other], []), new(1, [], []), new(2, [], [])]), conditional: false) with
+        {
+            StringAllocations = stringAllocation ? [1] : [],
+        };
+        var plan = _planner.Plan(Method([I(0, CilOperation.Call), I(1, operation), I(2, CilOperation.Call)]), context);
+        Assert.Equal([0], plan[(1, false)]);
+        Assert.False(plan[(2, false)].Contains(1));
+    }
+
+    // So does a call that publishes only for one of its targets.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ACallWithAnIdleTargetKeepsOnlyZeroFactsFromBeforeIt(bool idle)
+    {
+        var other = new RootSource(RootSourceKind.Local, 1);
+        var context = TwoSlots(Context([new(0, [other], []), new(1, [], []) { IdleTargets = idle ? ["idle"] : [] }, new(2, [], [])]), conditional: false);
+        var plan = _planner.Plan(Method([I(0, CilOperation.Call), I(1, CilOperation.CallVirtual), I(2, CilOperation.Call)]), context);
+        Assert.Equal([0], plan[(1, false)]);
+        Assert.Equal(!idle, plan[(2, false)].Contains(1));
+    }
+
     // The constructor call's publication follows the allocation's on both paths,
     // but may skip only the slots that were zero before an inline allocation.
     [Theory]

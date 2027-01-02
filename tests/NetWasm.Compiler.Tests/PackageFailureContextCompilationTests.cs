@@ -114,7 +114,8 @@ public sealed class PackageFailureContextCompilationTests
             namespace Library;
             public static class Native
             {
-                [System.Runtime.InteropServices.DllImport("example", SetLastError = true)]
+                [System.Runtime.InteropServices.DllImport("example",
+                    CallingConvention = System.Runtime.InteropServices.CallingConvention.FastCall)]
                 public static extern int Read();
             }
             """);

@@ -40,7 +40,8 @@ internal static class EmissionFixtures
     public static ProgramMetadataServices Services(ITypeRepository? types = null, IFieldRepository? fields = null,
         IMethodRepository? methods = null) => new(types ?? ValidationTestData.Types(), fields ?? ValidationTestData.Fields(),
         methods ?? ValidationTestData.Methods(), ValidationTestData.Symbols(), ValidationTestData.TypeClassifier(),
-        Fake<ITypeDefinitionResolver>((_, _) => null), new(static () => Fake<IRuntimeIntrinsicRegistry>((_, _) => null)));
+        Fake<ITypeDefinitionResolver>((_, _) => null), new(static () => Fake<IRuntimeIntrinsicRegistry>((_, _) => null)))
+        { RemainingTypes = new HashSet<EntityKey>() };
 
     public static T Fake<T>(Func<MethodInfo, object?[], object?> invoke) where T : class
     {

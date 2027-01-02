@@ -16,10 +16,9 @@ namespace NetWasm.Compiler.Tests.Analysis.Devirtualization.ExactReceivers;
 public sealed class ExactReceiverTypeReaderTests
 {
     private static readonly ReceiverFacts Facts = new(
-        new Dictionary<int, ExactLocal> { [0] = new([7, 8], Derived) },
-        new Dictionary<int, CliTypeIdentity>(),
-        new Dictionary<int, int>(),
-        null!);
+        new(new Dictionary<int, ExactLocal> { [0] = new([7, 8], Derived) }),
+        new(new Dictionary<int, CliTypeIdentity>()),
+        new(new StorePlaces(new Dictionary<int, int>(), null!)));
 
     private static CliTypeIdentity? Read(CilOperation operation, CilOperand? operand, bool constrained = false,
         CliTypeIdentity? array = null, int reaching = 8) =>
@@ -41,6 +40,18 @@ public sealed class ExactReceiverTypeReaderTests
         Assert.Null(Read(CilOperation.LoadLocalAddress, new CilOperand.Index(0)));
         Assert.Null(Read(CilOperation.LoadLocal, new CilOperand.Index(1)));
         Assert.Null(Read(CilOperation.LoadLocal, new CilOperand.Index(0), reaching: 9));
+    }
+
+    // The dominators only matter to a local that every store gives one allocation, and the stores of locals only to a load of one.
+    [Fact]
+    public void ComputesOnlyWhatTheReceiverNeeds()
+    {
+        var facts = new ReceiverFacts(new(new Dictionary<int, ExactLocal>()), new(static () => throw new InvalidOperationException()),
+            new(static () => throw new InvalidOperationException()));
+        var reader = new ExactReceiverTypeReader(new Arrays(null), new Stores(8));
+
+        Assert.Null(reader.Read(Body([(CilOperation.LoadArgument, new CilOperand.Index(0))]), 0, constrained: false, facts));
+        Assert.Null(reader.Read(Body([(CilOperation.LoadLocalAddress, new CilOperand.Index(0))]), 0, constrained: true, facts));
     }
 
     [Fact]

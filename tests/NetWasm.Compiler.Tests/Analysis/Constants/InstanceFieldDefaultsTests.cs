@@ -15,7 +15,6 @@ public sealed class InstanceFieldDefaultsTests
 {
     private static readonly AssemblyIdentity Fixture = new("InstanceFieldDefaults");
     private static readonly EntityKey GaugeKey = new(Fixture, 0x02000001);
-    private static readonly CliTypeIdentity Gauge = CliTypeIdentity.Named(Fixture, "Fixture", "Gauge", false);
     private static readonly FieldDefinitionModel Level = new(new(Fixture, 0x04000001), GaugeKey, "_level", CliValueKind.I4, false);
     private static readonly FieldDefinitionModel Shared = new(new(Fixture, 0x04000002), GaugeKey, "s_shared", CliValueKind.I4, true);
     private static readonly FieldDefinitionModel Written = new(new(Fixture, 0x04000003), GaugeKey, "_written", CliValueKind.I4, false);
@@ -34,29 +33,23 @@ public sealed class InstanceFieldDefaultsTests
     public void ItRejectsMissingCollaboratorsAndFields()
     {
         var facts = new Facts();
-        Assert.Throws<ArgumentNullException>(() => new InstanceFieldDefaults(null!, facts, facts, facts, new ConstantFieldStorageReader(facts)));
-        Assert.Throws<ArgumentNullException>(() => new InstanceFieldDefaults(facts, null!, facts, facts, new ConstantFieldStorageReader(facts)));
-        Assert.Throws<ArgumentNullException>(() => new InstanceFieldDefaults(facts, facts, null!, facts, new ConstantFieldStorageReader(facts)));
-        Assert.Throws<ArgumentNullException>(() => new InstanceFieldDefaults(facts, facts, facts, null!, new ConstantFieldStorageReader(facts)));
-        Assert.Throws<ArgumentNullException>(() => new InstanceFieldDefaults(facts, facts, facts, facts, null!));
+        Assert.Throws<ArgumentNullException>(() => new InstanceFieldDefaults(null!, facts, new ConstantFieldStorageReader(facts)));
+        Assert.Throws<ArgumentNullException>(() => new InstanceFieldDefaults(facts, null!, new ConstantFieldStorageReader(facts)));
+        Assert.Throws<ArgumentNullException>(() => new InstanceFieldDefaults(facts, facts, null!));
         Assert.Throws<ArgumentNullException>(() => Defaults().Default(null!));
     }
 
     private static InstanceFieldDefaults Defaults()
     {
         var facts = new Facts();
-        return new(facts, facts, facts, facts, new ConstantFieldStorageReader(facts));
+        return new(facts, facts, new ConstantFieldStorageReader(facts));
     }
 
-    private sealed class Facts : ITypeIdentityResolver, ITypeDefinitionResolver, IBaseTypeResolver, IRuntimeWrittenFields
+    private sealed class Facts : IConstructorBuiltClassClassifier, ITypeDefinitionResolver, IRuntimeWrittenFields
     {
-        public CliTypeIdentity GetTypeIdentity(EntityKey type) => type == GaugeKey ? Gauge : throw new KeyNotFoundException(type.ToString());
+        public bool Classify(EntityKey type) => type == GaugeKey;
 
-        public TypeDefinitionModel ResolveTypeIdentity(CliTypeIdentity identity) => identity == Gauge
-            ? new(GaugeKey, "Fixture", "Gauge", false, [Level.Key, Shared.Key, Written.Key], [])
-            : throw new KeyNotFoundException(identity.CanonicalName);
-
-        public CliTypeIdentity? Resolve(CliTypeIdentity type) => null;
+        public TypeDefinitionModel ResolveTypeIdentity(CliTypeIdentity identity) => throw new KeyNotFoundException(identity.CanonicalName);
 
         public bool IsWritten(FieldDefinitionModel field) => field == Written;
     }

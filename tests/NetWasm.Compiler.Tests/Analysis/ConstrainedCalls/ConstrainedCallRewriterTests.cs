@@ -143,6 +143,8 @@ public sealed class ConstrainedCallRewriterFactoryTests
             methodInstances,
             new NamedSymbols("Fixtures.Type"),
             new RecordingTargets(implementation),
+            new NoStaticMethods(),
+            new NoDispatch(),
             new FixedIntrinsics());
         var body = Body(Prefix(constrained, 0), Call(CilOperation.Call, new CilOperand.Entity(declaration.Key), 1));
 

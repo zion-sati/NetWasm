@@ -2,9 +2,9 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using System.Text.RegularExpressions;
-using Microsoft.Extensions.DependencyInjection;
 using NetWasm.Compiler.ComponentModel;
 using NetWasm.Compiler.Core;
+using NetWasm.Extensions.DependencyInjection;
 using NetWasm.TestInfrastructure;
 
 namespace NetWasm.Compiler.Tests;
@@ -361,6 +361,7 @@ public sealed class LoopInvariantSlotCompilationTests
         public sealed class Installer(IRegistrar registrar) : IInstaller
         {
             private readonly IRegistrar _registrar = registrar ?? throw new ArgumentNullException();
+            [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
             public void Install(Table table)
             {
                 if (table == null) throw new ArgumentNullException();

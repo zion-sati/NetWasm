@@ -3,6 +3,7 @@
 
 import { describeFailureCause } from "./execution-result.mjs";
 import { selectIdleScheduler, selectQuietTimer } from "./host-idle-scheduler.mjs";
+import { NetWasmExitError } from "./managed-errors.mjs";
 import { createSessionCollection } from "./session-collection.mjs";
 import { readEnvironmentOverride } from "./session-options.mjs";
 import { createWorkerSessionDispatcher } from "./worker-session-dispatcher.mjs";
@@ -23,6 +24,9 @@ export function createWorkerSessionHost(options) {
   }
   if (options.files !== null && ["mount", "unmount", "sync"].some(name => typeof options.files?.[name] !== "function")) {
     throw new TypeError("worker session host files must be file mounts or null");
+  }
+  if (options.scope === null || typeof options.scope !== "object") {
+    throw new TypeError("worker session host scope is invalid");
   }
   const fileOperations = options.files === null ? {} : {
     [`${filePrefix}mount`]: options.files.mount,
@@ -152,6 +156,7 @@ export function createWorkerSessionHost(options) {
           message: error.message || "worker failed",
           operation,
           stack: typeof error.stack === "string" ? error.stack : null,
+          ...(error instanceof NetWasmExitError ? { exitCode: error.exitCode } : {}),
         }),
       }));
       return null;

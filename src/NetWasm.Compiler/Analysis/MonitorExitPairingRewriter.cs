@@ -233,7 +233,7 @@ internal sealed class MonitorExitPairingRewriter(
     private MonitorMembers Members()
     {
         if (_members is not null) return _members;
-        var monitor = _types.FindType("System.Threading.Monitor").Methods.Select(_methods.GetMethod)
+        var monitor = _types.FindType("System.Threading.Monitor", "a lock statement").Methods.Select(_methods.GetMethod)
             .Where(method => method.IsStatic).ToArray();
         MethodDefinitionModel One(string name, int parameters)
         {

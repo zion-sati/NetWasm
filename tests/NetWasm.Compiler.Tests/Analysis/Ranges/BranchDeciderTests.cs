@@ -19,9 +19,9 @@ public sealed class BranchDeciderTests
     {
         public List<(string Values, RangeComparison Relation)> Asked { get; } = [];
 
-        public bool Narrow(IntegerRange?[] slots, RangeValue[] compared, RangeComparison relation)
+        public bool Narrow(RangeSlotsBuilder slots, RangeValue[] compared, RangeComparison relation)
         {
-            Assert.Empty(slots);
+            Assert.Empty(slots.Slots);
             Asked.Add((Show(compared), relation));
             return Asked.Count == 1 ? taken : notTaken;
         }

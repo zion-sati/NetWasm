@@ -7,18 +7,21 @@ using NetWasm.Compiler.Core;
 
 namespace NetWasm.Compiler.Metadata.NativeStructs;
 
-// A scalar, a pointer, an enum or a nested struct; a structure's reference field goes to its own planner.
+// A scalar, a pointer, an enum or a nested struct; a reference field goes to the planner of a structure's or a stub's.
 internal sealed class NativeFieldPlanner : INativeFieldPlanner
 {
     private readonly INativeStructSource _structs;
     private readonly INativeFieldPlanner _references;
+    private readonly INativeFieldPlanner _stubReferences;
 
     public NativeFieldPlanner(
         INativeStructSource structs,
-        INativeFieldPlanner references)
+        INativeFieldPlanner references,
+        INativeFieldPlanner stubReferences)
     {
         _structs = structs ?? throw new ArgumentNullException(nameof(structs));
         _references = references ?? throw new ArgumentNullException(nameof(references));
+        _stubReferences = stubReferences ?? throw new ArgumentNullException(nameof(stubReferences));
     }
 
     public PlannedNativeField? Plan(NativeFieldDeclaration field, NativeStructPass pass, INativeStructTypePlanner types)
@@ -43,19 +46,26 @@ internal sealed class NativeFieldPlanner : INativeFieldPlanner
         }
         if (type.Shape is CliTypeShape.UnmanagedPointer or CliTypeShape.FunctionPointer)
             return field.Planned(pass.PointerSize, pass.PointerSize);
-        if (!type.IsValueType && pass.Structure)
-            return _references.Plan(field, pass, types);
+        if (!type.IsValueType)
+            return (pass.Structure ? _references : _stubReferences).Plan(field, pass, types);
         if (type.Shape == CliTypeShape.Primitive)
             return Scalar(field, NativePrimitiveSizes.Of(type, pass.PointerSize));
-        if (!type.IsValueType || type.Shape != CliTypeShape.Named || _structs.Describe(type) is not { Definition: var definition })
+        if (type.Shape != CliTypeShape.Named || _structs.Describe(type) is not { Definition: var definition })
             return null;
         if (definition.IsEnum)
-            return Scalar(field, NativePrimitiveSizes.Of(definition.EnumUnderlyingType, pass.PointerSize));
+            return Enum(field, definition.EnumUnderlyingType, pass);
         if (types.Plan(type, pass) is not { } nested)
             return null;
         // A nested struct that converts nothing is blittable: its managed value is its native copy.
         return new(new(field.Field, type, 0, nested.Size, null, nested.Converts ? nested : null), nested.Alignment);
     }
+
+    // A stub's body names the field with its type, which says what an enum is stored as, as a field that a program's own code names does.
+    // The name of an enum of another assembly doesn't say it.
+    private static PlannedNativeField? Enum(NativeFieldDeclaration field, CliTypeIdentity underlying, NativeStructPass pass) =>
+        Scalar(field, NativePrimitiveSizes.Of(underlying, pass.PointerSize)) is { } planned
+            ? planned with { Field = planned.Field with { Type = field.Type.WithStackStorageType(underlying) } }
+            : null;
 
     private static PlannedNativeField? Scalar(NativeFieldDeclaration field, int size) => size > 0 ? field.Planned(size, size) : null;
 }

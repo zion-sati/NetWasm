@@ -92,15 +92,16 @@ public sealed class PackedSimdLaneShapeEmitterTests
 
     // The second swizzle reads the indices less 16, so the first vector's lanes wrap to 240 and above and select nothing.
     [Fact]
-    public void AShuffleIsTwoSwizzlesOrTogether()
+    public void AShuffleChecksItsIndicesThenJoinsTwoSwizzles()
     {
         var call = PackedSimdCall.Of(CliValueKind.V128, CliValueKind.V128, CliValueKind.V128, CliValueKind.V128);
 
-        new PackedSimdShuffleEmitter().Emit(call.Lowering(shape: PackedSimdShape.Shuffle), call.Code);
+        new PackedSimdShuffleEmitter(_lanes).Emit(call.Lowering(shape: PackedSimdShape.Shuffle), call.Code);
 
+        Assert.Equal(["check indices 2"], _lanes.Asked);
         Assert.Equal(
             [
-                "get a0", "get a2", Simd(I8x16Swizzle), "get a1", "get a2", Const(Enumerable.Repeat((byte)16, 16).ToArray()),
+                Op(WasmOpcodes.Select), "get a0", "get a2", Simd(I8x16Swizzle), "get a1", "get a2", Const(Enumerable.Repeat((byte)16, 16).ToArray()),
                 Simd(I8x16Subtract), Simd(I8x16Swizzle), Simd(V128Or),
             ],
             call.Emitted());
@@ -117,5 +118,6 @@ public sealed class PackedSimdLaneShapeEmitterTests
         Assert.Throws<ArgumentNullException>(() => new PackedSimdLoadLaneEmitter(_lanes, null!));
         Assert.Throws<ArgumentNullException>(() => new PackedSimdStoreLaneEmitter(null!, _lanes));
         Assert.Throws<ArgumentNullException>(() => new PackedSimdStoreLaneEmitter(_lanes, null!));
+        Assert.Throws<ArgumentNullException>(() => new PackedSimdShuffleEmitter(null!));
     }
 }

@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
+using NetWasm.Compiler.ComponentModel.Debugging;
 using NetWasm.Compiler.ComponentModel.Optimization;
 using Microsoft.Build.Framework;
 using Microsoft.Build.Utilities;
@@ -30,6 +31,45 @@ public sealed class NetWasmComponentizeTaskTests
         Assert.Equal(expected, sessions.Session.Request!.OptimizationOverrides?.ManagedInliningHints ?? ManagedInliningHints.Auto);
     }
 
+    // A barebones program has no runtime to name, and gets a session of its own.
+    [Theory]
+    [InlineData(true, "")]
+    [InlineData(false, "runtime.wasm")]
+    public void ASessionIsMadeForTheProgramsKind(bool barebones, string runtime)
+    {
+        var sessions = new RecordingSessionFactory();
+        var task = CreateTask(sessions, new RecordingManifestInputsReader(),
+            new RecordingManifestWriter(), new RecordingEntryPointReader());
+        task.Barebones = barebones;
+        task.RuntimeModulePath = runtime;
+
+        Assert.True(task.Execute());
+
+        Assert.Equal(barebones, sessions.Barebones);
+        Assert.Equal(NullIfEmpty(runtime), sessions.Session.Request!.RuntimeModulePath);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData(" ")]
+    public void AnOrdinaryProgramNeedsARuntimeModule(string runtime)
+    {
+        var sessions = new RecordingSessionFactory();
+        var build = new RecordingBuildEngine();
+        var task = CreateTask(sessions, new RecordingManifestInputsReader(),
+            new RecordingManifestWriter(), new RecordingEntryPointReader());
+        task.BuildEngine = build;
+        task.RuntimeModulePath = runtime;
+
+        Assert.False(task.Execute());
+
+        Assert.Equal(
+            "NWSDK021: RuntimeModulePath must name the runtime module. Only a barebones program has none.",
+            Assert.Single(build.Errors));
+        Assert.Null(sessions.WasmToolsCommand);
+        Assert.Empty(task.Components);
+    }
+
     // The optimizer converges only where a project opts in, with or without a hint override.
     [Theory]
     [InlineData("Auto", false)]
@@ -49,18 +89,50 @@ public sealed class NetWasmComponentizeTaskTests
             sessions.Session.Request.OptimizationOverrides?.ManagedInliningHints ?? ManagedInliningHints.Auto);
     }
 
-    // The optimizer merges similar functions only where a project opts in.
+    // A debug link names the method symbols and the sources its DWARF describes; any other link carries neither.
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void PassesTheOptimizersMergeOfSimilarFunctionsToTheLinkSession(bool merge)
+    public void PassesTheDebugInformationToTheLinkSession(bool debug)
     {
         var sessions = new RecordingSessionFactory();
         var task = CreateTask(sessions, new RecordingManifestInputsReader(),
             new RecordingManifestWriter(), new RecordingEntryPointReader());
-        task.OptimizerMergeSimilarFunctions = merge;
+        task.DebugInfo = debug;
+        task.MethodSymbolsPath = "app.wasm.method-symbols";
+        task.SourceDirectory = "/project";
         Assert.True(task.Execute());
-        Assert.Equal(merge, sessions.Session.Request!.OptimizationOverrides?.MergeSimilarFunctions ?? false);
+        Assert.Equal(debug ? new WasmDebugInformation("app.wasm.method-symbols", "/project") : null,
+            sessions.Session.Request!.DebugInformation);
+    }
+
+    // Relaxed SIMD is allowed in the core module only where a project opts in.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void PassesRelaxedSimdToTheLinkSession(bool relaxed)
+    {
+        var sessions = new RecordingSessionFactory();
+        var task = CreateTask(sessions, new RecordingManifestInputsReader(),
+            new RecordingManifestWriter(), new RecordingEntryPointReader());
+        task.RelaxedSimd = relaxed;
+        Assert.True(task.Execute());
+        Assert.Equal(relaxed, sessions.Session.Request!.OptimizationOverrides?.RelaxedSimd ?? false);
+    }
+
+    // Empty leaves the merge of similar functions to the preset; true or false overrides it.
+    [Theory]
+    [InlineData("", null)]
+    [InlineData("true", true)]
+    [InlineData("False", false)]
+    public void PassesTheChoiceOfMergingSimilarFunctionsToTheLinkSession(string value, bool? merge)
+    {
+        var sessions = new RecordingSessionFactory();
+        var task = CreateTask(sessions, new RecordingManifestInputsReader(),
+            new RecordingManifestWriter(), new RecordingEntryPointReader());
+        task.OptimizerMergeSimilarFunctions = value;
+        Assert.True(task.Execute());
+        Assert.Equal(merge, sessions.Session.Request!.OptimizationOverrides?.MergeSimilarFunctions);
     }
 
     // Empty leaves the low-memory choice to the preset; true or false overrides it.
@@ -76,6 +148,22 @@ public sealed class NetWasmComponentizeTaskTests
         task.OptimizerLowMemoryUnused = value;
         Assert.True(task.Execute());
         Assert.Equal(expected, sessions.Session.Request!.OptimizationOverrides?.LowMemoryUnused);
+    }
+
+    // One core is below every machine's count but a single-core one's.
+    [Fact]
+    public void PassesTheCoreLimitToTheOptimizer()
+    {
+        var sessions = new RecordingSessionFactory();
+        var task = CreateTask(sessions, new RecordingManifestInputsReader(),
+            new RecordingManifestWriter(), new RecordingEntryPointReader());
+        task.MaxCpuCount = "1";
+        Assert.True(task.Execute());
+        Assert.Equal(Environment.ProcessorCount > 1 ? 1 : (int?)null, sessions.BinaryenConfiguration!.MaximumThreads);
+
+        task.MaxCpuCount = string.Empty;
+        Assert.True(task.Execute());
+        Assert.Null(sessions.BinaryenConfiguration.MaximumThreads);
     }
 
     [Fact]
@@ -144,6 +232,7 @@ public sealed class NetWasmComponentizeTaskTests
             [
                 new BinaryenToolScript(BinaryenToolIds.WasmOpt, "wasm-opt"),
                 new BinaryenToolScript(BinaryenToolIds.WasmMerge, "wasm-merge"),
+                new BinaryenToolScript(BinaryenToolIds.WasmCtorEval, "wasm-ctor-eval"),
             ],
             sessions.BinaryenConfiguration?.Scripts);
         Assert.Equal(
@@ -166,7 +255,7 @@ public sealed class NetWasmComponentizeTaskTests
         var component = Assert.Single(task.Components);
         Assert.Equal("Component", component.GetMetadata("Kind"));
         Assert.Equal(expectedWidth, component.GetMetadata("WasmTarget"));
-        Assert.Equal("0.2", component.GetMetadata("WasiVersion"));
+        Assert.Equal("0.3", component.GetMetadata("WasiVersion"));
     }
 
     // A plain core module is the linked core module: no component manifest is written.
@@ -389,6 +478,7 @@ public sealed class NetWasmComponentizeTaskTests
             WasmToolsModulePath = "wasm-tools.wasm",
             BinaryenWasmOptPath = "wasm-opt",
             BinaryenWasmMergePath = "wasm-merge",
+            BinaryenWasmCtorEvalPath = "wasm-ctor-eval",
             NativeBinaryenWasmOptPath = Path.GetFullPath("native-wasm-opt"),
             Target = "wasm32",
         };
@@ -402,14 +492,17 @@ public sealed class NetWasmComponentizeTaskTests
         public ExternalToolCommand? WasmToolsCommand { get; private set; }
         public BinaryenToolRunnerConfiguration? BinaryenConfiguration { get; private set; }
         public RecordingSession Session { get; private set; } = new();
+        public bool Barebones { get; private set; }
 
-        public Microsoft.Extensions.Logging.ILoggerProvider? Progress { get; private set; }
+        public NetWasm.Extensions.Logging.ILoggerProvider? Progress { get; private set; }
 
         public IComponentBuildSession Create(
             ExternalToolCommand wasmToolsCommand,
             BinaryenToolRunnerConfiguration binaryenConfiguration,
-            Microsoft.Extensions.Logging.ILoggerProvider progress)
+            NetWasm.Extensions.Logging.ILoggerProvider progress,
+            bool barebones)
         {
+            Barebones = barebones;
             Progress = progress;
             WasmToolsCommand = wasmToolsCommand;
             BinaryenConfiguration = binaryenConfiguration;
@@ -501,7 +594,7 @@ public sealed class NetWasmComponentizeTaskTests
         "wasi:cli@0.2.11",
         "command",
         target,
-        "0.2",
+        "0.3",
         "utf8",
         "digest",
         "wasm-tools",

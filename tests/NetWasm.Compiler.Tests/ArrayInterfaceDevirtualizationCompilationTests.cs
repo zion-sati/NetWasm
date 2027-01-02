@@ -23,6 +23,7 @@ public sealed class ArrayInterfaceDevirtualizationCompilationTests
         {
             private readonly int[] _values = { 2, 7, 1, 8 };
 
+            [MethodImpl(MethodImplOptions.NoInlining)]
             public int Member(int input)
             {
                 IEnumerable<int> values = _values;
@@ -44,6 +45,7 @@ public sealed class ArrayInterfaceDevirtualizationCompilationTests
             [MethodImpl(MethodImplOptions.NoInlining)]
             private static IEnumerable<int> Opaque() => s_values;
 
+            [MethodImpl(MethodImplOptions.NoInlining)]
             public static int Sum()
             {
                 var sum = 0;
@@ -95,15 +97,51 @@ public sealed class ArrayInterfaceDevirtualizationCompilationTests
     [Fact]
     public void O3CallsAnArraysInterfaceMethodsDirectly()
     {
+        AssertCallsArraysDirectly("ArrayInterfaceDevirtualization", Source, "Run", "Member", "Sum");
+    }
+
+    // The argument is declared as an array, though the array passed may be of another type.
+    [Fact]
+    public void O3CallsAnArrayArgumentsInterfaceMethodsDirectly() =>
+        AssertCallsArraysDirectly("ArrayArgumentDevirtualization", """
+            using System.Collections.Generic;
+            using System.Runtime.CompilerServices;
+
+            public static class EntryPoint
+            {
+                public static int Run(int input) => Integers([input, 2, 3]) + Objects(new string[] { "a", "bc" });
+
+                [MethodImpl(MethodImplOptions.NoInlining)]
+                private static int Integers(int[] values)
+                {
+                    IEnumerable<int> each = values;
+                    var sum = 0;
+                    foreach (var value in each) sum += value;
+                    return sum;
+                }
+
+                [MethodImpl(MethodImplOptions.NoInlining)]
+                private static int Objects(object[] values)
+                {
+                    IEnumerable<object> each = values;
+                    var sum = 0;
+                    foreach (var value in each) sum += ((string)value).Length;
+                    return sum;
+                }
+            }
+            """, "Integers", "Objects");
+
+    private static void AssertCallsArraysDirectly(string name, string source, params string[] names)
+    {
         using var assets = TestAssets.Create();
-        var assembly = assets.CompileOptimizedSource("ArrayInterfaceDevirtualization", Source);
+        var assembly = assets.CompileOptimizedSource(name, source);
         var compilation = NetWasmCompiler.Compile(new CompilerOptions(
             assembly, [assets.CoreLib], "EntryPoint", "Run", [], Optimization: FinalWasmOptimization.O3));
         var methods = compilation.Program.Methods.Values
-            .Where(method => method.Method.Definition.Name is "Run" or "Member" or "Sum")
+            .Where(method => method.Method.Definition.Name is var definition && names.Contains(definition))
             .ToArray();
 
-        Assert.Equal(3, methods.Length);
+        Assert.Equal(names.Length, methods.Length);
         var remaining = (
             from method in methods
             from instruction in method.Body.Instructions

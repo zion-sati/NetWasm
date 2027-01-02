@@ -19,51 +19,45 @@ public sealed class DirectRequestPlannerTests
     private readonly FixtureRuntime _runtime = new();
     private readonly Targets _targets = new();
     private readonly Declinable _declinable = new();
-    private readonly ProgramFactRecorder _facts = new(null);
 
     // Each target that is not lowered is planned to decline once, however many calls reach it; one that declines already,
-    // and a lowered one, are left as they are.
+    // also behind the copy of an argument a later pass put first, and a lowered one, are left as they are.
     [Fact]
     public void EachOrdinaryTargetIsPlannedToDeclineOnce()
     {
         var lowered = Method(10, "Lowered", runtimeAsync: true);
         var ordinary = Method(11, "Ordinary");
         var declining = Method(12, "Declining");
+        var moved = Method(15, "Moved");
         var second = Method(14, "Second");
         var caller = Request(20, Method(13, "Declared"));
         var other = Request(21, Method(13, "Declared"));
-        _targets.ByCaller[caller.Method.CanonicalName] = [lowered, ordinary, declining];
+        _targets.ByCaller[caller.Method.CanonicalName] = [lowered, ordinary, declining, moved];
         _targets.ByCaller[other.Method.CanonicalName] = [lowered, ordinary, declining, second];
 
         var plan = Plan(caller, other, Managed(lowered), Managed(ordinary), Managed(second),
-            Managed(declining, Call(_runtime.Get("DeclineDirect")), Return()));
+            Managed(declining, Call(_runtime.Get("DeclineDirect")), Return()),
+            Managed(moved, Nop(), Slot(CilOperation.LoadArgument), Slot(CilOperation.StoreLocal),
+                Call(_runtime.Get("DeclineDirect")), Return()));
 
         Assert.Equal([ordinary.CanonicalName, second.CanonicalName], plan.Declining.Order(StringComparer.Ordinal));
         Assert.Empty(plan.Dropped);
         Assert.False(plan.IsEmpty);
         Assert.Equal([ordinary.CanonicalName, second.CanonicalName], plan.Names.Order(StringComparer.Ordinal));
-        Assert.Equal([caller.Method.CanonicalName, other.Method.CanonicalName], _facts.Answers.DirectVirtualCallers.Order(StringComparer.Ordinal));
     }
 
-    // A call no lowered override takes drops its request, unless the analysis is held to a whole program in which the
-    // caller kept one: there the request stays and the ordinary target declines it.
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void AHeldCallerKeepsItsRequest(bool held)
+    // A call no lowered override takes drops its request, and its targets need not decline it.
+    [Fact]
+    public void ACallNoLoweredOverrideTakesDropsItsRequest()
     {
         var ordinary = Method(11, "Ordinary");
         var caller = Request(20, Method(13, "Declared"));
-        var facts = new ProgramFactRecorder(held
-            ? new ProgramFactAnswers(OwnershipObserved: true, ContextsMayChange: true, [caller.Method.CanonicalName])
-            : null);
         _targets.ByCaller[caller.Method.CanonicalName] = [ordinary];
 
-        var plan = new DirectRequestPlanner(_targets, _declinable, facts).Plan(Program([caller, Managed(ordinary)]));
+        var plan = Plan(caller, Managed(ordinary));
 
-        Assert.Equal(held ? [ordinary.CanonicalName] : [], plan.Declining.Order(StringComparer.Ordinal));
-        Assert.Equal(held ? [] : [caller.Method.CanonicalName], plan.Dropped.Keys);
-        Assert.Equal(held ? [caller.Method.CanonicalName] : [], facts.Answers.DirectVirtualCallers);
+        Assert.Empty(plan.Declining);
+        Assert.Equal([caller.Method.CanonicalName], plan.Dropped.Keys);
     }
 
     // A call to a lowered method needs nothing, and keeps its request.
@@ -78,7 +72,6 @@ public sealed class DirectRequestPlannerTests
 
         Assert.True(plan.IsEmpty);
         Assert.Empty(plan.Names);
-        Assert.Equal([caller.Method.CanonicalName], _facts.Answers.DirectVirtualCallers);
     }
 
     // A target that cannot decline leaves the request to the first lowered method the call reaches for a task, so the call
@@ -102,7 +95,6 @@ public sealed class DirectRequestPlannerTests
         Assert.Equal([caller.Method.CanonicalName], plan.Dropped.Keys);
         Assert.Equal([0], plan.Dropped[caller.Method.CanonicalName]);
         Assert.Empty(plan.Declining);
-        Assert.Empty(_facts.Answers.DirectVirtualCallers);
     }
 
     [Fact]
@@ -136,7 +128,7 @@ public sealed class DirectRequestPlannerTests
         var caller = Request(20, Method(13, "Declared"));
         _targets.ByCaller[caller.Method.CanonicalName] = null;
 
-        var plan = new DirectRequestPlanner(_targets, _declinable, _facts).Plan(Program([caller], [caller]));
+        var plan = new DirectRequestPlanner(_targets, _declinable).Plan(Program([caller], [caller]));
 
         Assert.Single(_targets.Asked);
         Assert.Equal([caller.Method.CanonicalName], plan.Bodies.Keys);
@@ -157,14 +149,13 @@ public sealed class DirectRequestPlannerTests
     [Fact]
     public void RejectsMissingDependenciesAndInput()
     {
-        Assert.Throws<ArgumentNullException>(() => new DirectRequestPlanner(null!, _declinable, _facts));
-        Assert.Throws<ArgumentNullException>(() => new DirectRequestPlanner(_targets, null!, _facts));
-        Assert.Throws<ArgumentNullException>(() => new DirectRequestPlanner(_targets, _declinable, null!));
-        Assert.Throws<ArgumentNullException>(() => new DirectRequestPlanner(_targets, _declinable, _facts).Plan(null!));
+        Assert.Throws<ArgumentNullException>(() => new DirectRequestPlanner(null!, _declinable));
+        Assert.Throws<ArgumentNullException>(() => new DirectRequestPlanner(_targets, null!));
+        Assert.Throws<ArgumentNullException>(() => new DirectRequestPlanner(_targets, _declinable).Plan(null!));
     }
 
     private DirectRequestPlan Plan(params ManagedMethodBody[] bodies) =>
-        new DirectRequestPlanner(_targets, _declinable, _facts).Plan(Program(bodies));
+        new DirectRequestPlanner(_targets, _declinable).Plan(Program(bodies));
 
     // A lowered method's request, and the call after it.
     private ManagedMethodBody Request(int token, MethodInstanceModel target) =>
@@ -183,6 +174,8 @@ public sealed class DirectRequestPlannerTests
             return ByCaller[caller.Method.CanonicalName];
         }
     }
+
+    private static CilInstruction Slot(CilOperation operation) => new(0, 1, operation, new CilOperand.Index(0));
 
     private sealed class Declinable : IDeclinableMethodProver
     {

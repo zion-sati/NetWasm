@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
+using NetWasm.Compiler.ComponentModel.Debugging;
 using NetWasm.Compiler.ComponentModel.Optimization;
 using Microsoft.Build.Framework;
 using NetWasm.Compiler.ComponentModel;
@@ -44,17 +45,61 @@ public sealed class NetWasmLinkRawModuleTaskTests
             sessions.Session.Request.OptimizationOverrides?.ManagedInliningHints ?? ManagedInliningHints.Auto);
     }
 
-    // The optimizer merges similar functions only where a project opts in.
+    // A debug link names the method symbols and the sources its DWARF describes; any other link carries neither.
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void PassesTheOptimizersMergeOfSimilarFunctionsToTheLinkSession(bool merge)
+    public void PassesTheDebugInformationToTheLinkSession(bool debug)
     {
         var sessions = new RecordingSessionFactory();
         var task = CreateTask(sessions);
-        task.OptimizerMergeSimilarFunctions = merge;
+        task.DebugInfo = debug;
+        task.MethodSymbolsPath = "app.wasm.method-symbols";
+        task.SourceDirectory = "/project";
         Assert.True(task.Execute());
-        Assert.Equal(merge, sessions.Session.Request!.OptimizationOverrides?.MergeSimilarFunctions ?? false);
+        Assert.Equal(debug ? new WasmDebugInformation("app.wasm.method-symbols", "/project") : null,
+            sessions.Session.Request!.DebugInformation);
+    }
+
+    // Only a module that gets a host of its own has an interface id.
+    [Fact]
+    public void PassesTheHostTheModuleGetsToTheLinkSession()
+    {
+        var sessions = new RecordingSessionFactory();
+        var task = CreateTask(sessions);
+        task.InteropManifestPath = "interop.json";
+        Assert.True(task.Execute());
+        Assert.Null(sessions.Session.Request!.HostInterface);
+        task.HostVersion = "1.0";
+        Assert.True(task.Execute());
+        Assert.Equal(new("interop.json", "1.0"), sessions.Session.Request!.HostInterface);
+    }
+
+    // Relaxed SIMD is allowed in the core module only where a project opts in.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void PassesRelaxedSimdToTheLinkSession(bool relaxed)
+    {
+        var sessions = new RecordingSessionFactory();
+        var task = CreateTask(sessions);
+        task.RelaxedSimd = relaxed;
+        Assert.True(task.Execute());
+        Assert.Equal(relaxed, sessions.Session.Request!.OptimizationOverrides?.RelaxedSimd ?? false);
+    }
+
+    // Empty leaves the merge of similar functions to the preset; true or false overrides it.
+    [Theory]
+    [InlineData("", null)]
+    [InlineData("true", true)]
+    [InlineData("False", false)]
+    public void PassesTheChoiceOfMergingSimilarFunctionsToTheLinkSession(string value, bool? merge)
+    {
+        var sessions = new RecordingSessionFactory();
+        var task = CreateTask(sessions);
+        task.OptimizerMergeSimilarFunctions = value;
+        Assert.True(task.Execute());
+        Assert.Equal(merge, sessions.Session.Request!.OptimizationOverrides?.MergeSimilarFunctions);
     }
 
     // Empty leaves the low-memory choice to the preset; true or false overrides it.
@@ -72,6 +117,18 @@ public sealed class NetWasmLinkRawModuleTaskTests
     }
 
     [Fact]
+    public void AnInvalidMergeChoiceNamesItsProperty()
+    {
+        var build = new RecordingBuildEngine();
+        var task = CreateTask(new RecordingSessionFactory());
+        task.OptimizerMergeSimilarFunctions = "sometimes";
+        task.BuildEngine = build;
+
+        Assert.False(task.Execute());
+        Assert.Contains("NetWasmOptimizerMergeSimilarFunctions must be true, false or empty.", Assert.Single(build.Errors));
+    }
+
+    [Fact]
     public void AnInvalidLowMemoryChoiceFailsBeforeCreatingSession()
     {
         var sessions = new RecordingSessionFactory();
@@ -83,6 +140,21 @@ public sealed class NetWasmLinkRawModuleTaskTests
         Assert.Null(sessions.WasmToolsCommand);
         Assert.Empty(task.Modules);
         Assert.Contains("NetWasmOptimizerLowMemoryUnused must be true, false or empty.", Assert.Single(build.Errors));
+    }
+
+    // One core is below every machine's count but a single-core one's.
+    [Fact]
+    public void PassesTheCoreLimitToTheOptimizer()
+    {
+        var sessions = new RecordingSessionFactory();
+        var task = CreateTask(sessions);
+        task.MaxCpuCount = "1";
+        Assert.True(task.Execute());
+        Assert.Equal(Environment.ProcessorCount > 1 ? 1 : (int?)null, sessions.BinaryenConfiguration!.MaximumThreads);
+
+        task.MaxCpuCount = string.Empty;
+        Assert.True(task.Execute());
+        Assert.Null(sessions.BinaryenConfiguration.MaximumThreads);
     }
 
     [Fact]
@@ -129,6 +201,7 @@ public sealed class NetWasmLinkRawModuleTaskTests
             [
                 new BinaryenToolScript(BinaryenToolIds.WasmOpt, "wasm-opt"),
                 new BinaryenToolScript(BinaryenToolIds.WasmMerge, "wasm-merge"),
+                new BinaryenToolScript(BinaryenToolIds.WasmCtorEval, "wasm-ctor-eval"),
             ],
             sessions.BinaryenConfiguration?.Scripts);
         Assert.Equal(
@@ -150,7 +223,7 @@ public sealed class NetWasmLinkRawModuleTaskTests
         var module = Assert.Single(task.Modules);
         Assert.Equal("RawModule", module.GetMetadata("Kind"));
         Assert.Equal(expectedWidth, module.GetMetadata("WasmTarget"));
-        Assert.Equal("0.2", module.GetMetadata("WasiVersion"));
+        Assert.Equal("0.3", module.GetMetadata("WasiVersion"));
     }
 
     [Fact]
@@ -269,7 +342,8 @@ public sealed class NetWasmLinkRawModuleTaskTests
                   {"name":"reports","number":1,"fileName":"app.core.reports.piece.wasm","functions":2,"keptFunctions":4}]}
                 """);
             var output = Path.Combine(directory.FullName, "App.wasm");
-            // What the link wrote for each piece, which the recording session does not write.
+            // What the link wrote for the main module and each piece, which the recording session does not write.
+            File.WriteAllBytes(output, [0, 97, 115, 109, 1, 0]);
             File.WriteAllBytes(Path.Combine(directory.FullName, "App.editor.lazy.wasm"), [0, 97, 115, 109]);
             File.WriteAllBytes(Path.Combine(directory.FullName, "App.reports.lazy.wasm"), [0, 97, 115, 109, 1]);
             var stale = Path.Combine(directory.FullName, "App.old.lazy.wasm");
@@ -296,6 +370,7 @@ public sealed class NetWasmLinkRawModuleTaskTests
             Assert.True(File.Exists(unrelated));
             Assert.Equal(
                 [
+                    "NetWasm code splitting: main module 6 bytes (App.wasm).",
                     "NetWasm code splitting: piece 'editor' 4 bytes (App.editor.lazy.wasm).",
                     "NetWasm code splitting: piece 'reports' 5 bytes (App.reports.lazy.wasm); 4 of its functions stay " +
                         "in the main module because they cannot move (the compiler's debug log names each and why).",
@@ -382,6 +457,7 @@ public sealed class NetWasmLinkRawModuleTaskTests
             WasmToolsModulePath = "wasm-tools.wasm",
             BinaryenWasmOptPath = "wasm-opt",
             BinaryenWasmMergePath = "wasm-merge",
+            BinaryenWasmCtorEvalPath = "wasm-ctor-eval",
             NativeBinaryenWasmOptPath = Path.GetFullPath("native-wasm-opt"),
             Target = "wasm32",
         };
@@ -401,12 +477,12 @@ public sealed class NetWasmLinkRawModuleTaskTests
         public BinaryenToolRunnerConfiguration? BinaryenConfiguration { get; private set; }
         public RecordingSession Session { get; private set; } = new();
 
-        public Microsoft.Extensions.Logging.ILoggerProvider? Progress { get; private set; }
+        public NetWasm.Extensions.Logging.ILoggerProvider? Progress { get; private set; }
 
         public IRawModuleLinkSession Create(
             ExternalToolCommand wasmToolsCommand,
             BinaryenToolRunnerConfiguration binaryenConfiguration,
-            Microsoft.Extensions.Logging.ILoggerProvider progress)
+            NetWasm.Extensions.Logging.ILoggerProvider progress)
         {
             Progress = progress;
             WasmToolsCommand = wasmToolsCommand;

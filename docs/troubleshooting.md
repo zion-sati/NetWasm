@@ -8,9 +8,15 @@ code (`NW` followed by four digits), see [compiler diagnostics](diagnostics.md).
 **`NWSDK086`: the .NET SDK is too old.** NetWasm needs SDK 10.0.303 or newer.
 Linux distributions package only the 10.0.1xx SDK; install Microsoft's
 instead, as [install .NET](sdk-quickstart.md#1-install-net) describes.
+Visual Studio 2022 cannot load a newer SDK, installed or not: use Visual Studio
+2026.
 
 **`NWSDK041` on Linux.** The development tools need glibc. Musl-based
 distributions such as Alpine are not supported build hosts.
+
+**`NETSDK1045`: the SDK does not support targeting .NET 11.0.** The project
+targets `net11.0-netwasm`, which needs the .NET 11 SDK. Install it, or target
+`net10.0-netwasm`; the program is [the same](project-kinds.md#net100-netwasm-or-net110-netwasm).
 
 **`NWSDK105`: `netwasm0.1` is deprecated.** Change the project's
 `TargetFramework` to `net10.0-netwasm`. Packages built only for `netwasm0.1`

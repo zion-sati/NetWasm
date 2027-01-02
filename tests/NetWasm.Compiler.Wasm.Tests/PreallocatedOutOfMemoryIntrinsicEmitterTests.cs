@@ -28,7 +28,7 @@ public sealed class PreallocatedOutOfMemoryIntrinsicEmitterTests
         Assert.Equal(
             [memory64 ? WasmOpcodes.I64Constant : WasmOpcodes.I32Constant, WasmOpcodes.LocalSet],
             writer.Instructions.Select(static instruction => instruction.Opcode));
-        var address = layouts.GetExceptionObject(ManagedExceptionKind.OutOfMemory);
+        var address = layouts.GetExceptionObject(ManagedExceptionKind.OutOfMemory).Value;
         Assert.Equal(address, memory64
             ? writer.Instructions[0].Operand!.Signed64Value
             : writer.Instructions[0].Operand!.SignedValue);

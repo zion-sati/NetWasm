@@ -2,8 +2,6 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using System;
-using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.DependencyInjection.Extensions;
 using NetWasm.Compiler.Core.Types;
 using NetWasm.Compiler.Core.NativeInterop;
 using NetWasm.Compiler.GarbageCollection;
@@ -12,6 +10,8 @@ using NetWasm.Compiler.Analysis.ManagedCallSites;
 using NetWasm.Compiler.Analysis.Delegates;
 using NetWasm.Compiler.Analysis.Attributes;
 using NetWasm.Compiler.Diagnostics;
+using NetWasm.Extensions.DependencyInjection;
+using NetWasm.Extensions.DependencyInjection.Extensions;
 
 namespace NetWasm.Compiler.Analysis;
 
@@ -25,6 +25,7 @@ internal static class AnalysisServiceCollectionExtensions
         services.AddAttributeAnalysis();
         ArgumentNullException.ThrowIfNull(services);
         services.AddSingleton<INullableTypeResolver, NullableTypeResolver>();
+        services.AddSingleton<GenericCycles.ITypeDisplayNamer, GenericCycles.TypeDisplayNamer>();
         services.AddSingleton<ICalledMethodResolverFactory,
             CalledMethodResolverFactory>();
         services.AddSingleton<PlatformServices.IPlatformServiceBindingResolverFactory,
@@ -42,6 +43,7 @@ internal static class AnalysisServiceCollectionExtensions
             NullChecks.ObjectNullCheckEliminatorFactory>();
         services.AddSingleton<NullChecks.IByRefNullCheckEliminatorFactory, NullChecks.ByRefNullCheckEliminatorFactory>();
         services.AddSingleton<IIntegerCheckEliminatorFactory, IntegerCheckEliminatorFactory>();
+        services.AddSingleton<INonThrowingInstructionClassifier, NonThrowingInstructionClassifier>();
         services.AddSingleton<IManagedMethodOptimizerFactory,
             ManagedMethodOptimizerFactory>();
         services.AddSingleton<NullChecks.IReceiverProverFactory, NullChecks.ReceiverProverFactory>();
@@ -52,6 +54,7 @@ internal static class AnalysisServiceCollectionExtensions
             TypeRelationshipClassifierFactory>();
         services.AddSingleton<IUnrememberedTypeRelationshipClassifierFactory,
             UnrememberedTypeRelationshipClassifierFactory>();
+        services.TryAddSingleton<ITypeRelationshipKeyCacheProvider, EmptyTypeRelationshipKeyCacheProvider>();
         services.AddSingleton<ITypeRelationshipKeyResolverFactory,
             TypeRelationshipKeyResolverFactory>();
         services.AddSingleton<IDispatchSiteKeyBuilder, DispatchSiteKeyBuilder>();
@@ -89,8 +92,9 @@ internal static class AnalysisServiceCollectionExtensions
         services.AddSingleton<IReachabilityProgressObserver, ReachabilityProgressReporter>();
         services.AddSingleton<Constants.IReachabilityRoundObserver, Constants.ReachabilityRoundReporter>();
         services.AddSingleton<TypeSwitches.ITypeSwitchFoldObserver, TypeSwitches.TypeSwitchFoldReporter>();
+        services.AddSingleton<TypeSwitches.ITypeObjectProducibilityAnalyzerFactory, TypeSwitches.TypeObjectProducibilityAnalyzerFactory>();
         services.AddSingleton<IAnalysisStepRecorder, LoggingAnalysisStepRecorder>();
-        services.AddSingleton<IProgramFactRecorderFactory, ProgramFactRecorderFactory>();
+        services.AddSingleton<Reductions.IProgramReductionSelector, Reductions.EveryReductionSelector>();
         services.AddSingleton<IWholeProgramAnalyzerFactory, WholeProgramAnalyzerFactory>();
         services.AddSingleton<IStandaloneMethodAnalyzerFactory, StandaloneMethodAnalyzerFactory>();
         return services;

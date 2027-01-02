@@ -14,12 +14,21 @@ namespace NetWasm.Compiler.Wasm.Emission.Arrays;
 
 internal sealed class ArrayMetadataCachingPlanner(
     IArgumentSignatureTypeResolver arguments,
-    IArrayAccessOriginCollector origins) : IArrayMetadataCachingPlanner
+    IArrayAccessOriginCollector origins,
+    IRepeatedArrayStoreFinder repeatedStores,
+    IArrayFirstAccessFinder firstAccesses,
+    IArrayLoopEntryReadFinder entryReads) : IArrayMetadataCachingPlanner
 {
     private readonly IArgumentSignatureTypeResolver _arguments = arguments ??
         throw new ArgumentNullException(nameof(arguments));
     private readonly IArrayAccessOriginCollector _origins = origins ??
         throw new ArgumentNullException(nameof(origins));
+    private readonly IRepeatedArrayStoreFinder _repeatedStores = repeatedStores ??
+        throw new ArgumentNullException(nameof(repeatedStores));
+    private readonly IArrayFirstAccessFinder _firstAccesses = firstAccesses ??
+        throw new ArgumentNullException(nameof(firstAccesses));
+    private readonly IArrayLoopEntryReadFinder _entryReads = entryReads ??
+        throw new ArgumentNullException(nameof(entryReads));
 
     public ArrayMetadataCachingPlan Plan(StructuredMethod method, bool enabled, bool hoistNullChecks = false)
     {
@@ -65,12 +74,10 @@ internal sealed class ArrayMetadataCachingPlanner(
         }
         foreach (var instruction in method.Header.Instructions)
         {
-            if (instruction.Operation is CilOperation.LoadLocalAddress or CilOperation.LoadArgumentAddress ||
-                loopOffsets.Contains(instruction.Offset) &&
-                instruction.Operation is CilOperation.StoreLocal or CilOperation.StoreArgument)
+            if (instruction.Operation is CilOperation.LoadLocalAddress or CilOperation.LoadArgumentAddress)
             {
                 candidates.Remove(new(
-                    instruction.Operation is CilOperation.LoadArgumentAddress or CilOperation.StoreArgument,
+                    instruction.Operation == CilOperation.LoadArgumentAddress,
                     CilOperandReader.GetIndex(instruction)));
             }
         }
@@ -78,7 +85,8 @@ internal sealed class ArrayMetadataCachingPlanner(
         var accesses = _origins.Collect(method, candidates);
 
         var selected = accesses.Where(pair => loopOffsets.Contains(pair.Key))
-            .Select(pair => pair.Value).ToImmutableHashSet();
+            .Select(pair => pair.Value).ToImmutableHashSet()
+            .Except(_repeatedStores.Find(method, accesses, ranks.Keys.ToHashSet()));
         if (selected.IsEmpty)
         {
             return ArrayMetadataCachingPlan.Empty;
@@ -93,28 +101,32 @@ internal sealed class ArrayMetadataCachingPlanner(
                 .Select(loop => ((StructuredLoop)loop.Region).Condition!.Block));
         }
         var entryChecks = hoistNullChecks
-            ? EntryNullChecks(method, preTested, selectedAccesses)
+            ? EntryNullChecks(method, preTested, loopEntries, selectedAccesses)
             : [];
         var proof = method.Header.ArrayBoundsProof is { } candidate &&
             candidate.Describes(method.Header.Instructions, method.Header.Locals, method.Header.LocalSignatureTypes)
             ? candidate
             : null;
-        // Method entry snapshots each argument and each store snapshots its slot, and no loop stores a candidate, so the
-        // snapshot a loop reads is current whenever it starts: a loop entry takes none. Every collector is non-moving, so
-        // a snapshot's data address holds until its slot is stored.
+        // An earlier access already proves some of these arrays non-null.
+        var unproven = entryChecks
+            .Select(pair => KeyValuePair.Create(pair.Key, pair.Value
+                .Where(check => proof?.ProvesNonNull(check.Offset) != true)
+                .Select(check => check.Slot).ToImmutableArray()))
+            .Where(pair => !pair.Value.IsEmpty)
+            .ToImmutableDictionary();
+        var singleRow = selected.Where(slot => !ranks.ContainsKey(slot)).ToImmutableHashSet();
+        // Method entry snapshots each argument and each store snapshots its slot, or leaves it to the access after it in its
+        // block or to the loop after that block, so the snapshot an access reads is current. Every collector is non-moving,
+        // so a snapshot's data address holds until its slot is stored.
         return new(
             [.. selected.OrderBy(slot => slot.IsArgument).ThenBy(slot => slot.Index)],
             selectedAccesses)
         {
+            FirstAccesses = _firstAccesses.Find(method, singleRow, selectedAccesses),
             Ranks = ranks.Where(pair => selected.Contains(pair.Key)).ToImmutableDictionary(),
-            // An earlier access already proves some of these arrays non-null.
-            EntryNullChecks = entryChecks
-                .Select(pair => KeyValuePair.Create(pair.Key, pair.Value
-                    .Where(check => proof?.ProvesNonNull(check.Offset) != true)
-                    .Select(check => check.Slot).ToImmutableArray()))
-                .Where(pair => !pair.Value.IsEmpty)
-                .ToImmutableDictionary(),
-            // Candidates are never stored inside a loop, so a slot checked or
+            EntryNullChecks = unproven,
+            EntryReads = _entryReads.Find(method, unproven, singleRow, selectedAccesses),
+            // A loop's entry checks only what the loop doesn't store, so a slot checked or
             // proven non-null on entry stays non-null for every access in that loop.
             CheckedAccesses = [.. entryChecks.SelectMany(entry => selectedAccesses
                 .Where(access => loopEntries[entry.Key].Contains(access.Key) &&
@@ -148,17 +160,26 @@ internal sealed class ArrayMetadataCachingPlanner(
     private static ImmutableDictionary<StructuredBlockId, ImmutableArray<(ArrayReferenceSlot Slot, int Offset)>> EntryNullChecks(
         StructuredMethod method,
         HashSet<StructuredBlockId> preTested,
+        Dictionary<StructuredBlockId, HashSet<int>> loops,
         ImmutableDictionary<int, ArrayReferenceSlot> accesses)
     {
+        var stores = method.Header.Instructions
+            .Where(static at => at.Operation is CilOperation.StoreLocal or CilOperation.StoreArgument)
+            .ToDictionary(static at => at.Offset,
+                static at => new ArrayReferenceSlot(at.Operation == CilOperation.StoreArgument, CilOperandReader.GetIndex(at)));
         var checks = ImmutableDictionary.CreateBuilder<StructuredBlockId, ImmutableArray<(ArrayReferenceSlot Slot, int Offset)>>();
         foreach (var condition in preTested)
         {
             // Each array with the offset of its first access.
             var slots = ImmutableArray.CreateBuilder<(ArrayReferenceSlot Slot, int Offset)>();
+            HashSet<ArrayReferenceSlot>? stored = null;
             foreach (var instruction in method.Blocks[condition].Instructions)
             {
                 if (accesses.TryGetValue(instruction.Offset, out var slot))
                 {
+                    // The array a later turn reads may be another one.
+                    stored ??= [.. loops[condition].Where(stores.ContainsKey).Select(offset => stores[offset])];
+                    if (stored.Contains(slot)) break;
                     if (!slots.Any(check => check.Slot == slot)) slots.Add((slot, instruction.Offset));
                     if (instruction.Operation == CilOperation.LoadArrayLength) continue;
                     break;

@@ -6,6 +6,7 @@ using NetWasm.Compiler.Core.Types;
 using NetWasm.Compiler.Wasm.Emission;
 using NetWasm.Compiler.Wasm.Emission.Instructions.Dispatch;
 using NetWasm.Compiler.Wasm.Emission.Instructions.Runtime;
+using NetWasm.Compiler.Wasm.Emission.NumberOrders;
 using NetWasm.Compiler.Wasm.Emission.Planning;
 using NetWasm.Compiler.Wasm.Emission.Support;
 using NetWasm.Compiler.Wasm.Encoding;
@@ -43,7 +44,7 @@ public sealed class NullableGetUnderlyingTypeIntrinsicEmitterTests
         new NullableGetUnderlyingTypeIntrinsicEmitter(
             new ProgramTypes((NullableInt, 40), (Other, 42), (NullableLong, 41)),
             new Nullables(new() { [NullableInt] = integer, [NullableLong] = wide }), layout, imports,
-            new AddressInstructionEmitter(layout), new HeldTypeIds(), new KeyedDispatchEmitter()).Emit(request, writer);
+            new AddressInstructionEmitter(layout), new HeldTypeIds(), new KeyedDispatchEmitter(new ProgramNumberOrderer())).Emit(request, writer);
 
         var run = new WasmEvaluator(writer.ToInstructions())
         {
@@ -51,7 +52,7 @@ public sealed class NullableGetUnderlyingTypeIntrinsicEmitterTests
             Call = (function, run) =>
             {
                 Assert.Equal((uint)imports.Resolve(RuntimeImportSymbol.GetTypeObject), function);
-                Assert.Equal(layout.TypeTypeId, run.PopI32());
+                Assert.Equal(layout.TypeTypeId.Value, run.PopI32());
                 run.PushI32(Marker + run.PopI32());
             },
         };

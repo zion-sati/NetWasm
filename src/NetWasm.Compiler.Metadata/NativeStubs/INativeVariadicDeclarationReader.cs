@@ -8,5 +8,5 @@ namespace NetWasm.Compiler.Metadata.NativeStubs;
 // Reads an assembly's P/Invokes and which of them are declarations of a C variadic function.
 internal interface INativeVariadicDeclarationReader
 {
-    NativeImportDeclarations Read(MetadataReader reader, SignatureTypeProvider signatures);
+    NativeImportDeclarations Read(MetadataReader reader, DefinitionTokens tokens, SignatureTypeProvider signatures);
 }

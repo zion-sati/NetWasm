@@ -61,7 +61,8 @@ throw `PlatformNotSupportedException` when they run. See
 
 .NET exceptions compile to WebAssembly's exception-handling instructions.
 Objects live in the module's linear memory, managed by the linked collector; the
-native stack is fixed at 64 KiB and the heap grows as the host allows. Programs
+native stack is fixed at 64 KiB, below the program's data so that an overflow
+traps, and the heap grows as the host allows. Programs
 are single-threaded: `async` code runs on one thread and resumes when the host
 completes its I/O.
 
@@ -81,3 +82,12 @@ Debug builds compile at `O0`, keep managed stack traces, and keep each method's
 compiled code under `obj/`. The next build recompiles only the methods an edit
 affects, and when an edit changes only method bodies, it patches the last
 module instead of compiling the program again.
+
+The linked runtime is kept as well, under `obj/` and in a cache all of your
+projects share (`NetWasm/runtime-cache` in your user's local application data,
+at most 128 MB). A clean build, or another project that needs the same runtime,
+takes it from there. The folder is safe to delete, and
+`NetWasmRuntimeSharedCacheDirectory` moves the cache or turns it off; see
+[configuration](configuration.md). A build trusts what is in it, as it
+trusts the NuGet packages folder, so on a machine that builds code you do not trust, run
+those builds as another user.

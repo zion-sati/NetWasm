@@ -2,14 +2,14 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using System.Collections.Concurrent;
-using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Logging;
 using NetWasm.Compiler.Analysis;
 using NetWasm.Compiler.ComponentModel;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Core.GenericConstraints;
 using NetWasm.Compiler.Interop;
 using NetWasm.Compiler.Metadata;
+using NetWasm.Extensions.DependencyInjection;
+using NetWasm.Extensions.Logging;
 using NetWasm.TestInfrastructure;
 
 namespace NetWasm.Compiler.Tests;
@@ -316,7 +316,7 @@ public sealed class GeneratedJavaScriptBindingCompilationTests
                 ActivatorUtilities.CreateInstance<ReachabilityImportClassifierFactory>(provider), requests))
             .BuildServiceProvider();
 
-        services.GetRequiredService<INetWasmCompiler>().Compile(options);
+        NetWasmCompiler.Compile(services, options);
 
         var describe = requests.Where(request => request.Method.Definition.Name == "Describe").ToArray();
         Assert.Contains(describe, request => request.Method.KnownArguments is null && request.IsOutwardBoundary);
@@ -339,9 +339,10 @@ public sealed class GeneratedJavaScriptBindingCompilationTests
             IJavaScriptConversionResolver conversions,
             IRuntimeIntrinsicRegistry intrinsics,
             ISymbolFormatter symbols,
-            IClosedGenericConstraintValidator constraints) =>
+            IClosedGenericConstraintValidator constraints,
+            bool barebones) =>
             new Recording(inner.Create(types, typeDefinitions, methods, delegateTypes, javaScriptAsyncBindings, conversions,
-                intrinsics, symbols, constraints), requests);
+                intrinsics, symbols, constraints, barebones), requests);
 
         private sealed class Recording(
             IReachabilityImportClassifier inner,
@@ -389,7 +390,7 @@ public sealed class GeneratedJavaScriptBindingCompilationTests
             .AddNetWasmCompiler()
             .AddSingleton<ILoggerProvider>(logs)
             .BuildServiceProvider();
-        var result = services.GetRequiredService<INetWasmCompiler>().Compile(options);
+        var result = NetWasmCompiler.Compile(services, options);
         return (result, [.. logs.Entries.Where(entry => entry.Level == LogLevel.Warning)]);
     }
 

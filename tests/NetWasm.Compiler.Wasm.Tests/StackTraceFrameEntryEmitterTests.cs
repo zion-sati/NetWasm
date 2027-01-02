@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
+using NetWasm.Compiler.TestInfrastructure;
 using NetWasm.Compiler.Wasm.Encoding;
 using NetWasm.Compiler.Wasm.Emission;
 using NetWasm.Compiler.Wasm.Emission.Methods;
@@ -17,7 +18,7 @@ public sealed class StackTraceFrameEntryEmitterTests
         var emitter = Create(imports);
         var code = new EmitterTestSupport.RecordingInstructionWriter();
 
-        emitter.Enter(code, 37, StackTraceImports);
+        emitter.Enter(code, Numbers.TracedMethod(37), StackTraceImports);
 
         Assert.Collection(code.ToInstructions(),
             instruction =>
@@ -42,11 +43,11 @@ public sealed class StackTraceFrameEntryEmitterTests
         var imports = WasmRuntimeImports.CreateCatalog();
         var emitter = Create(imports);
         Assert.Throws<ArgumentNullException>(() =>
-            emitter.Enter(null!, 1, StackTraceImports));
+            emitter.Enter(null!, Numbers.TracedMethod(1), StackTraceImports));
         Assert.Throws<ArgumentOutOfRangeException>(() =>
             emitter.Enter(
                 new EmitterTestSupport.RecordingInstructionWriter(),
-                0,
+                Numbers.TracedMethod(0),
                 StackTraceImports));
     }
 

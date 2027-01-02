@@ -14,10 +14,14 @@ internal interface IReachabilityInstructionApplier
     void Apply(ReachabilitySession session, ReachabilityInstructionAnalysis analysis);
 }
 
-internal sealed class ReachabilityInstructionApplier(ITypeIdentityResolver typeIdentities) : IReachabilityInstructionApplier
+internal sealed class ReachabilityInstructionApplier(
+    ITypeIdentityResolver typeIdentities,
+    IStructComparisonReacher structComparisons) : IReachabilityInstructionApplier
 {
     private readonly ITypeIdentityResolver _typeIdentities = typeIdentities ??
         throw new ArgumentNullException(nameof(typeIdentities));
+    private readonly IStructComparisonReacher _structComparisons = structComparisons ??
+        throw new ArgumentNullException(nameof(structComparisons));
 
     public void Apply(ReachabilitySession session, ReachabilityInstructionAnalysis analysis)
     {
@@ -37,9 +41,15 @@ internal sealed class ReachabilityInstructionApplier(ITypeIdentityResolver typeI
         session.State.RequiresManifestResources |= analysis.RequiresManifestResources;
         session.State.RequiresAssemblyNames |= analysis.RequiresAssemblyNames;
         session.State.RequiresAssemblyEnumeration |= analysis.RequiresAssemblyEnumeration;
+        if (analysis.LooksUpUnknownDefinition) session.State.TypeSwitches.Scan();
+        foreach (var definition in analysis.LookedUpDefinitions) session.State.TypeSwitches.LookUp(definition);
         foreach (var type in analysis.RuntimeTypes)
         {
             session.AddRuntimeType(type);
+        }
+        foreach (var type in analysis.TypeObjects)
+        {
+            session.AddTypeObject(type);
         }
         foreach (var type in analysis.ConstructedTypes)
         {
@@ -82,6 +92,11 @@ internal sealed class ReachabilityInstructionApplier(ITypeIdentityResolver typeI
         foreach (var dispatch in analysis.Dispatches)
         {
             session.AddDispatch(dispatch.Key, dispatch.Declaration);
+        }
+        foreach (var site in analysis.CallSites)
+        {
+            if (site.ConstrainedType is { IsValueType: true } receiver)
+                _structComparisons.Reach(session, site.Target, receiver);
         }
         foreach (var callable in analysis.CallableMethods)
         {

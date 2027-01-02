@@ -10,7 +10,13 @@ internal static class RuntimeMaterializationComposition
 {
     public static INativeLibraryItemReader CreateNativeLibraryItemReader() => new NativeLibraryItemReader();
 
-    public static IRuntimeModuleMaterializer Create()
+    // A linked runtime is a few hundred kilobytes, so this keeps those of many projects and optimization levels.
+    private const long SharedCacheCapacityBytes = 128L * 1024 * 1024;
+
+    public static IRuntimeToolStampReader CreateToolStampReader() => new RuntimeToolStampReader();
+
+    // sharedCacheDirectory: the cache all of the user's projects share, or null for each project's own alone.
+    public static IRuntimeModuleMaterializer Create(string? sharedCacheDirectory = null)
     {
         var writer = new RuntimeArtifactWriter();
         return new RuntimeModuleMaterializer(
@@ -22,20 +28,20 @@ internal static class RuntimeMaterializationComposition
             new RuntimeLinkArgumentBuilder(new RuntimeLinkExportPlanBuilder()),
             new RuntimeOptimizationArgumentBuilder(new RuntimeOptimizationPolicyResolver()),
             new RuntimeMaterializationCacheKeyBuilder(),
-            new RuntimeMaterializationCacheReader(),
-            new RuntimeMaterializationCacheWriter(),
+            CreateCacheReader(sharedCacheDirectory),
+            CreateCacheWriter(sharedCacheDirectory),
             new RuntimeArtifactPublisher(new Sha256ArtifactDigestCalculator(), writer),
             writer,
             new RuntimeInlineIntentWriter(),
             new CommandInvoker(new ToolOutputExcerptFormatter()),
             new Sha256ArtifactDigestCalculator(),
-            CreateNativeMaterializer(),
+            CreateNativeMaterializer(sharedCacheDirectory),
             new ResponseFileLinkerCommandFactory(new ResponseFileWriter(new LlvmResponseFileArgumentQuoter())),
             new RuntimeSystemImportPartitioner(),
             new RuntimeLinkExportPlanBuilder());
     }
 
-    public static IRuntimeNativeModuleMaterializer CreateNativeMaterializer()
+    public static IRuntimeNativeModuleMaterializer CreateNativeMaterializer(string? sharedCacheDirectory = null)
     {
         var writer = new RuntimeArtifactWriter();
         return new RuntimeNativeModuleMaterializer(
@@ -51,8 +57,8 @@ internal static class RuntimeMaterializationComposition
             new LinkerSymbolTraceReader(),
             new RuntimeNativeBindingValidator(),
             new RuntimeMaterializationCacheKeyBuilder(),
-            new RuntimeMaterializationCacheReader(),
-            new RuntimeMaterializationCacheWriter(),
+            CreateCacheReader(sharedCacheDirectory),
+            CreateCacheWriter(sharedCacheDirectory),
             new RuntimeArtifactPublisher(new Sha256ArtifactDigestCalculator(), writer),
             writer,
             new RuntimeInlineIntentWriter(),
@@ -70,6 +76,25 @@ internal static class RuntimeMaterializationComposition
             new ResponseFileLinkerCommandFactory(new ResponseFileWriter(new LlvmResponseFileArgumentQuoter())),
             new RuntimeExceptionHandlingTranslator(new CommandInvoker(new ToolOutputExcerptFormatter())),
             new RuntimeEnvImportRelocator(),
+            new RuntimeIndirectCallRedirector(),
             new RuntimeUndefinedSymbolReporter());
+    }
+
+    public static IRuntimeMaterializationCacheReader CreateCacheReader(string? sharedCacheDirectory)
+    {
+        var entries = new RuntimeMaterializationCacheReader();
+        return sharedCacheDirectory is null
+            ? entries
+            : new SharedRuntimeMaterializationCacheReader(
+                entries, new RuntimeMaterializationCacheUseMarker(), sharedCacheDirectory);
+    }
+
+    public static IRuntimeMaterializationCacheWriter CreateCacheWriter(string? sharedCacheDirectory)
+    {
+        var entries = new RuntimeMaterializationCacheWriter();
+        return sharedCacheDirectory is null
+            ? entries
+            : new SharedRuntimeMaterializationCacheWriter(
+                entries, new RuntimeMaterializationCacheTrimmer(SharedCacheCapacityBytes), sharedCacheDirectory);
     }
 }

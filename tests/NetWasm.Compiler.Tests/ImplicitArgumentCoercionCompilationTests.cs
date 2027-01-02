@@ -8,8 +8,8 @@ using NetWasm.TestInfrastructure;
 
 namespace NetWasm.Compiler.Tests;
 
-// ECMA-335 III.1.6 lets an argument, a store to a local, argument or field, and a
-// return take an int32 where a native int is declared and the reverse. C# relies on it
+// ECMA-335 III.1.6 lets an argument, a store, a box and a return take an int32 where a
+// native int is declared and the reverse, and one float where the other is. C# relies on it
 // for a multidimensional array's indices and lengths of other integer types: it widens
 // them to native int and calls the array's int32 accessors (issue #196). Each program
 // gives desktop .NET 11's result on Wasm32 and Wasm64, where native int is 64-bit.
@@ -81,7 +81,10 @@ public sealed class ImplicitArgumentCoercionCompilationTests
 
     // As desktop .NET 11 computes them for ImplicitCoercionAssemblyBuilder's assembly.
     private static readonly (int Input, int Expected)[] PositionCases =
-        [(0, -584969740), (1, -767689099), (3, -1133127817), (7, -1615771087), (-4, 145908658)];
+        [(0, -954192971), (1, 1971441497), (3, -767224159), (7, 1450703675), (-4, 228200867)];
+
+    // As desktop .NET computes them for FloatCoercionAssemblyBuilder's assembly.
+    private static readonly (int Input, int Expected)[] FloatCases = [(0, -404180365), (5, -32244392), (-5, -2017160050), (123456, 815396175)];
 
     [Theory]
     [InlineData(WasmTarget.Wasm32, FinalWasmOptimization.None)]
@@ -110,6 +113,20 @@ public sealed class ImplicitArgumentCoercionCompilationTests
         var assembly = Path.Combine(assets.Directory, "ImplicitCoercions_" + target + optimization + ".dll");
         File.WriteAllBytes(assembly, ImplicitCoercionAssemblyBuilder.Build());
         Run(assets, assembly, target, optimization, PositionCases,
+            ImmutableDictionary<string, string>.Empty.Add("System.Private.CoreLib", "NetWasm.CoreLib"));
+    }
+
+    [Theory]
+    [InlineData(WasmTarget.Wasm32, FinalWasmOptimization.None)]
+    [InlineData(WasmTarget.Wasm32, FinalWasmOptimization.O3)]
+    [InlineData(WasmTarget.Wasm64, FinalWasmOptimization.Oz)]
+    [InlineData(WasmTarget.Wasm64, FinalWasmOptimization.O3)]
+    public void EveryPositionRoundsOrWidensAFloat(WasmTarget target, FinalWasmOptimization optimization)
+    {
+        using var assets = TestAssets.Create();
+        var assembly = Path.Combine(assets.Directory, FloatCoercionAssemblyBuilder.Name + target + optimization + ".dll");
+        File.WriteAllBytes(assembly, FloatCoercionAssemblyBuilder.Build());
+        Run(assets, assembly, target, optimization, FloatCases,
             ImmutableDictionary<string, string>.Empty.Add("System.Private.CoreLib", "NetWasm.CoreLib"));
     }
 

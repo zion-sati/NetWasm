@@ -46,7 +46,7 @@ internal sealed class CallEmissionKindResolver(
 
         // The bindings hold async exports too; a program's call to its own export is an ordinary call.
         if (request.Method.Definition.JSImport is not null &&
-            instruction.Target.JavaScriptAsyncBindings.ContainsKey(request.Method.Definition.Key))
+            instruction.Target.MethodPlans.JavaScriptAsyncBindings.TryGetValue(request.Method.Definition.Key, out _))
         {
             return CallEmissionKind.AsyncJSImport;
         }

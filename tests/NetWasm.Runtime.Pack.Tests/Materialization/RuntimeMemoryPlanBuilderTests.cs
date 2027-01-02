@@ -94,7 +94,7 @@ public sealed class RuntimeMemoryPlanBuilderTests
     [Theory]
     [InlineData("unknown-target")]
     [InlineData("pointer-size")]
-    [InlineData("negative-application")]
+    [InlineData("application-within-the-stack")]
     [InlineData("page-size")]
     [InlineData("zero-alignment")]
     [InlineData("non-power-alignment")]
@@ -104,7 +104,6 @@ public sealed class RuntimeMemoryPlanBuilderTests
     [InlineData("zero-maximum")]
     [InlineData("beyond-target-maximum")]
     [InlineData("unaligned-maximum")]
-    [InlineData("stack-beyond-maximum")]
     [InlineData("application-beyond-maximum")]
     [InlineData("wasm32-address-overflow")]
     [InlineData("wasm32-last-page")]
@@ -115,7 +114,7 @@ public sealed class RuntimeMemoryPlanBuilderTests
         {
             "unknown-target" => request with { Target = request.Target with { Target = "unknown" } },
             "pointer-size" => request with { Target = request.Target with { PointerSizeBytes = 8 } },
-            "negative-application" => request with { ApplicationStaticDataEnd = -1 },
+            "application-within-the-stack" => request with { ApplicationStaticDataEnd = 65_535 },
             "page-size" => request with { WasmPageSize = 1 },
             "zero-alignment" => request with { Target = request.Target with { Alignment = 0 } },
             "non-power-alignment" => request with { Target = request.Target with { Alignment = 3 } },
@@ -125,7 +124,6 @@ public sealed class RuntimeMemoryPlanBuilderTests
             "zero-maximum" => request with { MaximumMemorySizeBytes = 0 },
             "beyond-target-maximum" => request with { MaximumMemorySizeBytes = 2_147_549_184 },
             "unaligned-maximum" => request with { MaximumMemorySizeBytes = 65_537 },
-            "stack-beyond-maximum" => request with { Target = request.Target with { NativeStackSizeBytes = 131_072 }, MaximumMemorySizeBytes = 65_536 },
             "application-beyond-maximum" => request with { ApplicationStaticDataEnd = 65_537, MaximumMemorySizeBytes = 65_536 },
             "wasm32-address-overflow" => request with { Target = request.Target with { MaximumMemorySizeBytes = 8_589_934_592 }, MaximumMemorySizeBytes = 8_589_934_592 },
             "wasm32-last-page" => request with { Target = request.Target with { MaximumMemorySizeBytes = 4_294_967_296 }, MaximumMemorySizeBytes = 4_294_967_296 },

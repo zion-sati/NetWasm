@@ -36,6 +36,10 @@ public sealed record SafepointRootMap(
     // leaves. A collection there sees null in the slot, so a value dead after the throw is not kept alive. A point that
     // can collect and go on has none.
     public ImmutableArray<RootSource> Deferrable { get; init; } = [];
+
+    // For a call that dispatches on its receiver: those of its targets, by canonical name, that never collect. The call
+    // may leave it to the branch of a target that does to publish. Empty where every target may collect.
+    public ImmutableHashSet<string> IdleTargets { get; init; } = [];
 }
 
 public sealed record MethodRootMap(

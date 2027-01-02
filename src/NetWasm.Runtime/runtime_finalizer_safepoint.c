@@ -22,3 +22,17 @@ void runtime_run_queued_finalizers(void)
     (void)collector_invoke_finalizers();
     running = false;
 }
+
+/* Runs finalizers until none is due. A finalizer that waits goes on at once, as on .NET, whose one finalizer thread it
+ * would wait for; the others run after it. */
+void runtime_wait_for_finalizers(void)
+{
+    if (running) {
+        return;
+    }
+    running = true;
+    while (collector_has_pending_finalizers()) {
+        (void)collector_invoke_finalizers();
+    }
+    running = false;
+}

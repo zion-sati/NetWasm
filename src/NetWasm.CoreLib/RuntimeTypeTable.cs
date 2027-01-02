@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
 // SPDX-License-Identifier: MIT
 
+using System.Diagnostics.CodeAnalysis;
 using System.Numerics;
 using System.Runtime.CompilerServices;
 
@@ -121,6 +122,16 @@ namespace System
             int shapeIndexBits = (int)(Header(table, 2) >> 6 & 63);
             return Read(table, Header(table, 6) + (long)typeId * shapeIndexBits, shapeIndexBits) != 0;
         }
+
+        // Whether an edit of the running program took the type away. It still has its objects and what they do, but is not found
+        // any more by its name or among its assembly's types.
+        // Asked only where TakesEdits, so that no other program has the question.
+        internal static bool IsRemoved(int typeId) => (Flags(typeId) & RuntimeTypeFactsFlags.Removed) == RuntimeTypeFactsFlags.Removed;
+
+        internal const string EditsSwitch = "NetWasm.Runtime.TakesEdits";
+
+        [FeatureSwitchDefinition(EditsSwitch)]
+        internal static bool TakesEdits => AppContext.TryGetSwitch(EditsSwitch, out bool enabled) && enabled;
 
         // The largest type ID + 1.
         internal static int Capacity() => (int)Header(Table, 1);

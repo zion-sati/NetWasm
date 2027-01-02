@@ -1136,8 +1136,8 @@ namespace System.Threading.Tasks
         private readonly object? _asyncState;
         private readonly TaskCreationOptions _creationOptions;
         private Threading.CancellationToken _cancellationToken;
-        protected readonly Delegate? _action;
-        protected bool _started;
+        private protected readonly Delegate? _action;
+        private protected bool _started;
         private bool _enteredExecution;
         private bool _isContinuation;
         private ContinueWithRegistration? _continuationActivation;
@@ -1353,7 +1353,7 @@ namespace System.Threading.Tasks
         {
         }
 
-        protected Task(
+        private protected Task(
             Delegate? action,
             object? state,
             Threading.CancellationToken cancellationToken,
@@ -1437,7 +1437,7 @@ namespace System.Threading.Tasks
         public AggregateException? Exception => IsFaulted && _exception is not null
             ? ObserveException(_exception, _exceptionIsAggregateContainer)
             : null;
-        public bool CompletedSynchronously => false;
+        bool IAsyncResult.CompletedSynchronously => false;
         internal Threading.CancellationToken CancellationToken => _cancellationToken;
         internal bool ExceptionIsAggregateContainer => _exceptionIsAggregateContainer;
 
@@ -1671,7 +1671,7 @@ namespace System.Threading.Tasks
                 return TaskResultCache<TResult>.DefaultTask;
             }
 
-            return TaskCache.CreateCacheableTask(result);
+            return new Task<TResult>(result);
         }
 
         private static bool IsDefaultResult<TResult>(TResult result)
@@ -1750,7 +1750,7 @@ namespace System.Threading.Tasks
             {
                 if (tasks[index] is null)
                 {
-                    throw new ArgumentException(nameof(tasks));
+                    throw new ArgumentException(System.SR.Task_MultiTaskContinuation_NullTask, nameof(tasks));
                 }
             }
             if (tasks.Length == 1)
@@ -1844,7 +1844,7 @@ namespace System.Threading.Tasks
             {
                 if (tasks[index] is null)
                 {
-                    throw new ArgumentException(nameof(tasks));
+                    throw new ArgumentException(System.SR.Task_MultiTaskContinuation_NullTask, nameof(tasks));
                 }
             }
             var completion = new TaskCompletionSource<TResult[]>();
@@ -1971,14 +1971,14 @@ namespace System.Threading.Tasks
             ArgumentNullException.ThrowIfNull(tasks);
             if (tasks.Length == 0)
             {
-                throw new ArgumentException(nameof(tasks));
+                throw new ArgumentException(System.SR.Task_MultiTaskContinuation_EmptyTaskList, nameof(tasks));
             }
 
             var snapshot = new TTask[tasks.Length];
             for (var index = 0; index < tasks.Length; index++)
             {
                 snapshot[index] = tasks[index] ??
-                    throw new ArgumentException(nameof(tasks));
+                    throw new ArgumentException(System.SR.Task_MultiTaskContinuation_NullTask, nameof(tasks));
             }
 
             var completion = new TaskCompletionSource<TTask>();
@@ -2250,7 +2250,7 @@ namespace System.Threading.Tasks
             var materialized = new List<Task>();
             foreach (var task in tasks)
             {
-                materialized.Add(task ?? throw new ArgumentException(nameof(tasks)));
+                materialized.Add(task ?? throw new ArgumentException(System.SR.Task_MultiTaskContinuation_NullTask, nameof(tasks)));
             }
             return materialized.ToArray();
         }
@@ -2261,7 +2261,7 @@ namespace System.Threading.Tasks
             var materialized = new List<Task<TResult>>();
             foreach (var task in tasks)
             {
-                materialized.Add(task ?? throw new ArgumentException(nameof(tasks)));
+                materialized.Add(task ?? throw new ArgumentException(System.SR.Task_MultiTaskContinuation_NullTask, nameof(tasks)));
             }
             return materialized.ToArray();
         }
@@ -2591,7 +2591,7 @@ namespace System.Threading.Tasks
             return true;
         }
 
-        protected virtual void ExecuteAction()
+        private protected virtual void ExecuteAction()
         {
             if (IsCompleted)
             {
@@ -3035,7 +3035,7 @@ namespace System.Threading.Tasks
                 }
             }
 
-            protected override void ExecuteAction()
+            private protected override void ExecuteAction()
             {
                 var continuation = _continuation;
                 _continuation = null;
@@ -3353,10 +3353,10 @@ namespace System.Threading.Tasks
             }
         }
 
-        public static Task<T> FromResult(T result)
+        internal static Task<T> FromResult(T result)
             => Task.FromResult(result);
 
-        public static new Task<T> FromException(Exception exception)
+        internal static new Task<T> FromException(Exception exception)
         {
             if (exception == null)
             {
@@ -3367,7 +3367,7 @@ namespace System.Threading.Tasks
             return task;
         }
 
-        public static new Task<T> FromCanceled(Threading.CancellationToken cancellationToken)
+        internal static new Task<T> FromCanceled(Threading.CancellationToken cancellationToken)
         {
             if (!cancellationToken.IsCancellationRequested)
             {
@@ -3436,7 +3436,7 @@ namespace System.Threading.Tasks
             }
         }
 
-        protected override void ExecuteAction()
+        private protected override void ExecuteAction()
         {
             if (IsCompleted)
             {
@@ -3473,15 +3473,12 @@ namespace System.Threading.Tasks
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         internal T GetResult()
         {
-            if (!IsCompletedSuccessfully)
-            {
-                GetResultCore();
-            }
-
-            return _result;
+            return IsCompletedSuccessfully ? _result : GetResultCore();
         }
 
-        private void GetResultCore()
+        // Returns the result itself: the caller then holds nothing over this call, so its completed path enters no root
+        // frame and saves no register for the path that calls this.
+        private T GetResultCore()
         {
             if (!IsCompleted && !TryCompleteInlineForWait())
             {
@@ -3491,6 +3488,7 @@ namespace System.Threading.Tasks
             {
                 base.GetVoidResult();
             }
+            return _result;
         }
 
         public new Task<T> WaitAsync(Threading.CancellationToken cancellationToken)
@@ -4149,10 +4147,6 @@ namespace System.Threading.Tasks
             }
         }
 
-        public static implicit operator ValueTask<T>(T result) => new(result);
-
-        public static implicit operator ValueTask<T>(Task<T> task) => new(task);
-
         internal void OnCompleted(
             Action continuation,
             bool continueOnCapturedContext = true,
@@ -4311,9 +4305,9 @@ namespace System.Threading.Tasks
                 message: null,
                 innerException: null,
                 cancellationToken));
-        public void SetFromTask(Task task)
+        public void SetFromTask(Task completedTask)
         {
-            if (!TrySetFromTask(task))
+            if (!TrySetFromTask(completedTask))
             {
                 throw new InvalidOperationException();
             }
@@ -4330,14 +4324,14 @@ namespace System.Threading.Tasks
                 message: null,
                 innerException: null,
                 cancellationToken));
-        public bool TrySetFromTask(Task task)
+        public bool TrySetFromTask(Task completedTask)
         {
-            ArgumentNullException.ThrowIfNull(task);
-            if (!task.IsCompleted)
+            ArgumentNullException.ThrowIfNull(completedTask);
+            if (!completedTask.IsCompleted)
             {
-                throw new ArgumentException(nameof(task));
+                throw new ArgumentException(System.SR.Task_MustBeCompleted, nameof(completedTask));
             }
-            return CompleteFromTask(task);
+            return CompleteFromTask(completedTask);
         }
         internal bool TrySetCanceled(Exception exception) => _task.TrySetCanceled(exception);
         internal bool TrySetException(Exception exception, bool aggregateContainer) =>
@@ -4416,9 +4410,9 @@ namespace System.Threading.Tasks
                 message: null,
                 innerException: null,
                 cancellationToken));
-        public void SetFromTask(Task<T> task)
+        public void SetFromTask(Task<T> completedTask)
         {
-            if (!TrySetFromTask(task))
+            if (!TrySetFromTask(completedTask))
             {
                 throw new InvalidOperationException();
             }
@@ -4435,14 +4429,14 @@ namespace System.Threading.Tasks
                 message: null,
                 innerException: null,
                 cancellationToken));
-        public bool TrySetFromTask(Task<T> task)
+        public bool TrySetFromTask(Task<T> completedTask)
         {
-            ArgumentNullException.ThrowIfNull(task);
-            if (!task.IsCompleted)
+            ArgumentNullException.ThrowIfNull(completedTask);
+            if (!completedTask.IsCompleted)
             {
-                throw new ArgumentException(nameof(task));
+                throw new ArgumentException(System.SR.Task_MustBeCompleted, nameof(completedTask));
             }
-            return CompleteFromTask(task);
+            return CompleteFromTask(completedTask);
         }
         internal bool TrySetCanceled(Exception exception) => _task.TrySetCanceled(exception);
         internal bool TrySetException(Exception exception, bool aggregateContainer) =>
@@ -4494,13 +4488,13 @@ namespace System.Threading.Tasks
             {
                 if (exception is null)
                 {
-                    throw new ArgumentException(nameof(exceptions));
+                    throw new ArgumentException(System.SR.TaskCompletionSourceT_TrySetException_NullException, nameof(exceptions));
                 }
                 defensiveCopy.Add(exception);
             }
             if (defensiveCopy.Count == 0)
             {
-                throw new ArgumentException(nameof(exceptions));
+                throw new ArgumentException(System.SR.TaskCompletionSourceT_TrySetException_NoExceptions, nameof(exceptions));
             }
             return new AggregateException(defensiveCopy);
         }

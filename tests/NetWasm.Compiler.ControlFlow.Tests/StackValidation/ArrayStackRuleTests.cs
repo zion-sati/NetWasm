@@ -26,5 +26,13 @@ public sealed class ArrayStackRuleTests
     [InlineData(CilOperation.StoreArrayElement, "F4 ManagedReference I4 I8", "F4")]
     [InlineData(CilOperation.StoreArrayElement, "ManagedReference I4 I4", "invalid: I4 is not I8")]
     public void TakesTheIndexAboveTheArray(CilOperation operation, string entry, string left) =>
-        Assert.Equal(left, Run(new ArrayStackRule(new ExactValues()), operation, entry, LongType));
+        Assert.Equal(left, Run(new ArrayStackRule(new CoercedValuePopper(new ExactValues())), operation, entry, LongType));
+
+    [Theory]
+    [InlineData(CliValueKind.F4, "ManagedReference I4 F8", "; 2 F8 to F4")]
+    [InlineData(CliValueKind.I4, "ManagedReference I4 NativeInt", "; 2 NativeInt to I4")]
+    public void AnElementTakesAValueThatCoerces(CliValueKind element, string entry, string left) =>
+        Assert.Equal(left, Run(
+            new ArrayStackRule(new CoercedValuePopper(new ExactValues())), CilOperation.StoreArrayElement, entry,
+            new CilOperand.TypeIdentity(CliTypeIdentity.FromStackKind(element))));
 }

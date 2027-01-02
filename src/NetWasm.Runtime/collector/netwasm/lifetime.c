@@ -42,11 +42,12 @@ typedef struct {
 } EphemeronEntry;
 
 typedef struct {
-    NetWasmGc *gc;
     /* A finalizer entry is registered, queued after a collection found its object
      * unreachable, draining in the current invocation, or running. */
     Link registered;
     Link queued;
+    /* Whether queued has an entry: every call into the module asks. */
+    bool finalizers_wait;
     Link draining;
     FinalizerEntry *running;
     NetWasmAddressIndex finalizers;
@@ -57,7 +58,16 @@ typedef struct {
     bool invoking;
 } LifetimeState;
 
-static LifetimeState lifetime;
+static NetWasmGc *collector;
+
+#define EMPTY_LIST(list) { &(list), &(list) }
+static LifetimeState lifetime = {
+    .registered = EMPTY_LIST(lifetime.registered),
+    .queued = EMPTY_LIST(lifetime.queued),
+    .draining = EMPTY_LIST(lifetime.draining),
+    .weak = EMPTY_LIST(lifetime.weak),
+    .ephemerons = EMPTY_LIST(lifetime.ephemerons),
+};
 
 static void list_initialize(Link *list)
 {
@@ -124,8 +134,8 @@ static void release_ephemeron(EphemeronEntry *entry)
 
 static bool slot_is_available(uintptr_t *slot)
 {
-    uintptr_t owner = netwasm_gc_base(lifetime.gc, (uintptr_t)slot);
-    return owner == 0 || netwasm_gc_is_marked(lifetime.gc, owner);
+    uintptr_t owner = netwasm_gc_base(collector, (uintptr_t)slot);
+    return owner == 0 || netwasm_gc_is_marked(collector, owner);
 }
 
 static void drain_ephemerons(void)
@@ -136,10 +146,10 @@ static void drain_ephemerons(void)
         for (Link *link = lifetime.ephemerons.next; link != &lifetime.ephemerons; link = link->next) {
             EphemeronEntry *entry = (EphemeronEntry *)link;
             if (!slot_is_available(entry->key) || !slot_is_available(entry->value)) continue;
-            if (*entry->key != 0 && netwasm_gc_is_marked(lifetime.gc, *entry->key))
-                changed = netwasm_gc_mark(lifetime.gc, *entry->value) || changed;
+            if (*entry->key != 0 && netwasm_gc_is_marked(collector, *entry->key))
+                changed = netwasm_gc_mark(collector, *entry->value) || changed;
         }
-        netwasm_gc_drain(lifetime.gc);
+        netwasm_gc_drain(collector);
     } while (changed);
 }
 
@@ -152,7 +162,7 @@ static void process_weak(NetWasmWeakReferenceLifetime phase)
         bool owner_available = slot_is_available(entry->slot);
         bool discard_owner = phase == NETWASM_WEAK_REFERENCE_AFTER_FINALIZATION && !owner_available;
         bool clear_target = entry->lifetime == phase &&
-            !netwasm_gc_is_marked(lifetime.gc, entry->target);
+            !netwasm_gc_is_marked(collector, entry->target);
         if (!discard_owner && !clear_target) continue;
         if (!discard_owner) *entry->slot = 0;
         release_weak(entry);
@@ -183,6 +193,7 @@ static void finish_mark(NetWasmGc *gc, void *state)
         if (netwasm_gc_is_marked(gc, entry->object)) continue;
         list_remove(link);
         list_append(&lifetime.queued, link);
+        lifetime.finalizers_wait = true;
     }
     mark_finalizers(gc, &lifetime.queued);
     netwasm_gc_drain(gc);
@@ -204,16 +215,16 @@ static void finish_mark(NetWasmGc *gc, void *state)
 
 void netwasm_gc_lifetime_initialize(NetWasmGc *gc)
 {
-    if (lifetime.gc != NULL && lifetime.gc != gc) abort();
-    if (lifetime.gc == NULL) {
-        list_initialize(&lifetime.registered);
-        list_initialize(&lifetime.queued);
-        list_initialize(&lifetime.draining);
-        list_initialize(&lifetime.weak);
-        list_initialize(&lifetime.ephemerons);
-    }
-    lifetime.gc = gc;
-    netwasm_gc_set_mark_completion(gc, finish_mark, NULL);
+    if (collector != NULL && collector != gc) abort();
+    collector = gc;
+}
+
+/* The collections finish their marks here from the first registration on: a runtime linked
+ * without any of the registries has nothing that refers to finish_mark, and drops it. */
+static void append_registration(Link *list, Link *link)
+{
+    list_append(list, link);
+    netwasm_gc_set_mark_completion(collector, finish_mark, NULL);
 }
 
 void netwasm_gc_register_finalizer(
@@ -223,14 +234,14 @@ void netwasm_gc_register_finalizer(
     NetWasmCollectorFinalizer *previous,
     void **previous_context)
 {
-    if (object == 0 || netwasm_gc_base(lifetime.gc, object) != object) abort();
+    if (object == 0 || netwasm_gc_base(collector, object) != object) abort();
     FinalizerEntry *entry = netwasm_address_index_find(&lifetime.finalizers, object);
     if (entry == NULL && finalizer != NULL) {
         entry = collector_allocate_metadata(sizeof(*entry));
         if (entry == NULL || !netwasm_address_index_insert(&lifetime.finalizers, object, entry))
             abort();
         entry->object = object;
-        list_append(&lifetime.registered, &entry->link);
+        append_registration(&lifetime.registered, &entry->link);
     }
     if (previous != NULL) *previous = entry == NULL ? NULL : entry->finalizer;
     if (previous_context != NULL) *previous_context = entry == NULL ? NULL : entry->context;
@@ -241,22 +252,24 @@ void netwasm_gc_register_finalizer(
      * when its finalizer returns. */
     if (finalizer == NULL && !entry->running) {
         list_remove(&entry->link);
+        lifetime.finalizers_wait = !list_is_empty(&lifetime.queued);
         release_finalizer(entry);
     }
 }
 
 bool netwasm_gc_has_pending_finalizers(void)
 {
-    return !list_is_empty(&lifetime.queued);
+    return lifetime.finalizers_wait;
 }
 
 int netwasm_gc_invoke_finalizers(void)
 {
-    if (lifetime.invoking || netwasm_gc_is_collecting(lifetime.gc)) return 0;
+    if (lifetime.invoking || netwasm_gc_is_collecting(collector)) return 0;
     lifetime.invoking = true;
     /* This invocation runs the entries queued now; a collection inside a finalizer queues
      * more for the next one. */
     list_splice(&lifetime.draining, &lifetime.queued);
+    lifetime.finalizers_wait = false;
     size_t invoked = 0;
     while (!list_is_empty(&lifetime.draining)) {
         FinalizerEntry *entry = (FinalizerEntry *)lifetime.draining.next;
@@ -291,7 +304,7 @@ int netwasm_gc_register_weak(
         if (entry != NULL) release_weak(entry);
         return 1;
     }
-    if (netwasm_gc_base(lifetime.gc, target) == 0) return 0;
+    if (netwasm_gc_base(collector, target) == 0) return 0;
     if (entry == NULL) {
         entry = collector_allocate_metadata(sizeof(*entry));
         if (entry == NULL) return 0;
@@ -301,7 +314,7 @@ int netwasm_gc_register_weak(
         }
         entry->slot = slot;
         entry->lifetime = weak_lifetime;
-        list_append(&lifetime.weak, &entry->link);
+        append_registration(&lifetime.weak, &entry->link);
     }
     entry->target = target;
     *slot = target;
@@ -335,7 +348,7 @@ int netwasm_gc_register_ephemeron(uintptr_t *key, uintptr_t *value)
     }
     entry->key = key;
     entry->value = value;
-    list_append(&lifetime.ephemerons, &entry->link);
+    append_registration(&lifetime.ephemerons, &entry->link);
     return 1;
 }
 

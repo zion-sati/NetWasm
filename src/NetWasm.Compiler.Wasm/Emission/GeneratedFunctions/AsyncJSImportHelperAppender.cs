@@ -21,6 +21,7 @@ internal sealed class AsyncJSImportHelperAppender(
         int importCount,
         ImmutableDictionary<string, int>.Builder indices,
         JavaScriptAsyncMethodBinding binding,
+        string importName,
         IFunctionIndexResolver functionIndices,
         InteropImportPlan interopImports,
         IList<ManagedBoundaryPlanEntry> boundaryEntries)
@@ -29,11 +30,12 @@ internal sealed class AsyncJSImportHelperAppender(
         ArgumentOutOfRangeException.ThrowIfNegative(importCount);
         ArgumentNullException.ThrowIfNull(indices);
         ArgumentNullException.ThrowIfNull(binding);
+        ArgumentException.ThrowIfNullOrWhiteSpace(importName);
         ArgumentNullException.ThrowIfNull(functionIndices);
         ArgumentNullException.ThrowIfNull(interopImports);
         ArgumentNullException.ThrowIfNull(boundaryEntries);
 
-        var resolveName = JavaScriptAsyncAbiNames.Resolve(binding.Method);
+        var resolveName = JavaScriptAsyncAbiNames.Resolve(importName);
         indices.Add(resolveName, importCount + functions.Count);
         var resolveIndex = importCount + functions.Count;
         functions.Add(new WasmFunctionDefinition(
@@ -47,7 +49,7 @@ internal sealed class AsyncJSImportHelperAppender(
             resolveName,
             boundaryEntries);
 
-        var rejectName = JavaScriptAsyncAbiNames.Reject(binding.Method);
+        var rejectName = JavaScriptAsyncAbiNames.Reject(importName);
         indices.Add(rejectName, importCount + functions.Count);
         var rejectIndex = importCount + functions.Count;
         functions.Add(new WasmFunctionDefinition(
@@ -61,7 +63,7 @@ internal sealed class AsyncJSImportHelperAppender(
             rejectName,
             boundaryEntries);
 
-        var cancelName = JavaScriptAsyncAbiNames.Cancel(binding.Method);
+        var cancelName = JavaScriptAsyncAbiNames.Cancel(importName);
         indices.Add(cancelName, importCount + functions.Count);
         var cancelIndex = importCount + functions.Count;
         functions.Add(new WasmFunctionDefinition(

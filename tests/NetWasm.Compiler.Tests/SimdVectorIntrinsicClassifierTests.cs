@@ -24,6 +24,7 @@ public sealed class SimdVectorIntrinsicClassifierTests
     private static readonly CliTypeIdentity ByRef = CliTypeIdentity.ManagedByReference(T);
     private static readonly CliTypeIdentity Pointer = CliTypeIdentity.UnmanagedPointer(T);
     private static readonly CliTypeIdentity Single = CliTypeIdentity.Primitive("f4", CliValueKind.F4);
+    private static readonly CliTypeIdentity Double = CliTypeIdentity.Primitive("f8", CliValueKind.F8);
     private static readonly CliTypeIdentity Floats = Vector128Of(Single);
     private static readonly CliTypeIdentity Vector2 = Numerics("Vector2");
     private static readonly CliTypeIdentity Vector3 = Numerics("Vector3");
@@ -134,6 +135,10 @@ public sealed class SimdVectorIntrinsicClassifierTests
         { Vector128, "Asinh", true, 0, Floats, [Floats], null },
         { "System.Numerics.Vector", "Asin", true, 0, VectorOf(Single), [VectorOf(Single)], null },
         { Vector128, "AsHalf", true, 1, Floats, [Vector], null },
+        { Vector128, "MinNative", true, 1, Vector, [Vector, Vector], RuntimeIntrinsic.SimdMinimumNative },
+        { "System.Numerics.Vector", "MaxNative", true, 1, VectorOf(Single), [VectorOf(Single), VectorOf(Single)], RuntimeIntrinsic.SimdMaximumNative },
+        { Vector128, "MinNative", true, 1, Vector, [Vector, Int32], null },
+        { Vector128, "MaxNative", true, 1, Vector, [Vector], null },
         { Vector128, "ConvertToInt32Native", true, 0, Vector, [Floats], RuntimeIntrinsic.SimdConvert },
         { Vector128, "ConvertToHalf", true, 0, Floats, [Floats], null },
         // A Vector128's Vector64 halves, as .NET's JIT names them: each is one 64-bit lane.
@@ -160,6 +165,22 @@ public sealed class SimdVectorIntrinsicClassifierTests
         { "System.Runtime.Intrinsics.Vector64", "ToVector128", true, 1, Vector, [Vector], null },
         { "System.Runtime.Intrinsics.Vector64", "ToVector128", true, 1, Vector, [Half, Half], null },
         { "System.Runtime.Intrinsics.Vector64", "ToVector256", true, 1, Vector, [Half], null },
+        { Vector128, "NarrowWithSaturation", true, 0, Vector128Of(Int32), [Vector128Of(Int64), Vector128Of(Int64)], RuntimeIntrinsic.SimdNarrowSaturate },
+        { "System.Numerics.Vector", "NarrowWithSaturation", true, 0, VectorOf(Int32), [VectorOf(Int64), VectorOf(Int64)], RuntimeIntrinsic.SimdNarrowSaturate },
+        // A double past the largest float converts to infinity, saturating or not.
+        { Vector128, "NarrowWithSaturation", true, 0, Floats, [Vector128Of(Double), Vector128Of(Double)], RuntimeIntrinsic.SimdNarrow },
+        // The shared software implementation, which only the overloads call.
+        { Vector128, "NarrowWithSaturation", true, 2, Vector128Of(Int32), [Vector128Of(Int64), Vector128Of(Int64)], null },
+        { Vector128, "NarrowWithSaturation", true, 0, Vector128Of(Int32), [Vector128Of(Int64)], null },
+        { Vector128, "AddSaturate", true, 1, Vector, [Vector, Vector], RuntimeIntrinsic.SimdAddSaturate },
+        { Vector128, "AddSaturate", true, 1, Vector, [Vector], null },
+        { "System.Numerics.Vector", "SubtractSaturate", true, 1, VectorOf(Int32), [VectorOf(Int32), VectorOf(Int32)], RuntimeIntrinsic.SimdSubtractSaturate },
+        { Vector128, "SubtractSaturate", true, 1, Vector, [Vector], null },
+        { Vector128, "Reverse", true, 1, Vector, [Vector], RuntimeIntrinsic.SimdReverse },
+        { Vector128, "Reverse", true, 1, Vector, [Vector, Vector], null },
+        { Vector128OfT, "get_Indices", true, 0, Vector, [], RuntimeIntrinsic.SimdIndices },
+        { "System.Numerics.Vector`1", "get_Indices", true, 0, VectorOf(Int32), [], RuntimeIntrinsic.SimdIndices },
+        { Vector128OfT, "get_Indices", true, 0, Int32, [], null },
         // Vector<T> moves as a v128 as Vector128<T> does.
         { "System.Numerics.Vector", "Add", true, 0, VectorOf(Int32), [VectorOf(Int32), VectorOf(Int32)], RuntimeIntrinsic.SimdAdd },
         // A program's own Vector128<T>, Vector64<T> or Vector2 is a struct of its own, never one of CoreLib's vectors.

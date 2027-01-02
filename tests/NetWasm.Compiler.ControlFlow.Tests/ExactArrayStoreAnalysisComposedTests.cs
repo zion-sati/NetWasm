@@ -9,9 +9,9 @@ namespace NetWasm.Compiler.ControlFlow.Tests;
 
 using Code = (CilOperation Operation, CilOperand Operand, int Depth);
 
-// A store into an array whose static element type is its actual one cannot throw ArrayTypeMismatchException: an array
-// from newarr, or a local, argument or field typed as an array of string or of a sealed class, followed on every path to
-// the store. Each body's offsets are its indices; each instruction carries the depth of its entry stack, and a depth
+// A store of a value of the element type into an array whose static element type is its actual one cannot throw
+// ArrayTypeMismatchException: an array from newarr, or a local, argument or field typed as an array of string or of a
+// sealed class, followed on every path to the store. Each body's offsets are its indices; each instruction carries the depth of its entry stack, and a depth
 // of -1 records none.
 public sealed class ExactArrayStoreAnalysisComposedTests
 {
@@ -50,6 +50,15 @@ public sealed class ExactArrayStoreAnalysisComposedTests
         { "a local that is no array", [Local(0, 0), Constant(0, 1), Null(2), Store(3), Return(0)], [Object], [] },
         { "an argument of string[], stored by stelem", [(CilOperation.LoadArgument, new CilOperand.Index(1), 0), Constant(0, 1), Null(2),
             (CilOperation.StoreArrayElement, Type(String), 3), Return(0)], [], [3] },
+        { "a string into a string[]", [Local(0, 0), Constant(0, 1), (CilOperation.LoadString, new CilOperand.UserString("a"), 2),
+            Store(3), Return(0)], [Of(String)], [3] },
+        { "an object into a string[]", [Local(0, 0), Constant(0, 1), Local(1, 2), Store(3), Return(0)], [Of(String), Object], [] },
+        { "an object into a new object[]", [Constant(1, 0), (CilOperation.NewArray, Type(Object), 1), Constant(0, 1), Local(0, 2),
+            Store(3), Return(0)], [Object], [4] },
+        { "an element of a string[] into another", [Local(0, 0), Constant(0, 1), Local(0, 2), Constant(1, 3),
+            (CilOperation.LoadArrayElementReference, None, 4), Store(3), Return(0)], [Of(String)], [5] },
+        { "an element of an object[] into a string[]", [Local(0, 0), Constant(0, 1), Local(1, 2), Constant(1, 3),
+            (CilOperation.LoadArrayElementReference, None, 4), Store(3), Return(0)], [Of(String), Of(Object)], [] },
         { "a duplicated array", [Constant(1, 0), (CilOperation.NewArray, Type(String), 1), (CilOperation.Duplicate, None, 1),
             Constant(0, 2), Null(3), Store(4), (CilOperation.Pop, None, 1), Return(0)], [], [5] },
         // An array initializer stores through a copy of the array each time; the store leaves the array under it exact.

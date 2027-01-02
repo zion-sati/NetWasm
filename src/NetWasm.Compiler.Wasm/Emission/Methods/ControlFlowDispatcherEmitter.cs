@@ -376,10 +376,11 @@ internal sealed class ControlFlowDispatcherEmitter(
     {
         if (transition.DirectBranchDepth is { } directDepth)
         {
-            // An exit leaves the dispatcher with the counter naming its target: a dispatcher around this one, whose
-            // exit's body this one is in, dispatches on the counter once this one ends, and must not see the value
-            // that brought control into this one.
-            if (transition.LeavesDispatcher)
+            // An exit is entered with the counter naming its target. Once its own code has run, a counter that names one
+            // of this dispatcher's blocks dispatches to that block, and a dispatcher around this one, whose exit's body
+            // this one is in, dispatches on the counter once this one ends: neither may see the value that brought
+            // control into this one.
+            if (transition.EntersExit)
             {
                 SetProgramCounter(code, programCounterLocal, transition.Target.Value);
             }

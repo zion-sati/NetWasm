@@ -15,6 +15,6 @@ internal interface IFilterFuncletEmitter
         FilterEnvironmentLayout environment,
         MethodRootMap rootMap,
         IFilterSequenceEmitter emitSequence,
-        MemberExecutionPlan? memberExecution = null,
+        MemberExecutionReads? memberExecution = null,
         OptionalFunctionIndex managedThrowFunction = default);
 }

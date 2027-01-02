@@ -5,10 +5,10 @@ using System;
 using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Linq;
-using Microsoft.Extensions.Logging;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Metadata;
 using NetWasm.Compiler.Pipeline;
+using NetWasm.Extensions.Logging;
 
 namespace NetWasm.Compiler.Splitting;
 
@@ -62,8 +62,8 @@ internal sealed class CodeSplittingPartitioner(
         ArgumentNullException.ThrowIfNull(program);
         var methods = metadata.Methods.ToDictionary(method => method.Key);
         var types = typeFinders.Create(metadata);
-        var lazyModule = types.FindType($"{CodeSplittingLibrary.Namespace}.{CodeSplittingLibrary.LazyModule}");
-        var lazyHost = types.FindType($"{CodeSplittingLibrary.Namespace}.{CodeSplittingLibrary.LazyModuleHost}");
+        var lazyModule = types.FindType($"{CodeSplittingLibrary.Namespace}.{CodeSplittingLibrary.LazyModule}", "code splitting");
+        var lazyHost = types.FindType($"{CodeSplittingLibrary.Namespace}.{CodeSplittingLibrary.LazyModuleHost}", "code splitting");
         EntityKey HostMember(string name) => lazyHost.Methods.Select(key => methods[key]).ContractMember(
             candidate => candidate.Name == name, $"{CodeSplittingLibrary.Namespace}.{CodeSplittingLibrary.LazyModuleHost}",
             name).Key;

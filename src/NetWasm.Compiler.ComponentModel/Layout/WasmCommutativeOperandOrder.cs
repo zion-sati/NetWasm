@@ -18,7 +18,8 @@ public sealed record WasmCommutativeOperandOrderResult(byte[] Module, int Swappe
 /// <summary>
 /// Orders the two operands of each i32 and i64 add, mul, and, or and xor in a final core module. Where the result is
 /// set or teed straight back to a local and the first operand gets the value the innermost loop carries in that local,
-/// the operands stay. Otherwise they go by the local each names: a local.get names the local it reads and a subtree
+/// the operands stay. An operation on two values that straight-line code before it already combined takes their order
+/// there. Otherwise they go by the local each names: a local.get names the local it reads and a subtree
 /// that ends in local.tee the local it writes, and the operand with the lower local comes first.
 /// </summary>
 /// <remarks>
@@ -31,6 +32,13 @@ public sealed record WasmCommutativeOperandOrderResult(byte[] Module, int Swappe
 /// instruction. Whether a set has become a tee by wasm-opt's last ordering depends on everything else in the function,
 /// so any change elsewhere can turn one into the other. With a tee counted as the local it sets, equal addresses come
 /// out in one order.
+/// </para>
+/// <para>
+/// The repeated operation. One of two equal operands may name a local and the other not: the loop
+/// <c>a[j] = a[j - 1] + a[j]</c>, unrolled, stores to <c>a + (j &lt;&lt; 3)</c>, whose shift is teed, and then loads
+/// from <c>a + (((j + 1) - 1) &lt;&lt; 3)</c>. Only in one order are the two one address to the engine, which then uses the
+/// stored value; in two orders each step waits for the last one's store to come back from memory. So the values are
+/// numbered (<see cref="WasmStraightLineValues"/>), and a second operation on the same two takes the order of the first.
 /// </para>
 /// <para>
 /// The accumulator. An x64 add, multiply, and, or or xor writes its result over its first operand, so the engine
@@ -58,13 +66,18 @@ public sealed class WasmCommutativeOperandOrder : IWasmCommutativeOperandOrder
     private const byte Block = 0x02;
     private const byte Loop = 0x03;
     private const byte If = 0x04;
+    private const byte Else = 0x05;
     private const byte Try = 0x06;
+    private const byte Catch = 0x07;
     private const byte End = 0x0B;
     private const byte DelegateOp = 0x18;
+    private const byte CatchAll = 0x19;
     private const byte TryTable = 0x1F;
     private const byte LocalGet = 0x20;
     private const byte LocalSet = 0x21;
     private const byte LocalTee = 0x22;
+    private const byte I32Const = 0x41;
+    private const byte I64Const = 0x42;
 
     public WasmCommutativeOperandOrderResult Order(byte[] coreModule)
     {
@@ -90,14 +103,7 @@ public sealed class WasmCommutativeOperandOrder : IWasmCommutativeOperandOrder
         foreach (var body in parsed.Bodies)
         {
             instructions.Clear();
-            var last = -1;
-            var lastOpcode = (byte)0;
-            WasmExpressionRemapper.Walk(coreModule, body.Start, body.Length, (offset, opcode) =>
-            {
-                if (last >= 0) instructions.Add(new(last, offset, lastOpcode));
-                (last, lastOpcode) = (offset, opcode);
-            });
-            if (last >= 0) instructions.Add(new(last, body.Start + body.Length, lastOpcode));
+            WasmBodyInstructionReader.Read(coreModule, body, instructions);
             swapped += Order(coreModule, instructions, operands, carried, writes, ref module);
         }
         return new(module ?? coreModule, swapped);
@@ -124,6 +130,8 @@ public sealed class WasmCommutativeOperandOrder : IWasmCommutativeOperandOrder
             offsets.Add(instruction.Offset);
         }
         var swapped = 0;
+        var values = new WasmStraightLineValues();
+        var orders = new Dictionary<(byte Opcode, int Value), int>();
         for (var index = 0; index < instructions.Count; index++)
         {
             var instruction = instructions[index];
@@ -133,14 +141,25 @@ public sealed class WasmCommutativeOperandOrder : IWasmCommutativeOperandOrder
                 // A value computed across a call, a branch or a block is not followed.
                 stack.Clear();
                 carried.Nest(opcode, instruction.Offset);
+                if (JoinsControl(opcode)) values.Join();
                 continue;
             }
-            if (IsCommutative(opcode) && stack.Count >= 2 &&
-                Swaps(writes, stack[^2], stack[^1], instruction.Offset, ResultLocal(original, instructions, index)))
+            var value = Value(original, instruction, pops, stack, values);
+            if (WasmCommutativeOperations.Contains(opcode) && stack.Count >= 2)
             {
-                module ??= (byte[])original.Clone();
-                Swap(module, stack[^2].Start, stack[^1].Start, instruction.Offset);
-                swapped++;
+                var (first, second) = (stack[^2], stack[^1]);
+                // A sum with a constant can equal one of other operands, whose order says nothing here.
+                var known = orders.TryGetValue((opcode, value), out var earlier);
+                var swaps = known && (earlier == first.Value || earlier == second.Value)
+                    ? earlier != first.Value && CanSwap(writes, first, second, instruction.Offset)
+                    : Swaps(writes, first, second, instruction.Offset, ResultLocal(original, instructions, index));
+                if (swaps)
+                {
+                    module ??= (byte[])original.Clone();
+                    Swap(module, first.Start, second.Start, instruction.Offset);
+                    swapped++;
+                }
+                if (!known) orders.Add((opcode, value), swaps ? second.Value : first.Value);
             }
             var start = instruction.Offset;
             for (var pop = 0; pop < pops; pop++)
@@ -149,27 +168,58 @@ public sealed class WasmCommutativeOperandOrder : IWasmCommutativeOperandOrder
                 if (stack.Count > 0) stack.RemoveAt(stack.Count - 1);
             }
             var local = opcode is LocalGet or LocalSet or LocalTee ? (long)Local(original, instruction.Offset) : -1;
-            if (opcode is LocalSet or LocalTee) carried.Write(local, instruction.Offset);
+            if (opcode is LocalSet or LocalTee)
+            {
+                carried.Write(local, instruction.Offset);
+                values.Set(local, value);
+            }
             if (pushes == 0) continue;
             var isGet = opcode == LocalGet;
-            stack.Add(new(start, instruction.Next, local, isGet, isGet && carried.Carries(local)));
+            stack.Add(new(start, instruction.Next, local, isGet, isGet && carried.Carries(local), value));
         }
         return swapped;
     }
 
-    // Whether the operands of the operation at offset, the first before the second, swap. Both are the two runs of
-    // code right before the operation, and the first was followed from its start: the second always was, since
-    // following it back past its start would have taken the first off the stack. They stay when the first is the
-    // accumulator; otherwise the second goes first when both name a local, the second names the lower one, and one of
-    // them is a single local.get the other does not write.
+    // The number of the value the instruction computes, sets or tees, from the operands on the stack before it.
+    private static int Value(
+        byte[] module, WasmBodyInstruction instruction, int pops, List<Operand> stack, WasmStraightLineValues values)
+    {
+        int Top(int depth) => stack.Count >= depth ? stack[^depth].Value : values.Unknown();
+        return instruction.Opcode switch
+        {
+            LocalGet => values.Get(Local(module, instruction.Offset)),
+            LocalSet or LocalTee => Top(1),
+            I32Const => values.Constant((int)Constant(module, instruction.Offset)),
+            I64Const => values.Constant(Constant(module, instruction.Offset)),
+            _ when pops == 1 => values.Unary(instruction.Opcode, Top(1)),
+            _ when pops == 2 => values.Binary(instruction.Opcode, Top(2), Top(1)),
+            _ => values.Unknown(),
+        };
+    }
+
+    // Whether code after the instruction can be reached from elsewhere than the code before it.
+    private static bool JoinsControl(byte opcode) =>
+        opcode is Loop or Else or Catch or End or DelegateOp or CatchAll;
+
+    // Whether the operands of the operation at offset, the first before the second, swap by the locals they name. They
+    // stay when the first is the accumulator; otherwise the second goes first when both name a local and the second
+    // names the lower one.
     private static bool Swaps(
         Dictionary<long, List<int>> writes, Operand first, Operand second, int offset, long result)
     {
-        if (first.Start < 0) return false;
-        if (first.End != second.Start || second.End != offset) return false;
         if (IsAccumulator(first, result)) return false;
         if (first.Local < 0 || second.Local < 0) return false;
-        if (first.Local <= second.Local || !(first.IsGet || second.IsGet)) return false;
+        return first.Local > second.Local && CanSwap(writes, first, second, offset);
+    }
+
+    // Whether the operands of the operation at offset can trade places. Both must be the two runs of code right before
+    // the operation, and the first followed from its start: the second always was, since following it back past its
+    // start would have taken the first off the stack. One of them must be a single local.get the other does not write.
+    private static bool CanSwap(Dictionary<long, List<int>> writes, Operand first, Operand second, int offset)
+    {
+        if (first.Start < 0) return false;
+        if (first.End != second.Start || second.End != offset) return false;
+        if (!(first.IsGet || second.IsGet)) return false;
         var (moved, other) = second.IsGet ? (second, first) : (first, second);
         return !Writes(writes, other, moved.Local);
     }
@@ -208,14 +258,17 @@ public sealed class WasmCommutativeOperandOrder : IWasmCommutativeOperandOrder
         return WasmMergeRead.Unsigned(module, ref at);
     }
 
-    private static bool IsCommutative(byte opcode) => opcode is
-        0x6A or 0x6C or 0x71 or 0x72 or 0x73 or // i32 add, mul, and, or, xor
-        0x7C or 0x7E or 0x83 or 0x84 or 0x85; // i64 add, mul, and, or, xor
+    private static long Constant(byte[] module, int offset)
+    {
+        var at = offset + 1;
+        return WasmMergeRead.Signed(module, ref at);
+    }
 
     // A value on the stack: the run of straight-line code that computes it, from Start (or -1 when it was not followed)
     // to End, and the local it names (or -1): the one a local.get reads or the one a local.tee at its end writes.
-    // Carried tells whether it is a local.get that reads the value the innermost loop around it carries in.
-    private readonly record struct Operand(int Start, int End, long Local, bool IsGet, bool Carried);
+    // Carried tells whether it is a local.get that reads the value the innermost loop around it carries in. Equal values
+    // of straight-line code have one Value.
+    private readonly record struct Operand(int Start, int End, long Local, bool IsGet, bool Carried, int Value);
 
     // Follows one body in order and tells whether a local still holds the value the innermost loop around the current
     // instruction carried in: nothing in that loop has written it yet. It keeps the start of the innermost loop at each

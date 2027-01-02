@@ -77,7 +77,7 @@ public sealed class UnwrittenStaticFieldProgramReducerTests
             folded.Instructions.Select(instruction => instruction.Operation));
         var rewritten = Body(0x06000011, [.. folded.Instructions]);
         Assert.Empty(reducer.Reduce(Program(rewritten), ReachabilityRoots.Empty));
-        Assert.DoesNotContain(value.Key, new FieldWriteCollector(facts, new FieldWriteFinder(new ControlTargetFinder())).Collect(Program(rewritten), ReachabilityRoots.Empty));
+        Assert.DoesNotContain(value.Key, new FieldWriteCollector(facts, new FieldWriteFinder(new ControlTargetFinder(), new StoredValueFinder())).Collect(Program(rewritten), ReachabilityRoots.Empty));
     }
 
     [Fact]
@@ -104,11 +104,11 @@ public sealed class UnwrittenStaticFieldProgramReducerTests
                 new FieldInstanceModel(described, Plain, described.SignatureType)),
         };
 
-        var collector = new FieldWriteCollector(facts, new FieldWriteFinder(new ControlTargetFinder()));
+        var collector = new FieldWriteCollector(facts, new FieldWriteFinder(new ControlTargetFinder(), new StoredValueFinder()));
         var written = collector.Collect(program, new([], [rooted.Key], []));
         Assert.Equal([stored.Key, addressed.Key, rooted.Key, described.Key], written.OrderBy(key => key.MetadataToken));
         Assert.Empty(Reducer(facts, new RecordingSpecializer()).Reduce(program, new([], [rooted.Key], [])));
-        Assert.Throws<ArgumentNullException>(() => new FieldWriteCollector(null!, new FieldWriteFinder(new ControlTargetFinder())));
+        Assert.Throws<ArgumentNullException>(() => new FieldWriteCollector(null!, new FieldWriteFinder(new ControlTargetFinder(), new StoredValueFinder())));
         Assert.Throws<ArgumentNullException>(() => new FieldWriteCollector(facts, null!));
         Assert.Throws<ArgumentNullException>(() => collector.Collect(null!, ReachabilityRoots.Empty));
         Assert.Throws<ArgumentNullException>(() => collector.Collect(program, null!));
@@ -143,7 +143,7 @@ public sealed class UnwrittenStaticFieldProgramReducerTests
     public void ReducerRejectsMissingCollaborators()
     {
         var facts = new Facts();
-        var collector = new FieldWriteCollector(facts, new FieldWriteFinder(new ControlTargetFinder()));
+        var collector = new FieldWriteCollector(facts, new FieldWriteFinder(new ControlTargetFinder(), new StoredValueFinder()));
         var specializer = new RecordingSpecializer();
         Assert.Throws<ArgumentNullException>(() => new UnwrittenStaticFieldProgramReducer(null!, facts, facts, facts, facts, specializer, new FoldableStaticFieldClassifier(new ConstantFieldStorageReader(facts)), new ConstantFieldStorageReader(facts)));
         Assert.Throws<ArgumentNullException>(() => new UnwrittenStaticFieldProgramReducer(collector, null!, facts, facts, facts, specializer, new FoldableStaticFieldClassifier(new ConstantFieldStorageReader(facts)), new ConstantFieldStorageReader(facts)));
@@ -159,7 +159,7 @@ public sealed class UnwrittenStaticFieldProgramReducerTests
     }
 
     private static UnwrittenStaticFieldProgramReducer Reducer(Facts facts, IMethodSpecializer specializer) =>
-        new UnwrittenStaticFieldProgramReducer(new FieldWriteCollector(facts, new FieldWriteFinder(new ControlTargetFinder())), facts, facts, facts, facts, specializer, new FoldableStaticFieldClassifier(new ConstantFieldStorageReader(facts)), new ConstantFieldStorageReader(facts));
+        new UnwrittenStaticFieldProgramReducer(new FieldWriteCollector(facts, new FieldWriteFinder(new ControlTargetFinder(), new StoredValueFinder())), facts, facts, facts, facts, specializer, new FoldableStaticFieldClassifier(new ConstantFieldStorageReader(facts)), new ConstantFieldStorageReader(facts));
 
     private static FieldDefinitionModel Field(EntityKey owner, CliTypeIdentity type) =>
         new(new(Fixture, 0x04000000 + s_nextField++), owner, "field" + s_nextField, type.StackKind, true) { SignatureType = type };

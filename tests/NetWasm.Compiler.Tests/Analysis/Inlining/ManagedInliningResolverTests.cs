@@ -4,6 +4,9 @@
 using System.Collections.Immutable;
 using NetWasm.Compiler.Analysis;
 using NetWasm.Compiler.Analysis.Inlining;
+using NetWasm.Compiler.Analysis.Inlining.ProtectedCallees;
+using NetWasm.Compiler.Analysis.Inlining.ReceiverDereferences;
+using NetWasm.Compiler.Analysis.Loops;
 using NetWasm.Compiler.ComponentModel.Optimization;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Core.Types;
@@ -178,7 +181,7 @@ public sealed class ManagedInliningResolverTests
             new UnusedMethodSpecializer(),
             new UnusedCalledMethodResolver(),
             new UnusedManagedInliningBodyValidator(),
-            ManagedMethodInliningPolicy.Disabled, new Fixture(), new Fixture(), NoAddresses, Recursion, Handled, InPlace, Addresses, 0, 0, 0);
+            ManagedMethodInliningPolicy.Disabled, new Fixture(), new Fixture(), NoAddresses, Copies, NoTailCalls, Handled, InPlace, Addresses, Dereferences, Checks, 0, 0, 0);
 
         Assert.Null(resolver.Resolve(new(
             ValidationTestData.Instance(),
@@ -327,6 +330,46 @@ public sealed class ManagedInliningResolverTests
         Assert.Null(fixture.Resolver().Resolve(fixture.Request()));
     }
 
+    // A method with exception regions moves where the classifier takes it, with the instructions its regions need.
+    [Theory]
+    [InlineData(CilOperation.Leave, true, true)]
+    [InlineData(CilOperation.EndFinally, true, true)]
+    [InlineData(CilOperation.Rethrow, true, true)]
+    [InlineData(CilOperation.EndFilter, true, false)]
+    [InlineData(CilOperation.LocalAllocate, true, false)]
+    [InlineData(CilOperation.Leave, false, false)]
+    public void AMethodWithRegionsMovesWhereTheClassifierTakesIt(CilOperation operation, bool supported, bool resolves)
+    {
+        var fixture = new Fixture(operation: operation)
+        {
+            Regions = [new(CilExceptionRegionKind.Finally, 0, 1, 1, 1, null, null)],
+            ProtectedCallees = new GivenProtectedCallees(supported),
+        };
+
+        Assert.Equal(resolves, fixture.Resolver().Resolve(fixture.Request()) is not null);
+    }
+
+    // The null check of a callvirt comes before the body, so an access inside a try block does not stand for it.
+    [Theory]
+    [InlineData(1, true)]
+    [InlineData(0, false)]
+    public void ACallvirtTargetReadsItsReceiverOutsideATryBlock(int tryOffset, bool resolves)
+    {
+        var fixture = new Fixture(
+            instanceFieldAccessor: true, callOperation: CilOperation.CallVirtual, includeAccessorNops: true)
+        {
+            Regions = [new(CilExceptionRegionKind.Finally, tryOffset == 0 ? 0 : 4, tryOffset == 0 ? 4 : 1, 5, 1, null, null)],
+            ProtectedCallees = new GivenProtectedCallees(true),
+        };
+
+        Assert.Equal(resolves, fixture.Resolver().Resolve(fixture.Request()) is not null);
+    }
+
+    private sealed class GivenProtectedCallees(bool supports) : IProtectedCalleeClassifier
+    {
+        public bool Supports(MethodInstanceModel method, CilMethodBody body) => supports;
+    }
+
     [Fact]
     public void RejectsInvalidControlFlowTargets()
     {
@@ -469,6 +512,31 @@ public sealed class ManagedInliningResolverTests
             fixture.Request() with { Nested = true, SmallOnly = true, InLoop = true }) is not null);
     }
 
+    // They also take a callee of the by-reference budget that a local's address goes to, as ReadOnlySpan<T>.Slice called on
+    // a copy of a field: left a call, it keeps the local in memory. Not past the budget, not one that allocates, not in a loop.
+    [Theory]
+    [InlineData(true, false, false, 100, true)]
+    [InlineData(false, false, false, 100, false)]
+    [InlineData(true, true, false, 100, false)]
+    [InlineData(true, false, true, 100, false)]
+    [InlineData(true, false, false, 101, false)]
+    public void TheSmallOnlyRoundsTakeACalleeThatKeepsALocalInMemory(bool address, bool allocates, bool inLoop, int ilBytes, bool resolves)
+    {
+        var body = LeafBody(LeafShape.Straight, ilBytes);
+        var fixture = new Fixture(instructions: allocates ? [body[0] with { Operation = CilOperation.NewArray, Operand = new CilOperand.None() }, .. body.Skip(1)] : body)
+        {
+            SmallBodyLimit = ManagedInliningResolver.SmallBodyInstructionLimit,
+        };
+
+        Assert.Equal(resolves, fixture.Resolver().Resolve(fixture.Request() with
+        {
+            Nested = true,
+            SmallOnly = true,
+            InLoop = inLoop,
+            LocalAddressArguments = address ? [0] : [],
+        }) is not null);
+    }
+
     [Theory]
     [InlineData("Ctor", true, false)]
     // Another static method of string, or an instance one named Ctor, is not the construction.
@@ -603,8 +671,30 @@ public sealed class ManagedInliningResolverTests
         }
     }
 
-    // A forwarder's call resolves as the call to its callee, which recurses where the call was inlined through that
-    // callee, or through the forwarder itself.
+    // A callee .NET marks [Intrinsic] need not ask to be inlined for its forwarder's call to be the call to it, where it
+    // is small as specialized; a larger one leaves the forwarder a small method of its own.
+    [Theory]
+    [InlineData(3, "Callee")]
+    [InlineData(ManagedInliningResolver.SmallBodyInstructionLimit + 1, "Leaf")]
+    public void AForwarderToASmallIntrinsicMethodResolvesAsItsCallee(int calleeInstructions, string inlined)
+    {
+        var fixture = new Fixture(byReferenceParameter: false, instructions:
+        [
+            new(0, 1, CilOperation.LoadArgument, new CilOperand.Index(0)),
+            new(1, 2, CilOperation.Call, new CilOperand.None()),
+            new(2, 3, CilOperation.Return, new CilOperand.None()),
+        ])
+        {
+            SmallBodyLimit = ManagedInliningResolver.SmallBodyInstructionLimit,
+            CalleeShape = (false, calleeInstructions, 1),
+            CalleeIntrinsic = true,
+        };
+
+        Assert.Equal(inlined, fixture.Resolver().Resolve(fixture.Request())?.Method.Definition.Name);
+    }
+
+    // A forwarder's call resolves as the call to its callee, which is a copy of a larger body where the call was inlined
+    // through that callee. Inlined through the forwarder, it is taken twice more.
     [Fact]
     public void AForwarderToAMethodTheCallWasInlinedThroughStaysACall()
     {
@@ -626,9 +716,11 @@ public sealed class ManagedInliningResolverTests
         {
             Call = request.Call with { InlinedFrom = new InlineChain(callee.CanonicalName, null) },
         }));
+        var twice = new InlineChain(fixture.Target.CanonicalName, new InlineChain(fixture.Target.CanonicalName, null));
+        Assert.Equal(callee, fixture.Resolver().Resolve(request with { Call = request.Call with { InlinedFrom = twice } })?.Method);
         Assert.Null(fixture.Resolver().Resolve(request with
         {
-            Call = request.Call with { InlinedFrom = new InlineChain(fixture.Target.CanonicalName, null) },
+            Call = request.Call with { InlinedFrom = new InlineChain(fixture.Target.CanonicalName, twice) },
         }));
     }
 
@@ -680,6 +772,46 @@ public sealed class ManagedInliningResolverTests
         // Not chosen, the wrapper is not taken itself: a forwarder resolves as its callee, the other stays a call.
         var unchosen = fixture.Request() with { InLoop = inLoop, SmallOnly = smallOnly };
         Assert.Equal(forwarder ? "Callee" : null, fixture.Resolver().Resolve(unchosen)?.Method.Definition.Name);
+    }
+
+    // A call the fusion planner chose is taken in a loop and in a round for small callees too, under the policy that weighs
+    // size as well; not one the inliner can never take, nor one whose null check the callee does not make first.
+    [Theory]
+    [InlineData(ManagedMethodInliningPolicy.Speed, true, true)]
+    [InlineData(ManagedMethodInliningPolicy.Loops, true, true)]
+    [InlineData(ManagedMethodInliningPolicy.Speed, false, false)]
+    [InlineData(ManagedMethodInliningPolicy.Loops, false, false)]
+    [InlineData(ManagedMethodInliningPolicy.Disabled, true, false)]
+    public void APlannedCallIsTakenWhateverItsSize(ManagedMethodInliningPolicy policy, bool planned, bool resolves)
+    {
+        // A callee that branches and throws is no candidate of any tier.
+        var fixture = new Fixture(byReferenceParameter: false, instructions:
+        [
+            new(0, 1, CilOperation.LoadArgument, new CilOperand.Index(0)),
+            new(1, 2, CilOperation.BranchIfTrue, new CilOperand.BranchTarget(4)),
+            new(2, 3, CilOperation.LoadNull, new CilOperand.None()),
+            new(3, 4, CilOperation.Throw, new CilOperand.None()),
+            new(4, 5, CilOperation.LoadArgument, new CilOperand.Index(0)),
+            new(5, 6, CilOperation.Return, new CilOperand.None()),
+        ])
+        {
+            Policy = policy,
+        };
+        var request = fixture.Request() with { Planned = planned, InLoop = true, SmallOnly = true };
+
+        Assert.Equal(resolves, fixture.Resolver().Resolve(request) is not null);
+    }
+
+    [Theory]
+    [InlineData(RejectedCandidate.NoInlining)]
+    [InlineData(RejectedCandidate.NoBody)]
+    [InlineData(RejectedCandidate.Recursive)]
+    [InlineData(RejectedCandidate.NeedsJavaScriptHost)]
+    public void APlannedCallTheInlinerCanNeverTakeStaysACall(RejectedCandidate rejection)
+    {
+        var fixture = new Fixture(byReferenceParameter: false, rejection: rejection);
+
+        Assert.Null(fixture.Resolver().Resolve(fixture.Request() with { Planned = true }));
     }
 
     [Theory]
@@ -799,7 +931,7 @@ public sealed class ManagedInliningResolverTests
         Assert.Null(callee.Resolver().Resolve(request with { InLoop = false }));
         Assert.Null(callee.Resolver().Resolve(request with { LocalAddressArguments = [] }));
         Assert.Null(callee.Resolver().Resolve(request with { LocalAddressArguments = [1] }));
-        // The loops policy keeps it a call: a foreach would grow by MoveNext's body at every site.
+        // The loops policy keeps it a call unless inlining frees the local (see the next tests).
         var sized = Callee(ManagedMethodInliningPolicy.Loops);
         Assert.Null(sized.Resolver().Resolve(sized.Request() with { InLoop = true, LocalAddressArguments = [0] }));
         // A reference type's method, or a static one, does not receive a local's address as its instance.
@@ -852,7 +984,7 @@ public sealed class ManagedInliningResolverTests
         Assert.Null(callee.Resolver().Resolve(request with { InLoop = false }));
         Assert.Null(callee.Resolver().Resolve(request with { LocalAddressArguments = [] }));
         Assert.Null(callee.Resolver().Resolve(request with { LocalAddressArguments = [1] }));
-        // The loops policy keeps it a call.
+        // The loops policy keeps it a call unless inlining frees the local.
         var sized = Callee(ManagedMethodInliningPolicy.Loops);
         Assert.Null(sized.Resolver().Resolve(sized.Request() with { InLoop = true, ConditionsLoop = true, LocalAddressArguments = [0] }));
         // A reference type's method, or a static one, does not receive a local's address as its instance.
@@ -860,6 +992,211 @@ public sealed class ManagedInliningResolverTests
         Assert.Null(reference.Resolver().Resolve(reference.Request() with { InLoop = true, ConditionsLoop = true, LocalAddressArguments = [0] }));
         var isStatic = Callee(ManagedMethodInliningPolicy.Speed, instance: false);
         Assert.Null(isStatic.Resolver().Resolve(isStatic.Request() with { InLoop = true, ConditionsLoop = true, LocalAddressArguments = [0] }));
+    }
+
+    // A call that an earlier round exposed takes a value type's method as short as a loop's callee, outside loops too: one
+    // that allocates nothing, within the by-reference budget's bytes. The later rounds do not, nor the policy that weighs size.
+    [Theory]
+    [InlineData(ManagedInliningResolver.LoopBodyInstructionLimit, 1, LeafShape.Straight, true)]
+    [InlineData(ManagedInliningResolver.LoopBodyInstructionLimit, 1, LeafShape.Call, true)]
+    [InlineData(ManagedInliningResolver.LoopBodyInstructionLimit, 1, LeafShape.BackwardBranch, true)]
+    [InlineData(ManagedInliningResolver.LoopBodyInstructionLimit + 1, 1, LeafShape.Straight, false)]
+    [InlineData(ManagedInliningResolver.LoopBodyInstructionLimit, 2, LeafShape.Straight, false)]
+    [InlineData(ManagedInliningResolver.LoopBodyInstructionLimit, 1, LeafShape.ArrayAllocation, false)]
+    public void ANestedCallTakesAShortMethodOfAValueType(int instructions, int bytes, LeafShape shape, bool resolves)
+    {
+        var callee = Callee();
+        var nested = callee.Request() with { Nested = true };
+
+        Assert.Equal(resolves, callee.Resolver().Resolve(nested) is not null);
+        Assert.Null(callee.Resolver().Resolve(nested with { SmallOnly = true }));
+        Assert.Null(Callee(valueType: false).Resolver().Resolve(Callee(valueType: false).Request() with { Nested = true }));
+        Assert.Null(Callee(instance: false).Resolver().Resolve(Callee(instance: false).Request() with { Nested = true }));
+        Assert.Null(Callee(policy: ManagedMethodInliningPolicy.Loops).Resolver().Resolve(Callee(policy: ManagedMethodInliningPolicy.Loops).Request() with { Nested = true }));
+
+        Fixture Callee(ManagedMethodInliningPolicy policy = ManagedMethodInliningPolicy.Speed, bool instance = true, bool valueType = true) =>
+            new(byReferenceParameter: false, instance: instance, valueType: valueType, instructions: Spaced(LeafBody(shape, instructions), bytes))
+            {
+                Policy = policy,
+                SmallBodyLimit = ManagedInliningResolver.SmallBodyInstructionLimit,
+                LeafBodyLimit = ManagedInliningResolver.LeafBodyInstructionLimit,
+                LoopBodyLimit = ManagedInliningResolver.LoopBodyInstructionLimit,
+            };
+    }
+
+    // The loops policy takes such a method, within the same budgets, where inlining frees the local: every address the
+    // caller takes of it is the receiver of a call that inlines too, and each callee uses its receiver in place.
+    [Theory]
+    [InlineData(ReceiverBodyShape.ThrowHelper, 64, true, false, true)]
+    [InlineData(ReceiverBodyShape.ThrowHelper, 65, true, false, false)]
+    [InlineData(ReceiverBodyShape.ThrowHelper, 96, true, true, true)]
+    [InlineData(ReceiverBodyShape.ThrowHelper, 97, true, true, false)]
+    [InlineData(ReceiverBodyShape.ThrowHelper, 59, false, false, false)]
+    [InlineData(ReceiverBodyShape.BackwardBranch, 59, true, true, true)]
+    [InlineData(ReceiverBodyShape.BackwardBranch, 59, true, false, false)]
+    [InlineData(ReceiverBodyShape.Allocates, 59, true, true, false)]
+    public void UnderTheLoopsPolicyALoopTakesAMethodOfALocalThatInliningFrees(
+        ReceiverBodyShape shape, int instructions, bool inLoop, bool conditionsLoop, bool resolves)
+    {
+        var callee = new Fixture(byReferenceParameter: false, instance: true, valueType: true,
+            instructions: Spaced(ReceiverBody(shape, instructions), 2))
+        {
+            Policy = ManagedMethodInliningPolicy.Loops,
+        };
+        var request = callee.Request() with { InLoop = inLoop, ConditionsLoop = conditionsLoop, LocalAddressArguments = [0] };
+        var call = new LocalReceiverCall(request.Call, callee.Target) { InLoop = inLoop, ConditionsLoop = conditionsLoop };
+
+        Assert.Equal(resolves, callee.Resolver().Resolve(request with { ReceiverCalls = new([call]) }) is not null);
+        // Another method's call on the local that stays one, outside every loop, keeps the local in memory, and this one a call.
+        var other = call with { Method = OtherMethod(callee), InLoop = false, ConditionsLoop = false };
+        Assert.Null(callee.Resolver().Resolve(request with { ReceiverCalls = new([call, other]) }));
+    }
+
+    // A call outside the loops takes a callee within the budget a loop's call of it on the same local has.
+    [Theory]
+    [InlineData(ManagedMethodInliningPolicy.Loops, ReceiverBodyShape.ThrowHelper, 59, true, false, true)]
+    [InlineData(ManagedMethodInliningPolicy.Speed, ReceiverBodyShape.ThrowHelper, 59, true, false, true)]
+    [InlineData(ManagedMethodInliningPolicy.Loops, ReceiverBodyShape.BackwardBranch, 59, true, true, true)]
+    [InlineData(ManagedMethodInliningPolicy.Speed, ReceiverBodyShape.BackwardBranch, 59, true, true, true)]
+    [InlineData(ManagedMethodInliningPolicy.Loops, ReceiverBodyShape.BackwardBranch, 59, true, false, false)]
+    [InlineData(ManagedMethodInliningPolicy.Speed, ReceiverBodyShape.BackwardBranch, 59, true, false, false)]
+    [InlineData(ManagedMethodInliningPolicy.Loops, ReceiverBodyShape.ThrowHelper, 59, false, false, false)]
+    [InlineData(ManagedMethodInliningPolicy.Speed, ReceiverBodyShape.ThrowHelper, 59, false, false, false)]
+    public void ACallAheadOfTheLoopIsTakenWithTheLoopsCallOfTheSameMethod(
+        ManagedMethodInliningPolicy policy, ReceiverBodyShape shape, int instructions, bool inLoop, bool conditionsLoop, bool resolves)
+    {
+        var callee = new Fixture(byReferenceParameter: false, instance: true, valueType: true,
+            instructions: Spaced(ReceiverBody(shape, instructions), 2))
+        {
+            Policy = policy,
+        };
+        var request = callee.Request() with { InLoop = false, ConditionsLoop = false, LocalAddressArguments = [0] };
+        var ahead = new LocalReceiverCall(request.Call, callee.Target);
+        var second = ahead with { InLoop = inLoop, ConditionsLoop = conditionsLoop };
+
+        Assert.Equal(resolves, callee.Resolver().Resolve(request with { ReceiverCalls = new([ahead, second]) }) is not null);
+        // Beside another method's call outside the loops that stays one, and with a loop that calls only that method.
+        var other = ahead with { Method = OtherMethod(callee) };
+        Assert.Null(callee.Resolver().Resolve(request with { ReceiverCalls = new([ahead, second, other]) }));
+        Assert.Null(callee.Resolver().Resolve(request with { ReceiverCalls = new([ahead, other with { InLoop = true, ConditionsLoop = true }]) }));
+    }
+
+    // The speed policy leaves the calls on a local to its other rules where no loop makes one of them.
+    [Theory]
+    [InlineData(ManagedMethodInliningPolicy.Loops, false, true)]
+    [InlineData(ManagedMethodInliningPolicy.Loops, true, true)]
+    [InlineData(ManagedMethodInliningPolicy.Speed, false, false)]
+    [InlineData(ManagedMethodInliningPolicy.Speed, true, true)]
+    public void UnderTheSpeedPolicyTheCallsOnALocalAreTakenTogetherWhereALoopMakesOne(
+        ManagedMethodInliningPolicy policy, bool inLoop, bool resolves)
+    {
+        var callee = new Fixture(byReferenceParameter: false, instance: true, valueType: true,
+            instructions: Spaced(ReceiverBody(ReceiverBodyShape.ThrowHelper, 30), 4))
+        {
+            Policy = policy,
+            LeafBodyLimit = ManagedInliningResolver.LeafBodyInstructionLimit,
+        };
+        var request = callee.Request() with { InLoop = false, LocalAddressArguments = [0] };
+        var ahead = new LocalReceiverCall(request.Call, callee.Target);
+
+        Assert.Equal(resolves, callee.Resolver().Resolve(request with { ReceiverCalls = new([ahead, ahead with { InLoop = inLoop }]) }) is not null);
+    }
+
+    private static MethodInstanceModel OtherMethod(Fixture callee) => callee.Target with
+    {
+        Definition = callee.Target.Definition with { Key = Fixture.OtherKey, Name = "Other" },
+    };
+
+    // The local's calls are weighed once, for every one of them, whichever methods they call.
+    [Fact]
+    public void UnderTheLoopsPolicyEveryCallOnTheLocalGetsTheSameAnswer()
+    {
+        var callee = new Fixture(byReferenceParameter: false, instance: true, valueType: true,
+            instructions: Spaced(ReceiverBody(ReceiverBodyShape.ThrowHelper, 59), 2))
+        {
+            Policy = ManagedMethodInliningPolicy.Loops,
+        };
+        var other = OtherMethod(callee);
+        var request = callee.Request() with { InLoop = true, LocalAddressArguments = [0] };
+        var calls = new LocalReceiverCalls([new(request.Call, callee.Target) { InLoop = true }, new(request.Call, other) { InLoop = true }]);
+        var resolver = callee.Resolver();
+
+        Assert.NotNull(resolver.Resolve(request with { ReceiverCalls = calls }));
+        Assert.True(calls.Inlinable);
+        Assert.NotNull(resolver.Resolve(request with { ReceiverCalls = calls }));
+    }
+
+    // A call on the local inside a copy of its own callee stays a call, so inlining the others would not free the local.
+    [Fact]
+    public void UnderTheLoopsPolicyARecursiveCallOnTheLocalKeepsItInMemory()
+    {
+        var callee = new Fixture(byReferenceParameter: false, instance: true, valueType: true,
+            instructions: Spaced(ReceiverBody(ReceiverBodyShape.ThrowHelper, 59), 2))
+        {
+            Policy = ManagedMethodInliningPolicy.Loops,
+        };
+        var other = OtherMethod(callee);
+        var request = callee.Request() with { InLoop = true, LocalAddressArguments = [0] };
+        var recursive = request.Call with { InlinedFrom = new InlineChain(other.CanonicalName, null) };
+        var calls = new LocalReceiverCalls([new(request.Call, callee.Target) { InLoop = true }, new(recursive, other) { InLoop = true }]);
+
+        Assert.Null(callee.Resolver().Resolve(request with { ReceiverCalls = calls }));
+        Assert.False(calls.Inlinable);
+    }
+
+    // Under the loops policy a call an earlier inline exposed takes no small callee that allocates.
+    [Theory]
+    [InlineData(false, false, true)]
+    [InlineData(false, true, true)]
+    [InlineData(true, false, true)]
+    [InlineData(true, true, false)]
+    public void UnderTheLoopsPolicyAnExposedCallInALoopTakesNoSmallCalleeThatAllocates(bool nested, bool allocates, bool resolves)
+    {
+        CilInstruction[] body =
+        [
+            new(0, 1, allocates ? CilOperation.NewArray : CilOperation.Nop, new CilOperand.None()),
+            .. Enumerable.Range(1, 11).Select(static offset => new CilInstruction(offset, offset + 1, CilOperation.Nop, new CilOperand.None())),
+            new(12, 13, CilOperation.Return, new CilOperand.None()),
+        ];
+        var callee = new Fixture(byReferenceParameter: false, instructions: Spaced([.. body], 2))
+        {
+            Policy = ManagedMethodInliningPolicy.Loops,
+            SmallBodyLimit = ManagedInliningResolver.SmallBodyInstructionLimit,
+        };
+
+        Assert.Equal(resolves, callee.Resolver().Resolve(callee.Request() with { InLoop = true, Nested = nested }) is not null);
+    }
+
+    // A callee whose body refers to something missing stays a call, so its own analysis reports it.
+    [Fact]
+    public void ACalleeWhoseBodyCannotBeReadStaysACall()
+    {
+        var callee = new Fixture(aggressive: true) { Unreadable = true };
+
+        Assert.Null(callee.Resolver().Resolve(callee.Request()));
+    }
+
+    // A method that passes its receiver on would pass the local's address in its place.
+    [Fact]
+    public void UnderTheLoopsPolicyAMethodThatPassesItsReceiverOnStaysACall()
+    {
+        var callee = new Fixture(byReferenceParameter: false, instance: true, valueType: true,
+            instructions:
+            [
+                new(0, 1, CilOperation.LoadArgument, new CilOperand.Index(0)), new(1, 2, CilOperation.Pop, new CilOperand.None()),
+                .. ReceiverBody(ReceiverBodyShape.Straight, 59).Select(static instruction => instruction with
+                {
+                    Offset = instruction.Offset + 2,
+                    NextOffset = instruction.NextOffset + 2,
+                    Operand = instruction.Operand is CilOperand.BranchTarget target ? new CilOperand.BranchTarget(target.Offset + 2) : instruction.Operand,
+                }),
+            ])
+        {
+            Policy = ManagedMethodInliningPolicy.Loops,
+        };
+        var request = callee.Request() with { InLoop = true, LocalAddressArguments = [0] };
+
+        Assert.Null(callee.Resolver().Resolve(request with { ReceiverCalls = new([new(request.Call, callee.Target) { InLoop = true }]) }));
     }
 
     // Counts every instruction, including the final return. Each shape starts with a forward branch over its failed
@@ -922,8 +1259,10 @@ public sealed class ManagedInliningResolverTests
         return
         [
             .. head,
-            .. Enumerable.Range(head.Length, count - 1 - head.Length).Select(static index =>
-                new CilInstruction(index, index + 1, CilOperation.Nop, new CilOperand.None())),
+            // A loop of a few instructions and nops would be a short one, which is taken anywhere.
+            .. Enumerable.Range(head.Length, count - 1 - head.Length).Select(index => shape == ReceiverBodyShape.BackwardBranch
+                ? new CilInstruction(index, index + 1, CilOperation.LoadInt32, new CilOperand.ConstantI4(index))
+                : new CilInstruction(index, index + 1, CilOperation.Nop, new CilOperand.None())),
             new(count - 1, count, CilOperation.Return, new CilOperand.None()),
         ];
     }
@@ -1194,44 +1533,181 @@ public sealed class ManagedInliningResolverTests
         Assert.Equal(fixture.Target, fixture.Resolver().Resolve(fixture.Request())?.Method);
     }
 
+    // The speed policy inlines a small method into itself twice: at its own recursive calls, or at those that came with a
+    // copy of its body inside another method. The second copy's own recursive call stays, as every one does under the
+    // other policies and where only the callee's shape, not its size, makes it a candidate.
+    [Theory]
+    [InlineData(ManagedMethodInliningPolicy.Speed, true, 0, true, true)]
+    [InlineData(ManagedMethodInliningPolicy.Speed, true, 1, true, true)]
+    [InlineData(ManagedMethodInliningPolicy.Speed, false, 2, true, true)]
+    [InlineData(ManagedMethodInliningPolicy.Speed, true, 2, true, false)]
+    [InlineData(ManagedMethodInliningPolicy.Speed, false, 3, true, false)]
+    [InlineData(ManagedMethodInliningPolicy.Speed, true, 0, false, false)]
+    [InlineData(ManagedMethodInliningPolicy.Speed, false, 1, false, false)]
+    [InlineData(ManagedMethodInliningPolicy.Speed, false, 0, false, true)]
+    [InlineData(ManagedMethodInliningPolicy.Loops, true, 0, true, false)]
+    [InlineData(ManagedMethodInliningPolicy.Loops, false, 1, true, false)]
+    [InlineData(ManagedMethodInliningPolicy.Loops, false, 0, true, true)]
+    public void ASmallRecursiveMethodIsInlinedIntoItselfTwice(
+        ManagedMethodInliningPolicy policy, bool callsItself, int onChain, bool small, bool resolves)
+    {
+        var target = new Fixture().Target.CanonicalName;
+        InlineChain? chain = null;
+        for (var copy = 0; copy < onChain; copy++)
+        {
+            chain = new InlineChain(target, chain);
+        }
+        var fixture = new Fixture
+        {
+            Policy = policy,
+            SmallBodyLimit = small ? ManagedInliningResolver.SmallBodyInstructionLimit : 0,
+            CallerOf = callsItself ? static method => method : null,
+            CallChain = chain,
+        };
+
+        Assert.Equal(resolves, fixture.Resolver().Resolve(fixture.Request()) is not null);
+    }
+
+    // A method that calls itself in tail position is to become a loop, so none of its calls of itself is inlined, in its
+    // own body or in the copy another method holds. A call from elsewhere is.
+    [Theory]
+    [InlineData(true, 0, false)]
+    [InlineData(false, 1, false)]
+    [InlineData(false, 0, true)]
+    public void AMethodThatTailCallsItselfIsNotInlinedIntoItself(bool callsItself, int onChain, bool resolves)
+    {
+        var fixture = new Fixture
+        {
+            Policy = ManagedMethodInliningPolicy.Speed,
+            SmallBodyLimit = ManagedInliningResolver.SmallBodyInstructionLimit,
+            CallerOf = callsItself ? static method => method : null,
+            CallChain = onChain == 0 ? null : new InlineChain(new Fixture().Target.CanonicalName, null),
+            TailCalls = [1],
+        };
+
+        Assert.Equal(resolves, fixture.Resolver().Resolve(fixture.Request()) is not null);
+    }
+
+    // Methods that call each other are inlined once round the cycle: a call back to one of them stays, whether the cycle
+    // starts at the method being compiled or was inlined into another.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ACallBackRoundACycleStays(bool callsItself)
+    {
+        var target = new Fixture().Target.CanonicalName;
+        var fixture = new Fixture
+        {
+            Policy = ManagedMethodInliningPolicy.Speed,
+            SmallBodyLimit = ManagedInliningResolver.SmallBodyInstructionLimit,
+            CallerOf = callsItself ? static method => method : null,
+            CallChain = new InlineChain("Between", callsItself ? null : new InlineChain(target, null)),
+        };
+
+        Assert.Null(fixture.Resolver().Resolve(fixture.Request()));
+    }
+
     [Fact]
     public void RejectsInvalidConstructionAndRequest()
     {
         var fixture = new Fixture();
 
         Assert.Throws<ArgumentNullException>(() => new ManagedInliningResolver(
-            null!, fixture, fixture, fixture, ManagedMethodInliningPolicy.Speed, fixture, fixture, NoAddresses, Recursion, Handled, InPlace, Addresses, 0, 0, 0));
+            null!, fixture, fixture, fixture, ManagedMethodInliningPolicy.Speed, fixture, fixture, NoAddresses, Copies, NoTailCalls, Handled, InPlace, Addresses, Dereferences, Checks, 0, 0, 0));
         Assert.Throws<ArgumentNullException>(() => new ManagedInliningResolver(
-            fixture, null!, fixture, fixture, ManagedMethodInliningPolicy.Speed, fixture, fixture, NoAddresses, Recursion, Handled, InPlace, Addresses, 0, 0, 0));
+            fixture, null!, fixture, fixture, ManagedMethodInliningPolicy.Speed, fixture, fixture, NoAddresses, Copies, NoTailCalls, Handled, InPlace, Addresses, Dereferences, Checks, 0, 0, 0));
         Assert.Throws<ArgumentNullException>(() => new ManagedInliningResolver(
-            fixture, fixture, null!, fixture, ManagedMethodInliningPolicy.Speed, fixture, fixture, NoAddresses, Recursion, Handled, InPlace, Addresses, 0, 0, 0));
+            fixture, fixture, null!, fixture, ManagedMethodInliningPolicy.Speed, fixture, fixture, NoAddresses, Copies, NoTailCalls, Handled, InPlace, Addresses, Dereferences, Checks, 0, 0, 0));
         Assert.Throws<ArgumentNullException>(() => new ManagedInliningResolver(
-            fixture, fixture, fixture, null!, ManagedMethodInliningPolicy.Speed, fixture, fixture, NoAddresses, Recursion, Handled, InPlace, Addresses, 0, 0, 0));
+            fixture, fixture, fixture, null!, ManagedMethodInliningPolicy.Speed, fixture, fixture, NoAddresses, Copies, NoTailCalls, Handled, InPlace, Addresses, Dereferences, Checks, 0, 0, 0));
         Assert.Throws<ArgumentNullException>(() => new ManagedInliningResolver(
-            fixture, fixture, fixture, fixture, ManagedMethodInliningPolicy.Speed, null!, fixture, NoAddresses, Recursion, Handled, InPlace, Addresses, 0, 0, 0));
+            fixture, fixture, fixture, fixture, ManagedMethodInliningPolicy.Speed, null!, fixture, NoAddresses, Copies, NoTailCalls, Handled, InPlace, Addresses, Dereferences, Checks, 0, 0, 0));
         Assert.Throws<ArgumentNullException>(() => new ManagedInliningResolver(
-            fixture, fixture, fixture, fixture, ManagedMethodInliningPolicy.Speed, fixture, null!, NoAddresses, Recursion, Handled, InPlace, Addresses, 0, 0, 0));
+            fixture, fixture, fixture, fixture, ManagedMethodInliningPolicy.Speed, fixture, null!, NoAddresses, Copies, NoTailCalls, Handled, InPlace, Addresses, Dereferences, Checks, 0, 0, 0));
         Assert.Throws<ArgumentNullException>(() => new ManagedInliningResolver(
-            fixture, fixture, fixture, fixture, ManagedMethodInliningPolicy.Speed, fixture, fixture, null!, Recursion, Handled, InPlace, Addresses, 0, 0, 0));
+            fixture, fixture, fixture, fixture, ManagedMethodInliningPolicy.Speed, fixture, fixture, null!, Copies, NoTailCalls, Handled, InPlace, Addresses, Dereferences, Checks, 0, 0, 0));
         Assert.Throws<ArgumentNullException>(() => new ManagedInliningResolver(
-            fixture, fixture, fixture, fixture, ManagedMethodInliningPolicy.Speed, fixture, fixture, NoAddresses, null!, Handled, InPlace, Addresses, 0, 0, 0));
+            fixture, fixture, fixture, fixture, ManagedMethodInliningPolicy.Speed, fixture, fixture, NoAddresses, null!, NoTailCalls, Handled, InPlace, Addresses, Dereferences, Checks, 0, 0, 0));
         Assert.Throws<ArgumentNullException>(() => new ManagedInliningResolver(
-            fixture, fixture, fixture, fixture, ManagedMethodInliningPolicy.Speed, fixture, fixture, NoAddresses, Recursion, null!, InPlace, Addresses, 0, 0, 0));
+            fixture, fixture, fixture, fixture, ManagedMethodInliningPolicy.Speed, fixture, fixture, NoAddresses, Copies, null!, Handled, InPlace, Addresses, Dereferences, Checks, 0, 0, 0));
         Assert.Throws<ArgumentNullException>(() => new ManagedInliningResolver(
-            fixture, fixture, fixture, fixture, ManagedMethodInliningPolicy.Speed, fixture, fixture, NoAddresses, Recursion, Handled, null!, Addresses, 0, 0, 0));
+            fixture, fixture, fixture, fixture, ManagedMethodInliningPolicy.Speed, fixture, fixture, NoAddresses, Copies, NoTailCalls, null!, InPlace, Addresses, Dereferences, Checks, 0, 0, 0));
         Assert.Throws<ArgumentNullException>(() => new ManagedInliningResolver(
-            fixture, fixture, fixture, fixture, ManagedMethodInliningPolicy.Speed, fixture, fixture, NoAddresses, Recursion, Handled, InPlace, null!, 0, 0, 0));
+            fixture, fixture, fixture, fixture, ManagedMethodInliningPolicy.Speed, fixture, fixture, NoAddresses, Copies, NoTailCalls, Handled, null!, Addresses, Dereferences, Checks, 0, 0, 0));
+        Assert.Throws<ArgumentNullException>(() => new ManagedInliningResolver(
+            fixture, fixture, fixture, fixture, ManagedMethodInliningPolicy.Speed, fixture, fixture, NoAddresses, Copies, NoTailCalls, Handled, InPlace, null!, Dereferences, Checks, 0, 0, 0));
+        Assert.Throws<ArgumentNullException>(() => new ManagedInliningResolver(
+            fixture, fixture, fixture, fixture, ManagedMethodInliningPolicy.Speed, fixture, fixture, NoAddresses, Copies, NoTailCalls, Handled, InPlace, Addresses, null!, Checks, 0, 0, 0));
+        Assert.Throws<ArgumentNullException>(() => new ManagedInliningResolver(
+            fixture, fixture, fixture, fixture, ManagedMethodInliningPolicy.Speed, fixture, fixture, NoAddresses, Copies, NoTailCalls, Handled, InPlace, Addresses, Dereferences, null!, 0, 0, 0));
         Assert.Throws<ArgumentOutOfRangeException>(() => new ManagedInliningResolver(
-            fixture, fixture, fixture, fixture, (ManagedMethodInliningPolicy)255, fixture, fixture, NoAddresses, Recursion, Handled, InPlace, Addresses, 0, 0, 0));
+            fixture, fixture, fixture, fixture, (ManagedMethodInliningPolicy)255, fixture, fixture, NoAddresses, Copies, NoTailCalls, Handled, InPlace, Addresses, Dereferences, Checks, 0, 0, 0));
         Assert.Throws<ArgumentOutOfRangeException>(() => new ManagedInliningResolver(
-            fixture, fixture, fixture, fixture, ManagedMethodInliningPolicy.Speed, fixture, fixture, NoAddresses, Recursion, Handled, InPlace, Addresses, -1, 0, 0));
+            fixture, fixture, fixture, fixture, ManagedMethodInliningPolicy.Speed, fixture, fixture, NoAddresses, Copies, NoTailCalls, Handled, InPlace, Addresses, Dereferences, Checks, -1, 0, 0));
         Assert.Throws<ArgumentOutOfRangeException>(() => new ManagedInliningResolver(
-            fixture, fixture, fixture, fixture, ManagedMethodInliningPolicy.Speed, fixture, fixture, NoAddresses, Recursion, Handled, InPlace, Addresses, 0, -1, 0));
+            fixture, fixture, fixture, fixture, ManagedMethodInliningPolicy.Speed, fixture, fixture, NoAddresses, Copies, NoTailCalls, Handled, InPlace, Addresses, Dereferences, Checks, 0, -1, 0));
         Assert.Throws<ArgumentOutOfRangeException>(() => new ManagedInliningResolver(
-            fixture, fixture, fixture, fixture, ManagedMethodInliningPolicy.Speed, fixture, fixture, NoAddresses, Recursion, Handled, InPlace, Addresses, 0, 0, -1));
+            fixture, fixture, fixture, fixture, ManagedMethodInliningPolicy.Speed, fixture, fixture, NoAddresses, Copies, NoTailCalls, Handled, InPlace, Addresses, Dereferences, Checks, 0, 0, -1));
         Assert.Throws<ArgumentOutOfRangeException>(() => new ManagedInliningResolver(
-            fixture, fixture, fixture, fixture, ManagedMethodInliningPolicy.Speed, fixture, fixture, NoAddresses, Recursion, Handled, InPlace, Addresses, 0, 0, 0, leafBodyILBytes: -1));
+            fixture, fixture, fixture, fixture, ManagedMethodInliningPolicy.Speed, fixture, fixture, NoAddresses, Copies, NoTailCalls, Handled, InPlace, Addresses, Dereferences, Checks, 0, 0, 0, leafBodyILBytes: -1));
         Assert.Throws<ArgumentNullException>(() => fixture.Resolver().Resolve(null!));
+    }
+
+    // A short loop that calls nothing is taken outside loops too, and where an earlier round exposed its call. The later
+    // rounds do not take it, nor the policy that weighs size.
+    [Theory]
+    [InlineData(LeafShape.BackwardBranch, ManagedInliningResolver.ShortLoopInstructionLimit, true)]
+    [InlineData(LeafShape.BackwardBranch, ManagedInliningResolver.ShortLoopInstructionLimit + 1, false)]
+    [InlineData(LeafShape.ForwardBranch, ManagedInliningResolver.ShortLoopInstructionLimit, false)]
+    [InlineData(LeafShape.Straight, ManagedInliningResolver.ShortLoopInstructionLimit, false)]
+    public void AShortLoopIsTakenAnywhere(LeafShape shape, int instructions, bool resolves)
+    {
+        var request = Callee().Request();
+
+        Assert.Equal(resolves, Callee().Resolver().Resolve(request) is not null);
+        Assert.Equal(resolves, Callee().Resolver().Resolve(request with { Nested = true }) is not null);
+        Assert.Null(Callee().Resolver().Resolve(request with { Nested = true, SmallOnly = true }));
+        Assert.Null(Callee(ManagedMethodInliningPolicy.Loops).Resolver().Resolve(request));
+
+        Fixture Callee(ManagedMethodInliningPolicy policy = ManagedMethodInliningPolicy.Speed) =>
+            new(byReferenceParameter: false, instructions: LeafBody(shape, instructions))
+            {
+                Policy = policy,
+                SmallBodyLimit = ManagedInliningResolver.SmallBodyInstructionLimit,
+                LeafBodyLimit = ManagedInliningResolver.LeafBodyInstructionLimit,
+                LoopBodyLimit = ManagedInliningResolver.LoopBodyInstructionLimit,
+            };
+    }
+
+    // A loop that stores numbers of four or eight bytes may run as vectors in its own method, and keeps it.
+    [Theory]
+    [InlineData(CilOperation.StoreArrayElement, "i4", CliValueKind.I4, false)]
+    [InlineData(CilOperation.StoreArrayElement, "f8", CliValueKind.F8, false)]
+    [InlineData(CilOperation.StoreObject, "u8", CliValueKind.I8, false)]
+    [InlineData(CilOperation.StoreArrayElement, "u1", CliValueKind.I4, true)]
+    [InlineData(CilOperation.StoreObject, "u2", CliValueKind.I4, true)]
+    [InlineData(CilOperation.LoadArrayElement, "i4", CliValueKind.I4, true)]
+    public void AShortLoopThatMayRunAsVectorsKeepsItsMethod(object operation, string element, CliValueKind kind, bool resolves)
+    {
+        var body = LeafBody(LeafShape.BackwardBranch, ManagedInliningResolver.ShortLoopInstructionLimit);
+        var callee = new Fixture(byReferenceParameter: false, instructions:
+        [
+            body[0],
+            body[1] with
+            {
+                Operation = (CilOperation)operation,
+                Operand = new CilOperand.TypeIdentity(CliTypeIdentity.Primitive(element, kind)),
+            },
+            .. body.Skip(2),
+        ])
+        {
+            Policy = ManagedMethodInliningPolicy.Speed,
+            SmallBodyLimit = ManagedInliningResolver.SmallBodyInstructionLimit,
+            LeafBodyLimit = ManagedInliningResolver.LeafBodyInstructionLimit,
+            LoopBodyLimit = ManagedInliningResolver.LoopBodyInstructionLimit,
+        };
+
+        Assert.Equal(resolves, callee.Resolver().Resolve(callee.Request()) is not null);
     }
 
     [Theory]
@@ -1240,7 +1716,7 @@ public sealed class ManagedInliningResolverTests
     [InlineData(LeafShape.Straight, 33, false)]
     // A branch inside the caller's loop can hide that loop from bounds-check elimination.
     [InlineData(LeafShape.ForwardBranch, 17, false)]
-    [InlineData(LeafShape.BackwardBranch, 17, false)]
+    [InlineData(LeafShape.BackwardBranch, ManagedInliningResolver.ShortLoopInstructionLimit + 1, false)]
     [InlineData(LeafShape.Call, 17, false)]
     [InlineData(LeafShape.ArrayAllocation, 17, false)]
     [InlineData(LeafShape.ObjectAllocation, 17, false)]
@@ -1285,13 +1761,13 @@ public sealed class ManagedInliningResolverTests
     }
 
     [Theory]
-    // Inside a loop, a callee larger than a leaf may branch forward.
-    [InlineData(LeafShape.ForwardBranch, 33, true)]
+    // Inside a loop, a callee larger than what Binaryen's inliner takes may branch forward.
+    [InlineData(LeafShape.ForwardBranch, ManagedInliningResolver.LinkerInlinedInstructionLimit + 1, true)]
     [InlineData(LeafShape.ForwardBranch, ManagedInliningResolver.LoopBodyInstructionLimit, true)]
     [InlineData(LeafShape.ForwardBranch, ManagedInliningResolver.LoopBodyInstructionLimit + 1, false)]
     [InlineData(LeafShape.Straight, 40, true)]
-    // A branching callee no larger than a leaf is left to Binaryen's inliner.
-    [InlineData(LeafShape.ForwardBranch, ManagedInliningResolver.LeafBodyInstructionLimit, false)]
+    // A smaller one is left to it.
+    [InlineData(LeafShape.ForwardBranch, ManagedInliningResolver.LinkerInlinedInstructionLimit, false)]
     [InlineData(LeafShape.ManyBranches, 40, false)]
     [InlineData(LeafShape.BackwardBranch, 40, false)]
     [InlineData(LeafShape.ArrayAllocation, 40, false)]
@@ -1316,6 +1792,77 @@ public sealed class ManagedInliningResolverTests
             LeafBodyLimit = ManagedInliningResolver.LeafBodyInstructionLimit,
         };
         Assert.Null(withoutLoopBodyTier.Resolver().Resolve(withoutLoopBodyTier.Request() with { InLoop = true }));
+    }
+
+    // A value type's instance method reads and writes its instance through an address, so a call of it anywhere keeps the
+    // instance in memory: under the speed policy it is taken as a static method with a by-reference argument is.
+    [Theory]
+    [InlineData(ManagedMethodInliningPolicy.Speed, true, ManagedInliningResolver.ByReferenceBodyILBytes, true)]
+    [InlineData(ManagedMethodInliningPolicy.Speed, true, ManagedInliningResolver.ByReferenceBodyILBytes + 1, false)]
+    [InlineData(ManagedMethodInliningPolicy.Speed, false, ManagedInliningResolver.ByReferenceBodyILBytes, false)]
+    [InlineData(ManagedMethodInliningPolicy.Loops, true, ManagedInliningResolver.ByReferenceBodyILBytes, false)]
+    public void AValueTypesInstanceMethodInlinesAnywhereWithinTheByReferenceBudget(
+        ManagedMethodInliningPolicy policy, bool valueType, int instructions, bool resolves)
+    {
+        var callee = new Fixture(byReferenceParameter: false, instance: true, valueType: valueType,
+            instructions: LeafBody(LeafShape.ManyBranches, instructions))
+        {
+            Policy = policy,
+        };
+
+        Assert.Equal(resolves, callee.Resolver().Resolve(callee.Request()) is not null);
+    }
+
+    public enum CopyArguments
+    {
+        OfTheMethod,
+        OfTheMethodSecond,
+        OfAnother,
+        NoDelegate,
+        NoneKnown,
+    }
+
+    [Theory]
+    // A sort's copy for one comparison calls it from its loops, however small the comparison is.
+    [InlineData(CopyArguments.OfTheMethod, LeafShape.ForwardBranch, ManagedInliningResolver.SmallBodyInstructionLimit + 1, true)]
+    [InlineData(CopyArguments.OfTheMethodSecond, LeafShape.ForwardBranch, ManagedInliningResolver.LinkerInlinedInstructionLimit, true)]
+    [InlineData(CopyArguments.OfTheMethod, LeafShape.ValueConstruction, 24, true)]
+    [InlineData(CopyArguments.OfTheMethod, LeafShape.ForwardBranch, ManagedInliningResolver.LoopBodyInstructionLimit, true)]
+    [InlineData(CopyArguments.OfTheMethod, LeafShape.ForwardBranch, ManagedInliningResolver.LoopBodyInstructionLimit + 1, false)]
+    [InlineData(CopyArguments.OfTheMethod, LeafShape.BackwardBranch, ManagedInliningResolver.ShortLoopInstructionLimit + 1, false)]
+    [InlineData(CopyArguments.OfTheMethod, LeafShape.ObjectAllocation, 24, false)]
+    [InlineData(CopyArguments.OfAnother, LeafShape.ForwardBranch, ManagedInliningResolver.LinkerInlinedInstructionLimit, false)]
+    [InlineData(CopyArguments.NoDelegate, LeafShape.ForwardBranch, ManagedInliningResolver.LinkerInlinedInstructionLimit, false)]
+    [InlineData(CopyArguments.NoneKnown, LeafShape.ForwardBranch, ManagedInliningResolver.LinkerInlinedInstructionLimit, false)]
+    public void ALoopTakesTheMethodOfTheDelegateItsCopyWasMadeFor(CopyArguments known, LeafShape shape, int instructions, bool resolves)
+    {
+        foreach (var policy in new[] { ManagedMethodInliningPolicy.Speed, ManagedMethodInliningPolicy.Loops })
+        {
+            var callee = new Fixture(byReferenceParameter: false, instructions: LeafBody(shape, instructions))
+            {
+                Policy = policy,
+                SmallBodyLimit = ManagedInliningResolver.SmallBodyInstructionLimit,
+                LeafBodyLimit = ManagedInliningResolver.LeafBodyInstructionLimit,
+                LoopBodyLimit = ManagedInliningResolver.LoopBodyInstructionLimit,
+                CalleeShape = (false, ManagedInliningResolver.SmallBodyInstructionLimit, 1),
+            };
+            var request = callee.Request();
+            var type = CliTypeIdentity.Named(new("InliningTests"), "", "Comparison", false);
+            var of = new KnownDelegateObject(type, callee.Target);
+            var another = new KnownDelegateObject(type, request.Caller);
+            KnownArgument[] arguments = known switch
+            {
+                CopyArguments.OfTheMethod => [new(1, of)],
+                CopyArguments.OfTheMethodSecond => [new(0, another), new(1, of)],
+                CopyArguments.OfAnother => [new(1, another)],
+                CopyArguments.NoDelegate => [new(1, new KnownInt32(1))],
+                _ => [],
+            };
+            if (arguments.Length != 0) request = request with { Caller = request.Caller with { KnownArguments = KnownArgumentSet.Of(arguments) } };
+
+            Assert.Equal(resolves, callee.Resolver().Resolve(request with { InLoop = true }) is not null);
+            Assert.Null(callee.Resolver().Resolve(request));
+        }
     }
 
     [Theory]
@@ -1627,6 +2174,58 @@ public sealed class ManagedInliningResolverTests
         Assert.Equal(resolves, callee.Resolver().Resolve(callee.Request() with { Nested = allocates }) is not null);
     }
 
+    // Under the loops policy, so does passing it to a value type's constructor that reads it before anything its caller
+    // could see, as a GetEnumerator does.
+    [Theory]
+    [InlineData("reads the receiver", true)]
+    [InlineData("reads the receiver, its second argument", true)]
+    [InlineData("does not read the receiver", false)]
+    [InlineData("is not given the receiver", false)]
+    [InlineData("constructs an object", false)]
+    [InlineData("initializes its type first", false)]
+    [InlineData("is the compiler's own", false)]
+    [InlineData("has no body", false)]
+    [InlineData("reads the receiver", false, ManagedMethodInliningPolicy.Speed)]
+    public void ACallvirtTargetMayPassItsReceiverToAConstructorThatReadsIt(
+        string constructor, bool resolves, ManagedMethodInliningPolicy policy = ManagedMethodInliningPolicy.Loops)
+    {
+        var second = constructor == "reads the receiver, its second argument";
+        var type = CliTypeIdentity.Named(new("InliningTests"), "", "Cursor", isValueType: constructor != "constructs an object");
+        var signature = MethodSignatureModel.Create(CliValueKind.Void,
+            [.. Enumerable.Repeat(CliValueKind.ManagedReference, second ? 2 : 1)]);
+        var construction = new CilOperand.MethodInstance(new(
+            new(Fixture.ConstructorKey, new(new("InliningTests"), 0x02000009), ".ctor", false, signature,
+                constructor == "has no body" ? 0 : 1),
+            type, [], signature));
+        CilInstruction receiver = new(1, 2, CilOperation.LoadArgument, new CilOperand.Index(0));
+        CilInstruction constant = new(0, 1, CilOperation.LoadNull, new CilOperand.None());
+        var callee = new Fixture(byReferenceParameter: false, callOperation: CilOperation.CallVirtual, instance: true,
+            instructions:
+            [
+                .. second ? new[] { constant } : [],
+                constructor == "is not given the receiver" ? constant with { Offset = 1, NextOffset = 2 } : receiver,
+                new(2, 3, CilOperation.NewObject, construction),
+                new(3, 4, CilOperation.Return, new CilOperand.None()),
+            ])
+        {
+            Policy = policy,
+            SmallBodyLimit = ManagedInliningResolver.SmallBodyInstructionLimit,
+            InitializesConstructedType = constructor == "initializes its type first",
+            HandlesConstructor = constructor == "is the compiler's own",
+            ConstructorBody =
+            [
+                new(0, 1, CilOperation.LoadArgument, new CilOperand.Index(0)),
+                new(1, 2, CilOperation.LoadArgument, new CilOperand.Index(second ? 2 : 1)),
+                constructor == "does not read the receiver"
+                    ? new(2, 3, CilOperation.LoadInt32, new CilOperand.ConstantI4(0))
+                    : new(2, 3, CilOperation.LoadField, new CilOperand.Entity(new(new("InliningTests"), 0x04000001))),
+                new(3, 4, CilOperation.Return, new CilOperand.None()),
+            ],
+        };
+
+        Assert.Equal(resolves, callee.Resolver().Resolve(callee.Request() with { InLoop = true }) is not null);
+    }
+
     public enum CalleeShape { Small, Leaf, LoopBody, ByReferencePriority, FieldAccessor }
 
     // An inlined callvirt target must fault on a null receiver before any other
@@ -1653,6 +2252,87 @@ public sealed class ManagedInliningResolverTests
         };
 
         Assert.Equal(resolves, callee.Resolver().Resolve(callee.Request()) is not null);
+    }
+
+    // A class's instance method that takes an argument by reference is inlined where the call passes a local's address, within the
+    // JIT's budget, as a static one is. It passes its instance on before it reads anything of it, so a callvirt's check moves
+    // to that call.
+    [Theory]
+    [InlineData("inlined", true)]
+    [InlineData("called without a check", true)]
+    [InlineData("in a loop", true)]
+    [InlineData("no local's address", false)]
+    [InlineData("nested", false)]
+    [InlineData("under the loops policy", false)]
+    [InlineData("past the budget", false)]
+    [InlineData("allocates", false)]
+    [InlineData("of a value type", false)]
+    [InlineData("by value", false)]
+    public void AnInstanceMethodThatAnswersThroughALocalsAddressIsInlined(string call, bool resolves)
+    {
+        var fixture = AnswersThroughAddress(call, call == "called without a check" ? CilOperation.Call : CilOperation.CallVirtual,
+            new CilOperand.Entity(Fixture.AccessorKey), "recursive");
+
+        Assert.Equal(resolves, fixture.Resolver().Resolve(Passing(fixture, call)) is not null);
+    }
+
+    [Theory]
+    [InlineData(CilOperation.Call, CilOperation.Call)]
+    [InlineData(CilOperation.CallVirtual, CilOperation.CallVirtual)]
+    public void TheCallvirtsCheckMovesToTheCalleesOwnCall(CilOperation call, CilOperation inlined)
+    {
+        // The recursive accessor reads nothing of its instance as far as it is followed.
+        var fixture = AnswersThroughAddress("inlined", call, new CilOperand.Entity(Fixture.AccessorKey), "recursive");
+
+        var plan = fixture.Resolver().Resolve(Passing(fixture, "inlined"));
+
+        Assert.Equal(inlined, plan!.Body.Instructions[1].Operation);
+        Assert.Equal(CilOperation.Call, fixture.Body.Instructions[1].Operation);
+        Assert.NotEmpty(plan.InstructionEntryStacks);
+        Assert.True(plan.ILBytes > 0);
+    }
+
+    // A callee that starts with something else has no call to make the check in.
+    [Fact]
+    public void ACalleeThatCannotKeepTheCallvirtsCheckStaysACall()
+    {
+        var fixture = AnswersThroughAddress("starts with a constant", CilOperation.CallVirtual, new CilOperand.Entity(Fixture.AccessorKey), "recursive");
+
+        Assert.Null(fixture.Resolver().Resolve(Passing(fixture, "inlined")));
+    }
+
+    private static ManagedInliningRequest Passing(Fixture fixture, string call) => fixture.Request() with
+    {
+        LocalAddressArguments = call == "no local's address" ? [] : [1],
+        InLoop = call == "in a loop",
+        Nested = call == "nested",
+    };
+
+    private static Fixture AnswersThroughAddress(string kind, CilOperation call, CilOperand accessor, string shape)
+    {
+        // The accessor's result is stored through the argument, after as many constants as the body is to be long.
+        var padding = kind == "past the budget" ? ManagedInliningResolver.ByReferenceBodyILBytes : 1;
+        List<(CilOperation Operation, CilOperand Operand)> code =
+        [
+            kind == "starts with a constant" ? (CilOperation.LoadNull, new CilOperand.None()) : (CilOperation.LoadArgument, new CilOperand.Index(0)),
+            (CilOperation.Call, accessor),
+            (CilOperation.Pop, new CilOperand.None()),
+        ];
+        for (var index = 0; index < padding; index++)
+        {
+            code.Add((CilOperation.LoadInt32, new CilOperand.ConstantI4(index)));
+            if (kind == "allocates") code.Add((CilOperation.NewArray, new CilOperand.TypeIdentity(CliTypeIdentity.Primitive("i4", CliValueKind.I4))));
+            code.Add((CilOperation.Pop, new CilOperand.None()));
+        }
+        code.Add((CilOperation.LoadInt32, new CilOperand.ConstantI4(1)));
+        code.Add((CilOperation.Return, new CilOperand.None()));
+        return new(byReferenceParameter: false, callOperation: call, instance: true, instanceByReference: kind != "by value",
+            valueType: kind == "of a value type",
+            instructions: [.. code.Select(static (item, offset) => new CilInstruction(offset, offset + 1, item.Operation, item.Operand))])
+        {
+            AccessorShape = shape,
+            Policy = kind == "under the loops policy" ? ManagedMethodInliningPolicy.Loops : ManagedMethodInliningPolicy.Speed,
+        };
     }
 
     // A call the accessor makes on the receiver is followed two calls deep, and
@@ -1796,10 +2476,21 @@ public sealed class ManagedInliningResolverTests
 
     // Origins that know no producer: the walk back alone finds an address.
     private static readonly IJoinedLocalAddressesFactory NoAddresses = new JoinedLocalAddressesFactory(new GivenOrigins(null));
-    private static readonly IRecursiveInlineClassifier Recursion = new InlineChainRecursionClassifier();
+    private static readonly IInlinedCopyCounter Copies = new InlineChainCopyCounter(
+        new NetWasm.Compiler.Analysis.Inlining.GrowingRecursion.GrownCopyDetector(
+            new NetWasm.Compiler.Analysis.GenericCycles.InstantiationGrowthDetector(),
+            new NetWasm.Compiler.Analysis.Inlining.GrowingRecursion.BuiltDefinitionReader(new Fixture())));
+    private static readonly ISelfTailCallFinder NoTailCalls = new TailCallsAt([]);
     private static readonly ICompilerHandledCallClassifier Handled = new CompilerHandledCallClassifier(new Fixture());
     private static readonly IInPlaceReceiverDecider InPlace = new InPlaceReceiverDecider();
     private static readonly ILocalAddressArgumentFinder Addresses = new LocalAddressArgumentFinder();
+    private static readonly IConstructorDereferenceDecider Dereferences = new ConstructorDereferenceDecider();
+    private static readonly IReceiverCheckKeeper Checks = new ReceiverCheckKeeper(new UnusedCalledMethodResolver(), new Fixture());
+
+    private sealed class TailCallsAt(ImmutableArray<int> sites) : ISelfTailCallFinder
+    {
+        public ImmutableArray<int> Find(CilMethodBody body) => sites;
+    }
 
     // The origins a fixture states, or none known.
     private sealed class GivenOrigins(StackValueOrigins? origins) : IMethodBodyValueOriginAnalysis
@@ -1861,7 +2552,8 @@ public sealed class ManagedInliningResolverTests
             int import = 0,
             bool constructed = false,
             bool valueType = false,
-            bool intrinsicAttribute = false)
+            bool intrinsicAttribute = false,
+            bool instanceByReference = false)
         {
             valueType |= rejection == RejectedCandidate.ValueTypeInstance;
             constructed |= rejection == RejectedCandidate.OpenLocal;
@@ -1896,7 +2588,7 @@ public sealed class ManagedInliningResolverTests
                     ? [parameter]
                     : [Aggregate, Aggregate];
             CliTypeIdentity[] signatureParameters = isInstance
-                ? []
+                ? instanceByReference ? [CliTypeIdentity.ManagedByReference(Int32)] : []
                 : [.. parameters];
             var definition = new MethodDefinitionModel(
                 new(Assembly, 0x06000002),
@@ -1948,7 +2640,7 @@ public sealed class ManagedInliningResolverTests
 
         public MethodInstanceModel Caller { get; }
         public MethodInstanceModel Target { get; }
-        public CilMethodBody Body { get; }
+        public CilMethodBody Body { get; private init; }
         public int SpecializerCalls { get; private set; }
         public bool RequiresInitialization { get; init; }
         // The size tier is off by default so each proof tier is tested on its own.
@@ -1960,13 +2652,14 @@ public sealed class ManagedInliningResolverTests
         public int LeafBodyILBytes { get; init; }
 
         public ManagedMethodInliningPolicy Policy { get; init; } = ManagedMethodInliningPolicy.Speed;
-        public bool Classify(MethodDefinitionModel method) => RequiresInitialization;
+        public bool Classify(MethodDefinitionModel method) =>
+            RequiresInitialization || InitializesConstructedType && method.Key == ConstructorKey;
         public bool IsIntrinsic { get; init; }
 
         public bool TryGetIntrinsic(EntityKey method, out RuntimeIntrinsic intrinsic)
         {
             intrinsic = default;
-            return IsIntrinsic;
+            return IsIntrinsic || HandlesConstructor && method == ConstructorKey;
         }
         public int BodyValidationCalls { get; private set; }
 
@@ -1975,8 +2668,11 @@ public sealed class ManagedInliningResolverTests
             this,
             this,
             this,
-            Policy, this, this, JoinedAddresses, Recursion, new CompilerHandledCallClassifier(this), InPlace, Addresses,
-            SmallBodyLimit, LeafBodyLimit, LoopBodyLimit, LeafBodyILBytes, programInlining);
+            Policy, this, this, JoinedAddresses, Copies, new TailCallsAt(TailCalls), new CompilerHandledCallClassifier(this), InPlace, Addresses, Dereferences, new ReceiverCheckKeeper(this, this),
+            SmallBodyLimit, LeafBodyLimit, LoopBodyLimit, LeafBodyILBytes, programInlining, ProtectedCallees);
+
+        // Where the callee calls itself in tail position.
+        public ImmutableArray<int> TailCalls { get; init; } = [];
 
         // Another caller, in place of the fixture's own.
         public Func<MethodInstanceModel, MethodInstanceModel>? CallerOf { get; init; }
@@ -2001,8 +2697,12 @@ public sealed class ManagedInliningResolverTests
 
         public CilMethodBody ReadMethodBody(MethodDefinitionModel method) => Body;
 
+        public bool Unreadable { get; init; }
+
         public CilMethodBody ReadMethodBody(MethodInstanceModel method) =>
-            method.Definition.Key == AccessorKey
+            Unreadable
+            ? throw new CompilerException(new(DiagnosticCode.MissingApi, "missing member"))
+            : method.Definition.Key == AccessorKey
             ? Body with
             {
                 Method = method.Definition,
@@ -2016,6 +2716,10 @@ public sealed class ManagedInliningResolverTests
                 ],
                 ExceptionRegions = AccessorShape == "guarded" ? [new(CilExceptionRegionKind.Finally, 0, 2, 2, 1, null, null)] : [],
             }
+            : method.Definition.Key == OtherKey
+            ? Body with { Method = method.Definition }
+            : method.Definition.Key == ConstructorKey
+            ? Body with { Method = method.Definition, Instructions = ConstructorBody }
             : method.Definition.Key == CalleeKey && CalleeShape is { } shape
                 ? Body with
                 {
@@ -2039,6 +2743,18 @@ public sealed class ManagedInliningResolverTests
         public bool CalleeAllocates { get; init; }
 
         private static readonly EntityKey CalleeKey = new(Assembly, 0x06000009);
+
+        // A constructor that a newobj in the leaf's body names, and what it does.
+        public static readonly EntityKey ConstructorKey = new(Assembly, 0x0600000d);
+
+        // A second method with the callee's body.
+        public static readonly EntityKey OtherKey = new(Assembly, 0x06000077);
+
+        public ImmutableArray<CilInstruction> ConstructorBody { get; init; }
+
+        public bool InitializesConstructedType { get; init; }
+
+        public bool HandlesConstructor { get; init; }
 
         // An instance field accessor that a call with its key as the operand reaches.
         public static readonly EntityKey AccessorKey = new(Assembly, 0x0600000a);
@@ -2090,6 +2806,10 @@ public sealed class ManagedInliningResolverTests
                 ? call.Value
             : instruction.Operand is CilOperand.None && CalleeShape is { } shape ? Callee(shape.Aggressive, shape.RelativeVirtualAddress)
             : Target;
+
+        public ImmutableArray<CilExceptionRegion> Regions { init => Body = Body with { ExceptionRegions = value }; }
+
+        public IProtectedCalleeClassifier? ProtectedCallees { get; init; }
 
         // The entry stacks the validator reports, in place of a value only at each return.
         public ImmutableDictionary<int, ImmutableArray<CliValueKind>>? EntryStacks { get; init; }

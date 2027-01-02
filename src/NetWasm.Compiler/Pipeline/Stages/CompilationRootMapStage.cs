@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using System;
+using NetWasm.Compiler.ComponentModel.Optimization;
 using NetWasm.Compiler.Diagnostics;
 using NetWasm.Compiler.Metadata;
 using NetWasm.Compiler.Wasm.Units;
@@ -21,10 +22,10 @@ internal sealed class CompilationRootMapStage(
     private readonly ICompilationRunCounter _counter = counter ?? throw new ArgumentNullException(nameof(counter));
 
     public ReachableProgram Map(CompilationRun run, MetadataCompilationSnapshot metadata, CompilationLayouts layouts, ReachableProgram program,
-        CompiledUnitState? units)
+        IdleTargetPolicy idleTargets, CompiledUnitState? units)
     {
         ArgumentNullException.ThrowIfNull(run);
-        var mapped = _rootMaps.Analyze(metadata, layouts, program, units);
+        var mapped = _rootMaps.Analyze(metadata, layouts, program, idleTargets, units);
         _artifacts.WriteRootMaps(run.Options, mapped);
         _counter.Count(run, "methodRootMaps", mapped.RootMaps.Count);
         _counter.Count(run, "constructedRootMaps", mapped.ConstructedRootMaps.Count);

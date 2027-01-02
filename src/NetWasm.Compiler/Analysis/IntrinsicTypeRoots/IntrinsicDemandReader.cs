@@ -38,6 +38,7 @@ internal sealed class IntrinsicDemandReader : IIntrinsicDemandReader
             EnumValues = demands.EnumValues || intrinsic == RuntimeIntrinsic.EnumGetValues,
             TypeBasedEnumValues = demands.TypeBasedEnumValues ||
             intrinsic == RuntimeIntrinsic.EnumGetValues && method.MethodArguments.IsEmpty,
+            EnumUnderlyingTypes = demands.EnumUnderlyingTypes || intrinsic == RuntimeIntrinsic.EnumGetUnderlyingType,
         };
     }
 }

@@ -24,7 +24,8 @@ public sealed class MetadataCompilationLoader(
         IEnumerable<string>? originalContractReferencePaths = null,
         INativeImportBinder? nativeBinding = null,
         INativeVariadicCallPlanner? nativeVariadics = null,
-        JavaScriptImportBinding? javaScriptBinding = null)
+        JavaScriptImportBinding? javaScriptBinding = null,
+        IDefinitionAssigner? definitions = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(entryAssemblyPath);
         ArgumentNullException.ThrowIfNull(referencePaths);
@@ -50,7 +51,7 @@ public sealed class MetadataCompilationLoader(
                 try
                 {
                     parsed[index] = assemblies.Load(inputs[index], referenceAssemblyAliases, typeForwarders, nativeBinding,
-                        nativeVariadics, javaScriptBinding);
+                        nativeVariadics, javaScriptBinding, definitions);
                 }
 #pragma warning disable CA1031 // Rethrown below, in path order.
                 catch (Exception exception)

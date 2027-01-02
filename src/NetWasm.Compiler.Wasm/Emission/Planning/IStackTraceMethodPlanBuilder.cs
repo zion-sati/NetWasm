@@ -3,6 +3,7 @@
 
 using System.Collections.Immutable;
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Core.Numbering;
 
 namespace NetWasm.Compiler.Wasm.Emission.Planning;
 
@@ -13,5 +14,6 @@ internal interface IStackTraceMethodPlanBuilder
         ImmutableArray<EntityKey> directMethods,
         ImmutableArray<StackTraceConstructedMethod> constructedMethods,
         ImmutableDictionary<EntityKey, ImmutableArray<WasmSourceLocation>>
-            sourceLocations);
+            sourceLocations,
+        StackTraceNumbers? running);
 }

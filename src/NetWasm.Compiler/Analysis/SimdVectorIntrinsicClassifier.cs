@@ -46,6 +46,7 @@ internal static class SimdVectorIntrinsicClassifier
                 "op_Inequality" when Predicate(method) => RuntimeIntrinsic.SimdNotEqualsAll,
                 "op_LeftShift" when Shift(method) => RuntimeIntrinsic.SimdShiftLeft,
                 "op_RightShift" when Shift(method) => RuntimeIntrinsic.SimdShiftRightArithmetic,
+                "get_Indices" when IsVector(method.Signature.ReturnSignatureType) => RuntimeIntrinsic.SimdIndices,
                 "op_UnsignedRightShift" when Shift(method) => RuntimeIntrinsic.SimdShiftRightLogical,
                 _ => null,
             };
@@ -90,6 +91,10 @@ internal static class SimdVectorIntrinsicClassifier
             "WidenLower" when Unary(method) => RuntimeIntrinsic.SimdWidenLower,
             "WidenUpper" when Unary(method) => RuntimeIntrinsic.SimdWidenUpper,
             "Narrow" when Binary(method) => RuntimeIntrinsic.SimdNarrow,
+            "NarrowWithSaturation" when method.GenericArity == 0 && Binary(method) => NarrowWithSaturation(method),
+            "AddSaturate" when Binary(method) => RuntimeIntrinsic.SimdAddSaturate,
+            "SubtractSaturate" when Binary(method) => RuntimeIntrinsic.SimdSubtractSaturate,
+            "Reverse" when Unary(method) => RuntimeIntrinsic.SimdReverse,
             "ConvertToDouble" or "ConvertToSingle" or "ConvertToInt32" or "ConvertToInt32Native" or
                 "ConvertToInt64" or "ConvertToInt64Native" or "ConvertToUInt32" or "ConvertToUInt32Native" or
                 "ConvertToUInt64" or "ConvertToUInt64Native" when Unary(method) =>
@@ -103,6 +108,8 @@ internal static class SimdVectorIntrinsicClassifier
             "Abs" when Unary(method) => RuntimeIntrinsic.SimdAbsolute,
             "Min" when Binary(method) => RuntimeIntrinsic.SimdMinimum,
             "Max" when Binary(method) => RuntimeIntrinsic.SimdMaximum,
+            "MinNative" when Binary(method) => RuntimeIntrinsic.SimdMinimumNative,
+            "MaxNative" when Binary(method) => RuntimeIntrinsic.SimdMaximumNative,
             "Equals" when Binary(method) => RuntimeIntrinsic.SimdEquals,
             "GreaterThan" when Binary(method) => RuntimeIntrinsic.SimdGreaterThan,
             "GreaterThanOrEqual" when Binary(method) => RuntimeIntrinsic.SimdGreaterThanOrEqual,
@@ -114,7 +121,7 @@ internal static class SimdVectorIntrinsicClassifier
                 RuntimeIntrinsic.SimdConditionalSelect,
             // Shuffle(Vector128<float>, Vector128<int>) and the rest take indices of
             // the vector's lane width; ShuffleNative may read anything for an index
-            // past the last lane, and reads zero as Shuffle does.
+            // past the last lane: zero, as Shuffle does, unless relaxed SIMD is on.
             "Shuffle" or "ShuffleNative" when IsVector(method.Signature.ReturnSignatureType) &&
                 method.Signature.ParameterSignatureTypes is [var vector, var indices] &&
                 IsVector(vector) && IsVector(indices) =>
@@ -182,6 +189,12 @@ internal static class SimdVectorIntrinsicClassifier
             _ => null,
         };
     }
+
+    // A double past the largest float converts to infinity, saturating or not.
+    private static RuntimeIntrinsic NarrowWithSaturation(MethodDefinitionModel method) =>
+        method.Signature.ParameterSignatureTypes[0].TypeArguments is [{ CanonicalName: "primitive:f8" }]
+            ? RuntimeIntrinsic.SimdNarrow
+            : RuntimeIntrinsic.SimdNarrowSaturate;
 
     // Vector128's views of System.Numerics' float vectors, upstream's
     // [Intrinsic] AsVector128, AsVector128Unsafe, AsVector2, AsVector3,

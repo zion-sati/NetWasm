@@ -29,7 +29,7 @@ public sealed class JsonPolymorphismCompatibilityCorpusTests(CorrectnessTestRunn
 
     // The SDK's System.Text.Json default: metadata from source-generated contexts only, no reflection resolver.
     internal static readonly System.Collections.Immutable.ImmutableDictionary<string, bool> SdkJsonSwitches =
-        System.Collections.Immutable.ImmutableDictionary<string, bool>.Empty
+        CorpusFixture.SdkLinqSwitches
             .Add("System.Text.Json.JsonSerializer.IsReflectionEnabledByDefault", false);
 
     internal const string Source = """

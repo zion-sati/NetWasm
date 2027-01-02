@@ -3,13 +3,17 @@
 
 using System;
 using System.Collections.Immutable;
+using System.Linq;
+using NetWasm.Compiler.Analysis.AddedFields;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Core.IntermediateRepresentation.Attributes;
 
 namespace NetWasm.Compiler.Analysis.Attributes;
 
-internal sealed class AttributeConstructionCilBuilder(IAttributeSetterBindingResolver setters) : IAttributeConstructionCilBuilder
+internal sealed class AttributeConstructionCilBuilder(IAttributeSetterBindingResolver setters, IAddedFieldAccessorResolver addedFields) : IAttributeConstructionCilBuilder
 {
+    private readonly IAddedFieldAccessorResolver _addedFields = addedFields ?? throw new ArgumentNullException(nameof(addedFields));
+
     public AttributeCilFragment Build(AttributeConstructionPlan attribute, int firstLocal)
     {
         ArgumentNullException.ThrowIfNull(attribute);
@@ -33,7 +37,16 @@ internal sealed class AttributeConstructionCilBuilder(IAttributeSetterBindingRes
             if (named.Field is not null && named.Setter is null)
             {
                 EmitArgument(named.Value);
-                Emit(CilOperation.StoreField, new CilOperand.FieldInstance(named.Field), 2, 0);
+                // Hot reload: the attribute has no room for a field that an edit gave its class.
+                if (named.Field.Definition.IsBesideObject && _addedFields.Resolve(CilOperation.StoreField, named.Field.FieldType) is { } store)
+                {
+                    Emit(CilOperation.LoadString, new CilOperand.UserString(named.Field.Definition.BesideObjectName), 0, 1);
+                    Emit(CilOperation.Call, new CilOperand.MethodInstance(store), 3, 0);
+                }
+                else
+                {
+                    Emit(CilOperation.StoreField, new CilOperand.FieldInstance(named.Field), 2, 0);
+                }
             }
             else if (named.Setter is not null && named.Field is null)
             {
@@ -58,7 +71,11 @@ internal sealed class AttributeConstructionCilBuilder(IAttributeSetterBindingRes
             }
         }
         Emit(CilOperation.LoadLocal, new CilOperand.Index(instance), 0, 1);
-        return new(instructions.ToImmutable(), locals.ToImmutable(), maxStack);
+        return new(instructions.ToImmutable(), locals.ToImmutable(), maxStack)
+        {
+            AskedMembers = [.. attribute.NamedArguments.Select(static named =>
+                new AskedMember(named.Field is null ? MemberLookupKind.Property : MemberLookupKind.Field, named.Name))],
+        };
 
         int AddLocal(CliTypeIdentity type)
         {

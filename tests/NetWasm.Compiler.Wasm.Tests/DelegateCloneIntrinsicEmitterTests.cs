@@ -3,7 +3,10 @@
 
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Wasm.Emission;
+using NetWasm.Compiler.Wasm.Emission.Instructions.Objects.Allocation;
 using NetWasm.Compiler.Wasm.Emission.Instructions.Runtime;
+using NetWasm.Compiler.Wasm.Emission.NumberOrders;
+using NetWasm.Compiler.Wasm.Emission.Support;
 using NetWasm.Compiler.Wasm.Encoding;
 using NetWasm.Compiler.Wasm.Emission.Instructions.Dispatch;
 
@@ -41,9 +44,7 @@ public sealed class DelegateCloneIntrinsicEmitterTests
         Assert.Contains(Local(WasmOpcodes.LocalSet, temporary), instructions);
         Assert.Contains(Local(WasmOpcodes.LocalSet, source), instructions);
         Assert.Contains(Constant(layouts.Target, objectLayout.Size), instructions);
-        Assert.Contains(WasmInstruction.WithOperand(
-            WasmOpcodes.I32Constant,
-            WasmInstructionOperand.Signed(objectLayout.TypeId)), instructions);
+        Assert.Contains(WasmInstruction.Constant(objectLayout.TypeId, wide: false), instructions);
         Assert.Equal(2, EmitterTestSupport.CountManagedThrows(instructions));
 
         AssertCopiedField(
@@ -171,7 +172,9 @@ public sealed class DelegateCloneIntrinsicEmitterTests
         layouts,
         imports,
         new ImplicitExceptionEmitter(layouts),
-        new KeyedDispatchEmitter());
+        new AllocationFailureCheckEmitter(new AddressInstructionEmitter(layouts), new ImplicitExceptionEmitter(layouts)),
+        new KeyedDispatchEmitter(new ProgramNumberOrderer()),
+        new ProgramNumberOrderer());
 
     private static RuntimeIntrinsicEmissionRequest CreateRequest(
         WasmTargetLayout target,

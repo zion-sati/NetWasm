@@ -68,7 +68,7 @@ public sealed class JSImportForwarderPlannerTests
         {
             JSImportMethods = [import.Definition],
             CallableMethods = Callables(import),
-            HostCallbacks = [new HostCallbackDeclaration(EntryKey, 0, import, "callback")],
+            HostCallbacks = [new HostCallbackDeclaration(EntryKey, 0, import)],
         };
 
         var exception = Assert.Throws<CompilerException>(() => Planner(program).Plan(request, plan));

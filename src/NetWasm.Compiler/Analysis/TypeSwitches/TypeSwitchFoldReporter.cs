@@ -4,7 +4,7 @@
 using System;
 using System.Collections.Immutable;
 using System.Linq;
-using Microsoft.Extensions.Logging;
+using NetWasm.Extensions.Logging;
 
 namespace NetWasm.Compiler.Analysis.TypeSwitches;
 

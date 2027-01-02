@@ -28,8 +28,10 @@ public sealed class ArrayLoopVersioningCompilationTests
         var compilation = NetWasmCompiler.Compile(new CompilerOptions(
             assembly, [assets.CoreLib], "EntryPoint", "Run", [], Target: target,
             Optimization: FinalWasmOptimization.O3,
+            // Prefix's loop would run as vectors, which need no copy.
             OptimizationOverrides: new(
-                LoopUnrolling: enabled ? ManagedLoopUnrolling.Enabled : ManagedLoopUnrolling.Disabled)));
+                LoopUnrolling: enabled ? ManagedLoopUnrolling.Enabled : ManagedLoopUnrolling.Disabled,
+                LoopVectorization: ManagedLoopVectorization.Disabled)));
         // The test before a copy widens the bound unsigned; nothing else in these methods does.
         foreach (var name in new[] { "Adler", "Gather", "Unsigned", "Predict", "Prefix", "Fixed" })
         {

@@ -11,6 +11,7 @@ sdk_root="${DOTNET_ROOT:-/usr/local/share/dotnet}"
 sdk_version="$(node -p "require(process.argv[1]).sdk.version" "$repo_root/global.json")"
 csc="$sdk_root/sdk/$sdk_version/Roslyn/bincore/csc.dll"
 compiler="$repo_root/src/NetWasm.Compiler.Cli/bin/Release/net10.0/nwc.dll"
+host_generator="$repo_root/tests/NetWasm.Testing.HostGenerator/bin/Release/net10.0/NetWasm.Testing.HostGenerator.dll"
 corelib="$repo_root/src/NetWasm.CoreLib/bin/Release/net10.0/NetWasm.CoreLib.dll"
 profile="${NETWASM_INSTANCE_LIFETIME_CIL:-all}"
 case "$profile" in
@@ -21,6 +22,7 @@ esac
 mkdir -p "$artifacts"
 dotnet build "$repo_root/src/NetWasm.CoreLib/NetWasm.CoreLib.csproj" -c Release --nologo
 dotnet build "$repo_root/src/NetWasm.Compiler.Cli/NetWasm.Compiler.Cli.csproj" -c Release --nologo
+dotnet build "$repo_root/tests/NetWasm.Testing.HostGenerator/NetWasm.Testing.HostGenerator.csproj" -c Release --nologo
 
 status=0
 for configuration in "${configurations[@]}"; do
@@ -46,13 +48,15 @@ for configuration in "${configurations[@]}"; do
       wasm-merge "$prefix.application.wasm" netwasm.application.v1 \
         "$prefix.runtime.wasm" netwasm.runtime.v1 "${features[@]}" -g -o "$prefix.linked.wasm"
       wasm-tools validate "$prefix.linked.wasm" --features all
+      dotnet "$host_generator" "$prefix.linked.wasm" "$prefix.manifest.json" "$repo_root/src/NetWasm.Hosting/JavaScript" \
+        "$prefix.program.mjs"
       node "$repo_root/tests/end-to-end/host-interop/instance-lifetime/run.mjs" \
-        "$prefix.linked.wasm" "$prefix.manifest.json" "$target"
+        "$prefix.linked.wasm" "$prefix.manifest.json" "$prefix.program.mjs" "$target"
       wasm-opt "$prefix.linked.wasm" -Oz "${features[@]}" --disable-compact-imports \
         -o "$prefix.optimized.wasm"
       wasm-tools validate "$prefix.optimized.wasm" --features all
       node "$repo_root/tests/end-to-end/host-interop/instance-lifetime/run.mjs" \
-        "$prefix.optimized.wasm" "$prefix.manifest.json" "$target"
+        "$prefix.optimized.wasm" "$prefix.manifest.json" "$prefix.program.mjs" "$target"
     )
     cell_status=$?
     set -e

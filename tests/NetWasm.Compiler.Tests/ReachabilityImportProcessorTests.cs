@@ -89,10 +89,32 @@ public sealed class ReachabilityImportClassifierTests
             new UnusedTypeFinder(), new UnusedTypeDefinitionResolver(),
             new UnusedMethodRepository(), new UnusedDelegateTypeRecognizer(),
             new NoAsyncBindingResolver(), new UnusedConversionResolver(), new UnusedIntrinsicRegistry(),
-            new SimpleSymbolFormatter(), new NoGenericConstraints());
+            new SimpleSymbolFormatter(), new NoGenericConstraints(), barebones: false);
 
         Assert.True(classifier.Classify(Request(method)).IsHandled);
         Assert.Equal(1, planner.Calls);
+    }
+
+    // Nothing supplies WASI to a barebones program, so it may import WASI itself.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void OnlyABarebonesProgramImportsFromWasi(bool barebones)
+    {
+        var method = Method(41, MethodSignatureModel.Create(CliValueKind.Void)) with
+        {
+            NativeImport = new("wasi_snapshot_preview1", "sched_yield", default, false, false, null) { HasWasmImportLinkage = true },
+        };
+        var classifier = new ReachabilityImportClassifierFactory(new EnumMetadataRequirementClassifier(), new RecordingNativeDeclarationValidator(false)).Create(
+            new UnusedTypeFinder(), new UnusedTypeDefinitionResolver(),
+            new UnusedMethodRepository(), new UnusedDelegateTypeRecognizer(),
+            new NoAsyncBindingResolver(), new UnusedConversionResolver(), new UnusedIntrinsicRegistry(),
+            new SimpleSymbolFormatter(), new NoGenericConstraints(), barebones);
+
+        if (barebones)
+            Assert.True(classifier.Classify(Request(method)).IsHandled);
+        else
+            Assert.Contains("WASI import module", Assert.Throws<CompilerException>(() => classifier.Classify(Request(method))).Message, StringComparison.Ordinal);
     }
 
     [Theory]
@@ -180,7 +202,7 @@ public sealed class ReachabilityImportClassifierTests
     }
 
     [Theory]
-    [InlineData(RuntimeIntrinsic.ValueTypeEquals, "Equals")]
+    [InlineData(RuntimeIntrinsic.ValueTypeEquals, "EqualsByFirst")]
     [InlineData(RuntimeIntrinsic.ValueTypeGetHashCode, "GetValueHashCode")]
     public void ClassifierRetainsManagedHelperForValueTypeIntrinsic(
         RuntimeIntrinsic intrinsic,
@@ -192,7 +214,7 @@ public sealed class ReachabilityImportClassifierTests
         var equals = new MethodDefinitionModel(
             new EntityKey(assembly, 32),
             objectKey,
-            "Equals",
+            "EqualsByFirst",
             true,
             MethodSignatureModel.Create(
                 CliValueKind.I4,
@@ -467,6 +489,7 @@ public sealed class ReachabilityImportClassifierTests
             ValueTaskTaskField = status,
             ValueTaskAsTask = instance,
             GetVoidResult = missingObserver ? null : instance with { Definition = method with { Name = "GetVoidResult" } },
+            NotifyCompletion = instance,
         };
         var classifier = Assert.IsAssignableFrom<IReachabilityImportClassifier>(
             ReachabilityImportClassifierFactory.Compose(
@@ -524,6 +547,7 @@ public sealed class ReachabilityImportClassifierTests
         var setException = Setter(66, "SetException", taskBaseType, CliValueKind.ManagedReference);
         var setCanceled = Setter(67, "SetCanceledForJavaScriptInterop", taskBaseType);
         var getVoidResult = Setter(68, "GetVoidResult", taskBaseType);
+        var notifyCompletion = Setter(69, "NotifyJavaScriptInterop", taskBaseType, CliValueKind.I4);
         var status = new FieldInstanceModel(
             new(new(assembly, 61), new(assembly, 81), "Status", CliValueKind.I4, false),
             taskBaseType, CliTypeIdentity.FromStackKind(CliValueKind.I4));
@@ -537,6 +561,7 @@ public sealed class ReachabilityImportClassifierTests
             StatusField = status,
             ResultField = resultField,
             GetVoidResult = getVoidResult,
+            NotifyCompletion = notifyCompletion,
         };
         var classifier = Assert.IsAssignableFrom<IReachabilityImportClassifier>(ReachabilityImportClassifierFactory.Compose(
             new FixedTypeFinder(), new ConfigurableTypeDefinitionResolver(),
@@ -549,7 +574,7 @@ public sealed class ReachabilityImportClassifierTests
 
         Assert.Same(binding, analysis.JavaScriptAsyncBinding);
         Assert.Equal([status, resultField], analysis.Fields.ToArray());
-        Assert.Equal(outward ? [getVoidResult, setResult, setException, setCanceled] : [setResult, setException, setCanceled],
+        Assert.Equal(outward ? [getVoidResult, notifyCompletion, setResult, setException, setCanceled] : [setResult, setException, setCanceled],
             analysis.EnqueuedMethods.ToArray());
         Assert.Contains(taskType, analysis.ConstructedTypes);
         Assert.Contains(owner, analysis.ConstructedTypes);
@@ -570,7 +595,7 @@ public sealed class ReachabilityImportClassifierTests
     }
 
     [Fact]
-    public void ClassifierRootsStringImportAllocationAndEnumBoxingExceptions()
+    public void ClassifierRootsStringImportAllocationAndTheExceptionsOfADispatchedIntrinsic()
     {
         var imports = CreateClassifier(new ConfigurableTypeDefinitionResolver(),
             new ConfigurableMethodRepository(), new FixedTypeFinder(),
@@ -583,16 +608,16 @@ public sealed class ReachabilityImportClassifierTests
 
         Assert.Same(stringImport, stringResult.JavaScriptImport);
         Assert.Contains(stringResult.Exceptions, requirement => requirement.Kind == ManagedExceptionKind.OutOfMemory);
-        var boxing = Method(64, MethodSignatureModel.Create(CliValueKind.ManagedReference));
+        var comparison = Method(64, MethodSignatureModel.Create(CliValueKind.I4, CliValueKind.ManagedReference)) with { IsVirtual = true };
         var enums = CreateClassifier(new ConfigurableTypeDefinitionResolver(),
             new ConfigurableMethodRepository(), new FixedTypeFinder(),
-            new FixedDelegateRecognizer(false), new SingleIntrinsicRegistry(boxing.Key, RuntimeIntrinsic.EnumToObject));
+            new FixedDelegateRecognizer(false), new SingleIntrinsicRegistry(comparison.Key, RuntimeIntrinsic.EnumCompareTo));
 
-        var boxingResult = enums.Classify(Request(boxing));
+        var comparisonResult = enums.Classify(Request(comparison));
 
-        Assert.Contains(new(ManagedExceptionKind.Argument, "System.ArgumentException"), boxingResult.Exceptions);
-        Assert.Contains(new(ManagedExceptionKind.ArgumentNull, "System.ArgumentNullException"), boxingResult.Exceptions);
-        Assert.Empty(boxingResult.EnqueuedMethods);
+        Assert.Equal([ManagedExceptionKind.NullReference, ManagedExceptionKind.Argument],
+            comparisonResult.Exceptions.Select(static requirement => requirement.Kind));
+        Assert.Empty(comparisonResult.EnqueuedMethods);
     }
 
     [Fact]
@@ -763,12 +788,12 @@ public sealed class ReachabilityImportClassifierTests
 
     private sealed class UnusedTypeFinder : ITypeFinder
     {
-        public TypeDefinitionModel FindType(string fullName) => throw new InvalidOperationException();
+        public TypeDefinitionModel FindType(string fullName, string feature) => throw new InvalidOperationException();
     }
 
     private sealed class FixedTypeFinder : ITypeFinder
     {
-        public TypeDefinitionModel FindType(string fullName) => new(
+        public TypeDefinitionModel FindType(string fullName, string feature) => new(
             new EntityKey(new AssemblyIdentity("in-memory"), fullName.GetHashCode()),
             "System",
             fullName[(fullName.LastIndexOf('.') + 1)..],
@@ -779,7 +804,7 @@ public sealed class ReachabilityImportClassifierTests
 
     private sealed class NamedTypeFinder(TypeDefinitionModel type) : ITypeFinder
     {
-        public TypeDefinitionModel FindType(string fullName) =>
+        public TypeDefinitionModel FindType(string fullName, string feature) =>
             fullName == type.FullName
                 ? type
                 : throw new InvalidOperationException();

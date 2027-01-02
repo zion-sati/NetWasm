@@ -1,7 +1,9 @@
 // Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
+using System.Collections.Immutable;
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Core.Numbering;
 using NetWasm.Compiler.Layout;
 
 namespace NetWasm.Compiler.Tests;
@@ -207,7 +209,7 @@ public sealed class RuntimeGenericArgumentMetadataBuilderTests
             state).Build();
 
         var parameter = Assert.Single(state.MetadataTypeDescriptors);
-        Assert.Equal(state.PendingTypeFacts[1].TypeId, parameter.TypeId);
+        Assert.Equal(state.PendingTypeFacts[1].TypeId, parameter.TypeId.Value);
         Assert.Equal("T", parameter.GenericParameterName);
     }
 
@@ -225,6 +227,27 @@ public sealed class RuntimeGenericArgumentMetadataBuilderTests
             state).Build();
 
         Assert.Empty(state.PendingTypeFacts[0].GenericArgumentTypeIds);
+    }
+
+    [Fact]
+    public void AnEditKeepsTheNumbersOfTheRunningProgramsParameters()
+    {
+        var state = new ManagedStaticDataBuildState();
+        var first = CliTypeIdentity.Named(Assembly, "Fixtures", "First`1", false);
+        var second = CliTypeIdentity.Named(Assembly, "Fixtures", "Second`1", false);
+        state.PendingTypeFacts.Add(Facts(first, Definition(1, "First`1", "T"), typeId: 9));
+        state.PendingTypeFacts.Add(Facts(second, Definition(2, "Second`1", "T"), typeId: 1));
+        var kept = CliTypeIdentity.ScopedGenericParameter(second.CanonicalName, method: false, index: 0);
+        var gone = CliTypeIdentity.ScopedGenericParameter("Gone`1", method: false, index: 0);
+        var running = ProgramNumbers.None with
+        {
+            Types = ImmutableDictionary<string, TypeNumber>.Empty.Add(kept.CanonicalName, new(2, 2)).Add(gone.CanonicalName, new(12, 12)),
+        };
+
+        new RuntimeGenericArgumentMetadataBuilder(Program(requiresGenericArguments: true) with { Numbers = running }, state).Build();
+
+        Assert.Equal([13], state.PendingTypeFacts[0].GenericArgumentTypeIds);
+        Assert.Equal([2], state.PendingTypeFacts[1].GenericArgumentTypeIds);
     }
 
     private static PendingRuntimeTypeFacts Facts(

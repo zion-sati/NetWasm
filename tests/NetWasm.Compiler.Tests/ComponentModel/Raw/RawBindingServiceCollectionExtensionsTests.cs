@@ -4,11 +4,11 @@
 using System.Collections.Immutable;
 using System.Text;
 using System.Text.Json;
-using Microsoft.Extensions.DependencyInjection;
 using NetWasm.Compiler.ComponentModel;
 using NetWasm.Compiler.ComponentModel.Functions;
 using NetWasm.Compiler.ComponentModel.Raw;
 using NetWasm.Compiler.Core;
+using NetWasm.Extensions.DependencyInjection;
 
 namespace NetWasm.Compiler.Tests.ComponentModel.Raw;
 

@@ -19,13 +19,12 @@ internal static class VirtualDirectCallProgramReducerFactory
         ITypeFinder types,
         IMethodRepository methods,
         IDelegateTypeRecognizer delegates,
-        IRuntimeIntrinsicRegistry intrinsics,
-        IProgramFactRecorder facts)
+        IRuntimeIntrinsicRegistry intrinsics)
     {
         var declinable = new DeclinableMethodProver(intrinsics);
         return new VirtualDirectCallProgramReducer(
-            new DirectRequestPlanner(new VirtualCallTargetFinder(delegates, declinable), declinable, facts),
+            new DirectRequestPlanner(new VirtualCallTargetFinder(delegates, declinable), declinable),
             new VirtualRequestDowngrader(new AwaitHelperSiblingFinder(types, methods)),
-            new DeclineCallInserter(new DeclineMethodFinder(types, methods)));
+            new DeclineCallInserter(new RuntimeAsyncMethodFinder(types, methods, RuntimeAsyncVirtualRequest.DeclineName)));
     }
 }

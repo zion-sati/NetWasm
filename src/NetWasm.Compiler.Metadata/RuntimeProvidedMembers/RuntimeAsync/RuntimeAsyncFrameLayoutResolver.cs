@@ -61,7 +61,7 @@ internal sealed class RuntimeAsyncFrameLayoutResolver(
 
     private CliTypeIdentity Instantiate(string name, ImmutableArray<CliTypeIdentity> typeArguments) =>
         typeArguments.IsDefaultOrEmpty
-            ? CliTypeIdentity.FromDefinition(_types.Value.FindType(name))
+            ? CliTypeIdentity.FromDefinition(_types.Value.FindType(name, "a runtime async method"))
             : CliTypeIdentity.GenericInstantiation(
-                CliTypeIdentity.FromDefinition(_types.Value.FindType($"{name}`{typeArguments.Length}")), typeArguments);
+                CliTypeIdentity.FromDefinition(_types.Value.FindType($"{name}`{typeArguments.Length}", "a runtime async method")), typeArguments);
 }

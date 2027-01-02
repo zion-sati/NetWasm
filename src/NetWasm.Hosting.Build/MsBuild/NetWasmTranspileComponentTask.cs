@@ -96,10 +96,10 @@ public sealed class NetWasmTranspileComponentTask : Microsoft.Build.Utilities.Ta
                 RelativeDirectory.Trim('/'),
                 "/",
                 Path.GetFileName(fullPath));
-        var item = new TaskItem(fullPath);
-        item.SetMetadata("RelativePath", relativePath);
-        item.SetMetadata("Role", role);
-        item.SetMetadata("MediaType", mediaType);
+        var item = LiteralItem.Of(fullPath);
+        item.SetText("RelativePath", relativePath);
+        item.SetText("Role", role);
+        item.SetText("MediaType", mediaType);
         return item;
     }
 }

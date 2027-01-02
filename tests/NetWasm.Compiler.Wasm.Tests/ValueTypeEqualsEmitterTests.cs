@@ -63,13 +63,40 @@ public sealed class ValueTypeEqualsEmitterTests
         Assert.Equal(0, Compare(WasmTarget.Wasm32, CliValueKind.ManagedAddress, Sample, Sample, otherType: 10, fields: []));
     }
 
+    // The field's own method gets where the field lies in both structs, and its answer ends the comparison.
+    [Theory]
+    [InlineData(WasmTarget.Wasm32, CliValueKind.ManagedAddress, 1)]
+    [InlineData(WasmTarget.Wasm64, CliValueKind.ManagedAddress, 0)]
+    [InlineData(WasmTarget.Wasm32, CliValueKind.ManagedReference, 0)]
+    [InlineData(WasmTarget.Wasm64, CliValueKind.ManagedReference, 1)]
+    public void AsksAFieldsOwnMethodWithBothFields(WasmTarget target, CliValueKind receiver, int answer)
+    {
+        var asked = new List<(long, long)>();
+        var method = Asking(EmitterTestSupport.ConstructorKey);
+        ImmutableArray<ValueTypeEqualityField> fields = [new(0, Struct) { Method = method }, new(8, Struct) { Method = method }];
+
+        var equal = Compare(target, receiver, Sample, Sample, fields: fields, own: run =>
+        {
+            var right = run.PopI64();
+            asked.Add((run.PopI64(), right));
+            run.PushI32(answer);
+        });
+
+        long left = Receiver + (receiver == CliValueKind.ManagedReference ? Payload(target) : 0);
+        long other = Other + Payload(target);
+        Assert.Equal(answer, equal);
+        Assert.Equal(answer == 1 ? [(left, other), (left + 8, other + 8)] : [(left, other)], asked);
+    }
+
     private static int Compare(WasmTarget target, CliValueKind receiver, ComparedValue left, ComparedValue right,
-        int otherAddress = Other, int otherType = BoxedTypeId, ImmutableArray<ValueTypeEqualityField>? fields = null)
+        int otherAddress = Other, int otherType = BoxedTypeId, ImmutableArray<ValueTypeEqualityField>? fields = null,
+        Action<WasmEvaluator>? own = null)
     {
         var layouts = new RecordingLayoutProvider(WasmTargetLayout.For(target));
         var published = 0;
         var emitter = new ValueTypeEqualsEmitter(layouts, layouts, new FieldSizes(layouts.Target), new CalledMethods(),
             EmitterTestSupport.CreateReferenceComparisons(layouts), new FixedFields(fields ?? Fields),
+            new StructFieldMethodCallEmitter(layouts),
             new RecordingRootPublicationEmitter(_ => published++));
         var request = Request(target, [receiver, CliValueKind.ManagedReference]);
         var writer = new EmitterTestSupport.RecordingInstructionWriter();
@@ -79,8 +106,14 @@ public sealed class ValueTypeEqualsEmitterTests
         Assert.Equal(1, published);
         var run = new WasmEvaluator(writer.ToInstructions())
         {
-            Call = static (function, run) =>
+            Call = (function, run) =>
             {
+                if (own is not null)
+                {
+                    Assert.Equal(CalledMethods.HashFunction, function);
+                    own(run);
+                    return;
+                }
                 Assert.Equal(CalledMethods.EqualsFunction, function);
                 run.PushI32(run.PopI32() == run.PopI32() ? 1 : 0);
             },

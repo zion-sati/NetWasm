@@ -13,6 +13,8 @@ public sealed class RawPayloadImportNamerTests
     [InlineData(RawPayloadOperation.StreamNew, 0, "[stream-new-0]send")]
     [InlineData(RawPayloadOperation.StreamRead, 0, "[async-lower][stream-read-0]send")]
     [InlineData(RawPayloadOperation.StreamWrite, 0, "[async-lower][stream-write-0]send")]
+    [InlineData(RawPayloadOperation.StreamCancelRead, 0, "[stream-cancel-read-0]send")]
+    [InlineData(RawPayloadOperation.StreamCancelWrite, 0, "[stream-cancel-write-0]send")]
     [InlineData(RawPayloadOperation.StreamDropReadable, 0, "[stream-drop-readable-0]send")]
     [InlineData(RawPayloadOperation.StreamDropWritable, 0, "[stream-drop-writable-0]send")]
     [InlineData(RawPayloadOperation.FutureNew, 1, "[future-new-1]send")]

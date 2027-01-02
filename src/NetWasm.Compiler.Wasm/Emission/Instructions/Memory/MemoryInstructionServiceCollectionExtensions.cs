@@ -1,9 +1,9 @@
 // Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
-using Microsoft.Extensions.DependencyInjection;
 using NetWasm.Compiler.Core.Types;
 using NetWasm.Compiler.Wasm.Emission.Instructions;
+using NetWasm.Extensions.DependencyInjection;
 
 namespace NetWasm.Compiler.Wasm.Emission.Instructions.Memory;
 
@@ -21,6 +21,9 @@ internal static class MemoryInstructionServiceCollectionExtensions
         services.AddSingleton<IEntryStaticAccessReader, EntryStaticAccessReader>();
         services.AddSingleton<IStaticFieldInitializationClassifier, StaticFieldInitializationClassifier>();
         services.AddSingleton<IReferenceWriteBarrierEmitter, ReferenceWriteBarrierEmitter>();
+        services.AddSingleton<IValueTemporarySelector, ValueTemporarySelector>();
+        services.AddSingleton<IValueTemporaryStoreEmitter, ValueTemporaryStoreEmitter>();
+        services.AddSingleton<IValueTemporaryLoadEmitter, ValueTemporaryLoadEmitter>();
         services.AddSingleton<INullDereferenceCheckEmitter, NullDereferenceCheckEmitter>();
         services.AddSingleton<IReferenceWriteRecordPolicy, ReferenceWriteRecordPolicy>();
         services.AddSingleton<IReferenceWriteAddressRememberer, ReferenceWriteAddressRememberer>();

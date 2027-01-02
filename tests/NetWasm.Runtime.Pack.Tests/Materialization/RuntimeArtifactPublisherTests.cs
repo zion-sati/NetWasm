@@ -50,8 +50,9 @@ public sealed class RuntimeArtifactPublisherTests
         Directory.CreateDirectory(output);
         var bytes = new byte[] { 1, 2, 3 };
 
-        Assert.ThrowsAny<IOException>(() =>
-            _publisher.PublishIfDifferent(output, bytes, Digest(bytes)));
+        // A directory in the file's place: Windows answers that access is denied.
+        Assert.True(Record.Exception(() => _publisher.PublishIfDifferent(output, bytes, Digest(bytes)))
+            is IOException or UnauthorizedAccessException);
 
         Assert.Empty(Directory.EnumerateFiles(Path.GetDirectoryName(output)!, "*.tmp"));
     }

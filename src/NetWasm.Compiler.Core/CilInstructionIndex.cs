@@ -14,17 +14,22 @@ public static class CilInstructionIndex
     public static int Find(ImmutableArray<CilInstruction> instructions, CilInstruction instruction)
     {
         ArgumentNullException.ThrowIfNull(instruction);
+        var index = At(instructions, instruction.Offset);
+        return index < instructions.Length && instructions[index] == instruction ? index : -1;
+    }
+
+    // The index of the first instruction that starts at the offset or after it.
+    public static int At(ImmutableArray<CilInstruction> instructions, int offset)
+    {
         var low = 0;
-        var high = instructions.Length - 1;
-        while (low <= high)
+        var high = instructions.Length;
+        while (low < high)
         {
             var middle = low + ((high - low) >> 1);
-            var at = instructions[middle].Offset;
-            if (at == instruction.Offset) return instructions[middle] == instruction ? middle : -1;
-            if (at < instruction.Offset) low = middle + 1;
-            else high = middle - 1;
+            if (instructions[middle].Offset < offset) low = middle + 1;
+            else high = middle;
         }
-        return -1;
+        return low;
     }
 
     // The index of an instruction the caller took from the body itself.

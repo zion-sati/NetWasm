@@ -54,17 +54,27 @@ MAX_ARCHIVE_MEMBERS = 20_000
 MAX_PACKAGE_EXPANDED_BYTES = 256_000_000
 MAX_CLOSURE_EXPANDED_BYTES = 1_000_000_000
 MAX_PATCH_INPUT_BYTES = 16_000_000
-PATCH_SCHEMA_VERSION = 2
+PATCH_SCHEMA_VERSION = 3
 PATCH_PROVENANCE_NAME = "patch-provenance.json"
-# The patched bindgen module, the bindings generated beside it and jco-transpile's compiled API are built together:
-# the module's results and the code that reads them change together, so all three are replaced or none.
-BINDGEN_PATCH_TARGETS = (
+# The patched bindgen's core modules and the bindings that instantiate them are one build: the compiler decides the
+# order of the modules' imports, so all are replaced or none.
+JCO_PATCH_TARGETS = (
     "node_modules/@bytecodealliance/jco-transpile/vendor/js-component-bindgen-component.core.wasm",
-    "node_modules/@bytecodealliance/jco-transpile/vendor/js-component-bindgen-component.js",
-    "node_modules/@bytecodealliance/jco-transpile/dist/transpile.js",
+    "node_modules/@bytecodealliance/jco-transpile/vendor/js-component-bindgen-component.core2.wasm",
+    "node_modules/@bytecodealliance/jco-transpile/vendor/js-component-bindgen-component.core3.wasm",
+    "node_modules/@bytecodealliance/jco-transpile/vendor/js-component-bindgen-component.core4.wasm",
+    "node_modules/@bytecodealliance/jco-transpile/vendor/js-component-bindgen-component-instantiation.js",
+    # The network of the WASI 0.3 provider for Node.js: what a program calls and the workers that serve it
+    "node_modules/@bytecodealliance/preview3-shim/dist/nodejs/stream.js",
+    "node_modules/@bytecodealliance/preview3-shim/dist/nodejs/http/client.js",
+    "node_modules/@bytecodealliance/preview3-shim/dist/nodejs/sockets/tcp.js",
+    "node_modules/@bytecodealliance/preview3-shim/dist/nodejs/sockets/udp.js",
+    "node_modules/@bytecodealliance/preview3-shim/dist/nodejs/workers/http-worker.bundle.js",
+    "node_modules/@bytecodealliance/preview3-shim/dist/nodejs/workers/tcp-worker.bundle.js",
+    "node_modules/@bytecodealliance/preview3-shim/dist/nodejs/workers/udp-worker.bundle.js",
 )
-PATCHED_JCO_VERSION = "1.41.0+netwasm.7"
-UPSTREAM_JCO_VERSION = "1.41.0"
+PATCHED_JCO_VERSION = "1.44.0+netwasm.3"
+UPSTREAM_JCO_VERSION = "1.44.0"
 ACCEPTED_INVOCATION = [
     "transpile",
     "<component>",
@@ -791,7 +801,7 @@ def _read_regular_bounded(path: Path, limit: int, owner: str) -> bytes:
         return _read_bounded(stream, limit, owner)
 
 
-def _apply_bindgen_patch(
+def _apply_jco_patch(
     canonical_stage: Path,
     patch_manifest_path: Path,
 ) -> tuple[bytes, str]:
@@ -819,15 +829,15 @@ def _apply_bindgen_patch(
             raise ClosureStagingError(f"jco patch manifest has no upstream {field}")
 
     replacements = manifest.get("replacements")
-    source_patch = manifest.get("sourcePatch")
-    if not isinstance(replacements, list) or not isinstance(source_patch, dict):
+    source_patches = manifest.get("sourcePatches")
+    if not isinstance(replacements, list) or not isinstance(source_patches, list) or not source_patches:
         raise ClosureStagingError("jco patch manifest has invalid patch inputs")
-    if len(replacements) != len(BINDGEN_PATCH_TARGETS):
-        raise ClosureStagingError("jco patch manifest must replace exactly the pinned bindgen files")
+    if len(replacements) != len(JCO_PATCH_TARGETS):
+        raise ClosureStagingError("jco patch manifest must replace exactly the pinned files")
 
     manifest_root = patch_manifest_path.parent
     writes: list[tuple[Path, bytes]] = []
-    for expected_target, replacement in zip(BINDGEN_PATCH_TARGETS, replacements):
+    for expected_target, replacement in zip(JCO_PATCH_TARGETS, replacements):
         if not isinstance(replacement, dict):
             raise ClosureStagingError("jco patch manifest has invalid patch inputs")
         target_relative = _normalize_patch_path(replacement.get("targetPath"), "jco patch target")
@@ -863,21 +873,24 @@ def _apply_bindgen_patch(
             )
         writes.append((target, replacement_bytes))
 
-    source_patch_relative = _normalize_patch_path(
-        source_patch.get("path"),
-        "jco source patch",
-    )
-    source_patch_bytes = _read_regular_bounded(
-        manifest_root.joinpath(*source_patch_relative.parts),
-        MAX_PATCH_INPUT_BYTES,
-        "jco source patch",
-    )
-    source_patch_sha256 = _validate_sha256(
-        source_patch.get("sha256"),
-        "jco source patch",
-    )
-    if hashlib.sha256(source_patch_bytes).hexdigest() != source_patch_sha256:
-        raise ClosureStagingError("jco source patch digest does not match")
+    for source_patch in source_patches:
+        if not isinstance(source_patch, dict):
+            raise ClosureStagingError("jco patch manifest has invalid patch inputs")
+        source_patch_relative = _normalize_patch_path(
+            source_patch.get("path"),
+            "jco source patch",
+        )
+        source_patch_bytes = _read_regular_bounded(
+            manifest_root.joinpath(*source_patch_relative.parts),
+            MAX_PATCH_INPUT_BYTES,
+            "jco source patch",
+        )
+        source_patch_sha256 = _validate_sha256(
+            source_patch.get("sha256"),
+            "jco source patch",
+        )
+        if hashlib.sha256(source_patch_bytes).hexdigest() != source_patch_sha256:
+            raise ClosureStagingError("jco source patch digest does not match")
 
     license_relative = _normalize_patch_path(
         manifest.get("licensePath"),
@@ -1075,7 +1088,7 @@ def stage(
         patch_manifest_sha256 = None
         patch_version = None
         if patch_manifest_path is not None:
-            patch_manifest_bytes, patch_version = _apply_bindgen_patch(
+            patch_manifest_bytes, patch_version = _apply_jco_patch(
                 canonical_stage,
                 patch_manifest_path,
             )

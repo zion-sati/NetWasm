@@ -114,6 +114,7 @@ public static class EntryPoint
 {
     public static Node[] SavedNodes;
     public static string SavedText;
+    public static Node SavedNode;
 
     public static int Run(int input)
     {
@@ -473,7 +474,7 @@ public static class EntryPoint
     {
         try
         {
-            _ = new Node(1);
+            SavedNode = new Node(1);
             return -1;
         }
         catch (System.OutOfMemoryException)

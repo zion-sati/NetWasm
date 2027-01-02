@@ -9,7 +9,7 @@ using System.Collections.ObjectModel;
 
 namespace System.Linq.Expressions.Interpreter
 {
-    // Which variables nested lambdas and quotes capture. A nested lambda or quote captures its free variables: the
+    // Which variables nested lambdas, quotes and runtime variables capture. A nested lambda or quote captures its free variables: the
     // parameters it reads or writes that no scope inside it defines. An Invoke of a lambda (or of a quoted lambda)
     // compiles in place, so its body belongs to the enclosing lambda rather than nesting in it.
     internal static class ClosureVariableFinder
@@ -53,9 +53,18 @@ namespace System.Linq.Expressions.Interpreter
                 if (node.NodeType == ExpressionType.Quote)
                 {
                     Variables.UnionWith(Free(node.Operand));
-                    return node;
                 }
-                return base.VisitUnary(node);
+                else
+                {
+                    Visit(node.Operand);
+                }
+                return node;
+            }
+
+            protected internal override Expression VisitRuntimeVariables(RuntimeVariablesExpression node)
+            {
+                Variables.UnionWith(node.Variables);
+                return node;
             }
 
             protected internal override Expression VisitInvocation(InvocationExpression node)
@@ -80,6 +89,13 @@ namespace System.Linq.Expressions.Interpreter
             protected internal override Expression VisitLambda<TDelegate>(Expression<TDelegate> node)
             {
                 Scoped(node.Parameters, node.Body);
+                return node;
+            }
+
+            // Not the visitor's, which would keep the factories that make a changed node.
+            protected internal override Expression VisitUnary(UnaryExpression node)
+            {
+                Visit(node.Operand);
                 return node;
             }
 

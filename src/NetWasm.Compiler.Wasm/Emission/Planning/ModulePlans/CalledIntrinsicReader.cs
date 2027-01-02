@@ -17,7 +17,7 @@ internal sealed class CalledIntrinsicReader(IRuntimeIntrinsicRegistry intrinsics
         var called = ImmutableHashSet.CreateBuilder<RuntimeIntrinsic>();
         foreach (var emission in methodEmissions)
         {
-            foreach (var instruction in emission.Method.Header.Instructions)
+            foreach (var instruction in emission.Method.ProgramInstructions)
             {
                 if (instruction.Operation is CilOperation.Call or CilOperation.CallVirtual &&
                     _intrinsics.TryGetIntrinsic(CilOperands.MethodKey(instruction.Operand), out var intrinsic))

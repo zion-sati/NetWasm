@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using System.Collections.Immutable;
-using Microsoft.Extensions.DependencyInjection;
 using NetWasm.Compiler.Core;
+using NetWasm.Extensions.DependencyInjection;
 
 namespace NetWasm.Compiler.Tests.Correctness.TimeZoneInfoFacadeQualification;
 
@@ -105,69 +105,54 @@ public sealed class TimeZoneInfoFacadeAcceptanceTests
         }
     }
 
-    // TZ names a zone, and the asset is absent or cannot be read: as desktop .NET does when it cannot read TZ's zone,
-    // local time is UTC. These bypass the desktop oracle, which reads the host's own time zone data; the parity tests
-    // compare a TZ naming no zone of the data with desktop.
+    // Without an asset that can be read, whatever TZ names: other zones are not found (invalid, when the asset is there but
+    // cannot be read, as desktop .NET's corrupt zoneinfo files are), the only system zone is UTC, and UTC's aliases are UTC
+    // under their own ids, as on desktop .NET. Local time is UTC, as when desktop .NET cannot read TZ's zone. These bypass
+    // the desktop oracle, which reads the host's own time zone data; the parity tests compare a TZ naming no zone of the
+    // data with desktop. One compile serves every run, each of which is a process of its own.
     [Theory]
     [InlineData("Debug", WasmTarget.Wasm32)]
     [InlineData("Debug", WasmTarget.Wasm64)]
     [InlineData("Release", WasmTarget.Wasm32)]
     [InlineData("Release", WasmTarget.Wasm64)]
-    public void MissingAssetMakesLocalTimeUtcAcrossProfilesAndTargets(
-        string profileName,
-        WasmTarget target) =>
-        AssertLocalTimeUtc(profileName, target, TimeZoneInfoFacadeCorpus.CreateMissingAsset, corruptAsset: false);
-
-    [Theory]
-    [InlineData("Debug", WasmTarget.Wasm32)]
-    [InlineData("Debug", WasmTarget.Wasm64)]
-    [InlineData("Release", WasmTarget.Wasm32)]
-    [InlineData("Release", WasmTarget.Wasm64)]
-    public void CorruptAssetMakesLocalTimeUtcAcrossProfilesAndTargets(
-        string profileName,
-        WasmTarget target) =>
-        AssertLocalTimeUtc(profileName, target, TimeZoneInfoFacadeCorpus.CreateCorruptAsset, corruptAsset: true);
-
-    // No asset deployed, whatever TZ names: other zones are not found, the only system zone is UTC, and UTC's aliases
-    // are UTC under their own ids, as on desktop .NET.
-    [Theory]
-    [InlineData("Debug", WasmTarget.Wasm64, "Australia/Melbourne")]
-    [InlineData("Release", WasmTarget.Wasm32, "Australia/Melbourne")]
-    [InlineData("Debug", WasmTarget.Wasm64, "UTC")]
-    [InlineData("Release", WasmTarget.Wasm32, "UTC")]
-    public void LookupsWithoutTheAssetFindOnlyUtc(string profileName, WasmTarget target, string timeZone)
+    public void OnlyUtcIsKnownWithoutAReadableAsset(string profileName, WasmTarget target)
     {
-        using var asset = TimeZoneInfoFacadeAssetConfiguration.Missing(timeZone);
-        var observations = RunWithoutAsset(profileName, target, asset, [0, 1, 2, 3, 4]);
-        AssertObserved(observations[0], OracleObservationKind.Value, value: 0);
-        AssertObserved(observations[1], OracleObservationKind.ManagedException,
-            exceptionType: "System.TimeZoneNotFoundException");
-        AssertObserved(observations[2], OracleObservationKind.Value, value: 1);
-        AssertObserved(observations[3], OracleObservationKind.Value, value: 1);
-        AssertObserved(observations[4], OracleObservationKind.Value, value: 1);
-    }
-
-    // An asset that cannot be read: its zones are invalid, as desktop .NET's corrupt zoneinfo files are; the system
-    // zones are UTC alone, and UTC's aliases need no data.
-    [Theory]
-    [InlineData("Debug", WasmTarget.Wasm64)]
-    [InlineData("Release", WasmTarget.Wasm32)]
-    public void LookupsInACorruptAssetAreInvalid(string profileName, WasmTarget target)
-    {
+        using var services = CorrectnessTestAssets.CreateServices();
+        var environment = services.GetRequiredService<CompilerCorrectnessEnvironment>();
+        var compiler = services.GetRequiredService<IRoslynCorpusCompiler>();
+        var processes = services.GetRequiredService<IQualifiedProcessRunner>();
+        var netWasm = new TimeZoneInfoFacadeExecutionHarness(environment, processes);
         var directory = CorrectnessTestAssets.CreateDirectory();
         try
         {
-            using var asset = TimeZoneInfoFacadeAssetConfiguration.Corrupt(
+            using var missing = TimeZoneInfoFacadeAssetConfiguration.Missing("Australia/Melbourne");
+            using var missingInUtc = TimeZoneInfoFacadeAssetConfiguration.Missing("UTC");
+            using var corrupt = TimeZoneInfoFacadeAssetConfiguration.Corrupt(
                 ResolveAssetPath(),
                 directory,
                 "Australia/Melbourne");
-            var observations = RunWithoutAsset(profileName, target, asset, [0, 1, 2, 3, 4]);
-            AssertObserved(observations[0], OracleObservationKind.Value, value: 0);
-            AssertObserved(observations[1], OracleObservationKind.ManagedException,
-                exceptionType: "System.InvalidTimeZoneException");
-            AssertObserved(observations[2], OracleObservationKind.Value, value: 1);
-            AssertObserved(observations[3], OracleObservationKind.Value, value: 1);
-            AssertObserved(observations[4], OracleObservationKind.Value, value: 1);
+            var compilation = compiler.Compile(
+                TimeZoneInfoFacadeCorpus.CreateWithoutAsset(environment),
+                Enum.Parse<CilProfile>(profileName),
+                directory);
+            ImmutableArray<int> lookups = [0, 1, 2, 3, 4];
+            ImmutableArray<int> localTime = [5, 6];
+
+            var executions = netWasm.Run(compilation, target,
+            [
+                new(missing, lookups), new(missingInUtc, lookups), new(corrupt, lookups),
+                new(missing, localTime), new(missingInUtc, localTime), new(corrupt, localTime),
+            ]);
+
+            AssertLookups(executions[0], "System.TimeZoneNotFoundException");
+            AssertLookups(executions[1], "System.TimeZoneNotFoundException");
+            AssertLookups(executions[2], "System.InvalidTimeZoneException");
+            foreach (var execution in executions[3..])
+            {
+                Assert.Equal(localTime.Order(), execution.Observations.Keys.Order());
+                AssertObserved(execution.Observations[5], OracleObservationKind.Value, value: 0);
+                AssertObserved(execution.Observations[6], OracleObservationKind.Value, value: 0);
+            }
         }
         finally
         {
@@ -176,6 +161,17 @@ public sealed class TimeZoneInfoFacadeAcceptanceTests
                 Directory.Delete(directory, recursive: true);
             }
         }
+    }
+
+    private static void AssertLookups(TimeZoneInfoFacadeExecution execution, string otherZoneException)
+    {
+        Assert.Equal(Enumerable.Range(0, 5), execution.Observations.Keys.Order());
+        AssertObserved(execution.Observations[0], OracleObservationKind.Value, value: 0);
+        AssertObserved(execution.Observations[1], OracleObservationKind.ManagedException,
+            exceptionType: otherZoneException);
+        AssertObserved(execution.Observations[2], OracleObservationKind.Value, value: 1);
+        AssertObserved(execution.Observations[3], OracleObservationKind.Value, value: 1);
+        AssertObserved(execution.Observations[4], OracleObservationKind.Value, value: 1);
     }
 
     // A mismatch reports the whole observation, the exception's detail included.
@@ -189,74 +185,6 @@ public sealed class TimeZoneInfoFacadeAcceptanceTests
             (value == null || observation.Value == value) &&
             (exceptionType == null || observation.ExceptionType == exceptionType),
             $"expected {kind} {value} {exceptionType}; observed {observation}");
-
-    private static ImmutableDictionary<int, OracleObservation> RunWithoutAsset(
-        string profileName,
-        WasmTarget target,
-        TimeZoneInfoFacadeAssetConfiguration asset,
-        ImmutableArray<int> inputs)
-    {
-        using var services = CorrectnessTestAssets.CreateServices();
-        var environment = services.GetRequiredService<CompilerCorrectnessEnvironment>();
-        var compiler = services.GetRequiredService<IRoslynCorpusCompiler>();
-        var processes = services.GetRequiredService<IQualifiedProcessRunner>();
-        var netWasm = new TimeZoneInfoFacadeExecutionHarness(environment, processes);
-        var directory = CorrectnessTestAssets.CreateDirectory();
-        try
-        {
-            var compilation = compiler.Compile(
-                TimeZoneInfoFacadeCorpus.CreateWithoutAsset(environment, inputs),
-                Enum.Parse<CilProfile>(profileName),
-                directory);
-            var execution = netWasm.Run(compilation, target, asset);
-            Assert.Equal(inputs.Order(), execution.Observations.Keys.Order());
-            return execution.Observations;
-        }
-        finally
-        {
-            if (Directory.Exists(directory))
-            {
-                Directory.Delete(directory, recursive: true);
-            }
-        }
-    }
-
-    private static void AssertLocalTimeUtc(
-        string profileName,
-        WasmTarget target,
-        Func<CompilerCorrectnessEnvironment, CorpusFixture> createFixture,
-        bool corruptAsset)
-    {
-        using var services = CorrectnessTestAssets.CreateServices();
-        var environment = services.GetRequiredService<CompilerCorrectnessEnvironment>();
-        var compiler = services.GetRequiredService<IRoslynCorpusCompiler>();
-        var processes = services.GetRequiredService<IQualifiedProcessRunner>();
-        var netWasm = new TimeZoneInfoFacadeExecutionHarness(environment, processes);
-        var profile = Enum.Parse<CilProfile>(profileName);
-        var directory = CorrectnessTestAssets.CreateDirectory();
-        try
-        {
-            using var asset = corruptAsset
-                ? TimeZoneInfoFacadeAssetConfiguration.Corrupt(
-                    ResolveAssetPath(),
-                    directory,
-                    "Australia/Melbourne")
-                : TimeZoneInfoFacadeAssetConfiguration.Missing("Australia/Melbourne");
-            var compilation = compiler.Compile(
-                createFixture(environment),
-                profile,
-                directory);
-            var execution = netWasm.Run(compilation, target, asset);
-            AssertObserved(Assert.Single(execution.Observations.Values), OracleObservationKind.Value, value: 0);
-        }
-        finally
-        {
-            if (Directory.Exists(directory))
-            {
-                Directory.Delete(directory, recursive: true);
-            }
-        }
-    }
 
     private static string ResolveAssetPath() =>
         Environment.GetEnvironmentVariable("NETWASM_TIMEZONE_ASSET_PATH")

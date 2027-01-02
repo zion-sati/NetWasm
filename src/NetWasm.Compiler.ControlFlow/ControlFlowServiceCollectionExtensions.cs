@@ -2,11 +2,11 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using System;
-using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.DependencyInjection.Extensions;
 using NetWasm.Compiler.Core.Types;
 using NetWasm.Compiler.ControlFlow.Structured;
 using NetWasm.Compiler.ControlFlow.Structuring;
+using NetWasm.Extensions.DependencyInjection;
+using NetWasm.Extensions.DependencyInjection.Extensions;
 
 namespace NetWasm.Compiler.ControlFlow;
 
@@ -21,8 +21,10 @@ public static class ControlFlowServiceCollectionExtensions
             ReachableSetOverlapClassifier>();
         services.AddSingleton<IDispatcherBoundaryClipper,
             DispatcherBoundaryClipper>();
-        services.AddSingleton<ITypedStackValidatorFactory, TypedStackValidatorFactory>();
-        services.AddSingleton<IControlFlowGraphBuilderFactory, ControlFlowGraphBuilderFactory>();
+        services.AddSingleton<ITypedStackValidatorFactory>(static provider => new RememberingTypedStackValidatorFactory(
+            new TypedStackValidatorFactory(provider.GetRequiredService<IStackTypeCompatibilityValidator>())));
+        services.AddSingleton<IControlFlowGraphBuilderFactory>(static _ => new RememberingControlFlowGraphBuilderFactory(
+            new ControlFlowGraphBuilderFactory()));
         services.AddSingleton<IControlFlowGraphAnalyzerFactory, ControlFlowGraphAnalyzerFactory>();
         services.AddSingleton<IValidatedStructuredMethodBuilderFactory,
             ValidatedStructuredMethodBuilderFactory>();

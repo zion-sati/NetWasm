@@ -59,6 +59,39 @@ internal sealed class ReceiverNumberSet
         }
     }
 
+    // The numbers known lacks, ascending. Adding to known a number this gave does not disturb it.
+    internal IEnumerable<int> Beyond(ReceiverNumberSet known)
+    {
+        ArgumentNullException.ThrowIfNull(known);
+        return _bits is { } bits ? BitsBeyond(bits, known) : ListedBeyond(known);
+    }
+
+    private IEnumerable<int> ListedBeyond(ReceiverNumberSet known)
+    {
+        if (_listed is not { } listed) yield break;
+        var numbers = new List<int>(listed);
+        numbers.Sort();
+        foreach (var number in numbers)
+        {
+            if (!known.Contains(number)) yield return number;
+        }
+    }
+
+    // A word at a time against known's bits: a call with several bounds has mostly dispatched each later one's receivers.
+    private static IEnumerable<int> BitsBeyond(ulong[] bits, ReceiverNumberSet known)
+    {
+        for (var word = 0; word < bits.Length; word++)
+        {
+            var rest = bits[word];
+            if (known._bits is { } others && word < others.Length) rest &= ~others[word];
+            for (; rest != 0; rest &= rest - 1)
+            {
+                var number = (word << 6) + BitOperations.TrailingZeroCount(rest);
+                if (known._bits is not null || !known.Contains(number)) yield return number;
+            }
+        }
+    }
+
     private void Set(int number)
     {
         if (_bits is null)

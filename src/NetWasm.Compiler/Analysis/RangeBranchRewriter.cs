@@ -10,10 +10,7 @@ using NetWasm.Compiler.Core;
 
 namespace NetWasm.Compiler.Analysis;
 
-internal interface IRangeBranchRewriter
-{
-    CilMethodBody Rewrite(CilMethodBody body);
-}
+internal interface IRangeBranchRewriter : IMethodRewriteRule;
 
 // A branch whose operands' ranges settle which way it goes pops them and
 // jumps, or pops them and falls through, and the code it cut off goes, as a

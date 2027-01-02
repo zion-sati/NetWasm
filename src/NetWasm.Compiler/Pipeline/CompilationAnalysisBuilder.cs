@@ -10,6 +10,7 @@ using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Diagnostics;
 using NetWasm.Compiler.Interop;
 using NetWasm.Compiler.Metadata;
+using NetWasm.Compiler.Pipeline.Warnings;
 using NetWasm.Compiler.Validation;
 
 namespace NetWasm.Compiler.Pipeline;
@@ -20,19 +21,17 @@ internal sealed class CompilationAnalysisBuilder(
     IComponentReachabilityValidator componentReachability,
     IPlainCoreModuleValidator plainCoreModules,
     IReceiverProverFactory receivers,
-    IUnlinkedNativeImportReporter unlinkedNativeImports,
-    IMissingMemberReporter missingMembers,
-    IJavaScriptHostRequirementReporter javaScriptHostRequirements,
-    IUnplannedAttributeQueryReporter unplannedAttributeQueries,
-    IGenericRecursionReporter genericRecursion,
-    IUndefinedUnsafeAccessorReporter undefinedAccessors,
+    IJavaScriptHostRequirementValidator javaScriptHostRequirements,
     IYoungConstructorProverFactory youngConstructors,
     ICompilerReceiverFlowReportWriter receiverFlowReports,
+    ICompilerValueSetReportWriter valueSetReports,
     IJsonEnumMemberNameValidator jsonEnumMemberNames,
     IFieldAttributeDescriptorReaderFactory fieldAttributes) : ICompilationAnalysisBuilder
 {
     private readonly IProgramReachabilityBuilder _reachability = reachability ??
         throw new ArgumentNullException(nameof(reachability));
+    private readonly ICompilerValueSetReportWriter _valueSetReports =
+        valueSetReports ?? throw new ArgumentNullException(nameof(valueSetReports));
     private readonly ICompilerReceiverFlowReportWriter _receiverFlowReports =
         receiverFlowReports ?? throw new ArgumentNullException(nameof(receiverFlowReports));
     private readonly IJsonEnumMemberNameValidator _jsonEnumMemberNames =
@@ -45,22 +44,12 @@ internal sealed class CompilationAnalysisBuilder(
         componentReachability ?? throw new ArgumentNullException(nameof(componentReachability));
     private readonly IPlainCoreModuleValidator _plainCoreModules =
         plainCoreModules ?? throw new ArgumentNullException(nameof(plainCoreModules));
+    private readonly IJavaScriptHostRequirementValidator _javaScriptHostRequirements =
+        javaScriptHostRequirements ?? throw new ArgumentNullException(nameof(javaScriptHostRequirements));
     private readonly IReceiverProverFactory _receivers = receivers ??
         throw new ArgumentNullException(nameof(receivers));
     private readonly IYoungConstructorProverFactory _youngConstructors = youngConstructors ??
         throw new ArgumentNullException(nameof(youngConstructors));
-    private readonly IUnlinkedNativeImportReporter _unlinkedNativeImports = unlinkedNativeImports ??
-        throw new ArgumentNullException(nameof(unlinkedNativeImports));
-    private readonly IMissingMemberReporter _missingMembers = missingMembers ??
-        throw new ArgumentNullException(nameof(missingMembers));
-    private readonly IJavaScriptHostRequirementReporter _javaScriptHostRequirements = javaScriptHostRequirements ??
-        throw new ArgumentNullException(nameof(javaScriptHostRequirements));
-    private readonly IUnplannedAttributeQueryReporter _unplannedAttributeQueries = unplannedAttributeQueries ??
-        throw new ArgumentNullException(nameof(unplannedAttributeQueries));
-    private readonly IGenericRecursionReporter _genericRecursion = genericRecursion ??
-        throw new ArgumentNullException(nameof(genericRecursion));
-    private readonly IUndefinedUnsafeAccessorReporter _undefinedAccessors = undefinedAccessors ??
-        throw new ArgumentNullException(nameof(undefinedAccessors));
 
     public CompilationAnalysis Analyze(
         MetadataCompilationSnapshot metadata,
@@ -86,6 +75,7 @@ internal sealed class CompilationAnalysisBuilder(
         if (preparation.Options is { } options)
         {
             _receiverFlowReports.Write(options, program.ReceiverFlow);
+            _valueSetReports.Write(options, program.ValueSets);
         }
         _reachabilityInvariants.Validate(
             methodInstances,
@@ -102,20 +92,14 @@ internal sealed class CompilationAnalysisBuilder(
             symbols);
         _jsonEnumMemberNames.Validate(program, typeDefinitions, fields,
             _fieldAttributes.Create(metadata, typeDefinitions, identities));
-        _unlinkedNativeImports.Report(program, symbols);
-        _missingMembers.Report(program);
-        _javaScriptHostRequirements.Report(program, symbols, world.JavaScriptHost, preparation.JavaScriptInteropAsError);
-        _unplannedAttributeQueries.Report(program);
-        _genericRecursion.Report(program);
-        _undefinedAccessors.Report(program);
+        _javaScriptHostRequirements.Validate(program, symbols, preparation);
         // Whether a method's this can be null depends on every call of it, so its
         // proof waits for the whole program.
         var proven = _receivers.Create(types, fields, methods, methodInstances, symbols,
             preparation.OptimizationSettings.NewObjectNullCheckElimination !=
             NewObjectNullCheckEliminationPolicy.Disabled).Prove(program);
-        // Whether a constructor's this is young depends on every way the program reaches it; only a collector with
-        // generations, which records stores into old objects, reads it.
-        if (preparation.CollectorHasGenerations)
+        // Whether a constructor's this is young depends on every way the program reaches it.
+        if (preparation.ProvesYoungConstructors)
             proven = _youngConstructors.Create(types, fields, methods, methodInstances, symbols).Prove(proven);
         return new CompilationAnalysis(proven);
     }

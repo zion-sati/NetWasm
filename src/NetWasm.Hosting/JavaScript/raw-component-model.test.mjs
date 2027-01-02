@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import test from "node:test";
 
-import { createHostTurn, createRawComponentModel } from "./raw-component-model.mjs";
+import { createRawComponentModel } from "./raw-component-model.mjs";
 import { createSyncFuture, createSyncStream, readSyncDrain } from "./sync-values.mjs";
 
 const bytes = Object.freeze({ align: 1, bytes: true, lift() {}, lower() {}, size: 1 });
@@ -25,7 +25,9 @@ function instance(pages = 1) {
   const read = (address, length) => [...new Uint8Array(memory.buffer, address, length)];
   const event = address => [view().getUint32(address, true), view().getUint32(address + 4, true)];
   const split = packed => [Number(packed & 0xffffffffn), Number(packed >> 32n)];
-  return { memory, model, view, write, read, event, split };
+  // What the instance fails with, if it does.
+  const failed = new Promise(resolve => model.observe(() => {}, resolve));
+  return { memory, model, view, write, read, event, split, failed };
 }
 
 const settle = () => new Promise(resolve => setTimeout(resolve, 0));
@@ -96,13 +98,91 @@ test("a file's contents: the guest reads a stream the host supplies", async () =
   model.stream.dropReadable(refusing);
   await settle();
 
-  const failing = model.lowerStream({ async *[Symbol.asyncIterator]() { throw new Error("disk"); } }, bytes);
-  model.root["[waitable-join]"](failing, set);
-  assert.equal(model.stream.read(bytes, failing, 300, 4), 0xffffffff);
+  assert.throws(() => model.lowerStream(1, bytes), /must be an iterable/);
+});
+
+test("a byte stream's source yields bytes, arrays of them or buffers", async () => {
+  const buffer = Uint8Array.of(0, 5, 6, 7, 0).buffer;
+  const items = [1, [2, 3], Uint8Array.of(4), new DataView(buffer, 1, 2), new Uint8Array(buffer, 3, 1), 255,
+    Uint8Array.of(8, 9).buffer, [], new ArrayBuffer(0), 0];
+  const expected = [1, 2, 3, 4, 5, 6, 7, 255, 8, 9, 0];
+  // At once, and as a browser's stream that yields one byte at a time does.
+  for (const source of [items, (async function* () { yield* items; })()]) {
+    const { model, read, event } = instance();
+    const set = model.root["[waitable-set-new]"]();
+    const stream = model.lowerStream(source, bytes);
+    model.root["[waitable-join]"](stream, set);
+    const seen = [];
+    for (let turn = 0; turn < 64 && seen.length < expected.length; turn++) {
+      let packed = model.stream.read(bytes, stream, 100, 64);
+      if (packed === 0xffffffff) {
+        while (model.root["[waitable-set-poll]"](set, 0) === 0) await settle();
+        packed = event(0)[1];
+      }
+      seen.push(...read(100, packed >>> 4));
+    }
+    assert.deepEqual(seen, expected);
+  }
+});
+
+test("a byte stream's source that yields anything else fails", async () => {
+  for (const item of [256, -1, 1.5, "a", null, undefined, true, 1n, {}, [1, 256], ["a"], [[1]], new Set([1])]) {
+    let returned = 0;
+    const source = iterate => ({ [iterate]: () => ({ next: () => ({ done: false, value: item }), return: () => { returned++; } }) });
+    const synchronous = instance();
+    const sync = synchronous.model.lowerStream(source(Symbol.iterator), bytes);
+    assert.throws(() => synchronous.model.stream.read(bytes, sync, 100, 4), /must yield bytes/);
+
+    // The read that waits can't complete, so the instance fails with the reason, and the source is ended once.
+    const { model, failed } = instance();
+    const later = model.lowerStream(source(Symbol.asyncIterator), bytes);
+    assert.equal(model.stream.read(bytes, later, 100, 4), 0xffffffff);
+    assert.match(String(await failed), /must yield bytes/);
+    assert.equal(returned, 1);
+    model.close?.();
+    assert.equal(returned, 1);
+  }
+});
+
+test("a failed source that can't be ended keeps the first reason", async () => {
+  for (const end of [() => { throw new Error("no end"); }, () => Promise.reject(new Error("no end"))]) {
+    const { model, failed } = instance();
+    const source = { [Symbol.asyncIterator]: () => ({ next: () => ({ done: false, value: "a" }), return: end }) };
+    assert.equal(model.stream.read(bytes, model.lowerStream(source, bytes), 100, 4), 0xffffffff);
+    assert.match(String(await failed), /must yield bytes/);
+    await settle();
+  }
+});
+
+test("a source that throws fails the instance", async () => {
+  const { model, failed } = instance();
+  const failing = async function* () { yield [1]; throw new Error("the source broke"); };
+  const source = model.lowerStream(failing(), bytes);
+  assert.equal(model.stream.read(bytes, source, 100, 4), 0xffffffff);
   await settle();
-  assert.equal(model.root["[waitable-set-wait]"](set, 0), 2);
-  assert.deepEqual(event(0), [failing, 1]);
-  assert.throws(() => model.lowerStream(1, bytes), /not iterable/);
+  assert.equal(model.stream.read(bytes, source, 100, 4), 0xffffffff);
+  assert.match(String(await failed), /the source broke/);
+});
+
+test("a source that throws after the guest stopped reading is ignored", async () => {
+  const { model } = instance();
+  let reject;
+  const source = { [Symbol.asyncIterator]: () => ({ next: () => new Promise((_, fail) => { reject = fail; }) }) };
+  const abandoned = model.lowerStream(source, bytes);
+  assert.equal(model.stream.read(bytes, abandoned, 100, 4), 0xffffffff);
+  await settle();
+  model.stream.dropReadable(abandoned);
+  reject(new Error("the connection was closed"));
+  await settle();
+  assert.doesNotThrow(() => model.callAsync(() => 1, () => {}));
+});
+
+test("a stream item its codec refuses fails the instance", async () => {
+  const { model, failed } = instance();
+  const refusing = { ...u32, lower() { throw new TypeError("not a number"); } };
+  const later = model.lowerStream((async function* () { yield "a"; })(), refusing);
+  assert.equal(model.stream.read(refusing, later, 100, 4), 0xffffffff);
+  assert.match(String(await failed), /not a number/);
 });
 
 test("a wait without an event ends the operation it was for", async () => {
@@ -312,6 +392,73 @@ test("async-lowered host calls return at once or through their subtask", async (
   assert.throws(() => model.root["[subtask-drop]"](cancelled), /invalid Component Model handle/);
 });
 
+// The work of a call that ends early stops, once, and how it then settles changes nothing.
+const endings = {
+  "the guest cancels": (model, subtask) => {
+    assert.equal(model.root["[subtask-cancel]"](subtask), 4);
+    assert.equal(model.root["[subtask-cancel]"](subtask), 4);
+  },
+  "a wait in the middle of a call ends": (model, subtask) => {
+    const set = model.root["[waitable-set-new]"]();
+    model.root["[waitable-join]"](subtask, set);
+    assert.equal(model.root["[waitable-set-wait]"](set, 0), 0);
+  },
+  "the closed instance leaves": model => model.close(),
+};
+for (const [name, end] of Object.entries(endings)) {
+  for (const key of [Symbol.dispose, Symbol.for("dispose")].filter(key => key !== undefined)) {
+    test(`a call ${name} stops its work through ${String(key)}`, async () => {
+      const { model } = instance();
+      const stopped = [];
+      let reject;
+      const work = new Promise((_, fail) => { reject = fail; });
+      work[key] = function() { stopped.push(this === work); };
+      const subtask = model.callAsync(() => work, () => assert.fail("delivered")) >> 4;
+      end(model, subtask);
+      assert.deepEqual(stopped, [true]);
+      reject(new Error("aborted"));
+      await settle();
+      if (!name.includes("closed")) assert.equal(model.callAsync(() => 1, () => {}), 2);
+      assert.deepEqual(stopped, [true]);
+    });
+  }
+}
+
+test("a call that returned has no work to stop", async () => {
+  const { model } = instance();
+  const work = Promise.resolve(1);
+  work[Symbol.for("dispose")] = () => assert.fail("stopped");
+  const subtask = model.callAsync(() => work, () => {}) >> 4;
+  await settle();
+  assert.equal(model.root["[subtask-cancel]"](subtask), 2);
+  model.close();
+});
+
+// The guest has not heard of a read that finished: cancelling it gives its result, and no event follows.
+test("a cancelled read that finished gives its result", async () => {
+  const { model } = instance();
+  const set = model.root["[waitable-set-new]"]();
+  let arrive;
+  const readable = model.lowerStream({
+    [Symbol.asyncIterator]: () => ({ next: () => new Promise(resolve => { arrive = resolve; }), return: async () => ({}) }),
+  }, bytes);
+  model.root["[waitable-join]"](readable, set);
+  assert.equal(model.stream.read(bytes, readable, 600, 4) | 0, -1);
+  await settle();
+  arrive({ done: false, value: Uint8Array.of(7, 8) });
+  await settle();
+  assert.equal(model.stream.cancelRead(readable), 2 << 4);
+  assert.equal(model.root["[waitable-set-poll]"](set, 0), 0);
+  assert.throws(() => model.stream.cancelRead(readable), /no stream read/);
+
+  let settleFuture;
+  const future = model.lowerFuture(new Promise(resolve => { settleFuture = resolve; }), u32);
+  assert.equal(model.future.read(u32, future, 600) | 0, -1);
+  settleFuture(5);
+  await settle();
+  assert.equal(model.future.cancelRead(future), 0);
+});
+
 test("waitable sets join, leave and report events in the order they occur", async () => {
   const { model, event } = instance();
   const first = model.root["[waitable-set-new]"]();
@@ -420,152 +567,50 @@ test("streams move each chunk and byte once however much is queued", async () =>
   assert.equal(offset, large.length);
 });
 
-test("drives a callback-lifted export through its events until it exits", async () => {
-  const { model } = instance();
-  const set = model.root["[waitable-set-new]"]();
-  let resolve;
-  const subtask = model.callAsync(() => new Promise(done => { resolve = done; }), () => {}) >> 4;
-  model.root["[waitable-join]"](subtask, set);
-  const seen = [];
-  const codes = [1, 3 | (set << 4), 0];
-  const driving = model.drive(2 | (set << 4), (...value) => {
-    seen.push(value);
-    return codes.shift();
-  });
-  setTimeout(() => resolve(0), 1);
-  await driving;
-  assert.deepEqual(seen, [[1, subtask, 2], [0, 0, 0], [0, 0, 0]]);
-  await assert.rejects(model.drive(7, () => 0), /invalid callback code 7/);
-});
-
-// Task.Yield's continuation runs after the host's own turn: the loop reports YIELD with its waitable set, and the
-// callback comes after work the host had queued, with an event of that set if one is ready by then.
-test("a YIELD gives the host's event loop a turn, then hands over a ready event of the set it names", async () => {
+test("the host hears of an event of a set and takes it once", async () => {
   const { model } = instance();
   const set = model.root["[waitable-set-new]"]();
   const subtask = model.callAsync(() => Promise.resolve(0), () => {}) >> 4;
   model.root["[waitable-join]"](subtask, set);
-  const order = [];
-  setImmediate(() => order.push("host"));
-  const seen = [];
-  await model.drive(1 | (set << 4), (...value) => {
-    order.push("callback");
-    seen.push(value);
-    return seen.length === 1 ? 1 : 0;
-  });
-  assert.deepEqual(order, ["host", "callback", "callback"]);
-  assert.deepEqual(seen, [[1, subtask, 2], [0, 0, 0]]);
+  assert.equal(model.take(set), undefined);
+  await new Promise(resolve => model.observe(resolve, assert.fail));
+  assert.deepEqual(model.take(set), [1, subtask, 2]);
+  assert.equal(model.take(set), undefined);
 });
 
-test("a host turn is setImmediate, else an unclamped MessageChannel message, never scheduler.yield()", async () => {
-  let yields = 0;
-  const order = [];
-  setImmediate(() => order.push("host"));
-  await createHostTurn({ scheduler: { yield: async () => { yields++; } }, setImmediate })();
-  assert.equal(yields, 0);
-  assert.deepEqual(order, ["host"]);
-  const channels = [];
-  class TrackedChannel extends MessageChannel {
-    constructor() { super(); channels.push(this); }
-  }
-  let clock = 0;
-  let timers = 0;
-  const turn = createHostTurn({
-    MessageChannel: TrackedChannel,
-    setTimeout: (action, delay) => { timers++; return setTimeout(action, delay); },
-  }, () => clock);
-  const start = performance.now();
-  for (let index = 0; index < 50; index++) await turn();
-  assert.ok(performance.now() - start < 150, `50 turns took ${performance.now() - start} ms`);
-  assert.equal(timers, 0);
-  // At least once a frame the turn is a timer, so a host that runs its messages first still runs its timers.
-  clock = 16;
-  await turn();
-  await turn();
-  assert.equal(timers, 1);
-  for (const channel of channels) channel.port1.close();
-});
-
-test("a host turn without setImmediate or MessageChannel is a zero-delay timer", async () => {
-  const delays = [];
-  const turn = createHostTurn({
-    setTimeout: (action, delay) => { delays.push(delay); return setTimeout(action, delay); },
-  });
-  await turn();
-  await turn();
-  assert.deepEqual(delays, [0, 0]);
-});
-
-test("a MessageChannel host turn without its own clock reads performance.now()", async () => {
-  const channels = [];
-  class TrackedChannel extends MessageChannel {
-    constructor() { super(); channels.push(this); }
-  }
-  let timers = 0;
-  const turn = createHostTurn({
-    MessageChannel: TrackedChannel,
-    setTimeout: (action, delay) => { timers++; return setTimeout(action, delay); },
-  });
-  await turn();
-  assert.equal(timers, 0);
-  for (const channel of channels) channel.port1.close();
-});
-
-test("a wake gives a waiting callback a turn without an event", async () => {
-  const { model } = instance();
-  const set = model.root["[waitable-set-new]"]();
-  const seen = [];
-  const codes = [2 | (set << 4), 0];
-  const driving = model.drive(2 | (set << 4), (...value) => {
-    seen.push(value);
-    return codes.shift();
-  });
-  setTimeout(() => model.wake(), 1);
-  await new Promise(resolve => setTimeout(resolve, 5));
-  assert.deepEqual(seen, [[0, 0, 0]]);
-  model.wake();
-  await driving;
-  assert.deepEqual(seen, [[0, 0, 0], [0, 0, 0]]);
-});
-
-test("a host call that rejects or a lowering that throws fails the driven export", async () => {
+test("a host call that rejects or a lowering that throws fails the instance", async () => {
   for (const [start, deliver] of [
     [() => Promise.reject(new Error("host failed")), () => {}],
     [() => Promise.resolve(1), () => { throw new Error("host failed"); }],
   ]) {
-    const { model } = instance();
-    const set = model.root["[waitable-set-new]"]();
+    const { model, failed } = instance();
     model.callAsync(start, deliver);
-    await assert.rejects(model.drive(2 | (set << 4), () => 0), /host failed/);
+    assert.match(String(await failed), /host failed/);
     assert.throws(() => model.callAsync(() => 1, () => {}), /host failed/);
   }
-  const { model } = instance();
-  const set = model.root["[waitable-set-new]"]();
+  const { model, failed } = instance();
   const failing = model.lowerFuture(Promise.reject("refused"), u32);
   model.future.read(u32, failing, 0);
-  await assert.rejects(model.drive(2 | (set << 4), () => 0), /refused/);
+  assert.match(String(await failed), /refused/);
   const lowering = instance();
   const throwing = { ...u32, lower() { throw new Error("lowering"); } };
   const future = lowering.model.lowerFuture(Promise.resolve(1), throwing);
   lowering.model.future.read(throwing, future, 0);
   await settle();
-  await assert.rejects(lowering.model.drive(2, () => 0), /lowering/);
+  assert.match(String(await lowering.failed), /lowering/);
 });
 
-test("closing ends the guest's open streams and rejects waits", async () => {
+test("closing ends the guest's open streams", async () => {
   const { model, split } = instance();
-  const set = model.root["[waitable-set-new]"]();
   const [readable] = split(model.stream.new(bytes));
   const reader = model.liftStream(readable);
   let returned = false;
   model.lowerStream({ [Symbol.asyncIterator]: () => ({ next: () => new Promise(() => {}), return() { returned = true; } }) }, bytes);
   const pendingRead = reader.read();
-  const waiting = model.drive(2 | (set << 4), () => 0);
   model.close();
   model.close();
   assert.deepEqual(await pendingRead, { done: true, value: undefined });
   assert.equal(returned, true);
-  await assert.rejects(waiting, /closed/);
   assert.throws(() => model.callAsync(() => 1, () => {}), /closed/);
 });
 

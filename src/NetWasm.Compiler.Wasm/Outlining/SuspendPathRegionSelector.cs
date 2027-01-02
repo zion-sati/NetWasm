@@ -32,8 +32,10 @@ namespace NetWasm.Compiler.Wasm.Outlining;
 // - the method's own catch, and its entry's, read only locals written when the method starts or at the catch's entry;
 // - after that catch, nothing in the activation runs again.
 //
-// A path that holds another marker, or holds nothing past its marker, is a compiler defect: the lowering writes
-// neither.
+// A path inlined into a caller can run on into that caller's own suspension path, where the callee always suspends and nothing
+// jumps over its path. It leaves its function only by the other path, so it stays, and the other is a path of its own.
+//
+// A path that holds nothing past its marker is a compiler defect: the lowering writes none.
 internal sealed class SuspendPathRegionSelector : IWasmOutlineRegionSelector
 {
     private const byte Unreachable = 0x00;
@@ -80,7 +82,7 @@ internal sealed class SuspendPathRegionSelector : IWasmOutlineRegionSelector
             if (!IsMarker(body, index))
                 continue;
             var end = PathEnd(body, index);
-            regions.Add((_movesUnprotectedPaths || IsProtected(instructions, index)) &&
+            regions.Add(!IsMarker(body, end + 1) && (_movesUnprotectedPaths || IsProtected(instructions, index)) &&
                     LeavesOnlyItsFunction(body, index, end, labels)
                 ? new WasmOutlineRegion(index, end, WasmOutlineRegionKind.Tail, DropLeading: 1,
                     HandlersIgnoreRegionWrites: true)
@@ -94,7 +96,7 @@ internal sealed class SuspendPathRegionSelector : IWasmOutlineRegionSelector
     private bool IsMarker(WasmBody body, int index) =>
         body.Instructions[index] is { Opcode: Call, Index: var callee } && callee == _marker;
 
-    // The first instruction at the marker's depth that doesn't fall through or, before one, the last instruction of the
+    // The last instruction before another marker; or the first instruction at the marker's depth that doesn't fall through or, before one, the last instruction of the
     // marker's block: the one before the else or end of the construct around the marker (shallower than it), or before
     // the body's last end. Constructs the path opens close inside it.
     private int PathEnd(WasmBody body, int marker)
@@ -105,7 +107,7 @@ internal sealed class SuspendPathRegionSelector : IWasmOutlineRegionSelector
         for (var index = marker + 1; ; index++)
         {
             var instruction = instructions[index];
-            if (instruction.Depth < depth || index == instructions.Length - 1)
+            if (instruction.Depth < depth || index == instructions.Length - 1 || IsMarker(body, index))
             {
                 if (index - 1 == marker)
                 {
@@ -113,11 +115,6 @@ internal sealed class SuspendPathRegionSelector : IWasmOutlineRegionSelector
                         $"The suspension path at instruction {marker} holds nothing past its marker.");
                 }
                 return index - 1;
-            }
-            if (IsMarker(body, index))
-            {
-                throw new InvalidOperationException(
-                    $"The suspension path at instruction {marker} holds another at instruction {index}.");
             }
             if (instruction.Depth == depth && instruction.Opcode is Return or Branch or BranchTable or Unreachable or
                     Throw or ThrowRef or ReturnCall or ReturnCallIndirect)

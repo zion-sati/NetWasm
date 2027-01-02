@@ -17,11 +17,27 @@ namespace System.Runtime.InteropServices
         private IStandardInputReader? _input;
         private ITerminalDetector? _terminals;
 
-        public void WriteOutput(ReadOnlySpan<byte> bytes) =>
-            (_output ??= WasiPlatformServicesComposition.CreateStandardOutput()).Write(bytes);
+        public void WriteOutput(ReadOnlySpan<byte> bytes)
+        {
+            if (PlatformWorld.HostTakesOutput())
+            {
+                Output.HostOutput.Write(Output.HostOutput.StandardOutput, bytes);
+                return;
+            }
 
-        public void WriteError(ReadOnlySpan<byte> bytes) =>
+            (_output ??= WasiPlatformServicesComposition.CreateStandardOutput()).Write(bytes);
+        }
+
+        public void WriteError(ReadOnlySpan<byte> bytes)
+        {
+            if (PlatformWorld.HostTakesOutput())
+            {
+                Output.HostOutput.Write(Output.HostOutput.StandardError, bytes);
+                return;
+            }
+
             (_error ??= WasiPlatformServicesComposition.CreateStandardError()).Write(bytes);
+        }
 
         public int ReadInput(Span<byte> destination) =>
             (_input ??= WasiPlatformServicesComposition.CreateStandardInput()).Read(destination);
@@ -83,7 +99,7 @@ namespace System.Runtime.InteropServices.FileSystem
     using System.IO;
     using System.Runtime.InteropServices.WebAssembly;
 
-    internal sealed class WasiFileSystem : IFileSystem
+    internal sealed partial class WasiFileSystem : IFileSystem
     {
         private IFileOpener? _opener;
         private IFileCloser? _closer;

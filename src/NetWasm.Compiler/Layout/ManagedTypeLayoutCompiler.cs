@@ -6,6 +6,7 @@ using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Linq;
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Core.Numbering;
 using NetWasm.Compiler.Metadata;
 
 namespace NetWasm.Compiler.Layout;
@@ -19,7 +20,9 @@ internal sealed class ManagedTypeLayoutCompiler : IManagedTypeLayoutCompiler
     private readonly IMethodValueLayoutResolver _methodValues;
     private readonly IImplicitObjectLayoutBuilder _implicitObjects;
     private readonly IValueTypeLayoutResolver _valueTypes;
+    private readonly IRemovedObjectLayoutBuilder _removedObjects;
     private readonly IDelegateFieldOffsetResolver _delegateOffsets;
+    private readonly ITypeIdNumberer _typeIds;
 
     internal ManagedTypeLayoutCompiler(
         ManagedTypeLayoutBuildState state,
@@ -29,7 +32,9 @@ internal sealed class ManagedTypeLayoutCompiler : IManagedTypeLayoutCompiler
         IMethodValueLayoutResolver methodValues,
         IImplicitObjectLayoutBuilder implicitObjects,
         IValueTypeLayoutResolver valueTypes,
-        IDelegateFieldOffsetResolver delegateOffsets)
+        IRemovedObjectLayoutBuilder removedObjects,
+        IDelegateFieldOffsetResolver delegateOffsets,
+        ITypeIdNumberer typeIds)
     {
         _state = state ?? throw new ArgumentNullException(nameof(state));
         _target = target ?? throw new ArgumentNullException(nameof(target));
@@ -42,19 +47,23 @@ internal sealed class ManagedTypeLayoutCompiler : IManagedTypeLayoutCompiler
         _implicitObjects = implicitObjects ??
             throw new ArgumentNullException(nameof(implicitObjects));
         _valueTypes = valueTypes ?? throw new ArgumentNullException(nameof(valueTypes));
+        _removedObjects = removedObjects ?? throw new ArgumentNullException(nameof(removedObjects));
         _delegateOffsets = delegateOffsets ??
             throw new ArgumentNullException(nameof(delegateOffsets));
+        _typeIds = typeIds ?? throw new ArgumentNullException(nameof(typeIds));
     }
 
     public ManagedTypeLayouts Compile()
     {
         _reachableObjects.Build();
+        // Before the locals its fields may have become: a failure names the object's field, as where the object stays.
+        _removedObjects.Build();
         _staticFieldValues.Resolve();
         _methodValues.Resolve();
         _implicitObjects.Build();
         _valueTypes.Resolve();
         var offsets = _delegateOffsets.Resolve();
-        NumberInPreorder();
+        NumberTypes();
         return new ManagedTypeLayouts(
             _state.Objects.ToImmutableDictionary(),
             _state.ObjectIdentities.ToImmutableDictionary(),
@@ -69,17 +78,17 @@ internal sealed class ManagedTypeLayoutCompiler : IManagedTypeLayoutCompiler
     }
 
     // Every layout exists now and nothing has read an id yet, so the ids the
-    // builders handed out in discovery order become preorder numbers.
-    private void NumberInPreorder()
+    // builders handed out in discovery order become the program's numbers.
+    private void NumberTypes()
     {
-        var numbers = TypeIdPreorder.Number(_state.Objects.Values
-            .Concat(_state.ConstructedObjects.Values)
-            .Select(layout => layout.TypeId)
-            .Concat(_state.BaseTypeIds.Keys)
-            .Distinct()
-            .Select(typeId => (typeId, _state.BaseTypeIds.GetValueOrDefault(typeId))));
+        var numbers = _typeIds.Number([.. _state.ObjectIdentities.Concat(_state.ConstructedObjects)
+            .Select(type => new NumberedType(type.Value.TypeId.Value, _state.BaseTypeIds.GetValueOrDefault(type.Value.TypeId.Value), type.Key.CanonicalName))]);
         ObjectLayout Renumber(ObjectLayout layout) =>
-            layout with { TypeId = numbers[layout.TypeId].TypeId, LastSubtypeId = numbers[layout.TypeId].LastSubtypeId };
+            layout with
+            {
+                TypeId = new(ProgramNumberKind.Type, numbers[layout.TypeId.Value].TypeId),
+                LastSubtypeId = new(ProgramNumberKind.LastSubtype, numbers[layout.TypeId.Value].LastSubtypeId),
+            };
         RenumberAll(_state.Objects, Renumber);
         RenumberAll(_state.ObjectIdentities, Renumber);
         RenumberAll(_state.ObjectsByName, Renumber);

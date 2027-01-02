@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using System.Collections.Immutable;
+using NetWasm.Compiler.Analysis.AddedFields;
 using NetWasm.Compiler.Analysis.Attributes;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Core.IntermediateRepresentation.Attributes;
@@ -50,7 +51,7 @@ public sealed class AttributeConstructionCilBuilderTests
     public void BuildPreservesSerializedScalarValues(
         AttributeArgumentPlan argument, CilOperation operation, CilOperand operand)
     {
-        var builder = new AttributeConstructionCilBuilder(new SetterBindings());
+        var builder = new AttributeConstructionCilBuilder(new SetterBindings(), new AddedFields());
         var attribute = Create([argument]);
 
         var result = Build(builder, attribute, 3);
@@ -75,7 +76,7 @@ public sealed class AttributeConstructionCilBuilderTests
     [InlineData(true)]
     public void BuildBoxesTheConcreteSerializedTypeForObjectParameters(bool wide)
     {
-        var builder = new AttributeConstructionCilBuilder(new SetterBindings());
+        var builder = new AttributeConstructionCilBuilder(new SetterBindings(), new AddedFields());
         var serialized = wide ? LongType : IntType;
         var result = Build(builder, Create([
             new(ObjectType, AttributeArgumentKind.SignedInteger)
@@ -95,7 +96,7 @@ public sealed class AttributeConstructionCilBuilderTests
     [Fact]
     public void BuildMaterializesTypeArgumentsUsingTheirClosedIdentity()
     {
-        var builder = new AttributeConstructionCilBuilder(new SetterBindings());
+        var builder = new AttributeConstructionCilBuilder(new SetterBindings(), new AddedFields());
         var identity = CliTypeIdentity.GenericInstantiation(
             CliTypeIdentity.Named(Assembly, "Example", "Container`1", false), [IntType]);
         var result = Build(builder, Create([
@@ -115,7 +116,7 @@ public sealed class AttributeConstructionCilBuilderTests
     [Fact]
     public void BuildKeepsNestedArraysAndAttributeInstancesInTypedLocals()
     {
-        var builder = new AttributeConstructionCilBuilder(new SetterBindings());
+        var builder = new AttributeConstructionCilBuilder(new SetterBindings(), new AddedFields());
         var integers = CliTypeIdentity.SzArray(IntType);
         var objects = CliTypeIdentity.SzArray(ObjectType);
         var result = Build(builder, Create([
@@ -149,7 +150,7 @@ public sealed class AttributeConstructionCilBuilderTests
     [Fact]
     public void BuildEmitsEmptyArraysWithoutInventingElements()
     {
-        var builder = new AttributeConstructionCilBuilder(new SetterBindings());
+        var builder = new AttributeConstructionCilBuilder(new SetterBindings(), new AddedFields());
         var result = Build(builder, Create([
             new(CliTypeIdentity.SzArray(IntType), AttributeArgumentKind.Array),
         ]), 0);
@@ -162,7 +163,7 @@ public sealed class AttributeConstructionCilBuilderTests
     [Fact]
     public void BuildAppliesNamedMembersAfterConstructionInMetadataOrder()
     {
-        var builder = new AttributeConstructionCilBuilder(new SetterBindings());
+        var builder = new AttributeConstructionCilBuilder(new SetterBindings(), new AddedFields());
         var field = CreateField();
         var setter = CreateMethod("set_Label", [StringType]);
         var attribute = Create([]) with
@@ -190,6 +191,38 @@ public sealed class AttributeConstructionCilBuilderTests
         Assert.Equal(new CilOperand.UserString("Label"), result.Instructions[9].Operand);
         Assert.Equal(new CilOperand.MethodInstance(SetterBindings.Invoke), result.Instructions[10].Operand);
         Assert.Equal(3, result.MaxStack);
+        Assert.Equal([new(MemberLookupKind.Field, "Code"), new(MemberLookupKind.Property, "Label")], result.AskedMembers);
+    }
+
+    // The attribute has no room for a field that an edit gave its class.
+    [Fact]
+    public void AFieldBesideTheObjectIsStoredThere()
+    {
+        var field = CreateField();
+        field = field with { Definition = field.Definition with { IsBesideObject = true } };
+        var attribute = Create([]) with
+        {
+            NamedArguments = [new("Code", new(IntType, AttributeArgumentKind.SignedInteger) { SignedValue = 11 }) { Field = field }],
+        };
+
+        var result = Build(new AttributeConstructionCilBuilder(new SetterBindings(), new AddedFields()), attribute, 0);
+
+        Assert.Equal([
+            CilOperation.NewObject, CilOperation.StoreLocal, CilOperation.LoadLocal, CilOperation.LoadInt32,
+            CilOperation.LoadString, CilOperation.Call, CilOperation.LoadLocal,
+        ], result.Instructions.Select(item => item.Operation));
+        Assert.Equal(new CilOperand.UserString(field.Definition.Key.ToString()), result.Instructions[4].Operand);
+        Assert.Equal(new CilOperand.MethodInstance(AddedFields.Store), result.Instructions[5].Operand);
+        Assert.Equal(3, result.MaxStack);
+        Assert.Throws<ArgumentNullException>("addedFields", () => new AttributeConstructionCilBuilder(new SetterBindings(), null!));
+    }
+
+    private sealed class AddedFields : IAddedFieldAccessorResolver
+    {
+        internal static readonly MethodInstanceModel Store = CreateMethod("Store", [IntType]);
+
+        public MethodInstanceModel? Resolve(CilOperation operation, CliTypeIdentity type) =>
+            operation == CilOperation.StoreField && type.Equals(IntType) ? Store : null;
     }
 
     [Fact]
@@ -202,7 +235,7 @@ public sealed class AttributeConstructionCilBuilderTests
             NamedArguments = [new("Label", new(StringType, AttributeArgumentKind.Text) { StringValue = "label" })
                 { Setter = setter }],
         };
-        var result = Build(new AttributeConstructionCilBuilder(new SetterBindings()), attribute, 0);
+        var result = Build(new AttributeConstructionCilBuilder(new SetterBindings(), new AddedFields()), attribute, 0);
 
         Assert.Equal([
             CilOperation.NewObject, CilOperation.StoreLocal, CilOperation.LoadLocal,
@@ -221,7 +254,7 @@ public sealed class AttributeConstructionCilBuilderTests
     [InlineData((AttributeArgumentKind)999)]
     public void BuildRejectsIncompleteArgumentPlans(AttributeArgumentKind kind)
     {
-        var builder = new AttributeConstructionCilBuilder(new SetterBindings());
+        var builder = new AttributeConstructionCilBuilder(new SetterBindings(), new AddedFields());
         Assert.Throws<CompilerException>(() => Build(builder, Create([new(ObjectType, kind)]), 0));
     }
 
@@ -230,7 +263,7 @@ public sealed class AttributeConstructionCilBuilderTests
     [InlineData(true)]
     public void BuildRejectsMissingOrAmbiguousNamedMembers(bool both)
     {
-        var builder = new AttributeConstructionCilBuilder(new SetterBindings());
+        var builder = new AttributeConstructionCilBuilder(new SetterBindings(), new AddedFields());
         var attribute = Create([]) with
         {
             NamedArguments = [new("Code", new(IntType, AttributeArgumentKind.SignedInteger))
@@ -246,7 +279,7 @@ public sealed class AttributeConstructionCilBuilderTests
     [Fact]
     public void BuildRejectsInvalidInputs()
     {
-        var builder = new AttributeConstructionCilBuilder(new SetterBindings());
+        var builder = new AttributeConstructionCilBuilder(new SetterBindings(), new AddedFields());
         Assert.Throws<ArgumentNullException>(() => Build(builder, null!, 0));
         Assert.Throws<ArgumentOutOfRangeException>(() => Build(builder, Create([]), -1));
     }

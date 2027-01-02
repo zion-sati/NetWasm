@@ -2,12 +2,12 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using System.Collections.Immutable;
-using Microsoft.Extensions.DependencyInjection;
 using NetWasm.Compiler.ControlFlow;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Core.NativeInterop;
 using System.Reflection;
 using NetWasm.Compiler.Metadata;
+using NetWasm.Extensions.DependencyInjection;
 
 using NetWasm.Compiler.Analysis;
 using NetWasm.Compiler.Validation;
@@ -290,20 +290,19 @@ public sealed class ReachabilityInvariantValidatorTests
         Assert.Contains("targets an unreachable method", exception.Message);
     }
 
+    // The pointer can only be null, and the call then stops the program when it runs.
     [Fact]
-    public void RejectsIndirectCallsWithoutCallableTargets()
+    public void AcceptsIndirectCallsWithoutCallableTargets()
     {
         var program = ProgramWithInstructions(
             new CilInstruction(0, 1, CilOperation.CallIndirect, new CilOperand.None()),
             new CilInstruction(1, 2, CilOperation.Return, new CilOperand.None()));
 
-        var exception = Assert.Throws<CompilerException>(() => CreateValidator().Validate(
+        CreateValidator().Validate(
             ValidationTestData.MethodInstances(),
             ValidationTestData.TypeClassifier(),
             program,
-            new EmptyIntrinsicRegistry()));
-
-        Assert.Contains("indirect call has no reachable callable target", exception.Message);
+            new EmptyIntrinsicRegistry());
     }
 
     [Fact]
@@ -553,8 +552,7 @@ public sealed class ReachabilityInvariantValidatorTests
             HostCallbacks = [new HostCallbackDeclaration(
                 new EntityKey(ValidationTestData.Assembly, 0x06000006),
                 0,
-                target,
-                "callback")],
+                target)],
             JSImportMethods = [new MethodDefinitionModel(
                 new EntityKey(ValidationTestData.Assembly, 0x06000006),
                 delegateTypeKey,
@@ -750,8 +748,7 @@ public sealed class ReachabilityInvariantValidatorTests
         var callback = new HostCallbackDeclaration(
             new EntityKey(ValidationTestData.Assembly, 0x06000009),
             0,
-            invoke,
-            "callback");
+            invoke);
 
         Assert.Contains("host callback", Assert.Throws<CompilerException>(() => CreateValidator().Validate(
             ValidationTestData.MethodInstances(),
@@ -849,7 +846,7 @@ public sealed class ReachabilityInvariantValidatorTests
     private static IRuntimeIntrinsicRegistry CreateIntrinsics(
         ISymbolFormatter symbols,
         IEnumerable<MethodDefinitionModel> methods) =>
-        new RuntimeIntrinsicRegistryFactory().Create(symbols, methods);
+        new RuntimeIntrinsicRegistryFactory().Create(symbols, methods, relaxedSimd: false);
 
     private static ManagedMethodBody CreateManagedMethodBody(EntityKey methodKey)
     {

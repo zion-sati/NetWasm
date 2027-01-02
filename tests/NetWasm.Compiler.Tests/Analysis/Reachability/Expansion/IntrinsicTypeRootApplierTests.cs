@@ -37,6 +37,7 @@ public sealed class IntrinsicTypeRootApplierTests
         });
 
         Assert.Equal([made.Identity, raw], _closure.Ledger.RuntimeTypes);
+        Assert.Equal([made.Identity, raw], _closure.Ledger.TypeObjects);
         Assert.Single(_closure.Ledger.StaticInitializers);
         Assert.Equal([raw], _closure.Ledger.UninitializedObjectTypes);
         Assert.Equal([raw, allocated], _closure.Ledger.AllocatedTypes);

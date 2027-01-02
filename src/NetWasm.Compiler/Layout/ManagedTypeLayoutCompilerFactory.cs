@@ -10,7 +10,8 @@ namespace NetWasm.Compiler.Layout;
 internal sealed class ManagedTypeLayoutCompilerFactory(
     IValueLayoutResolverFactory valueLayoutResolvers,
     IManagedObjectLayoutBuilderFactory objectLayoutBuilders,
-    IExceptionTypeNameResolver exceptionTypeNames) :
+    IExceptionTypeNameResolver exceptionTypeNames,
+    ITypeIdNumbererFactory typeIds) :
     IManagedTypeLayoutCompilerFactory
 {
     private readonly IValueLayoutResolverFactory _valueLayoutResolvers =
@@ -19,6 +20,7 @@ internal sealed class ManagedTypeLayoutCompilerFactory(
         objectLayoutBuilders ?? throw new ArgumentNullException(nameof(objectLayoutBuilders));
     private readonly IExceptionTypeNameResolver _exceptionTypeNames = exceptionTypeNames ??
         throw new ArgumentNullException(nameof(exceptionTypeNames));
+    private readonly ITypeIdNumbererFactory _typeIds = typeIds ?? throw new ArgumentNullException(nameof(typeIds));
 
     public IManagedTypeLayoutCompiler Create(
         MetadataCompilationSnapshot metadata,
@@ -82,9 +84,22 @@ internal sealed class ManagedTypeLayoutCompilerFactory(
             resolver,
             buildState,
             metadata.Types);
+        var unusedValues = new ManagedValueLayoutState();
+        var removedObjects = new RemovedObjectLayoutBuilder(program, _objectLayoutBuilders.Create(
+            typeRepository,
+            fields,
+            typeFinder,
+            typeDefinitions,
+            identities,
+            entityBaseTypes,
+            identityBaseTypes,
+            target,
+            new ManagedTypeLayoutBuildState(unusedValues),
+            _valueLayoutResolvers.Create(typeDefinitions, fields, target, unusedValues)));
         var delegateOffsets = new DelegateFieldOffsetResolver(
             typeFinder,
             fields,
+            typeRepository,
             buildState);
         return new ManagedTypeLayoutCompiler(
             buildState,
@@ -94,6 +109,8 @@ internal sealed class ManagedTypeLayoutCompilerFactory(
             methodValues,
             implicitObjects,
             valueTypes,
-            delegateOffsets);
+            removedObjects,
+            delegateOffsets,
+            _typeIds.Create(program.Numbers));
     }
 }

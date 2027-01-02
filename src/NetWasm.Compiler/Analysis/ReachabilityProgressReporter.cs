@@ -1,12 +1,12 @@
 // Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
-using Microsoft.Extensions.Logging;
 using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using NetWasm.Compiler.Core;
+using NetWasm.Extensions.Logging;
 
 namespace NetWasm.Compiler.Analysis;
 

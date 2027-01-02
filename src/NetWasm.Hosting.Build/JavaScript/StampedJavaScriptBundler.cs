@@ -40,8 +40,6 @@ public sealed class StampedJavaScriptBundler(IJavaScriptBundler bundler) : IJava
         }
     }
 
-    public void BundleRuntime(JavaScriptRuntimeBundleRequest request) => _bundler.BundleRuntime(request);
-
     // Null without a readable list of the files the last bundle read.
     private static string? Stamp(JavaScriptBundleRequest request)
     {
@@ -69,12 +67,11 @@ public sealed class StampedJavaScriptBundler(IJavaScriptBundler bundler) : IJava
         {
             typeof(StampedJavaScriptBundler).Assembly.ManifestModule.ModuleVersionId.ToString("N"),
             request.EntryPath, request.OutputPath, request.Platform, request.Minify ? "minified" : "readable",
-            request.RuntimeImportsPath,
         };
-        foreach (var input in inputs.Prepend(request.EntryPath).Append(request.RuntimeImportsPath))
+        foreach (var input in inputs.Prepend(request.EntryPath))
         {
             contents.Add(input);
-            contents.Add(input is not null && File.Exists(input)
+            contents.Add(File.Exists(input)
                 ? Convert.ToHexStringLower(SHA256.HashData(File.ReadAllBytes(input)))
                 : null);
         }

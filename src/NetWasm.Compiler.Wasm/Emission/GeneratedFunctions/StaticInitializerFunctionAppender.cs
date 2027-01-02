@@ -16,8 +16,10 @@ internal sealed class StaticInitializerFunctionAppender(
         if (plan is null)
             return;
         foreach (var initializer in plan.Initializers)
-            functions.Add(new($"static.initialize<{initializer.Key}>",
+            functions.Add(new(initializer.Name,
                 WasmFunctionType.Create(CliValueKind.Void), initializers.Emit(initializer, plan)));
+        if (plan.Failure is null)
+            return;
         functions.Add(new("static.initialization.failure",
             WasmFunctionType.Create(CliValueKind.Void, CliValueKind.ManagedAddress,
                 CliValueKind.ManagedReference), failures.Emit(plan)));

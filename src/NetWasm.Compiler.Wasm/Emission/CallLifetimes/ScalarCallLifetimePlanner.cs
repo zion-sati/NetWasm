@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using System;
+using NetWasm.Compiler.ComponentModel.Optimization;
 using NetWasm.Compiler.ControlFlow.Structured;
 using NetWasm.Compiler.Wasm.Emission.CallLifetimes.Planning;
 
@@ -22,16 +23,16 @@ internal sealed class ScalarCallLifetimePlanner(
     private readonly ICallLocalFinder _callLocals =
         callLocals ?? throw new ArgumentNullException(nameof(callLocals));
 
-    public ScalarCallLifetimePlan Plan(StructuredMethod method, bool enabled)
+    public ScalarCallLifetimePlan Plan(StructuredMethod method, ScalarCallPreservationPolicy policy)
     {
         ArgumentNullException.ThrowIfNull(method);
-        if (!enabled || !method.ExceptionGroups.IsEmpty)
+        if (policy == ScalarCallPreservationPolicy.Disabled || !method.ExceptionGroups.IsEmpty)
         {
             return ScalarCallLifetimePlan.Empty;
         }
 
         var header = method.Header;
-        var candidates = _candidates.Find(header);
+        var candidates = _candidates.Find(header, policy);
         if (candidates.IsEmpty || _loops.Find(header) is not { } body)
         {
             return ScalarCallLifetimePlan.Empty;

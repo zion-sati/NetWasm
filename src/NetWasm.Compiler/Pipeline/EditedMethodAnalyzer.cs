@@ -4,107 +4,52 @@
 using System;
 using System.Collections.Generic;
 using System.Collections.Immutable;
+using System.Linq;
 using NetWasm.Compiler.Analysis;
+using NetWasm.Compiler.Analysis.EditedMethods;
 using NetWasm.Compiler.Core;
-using NetWasm.Compiler.Interop;
 using NetWasm.Compiler.Metadata;
+using NetWasm.Compiler.Pipeline.EarlyCutoffs;
 
-using NetWasm.Compiler.ComponentModel.Optimization;
 namespace NetWasm.Compiler.Pipeline;
 
-internal interface IEditedMethodAnalyzer
-{
-    // Each method definition's own instance analyzed alone, as whole-program analysis
-    // analyses it when no analysis crosses methods (O0's defaults), with its sites resolved
-    // against the types the program allocates. Generic methods and methods of generic types
-    // have no instance of their own and are left unanalyzed.
-    EditedMethods Analyze(
-        MetadataCompilationSnapshot metadata,
-        CompilationPreparation preparation,
-        IReadOnlyCollection<EntityKey> definitions,
-        IReadOnlyCollection<CliTypeIdentity> allocatedTypes);
-}
-
-internal sealed record EditedMethods(
-    ImmutableArray<ReachableMethodAnalysis> Methods,
-    AnalyzedSites Sites,
-    ImmutableArray<EntityKey> Unanalyzed)
-{
-    // Each edited method's flow fingerprint against the calls planned for it, by name, as the full compile folds it into
-    // the method's contribution: every preset dispatches every virtual call by receiver flow.
-    public ImmutableDictionary<string, Metadata.Inputs.InputFingerprint> FlowFingerprints { get; init; } =
-        ImmutableDictionary<string, Metadata.Inputs.InputFingerprint>.Empty;
-}
-
 internal sealed class EditedMethodAnalyzer(
-    IStandaloneMethodAnalyzerFactory analyzers,
-    IRuntimeIntrinsicRegistryFactory intrinsics,
-    ITypeRepositoryFactory typeRepositories,
-    IFieldRepositoryFactory fieldRepositories,
-    IMethodRepositoryFactory methodRepositories,
-    ITypeFinderFactory typeFinders,
-    ITypeDefinitionResolverFactory typeDefinitions,
-    ITypeIdentityResolverFactory identities,
-    IBaseTypeIdentityResolverFactory baseTypeIdentities,
-    IImplementedInterfaceResolverFactory implementedInterfaces,
-    IMethodBodyReaderFactory bodies,
-    IMethodInstanceResolverFactory methodInstances,
-    IMethodImplementationResolverFactory methodImplementations,
-    ISymbolFormatterFactory symbols) : IEditedMethodAnalyzer
+    ISettledMethodAnalyzer analyzer,
+    IAnalyzedSitePlanner sites,
+    IMethodRepository methods,
+    IMethodInstanceResolver instances) : IEditedMethodAnalyzer
 {
-    public EditedMethods Analyze(
-        MetadataCompilationSnapshot metadata,
-        CompilationPreparation preparation,
-        IReadOnlyCollection<EntityKey> definitions,
-        IReadOnlyCollection<CliTypeIdentity> allocatedTypes)
+    private readonly ISettledMethodAnalyzer _analyzer = analyzer ?? throw new ArgumentNullException(nameof(analyzer));
+    private readonly IAnalyzedSitePlanner _sites = sites ?? throw new ArgumentNullException(nameof(sites));
+    private readonly IMethodRepository _methods = methods ?? throw new ArgumentNullException(nameof(methods));
+    private readonly IMethodInstanceResolver _instances = instances ?? throw new ArgumentNullException(nameof(instances));
+
+    public EditedMethods Analyze(IReadOnlyCollection<WrittenMethod> written, EditedProgram program)
     {
-        ArgumentNullException.ThrowIfNull(metadata);
-        ArgumentNullException.ThrowIfNull(preparation);
-        ArgumentNullException.ThrowIfNull(definitions);
-        var methods = methodRepositories.Create(metadata);
-        var instances = methodInstances.Create(metadata);
-        var formatter = symbols.Create(metadata);
-        var analyzer = analyzers.Create(
-            metadata,
-            typeRepositories.Create(metadata),
-            fieldRepositories.Create(metadata),
-            methods,
-            typeFinders.Create(metadata),
-            typeDefinitions.Create(metadata),
-            identities.Create(metadata),
-            baseTypeIdentities.Create(metadata),
-            implementedInterfaces.Create(metadata),
-            bodies.Create(metadata, preparation.OptimizationSettings.RuntimeAsyncLowering()),
-            instances,
-            methodImplementations.Create(metadata),
-            formatter,
-            intrinsics.Create(formatter, metadata.Methods),
-            preparation.OptimizationSettings,
-            preparation.World,
-            preparation.InliningExcludedMethods);
-        var analyses = ImmutableArray.CreateBuilder<ReachableMethodAnalysis>(definitions.Count);
+        ArgumentNullException.ThrowIfNull(written);
+        ArgumentNullException.ThrowIfNull(program);
+        var settled = ImmutableArray.CreateBuilder<SettledMethod>(written.Count);
         var unanalyzed = ImmutableArray.CreateBuilder<EntityKey>();
-        foreach (var key in definitions)
+        foreach (var method in written)
         {
-            var definition = methods.GetMethod(key);
-            var instance = instances.ResolveMethodInstance(key.Assembly, key.MetadataToken, definition.Name, 0);
-            if (instance.IsConstructed || instance.DeclaringType.ContainsGenericParameters ||
-                !instance.MethodArguments.IsEmpty || definition.GenericArity != 0)
-            {
-                unanalyzed.Add(key);
-                continue;
-            }
-            analyses.Add(analyzer.Analyzer.Analyze(new ReachableMethodRequest(instance)));
+            if ((method.Constructed ?? OwnInstance(method.Definition)) is { } instance) settled.Add(_analyzer.Analyze(instance, program));
+            else unanalyzed.Add(method.Definition);
         }
-        var analyzed = analyses.ToImmutable();
-        var sites = analyzer.Sites.Plan(analyzed, allocatedTypes);
-        bool IsDispatchSite(string key) => sites.DispatchCallSites.ContainsKey(key);
-        return new(analyzed, sites, unanalyzed.ToImmutable())
+        ImmutableArray<ReachableMethodAnalysis> analyzed = [.. settled.Select(static method => method.Analysis)];
+        return new(analyzed, _sites.Plan(analyzed, program.AllocatedTypes), unanalyzed.ToImmutable())
         {
-            FlowFingerprints = analyzed.ToImmutableDictionary(
-                static method => method.Method.CanonicalName,
-                method => analyzer.FlowFingerprints.Fingerprint(method.Body, IsDispatchSite),
-                StringComparer.Ordinal),
+            Written = [.. settled.Select(static method => method.Written)],
+            Contributions = settled.ToImmutableDictionary(static method => method.Analysis.Method.CanonicalName,
+                static method => method.Contribution, StringComparer.Ordinal),
+            Reduced = [.. settled.Where(static method => method.IsReduced).Select(static method => method.Analysis.Method.CanonicalName)],
+            Undecided = [.. settled.Where(static method => method.IsUndecided).Select(static method => method.Analysis.Method.CanonicalName)],
         };
+    }
+
+    private MethodInstanceModel? OwnInstance(EntityKey key)
+    {
+        var definition = _methods.GetMethod(key);
+        var instance = _instances.ResolveMethodInstance(key.Assembly, key.MetadataToken, definition.Name, 0);
+        return instance.IsConstructed || instance.DeclaringType.ContainsGenericParameters || definition.GenericArity != 0 ? null : instance;
     }
 }

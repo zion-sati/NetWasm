@@ -5,6 +5,7 @@ using System.Collections.Immutable;
 using NetWasm.Compiler.ComponentModel;
 using NetWasm.Compiler.ComponentModel.Inlining;
 using NetWasm.Compiler.ComponentModel.Node;
+using NetWasm.Compiler.ComponentModel.SimilarFunctions;
 using NetWasm.Runtime.Pack.Materialization;
 using NetWasm.Runtime.Pack.Planning;
 using NetWasm.Runtime.Pack.Tests.TestSupport;
@@ -14,16 +15,17 @@ namespace NetWasm.Runtime.Pack.Tests.Planning;
 
 public sealed class OptimizationModePolicyIntegrationTests
 {
-    // The final pass runs no Binaryen passes at O0, as at None: O0 builds for speed.
+    // The final pass runs no Binaryen passes at O0, as at None: O0 builds for speed. Above O1 it takes the runtime to the
+    // level asked for, so the runtime alone is optimized at O1.
     [Theory]
     [InlineData(RuntimeWasmOptimization.None, FinalWasmOptimization.None, null, null)]
     [InlineData(RuntimeWasmOptimization.O0, FinalWasmOptimization.O0, "-O0", null)]
     [InlineData(RuntimeWasmOptimization.O1, FinalWasmOptimization.O1, "-O1", "-O1")]
-    [InlineData(RuntimeWasmOptimization.O2, FinalWasmOptimization.O2, "-O2", "-O2")]
-    [InlineData(RuntimeWasmOptimization.O3, FinalWasmOptimization.O3, "-O3", "-O3")]
-    [InlineData(RuntimeWasmOptimization.Os, FinalWasmOptimization.Os, "-Os", "-Os")]
-    [InlineData(RuntimeWasmOptimization.Oz, FinalWasmOptimization.Oz, "-Oz", "-Oz")]
-    public void RuntimeAndFinalPassesUseTheSameCanonicalMode(
+    [InlineData(RuntimeWasmOptimization.O2, FinalWasmOptimization.O2, "-O1", "-O2")]
+    [InlineData(RuntimeWasmOptimization.O3, FinalWasmOptimization.O3, "-O1", "-O3")]
+    [InlineData(RuntimeWasmOptimization.Os, FinalWasmOptimization.Os, "-O1", "-Os")]
+    [InlineData(RuntimeWasmOptimization.Oz, FinalWasmOptimization.Oz, "-O1", "-Oz")]
+    public void TheFinalPassAloneUsesTheLevelAboveO1(
         RuntimeWasmOptimization runtimeOptimization,
         FinalWasmOptimization finalOptimization,
         string? expectedRuntimeFlag,
@@ -44,15 +46,23 @@ public sealed class OptimizationModePolicyIntegrationTests
             new RecordingValidator(),
             new WasmCoreModuleInlineAnnotationEditor(
                 new SystemByteFileReader(), new SystemByteFileWriter(), new WasmInlineAnnotationFilter()),
+            new SeparateFunctions(),
             new WasmCoreModuleLoopBranchLayoutEditor(
                 new SystemByteFileReader(), new SystemByteFileWriter(), new WasmLoopBranchLayout(
                     new WasmOffsetSectionGuard(), new WasmFunctionSignatureReader(), new WasmLoopBodyLayout(new WasmLoopBodyPlanner(), new WasmLoopBodyWriter()),
                     new WasmCodeSectionRebuilder())),
             new WasmCoreModuleCommutativeOperandOrderEditor(
-                new SystemByteFileReader(), new SystemByteFileWriter(), new WasmCommutativeOperandOrder())).Optimize(
+                new SystemByteFileReader(), new SystemByteFileWriter(), new WasmCommutativeOperandOrder()),
+            new WasmCoreModuleHeldValueEditor(
+                new SystemByteFileReader(), new SystemByteFileWriter(), new WasmHeldValues(
+                    new WasmOffsetSectionGuard(), new WasmLinearMemoryReader(), new WasmFunctionSignatureReader(),
+                    new WasmHeldValuePlanner(new WasmHeldValueEntryWriter()), new WasmCodeSectionRebuilder())),
+            new WasmCoreModuleTrapBranchSplitEditor(
+                new SystemByteFileReader(), new SystemByteFileWriter(), new WasmTrapBranchSplitter(
+                    new WasmOffsetSectionGuard(), new WasmTrapBranchSplitPlanner(), new WasmCodeSectionRebuilder()))).Optimize(
                 input,
                 output,
-                ComponentTarget.Wasm32Wasi02,
+                ComponentTarget.Wasm32Wasi03,
                 finalOptimization);
 
         if (expectedRuntimeFlag is null)
@@ -87,12 +97,17 @@ public sealed class OptimizationModePolicyIntegrationTests
         }
     }
 
+    private sealed class SeparateFunctions : IWasmCoreModuleSimilarFunctionEditor
+    {
+        public int Merge(string inputPath, string outputPath) => throw new InvalidOperationException("No merge was asked for.");
+    }
+
     private sealed class RecordingValidator : IWasmCoreModuleValidator
     {
-        public void Validate(string path, ComponentTarget target, bool functionReferences = false)
+        public void Validate(string path, ComponentTarget target, bool relaxedSimd = false)
         {
             Assert.True(File.Exists(path));
-            Assert.Equal(ComponentTarget.Wasm32Wasi02, target);
+            Assert.Equal(ComponentTarget.Wasm32Wasi03, target);
         }
     }
 }

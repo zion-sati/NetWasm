@@ -68,11 +68,36 @@ namespace System.Runtime.InteropServices.WebAssembly
         public static Threading.Tasks.Task AwaitSubtask(int status) =>
             PlatformServices.AwaitSubtask(status);
 
+        // As AwaitSubtask, for a binding whose caller may cancel. A call cancelled before the callee took its arguments
+        // still owns the handles among them, which are dropped. One that had returned keeps its result, which
+        // the binding lifts.
+        [ComponentModel.EditorBrowsable(ComponentModel.EditorBrowsableState.Never)]
+        public static async Threading.Tasks.Task AwaitSubtask(
+            int status, WitSentHandles? sent, Threading.CancellationToken cancellationToken)
+        {
+            var state = await PlatformServices.AwaitSubtask(status, cancellationToken).ConfigureAwait(false);
+            if (state == PlatformServices.SubtaskReturned)
+            {
+                return;
+            }
+
+            if (state == PlatformServices.SubtaskCancelledBeforeStarted)
+            {
+                sent?.Drop();
+            }
+
+            throw new OperationCanceledException(cancellationToken);
+        }
+
         // Generated bindings for a stream or future end: an async-lowered read or write returns
         // BLOCKED (-1) or its result (count << 4 | 0 completed, 1 dropped, 2 cancelled); the task
         // completes with the result.
         public static Threading.Tasks.Task<int> AwaitCopy(int waitable, int status) =>
             PlatformServices.AwaitCopy(waitable, status);
+
+        // A copy in progress whose wait can end early; none where a synchronous call waits for it in place.
+        internal static Concurrency.CancellableWait? CancellableCopy(int waitable, Func<int> cancelCopy) =>
+            PlatformServices.CancellableCopy(waitable, cancelCopy);
 
         // Generated bindings for stream<u8> and future<T> values: a received stream is a readable
         // Stream; a sent one copies a source Stream into a new stream; a received future is a
@@ -80,6 +105,11 @@ namespace System.Runtime.InteropServices.WebAssembly
         // the readable end the callee receives.
         public static IO.Stream LiftByteStream(int readable, WitStreamIntrinsics intrinsics) =>
             new WitStreamReader(readable, intrinsics);
+
+        // As LiftByteStream, for a stream whose reads can be cancelled.
+        [System.ComponentModel.EditorBrowsable(System.ComponentModel.EditorBrowsableState.Never)]
+        public static IO.Stream LiftCancellableByteStream(int readable, WitCancellableStreamIntrinsics intrinsics) =>
+            new WitStreamReader(readable, intrinsics, new CancellableWitBlockedRead(readable, intrinsics));
 
         public static int LowerByteStream(IO.Stream source, WitStreamIntrinsics intrinsics) =>
             WitStreamWriter.Start(source, intrinsics);
@@ -284,6 +314,13 @@ namespace System.Runtime.InteropServices.WebAssembly
             }
             return new string(characters);
         }
+
+        // A block of native memory, copied at once.
+        internal static void ReadBytes(nuint address, Span<byte> destination) =>
+            new ReadOnlySpan<byte>((void*)address, destination.Length).CopyTo(destination);
+
+        internal static void WriteBytes(nuint address, ReadOnlySpan<byte> source) =>
+            source.CopyTo(new Span<byte>((void*)address, source.Length));
 
         public static byte ReadByte(nuint address, nuint offset) =>
             *((byte*)address + offset);

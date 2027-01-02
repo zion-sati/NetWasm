@@ -1,22 +1,45 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
+    <!-- CI turns the analyzers off for the projects this one builds, which another job analyzes. Only this build analyzes this one. -->
+    <RunAnalyzers>true</RunAnalyzers>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <!-- An assembly holds at most 16 MB of string literals, and the tests' C# programs are more. The compiler stores each one
+         longer than this many characters as data, read when it is first used. -->
+    <Features>$(Features);experimental-data-section-string-literals=1000</Features>
   </PropertyGroup>
+  <ItemGroup>
+    <!-- Hundreds of compiles in one process allocate far more than they keep, and the default collector stops every thread for
+         each of its many small collections. Four heaps collect much less often. They aren't tied to processors, because
+         several of these processes run side by side and each would be tied to the same four. -->
+    <RuntimeHostConfigurationOption Include="System.GC.Server" Value="true" />
+    <RuntimeHostConfigurationOption Include="System.GC.HeapCount" Value="4" />
+    <RuntimeHostConfigurationOption Include="System.GC.NoAffinitize" Value="true" />
+  </ItemGroup>
   <ItemGroup>
     <PackageReference Include="coverlet.collector" />
     <PackageReference Include="coverlet.msbuild" />
     <PackageReference Include="Microsoft.NET.Test.Sdk" />
     <PackageReference Include="Microsoft.CodeAnalysis.CSharp" />
+    <PackageReference Include="NetWasm.Extensions.DependencyInjection" />
     <PackageReference Include="xunit.v3" />
+    <!-- The build tasks' own, which they leave to the build that runs them. -->
+    <PackageReference Include="Microsoft.Build.Utilities.Core" />
     <PackageReference Include="xunit.runner.visualstudio" />
     <ProjectReference Include="../../src/NetWasm.Compiler/NetWasm.Compiler.csproj" />
+    <ProjectReference Include="../../src/NetWasm.Compiler.Cli/NetWasm.Compiler.Cli.csproj" />
+    <!-- The build-time regex step, whose list and assembly a corpus compile gets. -->
+    <ProjectReference Include="../../src/NetWasm.Compiler.Tasks/NetWasm.Compiler.Tasks.csproj" />
     <ProjectReference Include="../../src/NetWasm.JSImportGenerator/NetWasm.JSImportGenerator.csproj" />
+    <!-- The product's reader of a runtime layout, and its redirection of native code's indirect calls, for linked runs. -->
+    <ProjectReference Include="../../src/NetWasm.Runtime.Pack/NetWasm.Runtime.Pack.csproj" />
     <ProjectReference Include="../../src/NetWasm.Compiler.ComponentModel/NetWasm.Compiler.ComponentModel.csproj" />
     <ProjectReference Include="../../tools/NetWasm.Wit.Bindings/NetWasm.Wit.Bindings.csproj" />
     <ProjectReference Include="../NetWasm.Testing.OracleHost/NetWasm.Testing.OracleHost.csproj"
                       ReferenceOutputAssembly="false" />
     <ProjectReference Include="../NetWasm.Testing.CompilerHost/NetWasm.Testing.CompilerHost.csproj"
                       ReferenceOutputAssembly="false" />
+    <Compile Include="../TestInfrastructure/Numbers.cs" Link="Numbers.cs" />
+    <Compile Include="../TestInfrastructure/WholeUnitAnswers.cs" Link="WholeUnitAnswers.cs" />
     <Compile Include="../TestInfrastructure/StructuredSequenceFixtures.cs" Link="StructuredSequenceFixtures.cs" />
     <Compile Include="../TestInfrastructure/NetWasmCompiler.cs" Link="NetWasmCompiler.cs" />
     <Compile Include="../TestInfrastructure/MethodSignatureModelFactories.cs" Link="MethodSignatureModelFactories.cs" />
@@ -25,6 +48,8 @@
     <!-- StandardFacadeBindingCompilationTests binds libraries through the netstandard facade this generates. -->
     <ProjectReference Include="../../src/NetWasm.App.Ref/NetWasm.App.Ref.csproj" ReferenceOutputAssembly="false" />
     <Compile Include="../TestInfrastructure/TestAssets.cs" Link="TestAssets.cs" />
+    <Compile Include="../TestInfrastructure/RunningProcesses.cs" Link="RunningProcesses.cs" />
+    <Compile Include="../TestInfrastructure/WorkingFolders.cs" Link="WorkingFolders.cs" />
     <Compile Include="../TestInfrastructure/DotNetHost.cs" Link="DotNetHost.cs" />
     <Compile Include="../TestInfrastructure/ProcessExits.cs" Link="ProcessExits.cs" />
     <Compile Include="../../src/NetWasm.CoreLib/EnumMetadataView.cs"
@@ -41,6 +66,18 @@
              Link="CoreLib/Expressions/NumericInstructions.cs" />
     <Compile Include="../../src/NetWasm.CoreLib/Linq/Expressions/Interpreter/NullableValueInstruction.cs"
              Link="CoreLib/Expressions/NullableValueInstruction.cs" />
+    <Compile Include="../../src/NetWasm.CoreLib/Runtime/InteropServices/FileSystem/WasiPathResolver.cs"
+             Link="CoreLib/FileSystem/WasiPathResolver.cs" />
+    <Compile Include="../../src/NetWasm.CoreLib/Runtime/InteropServices/TimeZones/IPreopenedDirectorySource.cs"
+             Link="CoreLib/FileSystem/IPreopenedDirectorySource.cs" />
+    <Compile Include="../../src/NetWasm.CoreLib/Runtime/InteropServices/TimeZones/PreopenedDirectory.cs"
+             Link="CoreLib/FileSystem/PreopenedDirectory.cs" />
+    <Compile Include="../../src/NetWasm.CoreLib/Runtime/InteropServices/Sidecars/ISymbolSidecarParser.cs"
+             Link="CoreLib/Sidecars/ISymbolSidecarParser.cs" />
+    <Compile Include="../../src/NetWasm.CoreLib/Runtime/InteropServices/Sidecars/SymbolSidecar.cs"
+             Link="CoreLib/Sidecars/SymbolSidecar.cs" />
+    <Compile Include="../../src/NetWasm.CoreLib/Runtime/InteropServices/Sidecars/SymbolSidecarParser.cs"
+             Link="CoreLib/Sidecars/SymbolSidecarParser.cs" />
     <Compile Include="../TestInfrastructure/WasmModuleInspection.cs"
              Link="WasmModuleInspection.cs" />
   </ItemGroup>

@@ -1,16 +1,22 @@
 // Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
-using System.Linq;
+using System;
+using System.Collections.Generic;
 using NetWasm.Compiler.Core;
 
 namespace NetWasm.Compiler.Analysis;
 
-internal sealed class Int32LocalInitializerRewriter : IMethodRewriteRule
+// `ldloca x; initobj T` with an int-like T is a store of zero to x, unless another path brings the address of another local.
+internal sealed class Int32LocalInitializerRewriter(INonFallthroughEntryFinder entries) : IMethodRewriteRule
 {
+    private readonly INonFallthroughEntryFinder _entries = entries ?? throw new ArgumentNullException(nameof(entries));
+
     public CilMethodBody Rewrite(CilMethodBody body)
     {
-        var instructions = body.Instructions.ToArray();
+        ArgumentNullException.ThrowIfNull(body);
+        CilInstruction[] instructions = [.. body.Instructions];
+        IReadOnlySet<int>? entered = null;
         var changed = false;
         for (var index = 0; index + 1 < instructions.Length; index++)
         {
@@ -20,7 +26,8 @@ internal sealed class Int32LocalInitializerRewriter : IMethodRewriteRule
                 address.Operand is not CilOperand.Index local ||
                 initialize.Operation != CilOperation.InitializeObject ||
                 initialize.Operand is not CilOperand.TypeIdentity initializedType ||
-                initializedType.Value.StackKind != CliValueKind.I4)
+                initializedType.Value.StackKind != CliValueKind.I4 ||
+                (entered ??= _entries.Find(body)).Contains(initialize.Offset))
             {
                 continue;
             }

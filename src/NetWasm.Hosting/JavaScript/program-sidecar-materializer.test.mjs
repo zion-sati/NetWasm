@@ -29,7 +29,7 @@ const sidecar = (overrides = {}) => ({
 const symbols = (role, overrides = {}) => ({
   relativePath: `publish/app.wasm.${role}`,
   role,
-  mediaType: `application/vnd.netwasm.${role};version=1`,
+  mediaType: `application/vnd.netwasm.${role};version=${role === "type-symbols" ? 2 : 1}`,
   sha256: "c".repeat(64),
   schemaVersion: 1,
   ...overrides,
@@ -150,6 +150,8 @@ test("requires one exact selection", async () => {
     symbols("type-symbols", { relativePath: "publish/app.type-symbols" }),
     symbols("method-symbols", { mediaType: "application/octet-stream" }),
     symbols("type-symbols", { schemaVersion: 2 }),
+    // A file as earlier builds wrote it.
+    symbols("type-symbols", { mediaType: "application/vnd.netwasm.type-symbols;version=1" }),
   ]) {
     await assert.rejects(
       () => materializeProgramSidecars({

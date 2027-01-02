@@ -36,7 +36,7 @@ internal sealed class FieldInitialDataReader : IFieldInitialDataReader
         ILookup<string, TypeDefinitionModel>? typesByName = null;
         foreach (var (token, field) in definitions.Fields.ToArray())
         {
-            var address = definitions.Reader.GetFieldDefinition((FieldDefinitionHandle)MetadataTokens.Handle(token)).GetRelativeVirtualAddress();
+            var address = definitions.Reader.GetFieldDefinition((FieldDefinitionHandle)definitions.Tokens.Handle(token)).GetRelativeVirtualAddress();
             if (address == 0) continue;
             if (!PrimitiveSizes.TryGetValue(field.SignatureType.CanonicalName, out var size))
             {

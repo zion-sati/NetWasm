@@ -123,19 +123,6 @@ internal sealed class ReachabilityInvariantValidator(
             var caller = method.Method.CanonicalName;
             foreach (var instruction in body.Instructions)
             {
-                if (instruction.Operation == CilOperation.CallIndirect)
-                {
-                    // An unmanaged calli calls native code through its trampoline (issue 226).
-                    if (instruction.Operand is not CilOperand.CallSite { Unmanaged: true } &&
-                        program.CallableMethods.IsEmpty)
-                    {
-                        throw exceptions.Create(
-                            "indirect call has no reachable callable target",
-                            caller,
-                            instruction.Offset);
-                    }
-                    continue;
-                }
                 if (instruction.Operation is not (
                         CilOperation.Call or
                         CilOperation.CallVirtual or
@@ -212,10 +199,13 @@ internal sealed class ReachabilityInvariantValidator(
                     $"constructed static initializer '{initializer}' is not reachable");
             }
         }
+        // A type of the running program may have objects though nothing of it is called any more.
+        var allocatedTypes = program.Finalizers.IsEmpty ? [] : program.AllocatedTypes.ToHashSet();
         foreach (var finalizer in program.Finalizers)
         {
             var method = finalizer.Value;
-            var allocatedTypeIsReachable = program.ConstructedTypes.Contains(finalizer.Key) ||
+            var allocatedTypeIsReachable = allocatedTypes.Contains(finalizer.Key) ||
+                program.ConstructedTypes.Contains(finalizer.Key) ||
                 program.MethodInstances.Values.Any(instance =>
                     instance.DeclaringType.Equals(finalizer.Key));
             var methodIsReachable = method.IsConstructed
@@ -251,7 +241,7 @@ internal sealed class ReachabilityInvariantValidator(
                 !IsDelegateRuntimeMethod(types, callback.Invoke))
             {
                 throw exceptions.Create(
-                    $"host callback '{callback.ExportName}' has an unreachable import or invoke target");
+                    $"host callback '{callback.ImportMethod}' parameter {callback.ParameterIndex} has an unreachable import or invoke target");
             }
         }
     }

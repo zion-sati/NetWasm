@@ -1,0 +1,48 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- The names Microsoft's assemblies know CoreLib by. NetWasm.App ships Microsoft's own assembly for each library it does
+       not change (src/libraries, NetWasmMicrosoftAssembly); those refer to System.Runtime and System.Private.CoreLib, and
+       these two forward to NetWasm.CoreLib, for C# where a NetWasm library compiles against one of them. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+    <IsAotCompatible>false</IsAotCompatible>
+    <IsPackable>false</IsPackable>
+    <NetWasmCoreLibProject>$(MSBuildThisFileDirectory)../NetWasm.CoreLib/NetWasm.CoreLib.csproj</NetWasmCoreLibProject>
+    <NetWasmPackTaskProject>$(MSBuildThisFileDirectory)../NetWasm.Sdk.Pack/NetWasm.Sdk.Pack.csproj</NetWasmPackTaskProject>
+    <NetWasmPackTaskOutput>$(MSBuildThisFileDirectory)../NetWasm.Sdk.Pack/bin/$(Configuration)/net10.0/NetWasm.Sdk.Pack.dll</NetWasmPackTaskOutput>
+    <NetWasmPackTaskOutput Condition="'$(BaseOutputPath)' != '' AND $([System.IO.Path]::IsPathRooted('$(BaseOutputPath)'))">$([System.IO.Path]::Combine('$(BaseOutputPath)', '$(Configuration)', 'net10.0', 'NetWasm.Sdk.Pack.dll'))</NetWasmPackTaskOutput>
+  </PropertyGroup>
+  <ItemGroup>
+    <NetWasmMicrosoftImplementation Include="System.Private.CoreLib" Folder="native" />
+    <ProjectReference Include="$(NetWasmCoreLibProject);$(NetWasmPackTaskProject)"
+                      ReferenceOutputAssembly="false" BuildReference="true" PrivateAssets="all" />
+  </ItemGroup>
+
+  <Target Name="NetWasmCoreLibFacadesResolveInputs">
+    <MSBuild Projects="$(NetWasmCoreLibProject)" Targets="GetTargetPath" Properties="Configuration=$(Configuration)">
+      <Output TaskParameter="TargetOutputs" ItemName="_NetWasmCoreLibOutput" />
+    </MSBuild>
+    <ItemGroup>
+      <_NetWasmCoreLibReference Include="@(_NetWasmCoreLibOutput->'%(ReferenceAssembly)')" />
+      <_NetWasmCoreLibContract Include="$(NetWasmMicrosoftReferenceDirectory)System.Runtime.dll" />
+      <_NetWasmCoreLibContract Include="$(NetWasmMicrosoftAssemblyRoot)native/System.Private.CoreLib.dll" />
+      <_NetWasmCoreLibFacade Include="$(OutDir)facades/System.Runtime.dll;$(OutDir)facades/System.Private.CoreLib.dll" />
+    </ItemGroup>
+  </Target>
+
+  <UsingTask TaskName="NetWasm.Sdk.Pack.References.GenerateFrameworkFacadesTask" AssemblyFile="$(NetWasmPackTaskOutput)" />
+  <!-- Part of the build, not after it: a library waiting for the Build target goes on as soon as that target ends, and
+       would compile before the facades are there. -->
+  <Target Name="NetWasmGenerateCoreLibFacades" AfterTargets="CoreBuild" DependsOnTargets="NetWasmExtractMicrosoftAssembly;NetWasmCoreLibFacadesResolveInputs"
+          Inputs="@(_NetWasmCoreLibReference);@(_NetWasmCoreLibContract);$(NetWasmPackTaskOutput);$(MSBuildProjectFullPath)"
+          Outputs="@(_NetWasmCoreLibFacade)">
+    <GenerateFrameworkFacadesTask Contracts="@(_NetWasmCoreLibContract)" Owners="@(_NetWasmCoreLibReference)"
+                                  LegacyContracts="System.Runtime;System.Private.CoreLib" OutputDirectory="$(OutDir)facades" />
+    <Touch Files="@(_NetWasmCoreLibFacade)" />
+  </Target>
+
+  <Target Name="NetWasmGetCoreLibFacades" DependsOnTargets="NetWasmCoreLibFacadesResolveInputs"
+          Returns="@(_NetWasmCoreLibFacade->'%(FullPath)')" />
+  <Import Project="../libraries/MicrosoftAssemblies.targets" />
+</Project>

@@ -7,5 +7,7 @@ namespace NetWasm.Compiler.Metadata;
 
 public interface ITypeFinder
 {
-    TypeDefinitionModel FindType(string fullName);
+    // The program's type of the full name, CoreLib's where others share it. A program whose assemblies declare none fails
+    // naming the type and the feature that needs it, in words that complete "it is needed for".
+    TypeDefinitionModel FindType(string fullName, string feature);
 }

@@ -14,4 +14,8 @@ public enum ReceiverFlowDispatchPolicy
     // Every virtual and interface call: each override's code only for the receivers that reach it, a whole-program
     // fact.
     EveryVirtualCall,
+    // No call: each keeps the targets its declaring type admits. An edit of a program whose types are open
+    // (ProgramTypesPolicy.Open) then changes a dispatched call's targets only by what it allocates, not by where it hands
+    // an object on.
+    NoCall,
 }

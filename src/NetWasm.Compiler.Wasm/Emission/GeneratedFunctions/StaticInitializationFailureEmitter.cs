@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
+using System;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Wasm.Emission.Planning;
 using NetWasm.Compiler.Wasm.Emission.Support;
@@ -15,6 +16,8 @@ internal sealed class StaticInitializationFailureEmitter(
 {
     public byte[] Emit(StaticInitializerFunctionPlan plan)
     {
+        var failure = plan.Failure ??
+            throw new ArgumentException("The plan has no failure function to emit.", nameof(plan));
         var output = writers.Create();
         var code = output.Instructions;
         const int guard = 0;
@@ -48,7 +51,9 @@ internal sealed class StaticInitializationFailureEmitter(
         End();
 
         Local(WasmOpcodes.LocalGet, original);
-        Call(RuntimeImportSymbol.BeginThrow);
+        // A rethrow keeps the trace the exception was thrown with, which names the static constructor's own line. Without
+        // stack traces both do the same, and the program already has the throw.
+        Call(failure.KeepsStackTrace ? RuntimeImportSymbol.BeginRethrow : RuntimeImportSymbol.BeginThrow);
         Local(WasmOpcodes.LocalGet, original);
         code.Write(WasmInstruction.WithOperand(WasmOpcodes.Throw, WasmInstructionOperand.Unsigned(0)));
         End();

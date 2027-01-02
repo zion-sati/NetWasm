@@ -15,6 +15,7 @@ internal static class RuntimeIntrinsicTypeRootPlannerFactory
         ITypeDefinitionResolver typeDefinitions,
         IArrayCreationRootPlanner arrayCreation,
         IStructureMarshallingClosure structureClosure,
+        INativeDelegateMarshallerResolver delegateMarshallers,
         ISharedArrayShapeResolver sharedArrays)
     {
         var arrays = new ArrayTypeRootAdder();
@@ -29,11 +30,12 @@ internal static class RuntimeIntrinsicTypeRootPlannerFactory
                 new NullableUnderlyingRootContributor(nullableTypes),
                 new EnumNameRootContributor(arrays),
                 new EnumTypeRootContributor(enums, arrays),
+                new EnumUnderlyingRootContributor(enums),
                 new GenericEnumValueRootContributor(enums, arrays),
                 new ClassInitializerRootContributor(),
                 new UninitializedObjectRootContributor(nullableTypes, typeDefinitions),
                 new StructMarshallingRootContributor(
-                    new StructMarshallingTypeFinder(typeDefinitions), structureClosure, arrays),
+                    new StructMarshallingTypeFinder(typeDefinitions), structureClosure, arrays, delegateMarshallers),
             ]);
     }
 }

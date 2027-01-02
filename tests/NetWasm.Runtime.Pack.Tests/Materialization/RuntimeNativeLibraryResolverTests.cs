@@ -16,17 +16,17 @@ public sealed class RuntimeNativeLibraryResolverTests
         var resolver = Assert.IsAssignableFrom<IRuntimeNativeLibraryResolver>(new RuntimeNativeLibraryResolver(archives));
 
         var result = resolver.Resolve(new("wasm32", [Import("mule"), Import("__Internal")],
-        [new("mule", "wasm32", "/native/libmule.a"),
-         new("__Internal", "wasm32", "/native/../native/libmule.a"),
-         new("mule", "wasm32", "/native/libmule.a")]));
+        [new("mule", "wasm32", Full("/native/libmule.a")),
+         new("__Internal", "wasm32", Full("/native") + "/../native/libmule.a"),
+         new("mule", "wasm32", Full("/native/libmule.a"))]));
 
-        Assert.Equal(["/native/libmule.a"], archives.Paths.ToArray());
+        Assert.Equal([Full("/native/libmule.a")], archives.Paths.ToArray());
         Assert.Equal(3, result.Length);
         Assert.Equal(["mule", "__Internal", "mule"], result.Select(item => item.LibraryName).ToArray());
         Assert.All(result, item =>
         {
             Assert.Equal("wasm32", item.Target);
-            Assert.Equal("/native/libmule.a", item.Path);
+            Assert.Equal(Full("/native/libmule.a"), item.Path);
             Assert.Equal(RuntimePackTestData.Digest, item.Sha256);
         });
     }
@@ -40,7 +40,7 @@ public sealed class RuntimeNativeLibraryResolverTests
         var resolver = Assert.IsAssignableFrom<IRuntimeNativeLibraryResolver>(new RuntimeNativeLibraryResolver(archives));
 
         var result = resolver.Resolve(new("wasm64", hasReachedImport ? [Import("mule")] : [],
-            [new("mule", "wasm32", "/missing/libmule.a"), new("unused", "wasm64", "/missing/libunused.a")]));
+            [new("mule", "wasm32", Full("/missing/libmule.a")), new("unused", "wasm64", Full("/missing/libunused.a"))]));
 
         Assert.Empty(result);
         Assert.Empty(archives.Paths);
@@ -51,7 +51,7 @@ public sealed class RuntimeNativeLibraryResolverTests
     {
         var archives = new RecordingArchiveReader();
         var resolver = Assert.IsAssignableFrom<IRuntimeNativeLibraryResolver>(new RuntimeNativeLibraryResolver(archives));
-        var request = new RuntimeNativeLibraryResolutionRequest("wasm32", [Import("mule")], [new("mule", "wasm32", "/native/libmule.a")]);
+        var request = new RuntimeNativeLibraryResolutionRequest("wasm32", [Import("mule")], [new("mule", "wasm32", Full("/native/libmule.a"))]);
         Assert.Equal(RuntimePackTestData.Digest, Assert.Single(resolver.Resolve(request)).Sha256);
         archives.Digest = new('b', 64);
 
@@ -72,7 +72,7 @@ public sealed class RuntimeNativeLibraryResolverTests
         var archives = new RecordingArchiveReader();
         var resolver = Assert.IsAssignableFrom<IRuntimeNativeLibraryResolver>(new RuntimeNativeLibraryResolver(archives));
         var error = Assert.Throws<InvalidOperationException>(() => resolver.Resolve(new("wasm32", [Import("mule")],
-            [new("mule", "wasm32", "/native/libmule.a"), new(library, target, path)])));
+            [new("mule", "wasm32", Full("/native/libmule.a")), new(library, target, Full(path))])));
         Assert.Contains("metadata is invalid", error.Message, StringComparison.Ordinal);
         Assert.Empty(archives.Paths);
     }
@@ -85,8 +85,8 @@ public sealed class RuntimeNativeLibraryResolverTests
         var resolver = Assert.IsAssignableFrom<IRuntimeNativeLibraryResolver>(new RuntimeNativeLibraryResolver(archives));
 
         Assert.Same(failure, Assert.Throws<InvalidOperationException>(() => resolver.Resolve(new("wasm32", [Import("mule")],
-            [new("mule", "wasm32", "/native/first.a"), new("mule", "wasm32", "/native/second.a")]))));
-        Assert.Equal(["/native/first.a"], archives.Paths.ToArray());
+            [new("mule", "wasm32", Full("/native/first.a")), new("mule", "wasm32", Full("/native/second.a"))]))));
+        Assert.Equal([Full("/native/first.a")], archives.Paths.ToArray());
     }
 
     [Fact]
@@ -104,6 +104,9 @@ public sealed class RuntimeNativeLibraryResolverTests
             Assert.Throws<InvalidOperationException>(() => resolver.Resolve(request));
         Assert.Empty(archives.Paths);
     }
+
+    // A full path on every platform: on Windows one has a drive.
+    private static string Full(string path) => path.StartsWith('/') ? Path.GetFullPath(path) : path;
 
     private static RuntimeNativeImport Import(string library) => new(library, "run", [], null);
 

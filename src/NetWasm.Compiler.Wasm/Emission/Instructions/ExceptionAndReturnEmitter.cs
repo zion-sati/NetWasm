@@ -15,10 +15,8 @@ namespace NetWasm.Compiler.Wasm.Emission.Instructions;
 internal sealed class ExceptionAndReturnEmitter(
     ITargetLayout layouts,
     IRuntimeImportResolver runtimeImports,
-    IImplicitExceptionEmitter exceptions,
+    IThrowEmitter throws,
     IMethodFrameExitEmitter methodFrameExits,
-    IFilterEnvironmentRootEmitter filterEnvironmentRoots,
-    IAddressInstructionEmitter addresses,
     IValueTypeReturnConventionFactory returns,
     IExceptionFrameStepEmitter frames) : InstructionCommandProvider
 {
@@ -54,16 +52,7 @@ internal sealed class ExceptionAndReturnEmitter(
             request.Context,
             request.Stack.Count - 1,
             CliValueKind.ManagedReference);
-        code.Write(WasmInstruction.WithOperand(WasmOpcodes.LocalGet, WasmInstructionOperand.Unsigned((uint)(exceptionLocal))));
-        addresses.Emit(code, AddressOperation.EqualZero);
-        var throwFunction = request.Context.ManagedThrowFunction;
-        code.Write(WasmInstruction.WithOperand(WasmOpcodes.If, WasmInstructionOperand.BlockType(WasmOpcodes.EmptyBlockType)));
-        exceptions.Emit(code, ManagedExceptionKind.NullReference, throwFunction);
-        code.Write(WasmInstruction.NoOperand(WasmOpcodes.End));
-        filterEnvironmentRoots.Emit(code, request.Context);
-        code.Write(WasmInstruction.WithOperand(WasmOpcodes.LocalGet, WasmInstructionOperand.Unsigned((uint)(exceptionLocal))));
-        code.Write(WasmInstruction.WithOperand(WasmOpcodes.Call, WasmInstructionOperand.Unsigned((uint)throwFunction.Value)));
-        code.Write(WasmInstruction.NoOperand(WasmOpcodes.Unreachable));
+        throws.Emit(code, request.Context, exceptionLocal);
         request.Stack.Clear();
     }
 

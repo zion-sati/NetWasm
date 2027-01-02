@@ -1,5 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
+    <!-- CI turns the analyzers off for the projects this one builds, which another job analyzes. Only this build analyzes this one. -->
+    <RunAnalyzers>true</RunAnalyzers>
     <IsPackable>false</IsPackable>
   </PropertyGroup>
   <ItemGroup>
@@ -16,6 +18,9 @@
     <!-- TestAssets compiles fixtures against NetWasm.App's assemblies, which this collects. -->
     <ProjectReference Include="../../src/NetWasm.App.Runtime/NetWasm.App.Runtime.csproj" ReferenceOutputAssembly="false" />
     <Compile Include="../TestInfrastructure/TestAssets.cs" Link="TestSupport/TestAssets.cs" />
+    <Compile Include="../TestInfrastructure/RunningProcesses.cs" Link="TestSupport/RunningProcesses.cs" />
+    <Compile Include="../NetWasm.Compiler.Tests/Pipeline/KeptPrograms/ModelText.cs" Link="TestSupport/ModelText.cs" />
+    <Compile Include="../TestInfrastructure/WorkingFolders.cs" Link="TestSupport/WorkingFolders.cs" />
     <Compile Include="../TestInfrastructure/DotNetHost.cs" Link="DotNetHost.cs" />
   </ItemGroup>
 </Project>

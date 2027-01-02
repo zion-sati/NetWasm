@@ -4,8 +4,8 @@
 using System;
 using System.Collections.Generic;
 using System.Collections.Immutable;
-using System.Globalization;
 using System.Linq;
+using NetWasm.Compiler.Analysis.Reductions;
 using NetWasm.Compiler.Core;
 
 namespace NetWasm.Compiler.Analysis.Constants;
@@ -19,23 +19,21 @@ namespace NetWasm.Compiler.Analysis.Constants;
 // its old body did not make as often (a new callee, call site, field access or type test). A later optimization's change
 // to a method is taken when no earlier one changed that method and it makes no such reference; otherwise it waits for a
 // round that sees the rebuilt program. A large program needs fewer rebuilds this way.
-// The optimizations come in stages, run in turn once the growing reductions have changed nothing; the optimizations of
-// one stage run side by side. Each reads the round's program, which nothing changes during the round, its own state and
-// services the method analysis workers already share (the metadata resolvers, the type classifier, the analysis memo),
-// and the facts it records are a locked set of answers; an optimization that publishes what another one's analysis
-// reads (the few-call-site inlining's choices, which the constant argument reduction's analyzer inlines) is a stage
-// before it. Their changes are merged in their order, so the round takes what running them in turn takes. A growing
-// reduction's change ends the round before any optimization runs, as before: an optimization's recorded fact or renamed
-// call must come from the program the round would have run it on.
+// The optimizations run side by side once the growing reductions have changed nothing. Each reads the round's program,
+// which nothing changes during the round, its own state and services the method analysis workers already share (the
+// metadata resolvers, the type classifier, the analysis memo), and keeps its facts to itself; one
+// that publishes what another one's analysis reads (the few-call-site inlining's choices, which the constant argument
+// reduction's analyzer inlines) belongs among the growing reductions. Their changes are merged in their order, so the
+// round takes what running them in turn takes. A growing reduction's change ends the round before any optimization runs, as
+// before: an optimization's fact or renamed call must come from the program the round would have run it on.
 internal sealed class ReachableProgramReductionChain(
+    INewReferenceDetector newReferences,
     IEnumerable<IReachableProgramReducer> growing,
-    IEnumerable<IEnumerable<IReachableProgramReducer>> optimizations) : IReachableProgramReducer
+    IEnumerable<IReachableProgramReducer> optimizations) : IReachableProgramReducer
 {
+    private readonly INewReferenceDetector _newReferences = newReferences ?? throw new ArgumentNullException(nameof(newReferences));
     private readonly ImmutableArray<IReachableProgramReducer> _growing = Required(growing, nameof(growing));
-    private readonly ImmutableArray<ImmutableArray<IReachableProgramReducer>> _stages = optimizations is null
-        ? throw new ArgumentNullException(nameof(optimizations))
-        : [.. optimizations.Select(stage =>
-            Required(stage ?? throw new ArgumentException("A stage is required.", nameof(optimizations)), nameof(optimizations)))];
+    private readonly ImmutableArray<IReachableProgramReducer> _optimizations = Required(optimizations, nameof(optimizations));
 
     public ImmutableDictionary<string, CilMethodBody> Reduce(ReachableProgram program, ReachabilityRoots roots)
     {
@@ -46,20 +44,20 @@ internal sealed class ReachableProgramReductionChain(
             var changes = reducer.Reduce(program, roots);
             if (!changes.IsEmpty) return changes;
         }
-        var proposals = _stages
-            .SelectMany(stage => OrderedParallel.MapEach(stage.Length, index => stage[index].Reduce(program, roots)))
+        var proposals = OrderedParallel.MapEach(_optimizations.Length, index => _optimizations[index].Reduce(program, roots))
             .Where(static changes => !changes.IsEmpty).ToArray();
         if (proposals.Length == 0) return ImmutableDictionary<string, CilMethodBody>.Empty;
         if (proposals.Length == 1) return proposals[0];
         var originals = Originals(program, proposals.SelectMany(static changes => changes.Keys));
+        var allocated = program.AllocatedTypes.ToHashSet();
         var first = proposals[0];
-        if (!first.All(change => ReachesNothingNew(originals, change.Key, change.Value))) return first;
+        if (!first.All(change => ReachesNothingNew(allocated, originals, change.Key, change.Value))) return first;
         var merged = first.ToBuilder();
         foreach (var proposal in proposals.Skip(1))
         {
             foreach (var (method, body) in proposal)
             {
-                if (!merged.ContainsKey(method) && ReachesNothingNew(originals, method, body)) merged[method] = body;
+                if (!merged.ContainsKey(method) && ReachesNothingNew(allocated, originals, method, body)) merged[method] = body;
             }
         }
         return merged.ToImmutable();
@@ -82,39 +80,7 @@ internal sealed class ReachableProgramReductionChain(
         return originals;
     }
 
-    // Whether the new body makes each metadata reference, with the instruction that makes it, no more often than its
-    // old body did: no new callee, call site, field access, allocation or type test.
-    private static bool ReachesNothingNew(Dictionary<string, CilMethodBody> originals, string method, CilMethodBody body)
-    {
-        if (!originals.TryGetValue(method, out var original)) return false;
-        var available = new Dictionary<string, int>(StringComparer.Ordinal);
-        foreach (var reference in References(original))
-        {
-            available[reference] = available.GetValueOrDefault(reference) + 1;
-        }
-        foreach (var reference in References(body))
-        {
-            if (!available.TryGetValue(reference, out var count) || count == 0) return false;
-            available[reference] = count - 1;
-        }
-        return true;
-    }
-
-    private static IEnumerable<string> References(CilMethodBody body) => body.Instructions
-        .Select(static instruction => Reference(instruction.Operand) is { } target
-            ? string.Concat(((int)instruction.Operation).ToString(CultureInfo.InvariantCulture), " ", target)
-            : null)
-        .OfType<string>();
-
-    // What an operand names that reachability follows; constants, locals, branch targets and strings reach nothing.
-    private static string? Reference(CilOperand? operand) => operand switch
-    {
-        CilOperand.MethodInstance method => "m " + method.Value.CanonicalName,
-        CilOperand.FieldInstance field => "f " + field.Value.CanonicalName,
-        CilOperand.TypeIdentity type => "t " + type.Value.CanonicalName,
-        CilOperand.ExactType type => "x " + type.Value.CanonicalName,
-        CilOperand.ArrayInitializerData data => "a " + data.Field.CanonicalName,
-        CilOperand.Entity entity => "e " + entity.Key,
-        _ => null,
-    };
+    // A method the program does not hold has no body to compare with.
+    private bool ReachesNothingNew(HashSet<CliTypeIdentity> allocated, Dictionary<string, CilMethodBody> originals, string method, CilMethodBody body) =>
+        originals.TryGetValue(method, out var original) && !_newReferences.Detect(original, body, allocated);
 }

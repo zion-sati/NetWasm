@@ -15,6 +15,7 @@ public sealed record RawInspectionToolchainPaths(
     string BinaryenModulePath,
     string WasmOptPath,
     string WasmMergePath,
+    string WasmCtorEvalPath,
     string BinaryenVersion);
 
 public interface IRawInspectionToolchainPathResolver

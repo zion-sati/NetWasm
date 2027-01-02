@@ -30,6 +30,13 @@ public interface IComponentTranspiler
 public sealed class ComponentTranspiler : IComponentTranspiler
 {
     private const string MetadataFileName = ".netwasm-jco-exports.json";
+
+    // How the names of the modules that jco's bindings load through getCoreModule go on after the
+    // base name: the component's own, and the trampolines for calls that may suspend, of canonical
+    // built-ins and of host imports.
+    private static readonly ImmutableArray<string> CoreModuleSuffixes =
+        [".core", ".conditional-suspending-", ".conditional-host-import-"];
+
     private static readonly HostingBuildJsonContext Json = new(new()
     {
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
@@ -86,16 +93,11 @@ public sealed class ComponentTranspiler : IComponentTranspiler
                 .Order(StringComparer.Ordinal)
                 .ToArray();
             var javaScript = Path.Combine(temporary, request.BaseName + ".js");
-            // jco loads every core module through getCoreModule: the component's own and
-            // the trampolines it emits for suspending calls (conditional-suspending-*).
             var cores = files.Where(path =>
                     string.Equals(Path.GetDirectoryName(path), temporary, StringComparison.Ordinal)
-                    && (Path.GetFileName(path).StartsWith(
-                            request.BaseName + ".core",
-                            StringComparison.Ordinal)
-                        || Path.GetFileName(path).StartsWith(
-                            request.BaseName + ".conditional-suspending-",
-                            StringComparison.Ordinal))
+                    && CoreModuleSuffixes.Any(suffix => Path.GetFileName(path).StartsWith(
+                        request.BaseName + suffix,
+                        StringComparison.Ordinal))
                     && string.Equals(Path.GetExtension(path), ".wasm", StringComparison.Ordinal))
                 .ToArray();
             var typeDeclarations = files.Where(path =>

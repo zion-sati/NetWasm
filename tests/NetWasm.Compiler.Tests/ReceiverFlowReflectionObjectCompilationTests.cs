@@ -42,11 +42,19 @@ public sealed class ReceiverFlowReflectionObjectCompilationTests
 
         public static class EntryPoint
         {
+            // An object only this method uses is replaced by its fields, and no virtual call on it is left.
+            private static object? s_kept;
+
+            // Inlined, it would leave a call of the one class's ToString, not a virtual one.
+            [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+            private static object Reflect(object value) => REFLECTED;
+
             public static int Run(int input)
             {
                 object value = input > 0 ? new Big() : new Small();
+                s_kept = value;
                 var text = value.ToString();
-                object reflected = REFLECTED;
+                object reflected = Reflect(value);
                 // NetWasm records no parameter names, so a ParameterInfo's ToString throws; the call is still made.
                 string name;
                 try
@@ -167,6 +175,8 @@ public sealed class ReceiverFlowReflectionObjectCompilationTests
         body.Emit(OpCodes.Ldc_I4_1);
         body.Emit(OpCodes.Ret);
         var type = module.DefineType("EntryPoint", TypeAttributes.Public | TypeAttributes.Abstract | TypeAttributes.Sealed);
+        // Kept for the same reason as in the template.
+        var kept = type.DefineField("s_kept", typeof(object), FieldAttributes.Private | FieldAttributes.Static);
         var run = type.DefineMethod("Run", MethodAttributes.Public | MethodAttributes.Static, typeof(int), [typeof(int)]);
         var code = run.GetILGenerator();
         var toString = typeof(object).GetMethod(nameof(ToString))!;
@@ -181,6 +191,8 @@ public sealed class ReceiverFlowReflectionObjectCompilationTests
         code.MarkLabel(smallLabel);
         code.Emit(OpCodes.Newobj, small.Constructor);
         code.MarkLabel(join);
+        code.Emit(OpCodes.Dup);
+        code.Emit(OpCodes.Stsfld, kept);
         code.Emit(OpCodes.Callvirt, toString);
         code.Emit(OpCodes.Callvirt, length);
         code.Emit(OpCodes.Ldc_I4, 10);

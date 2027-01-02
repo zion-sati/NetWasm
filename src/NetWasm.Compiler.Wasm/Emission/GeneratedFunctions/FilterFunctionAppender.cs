@@ -3,6 +3,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Wasm.Emission.Methods;
 using NetWasm.Compiler.Wasm.Emission.Planning;
@@ -14,6 +15,8 @@ internal sealed class FilterFunctionAppender(
     IFilterFuncletEmitter filters,
     IFilterEmissionCountMerger emissionCounts) : IFilterFunctionAppender
 {
+    internal const string NamePrefix = "filter.";
+
     public void Append(
         IList<WasmFunctionDefinition> functions,
         int importCount,
@@ -42,10 +45,10 @@ internal sealed class FilterFunctionAppender(
             environment,
             rootMap,
             sequence,
-            target.MemberExecution,
+            target.MethodPlans.MemberExecution,
             target.FunctionIndices.ManagedThrowFunctionIndex);
         functions.Add(new WasmFunctionDefinition(
-            $"filter.{filter.Id}",
+            NamePrefix + filter.Id.ToString(CultureInfo.InvariantCulture),
             WasmFunctionType.Create(
                 CliValueKind.I4,
                 CliValueKind.ManagedReference,

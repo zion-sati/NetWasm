@@ -32,4 +32,11 @@ public sealed class CilInstructionIndexTests
             StringComparison.Ordinal);
         Assert.Throws<ArgumentNullException>(() => CilInstructionIndex.Find([.. Body], null!));
     }
+
+    [Fact]
+    public void FindsTheFirstInstructionFromAnOffsetOn()
+    {
+        Assert.Equal([0, 1, 2, 2, 2, 2, 2, 3, 4], Enumerable.Range(0, 9).Select(offset => CilInstructionIndex.At([.. Body], offset)));
+        Assert.Equal(0, CilInstructionIndex.At([], 5));
+    }
 }

@@ -22,7 +22,7 @@ public sealed class LoopConditionChooser : ILoopConditionChooser
             .Where(node => PartitionsLoop(selection, node))
             .Order()
             .ToArray();
-        return candidates.Length == 1 ? candidates[0] : null;
+        return candidates is [var only] && !IsInnerLoopCondition(selection, only) ? only : null;
     }
 
     private static bool IsBoundaryCondition(
@@ -49,6 +49,17 @@ public sealed class LoopConditionChooser : ILoopConditionChooser
             selection.Component);
         return !body.Overlaps(continuation);
     }
+
+    // A condition reached again without the header is an inner loop's: testing it for this loop would send the inner
+    // loop's back edge to this loop's header.
+    private static bool IsInnerLoopCondition(
+        LoopConditionSelection selection,
+        int condition) =>
+        FindReachable(
+            selection.Graph,
+            selection.Graph.Successors[condition].Single(selection.Component.Contains),
+            selection.Header,
+            selection.Component).Contains(condition);
 
     private static ImmutableHashSet<int> FindReachable(
         ControlFlowGraph graph,

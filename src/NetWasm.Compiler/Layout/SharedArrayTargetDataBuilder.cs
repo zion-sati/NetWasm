@@ -6,6 +6,7 @@ using System.Buffers.Binary;
 using System.Collections.Generic;
 using System.Linq;
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Core.StaticData;
 
 namespace NetWasm.Compiler.Layout;
 
@@ -37,8 +38,12 @@ internal sealed class SharedArrayTargetDataBuilder(
     ITypeDefinitionResolver typeDefinitions,
     ManagedTypeLayouts types,
     WasmTargetLayout target,
-    ManagedStaticDataBuildState state) : ISharedArrayTargetDataBuilder
+    ManagedStaticDataBuildState state,
+    IStaticDataAllocator allocator,
+    ISharedArrayTargetReader targets) : ISharedArrayTargetDataBuilder
 {
+    private readonly ISharedArrayTargetReader _targets = targets ?? throw new ArgumentNullException(nameof(targets));
+
     // The vector, then the rank-one array with bounds and the rectangular ranks two and three.
     internal const int ShapeCount = 4;
 
@@ -60,12 +65,12 @@ internal sealed class SharedArrayTargetDataBuilder(
         foreach (var (type, layout) in types.ConstructedObjects)
         {
             if (type.ContainsGenericParameters || SharedArrayShapes.IsShared(type) ||
-                SharedTarget(type) is not ({ } element, var shape) || shape >= ShapeCount || shapes[shape] == 0 ||
+                _targets.Read(type) is not ({ } element, var shape) || shape >= ShapeCount || shapes[shape] == 0 ||
                 TypeId(element) is not { } elementId)
             {
                 continue;
             }
-            entries.Add((layout.TypeId, shapes[shape], elementId));
+            entries.Add((layout.TypeId.Value, shapes[shape], elementId));
         }
         entries.Sort((left, right) => left.Target.CompareTo(right.Target));
         var bytes = new byte[(ShapeCount + entries.Count * 3) * sizeof(int)];
@@ -80,49 +85,24 @@ internal sealed class SharedArrayTargetDataBuilder(
             BinaryPrimitives.WriteInt32LittleEndian(bytes.AsSpan(at + 4), entries[index].Shared);
             BinaryPrimitives.WriteInt32LittleEndian(bytes.AsSpan(at + 8), entries[index].Element);
         }
-        state.Cursor = ManagedTypeLayoutCompiler.Align(state.Cursor, Math.Max(sizeof(int), target.ObjectReferenceAlignment));
-        state.SharedArrayTargetsAddress = state.Cursor;
+        state.SharedArrayTargetsAddress = allocator.Allocate(new(StaticDataKind.SharedArrayTargets, ""), bytes.Length,
+            Math.Max(sizeof(int), target.ObjectReferenceAlignment));
         state.SharedArrayTargetCount = entries.Count;
-        state.Segments.Add(new DataSegment(state.Cursor, [.. bytes]));
-        state.Cursor += bytes.Length;
+        state.Segments.Add(new DataSegment(state.SharedArrayTargetsAddress, [.. bytes]));
     }
 
     // The shape index of an array type: 0 for a vector, else its rank.
     private static int Shape(CliTypeIdentity array) => array.Shape == CliTypeShape.SzArray ? 0 : array.ArrayRank;
 
-    // The element a shared array's header must hold to convert to the type, and the shape it needs, or no element: an
-    // array of a reference element, or IEnumerable<T>, ICollection<T>, IList<T>, IReadOnlyCollection<T> or
-    // IReadOnlyList<T> of a reference type, which a vector converts to.
-    private (CliTypeIdentity? Element, int Shape) SharedTarget(CliTypeIdentity type)
-    {
-        if (type.Shape is CliTypeShape.SzArray or CliTypeShape.Array)
-        {
-            return (IsReference(type.ElementType!) ? type.ElementType : null, Shape(type));
-        }
-        return type.Shape == CliTypeShape.GenericInstantiation && type.TypeArguments.Length == 1 &&
-            IsReference(type.TypeArguments[0]) && typeDefinitions.ResolveTypeIdentity(type).FullName is
-                "System.Collections.Generic.IEnumerable`1" or
-                "System.Collections.Generic.ICollection`1" or
-                "System.Collections.Generic.IList`1" or
-                "System.Collections.Generic.IReadOnlyCollection`1" or
-                "System.Collections.Generic.IReadOnlyList`1"
-            ? (type.TypeArguments[0], 0)
-            : (null, 0);
-    }
-
-    // A pointer, function pointer or by-reference type is a value type here, and a generic parameter is open.
-    private static bool IsReference(CliTypeIdentity type) =>
-        !type.IsValueType && !type.ContainsGenericParameters && !SharedArrayShapes.IsElement(type);
-
     private int? TypeId(CliTypeIdentity type)
     {
         if (types.ConstructedObjects.TryGetValue(type, out var constructed))
         {
-            return constructed.TypeId;
+            return constructed.TypeId.Value;
         }
         return type.Shape is CliTypeShape.Named or CliTypeShape.Primitive &&
             types.Objects.TryGetValue(typeDefinitions.ResolveTypeIdentity(type).Key, out var named)
-                ? named.TypeId
+                ? named.TypeId.Value
                 : null;
     }
 }

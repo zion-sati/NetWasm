@@ -2,14 +2,16 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using System.Collections.Immutable;
-using Microsoft.Extensions.Logging;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.ComponentModel;
 using NetWasm.Compiler.ComponentModel.Optimization;
 using NetWasm.Compiler.Layout;
+using NetWasm.Compiler.Metadata.CallReplacements;
+using NetWasm.Compiler.Pipeline.HotReload;
 using NetWasm.Compiler.Wasm;
 using NetWasm.Compiler.Wasm.Emission;
 using NetWasm.Compiler.Diagnostics;
+using NetWasm.Extensions.Logging;
 
 namespace NetWasm.Compiler;
 
@@ -49,10 +51,28 @@ public sealed record CompilerOptions(
     WasmOptimizationOverrides? OptimizationOverrides = null,
     ImmutableArray<string> MetadataReferencePaths = default)
 {
+    /// <summary>
+    /// Where the entry assembly is read from, for one that is not in its place yet; null where it is. Its name and all that
+    /// is kept of the compile go by <see cref="EntryAssemblyPath"/>.
+    /// </summary>
+    public string? EntryAssemblyImagePath { get; init; }
+
     /// <summary>Original declaration images used for contract validation, never executable references.</summary>
     public ImmutableArray<string> OriginalContractReferencePaths { get; init; } = [];
 
     public ImmutableArray<CompilationReferenceOrigin> ReferenceOrigins { get; init; } = [];
+
+    // The JavaScript host answers every call about a file at once, so CoreLib leaves out the code that waits for a later
+    // answer. A module whose host may have other files, or is not known, needs that code.
+    public bool HostFilesAnswerAtOnce { get; init; }
+
+    // The JavaScript host is one that NetWasm writes, and the app serves neither standard output nor standard error, so
+    // CoreLib hands the host what it writes with one call instead of a WASI stream. Another host may not have that call.
+    public bool HostTakesOutput { get; init; }
+
+    // The JavaScript host is one that NetWasm writes, so CoreLib takes the program's names of its types and methods from it
+    // with one call instead of opening their files. Another host may not have that call.
+    public bool HostGivesSymbols { get; init; }
 
     // The collector the program runs with, which decides what its code does around a store of a reference.
     // None is the runtime's default collector, which asks nothing of compiled code.
@@ -97,9 +117,17 @@ public sealed record CompilerOptions(
     // compile warns NW1023 for it.
     public bool JavaScriptInteropAsError { get; init; }
 
+    // A program without a runtime: a check that fails traps, and code that needs a garbage collector fails the compile
+    // (NW1028), naming every site. Its behavior differs from .NET's, so no optimization level turns it on.
+    public bool Barebones { get; init; }
+
     // Qualification: dispatch sites whose receivers the receiver flow analysis follows precisely check each receiver
     // against its set and fail fast outside it (RECEIVER_TYPE_FLOW_DESIGN.md, step B). Dispatch is unchanged.
     public bool ReceiverFlowAudit { get; init; }
+
+    // Qualification: code that no value the value set analysis found lets run stays and fails fast where it starts
+    // (VALUE_SET_REACHABILITY_DESIGN.md, 5.3). O0, which follows no values, checks nothing.
+    public bool ValueSetAudit { get; init; }
 
     // The least severe entries the diagnostic log keeps. Trace, the most detailed (an entry for each emitted
     // function and each method's metrics), is left out unless asked for: it is nearly all of a large program's log.
@@ -117,10 +145,26 @@ public sealed record CompilerOptions(
     // runtimeconfig.json's properties.
     public ImmutableArray<(string Name, string Value)> RuntimeProperties { get; init; } = [];
 
+    // Calls of the program that call another method instead of the one they name, as a build step before this compile
+    // chose them. Each must fit the program exactly, or the compile fails (NW1027).
+    public ImmutableArray<CallReplacement> CallReplacements { get; init; } = [];
+
     // Code splitting (NetWasmCodeSplitting): the code only a NetWasm.Splitting.LazyModule.LoadAsync body reaches moves
     // into a lazily loaded piece of its own (docs/code-splitting.md). The closed world, its layouts and type numbering
     // are the whole program's; only where functions live changes. Off, the module is what it was without the option.
     public bool CodeSplitting { get; init; }
+
+    // Hot reload: the assemblies, by name, whose methods a patch may replace in the running program, the solution's own
+    // projects. The module calls them through a table, takes no type for the last one there will be and sets aside room
+    // for a patch's data, types and statics. Only at O0. Empty, the module is what it was without
+    // the option.
+    public ImmutableArray<string> HotReloadAssemblies { get; init; } = [];
+
+    /// <summary>
+    /// The ID of the hot-reload build whose whole module the build before this one left, and may stay for a program that starts to
+    /// apply a load patch to (<see cref="ModuleCompilationResult.LoadPatch"/>); null where this build's module is needed whole.
+    /// </summary>
+    public string? HotReloadBase { get; init; }
 
     // A plain core module (a Library build of a WIT world): it imports only the world's
     // functions, with no WASI and no Component Model event loop, for engines without the
@@ -148,6 +192,17 @@ public sealed partial record CompilationResult(
     public ImmutableArray<WasmNativeImport> NativeImports { get; init; } = [];
     public ImmutableArray<string> RuntimeFeatures { get; init; } = [];
     public WasmNativeCallbackSupportArtifact? NativeCallbackSupport { get; init; }
+
+    // In a hot-reload build, the functions its module calls through its table, by index.
+    public ImmutableArray<int> SlottedFunctions { get; init; } = [];
+
+    // The room a hot-reload build leaves for what its edits add.
+    internal PatchLedger? PatchLedger { get; init; }
+
+    // What a program running the last compile's module takes of this one; none where it has to start again.
+    internal PatchContent? PatchContent { get; init; }
+
+    internal BaseModuleChanges? BaseChanges { get; init; }
 
     // With code splitting, the lazily loaded pieces cut from the module, in name order; ApplicationModule is then the
     // main module. Empty otherwise.

@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using System.Collections.Immutable;
-using Microsoft.Extensions.Logging;
 using NetWasm.Compiler.Analysis;
 using NetWasm.Compiler.Analysis.PlatformServices;
 using NetWasm.Compiler.ComponentModel;
@@ -16,6 +15,7 @@ using NetWasm.Compiler.Splitting;
 using NetWasm.Compiler.StackTraces;
 using NetWasm.Compiler.Tests.Pipeline.ModuleEmission;
 using NetWasm.Compiler.Validation;
+using NetWasm.Extensions.Logging;
 
 namespace NetWasm.Compiler.Tests.Pipeline.Stages;
 
@@ -88,6 +88,12 @@ public sealed class CompilationPreparationBuilderTests
     }
 
     [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AValueSetAuditIsAskedFor(bool audits) =>
+        Assert.Equal(audits, Prepare(EmissionFixtures.Options with { ValueSetAudit = audits }).AuditsValueSets);
+
+    [Theory]
     [InlineData("trace.json", LogLevel.Debug, true)]
     [InlineData(null, LogLevel.Trace, true)]
     [InlineData(null, LogLevel.Debug, false)]
@@ -109,6 +115,24 @@ public sealed class CompilationPreparationBuilderTests
         Assert.Equal(prepared.World.Wasi, _capabilities.ArgumentsOf<IPlatformServiceBindingResolver>()[^1]);
     }
 
+    // Only a JavaScript host can give a program its symbols files.
+    [Theory]
+    [InlineData(true, true, true)]
+    [InlineData(true, false, false)]
+    [InlineData(false, true, false)]
+    public void TheWorldKnowsWhetherItsHostGivesSymbols(bool exportBoundary, bool gives, bool expected) =>
+        Assert.Equal(expected, Prepare(EmissionFixtures.Options with
+        {
+            UseJavaScriptExportBoundary = exportBoundary,
+            HostGivesSymbols = gives,
+        }).World.HostGivesSymbols);
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void TheWorldKnowsABarebonesProgram(bool barebones) =>
+        Assert.Equal(barebones, Prepare(EmissionFixtures.Options with { Barebones = barebones }).World.Barebones);
+
     // CoreLib's own switches follow the compile's options; the program's others stay as it set them.
     [Theory]
     [InlineData(false)]
@@ -129,7 +153,22 @@ public sealed class CompilationPreparationBuilderTests
         Assert.Equal(on, prepared.World.FeatureSwitches["NetWasm.Runtime.Generations"]);
         Assert.Equal(on, prepared.World.FeatureSwitches[CodeSplittingPartitioner.FeatureSwitch]);
         Assert.True(prepared.World.FeatureSwitches["App.Feature"]);
-        Assert.Equal(on, prepared.CollectorHasGenerations);
+        Assert.Equal(on, prepared.ProvesYoungConstructors);
+    }
+
+    // A framework library's messages are always decided: full text, as .NET shows them, unless the project asks for keys.
+    [Theory]
+    [InlineData(null, false)]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    public void MessagesAreFullTextUnlessTheProjectAsksForKeys(bool? project, bool usesKeys)
+    {
+        const string ResourceKeys = "System.Resources.UseSystemResourceKeys";
+        var options = EmissionFixtures.Options;
+        if (project is { } value)
+            options = options with { FeatureSwitches = options.FeatureSwitches.SetItem(ResourceKeys, value) };
+
+        Assert.Equal(usesKeys, Prepare(options).World.FeatureSwitches[ResourceKeys]);
     }
 
     // A plain core module imports only what its world declares, so CoreLib gets none of a host's services.
@@ -144,9 +183,10 @@ public sealed class CompilationPreparationBuilderTests
             PlainCoreModule = true,
             EntryPointKind = CompilerEntryPointKind.Library,
             UseJavaScriptExportBoundary = true,
+            HostGivesSymbols = true,
         }).World;
 
-        Assert.False(world.EventLoop || world.MonotonicClock || world.ProcessExit || world.HostEventLoop || world.Wasi);
+        Assert.False(world.EventLoop || world.MonotonicClock || world.ProcessExit || world.HostEventLoop || world.HostGivesSymbols || world.Wasi);
     }
 
     [Theory]
@@ -202,7 +242,8 @@ public sealed class CompilationPreparationBuilderTests
             _capabilities.Of<IManagedExecutableExitResolver>(Exit),
             _capabilities.Of<IWasmOptimizationSettingsResolver>(EmissionFixtures.Settings()),
             Creates<IPlatformServiceBindingResolverFactory, IPlatformServiceBindingResolver>(),
-            _capabilities.Of<IDeclinedJavaScriptBindingReporter>());
+            _capabilities.Of<IDeclinedJavaScriptBindingReporter>(),
+            new PlainCoreModuleWorldNarrower(new UnhostedWorldNarrower()));
     }
 
     private TFactory Creates<TFactory, TCreated>()

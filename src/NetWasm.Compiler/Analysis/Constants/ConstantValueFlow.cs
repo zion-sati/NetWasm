@@ -39,12 +39,12 @@ internal readonly record struct KnownConstant(
     public bool IsNonNull => IsArray || IsObject;
 }
 
-// The constant each local load reads, whichever way control reaches it: a read-only view, by the load's offset.
+// The constant each local load or ldlen reads, whichever way control reaches it: a read-only view, by the load's offset.
 internal sealed class ConstantValueFacts(IReadOnlyDictionary<int, KnownConstant> loads) : IEntryLookup<int, KnownConstant>
 {
     public static ConstantValueFacts None { get; } = new(new Dictionary<int, KnownConstant>());
 
-    // The constant the ldloc at this offset reads on every path to it.
+    // The constant the ldloc or ldlen at this offset reads on every path to it.
     public bool TryGetValue(int offset, out KnownConstant value) => loads.TryGetValue(offset, out value);
 }
 
@@ -72,21 +72,26 @@ internal interface IConstantValueFlow
 // Holding every local at every block would take memory quadratic in a long else-if chain's length in Debug IL. Those
 // locals are a LocalValueTrie, which blocks share where they do not store: a loop's counter is a local of its own, so
 // an array of them all at every block grew with a method's loops squared.
-internal sealed class ConstantValueFlow(IStackEffectResolver effects) : IConstantValueFlow
+internal sealed class ConstantValueFlow(IStackEffectResolver effects, IStaticArrayLengthReader staticArrays) : IConstantValueFlow
 {
     private readonly IStackEffectResolver _effects = effects ?? throw new ArgumentNullException(nameof(effects));
+    private readonly IStaticArrayLengthReader _staticArrays = staticArrays ?? throw new ArgumentNullException(nameof(staticArrays));
 
     public ConstantValueFacts Solve(ControlFlowGraph graph)
     {
         ArgumentNullException.ThrowIfNull(graph);
         var body = graph.MethodBody;
         var tracked = TrackedVariables(body);
-        if (tracked is null) return ConstantValueFacts.None;
+        if (tracked is null)
+        {
+            if (!body.Instructions.Any(LoadsKnownArray)) return ConstantValueFacts.None;
+            tracked = new bool[body.Locals.Length + Arguments(body.Method)];
+        }
 
         var blocks = graph.Blocks;
         var localCount = body.Locals.Length;
         var locals = new BlockLocalValues<KnownConstant?>(blocks, tracked.Length, variable => tracked[variable],
-            instruction => Access(instruction, localCount));
+            instruction => BlockLocalValues<KnownConstant?>.VariableAccess(instruction, localCount));
         var handlerStarts = HandlerStarts(body);
         bool IsUnknownEntry(int index) => IsHandlerEntry(graph, index) || handlerStarts.Contains(blocks[index].StartOffset);
         var entries = new State?[blocks.Length];
@@ -132,6 +137,10 @@ internal sealed class ConstantValueFlow(IStackEffectResolver effects) : IConstan
         }
         return facts.Count == 0 ? ConstantValueFacts.None : new ConstantValueFacts(facts);
     }
+
+    // An array whose length is read where it is loaded is in no local.
+    private bool LoadsKnownArray(CilInstruction instruction) =>
+        instruction.Operation == CilOperation.LoadStaticField && _staticArrays.Read(CilOperands.FieldKey(instruction.Operand)) is not null;
 
     // The int32, floating and object-reference locals and arguments no instruction takes the address of and no finally or fault
     // handler stores, or null when there are none or nothing stores to one: a variable is numbered as Access numbers it.
@@ -183,14 +192,6 @@ internal sealed class ConstantValueFlow(IStackEffectResolver effects) : IConstan
         var parameter = variable - body.Locals.Length - body.Method.FirstParameterArgument;
         return parameter >= 0 ? body.Method.Signature.ParameterTypes[parameter] : null;
     }
-
-    // A load or store of a local or an argument, as the variable the flow numbers it: the locals, then the arguments.
-    private static (int Variable, bool Stores)? Access(CilInstruction instruction, int localCount) => instruction switch
-    {
-        { Operation: CilOperation.StoreArgument, Operand: CilOperand.Index argument } => (localCount + argument.Value, true),
-        { Operation: CilOperation.LoadArgument, Operand: CilOperand.Index argument } => (localCount + argument.Value, false),
-        _ => BlockLocalValues<KnownConstant?>.LocalAccess(instruction),
-    };
 
     // The offsets finally and fault handlers cover, as sorted ranges that neither overlap nor touch, so whether a
     // handler holds a store is a binary search: a scan of every region for each store made a method with N protected
@@ -278,18 +279,27 @@ internal sealed class ConstantValueFlow(IStackEffectResolver effects) : IConstan
                     state.Push(type.IsValueType ? null : KnownConstant.NonNull);
                     break;
                 case CilOperation.LoadArrayLength:
-                    state.Push(state.Pop() is { IsArray: true, Value: var arrayLength } ? KnownConstant.Int32(arrayLength) : null);
+                    KnownConstant? read = state.Pop() is { IsArray: true, Value: var arrayLength } ? KnownConstant.Int32(arrayLength) : null;
+                    if (read is { } constantLength && loads is not null) loads[instruction.Offset] = constantLength;
+                    state.Push(read);
+                    break;
+                case CilOperation.LoadStaticField:
+                    state.Push(_staticArrays.Read(CilOperands.FieldKey(instruction.Operand)) is { } staticLength
+                        ? KnownConstant.ArrayOfLength(staticLength)
+                        : null);
                     break;
                 case CilOperation.ConvertInt32:
                     state.Push(state.Pop() is { IsInt32: true } converted ? converted : null);
                     break;
-                case CilOperation.LoadLocal or CilOperation.LoadArgument when Access(instruction, body.Locals.Length) is { } load &&
+                case CilOperation.LoadLocal or CilOperation.LoadArgument when
+                    BlockLocalValues<KnownConstant?>.VariableAccess(instruction, body.Locals.Length) is { } load &&
                     (uint)load.Variable < (uint)tracked.Length:
                     var value = tracked[load.Variable] ? locals.Read(state.Locals, load.Variable) : null;
                     if (value is { } known && loads is not null) loads[instruction.Offset] = known;
                     state.Push(value);
                     break;
-                case CilOperation.StoreLocal or CilOperation.StoreArgument when Access(instruction, body.Locals.Length) is { } store &&
+                case CilOperation.StoreLocal or CilOperation.StoreArgument when
+                    BlockLocalValues<KnownConstant?>.VariableAccess(instruction, body.Locals.Length) is { } store &&
                     (uint)store.Variable < (uint)tracked.Length:
                     var stored = state.Pop();
                     if (tracked[store.Variable]) state.Locals = locals.Write(state.Locals, store.Variable, Accepts(Kind(body, store.Variable), stored));

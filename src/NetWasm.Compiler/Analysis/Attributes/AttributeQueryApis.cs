@@ -25,7 +25,7 @@ internal static class AttributeQueryApis
         "System.Reflection.Module",
     ];
 
-    private static readonly ImmutableHashSet<string> Operations = ["IsDefined", "GetCustomAttribute", "GetCustomAttributes"];
+    internal static readonly ImmutableHashSet<string> Operations = ["IsDefined", "GetCustomAttribute", "GetCustomAttributes"];
 
     // Whether the method is one of the public queries the lowering reads.
     internal static bool IsQuery(MethodInstanceModel method) =>

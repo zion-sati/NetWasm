@@ -8,8 +8,8 @@ using NetWasm.Compiler.ControlFlow.Structured;
 
 namespace NetWasm.Compiler.Wasm.Emission.Methods;
 
-// How a case of the branch table reaches the target it transitions to: by a branch straight to the case below it when that
-// case is a block, or an exit with no code of its own, and otherwise by dispatching again.
+// How a case of the branch table reaches the target it transitions to: by a branch straight to the case below it, and
+// otherwise by dispatching again.
 internal sealed class DispatcherTransitionPlanner : IDispatcherTransitionPlanner
 {
     public DispatcherTransitionPlan? Plan(
@@ -24,18 +24,13 @@ internal sealed class DispatcherTransitionPlanner : IDispatcherTransitionPlanner
             return null;
         }
 
-        uint? directDepth = null;
-        var exit = false;
-        if (indices.TryGetValue(successor.Value, out var targetIndex) &&
-            targetIndex < sourceIndex)
+        if (!indices.TryGetValue(successor.Value, out var targetIndex) || targetIndex >= sourceIndex)
         {
-            var candidate = candidates[targetIndex];
-            if (candidate.Block is not null || candidate.Exit!.Body.Regions.IsEmpty)
-            {
-                directDepth = checked((uint)(sourceIndex - targetIndex - 1));
-                exit = candidate.Block is null;
-            }
+            return new DispatcherTransitionPlan(successor, null);
         }
-        return new DispatcherTransitionPlan(successor, directDepth) { LeavesDispatcher = exit };
+        return new DispatcherTransitionPlan(successor, checked((uint)(sourceIndex - targetIndex - 1)))
+        {
+            EntersExit = candidates[targetIndex].Block is null,
+        };
     }
 }

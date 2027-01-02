@@ -29,7 +29,8 @@ public sealed record WasmInstructionOperand
         uint tagIndex = 0,
         uint labelDepth = 0,
         ImmutableArray<uint> branchTableTargets = default,
-        uint branchTableDefault = 0)
+        uint branchTableDefault = 0,
+        NumberConstant? number = null)
     {
         Shape = shape;
         ByteValue = byteValue;
@@ -49,6 +50,7 @@ public sealed record WasmInstructionOperand
             ? ImmutableArray<uint>.Empty
             : branchTableTargets;
         BranchTableDefault = branchTableDefault;
+        Number = number;
     }
 
     public WasmInstructionOperandShape Shape { get; }
@@ -83,6 +85,9 @@ public sealed record WasmInstructionOperand
 
     public uint BranchTableDefault { get; }
 
+    // What the constant is made of, for one that has numbers of the program in it.
+    public NumberConstant? Number { get; }
+
     public static WasmInstructionOperand None { get; } =
         new(WasmInstructionOperandShape.None);
 
@@ -111,6 +116,18 @@ public sealed record WasmInstructionOperand
 
     public static WasmInstructionOperand Signed64(long value) =>
         new(WasmInstructionOperandShape.SignedLeb12864, signed64Value: value);
+
+    public static WasmInstructionOperand Signed(NumberConstant number)
+    {
+        ArgumentNullException.ThrowIfNull(number);
+        return new(WasmInstructionOperandShape.SignedLeb128, signedValue: checked((int)number.Value), number: number);
+    }
+
+    public static WasmInstructionOperand Signed64(NumberConstant number)
+    {
+        ArgumentNullException.ThrowIfNull(number);
+        return new(WasmInstructionOperandShape.SignedLeb12864, signed64Value: number.Value, number: number);
+    }
 
     public static WasmInstructionOperand Float32(float value) =>
         new(WasmInstructionOperandShape.Float32, float32Value: value);

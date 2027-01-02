@@ -3,12 +3,13 @@
 
 using System;
 using System.Collections.Frozen;
+using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Linq;
-using Microsoft.Extensions.Logging;
 using NetWasm.Compiler.ComponentModel;
 using NetWasm.Compiler.ComponentModel.Optimization;
 using NetWasm.Compiler.Core;
+using NetWasm.Extensions.Logging;
 
 namespace NetWasm.Compiler.Cli;
 
@@ -72,10 +73,10 @@ internal sealed record CompileCliOptions(
     {
         "out", "reference", "r", "metadatareference", "originalcontract", "referenceorigin", "target", "entry", "export", "platform", "optimize", "pathmap", "source", "interopmanifest", "runtimelayout", "compilermetadata",
         "typesymbols", "methodsymbols", "typenames", "gc", "callbackobject", "wit", "world", "importmodule",
-        "nativelibrary", "nativearchive", "linkednativeonly", "missingapierror", "javascriptinteroperror",
-        "receiverflowaudit", "featureswitch", "runtimeproperty",
-        "diagnostictrace", "diagnosticlog", "diagnosticloglevel", "jsexportboundary", "structureddiagnostics",
-        "compiledunits", "verifycompiledunits", "codesplitting", "timings",
+        "nativelibrary", "nativearchive", "callreplacements", "linkednativeonly", "missingapierror", "javascriptinteroperror",
+        "receiverflowaudit", "valuesetaudit", "hotreloadassembly", "loadpatch", "loadedcompiler", "loadedcompilerserver", "loadedcompilerended", "editfolder", "edit", "featureswitch", "runtimeproperty", "barebones",
+        "diagnostictrace", "diagnosticlog", "diagnosticloglevel", "jsexportboundary", "hostfilesatonce", "hosttakesoutput", "hostgivessymbols", "structureddiagnostics",
+        "compiledunits", "verifycompiledunits", "codesplitting", "relaxedsimd", "timings",
         "projectdirectory", "intermediatedirectory", "wasmtools", "wasmtoolsnode", "wasmtoolscommand",
         "wasmtoolsmodule", "managedloopinvariantfieldhoisting", "managedstaticdataviewelimination",
         "managedaddresstakenvaluepromotion", "managedmethodinlining", "managedbranchprefixduplication",
@@ -91,7 +92,9 @@ internal sealed record CompileCliOptions(
         "managednewobjectnullcheckelimination", "managedloopstrengthreduction", "managedrangebranchfolding",
         "managedunwrittenstaticfieldfolding", "managedconditionalselects", "managedbyrefnullcheckelimination",
         "managedknownargumentspecialization", "manageddeadloopdeletion", "managedtailrecursionelimination",
-        "manageddeadvalueelimination", "managedstaticpreinitialization", "managedconstantmathfolding",
+        "manageddeadvalueelimination", "managedstaticpreinitialization", "managedconstantmathfolding", "startupsnapshot",
+        "managedconditionalloopvectorization", "manageduntakenbranchelimination",
+        "managedcheckedmode",
     }.ToFrozenSet(StringComparer.Ordinal);
 
     public FinalWasmOptimization Optimization { get; init; } = FinalWasmOptimization.Oz;
@@ -127,10 +130,24 @@ internal sealed record CompileCliOptions(
     // A program no JavaScript host runs fails the compile if it reaches JavaScript interop, rather than throwing when
     // called.
     public bool JavaScriptInteropError { get; init; }
+    // -barebones+: a program without a runtime, whose failed checks trap.
+    public bool Barebones { get; init; }
     // -receiverflowaudit+: precise dispatch sites check their receivers against the receiver flow analysis's sets.
     public bool ReceiverFlowAudit { get; init; }
+
+    // -valuesetaudit+: code no value was found to run fails where it starts.
+    public bool ValueSetAudit { get; init; }
+    // -edit:name: compile an edit that no build has made, in the folder of this name in -editfolder.
+    public EditFolder? Edit { get; init; }
+    // -hotreloadassembly:name: an assembly whose methods a patch may replace in the running program.
+    public ImmutableArray<string> HotReloadAssemblies { get; init; } = [];
+
+    // -loadpatch+: the module the last hot-reload build left may stay, with a patch for a program that starts from it.
+    public bool LoadPatch { get; init; }
     // -nativearchive:library=path: a native archive the program links, for its library.
     public ImmutableArray<(string Library, string Path)> NativeArchives { get; init; } = [];
+    // -callreplacements:path: a list of the program's calls that call another method instead (CallReplacementListReader).
+    public string? CallReplacements { get; init; }
     // -featureswitch:name=true|false: a feature switch the compiler folds.
     public ImmutableDictionary<string, bool> FeatureSwitches { get; init; } = ImmutableDictionary<string, bool>.Empty;
     // -runtimeproperty:name=value: a host property AppContext reads, as from runtimeconfig.json.
@@ -139,6 +156,9 @@ internal sealed record CompileCliOptions(
     public string? DiagnosticLog { get; init; }
     public LogLevel? DiagnosticLogLevel { get; init; }
     public bool UseJavaScriptExportBoundary { get; init; }
+    public bool HostFilesAnswerAtOnce { get; init; }
+    public bool HostTakesOutput { get; init; }
+    public bool HostGivesSymbols { get; init; }
     public bool StructuredDiagnostics { get; init; }
     // Keep and reuse compiled units in the intermediate directory; on by default.
     // Absent: on at O0 (and no optimization), off at the optimizing levels.
@@ -146,6 +166,9 @@ internal sealed record CompileCliOptions(
     public bool VerifyCompiledUnits { get; init; }
     // Cut the code only NetWasm.Splitting.LazyModule.LoadAsync bodies reach into lazily loaded pieces.
     public bool CodeSplitting { get; init; }
+
+    // Lower the vector operations whose results may depend on the hardware to relaxed SIMD.
+    public bool RelaxedSimd { get; init; }
     // -timings+: one line with the time each compiler stage took, after the compile.
     public bool Timings { get; init; }
     public string? ProjectDirectory { get; init; }
@@ -199,11 +222,15 @@ internal sealed record CompileCliOptions(
     public string? ManagedDeadValueElimination { get; init; }
     public string? ManagedStaticPreinitialization { get; init; }
     public string? ManagedConstantMathFolding { get; init; }
+    public string? ManagedConditionalLoopVectorization { get; init; }
+    public string? ManagedUntakenBranchElimination { get; init; }
+    public string? ManagedCheckedMode { get; init; }
+
+    public string? StartupSnapshot { get; init; }
 
     public static CompileCliOptions Parse(NwcArguments arguments)
     {
         ArgumentNullException.ThrowIfNull(arguments);
-        var options = new NwcOptionValues(arguments);
         var input = arguments.Inputs.Length switch
         {
             1 => arguments.Inputs[0],
@@ -211,7 +238,7 @@ internal sealed record CompileCliOptions(
             _ => throw CliOptionException.Create(
                 $"only one input assembly can be compiled: {string.Join(", ", arguments.Inputs)}"),
         };
-        var target = options.Single("target") switch
+        var target = arguments.Single("target") switch
         {
             null or "exe" => NwcTarget.Exe,
             "library" => NwcTarget.Library,
@@ -219,111 +246,135 @@ internal sealed record CompileCliOptions(
             "coremodule" => NwcTarget.CoreModule,
             _ => throw CliOptionException.Create("-target must be 'exe', 'library', 'function' or 'coremodule'"),
         };
-        var entry = options.Single("entry");
+        var entry = arguments.Single("entry");
         (var entryType, var entryMethod) = target == NwcTarget.Function
             ? ParseMethod(entry ?? throw CliOptionException.Create("-target:function requires -entry:Type::Method"))
             : entry is null
                 ? (string.Empty, string.Empty)
                 : throw CliOptionException.Create("-entry is only valid with -target:function");
-        var references = options.List("reference", "r");
-        var metadataReferences = options.List("metadatareference");
+        var references = arguments.List("reference", "r");
+        var metadataReferences = arguments.List("metadatareference");
         return new(
             input,
-            options.Single("out") ?? throw CliOptionException.Create("no output file was specified (-out)"),
+            arguments.Single("out") ?? throw CliOptionException.Create("no output file was specified (-out)"),
             target,
             entryType,
             entryMethod,
             references,
-            [.. options.Many("export").Select(ParseExport)],
-            ParsePlatform(options.Single("platform")))
+            [.. arguments.Many("export").Select(ParseExport)],
+            ParsePlatform(arguments.Single("platform")))
         {
-            Optimization = ParseOptimization(options.Single("optimize")),
+            Optimization = ParseOptimization(arguments.Single("optimize")),
             MetadataReferences = metadataReferences,
-            OriginalContracts = options.Many("originalcontract"),
-            ReferenceOrigins = [.. options.ManyLists("referenceorigin").Select(entries => ParseReferenceOrigin(entries, references, metadataReferences))],
-            PathMap = options.Single("pathmap"),
-            Sources = options.Many("source"),
-            InteropManifest = options.Single("interopmanifest"),
-            RuntimeLayout = options.Single("runtimelayout"),
-            CompilerMetadata = options.Single("compilermetadata"),
-            TypeSymbols = options.Single("typesymbols"),
-            MethodSymbols = options.Single("methodsymbols"),
-            TypeNames = ParseTypeNames(options.Single("typenames")),
-            Collector = ParseCollector(options.Single("gc")),
-            CallbackObject = options.Single("callbackobject"),
-            Wit = options.Single("wit"),
-            World = options.Single("world"),
-            ImportModules = options.Many("importmodule"),
-            NativeLibraries = options.Many("nativelibrary"),
-            LinkedNativeOnly = options.Toggle("linkednativeonly"),
-            MissingApiError = options.Toggle("missingapierror"),
-            JavaScriptInteropError = options.Toggle("javascriptinteroperror"),
-            ReceiverFlowAudit = options.Toggle("receiverflowaudit"),
-            NativeArchives = ParseNativeArchives(options.Many("nativearchive")),
-            FeatureSwitches = ParseFeatureSwitches(options.Many("featureswitch")),
-            RuntimeProperties = ParseRuntimeProperties(options.Many("runtimeproperty")),
-            DiagnosticTrace = options.Single("diagnostictrace"),
-            DiagnosticLog = options.Single("diagnosticlog"),
-            DiagnosticLogLevel = ParseLogLevel(options.Single("diagnosticloglevel")),
-            UseJavaScriptExportBoundary = options.Toggle("jsexportboundary"),
-            StructuredDiagnostics = options.Toggle("structureddiagnostics"),
-            CompiledUnits = options.Toggle("compiledunits", absent: null),
-            VerifyCompiledUnits = options.Toggle("verifycompiledunits"),
-            CodeSplitting = options.Toggle("codesplitting"),
-            Timings = options.Toggle("timings"),
-            ProjectDirectory = options.Single("projectdirectory"),
-            IntermediateDirectory = options.Single("intermediatedirectory"),
+            OriginalContracts = arguments.Many("originalcontract"),
+            ReferenceOrigins = [.. arguments.ManyLists("referenceorigin").Select(entries => ParseReferenceOrigin(entries, references, metadataReferences))],
+            PathMap = arguments.Single("pathmap"),
+            Sources = arguments.Many("source"),
+            InteropManifest = arguments.Single("interopmanifest"),
+            RuntimeLayout = arguments.Single("runtimelayout"),
+            CompilerMetadata = arguments.Single("compilermetadata"),
+            TypeSymbols = arguments.Single("typesymbols"),
+            MethodSymbols = arguments.Single("methodsymbols"),
+            TypeNames = ParseTypeNames(arguments.Single("typenames")),
+            Collector = ParseCollector(arguments.Single("gc")),
+            CallbackObject = arguments.Single("callbackobject"),
+            Wit = arguments.Single("wit"),
+            World = arguments.Single("world"),
+            ImportModules = arguments.Many("importmodule"),
+            NativeLibraries = arguments.Many("nativelibrary"),
+            LinkedNativeOnly = arguments.Toggle("linkednativeonly"),
+            MissingApiError = arguments.Toggle("missingapierror"),
+            JavaScriptInteropError = arguments.Toggle("javascriptinteroperror"),
+            Barebones = arguments.Toggle("barebones"),
+            ReceiverFlowAudit = arguments.Toggle("receiverflowaudit"),
+            ValueSetAudit = arguments.Toggle("valuesetaudit"),
+            HotReloadAssemblies = arguments.Many("hotreloadassembly"),
+            LoadPatch = arguments.Toggle("loadpatch"),
+            Edit = ParseEdit(arguments.Single("edit"), arguments.Single("editfolder"), arguments.Toggle("loadpatch")),
+            NativeArchives = ParseNativeArchives(arguments.Many("nativearchive")),
+            CallReplacements = arguments.Single("callreplacements"),
+            FeatureSwitches = ParseFeatureSwitches(arguments.Many("featureswitch")),
+            RuntimeProperties = ParseRuntimeProperties(arguments.Many("runtimeproperty")),
+            DiagnosticTrace = arguments.Single("diagnostictrace"),
+            DiagnosticLog = arguments.Single("diagnosticlog"),
+            DiagnosticLogLevel = ParseLogLevel(arguments.Single("diagnosticloglevel")),
+            UseJavaScriptExportBoundary = arguments.Toggle("jsexportboundary"),
+            HostFilesAnswerAtOnce = arguments.Toggle("hostfilesatonce"),
+            HostTakesOutput = arguments.Toggle("hosttakesoutput"),
+            HostGivesSymbols = arguments.Toggle("hostgivessymbols"),
+            StructuredDiagnostics = arguments.Toggle("structureddiagnostics"),
+            CompiledUnits = arguments.Toggle("compiledunits", absent: null),
+            VerifyCompiledUnits = arguments.Toggle("verifycompiledunits"),
+            CodeSplitting = arguments.Toggle("codesplitting"),
+            RelaxedSimd = arguments.Toggle("relaxedsimd"),
+            Timings = arguments.Toggle("timings"),
+            ProjectDirectory = arguments.Single("projectdirectory"),
+            IntermediateDirectory = arguments.Single("intermediatedirectory"),
             WasmTools = ParseWasmTools(
-                options.Single("wasmtools"),
-                options.Single("wasmtoolsnode"),
-                options.Single("wasmtoolscommand"),
-                options.Single("wasmtoolsmodule")),
-            ManagedLoopInvariantFieldHoisting = options.Single("managedloopinvariantfieldhoisting"),
-            ManagedStaticDataViewElimination = options.Single("managedstaticdataviewelimination"),
-            ManagedAddressTakenValuePromotion = options.Single("managedaddresstakenvaluepromotion"),
-            ManagedMethodInlining = options.Single("managedmethodinlining"),
-            ManagedBranchPrefixDuplication = options.Single("managedbranchprefixduplication"),
-            ManagedScalarCallPreservation = options.Single("managedscalarcallpreservation"),
-            ManagedArrayBoundsCheckElimination = options.Single("managedarrayboundscheckelimination"),
-            ManagedLoopUnrolling = options.Single("managedloopunrolling"),
-            ManagedConstantArgumentPropagation = options.Single("managedconstantargumentpropagation"),
-            ManagedStaticArrayPopulationElimination = options.Single("managedstaticarraypopulationelimination"),
-            ManagedConstantCallFolding = options.Single("managedconstantcallfolding"),
-            ManagedSwitchBitTests = options.Single("managedswitchbittests"),
-            ManagedDevirtualization = options.Single("manageddevirtualization"),
-            ManagedAllocationElimination = options.Single("managedallocationelimination"),
-            ManagedLoopRotation = options.Single("managedlooprotation"),
-            ManagedArrayStoreCheckElimination = options.Single("managedarraystorecheckelimination"),
-            ManagedDispatcherElimination = options.Single("manageddispatcherelimination"),
-            ManagedEmptyFinallyRemoval = options.Single("managedemptyfinallyremoval"),
-            ManagedStructScalarReplacement = options.Single("managedstructscalarreplacement"),
-            ManagedAllocationScalarReplacement = options.Single("managedallocationscalarreplacement"),
-            ManagedIdempotentLoopCollapse = options.Single("managedidempotentloopcollapse"),
-            ManagedLoopStoreForwarding = options.Single("managedloopstoreforwarding"),
-            ManagedArrayLoopIdioms = options.Single("managedarrayloopidioms"),
-            ManagedLoopVectorization = options.Single("managedloopvectorization"),
-            ManagedPureCallReuse = options.Single("managedpurecallreuse"),
-            ManagedFieldLoadReuse = options.Single("managedfieldloadreuse"),
-            ManagedConditionalStoreMerging = options.Single("managedconditionalstoremerging"),
-            ManagedInlineArrayData = options.Single("managedinlinearraydata"),
-            ManagedQuotientReuse = options.Single("managedquotientreuse"),
-            ManagedIntegerCheckElimination = options.Single("managedintegercheckelimination"),
-            ManagedLoopInvariantExpressionHoisting = options.Single("managedloopinvariantexpressionhoisting"),
-            ManagedMulticastInlineDispatch = options.Single("managedmulticastinlinedispatch"),
-            ManagedNewObjectNullCheckElimination = options.Single("managednewobjectnullcheckelimination"),
-            ManagedLoopStrengthReduction = options.Single("managedloopstrengthreduction"),
-            ManagedRangeBranchFolding = options.Single("managedrangebranchfolding"),
-            ManagedUnwrittenStaticFieldFolding = options.Single("managedunwrittenstaticfieldfolding"),
-            ManagedConditionalSelects = options.Single("managedconditionalselects"),
-            ManagedByRefNullCheckElimination = options.Single("managedbyrefnullcheckelimination"),
-            ManagedKnownArgumentSpecialization = options.Single("managedknownargumentspecialization"),
-            ManagedDeadLoopDeletion = options.Single("manageddeadloopdeletion"),
-            ManagedTailRecursionElimination = options.Single("managedtailrecursionelimination"),
-            ManagedDeadValueElimination = options.Single("manageddeadvalueelimination"),
-            ManagedStaticPreinitialization = options.Single("managedstaticpreinitialization"),
-            ManagedConstantMathFolding = options.Single("managedconstantmathfolding"),
+                arguments.Single("wasmtools"),
+                arguments.Single("wasmtoolsnode"),
+                arguments.Single("wasmtoolscommand"),
+                arguments.Single("wasmtoolsmodule")),
+            ManagedLoopInvariantFieldHoisting = arguments.Single("managedloopinvariantfieldhoisting"),
+            ManagedStaticDataViewElimination = arguments.Single("managedstaticdataviewelimination"),
+            ManagedAddressTakenValuePromotion = arguments.Single("managedaddresstakenvaluepromotion"),
+            ManagedMethodInlining = arguments.Single("managedmethodinlining"),
+            ManagedBranchPrefixDuplication = arguments.Single("managedbranchprefixduplication"),
+            ManagedScalarCallPreservation = arguments.Single("managedscalarcallpreservation"),
+            ManagedArrayBoundsCheckElimination = arguments.Single("managedarrayboundscheckelimination"),
+            ManagedLoopUnrolling = arguments.Single("managedloopunrolling"),
+            ManagedConstantArgumentPropagation = arguments.Single("managedconstantargumentpropagation"),
+            ManagedStaticArrayPopulationElimination = arguments.Single("managedstaticarraypopulationelimination"),
+            ManagedConstantCallFolding = arguments.Single("managedconstantcallfolding"),
+            ManagedSwitchBitTests = arguments.Single("managedswitchbittests"),
+            ManagedDevirtualization = arguments.Single("manageddevirtualization"),
+            ManagedAllocationElimination = arguments.Single("managedallocationelimination"),
+            ManagedLoopRotation = arguments.Single("managedlooprotation"),
+            ManagedArrayStoreCheckElimination = arguments.Single("managedarraystorecheckelimination"),
+            ManagedDispatcherElimination = arguments.Single("manageddispatcherelimination"),
+            ManagedEmptyFinallyRemoval = arguments.Single("managedemptyfinallyremoval"),
+            ManagedStructScalarReplacement = arguments.Single("managedstructscalarreplacement"),
+            ManagedAllocationScalarReplacement = arguments.Single("managedallocationscalarreplacement"),
+            ManagedIdempotentLoopCollapse = arguments.Single("managedidempotentloopcollapse"),
+            ManagedLoopStoreForwarding = arguments.Single("managedloopstoreforwarding"),
+            ManagedArrayLoopIdioms = arguments.Single("managedarrayloopidioms"),
+            ManagedLoopVectorization = arguments.Single("managedloopvectorization"),
+            ManagedPureCallReuse = arguments.Single("managedpurecallreuse"),
+            ManagedFieldLoadReuse = arguments.Single("managedfieldloadreuse"),
+            ManagedConditionalStoreMerging = arguments.Single("managedconditionalstoremerging"),
+            ManagedInlineArrayData = arguments.Single("managedinlinearraydata"),
+            ManagedQuotientReuse = arguments.Single("managedquotientreuse"),
+            ManagedIntegerCheckElimination = arguments.Single("managedintegercheckelimination"),
+            ManagedLoopInvariantExpressionHoisting = arguments.Single("managedloopinvariantexpressionhoisting"),
+            ManagedMulticastInlineDispatch = arguments.Single("managedmulticastinlinedispatch"),
+            ManagedNewObjectNullCheckElimination = arguments.Single("managednewobjectnullcheckelimination"),
+            ManagedLoopStrengthReduction = arguments.Single("managedloopstrengthreduction"),
+            ManagedRangeBranchFolding = arguments.Single("managedrangebranchfolding"),
+            ManagedUnwrittenStaticFieldFolding = arguments.Single("managedunwrittenstaticfieldfolding"),
+            ManagedConditionalSelects = arguments.Single("managedconditionalselects"),
+            ManagedByRefNullCheckElimination = arguments.Single("managedbyrefnullcheckelimination"),
+            ManagedKnownArgumentSpecialization = arguments.Single("managedknownargumentspecialization"),
+            ManagedDeadLoopDeletion = arguments.Single("manageddeadloopdeletion"),
+            ManagedTailRecursionElimination = arguments.Single("managedtailrecursionelimination"),
+            ManagedDeadValueElimination = arguments.Single("manageddeadvalueelimination"),
+            ManagedStaticPreinitialization = arguments.Single("managedstaticpreinitialization"),
+            ManagedConstantMathFolding = arguments.Single("managedconstantmathfolding"),
+            StartupSnapshot = arguments.Single("startupsnapshot"),
+            ManagedConditionalLoopVectorization = arguments.Single("managedconditionalloopvectorization"),
+            ManagedUntakenBranchElimination = arguments.Single("manageduntakenbranchelimination"),
+            ManagedCheckedMode = arguments.Single("managedcheckedmode"),
         };
     }
+
+    // The name comes from another process, and must not lead out of the folder.
+    private static EditFolder? ParseEdit(string? name, string? folder, bool loadPatch) => (name, folder) switch
+    {
+        (null, _) => null,
+        ({ Length: EditFolder.NameLength }, { } parent) when loadPatch && name.All(char.IsAsciiHexDigitLower) => new(parent, name),
+        ({ Length: EditFolder.NameLength }, _) when name.All(char.IsAsciiHexDigitLower) =>
+            throw CliOptionException.Create("-edit needs -editfolder and -loadpatch+"),
+        _ => throw CliOptionException.Create($"-edit must be {EditFolder.NameLength} hexadecimal digits in lower case"),
+    };
 
     // wasm-tools runs as the toolchain's JavaScript build under node, or as the native
     // build of the same release that -wasmtools names; without either, nwc runs the
@@ -398,7 +449,7 @@ internal sealed record CompileCliOptions(
         _ => throw CliOptionException.Create("-platform must be 'wasm32' or 'wasm64'"),
     };
 
-    // The levels by Microsoft.Extensions.Logging's names, exactly as spelled there.
+    // The levels by NetWasm.Extensions.Logging's names, exactly as spelled there.
     private static readonly ImmutableArray<LogLevel> LogLevels =
         [LogLevel.Trace, LogLevel.Debug, LogLevel.Information, LogLevel.Warning, LogLevel.Error, LogLevel.Critical];
 
@@ -464,7 +515,7 @@ internal sealed record ComponentizeCliOptions(
     {
         "coremodule", "runtimemodule", "wit", "world", "out", "manifest", "platform",
         "interopmanifest", "jcoversion", "preview3shimversion", "optimize", "managedinlininghints",
-        "converge", "entryassembly", "plaincoremodule", "lowmemoryunused", "mergesimilarfunctions",
+        "converge", "entryassembly", "plaincoremodule", "lowmemoryunused", "mergesimilarfunctions", "relaxedsimd",
     }.ToFrozenSet(StringComparer.Ordinal);
 
     public string? ManagedInliningHints { get; init; }
@@ -475,8 +526,10 @@ internal sealed record ComponentizeCliOptions(
 
     public bool Converge { get; init; }
 
-    // Merge functions that differ only in constants and call targets (typed function references).
-    public bool MergeSimilarFunctions { get; init; }
+    // Whether functions that differ only in constants and call targets share one body; null leaves the choice to the
+    // optimization preset.
+    public bool? MergeSimilarFunctions { get; init; }
+    public bool RelaxedSimd { get; init; }
 
     // Write the linked core module itself, a plain core module without WASI, instead of a
     // component; it has no component manifest.
@@ -492,29 +545,29 @@ internal sealed record ComponentizeCliOptions(
             throw CliOptionException.Create(
                 $"componentize takes no input files: {string.Join(", ", arguments.Inputs)}");
         }
-        var options = new NwcOptionValues(arguments);
-        var plainCoreModule = options.Toggle("plaincoremodule");
+        var plainCoreModule = arguments.Toggle("plaincoremodule");
         return new(
-            options.Single("coremodule") ?? throw CliOptionException.Create("no core module was specified (-coremodule)"),
-            options.Single("runtimemodule"),
-            options.Single("wit") ?? throw CliOptionException.Create("no WIT package was specified (-wit)"),
-            options.Single("world"),
-            options.Single("out") ?? throw CliOptionException.Create("no output file was specified (-out)"),
-            options.Single("manifest") ?? (plainCoreModule
+            arguments.Single("coremodule") ?? throw CliOptionException.Create("no core module was specified (-coremodule)"),
+            arguments.Single("runtimemodule"),
+            arguments.Single("wit") ?? throw CliOptionException.Create("no WIT package was specified (-wit)"),
+            arguments.Single("world"),
+            arguments.Single("out") ?? throw CliOptionException.Create("no output file was specified (-out)"),
+            arguments.Single("manifest") ?? (plainCoreModule
                 ? null
                 : throw CliOptionException.Create("no manifest file was specified (-manifest)")),
-            CompileCliOptions.ParsePlatform(options.Single("platform")),
-            options.Single("interopmanifest"),
-            options.Single("jcoversion"),
-            options.Single("preview3shimversion"),
-            CompileCliOptions.ParseOptimization(options.Single("optimize")))
+            CompileCliOptions.ParsePlatform(arguments.Single("platform")),
+            arguments.Single("interopmanifest"),
+            arguments.Single("jcoversion"),
+            arguments.Single("preview3shimversion"),
+            CompileCliOptions.ParseOptimization(arguments.Single("optimize")))
         {
-            ManagedInliningHints = options.Single("managedinlininghints"),
-            Converge = options.Toggle("converge"),
-            MergeSimilarFunctions = options.Toggle("mergesimilarfunctions"),
-            EntryAssembly = options.Single("entryassembly"),
+            ManagedInliningHints = arguments.Single("managedinlininghints"),
+            Converge = arguments.Toggle("converge"),
+            MergeSimilarFunctions = arguments.Toggle("mergesimilarfunctions", absent: null),
+            RelaxedSimd = arguments.Toggle("relaxedsimd"),
+            EntryAssembly = arguments.Single("entryassembly"),
             PlainCoreModule = plainCoreModule,
-            LowMemoryUnused = options.Toggle("lowmemoryunused", absent: null),
+            LowMemoryUnused = arguments.Toggle("lowmemoryunused", absent: null),
         };
     }
 }
@@ -522,13 +575,11 @@ internal sealed record ComponentizeCliOptions(
 // Reads the options of one command: each value option at most once, a list
 // option any number of times, a flag without a value, and a toggle as -name,
 // -name+ or -name-.
-internal sealed class NwcOptionValues(NwcArguments arguments)
+internal static class NwcOptionValues
 {
-    private readonly ILookup<string, NwcOption> _options = arguments.Options.ToLookup(option => option.Name);
-
-    public string? Single(string name)
+    public static string? Single(this NwcArguments arguments, string name)
     {
-        var options = _options[name].ToArray();
+        var options = Named(arguments, name).ToArray();
         return options.Length switch
         {
             0 => null,
@@ -537,42 +588,48 @@ internal sealed class NwcOptionValues(NwcArguments arguments)
         };
     }
 
-    public ImmutableArray<string> Many(string name) => [.. _options[name].Select(Value)];
+    public static ImmutableArray<string> Many(this NwcArguments arguments, string name) =>
+        [.. Named(arguments, name).Select(Value)];
 
     // Each occurrence of an option as its own list, split as List splits one.
-    public ImmutableArray<ImmutableArray<string>> ManyLists(string name) =>
-        [.. _options[name].Select(option => NwcQuotedText.SplitList(RequireValue(option)).ToImmutableArray())];
+    public static ImmutableArray<ImmutableArray<string>> ManyLists(this NwcArguments arguments, string name) =>
+        [.. Named(arguments, name).Select(option => NwcQuotedText.SplitList(RequireValue(option)).ToImmutableArray())];
 
     // A reference list, as csc reads one: several per option, separated by ',' or
     // ';' outside quotes, in command-line order whichever of the names each
     // option uses.
-    public ImmutableArray<string> List(params string[] names) =>
+    public static ImmutableArray<string> List(this NwcArguments arguments, params string[] names) =>
     [
         .. arguments.Options.Where(option => names.Contains(option.Name))
             .SelectMany(option => NwcQuotedText.SplitList(RequireValue(option))),
     ];
 
-    public bool Flag(string name)
+    public static bool Flag(this NwcArguments arguments, string name)
     {
-        foreach (var option in _options[name])
+        var options = Named(arguments, name).ToArray();
+        foreach (var option in options)
         {
             if (option.Value is not null)
             {
                 throw CliOptionException.Create($"option '{option.Spelling}' takes no value");
             }
         }
-        return _options[name].Any();
+        return options.Length != 0;
     }
 
-    public bool Toggle(string name, bool absent = false) => Toggle(name, (bool?)absent) ?? absent;
+    public static bool Toggle(this NwcArguments arguments, string name, bool absent = false) =>
+        arguments.Toggle(name, (bool?)absent) ?? absent;
 
-    public bool? Toggle(string name, bool? absent) => _options[name].LastOrDefault() switch
+    public static bool? Toggle(this NwcArguments arguments, string name, bool? absent) => Named(arguments, name).LastOrDefault() switch
     {
         null => absent,
         { Value: null or "+" } => true,
         { Value: "-" } => false,
         var option => throw CliOptionException.Create($"option '{option.Spelling}' takes '+' or '-', not a value"),
     };
+
+    private static IEnumerable<NwcOption> Named(NwcArguments arguments, string name) =>
+        arguments.Options.Where(option => option.Name == name);
 
     private static string Value(NwcOption option) => NwcQuotedText.Unquote(RequireValue(option)) is { Length: > 0 } value
         ? value

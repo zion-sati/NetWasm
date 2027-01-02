@@ -65,9 +65,9 @@ internal sealed class ParameterInputSolver : IParameterInputSolver
                 {
                     foreach (var constant in passed)
                     {
-                        if (values.Contains(constant)) continue;
+                        if (!ArgumentFacts.Join(values, constant)) continue;
                         grew = true;
-                        if (!Add(known, forward.Index, values, constant)) break;
+                        if (!Bounded(known, forward.Index, values)) break;
                     }
                 }
                 // A callee that passes none of its parameters on has nothing to carry further.
@@ -93,7 +93,10 @@ internal sealed class ParameterInputSolver : IParameterInputSolver
             if (known.Length != call.Arguments.Length) throw new InvalidOperationException("Incoming calls disagree on their target signature.");
             for (var index = 0; index < known.Length; index++)
             {
-                if (call.Arguments[index] is { } constant && known[index] is { } values) Add(known, index, values, constant);
+                if (call.Arguments[index] is { } constant && known[index] is { } values)
+                {
+                    if (ArgumentFacts.Join(values, constant)) Bounded(known, index, values);
+                }
                 else if (call.Arguments[index] is null && Forwarded(call, index) < 0) known[index] = null;
                 if (Forwarded(call, index) is var parameter && parameter >= 0)
                     (forwards[position] ??= []).Add(new(parameter, known, index, callee));
@@ -103,10 +106,9 @@ internal sealed class ParameterInputSolver : IParameterInputSolver
         static int Forwarded(ConstantCallEvaluation call, int index) =>
             call.ForwardedParameters.IsDefault ? -1 : call.ForwardedParameters[index];
 
-        // Adds the constant, or gives up on the parameter past MaximumValues; false once given up.
-        static bool Add(HashSet<ScalarConstant>?[] known, int index, HashSet<ScalarConstant> values, ScalarConstant constant)
+        // Gives up on the parameter past MaximumValues; false once given up.
+        static bool Bounded(HashSet<ScalarConstant>?[] known, int index, HashSet<ScalarConstant> values)
         {
-            values.Add(constant);
             if (values.Count <= MaximumValues) return true;
             known[index] = null;
             return false;

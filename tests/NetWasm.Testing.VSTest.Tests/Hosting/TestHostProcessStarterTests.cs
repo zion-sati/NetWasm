@@ -15,6 +15,7 @@ public sealed class TestHostProcessStarterTests
     {
         var output = new ConcurrentQueue<string>();
         var error = new ConcurrentQueue<string>();
+        string[] outputAtExit = [];
         var completion = new TaskCompletionSource<(int ProcessId, int ExitCode)>(
             TaskCreationOptions.RunContinuationsAsynchronously);
         var previousRemovedValue = Environment.GetEnvironmentVariable("NETWASM_VSTEST_REMOVE");
@@ -29,14 +30,17 @@ public sealed class TestHostProcessStarterTests
                 }),
                 output.Enqueue,
                 error.Enqueue,
-                (processId, exitCode) => completion.TrySetResult((processId, exitCode)));
+                (processId, exitCode) =>
+                {
+                    outputAtExit = [.. output, .. error];
+                    completion.TrySetResult((processId, exitCode));
+                });
 
             var result = await completion.Task.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
 
             Assert.Equal(process.Id, result.ProcessId);
             Assert.Equal(7, result.ExitCode);
-            Assert.Equal(["child"], output);
-            Assert.Equal(["<missing>"], error);
+            Assert.Equal(["child", "<missing>"], outputAtExit);
             process.Terminate();
         }
         finally

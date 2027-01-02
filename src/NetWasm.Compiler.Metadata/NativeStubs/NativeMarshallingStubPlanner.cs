@@ -16,7 +16,8 @@ namespace NetWasm.Compiler.Metadata.NativeStubs;
 // runtime marshalling converts, a class, an array or a HandleRef, by value or by reference, becomes a native-sized
 // integer, as its IL stub passes it; a bool or char, by value or by reference, becomes the native scalar it marshals as
 // (NativeScalarMarshalling); every other position passes unchanged. A [MarshalAs] its position cannot take also makes a
-// stub, whose builder reports it where a program reaches the method. The stub's builder, which knows the types, accepts
+// stub, whose builder reports it where a program reaches the method, and so does SetLastError, which the stub's body
+// keeps around its call. The stub's builder, which knows the types, accepts
 // the handles and blittable arrays NetWasm marshals and rejects the rest.
 internal sealed class NativeMarshallingStubPlanner : INativeMarshallingStubPlanner
 {
@@ -34,8 +35,8 @@ internal sealed class NativeMarshallingStubPlanner : INativeMarshallingStubPlann
         INativeStructLayoutPlanner? structs)
     {
         ArgumentNullException.ThrowIfNull(signature);
-        var lowered = false;
         var attributes = import?.Attributes ?? default;
+        var lowered = (attributes & MethodImportAttributes.SetLastError) != 0;
         var parameters = signature.ParameterSignatureTypes
             .Select((type, index) => Struct(type, structs, ref lowered) ?? Lower(type,
                 import is null ? null : import.MarshalAs[index], attributes, import is not null, ref lowered))

@@ -32,4 +32,13 @@ public static class PrimitiveStorageWidths
                 _ => null,
             };
     }
+
+    // What a store of the type writes, whatever the sign of its value: CIL has no stind.u1 or stind.u2, so a store through
+    // a byte's, bool's or char's address names i1 or i2.
+    public static string? StoredBytesOf(CliTypeIdentity type) => Of(type) switch
+    {
+        "u1" or "i1" => "1",
+        "u2" or "i2" => "2",
+        var width => width,
+    };
 }

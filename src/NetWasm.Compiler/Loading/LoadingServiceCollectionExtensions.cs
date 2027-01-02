@@ -2,8 +2,11 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using System;
-using Microsoft.Extensions.DependencyInjection;
 using NetWasm.Compiler.Metadata;
+using NetWasm.Compiler.Metadata.RemainingTypes;
+using NetWasm.Compiler.Metadata.CallReplacements;
+using NetWasm.Extensions.DependencyInjection;
+using NetWasm.Extensions.DependencyInjection.Extensions;
 
 namespace NetWasm.Compiler.Loading;
 
@@ -13,16 +16,18 @@ internal static class LoadingServiceCollectionExtensions
     {
         ArgumentNullException.ThrowIfNull(services);
         services.AddSingleton<IManagedAssemblyImageReader, ManagedAssemblyImageReader>();
-        services.AddSingleton<IManagedAssemblyLoader, ManagedAssemblyLoader>();
-        services.AddSingleton<ITypeForwarderReader, TypeForwarderReader>();
+        services.TryAddSingleton<IManagedAssemblyLoader, ManagedAssemblyLoader>();
+        services.TryAddSingleton<ITypeForwarderReader, TypeForwarderReader>();
         services.AddSingleton<INativeParameterFactsReader, NativeParameterFactsReader>();
         services.AddSingleton<INativeImportAttributeReader, NativeImportAttributeReader>();
         services.AddSingleton<INativeImportDeclarationReader, NativeImportDeclarationReader>();
         services.AddSingleton<INativeCallbackDeclarationReader,
             NativeCallbackDeclarationReader>();
         services.AddSingleton<IValueTypeDefinitionStackKindResolver, ValueTypeDefinitionStackKindResolver>();
-        services.AddSingleton<IMetadataCompilationMaterializationFactory,
-            MetadataCompilationMaterializationFactory>();
+        services.TryAddSingleton<IMetadataCompilationMaterializationFactory>(static _ =>
+            new RemainingTypeMaterializationFactory(new MetadataCompilationMaterializationFactory()));
+        services.AddSingleton<IOlderAssemblyReader, OlderAssemblyReader>();
+        services.AddSingleton<IRemainingTypeJoiner, RemainingTypeJoiner>();
         services.AddSingleton<ITypeRepositoryFactory, MetadataTypeRepositoryFactory>();
         services.AddSingleton<IFieldRepositoryFactory, MetadataFieldRepositoryFactory>();
         services.AddSingleton<IFieldAttributeDescriptorReaderFactory, FieldAttributeDescriptorReaderFactory>();
@@ -50,6 +55,8 @@ internal static class LoadingServiceCollectionExtensions
         services.AddSingleton<IMetadataCompilationFactory, MetadataCompilationFactory>();
         services.AddSingleton<ILoadedAssemblyNativeStructSourceFactory, LoadedAssemblyNativeStructSourceFactory>();
         services.AddSingleton<IMetadataCompilationLoader, MetadataCompilationLoader>();
+        services.AddSingleton<ICallReplacementResolverFactory, CallReplacementResolverFactory>();
+        services.AddSingleton<ICallReplacementApplier, CallReplacementApplier>();
         services.AddSingleton<IAssemblyIdentityFormatterFactory,
             AssemblyIdentityFormatterFactory>();
         return services;

@@ -51,7 +51,17 @@ namespace System.Runtime.Loader
 
         public event Func<AssemblyLoadContext, AssemblyName, Assembly?>? Resolving;
 
-        public event Action<AssemblyLoadContext>? Unloading;
+        private Action<AssemblyLoadContext>? _unloading;
+
+        public event Action<AssemblyLoadContext>? Unloading
+        {
+            add
+            {
+                _unloading += value;
+                AppContext.HasUnloadingHandlers = true;
+            }
+            remove { _unloading -= value; }
+        }
 
         public static AssemblyLoadContext Default => DefaultAssemblyLoadContext.Instance;
 
@@ -159,10 +169,31 @@ namespace System.Runtime.Loader
                 return;
             }
             _unloaded = true;
-            Unloading?.Invoke(this);
+            RaiseUnloadEvent();
             lock (s_all)
             {
                 s_all.Remove(this);
+            }
+        }
+
+        // As .NET's, each context's handlers run once, at its unload or at process exit.
+        private void RaiseUnloadEvent() => Interlocked.Exchange(ref _unloading, null)?.Invoke(this);
+
+        internal static void OnProcessExit()
+        {
+            if (!AppContext.HasUnloadingHandlers)
+            {
+                return;
+            }
+            AppContext.HasUnloadingHandlers = false;
+            AssemblyLoadContext[] contexts;
+            lock (s_all)
+            {
+                contexts = [.. s_all];
+            }
+            foreach (var context in contexts)
+            {
+                context.RaiseUnloadEvent();
             }
         }
 

@@ -25,6 +25,7 @@ public sealed class InputChangeReportWriterTests
     [InlineData(AssemblyInputChange.BodiesChanged, 0, true)]
     [InlineData(AssemblyInputChange.ShapeChanged, 0, false)]
     [InlineData(AssemblyInputChange.Unknown, 0, false)]
+    [InlineData(AssemblyInputChange.Joined, 0, false)]
     [InlineData(AssemblyInputChange.Unchanged, 1, false)]
     public void OnlyUnchangedAndEditedAssembliesAreBodiesOnly(AssemblyInputChange change, int removed, bool bodiesOnly)
     {
@@ -33,6 +34,20 @@ public sealed class InputChangeReportWriterTests
         Assert.Equal(bodiesOnly, changes.IsBodiesOnly);
         Assert.EndsWith(bodiesOnly ? "; bodies only\n" : "; shape changed\n", _writer.Write(changes), StringComparison.Ordinal);
     }
+
+    [Fact]
+    public void WhatAnAssemblyGainedIsListed() =>
+        Assert.Equal("App: Extended 1 (0x06000001), added 1 (0x06000002), annotated anew 1 (0x02000002)\n0 unchanged, 0 removed; extended\n",
+            _writer.Write(new([new("App", AssemblyInputChange.Extended, [0x06000001]) { Added = [0x06000002], Reannotated = [0x02000002] }], 0)));
+
+    [Fact]
+    public void WhatAnAssemblyLostAndGotBackIsListed() =>
+        Assert.Equal("App: BodiesChanged 0 (), back 1 (0x06000002), removed Plain.Old, Lost\n0 unchanged, 0 removed; bodies only\n",
+            _writer.Write(new([new("App", AssemblyInputChange.BodiesChanged, [])
+            {
+                Returned = [0x06000002],
+                Removed = [new(0x04000001, "Old", 0x02000002, "Plain"), new(0x02000003, "Lost", 0x02000003, "Lost")],
+            }], 0)));
 
     [Fact]
     public void ChangesAreRequired() => Assert.Throws<ArgumentNullException>("changes", () => _writer.Write(null!));

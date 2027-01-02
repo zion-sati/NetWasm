@@ -8,8 +8,10 @@ using NetWasm.Compiler.Core;
 
 namespace NetWasm.Compiler.Analysis.Ranges;
 
-internal sealed class RangeCalculator : IRangeCalculator
+internal sealed class RangeCalculator(IBranchDecider branches) : IRangeCalculator
 {
+    private readonly IBranchDecider _branches = branches ?? throw new ArgumentNullException(nameof(branches));
+
     // The range an arithmetic, bitwise, comparison or conversion instruction pushes, or null for one this does not
     // follow, which leaves its operands on the stack.
     public IntegerRange? Calculate(CilInstruction instruction, ImmutableList<RangeValue>.Builder stack, CliValueKind kind,
@@ -20,7 +22,10 @@ internal sealed class RangeCalculator : IRangeCalculator
         if (operation is CilOperation.ConvertInt32 or CilOperation.ConvertInt64 or CilOperation.ConvertNumeric)
         {
             var conversion = instruction.Operand as CilOperand.NumericConversion;
-            if (IntegerRange.Of(controlFlow.InstructionEntryStacks[instruction.Offset][^1]) is null || conversion is { Native: true })
+            // An array's length is the one native integer that has a range.
+            if (IntegerRange.Of(controlFlow.InstructionEntryStacks[instruction.Offset][^1]) is null &&
+                controlFlow.InstructionEntryStacks[instruction.Offset][^1] != CliValueKind.NativeInt ||
+                stack[^1].Range is null || conversion is { Native: true })
             {
                 return null;
             }
@@ -33,11 +38,12 @@ internal sealed class RangeCalculator : IRangeCalculator
                 : target;
             return converted.Within(full) ? converted : full;
         }
-        if (operation is CilOperation.CompareEqual or CilOperation.CompareGreaterThanSigned or
-            CilOperation.CompareGreaterThanUnsigned or CilOperation.CompareLessThanSigned or CilOperation.CompareLessThanUnsigned)
+        if (Comparing(operation) is { } branch)
         {
+            // The comparison is what a branch on it would do, where the ranges settle that.
+            var holds = _branches.Decide(branch, [stack[^2].Range, stack[^1].Range]);
             stack.RemoveRange(stack.Count - 2, 2);
-            return new(0, 1);
+            return holds switch { true => new(1, 1), false => new(0, 0), null => new(0, 1) };
         }
         if (operation is not (CilOperation.Add or CilOperation.Subtract or CilOperation.Multiply or
             CilOperation.AddChecked or CilOperation.SubtractChecked or CilOperation.MultiplyChecked or
@@ -80,4 +86,14 @@ internal sealed class RangeCalculator : IRangeCalculator
         }
         return exact.Within(full) ? exact : full;
     }
+
+    private static CilOperation? Comparing(CilOperation operation) => operation switch
+    {
+        CilOperation.CompareEqual => CilOperation.BranchIfEqual,
+        CilOperation.CompareGreaterThanSigned => CilOperation.BranchIfGreaterThanSigned,
+        CilOperation.CompareGreaterThanUnsigned => CilOperation.BranchIfGreaterThanUnsigned,
+        CilOperation.CompareLessThanSigned => CilOperation.BranchIfLessThanSigned,
+        CilOperation.CompareLessThanUnsigned => CilOperation.BranchIfLessThanUnsigned,
+        _ => null,
+    };
 }

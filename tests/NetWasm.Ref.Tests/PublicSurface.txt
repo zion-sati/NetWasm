@@ -1,0 +1,65 @@
+# What NetWasm.CoreLib shows that .NET's reference assemblies do not name (PublicSurfaceTests), one line each.
+
+# NetWasm's own JavaScript interop beyond .NET's.
+System.Runtime.InteropServices.JavaScript.JSException :: Equals(System.Object):System.Boolean
+System.Runtime.InteropServices.JavaScript.JSException :: get_StackTrace():System.String
+System.Runtime.InteropServices.JavaScript.JSException :: GetHashCode():System.Int32
+System.Runtime.InteropServices.JavaScript.JSException :: ToString():System.String
+System.Runtime.InteropServices.JavaScript.JSExportAttribute :: .ctor(System.String):System.Void
+System.Runtime.InteropServices.JavaScript.JSExportAttribute :: get_ExportName():System.String
+System.Runtime.InteropServices.JavaScript.JSImportPromiseAttribute
+System.Runtime.InteropServices.JavaScript.JSPromiseTaskSource
+System.Runtime.InteropServices.JavaScript.JSPromiseTaskSource`1
+System.Runtime.InteropServices.JavaScript.JSSubscription
+System.Runtime.InteropServices.JavaScript.JSType+DiscardNoWait
+
+# WebAssembly instructions .NET has no name for yet.
+System.Runtime.Intrinsics.Wasm.PackedSimd :: static Shuffle(System.Runtime.Intrinsics.Vector128`1<System.Byte>,System.Runtime.Intrinsics.Vector128`1<System.Byte>,System.Runtime.Intrinsics.Vector128`1<System.Byte>):System.Runtime.Intrinsics.Vector128`1<System.Byte>
+System.Runtime.Intrinsics.Wasm.PackedSimd :: static Shuffle(System.Runtime.Intrinsics.Vector128`1<System.SByte>,System.Runtime.Intrinsics.Vector128`1<System.SByte>,System.Runtime.Intrinsics.Vector128`1<System.SByte>):System.Runtime.Intrinsics.Vector128`1<System.SByte>
+System.Runtime.Intrinsics.Wasm.RelaxedSimd
+
+# Types that .NET has too, and leaves out of its reference assemblies.
+System.Collections.Generic.ByteEqualityComparer
+System.Collections.Generic.EnumEqualityComparer`1
+System.Collections.Generic.GenericComparer`1
+System.Collections.Generic.GenericEqualityComparer`1
+System.Collections.Generic.NonRandomizedStringEqualityComparer
+System.Collections.Generic.NullableComparer`1
+System.Collections.Generic.NullableEqualityComparer`1
+System.Collections.Generic.ObjectComparer`1
+System.Collections.Generic.ObjectEqualityComparer`1
+System.Collections.ListDictionaryInternal
+System.CultureAwareComparer
+System.Diagnostics.Contracts.ContractException
+System.Diagnostics.DebugProvider
+System.Net.CookieVariant
+System.Net.PathList
+System.OrdinalComparer
+
+# Overrides, and members that are public or protected in .NET's own CoreLib too.
+System.Array :: .ctor():System.Void
+System.CodeDom.Compiler.IndentedTextWriter :: Write(System.Text.Rune):System.Void
+System.CodeDom.Compiler.IndentedTextWriter :: WriteAsync(System.Text.Rune):System.Threading.Tasks.Task
+System.CodeDom.Compiler.IndentedTextWriter :: WriteLine(System.Text.Rune):System.Void
+System.CodeDom.Compiler.IndentedTextWriter :: WriteLineAsync(System.Text.Rune):System.Threading.Tasks.Task
+System.Collections.DictionaryEntry :: ToString():System.String
+System.Diagnostics.Debug :: static GetProvider():System.Diagnostics.DebugProvider
+System.Diagnostics.Debug :: static SetProvider(System.Diagnostics.DebugProvider):System.Diagnostics.DebugProvider
+System.IO.Enumeration.FileSystemEnumerator`1 :: Finalize():System.Void
+System.IO.StringWriter :: get_FormatProvider():System.IFormatProvider
+System.Linq.Expressions.BinaryExpression :: get_NodeType():System.Linq.Expressions.ExpressionType
+System.Linq.Expressions.BinaryExpression :: get_Type():System.Type
+System.Linq.Expressions.LambdaExpression :: static get_CanCompileToIL():System.Boolean
+System.Linq.Expressions.LambdaExpression :: static get_CanInterpret():System.Boolean
+System.Linq.Expressions.MemberExpression :: get_Type():System.Type
+System.MulticastDelegate :: CombineImpl(System.Delegate):System.Delegate
+System.MulticastDelegate :: RemoveImpl(System.Delegate):System.Delegate
+System.Reflection.MethodInfo :: get_ContainsGenericParameters():System.Boolean
+System.Reflection.MethodInfo :: get_IsGenericMethod():System.Boolean
+System.Reflection.MethodInfo :: get_IsGenericMethodDefinition():System.Boolean
+System.Resources.ResourceManager :: field BaseNameField
+System.Resources.ResourceSet :: field Reader
+System.Type :: get_IsCollectible():System.Boolean
+System.Type :: get_Name():System.String
+System.Type :: GetCustomAttributes(System.Type,System.Boolean):System.Object[]
+System.Type :: IsDefined(System.Type,System.Boolean):System.Boolean

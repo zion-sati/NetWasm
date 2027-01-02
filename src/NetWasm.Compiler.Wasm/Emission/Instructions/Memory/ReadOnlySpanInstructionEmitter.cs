@@ -39,7 +39,7 @@ internal sealed class ReadOnlySpanInstructionEmitter(
         var (referenceField, lengthField) = ResolveFields(span);
         var referenceLayout = instanceFields.GetFieldLayout(referenceField);
         var lengthLayout = instanceFields.GetFieldLayout(lengthField);
-        var staticAddress = staticFields.GetStaticFieldLayout(span.Field).Address;
+        var staticField = staticFields.GetStaticFieldLayout(span.Field);
 
         Require(span.ElementCount > 0, "RVA span element count is invalid.");
         Require(
@@ -47,7 +47,7 @@ internal sealed class ReadOnlySpanInstructionEmitter(
                 span.Field.Definition.InitialData.Length,
             $"RVA span data size does not match '{span.ElementType}'.");
         Require(
-            staticAddress % elementLayout.Alignment == 0,
+            staticField.IsAligned(elementLayout.Alignment),
             $"RVA span data for '{span.ElementType}' is not aligned.");
         Require(
             referenceLayout.Size == layouts.Target.AddressSize,
@@ -84,7 +84,7 @@ internal sealed class ReadOnlySpanInstructionEmitter(
         code.Write(WasmInstruction.WithOperand(
             WasmOpcodes.LocalGet,
             WasmInstructionOperand.Unsigned((uint)request.Context.ObjectTemporary)));
-        addresses.Emit(code, staticAddress);
+        addresses.Emit(code, staticField.Address);
         ManagedMemoryEmitter.EmitStoreByType(
             code,
             layouts.Target,

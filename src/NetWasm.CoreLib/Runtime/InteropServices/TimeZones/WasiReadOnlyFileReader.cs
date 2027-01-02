@@ -93,11 +93,7 @@ namespace System.Runtime.InteropServices.TimeZones
 
             _dropResult.Drop(ends.Completion);
             var contents = new byte[count];
-            for (var index = 0; index < count; index++)
-            {
-                contents[index] = CanonicalAbi.ReadByte(buffer.Address, unchecked((nuint)index));
-            }
-
+            CanonicalAbi.ReadBytes(buffer.Address, contents);
             return contents;
         }
 

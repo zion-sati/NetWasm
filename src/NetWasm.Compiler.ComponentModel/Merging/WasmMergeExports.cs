@@ -16,6 +16,7 @@ internal static class WasmMergeExports
         var kept = new List<(WasmMergeExport, int)>();
         for (var index = 0; index < modules.Length; index++)
         {
+            if (modules[index].HasInternalExports) continue;
             foreach (var export in modules[index].Exports)
             {
                 if (!names.Add(export.Name))

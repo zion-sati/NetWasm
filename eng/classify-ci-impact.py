@@ -32,6 +32,8 @@ CI_INFRASTRUCTURE_FILES = frozenset({
     "eng/compiler-test-full-durations.json",
     "eng/compiler-test-compiled-units-durations.json",
     "eng/check-compiler-test-shard.py",
+    "eng/list-end-to-end-test-classes.py",
+    "eng/tests/test_list_end_to_end_test_classes.py",
     "eng/create-compiler-test-shard-filter.py",
     "eng/fetch-moved-host-inputs.py",
     "eng/merge-compiler-test-timings.py",

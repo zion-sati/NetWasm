@@ -6,6 +6,7 @@
 packages and requires every build to print what desktop .NET prints.
 
 usage: qualify-open-source-suts.py <package directory> <version> [system ...] [--optimization PRESET]
+       [--target wasm32|wasm64]
 
 Each system is a Program.cs over stock packages from nuget.org, pinned in its
 packages.txt to the versions it was tested with ("Id Version" per line, exact
@@ -16,7 +17,8 @@ line), such as NetWasmMissingApiAsError for a system whose libraries must reach 
 member NetWasm lacks. It runs once on desktop .NET (net11.0), then as a net10.0-netwasm
 program: wasm32 (a component) and wasm64 (raw Wasm), each in Debug and Release. --optimization builds every
 NetWasm cell at one preset (O0, O1, O2, O3, Os or Oz) in place of each configuration's default (O0 in Debug, Oz in
-Release): a compiler change can break a system only at a level its defaults never build.
+Release): a compiler change can break a system only at a level its defaults never build. --target runs one
+target's cells, so that two jobs can share a preset.
 Every run's exit code and standard output must equal desktop's, as desktop prints it with its hardware
 intrinsics or with them off. A library can take an instruction set's own paths whose output differs from
 its portable one, as ImageSharp's WebP lossy encoder does on x86, and NetWasm, whose vectors are
@@ -35,8 +37,12 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 from typing import NamedTuple
 from xml.sax.saxutils import escape as xml_escape
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from progress import Progress  # noqa: E402
 
 
 _FAILURES_PATH = Path(__file__).with_name("build-failures.py")
@@ -226,18 +232,22 @@ def outcome(executed: Run, expected: list[Run]) -> str | None:
 
 
 def qualify(system: Path, target: str, expected: list[Run], root: Path,
-            environment: dict[str, str], optimization: str | None = None) -> dict[str, str | None]:
+            environment: dict[str, str], optimization: str | None = None,
+            progress: Progress | None = None) -> dict[str, str | None]:
     """Each configuration's failure for one target, or None where it printed what desktop printed."""
     project_path = stage(system, root / system.name / target, netwasm=True)
     properties = target_properties(target, optimization)
     results: dict[str, str | None] = {}
     for configuration in CONFIGURATIONS:
         cell = f"{target} {configuration}"
+        started = time.monotonic()
         build = run(["dotnet", "build", str(project_path), "-c", configuration, "--disable-build-servers", "-nologo",
                      *properties], root, environment)
         if build.exit_code != 0:
             log = kept_log(project_path.parent / f"build-{configuration}.log", build.log)
             results[cell] = f"build failed (whole log {log}):\n    " + build_errors(build.log)
+            if progress:
+                progress.finish(f"{system.name} {cell}", time.monotonic() - started, "FAILED")
             continue
         executed = run(["dotnet", "run", "--project", str(project_path), "-c", configuration, "--no-build",
                         "--disable-build-servers", *properties], root, environment)
@@ -245,6 +255,8 @@ def qualify(system: Path, target: str, expected: list[Run], root: Path,
         if failure is not None:
             failure += f"\n    whole log {kept_log(project_path.parent / f'run-{configuration}.log', executed.log)}"
         results[cell] = failure
+        if progress:
+            progress.finish(f"{system.name} {cell}", time.monotonic() - started, "done" if failure is None else "FAILED")
     return results
 
 
@@ -258,6 +270,7 @@ def main() -> int:
     parser.add_argument("--systems-root", type=Path, default=SYSTEMS, help="directory of systems (default: %(default)s)")
     parser.add_argument("--optimization", choices=OPTIMIZATIONS,
                         help="build every NetWasm cell at this preset (default: each configuration's own)")
+    parser.add_argument("--target", choices=TARGETS, help="run only this target's cells (default: every target's)")
     arguments = parser.parse_args()
     systems_root = arguments.systems_root.resolve()
     available = sorted(path.name for path in systems_root.iterdir() if (path / "packages.txt").is_file())
@@ -273,6 +286,7 @@ def main() -> int:
     # SDK's, before the parallel builds share the package folder.
     failures: dict[tuple[str, str], str | None] = {}
     expected: dict[str, list[Run]] = {}
+    print(f"Desktop .NET runs {len(systems)} systems first.", flush=True)
     for system in systems:
         baseline = desktop(system, root, environment)
         if isinstance(baseline, str):
@@ -284,15 +298,17 @@ def main() -> int:
                                                  f"whole log {log}):\n{silent.log[-2000:]}"
         else:
             expected[system.name] = baseline
-    cells = [(system, target) for system in systems if system.name in expected for target in TARGETS]
+    targets = (arguments.target,) if arguments.target else TARGETS
+    cells = [(system, target) for system in systems if system.name in expected for target in targets]
     if cells:
+        progress = Progress(len(cells) * len(CONFIGURATIONS))
         first, *rest = cells
         failures |= {(first[0].name, cell): failure
                      for cell, failure in qualify(*first, expected[first[0].name], root, environment,
-                                                  arguments.optimization).items()}
+                                                  arguments.optimization, progress).items()}
         with concurrent.futures.ThreadPoolExecutor(arguments.parallel) as pool:
             futures = {(system.name, target): pool.submit(qualify, system, target, expected[system.name], root,
-                                                          environment, arguments.optimization)
+                                                          environment, arguments.optimization, progress)
                        for system, target in rest}
             for (name, _), future in futures.items():
                 failures |= {(name, cell): failure for cell, failure in future.result().items()}

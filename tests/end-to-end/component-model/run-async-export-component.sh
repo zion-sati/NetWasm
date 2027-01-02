@@ -59,7 +59,8 @@ dotnet "$compiler" componentize -optimize:none \
     -out:"$artifact_root/component.wasm" \
     -manifest:"$artifact_root/manifest.json"
 wasm-tools validate "$artifact_root/component.wasm" --features all
-wasm-tools print "$artifact_root/component.wasm" | grep -q 'async (callback' || {
+# Read to its end: under pipefail, a grep that stops at its first match can fail the writer.
+grep -q 'async (callback' <<< "$(wasm-tools print "$artifact_root/component.wasm")" || {
     echo "the async export is not lifted with a callback" >&2
     exit 1
 }

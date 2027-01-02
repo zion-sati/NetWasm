@@ -22,10 +22,12 @@ public sealed class IntrinsicHelperResolverTests
             CliValueKind.ManagedReference, CliValueKind.I4, CliValueKind.I4, CliValueKind.I4)),
         ImportFixtures.Method(5, "Format", MethodSignatureModel.Create(
             CliValueKind.ManagedReference, CliValueKind.NativeInt, CliValueKind.I4, CliValueKind.I4)),
+        ImportFixtures.Method(6, "EqualsByFirst", MethodSignatureModel.Create(
+            CliValueKind.I4, CliValueKind.ManagedReference, CliValueKind.ManagedReference)),
     ];
 
     [Theory]
-    [InlineData(nameof(RuntimeIntrinsic.ValueTypeEquals), 2, "System.Object")]
+    [InlineData(nameof(RuntimeIntrinsic.ValueTypeEquals), 6, "System.Object")]
     [InlineData(nameof(RuntimeIntrinsic.ValueTypeGetHashCode), 3, "System.Object")]
     [InlineData(nameof(RuntimeIntrinsic.EnumToString), 5, "System.EnumAlgorithms")]
     [InlineData(nameof(RuntimeIntrinsic.EnumFormat), 5, "System.EnumAlgorithms")]
@@ -65,7 +67,7 @@ public sealed class IntrinsicHelperResolverTests
     {
         public System.Collections.Generic.List<string> Asked { get; } = [];
 
-        public TypeDefinitionModel FindType(string fullName)
+        public TypeDefinitionModel FindType(string fullName, string feature)
         {
             Asked.Add(fullName);
             var split = fullName.LastIndexOf('.');

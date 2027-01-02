@@ -45,7 +45,8 @@ if [[ "$mode" == fast ]]; then
   filter='FullyQualifiedName~CorpusExpectationVerifierTests|FullyQualifiedName~CorpusExecutionVerifierTests|FullyQualifiedName~OracleRuntimeCapabilityVerifierTests|FullyQualifiedName~DifferentialCorpusRunnerTests|FullyQualifiedName~OracleComparerTests|FullyQualifiedName~FrozenOracleEvidenceReaderTests|FullyQualifiedName~CorrectnessServiceCollectionExtensionsTests|FullyQualifiedName~RejectsRealRuntimeRequirementsBeforeAnyProcess|FullyQualifiedName~DoesNotRetryCompilerFailuresEvenIfNextAttemptWouldSucceed'
   filter+='|FullyQualifiedName~Correctness.Corpus|FullyQualifiedName~CompiledCorpusBoundaryTests|FullyQualifiedName~DifferentialCorpusIsolationTests|FullyQualifiedName~EmittedCorpusRunnerTests|FullyQualifiedName~FileCorpusRunnerTests|FullyQualifiedName~EmbeddedCorpus|FullyQualifiedName~RegisteredCorpusRunnerTests|FullyQualifiedName~PatchedCorpusCompilationBuilderTests|FullyQualifiedName~RoslynCorpusCompilerBoundaryTests|FullyQualifiedName~CompilerFailureArtifactWriterTests|FullyQualifiedName~CompilerRejection|FullyQualifiedName~MalformedCompilationRunnerTests|FullyQualifiedName~PropertyRunnerIsolationTests|FullyQualifiedName~RandomCilRunDirectoryFactoryTests|FullyQualifiedName~CompilerRequestRetainsAllRealSourcePathsAndNoFictionalEmittedSource'
   filter+='|FullyQualifiedName~RandomCilCampaignOwnershipTests'
-  filter+='|FullyQualifiedName~LinkedCorpusBuildPlanFactoryTests|FullyQualifiedName~LinkedCorpusBuildExecutorTests|FullyQualifiedName~LinkedCorpusObservation|FullyQualifiedName~LinkedCorpusToolPathsProviderTests|FullyQualifiedName~CorpusArtifactFingerprintTests|FullyQualifiedName~LinkedCorpusOracleRunnerTests'
+  filter+='|FullyQualifiedName~KnownNonBugCorpusPartitionerTests'
+  filter+='|FullyQualifiedName~LinkedCorpusBuildPlanFactoryTests|FullyQualifiedName~LinkedCorpusBuildExecutorTests|FullyQualifiedName~LinkedRuntimeCallRedirectorTests|FullyQualifiedName~LinkedCorpusObservation|FullyQualifiedName~LinkedCorpusToolPathsProviderTests|FullyQualifiedName~CorpusArtifactFingerprintTests|FullyQualifiedName~LinkedCorpusOracleRunnerTests'
   filter+='|FullyQualifiedName~LinkedCorpusQualificationReceiptWriterTests'
   filter+='|FullyQualifiedName~NonRoslynProfilesFailBeforeFilesOrProcessesAreCreated'
   coverage_types=(
@@ -66,6 +67,7 @@ if [[ "$mode" == fast ]]; then
     RoslynCorpusCompiler CorpusExpectationVerifier CorpusExecutionVerifier
     OracleRuntimeCapabilityVerifier
     LinkedCorpusBuildPlanFactory LinkedCorpusBuildExecutor LinkedCorpusBuildException
+    LinkedRuntimeCallRedirector
     LinkedCorpusServiceCollectionExtensions
     LinkedCorpusObservationProcess LinkedCorpusObservationException
     LinkedCorpusObservationRequestWriter LinkedCorpusObservationResponseParser
@@ -176,6 +178,7 @@ else
   run_gate dotnet test tests/NetWasm.Compiler.GarbageCollection.Tests/NetWasm.Compiler.GarbageCollection.Tests.csproj -c Release \
     --filter 'FullyQualifiedName~RootMapTests' \
     --logger 'trx;LogFileName=root-map-contracts.trx' --results-directory "$artifact_dir"
+  run_gate node --test tests/NetWasm.Runtime.Tests/linked-module-host.test.mjs
   run_gate node --test tests/NetWasm.Runtime.Tests/monotonic-clock-imports.test.mjs
   run_gate env NETWASM_INSTANCE_LIFETIME_ARTIFACT_DIR="$artifact_dir/instance-lifetime" \
     bash tests/end-to-end/host-interop/instance-lifetime/run.sh
@@ -193,6 +196,8 @@ else
     bash tests/end-to-end/component-model/run-wasi-stream.sh
   run_gate env NETWASM_CONSOLE_STALL_ARTIFACT_DIR="$artifact_dir/console-stall" \
     bash tests/end-to-end/component-model/run-console-stall.sh
+  run_gate env NETWASM_SYNCHRONOUS_WAIT_ARTIFACT_DIR="$artifact_dir/synchronous-wait" \
+    bash tests/end-to-end/component-model/run-synchronous-wait.sh
   run_gate env NETWASM_HOST_RELEASE_ARTIFACT_DIR="$artifact_dir/host-release" \
     bash tests/end-to-end/component-model/run-host-release.sh
   run_gate env NETWASM_COMPONENT_MIXED_ARTIFACT_DIR="$artifact_dir/mixed-boundary" \

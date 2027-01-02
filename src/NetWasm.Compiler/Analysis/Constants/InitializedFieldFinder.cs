@@ -21,19 +21,26 @@ internal interface IInitializedFieldFinder
 // before anything can see the object (IInstanceConstructorFieldStores, with the fields a chained constructor of the same
 // type sets taken from the previous reading), and some reachable type's chain holds it. A static field is kept when
 // every class constructor of its type stores it first (IClassConstructorFieldStores), and its type has a reachable one.
+// A type whose constructor's code runs in another method has no constructor for it, so a method that creates objects
+// itself (ICreatingMethodFinder) is read like one, for the fields of the types it creates (ICreatedObjectFieldStores).
 // Whether a base or chained constructor keeps its object (IConstructorObjectKeeping) is read once per constructor and
 // call; a cycle of constructors, which never returns, keeps nothing.
 //
-// Cost: each constructor read once per change of what its chained constructors store, which only lose fields.
+// Cost: each constructor read once per change of what its chained constructors store, which only lose fields; each
+// method that creates objects read once.
 internal sealed class InitializedFieldFinder(
     IInstanceConstructorFieldStores instanceStores,
     IConstructorObjectKeeping objectKeeping,
     IClassConstructorFieldStores classStores,
+    ICreatingMethodFinder creatingMethods,
+    ICreatedObjectFieldStores createdStores,
     IBaseTypeChainReader chains) : IInitializedFieldFinder
 {
     private readonly IInstanceConstructorFieldStores _instanceStores = instanceStores ?? throw new ArgumentNullException(nameof(instanceStores));
     private readonly IConstructorObjectKeeping _objectKeeping = objectKeeping ?? throw new ArgumentNullException(nameof(objectKeeping));
     private readonly IClassConstructorFieldStores _classStores = classStores ?? throw new ArgumentNullException(nameof(classStores));
+    private readonly ICreatingMethodFinder _creatingMethods = creatingMethods ?? throw new ArgumentNullException(nameof(creatingMethods));
+    private readonly ICreatedObjectFieldStores _createdStores = createdStores ?? throw new ArgumentNullException(nameof(createdStores));
     private readonly IBaseTypeChainReader _chains = chains ?? throw new ArgumentNullException(nameof(chains));
 
     public IReadOnlyDictionary<EntityKey, FieldDefinitionModel> Find(IReadOnlyList<ManagedMethodBody> bodies,
@@ -55,7 +62,7 @@ internal sealed class InitializedFieldFinder(
         // nothing.
         var keeping = new Dictionary<string, bool>(StringComparer.Ordinal);
         var initialized = new HashSet<EntityKey>();
-        foreach (var group in bodies.Where(static body => body.Method.Definition.Name is ".ctor" or ".cctor")
+        foreach (var group in bodies.Where(static body => body.Method is { Definition.Name: ".ctor" or ".cctor", CreatesOnly: false })
             .GroupBy(static body => (body.Method.Definition.DeclaringType, body.Method.Definition.IsStatic)))
         {
             var (type, isStatic) = group.Key;
@@ -70,17 +77,29 @@ internal sealed class InitializedFieldFinder(
                 continue;
             }
             // Its constructors are read for the fields of its base types too, which an object of it holds.
-            var chain = _chains.Read(constructors[0].Method.DeclaringType).ToArray();
-            constructed.UnionWith(chain);
-            EntityKey[] fields = [.. chain.SelectMany(owner => instance.GetValueOrDefault(owner) ?? [])];
+            var fields = Held(constructors[0].Method.DeclaringType);
             if (fields.Length == 0) continue;
             var stored = StoredByEvery(constructors, fields, Keeps);
+            failed.UnionWith(fields.Where(field => !stored.Contains(field)));
+        }
+        foreach (var (method, types) in _creatingMethods.Find(bodies))
+        {
+            EntityKey[] fields = [.. types.SelectMany(Held).Distinct()];
+            var stored = _createdStores.Stored(method, fields, Keeps);
             failed.UnionWith(fields.Where(field => !stored.Contains(field)));
         }
         return candidates
             .Where(pair => !failed.Contains(pair.Key) &&
                 (pair.Value.IsStatic ? initialized : constructed).Contains(pair.Value.DeclaringType))
             .ToDictionary(static pair => pair.Key, static pair => pair.Value);
+
+        // The fields an object of the type holds, its base types' too; the types are constructed.
+        EntityKey[] Held(CliTypeIdentity type)
+        {
+            var chain = _chains.Read(type).ToArray();
+            constructed.UnionWith(chain);
+            return [.. chain.SelectMany(owner => instance.GetValueOrDefault(owner) ?? [])];
+        }
 
         bool Keeps(MethodInstanceModel constructor)
         {

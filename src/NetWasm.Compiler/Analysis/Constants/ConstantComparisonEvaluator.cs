@@ -12,7 +12,7 @@ namespace NetWasm.Compiler.Analysis.Constants;
 
 // Ordinal string equality and byte-span SequenceEqual over constant operands,
 // as .NET 11's JIT folds them. Only the core library's methods qualify.
-internal sealed class ConstantComparisonEvaluator : IConstantComparisonEvaluator
+internal sealed class ConstantComparisonEvaluator : IKnownCallEvaluator
 {
     private static readonly CliTypeIdentity StringType = CliTypeIdentity.Primitive("string", CliValueKind.ManagedReference, isValueType: false);
     private readonly Lazy<AssemblyIdentity> _coreLibrary;

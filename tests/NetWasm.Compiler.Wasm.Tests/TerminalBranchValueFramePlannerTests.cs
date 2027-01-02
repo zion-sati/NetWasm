@@ -331,7 +331,7 @@ public sealed class TerminalBranchValueFramePlannerTests
         {
             0 => layout with { Size = 0 },
             2 => layout with { NativeArgumentOffsets = ImmutableDictionary<(int, int), int>.Empty.Add((10, 0), 0) },
-            3 => layout with { MemberResultOffsets = ImmutableDictionary<int, int>.Empty.Add(10, 0) },
+            3 => layout with { MemberScratchOffsets = ImmutableDictionary<int, int>.Empty.Add(10, 0) },
             4 => layout with { CallReceiverOffsets = ImmutableDictionary<int, int>.Empty.Add(10, 0) },
             5 => layout with { LocalOffsets = [] },
             6 => layout with { TemporaryOffsets = ImmutableDictionary<int, int>.Empty.Add(999, 0) },

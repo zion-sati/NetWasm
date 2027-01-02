@@ -8,7 +8,7 @@ const environmentKeys = ["name", "value"];
 const featurePattern = /^[a-z0-9][a-z0-9.-]*$/u;
 
 const symbolSidecars = Object.freeze({
-  "type-symbols": "application/vnd.netwasm.type-symbols;version=1",
+  "type-symbols": "application/vnd.netwasm.type-symbols;version=2",
   "method-symbols": "application/vnd.netwasm.method-symbols;version=1",
 });
 

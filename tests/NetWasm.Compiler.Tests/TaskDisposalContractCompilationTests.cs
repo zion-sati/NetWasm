@@ -44,6 +44,10 @@ public sealed class TaskDisposalContractCompilationTests
                 if (completed.TrueCalls != 3 || completed.FalseCalls != 0) return 6;
                 var result = Task.FromResult(42); result.Dispose(); result.Dispose();
                 if (result.GetAwaiter().GetResult() != 42) return 7;
+                // Only a task FromResult shares among its callers outlives its disposal.
+                if (!Disposes(Task.FromResult(42)) || !Disposes(Task.FromResult("a")) || !Disposes(Task.FromResult(1L))) return 10;
+                if (Disposes(Task.FromResult(5)) || Disposes(Task.FromResult(true)) || Disposes(Task.FromResult(0L)) ||
+                    Disposes(Task.FromResult<string>(null)) || !ReferenceEquals(Task.FromResult(5), Task.FromResult(5))) return 11;
                 var error = new Exception("failure");
                 var faulted = Task.FromException(error); faulted.Dispose();
                 if (!faulted.IsFaulted || faulted.Exception.InnerException != error) return 8;
@@ -51,6 +55,12 @@ public sealed class TaskDisposalContractCompilationTests
                 if (!canceled.IsCanceled) return 9;
                 Task.CompletedTask.Dispose(); Task.CompletedTask.GetAwaiter().GetResult();
                 return input + 1;
+            }
+            private static bool Disposes(Task task)
+            {
+                task.Dispose();
+                try { return !((IAsyncResult)task).AsyncWaitHandle.WaitOne(0); }
+                catch (ObjectDisposedException) { return true; }
             }
         }
         public sealed class ObservedTask : Task

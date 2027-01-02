@@ -591,7 +591,7 @@ class StageJcoClosureTests(unittest.TestCase):
             with self.assertRaises(stager.ClosureStagingError):
                 self._run_stage(fixture)
 
-    def test_stage_applies_the_hash_pinned_bindgen_files_before_integrity(self):
+    def test_stage_applies_the_hash_pinned_files_before_integrity(self):
         with tempfile.TemporaryDirectory() as directory:
             fixture = self._stage_fixture(Path(directory))
             patch_manifest = self._patch_manifest(fixture)
@@ -603,7 +603,7 @@ class StageJcoClosureTests(unittest.TestCase):
             integrity = json.loads(
                 (fixture["canonical"] / "closure-integrity.json").read_text()
             )
-            for index, target_path in enumerate(stager.BINDGEN_PATCH_TARGETS):
+            for index, target_path in enumerate(stager.JCO_PATCH_TARGETS):
                 target = fixture["canonical"].joinpath(*target_path.split("/"))
                 replacement = patch_manifest.parent / f"replacement-{index}"
                 self.assertEqual(replacement.read_bytes(), target.read_bytes())
@@ -621,9 +621,9 @@ class StageJcoClosureTests(unittest.TestCase):
             )
 
     def test_stage_rejects_patch_digest_drift_without_publishing_generation(self):
-        cases = [("sourcePatch", None)] + [
+        cases = [("sourcePatches", None)] + [
             (field, index)
-            for index in range(len(stager.BINDGEN_PATCH_TARGETS))
+            for index in range(len(stager.JCO_PATCH_TARGETS))
             for field in ("originalSha256", "sha256")
         ]
         for field, index in cases:
@@ -633,7 +633,7 @@ class StageJcoClosureTests(unittest.TestCase):
                 patch_manifest = self._patch_manifest(fixture)
                 manifest = json.loads(patch_manifest.read_text())
                 if index is None:
-                    manifest[field]["sha256"] = "0" * 64
+                    manifest[field][-1]["sha256"] = "0" * 64
                 else:
                     manifest["replacements"][index][field] = "0" * 64
                 patch_manifest.write_text(json.dumps(manifest) + "\n")
@@ -642,7 +642,7 @@ class StageJcoClosureTests(unittest.TestCase):
                     self._run_stage(fixture, patch_manifest)
                 self.assertFalse(fixture["generation"].exists())
 
-    def test_stage_rejects_a_missing_extra_or_reordered_bindgen_file(self):
+    def test_stage_rejects_a_missing_extra_or_reordered_patched_file(self):
         def missing(replacements):
             del replacements[1]
 
@@ -697,11 +697,11 @@ class StageJcoClosureTests(unittest.TestCase):
         canonical = generation / stager.GENERATION_PAYLOAD_NAME
 
         package_paths = {
-            stager.ROOT_PACKAGES[0]: ("@bytecodealliance/jco", "1.41.0", True),
-            stager.ROOT_PACKAGES[1]: ("@bytecodealliance/preview3-shim", "0.13.0", False),
+            stager.ROOT_PACKAGES[0]: ("@bytecodealliance/jco", "1.44.0", True),
+            stager.ROOT_PACKAGES[1]: ("@bytecodealliance/preview3-shim", "0.15.1", False),
             "node_modules/@bytecodealliance/jco-transpile": (
                 "@bytecodealliance/jco-transpile",
-                "0.23.0",
+                "0.26.0",
                 False,
             ),
         }
@@ -710,18 +710,15 @@ class StageJcoClosureTests(unittest.TestCase):
             metadata = {"name": name, "version": version}
             if jco:
                 metadata["dependencies"] = {
-                    "@bytecodealliance/jco-transpile": "0.23.0",
+                    "@bytecodealliance/jco-transpile": "0.26.0",
                 }
             files = {"package.json": json.dumps(metadata)}
             if jco:
                 files["dist/api.js"] = "export {};\n"
                 files["LICENSE"] = "license\n"
-            if name == "@bytecodealliance/jco-transpile":
-                for index, target in enumerate(stager.BINDGEN_PATCH_TARGETS):
-                    relative = target.removeprefix(
-                        "node_modules/@bytecodealliance/jco-transpile/"
-                    )
-                    files[relative] = f"original bindgen file {index}"
+            for index, target in enumerate(stager.JCO_PATCH_TARGETS):
+                if target.startswith(path + "/"):
+                    files[target.removeprefix(path + "/")] = f"original file {index}"
             payload = cls._package_tarball(files)
             integrity = "sha512-" + base64.b64encode(hashlib.sha512(payload).digest()).decode()
             cache.mkdir(parents=True, exist_ok=True)
@@ -734,7 +731,7 @@ class StageJcoClosureTests(unittest.TestCase):
                 "integrity": integrity,
             }
         records[stager.ROOT_PACKAGES[0]]["dependencies"] = {
-            "@bytecodealliance/jco-transpile": "0.23.0",
+            "@bytecodealliance/jco-transpile": "0.26.0",
         }
 
         lock = {"name": "fixture", "lockfileVersion": 3, "packages": records}
@@ -769,9 +766,9 @@ class StageJcoClosureTests(unittest.TestCase):
         source_patch = b"patch source"
         license_bytes = b"upstream license"
         replacements = []
-        for index, target in enumerate(stager.BINDGEN_PATCH_TARGETS):
-            original = f"original bindgen file {index}".encode()
-            replacement = f"patched bindgen file {index}".encode()
+        for index, target in enumerate(stager.JCO_PATCH_TARGETS):
+            original = f"original file {index}".encode()
+            replacement = f"patched file {index}".encode()
             (root / f"replacement-{index}").write_bytes(replacement)
             replacements.append({
                 "targetPath": target,
@@ -780,23 +777,24 @@ class StageJcoClosureTests(unittest.TestCase):
                 "sha256": hashlib.sha256(replacement).hexdigest(),
             })
         (root / "source.patch").write_bytes(source_patch)
+        (root / "source-shim.patch").write_bytes(source_patch)
         (root / "LICENSE.upstream").write_bytes(license_bytes)
         manifest = {
             "schemaVersion": stager.PATCH_SCHEMA_VERSION,
             "effectiveVersion": stager.PATCHED_JCO_VERSION,
             "replacements": replacements,
-            "sourcePatch": {
-                "path": "source.patch",
-                "sha256": hashlib.sha256(source_patch).hexdigest(),
-            },
+            "sourcePatches": [
+                {"path": name, "sha256": hashlib.sha256(source_patch).hexdigest()}
+                for name in ("source.patch", "source-shim.patch")
+            ],
             "licensePath": "LICENSE.upstream",
             "licenseSha256": hashlib.sha256(license_bytes).hexdigest(),
             "upstream": {
                 "repository": "https://example.test/jco",
                 "revision": "fixture",
-                "tag": "jco-v1.41.0",
-                "jcoVersion": "1.41.0",
-                "jcoTranspileVersion": "0.23.0",
+                "tag": "jco-v1.44.0",
+                "jcoVersion": "1.44.0",
+                "jcoTranspileVersion": "0.26.0",
             },
         }
         path = root / "manifest.json"

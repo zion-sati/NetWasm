@@ -7,23 +7,20 @@ import { observeManagedAsyncExport } from "./managed-async-export-observer.mjs";
 import { NetWasmHostError, NetWasmManagedError } from "./managed-errors.mjs";
 
 function fixture(overrides = {}) {
-  const pending = new Map();
   const events = [];
-  let token = 0;
   let abort;
+  let completed;
   let status = 0;
   const request = {
     name: "work",
     readStatus() { events.push("status"); return status; },
     readResult() { events.push("result"); return 42; },
     complete() { events.push("complete"); },
-    schedule(callback, delay) {
-      assert.equal(delay, 0);
-      pending.set(++token, callback);
-      events.push("schedule");
-      return token;
+    watch(callback) {
+      completed = callback;
+      events.push("watch");
+      return () => { events.push("end watch"); };
     },
-    cancelScheduled(id) { pending.delete(id); events.push("cancel"); },
     registerAbort(callback) {
       abort = callback;
       return () => { events.push("unregister"); };
@@ -31,46 +28,48 @@ function fixture(overrides = {}) {
     ...overrides,
   };
   return {
-    request, events, pending,
+    request, events,
     abort(reason) { abort(reason); },
     setStatus(value) { status = value; },
-    tick() {
-      const [id, callback] = pending.entries().next().value;
-      pending.delete(id);
-      callback();
-    },
+    notify() { completed(); },
   };
 }
 
-test("retains polling until actual completion and releases before promise settlement", async () => {
+test("a running task is watched once, read again when it has completed, and released before the promise settles", async () => {
   const f = fixture();
   const promise = observeManagedAsyncExport(f.request);
-  f.tick();
-  assert.equal(f.pending.size, 1);
-  assert.equal(f.events.includes("complete"), false);
+  assert.deepEqual(f.events, ["status", "watch"]);
+  // Another task had the handle before.
+  f.notify();
+  assert.deepEqual(f.events, ["status", "watch", "status"]);
   f.setStatus(1);
-  f.tick();
+  f.notify();
   assert.equal(await promise, 42);
-  assert.deepEqual(f.events.slice(-4), ["status", "result", "unregister", "complete"]);
-  assert.equal(f.pending.size, 0);
+  assert.deepEqual(f.events.slice(3), ["status", "result", "end watch", "unregister", "complete"]);
   f.abort(new Error("late abort"));
-  assert.equal(f.events.filter(x => x === "complete").length, 1);
+  f.notify();
+  assert.equal(f.events.length, 8);
 });
 
-test("terminal close cancels polling and stale timer callbacks cannot call the guest", async () => {
+test("a completed task is not watched", async () => {
+  const f = fixture();
+  f.setStatus(1);
+  assert.equal(await observeManagedAsyncExport(f.request), 42);
+  assert.deepEqual(f.events, ["status", "result", "unregister", "complete"]);
+});
+
+test("closing ends the watch, and a late notice does not enter the guest", async () => {
   const f = fixture();
   const promise = observeManagedAsyncExport(f.request);
-  const staleCallback = [...f.pending.values()][0];
   const reason = new NetWasmHostError("closed");
   const rejected = assert.rejects(promise, error => error === reason);
   f.abort(reason);
   await rejected;
-  assert.equal(f.pending.size, 0);
-  assert.deepEqual(f.events.slice(-3), ["cancel", "unregister", "complete"]);
-  const before = [...f.events];
-  staleCallback();
+  const events = ["status", "watch", "end watch", "unregister", "complete"];
+  assert.deepEqual(f.events, events);
+  f.notify();
   f.abort(reason);
-  assert.deepEqual(f.events, before);
+  assert.deepEqual(f.events, events);
 });
 
 test("maps guest failure, cancellation and invalid statuses without reading results", async () => {
@@ -115,13 +114,15 @@ test("failed payload resolution preserves the original failure and reports clean
     && error.cause.errors[0] instanceof NetWasmManagedError && error.cause.errors[1] === cause);
 });
 
-test("preserves traps and wraps status, result and scheduler failures", async () => {
+test("preserves traps and wraps status, result and watch failures", async () => {
   const trap = new WebAssembly.RuntimeError("trap");
+  const exhausted = new RangeError("Maximum call stack size exceeded");
   for (const [overrides, cause, preserve] of [
     [{ readStatus() { throw trap; } }, trap, true],
+    [{ readStatus() { throw exhausted; } }, exhausted, true],
     [{ readStatus() { throw new Error("status"); } }, null, false],
     [{ readStatus: () => 1, readResult() { throw new Error("result"); } }, null, false],
-    [{ schedule() { throw new Error("scheduler"); } }, null, false],
+    [{ watch() { throw new Error("watch"); } }, null, false],
   ]) {
     const f = fixture(overrides);
     await assert.rejects(observeManagedAsyncExport(f.request), error => preserve
@@ -131,10 +132,10 @@ test("preserves traps and wraps status, result and scheduler failures", async ()
 });
 
 test("contains every cleanup failure and still attempts all owned releases", async () => {
-  for (const failureStage of ["cancel", "unregister", "complete"]) {
+  for (const failureStage of ["watch", "unregister", "complete"]) {
     const cause = new Error(failureStage);
     const f = fixture();
-    if (failureStage === "cancel") f.request.cancelScheduled = () => { throw cause; };
+    if (failureStage === "watch") f.request.watch = () => () => { throw cause; };
     if (failureStage === "unregister") f.request.registerAbort = callback => {
       f.cancel = callback;
       return () => { throw cause; };
@@ -155,6 +156,7 @@ test("contains every cleanup failure and still attempts all owned releases", asy
   await assert.rejects(observeManagedAsyncExport({
     name: "work", readStatus: () => 1, readResult: () => 42,
     complete() { throw cause; },
+    watch() { assert.fail("not running"); },
   }), error => error.cause.errors.length === 1 && error.cause.errors[0] === cause);
 });
 
@@ -167,6 +169,7 @@ test("handles synchronous abort registration without settling before its cleanup
     readStatus() { statusReads++; return 1; },
     readResult: () => 42,
     complete() { events.push("complete"); },
+    watch() { assert.fail("not running"); },
     registerAbort(callback) { callback(reason); return () => { events.push("unregister"); }; },
   }), error => error === reason);
   assert.equal(statusReads, 0);
@@ -178,18 +181,18 @@ test("rejects invalid or failed registration and releases the invoked guest hand
     let completed = 0;
     await assert.rejects(observeManagedAsyncExport({
       name: "work", readStatus: () => 1, readResult: () => 42,
-      complete() { completed++; }, registerAbort,
+      complete() { completed++; }, watch() { assert.fail("not running"); }, registerAbort,
     }), NetWasmManagedError);
     assert.equal(completed, 1);
   }
 });
 
 test("rejects malformed actions before acquiring operation ownership", () => {
-  const valid = { name: "work", readStatus: () => 1, readResult: () => 42, complete() {} };
+  const valid = { name: "work", readStatus: () => 1, readResult: () => 42, complete() {}, watch: () => () => {} };
   for (const name of [null, ""]) {
     assert.throws(() => observeManagedAsyncExport({ ...valid, name }), TypeError);
   }
-  for (const key of ["readStatus", "readResult", "complete", "schedule", "cancelScheduled", "registerAbort"]) {
+  for (const key of ["readStatus", "readResult", "complete", "watch", "registerAbort"]) {
     assert.throws(() => observeManagedAsyncExport({ ...valid, [key]: null }), TypeError);
   }
 });

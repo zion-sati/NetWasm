@@ -1,10 +1,8 @@
 // Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 using System;
-using System.Collections.Generic;
 using System.Linq;
 using NetWasm.Compiler.Core;
-using NetWasm.Compiler.Metadata;
 
 namespace NetWasm.Compiler.Analysis;
 // Replaces the x86 and Arm instruction sets' IsSupported queries (Fma.IsSupported, AdvSimd.Arm64.IsSupported and the
@@ -18,16 +16,14 @@ namespace NetWasm.Compiler.Analysis;
 internal sealed class HardwareIntrinsicSupportCallRewriter(
     ICalledMethodResolver calledMethods,
     ISymbolFormatter symbols,
-    ICalleeMethodBodyReader calleeBodies) : IMethodRewriteRule
+    IAcceleratedVectorAnswerReader vectors) : IMethodRewriteRule
 {
-    private static readonly HashSet<string> AcceleratedVectorTypes = new(StringComparer.Ordinal)
-    {
-        "System.Numerics.Vector", "System.Runtime.Intrinsics.Vector64", "System.Runtime.Intrinsics.Vector128",
-        "System.Runtime.Intrinsics.Vector256", "System.Runtime.Intrinsics.Vector512",
-    };
-
     private const string X86Namespace = "System.Runtime.Intrinsics.X86.";
     private const string ArmNamespace = "System.Runtime.Intrinsics.Arm.";
+
+    private readonly ICalledMethodResolver _calledMethods = calledMethods ?? throw new ArgumentNullException(nameof(calledMethods));
+    private readonly ISymbolFormatter _symbols = symbols ?? throw new ArgumentNullException(nameof(symbols));
+    private readonly IAcceleratedVectorAnswerReader _vectors = vectors ?? throw new ArgumentNullException(nameof(vectors));
 
     public CilMethodBody Rewrite(CilMethodBody body)
     {
@@ -38,7 +34,7 @@ internal sealed class HardwareIntrinsicSupportCallRewriter(
         {
             var call = instructions[index];
             if (call.Operation != CilOperation.Call ||
-                calledMethods.Resolve(call) is not { Definition.IsStatic: true } target ||
+                _calledMethods.Resolve(call) is not { Definition.IsStatic: true } target ||
                 Answer(target) is not { } answer)
             {
                 continue;
@@ -55,20 +51,9 @@ internal sealed class HardwareIntrinsicSupportCallRewriter(
 
     private int? Answer(MethodInstanceModel target)
     {
-        var type = symbols.Format(target.Definition.DeclaringType);
+        var type = _symbols.Format(target.Definition.DeclaringType);
         if (target.Definition.Name == "get_IsSupported" && IsForeignInstructionSet(type)) return 0;
-        // A program's own Vector128 answers what it was written to answer, not what CoreLib's getter does.
-        if (target.Definition.Name != "get_IsHardwareAccelerated" || !AcceleratedVectorTypes.Contains(type) ||
-            !CoreLibrary.Declares(target.Definition.DeclaringType) ||
-            !target.Signature.ParameterTypes.IsEmpty || !calleeBodies.TryReadMethodBody(target, out var body))
-        {
-            return null;
-        }
-        // The getter's own constant, as the inliner takes it.
-        var instructions = body.Instructions.Where(static instruction => instruction.Operation != CilOperation.Nop).ToArray();
-        return instructions is [{ Operation: CilOperation.LoadInt32, Operand: CilOperand.ConstantI4 { Value: var value } }, { Operation: CilOperation.Return }]
-            ? value
-            : null;
+        return _vectors.Read(target);
     }
 
     private static bool IsForeignInstructionSet(string type) =>

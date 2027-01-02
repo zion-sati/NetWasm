@@ -48,6 +48,7 @@ public sealed class DroppedValueClassifierTests
     [InlineData(0)]
     [InlineData(1)]
     [InlineData(2)]
+    [InlineData(5)]
     public void AnAllocationOfAPureConstructorDropsItsArguments(int arguments)
     {
         var constructor = Constructor(2, Owner, arguments);
@@ -69,15 +70,6 @@ public sealed class DroppedValueClassifierTests
     public void AnAllocationOfAValueTypeStays()
     {
         var constructor = Constructor(2, Value, 0);
-        _pure.Pure.Add(constructor);
-
-        Assert.Null(Classifier().Classify(New(constructor)));
-    }
-
-    [Fact]
-    public void AnAllocationTakingMoreThanTwoArgumentsStays()
-    {
-        var constructor = Constructor(2, Owner, 3);
         _pure.Pure.Add(constructor);
 
         Assert.Null(Classifier().Classify(New(constructor)));

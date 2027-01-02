@@ -16,6 +16,7 @@ public sealed class InitializationCheckWriterTests
 
         Assert.Equal([(CilOperation.LoadStaticFieldAddress, access.Operand), (CilOperation.Pop, new CilOperand.None())],
             new InitializationCheckWriter().Write(access).Select(instruction => (instruction.Operation, instruction.Operand)));
+        Assert.Equal(90, new InitializationCheckWriter().Write(access with { SequencePointOffset = 90 })[0].LineOffset);
         Assert.Throws<ArgumentNullException>("access", () => new InitializationCheckWriter().Write(null!));
     }
 }

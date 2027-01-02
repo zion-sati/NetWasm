@@ -44,6 +44,9 @@
     <!-- Warnings upstream's repository always disables (dotnet/runtime's Directory.Build.props). -->
     <NoWarn>$(NoWarn);CS8500;CS8969</NoWarn>
     <IsPackable>false</IsPackable>
+    <!-- A restore records each library under its name and version, and IDEs match the pair against NuGet's
+         advisories: the .NET release it is ported from, not 1.0.0. -->
+    <PackageVersion>$(NetWasmMicrosoftAssemblyPackageVersion)</PackageVersion>
     <!-- The symbols upstream's shared sources and the NetWasm SDK's netwasm0.1 builds define. The libraries are
          .NET 11's, compiled against .NET 11's CoreLib, so .NET 11's version symbol is defined too, as upstream's
          own build of them defines it (System.Text.Json's BFloat16 and IEEE decimal converters). -->

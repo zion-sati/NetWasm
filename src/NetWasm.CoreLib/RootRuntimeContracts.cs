@@ -74,7 +74,7 @@ namespace System
         public static readonly EventArgs Empty = new EventArgs();
     }
 
-    public delegate void AsyncCallback(IAsyncResult result);
+    public delegate void AsyncCallback(IAsyncResult ar);
 }
 
 namespace System.Runtime.CompilerServices

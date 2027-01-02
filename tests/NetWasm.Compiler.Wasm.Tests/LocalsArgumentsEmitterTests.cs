@@ -97,6 +97,37 @@ public sealed class LocalsArgumentsEmitterTests
             WasmInstruction.WithOperand(WasmOpcodes.LocalGet, WasmInstructionOperand.Unsigned(reference))));
     }
 
+    // A store whose array an access or a loop's entry reads right after it leaves the snapshot to that.
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void AStoreWhoseArrayIsReadLaterTakesNoSnapshot(bool argument, bool loopEntry)
+    {
+        var array = CliTypeIdentity.SzArray(CliTypeIdentity.FromStackKind(CliValueKind.I4));
+        var slot = new NetWasm.Compiler.Wasm.Emission.Arrays.ArrayReferenceSlot(argument, 0);
+        var context = CreateContext() with
+        {
+            ArrayMetadata = new(
+                new NetWasm.Compiler.Wasm.Emission.Arrays.ArrayMetadataCachingPlan([slot], [])
+                {
+                    FirstAccesses = new(loopEntry ? [] : [0], []),
+                    EntryReads = new(loopEntry ? [0] : [], []),
+                },
+                ImmutableDictionary<NetWasm.Compiler.Wasm.Emission.Arrays.ArrayReferenceSlot,
+                    NetWasm.Compiler.Wasm.Emission.Arrays.ArrayMetadataSnapshotLocals>.Empty.Add(slot, new(30, 31))),
+        };
+        var code = new RecordingInstructionWriter();
+
+        Emit(CreateEmitter(WasmTargetLayout.Wasm32, array),
+            Request(CreateBody() with { LocalSignatureTypes = [array] }, argument ? CilOperation.StoreArgument : CilOperation.StoreLocal, 0,
+                [CliValueKind.ManagedReference], context), code);
+
+        var stored = Assert.Single(code.ToInstructions(), instruction => instruction.Opcode == WasmOpcodes.LocalSet);
+        Assert.Equal((uint)slot.Local(context), stored.Operand.UnsignedValue);
+    }
+
     // A stored authoritative byref argument writes its slot as it updates its local.
     [Theory]
     [InlineData(WasmTarget.Wasm32)]
@@ -354,7 +385,6 @@ public sealed class LocalsArgumentsEmitterTests
     [InlineData("frame")]
     [InlineData("authoritative")]
     [InlineData("transfer")]
-    [InlineData("promoted")]
     [InlineData("filter")]
     public void AnArgumentStoredWholeWritesItsParametersIntoTheLocal(string owner)
     {
@@ -379,13 +409,6 @@ public sealed class LocalsArgumentsEmitterTests
             {
                 TransientAggregatePromotions = new(TransientAggregatePromotionPlan.Empty with { LocalTransferOffsets = [0] },
                     ImmutableDictionary<int, TransientAggregateScalarLocals>.Empty),
-            },
-            "promoted" => context with
-            {
-                AddressTakenAggregatePromotions = new(new AddressTakenAggregatePromotionPlan(
-                    ImmutableDictionary<int, AddressTakenAggregateLocalPlan>.Empty.Add(0,
-                        AddressTakenAggregateLocalPlan.CreateI4Storage(valueType, 12)), [], []),
-                    ImmutableDictionary<int, ImmutableArray<int>>.Empty.Add(0, [40, 41, 42])),
             },
             "filter" => context with
             {
@@ -423,7 +446,6 @@ public sealed class LocalsArgumentsEmitterTests
     // local's frame copy; a local another store path owns, or one that holds no value, fails the method instead.
     [Theory]
     [InlineData("frame")]
-    [InlineData("argument")]
     [InlineData("authoritative")]
     [InlineData("transfer")]
     [InlineData("filter")]
@@ -446,7 +468,6 @@ public sealed class LocalsArgumentsEmitterTests
         };
         context = owner switch
         {
-            "argument" => context with { StoredFieldArguments = ImmutableDictionary<int, int>.Empty.Add(0, 0) },
             "authoritative" => context with
             {
                 AuthoritativeRootSlots = ImmutableDictionary<RootSource, int>.Empty.Add(new(RootSourceKind.Local, 0), 1),
@@ -1163,7 +1184,8 @@ public sealed class LocalsArgumentsEmitterTests
             new SmallValueCopyEmitter(new BulkValueCopyEmitter(layouts)),
             new AddressTakenAggregateSynchronizationEmitter(layouts),
             new NetWasm.Compiler.Wasm.Emission.Arrays.ArrayMetadataSnapshotEmitter(
-                layouts, layouts, new RectangularArrayLayoutProvider(layouts, layouts), CreateAddressInstructions(layouts)),
+                layouts, layouts, new RectangularArrayLayoutProvider(layouts, layouts),
+                new NetWasm.Compiler.Wasm.Emission.Arrays.ArrayMetadataReadEmitter(layouts, layouts), CreateAddressInstructions(layouts)),
             new LazyRootFrameEmitter(layouts, WasmRuntimeImports.CreateCatalog())));
     }
 
@@ -1188,7 +1210,8 @@ public sealed class LocalsArgumentsEmitterTests
             new SmallValueCopyEmitter(new BulkValueCopyEmitter(layouts)),
             new AddressTakenAggregateSynchronizationEmitter(layouts),
             new NetWasm.Compiler.Wasm.Emission.Arrays.ArrayMetadataSnapshotEmitter(
-                layouts, layouts, new RectangularArrayLayoutProvider(layouts, layouts), CreateAddressInstructions(layouts)),
+                layouts, layouts, new RectangularArrayLayoutProvider(layouts, layouts),
+                new NetWasm.Compiler.Wasm.Emission.Arrays.ArrayMetadataReadEmitter(layouts, layouts), CreateAddressInstructions(layouts)),
             new LazyRootFrameEmitter(layouts, WasmRuntimeImports.CreateCatalog())));
     }
 

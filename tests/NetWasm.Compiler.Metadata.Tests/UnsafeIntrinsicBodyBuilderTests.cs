@@ -53,6 +53,26 @@ public sealed class UnsafeIntrinsicBodyBuilderTests
         Assert.Equal(Enumerable.Range(0, body.Instructions.Length), body.Instructions.Select(static instruction => instruction.Offset));
     }
 
+    // Analyses read a definition's body, which names its own type parameter.
+    [Theory]
+    [InlineData("Add")]
+    [InlineData("Copy")]
+    [InlineData("Read")]
+    [InlineData("ReadUnaligned")]
+    [InlineData("Subtract")]
+    [InlineData("Unbox")]
+    [InlineData("Write")]
+    [InlineData("WriteUnaligned")]
+    public void ADefinitionNamesItsOwnTypeParameter(string name)
+    {
+        var body = new UnsafeIntrinsicBodyBuilder().Build(Method("System.Runtime.CompilerServices", "Unsafe", name) with { MethodArguments = [] });
+
+        Assert.NotNull(body);
+        var types = body.Instructions.Select(static instruction => instruction.Operand).OfType<CilOperand.TypeIdentity>().ToArray();
+        Assert.NotEmpty(types);
+        Assert.All(types, static type => Assert.Equal(CliTypeIdentity.GenericParameter(method: true, 0), type.Value));
+    }
+
     // SizeOf, BitCast and the or-equal comparisons keep their C# bodies, as in
     // NativeAOT, and a method of another type is never an Unsafe intrinsic.
     [Theory]

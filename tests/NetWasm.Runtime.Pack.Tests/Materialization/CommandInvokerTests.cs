@@ -24,6 +24,38 @@ public sealed class CommandInvokerTests
         Assert.NotEmpty(File.ReadAllText(command.LogPath));
     }
 
+    // Binaryen reads its thread count from the environment. A count the user set stands.
+    [Theory]
+    [InlineData(null, 4, "threads=4.")]
+    [InlineData(" ", 4, "threads=4.")]
+    [InlineData("12", 4, "threads=12.")]
+    [InlineData("12", null, "threads=12.")]
+    public void LimitsBinaryensThreadsUnlessTheUserChoseThem(string? configured, int? maximum, string expected)
+    {
+        using var directory = new TemporaryDirectory();
+        var command = new RuntimeCommand(
+            OperatingSystem.IsWindows() ? "cmd.exe" : "/bin/sh",
+            OperatingSystem.IsWindows()
+                ? ["/d", "/c", "echo", "threads=%BINARYEN_CORES%."]
+                : ["-c", "echo threads=$BINARYEN_CORES."],
+            directory.PathTo("logs/tool.log"))
+        {
+            MaximumThreads = maximum,
+        };
+        var previous = Environment.GetEnvironmentVariable("BINARYEN_CORES");
+        Environment.SetEnvironmentVariable("BINARYEN_CORES", configured);
+        try
+        {
+            new CommandInvoker(new ToolOutputExcerptFormatter()).Invoke(command);
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("BINARYEN_CORES", previous);
+        }
+
+        Assert.Contains(expected, File.ReadAllText(command.LogPath), StringComparison.Ordinal);
+    }
+
     [Fact]
     public void ReportsToolFailureThroughLogPath()
     {

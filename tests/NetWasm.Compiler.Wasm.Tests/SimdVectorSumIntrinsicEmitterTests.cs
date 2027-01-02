@@ -9,7 +9,8 @@ using static NetWasm.Compiler.Wasm.Tests.SimdLaneNumbers;
 
 namespace NetWasm.Compiler.Wasm.Tests;
 
-// Sum: the lanes added as a balanced tree of pairs; 8-bit and 16-bit results are brought back into their type's range.
+// Sum: the lanes added as a balanced tree of pairs. 8-bit and 16-bit lanes are first added by neighbors into 32-bit lanes, and
+// their results are brought back into their type's range.
 public sealed class SimdVectorSumIntrinsicEmitterTests
 {
     [Theory]
@@ -26,16 +27,17 @@ public sealed class SimdVectorSumIntrinsicEmitterTests
             Run(true, "I32", false, CliValueKind.I4));
 
     [Theory]
-    [InlineData("I8", false, "c0")]
-    [InlineData("I16", false, "c1")]
-    public void SignedNarrowSumsAreSignExtended(string lane, bool isUnsigned, string extend) =>
-        Assert.Equal($"{Sum(lane, isUnsigned, "6a")},op {extend},set r", Run(true, lane, isUnsigned, CliValueKind.I4));
+    [InlineData("I8", "simd 7d,simd 7f", "c0")]
+    [InlineData("I16", "simd 7f", "c1")]
+    public void SignedNarrowSumsAreSignExtended(string lane, string pairs, string extend) =>
+        Assert.Equal($"get 0,{pairs},set 0,{Sum("I32", false, "6a")},op {extend},set r", Run(true, lane, false, CliValueKind.I4));
 
     [Theory]
-    [InlineData("I8", "255")]
-    [InlineData("I16", "65535")]
-    public void UnsignedNarrowSumsAreMaskedToTheirWidth(string lane, string mask) =>
-        Assert.Equal($"{Sum(lane, true, "6a")},op 41 {mask},op 71,set r", Run(true, lane, true, CliValueKind.I4));
+    [InlineData("I8", "simd 7d,simd 7f", "255")]
+    [InlineData("I16", "simd 7f", "65535")]
+    public void UnsignedNarrowSumsAreMaskedToTheirWidth(string lane, string pairs, string mask) =>
+        Assert.Equal($"get 0,{pairs},set 0,{Sum("I32", true, "6a")},op 41 {mask},op 71,set r",
+            Run(true, lane, true, CliValueKind.I4));
 
     [Fact]
     public void AnElementTypeTheVectorsDoNotSupportEmitsNothing() =>

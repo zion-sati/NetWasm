@@ -44,7 +44,7 @@ public sealed class SynchronousManagedExecutableComponentAdapterWriterTests
 
         writer.Write(new(
             "managed-executable.wasm",
-            new ComponentTarget(width, "0.2", "utf8"),
+            new ComponentTarget(width, "0.3", "utf8"),
             new(parameterShape, returnShape)));
 
         Assert.Equal("managed-executable.wasm", modules.OutputPath);
@@ -78,7 +78,7 @@ public sealed class SynchronousManagedExecutableComponentAdapterWriterTests
 
         writer.Write(new(
             "managed-executable.wasm",
-            new ComponentTarget(width, "0.2", "utf8"),
+            new ComponentTarget(width, "0.3", "utf8"),
             new(
                 ManagedExecutableParameterShape.None,
                 ManagedExecutableReturnShape.ExitCode),
@@ -105,7 +105,7 @@ public sealed class SynchronousManagedExecutableComponentAdapterWriterTests
         Assert.Throws<ArgumentNullException>(() => writer.Write(null!));
         Assert.Throws<ArgumentException>(() => writer.Write(new(
             " ",
-            ComponentTarget.Wasm32Wasi02,
+            ComponentTarget.Wasm32Wasi03,
             new(ManagedExecutableParameterShape.None, ManagedExecutableReturnShape.Void))));
         Assert.Throws<ArgumentNullException>(() => writer.Write(new(
             "output.wasm",
@@ -113,19 +113,19 @@ public sealed class SynchronousManagedExecutableComponentAdapterWriterTests
             new(ManagedExecutableParameterShape.None, ManagedExecutableReturnShape.Void))));
         Assert.Throws<ArgumentNullException>(() => writer.Write(new(
             "output.wasm",
-            ComponentTarget.Wasm32Wasi02,
+            ComponentTarget.Wasm32Wasi03,
             null!)));
         Assert.Throws<ArgumentOutOfRangeException>(() => writer.Write(new(
             "output.wasm",
-            ComponentTarget.Wasm32Wasi02,
+            ComponentTarget.Wasm32Wasi03,
             new((ManagedExecutableParameterShape)99, ManagedExecutableReturnShape.Void))));
         Assert.Throws<ArgumentOutOfRangeException>(() => writer.Write(new(
             "output.wasm",
-            ComponentTarget.Wasm32Wasi02,
+            ComponentTarget.Wasm32Wasi03,
             new(ManagedExecutableParameterShape.None, (ManagedExecutableReturnShape)99))));
         var asyncError = Assert.Throws<CompilerException>(() => writer.Write(new(
             "output.wasm",
-            ComponentTarget.Wasm32Wasi02,
+            ComponentTarget.Wasm32Wasi03,
             new(
                 ManagedExecutableParameterShape.None,
                 ManagedExecutableReturnShape.ExitCode,

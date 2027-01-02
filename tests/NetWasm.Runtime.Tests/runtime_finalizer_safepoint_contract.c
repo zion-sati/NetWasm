@@ -12,6 +12,7 @@
 static int queued;
 static int drains;
 static int reentries;
+static int rounds;
 
 bool collector_has_pending_finalizers(void)
 {
@@ -25,9 +26,11 @@ int collector_invoke_finalizers(void)
     if (reentries > 0) {
         reentries--;
         runtime_run_queued_finalizers();
+        runtime_wait_for_finalizers();
     }
     int ran = queued;
-    queued = 0;
+    /* A finalizer's collection queues more. */
+    queued = rounds > 0 ? rounds-- : 0;
     return ran;
 }
 
@@ -56,5 +59,14 @@ int main(void)
     queued = 1;
     runtime_run_queued_finalizers();
     assert(drains == 3 && queued == 0);
+
+    runtime_wait_for_finalizers();
+    assert(drains == 3);
+    /* A wait ends once none is due, and a finalizer that waits goes on at once. */
+    queued = 1;
+    rounds = 2;
+    reentries = 1;
+    runtime_wait_for_finalizers();
+    assert(drains == 6 && queued == 0 && reentries == 0);
     return 0;
 }

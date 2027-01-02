@@ -1,8 +1,8 @@
 // Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
-using Microsoft.Extensions.Logging;
 using NetWasm.Compiler.Cli.Tests.TestSupport;
+using NetWasm.Extensions.Logging;
 
 namespace NetWasm.Compiler.Cli.Tests;
 
@@ -13,16 +13,14 @@ public sealed class NwcConsoleTests
     [InlineData(NwcConsoleLoggerProvider.ProgressCategory, LogLevel.Information, true)]
     [InlineData(NwcConsoleLoggerProvider.OptimizationCategory, LogLevel.Information, true)]
     [InlineData(NwcConsoleLoggerProvider.OptimizationCategory, LogLevel.Debug, false)]
+    [InlineData("NetWasm.Compiler.Pipeline.WholeCompileReporter", LogLevel.Information, true)]
     [InlineData("NetWasm.Compiler.Cli.CompilerCli", LogLevel.Error, true)]
     [InlineData("NetWasm.Compiler.Cli.CompilerCli", LogLevel.Debug, false)]
     [InlineData("NetWasm.Compiler.Diagnostics.CompilerDiagnosticFileLogger", LogLevel.Information, false)]
     [InlineData("NetWasm.Compiler.Clinic", LogLevel.Error, false)]
     [InlineData(null, LogLevel.Critical, false)]
     // The warnings the compilation pipeline reports to the build, NW1016 to NW1025.
-    [InlineData("NetWasm.Compiler.Pipeline.MissingMemberReporter", LogLevel.Warning, true)]
-    [InlineData("NetWasm.Compiler.Pipeline.UnplannedAttributeQueryReporter", LogLevel.Warning, true)]
-    [InlineData("NetWasm.Compiler.Pipeline.GenericRecursionReporter", LogLevel.Warning, true)]
-    [InlineData("NetWasm.Compiler.Pipeline.UndefinedUnsafeAccessorReporter", LogLevel.Warning, true)]
+    [InlineData("NetWasm.Compiler.Pipeline.Warnings.ProgramWarningReporter", LogLevel.Warning, true)]
     [InlineData("NetWasm.Compiler.Pipeline.DeclinedJavaScriptBindingReporter", LogLevel.Warning, true)]
     [InlineData("NetWasm.Compiler.Pipeline.CompilationPipelineExecutor", LogLevel.Information, false)]
     public void ShowsOnlyNwcEntriesTheCompilerProgressAndThePipelinesWarnings(string? category, LogLevel level, bool expected) =>

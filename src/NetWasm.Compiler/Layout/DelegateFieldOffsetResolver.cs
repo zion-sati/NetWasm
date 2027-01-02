@@ -12,18 +12,26 @@ namespace NetWasm.Compiler.Layout;
 internal sealed class DelegateFieldOffsetResolver(
     ITypeFinder types,
     IFieldRepository fields,
+    ITypeRepository typeRepository,
     ManagedTypeLayoutBuildState state) : IDelegateFieldOffsetResolver
 {
     private readonly ITypeFinder _types = types ??
         throw new ArgumentNullException(nameof(types));
     private readonly IFieldRepository _fields = fields ??
         throw new ArgumentNullException(nameof(fields));
+    private readonly ITypeRepository _typeRepository = typeRepository ??
+        throw new ArgumentNullException(nameof(typeRepository));
     private readonly ManagedTypeLayoutBuildState _state = state ??
         throw new ArgumentNullException(nameof(state));
 
     public ManagedDelegateFieldOffsets Resolve()
     {
-        var delegateType = _types.FindType("System.Delegate");
+        // A program with no delegate lays none out and needs no System.Delegate.
+        if (!_state.Objects.Keys.Any(type => _typeRepository.GetTypeDefinition(type).FullName == "System.Delegate"))
+        {
+            return new ManagedDelegateFieldOffsets(-1, -1, -1, -1);
+        }
+        var delegateType = _types.FindType("System.Delegate", "a delegate");
         var fields = delegateType.Fields
             .Select(_fields.GetField)
             .Where(field => _state.ValueLayouts.Fields.ContainsKey(field.Key))

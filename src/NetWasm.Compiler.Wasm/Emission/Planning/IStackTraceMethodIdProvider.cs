@@ -2,12 +2,13 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Core.Numbering;
 
 namespace NetWasm.Compiler.Wasm.Emission.Planning;
 
 internal interface IStackTraceMethodIdProvider
 {
-    int GetId(
+    TracedMethod GetId(
         StackTraceMethodLookups lookups,
         MethodDefinitionModel method,
         MethodInstanceModel? methodInstance);

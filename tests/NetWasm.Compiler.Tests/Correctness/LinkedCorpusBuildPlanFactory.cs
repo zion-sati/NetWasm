@@ -6,14 +6,15 @@ using NetWasm.Compiler.Core;
 
 namespace NetWasm.Compiler.Tests.Correctness;
 
-internal enum LinkedCorpusBuildStage { NativeRuntime, Merge, ValidateMerged, Optimize, ValidateFinal }
+internal enum LinkedCorpusBuildStage { NativeRuntime, Merge, EvaluateStartup, ValidateMerged, Optimize, ValidateFinal }
 
 // Collector names the native runtime's collector: compact (the default), netwasm (NetWasmGC), netwasmgen
 // (NetWasmGC with generations) or bump.
-// With GcStress, every linked run collects before each managed allocation. Bash runs the runtime build script.
+// With GcStress, every linked run collects before each managed allocation.
 internal sealed record LinkedCorpusToolPaths(
-    string EmsdkRoot, string Merge, string Optimize, string Validate, string Node,
-    string Collector = "compact", bool GcStress = false, string Bash = "bash");
+    string EmsdkRoot, string Merge, string EvaluateStartup, string Optimize, string Validate, string Node,
+    string Collector = "compact", bool GcStress = false,
+    string Bash = "bash");
 
 internal sealed record LinkedCorpusBuildRequest(
     string RepositoryRoot,
@@ -24,11 +25,14 @@ internal sealed record LinkedCorpusBuildRequest(
     CorpusWasmForm Form,
     LinkedCorpusToolPaths Tools,
     TimeSpan Timeout,
-    bool CollectsAtEveryAllocation = false);
+    bool CollectsAtEveryAllocation = false,
+    // The compile asked for a startup snapshot, so its setup runs here, as the product's link does.
+    bool StartsFromSnapshot = false);
 
 internal sealed record LinkedCorpusBuildStep(LinkedCorpusBuildStage Stage, QualifiedProcessRequest Process);
 
 internal sealed record LinkedCorpusBuildPlan(
+    string RuntimeLayoutPath,
     string RuntimeModulePath,
     string MergedModulePath,
     string OutputModulePath,
@@ -49,7 +53,7 @@ internal sealed class LinkedCorpusBuildPlanFactory : ILinkedCorpusBuildPlanFacto
         {
             request.RepositoryRoot, request.RunDirectory, request.ApplicationModulePath,
             request.RuntimeLayoutPath, request.Tools.EmsdkRoot, request.Tools.Merge,
-            request.Tools.Optimize, request.Tools.Validate, request.Tools.Node,
+            request.Tools.EvaluateStartup, request.Tools.Optimize, request.Tools.Validate, request.Tools.Node,
         })
         {
             ArgumentException.ThrowIfNullOrWhiteSpace(path);
@@ -73,8 +77,13 @@ internal sealed class LinkedCorpusBuildPlanFactory : ILinkedCorpusBuildPlanFacto
         var prefix = Path.Combine(request.RunDirectory, $"linked.{target}.{configuration}");
         var runtime = prefix + ".runtime.wasm";
         var merged = prefix + ".merged.wasm";
-        var output = request.Form == CorpusWasmForm.Optimized ? prefix + ".final.wasm" : merged;
-        var paths = new[] { request.ApplicationModulePath, request.RuntimeLayoutPath, runtime, merged, prefix + ".final.wasm" };
+        var linked = request.StartsFromSnapshot ? prefix + ".snapshot.wasm" : merged;
+        var output = request.Form == CorpusWasmForm.Optimized ? prefix + ".final.wasm" : linked;
+        var paths = new[]
+        {
+            request.ApplicationModulePath, request.RuntimeLayoutPath, runtime, merged,
+            prefix + ".snapshot.wasm", prefix + ".final.wasm",
+        };
         if (paths.Select(Path.GetFullPath).Distinct(StringComparer.Ordinal).Count() != paths.Length)
             throw new ArgumentException("linked input and output paths must be distinct", nameof(request));
         ImmutableArray<string> features =
@@ -84,6 +93,8 @@ internal sealed class LinkedCorpusBuildPlanFactory : ILinkedCorpusBuildPlanFacto
             "--enable-simd",
             // A struct returned in results is several results.
             "--enable-multivalue",
+            // A hot-reload build brings a table of its own beside the runtime's.
+            "--enable-reference-types",
         ];
         if (request.Target == WasmTarget.Wasm64)
             features = features.Add("--enable-memory64");
@@ -100,16 +111,23 @@ internal sealed class LinkedCorpusBuildPlanFactory : ILinkedCorpusBuildPlanFacto
         Add(LinkedCorpusBuildStage.Merge, request.Tools.Merge,
             [request.ApplicationModulePath, "netwasm.application.v1", runtime, "netwasm.runtime.v1",
              .. features, "-g", "-o", merged]);
+        if (request.StartsFromSnapshot)
+        {
+            // It exits with 0 even when it stops early; the host refuses a module that kept the export.
+            Add(LinkedCorpusBuildStage.EvaluateStartup, request.Tools.EvaluateStartup,
+                [merged, "--ctors=" + CanonicalAbiNames.StartupSnapshot(request.Target),
+                 .. features, "-g", "--output", linked]);
+        }
         Add(LinkedCorpusBuildStage.ValidateMerged, request.Tools.Validate,
-            ["validate", merged, "--features", "all"]);
+            ["validate", linked, "--features", "all"]);
         if (request.Form == CorpusWasmForm.Optimized)
         {
             Add(LinkedCorpusBuildStage.Optimize, request.Tools.Optimize,
-                [merged, "-Oz", .. features, "--disable-compact-imports", "-o", output]);
+                [linked, "-Oz", .. features, "--disable-compact-imports", "-o", output]);
             Add(LinkedCorpusBuildStage.ValidateFinal, request.Tools.Validate,
                 ["validate", output, "--features", "all"]);
         }
-        return new(runtime, merged, output, steps.ToImmutable());
+        return new(request.RuntimeLayoutPath, runtime, linked, output, steps.ToImmutable());
 
         void Add(LinkedCorpusBuildStage stage, string tool, ImmutableArray<string> arguments,
             ImmutableDictionary<string, string>? environment = null) =>

@@ -19,7 +19,7 @@ public sealed class RuntimeImportCatalogTests
             RuntimeAbi.RuntimeAllocate,
             RuntimeAbi.RuntimeCollect,
             RuntimeAbi.RuntimeRegisterTypes,
-            RuntimeAbi.RuntimeRegisterStaticRoot,
+            RuntimeAbi.RuntimeRegisterStaticRoots,
             RuntimeAbi.RuntimeRootFrameEnter,
             RuntimeAbi.RuntimeRootFrameLeave,
             RuntimeAbi.RuntimeValueFrameEnter,
@@ -30,7 +30,6 @@ public sealed class RuntimeImportCatalogTests
             RuntimeAbi.RuntimeBeginRethrow,
             RuntimeAbi.RuntimeAllocateReferenceArray,
             RuntimeAbi.RuntimeAllocateString,
-            RuntimeAbi.RuntimeReportUnobservedTaskException,
             RuntimeAbi.RuntimeIsAssignable,
             RuntimeAbi.RuntimeEndCatch,
             RuntimeAbi.RuntimeExceptionFrameEnter,
@@ -107,6 +106,8 @@ public sealed class RuntimeImportCatalogTests
             RuntimeAbi.RuntimeAllocationSlot,
             RuntimeAbi.RuntimeAllocationRunsEnabled,
             RuntimeAbi.RuntimeAllocateObjectFallback,
+            RuntimeAbi.RuntimeAllocateStringFromRun,
+            RuntimeAbi.RuntimeAllocateStringFallback,
             RuntimeAbi.RuntimeTypeIsAssignable,
             RuntimeAbi.RuntimeAllocateUninitializedValueArray,
             RuntimeAbi.RuntimeFrameMarkRoot,
@@ -129,6 +130,16 @@ public sealed class RuntimeImportCatalogTests
             RuntimeAbi.RuntimeArrayCopyShared,
             RuntimeAbi.RuntimeArraySetValueShared,
             RuntimeAbi.RuntimeReportDispatchMiss,
+            RuntimeAbi.RuntimeStartupSnapshotBegin,
+            RuntimeAbi.RuntimeStartupSnapshotResume,
+            RuntimeAbi.RuntimeCheckedAccess,
+            RuntimeAbi.RuntimeStackTraceRenameSymbol,
+            RuntimeAbi.RuntimeExtendTypes,
+            RuntimeAbi.RuntimeIsInitialized,
+            RuntimeAbi.RuntimeStartupSnapshotWaiting,
+            RuntimeAbi.RuntimeFinalizersWaiting,
+            RuntimeAbi.RuntimeTypeSharesNumber,
+            RuntimeAbi.RuntimeReportUnobservedTaskException,
         };
 
         Assert.Equal(expectedNames, catalog.Imports.Select(import => import.Name));
@@ -201,6 +212,57 @@ public sealed class RuntimeImportCatalogTests
                 enabled)].Name);
     }
 
+    // Only the checked mode's memory layer imports the check.
+    [Theory]
+    [InlineData(WasmModuleProfile.CoreApplication)]
+    [InlineData(WasmModuleProfile.ComponentCoreModule)]
+    public void CheckedAccessImportIsIncludedOnlyWhenSelected(WasmModuleProfile profile)
+    {
+        var catalog = WasmRuntimeImports.CreateCatalog();
+        var disabled = new RuntimeImportSelection(profile, IncludeTerminalExceptionReporter: false);
+        var enabled = disabled with { IncludeCheckedAccess = true };
+
+        Assert.DoesNotContain(catalog.Resolve(disabled), import => import.Name == RuntimeAbi.RuntimeCheckedAccess);
+        Assert.Throws<InvalidOperationException>(() => catalog.Resolve(RuntimeImportSymbol.CheckedAccess, disabled));
+        Assert.Equal(
+            RuntimeAbi.RuntimeCheckedAccess,
+            catalog.Resolve(enabled)[catalog.Resolve(RuntimeImportSymbol.CheckedAccess, enabled)].Name);
+    }
+
+    // Only a hot-reload build with stack traces has patches that name lines again.
+    [Theory]
+    [InlineData(WasmModuleProfile.CoreApplication)]
+    [InlineData(WasmModuleProfile.ComponentCoreModule)]
+    public void StackTraceRenamingImportIsIncludedOnlyWhenSelected(WasmModuleProfile profile)
+    {
+        var catalog = WasmRuntimeImports.CreateCatalog();
+        var disabled = new RuntimeImportSelection(profile, IncludeTerminalExceptionReporter: false, IncludeStackTrace: true);
+        var enabled = disabled with { IncludeStackTraceRenaming = true };
+
+        Assert.DoesNotContain(catalog.Resolve(disabled), import => import.Name == RuntimeAbi.RuntimeStackTraceRenameSymbol);
+        Assert.Throws<InvalidOperationException>(() => catalog.Resolve(RuntimeImportSymbol.StackTraceRenameSymbol, disabled));
+        Assert.Equal(
+            RuntimeAbi.RuntimeStackTraceRenameSymbol,
+            catalog.Resolve(enabled)[catalog.Resolve(RuntimeImportSymbol.StackTraceRenameSymbol, enabled)].Name);
+    }
+
+    // Only a hot-reload build has patches that add types, and code that asks the runtime about them.
+    [Theory]
+    [InlineData(WasmModuleProfile.CoreApplication, (int)RuntimeImportSymbol.ExtendTypes, RuntimeAbi.RuntimeExtendTypes)]
+    [InlineData(WasmModuleProfile.ComponentCoreModule, (int)RuntimeImportSymbol.ExtendTypes, RuntimeAbi.RuntimeExtendTypes)]
+    [InlineData(WasmModuleProfile.CoreApplication, (int)RuntimeImportSymbol.TypeSharesNumber, RuntimeAbi.RuntimeTypeSharesNumber)]
+    [InlineData(WasmModuleProfile.ComponentCoreModule, (int)RuntimeImportSymbol.TypeSharesNumber, RuntimeAbi.RuntimeTypeSharesNumber)]
+    public void TypeExtensionImportsAreIncludedOnlyWhenSelected(WasmModuleProfile profile, int symbol, string name)
+    {
+        var catalog = WasmRuntimeImports.CreateCatalog();
+        var disabled = new RuntimeImportSelection(profile, IncludeTerminalExceptionReporter: false, IncludeStackTrace: true);
+        var enabled = disabled with { IncludeTypeExtension = true };
+
+        Assert.DoesNotContain(catalog.Resolve(disabled), import => import.Name == name);
+        Assert.Throws<InvalidOperationException>(() => catalog.Resolve((RuntimeImportSymbol)symbol, disabled));
+        Assert.Equal(name, catalog.Resolve(enabled)[catalog.Resolve((RuntimeImportSymbol)symbol, enabled)].Name);
+    }
+
     // A program that cannot reach a dispatch miss imports no report for one.
     [Theory]
     [InlineData(WasmModuleProfile.CoreApplication)]
@@ -221,6 +283,80 @@ public sealed class RuntimeImportCatalogTests
         Assert.Equal(
             RuntimeAbi.RuntimeReportDispatchMiss,
             catalog.Resolve(enabled)[catalog.Resolve(RuntimeImportSymbol.ReportDispatchMiss, enabled)].Name);
+    }
+
+    // Only a module whose entries ask before they call the runtime imports what they ask, each with the feature it is about.
+    [Theory]
+    [InlineData(RuntimeImportSymbol.IsInitialized, false, false)]
+    [InlineData(RuntimeImportSymbol.StartupSnapshotWaiting, true, false)]
+    [InlineData(RuntimeImportSymbol.FinalizersWaiting, false, true)]
+    internal void EntryTestImportsAreIncludedOnlyWhenSelected(RuntimeImportSymbol symbol, bool snapshot, bool finalization)
+    {
+        var plain = new RuntimeImportSelection(WasmModuleProfile.CoreApplication, IncludeTerminalExceptionReporter: false);
+        var feature = plain with { IncludeStartupSnapshot = snapshot, IncludeFinalization = finalization };
+
+        Assert.False(feature.Includes(symbol));
+        Assert.True((feature with { IncludeEntryTests = true }).Includes(symbol));
+        Assert.Equal(!snapshot && !finalization, (plain with { IncludeEntryTests = true }).Includes(symbol));
+    }
+
+    // Much of the compiler resolves an import that every program has without the program's selection, so none that a
+    // program can lack comes before one of those: leaving it out would make their calls name other functions.
+    [Fact]
+    public void NoImportThatAProgramCanLackChangesTheIndexOfOneThatEveryProgramHas()
+    {
+        var catalog = WasmRuntimeImports.CreateCatalog();
+        var least = new RuntimeImportSelection(
+            WasmModuleProfile.ComponentCoreModule, IncludeTerminalExceptionReporter: false, IncludeTerminalExceptionRaise: false);
+        var core = catalog.Resolve(RuntimeImportSymbol.ComponentFree) + 1;
+
+        Assert.Equal(catalog.Imports.Take(core), catalog.Resolve(least).Take(core));
+        // Only the two at their end are a component's alone.
+        Assert.Equal(
+            catalog.Imports.Take(core - 2),
+            catalog.Resolve(least with { ModuleProfile = WasmModuleProfile.CoreApplication }).Take(core - 2));
+    }
+
+    // A program that finalizes no failed task imports no report for one.
+    [Theory]
+    [InlineData(WasmModuleProfile.CoreApplication)]
+    [InlineData(WasmModuleProfile.ComponentCoreModule)]
+    public void UnobservedTaskReportImportIsIncludedOnlyWhenSelected(WasmModuleProfile profile)
+    {
+        var catalog = WasmRuntimeImports.CreateCatalog();
+        var disabled = new RuntimeImportSelection(profile, IncludeTerminalExceptionReporter: false);
+        var enabled = disabled with { IncludeUnobservedTaskReport = true };
+
+        Assert.DoesNotContain(
+            catalog.Resolve(disabled),
+            import => import.Name == RuntimeAbi.RuntimeReportUnobservedTaskException);
+        Assert.Throws<InvalidOperationException>(() =>
+            catalog.Resolve(RuntimeImportSymbol.ReportUnobservedTaskException, disabled));
+        Assert.Equal(
+            RuntimeAbi.RuntimeReportUnobservedTaskException,
+            catalog.Resolve(enabled)[catalog.Resolve(RuntimeImportSymbol.ReportUnobservedTaskException, enabled)].Name);
+    }
+
+    // Only a module that starts from a snapshot imports the runtime's two snapshot functions.
+    [Theory]
+    [InlineData(WasmModuleProfile.CoreApplication)]
+    [InlineData(WasmModuleProfile.ComponentCoreModule)]
+    public void StartupSnapshotImportsAreIncludedOnlyWhenSelected(WasmModuleProfile profile)
+    {
+        var catalog = WasmRuntimeImports.CreateCatalog();
+        var disabled = new RuntimeImportSelection(profile, IncludeTerminalExceptionReporter: false);
+        var enabled = disabled with { IncludeStartupSnapshot = true };
+
+        foreach (var (symbol, name) in new[]
+                 {
+                     (RuntimeImportSymbol.StartupSnapshotBegin, RuntimeAbi.RuntimeStartupSnapshotBegin),
+                     (RuntimeImportSymbol.StartupSnapshotResume, RuntimeAbi.RuntimeStartupSnapshotResume),
+                 })
+        {
+            Assert.DoesNotContain(catalog.Resolve(disabled), import => import.Name == name);
+            Assert.Throws<InvalidOperationException>(() => catalog.Resolve(symbol, disabled));
+            Assert.Equal(name, catalog.Resolve(enabled)[catalog.Resolve(symbol, enabled)].Name);
+        }
     }
 
     [Theory]

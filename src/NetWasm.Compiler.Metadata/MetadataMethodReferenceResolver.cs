@@ -30,7 +30,8 @@ internal sealed class MetadataMethodReferenceResolver(
     IBaseTypeIdentityResolver baseTypes) : IMetadataMethodReferenceResolver
 {
     // A token resolves the same way in the same generic context every time it is met, and
-    // every call site naming it meets it again; a resolution is made once per compile.
+    // every call site naming it meets it again; a resolution is made once per compile. A reference's token belongs to one image,
+    // and an assembly has an older one too while a type of it is gone.
     private readonly ConcurrentDictionary<ResolutionKey, MethodInstanceModel> _resolved = new();
 
     public MethodInstanceModel Resolve(
@@ -42,7 +43,7 @@ internal sealed class MetadataMethodReferenceResolver(
     {
         ArgumentNullException.ThrowIfNull(source);
         var context = (genericContext ?? CliGenericContext.Empty).Normalize();
-        var key = new ResolutionKey(source.Identity.Name, metadataToken, context.TypeArguments, context.MethodArguments);
+        var key = new ResolutionKey(source.Reader, metadataToken, context.TypeArguments, context.MethodArguments);
         if (_resolved.TryGetValue(key, out var known))
             return known;
         return _resolved.GetOrAdd(key, Resolve(source, metadataToken, methodDisplayName, ilOffset, context));
@@ -56,24 +57,27 @@ internal sealed class MetadataMethodReferenceResolver(
         CliGenericContext context)
     {
         var handle = entityHandles.Read(
-            metadataToken, "method", methodDisplayName, ilOffset);
+            source.Tokens.InImage(metadataToken), "method", methodDisplayName, ilOffset);
         if (handle.Kind == HandleKind.MethodSpecification)
         {
             var specification = source.Reader.GetMethodSpecification(
                 (MethodSpecificationHandle)handle);
             var genericMethod = Resolve(
                 source,
-                MetadataTokens.GetToken(specification.Method),
+                source.Tokens.Of(specification.Method),
                 methodDisplayName,
                 ilOffset,
                 context);
-            var methodArguments =
-                specification.DecodeSignature(
+            // An enum of another assembly is named without its underlying type, which code that takes the argument for a value needs.
+            ImmutableArray<CliTypeIdentity> methodArguments =
+            [
+                .. specification.DecodeSignature(
                     SignatureTypeProviderFactory.Create(
                         source.Identity,
                         source.Reader,
-                        source.AssemblyIdentityAliases),
-                    context);
+                        source.AssemblyIdentityAliases, names: source.Names),
+                    context).Select(stackTypes.Resolve),
+            ];
             var declaringTypeArguments =
                 genericMethod.DeclaringType.Shape == CliTypeShape.GenericInstantiation
                     ? genericMethod.DeclaringType.TypeArguments
@@ -148,7 +152,7 @@ internal sealed class MetadataMethodReferenceResolver(
                 SignatureTypeProviderFactory.Create(
                     source.Identity,
                     source.Reader,
-                    source.AssemblyIdentityAliases),
+                    source.AssemblyIdentityAliases, names: source.Names),
                 new CliGenericContext(typeArguments, []));
         var expected = new MethodSignatureModel(
             referenceSignature.ReturnType,
@@ -157,11 +161,11 @@ internal sealed class MetadataMethodReferenceResolver(
                 referenceSignature.GenericParameterCount == 0
                     ? context.MethodArguments
                     : []);
-        var name = source.Reader.GetString(reference.Name);
+        var name = source.Names.Of(handle, source.Reader.GetString(reference.Name));
         var runtimeProvided = runtimeProvidedMethods.Resolve(new(
             source.Identity,
             metadataToken,
-            MetadataTokens.GetToken(reference.Parent),
+            source.Tokens.Of(reference.Parent),
             declaringIdentity,
             name,
             referenceSignature.Header.IsInstance,
@@ -181,7 +185,7 @@ internal sealed class MetadataMethodReferenceResolver(
                 SignatureTypeProviderFactory.Create(
                     source.Identity,
                     source.Reader,
-                    source.AssemblyIdentityAliases),
+                    source.AssemblyIdentityAliases, names: source.Names),
                 new CliGenericContext([], []));
             return new(declared.ReturnType, declared.ParameterTypes);
         }
@@ -232,7 +236,7 @@ internal sealed class MetadataMethodReferenceResolver(
     {
         // Decode identity only: a metadata-only facade need not have executable types.
         // The parent already resolved as a type, so it is a definition, reference or specification.
-        var provider = SignatureTypeProviderFactory.Create(source.Identity, source.Reader);
+        var provider = SignatureTypeProviderFactory.Create(source.Identity, source.Reader, names: source.Names);
         return handle.Kind switch
         {
             HandleKind.TypeDefinition => provider.GetTypeFromDefinition(source.Reader, (TypeDefinitionHandle)handle, 0x12),
@@ -355,14 +359,14 @@ internal sealed class MetadataMethodReferenceResolver(
     // A resolution's inputs: the token's assembly and the generic context's arguments,
     // compared by reference (identities are shared, so equal arguments are usually the same).
     internal readonly record struct ResolutionKey(
-        string Assembly,
+        MetadataReader Image,
         int Token,
         ImmutableArray<CliTypeIdentity> TypeArguments,
         ImmutableArray<CliTypeIdentity> MethodArguments)
     {
         public bool Equals(ResolutionKey other) =>
             Token == other.Token &&
-            string.Equals(Assembly, other.Assembly, StringComparison.Ordinal) &&
+            ReferenceEquals(Image, other.Image) &&
             TypeArguments.AsSpan().SequenceEqual(other.TypeArguments.AsSpan(), ReferenceEqualityComparer.Instance) &&
             MethodArguments.AsSpan().SequenceEqual(other.MethodArguments.AsSpan(), ReferenceEqualityComparer.Instance);
 
@@ -370,7 +374,7 @@ internal sealed class MetadataMethodReferenceResolver(
         {
             var hash = new HashCode();
             hash.Add(Token);
-            hash.Add(Assembly, StringComparer.Ordinal);
+            hash.Add(RuntimeHelpers.GetHashCode(Image));
             foreach (var argument in TypeArguments) hash.Add(RuntimeHelpers.GetHashCode(argument));
             hash.Add(-1);
             foreach (var argument in MethodArguments) hash.Add(RuntimeHelpers.GetHashCode(argument));

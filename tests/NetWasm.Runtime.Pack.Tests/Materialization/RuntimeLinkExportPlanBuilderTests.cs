@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: MIT
 
 using System.Collections.Immutable;
+using System.Text.RegularExpressions;
+using NetWasm.Compiler.Core;
 using NetWasm.Runtime.Pack.Materialization;
 using NetWasm.Runtime.Pack.Tests.TestSupport;
 
@@ -22,6 +24,26 @@ public sealed class RuntimeLinkExportPlanBuilderTests
             new RuntimeLinkExport("other", 0)], plan.InternalExports.ToArray());
     }
 
+    // Each of the runtime's own lines on standard error is linked only for a program that can cause what it reports.
+    [Theory]
+    [InlineData("dispatch-miss-report", "report_dispatch_miss")]
+    [InlineData("unhandled-exception-report", "report_unhandled_exception")]
+    [InlineData("unobserved-task-report", "report_unobserved_task_exception")]
+    [InlineData("random-seed", null)]
+    public void ExportsOnlyTheReportsTheProgramCanCause(string feature, string? report)
+    {
+        var plan = new RuntimeLinkExportPlanBuilder().Build(new(
+            ["initialize", "report_dispatch_miss", "report_unhandled_exception", "report_unobserved_task_exception"], [])
+        {
+            RuntimeFeatures = [feature],
+        });
+
+        Assert.Contains("--export=initialize", plan.Arguments);
+        Assert.Equal(
+            report is null ? [] : ["--export=" + report],
+            plan.Arguments.Where(argument => argument.StartsWith("--export=report_", StringComparison.Ordinal)));
+    }
+
     [Fact]
     public void NonNativePlanPreservesExistingExportOrderWithoutTemporaryRoots()
     {
@@ -35,6 +57,245 @@ public sealed class RuntimeLinkExportPlanBuilderTests
             "--export-if-defined=__start_em_js", "--export-if-defined=__stop_em_js",
             "--export=initialize", "--export=allocate"], plan.Arguments.ToArray());
         Assert.Empty(plan.InternalExports);
+    }
+
+    // A program without a startup snapshot keeps neither the runtime's snapshot functions nor what only they reach.
+    [Fact]
+    public void ExportsTheSnapshotFunctionsOnlyForAProgramThatStartsFromOne()
+    {
+        var builder = new RuntimeLinkExportPlanBuilder();
+        ImmutableArray<string> exports = ["initialize", "startup_snapshot_begin", "startup_snapshot_resume", "startup_snapshot_waiting"];
+
+        var ordinary = builder.Build(new(exports, []) { RuntimeFeatures = [] });
+        var snapshot = builder.Build(new(exports, []) { RuntimeFeatures = ["startup-snapshot"] });
+
+        Assert.Contains("--export=initialize", ordinary.Arguments);
+        Assert.DoesNotContain(ordinary.Arguments, argument => argument.Contains("startup_snapshot", StringComparison.Ordinal));
+        Assert.Contains("--export=startup_snapshot_begin", snapshot.Arguments);
+        Assert.Contains("--export=startup_snapshot_resume", snapshot.Arguments);
+        Assert.Contains("--export=startup_snapshot_waiting", snapshot.Arguments);
+    }
+
+    // The recorder's state is written only through these functions, so a link without them drops what reads it.
+    [Theory]
+    [InlineData(RuntimeAbi.RuntimeStackTraceFrameEnter)]
+    [InlineData(RuntimeAbi.RuntimeStackTraceFrameLocation)]
+    [InlineData(RuntimeAbi.RuntimeStackTraceFrameLeave)]
+    [InlineData(RuntimeAbi.RuntimeStackTraceInitialize)]
+    [InlineData(RuntimeAbi.RuntimeStackTraceRegisterSymbol)]
+    public void ExportsTheStackTraceRecorderOnlyForAProgramThatRecordsStackTraces(string export)
+    {
+        var builder = new RuntimeLinkExportPlanBuilder();
+        ImmutableArray<string> exports = ["initialize", export, "begin_throw"];
+
+        var ordinary = builder.Build(new(exports, []) { RuntimeFeatures = [] });
+        var others = builder.Build(new(exports, [])
+        {
+            RuntimeFeatures = NetWasmRuntimeFeatureIds.All.Remove(NetWasmRuntimeFeatureIds.StackTrace),
+        });
+        var recording = builder.Build(new(exports, []) { RuntimeFeatures = [NetWasmRuntimeFeatureIds.StackTrace] });
+        var everything = builder.Build(new(exports, []) { RuntimeFeatures = NetWasmRuntimeFeatureIds.All });
+
+        Assert.All([ordinary, others], plan =>
+        {
+            Assert.DoesNotContain("--export=" + export, plan.Arguments);
+            Assert.Contains("--export=initialize", plan.Arguments);
+            Assert.Contains("--export=begin_throw", plan.Arguments);
+        });
+        Assert.All([recording, everything], plan => Assert.Contains("--export=" + export, plan.Arguments));
+    }
+
+    // Unwinding asks for the mark in every program, and it turns no recording on.
+    [Fact]
+    public void KeepsTheStackTraceMarkForEveryProgram() =>
+        Assert.Contains(
+            "--export=" + RuntimeAbi.RuntimeFrameMarkStackTrace,
+            new RuntimeLinkExportPlanBuilder()
+                .Build(new([RuntimeAbi.RuntimeFrameMarkStackTrace], []) { RuntimeFeatures = [] }).Arguments);
+
+    [Fact]
+    public void AJavaScriptHostKeepsOnlyTheRuntimeExportsItCalls()
+    {
+        var builder = new RuntimeLinkExportPlanBuilder();
+        var request = new RuntimeLinkExportPlanRequest(["initialize", "handle_release", "collect_when_idle"], [])
+        {
+            SystemExports = ["sin"],
+        };
+        var otherHost = builder.Build(request);
+        var javaScriptHost = builder.Build(request with { JavaScriptHost = true });
+
+        // The program imports the runtime's functions by these exports, so the runtime links the same way.
+        Assert.Equal(otherHost.Arguments.ToArray(), javaScriptHost.Arguments.ToArray());
+        Assert.Equal([new("sin", 0)], otherHost.InternalExports.ToArray());
+        Assert.Equal([new("sin", 0), new("emscripten_stack_get_current", 0), new("_emscripten_stack_restore", 0),
+            new RuntimeLinkExport("initialize", 0)], javaScriptHost.InternalExports.ToArray());
+    }
+
+    // The runtime exports the rare half of entering and leaving a root frame only to carry an inline intent, so every
+    // program drops it.
+    [Theory]
+    [InlineData("root_frame_enter_slow", false, false)]
+    [InlineData("root_frame_enter_slow", false, true)]
+    [InlineData("root_frame_enter_slow", true, false)]
+    [InlineData("root_frame_enter_slow", true, true)]
+    [InlineData("root_frame_leave_slow", false, false)]
+    [InlineData("root_frame_leave_slow", false, true)]
+    [InlineData("root_frame_leave_slow", true, false)]
+    [InlineData("root_frame_leave_slow", true, true)]
+    public void NoProgramKeepsTheExportOfARareHalfOfARootFrame(string export, bool javaScriptHost, bool nativeLibrary)
+    {
+        var plan = new RuntimeLinkExportPlanBuilder().Build(
+            new(["handle_release", export], nativeLibrary ? [Binding("other")] : [])
+            {
+                JavaScriptHost = javaScriptHost,
+                RuntimeFeatures = [],
+            });
+
+        Assert.Contains("--export=" + export, plan.Arguments);
+        Assert.Single(plan.InternalExports, internalExport => internalExport == new RuntimeLinkExport(export, 0));
+        Assert.DoesNotContain(plan.InternalExports, internalExport => internalExport.Name == "handle_release");
+    }
+
+    // The runtime exports the function that runs finalizers only to carry an inline intent, so every program drops it.
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void NoProgramKeepsTheExportOfTheFunctionThatRunsFinalizers(bool javaScriptHost, bool nativeLibrary)
+    {
+        const string export = "collector_invoke_finalizers";
+        var request = new RuntimeLinkExportPlanRequest(["handle_release", export], nativeLibrary ? [Binding("other")] : [])
+        {
+            JavaScriptHost = javaScriptHost,
+            RuntimeFeatures = [NetWasmRuntimeFeatureIds.Finalization],
+        };
+        var builder = new RuntimeLinkExportPlanBuilder();
+
+        var finalizing = builder.Build(request);
+        var others = builder.Build(request with { RuntimeFeatures = NetWasmRuntimeFeatureIds.All.Remove(NetWasmRuntimeFeatureIds.Finalization) });
+
+        Assert.Contains("--export=" + export, finalizing.Arguments);
+        Assert.Single(finalizing.InternalExports, internalExport => internalExport == new RuntimeLinkExport(export, 0));
+        Assert.DoesNotContain("--export=" + export, others.Arguments);
+        Assert.DoesNotContain(others.InternalExports, internalExport => internalExport.Name == export);
+        Assert.All([finalizing, others], plan =>
+            Assert.DoesNotContain(plan.InternalExports, internalExport => internalExport.Name == "handle_release"));
+    }
+
+    [Fact]
+    public void AJavaScriptHostDropsANativeLibrarysRuntimeImportOnce()
+    {
+        var plan = new RuntimeLinkExportPlanBuilder().Build(new(["initialize", "native_free"],
+            [Binding("initialize"), Binding("native_free"), Binding("other")])
+        {
+            JavaScriptHost = true,
+        });
+        Assert.Single(plan.InternalExports, export => export.Name == "initialize");
+        Assert.Single(plan.InternalExports, export => export.Name == "other");
+        Assert.DoesNotContain(plan.InternalExports, export => export.Name == "native_free");
+        Assert.Equal(plan.InternalExports.Length, plan.InternalExports.DistinctBy(export => export.Name).Count());
+    }
+
+    // Each name the linked program drops must be one the runtime was asked to export: the raw link refuses a
+    // selection that names a missing export.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AJavaScriptHostDropsOnlyExportsTheRuntimeLinkAsksFor(bool everyFeature)
+    {
+        var plan = new RuntimeLinkExportPlanBuilder().Build(new(
+            ["initialize", "initialize", "startup_snapshot_begin", "allocate_finalizable", "random_seed", "handle_release"],
+            [])
+        {
+            RuntimeFeatures = everyFeature ? [.. NetWasmRuntimeFeatureIds.All] : [],
+            JavaScriptHost = true,
+        });
+
+        Assert.All(plan.InternalExports, export => Assert.Contains("--export=" + export.Name, plan.Arguments));
+        Assert.Equal(plan.InternalExports.Length, plan.InternalExports.Distinct().Count());
+        Assert.All(plan.InternalExports, export => Assert.Equal(0, export.Kind));
+        var names = plan.InternalExports.Select(export => export.Name).ToHashSet();
+        Assert.DoesNotContain("handle_release", names);
+        Assert.Equal(everyFeature, names.Contains("startup_snapshot_begin"));
+        Assert.Equal(everyFeature, names.Contains("allocate_finalizable"));
+        Assert.Equal(everyFeature, names.Contains("random_seed"));
+    }
+
+    private static readonly string[] HostProjects =
+        ["NetWasm.Hosting", "NetWasm.Hosting.Build", "NetWasm.Hosting.Generation"];
+
+    // The kept list is what NetWasm's hosts call by name. A host that starts calling another runtime function
+    // would otherwise find it missing only when a built program runs.
+    [Fact]
+    public void AJavaScriptHostKeepsExactlyTheRuntimeExportsTheHostsNameInSource()
+    {
+        var root = RepositoryRoot();
+        var runtime = Directory.GetFiles(Path.Combine(root, "src", "NetWasm.Runtime"), "*.c", SearchOption.AllDirectories)
+            .SelectMany(path => Regex.Matches(File.ReadAllText(path),
+                "(?:export_name|NETWASM_EXPORT|NETWASM_FINALIZATION_EXPORT)\\(\"(\\w+)\"\\)"))
+            .Select(match => match.Groups[1].Value)
+            .ToHashSet();
+        // The bundled hosts, and the writers that generate a program's host.
+        var hosts = HostProjects
+            .SelectMany(project => Directory.GetFiles(Path.Combine(root, "src", project), "*", SearchOption.AllDirectories))
+            .Where(path => (path.EndsWith(".mjs", StringComparison.Ordinal) || path.EndsWith(".cs", StringComparison.Ordinal)) &&
+                !Path.GetFileName(path).Contains(".test", StringComparison.Ordinal) &&
+                !path.Contains(Path.DirectorySeparatorChar + "obj" + Path.DirectorySeparatorChar, StringComparison.Ordinal))
+            .SelectMany(path => Regex.Matches(File.ReadAllText(path), @"\b(?:exports|functions)\??\.(\w+)"))
+            .Select(match => match.Groups[1].Value)
+            .Where(runtime.Contains)
+            .ToHashSet();
+
+        var plan = new RuntimeLinkExportPlanBuilder().Build(new([.. runtime], [])
+        {
+            RuntimeFeatures = [.. NetWasmRuntimeFeatureIds.All],
+            JavaScriptHost = true,
+        });
+
+        Assert.Contains("handle_release", hosts);
+        Assert.Equal(
+            hosts.Order(StringComparer.Ordinal),
+            runtime.Except(plan.InternalExports.Select(export => export.Name)).Order(StringComparer.Ordinal));
+    }
+
+    private static string RepositoryRoot()
+    {
+        var directory = new DirectoryInfo(AppContext.BaseDirectory);
+        while (directory is not null &&
+            !Directory.Exists(Path.Combine(directory.FullName, "src", "NetWasm.Runtime")))
+        {
+            directory = directory.Parent;
+        }
+        return directory?.FullName ?? throw new InvalidOperationException("This test requires the source checkout.");
+    }
+
+    // The state of value frames and handles is written only through these functions, so a link without them drops what
+    // reads it.
+    [Theory]
+    [InlineData(RuntimeAbi.RuntimeHandleGet, NetWasmRuntimeFeatureIds.StrongHandles)]
+    [InlineData(RuntimeAbi.RuntimeHandleNew, NetWasmRuntimeFeatureIds.StrongHandles)]
+    [InlineData(RuntimeAbi.RuntimeFramesUnwind, NetWasmRuntimeFeatureIds.ValueFrames)]
+    [InlineData(RuntimeAbi.RuntimeValueFrameEnter, NetWasmRuntimeFeatureIds.ValueFrames)]
+    [InlineData(RuntimeAbi.RuntimeValueFrameEnterMapped, NetWasmRuntimeFeatureIds.ValueFrames)]
+    [InlineData(RuntimeAbi.RuntimeValueFrameLeave, NetWasmRuntimeFeatureIds.ValueFrames)]
+    [InlineData(RuntimeAbi.RuntimeValueFrameLeaveMapped, NetWasmRuntimeFeatureIds.ValueFrames)]
+    public void ExportsValueFramesAndHandlesOnlyForAProgramThatUsesThem(string export, string feature)
+    {
+        var builder = new RuntimeLinkExportPlanBuilder();
+        ImmutableArray<string> exports = ["initialize", export, "handle_release", "frame_marks_rewind"];
+
+        var without = builder.Build(new(exports, []) { RuntimeFeatures = NetWasmRuntimeFeatureIds.All.Remove(feature) });
+        var with = builder.Build(new(exports, []) { RuntimeFeatures = [feature] });
+
+        Assert.DoesNotContain("--export=" + export, without.Arguments);
+        Assert.Contains("--export=" + export, with.Arguments);
+        // A host releases handles and every landing pad rewinds, whatever the program uses.
+        Assert.All([without, with], plan =>
+        {
+            Assert.Contains("--export=handle_release", plan.Arguments);
+            Assert.Contains("--export=frame_marks_rewind", plan.Arguments);
+        });
     }
 
     [Fact]
@@ -62,7 +323,10 @@ public sealed class RuntimeLinkExportPlanBuilderTests
             "record_reference_write",
             "record_reference_writes",
             "gc_object_generation",
-            "gc_collect_young");
+            "gc_collect_young",
+            "extend_types",
+            "type_shares_number",
+            "stack_trace_rename_symbol");
 
         var ordinary = builder.Build(new(manifestExports, [])
         {
@@ -72,6 +336,9 @@ public sealed class RuntimeLinkExportPlanBuilderTests
             argument => argument.Contains("record_reference", StringComparison.Ordinal));
         Assert.DoesNotContain("--export=gc_object_generation", ordinary.Arguments);
         Assert.DoesNotContain("--export=gc_collect_young", ordinary.Arguments);
+        Assert.DoesNotContain("--export=extend_types", ordinary.Arguments);
+        Assert.DoesNotContain("--export=type_shares_number", ordinary.Arguments);
+        Assert.DoesNotContain("--export=stack_trace_rename_symbol", ordinary.Arguments);
         Assert.DoesNotContain(ordinary.Arguments,
             argument => argument.Contains("ephemeron_handle", StringComparison.Ordinal));
         Assert.DoesNotContain(ordinary.Arguments,
@@ -170,13 +437,32 @@ public sealed class RuntimeLinkExportPlanBuilderTests
         Assert.Contains("--export=gc_collect_young", young.Arguments);
         Assert.DoesNotContain("--export=gc_object_generation", young.Arguments);
 
+        // What an edit of the running program tells the runtime only in a hot-reload build, and names only with stack traces.
+        var types = builder.Build(new(manifestExports, [])
+        {
+            RuntimeFeatures = ["type-extension"],
+        });
+        Assert.Contains("--export=extend_types", types.Arguments);
+        Assert.Contains("--export=type_shares_number", types.Arguments);
+        Assert.DoesNotContain("--export=stack_trace_rename_symbol", types.Arguments);
+        var names = builder.Build(new(manifestExports, [])
+        {
+            RuntimeFeatures = ["stack-trace-renaming"],
+        });
+        Assert.Contains("--export=stack_trace_rename_symbol", names.Arguments);
+        Assert.DoesNotContain("--export=extend_types", names.Arguments);
+        Assert.DoesNotContain("--export=type_shares_number", names.Arguments);
+
         // Every feature, as the runtime pack's complete runtime lists them.
         var everything = builder.Build(new(manifestExports, [])
         {
-            RuntimeFeatures = [.. NetWasm.Compiler.Core.NetWasmRuntimeFeatureIds.All],
+            RuntimeFeatures = [.. NetWasmRuntimeFeatureIds.All],
         });
         Assert.Contains("--export=gc_object_generation", everything.Arguments);
         Assert.Contains("--export=gc_collect_young", everything.Arguments);
+        Assert.Contains("--export=extend_types", everything.Arguments);
+        Assert.Contains("--export=type_shares_number", everything.Arguments);
+        Assert.Contains("--export=stack_trace_rename_symbol", everything.Arguments);
         Assert.Contains("--export=record_reference_write", everything.Arguments);
         Assert.Contains("--export=record_reference_writes", everything.Arguments);
         Assert.Contains("--export=ephemeron_handle_new", everything.Arguments);

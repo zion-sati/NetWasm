@@ -79,6 +79,8 @@ public sealed class WitWorkerContractReaderTests
     [Theory]
     [InlineData("constructor")]
     [InlineData("static")]
+    [InlineData("async-method")]
+    [InlineData("async-static")]
     public void RecognizesEachResourceFunctionKind(string kind)
     {
         var fixture = Fixture(); fixture["types"]![0]!["kind"] = "resource";

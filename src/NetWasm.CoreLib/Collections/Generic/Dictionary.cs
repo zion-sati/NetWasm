@@ -1788,7 +1788,9 @@ namespace System.Collections.Generic
 #if TARGET_64BIT
             return ref buckets[HashHelpers.FastMod(hashCode, (uint)buckets.Length, _fastModMultiplier)];
 #else
-            return ref buckets[(uint)hashCode % buckets.Length];
+            // NetWasm: upstream takes the remainder by the signed length, in 64 bits, because the two operands' only common
+            // type is long. Both are unsigned 32-bit values, as in HashSet<T>, and a 32-bit remainder is the faster one.
+            return ref buckets[hashCode % (uint)buckets.Length];
 #endif
         }
 

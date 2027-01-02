@@ -31,6 +31,8 @@ public sealed class RepeatedArrayAccessPlannerTests
     [InlineData("result = values[index]; if (result > 0) index = 0; result += values[index];", 0, 1)]
     [InlineData("result = values[index] + values[index]; Touch(ref values);", 0, 0)]
     [InlineData("result = values[index]; Touch(ref index); result += values[index];", 0, 0)]
+    [InlineData("result = values[index] + values[index]; Assign(ref values);", 1, 0)]
+    [InlineData("result = values[index]; Assign(ref index); result += values[index];", 0, 1)]
     // The index already on the stack keeps the value it had before the store.
     [InlineData("index = index + (index = 1); result = values[index] + values[index];", 1, 0)]
     // The loop's induction proof, which covers array locals, is kept beside the repeated access.
@@ -61,7 +63,20 @@ public sealed class RepeatedArrayAccessPlannerTests
                 }
 
                 [MethodImpl(MethodImplOptions.NoInlining)]
-                private static void Touch<T>(ref T value) => value = default!;
+                private static void Touch<T>(ref T value) => Kept<T>.Write(ref value);
+
+                // A variable given to this one comes back by value, so nothing takes its address.
+                [MethodImpl(MethodImplOptions.NoInlining)]
+                private static void Assign<T>(ref T value) => value = default!;
+
+                private delegate void Writer<T>(ref T value);
+
+                private static class Kept<T>
+                {
+                    internal static Writer<T> Write = Clear;
+
+                    private static void Clear(ref T value) => value = default!;
+                }
             }
             """);
         var compilation = NetWasmCompiler.Compile(new CompilerOptions(
@@ -82,15 +97,20 @@ public sealed class RepeatedArrayAccessPlannerTests
     // A method every call passes the same constant is specialized after the optimizer planned its proofs (constant
     // arguments reach instance methods since 0.14), and its rewritten body plans them again, so the inner loop's Av[i]
     // keeps its proven null check: before, the body kept a proof of its old instructions, which emission ignored, and
-    // every inner iteration checked Av for null again (SpectralNorm 9% slower, FannkuchRedux 5%).
-    [Fact]
-    public void ConstantArgumentSpecializationKeepsTheArrayProofs()
+    // every inner iteration checked Av for null again (SpectralNorm 9% slower, FannkuchRedux 5%). An object nothing keeps is
+    // replaced and its methods inlined into the one that makes it, which then holds the loop and its proofs.
+    [Theory]
+    [InlineData("(Kept = new Spectral()).Bench(100)", "MultiplyAv")]
+    [InlineData("new Spectral().Bench(100)", "Run")]
+    public void ConstantArgumentSpecializationKeepsTheArrayProofs(string bench, string holder)
     {
         using var assets = TestAssets.Create();
-        var assembly = assets.CompileOptimizedSource("SpecializedArrayProofs", """
+        var assembly = assets.CompileOptimizedSource("SpecializedArrayProofs", $$"""
             public static class EntryPoint
             {
-                public static int Run(int count) => (int)new Spectral().Bench(100);
+                public static Spectral Kept;
+
+                public static int Run(int count) => (int){{bench}};
             }
 
             public sealed class Spectral
@@ -118,7 +138,7 @@ public sealed class RepeatedArrayAccessPlannerTests
         var compilation = NetWasmCompiler.Compile(new CompilerOptions(
             assembly, [assets.CoreLib], "EntryPoint", "Run", [],
             Optimization: FinalWasmOptimization.O3));
-        var body = compilation.Program.Methods.Values.Single(m => m.Method.Definition.LoopTwinOf is null && m.Method.Definition.Name == "MultiplyAv").Body;
+        var body = compilation.Program.Methods.Values.Single(m => m.Method.Definition.LoopTwinOf is null && m.Method.Definition.Name == holder).Body;
 
         Assert.Contains(body.Instructions, instruction => instruction is { Operation: CilOperation.LoadInt32, Operand: CilOperand.ConstantI4 { Value: 100 } });
         var proof = Assert.IsType<ArrayBoundsProof>(body.ArrayBoundsProof);
@@ -168,7 +188,20 @@ public sealed class RepeatedArrayAccessPlannerTests
                 }
 
                 [MethodImpl(MethodImplOptions.NoInlining)]
-                private static void Touch<T>(ref T value) => value = default!;
+                private static void Touch<T>(ref T value) => Kept<T>.Write(ref value);
+
+                // A variable given to this one comes back by value, so nothing takes its address.
+                [MethodImpl(MethodImplOptions.NoInlining)]
+                private static void Assign<T>(ref T value) => value = default!;
+
+                private delegate void Writer<T>(ref T value);
+
+                private static class Kept<T>
+                {
+                    internal static Writer<T> Write = Clear;
+
+                    private static void Clear(ref T value) => value = default!;
+                }
             }
             """);
         var compilation = NetWasmCompiler.Compile(new CompilerOptions(
@@ -194,6 +227,7 @@ public sealed class RepeatedArrayAccessPlannerTests
     [InlineData("if (index > 0) result = node.A; result += node.B;", 0)]
     [InlineData("result = node.A; node = other; result += node.B;", 0)]
     [InlineData("result = node.A + node.B; Touch(ref node);", 0)]
+    [InlineData("result = node.A + node.B; Assign(ref node);", 1)]
     [InlineData("result = node.Next.A + node.Next.B;", 1)]
     [InlineData("result = node.Sum();", 3)]
     [InlineData("result = node.A + node.Size();", 1)]
@@ -238,7 +272,20 @@ public sealed class RepeatedArrayAccessPlannerTests
                 }
 
                 [MethodImpl(MethodImplOptions.NoInlining)]
-                private static void Touch<T>(ref T value) => value = default!;
+                private static void Touch<T>(ref T value) => Kept<T>.Write(ref value);
+
+                // A variable given to this one comes back by value, so nothing takes its address.
+                [MethodImpl(MethodImplOptions.NoInlining)]
+                private static void Assign<T>(ref T value) => value = default!;
+
+                private delegate void Writer<T>(ref T value);
+
+                private static class Kept<T>
+                {
+                    internal static Writer<T> Write = Clear;
+
+                    private static void Clear(ref T value) => value = default!;
+                }
             }
             """);
         var compilation = NetWasmCompiler.Compile(new CompilerOptions(
@@ -278,6 +325,9 @@ public sealed class RepeatedArrayAccessPlannerTests
     [InlineData("result = x[i][j] + x[i][j]; Touch(ref x);", 0, 0)]
     [InlineData("result = x[i][j] + x[i][j]; Touch(ref i);", 0, 0)]
     [InlineData("result = x[i][j] + x[i][j]; Touch(ref j);", 1, 0)]
+    [InlineData("result = x[i][j] + x[i][j]; Assign(ref x);", 2, 0)]
+    [InlineData("result = x[i][j] + x[i][j]; Assign(ref i);", 2, 0)]
+    [InlineData("result = x[i][j] + x[i][j]; Assign(ref j);", 2, 0)]
     [InlineData("result = x[i][j]; Set(rows, 0, values); result += x[i][j];", 1, 0)]
     [InlineData("result = x[i][j]; Total = result; result += x[i][j];", 2, 0)]
     [InlineData("result = x[i][j]; Started.Total = result; result += x[i][j];", 1, 0)]
@@ -337,7 +387,20 @@ public sealed class RepeatedArrayAccessPlannerTests
                 }
 
                 [MethodImpl(MethodImplOptions.NoInlining)]
-                private static void Touch<T>(ref T value) => value = default!;
+                private static void Touch<T>(ref T value) => Kept<T>.Write(ref value);
+
+                // A variable given to this one comes back by value, so nothing takes its address.
+                [MethodImpl(MethodImplOptions.NoInlining)]
+                private static void Assign<T>(ref T value) => value = default!;
+
+                private delegate void Writer<T>(ref T value);
+
+                private static class Kept<T>
+                {
+                    internal static Writer<T> Write = Clear;
+
+                    private static void Clear(ref T value) => value = default!;
+                }
 
                 [MethodImpl(MethodImplOptions.AggressiveInlining)]
                 private static void Set<T>(T[] array, int index, T value) => array[index] = value;
@@ -717,7 +780,7 @@ public sealed class RepeatedArrayAccessPlannerTests
     }
 
     private static FieldLoadEffectsFactory Effects() =>
-        new(new NoCalls(), new PureMathCallClassifier(), NoVersionMarks.Instance, new NoFields(), new OverwrittenContainerFinder(),
+        new(new NoCalls(), new PureMathCallClassifier(), NoVersionMarks.Instance, new NoFields(), new FieldStorageClassifier(), FieldStoreFixtures.Places(new NoTypes(), new NoFields()),
             FixedStaticAccessInitializers.Running, new SlotDeclaredTypeReader(new ArgumentTypeReader()), new AddressTakenVariableFinder());
 
     private sealed class NoCalls : ICalledMethodResolver
@@ -729,6 +792,11 @@ public sealed class RepeatedArrayAccessPlannerTests
     {
         public MethodInstanceModel? Resolve(CilInstruction instruction) =>
             instruction.Operation is CilOperation.Call or CilOperation.CallVirtual ? method : null;
+    }
+
+    private sealed class NoTypes : ITypeRepository
+    {
+        public TypeDefinitionModel GetTypeDefinition(EntityKey key) => throw new KeyNotFoundException();
     }
 
     private sealed class NoFields : IFieldRepository

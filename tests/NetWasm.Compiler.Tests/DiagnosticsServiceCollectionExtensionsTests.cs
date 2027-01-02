@@ -1,10 +1,10 @@
 // Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
-using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.DependencyInjection;
 using NetWasm.Compiler.Emission;
 using NetWasm.Compiler.Diagnostics;
+using NetWasm.Extensions.DependencyInjection;
+using NetWasm.Extensions.Logging;
 
 namespace NetWasm.Compiler.Tests;
 
@@ -35,7 +35,7 @@ public sealed class DiagnosticsServiceCollectionExtensionsTests
         services.AddCompilerDiagnostics();
 
         using var provider = services.BuildServiceProvider();
-        var logger = provider.GetRequiredService<global::Microsoft.Extensions.Logging.ILogger>();
+        var logger = provider.GetRequiredService<global::NetWasm.Extensions.Logging.ILogger>();
 
         Assert.IsType<Logger<CompilerDiagnosticCompilationDecorator>>(logger);
         Assert.IsType<CompilerDiagnosticFileLoggerProvider>(

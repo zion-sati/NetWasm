@@ -1,7 +1,9 @@
 // Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
+using System.Reflection.Metadata;
 using NetWasm.Compiler.Metadata.RuntimeProvidedMembers.RuntimeAsync;
+using NetWasm.Compiler.Metadata.TypeReach;
 using NetWasm.TestInfrastructure;
 
 namespace NetWasm.Compiler.Metadata.Tests.RuntimeAsync;
@@ -10,7 +12,7 @@ namespace NetWasm.Compiler.Metadata.Tests.RuntimeAsync;
 // runtime-async method: setting an AsyncLocal<T>'s value (a generic instantiation), suppressing the execution context's
 // flow, setting a synchronization context, or a core library member that sets an AsyncLocal of its own (cultures, the
 // principal, contextual reflection, the current Activity). Reading any of them, or capturing the context, changes
-// nothing.
+// nothing. A library's own use counts only where the program names the type that holds it.
 public sealed class AmbientContextWriterFinderTests
 {
     [Theory]
@@ -41,7 +43,7 @@ public sealed class AmbientContextWriterFinderTests
             """);
         using var lease = MetadataCompilationTestFactory.Load(library, [assets.CoreLib]);
 
-        Assert.Equal(finds, new AmbientContextWriterFinder().Finds(lease.Snapshot));
+        Assert.Equal(finds, AmbientContextWriterFinderFactory.Create().Finds(lease.Snapshot));
     }
 
     // IL may name a writer's member on an array type (a member reference whose parent is the array's type
@@ -65,6 +67,40 @@ public sealed class AmbientContextWriterFinderTests
         assembly.Save(path);
         using var lease = MetadataCompilationTestFactory.Load(path, [assets.CoreLib]);
 
-        Assert.False(new AmbientContextWriterFinder().Finds(lease.Snapshot));
+        Assert.False(AmbientContextWriterFinderFactory.Create().Finds(lease.Snapshot));
+    }
+
+    // A library's write counts where the program names the type that holds it; the library itself is in either program.
+    [Theory]
+    [InlineData("Library.Writer.Write();", true)]
+    [InlineData("Library.Caller.Run();", true)]
+    [InlineData("Library.Reader.Read();", false)]
+    public void ALibrarysWriteCountsWhereItsTypeIsNamed(string statement, bool finds)
+    {
+        using var assets = TestAssets.Create();
+        var library = assets.CompileSource("Library", """
+            namespace Library;
+            public static class Writer { public static void Write() => new System.Threading.AsyncLocal<int>().Value = 1; }
+            public static class Caller { public static void Run() => Writer.Write(); }
+            public static class Reader { public static int Read() => new System.Threading.AsyncLocal<int>().Value; }
+            """);
+        var program = assets.CompileSource("Program", $"public static class Program {{ public static void Run() {{ {statement} }} }}", library);
+        using var lease = MetadataCompilationTestFactory.Load(program, [assets.CoreLib, library]);
+
+        Assert.Equal(finds, AmbientContextWriterFinderFactory.Create().Finds(lease.Snapshot));
+    }
+
+    [Fact]
+    public void RejectsMissingInputs()
+    {
+        var entities = new TypeEntityReader(new RawCilInstructionReader(new RawCilBranchTargetReader()));
+        Assert.Throws<ArgumentNullException>(() => new AmbientContextWriterFinder(null!, new Unreached()));
+        Assert.Throws<ArgumentNullException>(() => new AmbientContextWriterFinder(entities, null!));
+        Assert.Throws<ArgumentNullException>(() => new AmbientContextWriterFinder(entities, new Unreached()).Finds(null!));
+    }
+
+    private sealed class Unreached : ITypeReachChecker
+    {
+        public bool Reaches(MetadataCompilationSnapshot snapshot, IEnumerable<(ManagedAssembly Assembly, TypeDefinitionHandle Type)> types) => false;
     }
 }

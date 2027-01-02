@@ -24,6 +24,11 @@ internal sealed class RuntimeFunctionAppender(
     internal const string EntryCallbackExport = "netwasm.entry.callback";
     internal const string EntryExitCodeExport = "netwasm.entry.exit_code";
 
+    private const string ProcessEntry = "netwasm.entry";
+
+    // Whether the function of that name is one a process starts by, whose code is in the form of its Main.
+    internal static bool IsProcessEntry(string name) => name is ProcessEntry or EntryCallbackExport or EntryExitCodeExport;
+
     public RuntimeFunctionAppendResult Append(
         IList<WasmFunctionDefinition> functions,
         int importCount,
@@ -32,6 +37,7 @@ internal sealed class RuntimeFunctionAppender(
         MethodDefinitionModel? entryPoint,
         RuntimeInitializationPlan initialization,
         WasmEntryPointProfile entryPointProfile,
+        bool runsFinalizers,
         JavaScriptAsyncMethodBinding? asyncBinding,
         IDictionary<string, int> asyncHelperIndices,
         IFunctionIndexResolver functionIndices,
@@ -52,6 +58,8 @@ internal sealed class RuntimeFunctionAppender(
             throw new ArgumentException("Library modules cannot declare an entry point.", nameof(entryPoint));
         }
         ArgumentNullException.ThrowIfNull(initialization);
+        // A process starts once, so its entry calls the runtime and asks nothing.
+        initialization = initialization with { EntryTests = null };
         ArgumentNullException.ThrowIfNull(asyncHelperIndices);
         ArgumentNullException.ThrowIfNull(functionIndices);
         ArgumentNullException.ThrowIfNull(boundaryEntries);
@@ -64,7 +72,7 @@ internal sealed class RuntimeFunctionAppender(
                 CliValueKind.I4,
                 CliValueKind.ManagedReference,
                 CliValueKind.ManagedAddress),
-            filters.Emit(filterFunclets, filterIndices)));
+            filters.Emit(filterFunclets, filterIndices, earlier: null)));
         AddBoundary(
             functions,
             importCount,
@@ -77,12 +85,12 @@ internal sealed class RuntimeFunctionAppender(
         var finalizableTypes = descriptors.TypeDescriptors
             .Where(descriptor => descriptor.Finalizer is not null)
             .Select(descriptor => new FinalizerDispatchPlan(
-                descriptor.TypeId,
+                descriptor.TypeId.Value,
                 descriptor.Finalizer!))
             .Concat(descriptors.ConstructedTypeDescriptors
                 .Where(descriptor => descriptor.Finalizer is not null)
                 .Select(descriptor => new FinalizerDispatchPlan(
-                    descriptor.TypeId,
+                    descriptor.TypeId.Value,
                     descriptor.Finalizer!)))
             .OrderBy(descriptor => descriptor.TypeId)
             .ToArray();
@@ -90,10 +98,10 @@ internal sealed class RuntimeFunctionAppender(
         functions.Add(new WasmFunctionDefinition(
             RuntimeAbi.ManagedFinalizerDispatcher,
             WasmFunctionType.Create(
-                CliValueKind.I4,
+                CliValueKind.Void,
                 CliValueKind.ManagedReference,
                 CliValueKind.I4),
-            finalizers.Emit(finalizableTypes, functionIndices)));
+            finalizers.Emit(finalizableTypes, initialization.RuntimeImportSelection, functionIndices)));
         AddBoundary(
             functions,
             importCount,
@@ -105,8 +113,7 @@ internal sealed class RuntimeFunctionAppender(
 
         if (entryPoint is null)
         {
-            return new(filterDispatcherIndex, finalizerDispatcherIndex, null,
-                finalizableTypes.Length != 0);
+            return new(filterDispatcherIndex, finalizerDispatcherIndex, null);
         }
 
         int entryPointIndex;
@@ -124,14 +131,14 @@ internal sealed class RuntimeFunctionAppender(
                 functions,
                 importCount,
                 asyncHelperIndices,
-                "netwasm.entry",
+                ProcessEntry,
                 "run",
                 entryPoint,
                 null,
                 null,
                 null,
                 initialization,
-                finalizableTypes.Length != 0,
+                runsFinalizers,
                 true,
                 ManagedBoundaryKind.ProcessEntryPoint,
                 functionIndices,
@@ -161,7 +168,7 @@ internal sealed class RuntimeFunctionAppender(
                     null,
                     null,
                     initialization,
-                    finalizableTypes.Length != 0,
+                    runsFinalizers,
                     true,
                     ManagedBoundaryKind.ProcessEntryPoint,
                     functionIndices,
@@ -172,12 +179,12 @@ internal sealed class RuntimeFunctionAppender(
         {
             entryPointIndex = importCount + functions.Count;
             functions.Add(new WasmFunctionDefinition(
-                "netwasm.entry",
+                ProcessEntry,
                 functionTypes.Resolve(entryPoint),
                 entryPoints.Emit(
                     entryPoint,
                     initialization,
-                    finalizableTypes.Length != 0,
+                    runsFinalizers,
                     functionIndices,
                     reportTerminalExceptions: false)));
         }
@@ -185,8 +192,7 @@ internal sealed class RuntimeFunctionAppender(
         return new(
             filterDispatcherIndex,
             finalizerDispatcherIndex,
-            entryPointIndex,
-            finalizableTypes.Length != 0);
+            entryPointIndex);
     }
 
     private void AddBoundary(

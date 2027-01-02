@@ -58,21 +58,22 @@ public sealed class HoistableReadSelectorTests
             inherited: new HoistedReadFacts([], [HolderName])));
     }
 
-    // A run nothing proves runs first moves only from the body, when it initializes nothing, its receivers are known not
-    // null and declared as their fields' types, and every iteration that goes on runs it.
+    // A run nothing proves runs first moves, from the body or the test, only when it initializes nothing, its receivers are
+    // known not null and declared as their fields' types, and every iteration that goes on runs it.
     [Theory]
     [InlineData("moves", true)]
-    [InlineData("in the test", false)]
+    [InlineData("in the test", true)]
+    [InlineData("rare in the test", false)]
     [InlineData("initializes", false)]
     [InlineData("untyped", false)]
     [InlineData("receiver may be null", false)]
     [InlineData("rare", false)]
     [InlineData("reads an element", false)]
-    public void AnUnanticipatedRunMovesFromTheBodyWhenItCannotThrowAndEveryIterationRunsIt(string shape, bool moves)
+    public void AnUnanticipatedRunMovesWhenItCannotThrowAndEveryIterationRunsIt(string shape, bool moves)
     {
         var run = shape switch
         {
-            "in the test" => TestRun,
+            "in the test" or "rare in the test" => TestRun,
             "initializes" => SharedRun,
             "untyped" => ItemRun with { Typed = false },
             "receiver may be null" => ItemRun with { Receivers = [(true, 1)] },
@@ -81,7 +82,12 @@ public sealed class HoistableReadSelectorTests
             _ => ItemRun,
         };
         var (body, loop) = Shape();
-        var method = shape == "rare" ? Method(body, skippable: new RareAt(4)) : Method(body);
+        var method = shape switch
+        {
+            "rare" => Method(body, skippable: new RareAt(4)),
+            "rare in the test" => Method(body, skippable: new RareAt(7)),
+            _ => Method(body),
+        };
 
         List<InvariantRun> expected = moves ? [run] : [];
         Assert.Equal(expected, Select([run], new Proofs(), method: method, loop: loop, inherited: new HoistedReadFacts([(true, 0)], [])));
@@ -260,7 +266,7 @@ public sealed class HoistableReadSelectorTests
     // The instruction an iteration may skip.
     private sealed class RareAt(int index) : ISkippableLoopInstructionFinder
     {
-        public bool[] Find(int[] targets, bool[] handlers, int jump, int end) =>
-            [.. Enumerable.Range(jump + 1, end - jump).Select(instruction => instruction == index)];
+        public bool[] Find(MethodBranchLayout layout, bool[] handlers, RoslynLoop loop) =>
+            [.. Enumerable.Range(loop.Jump + 1, loop.End - loop.Jump).Select(instruction => instruction == index)];
     }
 }

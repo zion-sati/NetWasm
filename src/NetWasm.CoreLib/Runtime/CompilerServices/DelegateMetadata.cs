@@ -23,6 +23,23 @@ namespace System.Runtime.CompilerServices
                 target ?? throw new NullReferenceException(),
                 args);
 
+        // The same for a delegate with a value-type, ref or out parameter. A null for a value type becomes a box of its default, and
+        // a ref or out parameter is the inside of its box, or the element itself where it is a reference: the caller's array and the
+        // boxes in it stay as they are, unless the call returns. Then its ref and out parameters' elements are new.
+        internal static object? DynamicInvokeOnCopy<TDelegate>(Delegate target, object?[]? args)
+        {
+            if (args is null) return DynamicInvoke<TDelegate>(target, args);
+            var own = new object?[args.Length];
+            for (var index = 0; index < own.Length; index++) own[index] = args[index];
+            var result = DynamicInvoke<TDelegate>(target, own);
+            for (var index = 0; index < own.Length; index++)
+            {
+                // The array itself is in the place of what went by value.
+                if (own[index] != own && own[index] != args[index]) args[index] = own[index];
+            }
+            return result;
+        }
+
         [MethodImpl(MethodImplOptions.InternalCall)]
         private static extern RuntimeMethodHandle InvokeMethodHandle<TDelegate>();
 

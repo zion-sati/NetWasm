@@ -175,6 +175,10 @@ internal sealed class RuntimeMaterializationCacheKeyBuilder :
         Append(hash, "identity.wasmOpt", identity.WasmOptVersion);
         Append(hash, "identity.wasmTools", identity.WasmToolsVersion);
         Append(hash, "identity.node", identity.NodeVersion);
+        if (identity.ToolStamps is { } stamps)
+        {
+            Append(hash, "identity.toolStamps", stamps);
+        }
     }
 
     private static void AppendManifest(IncrementalHash hash, RuntimePackManifest manifest)

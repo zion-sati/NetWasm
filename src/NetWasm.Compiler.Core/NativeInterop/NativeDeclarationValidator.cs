@@ -20,11 +20,6 @@ public sealed class NativeDeclarationValidator : INativeDeclarationValidator
         {
             throw Unsupported(method, "A native library and entry symbol must be explicitly named.");
         }
-        if (import.HasWasmImportLinkage && IsReservedImportModule(import.LibraryName))
-        {
-            throw Unsupported(method,
-                "A [WasmImportLinkage] library name cannot be a NetWasm or WASI import module.");
-        }
         if (!definition.IsStatic || definition.IsAbstract || definition.HasBody ||
             definition.GenericArity != 0 || method.DeclaringType.ContainsGenericParameters ||
             method.DeclaringType.Shape == CliTypeShape.GenericInstantiation ||
@@ -44,6 +39,14 @@ public sealed class NativeDeclarationValidator : INativeDeclarationValidator
             import.HasMarshalling && definition.NativeMarshalling == NativeMarshallingRules.Runtime)
         {
             throw Unsupported(method, "Native varargs and runtime marshalling are unsupported.");
+        }
+        // With runtime marshalling the import's stub keeps errno (NativeMarshallingStub); desktop .NET's call without it
+        // throws MarshalDirectiveException.
+        if ((import.Attributes & MethodImportAttributes.SetLastError) != 0 &&
+            definition.NativeMarshalling == NativeMarshallingRules.Disabled)
+        {
+            throw Unsupported(method,
+                "SetLastError on a DllImport needs runtime marshalling, which the assembly disables; use LibraryImport.");
         }
         // Winapi, Cdecl, StdCall and ThisCall are each the C ABI, as on desktop .NET's 64-bit
         // platforms (UnmanagedCallingConventions), which fail FastCall. A suppressed GC transition
@@ -67,20 +70,13 @@ public sealed class NativeDeclarationValidator : INativeDeclarationValidator
         // NetWasm does not have, so a signature it accepts is the same with them, as on desktop .NET.
         if ((import.Attributes & ~(MethodImportAttributes.CallingConventionMask |
             MethodImportAttributes.ExactSpelling | MethodImportAttributes.CharSetMask |
-            MethodImportAttributes.BestFitMappingMask | MethodImportAttributes.ThrowOnUnmappableCharMask)) != 0)
+            MethodImportAttributes.BestFitMappingMask | MethodImportAttributes.ThrowOnUnmappableCharMask |
+            MethodImportAttributes.SetLastError)) != 0)
         {
             throw Unsupported(method,
                 "Only the C ABI with no additional native import semantics is supported.");
         }
     }
-
-    // NetWasm's own modules and WASI interfaces are supplied by the runtime and
-    // the component model, never by an application import.
-    public static bool IsReservedImportModule(string module) =>
-        module.StartsWith("netwasm.", StringComparison.Ordinal) ||
-        module.StartsWith("netwasm:", StringComparison.Ordinal) ||
-        module.StartsWith("wasi:", StringComparison.Ordinal) ||
-        module.StartsWith("wasi_", StringComparison.Ordinal);
 
     private static CompilerException Unsupported(MethodInstanceModel method, string message) =>
         new(new(DiagnosticCode.NativeInterop, message, method.CanonicalName));

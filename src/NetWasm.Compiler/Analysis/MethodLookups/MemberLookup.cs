@@ -9,7 +9,7 @@ namespace NetWasm.Compiler.Analysis.MethodLookups;
 // A lookup's constant arguments: what it looks for, by name, with its BindingFlags, its parameter types (a property's index
 // parameter types) and the return type it asks for, if any.
 internal sealed record MemberLookup(
-    LookupKind Kind, string Name, int Flags, ImmutableArray<CliTypeIdentity> Parameters, CliTypeIdentity? ReturnType);
+    MemberLookupKind Kind, string Name, int Flags, ImmutableArray<CliTypeIdentity> Parameters, CliTypeIdentity? ReturnType);
 
 // A lookup read from a body, whose constant arguments start at the instruction `First` and run up to the call.
 internal sealed record ConstantLookup(MemberLookup Lookup, int First);

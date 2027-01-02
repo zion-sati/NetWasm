@@ -7,6 +7,6 @@ namespace NetWasm.Compiler.Analysis;
 
 internal interface IPureMathCallClassifier
 {
-    // Whether the call is a Math function of floating values that cannot throw.
+    // Whether the call only computes a value from its arguments and cannot throw, as a Math function of floating values.
     bool IsPure(MethodInstanceModel method);
 }

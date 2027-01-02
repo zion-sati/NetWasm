@@ -3,7 +3,7 @@
 These helpers host the pinned wasm-tools Preview 1 binary and Binaryen merge/opt
 CLIs from `eng/toolchain.json`. They accept owned byte maps and CLI arguments;
 NetWasm's existing planning policy selects commands and inputs. Worker scheduling,
-UI messages, jco and guest Preview 2 imports stay with their existing owners.
+UI messages, jco and guest WASI imports stay with their existing owners.
 The source uses NetWasm Community License 1.0 under the repository license map;
 retain upstream tool/shim notices when distributing assets.
 

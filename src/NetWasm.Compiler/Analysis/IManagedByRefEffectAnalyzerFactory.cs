@@ -10,5 +10,6 @@ internal interface IManagedByRefEffectAnalyzerFactory
 {
     IManagedByRefEffectAnalyzer Create(
         IMethodRepository methods,
-        IRuntimeIntrinsicRegistry intrinsics);
+        IRuntimeIntrinsicRegistry intrinsics,
+        IReplaceableMethodClassifier replaceable);
 }

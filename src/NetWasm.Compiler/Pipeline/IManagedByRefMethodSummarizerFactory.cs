@@ -8,5 +8,6 @@ namespace NetWasm.Compiler.Pipeline;
 
 internal interface IManagedByRefMethodSummarizerFactory
 {
-    IManagedByRefMethodSummarizer Create(IMethodRepository methods, IRuntimeIntrinsicRegistry intrinsics);
+    IManagedByRefMethodSummarizer Create(IMethodRepository methods, IRuntimeIntrinsicRegistry intrinsics,
+        IReplaceableMethodClassifier replaceable);
 }

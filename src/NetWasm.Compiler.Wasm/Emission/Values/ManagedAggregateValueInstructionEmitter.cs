@@ -35,11 +35,11 @@ internal sealed class ManagedAggregateValueInstructionEmitter(
         {
             return false;
         }
-        // The lane planner gives no call result stored whole to an access, which reads the value's stack local.
-        if (request.Context.CallResultLanes.WholeStores.ContainsKey(request.Instruction.Offset))
+        // The planners give no value stored whole from its fields to an access, which reads the value's stack local.
+        if (request.Context.LanesStoredAt(request.Instruction.Offset) is not null)
         {
             throw new InvalidOperationException(
-                $"the call result stored whole at IL_{request.Instruction.Offset:x4} goes through a scalar-replaced aggregate's access");
+                $"the value stored whole at IL_{request.Instruction.Offset:x4} goes through a scalar-replaced aggregate's access");
         }
         var kind = access.Access.StackKind;
         var lanes = access.Reads.IsEmpty ? access.Writes : access.Reads;

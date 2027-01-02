@@ -4,6 +4,7 @@
 using System;
 using System.Collections.Immutable;
 using System.Linq;
+using NetWasm.Compiler.Analysis.NamedLocals;
 using NetWasm.Compiler.ControlFlow;
 using NetWasm.Compiler.Core;
 
@@ -23,11 +24,12 @@ internal interface IBlockLocalSlotSharer
 // same block can be one local, as Release IL reuses its temporaries. A local whose address is taken, or that the
 // signature pins, keeps its own.
 internal sealed class BlockLocalSlotSharer(IShareableLocalFinder shareable, IBlockLocalAppearanceReader appearances,
-    IBlockLocalSlotAssigner assigner, bool enabled) : IBlockLocalSlotSharer
+    IBlockLocalSlotAssigner assigner, ILocalRenumberer renumberer, bool enabled) : IBlockLocalSlotSharer
 {
     private readonly IShareableLocalFinder _shareable = shareable ?? throw new ArgumentNullException(nameof(shareable));
     private readonly IBlockLocalAppearanceReader _appearances = appearances ?? throw new ArgumentNullException(nameof(appearances));
     private readonly IBlockLocalSlotAssigner _assigner = assigner ?? throw new ArgumentNullException(nameof(assigner));
+    private readonly ILocalRenumberer _renumberer = renumberer ?? throw new ArgumentNullException(nameof(renumberer));
 
     public CilMethodBody Rewrite(CilMethodBody body)
     {
@@ -37,23 +39,6 @@ internal sealed class BlockLocalSlotSharer(IShareableLocalFinder shareable, IBlo
         // Without two candidates of one type nothing can share, and the graph is not built.
         if (_shareable.Find(body) is not { } locals) return body;
         var slots = _assigner.Assign(locals, _appearances.Read(body, locals));
-        if (slots.Count == body.Locals.Length) return body;
-        var instructions = body.Instructions.Select(instruction => instruction is
-        {
-            Operation: CilOperation.LoadLocal or CilOperation.StoreLocal or CilOperation.LoadLocalAddress,
-            Operand: CilOperand.Index { Value: var local },
-        }
-            ? instruction with { Operand = new CilOperand.Index(slots.Index[local]) }
-            : instruction);
-        return body with
-        {
-            Instructions = [.. instructions],
-            ExceptionRegions = [.. body.ExceptionRegions.Select(region => region.PassThroughLocal is { } local
-                ? region with { PassThroughLocal = slots.Index[local] }
-                : region)],
-            Locals = [.. slots.First.Select(local => body.Locals[local])],
-            LocalSignatureTypes = [.. slots.First.Select(local => body.LocalSignatureTypes[local])],
-            PinnedLocals = [.. body.PinnedLocals.Select(local => slots.Index[local])],
-        };
+        return slots.Count == body.Locals.Length ? body : _renumberer.Renumber(body, slots);
     }
 }

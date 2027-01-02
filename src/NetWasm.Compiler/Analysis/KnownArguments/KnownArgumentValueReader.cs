@@ -18,8 +18,9 @@ internal interface IKnownArgumentValueReader
 // Comparer<T>.Default for a closed T are an object of exactly the comparer class CoreLib chooses for T
 // (DefaultComparerSelector). A load of an argument the body's own copy fixes reads the definitions that reach it
 // (KnownValueBody): the copy's value for the argument on entry, which a copy passes on to its callees, and the value each
-// starg stores. They must all be one value. A dup's copies are the value it copies, as C# keeps a delegate it caches
-// (CachedDelegateCreationView) or passes on an object it initializes.
+// starg stores. They must all be one value. So does a load of a local, where the body was read for its locals. A dup's
+// copies are the value it copies, as C# keeps a delegate it caches (CachedDelegateCreationView) or passes on an object it
+// initializes.
 internal sealed class KnownArgumentValueReader(
     ICalledMethodResolver calledMethods,
     IDelegateMethodClassifier delegateMethods,
@@ -65,21 +66,19 @@ internal sealed class KnownArgumentValueReader(
             { Operation: CilOperation.Call } when
                 _calledMethods.Resolve(instruction) is { Definition: { Name: "get_Default", IsStatic: true } } getter &&
                 _comparers.Select(getter) is { } comparer => new KnownExactObject(comparer.Type),
-            { Operation: CilOperation.LoadArgument, Operand: CilOperand.Index { Value: var argument } } =>
-                Argument(body, producer, argument),
+            { Operation: CilOperation.LoadArgument or CilOperation.LoadLocal, Operand: CilOperand.Index { Value: var slot } } =>
+                Slot(body, producer, slot),
             _ => null,
         };
     }
 
     // The one value every definition the load reads gives; none where it reads none or two differ.
-    private KnownValue? Argument(KnownValueBody body, int load, int argument)
+    private KnownValue? Slot(KnownValueBody body, int load, int slot)
     {
         KnownValue? value = null;
         foreach (var definition in body.DefinitionsOf(load))
         {
-            var next = definition == ReachingStores.Entry
-                ? body.Body.MethodInstance?.KnownArguments?.ValueOf(argument)
-                : Stored(body, definition);
+            var next = definition == ReachingStores.Entry ? Entered(body, load, slot) : Stored(body, definition);
             if (next is null || value is not null && !value.Equals(next))
             {
                 return null;
@@ -89,7 +88,14 @@ internal sealed class KnownArgumentValueReader(
         return value;
     }
 
-    // The value the starg at the offset stores, read once per body. A store whose input comes back to it through a loop
+    // The value a slot holds when the method starts: the copy's value for an argument. A local's start is no delegate or
+    // object, so a load it reaches has no known value.
+    private static KnownValue? Entered(KnownValueBody body, int load, int slot) =>
+        body.Body.Instructions[load].Operation == CilOperation.LoadArgument
+            ? body.Body.MethodInstance?.KnownArguments?.ValueOf(slot)
+            : null;
+
+    // The value the store at the offset stores, read once per body. A store whose input comes back to it through a loop
     // (`p = p`, or two arguments swapped) meets itself being read, which has no value.
     private KnownValue? Stored(KnownValueBody body, int offset)
     {
@@ -103,7 +109,7 @@ internal sealed class KnownArgumentValueReader(
         return value;
     }
 
-    // The producer of the value on top of the stack the instruction at the offset meets (a dup, a starg or a delegate's
+    // The producer of the value on top of the stack the instruction at the offset meets (a dup, a store or a delegate's
     // constructor, so there is one); none where no path reaches the instruction, as for a store a fold has yet to drop.
     private static int? Input(KnownValueBody body, int offset) =>
         body.Validated.InstructionEntryStacks.TryGetValue(offset, out var stack)

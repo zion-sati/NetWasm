@@ -46,6 +46,25 @@ public sealed class PrimitiveStorageWidthsTests
         Assert.Null(PrimitiveStorageWidths.Of(CliTypeIdentity.Primitive("object", CliValueKind.ManagedReference, isValueType: false)));
     }
 
+    // CIL stores a byte and a bool as stind.i1, a char as stind.i2.
+    [Theory]
+    [InlineData("bool", CliValueKind.I4, "i1", CliValueKind.I4, true)]
+    [InlineData("char", CliValueKind.I4, "i2", CliValueKind.I4, true)]
+    [InlineData("u4", CliValueKind.I4, "i4", CliValueKind.I4, true)]
+    [InlineData("i2", CliValueKind.I4, "i1", CliValueKind.I4, false)]
+    [InlineData("f4", CliValueKind.F4, "i4", CliValueKind.I4, false)]
+    public void AStoresBytesHaveNoSign(string one, CliValueKind oneKind, string other, CliValueKind otherKind, bool alike) =>
+        Assert.Equal(alike, PrimitiveStorageWidths.StoredBytesOf(CliTypeIdentity.Primitive(one, oneKind)) ==
+            PrimitiveStorageWidths.StoredBytesOf(CliTypeIdentity.Primitive(other, otherKind)));
+
     [Fact]
-    public void ANullTypeThrows() => Assert.Throws<ArgumentNullException>(() => PrimitiveStorageWidths.Of(null!));
+    public void AStructStoresNoOnePrimitivesBytes() =>
+        Assert.Null(PrimitiveStorageWidths.StoredBytesOf(CliTypeIdentity.Named(Assembly, "Example", "Point", true)));
+
+    [Fact]
+    public void ANullTypeThrows()
+    {
+        Assert.Throws<ArgumentNullException>(() => PrimitiveStorageWidths.Of(null!));
+        Assert.Throws<ArgumentNullException>(() => PrimitiveStorageWidths.StoredBytesOf(null!));
+    }
 }

@@ -72,7 +72,7 @@ public sealed class OrdinalLiteralHelperResolverTests
 
         internal List<string> Found { get; } = [];
 
-        public TypeDefinitionModel FindType(string fullName)
+        public TypeDefinitionModel FindType(string fullName, string feature)
         {
             Found.Add(fullName);
             return new(StringType, "System", fullName["System.".Length..], false, [], [.. _methods.Keys]);

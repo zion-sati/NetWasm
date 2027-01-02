@@ -2,11 +2,20 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using System;
-using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Logging;
+using NetWasm.Compiler.Core.StructComparisons;
+using NetWasm.Compiler.Core.Types;
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Wasm.Emission.Barebones;
+using NetWasm.Compiler.Wasm.Emission.GeneratedFunctions;
+using NetWasm.Compiler.Wasm.Emission.Instructions.Objects;
+using NetWasm.Compiler.Wasm.Emission.Instructions.Runtime;
+using NetWasm.Compiler.Wasm.Emission.NumberOrders;
+using NetWasm.Compiler.Wasm.Emission.PatchedPrograms;
 using NetWasm.Compiler.Wasm.Emission.Planning;
 using NetWasm.Compiler.Wasm.Units;
+using NetWasm.Extensions.DependencyInjection;
+using NetWasm.Extensions.DependencyInjection.Extensions;
+using NetWasm.Extensions.Logging;
 
 namespace NetWasm.Compiler.Wasm.Emission.Methods;
 
@@ -49,6 +58,16 @@ internal sealed class ManagedBodySharedCapabilities(
     public CompiledUnitState? Units { get; } = units?.Directory is null ? null : units;
     // Structures outlined methods when they are emitted after all.
     public IWasmMethodLowerer? Structuring { get; init; } = units?.Structuring;
+    // What a replay answers a struct's compared fields with; null where they are planned from the program's metadata.
+    public IValueTypeEqualityFieldPlanner? ComparedFields { get; init; }
+    // WasmEmissionRequest.Barebones.
+    public bool Barebones { get; init; }
+
+    // WasmEmissionRequest.BarebonesExceptions.
+    public bool BarebonesExceptions { get; init; }
+
+    // Whether edits patch the program as it runs (WasmEmissionRequest.PatchReserve).
+    public bool TakesEdits { get; init; }
 }
 
 internal interface IManagedBodyWorkerFactory
@@ -71,10 +90,10 @@ internal static class ManagedBodyWorkerCompositionRoot
     {
         ArgumentNullException.ThrowIfNull(fork);
         var logger = new MethodBufferedLogger(shared.Logger);
-        var dependencies = shared.Units is null ? null : new UnitDependencyLog();
+        var recording = shared.Units is null ? null : new ManagedBodyRecording(new(), new(), new());
         ICompiledUnitRestorer? restorer = null;
         var registrations = new ServiceCollection();
-        if (dependencies is null)
+        if (recording is null)
         {
             registrations.AddWasmModuleEmission(
                 shared.Types, shared.TypeDefinitions, shared.Fields,
@@ -86,9 +105,16 @@ internal static class ManagedBodyWorkerCompositionRoot
         }
         else
         {
+            var dependencies = recording.Dependencies;
             var values = new RecordingValueLayoutProvider(fork.Values, dependencies);
             var types = new RecordingTypeLayoutProvider(shared.TypeLayouts, dependencies);
             var fields = new RecordingInstanceFieldLayoutProvider(fork.Fields, dependencies);
+            var nullables = new NullableTypeResolver();
+            var comparedFields = new RecordingValueTypeEqualityFieldPlanner(
+                new ValueTypeEqualityFieldPlanner(
+                    new StructComparisonPlanner(shared.TypeDefinitions, shared.Fields, shared.Methods, nullables),
+                    new StructFieldMethodResolver(shared.TypeDefinitions, shared.Methods, nullables), fields, values),
+                dependencies);
             var statics = new RecordingStaticFieldLayoutProvider(shared.StaticFields, dependencies);
             var data = new RecordingStaticDataLayout(shared.StaticData, dependencies);
             var descriptors = new RecordingMemberDescriptorLayout(shared.MemberDescriptors, dependencies);
@@ -112,10 +138,22 @@ internal static class ManagedBodyWorkerCompositionRoot
                             _ = dependencies.End();
                         }
                         return dependencies.Answers;
-                    }, types, values, fields, statics, data, descriptors, exceptions, typeDescriptors,
+                    }, types, values, fields, comparedFields, statics, data, descriptors, exceptions, typeDescriptors,
                     shared.TypeDefinitions, shared.Fields, new UnitTypeResolver(shared.Fields)),
-                new WasmIndexOperandRewriter());
+                new UnitCodeRenumberer(new ProgramNumberOrderer()), new UnitBodyRewriter());
+            registrations.AddSingleton<IValueTypeEqualityFieldPlanner>(comparedFields);
+            registrations.AddSingleton<IIntegerConstantLog>(recording.Integers);
+            registrations.AddSingleton<INumberOrderLog>(recording.Orders);
+            registrations.AddSingleton<IProgramNumberOrderer>(new RecordingProgramNumberOrderer(new ProgramNumberOrderer(), recording.Orders));
         }
+        if (shared.ComparedFields is { } answered)
+            registrations.AddSingleton(answered);
+        if (shared.Barebones)
+            registrations.UseBarebonesBodies();
+        if (shared.BarebonesExceptions)
+            registrations.UseBarebonesExceptions();
+        if (shared.TakesEdits)
+            registrations.UsePatchedProgramBodies();
         if (shared.Structuring is { } structuring)
             registrations.AddSingleton(structuring);
         var provider = registrations.BuildServiceProvider(
@@ -124,14 +162,14 @@ internal static class ManagedBodyWorkerCompositionRoot
                 ValidateOnBuild = true,
                 ValidateScopes = true,
             });
-        var worker = Resolve(provider, provider, logger, dependencies);
+        var worker = Resolve(provider, provider, logger, recording);
         if (restorer is null) return worker;
         ManagedBodyReplay? replay = null;
         if (shared.Units!.Replay is { } unitReplay)
             replay = new(Beside(worker, () => Create(unitReplay.Capabilities(shared), unitReplay.Fork)), unitReplay);
-        return new ManagedBodyWorker(provider, worker.Ordinary, worker.Constructed, worker.Logger)
+        return new ManagedBodyWorker(provider, worker.Ordinary, worker.Constructed, worker.SharedDispatches, worker.StaticInitializers, worker.AddedTypeObjects, worker.AddedDelegates, worker.AddedFilters, worker.Logger)
         {
-            Dependencies = dependencies,
+            Recording = recording,
             Restorer = restorer,
             VerifiesUnits = shared.Units.Verifies,
             Replay = replay,
@@ -156,16 +194,21 @@ internal static class ManagedBodyWorkerCompositionRoot
         ServiceProvider provider,
         IDisposable owner,
         MethodBufferedLogger logger,
-        UnitDependencyLog? dependencies = null)
+        ManagedBodyRecording? recording = null)
     {
         try
         {
             return new(owner,
                 provider.GetRequiredService<IManagedDefinitionFunctionAppender>(),
                 provider.GetRequiredService<IConstructedMethodFunctionAppender>(),
+                provider.GetRequiredService<ISharedVirtualDispatchFunctionAppender>(),
+                provider.GetRequiredService<IStaticInitializerFunctionEmitter>(),
+                provider.GetRequiredService<IAddedTypeObjectFunctionEmitter>(),
+                provider.GetRequiredService<IAddedDelegateFunctionEmitter>(),
+                provider.GetRequiredService<IAddedFilterFunctionEmitter>(),
                 logger)
             {
-                Dependencies = dependencies,
+                Recording = recording,
             };
         }
         catch
@@ -180,13 +223,24 @@ internal sealed class ManagedBodyWorker(
     IDisposable provider,
     IManagedDefinitionFunctionAppender ordinary,
     IConstructedMethodFunctionAppender constructed,
+    ISharedVirtualDispatchFunctionAppender sharedDispatches,
+    IStaticInitializerFunctionEmitter staticInitializers,
+    IAddedTypeObjectFunctionEmitter addedTypeObjects,
+    IAddedDelegateFunctionEmitter addedDelegates,
+    IAddedFilterFunctionEmitter addedFilters,
     MethodBufferedLogger logger) : IDisposable
 {
     public IManagedDefinitionFunctionAppender Ordinary { get; } = ordinary;
     public IConstructedMethodFunctionAppender Constructed { get; } = constructed;
+    // Only a hot-reload patch writes these beside its methods; a module's come from its generated functions.
+    public ISharedVirtualDispatchFunctionAppender SharedDispatches { get; } = sharedDispatches;
+    public IStaticInitializerFunctionEmitter StaticInitializers { get; } = staticInitializers;
+    public IAddedTypeObjectFunctionEmitter AddedTypeObjects { get; } = addedTypeObjects;
+    public IAddedDelegateFunctionEmitter AddedDelegates { get; } = addedDelegates;
+    public IAddedFilterFunctionEmitter AddedFilters { get; } = addedFilters;
     public MethodBufferedLogger Logger { get; } = logger;
-    // Records the current method's queries when compiled units are on.
-    public UnitDependencyLog? Dependencies { get; init; }
+    // Records the current method when compiled units are on.
+    public ManagedBodyRecording? Recording { get; init; }
     // Restores a method from its compiled unit when the unit is still valid.
     public ICompiledUnitRestorer? Restorer { get; init; }
     // Emits restored methods as well, to prove their units sound.

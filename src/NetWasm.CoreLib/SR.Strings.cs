@@ -352,6 +352,7 @@ namespace System
         internal static string NotSupported_CannotCallGetHashCodeOnSpan => UsingResourceKeys() ? "NotSupported_CannotCallGetHashCodeOnSpan" : "GetHashCode() on Span and ReadOnlySpan is not supported.";
         internal static string NotSupported_DBNullSerial => UsingResourceKeys() ? "NotSupported_DBNullSerial" : "Only one DBNull instance may exist, and calls to DBNull deserialization methods are not allowed.";
         internal static string NotSupported_FixedSizeCollection => UsingResourceKeys() ? "NotSupported_FixedSizeCollection" : "Collection was of a fixed size.";
+        internal static string NotSupported_InlineArrayEqualsGetHashCode => UsingResourceKeys() ? "NotSupported_InlineArrayEqualsGetHashCode" : "Calling built-in Equals() or GetHashCode() on type marked as InlineArray is invalid.";
         internal static string NotSupported_IntegerEnumOrPrimitiveTypeRequired => UsingResourceKeys() ? "NotSupported_IntegerEnumOrPrimitiveTypeRequired" : "The specified type must be an integer primitive type or an enum type.";
         internal static string NotSupported_KeyCollectionSet => UsingResourceKeys() ? "NotSupported_KeyCollectionSet" : "Mutating a key collection derived from a dictionary is not allowed.";
         internal static string NotSupported_MaxWaitHandles => UsingResourceKeys() ? "NotSupported_MaxWaitHandles" : "The number of WaitHandles must be less than or equal to 64.";
@@ -397,6 +398,7 @@ namespace System
         internal static string Task_InvalidTimerTimeSpan => UsingResourceKeys() ? "Task_InvalidTimerTimeSpan" : "The value needs to translate in milliseconds to -1 (signifying an infinite timeout), 0, or a positive integer less than or equal to the maximum allowed timer duration.";
         internal static string Task_MultiTaskContinuation_EmptyTaskList => UsingResourceKeys() ? "Task_MultiTaskContinuation_EmptyTaskList" : "The tasks argument contains no tasks.";
         internal static string Task_MultiTaskContinuation_NullTask => UsingResourceKeys() ? "Task_MultiTaskContinuation_NullTask" : "The tasks argument included a null value.";
+        internal static string Task_MustBeCompleted => UsingResourceKeys() ? "Task_MustBeCompleted" : "The provided task must have already completed.";
         internal static string Task_RunSynchronously_AlreadyStarted => UsingResourceKeys() ? "Task_RunSynchronously_AlreadyStarted" : "RunSynchronously may not be called on a task that was already started.";
         internal static string Task_RunSynchronously_Continuation => UsingResourceKeys() ? "Task_RunSynchronously_Continuation" : "RunSynchronously may not be called on a continuation task.";
         internal static string Task_RunSynchronously_Promise => UsingResourceKeys() ? "Task_RunSynchronously_Promise" : "RunSynchronously may not be called on a task not bound to a delegate, such as the task returned from an asynchronous method.";

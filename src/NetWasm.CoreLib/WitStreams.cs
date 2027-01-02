@@ -4,6 +4,7 @@
 namespace System.Runtime.InteropServices.WebAssembly
 {
     using System.Collections.Generic;
+    using System.Diagnostics.CodeAnalysis;
     using System.IO;
     using System.Threading;
     using System.Threading.Tasks;
@@ -42,17 +43,27 @@ namespace System.Runtime.InteropServices.WebAssembly
 
     // A received stream<u8>: each read copies from the stream's readable end, and the writer
     // dropping its end is the end of the data. A synchronous read waits for the copy, which only
-    // an async-typed task may do. Disposing the reader drops its end.
+    // an async-typed task may do. Disposing the reader drops its end, once no read is in progress: the host still copies
+    // into one that is. The Component Model traps on a copy from an end that is already copying, so a read started
+    // during another waits for its turn, in the order they started.
     public sealed class WitStreamReader : Stream
     {
-        private const int Blocked = -1;
         private const uint Dropped = 1;
 
         private readonly WitStreamIntrinsics _intrinsics;
+        private readonly IWitBlockedRead _blockedRead;
+        private readonly WitReadTurns _turns = new();
         private int _readable;
         private bool _ended;
+        private bool _disposed;
+        private bool _reading;
 
         public WitStreamReader(int readable, WitStreamIntrinsics intrinsics)
+            : this(readable, intrinsics, new WitBlockedRead(readable))
+        {
+        }
+
+        internal WitStreamReader(int readable, WitStreamIntrinsics intrinsics, IWitBlockedRead blockedRead)
         {
             if (readable == 0)
             {
@@ -61,9 +72,10 @@ namespace System.Runtime.InteropServices.WebAssembly
 
             _readable = readable;
             _intrinsics = intrinsics ?? throw new ArgumentNullException(nameof(intrinsics));
+            _blockedRead = blockedRead;
         }
 
-        public override bool CanRead => _readable != 0;
+        public override bool CanRead => !_disposed;
 
         public override bool CanSeek => false;
 
@@ -80,46 +92,55 @@ namespace System.Runtime.InteropServices.WebAssembly
         public override int Read(byte[] buffer, int offset, int count)
         {
             ValidateBufferArguments(buffer, offset, count);
-            if (!Begin(count, out var native))
+            if (IsEmpty(count))
             {
                 return 0;
             }
 
+            if (_turns.Taken)
+            {
+                WaitInPlace(_turns.Enqueue(default));
+            }
+
+            nuint native = 0;
             try
             {
-                var status = _intrinsics.Read(_readable, native, unchecked((nuint)count));
-                var result = status == Blocked
-                    ? WasiPlatformServicesComposition.CreateWaitableEventAwaiter().Await(_readable)
-                    : unchecked((uint)status);
-                return Finish(result, native, buffer.AsSpan(offset, count));
+                if (!Begin(count, out native))
+                {
+                    return 0;
+                }
+
+                var result = _intrinsics.Read(_readable, native, unchecked((nuint)count));
+                if (result == IWitBlockedRead.Blocked)
+                {
+                    result = AwaitHostInPlace();
+                }
+
+                if (result == IWitBlockedRead.Cancelled)
+                {
+                    ThrowCancelled(default);
+                }
+
+                return Finish(unchecked((uint)result), native, buffer.AsSpan(offset, count));
             }
             finally
             {
-                CanonicalAbi.Free(native);
+                // A read whose bytes were there has taken no turn.
+                if (_turns.Taken)
+                {
+                    EndTurn(native);
+                }
+                else if (native != 0)
+                {
+                    CanonicalAbi.Free(native);
+                }
             }
         }
 
-        public override async ValueTask<int> ReadAsync(
+        public override ValueTask<int> ReadAsync(
             Memory<byte> buffer,
-            CancellationToken cancellationToken = default)
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            if (!Begin(buffer.Length, out var native))
-            {
-                return 0;
-            }
-
-            try
-            {
-                var status = _intrinsics.Read(_readable, native, unchecked((nuint)buffer.Length));
-                var result = await CanonicalAbi.AwaitCopy(_readable, status).ConfigureAwait(false);
-                return Finish(unchecked((uint)result), native, buffer.Span);
-            }
-            finally
-            {
-                CanonicalAbi.Free(native);
-            }
-        }
+            CancellationToken cancellationToken = default) =>
+            _turns.Taken ? ReadInTurn(buffer, cancellationToken) : ReadNow(buffer, cancellationToken);
 
         public override Task<int> ReadAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken)
         {
@@ -139,32 +160,192 @@ namespace System.Runtime.InteropServices.WebAssembly
 
         protected override void Dispose(bool disposing)
         {
-            if (_readable != 0)
+            _disposed = true;
+            if (_reading)
+            {
+                _blockedRead.End();
+            }
+
+            DropIfDisposed();
+            base.Dispose(disposing);
+        }
+
+        private void DropIfDisposed()
+        {
+            if (_disposed && !_reading && _readable != 0)
             {
                 var readable = _readable;
                 _readable = 0;
                 _intrinsics.DropReadable(readable);
             }
-
-            base.Dispose(disposing);
         }
 
-        // False when nothing can be read: the stream ended, or the buffer is empty.
-        private bool Begin(int count, out nuint native)
+        // A method of its own keeps this wait out of the state of every read that overlaps no other.
+        private async ValueTask<int> ReadInTurn(Memory<byte> buffer, CancellationToken cancellationToken)
         {
-            if (_readable == 0)
+            cancellationToken.ThrowIfCancellationRequested();
+            if (IsEmpty(buffer.Length))
+            {
+                return 0;
+            }
+
+            if (await _turns.Enqueue(cancellationToken).Task.ConfigureAwait(false) == IWitBlockedRead.Cancelled)
+            {
+                ThrowCancelled(cancellationToken);
+            }
+
+            return await ReadNow(buffer, cancellationToken).ConfigureAwait(false);
+        }
+
+        private async ValueTask<int> ReadNow(Memory<byte> buffer, CancellationToken cancellationToken)
+        {
+            nuint native = 0;
+            try
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                if (!Begin(buffer.Length, out native))
+                {
+                    return 0;
+                }
+
+                var result = _intrinsics.Read(_readable, native, unchecked((nuint)buffer.Length));
+                if (result == IWitBlockedRead.Blocked)
+                {
+                    result = await AwaitHost(cancellationToken).ConfigureAwait(false);
+                }
+
+                if (result == IWitBlockedRead.Cancelled)
+                {
+                    ThrowCancelled(cancellationToken);
+                }
+
+                return Finish(unchecked((uint)result), native, buffer.Span);
+            }
+            finally
+            {
+                // A read whose bytes were there has taken no turn.
+                if (_turns.Taken)
+                {
+                    EndTurn(native);
+                }
+                else if (native != 0)
+                {
+                    CanonicalAbi.Free(native);
+                }
+            }
+        }
+
+        // Whether nothing can be read: the stream ended, or the buffer is empty.
+        private bool IsEmpty(int count)
+        {
+            if (_disposed)
             {
                 throw new ObjectDisposedException(nameof(WitStreamReader));
             }
 
+            return _ended || count == 0;
+        }
+
+        // False when nothing can be read: the read before this one may have been the last.
+        private bool Begin(int count, out nuint native)
+        {
             native = 0;
-            if (_ended || count == 0)
+            if (IsEmpty(count))
             {
                 return false;
             }
 
             native = CanonicalAbi.Allocate(unchecked((nuint)count), 1);
             return true;
+        }
+
+        // A read ends early when its token is cancelled, or else the stream disposed, before its turn or any byte came.
+        [DoesNotReturn]
+        private static void ThrowCancelled(CancellationToken cancellationToken)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            throw new ObjectDisposedException(nameof(WitStreamReader));
+        }
+
+        // A token's callback that throws during the wait leaves the read without a result, and what it copied is lost, so the
+        // stream ends. A read that may not wait here leaves the stream to the next one.
+        private Task<int> AwaitHost(CancellationToken cancellationToken)
+        {
+            _turns.Take();
+            _reading = true;
+            try
+            {
+                return _blockedRead.Await(cancellationToken);
+            }
+            catch (Exception exception) when (!PlatformServices.IsRefusedWait(exception))
+            {
+                _disposed = true;
+                throw;
+            }
+        }
+
+        private int AwaitHostInPlace()
+        {
+            _turns.Take();
+            _reading = true;
+            try
+            {
+                return _blockedRead.AwaitInPlace(() => _disposed);
+            }
+            catch (Exception exception) when (!PlatformServices.IsRefusedWait(exception))
+            {
+                _disposed = true;
+                throw;
+            }
+        }
+
+        // The event loop does not run while a synchronous read waits, so it finishes the reads before it itself.
+        private void WaitInPlace(WitReadTurn turn)
+        {
+            try
+            {
+                while (!turn.Task.IsCompleted)
+                {
+                    if (!_turns.StartNext() && !FinishInPlace())
+                    {
+                        throw new NotSupportedException(
+                            "A synchronous read cannot wait here for another read of this stream; use ReadAsync.");
+                    }
+                }
+            }
+            finally
+            {
+                // A read that could not wait gives its turn away; one that has its turn is unaffected.
+                turn.TrySetResult(IWitBlockedRead.Cancelled);
+            }
+        }
+
+        // The read in progress ends without a result when a token's callback throws during the wait for it, and the stream with
+        // it.
+        private bool FinishInPlace()
+        {
+            try
+            {
+                return _blockedRead.FinishInPlace(() => _disposed);
+            }
+            catch (Exception exception) when (!PlatformServices.IsRefusedWait(exception))
+            {
+                _disposed = true;
+                _blockedRead.End();
+                throw;
+            }
+        }
+
+        private void EndTurn(nuint native)
+        {
+            if (native != 0)
+            {
+                CanonicalAbi.Free(native);
+            }
+
+            _reading = false;
+            DropIfDisposed();
+            _turns.PassOn();
         }
 
         private unsafe int Finish(uint result, nuint native, Span<byte> destination)
@@ -182,11 +363,12 @@ namespace System.Runtime.InteropServices.WebAssembly
 
     // A sent stream<u8>: the bytes of a source Stream copied into a new stream's writable end,
     // whose readable end the callee receives. The copy runs on the event loop; it ends, and
-    // drops its end, at the source's end or when the reader drops the stream.
+    // drops its end, at the source's end, when the reader drops the stream or when a synchronous call ends.
     internal static class WitStreamWriter
     {
         private const int BufferSize = 4096;
-        private const uint Dropped = 1;
+        private const int Blocked = -1;
+        private const uint Completed = 0;
 
         internal static int Start(Stream source, WitStreamIntrinsics intrinsics)
         {
@@ -208,6 +390,14 @@ namespace System.Runtime.InteropServices.WebAssembly
 
             return unchecked((int)ends);
         }
+
+        // A synchronous call that ends also ends its write, whose reader may never read it.
+        private static Task<int> AwaitWrite(int writable, int status, WitStreamIntrinsics intrinsics) =>
+            PlatformServices.CurrentSynchronousLowering is { } synchronous && status == Blocked &&
+                intrinsics is WitCancellableStreamIntrinsics cancellable
+                ? Task.FromResult(PlatformServices.AwaitCopyInPlace(
+                    writable, synchronous.HasEnded, () => cancellable.CancelWrite(writable)))
+                : CanonicalAbi.AwaitCopy(writable, status);
 
         private static async Task Copy(Stream source, int writable, WitStreamIntrinsics intrinsics)
         {
@@ -236,9 +426,9 @@ namespace System.Runtime.InteropServices.WebAssembly
                             writable,
                             native + unchecked((nuint)written),
                             unchecked((nuint)(read - written)));
-                        var result = unchecked((uint)await CanonicalAbi.AwaitCopy(writable, status).ConfigureAwait(false));
+                        var result = unchecked((uint)await AwaitWrite(writable, status, intrinsics).ConfigureAwait(false));
                         written += unchecked((int)(result >> 4));
-                        if ((result & 0xF) == Dropped)
+                        if ((result & 0xF) != Completed)
                         {
                             return;
                         }

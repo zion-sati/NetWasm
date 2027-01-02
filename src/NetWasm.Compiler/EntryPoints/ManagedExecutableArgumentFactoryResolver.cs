@@ -42,7 +42,7 @@ internal sealed class ManagedExecutableArgumentFactoryResolver(IArgumentReadDete
         var name = _reads.Detect(bodies.ReadMethodBody(entryPoint), 0)
             ? ArgumentFactoryMethod
             : IgnoredArgumentsMethod;
-        var platformServices = types.FindType(PlatformServicesType);
+        var platformServices = types.FindType(PlatformServicesType, "Main's string[] parameter");
         var candidates = platformServices.Methods
             .Select(methods.GetMethod)
             .Where(method => IsArgumentFactory(method, name))

@@ -90,12 +90,12 @@ public sealed class PropertyLookupResolverTests
     [Fact]
     public void RejectsMissingInputs()
     {
-        Assert.Throws<ArgumentNullException>(() => Resolver().Resolve(null!, Lookups.Of(LookupKind.Property, "Value", 0)));
+        Assert.Throws<ArgumentNullException>(() => Resolver().Resolve(null!, Lookups.Of(MemberLookupKind.Property, "Value", 0)));
         Assert.Throws<ArgumentNullException>(() => Resolver().Resolve(_root, null!));
     }
 
     private LookupAnswer Resolve(CliTypeIdentity type, int flags, CliTypeIdentity? returnType = null, params CliTypeIdentity[] index) =>
-        Resolver().Resolve(type, Lookups.Of(LookupKind.Property, "Value", flags, index) with { ReturnType = returnType });
+        Resolver().Resolve(type, Lookups.Of(MemberLookupKind.Property, "Value", flags, index) with { ReturnType = returnType });
 
     private PropertyLookupResolver Resolver() =>
         new(new WorldChains(_world), _declared, new AcceptedPairs((LookupWorld.Long, LookupWorld.Int)));

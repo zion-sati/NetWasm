@@ -40,6 +40,10 @@ internal sealed record ReachabilityInstructionAnalysis(
     ImmutableArray<MethodInstanceModel> CallableMethods,
     ImmutableArray<ManagedCallSite> CallSites)
 {
+    // Of the run-time types, those whose Type object the instructions can make; the others they only name, as a type
+    // test does (OperandTypeObjectClassifier).
+    public ImmutableArray<CliTypeIdentity> TypeObjects { get; init; } = [];
+
     public ImmutableArray<MethodInstanceModel> MethodDescriptors { get; init; } = [];
 
     public ImmutableArray<FieldInstanceModel> FieldDescriptors { get; init; } = [];
@@ -68,6 +72,12 @@ internal sealed record ReachabilityInstructionAnalysis(
     public bool RequiresManifestResources { get; init; }
     public bool RequiresAssemblyNames { get; init; }
     public bool RequiresAssemblyEnumeration { get; init; }
+
+    // The generic definitions the instructions look an instantiation of up (Type.FindConstructedType), and whether they look
+    // one up whose definition they do not name.
+    public ImmutableArray<CliTypeIdentity> LookedUpDefinitions { get; init; } = [];
+
+    public bool LooksUpUnknownDefinition { get; init; }
 
     // The facts of each group a partitioned request named, in group order (ReachabilityInstructionRequest.Groups); these
     // facts are the part outside every group.
@@ -98,6 +108,9 @@ internal sealed record ReachableMethodAnalysis(
     // instructions and can put a callee's dispatched calls where the method's own were, so the receiver flow's later
     // builds do not replay the first build's admissions into it (ClosureReceiverFlow.SiteAdmissions).
     public bool OptimizedAgain { get; init; }
+
+    // The items it adds to the program that the compile keeps (IMethodItemFingerprinter).
+    public ImmutableArray<Metadata.Inputs.InputFingerprint> Items { get; init; } = [];
 
     // The comparisons with typeof(X) the body makes, each with the facts of its typeof and of the code its equal edge
     // guards, which the closure applies once X's Type object can exist (TypeSwitches.TypeSwitchPartition).

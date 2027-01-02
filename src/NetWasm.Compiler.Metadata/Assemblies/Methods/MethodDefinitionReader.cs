@@ -53,12 +53,12 @@ internal sealed class MethodDefinitionReader : IMethodDefinitionReader
         var reader = tables.Reader;
         var method = reader.GetMethodDefinition(handle);
         var decoded = method.DecodeSignature(tables.Signatures, genericContext: null);
-        var key = new EntityKey(tables.Identity, MetadataTokens.GetToken(handle));
-        var name = reader.GetString(method.Name);
+        var key = new EntityKey(tables.Identity, tables.Tokens.Of(handle));
+        var name = tables.Names.Of(handle, reader.GetString(method.Name));
         var signature = new MethodSignatureModel(decoded.ReturnType, decoded.ParameterTypes);
         var interop = _interop.Read(reader, method, key, name, signature);
         var genericArity = method.GetGenericParameters().Count;
-        var runtimeAsync = _runtimeAsync.Read(tables, type.IsValueType, handle);
+        var runtimeAsync = _runtimeAsync.Read(tables, type.IsValueType, handle, decoded.ReturnType);
         var native = _nativeMethods.Build(tables, type.Key, genericArity != 0 || type.IsGeneric, key, name, signature);
         var nativeImport = tables.NativeImports.GetValueOrDefault(key.MetadataToken);
         var isCoreLibrary = tables.Identity.Name == CoreLibrary.Name;
@@ -110,10 +110,10 @@ internal sealed class MethodDefinitionReader : IMethodDefinitionReader
             RuntimeAsyncBody = runtimeAsync.Body,
             StateMachineMoveNext = runtimeAsync.StateMachineMoveNext,
             AsyncIteratorMoveNext = runtimeAsync.IteratorMember is { Dispose: false } moveNextAsync
-                ? new EntityKey(tables.Identity, MetadataTokens.GetToken(moveNextAsync.MoveNext))
+                ? new EntityKey(tables.Identity, tables.Tokens.Of(moveNextAsync.MoveNext))
                 : null,
             AsyncIteratorDisposeOf = runtimeAsync.IteratorMember is { Dispose: true } disposeAsync
-                ? new EntityKey(tables.Identity, MetadataTokens.GetToken(disposeAsync.MoveNextAsync))
+                ? new EntityKey(tables.Identity, tables.Tokens.Of(disposeAsync.MoveNextAsync))
                 : null,
         };
         return [.. native.Added, model, .. _runtimeAsyncMethods.Build(model)];

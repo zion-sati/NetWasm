@@ -10,7 +10,7 @@ namespace NetWasm.Compiler.ControlFlow.Tests.Structuring.ExceptionGroups;
 // Structures each range as code numbered by where it is entered, and records it with the groups named by then.
 internal sealed class RecordingRanges : IBlockRangeStructurer
 {
-    public List<(int Entry, int Start, int End, int[] Named)> Ranges { get; } = [];
+    public List<(int Entry, int Start, int End, int? Join, int[] Named)> Ranges { get; } = [];
 
     // The code of a range entered at an offset, in place of its number.
     public Dictionary<int, StructuredSequenceDraft> Bodies { get; } = [];
@@ -18,11 +18,11 @@ internal sealed class RecordingRanges : IBlockRangeStructurer
     public Action<ControlFlowStructuringState>? Structuring { get; set; }
 
     public StructuredSequenceDraft Structure(ControlFlowStructuringState state, int offset, int length) =>
-        Structure(state, offset, offset, offset + length);
+        Structure(state, offset, offset, offset + length, null);
 
-    public StructuredSequenceDraft Structure(ControlFlowStructuringState state, int entry, int start, int end)
+    public StructuredSequenceDraft Structure(ControlFlowStructuringState state, int entry, int start, int end, int? join)
     {
-        Ranges.Add((entry, start, end, [.. state.ExceptionGroupsByEntry.Keys.Order()]));
+        Ranges.Add((entry, start, end, join, [.. state.ExceptionGroupsByEntry.Keys.Order()]));
         Structuring?.Invoke(state);
         return Bodies.GetValueOrDefault(entry) ?? Code(entry);
     }

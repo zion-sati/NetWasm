@@ -163,6 +163,7 @@ public sealed class RuntimeTypeAttributeQueryTests
             instruction.Operand is CilOperand.BranchTarget { Offset: var target } &&
             fragment.Instructions[target].Operation == CilOperation.Return).ToArray();
         Assert.Equal(3, spliced.Length);
+        Assert.Equal([new(MemberLookupKind.Field, "1"), new(MemberLookupKind.Field, "2"), new(MemberLookupKind.Field, "3")], fragment.AskedMembers);
     }
 
     // Cases share a local of a type when each writes it before reading it: its first use a store, no branch landing
@@ -231,7 +232,7 @@ public sealed class RuntimeTypeAttributeQueryTests
         var reduced = fixture.Reduce();
 
         Assert.Equal([fixture.Name], reduced.Keys);
-        AssertOptimizedAgain(fixture.Output, reduced[fixture.Name]);
+        AssertOptimizedAgain(fixture.Output, reduced[fixture.Name], Marker, Marker);
         Assert.True(fixture.RuntimeTypes!.SetEquals([Holder, Plain]));
         Assert.Equal([2, 4], fixture.Requests.Select(request => request.FirstLocal));
         Assert.Equal([ReducerFixture.Argument, null], fixture.Requests.Select(request => request.NullArgumentName));
@@ -258,7 +259,7 @@ public sealed class RuntimeTypeAttributeQueryTests
         fixture.Cases = [new(Plain, Found(AttributeQueryOperation.IsDefined))];
         var reduced = fixture.Reduce();
 
-        AssertOptimizedAgain(fixture.Output, reduced[fixture.Name]);
+        AssertOptimizedAgain(fixture.Output, reduced[fixture.Name], Marker, Marker);
         Assert.All(fixture.Lowered, body => Assert.Same(fixture.Body, body));
         Assert.Equal(3, fixture.Lowered.Count);
     }
@@ -269,13 +270,13 @@ public sealed class RuntimeTypeAttributeQueryTests
     public void ALaterBuildLowersTheBodyAsReadAgain()
     {
         var fixture = new ReducerFixture();
-        AssertOptimizedAgain(fixture.Output, fixture.Reduce()[fixture.Name]);
+        AssertOptimizedAgain(fixture.Output, fixture.Reduce()[fixture.Name], Marker, Marker);
         fixture.Current = fixture.Output;
         Assert.Empty(fixture.Reduce());
 
         fixture.Current = fixture.Body;
 
-        AssertOptimizedAgain(fixture.Output, fixture.Reduce()[fixture.Name]);
+        AssertOptimizedAgain(fixture.Output, fixture.Reduce()[fixture.Name], Marker, Marker);
     }
 
     // A query on an assembly known only at run time is the run-time assembly lowering's: its cases are the assemblies it
@@ -297,11 +298,24 @@ public sealed class RuntimeTypeAttributeQueryTests
 
         AssertOptimizedAgain(fixture.Output, reduced[fixture.Name]);
         Assert.Same(fixture.Facts, fixture.DecidedWith);
+        // Once for both queries.
+        Assert.Equal(1, fixture.FactReads);
         Assert.Equal(2, fixture.Requests.Count);
         Assert.All(fixture.Requests, request => Assert.Equal([found], request.Cases));
         Assert.Equal([ReducerFixture.Argument, null], fixture.Requests.Select(request => request.NullArgumentName));
         Assert.Equal([fixture.ArgumentNull, fixture.NullReference], fixture.Requests.Select(request => request.NullTargetException));
         Assert.All(fixture.Requests, request => Assert.False(request.InheritConstant));
+    }
+
+    // An edited method is reduced alone, but the facts are the whole program's.
+    [Fact]
+    public void MethodsWithoutAQueryDoNotReadTheProgramsFacts()
+    {
+        var fixture = new ReducerFixture { Missing = "queries", AssemblyDecision = new RuntimeAssemblyAttributeQueryDecision.Declined("own class") };
+
+        Assert.Empty(fixture.Reduce());
+
+        Assert.Equal(0, fixture.FactReads);
     }
 
     // A compile without the run-time assembly lowering (a core library without assembly sources) leaves a query that
@@ -355,8 +369,10 @@ public sealed class RuntimeTypeAttributeQueryTests
 
     // The reducer's rewrite, folded, and marked for the optimizer: an answer of no attributes is an empty array that only
     // inlining its enumerator lets a foreach over it go.
-    private static void AssertOptimizedAgain(CilMethodBody folded, CilMethodBody reduced)
+    // It names the attribute of each query that became a switch over types.
+    private static void AssertOptimizedAgain(CilMethodBody folded, CilMethodBody reduced, params CliTypeIdentity[] asked)
     {
+        Assert.Equal(asked, reduced.AskedAttributes);
         Assert.Equal(folded.Instructions, reduced.Instructions);
         Assert.False(folded.OptimizesAgain);
         Assert.True(reduced.OptimizesAgain);
@@ -463,7 +479,8 @@ public sealed class RuntimeTypeAttributeQueryTests
                 new(1, 2, CilOperation.Pop, new CilOperand.None()),
                 new(2, 3, CilOperation.BranchIfFalse, new CilOperand.BranchTarget(4)),
                 new(3, 4, CilOperation.LoadNull, new CilOperand.None()),
-                new(4, 5, CilOperation.Return, new CilOperand.None())], [Plain], 5);
+                new(4, 5, CilOperation.Return, new CilOperand.None())], [Plain], 5)
+            { AskedMembers = [new(MemberLookupKind.Field, $"{Requests.Count}")] };
         }
     }
 

@@ -24,7 +24,7 @@ assert.equal(WebAssembly.Module.imports(module).some(entry =>
     entry.module === "wasi_snapshot_preview1" || entry.module === "wasi_unstable"), false);
 const instance = await WebAssembly.instantiate(module, imports);
 runtime = instance.exports;
-runtime.initialize(address(65536), 1, 0);
+runtime.initialize(address(65536), 1);
 assert.equal(environmentReads, 1);
 
 const first = runtime.component_realloc(address(0), address(0), address(1), address(18));

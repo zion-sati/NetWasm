@@ -33,6 +33,7 @@ public sealed class MetadataReadonlyTypeFieldValueResolverTests
         Assert.Equal(exposed ? null : Integer, resolver.Resolve(field.Definition.Key));
         Assert.Equal(exposed ? null : Integer, resolver.Resolve(field));
         Assert.Equal(exposed ? 0 : 2, fixture.BodyReads);
+        Assert.Equal(exposed ? 0 : 2, fixture.Loaded.Methods.Count);
         Assert.Equal(exposed ? 0 : 2, fixture.MaterializerReads);
     }
 
@@ -74,6 +75,7 @@ public sealed class MetadataReadonlyTypeFieldValueResolverTests
         Assert.Null(fixture.Create().Resolve(field));
         Assert.Equal(0, fixture.BodyReads);
         Assert.Equal(0, fixture.MaterializerReads);
+        Assert.Empty(fixture.Loaded.Methods);
         Assert.Empty(fixture.TypeArguments);
     }
 
@@ -354,6 +356,7 @@ public sealed class MetadataReadonlyTypeFieldValueResolverTests
         }
 
         internal int BodyReads { get; private set; }
+        internal MethodCodeLedger Loaded { get; } = new();
         internal int MaterializerReads { get; private set; }
         internal List<CliTypeIdentity> TypeArguments { get; } = [];
         internal AssemblyIdentity? ExposureAssembly { get; set; }
@@ -363,7 +366,7 @@ public sealed class MetadataReadonlyTypeFieldValueResolverTests
             other is null
                 ? ImmutableDictionary<AssemblyIdentity, ManagedAssembly>.Empty.Add(Assembly, _assembly)
                 : ImmutableDictionary<AssemblyIdentity, ManagedAssembly>.Empty.Add(Assembly, _assembly).Add(other._assembly.Identity, other._assembly),
-            this, this, this, this, SystemTypeKey);
+            this, this, this, this, SystemTypeKey, Loaded);
 
         public bool Classify(MethodDefinitionModel method, FieldInstanceModel field)
         {

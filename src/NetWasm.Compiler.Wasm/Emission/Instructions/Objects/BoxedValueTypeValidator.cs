@@ -11,10 +11,11 @@ using NetWasm.Compiler.Wasm.Emission.Planning;
 namespace NetWasm.Compiler.Wasm.Emission.Instructions.Objects;
 
 // A boxed value unboxes to its own type, its underlying primitive, or any enum of that primitive: its type id, read from
-// the object's header, is searched among theirs, which grow with the program's enums.
+// the object's header, is searched among theirs, which grow with the program's enums. A struct has no enum of it, so no list is asked for.
 internal sealed class BoxedValueTypeValidator(
     ITypeLayoutProvider typeLayouts,
     IEnumStorageResolver enumStorages,
+    ITypeDefinitionResolver definitions,
     IImplicitExceptionEmitter exceptions,
     IKeyedDispatchEmitter keyedDispatch) : IBoxedValueTypeValidator
 {
@@ -23,10 +24,12 @@ internal sealed class BoxedValueTypeValidator(
         int objectLocal,
         CliTypeIdentity targetType,
         OptionalFunctionIndex throwFunction,
+        RuntimeImportSelection runtime,
         ManagedExceptionKind mismatchException = ManagedExceptionKind.InvalidCast)
     {
         var targetTypeId = typeLayouts.GetObjectLayout(targetType).TypeId;
-        var storages = enumStorages.Resolve();
+        var isNumber = targetType.Shape == CliTypeShape.Primitive || definitions.ResolveTypeIdentity(targetType).IsEnum;
+        var storages = isNumber ? enumStorages.Resolve() : [];
         var targetStorage = storages.FirstOrDefault(
             storage => storage.EnumType.Equals(targetType));
         var underlyingType = targetStorage?.UnderlyingType ?? targetType;
@@ -41,8 +44,7 @@ internal sealed class BoxedValueTypeValidator(
             compatibleTypeIds = compatibleTypeIds.Append(underlyingLayout.TypeId);
         }
 
-        keyedDispatch.Emit(code, KeyedDispatch.Membership(
-            objectLocal,
+        keyedDispatch.Emit(code, new NumberMembership(
             compatibleTypeIds,
             whenIn: () => { },
             whenOut: () => exceptions.Emit(code, mismatchException, throwFunction),

@@ -1,7 +1,8 @@
 // Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
-using Microsoft.Extensions.DependencyInjection;
+using NetWasm.Compiler.ComponentModel;
+using NetWasm.Extensions.DependencyInjection;
 
 namespace NetWasm.Compiler;
 
@@ -24,9 +25,26 @@ internal static class NetWasmCompiler
             // (NETWASM_TEST_VERIFY_ROUND_REUSE=0 times the reuse alone).
             VerifyRoundReuse = Environment.GetEnvironmentVariable("NETWASM_TEST_VERIFY_ROUND_REUSE") != "0",
         };
+        // NETWASM_TEST_HOT_RELOAD=1 makes every O0 test compile a hot-reload build of its own program's assembly.
+        if (Environment.GetEnvironmentVariable("NETWASM_TEST_HOT_RELOAD") == "1" && options.HotReloadAssemblies.IsEmpty &&
+            options.Optimization == FinalWasmOptimization.O0 && !options.CodeSplitting)
+        {
+            options = options with { HotReloadAssemblies = [Path.GetFileNameWithoutExtension(options.EntryAssemblyPath)] };
+        }
         using var services = new ServiceCollection()
             .AddNetWasmCompiler()
             .BuildServiceProvider();
-        return services.GetRequiredService<INetWasmCompiler>().Compile(options);
+        return Compile(services, options);
     }
+
+    // With a compiler the test composed. Every compile of a test goes through here (CompilerArchitectureTests), so that the audit
+    // run audits it: NETWASM_TEST_VALUE_SET_AUDIT=1 compiles every program with the value set audit.
+    public static CompilationResult Compile(IServiceProvider services, CompilerOptions options)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        ArgumentNullException.ThrowIfNull(options);
+        return services.GetRequiredService<INetWasmCompiler>().Compile(options with { ValueSetAudit = options.ValueSetAudit || AuditsValueSets });
+    }
+
+    internal static bool AuditsValueSets { get; } = Environment.GetEnvironmentVariable("NETWASM_TEST_VALUE_SET_AUDIT") == "1";
 }

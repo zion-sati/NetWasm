@@ -4,7 +4,7 @@
 import { createHash } from "node:crypto";
 import { readFile, writeFile } from "node:fs/promises";
 import { pathToFileURL } from "node:url";
-import { instantiateNetWasm } from "../../../src/NetWasm.Runtime/browser-host.mjs";
+import { openLinkedModule } from "../../NetWasm.Runtime.Tests/linked-module-host.mjs";
 import { createRuntimeContractImports } from "../../NetWasm.Runtime.Tests/runtime-contract-imports.mjs";
 import { createMonotonicClockImports } from "../../NetWasm.Runtime.Tests/monotonic-clock-imports.mjs";
 import { createSystemClockImports } from "../../NetWasm.Runtime.Tests/system-clock-imports.mjs";
@@ -17,8 +17,9 @@ export const linkedCorpusProgramDependencies = Object.freeze({
   readText: path => readFile(path, "utf8"),
   compileModule: bytes => WebAssembly.compile(bytes),
   listImports: module => WebAssembly.Module.imports(module),
+  listExports: module => WebAssembly.Module.exports(module),
   hash: bytes => createHash("sha256").update(bytes).digest("hex"),
-  instantiate: instantiateNetWasm,
+  instantiate: openLinkedModule,
   createRuntimeImports: (target, getMemory, getExports, sidecar) => ({
     ...createRuntimeContractImports(target, getMemory, getExports),
     ...createMonotonicClockImports(target, () => process.hrtime.bigint()),

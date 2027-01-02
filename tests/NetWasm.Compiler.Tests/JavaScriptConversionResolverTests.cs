@@ -40,7 +40,7 @@ public sealed class JavaScriptConversionResolverTests
 
         public List<string> Resolved { get; } = [];
 
-        public TypeDefinitionModel FindType(string fullName)
+        public TypeDefinitionModel FindType(string fullName, string feature)
         {
             Found.Add(fullName);
             return new(new EntityKey(Assembly, 0x02000001), "", "JSMarshal", false, [],

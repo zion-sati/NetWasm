@@ -12,9 +12,9 @@ using NetWasm.Compiler.Metadata;
 
 namespace NetWasm.Compiler.Analysis.RuntimeAsync.VirtualDirectCalls;
 
-internal sealed class DeclineCallInserter(IDeclineMethodFinder decline) : IDeclineCallInserter
+internal sealed class DeclineCallInserter(IRuntimeAsyncMethodFinder decline) : IDeclineCallInserter
 {
-    private readonly IDeclineMethodFinder _decline = decline ?? throw new ArgumentNullException(nameof(decline));
+    private readonly IRuntimeAsyncMethodFinder _decline = decline ?? throw new ArgumentNullException(nameof(decline));
 
     public CilMethodBody Insert(CilMethodBody body)
     {

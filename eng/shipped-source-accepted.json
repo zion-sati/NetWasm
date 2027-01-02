@@ -1,0 +1,10 @@
+{
+  "src/libraries/System.Formats.Tar/System/Formats/Tar/TarHelpers.Unix.cs": {
+    "shipped": "c0438072c0ee0124c10c36069f678db60abfdd7b",
+    "reason": "WASI has no inode numbers, so the file that identifies a link placeholder is recognized by a token written into it."
+  },
+  "src/libraries/System.Security.Cryptography/System/Security/Cryptography/X509Certificates/LocalAppContextSwitches.cs": {
+    "shipped": "b20011a8bc6640e9dca0612f4a371dbfac0606ee",
+    "reason": "The switches of System.Security.Cryptography; the shipped file is the one of System.Security.Cryptography.Xml, which NetWasm does not have."
+  }
+}

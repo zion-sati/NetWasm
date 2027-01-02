@@ -62,7 +62,7 @@ internal sealed class ReadHoistingMethod
     {
         if (!_rare.TryGetValue(loop.Jump, out var rare))
         {
-            _rare[loop.Jump] = rare = _skippable.Find(Layout.Targets, _handlers, loop.Jump, loop.End);
+            _rare[loop.Jump] = rare = _skippable.Find(Layout, _handlers, loop);
         }
         return rare[index - loop.Jump - 1];
     }

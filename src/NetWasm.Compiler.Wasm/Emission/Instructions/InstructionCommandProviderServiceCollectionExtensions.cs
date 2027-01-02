@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using System.Diagnostics.CodeAnalysis;
-using Microsoft.Extensions.DependencyInjection;
+using NetWasm.Extensions.DependencyInjection;
 
 namespace NetWasm.Compiler.Wasm.Emission.Instructions;
 

@@ -25,7 +25,7 @@ internal sealed class CalleeInstructionRewriter(
             Operand = _branches.Remap(rewritten.Operand, offsets),
             CallSite = CallSites.Inlined(call.Call.CallSite, rewritten.CallSite),
             InlinedFrom = InlineChain.Behind(
-                instruction.InlinedFrom, new InlineChain(call.Plan.Method.CanonicalName, call.Call.InlinedFrom)),
+                instruction.InlinedFrom, InlineChain.Of(call.Plan.Method, call.Call.InlinedFrom)),
         };
     }
 }

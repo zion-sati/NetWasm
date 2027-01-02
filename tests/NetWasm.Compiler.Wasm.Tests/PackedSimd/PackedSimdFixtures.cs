@@ -90,13 +90,19 @@ internal static class PackedSimdWords
 }
 
 // What a lane actor was asked, written as markers into the code so that the order of the asks shows.
-internal sealed class RecordingLanes : IPackedSimdLaneChecker, IPackedSimdLaneSelector, IPackedSimdLaneMasker
+internal sealed class RecordingLanes : IPackedSimdLaneChecker, IPackedSimdLaneSelector, IPackedSimdLaneMasker, IPackedSimdShuffleIndexChecker
 {
     public List<string> Asked { get; } = [];
 
     public void Check(PackedSimdLowering lowering, IWasmInstructionWriter code, int argument)
     {
         Asked.Add($"check {argument}");
+        code.Write(WasmInstruction.NoOperand(WasmOpcodes.Select));
+    }
+
+    void IPackedSimdShuffleIndexChecker.Check(PackedSimdLowering lowering, IWasmInstructionWriter code, int argument)
+    {
+        Asked.Add($"check indices {argument}");
         code.Write(WasmInstruction.NoOperand(WasmOpcodes.Select));
     }
 

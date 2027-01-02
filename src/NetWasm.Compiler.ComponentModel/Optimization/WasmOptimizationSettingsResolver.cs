@@ -131,8 +131,12 @@ public sealed class WasmOptimizationSettingsResolver(IManagedOptimizationModeRes
         var scalarOverride = options?.ScalarCallPreservation ?? ManagedScalarCallPreservation.Auto;
         var scalarCalls = scalarOverride switch
         {
-            ManagedScalarCallPreservation.Auto => mode == ManagedOptimizationMode.Speed
-                ? ScalarCallPreservationPolicy.Conservative : ScalarCallPreservationPolicy.Disabled,
+            ManagedScalarCallPreservation.Auto => mode switch
+            {
+                ManagedOptimizationMode.Speed => ScalarCallPreservationPolicy.Conservative,
+                ManagedOptimizationMode.Size => ScalarCallPreservationPolicy.FloatingPoint,
+                _ => ScalarCallPreservationPolicy.Disabled,
+            },
             ManagedScalarCallPreservation.Disabled => ScalarCallPreservationPolicy.Disabled,
             ManagedScalarCallPreservation.Enabled => ScalarCallPreservationPolicy.Conservative,
             _ => throw new ArgumentOutOfRangeException(nameof(options)),
@@ -291,6 +295,38 @@ public sealed class WasmOptimizationSettingsResolver(IManagedOptimizationModeRes
             ManagedConstantMathFolding.Enabled => ConstantMathFoldingPolicy.SingleTrigonometry,
             _ => throw new ArgumentOutOfRangeException(nameof(options)),
         };
+        // A snapshot trades size for startup, so only the speed mode takes one by itself. The development mode cannot
+        // have one: its rebuilds, and hot reload, edit the module that a snapshot would have replaced.
+        var snapshotOverride = options?.StartupSnapshot ?? ManagedStartupSnapshot.Auto;
+        if (snapshotOverride == ManagedStartupSnapshot.Enabled && mode == ManagedOptimizationMode.Development)
+        {
+            throw ComponentException.Invalid(
+                "A startup snapshot requires optimization: use O1, O2, O3, Os or Oz, or leave NetWasmStartupSnapshot at Auto.");
+        }
+        var snapshot = snapshotOverride switch
+        {
+            ManagedStartupSnapshot.Auto => mode == ManagedOptimizationMode.Speed
+                ? StartupSnapshotPolicy.WorthwhileRuntimeSetup : StartupSnapshotPolicy.Disabled,
+            ManagedStartupSnapshot.Disabled => StartupSnapshotPolicy.Disabled,
+            ManagedStartupSnapshot.Enabled => StartupSnapshotPolicy.RuntimeSetup,
+            _ => throw new ArgumentOutOfRangeException(nameof(options)),
+        };
+        // What the whole program's values are depends on every method, so the development mode, whose rebuilds take an edited
+        // body alone, cannot have it.
+        var untakenBranchOverride = options?.UntakenBranchElimination ?? ManagedUntakenBranchElimination.Auto;
+        if (untakenBranchOverride == ManagedUntakenBranchElimination.Enabled && mode == ManagedOptimizationMode.Development)
+        {
+            throw ComponentException.Invalid("Untaken branch elimination requires optimization: use O1, O2, O3, Os or Oz, or leave " +
+                "NetWasmManagedUntakenBranchElimination at Auto.");
+        }
+        var untakenBranches = untakenBranchOverride switch
+        {
+            ManagedUntakenBranchElimination.Auto => mode == ManagedOptimizationMode.Development
+                ? UntakenBranchEliminationPolicy.Disabled : UntakenBranchEliminationPolicy.WholeProgram,
+            ManagedUntakenBranchElimination.Disabled => UntakenBranchEliminationPolicy.Disabled,
+            ManagedUntakenBranchElimination.Enabled => UntakenBranchEliminationPolicy.WholeProgram,
+            _ => throw new ArgumentOutOfRangeException(nameof(options)),
+        };
         // A direct call replaces a dispatch, so it is smaller as well as faster.
         var devirtualizationOverride = options?.Devirtualization ?? ManagedDevirtualization.Auto;
         var devirtualization = devirtualizationOverride switch
@@ -413,14 +449,26 @@ public sealed class WasmOptimizationSettingsResolver(IManagedOptimizationModeRes
             ManagedArrayLoopIdioms.Enabled => ArrayLoopIdiomPolicy.Bulk,
             _ => throw new ArgumentOutOfRangeException(nameof(options)),
         };
-        // A vectorized loop runs ahead of a copy of the scalar loop, so only the speed mode takes it.
+        // A vectorized loop runs ahead of a copy of the scalar loop. The programs measured grow by up to half a percent, and
+        // such a loop runs two to three times as fast, so both optimizing modes take it.
         var vectorizationOverride = options?.LoopVectorization ?? ManagedLoopVectorization.Auto;
         var vectorization = vectorizationOverride switch
         {
-            ManagedLoopVectorization.Auto => mode == ManagedOptimizationMode.Speed
-                ? LoopVectorizationPolicy.CountedLoops : LoopVectorizationPolicy.Disabled,
+            ManagedLoopVectorization.Auto => mode == ManagedOptimizationMode.Development
+                ? LoopVectorizationPolicy.Disabled : LoopVectorizationPolicy.CountedLoops,
             ManagedLoopVectorization.Disabled => LoopVectorizationPolicy.Disabled,
             ManagedLoopVectorization.Enabled => LoopVectorizationPolicy.CountedLoops,
+            _ => throw new ArgumentOutOfRangeException(nameof(options)),
+        };
+        // A search or a count with vectors costs 150 to 460 bytes a loop and runs a seventh to a half of the instructions over a
+        // long array, so both optimizing modes take it.
+        var conditionalLoopsOverride = options?.ConditionalLoopVectorization ?? ManagedConditionalLoopVectorization.Auto;
+        var conditionalLoops = conditionalLoopsOverride switch
+        {
+            ManagedConditionalLoopVectorization.Auto => mode == ManagedOptimizationMode.Development
+                ? ConditionalLoopVectorizationPolicy.Disabled : ConditionalLoopVectorizationPolicy.Conditions,
+            ManagedConditionalLoopVectorization.Disabled => ConditionalLoopVectorizationPolicy.Disabled,
+            ManagedConditionalLoopVectorization.Enabled => ConditionalLoopVectorizationPolicy.Conditions,
             _ => throw new ArgumentOutOfRangeException(nameof(options)),
         };
         // A reused result is one call less and no more code, so both
@@ -550,6 +598,9 @@ public sealed class WasmOptimizationSettingsResolver(IManagedOptimizationModeRes
             _ => throw new ArgumentOutOfRangeException(nameof(options)),
         };
 
+        var checkedMode = options?.CheckedMode ?? ManagedCheckedMode.Disabled;
+        if (!Enum.IsDefined(checkedMode)) throw new ArgumentOutOfRangeException(nameof(options));
+
         if (preset == FinalWasmOptimization.None &&
             (hint != ManagedInliningHints.Auto ||
              fieldOverride is ManagedLoopInvariantFieldHoisting.Enabled or ManagedLoopInvariantFieldHoisting.NullChecks ||
@@ -575,6 +626,7 @@ public sealed class WasmOptimizationSettingsResolver(IManagedOptimizationModeRes
              loopStoreOverride == ManagedLoopStoreForwarding.Enabled ||
              arrayLoopOverride == ManagedArrayLoopIdioms.Enabled ||
              vectorizationOverride == ManagedLoopVectorization.Enabled ||
+             conditionalLoopsOverride == ManagedConditionalLoopVectorization.Enabled ||
              pureCallOverride == ManagedPureCallReuse.Enabled ||
              fieldLoadsOverride == ManagedFieldLoadReuse.Enabled ||
              storeMergingOverride == ManagedConditionalStoreMerging.Enabled ||
@@ -599,6 +651,17 @@ public sealed class WasmOptimizationSettingsResolver(IManagedOptimizationModeRes
                 "Managed optimization options require final optimization.", nameof(options));
         }
 
+        // A method grows by whole callees to be rid of an object, up to this many instructions: a query it makes and
+        // enumerates itself then runs as a loop. The size mode takes half as much, which holds most queries over two sources:
+        // they leave a smaller program than their iterators do. Where no callee may come into its caller, none does so for
+        // this either.
+        var objectFusionBudget = mode switch
+        {
+            _ when managedMethodInlining == ManagedMethodInliningPolicy.Disabled => 0,
+            ManagedOptimizationMode.Speed => 512,
+            ManagedOptimizationMode.Size => 256,
+            _ => 0,
+        };
         return new(
             preset,
             mode,
@@ -659,8 +722,8 @@ public sealed class WasmOptimizationSettingsResolver(IManagedOptimizationModeRes
             // at each call: a fifth of an HttpClient program at Oz. The speed mode shares only at 1,024 targets:
             // a test framework's engine at O3 shrinks from 58.9 MB to 18.3 MB with no slowdown measured
             // (micro screen, run.py, DoomBench), and a small program keeps its calls inline, unchanged.
-            mode == ManagedOptimizationMode.Speed
-                ? ObjectDispatchPolicy.SharedAtLargeSites
+            options?.ProgramTypes == ProgramTypesPolicy.Open ? ObjectDispatchPolicy.AlwaysShared
+                : mode == ManagedOptimizationMode.Speed ? ObjectDispatchPolicy.SharedAtLargeSites
                 : ObjectDispatchPolicy.Shared,
             conditionalSelects,
             // Without wasm-opt, whose coalesce-locals merges them at every other level, each IL local stays one of
@@ -681,11 +744,14 @@ public sealed class WasmOptimizationSettingsResolver(IManagedOptimizationModeRes
                 ManagedOptimizationMode.Speed => 256,
                 _ => 48,
             },
-            // Every mode dispatches every virtual call by which receivers reach it, so an optimization level reaches the
+            // Every closed program dispatches every virtual call by which receivers reach it, so an optimization level reaches the
             // host imports every other level reaches (a call dispatched by type reaches overrides no receiver brings it).
             // The early cutoff still serves an edit at None and O0 when every edited method gives the flow what it gave
             // before (MethodFlowContributionRecorder).
-            ReceiverFlowDispatchPolicy.EveryVirtualCall,
+            // A hot-reload build's program is open: it reaches more imports, which only its development host has to have.
+            options?.ProgramTypes == ProgramTypesPolicy.Open
+                ? ReceiverFlowDispatchPolicy.NoCall
+                : ReceiverFlowDispatchPolicy.EveryVirtualCall,
             // A loop version's original runs in the method's twin in the speed mode, which takes its function for
             // the copy's registers; the size mode keeps one function.
             byRefNullChecks == ByRefNullCheckEliminationPolicy.VersionedLoops &&
@@ -693,7 +759,9 @@ public sealed class WasmOptimizationSettingsResolver(IManagedOptimizationModeRes
                 ? LoopVersionPlacementPolicy.MethodTwin
                 : LoopVersionPlacementPolicy.InFunction,
             knownArguments,
-            options?.MergeSimilarFunctions ?? false,
+            // A call of a merged function takes two calls, and its own calls go through a table, which the size mode
+            // takes for a smaller download (WasmSimilarFunctionMerger).
+            options?.MergeSimilarFunctions ?? mode == ManagedOptimizationMode.Size,
             // The speed mode lays out each loop so that its back edge is its only taken jump (WasmLoopBranchLayout).
             mode == ManagedOptimizationMode.Speed
                 ? LoopBranchLayoutPolicy.FallThrough
@@ -705,6 +773,11 @@ public sealed class WasmOptimizationSettingsResolver(IManagedOptimizationModeRes
             mode != ManagedOptimizationMode.Development
                 ? CommutativeOperandOrderPolicy.ByLocal
                 : CommutativeOperandOrderPolicy.Disabled,
+            // The optimizing modes give a loop's stored value a register, for a little code in front of the loop. A build
+            // that checks the optimizer's proofs runs every load the compiler emitted.
+            mode != ManagedOptimizationMode.Development && checkedMode == ManagedCheckedMode.Disabled
+                ? LoopValueHoldingPolicy.InnermostLoops
+                : LoopValueHoldingPolicy.Disabled,
             // wasm-opt folds a run of identical tails into one only when they are big enough to pay for the block it
             // adds, so a throw call with no argument stays an if arm at each check, and the arms split the straight-line
             // code its local CSE reuses values across. The compiler places the shared blocks itself above O0. None and
@@ -724,6 +797,43 @@ public sealed class WasmOptimizationSettingsResolver(IManagedOptimizationModeRes
             tailRecursion,
             deadValues,
             preinitialization,
-            constantMath);
+            constantMath,
+            objectFusionBudget,
+            // The budget is about what a fusion leaves. An iterator that loops over another one, or a set filled at two places,
+            // brings in twice that, most of which goes with the object.
+            2 * objectFusionBudget,
+            // A state machine whose blocks each run in one state loses its tests and gains nothing; the speed mode also
+            // copies the blocks that run in several.
+            mode switch
+            {
+                ManagedOptimizationMode.Development => null,
+                ManagedOptimizationMode.Speed => 64,
+                _ => 0,
+            },
+            // An iterator's states are what is left of it once its object is gone: with straight paths through them the query
+            // is a loop, at a few instructions more.
+            mode == ManagedOptimizationMode.Development ? 0 : 64,
+            // The test keeps the call for the classes it does not name, so the method has its loop twice. A patch may change
+            // the method the class runs, which the loop is made of.
+            mode != ManagedOptimizationMode.Development && options?.ProgramTypes != ProgramTypesPolicy.Open
+                ? MadeObjectClassTestPolicy.DeclaredClasses
+                : MadeObjectClassTestPolicy.Disabled,
+            snapshot,
+            conditionalLoops,
+            untakenBranches,
+            checkedMode,
+            // A dictionary with string keys asks one of five comparers, three of which may collect. The others then store nothing,
+            // for a copy of the code that does at each of the three: DOOM's module grows by 1.5% at O3 and by 0.9% at Oz.
+            mode == ManagedOptimizationMode.Speed ? IdleTargetPolicy.SeveralCollectingTargets : IdleTargetPolicy.OneCollectingTarget,
+            // It changes which engines run the module, so no level turns it on.
+            options?.RelaxedSimd ?? false,
+            options is { InlineProtectedMethods: true } ? ProtectedMethodInliningPolicy.Enabled : ProtectedMethodInliningPolicy.Disabled,
+            options?.ProgramTypes ?? ProgramTypesPolicy.Closed,
+            options?.PatchAppends ?? PatchAppendPolicy.Nothing,
+            options?.PatchableAssemblies,
+            // An edit may give a method that did nothing something to do, and its entry stays as the build emitted it.
+            mode == ManagedOptimizationMode.Development || options?.ProgramTypes == ProgramTypesPolicy.Open
+                ? EntryRuntimeCallPolicy.Always
+                : EntryRuntimeCallPolicy.WhenNeeded);
     }
 }

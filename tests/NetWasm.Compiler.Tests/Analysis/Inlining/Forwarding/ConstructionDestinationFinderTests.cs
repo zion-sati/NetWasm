@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
+using System.Collections.Immutable;
 using NetWasm.Compiler.Analysis;
 using NetWasm.Compiler.Analysis.Inlining.Forwarding;
 using NetWasm.Compiler.Core;
@@ -49,7 +50,7 @@ public sealed class ConstructionDestinationFinderTests
             _ => Producers(body, [], Value, Value),
         };
 
-        Assert.Equal(store, _finder.Find(producers, 0, Point));
+        Assert.Equal(store, _finder.Find(Caller(producers), 0, Point));
     }
 
     // The value stays under one pushed after it, stored first: only a store of the constructed value itself answers,
@@ -70,15 +71,28 @@ public sealed class ConstructionDestinationFinderTests
             I(5, CilOperation.Return),
         ]);
 
-        Assert.Equal(store, _finder.Find(Producers(body, [], Value, [.. Value, CliValueKind.I4], Value, Value, []), 0, Point));
+        Assert.Equal(store, _finder.Find(Caller(Producers(body, [], Value, [.. Value, CliValueKind.I4], Value, Value, [])), 0, Point));
+    }
+
+    // The constructor may read the local through its address while it writes the new value (`p = new Point(ref p)`).
+    [Theory]
+    [InlineData(0, null)]
+    [InlineData(1, 1)]
+    public void ALocalSomethingMayReachByItsAddressIsNoDestination(int held, int? store)
+    {
+        var body = Body([Point, Point],
+            [I(0, CilOperation.NewObject, Constructor(Point, 0)), I(1, CilOperation.StoreLocal, Local(0)), I(2, CilOperation.Return)]);
+        var caller = Caller(Producers(body, [], Value, []), (false, 0)) with { HeldLocals = new(ImmutableHashSet.Create(held)) };
+
+        Assert.Equal(store, _finder.Find(caller, 0, Point));
     }
 
     [Fact]
     public void AValueNeverStoredHasNone()
     {
         var producers = Producers(Body([Point], [I(0, CilOperation.NewObject, Constructor(Point, 0)), I(1, CilOperation.Pop)]), [], Value);
-        Assert.Null(_finder.Find(producers, 0, Point));
+        Assert.Null(_finder.Find(Caller(producers), 0, Point));
         Assert.Throws<ArgumentNullException>(() => _finder.Find(null!, 0, Point));
-        Assert.Throws<ArgumentNullException>(() => _finder.Find(producers, 0, null!));
+        Assert.Throws<ArgumentNullException>(() => _finder.Find(Caller(producers), 0, null!));
     }
 }

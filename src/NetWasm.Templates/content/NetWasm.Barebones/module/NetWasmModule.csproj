@@ -1,0 +1,8 @@
+<Project Sdk="NetWasm.Sdk/0.4.2">
+  <PropertyGroup>
+    <OutputType>CoreModule</OutputType>
+    <TargetFramework>net10.0-netwasm</TargetFramework>
+    <NetWasmBarebones>true</NetWasmBarebones>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+  </PropertyGroup>
+</Project>

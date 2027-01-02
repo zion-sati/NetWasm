@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
-import { createWorker } from "./browser/BrowserWorker.worker-client.mjs";
+import { createWorker, mount, unmount } from "./browser/BrowserWorker.worker-client.mjs";
 import { checkInteropCells } from "./check-cells.mjs";
 
 function check(condition, label) {
@@ -101,6 +101,15 @@ try {
   const syncExportError = await rejection(() => first.failingSyncExport("syncDom"));
   check(syncExportError.message === "denied" && syncExportError.managed === null,
     `A sync export's JSException reached the page as ${syncExportError?.category}: ${syncExportError?.message}.`);
+  // What the page mounts reaches the workers it has and those it creates later.
+  document.body.dataset.testCase = "mounts";
+  await mount("/notes/today.txt", new Blob(["from the page"]));
+  check(await first.readFile("/notes/today.txt") === "from the page", "A mount did not reach a worker.");
+  const third = await createWorker({ environment: { MODE: "third" }, stdout: () => {} });
+  check(await third.readFile("/notes/today.txt") === "from the page", "A mount did not reach a later worker.");
+  await third.dispose();
+  await unmount("/notes/today.txt");
+  check(await first.readFile("/notes/today.txt") === "none", "An unmounted file stayed in a worker.");
   const draining = first.task(41);
   await first.dispose();
   check(await draining === 42, "Graceful disposal did not drain the pending call.");

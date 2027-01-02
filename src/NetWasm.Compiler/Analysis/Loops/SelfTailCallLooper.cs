@@ -39,7 +39,7 @@ internal interface ISelfTailCallLooper
 internal sealed class SelfTailCallLooper(
     IControlFlowGraphBuilder graphs,
     ITypedStackValidator stacks,
-    ICalledMethodResolver calledMethods,
+    ISelfTailCallFinder tailCalls,
     IFrameAddressEscapeDetector addresses,
     IUnwrittenLocalReadDetector unwrittenReads,
     IUnchangedTailArgumentFinder unchangedArguments,
@@ -48,7 +48,7 @@ internal sealed class SelfTailCallLooper(
 {
     private readonly IControlFlowGraphBuilder _graphs = graphs ?? throw new ArgumentNullException(nameof(graphs));
     private readonly ITypedStackValidator _stacks = stacks ?? throw new ArgumentNullException(nameof(stacks));
-    private readonly ICalledMethodResolver _calledMethods = calledMethods ?? throw new ArgumentNullException(nameof(calledMethods));
+    private readonly ISelfTailCallFinder _tailCalls = tailCalls ?? throw new ArgumentNullException(nameof(tailCalls));
     private readonly IFrameAddressEscapeDetector _addresses = addresses ?? throw new ArgumentNullException(nameof(addresses));
     private readonly IUnwrittenLocalReadDetector _unwrittenReads = unwrittenReads ?? throw new ArgumentNullException(nameof(unwrittenReads));
     private readonly IUnchangedTailArgumentFinder _unchangedArguments =
@@ -59,25 +59,15 @@ internal sealed class SelfTailCallLooper(
     {
         ArgumentNullException.ThrowIfNull(body);
         var definition = body.Method;
-        if (!enabled || body.MethodInstance is not { } method || !definition.IsStatic || definition.IsNoInlining ||
+        if (!enabled || body.MethodInstance is not { } method || definition.IsNoInlining ||
             definition.IsIntrinsic || definition.IsSynchronized || !body.ExceptionRegions.IsEmpty || !body.PinnedLocals.IsEmpty ||
             _intrinsics.TryGetIntrinsic(definition.Key, out _))
         {
             return body;
         }
         var instructions = body.Instructions;
-        var sites = new List<int>();
-        for (var index = 0; index + 1 < instructions.Length; index++)
-        {
-            var instruction = instructions[index];
-            if (instruction.Operation == CilOperation.Call && !instruction.Suspends &&
-                instructions[index + 1].Operation == CilOperation.Return &&
-                _calledMethods.Resolve(instruction) is { } called && called.CanonicalName == method.CanonicalName)
-            {
-                sites.Add(index);
-            }
-        }
-        if (sites.Count == 0 || instructions.Any(static instruction => instruction.Operation == CilOperation.LocalAllocate) ||
+        var sites = _tailCalls.Find(body);
+        if (sites.IsEmpty || instructions.Any(static instruction => instruction.Operation == CilOperation.LocalAllocate) ||
             _unwrittenReads.Detects(body))
         {
             return body;

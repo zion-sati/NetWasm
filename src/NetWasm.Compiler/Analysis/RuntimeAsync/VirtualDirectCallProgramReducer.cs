@@ -20,9 +20,7 @@ namespace NetWasm.Compiler.Analysis.RuntimeAsync;
 // lowered gets RuntimeAsync.DeclineDirect as its first instruction, and a call with a target that cannot be given one (no
 // body here, an intrinsic, an import, or a delegate's Invoke, which emission calls through to the delegate's target),
 // or with no lowered target to take it, keeps a Normal call, its request replaced by a nop. Correctness, not an optimization: it runs in every preset. One
-// scan of the program's instructions per round; a declined target or a dropped request is not rewritten again. An
-// analysis held to a whole program's answers (IProgramFactRecorder.Held) keeps the requests of a method that kept one there, though
-// no lowered override it reaches would take them, as long as each of its targets can decline.
+// scan of the program's instructions per round; a declined target or a dropped request is not rewritten again.
 internal sealed class VirtualDirectCallProgramReducer(
     IDirectRequestPlanner planner,
     IVirtualRequestDowngrader downgrader,

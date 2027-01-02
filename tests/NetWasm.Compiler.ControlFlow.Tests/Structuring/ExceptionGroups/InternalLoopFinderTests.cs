@@ -45,6 +45,25 @@ public sealed class InternalLoopFinderTests
         Assert.Null(Find(_parent, 8));
     }
 
+    [Fact]
+    public void ALoopInTheTryWhoseWayOutComesBackToTheTryIsNotAroundIt()
+    {
+        Add(Loop(header: 0, exit: 9, 1, 2, 3, 4, 5, 6, 7, 8));
+        Add(Loop(header: 3, exit: 8, 2, 4, 5, 6, 7));
+
+        Assert.Equal(0, Find(_parent, 7)?.Header);
+    }
+
+    [Fact]
+    public void ALoopWhoseHeaderADispatcherOwnsHasNoLabels()
+    {
+        Add(Loop(header: 0, exit: 9, 1, 2, 3, 4, 5, 6, 7, 8));
+        Add(Loop(header: 1, exit: 8, 2, 3, 4, 5, 6, 7));
+        _state.DispatchersByNode.Add(1, [1, 7]);
+
+        Assert.Equal(0, Find(_parent, 7)?.Header);
+    }
+
     // A continuation that stays in the parent's protected code (4) reaches only loops there; one that leaves it (7), or one
     // of a group in the parent's handler, reaches the loop around the parent.
     [Theory]

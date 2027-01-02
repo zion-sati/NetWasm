@@ -45,59 +45,18 @@ public sealed class ConstrainedInstanceBinderTests
     private static FixedBuilder Builder() => new((method, _, _) => Instance(method, Named("Built")));
 
     [Fact]
-    public void BindsTheImplementationOverTheTypeArgumentsOfTheCallsDeclaringTypeWhenTheCallIsTheImplementation()
+    public void BindsTheSitesImplementationOverTheSitesArguments()
     {
-        var declaring = CliTypeIdentity.GenericInstantiation(Named("Interface"), [LongType]);
-        var site = Site(
-            implementation: Declaration,
-            declaration: Declaration,
-            operand: new CilOperand.MethodInstance(Instance(Declaration, declaring)));
+        var site = Site(declaration: Declaration);
         var builder = Builder();
 
         var bound = new ConstrainedInstanceBinder(builder).Bind(site);
 
         var built = Assert.Single(builder.Built);
-        Assert.Same(Declaration, built.Method);
-        Assert.Equal([LongType], built.TypeArguments.ToArray());
+        Assert.Same(site.Implementation, built.Method);
+        Assert.Equal(site.TypeArguments.ToArray(), built.TypeArguments.ToArray());
         Assert.Equal(site.MethodArguments.ToArray(), built.MethodArguments.ToArray());
-        Assert.Equal(Declaration.Key, bound.Definition.Key);
-    }
-
-    [Fact]
-    public void BindsTheImplementationOverTheConstrainedTypesArgumentsWhenItIsAnotherMethod()
-    {
-        var declaring = CliTypeIdentity.GenericInstantiation(Named("Interface"), [LongType]);
-        var site = Site(declaration: Declaration, operand: new CilOperand.MethodInstance(Instance(Declaration, declaring)));
-        var builder = Builder();
-
-        new ConstrainedInstanceBinder(builder).Bind(site);
-
-        Assert.Equal(site.TypeArguments.ToArray(), builder.Built.Single().TypeArguments.ToArray());
-    }
-
-    [Fact]
-    public void BindsOverTheConstrainedTypesArgumentsWhenTheCallNamesNoInstance()
-    {
-        var site = Site(implementation: Declaration, declaration: Declaration, operand: new CilOperand.Entity(Declaration.Key));
-        var builder = Builder();
-
-        new ConstrainedInstanceBinder(builder).Bind(site);
-
-        Assert.Equal(site.TypeArguments.ToArray(), builder.Built.Single().TypeArguments.ToArray());
-    }
-
-    [Fact]
-    public void BindsOverTheConstrainedTypesArgumentsWhenTheCallsDeclaringTypeIsNotGeneric()
-    {
-        var site = Site(
-            implementation: Declaration,
-            declaration: Declaration,
-            operand: new CilOperand.MethodInstance(Instance(Declaration, Named("Interface"))));
-        var builder = Builder();
-
-        new ConstrainedInstanceBinder(builder).Bind(site);
-
-        Assert.Equal(site.TypeArguments.ToArray(), builder.Built.Single().TypeArguments.ToArray());
+        Assert.Equal(site.Implementation.Key, bound.Definition.Key);
     }
 
     [Fact]

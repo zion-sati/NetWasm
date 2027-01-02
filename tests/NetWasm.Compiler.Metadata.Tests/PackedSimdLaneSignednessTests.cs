@@ -58,7 +58,7 @@ public sealed class PackedSimdLaneSignednessTests
         Assert.Equal(8, wideFlipped.Count);
         Assert.All(wideFlipped, description => Assert.Matches(
             @"^Compare\w+\(primitive:(u8|nativeuint)\) -> i(64x2|32x4)\.(lt|gt|le|ge)_[su]$", description));
-        Assert.Equal(470, overloads.Length);
+        Assert.Equal(472, overloads.Length);
     }
 
     private static char? Suffix(string instruction)

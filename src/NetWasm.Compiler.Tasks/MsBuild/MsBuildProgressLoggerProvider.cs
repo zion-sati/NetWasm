@@ -3,13 +3,13 @@
 
 using Microsoft.Build.Framework;
 using Microsoft.Build.Utilities;
-using Microsoft.Extensions.Logging;
-using ILogger = Microsoft.Extensions.Logging.ILogger;
+using NetWasm.Extensions.Logging;
+using ILogger = NetWasm.Extensions.Logging.ILogger;
 
 namespace NetWasm.Compiler.Tasks.MsBuild;
 
-// Writes when a component step's wasm-opt run starts and ends to the build output, as nwc's console writes the
-// compile's progress (zion-sati/NetWasm#237). The rest of the compiler's logging is not shown.
+// Writes when a component step's wasm-opt run starts and ends, and when it gets fewer threads, to the build output, as
+// nwc's console writes the compile's progress (zion-sati/NetWasm#237). The rest of the compiler's logging is not shown.
 internal sealed class MsBuildProgressLoggerProvider(TaskLoggingHelper log) : ILoggerProvider
 {
     public const string OptimizationCategory = "NetWasm.Compiler.ComponentModel.Linking.ReportingComponentCoreModuleOptimizer";

@@ -60,13 +60,6 @@ public static class EntryPoint
         try { action(); return false; } catch (T) { return true; }
     }
 
-    // The interpreter's rejection, not a PlatformNotSupportedException from construction.
-    static bool Rejected(Action action)
-    {
-        try { action(); return false; }
-        catch (NotSupportedException e) { return e.GetType() == typeof(NotSupportedException); }
-    }
-
     static int Arithmetic(int x) => (x - 1) * 3 / 2 % 50 + (x & 6) - (x | 1) + (x ^ 3) + (x << 2) - (x >> 1) + -x + ~x + +x;
 
     static long Apply(ExpressionType kind, int a, int b) => kind switch
@@ -303,15 +296,14 @@ public static class EntryPoint
             !Throws<PlatformNotSupportedException>(() => Expression.Lambda(typeof(Func<int, int>), x, x))) return 49;
         // New(typeof(C)) of a class, as C# builds new C(), gets C's constructor from the compiler.
         if (Expression.New(typeof(Probe)).Constructor == null) return 56;
-        // The interpreter rejects valid trees outside its profile before running anything: enum equality without an
-        // operator method.
-        if (!Rejected(() => Expression.Lambda<Func<int, bool>>(Expression.Equal(Expression.Constant(Color.Red), Expression.Constant(Color.Green)), x).Compile())) return 55;
 #else
         if (valueEqual.Method == null) return 54;
         var money = Expression.Parameter(typeof(Money), "m");
         if (Expression.Add(money, money).Method == null || Expression.New(typeof(Probe)).Constructor == null ||
             Expression.Lambda(typeof(Func<int, int>), x, x) is not Expression<Func<int, int>>) return 49;
 #endif
+        // An enum compares by value, without an operator method.
+        if (Expression.Lambda<Func<int, bool>>(Expression.Equal(Expression.Constant(Color.Red), Expression.Constant(Color.Green)), x).Compile()(1)) return 55;
         // Decimal operators (C# builds them without their MethodInfo) and a struct's New(Type) run, as on desktop.
         Expression<Func<decimal, decimal>> money2 = m => m + 1m;
         if (money2.Compile()(1m) != 2m || structNew.Compile()(1).X != 0) return 50;

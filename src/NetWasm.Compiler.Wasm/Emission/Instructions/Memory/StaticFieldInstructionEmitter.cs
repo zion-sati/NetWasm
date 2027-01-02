@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
+using NetWasm.Compiler.Core.Numbering;
 using NetWasm.Compiler.Wasm.Emission.Instructions.Runtime;
 using NetWasm.Compiler.Wasm.Encoding;
 using System;
@@ -22,8 +23,11 @@ internal sealed class StaticFieldInstructionEmitter(
     IValueLayoutProvider values,
     IAddressInstructionEmitter addresses,
     IStaticInitializationEmitter initialization,
-    IStaticFieldInitializationClassifier initialized) : InstructionCommandProvider
+    IStaticFieldInitializationClassifier initialized,
+    IRootPublicationEmitter roots) : InstructionCommandProvider
 {
+    private readonly IRootPublicationEmitter _roots = roots ?? throw new ArgumentNullException(nameof(roots));
+
     public override ImmutableArray<InstructionCommand> Commands =>
     [
         Command(CilOperation.LoadStaticField, EmitLoad),
@@ -36,13 +40,28 @@ internal sealed class StaticFieldInstructionEmitter(
         Action<InstructionEmissionRequest, IWasmInstructionWriter, IFunctionIndexResolver> emit) => new(
         operation,
         InstructionFamily.ArraysFieldsStatics,
-        emit);
+        emit)
+        {
+            PublishesRoots = true,
+        };
 
     private void EmitLoad(InstructionEmissionRequest request, IWasmInstructionWriter code, IFunctionIndexResolver functionIndices)
     {
         EmitEnsureInitialized(request, code, functionIndices);
         var (fieldType, address) = Resolve(request.Instruction);
         var storage = values.GetValueLayout(fieldType);
+        if (fieldType.StackKind == CliValueKind.ValueType &&
+            request.Context.ValueLayout.DirectValueLoadOffsets.Contains(request.Instruction.Offset))
+        {
+            // The consumer reads the value where it lies.
+            addresses.Emit(code, address);
+            code.Write(WasmInstruction.WithOperand(WasmOpcodes.LocalSet, WasmInstructionOperand.Unsigned((uint)GetStackLocal(
+                request.Context,
+                request.Stack.Count,
+                CliValueKind.ValueType))));
+            request.Stack.Add(CliValueKind.ValueType);
+            return;
+        }
         if (fieldType.StackKind == CliValueKind.ValueType)
         {
             var offset = request.Context.ValueLayout.TemporaryOffsets[
@@ -122,7 +141,7 @@ internal sealed class StaticFieldInstructionEmitter(
         request.Stack.Add(CliValueKind.ManagedAddress);
     }
 
-    private (CliTypeIdentity Type, int Address) Resolve(CilInstruction instruction)
+    private (CliTypeIdentity Type, ProgramNumber Address) Resolve(CilInstruction instruction)
     {
         if (instruction.Operand is CilOperand.FieldInstance instance)
         {
@@ -137,6 +156,9 @@ internal sealed class StaticFieldInstructionEmitter(
 
     private void EmitEnsureInitialized(InstructionEmissionRequest request, IWasmInstructionWriter code, IFunctionIndexResolver functionIndices)
     {
+        // Only the initializer can collect, so the roots are published where it runs.
+        var defersRoots = request.Context.MayDeferRoots;
+        if (!defersRoots) _roots.Emit(request, code);
         var instruction = request.Instruction;
         FieldDefinitionModel field;
         CliTypeIdentity? declaringType = null;
@@ -155,7 +177,10 @@ internal sealed class StaticFieldInstructionEmitter(
             return;
         }
         initialization.Emit(new(field.DeclaringType, declaringType,
-            request.Target.StaticInitializerGuards), code, functionIndices);
+            request.Target.StaticInitializerGuards)
+        {
+            UnpublishedInstruction = defersRoots ? request : null,
+        }, code, functionIndices);
     }
 
     private int GetStackLocal(

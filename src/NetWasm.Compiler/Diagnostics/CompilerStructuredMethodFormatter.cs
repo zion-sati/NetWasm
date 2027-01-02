@@ -16,6 +16,10 @@ internal sealed class CompilerStructuredMethodFormatter : ICompilerStructuredMet
     {
         ArgumentNullException.ThrowIfNull(method);
         var text = new StringBuilder();
+        if (method.RejectedLayout is { } reason)
+        {
+            text.Append("  dispatched, no layout in place: ").AppendLine(reason);
+        }
         // The structured code's nesting is held in a heap stack (HeapRecursion): each sequence and group is written by
         // an iterator that yields the writes it needs.
         new Structured.HeapRecursion<ValueTuple>().Run(WriteSequence(

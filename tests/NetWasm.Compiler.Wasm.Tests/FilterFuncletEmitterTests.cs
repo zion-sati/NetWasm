@@ -27,7 +27,7 @@ public sealed class FilterFuncletEmitterTests
     {
         var storage = new ValueFrameLayout(0, [], [], ImmutableDictionary<int, int>.Empty.Add(3, 24), [])
         {
-            MemberResultOffsets = ImmutableDictionary<int, int>.Empty.Add(7, 8),
+            MemberScratchOffsets = ImmutableDictionary<int, int>.Empty.Add(7, 8),
         };
         var environment = new FilterEnvironmentLayout(64, 48, 0, []) { Storage = storage };
         MethodEmissionContext? emittedContext = null;
@@ -339,9 +339,9 @@ layouts,
 
     private sealed class ScratchKinds(params CliValueKind[] kinds) : IStructResultScratchPlanner
     {
-        public ImmutableArray<CliValueKind> Plan(StructuredMethodHeader header, MemberExecutionPlan? memberExecution = null) => [];
+        public ImmutableArray<CliValueKind> Plan(StructuredMethodHeader header, MemberExecutionReads? memberExecution = null) => [];
 
-        public ImmutableArray<CliValueKind> Plan(IEnumerable<CilInstruction> instructions, MemberExecutionPlan? memberExecution = null) =>
+        public ImmutableArray<CliValueKind> Plan(IEnumerable<CilInstruction> instructions, MemberExecutionReads? memberExecution = null) =>
             [.. kinds];
     }
 

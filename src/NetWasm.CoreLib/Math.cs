@@ -2,10 +2,7 @@
 // The .NET Foundation licenses this file to you under the MIT license.
 // Ported from dotnet/runtime deae2e32bf0e018e09d64597b7c59b62b73bb3ce
 // src/libraries/System.Private.CoreLib/src/System/Math.cs.
-// NetWasm deviation (pay-for-play): ThrowMinMaxException writes upstream's message by concatenating the
-// bounds' ToString(), not through SR.Format, whose composite formatting every program reaching a Clamp
-// would otherwise carry. The text is the same: a number formats as ToString() with no format and the
-// current culture either way. Sign(nint) chooses its form by IntPtr.Size, which the compiler folds per
+// NetWasm deviation: Sign(nint) chooses its form by IntPtr.Size, which the compiler folds per
 // target: one CoreLib serves wasm32 and wasm64 and defines neither TARGET_64BIT nor TARGET_32BIT.
 
 // ===================================================================================================
@@ -120,12 +117,6 @@ namespace System
                 }
             }
             return value;
-        }
-
-        [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        public static decimal Abs(decimal value)
-        {
-            return decimal.Abs(value);
         }
 
         [Intrinsic]
@@ -278,28 +269,6 @@ namespace System
             ulong high = BigMul((ulong)a, (ulong)b, out ulong ulow);
             low = (long)ulow;
             return (long)high - ((a >> 63) & b) - ((b >> 63) & a);
-        }
-
-        /// <summary>Produces the full product of two unsigned 64-bit numbers.</summary>
-        /// <param name="a">The first number to multiply.</param>
-        /// <param name="b">The second number to multiply.</param>
-        /// <returns>The full product of the specified numbers.</returns>
-        [CLSCompliant(false)]
-        [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        public static UInt128 BigMul(ulong a, ulong b)
-        {
-            ulong high = BigMul(a, b, out ulong low);
-            return new UInt128(high, low);
-        }
-
-        /// <summary>Produces the full product of two 64-bit numbers.</summary>
-        /// <param name="a">The first number to multiply.</param>
-        /// <param name="b">The second number to multiply.</param>
-        /// <returns>The full product of the specified numbers.</returns>
-        public static Int128 BigMul(long a, long b)
-        {
-            long high = BigMul(a, b, out long low);
-            return new Int128((ulong)high, (ulong)low);
         }
 
         public static double BitDecrement(double x)
@@ -535,33 +504,7 @@ namespace System
         }
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        public static decimal Ceiling(decimal d)
-        {
-            return decimal.Ceiling(d);
-        }
-
-        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static byte Clamp(byte value, byte min, byte max)
-        {
-            if (min > max)
-            {
-                ThrowMinMaxException(min, max);
-            }
-
-            if (value < min)
-            {
-                return min;
-            }
-            else if (value > max)
-            {
-                return max;
-            }
-
-            return value;
-        }
-
-        [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        public static decimal Clamp(decimal value, decimal min, decimal max)
         {
             if (min > max)
             {
@@ -835,12 +778,6 @@ namespace System
             return value;
         }
 
-        [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        public static decimal Floor(decimal d)
-        {
-            return decimal.Floor(d);
-        }
-
         public static double IEEERemainder(double x, double y)
         {
             if (double.IsNaN(x))
@@ -949,12 +886,6 @@ namespace System
         public static byte Max(byte val1, byte val2)
         {
             return (val1 >= val2) ? val1 : val2;
-        }
-
-        [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        public static decimal Max(decimal val1, decimal val2)
-        {
-            return decimal.Max(val1, val2);
         }
 
         [Intrinsic]
@@ -1109,12 +1040,6 @@ namespace System
         public static byte Min(byte val1, byte val2)
         {
             return (val1 <= val2) ? val1 : val2;
-        }
-
-        [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        public static decimal Min(decimal val1, decimal val2)
-        {
-            return decimal.Min(val1, val2);
         }
 
         [Intrinsic]
@@ -1304,30 +1229,6 @@ namespace System
 #endif
         }
 
-        [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        public static decimal Round(decimal d)
-        {
-            return decimal.Round(d, 0);
-        }
-
-        [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        public static decimal Round(decimal d, int decimals)
-        {
-            return decimal.Round(d, decimals);
-        }
-
-        [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        public static decimal Round(decimal d, MidpointRounding mode)
-        {
-            return decimal.Round(d, 0, mode);
-        }
-
-        [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        public static decimal Round(decimal d, int decimals, MidpointRounding mode)
-        {
-            return decimal.Round(d, decimals, mode);
-        }
-
         [Intrinsic]
         public static double Round(double a)
         {
@@ -1450,12 +1351,6 @@ namespace System
             return value;
         }
 
-        [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        public static int Sign(decimal value)
-        {
-            return decimal.Sign(value);
-        }
-
         public static int Sign(double value)
         {
             if (value < 0)
@@ -1525,24 +1420,11 @@ namespace System
             throw new ArithmeticException(SR.Arithmetic_NaN);
         }
 
-        [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        public static decimal Truncate(decimal d)
-        {
-            return decimal.Truncate(d);
-        }
-
         [Intrinsic]
         public static unsafe double Truncate(double d)
         {
             ModF(d, &d);
             return d;
-        }
-
-        [DoesNotReturn]
-        internal static void ThrowMinMaxException<T>(T min, T max)
-        {
-            // '{0}' cannot be greater than {1}.
-            throw new ArgumentException("'" + min!.ToString() + "' cannot be greater than " + max!.ToString() + ".");
         }
 
         public static double ScaleB(double x, int n)

@@ -6,7 +6,7 @@ using NetWasm.Compiler.ControlFlow.Draft;
 namespace NetWasm.Compiler.ControlFlow.Structuring;
 
 // Whether a structured sequence routes through a dispatcher anywhere in its nested code, searched without recursion.
-// An exception region is not searched: the reducible structurer takes no method or range that holds one.
+// An exception region is not searched: the layouts that ask take no method or range that holds one.
 internal static class StructuredDispatcherDrafts
 {
     public static bool Contains(StructuredSequenceDraft sequence)

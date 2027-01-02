@@ -5,25 +5,29 @@ using System;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Interop;
 using NetWasm.Compiler.Metadata;
+using NetWasm.Compiler.Metadata.CallReplacements;
 
 namespace NetWasm.Compiler.Pipeline.Stages;
 
 internal sealed class ProgramMetadataOpener(
     IMetadataCompilationLoader metadata,
     INativeImportBinderFactory nativeBinders,
-    INativeVariadicCallPlannerFactory nativeVariadics) : IProgramMetadataOpener
+    INativeVariadicCallPlannerFactory nativeVariadics,
+    ICallReplacementApplier callReplacements) : IProgramMetadataOpener
 {
     private readonly IMetadataCompilationLoader _metadata = metadata ?? throw new ArgumentNullException(nameof(metadata));
     private readonly INativeImportBinderFactory _nativeBinders =
         nativeBinders ?? throw new ArgumentNullException(nameof(nativeBinders));
     private readonly INativeVariadicCallPlannerFactory _nativeVariadics =
         nativeVariadics ?? throw new ArgumentNullException(nameof(nativeVariadics));
+    private readonly ICallReplacementApplier _callReplacements =
+        callReplacements ?? throw new ArgumentNullException(nameof(callReplacements));
 
-    public IMetadataCompilationLease Open(CompilerOptions options)
+    public IMetadataCompilationLease Open(CompilerOptions options, IDefinitionAssigner? definitions)
     {
         ArgumentNullException.ThrowIfNull(options);
-        return _metadata.Load(
-            options.EntryAssemblyPath,
+        return _callReplacements.Apply(_metadata.Load(
+            options.EntryAssemblyImagePath ?? options.EntryAssemblyPath,
             options.ReferencePaths,
             options.ReferenceAssemblyAliases is { Count: > 0 } ? options.ReferenceAssemblyAliases : null,
             options.MetadataReferencePaths.IsDefault ? [] : options.MetadataReferencePaths,
@@ -34,6 +38,7 @@ internal sealed class ProgramMetadataOpener(
             // PlatformWorldCapabilities.JavaScriptHost decides; otherwise calling one throws.
             options.UseJavaScriptExportBoundary || options.WitPath is null
                 ? JavaScriptImportBinding.HostInterop
-                : JavaScriptImportBinding.NoHost);
+                : JavaScriptImportBinding.NoHost,
+            definitions), options.CallReplacements);
     }
 }

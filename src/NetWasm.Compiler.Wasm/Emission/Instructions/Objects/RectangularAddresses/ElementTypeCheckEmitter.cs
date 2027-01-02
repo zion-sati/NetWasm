@@ -34,7 +34,7 @@ internal sealed class ElementTypeCheckEmitter(
         code.Write(WasmInstruction.WithOperand(
             WasmOpcodes.I32Load,
             WasmInstructionOperand.Memory(2, 0)));
-        AddressCode.WriteI32(code, _typeLayouts.GetObjectLayout(site.ArrayType).TypeId);
+        code.Write(WasmInstruction.Constant(_typeLayouts.GetObjectLayout(site.ArrayType).TypeId, wide: false));
         code.Write(WasmInstruction.NoOperand(WasmOpcodes.I32Equal));
         code.Write(WasmInstruction.NoOperand(WasmOpcodes.I32EqualZero));
         _throws.Emit(code, ManagedExceptionKind.ArrayTypeMismatch, instruction.Context.ManagedThrowFunction);

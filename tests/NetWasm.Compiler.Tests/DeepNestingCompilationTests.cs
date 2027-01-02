@@ -4,10 +4,10 @@
 using System.Globalization;
 using System.Text;
 using System.Text.RegularExpressions;
-using Microsoft.Extensions.DependencyInjection;
 using NetWasm.Compiler.ComponentModel;
 using NetWasm.Compiler.ComponentModel.Optimization;
 using NetWasm.Compiler.Core;
+using NetWasm.Extensions.DependencyInjection;
 using NetWasm.TestInfrastructure;
 
 namespace NetWasm.Compiler.Tests;
@@ -71,7 +71,8 @@ public sealed class DeepNestingCompilationTests
             return Locals(assets, result);
         }).ToArray();
 
-        Assert.All(locals, count => Assert.Equal(locals[0], count));
+        // Fewer are fine: a method of many locals also loses those that nothing names (UnusedLocalDropper).
+        Assert.All(locals, count => Assert.InRange(count, 1, locals[0]));
         Assert.InRange(locals[0], 1, 100);
     }
 

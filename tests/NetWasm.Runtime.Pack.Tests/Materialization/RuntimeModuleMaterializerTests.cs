@@ -55,6 +55,7 @@ public sealed class RuntimeModuleMaterializerTests
             Optimization = mode,
             InitialHeapSizeBytes = 131_072,
             MaximumMemorySizeBytes = calculatedLayout.MaximumMemorySizeBytes,
+            MaximumThreads = 3,
         };
 
         var capability = Assert.IsAssignableFrom<IRuntimeModuleMaterializer>(materializer);
@@ -63,9 +64,9 @@ public sealed class RuntimeModuleMaterializerTests
         var profilePath = mode == RuntimeWasmOptimization.O3 ? "speed/" : string.Empty;
         Assert.Equal(target, result.Target);
         Assert.Equal(collector ?? "Compact", result.GarbageCollector);
-        Assert.EndsWith($"{target}/{result.GarbageCollector.ToLowerInvariant()}/{profilePath}libnetwasm-runtime.a", assets.Verifications[0].Path,
+        Assert.EndsWith($"{target}/{result.GarbageCollector.ToLowerInvariant()}/{profilePath}libnetwasm-runtime.a", Portable(assets.Verifications[0].Path),
             StringComparison.Ordinal);
-        Assert.EndsWith($"{target}/{result.GarbageCollector.ToLowerInvariant()}/{profilePath}libgc.a", assets.Verifications[1].Path,
+        Assert.EndsWith($"{target}/{result.GarbageCollector.ToLowerInvariant()}/{profilePath}libgc.a", Portable(assets.Verifications[1].Path),
             StringComparison.Ordinal);
         Assert.Equal(Path.GetFullPath(request.OutputPath), result.OutputPath);
         Assert.Equal(new Sha256ArtifactDigestCalculator().Calculate(request.OutputPath), result.Sha256);
@@ -80,12 +81,12 @@ public sealed class RuntimeModuleMaterializerTests
         Assert.Equal(request.RuntimeLayoutPath, layouts.Path);
         Assert.Equal(request.InitialHeapSizeBytes, calculator.Request?.InitialHeapSizeBytes);
         Assert.Equal(request.MaximumMemorySizeBytes, calculator.Request?.MaximumMemorySizeBytes);
-        Assert.Equal(8, assets.Verifications.Count);
-        Assert.EndsWith($"{target}/system-libraries/libc.a", assets.Verifications[3].Path,
+        Assert.Equal(9, assets.Verifications.Count);
+        Assert.EndsWith($"{target}/system-libraries/libc.a", Portable(assets.Verifications[3].Path),
             StringComparison.Ordinal);
-        Assert.EndsWith($"{target}/system-libraries/libc++-wasmexcept.a", assets.Verifications[4].Path, StringComparison.Ordinal);
-        Assert.EndsWith($"{target}/libnetwasm-emscripten-support.a", assets.Verifications[6].Path, StringComparison.Ordinal);
-        Assert.EndsWith($"{target}/libnetwasm-emscripten-stand-ins.a", assets.Verifications[7].Path, StringComparison.Ordinal);
+        Assert.EndsWith($"{target}/system-libraries/libc++-wasmexcept.a", Portable(assets.Verifications[4].Path), StringComparison.Ordinal);
+        Assert.EndsWith($"{target}/libnetwasm-emscripten-support.a", Portable(assets.Verifications[6].Path), StringComparison.Ordinal);
+        Assert.EndsWith($"{target}/libnetwasm-emscripten-stand-ins.a", Portable(assets.Verifications[7].Path), StringComparison.Ordinal);
         Assert.Equal(request.OutputPath, arguments.Request?.OutputPath);
         Assert.Equal(3, commands.Commands.Count);
         var link = commands.Commands[0];
@@ -95,6 +96,7 @@ public sealed class RuntimeModuleMaterializerTests
         var optimize = commands.Commands[1];
         Assert.Equal(request.WasmOptPath, optimize.ExecutablePath);
         Assert.Equal(["optimize"], optimize.Arguments.ToArray());
+        Assert.Equal(3, optimize.MaximumThreads);
         Assert.EndsWith("runtime-optimize.log", optimize.LogPath, StringComparison.Ordinal);
         var validation = commands.Commands[2];
         Assert.Equal(request.WasmToolsNodePath, validation.ExecutablePath);
@@ -187,7 +189,7 @@ public sealed class RuntimeModuleMaterializerTests
 
         Assert.Equal("NetWasmGen", result.GarbageCollector);
         var profilePath = mode == RuntimeWasmOptimization.O3 ? "speed/" : string.Empty;
-        Assert.EndsWith($"{target}/netwasmgen/{profilePath}libgc.a", assets.Verifications[1].Path, StringComparison.Ordinal);
+        Assert.EndsWith($"{target}/netwasmgen/{profilePath}libgc.a", Portable(assets.Verifications[1].Path), StringComparison.Ordinal);
     }
 
     public static TheoryData<string> ProgramsThatDoNotRecord() => ["no features", "none recorded", "other features"];
@@ -320,6 +322,56 @@ public sealed class RuntimeModuleMaterializerTests
         Assert.Equal([sample], native.Request!.SourceLayout.NativeImports.ToArray());
         Assert.Equal(["cbrt"], native.Request.SystemExports.ToArray());
     }
+
+    // Every archive of a link is checked, also the one that differs between a plain core module and the others.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ADamagedPlatformArchiveIsNotLinked(bool plainCoreModule)
+    {
+        using var directory = new TemporaryDirectory();
+        var platform = RuntimePackTestData.Manifest().TargetLookup[("wasm32", "Compact")].PlatformArchives!;
+        var linked = plainCoreModule ? platform.NoWasi : platform.Wasi;
+        var commands = new RecordingCommandInvoker();
+        var materializer = Materializer(
+            new RecordingManifestReader(RuntimePackTestData.Manifest()),
+            new RecordingLayoutReader(new RuntimeLayout(4, "wasm32", 65_537)),
+            new RecordingLayoutCalculator(RuntimePackTestData.Layout()),
+            new RejectingAssetVerifier(Path.GetFileName(linked.Path)),
+            new RecordingArgumentBuilder(["link"]),
+            new RecordingOptimizationArgumentBuilder(["optimize"]),
+            commands,
+            new Sha256ArtifactDigestCalculator());
+
+        Assert.Throws<InvalidOperationException>(() =>
+            materializer.Materialize(Request(directory, "wasm32") with { PlainCoreModule = plainCoreModule }));
+
+        Assert.NotEqual(platform.NoWasi.Path, platform.Wasi.Path);
+        Assert.Empty(commands.Commands);
+    }
+
+    // Only raw output that NetWasm's JavaScript host runs gives up runtime exports.
+    [Theory]
+    [InlineData(false, false, false)]
+    [InlineData(true, false, true)]
+    [InlineData(false, true, false)]
+    [InlineData(true, true, false)]
+    public void OnlyAJavaScriptHostsModuleDropsRuntimeExports(bool raw, bool plainCoreModule, bool drops)
+    {
+        using var directory = new TemporaryDirectory();
+        var materializer = Create(new RuntimeLayout(4, "wasm32", 65_537));
+
+        var result = materializer.Materialize(
+            Request(directory, "wasm32") with { RawWasmOutput = raw, PlainCoreModule = plainCoreModule });
+
+        var names = result.InternalRuntimeExports.Select(export => export.Name).ToHashSet();
+        Assert.Equal(drops, names.Contains("initialize"));
+        Assert.Equal(drops, names.Contains("emscripten_stack_get_current"));
+        Assert.Equal(drops ? 4 : 0, names.Count);
+    }
+
+    // Paths are compared with forward slashes, which every platform's own form can be written with.
+    private static string Portable(string path) => path.Replace(Path.DirectorySeparatorChar, '/');
 
     private static RuntimeNativeImport CLibraryImport(string entryPoint) =>
         new(RuntimeSystemImportPartitioner.CLibrary, entryPoint, [RuntimeNativeValueType.F64],
@@ -831,6 +883,14 @@ public sealed class RuntimeModuleMaterializerTests
 
         public void Verify(string path, string expectedSha256) =>
             Verifications.Add((path, expectedSha256));
+    }
+
+    private sealed class RejectingAssetVerifier(string damaged) : IRuntimeAssetDigestVerifier
+    {
+        public void Verify(string path, string expectedSha256)
+        {
+            if (Path.GetFileName(path) == damaged) throw new InvalidOperationException("digest");
+        }
     }
 
     private sealed class RecordingArgumentBuilder(ImmutableArray<string> result) : IRuntimeLinkArgumentBuilder

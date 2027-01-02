@@ -25,7 +25,7 @@ internal sealed class MemberExecutionPlanValidator(INullableTypeResolver nullabl
     {
         ArgumentNullException.ThrowIfNull(request);
         ValidateSignature(request);
-        MemberExecutionPlan plan = request.Instruction.Target.MemberExecution;
+        MemberExecutionPlan plan = request.Instruction.Target.MethodPlans.MemberExecution.Plan.Read();
         if (plan.UnsupportedTarget is null)
         {
             throw RuntimeContract("bounded member execution has no compiler plan");
@@ -33,13 +33,16 @@ internal sealed class MemberExecutionPlanValidator(INullableTypeResolver nullabl
         ValidatePlan(
             request.Intrinsic == RuntimeIntrinsic.MemberExecuteMethod,
             plan);
+        var layout = request.Instruction.Context.ValueLayout;
+        var offset = request.Instruction.Instruction.Offset;
         if (request.Intrinsic == RuntimeIntrinsic.MemberExecuteMethod &&
             plan.Methods.Values.Any(method =>
-                _nullableTypes.Resolve(method.Descriptor.Signature.ReturnSignatureType) is not null) &&
-            !request.Instruction.Context.ValueLayout.MemberResultOffsets.ContainsKey(
-                request.Instruction.Instruction.Offset))
+                _nullableTypes.Resolve(method.Callee.Signature.ReturnSignatureType) is not null &&
+                    layout.FindMemberResult(offset, method.Callee.Signature.ReturnSignatureType) is null ||
+                !method.Callee.Definition.IsStatic && _nullableTypes.Resolve(method.Callee.DeclaringType) is not null &&
+                    !layout.MemberScratchOffsets.ContainsKey(offset)))
         {
-            throw RuntimeContract("nullable member results require planned return storage");
+            throw RuntimeContract("nullable member results and receivers require planned storage");
         }
     }
 
@@ -78,8 +81,8 @@ internal sealed class MemberExecutionPlanValidator(INullableTypeResolver nullabl
             foreach (var pair in plan.Methods)
             {
                 var execution = pair.Value;
-                var method = execution.Descriptor;
-                if (!StringComparer.Ordinal.Equals(pair.Key, method.CanonicalName) ||
+                var method = execution.Callee;
+                if (!StringComparer.Ordinal.Equals(pair.Key, execution.Descriptor.CanonicalName) ||
                     execution.RequiresDispatch !=
                         (method.Definition.IsVirtual && !method.DeclaringType.IsValueType) ||
                     method.Definition.IsStatic && execution.RequiresDispatch ||
@@ -99,12 +102,10 @@ internal sealed class MemberExecutionPlanValidator(INullableTypeResolver nullabl
                 }
                 foreach (var target in execution.Targets)
                 {
-                    if (target.Method.Definition.IsStatic ||
-                        !DispatchResultMatches(
+                    if (!DispatchResultMatches(
                             method.Signature.ReturnSignatureType,
                             target.Method.Signature.ReturnSignatureType) ||
-                        !target.Method.Signature.ParameterSignatureTypes.SequenceEqual(
-                            method.Signature.ParameterSignatureTypes))
+                        !TakesArgumentsOf(target.Method, method))
                     {
                         throw RuntimeContract(
                             "bounded method execution contains a contradictory dispatch target");
@@ -134,7 +135,8 @@ internal sealed class MemberExecutionPlanValidator(INullableTypeResolver nullabl
             _nullableTypes.Resolve(type) is
             {
                 StackKind:
-                CliValueKind.I4 or CliValueKind.I8 or CliValueKind.F4 or CliValueKind.F8
+                CliValueKind.I4 or CliValueKind.I8 or CliValueKind.F4 or CliValueKind.F8 or
+                CliValueKind.NativeInt or CliValueKind.V128
             })
         {
             return;
@@ -148,11 +150,23 @@ internal sealed class MemberExecutionPlanValidator(INullableTypeResolver nullabl
                 CliValueKind.ManagedReference or
                 CliValueKind.I4 or CliValueKind.I8 or
                 CliValueKind.F4 or CliValueKind.F8 or
-                CliValueKind.ValueType))
+                CliValueKind.NativeInt or CliValueKind.V128 or CliValueKind.ValueType))
         {
             throw RuntimeContract(
                 $"bounded member execution cannot preserve '{kind}'");
         }
+    }
+
+    // A target takes the member's parameters; a shared body, which is static, takes the receiver before them.
+    private static bool TakesArgumentsOf(MethodInstanceModel target, MethodInstanceModel member)
+    {
+        var parameters = target.Signature.ParameterSignatureTypes.AsSpan();
+        if (target.Definition.IsStatic)
+        {
+            if (parameters.IsEmpty || parameters[0].StackKind != CliValueKind.ManagedReference) return false;
+            parameters = parameters[1..];
+        }
+        return parameters.SequenceEqual(member.Signature.ParameterSignatureTypes.AsSpan());
     }
 
     private static bool DispatchResultMatches(

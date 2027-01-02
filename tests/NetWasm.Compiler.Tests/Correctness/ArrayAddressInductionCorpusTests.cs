@@ -366,17 +366,21 @@ public sealed class ArrayAddressInductionCorpusTests(CorrectnessTestRunner runne
     }
 
     // The loops each level rewrites, the helpers' fill loops among them. ForeachLocal, SumDownShorts, Gated and
-    // BreakAtLength catch the null array's exception, so they hold a protected region. Element range versioning copies
-    // BreakAtLengthCore's loop behind a test that its array is not null and holds the loop's range; only that copy is
-    // rewritten, and a null array runs the other. GatedCore's loop with its two-part condition is not a candidate, and
-    // SkipsTheUpdate's `continue` skips the update, so neither is rewritten. At O3 the unroller and loop versioning have
+    // BreakAtLength catch the null array's exception, so they hold a protected region. BreakAtLengthCore and GatedCore
+    // compare their index with the array's length right before each read, which proves the read, so it is made without a
+    // check. Each has a copy of its loop for an array that is not null, which is rewritten, and one for any array, which is not.
+    // SkipsTheUpdate's `continue` skips the update, so it is not rewritten. At O3 the unroller and loop versioning have
     // already reshaped AddOne's, Doubles', ForeachField's, Longs', Shorts' and SumUpThenAllocate's loops.
     private static string[] Expected(FinalWasmOptimization optimization) => optimization == FinalWasmOptimization.O3
-        ? ["BreakAtLengthCore", "DescendingThenCollect", "Ints", "LargeStepThenCollect", "Neighbors", "StepByTwo", "SumDown", "SumDownShortsCore", "SumUp"]
+        ?
+        [
+            "BreakAtLengthCore", "DescendingThenCollect", "GatedCore", "Ints", "LargeStepThenCollect", "Neighbors", "StepByTwo", "SumDown",
+            "SumDownShortsCore", "SumUp",
+        ]
         :
         [
-            "AddOne", "BreakAtLengthCore", "DescendingThenCollect", "Doubles", "ForeachField", "Ints", "LargeStepThenCollect", "Longs", "Neighbors", "Shorts",
-            "StepByTwo", "SumDown", "SumDownShortsCore", "SumUp", "SumUpThenAllocate",
+            "AddOne", "BreakAtLengthCore", "DescendingThenCollect", "Doubles", "ForeachField", "GatedCore", "Ints", "LargeStepThenCollect",
+            "Longs", "Neighbors", "Shorts", "StepByTwo", "SumDown", "SumDownShortsCore", "SumUp", "SumUpThenAllocate",
         ];
 
     private static string[] Advanced(CompilationResult result) =>

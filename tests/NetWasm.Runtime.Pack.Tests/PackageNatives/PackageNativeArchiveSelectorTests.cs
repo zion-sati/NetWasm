@@ -26,7 +26,7 @@ public sealed class PackageNativeArchiveSelectorTests
         Assert.Equal(new Version(3, 1, 56), archive.EmscriptenVersion);
         Assert.Equal("st,simd", archive.Variant);
         Assert.Equal("/packages/skiasharp/buildTransitive/netstandard1.0/libSkiaSharp.a/3.1.56/st,simd/libSkiaSharp.a",
-            archive.Path);
+            Portable(archive.Path));
     }
 
     [Fact]
@@ -86,7 +86,7 @@ public sealed class PackageNativeArchiveSelectorTests
         ], Emscripten);
 
         Assert.Equal(["libA", "libHarfBuzzSharp", "libSkiaSharp"], selected.Select(archive => archive.LibraryName));
-        Assert.Equal("/p/build/net8.0/libA.a/3.1.12/libA.a", selected[0].Path);
+        Assert.Equal("/p/build/net8.0/libA.a/3.1.12/libA.a", Portable(selected[0].Path));
     }
 
     // SQLitePCLRaw's layout, .NET's runtime native assets: one archive per framework, built with the Emscripten that
@@ -103,7 +103,7 @@ public sealed class PackageNativeArchiveSelectorTests
         Assert.Equal("e_sqlite3", archive.LibraryName);
         Assert.Equal(new Version(3, 1, 56), archive.EmscriptenVersion);
         Assert.Equal("", archive.Variant);
-        Assert.Equal("/p/runtimes/browser-wasm/nativeassets/net9.0/e_sqlite3.a", archive.Path);
+        Assert.Equal("/p/runtimes/browser-wasm/nativeassets/net9.0/e_sqlite3.a", Portable(archive.Path));
 
         Assert.Equal(new Version(6, 0, 2), Assert.Single(PackageNativeArchiveSelector.Select(
             [Asset("net8.0"), Asset("net11.0"), Asset("net12.0")], Emscripten)).EmscriptenVersion);
@@ -126,6 +126,8 @@ public sealed class PackageNativeArchiveSelectorTests
         Assert.Throws<ArgumentNullException>(() => PackageNativeArchiveSelector.Select(null!, Emscripten));
         Assert.Throws<ArgumentNullException>(() => PackageNativeArchiveSelector.Select([], null!));
     }
+
+    private static string Portable(string path) => path.Replace('\\', '/');
 
     private static IEnumerable<PackageFile> Files(string package, string library, params string[] builds) =>
         builds.Select(build => new PackageFile(package, $"/packages/{package.Split('.')[0].ToLowerInvariant()}",

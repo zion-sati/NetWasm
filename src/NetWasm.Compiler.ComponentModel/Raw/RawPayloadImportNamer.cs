@@ -16,6 +16,8 @@ public sealed class RawPayloadImportNamer : IRawPayloadImportNamer
             RawPayloadOperation.StreamNew => ("stream-new", false),
             RawPayloadOperation.StreamRead => ("stream-read", true),
             RawPayloadOperation.StreamWrite => ("stream-write", true),
+            RawPayloadOperation.StreamCancelRead => ("stream-cancel-read", false),
+            RawPayloadOperation.StreamCancelWrite => ("stream-cancel-write", false),
             RawPayloadOperation.StreamDropReadable => ("stream-drop-readable", false),
             RawPayloadOperation.StreamDropWritable => ("stream-drop-writable", false),
             RawPayloadOperation.FutureNew => ("future-new", false),

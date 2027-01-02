@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using System.Collections.Immutable;
+using NetWasm.Compiler.ComponentModel;
 using NetWasm.Compiler.Core;
 
 namespace NetWasm.Compiler.Tests.Correctness;
@@ -145,6 +146,41 @@ public sealed class LinkedCorpusOracleRunnerTests
         Assert.Equal(["tools", "capabilities"], dependencies.Calls);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void TheBuildRunsSetupWhenTheCompileAskedForASnapshot(bool usesSnapshot)
+    {
+        var dependencies = new Dependencies { UsesSnapshot = usesSnapshot };
+        var compilation = CreateCompilation();
+
+        CreateRunner(dependencies).CompileBuildAndRun(compilation,
+            new(compilation.Profile, WasmTarget.Wasm32, CorpusWasmForm.Direct), TestContext.Current.CancellationToken);
+
+        Assert.Equal(dependencies.CompilerRequest!.Optimization, dependencies.SnapshotLevel);
+        Assert.Equal(usesSnapshot, dependencies.BuildRequest!.StartsFromSnapshot);
+    }
+
+    // Both kinds of fixture need the runtime that a stress build links.
+    [Theory]
+    [InlineData(false, false, false)]
+    [InlineData(true, false, true)]
+    [InlineData(false, true, true)]
+    public void TheBuildCollectsAtEveryAllocationWhereTheFixtureNeedsIt(bool collects, bool checksMemory, bool expected)
+    {
+        var dependencies = new Dependencies();
+        var compilation = CreateCompilation();
+
+        CreateRunner(dependencies).CompileBuildAndRun(
+            compilation with
+            {
+                Fixture = compilation.Fixture with { CollectsAtEveryAllocation = collects, ChecksMemory = checksMemory },
+            },
+            new(compilation.Profile, WasmTarget.Wasm32, CorpusWasmForm.Direct), TestContext.Current.CancellationToken);
+
+        Assert.Equal(expected, dependencies.BuildRequest!.CollectsAtEveryAllocation);
+    }
+
     [Fact]
     public void BumpProvidesNoCollectionCapabilities()
     {
@@ -173,7 +209,7 @@ public sealed class LinkedCorpusOracleRunnerTests
         Assert.IsAssignableFrom<ILinkedCorpusOracleRunner>(new LinkedCorpusOracleRunner(
             Environment, dependencies, dependencies, dependencies, dependencies,
             dependencies, dependencies, dependencies, dependencies, dependencies,
-            dependencies));
+            dependencies, dependencies));
 
     private static CompilerCorrectnessEnvironment Environment { get; } = new(
         Path.GetFullPath("repository"), "dotnet", "sdk", "roslyn", "corelib",
@@ -204,7 +240,7 @@ public sealed class LinkedCorpusOracleRunnerTests
 
     private sealed class Dependencies : ILinkedCorpusToolPathsProvider,
         IOracleRuntimeCapabilityVerifier, ICorpusExportFactory,
-        ICorpusCompilerRequestFactory, ICorpusApplicationCompiler,
+        ICorpusCompilerRequestFactory, ICorpusApplicationCompiler, ICorpusStartupSnapshotPolicy,
         ILinkedCorpusBuildPlanFactory, ILinkedCorpusBuildExecutor,
         ICorpusArtifactFingerprint, ILinkedCorpusObservationRequestFactory,
         ILinkedCorpusObservationProcess
@@ -219,7 +255,7 @@ public sealed class LinkedCorpusOracleRunnerTests
         public string CompilerHash { get; init; } = new('a', 64);
         public LinkedCorpusToolPaths Tools { get; init; } = new(
             Path.GetFullPath("emsdk"), Path.GetFullPath("wasm-merge"),
-            Path.GetFullPath("wasm-opt"), Path.GetFullPath("wasm-tools"),
+            Path.GetFullPath("wasm-ctor-eval"), Path.GetFullPath("wasm-opt"), Path.GetFullPath("wasm-tools"),
             Path.GetFullPath("node"));
         public ImmutableArray<LinkedCorpusBuildStepResult> BuildResults { get; } = [];
         public LinkedCorpusObservationResult Observed { get; } = new(
@@ -235,6 +271,15 @@ public sealed class LinkedCorpusOracleRunnerTests
         public LinkedCorpusObservationRequest? ObservationRequest { get; private set; }
         public LinkedCorpusObservationEnvironment? ObservationEnvironment { get; private set; }
         public CancellationToken ObservationToken { get; private set; }
+
+        public bool UsesSnapshot { get; init; }
+        public FinalWasmOptimization? SnapshotLevel { get; private set; }
+
+        public bool Uses(FinalWasmOptimization optimization)
+        {
+            SnapshotLevel = optimization;
+            return UsesSnapshot;
+        }
 
         public LinkedCorpusToolPaths Get()
         {
@@ -285,7 +330,7 @@ public sealed class LinkedCorpusOracleRunnerTests
         {
             Record("build-plan");
             BuildRequest = request;
-            return new(Path.Combine(request.RunDirectory, "runtime.wasm"),
+            return new(request.RuntimeLayoutPath, Path.Combine(request.RunDirectory, "runtime.wasm"),
                 Path.Combine(request.RunDirectory, "merged.wasm"),
                 Path.Combine(request.RunDirectory, "final.wasm"),
                 [new(LinkedCorpusBuildStage.NativeRuntime,

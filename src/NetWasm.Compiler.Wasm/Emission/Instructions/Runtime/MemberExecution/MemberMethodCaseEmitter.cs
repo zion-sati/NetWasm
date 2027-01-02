@@ -26,6 +26,8 @@ namespace NetWasm.Compiler.Wasm.Emission.Instructions.Runtime.MemberExecution;
 internal sealed class MemberMethodCaseEmitter(
     IMemberDescriptorLayout descriptors,
     IMemberArgumentCountCheckEmitter argumentCounts,
+    IMemberNullableArgumentEmitter nullableArguments,
+    INullableFrameStoreEmitter nullableReceivers,
     IMemberArgumentEmitter arguments,
     IMemberReferenceCheckEmitter referenceChecks,
     IMemberObjectAllocator allocator,
@@ -51,6 +53,10 @@ internal sealed class MemberMethodCaseEmitter(
         throw new ArgumentNullException(nameof(descriptors));
     private readonly IMemberArgumentCountCheckEmitter _argumentCounts = argumentCounts ??
         throw new ArgumentNullException(nameof(argumentCounts));
+    private readonly IMemberNullableArgumentEmitter _nullableArguments = nullableArguments ??
+        throw new ArgumentNullException(nameof(nullableArguments));
+    private readonly INullableFrameStoreEmitter _nullableReceivers = nullableReceivers ??
+        throw new ArgumentNullException(nameof(nullableReceivers));
     private readonly IMemberArgumentEmitter _arguments = arguments ??
         throw new ArgumentNullException(nameof(arguments));
     private readonly IMemberReferenceCheckEmitter _referenceChecks = referenceChecks ??
@@ -94,22 +100,29 @@ internal sealed class MemberMethodCaseEmitter(
 
         void EmitCase(MemberMethodExecutionPlan execution)
         {
-            MethodInstanceModel method = execution.Descriptor;
+            MethodInstanceModel method = execution.Callee;
             _argumentCounts.Check(
                 code,
                 argumentsLocal,
                 method.Signature.ParameterSignatureTypes.Length, request.Instruction.Context.ManagedThrowFunction);
+            _nullableArguments.Emit(request, code, argumentsLocal, method.Signature.ParameterSignatureTypes);
             if (IsConstructor(method))
             {
                 EmitConstructorCall(request, code, argumentsLocal, method);
                 return;
             }
-            if (!method.Definition.IsStatic)
+            if (!method.Definition.IsStatic && _nullableTypes.Resolve(method.DeclaringType) is { } nullableOf)
+            {
+                // A nullable arrives as null or its value's box, and its methods run on the Nullable<T> itself.
+                _nullableReceivers.Emit(code, request.Instruction.Context, MemberScratchOffset(request), receiverLocal,
+                    method.DeclaringType, nullableOf);
+            }
+            else if (!method.Definition.IsStatic)
             {
                 // A value type's method runs on the box's contents, so the box must hold the method's type.
                 _referenceChecks.Check(code, receiverLocal,
                     method.DeclaringType.IsValueType ? method.DeclaringType : null,
-                    request.Instruction.Context.ManagedThrowFunction);
+                    request.Instruction.Context.ManagedThrowFunction, request.Instruction.Target.RuntimeImportSelection);
             }
             if (!execution.RequiresDispatch)
             {
@@ -119,7 +132,7 @@ internal sealed class MemberMethodCaseEmitter(
                     receiverLocal,
                     argumentsLocal,
                     method,
-                    method.Signature.ReturnSignatureType);
+                    method);
             }
             else
             {
@@ -128,8 +141,7 @@ internal sealed class MemberMethodCaseEmitter(
                     code,
                     receiverLocal,
                     argumentsLocal,
-                    execution,
-                    method.Signature.ReturnSignatureType);
+                    execution);
             }
         }
     }
@@ -178,8 +190,7 @@ internal sealed class MemberMethodCaseEmitter(
         IWasmInstructionWriter code,
         int receiverLocal,
         int argumentsLocal,
-        MemberMethodExecutionPlan execution,
-        CliTypeIdentity resultType)
+        MemberMethodExecutionPlan execution)
     {
         // The receiver's type id picks the target, through the runs of type ids that share one, as a virtual call does.
         var dispatchCases = _cases.Plan(execution.Targets, execution.Targets, exhaustive: true);
@@ -193,7 +204,7 @@ internal sealed class MemberMethodCaseEmitter(
         code.Write(WasmInstruction.WithOperand(
             WasmOpcodes.LocalSet,
             WasmInstructionOperand.Unsigned((uint)typeIdLocal)));
-        _keyedDispatch.Emit(code, new(
+        _keyedDispatch.Emit(code, new KeyedDispatch(
             typeIdLocal,
             wide: false,
             [.. dispatchCases.Select(dispatchCase => new KeyRange(dispatchCase.LowTypeId, dispatchCase.HighTypeId))],
@@ -202,8 +213,8 @@ internal sealed class MemberMethodCaseEmitter(
                 code,
                 receiverLocal,
                 argumentsLocal,
+                execution.Callee,
                 dispatchCases[index].Target.Method,
-                resultType,
                 dispatchCases[index].Target.ReceiverType),
             () => _exceptions.Emit(code, ManagedExceptionKind.InvalidCast, request.Instruction.Context.ManagedThrowFunction)));
     }
@@ -213,10 +224,11 @@ internal sealed class MemberMethodCaseEmitter(
         IWasmInstructionWriter code,
         int receiverLocal,
         int argumentsLocal,
+        MethodInstanceModel member,
         MethodInstanceModel method,
-        CliTypeIdentity resultType,
         CliTypeIdentity? receiverType = null)
     {
+        var resultType = member.Signature.ReturnSignatureType;
         if (_initializationTriggers.Classify(method.Definition))
         {
             _initialization.Emit(new(method.Definition.DeclaringType,
@@ -224,8 +236,8 @@ internal sealed class MemberMethodCaseEmitter(
                 IsMethodInvocation: true), code, request.FunctionIndices);
         }
         var underlying = _nullableTypes.Resolve(resultType);
-        // A struct result goes to a box allocated (and rooted) before the call, a nullable one to the member result
-        // scratch; the method's return convention has the callee write it there or the caller store it after the call.
+        // A struct result goes to a box allocated (and rooted) before the call, a nullable one to the frame's storage for
+        // it; the method's return convention has the callee write it there or the caller store it after the call.
         var boxedResult = underlying is null && resultType.StackKind == CliValueKind.ValueType;
         int resultLocal = request.Local(0, CliValueKind.ManagedReference);
         if (boxedResult)
@@ -234,10 +246,15 @@ internal sealed class MemberMethodCaseEmitter(
         }
         void EmitCall(IWasmInstructionWriter code)
         {
-            if (!method.Definition.IsStatic)
+            // The member says whether there is a receiver: a shared body is static and takes it as an argument.
+            if (!member.Definition.IsStatic)
             {
                 var owner = receiverType ?? method.DeclaringType;
-                if (owner.IsValueType && method.DeclaringType.IsValueType)
+                if (_nullableTypes.Resolve(owner) is not null)
+                {
+                    EmitMemberScratchAddress(request, code);
+                }
+                else if (owner.IsValueType && method.DeclaringType.IsValueType)
                 {
                     _payloads.Emit(code, receiverLocal, owner);
                 }
@@ -252,7 +269,7 @@ internal sealed class MemberMethodCaseEmitter(
                 request,
                 code,
                 argumentsLocal,
-                method.Signature.ParameterSignatureTypes);
+                member.Signature.ParameterSignatureTypes);
             code.Write(WasmInstruction.WithOperand(
                 WasmOpcodes.Call,
                 WasmInstructionOperand.Unsigned(
@@ -262,7 +279,7 @@ internal sealed class MemberMethodCaseEmitter(
         {
             _resultConventions.Create(method.Signature.ReturnSignatureType).Emit(code, writer =>
             {
-                if (underlying is not null) EmitMemberResultAddress(request, writer);
+                if (underlying is not null) EmitMemberResultAddress(request, writer, resultType);
                 else _payloads.Emit(writer, resultLocal, resultType);
             }, new(request.Instruction.Context.StructResultLocals, request.Instruction.Context.VectorScratch), EmitCall);
         }
@@ -272,7 +289,7 @@ internal sealed class MemberMethodCaseEmitter(
         }
         if (underlying is not null)
         {
-            EmitMemberResultAddress(request, code);
+            EmitMemberResultAddress(request, code, resultType);
             _nullableResults.Emit(request, code, underlying);
             return;
         }
@@ -293,9 +310,14 @@ internal sealed class MemberMethodCaseEmitter(
         _results.Emit(request, code, resultType);
     }
 
-    private void EmitMemberResultAddress(RuntimeIntrinsicEmissionRequest request,
+    private void EmitMemberScratchAddress(RuntimeIntrinsicEmissionRequest request,
         IWasmInstructionWriter code) =>
+        _valueFrames.Emit(code, request.Instruction.Context, MemberScratchOffset(request));
+
+    private void EmitMemberResultAddress(RuntimeIntrinsicEmissionRequest request, IWasmInstructionWriter code, CliTypeIdentity type) =>
         _valueFrames.Emit(code, request.Instruction.Context,
-            request.Instruction.Context.ValueLayout.MemberResultOffsets[
-                request.Instruction.Instruction.Offset]);
+            request.Instruction.Context.ValueLayout.FindMemberResult(request.Instruction.Instruction.Offset, type)!.Value);
+
+    private static int MemberScratchOffset(RuntimeIntrinsicEmissionRequest request) =>
+        request.Instruction.Context.ValueLayout.MemberScratchOffsets[request.Instruction.Instruction.Offset];
 }

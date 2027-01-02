@@ -10,16 +10,6 @@ using NetWasm.Compiler.Core;
 
 namespace NetWasm.Compiler.Analysis.Arrays;
 
-// A body whose counted loops read their arrays' elements through references, and the offsets of the data references
-// taken before those loops that a null array would make throw where the loop itself would not.
-internal sealed record ArrayAddressInduction(CilMethodBody Body, ImmutableArray<int> UnprovenDataReferences);
-
-internal interface IArrayAddressInductionWriter
-{
-    // The body rewritten, or null when no loop qualifies.
-    ArrayAddressInduction? Write(CilMethodBody body);
-}
-
 // An element access at `i + k` computes base + 16 + (i + k) * size each time; x64 folds that into one address, but
 // arm64 spends a shifted add on each. In an innermost loop that cannot start a collection (ICountedLoopFinder), with an
 // int counter i written once as `i = i + c`, each proven access to a 2-, 4- or 8-byte primitive element of an array
@@ -29,8 +19,8 @@ internal interface IArrayAddressInductionWriter
 // and entering the loop skips both the head and the update or neither (IHeadAdvanceProver); moving at the head lets
 // x64 use the 32-bit add's result with no zero-extension. Taking the array's data reference first throws on a null
 // array where the loop might not have touched it, so each one counts as unproven unless the loop, entered at its
-// condition, reads that array's length there first (IEntryLengthReadProver). The bounds proof covered each access, so
-// its address is not 0. One counter per loop; loops whose rewrites would touch the same instructions keep the first;
+// condition, reads that array's length there first (IEntryLengthReadProver); the accesses of a skipped one stay as they
+// are. The bounds proof covered each access, so its address is not 0. One counter per loop; loops whose rewrites would touch the same instructions keep the first;
 // methods with protected regions are left alone. p may point one step outside its array before the loop, where no
 // collection can see it.
 internal sealed class ArrayAddressInductionWriter(
@@ -51,9 +41,10 @@ internal sealed class ArrayAddressInductionWriter(
     private readonly IEntryLengthReadProver _lengthReads = lengthReads ?? throw new ArgumentNullException(nameof(lengthReads));
     private readonly IVectorLoopMethodResolver _methods = methods ?? throw new ArgumentNullException(nameof(methods));
 
-    public ArrayAddressInduction? Write(CilMethodBody body)
+    public ArrayAddressInduction? Write(CilMethodBody body, ImmutableHashSet<int> skipped)
     {
         ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(skipped);
         var instructions = body.Instructions;
         if (!body.ExceptionRegions.IsEmpty || body.ArrayBoundsProof is not { } proof ||
             !proof.Describes(instructions, body.Locals, body.LocalSignatureTypes))
@@ -67,15 +58,15 @@ internal sealed class ArrayAddressInductionWriter(
         List<CilInstruction>[]? replacements = null;
         // The instructions earlier loops' rewrites replace.
         var claimed = new HashSet<int>();
-        // Each unproven data reference: the instruction whose replacement holds it, and its place there.
-        var unproven = new List<(int Index, int Place)>();
+        // Each unproven data reference: the instruction whose replacement holds it, its place there, and its first access.
+        var unproven = new List<(int Index, int Place, int Access)>();
         foreach (var counted in _loops.Find(body, layout, addressed))
         {
             var loop = counted.Loop;
             foreach (var counter in counted.Counters)
             {
                 if (body.Locals[counter.Local] != CliValueKind.I4) continue;
-                var found = _accesses.Find(body, proof, layout, loop.Head, loop.Back, counter.Local, addressed);
+                var found = WithoutSkipped(_accesses.Find(body, proof, layout, loop.Head, loop.Back, counter.Local, addressed), skipped);
                 if (found.IsEmpty || !_headAdvance.Proves(layout, loop, counter, found)) continue;
                 int[] replaced =
                 [
@@ -87,8 +78,8 @@ internal sealed class ArrayAddressInductionWriter(
                 replacements ??= [.. instructions.Select(static instruction => new List<CilInstruction> { instruction })];
                 var prologue = new List<CilInstruction>();
                 var advance = new List<CilInstruction>();
-                var unprovenPlaces = new List<int>();
-                foreach (var group in found.GroupBy(static access => (access.Variable, access.Element.CanonicalName)))
+                var unprovenPlaces = new List<(int Place, int Access)>();
+                foreach (var group in found.GroupBy(ReferenceOf))
                 {
                     var element = group.First().Element;
                     var add = Call(_methods.Resolve(VectorLoopMethod.UnsafeAddInt32, element));
@@ -100,7 +91,7 @@ internal sealed class ArrayAddressInductionWriter(
                     var reference = locals.Count - 1;
                     if (loop.Entry == loop.Head || !_lengthReads.Proves(instructions, loop.Entry, loop.Back, group.Key.Variable))
                     {
-                        unprovenPlaces.Add(prologue.Count + 1);
+                        unprovenPlaces.Add((prologue.Count + 1, group.First().Array));
                     }
                     prologue.AddRange(
                     [
@@ -144,7 +135,7 @@ internal sealed class ArrayAddressInductionWriter(
                 var before = instructions[loop.Head - 1];
                 var first = loop.Entry == loop.Head ? 1 : 0;
                 replacements[loop.Head - 1] = loop.Entry == loop.Head ? [before, .. prologue] : [.. prologue, before];
-                unproven.AddRange(unprovenPlaces.Select(place => (loop.Head - 1, first + place)));
+                unproven.AddRange(unprovenPlaces.Select(unprovenPlace => (loop.Head - 1, first + unprovenPlace.Place, unprovenPlace.Access)));
                 replacements[loop.Head] = [.. advance, .. replacements[loop.Head]];
                 foreach (var redirect in loop.Redirects)
                 {
@@ -164,7 +155,17 @@ internal sealed class ArrayAddressInductionWriter(
             LocalSignatureTypes = localTypes.ToImmutable(),
             ArrayBoundsProof = null,
         };
-        return new(rewritten, [.. unproven.Select(place => starts[place.Index] + place.Place)]);
+        return new(rewritten, [.. unproven.Select(place => new UnprovenDataReference(starts[place.Index] + place.Place, place.Access))]);
+    }
+
+    // Accesses with the same key read through one reference.
+    private static ((bool Argument, int Index) Variable, string Element) ReferenceOf(ArrayElementAccess access) =>
+        (access.Variable, access.Element.CanonicalName);
+
+    private static ImmutableArray<ArrayElementAccess> WithoutSkipped(ImmutableArray<ArrayElementAccess> accesses, ImmutableHashSet<int> skipped)
+    {
+        var references = accesses.Where(access => skipped.Contains(access.Array)).Select(ReferenceOf).ToHashSet();
+        return [.. accesses.Where(access => !references.Contains(ReferenceOf(access)))];
     }
 
     private static CilInstruction Call(MethodInstanceModel method) => Instruction(CilOperation.Call, new CilOperand.MethodInstance(method));

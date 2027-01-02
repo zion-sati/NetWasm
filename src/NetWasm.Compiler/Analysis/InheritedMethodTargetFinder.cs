@@ -47,11 +47,11 @@ internal sealed class InheritedMethodTargetFinder(
     {
         if (request.ConcreteType.IsEnum)
         {
-            return _types.FindType("System.Enum").Methods;
+            return _types.FindType("System.Enum", "a method called on an enum").Methods;
         }
         if (request.ConcreteType.IsValueType && IsValueTypeFallback(request.Declaration))
         {
-            return _types.FindType("System.ValueType").Methods;
+            return _types.FindType("System.ValueType", "a method called on a struct that does not override it").Methods;
         }
         return [];
     }

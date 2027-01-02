@@ -51,6 +51,15 @@ internal sealed class RuntimeTypeTableBitWriter
         }
     }
 
+    // Zeros up to the next multiple of so many bytes.
+    internal void PadTo(int bytes)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(bytes);
+        var end = checked((int)((Length + 7) / 8 + bytes - 1) / bytes * bytes);
+        _bytes.AddRange(new byte[end - _bytes.Count]);
+        Length = end * 8L;
+    }
+
     // The stream's bytes and zero padding, so a reader may load the 8 bytes holding any field.
     internal ImmutableArray<byte> ToBytes(int padding)
     {

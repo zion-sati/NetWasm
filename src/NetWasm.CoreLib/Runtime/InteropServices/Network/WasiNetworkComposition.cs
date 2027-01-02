@@ -16,4 +16,18 @@ internal static class WasiNetworkComposition
             awaiter,
             new CanonicalBufferAllocator());
     }
+
+    // The waits are those a synchronous call's token timers end, over the socket's deadline instead.
+    internal static WasiNetworkTimeouts CreateTimeouts()
+    {
+        var clock = WasiPlatformServicesComposition.CreateMonotonicWait();
+        var cancel = new WasiSubtaskCancelInvoker();
+        var drop = new WasiSubtaskDropInvoker();
+        var deadline = new SocketDeadline((IWasiMonotonicNowInvoker)clock);
+        var awaiter = new TokenTimedAwaiter(
+            WasiPlatformServicesComposition.CreateWaitableEventAwaiter(), deadline, clock, cancel, drop);
+        return new WasiNetworkTimeouts(
+            new TimedSocketTransfers(deadline),
+            new TimedSocketWaits(deadline, awaiter, new InterruptibleSubtaskAwaiter(awaiter, cancel, drop)));
+    }
 }

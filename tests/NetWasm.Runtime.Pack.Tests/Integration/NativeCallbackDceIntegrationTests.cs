@@ -6,7 +6,6 @@ using System.Reflection.Metadata;
 using System.Reflection.PortableExecutable;
 using System.Text.Json;
 using System.Text.Json.Serialization;
-using Microsoft.Extensions.DependencyInjection;
 using NetWasm.Compiler;
 using NetWasm.Compiler.ComponentModel;
 using NetWasm.Compiler.ComponentModel.Node;
@@ -14,6 +13,7 @@ using NetWasm.Compiler.ComponentModel.Raw;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Metadata.ManagedExecutables;
 using NetWasm.Compiler.Wasm.Emission;
+using NetWasm.Extensions.DependencyInjection;
 using NetWasm.Runtime.Pack.Composition;
 using NetWasm.Runtime.Pack.Materialization;
 using NetWasm.Runtime.Pack.Planning;
@@ -160,7 +160,14 @@ public sealed class NativeCallbackDceIntegrationTests
             EntryPointKind: CompilerEntryPointKind.ManagedExecutable));
         Assert.Null(compilation.NativeCallbackSupport);
         Assert.Empty(compilation.NativeImports);
-        Assert.Empty(compilation.RuntimeFeatures);
+        Assert.Equal(
+            [
+                NetWasmRuntimeFeatureIds.DispatchMissReport,
+                NetWasmRuntimeFeatureIds.StrongHandles,
+                NetWasmRuntimeFeatureIds.UnhandledExceptionReport,
+                NetWasmRuntimeFeatureIds.ValueFrames,
+            ],
+            compilation.RuntimeFeatures.ToArray());
         Assert.Empty(compilation.Program.NativeCallbacks);
         Assert.DoesNotContain(compilation.Program.Methods.Values,
             method => method.Method.Definition.Name == "NeverCalled");
@@ -225,8 +232,8 @@ public sealed class NativeCallbackDceIntegrationTests
         });
         var linker = provider.GetRequiredService<IRawModuleLinker>();
         var componentTarget = wasmTarget == WasmTarget.Wasm64
-            ? ComponentTarget.Wasm64Wasi02
-            : ComponentTarget.Wasm32Wasi02;
+            ? ComponentTarget.Wasm64Wasi03
+            : ComponentTarget.Wasm32Wasi03;
         var internalRuntimeExports = runtime.InternalRuntimeExports
             .Select(export => new WasmInternalExport(export.Name, export.Kind))
             .ToImmutableArray();

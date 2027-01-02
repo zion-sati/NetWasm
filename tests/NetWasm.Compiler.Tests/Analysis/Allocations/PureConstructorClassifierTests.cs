@@ -18,17 +18,19 @@ public sealed class PureConstructorClassifierTests
     [InlineData(0)]
     [InlineData(1)]
     [InlineData(2)]
+    [InlineData(3)]
     public void ConstructorRejectsMissingDependency(int missing)
     {
         var world = new AllocationWorld([]);
 
         Assert.Throws<ArgumentNullException>(() => new PureConstructorClassifier(
-            missing == 0 ? null! : world, missing == 1 ? null! : world, missing == 2 ? null! : world));
+            missing == 0 ? null! : world, missing == 1 ? null! : world, missing == 2 ? null! : world,
+            missing == 3 ? null! : world));
     }
 
     [Fact]
     public void RejectsAMissingConstructor() =>
-        Assert.Throws<ArgumentNullException>(() => new PureConstructorClassifier(new AllocationWorld([]), new AllocationWorld([]), new AllocationWorld([])).Classify(null!));
+        Assert.Throws<ArgumentNullException>(() => Classifier([]).Classify(null!));
 
     [Fact]
     public void AConstructorOnlyChainingToObjectIsPure()
@@ -95,8 +97,34 @@ public sealed class PureConstructorClassifierTests
         Assert.Equal(pure, Classifier(constructors).Classify(Constructor(10, Owner, 0)));
     }
 
+    // A getter's constant is stored, or passed to the base constructor, as one written in its place is.
+    [Theory]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    public void ACallOfAConstantGetterIsAConstant(bool passed, bool constant)
+    {
+        var signature = MethodSignatureModel.Create(CliValueKind.I4);
+        var getter = new MethodInstanceModel(
+            new(new(Assembly, 0x06000004), new(Assembly, 0x02000001), "get_Answer", true, signature, 1), Static, [], signature);
+        var call = I(CilOperation.Call, new CilOperand.MethodInstance(getter));
+        var constructor = Constructor(2, Owner, 0);
+        var baseConstructor = Constructor(3, ObjectType, 1);
+        var world = new AllocationWorld([
+            .. Constructs(constructor, passed
+                ? [Arg(0), call, I(CilOperation.Call, new CilOperand.MethodInstance(baseConstructor))]
+                : [.. Chain(), Arg(0), call, I(CilOperation.StoreField, Field)], 0),
+            .. Constructs(baseConstructor, Chain(), 1)])
+        {
+            Getters = constant ? [getter.Definition.Key] : [],
+        };
+
+        Assert.Equal(constant, new PureConstructorClassifier(world, world, world, world).Classify(constructor));
+    }
+
     // A static store, a call that is not a constructor, a store of the new object into itself, a branch, a value left behind,
-    // a constructor that never returns and a protected region.
+    // a constructor that never returns, a protected region and a call of no method.
     [Theory]
     [InlineData(0)]
     [InlineData(1)]
@@ -105,6 +133,7 @@ public sealed class PureConstructorClassifierTests
     [InlineData(4)]
     [InlineData(5)]
     [InlineData(6)]
+    [InlineData(7)]
     public void ConstructorsWithAnEffectOfTheirOwnAreNotPure(int shape)
     {
         var constructor = Constructor(2, Owner, 0);
@@ -117,6 +146,7 @@ public sealed class PureConstructorClassifierTests
             2 => [.. Chain(), Arg(0), Arg(0), I(CilOperation.StoreField, Field)],
             3 => [.. Chain(), I(CilOperation.Branch, new CilOperand.BranchTarget(9))],
             4 => [.. Chain(), Arg(0)],
+            7 => [.. Chain(), I(CilOperation.Call)],
             _ => Chain(),
         };
 
@@ -159,7 +189,7 @@ public sealed class PureConstructorClassifierTests
             Initializing = [(throughBase ? baseConstructor : constructor).Definition.Key],
         };
 
-        Assert.False(new PureConstructorClassifier(world, world, world).Classify(constructor));
+        Assert.False(new PureConstructorClassifier(world, world, world, world).Classify(constructor));
     }
 
     // The chained constructor is passed another object, or the new object as an argument, or too few arguments.
@@ -196,6 +226,6 @@ public sealed class PureConstructorClassifierTests
     private static PureConstructorClassifier Classifier(ImmutableArray<(MethodInstanceModel Constructor, CilMethodBody Body)> constructors)
     {
         var world = new AllocationWorld(constructors);
-        return new(world, world, world);
+        return new(world, world, world, world);
     }
 }

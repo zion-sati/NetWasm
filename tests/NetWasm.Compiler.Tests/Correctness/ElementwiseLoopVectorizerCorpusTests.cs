@@ -18,8 +18,8 @@ namespace NetWasm.Compiler.Tests.Correctness;
 // (here the same array twice), loops that leave their arrays or meet a null array
 // part way, which a catch observes, and a counter copy read after the loop.
 // Folds of such expressions into integer locals, beside stores or alone, run as
-// vectors too, and so does a foreach copy of an element read after the loop; a
-// fold of an array the loop writes, a floating fold, which is not associative,
+// vectors too, a fold of the array the loop writes among them, and so does a
+// foreach copy of an element read after the loop; a floating fold, which is not associative,
 // and a loop that only folds longs, which the unroller runs faster, stay one
 // iteration at a time. Loops that walk a reference over
 // n elements, as StrengthReduction's strength-reduced loops do, fold as
@@ -29,8 +29,9 @@ namespace NetWasm.Compiler.Tests.Correctness;
 // element and the next one, a slice and an element copy read after the loop, and
 // reads through Unsafe.Add of the counter as an int or a native int, including
 // below the reference; a loop past the span's end or from before its start
-// throws where desktop's does, and an array store of a span's element, which may
-// read what an earlier iteration stored, stays one iteration at a time.
+// throws where desktop's does, and an array store of a span's element that reads
+// what an earlier iteration stored runs one iteration at a time
+// (SpanStoreVectorizationCorpusTests has the stores through spans).
 public sealed class ElementwiseLoopVectorizerCorpusTests(CorrectnessTestRunner runner)
 {
     private const string Source = """
@@ -635,9 +636,10 @@ public sealed class ElementwiseLoopVectorizerCorpusTests(CorrectnessTestRunner r
         // expressions of the counter.
         string[] loops =
         [
-            "Bounded", "CopyAfterLoop", "Counters", "ElementCopy", "Floats", "FoldAndStore", "Folds", "InPlace", "Integers",
+            "Bounded", "CopyAfterLoop", "Counters", "ElementCopy", "Floats", "FoldAndStore",
+            "FoldReadsWritten", "Folds", "InPlace", "Integers",
             "Ints", "LateStart", "Longs", "NullArray", "Offsets", "PastTheEnd", "Shapes", "SpanBeforeTheStart", "SpanCopy",
-            "SpanNeighbors", "SpanPastTheEnd", "SpanSlice", "SpanSum", "Stencil", "StencilInto", "UInts", "UnsafeInts",
+            "SpanNeighbors", "SpanPastTheEnd", "SpanRecurrence", "SpanSlice", "SpanSum", "Stencil", "StencilInto", "UInts", "UnsafeInts",
             "UnsafeNativeInts", "Unsigned", "WalkCopy", "WalkFromMiddle", "WalkInts", "WalkLongs", "WalkSpan",
         ];
         var actual = string.Join(", ", Vectorized(vectorized));

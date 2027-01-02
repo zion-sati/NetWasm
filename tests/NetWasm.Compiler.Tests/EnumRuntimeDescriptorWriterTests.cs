@@ -3,6 +3,7 @@
 
 using System.Collections.Immutable;
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Core.StaticData;
 using NetWasm.Compiler.Layout;
 using static NetWasm.Compiler.Tests.EnumMetadataFixtures;
 
@@ -18,10 +19,10 @@ public sealed class EnumRuntimeDescriptorWriterTests
     public void ConstructorAndMethodRejectMissingArguments()
     {
         var state = new ManagedStaticDataBuildState();
-        Assert.Throws<ArgumentNullException>(() => new EnumRuntimeDescriptorWriter(null!, WasmTargetLayout.Wasm32));
-        Assert.Throws<ArgumentNullException>(() => new EnumRuntimeDescriptorWriter(state, null!));
+        Assert.Throws<ArgumentNullException>(() => new EnumRuntimeDescriptorWriter(null!, new StaticDataAllocator(new(ManagedLayoutSnapshot.StaticDataStart)), WasmTargetLayout.Wasm32));
+        Assert.Throws<ArgumentNullException>(() => new EnumRuntimeDescriptorWriter(state, new StaticDataAllocator(state.Space), null!));
         Assert.Throws<ArgumentNullException>(() =>
-            new EnumRuntimeDescriptorWriter(state, WasmTargetLayout.Wasm32).Write(null!, 5, []));
+            new EnumRuntimeDescriptorWriter(state, new StaticDataAllocator(state.Space), WasmTargetLayout.Wasm32).Write(null!, 5, []));
     }
 
     [Theory]
@@ -30,7 +31,7 @@ public sealed class EnumRuntimeDescriptorWriterTests
     public void ValuesAndNamesAreWrittenAfterTheHeaderAtTheTargetsPointerWidth(WasmTarget target)
     {
         var layout = WasmTargetLayout.For(target);
-        var state = new ManagedStaticDataBuildState { Cursor = 19 };
+        var state = new ManagedStaticDataBuildState { Space = new(19) };
         var members = Members(100, 120);
 
         var address = Write(state, layout, EnumMetadataPayload.Values | EnumMetadataPayload.Names, isFlags: true, members);
@@ -41,7 +42,7 @@ public sealed class EnumRuntimeDescriptorWriterTests
         var namesAddress = valuesAddress + 16;
         Assert.Equal(24, address);
         Assert.Equal(address, segment.Address);
-        Assert.Equal(namesAddress + (2 * layout.AddressSize), state.Cursor);
+        Assert.Equal(namesAddress + (2 * layout.AddressSize), state.Space.Next);
         Assert.Equal([1, 6, 7, 2], [ReadInt32(segment.Data, 0), ReadInt32(segment.Data, 4), ReadInt32(segment.Data, 8), ReadInt32(segment.Data, 12)]);
         Assert.Equal(valuesAddress, ReadAddress(segment.Data, 16, layout.AddressSize));
         Assert.Equal(namesAddress, ReadAddress(segment.Data, 16 + layout.AddressSize, layout.AddressSize));
@@ -61,8 +62,8 @@ public sealed class EnumRuntimeDescriptorWriterTests
         Assert.Equal(2 + 0, ReadInt32(segment.Data, 8));
         Assert.NotEqual(0, ReadAddress(segment.Data, 16, layout.AddressSize));
         Assert.Equal(0, ReadAddress(segment.Data, 20, layout.AddressSize));
-        Assert.Equal(address + 24 + 16, state.Cursor);
-        Assert.Equal(segment.Data.Length, state.Cursor - address);
+        Assert.Equal(address + 24 + 16, state.Space.Next);
+        Assert.Equal(segment.Data.Length, state.Space.Next - address);
     }
 
     [Fact]
@@ -90,7 +91,7 @@ public sealed class EnumRuntimeDescriptorWriterTests
 
         var segment = Assert.Single(state.Segments);
         Assert.Equal(32, segment.Data.Length);
-        Assert.Equal(address + 32, state.Cursor);
+        Assert.Equal(address + 32, state.Space.Next);
         Assert.Equal([0, 0], [ReadInt32(segment.Data, 12), (int)ReadAddress(segment.Data, 16, layout.AddressSize)]);
         Assert.Equal(0, ReadAddress(segment.Data, 24, layout.AddressSize));
     }
@@ -98,10 +99,10 @@ public sealed class EnumRuntimeDescriptorWriterTests
     [Fact]
     public void ADescriptorStartsAtTheNextEightByteBoundary()
     {
-        var state = new ManagedStaticDataBuildState { Cursor = 64 };
+        var state = new ManagedStaticDataBuildState { Space = new(64) };
 
         Assert.Equal(64, Write(state, WasmTargetLayout.Wasm32, EnumMetadataPayload.Values, isFlags: false, []));
-        Assert.Equal(88, state.Cursor);
+        Assert.Equal(88, state.Space.Next);
         Assert.Equal(88, Write(state, WasmTargetLayout.Wasm32, EnumMetadataPayload.Values, isFlags: false, []));
     }
 
@@ -110,7 +111,7 @@ public sealed class EnumRuntimeDescriptorWriterTests
     {
         var state = new ManagedStaticDataBuildState();
 
-        new EnumRuntimeDescriptorWriter(state, WasmTargetLayout.Wasm32)
+        new EnumRuntimeDescriptorWriter(state, new StaticDataAllocator(state.Space), WasmTargetLayout.Wasm32)
             .Write(Pending(1, EnumMetadataPayload.Values), 8, []);
 
         Assert.Equal(8, ReadInt32(Assert.Single(state.Segments).Data, 4));
@@ -128,5 +129,5 @@ public sealed class EnumRuntimeDescriptorWriterTests
         EnumMetadataPayload payload,
         bool isFlags,
         ImmutableArray<EnumMetadataMemberLayout> members) =>
-        new EnumRuntimeDescriptorWriter(state, layout).Write(Pending(1, payload, IntegerType, isFlags, false, Declared), 6, members);
+        new EnumRuntimeDescriptorWriter(state, new StaticDataAllocator(state.Space), layout).Write(Pending(1, payload, IntegerType, isFlags, false, Declared), 6, members);
 }

@@ -1,5 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
+    <!-- CI turns the analyzers off for the projects this one builds, which another job analyzes. Only this build analyzes this one. -->
+    <RunAnalyzers>true</RunAnalyzers>
     <!-- Loads the building SDK's MSBuild assemblies, which target the SDK's runtime. -->
     <TargetFramework>net11.0</TargetFramework>
     <IsPackable>false</IsPackable>
@@ -15,6 +17,7 @@
     <PackageReference Include="coverlet.collector" />
     <PackageReference Include="Microsoft.Build.Utilities.Core" />
     <PackageReference Include="Microsoft.NET.Test.Sdk" />
+    <PackageReference Include="NetWasm.Extensions.DependencyInjection" />
     <PackageReference Include="xunit.v3" />
     <PackageReference Include="xunit.runner.visualstudio" />
   </ItemGroup>
@@ -41,6 +44,12 @@
     <None Update="IntegrationAssets/SafeHandleNativeMule.cs.txt" CopyToOutputDirectory="PreserveNewest" />
     <None Update="IntegrationAssets/RawMarshallingNativeMule.cs.txt" CopyToOutputDirectory="PreserveNewest" />
     <None Update="IntegrationAssets/VariadicNativeMule.cs.txt" CopyToOutputDirectory="PreserveNewest" />
+    <None Update="IntegrationAssets/LastErrorNativeMule.cs.txt" CopyToOutputDirectory="PreserveNewest" />
+    <None Update="IntegrationAssets/native-last-error-mule.c" CopyToOutputDirectory="PreserveNewest" />
+    <None Update="IntegrationAssets/NativeDelegateNativeMule.cs.txt" CopyToOutputDirectory="PreserveNewest" />
+    <None Update="IntegrationAssets/native-delegate-mule.c" CopyToOutputDirectory="PreserveNewest" />
+    <None Update="IntegrationAssets/ConvertedMarshallingNativeMule.cs.txt" CopyToOutputDirectory="PreserveNewest" />
+    <None Update="IntegrationAssets/native-converted-mule.c" CopyToOutputDirectory="PreserveNewest" />
     <None Update="IntegrationAssets/CallbackNativeMule.cs.txt" CopyToOutputDirectory="PreserveNewest" />
     <None Update="IntegrationAssets/NamedCallbackNativeMule.cs.txt" CopyToOutputDirectory="PreserveNewest" />
     <None Update="IntegrationAssets/CallbackOnlyNativeMule.cs.txt" CopyToOutputDirectory="PreserveNewest" />

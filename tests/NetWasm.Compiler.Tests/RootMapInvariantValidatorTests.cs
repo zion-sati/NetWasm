@@ -2,10 +2,10 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using System.Collections.Immutable;
-using Microsoft.Extensions.DependencyInjection;
 using NetWasm.Compiler.ControlFlow;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.GarbageCollection;
+using NetWasm.Extensions.DependencyInjection;
 
 using NetWasm.Compiler.Validation;
 
@@ -103,19 +103,25 @@ public sealed class RootMapInvariantValidatorTests
         Assert.Throws<ArgumentNullException>(() =>
             new RootMapAnalyzerFactory(null!,
                 new CalleeArgumentRootingClassifierFactory(new RuntimeAllocationSafepointClassifier()),
-                new RootSlotAllocator()));
+                new RootSlotAllocator(), new IdleTargetReaderFactory(new RuntimeAllocationSafepointClassifier())));
         Assert.Throws<ArgumentNullException>(() =>
             new RootMapAnalyzerFactory(
                 new RootDecisionClassifierFactory(new RuntimeAllocationSafepointClassifier()),
                 null!,
-                new RootSlotAllocator()));
+                new RootSlotAllocator(), new IdleTargetReaderFactory(new RuntimeAllocationSafepointClassifier())));
         Assert.Throws<ArgumentNullException>(() =>
             new RootMapAnalyzerFactory(
                 new RootDecisionClassifierFactory(new RuntimeAllocationSafepointClassifier()),
                 new CalleeArgumentRootingClassifierFactory(new RuntimeAllocationSafepointClassifier()),
-                null!));
+                null!, new IdleTargetReaderFactory(new RuntimeAllocationSafepointClassifier())));
         Assert.Throws<ArgumentNullException>(() =>
             new CalleeArgumentRootingClassifierFactory(null!));
+        Assert.Throws<ArgumentNullException>(() =>
+            new RootMapAnalyzerFactory(
+                new RootDecisionClassifierFactory(new RuntimeAllocationSafepointClassifier()),
+                new CalleeArgumentRootingClassifierFactory(new RuntimeAllocationSafepointClassifier()),
+                new RootSlotAllocator(), null!));
+        Assert.Throws<ArgumentNullException>(() => new IdleTargetReaderFactory(null!));
     }
 
     [Fact]

@@ -1,0 +1,17 @@
+<Project Sdk="NetWasm.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0-netwasm</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>CommandRuns</AssemblyName>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <NetWasmRawWasm>true</NetWasmRawWasm>
+    <NetWasmPublishTarget>browser</NetWasmPublishTarget>
+    <DefineConstants Condition="'$(AsynchronousMain)' == 'true'">$(DefineConstants);ASYNCHRONOUS_MAIN</DefineConstants>
+  </PropertyGroup>
+  <ItemGroup>
+    <NetWasmJavaScriptModule Include="host.mjs" Module="app.host" />
+    <NetWasmEnvironmentVariable Include="FROM_BUILD" Value="built" />
+    <Content Include="index.html;app.mjs" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>

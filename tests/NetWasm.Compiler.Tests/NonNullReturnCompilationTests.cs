@@ -15,7 +15,8 @@ using static CompilerTestSupport;
 // (`_streams ??= Current.Streams`). The whole-program levels drop the throw, and a program composed only so reaches no
 // ArgumentNullException; O0 keeps it. A constructor that is really passed null keeps its throw everywhere and throws as
 // desktop .NET does: a literal null, a local one arm stores null in, one a catch leaves null, one a finally stores null
-// in, one passed on the edge where its test found it null, and one a loop's back edge brings null.
+// in, one passed on the edge where its test found it null, and one a loop's back edge brings null. None is inlined, so that
+// each keeps a body to look in.
 public sealed class NonNullReturnCompilationTests
 {
     private const string Source = """
@@ -46,6 +47,7 @@ public sealed class NonNullReturnCompilationTests
         public sealed class Closer
         {
             private readonly Awaiter _awaiter;
+            [MethodImpl(MethodImplOptions.NoInlining)]
             public Closer(Awaiter awaiter) => _awaiter = awaiter ?? throw new ArgumentNullException(nameof(awaiter));
             public int Close() => ++_awaiter.Ticks;
         }
@@ -54,6 +56,7 @@ public sealed class NonNullReturnCompilationTests
         {
             private readonly Streams _streams;
             private readonly Closer _closer;
+            [MethodImpl(MethodImplOptions.NoInlining)]
             public Writer(Streams streams, Closer closer)
             {
                 _streams = streams ?? throw new ArgumentNullException(nameof(streams));
@@ -65,6 +68,7 @@ public sealed class NonNullReturnCompilationTests
         public sealed class Checked
         {
             private readonly string _name;
+            [MethodImpl(MethodImplOptions.NoInlining)]
             public Checked(string name) => _name = name ?? throw new ArgumentNullException(nameof(name));
             public int Length => _name.Length;
         }
@@ -72,6 +76,7 @@ public sealed class NonNullReturnCompilationTests
         public sealed class Joined
         {
             private readonly object _value;
+            [MethodImpl(MethodImplOptions.NoInlining)]
             public Joined(object joined) => _value = joined ?? throw new ArgumentNullException(nameof(joined));
             public int Kind => _value is Awaiter ? 1 : 2;
         }
@@ -79,6 +84,7 @@ public sealed class NonNullReturnCompilationTests
         public sealed class Caught
         {
             private readonly object _value;
+            [MethodImpl(MethodImplOptions.NoInlining)]
             public Caught(object caught) => _value = caught ?? throw new ArgumentNullException(nameof(caught));
             public int Kind => _value is Awaiter ? 3 : 4;
         }
@@ -86,6 +92,7 @@ public sealed class NonNullReturnCompilationTests
         public sealed class Finally
         {
             private readonly object _value;
+            [MethodImpl(MethodImplOptions.NoInlining)]
             public Finally(object @finally) => _value = @finally ?? throw new ArgumentNullException(nameof(@finally));
             public int Kind => _value is Awaiter ? 5 : 6;
         }
@@ -93,6 +100,7 @@ public sealed class NonNullReturnCompilationTests
         public sealed class Edge
         {
             private readonly string _value;
+            [MethodImpl(MethodImplOptions.NoInlining)]
             public Edge(string edge) => _value = edge ?? throw new ArgumentNullException(nameof(edge));
             public int Kind => _value.Length;
         }
@@ -100,6 +108,7 @@ public sealed class NonNullReturnCompilationTests
         public sealed class Looped
         {
             private readonly object _value;
+            [MethodImpl(MethodImplOptions.NoInlining)]
             public Looped(object looped) => _value = looped ?? throw new ArgumentNullException(nameof(looped));
             public int Kind => _value is Awaiter ? 7 : 8;
         }

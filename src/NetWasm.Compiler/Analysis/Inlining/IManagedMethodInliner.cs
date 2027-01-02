@@ -9,10 +9,12 @@ namespace NetWasm.Compiler.Analysis.Inlining;
 
 internal interface IManagedMethodInliner
 {
+    // Planned: the offsets of the calls the fusion planner chose, taken whatever their callees' sizes.
     CilMethodBody Inline(
         MethodInstanceModel caller,
         CilMethodBody body,
         IReadOnlyDictionary<int, ImmutableArray<CliValueKind>> instructionEntryStacks,
         bool nested = false,
-        bool smallOnly = false);
+        bool smallOnly = false,
+        IReadOnlySet<int>? planned = null);
 }

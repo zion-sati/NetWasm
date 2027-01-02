@@ -171,6 +171,8 @@ internal sealed class RawCanonicalBindingEmitter
             ("write", "stream") => ("a0, a1, a2", "write(codec, a0, a1, a2)"),
             ("read", _) => ("a0, a1", "read(codec, a0, a1)"),
             ("write", _) => ("a0, a1", "write(codec, a0, a1)"),
+            ("cancel-read", "stream") => ("a0", "cancelRead(a0)"),
+            ("cancel-write", "stream") => ("a0", "cancelWrite(a0)"),
             ("drop-readable", _) => ("a0", "dropReadable(a0)"),
             ("drop-writable", _) => ("a0", "dropWritable(a0)"),
             var (name, _) => throw new InvalidOperationException($"raw adapter payload operation '{name}' is unsupported"),
@@ -384,7 +386,7 @@ internal sealed class RawCanonicalBindingEmitter
     // A lifted option, result or variant case: none is undefined unless options nest.
     private static string Selected(RawAdapterValueType type, int index, string? payload)
     {
-        if (type.Kind == CanonicalAbiTypeKind.Option && type.Element!.Underlying.Kind != CanonicalAbiTypeKind.Option)
+        if (type.IsUntaggedOption)
         {
             return index == 0 ? "undefined" : payload!;
         }
@@ -555,7 +557,13 @@ internal sealed class RawCanonicalBindingEmitter
                 }
             case CanonicalAbiTypeKind.Record:
                 body.Append("  const values = rcObject(value, ")
-                    .Append(Names(type.Fields.Select(field => field.JavaScriptName!))).AppendLine(", \"record\");");
+                    .Append(Names(type.Fields.Select(field => field.JavaScriptName!))).Append(", \"record\"");
+                var optional = type.Fields.Where(field => field.Type.Underlying.IsUntaggedOption).ToArray();
+                if (optional.Length != 0)
+                {
+                    body.Append(", ").Append(Names(optional.Select(field => field.JavaScriptName!)));
+                }
+                body.AppendLine(");");
                 body.Append("  return [").Append(string.Join(", ", type.Fields.Select((field, item) =>
                     Plan(field.Type, $"values[{Int(item)}]")))).AppendLine("];");
                 break;
@@ -564,7 +572,7 @@ internal sealed class RawCanonicalBindingEmitter
                 body.Append("  return [").Append(string.Join(", ", type.Fields.Select((field, item) =>
                     Plan(field.Type, $"values[{Int(item)}]")))).AppendLine("];");
                 break;
-            case CanonicalAbiTypeKind.Option when type.Element!.Underlying.Kind != CanonicalAbiTypeKind.Option:
+            case CanonicalAbiTypeKind.Option when type.IsUntaggedOption:
                 // As JavaScript Component Model hosts read an option, undefined or null is none.
                 body.Append("  return value === undefined || value === null ? { index: 0 } : { index: 1, payload: ")
                     .Append(Plan(type.Element!, "value")).AppendLine(" };");

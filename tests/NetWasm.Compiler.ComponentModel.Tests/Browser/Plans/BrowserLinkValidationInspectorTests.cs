@@ -10,7 +10,7 @@ public sealed class BrowserLinkValidationInspectorTests
     [Fact]
     public void ValidationBindsOnlyTheInputAndPreservesFeatureArguments()
     {
-        var operation = new BrowserLinkValidationOperation("module", ["validate", "module", "--features", "mvp,memory64,function-references"]);
+        var operation = new BrowserLinkValidationOperation("module", ["validate", "module", "--features", "mvp,memory64,relaxed-simd,function-references"]);
         var result = Create().Inspect(operation);
         Assert.Equal("validate", result.Capability);
         Assert.Equal("wasm-tools", result.ToolId);

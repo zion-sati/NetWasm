@@ -3,9 +3,12 @@
 
 using System.Collections.Immutable;
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Core.Numbering;
+using NetWasm.Compiler.Wasm.Emission.Instructions;
 using NetWasm.Compiler.Wasm.Emission;
 using NetWasm.Compiler.Wasm.Emission.GeneratedFunctions;
 using NetWasm.Compiler.Wasm.Emission.Planning;
+using NetWasm.Compiler.Wasm.Emission.Support;
 
 namespace NetWasm.Compiler.Wasm.Tests;
 
@@ -13,6 +16,27 @@ using static EmitterTestSupport;
 
 public sealed class EntryPointEmitterTests
 {
+    [Fact]
+    public void TheClassInitializationIsRequired() =>
+        Assert.Throws<ArgumentNullException>("staticInitialization",
+            () => new EntryPointEmitter(new RecordingLayoutProvider(), null!, CreateEntryRuntimeInitializer(), null!, null!, null!));
+
+    [Fact]
+    public void TheMethodsClassIsInitializedBeforeTheCall()
+    {
+        var layouts = new RecordingLayoutProvider(WasmTargetLayout.For(WasmTarget.Wasm32));
+        var indices = new FunctionIndexMap(ImmutableDictionary<EntityKey, WasmFunctionIndex>.Empty.Add(EntryKey, new(30)), [], [], []);
+        var (program, marks, guard) = (new FakeProgram(), new MarkingStaticInitialization(marks: true), new StaticInitializerGuard(64, EntryKey, null));
+        var method = program.GetMethod(EntryKey);
+
+        var body = CreateEmitter(layouts, WasmRuntimeImports.CreateCatalog(), marks).Emit(method,
+            TestRuntimeInitialization.Create(512) with { StaticInitializerGuards = ImmutableDictionary<string, StaticInitializerGuard>.Empty.Add("guard", guard) },
+            hasFinalizers: false, new FunctionIndexResolver(program, program, indices));
+
+        byte[] arguments = [.. Enumerable.Range(0, method.WasmParameterTypes.Length).SelectMany(static index => new[] { WasmOpcodes.LocalGet, (byte)index })];
+        marks.AssertStandsBefore([.. arguments, WasmOpcodes.Call, 30], body, method.DeclaringType, guard);
+    }
+
     [Theory]
     [InlineData(false, WasmTarget.Wasm32)]
     [InlineData(true, WasmTarget.Wasm32)]
@@ -244,6 +268,8 @@ public sealed class EntryPointEmitterTests
             method == EntryKey ? 30 : method == preflight ? 32 : throw new InvalidOperationException();
         public int Resolve(string method) => throw new InvalidOperationException();
         public int Resolve(MethodInstanceModel method) => throw new InvalidOperationException();
+        public ProgramNumber Resolve(FunctionAddress address) => throw new NotSupportedException();
+
         public int Resolve(InteropImportKey import) => throw new InvalidOperationException();
     }
 
@@ -255,6 +281,8 @@ public sealed class EntryPointEmitterTests
         public int Resolve(string method) => throw new InvalidOperationException();
         public int Resolve(MethodInstanceModel method) =>
             method == completion ? 31 : throw new InvalidOperationException();
+        public ProgramNumber Resolve(FunctionAddress address) => throw new NotSupportedException();
+
         public int Resolve(InteropImportKey import) => throw new InvalidOperationException();
     }
 
@@ -417,7 +445,8 @@ public sealed class EntryPointEmitterTests
 
     private static EntryPointEmitter CreateEmitter(
         RecordingLayoutProvider layouts,
-        RuntimeImportCatalog imports)
+        RuntimeImportCatalog imports,
+        IStaticInitializationEmitter? initialization = null)
     {
         var program = new FakeProgram();
         var state = new ExceptionObjectStateReader(
@@ -433,12 +462,15 @@ public sealed class EntryPointEmitterTests
             state);
         return new EntryPointEmitter(
             layouts,
-            imports,
+            new FinalizerSafepointEmitter(new RuntimeImportCallEmitter(imports)),
             CreateEntryRuntimeInitializer(),
-            terminal,
-            new ManagedTerminalTrapBoundaryEmitter(
-                layouts,
-                new ExceptionPayloadBlockEmitter(layouts)),
+            initialization ?? new MarkingStaticInitialization(),
+            new UnhandledExceptionBoundaryEmitter(
+                imports,
+                terminal,
+                new ManagedTerminalTrapBoundaryEmitter(
+                    layouts,
+                    new ExceptionPayloadBlockEmitter(layouts))),
             new GeneratedFunctionWriterFactory());
     }
 }

@@ -31,8 +31,9 @@ public sealed class PendingDispatchResolverTests
         return drain;
     }
 
-    private static DispatchResolutionCount Resolve(DrainSession drain, MethodInstanceModel? target) =>
-        new PendingDispatchResolver(new Taker(), new Targets(target)).Resolve(drain.Session);
+    private static DispatchResolutionCount Resolve(DrainSession drain, MethodInstanceModel? target,
+        AskedStructComparisons? comparisons = null) =>
+        new PendingDispatchResolver(new Taker(), new Targets(target), comparisons ?? new()).Resolve(drain.Session);
 
     [Fact]
     public void VisitsTheTargetEachReceiverReaches()
@@ -50,6 +51,16 @@ public sealed class PendingDispatchResolverTests
     }
 
     [Fact]
+    public void AsksForWhatEachTargetComparesOfItsReceiver()
+    {
+        var comparisons = new AskedStructComparisons();
+
+        Resolve(Queued(CilOperation.CallVirtual, Box, Other), Target, comparisons);
+
+        Assert.Equal([(Target, Box), (Target, Other)], comparisons.Asked);
+    }
+
+    [Fact]
     public void SkipsAReceiverWithoutATarget()
     {
         var drain = Queued(CilOperation.CallVirtual, Box);
@@ -63,7 +74,7 @@ public sealed class PendingDispatchResolverTests
     {
         var drain = Queued(CilOperation.Call, Box);
 
-        Assert.Equal(new(1, 1), Resolve(drain, null));
+        Assert.Equal(new(1, 1), new PendingDispatchResolver(new Taker(), new DeclarationTargetResolver(new NoOverride()), new AskedStructComparisons()).Resolve(drain.Session));
         Assert.Same(Declaration, Assert.Single(drain.Ledger.Pending));
     }
 
@@ -91,13 +102,19 @@ public sealed class PendingDispatchResolverTests
     [Fact]
     public void RequiresItsCollaborators()
     {
-        Assert.Throws<ArgumentNullException>(() => new PendingDispatchResolver(null!, new Targets(null)));
-        Assert.Throws<ArgumentNullException>(() => new PendingDispatchResolver(new Taker(), null!));
+        Assert.Throws<ArgumentNullException>(() => new PendingDispatchResolver(null!, new Targets(null), new AskedStructComparisons()));
+        Assert.Throws<ArgumentNullException>(() => new PendingDispatchResolver(new Taker(), null!, new AskedStructComparisons()));
+        Assert.Throws<ArgumentNullException>(() => new PendingDispatchResolver(new Taker(), new Targets(null), null!));
     }
 
-    private sealed class Targets(MethodInstanceModel? target) : IDispatchTargetResolver
+    private sealed class NoOverride : IDispatchTargetResolver
     {
-        public DispatchTargetModel? Resolve(MethodInstanceModel declaration, CliTypeIdentity receiver) =>
+        public DispatchTargetModel? Resolve(MethodInstanceModel declaration, CliTypeIdentity receiver) => null;
+    }
+
+    private sealed class Targets(MethodInstanceModel? target) : IDeclarationTargetResolver
+    {
+        public DispatchTargetModel? Resolve(DispatchDeclaration declaration, CliTypeIdentity receiver) =>
             target is null ? null : new(receiver, target);
     }
 }

@@ -15,7 +15,7 @@ internal sealed class HexHoleHelpers : ITypeFinder, IMethodRepository, IMethodIn
 
     public int Lookups { get; private set; }
 
-    public TypeDefinitionModel FindType(string fullName)
+    public TypeDefinitionModel FindType(string fullName, string feature)
     {
         Assert.Equal("System.Text.InterpolatedHexHoles", fullName);
         Lookups++;

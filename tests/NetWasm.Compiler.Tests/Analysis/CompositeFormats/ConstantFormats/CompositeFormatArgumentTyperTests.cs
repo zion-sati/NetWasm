@@ -95,7 +95,7 @@ public sealed class CompositeFormatArgumentTyperTests
             Op(CilOperation.Return, 0));
 
         var typed = _typer.Type(scan, new(0, [new(2, 1, 2)], []), Format("x"),
-            new Lazy<ImmutableDictionary<int, ImmutableArray<CliTypeIdentity?>>>(
+            new Lazy<IReadOnlyDictionary<int, ImmutableArray<CliTypeIdentity?>>>(
                 () => throw new InvalidOperationException("A boxed value needs no static types.")));
 
         Assert.Equal("System.Text.UnnamedHole`1", _types.Asked[^1]);
@@ -127,7 +127,7 @@ public sealed class CompositeFormatArgumentTyperTests
         return new(0, encoded!, item, otherThanHex);
     }
 
-    private static Lazy<ImmutableDictionary<int, ImmutableArray<CliTypeIdentity?>>> Declared(int call, CliTypeIdentity? type) =>
+    private static Lazy<IReadOnlyDictionary<int, ImmutableArray<CliTypeIdentity?>>> Declared(int call, CliTypeIdentity? type) =>
         new(() => ImmutableDictionary<int, ImmutableArray<CliTypeIdentity?>>.Empty.Add(call, [null, type]));
 
     private sealed class ToStringOnly : IToStringOnlyTypeClassifier

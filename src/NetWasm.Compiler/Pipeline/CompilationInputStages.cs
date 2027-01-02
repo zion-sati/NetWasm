@@ -2,13 +2,18 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using System;
+using System.Collections.Frozen;
+using System.Collections.Immutable;
 using System.Diagnostics;
 using System.Globalization;
 using System.IO;
+using System.Linq;
 using NetWasm.Compiler.ComponentModel;
 using NetWasm.Compiler.ComponentModel.Optimization;
+using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Metadata;
 using NetWasm.Compiler.Metadata.Inputs;
+using NetWasm.Compiler.Pipeline.HotReload;
 
 namespace NetWasm.Compiler.Pipeline;
 
@@ -30,19 +35,25 @@ internal sealed record CompilationInputObservation(
     CompilationInputs Current,
     CompilationInputChanges Changes)
 {
+    // This compile, on every file it keeps, and the last one, on those it kept.
+    public Guid Compile { get; init; }
+    public Guid LastCompile { get; init; }
     // A plain account of the changes, kept with the inputs.
     public string Report { get; init; } = "";
     // Whether managed optimizations analyze each method alone: O0's (or no optimization's)
     // defaults run no analysis across methods (inlining, constant arguments, call folding),
     // so a method's code depends on its own body alone.
     public bool MethodLocalAnalysis { get; init; } = true;
+    // Whether the program starts again with this compile's code, so that no call of the last one's still waits.
+    public bool StartsAgain { get; init; }
+    // Whether the last compile was asked to serve this one and could not, which the report says.
+    public bool IsDeclined { get; init; }
 }
 
 internal interface ICompilationInputDetector
 {
-    // Fingerprints the inputs and compares them with the last compile's; null when the
-    // compile keeps no units.
-    CompilationInputObservation? Detect(CompilerOptions options, MetadataCompilationSnapshot metadata);
+    // Fingerprints the inputs and compares them with the last compile's.
+    CompilationInputObservation Detect(CompilerOptions options, MetadataCompilationSnapshot metadata, LastCompilationInputs last);
 }
 
 internal interface ICompilationInputRecorder
@@ -52,23 +63,25 @@ internal interface ICompilationInputRecorder
     void Record(CompilationInputObservation? observation, ReachableProgram program);
 
     // Keeps the inputs of a compile the early cutoff served from the last one, whose
-    // methods each contributed what they did then.
-    void Record(CompilationInputObservation observation);
+    // methods each contributed what they did then. Calls of those it wrote can wait at the given places.
+    void Record(CompilationInputObservation observation, FrozenDictionary<string, ImmutableArray<SuspensionPoint>> suspensions);
 }
 
 internal sealed class CompilationInputDetector(
     ICompilationInputReader inputs,
-    NetWasm.Compiler.Wasm.Units.IUnitInputsLoader loader,
     ICompilationInputComparer comparer,
+    IOlderImageKeeper olderImages,
     IInputChangeReportWriter reports,
-    IManagedOptimizationModeResolver optimizationModes) : ICompilationInputDetector
+    IManagedOptimizationModeResolver optimizationModes,
+    ICompileIdSource ids) : ICompilationInputDetector
 {
     private readonly ICompilationInputReader _inputs = inputs ?? throw new ArgumentNullException(nameof(inputs));
-    private readonly NetWasm.Compiler.Wasm.Units.IUnitInputsLoader _loader = loader ?? throw new ArgumentNullException(nameof(loader));
     private readonly ICompilationInputComparer _comparer = comparer ?? throw new ArgumentNullException(nameof(comparer));
+    private readonly IOlderImageKeeper _olderImages = olderImages ?? throw new ArgumentNullException(nameof(olderImages));
     private readonly IInputChangeReportWriter _reports = reports ?? throw new ArgumentNullException(nameof(reports));
     private readonly IManagedOptimizationModeResolver _optimizationModes =
         optimizationModes ?? throw new ArgumentNullException(nameof(optimizationModes));
+    private readonly ICompileIdSource _ids = ids ?? throw new ArgumentNullException(nameof(ids));
 
     // Whether managed optimizations analyze each method alone: in the development mode, without overrides
     // (overrides naming the defaults are none).
@@ -77,21 +90,19 @@ internal sealed class CompilationInputDetector(
         (options.OptimizationOverrides is null ||
          options.OptimizationOverrides == new WasmOptimizationOverrides());
 
-    public CompilationInputObservation? Detect(CompilerOptions options, MetadataCompilationSnapshot metadata)
+    public CompilationInputObservation Detect(CompilerOptions options, MetadataCompilationSnapshot metadata, LastCompilationInputs last)
     {
         ArgumentNullException.ThrowIfNull(options);
         ArgumentNullException.ThrowIfNull(metadata);
-        if (CompiledUnitPolicy.DirectoryFor(options) is not { } directory)
-            return null;
+        ArgumentNullException.ThrowIfNull(last);
         var started = Stopwatch.GetTimestamp();
-        var previous = _loader.Load(directory) is { } kept
-            ? CompilationInputsFormat.Read(kept)
-            : CompilationInputs.Empty;
-        var current = _inputs.Read(metadata, previous);
-        var changes = _comparer.Compare(previous, current);
+        var current = _inputs.Read(metadata, last.Inputs, options.HotReloadAssemblies.ToHashSet(StringComparer.Ordinal));
+        var changes = _comparer.Compare(last.Inputs, current);
         var elapsed = Stopwatch.GetElapsedTime(started);
-        return new(directory, previous, current, changes)
+        return new(last.Directory, last.Inputs, current with { OlderImages = _olderImages.Keep(last.Inputs, current) }, changes)
         {
+            Compile = _ids.Next(),
+            LastCompile = last.Compile,
             MethodLocalAnalysis = AnalysesMethodsLocally(options),
             Report = _reports.Write(changes) + "read in " +
                 elapsed.TotalMilliseconds.ToString("F1", CultureInfo.InvariantCulture) + " ms\n",
@@ -100,24 +111,36 @@ internal sealed class CompilationInputDetector(
 }
 
 internal sealed class CompilationInputRecorder(
-    NetWasm.Compiler.Wasm.Units.IUnitInputsCommitter committer,
+    NetWasm.Compiler.Wasm.Units.IUnitKeptCompileInvalidator keptCompiles,
+    ICompilationInputCommitter committer,
     IMethodContributionAttacher contributions,
     IContributionReportWriter contributionReports,
-    IEarlyCutoffJudge cutoffs) : ICompilationInputRecorder
+    IEarlyCutoffJudge cutoffs,
+    IKeptSuspensionReader suspensions) : ICompilationInputRecorder
 {
-    private readonly NetWasm.Compiler.Wasm.Units.IUnitInputsCommitter _committer =
+    private readonly NetWasm.Compiler.Wasm.Units.IUnitKeptCompileInvalidator _keptCompiles =
+        keptCompiles ?? throw new ArgumentNullException(nameof(keptCompiles));
+    private readonly ICompilationInputCommitter _committer =
         committer ?? throw new ArgumentNullException(nameof(committer));
     private readonly IMethodContributionAttacher _contributions =
         contributions ?? throw new ArgumentNullException(nameof(contributions));
     private readonly IContributionReportWriter _contributionReports =
         contributionReports ?? throw new ArgumentNullException(nameof(contributionReports));
     private readonly IEarlyCutoffJudge _cutoffs = cutoffs ?? throw new ArgumentNullException(nameof(cutoffs));
+    private readonly IKeptSuspensionReader _suspensions = suspensions ?? throw new ArgumentNullException(nameof(suspensions));
 
-    public void Record(CompilationInputObservation observation)
+    public void Record(CompilationInputObservation observation, FrozenDictionary<string, ImmutableArray<SuspensionPoint>> suspensions)
     {
         ArgumentNullException.ThrowIfNull(observation);
-        var current = observation.Current with { Contributions = observation.Previous.Contributions };
-        _committer.Commit(observation.Directory, CompilationInputsFormat.Write(current), observation.Report);
+        ArgumentNullException.ThrowIfNull(suspensions);
+        var current = observation.Current with
+        {
+            Contributions = observation.Previous.Contributions,
+            Items = observation.Previous.Items,
+            // Those of the methods it left alone stay, also where the program starts again.
+            Suspensions = _suspensions.Read(observation with { StartsAgain = false }, suspensions),
+        };
+        Commit(observation, current, observation.Report);
     }
 
     public void Record(CompilationInputObservation? observation, ReachableProgram program)
@@ -125,10 +148,21 @@ internal sealed class CompilationInputRecorder(
         ArgumentNullException.ThrowIfNull(program);
         if (observation is null)
             return;
-        var current = _contributions.Attach(observation.Current, program);
-        _committer.Commit(observation.Directory, CompilationInputsFormat.Write(current),
-            observation.Report +
+        var current = _contributions.Attach(observation.Current, program) with
+        {
+            Suspensions = _suspensions.Read(observation, program.Suspensions),
+        };
+        Commit(observation, current, observation.Report +
             _contributionReports.Describe(observation.Previous, current, observation.Changes) +
-            _cutoffs.Judge(observation, current).Report);
+            // Judged by the inputs alone, it might apply to an edit that the last compile did not serve.
+            (observation.IsDeclined ? "" : _cutoffs.Judge(observation, current).Report));
+    }
+
+    // The compile kept is of the inputs before these, so it is not read with them.
+    private void Commit(CompilationInputObservation observation, CompilationInputs inputs, string report)
+    {
+        _keptCompiles.Invalidate(observation.Directory);
+        // A program that starts again has no objects of the types that are gone.
+        _committer.Commit(new(observation.Directory, observation.StartsAgain ? inputs with { OlderImages = [] } : inputs) { Compile = observation.Compile }, report);
     }
 }

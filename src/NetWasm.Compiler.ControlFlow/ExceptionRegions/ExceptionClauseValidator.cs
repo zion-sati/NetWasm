@@ -104,8 +104,11 @@ internal sealed class ExceptionClauseValidator : IExceptionClauseValidator
             body,
             region.HandlerOffset,
             checked(region.HandlerOffset + region.HandlerLength));
+        // It may not run on past its end. One that never completes, as `finally { while (true) ... }` left only by an
+        // exception, ends as the loop does: with a branch back, or with a nested catch's leave or rethrow.
         if (handler.IsEmpty || handler[^1].Operation is not
-                (CilOperation.EndFinally or CilOperation.Throw))
+                (CilOperation.EndFinally or CilOperation.Throw or CilOperation.Branch or
+                    CilOperation.Leave or CilOperation.Rethrow))
         {
             throw ExceptionRegionDiagnostics.Invalid(
                 body,

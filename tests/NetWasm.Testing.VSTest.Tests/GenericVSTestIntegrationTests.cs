@@ -2,19 +2,22 @@
 // SPDX-License-Identifier: MIT
 
 using System.Diagnostics;
+using System.Globalization;
 using System.Xml.Linq;
+using NetWasm.Hosting.Execution;
 using NetWasm.Testing.VSTest.Tests.Adapter;
+using NetWasm.Testing.VSTest.Tests.ProcessProbe;
 
 namespace NetWasm.Testing.VSTest.Tests;
 
 public sealed class GenericVSTestIntegrationTests
 {
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task StockVSTestPreservesFrameworkNeutralAdapterOutcome(bool failCanary)
+    [InlineData(0)]
+    [InlineData(3)]
+    public async Task StockVSTestReportsTheProgramsOutcome(int programExitCode)
     {
-        using var fixture = GenericVSTestFixture.Create();
+        using var fixture = GenericVSTestFixture.Create(programExitCode);
         var startInfo = new ProcessStartInfo
         {
             FileName = DotnetPath(),
@@ -33,10 +36,6 @@ public sealed class GenericVSTestIntegrationTests
         startInfo.ArgumentList.Add($"/ResultsDirectory:{fixture.ResultsRoot}");
         startInfo.ArgumentList.Add("/Logger:trx;LogFileName=result.trx");
         startInfo.Environment["DOTNET_CLI_UI_LANGUAGE"] = "en-US";
-        if (failCanary)
-        {
-            startInfo.Environment["NETWASM_VSTEST_FAIL_CANARY"] = "1";
-        }
 
         using var process = new Process { StartInfo = startInfo };
         Assert.True(process.Start());
@@ -57,13 +56,17 @@ public sealed class GenericVSTestIntegrationTests
             }
         }
 
-        Assert.Equal(failCanary ? 1 : 0, process.ExitCode);
-        var counters = XDocument.Load(fixture.ResultPath)
-            .Descendants()
-            .Single(element => element.Name.LocalName == "Counters");
+        var passes = programExitCode == 0;
+        Assert.Equal(passes ? 0 : 1, process.ExitCode);
+        var elements = XDocument.Load(fixture.ResultPath).Descendants().ToArray();
+        Assert.Contains("The program ran.", elements.Single(element => element.Name.LocalName == "StdOut").Value, StringComparison.Ordinal);
+        Assert.Equal(
+            passes ? [] : [$"The program ended with exit code {programExitCode}."],
+            elements.Where(element => element.Name.LocalName == "Message").Select(element => element.Value));
+        var counters = elements.Single(element => element.Name.LocalName == "Counters");
         Assert.Equal("1", counters.Attribute("total")!.Value);
-        Assert.Equal(failCanary ? "0" : "1", counters.Attribute("passed")!.Value);
-        Assert.Equal(failCanary ? "1" : "0", counters.Attribute("failed")!.Value);
+        Assert.Equal(passes ? "1" : "0", counters.Attribute("passed")!.Value);
+        Assert.Equal(passes ? "0" : "1", counters.Attribute("failed")!.Value);
     }
 
     private static string DotnetPath() => NetWasm.TestInfrastructure.DotNetHost.Executable;
@@ -100,7 +103,7 @@ internal sealed class GenericVSTestFixture : IDisposable
 
     internal string AdapterPath { get; }
 
-    internal static GenericVSTestFixture Create()
+    internal static GenericVSTestFixture Create(int programExitCode)
     {
         var fixture = new GenericVSTestFixture(Path.Combine(
             Path.GetTempPath(),
@@ -108,6 +111,7 @@ internal sealed class GenericVSTestFixture : IDisposable
         Directory.CreateDirectory(fixture.ExtensionRoot);
         Directory.CreateDirectory(fixture.ResultsRoot);
         File.WriteAllText(fixture.SourcePath, string.Empty);
+        fixture.WriteProgram(programExitCode);
         // Stock VSTest from the .NET 10 SDK, as a consumer's global.json selects it.
         // VSTest 18.11 in the .NET 11 RC3 SDK does not load runtime providers from
         // /TestAdapterPath, so it cannot run this source.
@@ -118,6 +122,9 @@ internal sealed class GenericVSTestFixture : IDisposable
         var providerRoot = Path.GetDirectoryName(typeof(NetWasmTestRuntimeProvider).Assembly.Location)!;
         File.Copy(typeof(NetWasmTestRuntimeProvider).Assembly.Location, fixture.ProviderPath);
         File.Copy(typeof(SyntheticNetWasmTestDiscoverer).Assembly.Location, fixture.AdapterPath);
+        // The bridge's package has the client beside the provider.
+        var client = typeof(NetWasmArtifactClient).Assembly.Location;
+        File.Copy(client, Path.Combine(fixture.ExtensionRoot, Path.GetFileName(client)));
         CopyDirectory(
             Path.Combine(providerRoot, "testhost"),
             Path.Combine(fixture.ExtensionRoot, "testhost"));
@@ -125,6 +132,23 @@ internal sealed class GenericVSTestFixture : IDisposable
     }
 
     public void Dispose() => Directory.Delete(Root, recursive: true);
+
+    // What a build writes beside a test project's assembly, with the probe as the program's host.
+    private void WriteProgram(int exitCode)
+    {
+        var fingerprint = new string('a', 64);
+        var manifest = new string('b', 64);
+        File.WriteAllBytes(
+            Path.ChangeExtension(SourcePath, ".netwasm.execution.json"),
+            new ExecutionDescriptorWriter(new ExecutionDescriptorValidator()).Write(new(
+                1, fingerprint, Path.Combine(Root, "deployment.json"), manifest, "1.0.0",
+                NetWasm.TestInfrastructure.DotNetHost.Executable, typeof(ProbeMarker).Assembly.Location)));
+        File.WriteAllBytes(
+            Path.ChangeExtension(SourcePath, ".netwasm.request.json"),
+            new NetWasmExecutionRequestWriter(new NetWasmExecutionRequestValidator()).Write(new(
+                1, fingerprint, manifest, [exitCode.ToString(CultureInfo.InvariantCulture)], [],
+                new([], [], NetWasmNetworkPolicy.DenyAll, [], false), [])));
+    }
 
     private static string Sdk10MinimumVersion()
     {

@@ -11,7 +11,7 @@ public sealed class ComponentPackagingCapabilityTests
     public void AcceptsWasm32PreviewTwo()
     {
         new ComponentPackagingCapability().EnsureSupported(
-            ComponentTarget.Wasm32Wasi02);
+            ComponentTarget.Wasm32Wasi03);
     }
 
     [Fact]
@@ -19,7 +19,7 @@ public sealed class ComponentPackagingCapabilityTests
     {
         var exception = Assert.Throws<CompilerException>(() =>
             new ComponentPackagingCapability().EnsureSupported(
-                ComponentTarget.Wasm64Wasi02));
+                ComponentTarget.Wasm64Wasi03));
 
         Assert.Equal(DiagnosticCode.ComponentToolchain, exception.Diagnostic.Code);
         Assert.Equal("NW1010", exception.Diagnostic.Id);
@@ -35,20 +35,20 @@ public sealed class ComponentPackagingCapabilityTests
     {
         var exception = Assert.Throws<CompilerException>(() =>
             new ComponentPackagingCapability().EnsureSupported(
-                new ComponentTarget("wasm128", "0.2", "utf8")));
+                new ComponentTarget("wasm128", "0.3", "utf8")));
 
         Assert.Equal(DiagnosticCode.ComponentContract, exception.Diagnostic.Code);
         Assert.Contains("wasm128", exception.Diagnostic.Message);
     }
 
     [Fact]
-    public void RejectsWasiVersionOtherThanPreviewTwo()
+    public void RejectsWasiVersionOtherThanZeroPointThree()
     {
         var exception = Assert.Throws<CompilerException>(() =>
             new ComponentPackagingCapability().EnsureSupported(
-                new ComponentTarget("wasm32", "0.3", "utf8")));
+                new ComponentTarget("wasm32", "0.2", "utf8")));
 
         Assert.Equal(DiagnosticCode.ComponentContract, exception.Diagnostic.Code);
-        Assert.Contains("only WASI 0.2", exception.Diagnostic.Message);
+        Assert.Contains("only WASI 0.3", exception.Diagnostic.Message);
     }
 }

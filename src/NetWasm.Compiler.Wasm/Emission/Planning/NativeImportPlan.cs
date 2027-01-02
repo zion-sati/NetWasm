@@ -5,6 +5,7 @@ using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Linq;
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Core.JavaScriptInterop;
 using NetWasm.Compiler.Core.NativeInterop;
 
 namespace NetWasm.Compiler.Wasm.Emission.Planning;
@@ -29,6 +30,12 @@ internal sealed record NativeImportPlan(ImmutableArray<NativeMethodImport> Metho
     // symbol whose signatures differ.
     public ImmutableArray<WasmFunctionImport> Imports { get; } =
         [.. Methods.Select(import => import.Import).DistinctBy(import => (import.Module, import.Name))];
+
+    // The [WasmImportLinkage] functions, which the host supplies unchanged.
+    public ImmutableArray<HostImportIdentity> UnchangedImports { get; } =
+        [.. Methods.Where(import => import.Abi.Import.HasWasmImportLinkage)
+            .Select(import => new HostImportIdentity(import.Import.Module, import.Import.Name))
+            .Distinct()];
 
     // Each method's import, as its position in Imports.
     public ImmutableDictionary<EntityKey, int> ImportPositions { get; } = Positions(Methods);

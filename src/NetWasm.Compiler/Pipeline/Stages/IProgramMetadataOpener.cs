@@ -7,6 +7,7 @@ namespace NetWasm.Compiler.Pipeline.Stages;
 
 internal interface IProgramMetadataOpener
 {
-    // The metadata of the compile's assemblies, which the lease keeps open.
-    IMetadataCompilationLease Open(CompilerOptions options);
+    // The metadata of the compile's assemblies, which the lease keeps open, with their definitions as assigned, or by their
+    // images when null.
+    IMetadataCompilationLease Open(CompilerOptions options, IDefinitionAssigner? definitions);
 }

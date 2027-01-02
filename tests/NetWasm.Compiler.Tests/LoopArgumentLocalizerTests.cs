@@ -153,6 +153,22 @@ public sealed class LoopArgumentLocalizerTests
         { Operation: CilOperation.StoreLocal, Operand: CilOperand.Index { Value: 1 } });
     }
 
+    // `for (...) { last = i; }`: the loop only stores an out parameter that the method returns by value.
+    [Fact]
+    public void AnIntArgumentTheLoopOnlyWritesMoves()
+    {
+        var body = Body(true, [Int32], [Int32], new CilBuilder()
+            .Loop(0, loop => loop.Local(CilOperation.LoadLocal, 0).Local(CilOperation.StoreArgument, 0))
+            .Local(CilOperation.LoadArgument, 0).Return().Build());
+
+        var rewritten = new LoopArgumentLocalizer(enabled: true).Rewrite(body);
+
+        Assert.Equal([Int32, Int32], rewritten.LocalSignatureTypes);
+        Assert.Single(rewritten.Instructions, static instruction => instruction.Operation is CilOperation.LoadArgument or CilOperation.StoreArgument);
+        Assert.Equal(2, rewritten.Instructions.Count(static instruction => instruction is
+        { Operation: CilOperation.StoreLocal, Operand: CilOperand.Index { Value: 1 } }));
+    }
+
     // One argument qualifies and one does not: only the first moves.
     [Fact]
     public void OnlyTheArgumentsTheRuleCoversMove()

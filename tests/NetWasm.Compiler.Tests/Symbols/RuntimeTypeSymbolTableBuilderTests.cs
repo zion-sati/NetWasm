@@ -87,12 +87,12 @@ public sealed class RuntimeTypeSymbolTableBuilderTests
         var descriptors = new Descriptors([], [], [], []);
 
         var assemblies = Assemblies();
-        Assert.Throws<ArgumentNullException>(() => builder.Build(null!, new Identities(), new Definitions(), [], new AssemblyNames(), assemblies));
-        Assert.Throws<ArgumentNullException>(() => builder.Build(descriptors, null!, new Definitions(), [], new AssemblyNames(), assemblies));
-        Assert.Throws<ArgumentNullException>(() => builder.Build(descriptors, new Identities(), null!, [], new AssemblyNames(), assemblies));
-        Assert.Throws<ArgumentNullException>(() => builder.Build(descriptors, new Identities(), new Definitions(), [], null!, assemblies));
-        Assert.Throws<ArgumentNullException>(() => builder.Build(descriptors, new Identities(), new Definitions(), [], new AssemblyNames(), null!));
-        Assert.Throws<ArgumentException>(() => builder.Build(descriptors, new Identities(), new Definitions(), default, new AssemblyNames(), assemblies));
+        Assert.Throws<ArgumentNullException>(() => builder.Build(null!, new Identities(), new Definitions(), [], new AssemblyNames(), assemblies, null));
+        Assert.Throws<ArgumentNullException>(() => builder.Build(descriptors, null!, new Definitions(), [], new AssemblyNames(), assemblies, null));
+        Assert.Throws<ArgumentNullException>(() => builder.Build(descriptors, new Identities(), null!, [], new AssemblyNames(), assemblies, null));
+        Assert.Throws<ArgumentNullException>(() => builder.Build(descriptors, new Identities(), new Definitions(), [], null!, assemblies, null));
+        Assert.Throws<ArgumentNullException>(() => builder.Build(descriptors, new Identities(), new Definitions(), [], new AssemblyNames(), null!, null));
+        Assert.Throws<ArgumentException>(() => builder.Build(descriptors, new Identities(), new Definitions(), default, new AssemblyNames(), assemblies, null));
     }
 
     // An assembly Type.Assembly can report is named in the entry past the type IDs by its table index, and a
@@ -103,7 +103,7 @@ public sealed class RuntimeTypeSymbolTableBuilderTests
         var closed = CliTypeIdentity.GenericInstantiation(Identity(Box), [Identity(Point)]);
         var table = new RuntimeTypeSymbolTableBuilder(new RuntimeTypeNameFormatter(new RuntimeTypeNameReader())).Build(
             new Descriptors([Type(Object, 1, 0), Type(Point, 3, 1)], [new(closed, 4, 1, 8, [], null)], [], []),
-            new Identities(), new Definitions(), [Assembly, new AssemblyIdentity("Other")], new AssemblyNames(), Assemblies());
+            new Identities(), new Definitions(), [Assembly, new AssemblyIdentity("Other")], new AssemblyNames(), Assemblies(), null);
 
         Assert.Equal([1, 3, 4, 6, 7], table.Symbols.Select(symbol => symbol.TypeId));
         Assert.Equal(new RuntimeTypeSymbol(6, "Symbols, Version=1.0.0.0", null, null, "Symbols, Version=1.0.0.0"), table.Symbols[3]);
@@ -111,8 +111,15 @@ public sealed class RuntimeTypeSymbolTableBuilderTests
         Assert.Equal("App.Box`1[[App.Point, Symbols, Version=1.0.0.0]]", table.Symbols[2].FullName);
     }
 
+    // The IDs behind the types' are free for those of edits, and the runtime counts the assemblies' from the table's end.
+    [Fact]
+    public void AssembliesAreNamedPastTheIdsLeftForEdits() =>
+        Assert.Equal([1, 3, 101], new RuntimeTypeSymbolTableBuilder(new RuntimeTypeNameFormatter(new RuntimeTypeNameReader())).Build(
+            new Descriptors([Type(Object, 1, 0), Type(Point, 3, 1)], [], [], []), new Identities(), new Definitions(), [Assembly], new AssemblyNames(),
+            Assemblies(), 100).Symbols.Select(static symbol => symbol.TypeId));
+
     private static RuntimeTypeSymbolTable Build(ITypeDescriptorSource descriptors) =>
-        new RuntimeTypeSymbolTableBuilder(new RuntimeTypeNameFormatter(new RuntimeTypeNameReader())).Build(descriptors, new Identities(), new Definitions(), [], new AssemblyNames(), Assemblies());
+        new RuntimeTypeSymbolTableBuilder(new RuntimeTypeNameFormatter(new RuntimeTypeNameReader())).Build(descriptors, new Identities(), new Definitions(), [], new AssemblyNames(), Assemblies(), null);
 
     private static IRuntimeTypeAssemblyResolver Assemblies() => new RuntimeTypeAssemblyResolverFactory().Create(new Definitions());
 

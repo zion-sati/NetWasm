@@ -31,7 +31,7 @@ internal sealed class CustomAttributeMemberResolver(
             var field = definition.Fields.Select(fields.GetField).SingleOrDefault(field => field.Name == name);
             if (field is null) return null;
             var attributes = source.Reader.GetFieldDefinition(
-                (FieldDefinitionHandle)MetadataTokens.Handle(field.Key.MetadataToken)).Attributes;
+                (FieldDefinitionHandle)source.Tokens.Handle(field.Key.MetadataToken)).Attributes;
             if ((attributes & FieldAttributes.FieldAccessMask) != FieldAttributes.Public) return null;
             if (field.IsStatic || field.IsLiteral || field.IsInitOnly)
                 throw Unsupported(name);

@@ -4,6 +4,8 @@
 using System.Collections.Immutable;
 using System.Linq;
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Core.Numbering;
+using NetWasm.Compiler.TestInfrastructure;
 using NetWasm.Compiler.Wasm.Emission.Instructions.Objects.Allocation;
 using NetWasm.Compiler.Wasm.Emission.Instructions.Objects.RectangularAddresses;
 using NetWasm.Compiler.Wasm.Emission;
@@ -112,7 +114,7 @@ public sealed class ObjectConstructionEmitterTests
                 Target = request.Target with
                 {
                     RuntimeImportSelection = request.Target.RuntimeImportSelection with { IncludeFinalization = true },
-                    FinalizableTypeIds = Lookups.Of(ImmutableHashSet.Create(9)),
+                    FinalizableTypes = new NumberedTypeMembership(Numbers.Types(9)),
                 },
             }),
             _ => request,
@@ -149,7 +151,7 @@ public sealed class ObjectConstructionEmitterTests
             Target = original.Target with
             {
                 RuntimeImportSelection = selection,
-                FinalizableTypeIds = Lookups.Of(ImmutableHashSet.Create(9)),
+                FinalizableTypes = new NumberedTypeMembership(Numbers.Types(9)),
             },
         };
         var writer = new RecordingInstructionWriter();
@@ -459,9 +461,10 @@ public sealed class ObjectConstructionEmitterTests
     // A value type's construction allocates nothing, so it publishes its roots
     // first whether or not the runtime inlines allocation.
     [Theory]
-    [InlineData(4, false, false)]
-    [InlineData(80, true, true)]
-    public void ValueTypeConstructionUsesAnEmptyValueFrameAtZeroOffset(int size, bool fills, bool inlineObjectAllocation)
+    [InlineData(4, false, false, false)]
+    [InlineData(80, true, true, false)]
+    [InlineData(80, false, false, true)]
+    public void ValueTypeConstructionUsesAnEmptyValueFrameAtZeroOffset(int size, bool fills, bool inlineObjectAllocation, bool inlineSmallBlocks)
     {
         var layouts = new RecordingLayoutProvider(valueSize: size);
         var valueType = CliTypeIdentity.Named(
@@ -475,6 +478,12 @@ public sealed class ObjectConstructionEmitterTests
             context: CreateValueContext(0));
         if (inlineObjectAllocation)
             request = WithInlineObjectAllocation(request);
+        if (inlineSmallBlocks)
+        {
+            var writer = (RecordingInstructionWriter)GetCodeWriter(request);
+            request = request with { Target = request.Target with { InlineSmallBlockOperations = true } };
+            RegisterInstructionWriter(request, writer);
+        }
         var publishedAt = new List<int>();
 
         Emit(
@@ -682,9 +691,10 @@ public sealed class ObjectConstructionEmitterTests
             new ObjectAllocationCallEmitter(addresses, new RuntimeImportCallEmitter(runtimeImports)),
             new RunAllocationEmitter(layouts, addresses, new RuntimeImportCallEmitter(runtimeImports), roots, new ConditionalExceptionEmitter(exceptions)),
             exceptions,
+            new NetWasm.Compiler.Wasm.Emission.Instructions.Objects.Allocation.AllocationFailureCheckEmitter(addresses, exceptions),
             roots,
             new NativeIntegerConstructionEmitter(layouts, conversions),
-            initialization ?? new StaticInitializationEmitter(guardResolver, addresses),
+            initialization ?? new StaticInitializationEmitter(guardResolver, addresses, new MarkingRootPublication()),
             guardResolver,
             delegateTargets ?? new FixedDelegateTargets(false), new NetWasm.Compiler.Wasm.Emission.StructResults.StackArgumentConventionFactory());
     }
@@ -742,6 +752,8 @@ public sealed class ObjectConstructionEmitterTests
     private sealed class RecordingFunctionIndexResolver : IFunctionIndexResolver
     {
         public OptionalFunctionIndex ManagedThrowFunction => OptionalFunctionIndex.At(7);
+
+        public ProgramNumber Resolve(FunctionAddress address) => throw new NotSupportedException();
 
         public int Resolve(InteropImportKey import) => Resolve(import.Method);
 

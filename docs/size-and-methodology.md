@@ -398,6 +398,24 @@ The retained run used the official `tinygo/tinygo:0.39.0` image, whose manifest
 digest was `sha256:0e51d243c1b84ec650f2dcd1cce3a09bb09730e1134771aeace2240ade4b32f5`.
 No Preview 2 adapter or component envelope was added.
 
+## What a page downloads
+
+These are whole downloads of apps that a page opens: the program, its names file
+and the JavaScript that runs it, without the page's own HTML. Release, `Oz`, the
+Compact collector unless the row says otherwise. Brotli is quality 11, for each file
+on its own.
+
+| App | Before, raw | Before, Brotli | 0.19.0, raw | 0.19.0, Brotli |
+| --- | ---: | ---: | ---: | ---: |
+| One export that adds two integers | 67,976 | 24,685 | 30,324 | 12,021 |
+| The same with the Bump collector | 59,620 | 21,093 | 23,789 | 9,213 |
+| A command that writes two lines and can throw | 80,592 | 28,647 | 50,366 | 19,501 |
+| Exports that use files, `async`, exceptions and the console | 420,990 | 104,483 | 311,258 | 88,284 |
+
+"Before" is a 0.19.0 development build without the changes that let an app leave out
+what it does not use. The first call of `mount()` downloads 7,041 more bytes, 2,023
+with Brotli, in an app that uses files.
+
 ## Calls on `object` in larger programs
 
 The compiler sees the whole program, so a virtual call on `object` (`Equals`,
@@ -431,6 +449,33 @@ programs. Do not compare their 54,230-byte baseline directly with the current
 The useful result is granularity: choosing a different JSON workload retains
 a different closure. Adding a package reference alone is not the same thing
 as exercising every implementation in it.
+
+### Many types in a JSON context
+
+NetWasm compiles generic code separately for each type, and `System.Text.Json`
+needs a lot of it for every type in a `JsonSerializerContext`: its converters,
+property infos and type infos. In one application with 325 such types it was about
+half of all methods. It adds to the build time as well as to the module, most of
+all in a `Debug` build.
+
+- List only the types you serialize. Each `[JsonSerializable]` type also brings
+  in the types of its properties.
+- Build at `Oz`, the default for a release, or at `Os`. There the copies of a
+  function [share one body](optimization.md#similar-functions), which makes the
+  module much smaller before compression and 0.4% to 10% smaller after it. At
+  `O1` to `O3`, `NetWasmOptimizerMergeSimilarFunctions=true` does the same.
+- For the few types that matter most, read and write them yourself with
+  `Utf8JsonReader` and `Utf8JsonWriter`. Their code is not generic, so all types
+  share it.
+
+Component sizes of a generated program, NetWasm 0.19.0 at `Oz`, with
+`NetWasmOptimizerMergeSimilarFunctions=false` and with the default:
+
+| Types in the context | Separate | Merged | Separate, Brotli 11 | Merged, Brotli 11 |
+| ---: | ---: | ---: | ---: | ---: |
+| 20 | 1,583,843 | 1,212,725 | 249,746 | 248,730 |
+| 60 | 3,267,900 | 1,890,685 | 317,087 | 306,328 |
+| 325 | 19,587,929 | 4,776,160 | 709,237 | 636,424 |
 
 ## Optional data and diagnostics
 

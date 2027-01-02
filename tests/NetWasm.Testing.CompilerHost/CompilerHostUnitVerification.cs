@@ -94,7 +94,7 @@ internal sealed partial class CompilerHostUnitVerification(INetWasmCompiler comp
         return UnitSummary.Read(slot.Directory);
     }
 
-    // The first line of the store's last-compile.txt: "restored R emitted E kept K ...".
+    // The first line of the store's last-compile.txt: "restored R renumbered N emitted E kept K ...".
     private sealed record UnitSummary(int Restored, int Kept, string Line)
     {
         public static UnitSummary Read(string directory)
@@ -110,7 +110,7 @@ internal sealed partial class CompilerHostUnitVerification(INetWasmCompiler comp
         private static int Count(string value) => int.Parse(value, System.Globalization.CultureInfo.InvariantCulture);
     }
 
-    [System.Text.RegularExpressions.GeneratedRegex(@"^restored (\d+) emitted \d+ kept (\d+) ")]
+    [System.Text.RegularExpressions.GeneratedRegex(@"^restored (\d+) renumbered \d+ emitted \d+ kept (\d+) ")]
     private static partial System.Text.RegularExpressions.Regex SummaryPattern();
 
     private static UnitSlot Acquire(string root)

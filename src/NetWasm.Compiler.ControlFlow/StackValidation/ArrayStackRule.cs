@@ -8,9 +8,9 @@ using NetWasm.Compiler.Core;
 namespace NetWasm.Compiler.ControlFlow.StackValidation;
 
 // Arrays of one dimension from zero.
-internal sealed class ArrayStackRule(IExpectedValuePopper values) : IInstructionStackRule
+internal sealed class ArrayStackRule(ICoercedValuePopper values) : IInstructionStackRule
 {
-    private readonly IExpectedValuePopper _values = values ?? throw new ArgumentNullException(nameof(values));
+    private readonly ICoercedValuePopper _values = values ?? throw new ArgumentNullException(nameof(values));
 
     public ImmutableArray<CilOperation> Operations { get; } =
     [

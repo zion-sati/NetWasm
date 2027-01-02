@@ -2,10 +2,10 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using System.Collections.Generic;
-using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.Logging.Abstractions;
 using NetWasm.Compiler.Diagnostics;
+using NetWasm.Extensions.DependencyInjection;
+using NetWasm.Extensions.Logging;
+using NetWasm.Extensions.Logging.Abstractions;
 
 namespace NetWasm.Compiler.Tests.Diagnostics;
 
@@ -46,7 +46,7 @@ public sealed class MemoryReleasingProgressReporterTests
             growth: CollectingCompilerMemoryReleaser.ClosureGrowth, logger);
 
         // 1.5 GiB: not yet. 2.5 GiB: collects, leaving 0.5 GiB committed. 2 GiB: 1.5 GiB more, not yet.
-        Assert.Equal([false, true, false], Collections(releaser, 3));
+        Assert.Equal([false, true, false], Collections(releaser, logger, 3));
         Assert.Equal(4, memory.Reads);
         // The one collection logs what it returned: 2.5 GiB committed before, 0.5 GiB after.
         var message = Assert.Single(logger.Messages);
@@ -61,22 +61,24 @@ public sealed class MemoryReleasingProgressReporterTests
     [Fact]
     public void TheStageReleaserCollectsWheneverTheFloorIsCommitted()
     {
+        var logger = new ReleaseLog();
         var stage = new CollectingCompilerMemoryReleaser(hasProcess: true,
             new SequencedMemory(1L << 30, 3L << 30, 3L << 30, 3L << 30, 3L << 30),
             floor: CollectingCompilerMemoryReleaser.StageFloor, growth: 0,
-            NullLogger<CollectingCompilerMemoryReleaser>.Instance);
+            logger);
 
-        Assert.Equal([false, true, true], Collections(stage, 3));
+        Assert.Equal([false, true, true], Collections(stage, logger, 3));
     }
 
-    private static List<bool> Collections(CollectingCompilerMemoryReleaser releaser, int calls)
+    // A releaser's collection both logs and collects: other tests in the process collect at any time.
+    private static List<bool> Collections(CollectingCompilerMemoryReleaser releaser, ReleaseLog logger, int calls)
     {
         var collected = new List<bool>();
         for (var call = 0; call < calls; call++)
         {
-            var before = GC.CollectionCount(GC.MaxGeneration);
+            var (before, logged) = (GC.CollectionCount(GC.MaxGeneration), logger.Messages.Count);
             releaser.Release();
-            collected.Add(GC.CollectionCount(GC.MaxGeneration) > before);
+            collected.Add(logger.Messages.Count > logged && GC.CollectionCount(GC.MaxGeneration) > before);
         }
         return collected;
     }

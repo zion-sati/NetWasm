@@ -192,7 +192,7 @@ public sealed class MetadataFieldReferenceResolverTests
     [Theory]
     [InlineData("Regular", false, CliValueKind.ValueType)]
     [InlineData("RuntimeTypeHandle", false, CliValueKind.I4)]
-    [InlineData("StringComparison", false, CliValueKind.I4)]
+    [InlineData("StringComparison", true, CliValueKind.I4)]
     [InlineData("IntPtr", false, CliValueKind.NativeInt)]
     [InlineData("UIntPtr", false, CliValueKind.NativeInt)]
     [InlineData("EnumLike", true, CliValueKind.I4)]

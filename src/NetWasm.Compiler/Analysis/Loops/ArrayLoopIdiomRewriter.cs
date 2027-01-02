@@ -72,7 +72,7 @@ internal sealed class ArrayLoopIdiomRewriter : IArrayLoopIdiomRewriter
         {
             if (instructions[jump] is not { Operation: CilOperation.Branch, Operand: CilOperand.BranchTarget { Offset: var test } } ||
                 !indices.TryGetValue(test, out var condition) || condition <= jump ||
-                _matcher.Match(instructions, jump, condition, facts) is not { } call)
+                _matcher.Match(body, jump, condition, facts) is not { } call)
             {
                 continue;
             }

@@ -2,9 +2,13 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using System;
+using System.Collections.Immutable;
 using NetWasm.Compiler.Analysis;
+using NetWasm.Compiler.Analysis.Allocations.ObjectReplacement;
+using NetWasm.Compiler.Analysis.Contradictions;
 using NetWasm.Compiler.Analysis.Generations;
 using NetWasm.Compiler.Analysis.NullChecks;
+using NetWasm.Compiler.Analysis.ReturnedArguments;
 using NetWasm.Compiler.ComponentModel.Optimization;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Diagnostics;
@@ -16,12 +20,12 @@ namespace NetWasm.Compiler.Pipeline;
 
 internal interface IProgramReachabilityBuilder
 {
-    // What the program reaches, with the given bodies stubbed out (none for the compile itself), and the per-compile
-    // services the analysis read it through.
+    // What the program reaches, from the given bodies where there are any (none for the compile itself), and the
+    // per-compile services the analysis read it through.
     ProgramReachability Reach(
         MetadataCompilationSnapshot metadata,
         CompilationPreparation preparation,
-        Splitting.CodeSplittingStubs? stubs);
+        ImmutableDictionary<string, CilMethodBody>? startingBodies);
 }
 
 /// <summary>
@@ -54,7 +58,8 @@ internal sealed class ProgramReachability(
 
 /// <summary>
 /// Runs the whole-program analysis. The compile reads its result through <see cref="CompilationAnalysisBuilder"/>, which
-/// reports on and validates it; code splitting's planner reads only what each piece's analysis reaches.
+/// reports on and validates it; code splitting reads only what runs before each piece loads.
+/// A program it cannot settle is analyzed again as <see cref="IRepeatedAnalysisPlanner"/> says.
 /// </summary>
 internal sealed class ProgramReachabilityBuilder(
     IWholeProgramAnalyzerFactory analyzers,
@@ -74,8 +79,9 @@ internal sealed class ProgramReachabilityBuilder(
     ISymbolFormatterFactory symbols,
     IJavaScriptAsyncBindingResolverFactory asyncBindings,
     IMissingMemberBodyReaderFactory missingMemberBodies,
-    Splitting.IStubbingMethodBodyReaderFactory stubbingBodies,
-    IProgramFactRecorderFactory programFacts) : IProgramReachabilityBuilder
+    IReturnedArgumentBodyReaderFactory returnedArgumentBodies,
+    IRepeatedAnalysisPlanner repeats,
+    IAnalysisStepRecorder steps) : IProgramReachabilityBuilder
 {
     private readonly IWholeProgramAnalyzerFactory _analyzers = analyzers ??
         throw new ArgumentNullException(nameof(analyzers));
@@ -111,15 +117,15 @@ internal sealed class ProgramReachabilityBuilder(
         throw new ArgumentNullException(nameof(asyncBindings));
     private readonly IMissingMemberBodyReaderFactory _missingMemberBodies = missingMemberBodies ??
         throw new ArgumentNullException(nameof(missingMemberBodies));
-    private readonly Splitting.IStubbingMethodBodyReaderFactory _stubbingBodies = stubbingBodies ??
-        throw new ArgumentNullException(nameof(stubbingBodies));
-    private readonly IProgramFactRecorderFactory _programFacts = programFacts ??
-        throw new ArgumentNullException(nameof(programFacts));
+    private readonly IReturnedArgumentBodyReaderFactory _returnedArgumentBodies = returnedArgumentBodies ??
+        throw new ArgumentNullException(nameof(returnedArgumentBodies));
+    private readonly IRepeatedAnalysisPlanner _repeats = repeats ?? throw new ArgumentNullException(nameof(repeats));
+    private readonly IAnalysisStepRecorder _steps = steps ?? throw new ArgumentNullException(nameof(steps));
 
     public ProgramReachability Reach(
         MetadataCompilationSnapshot metadata,
         CompilationPreparation preparation,
-        Splitting.CodeSplittingStubs? stubs)
+        ImmutableDictionary<string, CilMethodBody>? startingBodies)
     {
         ArgumentNullException.ThrowIfNull(metadata);
         ArgumentNullException.ThrowIfNull(preparation);
@@ -133,12 +139,9 @@ internal sealed class ProgramReachabilityBuilder(
         var identities = _identities.Create(metadata);
         var baseTypeIdentities = _baseTypeIdentities.Create(metadata);
         var implementedInterfaces = _implementedInterfaces.Create(metadata);
-        var bodies = _missingMemberBodies.Create(_bodies.Create(metadata,
+        var bodies = _returnedArgumentBodies.Create(_missingMemberBodies.Create(_bodies.Create(metadata,
             preparation.OptimizationSettings.RuntimeAsyncLowering()),
-            preparation.MissingApiAsError);
-        // Code splitting's partition analyses: the program as it runs before a piece loads, with the bodies that only
-        // the piece runs replaced by stubs that return a value the analysis cannot know (CodeSplittingPlanner).
-        bodies = _stubbingBodies.Create(bodies, stubs);
+            preparation.MissingApiAsError), typeFinder, methods, fields);
         var methodInstances = _methodInstances.Create(metadata);
         var methodImplementations = _methodImplementations.Create(metadata);
         var symbols = _symbols.Create(metadata);
@@ -152,10 +155,8 @@ internal sealed class ProgramReachabilityBuilder(
             methodInstances,
             symbols);
 
-        var runtimeIntrinsics = _intrinsics.Create(symbols, metadata.Methods);
-        // The answers the fact reducers give, which a partition analysis is held to (IProgramFactRecorder).
-        var facts = _programFacts.Create(stubs?.HeldFacts);
-        var analyzed = _analyzers.Create(
+        var runtimeIntrinsics = _intrinsics.Create(symbols, metadata.Methods, preparation.OptimizationSettings.RelaxedSimd);
+        ReachableProgram Analyze(AnalysisAttempt attempt) => _analyzers.Create(
             metadata,
             types,
             fields,
@@ -171,19 +172,43 @@ internal sealed class ProgramReachabilityBuilder(
             symbols,
             asyncBindingResolver.Resolve,
             runtimeIntrinsics,
-            preparation.OptimizationSettings,
+            attempt.Settings,
             world,
             preparation.InliningExcludedMethods,
             preparation.ReportsReceiverFlow,
             preparation.ReceiverFlowAuditFailure,
             preparation.VerifiesRoundReuse,
             preparation.ClosureOrderSeed,
-            facts).Analyze(
+            preparation.AuditsValueSets).Analyze(
             preparation.Entry.EntryPoint,
             preparation.Exports,
-            preparation.ReachabilityRoots);
-        var program = analyzed with { Facts = facts.Answers };
+            attempt.MadeTypes.IsEmpty ? preparation.ReachabilityRoots : preparation.ReachabilityRoots with
+            {
+                RuntimeTypes = [.. preparation.ReachabilityRoots.RuntimeTypes, .. attempt.MadeTypes],
+            },
+            startingBodies);
+        var program = Settled(Analyze, preparation);
         return new ProgramReachability(program, types, fields, methods, typeClassifier, typeDefinitions, identities,
             methodInstances, symbols, runtimeIntrinsics);
+    }
+
+    private ReachableProgram Settled(Func<AnalysisAttempt, ReachableProgram> analyze, CompilationPreparation preparation)
+    {
+        var attempt = new AnalysisAttempt(preparation.OptimizationSettings, []);
+        Func<ReachableProgram> run = () => analyze(attempt);
+        while (true)
+        {
+            try
+            {
+                return run();
+            }
+            catch (UnsettledProgramException unsettled)
+            {
+                if (_repeats.Plan(attempt, unsettled, preparation.VerifiesRoundReuse) is not { } repeated)
+                    throw new CompilerException(unsettled.Diagnostic, unsettled);
+                attempt = repeated.Attempt;
+                run = () => _steps.Record(repeated.Step, () => analyze(repeated.Attempt));
+            }
+        }
     }
 }

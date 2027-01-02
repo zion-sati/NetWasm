@@ -16,9 +16,17 @@ output_kind="module"
 collector_output=""
 wasi_output=""
 nowasi_output=""
+plain_core_module=0
 collector="compact"
 link_map=""
 additional_sources=()
+source "$repo_root/eng/side-by-side.sh"
+# How many C files a relocatable runtime compiles at once.
+side_by_side_limit="${NETWASM_COMPILE_JOBS:-1}"
+[[ "$side_by_side_limit" =~ ^[1-9][0-9]*$ ]] || {
+    echo "NETWASM_COMPILE_JOBS must be a positive whole number" >&2
+    exit 2
+}
 
 while [[ $# -gt 0 ]]; do
     case "$1" in
@@ -33,6 +41,7 @@ while [[ $# -gt 0 ]]; do
         --collector-output) collector_output="$2"; shift 2 ;;
         --wasi-output) wasi_output="$2"; shift 2 ;;
         --nowasi-output) nowasi_output="$2"; shift 2 ;;
+        --plain-core-module) plain_core_module=1; shift ;;
         --collector) collector="$2"; shift 2 ;;
         --link-map) link_map="$2"; shift 2 ;;
         --additional-source) additional_sources+=("$2"); shift 2 ;;
@@ -55,6 +64,10 @@ done
 }
 [[ ( -z "$wasi_output" && -z "$nowasi_output" ) || "$output_kind" = relocatable ]] || {
     echo "--wasi-output and --nowasi-output require a relocatable runtime archive" >&2
+    exit 2
+}
+[[ "$plain_core_module" = 0 || "$output_kind" = module ]] || {
+    echo "--plain-core-module requires a final runtime module; an archive has both with --nowasi-output" >&2
     exit 2
 }
 [[ -f "$layout" ]] || { echo "missing --runtime-layout file '$layout'" >&2; exit 2; }
@@ -125,7 +138,6 @@ if (!layout || typeof layout !== "object" || Array.isArray(layout) ||
     !Array.isArray(layout.nativeImports) ||
     layout.target !== requestedTarget ||
     !Number.isSafeInteger(layout.applicationStaticDataEnd) ||
-    layout.applicationStaticDataEnd < 0 ||
     Object.prototype.hasOwnProperty.call(layout, "runtimeGlobalBase")) {
   process.stderr.write(
     "runtime layout must contain schemaVersion 3 or 4, matching target, nativeImports and applicationStaticDataEnd\n");
@@ -147,6 +159,11 @@ if (!policy?.targets?.[requestedTarget] || !Number.isSafeInteger(policy.alignmen
   process.exit(1);
 }
 
+// The native stack is below the application's data, as in the runtime pack's link.
+if (!(layout.applicationStaticDataEnd >= policy.nativeStackSizeBytes)) {
+  process.stderr.write("runtime layout applicationStaticDataEnd is within the native stack\n");
+  process.exit(1);
+}
 const runtimeGlobalBase = Math.ceil(
   layout.applicationStaticDataEnd / policy.alignment) * policy.alignment;
 if (!Number.isSafeInteger(runtimeGlobalBase)) {
@@ -174,8 +191,19 @@ if (systemExports.some(name => typeof name !== "string" || !/^[A-Za-z_][A-Za-z0-
   process.stderr.write("runtime layout C library imports must name C functions\n");
   process.exit(1);
 }
+// A program with native callbacks brings the object file that holds them, beside its layout, and the functions the
+// application imports from it.
+const callbackSupport = layout.schemaVersion === 4 ? layout.nativeCallbackSupport : undefined;
+if (layout.schemaVersion === 4 &&
+    (typeof callbackSupport?.fileName !== "string" || !/^[A-Za-z0-9_.-]+\.o$/.test(callbackSupport.fileName) ||
+     !Array.isArray(callbackSupport.temporaryRuntimeExports) ||
+     callbackSupport.temporaryRuntimeExports.some(name => typeof name !== "string" || !/^[A-Za-z_][A-Za-z0-9_]*$/.test(name)))) {
+  process.stderr.write("runtime layout schemaVersion 4 must name its callback object and the runtime exports it needs\n");
+  process.exit(1);
+}
+const programExports = [...systemExports, ...(callbackSupport?.temporaryRuntimeExports ?? [])];
 process.stdout.write(
-  `${layout.target}\n${runtimeGlobalBase}\n${includeEphemerons ? 1 : 0}\n${includeStructuredCommandDiagnostics ? 1 : 0}\n${includeFinalization ? 1 : 0}\n${includeArraySetValue ? 1 : 0}\n${includeRandomSeed ? 1 : 0}\n${includeObjectClone ? 1 : 0}\n${includeUninitializedArrays ? 1 : 0}\n${includeSharedArrays ? 1 : 0}\nexports=${systemExports.join(" ")}`);
+  `${layout.target}\n${runtimeGlobalBase}\n${includeEphemerons ? 1 : 0}\n${includeStructuredCommandDiagnostics ? 1 : 0}\n${includeFinalization ? 1 : 0}\n${includeArraySetValue ? 1 : 0}\n${includeRandomSeed ? 1 : 0}\n${includeObjectClone ? 1 : 0}\n${includeUninitializedArrays ? 1 : 0}\n${includeSharedArrays ? 1 : 0}\ncallbacks=${callbackSupport?.fileName ?? ""}\nexports=${programExports.join(" ")}`);
 NODE
 )"
 runtime_target="${runtime_layout_values%%$'\n'*}"
@@ -197,13 +225,20 @@ runtime_layout_values="${runtime_layout_values#*$'\n'}"
 include_uninitialized_arrays="${runtime_layout_values%%$'\n'*}"
 runtime_layout_values="${runtime_layout_values#*$'\n'}"
 include_shared_arrays="${runtime_layout_values%%$'\n'*}"
+runtime_layout_values="${runtime_layout_values#*$'\n'}"
+callback_object_line="${runtime_layout_values%%$'\n'*}"
+callback_object="${callback_object_line#callbacks=}"
 # The export line is marked, so an empty list survives the command substitution's trailing-newline trim.
-system_exports_line="${runtime_layout_values#*$'\n'}"
-[[ "$system_exports_line" = exports=* ]] || {
+program_exports_line="${runtime_layout_values#*$'\n'}"
+[[ "$callback_object_line" = callbacks=* && "$program_exports_line" = exports=* ]] || {
     echo "runtime layout contract validation failed" >&2
     exit 1
 }
-read -r -a system_exports <<< "${system_exports_line#exports=}"
+read -r -a program_exports <<< "${program_exports_line#exports=}"
+if [[ -n "$callback_object" ]]; then
+    callback_object="$(dirname "$layout")/$callback_object"
+    [[ -f "$callback_object" ]] || { echo "missing native callback object '$callback_object'" >&2; exit 2; }
+fi
 [[ "$runtime_target" = "$target" && "$runtime_global_base" =~ ^[0-9]+$ &&
    "$include_ephemerons" =~ ^[01]$ &&
    "$include_structured_command_diagnostics" =~ ^[01]$ &&
@@ -319,7 +354,7 @@ trap 'rm -rf "$runtime_work"' EXIT
 # Wasm SIMD, which every NetWasm program already requires, so clang can vectorize the runtime's C.
 target_args=(-msimd128)
 if [[ "$target" = wasm64 ]]; then
-    target_args+=(-sMEMORY64=1 -sWASM_BIGINT=1)
+    target_args+=(-sMEMORY64=1)
 fi
 
 # Keep native interface metadata in an ordinary relocatable object. Both final
@@ -342,6 +377,8 @@ runtime_sources=(
   "$repo_root/src/NetWasm.Runtime/runtime_system_initializer.c" \
   "$repo_root/src/NetWasm.Runtime/runtime_finalizer_safepoint.c" \
   "$repo_root/src/NetWasm.Runtime/runtime_libc_initializer.c" \
+  "$repo_root/src/NetWasm.Runtime/runtime_instance_starter.c" \
+  "$repo_root/src/NetWasm.Runtime/runtime_startup_snapshot.c" \
   "$repo_root/src/NetWasm.Runtime/runtime_posix_io.c" \
   "$repo_root/src/NetWasm.Runtime/runtime_stdio.c" \
   "$repo_root/src/NetWasm.Runtime/runtime_posix_exit.c" \
@@ -384,6 +421,8 @@ else
         collector_sources=("$gc_work/generational_gc.c" "$gc_work/lifetime.c" "$gc_work/address_index.c"
             "$gc_work/missed_reference_write.c")
     fi
+    # What the program compiled with checked memory accesses calls before each one.
+    if [[ "$gc_stress" = 1 ]]; then collector_sources+=("$gc_work/checked_access.c"); fi
 fi
 # The runtime's WASI uses. A runtime pack keeps them in their own archive, with
 # runtime_platform_nowasi.c's replacements for a plain core module in another.
@@ -394,8 +433,14 @@ platform_sources=(
   "$repo_root/src/NetWasm.Runtime/runtime_random_seed.c"
   "$repo_root/src/NetWasm.Runtime/runtime_clock_reader.c"
 )
-if [[ "$output_kind" = module ]]; then
+if [[ "$plain_core_module" = 1 ]]; then
+    runtime_sources+=("$repo_root/src/NetWasm.Runtime/runtime_platform_nowasi.c")
+elif [[ "$output_kind" = module ]]; then
     runtime_sources+=("${platform_sources[@]}")
+fi
+if [[ "$output_kind" = module ]]; then
+    # A pack keeps the environment in the archive a program links lazily (regenerate-runtime-pack.sh).
+    runtime_sources+=("$repo_root/src/NetWasm.Runtime/runtime_environment_publisher.c")
 fi
 runtime_sources+=("${additional_sources[@]}")
 libc_internal_include="$EMSDK/upstream/emscripten/system/lib/libc/musl/src/internal"
@@ -404,23 +449,27 @@ libc_source_include="$EMSDK/upstream/emscripten/system/lib/libc"
 if [[ "$output_kind" = relocatable ]]; then
     archive_work="$runtime_work/archive"
     mkdir "$archive_work"
+    # The runtime's sources compile from the repository's root, by their path in it.
+    compile_repository_source() {
+        local source="$1" object="$2"
+        shift 2
+        cd "$repo_root"
+        emcc "${source#"$repo_root"/}" -c "$@" -o "$object"
+    }
     runtime_objects=("$metadata_object")
     for source in "${runtime_sources[@]}"; do
         object="$archive_work/runtime-$(basename "${source%.c}").o"
-        relative_source="${source#"$repo_root"/}"
-        [[ "$relative_source" != "$source" ]] || {
+        [[ "$source" = "$repo_root"/* ]] || {
             echo "relocatable runtime sources must belong to the repository" >&2
             exit 2
         }
-        (
-            cd "$repo_root"
-            emcc "$relative_source" -c -I"$repo_root/src/NetWasm.Runtime" -I"$gc_work" \
-                -I"$libc_internal_include" -I"$libc_arch_include" -I"$libc_source_include" \
-                "${defines[@]}" "${configuration_defines[@]}" "${collector_defines[@]}" \
-                -DNETWASM_RUNTIME_PACK \
-                "${target_args[@]}" "${optimization[@]}" \
-                "${debug_information[@]}" -o "$object"
-        )
+        start_side_by_side compile_repository_source "$source" "$object" \
+            -I"$repo_root/src/NetWasm.Runtime" -I"$gc_work" \
+            -I"$libc_internal_include" -I"$libc_arch_include" -I"$libc_source_include" \
+            "${defines[@]}" "${configuration_defines[@]}" "${collector_defines[@]}" \
+            -DNETWASM_RUNTIME_PACK \
+            "${target_args[@]}" "${optimization[@]}" \
+            "${debug_information[@]}"
         runtime_objects+=("$object")
     done
     # The speed profile carries musl's math routines CoreLib reaches, compiled for speed from the pinned Emscripten's own
@@ -428,8 +477,9 @@ if [[ "$output_kind" = relocatable ]]; then
     # of LTO, with musl's flags and -fno-builtin, ahead of libc.a's -Os build in every O1 to O3 link.
     if [[ "$native_profile" = speed ]]; then
         musl_root="$EMSDK/upstream/emscripten/system/lib/libc/musl"
+        # Emscripten's own float.h defines FLT_ROUNDS twice, which none of these sources reads; every one would warn.
         musl_flags=(-std=c99 -D_XOPEN_SOURCE=700 -fno-builtin -Wno-unused-result -Wno-bitwise-op-parentheses
-            -Wno-shift-op-parentheses -Wno-constant-conversion
+            -Wno-shift-op-parentheses -Wno-constant-conversion -Wno-macro-redefined
             -I"$musl_root/arch/emscripten" -I"$musl_root/arch/generic" -I"$musl_root/src/internal"
             -I"$musl_root/src/include" -I"$musl_root/include" -I"$libc_source_include"
             -I"$EMSDK/upstream/emscripten/system/lib/pthread")
@@ -440,11 +490,12 @@ if [[ "$output_kind" = relocatable ]]; then
                 exit 1
             }
             object="$archive_work/libm-${math_source%.c}.o"
-            emcc "$musl_root/src/math/$math_source" -c "${musl_flags[@]}" "${target_args[@]}" -O3 \
+            start_side_by_side emcc "$musl_root/src/math/$math_source" -c "${musl_flags[@]}" "${target_args[@]}" -O3 \
                 "${debug_information[@]}" -o "$object"
             runtime_objects+=("$object")
         done < "$repo_root/src/NetWasm.Runtime/speed-libm-sources.txt"
     fi
+    finish_side_by_side
     # emar never removes members, so a rebuilt archive starts empty.
     rm -f "$output"
     emar rcs "$output" "${runtime_objects[@]}"
@@ -452,10 +503,11 @@ if [[ "$output_kind" = relocatable ]]; then
     collector_objects=()
     for source in "${collector_sources[@]}"; do
         object="$archive_work/collector-$(basename "${source%.c}").o"
-        emcc "$source" -c "${target_args[@]}" "${optimization[@]}" "${collector_defines[@]}" \
+        start_side_by_side emcc "$source" -c "${target_args[@]}" "${optimization[@]}" "${collector_defines[@]}" \
             "${debug_information[@]}" -o "$object"
         collector_objects+=("$object")
     done
+    finish_side_by_side
     rm -f "$collector_output"
     emar rcs "$collector_output" "${collector_objects[@]}"
     compile_platform() {
@@ -464,15 +516,14 @@ if [[ "$output_kind" = relocatable ]]; then
         local objects=()
         for source in "$@"; do
             local object="$archive_work/platform-$(basename "${source%.c}").o"
-            (
-                cd "$repo_root"
-                emcc "${source#"$repo_root"/}" -c -I"$repo_root/src/NetWasm.Runtime" \
-                    -I"$libc_internal_include" -I"$libc_arch_include" -I"$libc_source_include" \
-                    "${defines[@]}" "${configuration_defines[@]}" -DNETWASM_RUNTIME_PACK \
-                    "${target_args[@]}" "${optimization[@]}" "${debug_information[@]}" -o "$object"
-            )
+            start_side_by_side compile_repository_source "$source" "$object" \
+                -I"$repo_root/src/NetWasm.Runtime" \
+                -I"$libc_internal_include" -I"$libc_arch_include" -I"$libc_source_include" \
+                "${defines[@]}" "${configuration_defines[@]}" -DNETWASM_RUNTIME_PACK \
+                "${target_args[@]}" "${optimization[@]}" "${debug_information[@]}"
             objects+=("$object")
         done
+        finish_side_by_side
         mkdir -p "$(dirname "$archive")"
         rm -f "$archive"
         emar rcs "$archive" "${objects[@]}"
@@ -500,11 +551,16 @@ else
         mkdir -p "$(dirname "$link_map")"
         emcc_args+=(--emit-symbol-map -Wl,--print-gc-sections "-Wl,-Map=$link_map")
     fi
-    for name in ${system_exports[@]+"${system_exports[@]}"}; do
+    for name in ${program_exports[@]+"${program_exports[@]}"}; do
         emcc_args+=("-Wl,--export=$name")
     done
+    if [[ -n "$callback_object" ]]; then
+        # The module as the linker writes it: the caller redirects native code's indirect calls in it, which the linker
+        # alone pads for that, by the function table it exports.
+        emcc_args+=("$callback_object" --oformat=bare -Wl,--export-table)
+    fi
     emcc_args+=(
-        -sGLOBAL_BASE="$runtime_global_base" -sINITIAL_MEMORY="$initial_memory"
+        -Wl,--stack-first "-Wl,--global-base=$runtime_global_base" -sINITIAL_MEMORY="$initial_memory"
         -sALLOW_MEMORY_GROWTH=1 -Wl,--no-entry -Wl,--gc-sections
         "${optimization[@]}" "${debug_information[@]}" -o "$output"
     )

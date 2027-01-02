@@ -5,6 +5,7 @@ using System;
 using System.Collections.Immutable;
 using System.Linq;
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Core.Numbering;
 using NetWasm.Compiler.Wasm.Encoding;
 using NetWasm.Compiler.Wasm.Emission;
 using NetWasm.Compiler.Wasm.Emission.GeneratedFunctions;
@@ -603,8 +604,8 @@ public sealed class EnumIntrinsicEmitterTests
                 CliTypeIdentity.Named(EnumProgram.TypeKey.Assembly, "Tests", "State", true, underlyingType.StackKind),
                 7, 0, underlyingType, false, false, [])];
         public WasmTargetLayout Target => WasmTargetLayout.Wasm32;
-        public int StringTypeId => 0;
-        public int TypeTypeId => 0;
+        public ProgramNumber StringTypeId => new(ProgramNumberKind.Type, 0);
+        public ProgramNumber TypeTypeId => new(ProgramNumberKind.Type, 0);
         public int StringLengthOffset => 0;
         public int StringDataOffset => 0;
         public int ArrayLengthOffset => 0;
@@ -619,7 +620,7 @@ public sealed class EnumIntrinsicEmitterTests
             [new(EnumProgram.TypeKey, 7, 0, 16, [], null)];
         public ImmutableArray<ConstructedTypeDescriptorLayout> ConstructedTypeDescriptors => [];
         public ImmutableArray<ValueTypeDescriptorLayout> ValueTypeDescriptors => [];
-        public ImmutableArray<int> StaticRootAddresses => [];
+        public int StaticRootTableAddress => 0;
         public ImmutableArray<DataSegment> DataSegments => [];
 
         public ValueLayout GetValueLayout(CliTypeIdentity type)
@@ -647,6 +648,6 @@ public sealed class EnumIntrinsicEmitterTests
         public StaticFieldLayout GetStaticFieldLayout(EntityKey field) => new(0);
         public StaticFieldLayout GetStaticFieldLayout(FieldInstanceModel field) => new(0);
         public StringLayout GetStringLayout(string value) => new(0, 0, 0);
-        public int GetExceptionObject(ManagedExceptionKind kind) => 32 + (int)kind * 8;
+        public ProgramNumber GetExceptionObject(ManagedExceptionKind kind) => new(ProgramNumberKind.ExceptionObject, 32 + (int)kind * 8);
     }
 }

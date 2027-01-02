@@ -10,7 +10,7 @@ The size-first Release profile normally leaves those optional features out.
 | --- | --- | --- | --- |
 | `NetWasmStructuredDiagnostics` | `true` | `false` | Structured managed failure reporting for the selected execution contract |
 | `NetWasmManagedStackTrace` | `true` | `false` | Managed stack instrumentation and the frame names in `<program>.wasm.method-symbols`; also backs `System.Diagnostics.StackTrace` and `StackFrame` |
-| `NetWasmTypeNames` | `Full` | `Full` | Which type names `<program>.wasm.type-symbols` holds. `Full`: every type's, which a program that reads a name loads; a program that reads none carries neither the names nor their loader. `ExceptionTypeNamesOnly`: only the exception types', for the host's crash reports. `None`: no file. Without the names a type reads `type#<id>`, and looking a type up by name (`Type.GetType(string)`, `Assembly.GetType(string)`, `GetNestedType(string)`, `GetInterface(string)`) throws `PlatformNotSupportedException`. An assembly's name does not depend on it: a program that reads one carries its assemblies' names |
+| `NetWasmTypeNames` | `Full` | `Full` | Which type names `<program>.wasm.type-symbols` holds. `Full`: those of every type whose name the program can read, which a program that reads a name loads; a program that reads none carries neither the names nor their loader. `ExceptionTypeNamesOnly`: only the exception types', for the host's crash reports. `None`: no file. Without the names a type reads `type#<id>`, and looking a type up by name (`Type.GetType(string)`, `Assembly.GetType(string)`, `GetNestedType(string)`, `GetInterface(string)`) throws `PlatformNotSupportedException`. An assembly's name does not depend on it: a program that reads one carries its assemblies' names |
 | `NetWasmDebugInfo` | `true` | `false` | Debug information in the output: each managed method's name, and with `NetWasmManagedStackTrace` DWARF lines that map the code to its C# source lines, which debuggers and Wasmtime's trap backtraces read; see [debugging with Wasmtime and LLDB](#debugging-with-wasmtime-and-lldb) |
 
 The switches are independent. Enable the desired features explicitly, for
@@ -55,14 +55,24 @@ program:
 
 | File | Holds | Written |
 | --- | --- | --- |
-| `<program>.wasm.type-symbols` | Type names by runtime type ID | Unless `NetWasmTypeNames=None`: the exception types; with `Full`, the default, every type when the program reads type names |
+| `<program>.wasm.type-symbols` | Type names by runtime type ID | Unless `NetWasmTypeNames=None`: the exception types; with `Full`, the default, also every type whose name the program can read. That is every type when it looks types up by a name or lists them |
 | `<program>.wasm.method-symbols` | Stack frame names by method ID, with file and line in Debug | With `NetWasmManagedStackTrace` |
 | `<program>.wasm.tz-info` | Time zone data | When local time is reachable; see [timezone assets](timezone-assets.md) |
+
+The host of a program that opens no files and reads no names itself reads only its exception types' names, so
+the site of a page, worker, command, Node.js or custom host then has them as JSON, in
+`<program>.wasm.type-names.json`, instead of `type-symbols`. A hot-reload build
+always has `type-symbols`.
+
+A generated page, worker, command, Node.js or custom host contains the
+code that reads `method-symbols` only when the build writes that file.
 
 The deployment manifest records each file. The program opens them read-only
 from one guest directory, `/netwasm-sidecars/`, under the names the build gave
 them: `App.wasm` opens `/netwasm-sidecars/App.wasm.type-symbols`. NetWasm's
-JavaScript hosts mount them there. Under Wasmtime, mount the folder that holds
+JavaScript hosts mount them there, and hand a JavaScript module's symbols files
+to the program themselves. A module compiled with `nwc` for a JavaScript host of
+your own opens them all. Under Wasmtime, mount the folder that holds
 the program:
 
 ```sh
@@ -124,6 +134,9 @@ Variables and types are not described yet. CoreLib's lines name its sources by
 Source Link URL, which LLDB does not download. Release builds carry no debug
 information unless `NetWasmDebugInfo` is set, and its lines need
 `NetWasmManagedStackTrace` too: they come from the stack-trace instrumentation.
+With `NetWasmDebugInfo`, `Os` and `Oz` do not merge
+[similar functions](optimization.md#similar-functions), so that each method has
+its own code to step through.
 
 ## Compiler diagnostic format
 
@@ -147,7 +160,7 @@ reported by `NW1010`, see the [support status and roadmap](support-status.md).
 | `NW1008` `RuntimeContract` | Layout/runtime-state and Wasm emission lookups; members the compiler calls in its core library | A compiler-generated function index, layout, exception object, or scalar memory contract is absent/inconsistent, or a core library type lacks a method or field the compiler calls (or defines it twice), which the message names: the core library does not match the compiler, as with a core library built from other sources or by another release. Use the core library that ships with the compiler; otherwise report compiler/runtime state with the complete command. |
 | `NW1009` `ComponentContract` | WIT reading/validation, world selection, component reachability, and binding conflict checks | WIT is absent/ambiguous/async, bindings are outside the selected world, or exports conflict. Select one supported synchronous world and align declarations/options; for a binding outside the world, the message names the interface the program reaches and the `import` or `export` line that adds it. |
 | `NW1010` `ComponentToolchain` | Component capability checks and external `wasm-tools`/`wasm-merge`/`wasm-opt` execution | A tool is unavailable/fails, or wasm64 Component packaging is unsupported. Install/verify pinned tools or use wasm32 for Components; wasm64 is never silently downgraded. |
-| `NW1011` `CompilerInvariant` | Metadata, reachability, structured-program, layout, roots, emission, and complexity validators; any unexpected exception | Compiler state violated an internal invariant, or the compiler failed with an unexpected exception. A failure while lowering or emitting a method names the method and its package. Report it as a compiler defect, not an ordinary compatibility error, with the lines after the error: its stack trace and, from the Native AOT `nwc`, each frame's offset into it. |
+| `NW1011` `CompilerInvariant` | Metadata, reachability, structured-program, layout, roots, emission, and complexity validators; any unexpected exception | Compiler state violated an internal invariant, or the compiler failed with an unexpected exception. A failure while lowering or emitting a method names the method and its package. Report it as a compiler defect, not an ordinary compatibility error, with the lines after the error: its stack trace and, from the Native AOT `nwc`, each frame's offset into it. If the message names `NetWasmManagedUntakenBranchElimination`, set that property to `Disabled` to build the program until the defect is fixed. |
 | `NW1012` `NativeInterop` | Static native declarations, ABI layouts, imports, callback exports, and reachability | A reachable declaration is outside the documented static C profile or conflicts with another export. Use a supported shape or isolate it from the closed world. |
 | `NW1013` `FunctionLimit` | Module encoding, right after emission and before linking or optimization | A method compiles to a WebAssembly function past a limit browsers, Node and Wasmtime put on one function: a body larger than 7,654,321 bytes, more than 50,000 locals (its parameters among them) or more than 1,000 parameters. When inlining made a method's function too large, the compiler first compiles it again with nothing inlined into it, so the diagnostic means the method is over the limit on its own. It names the managed method and the limit | Split the method, for example a large generated initializer, into smaller methods, or pass many values in an array or an object |
 | `NW1014` `HostFailure` | `nwc` reading inputs and writing outputs | An I/O or access error outside the compiler, such as a missing input or an unwritable output directory. Correct the path or permission the message names. |
@@ -162,6 +175,10 @@ reported by `NW1010`, see the [support status and roadmap](support-status.md).
 | `NW1023` `JavaScriptInteropWithoutHost` | Warning, after reachability, in a program no JavaScript host runs; an error with `NetWasmJavaScriptInteropAsError` | A program built as a WASI component reaches JavaScript interop: a `[JSImport]` of its own, one that .NET's JavaScript generator wrote for a library, or a `JSHost` or `JSObject` member. Each compiles to code that throws `PlatformNotSupportedException` when called, as .NET's JavaScript interop does off the browser, and the warning names each such method once, the same at every optimization level. Build with `NetWasmRawWasm=true` to run the program in a JavaScript host, or leave the call unreached. Set `<NetWasmJavaScriptInteropAsError>true</NetWasmJavaScriptInteropAsError>` to fail the build instead, naming every one. |
 | `NW1024` `CodeSplittingWithoutJavaScriptHost` | Error, before compiling | `-codesplitting+` for a plain core module or a WIT world without the JavaScript export boundary, which no host would load pieces for: a project with `NetWasmCodeSplitting` that is not JavaScript-hosted (`NetWasmRawWasm` is not true). |
 | `NW1025` `UndefinedUnsafeAccessor` | Warning, after reachability | A reached `[UnsafeAccessor]` declares a shape whose result .NET leaves undefined: a `ref`, `in` or `ref readonly` receiver whose `[UnsafeAccessorType]` names a class, for a method or a field, or an `in` receiver whose `[UnsafeAccessorType]` names a value type, for a field; or a method's return value whose `[UnsafeAccessorType]` names a type parameter (`"!0"`, `"!!0"`) that the accessor's instantiation makes a value type. Desktop .NET throws nothing there: the target gets the address of the accessor's own local as its object, so it reads and writes the wrong memory or the process crashes, the field reference points into a copy the next call overwrites, and the returned value's bits are taken for an object reference. NetWasm compiles the accessor to a body that throws `PlatformNotSupportedException` when called. An accessor nothing calls costs nothing. Pass a class receiver by value (`[UnsafeAccessorType("Name")] object`), reach a value type's field through a `ref` receiver of the value type itself, or declare a return value of a type parameter as that type parameter (`T`) instead of naming it. |
+| `NW1027` `InvalidCallReplacement` | Error, while loading the program, before reachability | The list given to `nwc -callreplacements:` does not fit the program: an assembly it names is missing or was compiled again since the list was written, there is no call at the place it names, or the method to call instead takes or returns something else. The SDK writes the list on every build; if you write one yourself, write it again after each compile. |
+| `NW1028` `BarebonesConstruct` | Error, before reachability, in a program built with `-barebones+` | C# makes an object that no `new` in the program shows and nothing would delete: a delegate, a closure, a box, a `params` array or a string. One error lists every site as method, source line (or IL offset without symbols) and construct. The check is the same at every optimization level. |
+| `NW1029` `UntypedDelegateMarshalling` | Warning, after reachability | A reached call of `Marshal.GetFunctionPointerForDelegate(Delegate)` or `Marshal.GetDelegateForFunctionPointer(IntPtr, Type)` names no delegate type, so the build cannot compile the conversion, and the call throws `PlatformNotSupportedException`. .NET's analyzers warn with IL3050 at the same calls. Call the generic overload with the delegate's own type. |
+| `NW1033` `HidingDelete` | Warning, in a program built with `-barebones+` | A class of the program, or a base of it, has an instance method `Delete()` that takes no arguments. C# then calls it for `value.Delete()`, instead of the `Delete` that runs the destructor and frees the object. Call `Memory.Delete(value)` to free one, or rename the method. |
 | `NWA2001` `GenericExpansion` | Identifier formatting only; no current production emitter | The enum reserves this identifier but no current source path emits it. Preserve and report the exact value if observed. |
 
 When available, method and IL offset are part of the diagnostic. The CLI also
@@ -176,6 +193,10 @@ the declaring type but not the requested member contract; the method naming it t
 implementation does not provide; it does not by itself identify a compiler bug.
 Unsupported CIL, metadata shapes and static interop use their respective codes.
 An internal invariant failure (`NW1011`) should be reported as a compiler defect.
+At `O1` and above the compiler leaves out branches that no value in the program
+takes, and checks the finished program for a value that does take one. When it
+cannot rule that out, it compiles the program again with those branches kept.
+Such a build takes about twice as long, and the program is a little larger.
 
 A reached type cannot inherit from a base that the selected implementation seals.
 That inheritance is rejected as unsupported metadata. Direct use of the sealed

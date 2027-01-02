@@ -32,6 +32,9 @@ versions below.
 | Firefox | 131 (October 2024) | 134 (January 2025) |
 | Safari on macOS and iOS | 18.4 (March 2025) | Not supported |
 
+A project that sets [`NetWasmRelaxedSimd`](optimization.md#relaxed-simd) also needs
+an engine with relaxed SIMD.
+
 Node.js runs NetWasm output from 24.15. The SDK's local launcher uses the
 Node.js from `NetWasm.HostTools`, which meets this; the requirement applies
 when you host raw output in your own Node.js. Browser deployments use a single
@@ -48,7 +51,9 @@ and system-library closure. The manifest validates 4-byte pointers for wasm32
 and 8-byte pointers for wasm64, and the linker machine, archive, and layout
 must agree.
 
-The native stack is fixed at 64 KiB. The default initial heap is 64 KiB and
+The native stack is fixed at 64 KiB. It is at the start of memory, below the
+application's static data, so native code that overflows it traps instead of
+overwriting other data. The default initial heap is 64 KiB and
 initial memory is rounded to the 64 KiB WebAssembly page size. The heap can
 grow up to the selected maximum when the host permits it; the stack does not
 grow with the heap. The maximum defaults to

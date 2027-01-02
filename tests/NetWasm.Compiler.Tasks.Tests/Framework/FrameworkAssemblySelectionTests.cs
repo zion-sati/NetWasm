@@ -25,7 +25,7 @@ public sealed class FrameworkAssemblySelectionTests
         });
         var selection = new FrameworkAssemblySelector(metadata).Select(
             ["/app/App.dll"],
-            ["/fw/System.Xml.dll", "/fw/System.Linq.dll", "/fw/System.Collections.dll"], []);
+            ["/fw/System.Xml.dll", "/fw/System.Linq.dll", "/fw/System.Collections.dll"], [], []);
 
         Assert.Equal(["/fw/System.Collections.dll", "/fw/System.Linq.dll"], selection.Framework);
         Assert.Empty(selection.Displaced);
@@ -50,7 +50,7 @@ public sealed class FrameworkAssemblySelectionTests
         });
         var selection = new FrameworkAssemblySelector(metadata).Select(
             ["/app/App.dll", "/pkg/System.Text.Json.dll"],
-            ["/fw/System.Text.Json.dll", "/fw/System.Text.Encodings.Web.dll", "/fw/System.Memory.dll"], []);
+            ["/fw/System.Text.Json.dll", "/fw/System.Text.Encodings.Web.dll", "/fw/System.Memory.dll"], [], []);
 
         Assert.Equal(frameworkWins
             ? ["/fw/System.Text.Encodings.Web.dll", "/fw/System.Text.Json.dll"]
@@ -67,7 +67,7 @@ public sealed class FrameworkAssemblySelectionTests
             ["/fw/System.Linq.dll"] = (new(11, 0, 0, 0), []),
         });
         var selection = new FrameworkAssemblySelector(metadata).Select(
-            ["/pkg/System.Linq.dll", "/app/native.dll", "/pkg/Other.dll"], ["/fw/System.Linq.dll", "/fw/Other.dll"], []);
+            ["/pkg/System.Linq.dll", "/app/native.dll", "/pkg/Other.dll"], ["/fw/System.Linq.dll", "/fw/Other.dll"], [], []);
 
         // An unreadable framework copy (Other) cannot replace the program's.
         Assert.Equal(["/fw/System.Linq.dll"], selection.Framework);
@@ -90,11 +90,34 @@ public sealed class FrameworkAssemblySelectionTests
         var selection = new FrameworkAssemblySelector(metadata).Select(
             ["/app/App.dll", "/pkg/Package.dll"],
             ["/fw/System.Text.RegularExpressions.dll", "/fw/System.Xml.ReaderWriter.dll", "/fw/System.Linq.dll"],
-            ["/ref/netstandard.dll", "/ref/netstandard.dll"]);
+            ["/ref/netstandard.dll", "/ref/netstandard.dll"], []);
 
         Assert.Equal(["/fw/System.Text.RegularExpressions.dll", "/fw/System.Xml.ReaderWriter.dll"], selection.Framework);
         Assert.Equal(1, metadata.Read.Count(path => path == "/ref/netstandard.dll"));
-        Assert.Empty(new FrameworkAssemblySelector(metadata).Select(["/pkg/Package.dll"], ["/fw/System.Xml.ReaderWriter.dll"], []).Framework);
+        Assert.Empty(new FrameworkAssemblySelector(metadata).Select(["/pkg/Package.dll"], ["/fw/System.Xml.ReaderWriter.dll"], [], []).Framework);
+    }
+
+    // Kept assemblies stay with what they reach, once each. The program's newer copy keeps its place, and a name the
+    // framework no longer has is nothing.
+    [Fact]
+    public void KeptAssembliesAreSelectedWithWhatTheyReach()
+    {
+        var metadata = new MapReader(new()
+        {
+            ["/app/App.dll"] = (new(1, 0), ["System.Collections"]),
+            ["/pkg/System.Text.Json.dll"] = (new(12, 0, 0, 0), []),
+            ["/fw/System.Text.Json.dll"] = (new(11, 0, 0, 0), []),
+            ["/fw/System.Linq.dll"] = (new(11, 0, 0, 0), ["System.Collections", "System.Memory"]),
+            ["/fw/System.Collections.dll"] = (new(11, 0, 0, 0), []),
+            ["/fw/System.Memory.dll"] = (new(11, 0, 0, 0), []),
+        });
+
+        var selection = new FrameworkAssemblySelector(metadata).Select(["/app/App.dll", "/pkg/System.Text.Json.dll"],
+            ["/fw/System.Text.Json.dll", "/fw/System.Linq.dll", "/fw/System.Collections.dll", "/fw/System.Memory.dll", "/fw/System.Xml.dll"],
+            [], ["System.Linq", "System.Collections", "System.Text.Json", "System.Gone"]);
+
+        Assert.Equal(["/fw/System.Collections.dll", "/fw/System.Linq.dll", "/fw/System.Memory.dll"], selection.Framework);
+        Assert.Empty(selection.Displaced);
     }
 
     [Fact]
@@ -102,10 +125,11 @@ public sealed class FrameworkAssemblySelectionTests
     {
         var selector = new FrameworkAssemblySelector(new MapReader([]));
 
-        Assert.Throws<ArgumentException>(() => selector.Select([], ["/a/System.Linq.dll", "/b/System.Linq.dll"], []));
-        Assert.Throws<ArgumentNullException>(() => selector.Select(null!, [], []));
-        Assert.Throws<ArgumentNullException>(() => selector.Select([], null!, []));
-        Assert.Throws<ArgumentNullException>(() => selector.Select([], [], null!));
+        Assert.Throws<ArgumentException>(() => selector.Select([], ["/a/System.Linq.dll", "/b/System.Linq.dll"], [], []));
+        Assert.Throws<ArgumentNullException>(() => selector.Select(null!, [], [], []));
+        Assert.Throws<ArgumentNullException>(() => selector.Select([], null!, [], []));
+        Assert.Throws<ArgumentNullException>(() => selector.Select([], [], null!, []));
+        Assert.Throws<ArgumentNullException>(() => selector.Select([], [], [], null!));
         Assert.Throws<ArgumentNullException>(() => new FrameworkAssemblySelector(null!));
     }
 
@@ -148,6 +172,7 @@ public sealed class FrameworkAssemblySelectionTests
             ProgramAssemblies = [new TaskItem("/app/App.dll"), package, new TaskItem("/app/App.dll")],
             FrameworkAssemblies = [linq, new TaskItem("/fw/System.Xml.dll"), new TaskItem("/fw/System.Xml.dll")],
             Facades = [new TaskItem("/ref/netstandard.dll"), new TaskItem("/ref/netstandard.dll")],
+            KeptAssemblies = ["System.Linq"],
         };
 
         Assert.True(task.Execute());
@@ -155,6 +180,7 @@ public sealed class FrameworkAssemblySelectionTests
         Assert.Equal("/fw/System.Linq.dll", selected.ItemSpec);
         Assert.Equal("framework", selected.GetMetadata("Origin"));
         Assert.Equal([Path.GetFullPath("/ref/netstandard.dll")], selector.Facades);
+        Assert.Equal(["System.Linq"], selector.Kept);
         var displaced = Assert.Single(task.DisplacedAssemblies);
         Assert.Equal("System.Text.Json", displaced.GetMetadata("NuGetPackageId"));
     }
@@ -215,11 +241,13 @@ public sealed class FrameworkAssemblySelectionTests
     private sealed class FixedSelector(FrameworkAssemblySelection? selection) : IFrameworkAssemblySelector
     {
         public IReadOnlyList<string>? Facades { get; private set; }
+        public IReadOnlyList<string>? Kept { get; private set; }
 
         public FrameworkAssemblySelection Select(
-            IReadOnlyList<string> programAssemblies, IReadOnlyList<string> frameworkAssemblies, IReadOnlyList<string> facades)
+            IReadOnlyList<string> programAssemblies, IReadOnlyList<string> frameworkAssemblies, IReadOnlyList<string> facades,
+            IReadOnlyList<string> kept)
         {
-            Facades = facades;
+            (Facades, Kept) = (facades, kept);
             return selection ?? throw new BadImageFormatException("not an assembly");
         }
     }

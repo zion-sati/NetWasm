@@ -46,6 +46,21 @@ public sealed class JavaScriptImportReaderTests
     }
 
     [Fact]
+    public void ANoticeToTheHostKeepsNothing()
+    {
+        var method = ImportFixtures.Method(1, "Completed", MethodSignatureModel.Create(CliValueKind.Void, CliValueKind.I4)) with
+        {
+            JSImport = new("task_completed", "netwasm.host.v1"),
+        };
+
+        Assert.Empty(Reader().Read(method, null, _into));
+
+        Assert.Empty(_into.Exceptions);
+        Assert.Empty(_callbacks.Read);
+        Assert.Empty(_collected.Values);
+    }
+
+    [Fact]
     public void AStringResultAllocates()
     {
         Reader().Read(ImportFixtures.Method(1, "Name", MethodSignatureModel.Create(ImportFixtures.Text)), null, _into);
@@ -98,7 +113,7 @@ public sealed class JavaScriptImportReaderTests
         void IHostCallbackReader.Read(MethodDefinitionModel method, ReachabilityRequirements into)
         {
             Read.Add(method);
-            if (Invoke is not null) into.HostCallbacks.Add(new(method.Key, 0, Invoke, "callback"));
+            if (Invoke is not null) into.HostCallbacks.Add(new(method.Key, 0, Invoke));
         }
     }
 

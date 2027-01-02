@@ -142,7 +142,7 @@ public sealed class DispatchActorTests
             GenericArity = 1,
         };
         var relationships = new FixedRelationshipClassifier();
-        var resolver = new DispatchTargetResolver(
+        var resolver = new DispatchTargetResolverFactory().Create(
             new FixedHelperTypeFinder(helperType),
             new FixedTypeDefinitionResolver(requestedInterface, interfaceName),
             new FixedMethodRepository(unrelatedHelperMethod, helperMethod),
@@ -192,7 +192,7 @@ public sealed class DispatchActorTests
             false);
         var declaration = MethodInstance("Invoke", 39, declarationType, true);
         var relationships = new TestTypeRelationshipClassifier(isAssignable: false);
-        var resolver = new DispatchTargetResolver(
+        var resolver = new DispatchTargetResolverFactory().Create(
             new UnusedTypeFinder(),
             new FixedTypeDefinitionResolver(declarationType, "Contract"),
             new FixedMethodRepository(declaration.Definition),
@@ -256,7 +256,7 @@ public sealed class DispatchActorTests
             {
                 Signature = MethodSignatureModel.Create(CliValueKind.I4),
             });
-        var resolver = new DispatchTargetResolver(
+        var resolver = new DispatchTargetResolverFactory().Create(
             new UnusedTypeFinder(),
             new ExplicitTypeDefinitionResolver(interfaceType),
             new FixedMethodRepository(implementationDefinition),
@@ -269,73 +269,6 @@ public sealed class DispatchActorTests
             new FixedMethodInstanceResolver(implementationDefinition, receiver),
             new FixedSymbolFormatter(),
             new NonArrayRelationshipClassifier(),
-            new NullBaseTypeResolver());
-
-        var target = resolver.Resolve(declaration, receiver);
-        Assert.NotNull(target);
-
-        Assert.Equal(implementationDefinition, target.Method.Definition);
-    }
-
-    [Fact]
-    public void DispatchTargetResolverUsesVariantExplicitInterfaceMappings()
-    {
-        var receiver = CliTypeIdentity.Named(Assembly, "Tests", "Receiver", false);
-        var interfaceDefinition = CliTypeIdentity.Named(
-            Assembly,
-            "Tests",
-            "IOutput`1",
-            false);
-        var stringType = CliTypeIdentity.Named(Assembly, "System", "String", false);
-        var objectType = CliTypeIdentity.Named(Assembly, "System", "Object", false);
-        var implementedInterface = CliTypeIdentity.GenericInstantiation(
-            interfaceDefinition,
-            [stringType]);
-        var requestedInterface = CliTypeIdentity.GenericInstantiation(
-            interfaceDefinition,
-            [objectType]);
-        var declaration = MethodInstance("Read", 37, requestedInterface, true);
-        var mappedDeclaration = declaration with
-        {
-            DeclaringType = implementedInterface,
-        };
-        var implementationDefinition = new MethodDefinitionModel(
-            new EntityKey(Assembly, 38),
-            new EntityKey(Assembly, 39),
-            "Read",
-            false,
-            declaration.Signature,
-            1);
-        var implementation = new MethodInstanceModel(
-            implementationDefinition,
-            receiver,
-            [],
-            declaration.Signature);
-        var decoyDeclaration = MethodInstance(
-            "Read",
-            137,
-            implementedInterface,
-            true);
-        var resolver = new DispatchTargetResolver(
-            new UnusedTypeFinder(),
-            new ExplicitTypeDefinitionResolver(requestedInterface),
-            new FixedMethodRepository(implementationDefinition),
-            new FixedMethodImplementationResolver(
-                new MethodImplementationInstanceModel(
-                    implementation,
-                    decoyDeclaration),
-                new MethodImplementationInstanceModel(
-                    implementation,
-                    mappedDeclaration)),
-            new EmptyImplementedInterfaceResolver(),
-            new FixedMethodInstanceResolver(implementationDefinition, receiver),
-            new FixedSymbolFormatter(),
-            new VariantRelationshipClassifier(
-                receiver,
-                implementedInterface,
-                requestedInterface,
-                stringType,
-                objectType),
             new NullBaseTypeResolver());
 
         var target = resolver.Resolve(declaration, receiver);
@@ -390,7 +323,7 @@ public sealed class DispatchActorTests
                 objectType,
                 objectType),
             1);
-        var resolver = new DispatchTargetResolver(
+        var resolver = new DispatchTargetResolverFactory().Create(
             new UnusedTypeFinder(),
             new VariantTypeDefinitionResolver(
                 receiver,
@@ -418,7 +351,7 @@ public sealed class DispatchActorTests
         var receiver = CliTypeIdentity.Named(Assembly, "Tests", "Receiver", false);
         var interfaceType = CliTypeIdentity.Named(Assembly, "Tests", "IDefault", false);
         var declaration = MethodInstance("Read", 70, interfaceType, true);
-        var resolver = new DispatchTargetResolver(
+        var resolver = new DispatchTargetResolverFactory().Create(
             new UnusedTypeFinder(),
             new FixedTypeDefinitionResolver(interfaceType),
             new FixedMethodRepository(),
@@ -446,7 +379,7 @@ public sealed class DispatchActorTests
         {
             Definition = originalDeclaration.Definition with { IsAbstract = true },
         };
-        var resolver = new DispatchTargetResolver(
+        var resolver = new DispatchTargetResolverFactory().Create(
             new UnusedTypeFinder(),
             new FixedTypeDefinitionResolver(interfaceType),
             new FixedMethodRepository(),
@@ -542,12 +475,12 @@ public sealed class DispatchActorTests
 
     private sealed class FixedHelperTypeFinder(TypeDefinitionModel helper) : ITypeFinder
     {
-        public TypeDefinitionModel FindType(string fullName) => helper;
+        public TypeDefinitionModel FindType(string fullName, string feature) => helper;
     }
 
     private sealed class UnusedTypeFinder : ITypeFinder
     {
-        public TypeDefinitionModel FindType(string fullName) =>
+        public TypeDefinitionModel FindType(string fullName, string feature) =>
             throw new InvalidOperationException();
     }
 

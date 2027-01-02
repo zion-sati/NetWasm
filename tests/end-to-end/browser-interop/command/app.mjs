@@ -1,31 +1,12 @@
 // Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
-import { executeNetWasm } from "./browser/netwasm.browser.mjs";
+import { run } from "./browser/BrowserCommand.mjs";
 
 const result = document.querySelector("#result");
 try {
-  const bytes = await (await fetch("./browser/deployment.json")).arrayBuffer();
-  const manifest = JSON.parse(new TextDecoder().decode(bytes));
-  const digest = [...new Uint8Array(await crypto.subtle.digest("SHA-256", bytes))]
-    .map(value => value.toString(16).padStart(2, "0")).join("");
   const errors = [];
-  const outcome = await executeNetWasm({
-    request: {
-      schemaVersion: 1,
-      buildFingerprint: manifest.buildFingerprint,
-      deploymentManifestSha256: digest,
-      arguments: [],
-      environment: [],
-      grants: { clocks: ["wall", "monotonic"], environment: [], network: "denyAll",
-        preopens: [], randomness: true, temporaryDirectory: false, workingDirectory: false },
-      applicationImports: [],
-    },
-    signal: null,
-    stdin: null,
-    stdout: Object.freeze({ write() {} }),
-    stderr: Object.freeze({ write(value) { errors.push(new TextDecoder().decode(value)); } }),
-  });
+  const outcome = await run({ stderr: line => errors.push(line) });
   if (outcome.completionKind !== "normal" || outcome.exitCode !== 0 || errors.length !== 0)
     throw new Error("Command failed: " + JSON.stringify({ outcome, errors }));
   if (document.querySelector("#managed").textContent !== "completed:42"
@@ -36,6 +17,7 @@ try {
   if (reports !== "area=16;describe=report Quarterly 2026;perimeter=16;scaled=13;fail=4:report 4;boxes=10000;guard=9;made=1")
     throw new Error(`Reports gave ${reports}`);
   const split = JSON.parse(document.body.dataset.metrics).split;
+  const manifest = await (await fetch("./browser/deployment.json")).json();
   const pieces = manifest.artifacts.filter(artifact => artifact.role === "lazy-piece")
     .map(artifact => artifact.relativePath);
   if (pieces.join() !== (split ? "BrowserCommand.reports.lazy.wasm" : ""))

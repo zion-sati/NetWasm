@@ -1,8 +1,8 @@
 // Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
-using Microsoft.Extensions.DependencyInjection;
 using NetWasm.Compiler.Wasm.Emission.GeneratedFunctions.Startup;
+using NetWasm.Extensions.DependencyInjection;
 
 namespace NetWasm.Compiler.Wasm.Tests.Emission.GeneratedFunctions.Startup;
 
@@ -16,10 +16,10 @@ public sealed class StartupGeneratedFunctionServiceCollectionExtensionsTests
         var result = services.AddStartupGeneratedFunctionEmission();
 
         Assert.Same(services, result);
-        Assert.Contains(services, descriptor =>
-            descriptor.ServiceType == typeof(IStartupPreflightMethodSelector) &&
-            descriptor.ImplementationType == typeof(StartupPreflightMethodSelector) &&
-            descriptor.Lifetime == ServiceLifetime.Singleton);
-        Assert.Single(services);
+        Assert.Equal(
+        [
+            (typeof(IStartupPreflightClassifier), typeof(StartupPreflightClassifier), ServiceLifetime.Singleton),
+            (typeof(IStartupPreflightMethodSelector), typeof(StartupPreflightMethodSelector), ServiceLifetime.Singleton),
+        ], services.Select(static service => (service.ServiceType, service.ImplementationType, service.Lifetime)));
     }
 }

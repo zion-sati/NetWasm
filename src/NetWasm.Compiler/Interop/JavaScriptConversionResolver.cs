@@ -34,7 +34,8 @@ internal sealed class JavaScriptConversionResolver(
         }
         if (_definitions.IsDefault)
         {
-            _definitions = [.. types.FindType(JavaScriptConversion.DeclaringType).Methods.Select(methods.GetMethod)];
+            _definitions = [.. types.FindType(JavaScriptConversion.DeclaringType,
+                "a JavaScript import or export's argument").Methods.Select(methods.GetMethod)];
         }
         var method = _definitions.Single(candidate => candidate.Name == name);
         conversion = methodInstances.ResolveMethodInstance(

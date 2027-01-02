@@ -51,7 +51,8 @@ namespace System.Dynamic.Utils
             {
                 return type;
             }
-            switch (Type.GetTypeCode(type))
+            // NetWasm: an enum has its underlying type's code, and a nullable type of its own.
+            switch (type.IsEnum ? TypeCode.Object : Type.GetTypeCode(type))
             {
                 case TypeCode.Boolean:
                     return typeof(bool?);
@@ -92,7 +93,7 @@ namespace System.Dynamic.Utils
                     }
                     // Upstream's MakeGenericType: the type table holds Nullable<T> for each T the program names
                     // nullable, as a lifted operator's tree does.
-                    return Type.FindConstructedType(typeof(Nullable<>).SemanticTypeId, [type.SemanticTypeId]) ??
+                    return Type.FindConstructedType([type], typeof(Nullable<>)) ??
                         throw new NotSupportedException(
                             "Lifting needs the nullable form of a value type the program does not use, and NetWasm " +
                             "cannot create types at run time.");
@@ -186,6 +187,92 @@ namespace System.Dynamic.Utils
             }
 
             return false;
+        }
+
+        public static bool IsConvertible(this Type type)
+        {
+            type = GetNonNullableType(type);
+            if (type.IsEnum)
+            {
+                return true;
+            }
+
+            switch (Type.GetTypeCode(type))
+            {
+                case TypeCode.Boolean:
+                case TypeCode.Byte:
+                case TypeCode.SByte:
+                case TypeCode.Int16:
+                case TypeCode.Int32:
+                case TypeCode.Int64:
+                case TypeCode.UInt16:
+                case TypeCode.UInt32:
+                case TypeCode.UInt64:
+                case TypeCode.Single:
+                case TypeCode.Double:
+                case TypeCode.Char:
+                    return true;
+                default:
+                    return false;
+            }
+        }
+
+        public static bool HasIdentityPrimitiveOrNullableConversionTo(this Type source, Type dest)
+        {
+            // Identity conversion
+            if (AreEquivalent(source, dest))
+            {
+                return true;
+            }
+
+            // Nullable conversions
+            if (IsNullableType(source) && AreEquivalent(dest, GetNonNullableType(source)))
+            {
+                return true;
+            }
+
+            if (IsNullableType(dest) && AreEquivalent(source, GetNonNullableType(dest)))
+            {
+                return true;
+            }
+
+            // Primitive runtime conversions
+            // All conversions amongst enum, bool, char, integer and float types
+            // (and their corresponding nullable types) are legal except for
+            // nonbool==>bool and nonbool==>bool? which are only legal from
+            // bool-backed enums, which NetWasm does not have.
+            return IsConvertible(source) && IsConvertible(dest) && GetNonNullableType(dest) != typeof(bool);
+        }
+
+        // NetWasm: without upstream's explicit variant delegate conversions, which look up a delegate's generic
+        // definition.
+        public static bool HasReferenceConversionTo(this Type source, Type dest)
+        {
+            // void -> void conversion is handled elsewhere
+            // (it's an identity conversion)
+            // All other void conversions are disallowed.
+            if (source == typeof(void) || dest == typeof(void))
+            {
+                return false;
+            }
+
+            Type nnSourceType = GetNonNullableType(source);
+            Type nnDestType = GetNonNullableType(dest);
+
+            // Down conversion
+            if (nnSourceType.IsAssignableFrom(nnDestType))
+            {
+                return true;
+            }
+
+            // Up conversion
+            if (nnDestType.IsAssignableFrom(nnSourceType))
+            {
+                return true;
+            }
+
+            // Interface conversion
+            return source.IsInterface || dest.IsInterface;
         }
 
         public static bool HasReferenceEquality(Type left, Type right)
@@ -488,12 +575,11 @@ namespace System.Dynamic.Utils
             return true;
         }
 
-        [UnconditionalSuppressMessage("ReflectionAnalysis", "IL2070:UnrecognizedReflectionPattern",
-            Justification = "The Array 'Get' method is dynamically constructed and is not included in IL. It is not subject to trimming.")]
+        // NetWasm: no method is found by name, so the array's Get is described here.
         public static MethodInfo GetArrayGetMethod(Type arrayType)
         {
             Debug.Assert(arrayType.IsArray);
-            return arrayType.GetMethod("Get", BindingFlags.Public | BindingFlags.Instance)!;
+            return new ArrayGetMethod(arrayType);
         }
     }
 }

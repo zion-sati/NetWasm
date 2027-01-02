@@ -54,11 +54,9 @@ public sealed class BoxedNullComparisonRewriterTests
     }
 
     [Fact]
-    public void PreservesReferenceNullableAndOpenTypeBehavior()
+    public void PreservesReferenceAndOpenTypeBehavior()
     {
-        CliTypeIdentity[] types = [Owner, CliTypeIdentity.GenericParameter(true, 0),
-            CliTypeIdentity.GenericInstantiation(
-                CliTypeIdentity.Named(Assembly, "System", "Nullable`1", true), [Integer])];
+        CliTypeIdentity[] types = [Owner, CliTypeIdentity.GenericParameter(true, 0)];
         foreach (var type in types)
         {
             var body = Body(
@@ -69,6 +67,24 @@ public sealed class BoxedNullComparisonRewriterTests
                 Instruction(4, CilOperation.Return));
             Assert.Same(body, Rule(body).Rewrite(body));
         }
+    }
+
+    // A nullable boxes to null when it has no value, which its field tells without the box.
+    [Fact]
+    public void ANullablesNullTestReadsWhetherItHasAValue()
+    {
+        var body = Body(
+            Instruction(0, CilOperation.LoadArgument, new CilOperand.Index(0)),
+            Instruction(1, CilOperation.Box, new CilOperand.TypeIdentity(Nullable(Integer))),
+            Instruction(2, CilOperation.LoadNull),
+            Instruction(3, CilOperation.CompareEqual),
+            Instruction(4, CilOperation.Return));
+
+        var result = Rule(body).Rewrite(body);
+
+        Assert.Equal(
+            [CilOperation.LoadArgument, CilOperation.LoadField, CilOperation.LoadInt32, CilOperation.CompareEqual, CilOperation.Return],
+            result.Instructions.Select(static instruction => instruction.Operation));
     }
 
     [Fact]
@@ -101,11 +117,12 @@ public sealed class BoxedNullComparisonRewriterTests
     public void RejectsMissingDependenciesAndBody()
     {
         var body = Body(Instruction(0, CilOperation.Return));
-        Assert.Throws<ArgumentNullException>(() => new BoxedNullComparisonRewriter(null!, new NullableTypeResolver()));
-        Assert.Throws<ArgumentNullException>(() => new BoxedNullComparisonRewriter(Graph(body), null!));
+        Assert.Throws<ArgumentNullException>(() => new BoxedNullComparisonRewriter(null!, Presences(), new BoxedNullTestFolder()));
+        Assert.Throws<ArgumentNullException>(() => new BoxedNullComparisonRewriter(Graph(body), null!, new BoxedNullTestFolder()));
+        Assert.Throws<ArgumentNullException>(() => new BoxedNullComparisonRewriter(Graph(body), Presences(), null!));
         Assert.Throws<ArgumentNullException>(() => Rule(body).Rewrite(null!));
     }
 
     private static BoxedNullComparisonRewriter Rule(CilMethodBody body) =>
-        new(Graph(body), new NullableTypeResolver());
+        new(Graph(body), Presences(), new BoxedNullTestFolder());
 }

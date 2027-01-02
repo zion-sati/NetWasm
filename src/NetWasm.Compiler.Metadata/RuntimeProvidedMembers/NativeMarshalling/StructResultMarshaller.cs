@@ -8,7 +8,7 @@ namespace NetWasm.Compiler.Metadata.RuntimeProvidedMembers.NativeMarshalling;
 
 // A struct result that converts (NativeStructLayout), returned as the Wasm C ABI returns it: its single scalar, which the
 // stub stores into a native copy, or through a native copy whose address the stub passes first. The copy converts into
-// the managed result, as desktop .NET's layout-class marshaler does.
+// the managed result, as desktop .NET's layout-class marshaler does, and the strings it points to are freed.
 internal static class StructResultMarshaller
 {
     public static NativeResultStreams Plan(CliTypeIdentity type, INativeStructCopier copier, CliTypeIdentity? scalar)
@@ -19,6 +19,7 @@ internal static class StructResultMarshaller
         [
             Address(result), Op(CilOperation.InitializeObject, new CilOperand.TypeIdentity(type)),
             .. copier.Copy([Address(result)], buffer, NativeCopyDirection.ToManaged),
+            .. copier.Strings.Free(buffer),
         ];
         if (scalar is null)
         {

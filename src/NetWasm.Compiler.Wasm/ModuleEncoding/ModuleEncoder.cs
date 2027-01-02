@@ -75,13 +75,16 @@ public sealed class ModuleEncoder : IModuleEncoder
     {
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(request.FunctionImports);
-        ArgumentException.ThrowIfNullOrWhiteSpace(request.MemoryImportModule);
-        ArgumentException.ThrowIfNullOrWhiteSpace(request.MemoryImportName);
+        if (request.DefinedMemory is null)
+        {
+            ArgumentException.ThrowIfNullOrWhiteSpace(request.MemoryImportModule);
+            ArgumentException.ThrowIfNullOrWhiteSpace(request.MemoryImportName);
+        }
         ArgumentNullException.ThrowIfNull(request.Functions);
         ArgumentNullException.ThrowIfNull(request.Exports);
         ArgumentNullException.ThrowIfNull(request.DataSegments);
 
-        var types = new List<WasmFunctionType>();
+        List<WasmFunctionType> types = [.. request.Table?.CallTypes ?? request.CallTypes];
         int InternType(WasmFunctionType type)
         {
             ArgumentNullException.ThrowIfNull(type);
@@ -111,19 +114,36 @@ public sealed class ModuleEncoder : IModuleEncoder
         module.Write(Header);
         var targetLayout = WasmTargetLayout.For(request.Target);
         WriteTypeSection(module, types, targetLayout);
-        WriteImportSection(
-            module,
-            request.FunctionImports,
-            importTypes,
-            request.MemoryImportModule,
-            request.MemoryImportName,
-            targetLayout);
+        if (request.DefinedMemory is null || request.FunctionImports.Count != 0)
+        {
+            WriteImportSection(module, request, importTypes, targetLayout);
+        }
         WriteFunctionSection(module, functionTypes);
+        if (request.Table is { } table && request.SharedStorage is null)
+        {
+            WriteTableSection(module, table, targetLayout);
+        }
+        if (request.DefinedMemory is { } memory)
+        {
+            WriteMemorySection(module, memory, targetLayout);
+        }
         if (exceptionTagType is int tagType)
         {
             WriteTagSection(module, tagType);
         }
+        if (request.DefinedMemory?.StackPointer is { } stackPointer)
+        {
+            WriteStackPointerSection(module, stackPointer, targetLayout);
+        }
         WriteExportSection(module, request.Exports);
+        if (request.StartFunction is { } start)
+        {
+            WriteStartSection(module, start);
+        }
+        if (request.Table is { Functions.IsEmpty: false } filled)
+        {
+            WriteElementSection(module, filled.Functions, targetLayout);
+        }
         WriteCodeSection(module, request.Functions);
         if (request.DataSegments.Count != 0)
         {
@@ -157,42 +177,24 @@ public sealed class ModuleEncoder : IModuleEncoder
         _unsigned.Encode(payload, (uint)types.Count);
         foreach (var type in types)
         {
-            payload.Write([0x60]);
-            _unsigned.Encode(payload, (uint)type.Parameters.Length);
-            foreach (var parameter in type.Parameters)
-            {
-                if (parameter == CliValueKind.Void)
-                {
-                    throw new ArgumentOutOfRangeException(
-                        nameof(types),
-                        parameter,
-                        "Void is not a Wasm value type.");
-                }
-                payload.Write([(byte)WasmValueTypes.FromCli(parameter, target)]);
-            }
-            if (type.Result == CliValueKind.Void && !type.MoreResults.IsEmpty ||
-                type.MoreResults.Contains(CliValueKind.Void))
-            {
-                throw new ArgumentOutOfRangeException(nameof(types), type, "A function's results are Wasm value types.");
-            }
-            var results = type.Results;
-            _unsigned.Encode(payload, (uint)results.Length);
-            foreach (var result in results) payload.Write([(byte)WasmValueTypes.FromCli(result, target)]);
+            payload.Write(WasmFunctionTypeBytes.Encode(type, target));
         }
         _sections.Write(module, 1, _snapshotReaderFactory(payloadBuffer).Read());
     }
 
     private void WriteImportSection(
         IWasmBinaryWriter module,
-        IReadOnlyList<WasmFunctionImport> imports,
+        WasmModuleBuildRequest request,
         int[] typeIndices,
-        string memoryModule,
-        string memoryName,
         WasmTargetLayout target)
     {
+        var imports = request.FunctionImports;
+        var importsMemory = request.DefinedMemory is null;
+        var sharedTable = request.SharedStorage is null ? null : request.Table;
         var payloadBuffer = new WasmBinaryBuffer();
         var payload = _writerFactory(payloadBuffer);
-        _unsigned.Encode(payload, (uint)imports.Count + 1);
+        _unsigned.Encode(payload, (uint)imports.Count + (importsMemory ? 1u : 0u) +
+            (request.SharedStorage is null ? 0u : 1u) + (sharedTable is null ? 0u : 1u));
         for (var index = 0; index < imports.Count; index++)
         {
             _utf8.Encode(payload, imports[index].Module);
@@ -200,8 +202,32 @@ public sealed class ModuleEncoder : IModuleEncoder
             payload.Write([0x00]);
             _unsigned.Encode(payload, (uint)typeIndices[index]);
         }
-        _utf8.Encode(payload, memoryModule);
-        _utf8.Encode(payload, memoryName);
+        if (importsMemory)
+        {
+            WriteMemoryImport(payload, request, target);
+        }
+        if (request.SharedStorage is { } shared)
+        {
+            _utf8.Encode(payload, shared.Module);
+            _utf8.Encode(payload, shared.StackPointer);
+            // A mutable global of the target's address type.
+            payload.Write([0x03, (byte)WasmValueTypes.FromCli(CliValueKind.NativeInt, target), 0x01]);
+            if (sharedTable is not null)
+            {
+                _utf8.Encode(payload, shared.Module);
+                _utf8.Encode(payload, shared.Table);
+                // A table of functions with at least the elements the module fills.
+                payload.Write([0x01, 0x70, target.UsesMemory64 ? (byte)0x04 : (byte)0x00]);
+                _unsigned.Encode(payload, (uint)sharedTable.Size);
+            }
+        }
+        _sections.Write(module, 2, _snapshotReaderFactory(payloadBuffer).Read());
+    }
+
+    private void WriteMemoryImport(IWasmBinaryWriter payload, WasmModuleBuildRequest request, WasmTargetLayout target)
+    {
+        _utf8.Encode(payload, request.MemoryImportModule);
+        _utf8.Encode(payload, request.MemoryImportName);
         // A wasm32 memory has a maximum, declared here so no host can give the module a larger one (flags 0x01); a
         // wasm64 memory has none (0x04).
         payload.Write([0x02, target.UsesMemory64 ? (byte)0x04 : (byte)0x01]);
@@ -214,7 +240,65 @@ public sealed class ModuleEncoder : IModuleEncoder
             _unsigned.Encode(payload, 1);
             _unsigned.Encode(payload, Wasm32MaximumPages);
         }
-        _sections.Write(module, 2, _snapshotReaderFactory(payloadBuffer).Read());
+    }
+
+    private void WriteMemorySection(IWasmBinaryWriter module, WasmModuleMemory memory, WasmTargetLayout target)
+    {
+        var payloadBuffer = new WasmBinaryBuffer();
+        var payload = _writerFactory(payloadBuffer);
+        payload.Write([0x01, target.UsesMemory64 ? (byte)0x04 : (byte)0x00]);
+        _unsigned.Encode(payload, (uint)memory.Pages);
+        _sections.Write(module, 5, _snapshotReaderFactory(payloadBuffer).Read());
+    }
+
+    private void WriteStackPointerSection(IWasmBinaryWriter module, int stackPointer, WasmTargetLayout target)
+    {
+        var payloadBuffer = new WasmBinaryBuffer();
+        var payload = _writerFactory(payloadBuffer);
+        // One mutable global of the target's address type.
+        payload.Write([0x01, (byte)WasmValueTypes.FromCli(CliValueKind.NativeInt, target), 0x01]);
+        WriteAddressExpression(payload, stackPointer, target);
+        _sections.Write(module, 6, _snapshotReaderFactory(payloadBuffer).Read());
+    }
+
+    private void WriteStartSection(IWasmBinaryWriter module, int function)
+    {
+        var payloadBuffer = new WasmBinaryBuffer();
+        _unsigned.Encode(_writerFactory(payloadBuffer), (uint)function);
+        _sections.Write(module, 8, _snapshotReaderFactory(payloadBuffer).Read());
+    }
+
+    private void WriteTableSection(IWasmBinaryWriter module, WasmModuleTable table, WasmTargetLayout target)
+    {
+        var payloadBuffer = new WasmBinaryBuffer();
+        var payload = _writerFactory(payloadBuffer);
+        // One table of functions, which never grows. Its elements are numbered as the memory is, so a pointer needs no
+        // conversion.
+        payload.Write([0x01, 0x70, target.UsesMemory64 ? (byte)0x05 : (byte)0x01]);
+        _unsigned.Encode(payload, (uint)table.Size);
+        _unsigned.Encode(payload, (uint)table.Size);
+        _sections.Write(module, 4, _snapshotReaderFactory(payloadBuffer).Read());
+    }
+
+    private void WriteElementSection(IWasmBinaryWriter module, ImmutableArray<int> functions, WasmTargetLayout target)
+    {
+        var payloadBuffer = new WasmBinaryBuffer();
+        var payload = _writerFactory(payloadBuffer);
+        // One segment, from element 1 of the table.
+        payload.Write([0x01, 0x00]);
+        WriteAddressExpression(payload, 1, target);
+        _unsigned.Encode(payload, (uint)functions.Length);
+        foreach (var function in functions) _unsigned.Encode(payload, (uint)function);
+        _sections.Write(module, 9, _snapshotReaderFactory(payloadBuffer).Read());
+    }
+
+    private void WriteAddressExpression(IWasmBinaryWriter payload, int address, WasmTargetLayout target)
+    {
+        var instructions = _instructionWriterFactory(payload);
+        instructions.Write(target.UsesMemory64
+            ? WasmInstruction.WithOperand(WasmOpcodes.I64Constant, WasmInstructionOperand.Signed64(address))
+            : WasmInstruction.WithOperand(WasmOpcodes.I32Constant, WasmInstructionOperand.Signed(address)));
+        instructions.Write(WasmInstruction.NoOperand(WasmOpcodes.End));
     }
 
     private void WriteFunctionSection(
@@ -275,20 +359,7 @@ public sealed class ModuleEncoder : IModuleEncoder
         foreach (var segment in coalesced)
         {
             payload.Write([0x00]);
-            var instructions = _instructionWriterFactory(payload);
-            if (target.UsesMemory64)
-            {
-                instructions.Write(WasmInstruction.WithOperand(
-                    WasmOpcodes.I64Constant,
-                    WasmInstructionOperand.Signed64(segment.Address)));
-            }
-            else
-            {
-                instructions.Write(WasmInstruction.WithOperand(
-                    WasmOpcodes.I32Constant,
-                    WasmInstructionOperand.Signed(segment.Address)));
-            }
-            instructions.Write(WasmInstruction.NoOperand(WasmOpcodes.End));
+            WriteAddressExpression(payload, segment.Address, target);
             _unsigned.Encode(payload, (uint)segment.Data.Length);
             payload.Write(segment.Data.AsSpan());
         }

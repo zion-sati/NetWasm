@@ -61,6 +61,17 @@ class CheckCompilerTestShardTests(unittest.TestCase):
 
         self.assertEqual(0, code)
 
+    def test_a_name_the_listing_cut_off_is_the_result_that_begins_with_it(self):
+        plan = [{"method": SPLIT, "displayName": f'{SPLIT}(name: "one", source: "class A···'}]
+
+        code, _ = self.run_check(plan, [f'{SPLIT}(name: "one", source: "class A {{ }}")'])
+        self.assertEqual(0, code)
+
+        code, output = self.run_check(plan, [f'{SPLIT}(name: "two", source: "class A {{ }}")'])
+        self.assertEqual(1, code)
+        self.assertIn("did not run 1 of the tests", output)
+        self.assertIn("ran 1 tests its plan does not select", output)
+
     def test_a_shard_that_skipped_planned_tests_fails_and_names_them(self):
         case = f'{SPLIT}(actor: "NetWasm.Compiler.Analysis.Constants.DeadJumpRewriter", missing: 1)'
         plan = [

@@ -15,12 +15,15 @@ internal sealed class RecordedBodyEmitter(ISingleBodyEmitter bodies) : IRecorded
         IFunctionIndexResolver indices)
     {
         ArgumentNullException.ThrowIfNull(worker);
-        if (worker.Dependencies is not { } log)
+        if (worker.Recording is not { } recording)
             return _bodies.Emit(worker, source, target, indices);
+        var log = recording.Dependencies;
         // The method is emitted against views of the target and the function indices that record what it looks up.
         log.Begin();
+        recording.Integers.Begin();
+        recording.Orders.Begin();
         var emission = _bodies.Emit(worker, source, UnitTargetViews.Recording(target, log),
             UnitTargetViews.Recording(indices, log));
-        return emission with { Dependencies = log.End() };
+        return emission with { Dependencies = log.End(), Numbers = new(recording.Integers.Count, recording.Integers.Numbers, recording.Orders.Orders) };
     }
 }

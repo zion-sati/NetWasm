@@ -12,8 +12,10 @@ namespace NetWasm.Compiler.Analysis.RuntimeAsync;
 internal static class RuntimeAsyncVirtualRequest
 {
     public const string RuntimeAsyncName = "System.Runtime.CompilerServices.RuntimeAsync";
+    public const string Name = "CallDirectVirtual";
+    public const string DeclineName = "DeclineDirect";
 
-    public static bool Is(CilInstruction instruction) => IsRuntimeAsyncCall(instruction, "CallDirectVirtual");
+    public static bool Is(CilInstruction instruction) => IsRuntimeAsyncCall(instruction, Name);
 
     public static bool IsRuntimeAsyncCall(CilInstruction instruction, string name) =>
         instruction is { Operation: CilOperation.Call, Operand: CilOperand.MethodInstance { Value: var method } } &&

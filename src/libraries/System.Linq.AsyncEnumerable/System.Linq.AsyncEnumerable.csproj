@@ -5,7 +5,9 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <!-- CoreLib provides this helper through its System.Linq.AsyncEnumerable friend assembly. -->
+    <ProjectReference Include="../System.Runtime.InteropServices/System.Runtime.InteropServices.csproj" />
+    <ProjectReference Include="../System.Collections/System.Collections.csproj" />
     <ProjectReference Include="../System.Linq/System.Linq.csproj" />
+    <ProjectReference Include="../System.Memory/System.Memory.csproj" />
   </ItemGroup>
 </Project>

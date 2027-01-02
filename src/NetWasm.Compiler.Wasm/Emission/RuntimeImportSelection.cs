@@ -30,7 +30,21 @@ internal readonly record struct RuntimeImportSelection(
     bool IncludeSharedArrays = false,
     // The program can reach a dispatch miss (RuntimeExceptionHelpers.ReportDispatchMiss), whose stop the runtime
     // reports.
-    bool IncludeDispatchMissReport = false)
+    bool IncludeDispatchMissReport = false,
+    // The module ships with runtime setup evaluated, which each instance resumes.
+    bool IncludeStartupSnapshot = false,
+    // The program's accesses to memory are checked by the runtime (MemoryAccessInstrumenter).
+    bool IncludeCheckedAccess = false,
+    // The program is a hot-reload build whose patches name the lines they move and add in its stack traces.
+    bool IncludeStackTraceRenaming = false,
+    // The program is a hot-reload build, whose patches register the types they add.
+    bool IncludeTypeExtension = false,
+    // The program can finalize a failed task whose exception nothing read (TaskScheduler.UnobservedTaskException).
+    bool IncludeUnobservedTaskReport = false,
+    // JavaScript calls the module, and learns from the call it made that a C# exception was not handled.
+    bool HasJavaScriptHost = false,
+    // The entries the host calls again and again ask whether the runtime has anything to do before they call it.
+    bool IncludeEntryTests = false)
 {
     // The runtime's cast of an object: the form that also reads a shared array's element where the program has them.
     public RuntimeImportSymbol IsAssignable =>
@@ -64,7 +78,11 @@ internal readonly record struct RuntimeImportSelection(
              RuntimeImportSymbol.SuppressFinalize or
              RuntimeImportSymbol.ReRegisterForFinalize or
              RuntimeImportSymbol.FinalizerSafepoint or
+             RuntimeImportSymbol.FinalizersWaiting or
              RuntimeImportSymbol.GcWaitForPendingFinalizers)) &&
+        (IncludeEntryTests || symbol is not
+            (RuntimeImportSymbol.IsInitialized or RuntimeImportSymbol.StartupSnapshotWaiting or
+             RuntimeImportSymbol.FinalizersWaiting)) &&
         (IncludeRandomSeed || symbol != RuntimeImportSymbol.RandomSeed) &&
         (IncludeArraySetValue || symbol != RuntimeImportSymbol.ArraySetValue) &&
         (IncludeObjectClone || symbol != RuntimeImportSymbol.ObjectClone) &&
@@ -80,7 +98,14 @@ internal readonly record struct RuntimeImportSelection(
         (IncludeEventLoopCollection || symbol is not
             (RuntimeImportSymbol.CollectWhenIdle or RuntimeImportSymbol.CollectWhenQuiet)) &&
         (IncludeUnhandledExceptionHint || symbol != RuntimeImportSymbol.ReportUnhandledException) &&
+        (IncludeStartupSnapshot || symbol is not
+            (RuntimeImportSymbol.StartupSnapshotBegin or RuntimeImportSymbol.StartupSnapshotResume or
+             RuntimeImportSymbol.StartupSnapshotWaiting)) &&
         (IncludeDispatchMissReport || symbol != RuntimeImportSymbol.ReportDispatchMiss) &&
+        (IncludeCheckedAccess || symbol != RuntimeImportSymbol.CheckedAccess) &&
+        (IncludeUnobservedTaskReport || symbol != RuntimeImportSymbol.ReportUnobservedTaskException) &&
+        (IncludeTypeExtension || symbol is not (RuntimeImportSymbol.ExtendTypes or RuntimeImportSymbol.TypeSharesNumber)) &&
+        (IncludeStackTraceRenaming || symbol != RuntimeImportSymbol.StackTraceRenameSymbol) &&
         (IncludeTerminalExceptionRaise ||
             symbol != RuntimeImportSymbol.ManagedTerminalExceptionRaise) &&
         (ModuleProfile == WasmModuleProfile.ComponentCoreModule

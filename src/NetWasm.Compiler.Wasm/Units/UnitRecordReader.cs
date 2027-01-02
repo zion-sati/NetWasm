@@ -1,14 +1,55 @@
 // Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
+using System;
 using System.Collections.Immutable;
+using System.Linq;
+using System.Runtime.InteropServices;
 
 namespace NetWasm.Compiler.Wasm.Units;
 
-/// <summary>Reads a unit's record as a managed value, for compaction and tests; restoring never needs it.</summary>
-internal static class UnitRecordReader
+internal sealed class UnitRecordReader(IUnitCodeRenumberer renumberer, IUnitBodyRewriter rewriter) : IUnitRecordReader
 {
-    internal static CompiledUnit Read(UnitRecord record)
+    private readonly IUnitCodeRenumberer _renumberer = renumberer ?? throw new ArgumentNullException(nameof(renumberer));
+    private readonly IUnitBodyRewriter _rewriter = rewriter ?? throw new ArgumentNullException(nameof(rewriter));
+
+    public CompiledUnit Read(UnitSegment segment, UnitRecord unit)
+    {
+        ArgumentNullException.ThrowIfNull(segment);
+        var written = AsWritten(unit);
+        if (!segment.Numbers.HasMoved) return written;
+        // A kept unit was restored in this compile, with these numbers.
+        var renumbered = _renumberer.Renumber(segment, unit);
+        if (renumbered.Numbers is not { } numbers)
+            throw new InvalidOperationException($"The compiled unit of {written.Identity} was kept but cannot be renumbered: {renumbered.Failure}.");
+        var body = _rewriter.Rewrite(unit.Body, [.. numbers.Places.Select(UnitBodyEdit.Of)]);
+        var places = ImmutableArray.CreateBuilder<UnitNumberPlace>(numbers.Places.Length);
+        for (var index = 0; index < numbers.Places.Length; index++)
+            places.Add(new(body.Places[index].Offset, body.Places[index].Length, numbers.Places[index].Constant));
+        return written with
+        {
+            Body = ImmutableCollectionsMarshal.AsImmutableArray(body.Body),
+            Relocations = Shifted(written.Relocations, numbers.Places, body.Places),
+            Numbers = numbers with { Places = places.MoveToImmutable() },
+        };
+    }
+
+    // The relocations after numbers of the body took more or fewer bytes; both are in the body's order.
+    private static ImmutableArray<UnitRelocation> Shifted(ImmutableArray<UnitRelocation> relocations, ImmutableArray<UnitNumberPlace> before,
+        ImmutableArray<(int Offset, int Length)> after)
+    {
+        var shifted = ImmutableArray.CreateBuilder<UnitRelocation>(relocations.Length);
+        var (shift, passed) = (0, 0);
+        foreach (var relocation in relocations)
+        {
+            for (; passed < before.Length && before[passed].Offset < relocation.Offset; passed++)
+                shift = after[passed].Offset + after[passed].Length - before[passed].Offset - before[passed].Length;
+            shifted.Add(relocation with { Offset = relocation.Offset + shift });
+        }
+        return shifted.MoveToImmutable();
+    }
+
+    private static CompiledUnit AsWritten(UnitRecord record)
     {
         var parameters = ImmutableArray.CreateBuilder<NetWasm.Compiler.Core.CliValueKind>(record.ParameterCount);
         for (var index = 0; index < record.ParameterCount; index++) parameters.Add(record.Parameter(index));
@@ -42,6 +83,7 @@ internal static class UnitRecordReader
             RootMap = record.HasRootMap ? [.. record.RootMapBytes] : null,
             RootMapDependencies = record.RootMapDependencies(),
             CallSites = record.CallSites(),
+            Numbers = record.Numbers,
         };
     }
 }

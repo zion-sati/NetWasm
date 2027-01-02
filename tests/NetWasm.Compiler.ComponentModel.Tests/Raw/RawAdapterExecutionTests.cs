@@ -479,6 +479,14 @@ public sealed class RawAdapterExecutionTests
             // As JavaScript Component Model hosts read an option, null is none too.
             const fourth = { ...third, maybe: null, handle: new FileHandle("fourth") };
             round(fourth, { ...fourth, maybe: undefined, smalls: [65535] });
+            // An optional field or a flag may be left out, as the types JavaScript tools write for them allow.
+            const { maybe, ...fifth } = { ...third, tiny: { b: true }, short: {}, wide: { f39: true },
+              handle: new FileHandle("fifth") };
+            round(fifth, { ...fifth, maybe: undefined, tiny: { a: false, b: true, c: false }, short: flags(12, []),
+              wide: flags(40, [39]), smalls: [65535] });
+            const { nested, ...untagged } = { ...third, handle: new FileHandle("sixth") };
+            assert.throws(() => round(untagged), /option value is invalid|record value is invalid/);
+            assert.throws(() => round({ ...third, tiny: { A: true } }), /flags value is invalid/);
             const one = harness.register(new FileHandle("one"));
             const two = harness.register(new FileHandle("two"));
             harness.view().setUint32(1024, one, true);
@@ -492,6 +500,7 @@ public sealed class RawAdapterExecutionTests
     private static readonly RawPayloadOperation[] StreamOperations =
     [
         RawPayloadOperation.StreamNew, RawPayloadOperation.StreamRead, RawPayloadOperation.StreamWrite,
+        RawPayloadOperation.StreamCancelRead, RawPayloadOperation.StreamCancelWrite,
         RawPayloadOperation.StreamDropReadable, RawPayloadOperation.StreamDropWritable,
     ];
 
@@ -569,6 +578,31 @@ public sealed class RawAdapterExecutionTests
             assert.equal(imports["[async-lower][stream-read-0]lists"](listStream, address(512), count(4)), (2 << 4) | 0);
             assert.equal(readPointer(512 + stride / 2), 2);
             assert.equal(readPointer(512 + stride + stride / 2), 0);
+            """);
+    }
+
+    [Theory]
+    [InlineData(WasmTarget.Wasm32)]
+    [InlineData(WasmTarget.Wasm64)]
+    public void CancelsAReadOfAStreamWithNothingYet(WasmTarget target)
+    {
+        Run(target, [(null, """{"stream":"u8"}""")], [Function("read", [], D(0))], """
+            const waiting = { [Symbol.asyncIterator]: () => ({ next: () => new Promise(() => {}), return: async () => ({ done: true }) }) };
+            const { imports, address, wasm64 } = await open({ "sample:raw/api@1.0.0": { read: () => waiting } });
+            const stream = imports.read();
+            for (let time = 0; time < 2; time++) {
+              const status = imports["[async-lower][stream-read-0]read"](stream, address(64), wasm64 ? 4n : 4);
+              assert.equal(status >>> 0, 0xffffffff);
+              assert.equal(imports["[stream-cancel-read-0]read"](stream), 2);
+            }
+            imports["[stream-drop-readable-0]read"](stream);
+
+            // A write never waits for its reader, so there is none to cancel.
+            const ends = imports["[stream-new-0]read"]();
+            const writable = Number(ends >> 32n);
+            assert.equal(imports["[async-lower][stream-write-0]read"](writable, address(64), wasm64 ? 4n : 4), 4 << 4);
+            assert.throws(() => imports["[stream-cancel-write-0]read"](writable), /no stream write/);
+            imports["[stream-drop-writable-0]read"](writable);
             """);
     }
 

@@ -26,7 +26,8 @@ internal sealed class ComponentContractResolver(
     ICanonicalAbiSignaturePlanner signatures,
     IWitCanonicalTypeResolver canonicalTypes,
     IWitManagedBindingSelector bindings,
-    IWitWorldSelector worldSelector) : IComponentContractResolver
+    IWitWorldSelector worldSelector,
+    IAsyncComponentExportResolver asyncExports) : IComponentContractResolver
 {
     private static readonly EntityKey UnboundImport = new(
         new AssemblyIdentity("<unbound-wit-import>"),
@@ -42,6 +43,8 @@ internal sealed class ComponentContractResolver(
         throw new ArgumentNullException(nameof(bindings));
     private readonly IWitWorldSelector _worldSelector = worldSelector ??
         throw new ArgumentNullException(nameof(worldSelector));
+    private readonly IAsyncComponentExportResolver _asyncExports = asyncExports ??
+        throw new ArgumentNullException(nameof(asyncExports));
 
     public ComponentBoundaryContract Resolve(
         MetadataCompilationSnapshot metadata,
@@ -93,14 +96,12 @@ internal sealed class ComponentContractResolver(
                 document,
                 world.Exports,
                 CanonicalAbiFunctionKind.ExportedResourceDrop));
-        var asyncExports = ImmutableArray.CreateBuilder<(string Name, EntityKey Method)>();
         var exports = ResolveFunctions(
                 metadata,
                 symbols,
                 document,
                 world.Exports,
-                imported: false,
-                asyncExports)
+                imported: false)
             .AddRange(ResolveResourceFunctions(
                 metadata,
                 symbols,
@@ -115,7 +116,7 @@ internal sealed class ComponentContractResolver(
             [.. exports.OrderBy(function => function.InterfaceName, StringComparer.Ordinal)
                 .ThenBy(function => function.FunctionName, StringComparer.Ordinal)])
         {
-            AsyncExports = [.. asyncExports.OrderBy(export => export.Name, StringComparer.Ordinal)],
+            AsyncExports = _asyncExports.Resolve(metadata, document, world),
         };
     }
 
@@ -248,8 +249,7 @@ internal sealed class ComponentContractResolver(
         ISymbolFormatter symbols,
         WitDocument document,
         ImmutableArray<WitWorldItem> items,
-        bool imported,
-        ImmutableArray<(string Name, EntityKey Method)>.Builder? asyncExports = null)
+        bool imported)
     {
         var functions = ImmutableArray.CreateBuilder<CanonicalAbiFunction>();
         foreach (var item in items)
@@ -263,8 +263,7 @@ internal sealed class ComponentContractResolver(
                     string.Empty,
                     string.Empty,
                     item.Function,
-                    imported,
-                    asyncExports) is { } worldFunction)
+                    imported) is { } worldFunction)
                 {
                     functions.Add(worldFunction);
                 }
@@ -283,8 +282,7 @@ internal sealed class ComponentContractResolver(
                     interfaceName,
                     coreInterfaceName,
                     function,
-                    imported,
-                    asyncExports) is { } interfaceFunction)
+                    imported) is { } interfaceFunction)
                 {
                     functions.Add(interfaceFunction);
                 }
@@ -296,37 +294,6 @@ internal sealed class ComponentContractResolver(
             .ToImmutableArray();
     }
 
-    private void BindAsyncExport(
-        MetadataCompilationSnapshot metadata,
-        string name,
-        ImmutableArray<(string Name, EntityKey Method)>.Builder exports)
-    {
-        var index = WitBindings(metadata);
-        var lifts = _bindings.Select(metadata,
-            index.Find(WitBindingKind.ComponentLift, string.Empty, name));
-        if (lifts.IsEmpty)
-        {
-            return;
-        }
-        if (lifts.Length > 1)
-        {
-            throw Invalid(
-                $"component export '{name}' has conflicting managed bindings in " +
-                string.Join(", ", lifts.Select(method => method.Key.Assembly.Name)));
-        }
-
-        var lift = lifts[0].Key;
-        exports.Add((name, lift));
-        var callback = "[callback]" + name;
-        foreach (var method in index.Find(WitBindingKind.ComponentLift, string.Empty, callback))
-        {
-            if (method.Key.Assembly == lift.Assembly)
-            {
-                exports.Add((callback, method.Key));
-            }
-        }
-    }
-
     private CanonicalAbiFunction? ResolveFunction(
         MetadataCompilationSnapshot metadata,
         ISymbolFormatter symbols,
@@ -334,23 +301,18 @@ internal sealed class ComponentContractResolver(
         string interfaceName,
         string coreInterfaceName,
         WitFunction function,
-        bool imported,
-        ImmutableArray<(string Name, EntityKey Method)>.Builder? asyncExports)
+        bool imported)
     {
         var matchingMethods = WitBindings(metadata).Find(imported ? WitBindingKind.Import : WitBindingKind.Export,
             interfaceName, function.Name);
         // An async func is bound through its canonical forms: an import's
         // [ComponentBuiltIn] `[async-lower]` call, an export's [ComponentExport]
-        // `[async-lift]` start and callback, which wit-component checks against
-        // the world. A synchronous WitImport or WitExport cannot bind one.
+        // `[async-lift]` start and callback (IAsyncComponentExportResolver), which
+        // wit-component checks against the world. A synchronous WitImport or WitExport cannot bind one.
         if (function.Kind.Name.StartsWith("async", StringComparison.Ordinal))
         {
             if (matchingMethods.IsEmpty)
             {
-                if (asyncExports is not null)
-                {
-                    BindAsyncExport(metadata, "[async-lift]" + Display(interfaceName, function.Name), asyncExports);
-                }
                 return null;
             }
 
@@ -488,7 +450,6 @@ internal sealed class ComponentContractResolver(
         Import,
         Export,
         PostReturn,
-        ComponentLift,
     }
 
     // Methods by binding kind, interface and function, in metadata order.
@@ -504,7 +465,6 @@ internal sealed class ComponentContractResolver(
                 // A built-in is part of the canonical ABI, not a binding of a world function.
                 if (method.WitImport is { IsCanonicalBuiltIn: false } import) Add(WitBindingKind.Import, import.InterfaceName, import.FunctionName, method);
                 if (method.WitExport is { IsComponentLift: false } export) Add(WitBindingKind.Export, export.InterfaceName, export.FunctionName, method);
-                if (method.WitExport is { IsComponentLift: true } lift) Add(WitBindingKind.ComponentLift, lift.InterfaceName, lift.FunctionName, method);
                 if (method.WitPostReturn is { } postReturn)
                     Add(WitBindingKind.PostReturn, postReturn.InterfaceName, postReturn.FunctionName, method);
             }

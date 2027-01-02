@@ -8,9 +8,10 @@ using NetWasm.Compiler.Core;
 namespace NetWasm.Compiler.ControlFlow.StackValidation;
 
 // Reads, writes and allocations of memory at an address.
-internal sealed class MemoryStackRule(IExpectedValuePopper values) : IInstructionStackRule
+internal sealed class MemoryStackRule(IExpectedValuePopper values, ICoercedValuePopper stored) : IInstructionStackRule
 {
     private readonly IExpectedValuePopper _values = values ?? throw new ArgumentNullException(nameof(values));
+    private readonly ICoercedValuePopper _stored = stored ?? throw new ArgumentNullException(nameof(stored));
 
     public ImmutableArray<CilOperation> Operations { get; } =
     [
@@ -27,7 +28,7 @@ internal sealed class MemoryStackRule(IExpectedValuePopper values) : IInstructio
                 stack.Push(TypeOperands.Type(stack.Instruction).StackKind);
                 return;
             case CilOperation.StoreObject:
-                _values.Pop(stack, TypeOperands.Type(stack.Instruction).StackKind);
+                _stored.Pop(stack, TypeOperands.Type(stack.Instruction).StackKind);
                 PopAddress(stack);
                 return;
             case CilOperation.CopyObject:

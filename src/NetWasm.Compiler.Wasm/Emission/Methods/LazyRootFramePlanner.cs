@@ -6,6 +6,7 @@ using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Linq;
 using NetWasm.Compiler.ControlFlow.Structured;
+using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Wasm.Emission.Methods.LazyFrames;
 
 namespace NetWasm.Compiler.Wasm.Emission.Methods;
@@ -36,7 +37,7 @@ internal interface ILazyRootFramePlanner
 // Lazy entry costs a test where a root is live at a safepoint, so the method takes it only when some path from entry to a
 // return has none. An authoritative slot (written where its variable is stored) is written only in an entered frame,
 // whose entry copies every authoritative variable in. The method keeps entry for a filter environment (whose funclets
-// publish into the parent's frame) and a frame placed in a branch arm.
+// publish into the parent's frame) and a root frame placed in a branch arm.
 internal sealed class LazyRootFramePlanner(
     IPublicationSiteReader sites,
     IUnpublishedReturnFinder unpublishedReturns,
@@ -58,7 +59,7 @@ internal sealed class LazyRootFramePlanner(
         ArgumentNullException.ThrowIfNull(method);
         ArgumentNullException.ThrowIfNull(context);
         if (context.RootSlotCount == 0 || !context.FilterEnvironment.IsEmpty ||
-            context.TerminalBranchValueFramePlacement is not null || context.IsFilterFunclet || method.Blocks.IsEmpty)
+            HasPlacedRoots(context) || context.IsFilterFunclet || method.Blocks.IsEmpty)
         {
             return null;
         }
@@ -89,4 +90,10 @@ internal sealed class LazyRootFramePlanner(
                 .Select(static loop => loop.Region)),
         };
     }
+
+    // A root frame entered with a branch's side has its place. One beside a value frame that is entered so has not, unless
+    // an authoritative variable lives in that frame on its side: an entry there would copy what its register held before.
+    private static bool HasPlacedRoots(MethodEmissionContext context) => context.TerminalBranchValueFramePlacement?.Plan is { } placed &&
+        (placed.DefersRootFrame || context.AuthoritativeRootSlots.Keys.Any(source =>
+            source.Kind == RootSourceKind.Local && placed.IncomingScalarLocals.Contains(source.Index)));
 }

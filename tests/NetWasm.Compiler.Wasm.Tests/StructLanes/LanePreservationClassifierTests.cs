@@ -31,6 +31,7 @@ public sealed class LanePreservationClassifierTests
                 CilOperation.ConvertNumeric, CilOperation.CompareEqual, CilOperation.CompareGreaterThanSigned, CilOperation.CompareGreaterThanUnsigned,
                 CilOperation.CompareLessThanSigned, CilOperation.CompareLessThanUnsigned, CilOperation.LoadArrayLength, CilOperation.Select,
                 CilOperation.ShuffleConstant,
+                CilOperation.ShufflePairConstant,
             }.Order(),
         ], Enum.GetValues<CilOperation>().Where(classifier.Preserves).Distinct().Order());
     }

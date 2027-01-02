@@ -101,7 +101,7 @@ public sealed class ByRefLoopVersionerTests
         var twin = LoopTwins.Of(instance);
 
         var versioned = Versioner(fallback: new LoopTwinVersionFallback(new EffectFreeEntryPaths(
-            new NetWasm.Compiler.ControlFlow.ControlFlowGraphBuilderFactory().Create(), new Intrinsics()))).Rewrite(body);
+            new NetWasm.Compiler.ControlFlow.ControlFlowGraphBuilderFactory().Create(), new Intrinsics()), new NothingHeld())).Rewrite(body);
 
         var call = Assert.Single(versioned.Instructions, instruction =>
             instruction.Operand is CilOperand.MethodInstance { Value: var method } && method == twin);
@@ -109,6 +109,11 @@ public sealed class ByRefLoopVersionerTests
         Assert.Equal([CilOperation.LoadArgument, CilOperation.LoadArgument, CilOperation.Call, CilOperation.Return],
             versioned.Instructions[(index - 2)..(index + 2)].Select(static instruction => instruction.Operation));
         Assert.True(versioned.MaxStack >= 2);
+    }
+
+    private sealed class NothingHeld : IHeldValueCounter
+    {
+        public int? Count(CilMethodBody body, int index) => 0;
     }
 
     // A loop twin is the method without the copies: the versioners leave it as it is.
@@ -255,7 +260,7 @@ public sealed class ByRefLoopVersionerTests
         };
         var fallback = twin
             ? new LoopTwinVersionFallback(new EffectFreeEntryPaths(new NetWasm.Compiler.ControlFlow.ControlFlowGraphBuilderFactory().Create(),
-                new Intrinsics()))
+                new Intrinsics()), new HeldValueCounter(LocalValues.LocalValueFixtures.Graphs, LocalValues.LocalValueFixtures.Stacks))
             : (ILoopVersionFallback)InFunctionLoopVersionFallback.Instance;
 
         var versioned = Versioner(fallback: fallback).Rewrite(body);

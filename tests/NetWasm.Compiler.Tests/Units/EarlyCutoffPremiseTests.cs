@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using NetWasm.Compiler.ComponentModel;
+using NetWasm.Compiler.ComponentModel.HotReload;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Wasm.Units;
 using NetWasm.TestInfrastructure;
@@ -97,13 +98,13 @@ public sealed class EarlyCutoffPremiseTests
             : Second;
         Assert.NotEqual(first, second);
         _ = NetWasmCompiler.Compile(Options(first));
-        var before = File.ReadAllBytes(Path.Combine(kept, "module.wasm"));
-        var functions = UnitFunctionIndices.Read(File.ReadAllBytes(Path.Combine(kept, "functions.bin")));
+        var before = KeptFile.Read(Path.Combine(kept, "module.wasm"));
+        var functions = UnitFunctionIndices.Read(KeptFile.Read(Path.Combine(kept, "functions.bin")));
         var after = NetWasmCompiler.Compile(Options(second)).ApplicationModule;
         var report = File.ReadAllText(Path.Combine(kept, "last-inputs.txt"));
         Assert.Contains("early cutoff: yes", report, StringComparison.Ordinal);
-        var oldBodies = WasmCodePatcher.Bodies(before)!;
-        var newBodies = WasmCodePatcher.Bodies(after)!;
+        var oldBodies = WasmCodeReader.Bodies(before)!;
+        var newBodies = WasmCodeReader.Bodies(after)!;
         var names = functions.Functions.ToDictionary(pair => pair.Value - functions.ImportedFunctions, pair => pair.Key);
         var differing = new List<string>();
         for (var position = 0; position < Math.Min(oldBodies.Count, newBodies.Count); position++)
@@ -114,7 +115,7 @@ public sealed class EarlyCutoffPremiseTests
         var patch = new Dictionary<int, byte[]>();
         for (var position = 0; position < newBodies.Count; position++)
             if (!oldBodies[position].AsSpan().SequenceEqual(newBodies[position])) patch[position] = newBodies[position];
-        var patched = WasmCodePatcher.ReplaceBodies(before, patch)!;
+        var patched = ModulePatcherFactory.Create().Patch(before, new(patch))!;
 
         Assert.Equal(oldBodies.Count, newBodies.Count);
         Assert.Equal([declarationFirst ? "Make" : "EntryPoint"], differing.Select(name => name[(name.IndexOf(']') + 1)..name.IndexOf(':')]));

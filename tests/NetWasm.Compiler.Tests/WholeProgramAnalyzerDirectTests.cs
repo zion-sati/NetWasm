@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using System.Collections.Immutable;
+using NetWasm.Compiler.Analysis.GenericCycles;
 using NetWasm.Compiler.Analysis;
 using NetWasm.Compiler.ControlFlow;
 using NetWasm.Compiler.Core;
@@ -16,6 +17,7 @@ using NetWasm.Compiler.Analysis.Delegates;
 using NetWasm.Compiler.Analysis.Reachability;
 using NetWasm.Compiler.Analysis.Reachability.Draining;
 using NetWasm.Compiler.Analysis.Reachability.Expansion;
+using NetWasm.Compiler.Tests.Analysis.Reachability;
 
 namespace NetWasm.Compiler.Tests;
 
@@ -580,7 +582,7 @@ public sealed class WholeProgramAnalyzerDirectTests
         var fixture = new ClosureFixture();
         fixture.CreateBuilder();
 
-        Assert.Equal(27, fixture.Constructions.Count);
+        Assert.Equal(28, fixture.Constructions.Count);
         foreach (var (type, arguments) in fixture.Constructions)
         {
             var constructor = Assert.Single(type.GetConstructors());
@@ -717,6 +719,8 @@ public sealed class WholeProgramAnalyzerDirectTests
         private static readonly AssemblyIdentity Assembly = new("in-memory");
 
         internal readonly EntityKey TargetTypeKey = new(Assembly, 100);
+        // The entry has a class of its own: the entry's class is initialized before the host's call.
+        internal readonly EntityKey EntryTypeKey = new(Assembly, 102);
         internal readonly EntityKey MethodKey = new(Assembly, 1);
         internal readonly EntityKey FieldKey = new(Assembly, 200);
         internal readonly EntityKey DelegateTypeKey = new(Assembly, 101);
@@ -806,7 +810,7 @@ public sealed class WholeProgramAnalyzerDirectTests
             DelegateType = _delegateDefinitionType;
             Entry = new(
                 MethodKey,
-                TargetTypeKey,
+                EntryTypeKey,
                 "Run",
                 true,
                 MethodSignatureModel.Create(CliValueKind.Void),
@@ -1086,7 +1090,7 @@ public sealed class WholeProgramAnalyzerDirectTests
                 TargetType,
                 RuntimePropertyInfoType);
             IDelegateTypeRecognizer delegateTypes = new DelegateRecognizer(DelegateType);
-            var typeRepository = new FixedTypeRepository(definition);
+            var typeRepository = new FixedTypeRepository(definition, new(EntryTypeKey, "Fixtures", "Program", false, [], [Entry.Key]));
             var fieldRepository = new FixedFieldRepository(_field);
             var typeFinder = new FixedTypeFinder();
             var methodInstances = new FixedMethodInstanceResolver(
@@ -1095,6 +1099,7 @@ public sealed class WholeProgramAnalyzerDirectTests
                 DelegateType,
                 _delegateDefinitionType,
                 DelegateTypeKey,
+                EntryTypeKey,
                 methods);
             var symbols = new FixedSymbolFormatter(TargetType);
             _dispatchTargets = new FixedDispatchResolver(
@@ -1129,7 +1134,7 @@ public sealed class WholeProgramAnalyzerDirectTests
             Constructions.Clear();
             var sessions = Make<ReachabilitySessionFactory>(
                 ledgers,
-                new GenericCycleSessionFactory(typeFinder, methods, methodInstances, symbols, new NoCalleeBodies()),
+                new GenericCycleSessionFactory(typeFinder, methods, methodInstances, symbols, new NamedParameterReader(new NoCalleeBodies())),
                 new SynchronousReachableMethodAnalysisSessionFactory(
                     methodAnalyzer,
                     new RecordingReachableMethodBatchObserver()),
@@ -1151,19 +1156,24 @@ public sealed class WholeProgramAnalyzerDirectTests
                 typeFinder,
                 typeIdentities,
                 typeRepository,
-                new TypeInitializerResolver(methods, new EffectFreeTypeInitializerClassifier(new NoCalleeBodies(), fieldRepository)));
+                new TypeInitializerResolver(methods, new EffectFreeTypeInitializerClassifier(new NoCalleeBodies(), fieldRepository,
+                    new OwnStaticFieldClassifier(new StaticFieldOwnerReader(fieldRepository)))),
+                new ThrowingFailedChecks(),
+                new RuntimeAllocationMethodFinder());
             var typeFacts = TypeFactsPlanner ?? new RuntimeTypeFactsClosurePlanner(baseTypes, typeDefinitions,
                 typeIdentities, new NoImplementedInterfaces(), new NullableTypeResolver());
-            var bodyReach = Make<ReachabilityInstructionApplier>(typeIdentities);
+            var structComparisons = new AskedStructComparisons();
+            var bodyReach = Make<ReachabilityInstructionApplier>(typeIdentities, structComparisons);
             var batches = Make<CanonicalBatchTaker>(QueuedClosureWorkOrder.Instance);
             var paths = Make<DependencyPathRunner>(new CompilerDiagnosticProvenanceBinder());
             var queues = Make<ReachabilityQueueDrainer>(
                 Make<PendingMethodAdmitter>(batches, Make<ReachabilityImportApplier>(typeIdentities, new NoExportFailureRoots()), paths),
                 Make<AnalyzedMethodPublisher>(Make<ReachableMethodApplier>(bodyReach, new NoExportFailureRoots(), new NoLazyPieceStops(),
-                    new ReachableCatchTypeApplier()),
+                    new ReachableCatchTypeApplier(), new CollectedReplacedExceptions()),
                     new ManagedCallSiteLedgerWriter(), paths),
-                Make<PendingDispatchResolver>(batches, _dispatchTargets),
-                Make<TypeSwitchReleaser>(Make<NetWasm.Compiler.Analysis.TypeSwitches.TypeSwitchOpenings>(typeFacts),
+                Make<PendingDispatchResolver>(batches, new DeclarationTargetResolver(_dispatchTargets), structComparisons),
+                Make<TypeSwitchReleaser>(Make<NetWasm.Compiler.Analysis.TypeSwitches.TypeSwitchOpenings>(typeFacts,
+                    new NetWasm.Compiler.Analysis.TypeSwitches.ConstructionFactsReader(baseTypes, new NoImplementedInterfaces(), typeDefinitions, typeIdentities)),
                     Make<NetWasm.Compiler.Analysis.TypeSwitches.TypeSwitchGroupApplier>(bodyReach, new ReachableCatchTypeApplier()), new ManagedCallSiteLedgerWriter(), paths),
                 new RecordingReachabilityClosureObserver(),
                 new IgnoredReachabilityProgress());
@@ -1181,7 +1191,9 @@ public sealed class WholeProgramAnalyzerDirectTests
                         VerifiesRoundReuse),
                     UnrecordedAnalysisSteps.Instance, VerifiesRoundReuse),
                 Make<MemberReachabilityExpander>(new MemberDescriptorPlanner(propertyAccessors),
-                    new NoMemberExecutionDemands(), new FixedMemberExecutionPlanner(MemberExecution), _dispatchTargets,
+                    new NoMemberExecutionDemands(), new FixedMemberExecutionPlanner(MemberExecution),
+                    Make<MemberDispatchTargetExpander>(_dispatchTargets,
+                        new DispatchTargetBodyClassifier(new NoRuntimeIntrinsics()), new NoSharedObjectDispatch()),
                     new DispatchTargetBodyClassifier(new NoRuntimeIntrinsics())),
                 Make<TypeFactsReachabilityExpander>(typeFacts, typeIdentities, VerifiesRoundReuse),
                 UnrecordedAnalysisSteps.Instance);
@@ -1198,10 +1210,10 @@ public sealed class WholeProgramAnalyzerDirectTests
                 new NetWasm.Compiler.Diagnostics.CollectingCompilerMemoryReleaser(hasProcess: false,
                     new NetWasm.Compiler.Diagnostics.ProcessCompilerMemoryReader(hasProcess: false), floor: 0,
                     growth: 0,
-                Microsoft.Extensions.Logging.Abstractions.NullLogger<NetWasm.Compiler.Diagnostics.CollectingCompilerMemoryReleaser>.Instance),
+                NetWasm.Extensions.Logging.Abstractions.NullLogger<NetWasm.Compiler.Diagnostics.CollectingCompilerMemoryReleaser>.Instance),
                 new TypeDispatchReceiverFlows(),
                 FoldedTypes is { } folded ? new FixedTypeSwitchFolds(folded) : new NoTypeSwitchFolds(),
-                TypeSwitchCheck ?? new NetWasm.Compiler.Analysis.TypeSwitches.TypeObjectProducibilityAnalyzer(typeFacts));
+                TypeSwitchCheck ?? new FixedProducibleTypes([]));
 
             MethodInstanceModel Descriptor(
                 int token,
@@ -1320,9 +1332,9 @@ public sealed class WholeProgramAnalyzerDirectTests
         }
     }
 
-    private sealed class FixedTypeRepository(TypeDefinitionModel definition) : ITypeRepository
+    private sealed class FixedTypeRepository(TypeDefinitionModel definition, TypeDefinitionModel entry) : ITypeRepository
     {
-        public TypeDefinitionModel GetTypeDefinition(EntityKey key) => definition;
+        public TypeDefinitionModel GetTypeDefinition(EntityKey key) => key == entry.Key ? entry : definition;
     }
 
     private sealed class FixedFieldRepository(FieldDefinitionModel field) : IFieldRepository
@@ -1341,7 +1353,7 @@ public sealed class WholeProgramAnalyzerDirectTests
 
     private sealed class FixedTypeFinder : ITypeFinder
     {
-        public TypeDefinitionModel FindType(string fullName) => new(
+        public TypeDefinitionModel FindType(string fullName, string feature) => new(
             Key(fullName),
             fullName.Contains('.') ? fullName[..fullName.LastIndexOf('.')] : "",
             fullName.Contains('.') ? fullName[(fullName.LastIndexOf('.') + 1)..] : fullName,
@@ -1424,6 +1436,7 @@ public sealed class WholeProgramAnalyzerDirectTests
         CliTypeIdentity delegateType,
         CliTypeIdentity delegateDefinitionType,
         EntityKey delegateTypeKey,
+        EntityKey entryTypeKey,
         IMethodRepository methods) : IMethodInstanceResolver
     {
         public MethodInstanceModel ResolveMethodInstance(
@@ -1440,8 +1453,10 @@ public sealed class WholeProgramAnalyzerDirectTests
                     ? declaringType
                     : definition.DeclaringType == ExceptionGetters.TypeKey
                         ? ExceptionGetters.Type
-                        : throw new InvalidOperationException(
-                            "The in-memory method declaring type is unknown.");
+                        : definition.DeclaringType == entryTypeKey
+                            ? CliTypeIdentity.Named(entryTypeKey.Assembly, "Fixtures", "Program", false)
+                            : throw new InvalidOperationException(
+                                "The in-memory method declaring type is unknown.");
             var context = genericContext?.Normalize() ?? CliGenericContext.Empty;
             return new(
                 definition,
@@ -1588,10 +1603,10 @@ public sealed class WholeProgramAnalyzerDirectTests
     {
         internal int Calls { get; private set; }
 
-        public ImmutableHashSet<string>? Producible(ReachableProgram program)
+        public NetWasm.Compiler.Analysis.TypeSwitches.ProducibleTypeObjects? Producible(ReachableProgram program)
         {
             Calls++;
-            return producible;
+            return producible is null ? null : new(producible, []);
         }
     }
 
@@ -1855,11 +1870,11 @@ internal sealed class TypeDispatchReceiverFlows : NetWasm.Compiler.Analysis.Rece
     public NetWasm.Compiler.Analysis.ReceiverFlow.ClosureReceiverFlow Create(ReachabilityLedger ledger,
         MethodDefinitionModel? entryPoint, IEnumerable<ProgramExport> exports, ReachabilityRoots roots) =>
         NetWasm.Compiler.Analysis.ReceiverFlow.ClosureReceiverFlow.Replay(
-            new(new Dictionary<DispatchSlot, (HashSet<CliTypeIdentity> Receivers, List<NetWasm.Compiler.Analysis.ReceiverFlow.FlowBound> Bounds)>(),
+            new(new Dictionary<DispatchSlot, (HashSet<CliTypeIdentity> Receivers, HashSet<NetWasm.Compiler.Analysis.ReceiverFlow.FlowBound> Bounds)>(),
                 new Dictionary<string, NetWasm.Compiler.Analysis.ReceiverFlow.ClosureReceiverFlow.MethodCalls>()),
             static (_, _) => false, ledger,
             NetWasm.Compiler.ComponentModel.Optimization.ReceiverFlowDispatchPolicy.EveryVirtualCall,
-            new NetWasm.Compiler.Analysis.ReceiverFlow.ReplayedExpansions(verifies: true));
+            SharedReceiverExpansions.Create(verifies: true));
 
 }
 

@@ -70,11 +70,11 @@ public sealed class FieldLookupResolverTests
     [Fact]
     public void RejectsMissingInputs()
     {
-        Assert.Throws<ArgumentNullException>(() => Resolver().Resolve(null!, Lookups.Of(LookupKind.Field, "Value", 0)));
+        Assert.Throws<ArgumentNullException>(() => Resolver().Resolve(null!, Lookups.Of(MemberLookupKind.Field, "Value", 0)));
         Assert.Throws<ArgumentNullException>(() => Resolver().Resolve(_root, null!));
     }
 
-    private LookupAnswer Resolve(CliTypeIdentity type, int flags) => Resolver().Resolve(type, Lookups.Of(LookupKind.Field, "Value", flags));
+    private LookupAnswer Resolve(CliTypeIdentity type, int flags) => Resolver().Resolve(type, Lookups.Of(MemberLookupKind.Field, "Value", flags));
 
     private FieldLookupResolver Resolver() => new(new WorldChains(_world), _world, _world);
 }

@@ -1,7 +1,6 @@
 // Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
 // SPDX-License-Identifier: MIT
 
-using System.Numerics;
 using System.Runtime.Intrinsics;
 
 namespace System.Runtime.CompilerServices
@@ -14,7 +13,7 @@ namespace System.Runtime.CompilerServices
     // stay within the arrays, so none can throw, and return the index the loop
     // goes on from: end, or where the array ends, or start when a null array or
     // an invalid start leaves the first iteration to throw.
-    internal static class ArrayLoops
+    internal static partial class ArrayLoops
     {
         internal static int Fill<T>(T[]? array, int start, int end, T value) =>
             throw new InvalidOperationException("The NetWasm compiler did not lower the array fill.");
@@ -35,17 +34,17 @@ namespace System.Runtime.CompilerServices
         // from data on, each widened as its type's sign says: 32-bit for
         // elements of up to four bytes, 64-bit for eight. The loop checked that
         // every element lies within its array or span.
-        internal static int Xor32<T>(ref T data, int count) => throw Unlowered();
+        internal static int Xor32<T>(ref T data, int count) => throw new InvalidOperationException(Unlowered);
 
-        internal static long Xor64<T>(ref T data, int count) => throw Unlowered();
+        internal static long Xor64<T>(ref T data, int count) => throw new InvalidOperationException(Unlowered);
 
-        internal static int Or32<T>(ref T data, int count) => throw Unlowered();
+        internal static int Or32<T>(ref T data, int count) => throw new InvalidOperationException(Unlowered);
 
-        internal static long Or64<T>(ref T data, int count) => throw Unlowered();
+        internal static long Or64<T>(ref T data, int count) => throw new InvalidOperationException(Unlowered);
 
-        internal static int And32<T>(ref T data, int count) => throw Unlowered();
+        internal static int And32<T>(ref T data, int count) => throw new InvalidOperationException(Unlowered);
 
-        internal static long And64<T>(ref T data, int count) => throw Unlowered();
+        internal static long And64<T>(ref T data, int count) => throw new InvalidOperationException(Unlowered);
 
         // The wrapping sum of the count elements from data on, each widened as
         // its type's sign says: to 32 bits for elements of up to four bytes, and
@@ -221,35 +220,6 @@ namespace System.Runtime.CompilerServices
                 ? (long)Extreme(ref Unsafe.As<T, ulong>(ref data), count, maximum)
                 : Extreme(ref Unsafe.As<T, long>(ref data), count, maximum);
 
-        private static TLane Extreme<TLane>(ref TLane data, int count, bool maximum)
-            where TLane : unmanaged, IBinaryInteger<TLane>
-        {
-            var result = data;
-            var index = 1;
-            if (count >= Vector128<TLane>.Count)
-            {
-                var extreme = Vector128.LoadUnsafe(ref data);
-                for (index = Vector128<TLane>.Count; index <= count - Vector128<TLane>.Count; index += Vector128<TLane>.Count)
-                {
-                    var value = Vector128.LoadUnsafe(ref data, (nuint)index);
-                    extreme = maximum ? Vector128.Max(extreme, value) : Vector128.Min(extreme, value);
-                }
-                result = extreme.ToScalar();
-                for (var lane = 1; lane < Vector128<TLane>.Count; lane++)
-                {
-                    var value = extreme.GetElement(lane);
-                    result = maximum ? TLane.Max(result, value) : TLane.Min(result, value);
-                }
-            }
-            for (; index < count; index++)
-            {
-                var value = Unsafe.Add(ref data, index);
-                result = maximum ? TLane.Max(result, value) : TLane.Min(result, value);
-            }
-            return result;
-        }
-
-        private static InvalidOperationException Unlowered() =>
-            new("The NetWasm compiler did not lower the array reduction.");
+        private const string Unlowered = "The NetWasm compiler did not lower the array reduction.";
     }
 }

@@ -10,6 +10,7 @@ using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Tasks.Artifacts;
 using NetWasm.Compiler.Tasks.ComponentModel;
 using NetWasm.Compiler.Tasks.Composition;
+using NetWasm.Hosting.Build.MsBuild;
 
 namespace NetWasm.Compiler.Tasks.MsBuild;
 
@@ -159,9 +160,9 @@ public sealed class NetWasmBuildRawBindingsTask : Microsoft.Build.Utilities.Task
                     .Select(function => function.Interface)
                     .Distinct(StringComparer.Ordinal)
                     .Order(StringComparer.Ordinal)
-                    .Select(module => new TaskItem(module)),
+                    .Select(module => LiteralItem.Of(module)),
             ];
-            ImportModules = [.. result.ImportModules.Select(module => new TaskItem(module))];
+            ImportModules = [.. result.ImportModules.Select(module => LiteralItem.Of(module))];
             return true;
         }
         catch (CompilerException exception)
@@ -184,23 +185,23 @@ public sealed class NetWasmBuildRawBindingsTask : Microsoft.Build.Utilities.Task
 
     private TaskItem CreateAdapterItem()
     {
-        var item = new TaskItem(Path.GetFullPath(AdapterPath));
-        item.SetMetadata("Kind", "RawAdapter");
-        item.SetMetadata("MediaType", "text/javascript");
-        item.SetMetadata("WasmTarget", Target);
+        var item = LiteralItem.Of(Path.GetFullPath(AdapterPath));
+        item.SetText("Kind", "RawAdapter");
+        item.SetText("MediaType", "text/javascript");
+        item.SetText("WasmTarget", Target);
         return item;
     }
 
     private static TaskItem CreateFunctionItem(
         WitInterfaceFunction function)
     {
-        var item = new TaskItem($"{function.Interface}/{function.Name}");
-        item.SetMetadata("Interface", function.Interface);
-        item.SetMetadata("Name", function.Name);
-        item.SetMetadata("Parameters", JsonSerializer.Serialize(
+        var item = LiteralItem.Of($"{function.Interface}/{function.Name}");
+        item.SetText("Interface", function.Interface);
+        item.SetText("Name", function.Name);
+        item.SetText("Parameters", JsonSerializer.Serialize(
             function.Parameters,
             TaskJsonContext.CamelCaseMetadata.ImmutableArrayString));
-        item.SetMetadata("Results", JsonSerializer.Serialize(
+        item.SetText("Results", JsonSerializer.Serialize(
             function.Results,
             TaskJsonContext.CamelCaseMetadata.ImmutableArrayString));
         return item;

@@ -7,6 +7,7 @@ using Microsoft.Build.Utilities;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Tasks.Artifacts;
 using NetWasm.Compiler.Tasks.Composition;
+using NetWasm.Hosting.Build.MsBuild;
 
 namespace NetWasm.Compiler.Tasks.MsBuild;
 
@@ -63,7 +64,7 @@ public sealed class NetWasmReadHostInteropManifestTask : Microsoft.Build.Utiliti
                     .OfType<string>()
                     .Distinct(StringComparer.Ordinal)
                     .Order(StringComparer.Ordinal)
-                    .Select(module => (ITaskItem)new TaskItem(module)),
+                    .Select(module => (ITaskItem)LiteralItem.Of(module)),
             ];
             return true;
         }
@@ -77,19 +78,20 @@ public sealed class NetWasmReadHostInteropManifestTask : Microsoft.Build.Utiliti
     private static TaskItem CreateImport(HostInteropImport import)
     {
         var item = CreateFunction(import.Name, import.Parameters, import.Result, import.AsyncReturn);
-        item.SetMetadata("Module", import.Module);
-        item.SetMetadata("DeclaringAssembly", import.DeclaringAssembly ?? string.Empty);
+        item.SetText("Module", import.Module);
+        item.SetText("Function", import.Function ?? import.Name);
+        item.SetText("DeclaringAssembly", import.DeclaringAssembly ?? string.Empty);
         return item;
     }
 
     private static TaskItem CreateExport(HostInteropExport export)
     {
         var item = CreateFunction(export.Name, export.Parameters, export.Result, export.AsyncReturn);
-        item.SetMetadata("ParameterNames", JsonSerializer.Serialize(
+        item.SetText("ParameterNames", JsonSerializer.Serialize(
             export.ParameterNames.IsDefault ? [] : export.ParameterNames, TaskJsonContext.Metadata.ImmutableArrayString));
-        item.SetMetadata("NonNullableParameters", JsonSerializer.Serialize(
+        item.SetText("NonNullableParameters", JsonSerializer.Serialize(
             export.NonNullableParameters.IsDefault ? [] : export.NonNullableParameters, TaskJsonContext.Metadata.ImmutableArrayBoolean));
-        item.SetMetadata("NonNullableResult", export.NonNullableResult ? "true" : "false");
+        item.SetText("NonNullableResult", export.NonNullableResult ? "true" : "false");
         return item;
     }
 
@@ -99,11 +101,11 @@ public sealed class NetWasmReadHostInteropManifestTask : Microsoft.Build.Utiliti
         string result,
         string? asyncReturn)
     {
-        var item = new TaskItem(name);
-        item.SetMetadata("Name", name);
-        item.SetMetadata("Parameters", JsonSerializer.Serialize([.. parameters], TaskJsonContext.Metadata.StringArray));
-        item.SetMetadata("Result", result);
-        item.SetMetadata("AsyncReturn", asyncReturn ?? string.Empty);
+        var item = LiteralItem.Of(name);
+        item.SetText("Name", name);
+        item.SetText("Parameters", JsonSerializer.Serialize([.. parameters], TaskJsonContext.Metadata.StringArray));
+        item.SetText("Result", result);
+        item.SetText("AsyncReturn", asyncReturn ?? string.Empty);
         return item;
     }
 }

@@ -80,7 +80,7 @@ public sealed class ManagedByRefEffectAnalyzerTests
     {
         var candidates = new FixedCandidates();
         var bodies = new FixedBodies(_ => throw new InvalidOperationException());
-        var work = new IndexedWorkExecutor(LargeStackWorkRunner.Shared);
+        var work = new IndexedWorkExecutor(LargeStackWorkRunnerFactory.Shared);
 
         Assert.Throws<ArgumentNullException>(() => new ManagedByRefEffectAnalyzer(null!, bodies, work, 1));
         Assert.Throws<ArgumentNullException>(() => new ManagedByRefEffectAnalyzer(candidates, null!, work, 1));
@@ -90,7 +90,7 @@ public sealed class ManagedByRefEffectAnalyzerTests
     }
 
     private static ManagedByRefEffectAnalyzer Create(IByRefArgumentFinder arguments, IByRefBodyAnalyzer bodies) =>
-        new(arguments, bodies, new IndexedWorkExecutor(LargeStackWorkRunner.Shared), 1);
+        new(arguments, bodies, new IndexedWorkExecutor(LargeStackWorkRunnerFactory.Shared), 1);
 
     private static ManagedByRefMethodEffects Known(ByRefBodyRequest request, string method)
     {

@@ -22,7 +22,8 @@ internal sealed class ArrayLoopMethodResolver(
     IMethodInstanceResolver instances,
     ISymbolFormatter symbols) : IArrayLoopMethodResolver
 {
-    private readonly Lazy<TypeDefinitionModel> _type = new(() => types.FindType("System.Runtime.CompilerServices.ArrayLoops"));
+    private readonly Lazy<TypeDefinitionModel> _type = new(() => types.FindType("System.Runtime.CompilerServices.ArrayLoops",
+        "a loop over an array turned into a bulk operation"));
     private readonly ConcurrentDictionary<(string Name, string Element), MethodInstanceModel> _instances = new();
 
     public MethodInstanceModel Resolve(string name, CliTypeIdentity element) =>

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using System;
+using System.Collections.Generic;
 using NetWasm.Compiler.Analysis.Inlining.ReceiverGroups;
 
 namespace NetWasm.Compiler.Analysis.Inlining.Requests;
@@ -19,7 +20,7 @@ internal sealed class InliningRequestReaderFactory(
     private readonly ILoopConditionCallDecider _loopConditions = loopConditions ?? throw new ArgumentNullException(nameof(loopConditions));
     private readonly ILocalAddressArgumentFinder _localAddresses = localAddresses ?? throw new ArgumentNullException(nameof(localAddresses));
 
-    public IInliningRequestReader Create(InliningCaller caller, bool nested, bool smallOnly)
+    public IInliningRequestReader Create(InliningCaller caller, bool nested, bool smallOnly, IReadOnlySet<int> planned)
     {
         ArgumentNullException.ThrowIfNull(caller);
         return new InliningRequestReader(
@@ -30,6 +31,7 @@ internal sealed class InliningRequestReaderFactory(
             _loopConditions,
             _localAddresses,
             nested,
-            smallOnly);
+            smallOnly,
+            planned);
     }
 }

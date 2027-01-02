@@ -114,16 +114,18 @@ public sealed class BoxedTypeTestRewriterTests
     }
 
     // A pattern local that something other than the branch reads keeps the runtime test.
-    [Fact]
-    public void ANamedObjectReadBeforeItsBranchKeepsItsTest()
+    [Theory]
+    [InlineData(1, CilOperation.BranchIfTrue)]
+    [InlineData(0, CilOperation.LoadArrayLength)]
+    public void ANamedObjectReadBeforeItsBranchKeepsItsTest(int read, CilOperation reader)
     {
         var body = Body(
             Instruction(0, CilOperation.LoadArgument, new CilOperand.Index(0)),
             Instruction(1, CilOperation.Box, new CilOperand.TypeIdentity(Integer)),
             Instruction(2, CilOperation.IsInstance, new CilOperand.TypeIdentity(Formattable)),
             Instruction(3, CilOperation.StoreLocal, new CilOperand.Index(0)),
-            Instruction(4, CilOperation.LoadLocal, new CilOperand.Index(1)),
-            Instruction(5, CilOperation.BranchIfTrue, new CilOperand.BranchTarget(7)),
+            Instruction(4, CilOperation.LoadLocal, new CilOperand.Index(read)),
+            Instruction(5, reader, reader == CilOperation.BranchIfTrue ? new CilOperand.BranchTarget(7) : null),
             Instruction(6, CilOperation.Return),
             Instruction(7, CilOperation.Return));
 
@@ -135,7 +137,7 @@ public sealed class BoxedTypeTestRewriterTests
     [InlineData(false)]
     public void AnIsExpressionForAnotherTypeIsTheRuntimeTestsAnswer(bool assignable)
     {
-        var nullable = CliTypeIdentity.GenericInstantiation(CliTypeIdentity.Named(Assembly, "System", "Nullable`1", true), [Long]);
+        var nullable = Nullable(Long);
         var body = Body(
             Instruction(0, CilOperation.LoadArgument, new CilOperand.Index(0)),
             Instruction(1, CilOperation.Box, new CilOperand.TypeIdentity(Integer)),
@@ -155,26 +157,77 @@ public sealed class BoxedTypeTestRewriterTests
         Assert.Equal([(Integer, Long)], relationships.Calls);
     }
 
+    // A nullable boxes to null or to its value's type.
+    [Theory]
+    [InlineData(true, CilOperation.BranchIfTrue, CilOperation.LoadField, CilOperation.BranchIfTrue)]
+    [InlineData(true, CilOperation.BranchIfFalse, CilOperation.LoadField, CilOperation.BranchIfFalse)]
+    [InlineData(false, CilOperation.BranchIfTrue, CilOperation.Pop, CilOperation.Nop)]
+    [InlineData(false, CilOperation.BranchIfFalse, CilOperation.Pop, CilOperation.Branch)]
+    public void ANullablesTestIsWhetherItHasAValueThatPasses(
+        bool assignable, CilOperation branch, CilOperation box, CilOperation expected)
+    {
+        var body = Body(
+            Instruction(0, CilOperation.LoadArgument, new CilOperand.Index(0)),
+            Instruction(1, CilOperation.Box, new CilOperand.TypeIdentity(Nullable(Integer))),
+            Instruction(2, CilOperation.IsInstance, new CilOperand.TypeIdentity(Formattable)),
+            Instruction(3, branch, new CilOperand.BranchTarget(5)),
+            Instruction(4, CilOperation.Return),
+            Instruction(5, CilOperation.Return));
+        var relationships = new TestTypeRelationshipClassifier(assignable);
+
+        var result = Rule(body, relationships).Rewrite(body);
+
+        Assert.Equal([CilOperation.LoadArgument, box, CilOperation.Nop, expected],
+            result.Instructions.Take(4).Select(static instruction => instruction.Operation));
+        Assert.Equal([(Integer, Formattable)], relationships.Calls);
+    }
+
+    // The arm of a pattern that names the object reads the box, which only a nullable with a value gives.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ANullablesNamedObjectKeepsItsBoxWhereItCanPass(bool assignable)
+    {
+        var body = Body(
+            Instruction(0, CilOperation.LoadArgument, new CilOperand.Index(0)),
+            Instruction(1, CilOperation.Box, new CilOperand.TypeIdentity(Nullable(Integer))),
+            Instruction(2, CilOperation.IsInstance, new CilOperand.TypeIdentity(Formattable)),
+            Instruction(3, CilOperation.StoreLocal, new CilOperand.Index(0)),
+            Instruction(4, CilOperation.LoadLocal, new CilOperand.Index(0)),
+            Instruction(5, CilOperation.BranchIfFalse, new CilOperand.BranchTarget(7)),
+            Instruction(6, CilOperation.Return),
+            Instruction(7, CilOperation.Return));
+
+        var result = Rule(body, new TestTypeRelationshipClassifier(assignable)).Rewrite(body);
+
+        if (assignable) Assert.Same(body, result);
+        else Assert.Equal([CilOperation.LoadArgument, CilOperation.Pop, CilOperation.LoadNull, CilOperation.StoreLocal, CilOperation.Nop, CilOperation.Branch],
+            result.Instructions.Take(6).Select(static instruction => instruction.Operation));
+    }
+
     [Theory]
     // unbox.any straight after the box, or after a test for the same type.
-    [InlineData(false)]
-    [InlineData(true)]
-    public void UnboxingABoxYieldsTheValue(bool tested)
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public void UnboxingABoxYieldsTheValue(bool tested, bool nullable)
     {
+        var type = nullable ? Nullable(Integer) : Integer;
         CilInstruction[] instructions = tested
             ?
             [
                 Instruction(0, CilOperation.LoadArgument, new CilOperand.Index(0)),
-                Instruction(1, CilOperation.Box, new CilOperand.TypeIdentity(Integer)),
-                Instruction(2, CilOperation.IsInstance, new CilOperand.TypeIdentity(Integer)),
-                Instruction(3, CilOperation.UnboxAny, new CilOperand.TypeIdentity(Integer)),
+                Instruction(1, CilOperation.Box, new CilOperand.TypeIdentity(type)),
+                Instruction(2, CilOperation.IsInstance, new CilOperand.TypeIdentity(type)),
+                Instruction(3, CilOperation.UnboxAny, new CilOperand.TypeIdentity(type)),
                 Instruction(4, CilOperation.Return),
             ]
             :
             [
                 Instruction(0, CilOperation.LoadArgument, new CilOperand.Index(0)),
-                Instruction(1, CilOperation.Box, new CilOperand.TypeIdentity(Integer)),
-                Instruction(2, CilOperation.UnboxAny, new CilOperand.TypeIdentity(Integer)),
+                Instruction(1, CilOperation.Box, new CilOperand.TypeIdentity(type)),
+                Instruction(2, CilOperation.UnboxAny, new CilOperand.TypeIdentity(type)),
                 Instruction(3, CilOperation.Return),
             ];
         var body = Body(instructions);
@@ -186,7 +239,8 @@ public sealed class BoxedTypeTestRewriterTests
     }
 
     [Theory]
-    // A reference, an open or a nullable type, a test that is not the box's.
+    // A reference or an open type, an unboxing of a nullable that may be null to its value's type, a test that is not
+    // the box's.
     [InlineData(1)]
     [InlineData(2)]
     [InlineData(3)]
@@ -198,21 +252,22 @@ public sealed class BoxedTypeTestRewriterTests
     [InlineData(9)]
     public void LeavesOtherShapesAlone(int shape)
     {
-        var nullable = CliTypeIdentity.GenericInstantiation(CliTypeIdentity.Named(Assembly, "System", "Nullable`1", true), [Integer]);
         var boxed = shape switch
         {
             1 => Owner,
             2 => CliTypeIdentity.GenericParameter(true, 0),
-            3 => nullable,
+            3 => Nullable(Integer),
             _ => Integer,
         };
         CilOperand test = shape switch
         {
+            3 => new CilOperand.TypeIdentity(Integer),
             4 => new CilOperand.None(),
             _ => new CilOperand.TypeIdentity(boxed),
         };
         var operation = shape switch
         {
+            3 => CilOperation.UnboxAny,
             5 => CilOperation.CastClass,
             _ => CilOperation.IsInstance,
         };
@@ -244,12 +299,17 @@ public sealed class BoxedTypeTestRewriterTests
     public void RejectsMissingDependenciesAndBody()
     {
         var body = Body(Instruction(0, CilOperation.Return));
-        Assert.Throws<ArgumentNullException>(() => new BoxedTypeTestRewriter(null!, new NullableTypeResolver(), new TestTypeRelationshipClassifier()));
-        Assert.Throws<ArgumentNullException>(() => new BoxedTypeTestRewriter(Graph(body), null!, new TestTypeRelationshipClassifier()));
-        Assert.Throws<ArgumentNullException>(() => new BoxedTypeTestRewriter(Graph(body), new NullableTypeResolver(), null!));
+        var relationships = new TestTypeRelationshipClassifier();
+        var nullTests = new BoxedNullTestFolder();
+        Assert.Throws<ArgumentNullException>(() => new BoxedTypeTestRewriter(null!, new NullableTypeResolver(), relationships, Presences(), nullTests));
+        Assert.Throws<ArgumentNullException>(() => new BoxedTypeTestRewriter(Graph(body), null!, relationships, Presences(), nullTests));
+        Assert.Throws<ArgumentNullException>(() => new BoxedTypeTestRewriter(Graph(body), new NullableTypeResolver(), null!, Presences(), nullTests));
+        Assert.Throws<ArgumentNullException>(() => new BoxedTypeTestRewriter(Graph(body), new NullableTypeResolver(), relationships, null!, nullTests));
+        Assert.Throws<ArgumentNullException>(() => new BoxedTypeTestRewriter(Graph(body), new NullableTypeResolver(), relationships, Presences(), null!));
         Assert.Throws<ArgumentNullException>(() => Rule(body).Rewrite(null!));
     }
 
     private static BoxedTypeTestRewriter Rule(CilMethodBody body, ITypeRelationshipClassifier? relationships = null) =>
-        new(Graph(body), new NullableTypeResolver(), relationships ?? new TestTypeRelationshipClassifier(isAssignable: false));
+        new(Graph(body), new NullableTypeResolver(), relationships ?? new TestTypeRelationshipClassifier(isAssignable: false),
+            Presences(), new BoxedNullTestFolder());
 }

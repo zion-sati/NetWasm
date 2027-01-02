@@ -9,5 +9,5 @@ internal interface IConstructionDestinationFinder
 {
     // The store that receives the value type constructed at `construction`, when the value can be built in its local
     // instead.
-    int? Find(StackSlotProducers producers, int construction, CliTypeIdentity type);
+    int? Find(InliningCaller caller, int construction, CliTypeIdentity type);
 }

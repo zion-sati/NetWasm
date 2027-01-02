@@ -45,7 +45,7 @@ public sealed class WitWorkerHostEntryWriter : IWitWorkerHostEntryWriter
         source.AppendLine("  queueMicrotask(() => { throw error; });");
         source.AppendLine("  globalThis.close();");
         source.AppendLine("}");
-        BrowserHostSource.AppendFileMounts(source, worker: true);
+        BrowserHostSource.AppendFileMounts(source, request.HostingJavaScriptRoot, worker: true, loadsMounting: false);
         source.AppendLine("const configuration = Object.freeze({");
         BrowserHostSource.AppendConfiguration(source, "  ",
             request.ApplicationImports.IsDefault ? [] : request.ApplicationImports,
@@ -104,7 +104,7 @@ public sealed class WitWorkerHostEntryWriter : IWitWorkerHostEntryWriter
     }
 
     private static string ModuleSpecifier(string path) =>
-        Json(new Uri(Path.GetFullPath(path)).AbsoluteUri);
+        Json(FileAddress.Of(path));
 
     private static string Json(string value) => JsonSerializer.Serialize(value, HostingBuildJsonContext.Default.String);
 

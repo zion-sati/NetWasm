@@ -10,4 +10,8 @@ internal sealed record StaticInitializationEmissionRequest(
     EntityKey TypeDefinition,
     CliTypeIdentity? DeclaringType,
     IEntryLookup<string, StaticInitializerGuard> Guards,
-    bool IsMethodInvocation = false);
+    bool IsMethodInvocation = false)
+{
+    // The instruction whose roots are published where the initializer runs, null where they already are.
+    public InstructionEmissionRequest? UnpublishedInstruction { get; init; }
+}

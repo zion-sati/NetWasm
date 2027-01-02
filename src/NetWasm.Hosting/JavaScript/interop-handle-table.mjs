@@ -3,14 +3,8 @@
 
 import { NetWasmHostError } from "./managed-errors.mjs";
 
-const optionKeys = ["maximumHandle"];
-
-export function createInteropHandleTable(options = { maximumHandle: 0xffff_ffff }) {
-  assertExactDataObject(options, optionKeys, "interop handle table options");
-  if (!Number.isInteger(options.maximumHandle)
-      || options.maximumHandle < 1 || options.maximumHandle > 0xffff_ffff) {
-    throw new TypeError("interop handle maximum must fit the nonzero i32 ABI space");
-  }
+// Handles are nonzero i32 values, so `maximumHandle` is at most the default.
+export function createInteropHandleTable({ maximumHandle = 0xffff_ffff } = {}) {
   // Entries are kept by handle in two arrays, its value and its kind, rather than as an object in a Map: a string or
   // JSObject crossing takes and frees a handle, and the Map entry and its object made much of that cost.
   const values = [];
@@ -26,7 +20,7 @@ export function createInteropHandleTable(options = { maximumHandle: 0xffff_ffff 
     if (disposed) throw new NetWasmHostError("NetWasm handle table is unavailable");
     let handle;
     if (released.length !== 0) handle = released.pop();
-    else if (next > options.maximumHandle) {
+    else if (next > maximumHandle) {
       throw new NetWasmHostError("NetWasm handle table exhausted its i32 ABI space");
     } else handle = next++;
     values[handle] = value;
@@ -130,22 +124,5 @@ function disposeSubscription(entry) {
       for (const release of entry.releaseManagedCallbacks) release();
       entry.releaseManagedCallbacks = undefined;
     }
-  }
-}
-
-function assertExactDataObject(value, keys, label) {
-  if (value === null || typeof value !== "object" || Array.isArray(value)
-      || Object.getOwnPropertySymbols(value).length !== 0) {
-    throw new TypeError(`${label} is invalid`);
-  }
-  const prototype = Object.getPrototypeOf(value);
-  const descriptors = Object.getOwnPropertyDescriptors(value);
-  const actualKeys = Object.keys(descriptors).sort();
-  if (prototype !== null && prototype !== Object.prototype
-      || actualKeys.length !== keys.length
-      || actualKeys.some((key, index) => key !== keys[index])
-      || Object.values(descriptors).some(
-        descriptor => !descriptor.enumerable || !("value" in descriptor))) {
-    throw new TypeError(`${label} shape is invalid`);
   }
 }

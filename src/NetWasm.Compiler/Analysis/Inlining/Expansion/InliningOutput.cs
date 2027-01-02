@@ -16,9 +16,22 @@ internal sealed class InliningOutput(CilMethodBody body)
 
     internal ImmutableHashSet<int>.Builder Pinned { get; } = body.PinnedLocals.ToBuilder();
 
+    // The exception regions of the inlined callees, at their final offsets.
+    internal ImmutableArray<CilExceptionRegion>.Builder Regions { get; } = ImmutableArray.CreateBuilder<CilExceptionRegion>();
+
     internal PendingInstructions Instructions { get; } = new(body.Instructions.Length);
 
     internal Dictionary<int, int> Offsets { get; } = [];
+
+    private readonly HashSet<int> _held = [];
+
+    // Declares a local of the type, and answers its index.
+    internal int AddLocal(CliTypeIdentity type)
+    {
+        Locals.Add(type.StackKind);
+        LocalTypes.Add(type);
+        return Locals.Count - 1;
+    }
 
     // Writes one of the caller's instructions as it is.
     internal void Keep(CilInstruction instruction) => Instructions.Add(new(instruction, RemapCallerBranch: true));
@@ -28,6 +41,11 @@ internal sealed class InliningOutput(CilMethodBody body)
 
     // Leaves a nop in the place of a caller's instruction already written.
     internal void Drop(CilInstruction instruction) => Instructions[Offsets[instruction.Offset]] = Nop(instruction);
+
+    // Notes that the inlined body took the value a caller's instruction pushed off the stack, and put it back after it.
+    internal void Hold(CilInstruction instruction) => _held.Add(instruction.Offset);
+
+    internal bool Holds(CilInstruction instruction) => _held.Contains(instruction.Offset);
 
     // Writes an instruction of the inlined callee, its branches already mapped.
     internal void Add(CilInstruction instruction) => Instructions.Add(new(instruction, RemapCallerBranch: false));

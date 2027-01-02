@@ -48,7 +48,7 @@ public sealed class ReachableMethodApplierTests
             ledger.Contributions[analysis.Method.CanonicalName].Definition,
             ledger.Contributions[analysis.Method.CanonicalName].Fingerprint));
         Assert.Same(analysis.Body, ledger.Body(analysis.Method));
-        Assert.Equal(["error constructor", "lazy piece"], _recorder.Recorded);
+        Assert.Equal(["error constructor", "lazy piece", "replaced exceptions"], _recorder.Recorded);
         Assert.Equal([X], ledger.RequiredTypes);
         Assert.True(ledger.TypeSwitches.Waiting.ContainsKey(X));
         Assert.False(ledger.TypeSwitches.Scans);
@@ -79,19 +79,34 @@ public sealed class ReachableMethodApplierTests
         Assert.True(_closure.Ledger.TypeSwitches.Scans);
     }
 
+    // A lookup of an instantiation counts by its calls: one that no call named the definition for is any scan.
+    [Theory]
+    [InlineData("FindConstructedType", false, true)]
+    [InlineData("FindConstructedType", true, false)]
+    [InlineData("FindByName", true, true)]
+    public void AMethodThatLooksAnInstantiationUpScansUnlessACallNamedItsDefinition(string name, bool named, bool scans)
+    {
+        if (named) _closure.Ledger.TypeSwitches.LookUp(X);
+
+        Apply(MethodAnalysis(Method("System.Type", name, 1)));
+
+        Assert.Equal(scans, _closure.Ledger.TypeSwitches.Scans);
+    }
+
     [Fact]
     public void RejectsMissingInputs()
     {
         var applier = Applier();
         Assert.Throws<ArgumentNullException>(() => applier.Apply(null!, MethodAnalysis()));
         Assert.Throws<ArgumentNullException>(() => applier.Apply(_closure.Session, null!));
+        Assert.Throws<ArgumentNullException>("replacedExceptions", () => new ReachableMethodApplier(_facts, _recorder, _recorder, _facts, null!));
     }
 
     private void Apply(ReachableMethodAnalysis analysis) => Applier().Apply(_closure.Session, analysis);
 
-    private ReachableMethodApplier Applier() => new(_facts, _recorder, _recorder, _facts);
+    private ReachableMethodApplier Applier() => new(_facts, _recorder, _recorder, _facts, _recorder);
 
-    private sealed class Recorder : IJavaScriptErrorConstructorRecorder, ILazyPieceStopRecorder
+    private sealed class Recorder : IJavaScriptErrorConstructorRecorder, ILazyPieceStopRecorder, IReplacedExceptionRecorder
     {
         public List<string> Recorded { get; } = [];
 
@@ -99,5 +114,7 @@ public sealed class ReachableMethodApplierTests
             Recorded.Add("error constructor");
 
         void ILazyPieceStopRecorder.Record(ReachabilitySession session, MethodInstanceModel method) => Recorded.Add("lazy piece");
+
+        void IReplacedExceptionRecorder.Record(ReachabilitySession session, ReachableMethodAnalysis analysis) => Recorded.Add("replaced exceptions");
     }
 }

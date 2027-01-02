@@ -66,6 +66,23 @@ public sealed class NullableUnboxExpanderTests
         Assert.Equal(new CilOperand.Index(0), code[17].Operand);
     }
 
+    // A type reference to an enum has no underlying type, but the field of the nullable has it. A boxed int is no boxed enum.
+    [Fact]
+    public void AnEnumOfAnotherAssemblyIsCastAsWell()
+    {
+        var day = CliTypeIdentity.Named(Assembly, "Test", "Day", true);
+        var nullable = CliTypeIdentity.GenericInstantiation(CliTypeIdentity.Named(Assembly, "System", "Nullable`1", true), [day]);
+        var body = Body(code => code.Local(CilOperation.LoadArgument, 0).Op(CilOperation.UnboxAny, new CilOperand.TypeIdentity(nullable))
+            .Local(CilOperation.StoreLocal, 0).Op(CilOperation.LoadInt32, 0).Return());
+
+        var rewritten = new NullableUnboxExpander(new NullableTypeResolver(), new Shapes(nullable, value: day.WithStackStorageType(Int32)))
+            .Rewrite(body, static _ => true, out var expanded);
+
+        Assert.Equal([(1, 1, (int?)null)], expanded);
+        Assert.Equal(CliValueKind.I4, rewritten.Locals[2]);
+        Assert.Equal((CilOperation.CastClass, CilOperation.UnboxAny), (rewritten.Instructions[5].Operation, rewritten.Instructions[6].Operation));
+    }
+
     // A struct's or a vector's unbox.any takes only a boxed T, as unbox.any Nullable<T> does: no castclass comes before
     // it. A struct T's local is reported with the unbox, since it must split too.
     [Theory]
@@ -77,7 +94,7 @@ public sealed class NullableUnboxExpanderTests
         var body = Body(code => code.Local(CilOperation.LoadArgument, 0).Op(CilOperation.UnboxAny, new CilOperand.TypeIdentity(nullable))
             .Local(CilOperation.StoreLocal, 0).Op(CilOperation.LoadInt32, 0).Return());
 
-        var rewritten = new NullableUnboxExpander(new NullableTypeResolver(), new Shapes(nullable))
+        var rewritten = new NullableUnboxExpander(new NullableTypeResolver(), new Shapes(nullable, value: nullable.TypeArguments[0]))
             .Rewrite(body, static _ => true, out var expanded);
 
         Assert.Equal([(1, 1, vector ? null : 2)], expanded);
@@ -187,9 +204,9 @@ public sealed class NullableUnboxExpanderTests
     }
 
     // The split rule, splitting only the one type.
-    private sealed class Shapes(CliTypeIdentity? splits, bool declaredSize = false) : IStructSplitShapes
+    private sealed class Shapes(CliTypeIdentity? splits, bool declaredSize = false, CliTypeIdentity? value = null) : IStructSplitShapes
     {
         public StructSplitShape? Shape(CliTypeIdentity type) =>
-            type.Equals(splits) ? new([new(HasValue), new(Value)], declaredSize, 2) : null;
+            type.Equals(splits) ? new([new(HasValue), new(value is null ? Value : Value with { FieldType = value })], declaredSize, 2) : null;
     }
 }

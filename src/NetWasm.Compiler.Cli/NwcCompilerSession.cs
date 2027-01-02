@@ -2,10 +2,10 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using System;
-using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.DependencyInjection.Extensions;
-using Microsoft.Extensions.Logging;
 using NetWasm.Compiler.ComponentModel;
+using NetWasm.Extensions.DependencyInjection;
+using NetWasm.Extensions.DependencyInjection.Extensions;
+using NetWasm.Extensions.Logging;
 
 namespace NetWasm.Compiler.Cli;
 
@@ -24,7 +24,7 @@ internal sealed class NwcCompilerSessionFactory(IConsole console) : INwcCompiler
     private readonly IConsole _console = console ?? throw new ArgumentNullException(nameof(console));
 
     public INwcCompilerSession Create(ExternalToolCommand? wasmTools) =>
-        NwcCompilerComposition.CreateSession(_console, wasmTools, CachingWasmToolsFactory.DefaultDirectory());
+        NwcCompilerComposition.CreateSession(new ServiceCollection(), _console, wasmTools, CachingWasmToolsFactory.DefaultDirectory());
 }
 
 // The composition root of one compilation: the compiler with the wasm-tools the
@@ -36,9 +36,10 @@ internal static class NwcCompilerComposition
     internal static IWasmTools Tools(IWasmTools tools, ExternalToolCommand command, string? cacheDirectory) =>
         cacheDirectory is { } cache ? CachingWasmToolsFactory.Create(tools, command, cache) : tools;
 
-    public static NwcCompilerSession CreateSession(IConsole console, ExternalToolCommand? wasmTools, string? cacheDirectory)
+    // Of the compiler's own services, those already in the collection take their place.
+    public static NwcCompilerSession CreateSession(IServiceCollection services, IConsole console, ExternalToolCommand? wasmTools, string? cacheDirectory)
     {
-        var services = new ServiceCollection().AddNetWasmCompiler().WatchCompilerMemory();
+        services.AddNetWasmCompiler().WatchCompilerMemory();
         services.AddLogging(logging => logging
             .AddProvider(new NwcConsoleLoggerProvider(console))
             .AddFilter<NwcConsoleLoggerProvider>(NwcConsoleLoggerProvider.Shows));
@@ -77,6 +78,10 @@ internal sealed class NwcCompilerSession(INetWasmModuleCompiler compiler, IDispo
             NativeCallbackSupport = result.NativeCallbackSupport,
             SynchronousEntry = result.SynchronousEntry,
             Pieces = result.Pieces,
+            Patch = result.Patch,
+            LoadPatch = result.LoadPatch,
+            RestartReason = result.RestartReason,
+            HotReloadBuild = result.HotReloadBuild,
         };
     }
 

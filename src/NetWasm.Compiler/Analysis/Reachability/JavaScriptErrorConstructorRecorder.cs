@@ -55,7 +55,7 @@ internal sealed class JavaScriptErrorConstructorRecorder(
         if (!_resolved)
         {
             _resolved = true;
-            _errorConstructor = _types.FindType(JSExceptionType).Methods
+            _errorConstructor = _types.FindType(JSExceptionType, "a JavaScript import, whose failure is an exception").Methods
                 .Select(_methods.GetMethod)
                 .ContractMember(candidate => candidate.Name == ".ctor" &&
                     candidate.Signature.ParameterSignatureTypes is [var first, var second] &&

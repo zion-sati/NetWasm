@@ -12,7 +12,7 @@ internal sealed class ValueStackRule : IInstructionStackRule
     public ImmutableArray<CilOperation> Operations { get; } =
     [
         CilOperation.Duplicate, CilOperation.Pop, CilOperation.Select, CilOperation.ShuffleConstant,
-        CilOperation.DefaultValue,
+        CilOperation.ShufflePairConstant, CilOperation.DefaultValue,
     ];
 
     public void Apply(EvaluationStack stack)
@@ -30,6 +30,10 @@ internal sealed class ValueStackRule : IInstructionStackRule
                 return;
             case CilOperation.ShuffleConstant:
                 stack.Push(stack.Pop(StackKinds.V128, "a constant shuffle takes a vector"));
+                return;
+            case CilOperation.ShufflePairConstant:
+                stack.Pop(StackKinds.V128, "a constant shuffle of a pair takes two vectors");
+                stack.Push(stack.Pop(StackKinds.V128, "a constant shuffle of a pair takes two vectors"));
                 return;
             default:
                 stack.Push(TypeOperands.Type(stack.Instruction).StackKind);

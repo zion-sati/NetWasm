@@ -19,15 +19,7 @@ public sealed class WasmLoopBodyLayout(IWasmLoopBodyPlanner planner, IWasmLoopBo
         IReadOnlyList<WasmFunctionSignature> types)
     {
         var instructions = new List<WasmBodyInstruction>();
-        var end = body.Start + body.Length;
-        var last = -1;
-        var lastOpcode = (byte)0;
-        WasmExpressionRemapper.Walk(coreModule, body.Start, body.Length, (offset, opcode) =>
-        {
-            if (last >= 0) instructions.Add(new(last, offset, lastOpcode));
-            (last, lastOpcode) = (offset, opcode);
-        });
-        if (last >= 0) instructions.Add(new(last, end, lastOpcode));
+        WasmBodyInstructionReader.Read(coreModule, body, instructions);
         var plan = _planner.Plan(coreModule, instructions, signature, types);
         return new(
             plan.Counts.Changed == 0 ? null : _writer.Write(coreModule, body, instructions, signature, plan),

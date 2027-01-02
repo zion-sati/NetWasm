@@ -14,7 +14,7 @@ internal enum RuntimeImportSymbol
     Allocate,
     Collect,
     RegisterTypes,
-    RegisterStaticRoot,
+    RegisterStaticRoots,
     RootFrameEnter,
     RootFrameLeave,
     ValueFrameEnter,
@@ -25,7 +25,6 @@ internal enum RuntimeImportSymbol
     BeginRethrow,
     AllocateReferenceArray,
     AllocateString,
-    ReportUnobservedTaskException,
     IsAssignable,
     EndCatch,
     ExceptionFrameEnter,
@@ -102,6 +101,8 @@ internal enum RuntimeImportSymbol
     AllocationSlot,
     AllocationRunsEnabled,
     AllocateObjectFallback,
+    AllocateStringFromRun,
+    AllocateStringFallback,
     TypeIsAssignable,
     AllocateUninitializedValueArray,
     FrameMarkRoot,
@@ -124,6 +125,16 @@ internal enum RuntimeImportSymbol
     ArrayCopyShared,
     ArraySetValueShared,
     ReportDispatchMiss,
+    StartupSnapshotBegin,
+    StartupSnapshotResume,
+    CheckedAccess,
+    StackTraceRenameSymbol,
+    ExtendTypes,
+    IsInitialized,
+    StartupSnapshotWaiting,
+    FinalizersWaiting,
+    TypeSharesNumber,
+    ReportUnobservedTaskException,
 }
 
 internal readonly record struct RuntimeImportBinding(
@@ -210,5 +221,11 @@ internal sealed class RuntimeImportCatalog : IRuntimeImportResolver
             IncludeObjectClone: true,
             IncludeUninitializedArrays: true,
             IncludeSharedArrays: true,
-            IncludeDispatchMissReport: true);
+            IncludeDispatchMissReport: true,
+            IncludeStartupSnapshot: true,
+            IncludeCheckedAccess: true,
+            IncludeStackTraceRenaming: true,
+            IncludeTypeExtension: true,
+            IncludeUnobservedTaskReport: true,
+            IncludeEntryTests: true);
 }

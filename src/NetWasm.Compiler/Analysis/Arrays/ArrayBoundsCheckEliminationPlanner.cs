@@ -13,12 +13,14 @@ namespace NetWasm.Compiler.Analysis.Arrays;
 internal sealed class ArrayBoundsCheckEliminationPlanner(
     IArrayLoopInductionAnalyzer induction,
     IControlFlowDominanceAnalyzer dominance,
+    ILoopBoundArrayFinder arrays,
     IValueOriginTracker tracker) : IArrayBoundsCheckEliminationPlanner
 {
     private readonly IArrayLoopInductionAnalyzer _induction = induction ??
         throw new ArgumentNullException(nameof(induction));
     private readonly IControlFlowDominanceAnalyzer _dominance = dominance ??
         throw new ArgumentNullException(nameof(dominance));
+    private readonly ILoopBoundArrayFinder _arrays = arrays ?? throw new ArgumentNullException(nameof(arrays));
     private readonly IValueOriginTracker _tracker = tracker ?? throw new ArgumentNullException(nameof(tracker));
 
     public ImmutableHashSet<int> Plan(ValidatedControlFlowGraph controlFlow)
@@ -30,7 +32,7 @@ internal sealed class ArrayBoundsCheckEliminationPlanner(
         if (loops.IsEmpty) return accesses.ToImmutable();
         var graph = controlFlow.Graph;
         var dominators = _dominance.Analyze(graph, graph.Entry.Index, graph.ReachableBlocks);
-        foreach (var loop in loops)
+        foreach (var (loop, array) in loops.Zip(_arrays.Find(controlFlow, loops, dominators)))
         {
             foreach (var blockIndex in loop.LoopBlocks)
             {
@@ -73,7 +75,7 @@ internal sealed class ArrayBoundsCheckEliminationPlanner(
                         stack[^1] == CliValueKind.I4 && stack[^2] == CliValueKind.I4)
                         accesses.Add(instruction.Offset);
                     if (consumed != 0 && origins.Count >= consumed &&
-                        origins[^consumed] == ValueOrigin.FromLocal(loop.ArrayLocal) &&
+                        origins[^consumed] == ValueOrigin.FromLocal(array) &&
                         origins[^(consumed - 1)] is { Local: var index, Offset: var offset, Constant: false, Length: false, Base: null } &&
                         index == loop.IndexLocal && offset >= 0 && offset <= loop.Lookahead &&
                         stack[stack.Length - consumed + 1] == CliValueKind.I4)

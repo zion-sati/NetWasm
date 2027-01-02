@@ -55,7 +55,7 @@ public sealed class ComparerCompareResolverTests
 
         internal List<(MethodInstanceModel, CliTypeIdentity)> Dispatched { get; } = [];
 
-        public TypeDefinitionModel FindType(string fullName)
+        public TypeDefinitionModel FindType(string fullName, string feature)
         {
             Found.Add(fullName);
             return Interface;

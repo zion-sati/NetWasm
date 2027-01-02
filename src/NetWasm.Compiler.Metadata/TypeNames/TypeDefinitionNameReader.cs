@@ -8,14 +8,15 @@ namespace NetWasm.Compiler.Metadata.TypeNames;
 
 internal sealed class TypeDefinitionNameReader : ITypeDefinitionNameReader
 {
-    public (string Namespace, string Name) Read(MetadataReader reader, TypeDefinitionHandle handle)
+    public (string Namespace, string Name) Read(MetadataReader reader, DefinitionNames names, TypeDefinitionHandle handle)
     {
         ArgumentNullException.ThrowIfNull(reader);
+        ArgumentNullException.ThrowIfNull(names);
         var definition = reader.GetTypeDefinition(handle);
-        var name = reader.GetString(definition.Name);
+        var name = names.Of(handle, reader.GetString(definition.Name));
         var declaringType = definition.GetDeclaringType();
         if (declaringType.IsNil) return (reader.GetString(definition.Namespace), name);
-        var (typeNamespace, declaringName) = Read(reader, declaringType);
+        var (typeNamespace, declaringName) = Read(reader, names, declaringType);
         return (typeNamespace, declaringName + "+" + name);
     }
 }

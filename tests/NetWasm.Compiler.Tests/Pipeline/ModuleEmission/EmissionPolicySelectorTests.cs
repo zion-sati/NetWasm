@@ -29,9 +29,12 @@ public sealed class EmissionPolicySelectorTests
             MulticastDispatch = MulticastDispatchPolicy.Shared,
             ImplicitThrowFolding = ImplicitThrowFoldingPolicy.Disabled,
             SuspendPathOutlining = SuspendPathOutliningPolicy.Disabled,
+            StartupSnapshot = StartupSnapshotPolicy.Disabled,
+            EntryRuntimeCalls = EntryRuntimeCallPolicy.Always,
         });
 
-        Assert.Equal([false, false, false, false, false, false, false, false, false, false, false, false], Choices(selected));
+        Assert.Equal([false, false, false, false, false, false, false, false, false, false, false, false, false, false], Choices(selected));
+        Assert.Equal(ScalarCallPreservationPolicy.Disabled, selected.ScalarCallPreservation);
     }
 
     [Fact]
@@ -49,13 +52,25 @@ public sealed class EmissionPolicySelectorTests
             MulticastDispatch = MulticastDispatchPolicy.Inline,
             ImplicitThrowFolding = ImplicitThrowFoldingPolicy.SharedBlocks,
             SuspendPathOutlining = SuspendPathOutliningPolicy.Outlined,
+            StartupSnapshot = StartupSnapshotPolicy.RuntimeSetup,
+            EntryRuntimeCalls = EntryRuntimeCallPolicy.WhenNeeded,
+            RelaxedSimd = true,
             LoopRotation = LoopRotationPolicy.Guarded,
             BranchPrefixDuplication = BranchPrefixDuplicationPolicy.Speed,
         });
 
-        Assert.Equal([true, true, true, true, true, true, true, true, true, true, true, true], Choices(selected));
+        Assert.Equal([true, true, true, true, true, true, true, true, true, true, true, true, true, true], Choices(selected));
+        Assert.Equal(ScalarCallPreservationPolicy.Conservative, selected.ScalarCallPreservation);
         Assert.Equal(LoopRotationPolicy.Guarded, selected.LoopRotation);
         Assert.Equal(BranchPrefixDuplicationPolicy.Speed, selected.BranchPrefixDuplication);
+    }
+
+    [Fact]
+    public void AProgramOpenToMoreTypesReservesRoomForItsPatches()
+    {
+        Assert.Same(PatchReserve.None, Select(EmissionFixtures.Settings()).PatchReserve);
+        Assert.Same(PatchReserve.HotReload,
+            Select(EmissionFixtures.Settings() with { ProgramTypes = ProgramTypesPolicy.Open }).PatchReserve);
     }
 
     [Fact]
@@ -70,14 +85,59 @@ public sealed class EmissionPolicySelectorTests
         Assert.Equal([true, false, true, false], Choices(selected)[..4]);
     }
 
+    // A check that traps is one instruction, less than a branch to a shared block.
+    [Fact]
+    public void ThrowsAreFoldedWhereTheSettingsShareThem()
+    {
+        var settings = EmissionFixtures.Settings() with { ImplicitThrowFolding = ImplicitThrowFoldingPolicy.SharedBlocks };
+
+        Assert.True(Select(settings).FoldImplicitThrows);
+    }
+
+    [Theory]
+    [InlineData(ManagedCheckedMode.Disabled, false, false)]
+    [InlineData(ManagedCheckedMode.Proofs, true, false)]
+    [InlineData(ManagedCheckedMode.Memory, true, true)]
+    public void TheCheckedModeVerifiesTheProofsAndThenTheAccesses(ManagedCheckedMode mode, bool verifies, bool checksAccesses)
+    {
+        var selected = Select(EmissionFixtures.Settings() with { CheckedMode = mode });
+
+        Assert.Equal(verifies, selected.VerifyProofs);
+        Assert.Equal(checksAccesses, selected.CheckAccesses);
+    }
+
+    [Fact]
+    public void TheRegisteredTypesDecideTheSnapshot()
+    {
+        var snapshots = new RecordingSnapshots();
+        var settings = EmissionFixtures.Settings() with { StartupSnapshot = StartupSnapshotPolicy.WorthwhileRuntimeSetup };
+
+        var selected = new EmissionPolicySelector(snapshots).Select(Request with { RegisteredTypeCount = 42 }, settings);
+
+        Assert.True(selected.SnapshotStartup);
+        Assert.Equal([(StartupSnapshotPolicy.WorthwhileRuntimeSetup, 42)], snapshots.Asked);
+        Assert.Throws<ArgumentNullException>(() => new EmissionPolicySelector(null!));
+    }
+
+    private sealed class RecordingSnapshots : IStartupSnapshotSelector
+    {
+        public List<(StartupSnapshotPolicy, int)> Asked { get; } = [];
+
+        public bool Selects(StartupSnapshotPolicy policy, int registeredTypes)
+        {
+            Asked.Add((policy, registeredTypes));
+            return true;
+        }
+    }
+
     private static WasmEmissionRequest Select(WasmOptimizationSettings settings) =>
-        new EmissionPolicySelector().Select(Request, settings);
+        new EmissionPolicySelector(new StartupSnapshotSelector()).Select(Request, settings);
 
     private static bool[] Choices(WasmEmissionRequest request) =>
     [
         request.EnableAddressTakenAggregatePromotion, request.EnableAggregateReferenceLanes, request.EnableArrayMetadataCaching,
-        request.HoistArrayNullChecks, request.EliminateArrayStoreChecks, request.EnableScalarCallPreservation,
+        request.HoistArrayNullChecks, request.EliminateArrayStoreChecks,
         request.InlineSmallBlockOperations, request.InlineArrayData, request.InlineObjectAllocation, request.InlineMulticastDispatch,
-        request.FoldImplicitThrows, request.OutlineSuspendPaths,
+        request.FoldImplicitThrows, request.OutlineSuspendPaths, request.RelaxedSimd, request.SnapshotStartup, request.TestEntries,
     ];
 }

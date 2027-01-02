@@ -20,7 +20,7 @@ internal sealed class CustomAttributeDescriptorReader(
         var definition = definitions.ResolveTypeIdentity(type);
         var source = sources[definition.Key.Assembly];
         var target = source.Reader.GetTypeDefinition(
-            (TypeDefinitionHandle)MetadataTokens.Handle(definition.Key.MetadataToken));
+            (TypeDefinitionHandle)source.Tokens.Handle(definition.Key.MetadataToken));
         return Describe(source, target.GetCustomAttributes(), new CliGenericContext(type.TypeArguments, []));
     }
 }
@@ -33,7 +33,7 @@ internal sealed class FieldAttributeDescriptorReader(
     {
         ArgumentException.ThrowIfNullOrEmpty(attributeFullName);
         var source = sources[field.Assembly];
-        var definition = source.Reader.GetFieldDefinition((FieldDefinitionHandle)MetadataTokens.Handle(field.MetadataToken));
+        var definition = source.Reader.GetFieldDefinition((FieldDefinitionHandle)source.Tokens.Handle(field.MetadataToken));
         return Describe(source, definition.GetCustomAttributes(), new CliGenericContext([], []), attributeFullName);
     }
 }
@@ -46,7 +46,7 @@ internal sealed class PropertyAttributeDescriptorReader(
     {
         var source = sources[declaration.Assembly];
         var definition = source.Reader.GetPropertyDefinition(
-            (PropertyDefinitionHandle)MetadataTokens.Handle(declaration.MetadataToken));
+            (PropertyDefinitionHandle)source.Tokens.Handle(declaration.MetadataToken));
         return Describe(source, definition.GetCustomAttributes(), context);
     }
 }
@@ -113,7 +113,7 @@ internal abstract class CustomAttributeDescriptions(IMetadataSignatureTypeResolv
                 continue;
             }
             results.Add(new(source.Identity, MetadataTokens.GetToken(handle),
-                MetadataTokens.GetToken(attribute.Constructor), signatures.Resolve(source, declaringType, context), context));
+                source.Tokens.Of(attribute.Constructor), signatures.Resolve(source, declaringType, context), context));
         }
         return results.ToImmutable();
     }

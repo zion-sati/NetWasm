@@ -28,6 +28,14 @@ public sealed record StructuredMethodHeader(
     // Whether locals start zeroed and localloc returns zeroed memory: the body's localsinit flag.
     public bool InitializesLocals { get; init; }
 
+    // The header of a method that stands in for its structured form. It has no body, so whoever asks one for its
+    // locals or instructions fails.
+    public static StructuredMethodHeader Of(MethodInstanceModel method)
+    {
+        ArgumentNullException.ThrowIfNull(method);
+        return new(method.Definition, method, 0, default, default, default);
+    }
+
     // The header structuring gives a method body.
     public static StructuredMethodHeader Of(CilMethodBody source)
     {
@@ -62,6 +70,13 @@ public sealed record StructuredMethod(
     // from the outline if it must be emitted after all.
     public StructuredMethodOutline? Outline { get; init; }
 
+    // The instructions a stage that looks at every method reads, which a method that stands in has too.
+    public ImmutableArray<CilInstruction> ProgramInstructions => Outline?.Body.Facts.Instructions ?? Header.Instructions;
+
+    // Why the layout in place was rejected, for a method laid out through dispatchers instead: slower code, which the
+    // diagnostic trace names, so that a method that should not need it shows.
+    public string? RejectedLayout { get; init; }
+
     // The block the method's structured code names.
     internal StructuredBlockDefinition RequireBlock(StructuredBlockId id) =>
         Blocks.TryGetValue(id, out var block)
@@ -82,8 +97,8 @@ public sealed record StructuredMethodOutline(
     NetWasm.Compiler.ComponentModel.Optimization.BranchPrefixDuplicationPolicy BranchPrefixDuplication,
     NetWasm.Compiler.ComponentModel.Optimization.DispatcherEliminationPolicy DispatcherElimination)
 {
-    // The method that stands in for the structured form until it must be emitted: the
-    // header structuring gives the body and the given exception groups, all top level in
+    // The method that stands in for the structured form until it must be emitted: a
+    // header that names it and the given exception groups, all top level in
     // the order given. It has no blocks and is not validated; it is not a structured
     // method until it is structured, which validates it.
     public StructuredMethod StandIn(ImmutableArray<StructuredExceptionGroup> groups)
@@ -96,8 +111,9 @@ public sealed record StructuredMethodOutline(
             order.Add(group.Id);
         }
         return new StructuredMethod(
-            StructuredMethodHeader.Of(Body.Body),
-            new(Body.ControlFlow.Graph.Entry.Index),
+            StructuredMethodHeader.Of(Body.Method),
+            // The first block of any body.
+            new(0),
             ImmutableDictionary<StructuredBlockId, StructuredBlockDefinition>.Empty,
             new StructuredSequence([]),
             order.MoveToImmutable(),
@@ -198,7 +214,8 @@ public sealed record StructuredDispatcherContinue(StructuredBlockId Target) : St
 // A branch to Next inside Body leaves the block (a Wasm block), and Next's
 // code follows it. Origin is set when Next is a copy that splitting an
 // irreducible cycle made, numbered past the method's blocks: the block whose
-// code the copy runs.
+// code the copy runs. It is also set when Next is only the end of code laid
+// out with labels: the block that code starts at.
 public sealed record StructuredLabeledBlock(StructuredBlockId Next, StructuredSequence Body) : StructuredRegion
 {
     public StructuredBlockId? Origin { get; init; }

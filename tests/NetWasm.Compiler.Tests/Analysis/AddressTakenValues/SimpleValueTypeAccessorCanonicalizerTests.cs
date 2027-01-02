@@ -3,6 +3,7 @@
 
 using NetWasm.Compiler.Analysis;
 using NetWasm.Compiler.Analysis.AddressTakenValues;
+using NetWasm.Compiler.Analysis.FieldAccessors;
 using NetWasm.Compiler.ComponentModel.Optimization;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Core.Types;
@@ -101,22 +102,23 @@ public sealed class SimpleValueTypeAccessorCanonicalizerTests
     public void RejectsMissingInputsAndUnknownPolicy()
     {
         var fixture = new Fixture(setter: false);
+        var accessors = new FieldAccessorReader(fixture);
 
         Assert.Throws<ArgumentNullException>(() =>
             new SimpleValueTypeAccessorCanonicalizer(
-                null!, fixture, fixture, AddressTakenValuePromotionPolicy.Conservative, fixture));
+                null!, fixture, accessors, AddressTakenValuePromotionPolicy.Conservative, fixture));
         Assert.Throws<ArgumentNullException>(() =>
             new SimpleValueTypeAccessorCanonicalizer(
-                fixture, null!, fixture, AddressTakenValuePromotionPolicy.Conservative, fixture));
+                fixture, null!, accessors, AddressTakenValuePromotionPolicy.Conservative, fixture));
         Assert.Throws<ArgumentNullException>(() =>
             new SimpleValueTypeAccessorCanonicalizer(
                 fixture, fixture, null!, AddressTakenValuePromotionPolicy.Conservative, fixture));
         Assert.Throws<ArgumentNullException>(() =>
             new SimpleValueTypeAccessorCanonicalizer(
-                fixture, fixture, fixture, AddressTakenValuePromotionPolicy.Conservative, null!));
+                fixture, fixture, accessors, AddressTakenValuePromotionPolicy.Conservative, null!));
         Assert.Throws<ArgumentOutOfRangeException>(() =>
             new SimpleValueTypeAccessorCanonicalizer(
-                fixture, fixture, fixture, (AddressTakenValuePromotionPolicy)255, fixture));
+                fixture, fixture, accessors, (AddressTakenValuePromotionPolicy)255, fixture));
         Assert.Throws<ArgumentNullException>(() => fixture.Create().Canonicalize(null!));
     }
 
@@ -275,7 +277,7 @@ public sealed class SimpleValueTypeAccessorCanonicalizerTests
         public SimpleValueTypeAccessorCanonicalizer Create(
             AddressTakenValuePromotionPolicy policy =
                 AddressTakenValuePromotionPolicy.Conservative) =>
-            new(this, this, this, policy, this);
+            new(this, this, new FieldAccessorReader(this), policy, this);
 
         public CilMethodBody ReadMethodBody(MethodDefinitionModel method) => Read();
 

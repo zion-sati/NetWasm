@@ -10,6 +10,7 @@ using NetWasm.Compiler.ComponentModel.Inlining;
 using NetWasm.Compiler.ComponentModel.Layout;
 using NetWasm.Compiler.ComponentModel.Optimization;
 using NetWasm.Compiler.ComponentModel.Node;
+using NetWasm.Compiler.ComponentModel.SimilarFunctions;
 
 namespace NetWasm.Compiler.ComponentModel;
 
@@ -19,10 +20,14 @@ public interface IComponentCoreModuleOptimizer
     // wasm-opt folds constant address adds into load and store offsets, which is valid only
     // while nothing lives in the first KiB of memory. Keeping names keeps the module's name
     // section, which a debug build's debugger and trap backtraces read. Merging similar functions
-    // makes functions that differ only in constants and call targets one function, which calls
-    // through typed function references. The commutative operand order and then the loop branch
-    // layout run on the result of the last wasm-opt pass (WasmCommutativeOperandOrder,
-    // WasmLoopBranchLayout).
+    // gives functions that differ only in constants and call targets one body (WasmSimilarFunctionMerger),
+    // but not where names are kept: a debug build's line table gives code one method. It runs first
+    // on the result of the last wasm-opt pass. The loops' held values, the commutative operand order and
+    // then the loop branch layout follow it (WasmHeldValues,
+    // WasmCommutativeOperandOrder, WasmLoopBranchLayout), and after a preset that shrinks, which joins checks, so does the split of
+    // the joined branches to a trap (WasmTrapBranchSplitter). Relaxed SIMD lets the module use those instructions.
+    // Function effects are what each function can do, found before the preset runs. A call of one that cannot throw then needs no
+    // handler around it.
     void Optimize(
         string inputPath,
         string outputPath,
@@ -33,7 +38,10 @@ public interface IComponentCoreModuleOptimizer
         bool keepNames = false,
         bool mergeSimilarFunctions = false,
         LoopBranchLayoutPolicy loopBranchLayout = LoopBranchLayoutPolicy.Disabled,
-        CommutativeOperandOrderPolicy commutativeOperandOrder = CommutativeOperandOrderPolicy.Disabled);
+        CommutativeOperandOrderPolicy commutativeOperandOrder = CommutativeOperandOrderPolicy.Disabled,
+        LoopValueHoldingPolicy loopValueHolding = LoopValueHoldingPolicy.Disabled,
+        bool relaxedSimd = false,
+        bool functionEffects = false);
 }
 
 public sealed class ComponentCoreModuleOptimizer(
@@ -41,8 +49,11 @@ public sealed class ComponentCoreModuleOptimizer(
     IFileExistence files,
     IWasmCoreModuleValidator validator,
     IWasmCoreModuleInlineAnnotationEditor inlineAnnotations,
+    IWasmCoreModuleSimilarFunctionEditor similarFunctions,
     IWasmCoreModuleLoopBranchLayoutEditor loopBranchLayout,
-    IWasmCoreModuleCommutativeOperandOrderEditor commutativeOperandOrder) : IComponentCoreModuleOptimizer
+    IWasmCoreModuleCommutativeOperandOrderEditor commutativeOperandOrder,
+    IWasmCoreModuleHeldValueEditor heldValues,
+    IWasmCoreModuleTrapBranchSplitEditor trapBranches) : IComponentCoreModuleOptimizer
 {
     private static readonly FrozenDictionary<FinalWasmOptimization, string>
         OptimizationFlags = new Dictionary<FinalWasmOptimization, string>
@@ -68,10 +79,16 @@ public sealed class ComponentCoreModuleOptimizer(
         throw new ArgumentNullException(nameof(validator));
     private readonly IWasmCoreModuleInlineAnnotationEditor _inlineAnnotations = inlineAnnotations ??
         throw new ArgumentNullException(nameof(inlineAnnotations));
+    private readonly IWasmCoreModuleSimilarFunctionEditor _similarFunctions = similarFunctions ??
+        throw new ArgumentNullException(nameof(similarFunctions));
     private readonly IWasmCoreModuleLoopBranchLayoutEditor _loopBranchLayout = loopBranchLayout ??
         throw new ArgumentNullException(nameof(loopBranchLayout));
     private readonly IWasmCoreModuleCommutativeOperandOrderEditor _commutativeOperandOrder = commutativeOperandOrder ??
         throw new ArgumentNullException(nameof(commutativeOperandOrder));
+    private readonly IWasmCoreModuleHeldValueEditor _heldValues = heldValues ??
+        throw new ArgumentNullException(nameof(heldValues));
+    private readonly IWasmCoreModuleTrapBranchSplitEditor _trapBranches = trapBranches ??
+        throw new ArgumentNullException(nameof(trapBranches));
 
     public void Optimize(
         string inputPath,
@@ -83,7 +100,10 @@ public sealed class ComponentCoreModuleOptimizer(
         bool keepNames = false,
         bool mergeSimilarFunctions = false,
         LoopBranchLayoutPolicy loopBranchLayout = LoopBranchLayoutPolicy.Disabled,
-        CommutativeOperandOrderPolicy commutativeOperandOrder = CommutativeOperandOrderPolicy.Disabled)
+        CommutativeOperandOrderPolicy commutativeOperandOrder = CommutativeOperandOrderPolicy.Disabled,
+        LoopValueHoldingPolicy loopValueHolding = LoopValueHoldingPolicy.Disabled,
+        bool relaxedSimd = false,
+        bool functionEffects = false)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(inputPath);
         ArgumentException.ThrowIfNullOrWhiteSpace(outputPath);
@@ -104,16 +124,20 @@ public sealed class ComponentCoreModuleOptimizer(
         {
             throw new ArgumentOutOfRangeException(nameof(commutativeOperandOrder));
         }
+        if (!Enum.IsDefined(loopValueHolding))
+        {
+            throw new ArgumentOutOfRangeException(nameof(loopValueHolding));
+        }
         RequireFile(inputPath);
         // O0 builds for speed and does not care about size, so like None it runs no
         // Binaryen passes: removing unused elements rewrote the whole module to drop a few.
         if (optimization is FinalWasmOptimization.None or FinalWasmOptimization.O0)
         {
-            _validator.Validate(inputPath, target);
+            _validator.Validate(inputPath, target, relaxedSimd: relaxedSimd);
             _inlineAnnotations.Rewrite(inputPath, outputPath, WasmInlineAnnotationSelection.Remove);
-            if (EditFinalModule(outputPath, loopBranchLayout, commutativeOperandOrder))
+            if (EditFinalModule(outputPath, loopBranchLayout, commutativeOperandOrder, loopValueHolding))
             {
-                _validator.Validate(outputPath, target);
+                _validator.Validate(outputPath, target, relaxedSimd: relaxedSimd);
             }
             return;
         }
@@ -137,6 +161,10 @@ public sealed class ComponentCoreModuleOptimizer(
         {
             arguments.Add("--enable-memory64");
         }
+        if (relaxedSimd)
+        {
+            arguments.Add("--enable-relaxed-simd");
+        }
         if (optimization is FinalWasmOptimization.O3 or FinalWasmOptimization.Oz)
         {
             // Binaryen inlines every function that has one caller, at any size. At O3 that merged a decoder's pixel
@@ -152,20 +180,13 @@ public sealed class ComponentCoreModuleOptimizer(
         {
             arguments.Insert(2, "--converge");
         }
+        if (functionEffects)
+        {
+            arguments.Insert(1, "--generate-global-effects");
+        }
         if (lowMemoryUnused)
         {
             arguments.Add("--low-memory-unused");
-        }
-        if (mergeSimilarFunctions)
-        {
-            // Binaryen allows typed function references, which a merged function calls through, only with its GC
-            // feature. The merge adds no GC types, and the module is validated with function references and no GC,
-            // so anything else the feature let in stops the build. Oz's passes already merge; the others are asked to.
-            arguments.Add("--enable-gc");
-            if (optimization != FinalWasmOptimization.Oz)
-            {
-                arguments.Add("--merge-similar-functions");
-            }
         }
         // Binaryen's last removal of unused parameters moves a removed argument that may trap, such as a field's load,
         // into a local nothing reads, and no later pass of a preset drops it. A function with thousands of calls, as a
@@ -178,20 +199,30 @@ public sealed class ComponentCoreModuleOptimizer(
         if (result.ExitCode == 0)
         {
             _inlineAnnotations.Rewrite(outputPath, outputPath, WasmInlineAnnotationSelection.Remove);
-            // After the last wasm-opt pass, which would undo the order and the layout.
-            EditFinalModule(outputPath, loopBranchLayout, commutativeOperandOrder);
-            _validator.Validate(outputPath, target, functionReferences: mergeSimilarFunctions);
+            if (mergeSimilarFunctions && !keepNames) _similarFunctions.Merge(outputPath, outputPath);
+            // After the last wasm-opt pass, which would undo the order, the layout and the split.
+            EditFinalModule(outputPath, loopBranchLayout, commutativeOperandOrder, loopValueHolding);
+            if (optimization is FinalWasmOptimization.Os or FinalWasmOptimization.Oz)
+            {
+                _trapBranches.Split(outputPath, outputPath);
+            }
+            _validator.Validate(outputPath, target, relaxedSimd: relaxedSimd);
             return;
         }
         throw ComponentException.Tool(
             "wasm-opt failed to optimize the component core module: " + result.FailureDescription);
     }
 
-    // Orders the commutative operands and then lays out the loops of the final module at path, as the policies say;
-    // returns whether either ran.
+    // Holds the loops' values, orders the commutative operands, those of the held values' addresses too, and then lays
+    // out the loops of the final module at path, as the policies say; returns whether any ran.
     private bool EditFinalModule(
-        string path, LoopBranchLayoutPolicy loopBranchLayout, CommutativeOperandOrderPolicy commutativeOperandOrder)
+        string path, LoopBranchLayoutPolicy loopBranchLayout, CommutativeOperandOrderPolicy commutativeOperandOrder,
+        LoopValueHoldingPolicy loopValueHolding)
     {
+        if (loopValueHolding != LoopValueHoldingPolicy.Disabled)
+        {
+            _heldValues.Hold(path, path, keepsTraps: loopValueHolding == LoopValueHoldingPolicy.InnermostLoopsKeepingTraps);
+        }
         if (commutativeOperandOrder == CommutativeOperandOrderPolicy.ByLocal)
         {
             _commutativeOperandOrder.Order(path, path);
@@ -200,7 +231,8 @@ public sealed class ComponentCoreModuleOptimizer(
         {
             _loopBranchLayout.LayOut(path, path);
         }
-        return commutativeOperandOrder == CommutativeOperandOrderPolicy.ByLocal ||
+        return loopValueHolding != LoopValueHoldingPolicy.Disabled ||
+            commutativeOperandOrder == CommutativeOperandOrderPolicy.ByLocal ||
             loopBranchLayout == LoopBranchLayoutPolicy.FallThrough;
     }
 

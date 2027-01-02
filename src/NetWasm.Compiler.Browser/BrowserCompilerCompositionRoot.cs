@@ -2,15 +2,16 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using System;
-using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.DependencyInjection.Extensions;
 using NetWasm.Compiler.Browser.Inputs;
 using NetWasm.Compiler.Browser.Results;
 using NetWasm.Compiler.Browser.Wit;
 using NetWasm.Compiler.ComponentModel;
+using NetWasm.Compiler.ComponentModel.Optimization;
 using NetWasm.Compiler.Metadata;
 using NetWasm.Compiler.Metadata.ManagedExecutables;
 using NetWasm.Compiler.Wasm.Units;
+using NetWasm.Extensions.DependencyInjection;
+using NetWasm.Extensions.DependencyInjection.Extensions;
 
 namespace NetWasm.Compiler.Browser;
 
@@ -23,6 +24,8 @@ internal static class BrowserCompilerCompositionRoot
         // across sessions by exporting and importing them.
         var units = new UnitStoreMemory();
         registrations.UseUnitMemory(units);
+        registrations.AddSingleton<IWasmOptimizationSettingsResolver>(new BrowserOptimizationSettingsResolver(
+            new WasmOptimizationSettingsResolver(new ManagedOptimizationModeResolver())));
         registrations.AddSingleton<BrowserCompilationRequestState>();
         registrations.AddSingleton<IBrowserCompilationRequestFactory,
             BrowserCompilationRequestFactory>();

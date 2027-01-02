@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Core.Numbering;
 using NetWasm.Compiler.Wasm.Emission;
 using NetWasm.Compiler.Wasm.Emission.Instructions;
 using NetWasm.Compiler.Wasm.Emission.Planning;
@@ -40,7 +41,7 @@ public sealed class ArrayElementTypeIntrinsicEmitterTests
         Assert.Equal((uint)imports.Resolve(RuntimeImportSymbol.GetTypeObject, request.Instruction.Target.RuntimeImportSelection), code[3].Operand!.UnsignedValue);
         Assert.Equal((uint)request.Local(0, CliValueKind.ManagedReference), code[4].Operand!.UnsignedValue);
         Assert.Equal((uint)layout.ArrayElementTypeIdOffset, code[1].Operand.Offset);
-        Assert.Equal(layout.TypeTypeId, code[2].Operand.SignedValue);
+        Assert.Equal(layout.TypeTypeId.Value, code[2].Operand.SignedValue);
         Assert.Empty(addresses.Constants);
         Assert.Equal([AddressOperation.EqualZero], addresses.Operations);
         Assert.Equal([ManagedExceptionKind.OutOfMemory], exceptions.Kinds);
@@ -49,6 +50,8 @@ public sealed class ArrayElementTypeIntrinsicEmitterTests
 
     private sealed class RecordingAddresses : IAddressInstructionEmitter
     {
+        public void Emit(IWasmInstructionWriter code, ProgramNumber address) => Emit(code, address.Value + address.Offset);
+
         public List<int> Constants { get; } = [];
         public List<AddressOperation> Operations { get; } = [];
 

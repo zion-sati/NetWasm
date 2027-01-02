@@ -35,7 +35,7 @@ public sealed class RuntimeLinkArgumentBuilderTests
         Assert.Contains(Path.GetFullPath(directory.PathTo(selected.CollectorArchive.Path)), arguments);
         Assert.Contains(Path.GetFullPath(systemLibrary), arguments);
         Assert.DoesNotContain("--undefined=__emscripten_environ_constructor", arguments);
-        Assert.Contains("--no-stack-first", arguments);
+        Assert.Contains("--stack-first", arguments);
         Assert.Contains("--strip-debug", arguments);
         Assert.Contains("--export=emscripten_stack_get_current", arguments);
         Assert.Contains("--export=_emscripten_stack_restore", arguments);

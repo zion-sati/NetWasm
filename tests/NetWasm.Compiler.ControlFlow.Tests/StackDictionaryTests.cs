@@ -87,4 +87,34 @@ public sealed class StackDictionaryTests
         Assert.Same(StackDictionary.Empty, empty);
         Assert.Equal([CliValueKind.F8], one[4]);
     }
+
+    // A key can be at its own place, before it or after it.
+    [Fact]
+    public void AKeyIsFoundWhereverItIs()
+    {
+        var table = StackDictionary.From([new(0, []), new(1, [CliValueKind.I4]), new(3, [CliValueKind.F8]), new(4, [CliValueKind.I8])]);
+
+        Assert.Empty(table[0]);
+        Assert.Equal([CliValueKind.I4], table[1]);
+        Assert.Equal([CliValueKind.F8], table[3]);
+        Assert.Equal([CliValueKind.I8], table[4]);
+        Assert.False(table.ContainsKey(2));
+        Assert.False(table.ContainsKey(5));
+        Assert.False(table.ContainsKey(-1));
+    }
+
+    [Fact]
+    public void AnOrderedTableTakesItsKeysAsTheyAre()
+    {
+        var table = StackDictionary.Ordered([2, 6], [[], [CliValueKind.F4]]);
+
+        Assert.Equal([2, 6], table.Keys);
+        Assert.Equal([CliValueKind.F4], table[6]);
+        Assert.Same(StackDictionary.Empty, StackDictionary.Ordered([], []));
+        Assert.Throws<ArgumentException>(() => StackDictionary.Ordered([2, 2], [[], []]));
+        Assert.Throws<ArgumentException>(() => StackDictionary.Ordered([3, 2], [[], []]));
+        Assert.Throws<ArgumentException>(() => StackDictionary.Ordered([1], []));
+        Assert.Throws<ArgumentNullException>(() => StackDictionary.Ordered(null!, []));
+        Assert.Throws<ArgumentNullException>(() => StackDictionary.Ordered([], null!));
+    }
 }

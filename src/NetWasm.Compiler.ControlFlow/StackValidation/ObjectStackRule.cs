@@ -8,9 +8,9 @@ using NetWasm.Compiler.Core;
 namespace NetWasm.Compiler.ControlFlow.StackValidation;
 
 // Boxing, unboxing and casts.
-internal sealed class ObjectStackRule(IExpectedValuePopper values) : IInstructionStackRule
+internal sealed class ObjectStackRule(ICoercedValuePopper values) : IInstructionStackRule
 {
-    private readonly IExpectedValuePopper _values = values ?? throw new ArgumentNullException(nameof(values));
+    private readonly ICoercedValuePopper _values = values ?? throw new ArgumentNullException(nameof(values));
 
     public ImmutableArray<CilOperation> Operations { get; } =
     [

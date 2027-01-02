@@ -33,16 +33,18 @@ public sealed class SpecializedCollectionSerializationContractCompilationTests
             {
                 var result = Portable(input); if (result != 42) return result;
                 var caught = 0;
-                foreach (var value in new ISerializable[] { new PlainNames(), new NameValueCollection(), new OrderedDictionary() })
+                foreach (var value in new ISerializable[] { new PlainNames(), new NameValueCollection() })
                 {
-                    try { value.GetObjectData(null!, default); return 1; } catch (PlatformNotSupportedException ex) { if (!ex.Message.Contains("formatter")) return 2; caught++; }
+                    try { value.GetObjectData(null!, default); return 1; } catch (PlatformNotSupportedException) { caught++; }
                 }
                 try { new CustomNames(true); return 3; } catch (PlatformNotSupportedException) { caught++; }
                 try { new CustomValues(true); return 4; } catch (PlatformNotSupportedException) { caught++; }
-                try { new CustomOrdered(true); return 5; } catch (PlatformNotSupportedException) { caught++; }
+                // As .NET's, OrderedDictionary checks its arguments, and its constructor reads nothing until the callback.
+                try { ((ISerializable)new OrderedDictionary()).GetObjectData(null!, default); return 2; } catch (ArgumentNullException) { caught++; }
+                if (new CustomOrdered(true) is null) return 5;
                 // Comparer serializes its CompareInfo, as upstream's does.
                 try { ((ISerializable)Comparer.DefaultInvariant).GetObjectData(null!, default); return 7; } catch (ArgumentNullException) { caught++; }
-                return caught == 7 ? input + 1 : 6;
+                return caught == 6 ? input + 1 : 6;
             }
             public static int Portable(int input)
             {

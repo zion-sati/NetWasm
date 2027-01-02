@@ -53,7 +53,9 @@ internal static class WitBindingWriterFixture
                 models,
                 syntax,
                 slotCoercions,
-                new CodeWriterFactory()),
+                new WitSentHandleFinder(),
+                new CodeWriterFactory(),
+                [new UncancellableWitImports(), new CancellableWitImports()]),
             new WitBindingExportSectionWriter(
                 types,
                 flattener,
@@ -61,6 +63,7 @@ internal static class WitBindingWriterFixture
                 models,
                 syntax,
                 slotCoercions,
+                new WitSentHandleFinder(),
                 new CodeWriterFactory()));
     }
 }

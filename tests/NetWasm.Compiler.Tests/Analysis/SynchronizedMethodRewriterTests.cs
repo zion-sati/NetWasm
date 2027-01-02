@@ -225,7 +225,7 @@ public sealed class SynchronizedMethodRewriterTests
 
         public string Format(MethodDefinitionModel method) => method.Name;
 
-        public TypeDefinitionModel FindType(string fullName)
+        public TypeDefinitionModel FindType(string fullName, string feature)
         {
             Lookups++;
             return fullName switch

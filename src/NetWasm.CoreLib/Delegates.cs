@@ -19,8 +19,11 @@ namespace System
 
         public object? Target
         {
+            // As native AOT's, the object behind a delegate over a native function is not its target.
             get => _invocationList is null
-                ? _target
+                ? Runtime.InteropServices.NativeFunctionPointerWrapper.CanExist() &&
+                    _target is Runtime.InteropServices.NativeFunctionPointerWrapper ? null :
+                    _target is Linq.Expressions.MethodGroupTarget group ? group.Target : _target
                 : _invocationList[_invocationCount - 1]!.Target;
         }
 
@@ -58,10 +61,10 @@ namespace System
 
         public object? DynamicInvoke(params object?[]? args) => DynamicInvokeImpl(args);
 
-        public static Delegate? Combine(Delegate? left, Delegate? right)
+        public static Delegate? Combine(Delegate? a, Delegate? b)
         {
-            if (left is null) return right;
-            return left.CombineImpl(right);
+            if (a is null) return b;
+            return a.CombineImpl(b);
         }
 
         public static Delegate? Combine(params Delegate?[]? delegates) =>
@@ -77,31 +80,31 @@ namespace System
             return result;
         }
 
-        protected virtual Delegate CombineImpl(Delegate? value)
+        protected virtual Delegate CombineImpl(Delegate? d)
         {
-            if (value is null)
+            if (d is null)
             {
                 return this;
             }
-            if (GetType() != value.GetType())
+            if (GetType() != d.GetType())
             {
                 throw new ArgumentException();
             }
 
-            var valueList = value._invocationList;
-            var valueCount = valueList is null ? 1 : value._invocationCount;
+            var valueList = d._invocationList;
+            var valueCount = valueList is null ? 1 : d._invocationCount;
             if (_invocationList is null)
             {
                 var result = new Delegate?[1 + valueCount];
                 result[0] = this;
-                CopyInvocationList(value, result, 1);
+                CopyInvocationList(d, result, 1);
                 return NewMulticastDelegate(result, result.Length);
             }
 
             var resultCount = _invocationCount + valueCount;
             var resultList = _invocationList;
             if (resultCount <= resultList.Length &&
-                TrySetInvocationList(resultList, _invocationCount, value))
+                TrySetInvocationList(resultList, _invocationCount, d))
             {
                 return NewMulticastDelegate(resultList, resultCount);
             }
@@ -113,7 +116,7 @@ namespace System
             }
             var copy = new Delegate?[capacity];
             Array.Copy(resultList, copy, _invocationCount);
-            CopyInvocationList(value, copy, _invocationCount);
+            CopyInvocationList(d, copy, _invocationCount);
             return NewMulticastDelegate(copy, resultCount);
         }
 
@@ -128,24 +131,24 @@ namespace System
             return source.RemoveImpl(value);
         }
 
-        protected virtual Delegate? RemoveImpl(Delegate? value)
+        protected virtual Delegate? RemoveImpl(Delegate? d)
         {
-            if (value is null)
+            if (d is null)
             {
                 return this;
             }
 
-            var valueList = value._invocationList;
+            var valueList = d._invocationList;
             if (valueList is null)
             {
                 if (_invocationList is null)
                 {
-                    return Equals(value) ? null : this;
+                    return Equals(d) ? null : this;
                 }
 
                 for (var index = _invocationCount - 1; index >= 0; index--)
                 {
-                    if (!value.Equals(_invocationList[index]))
+                    if (!d.Equals(_invocationList[index]))
                     {
                         continue;
                     }
@@ -165,7 +168,7 @@ namespace System
                 return this;
             }
 
-            var valueCount = value._invocationCount;
+            var valueCount = d._invocationCount;
             for (var index = _invocationCount - valueCount; index >= 0; index--)
             {
                 if (!EqualInvocationLists(_invocationList, valueList, index, valueCount))
@@ -222,26 +225,32 @@ namespace System
 
         internal object GetTargetForSingleCastInstanceDelegate() => _target!;
 
+        // What a delegate over one native function holds its pointer in; null for any other delegate.
+        internal Runtime.InteropServices.NativeFunctionPointerWrapper? GetNativeFunctionPointerWrapper() =>
+            _invocationList is null ? _target as Runtime.InteropServices.NativeFunctionPointerWrapper : null;
+
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        public static bool operator ==(Delegate? left, Delegate? right)
+        public static bool operator ==(Delegate? d1, Delegate? d2)
         {
-            if (right is null) return left is null;
-            return ReferenceEquals(left, right) || right.Equals(left);
+            if (d2 is null) return d1 is null;
+            return ReferenceEquals(d1, d2) || d2.Equals(d1);
         }
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        public static bool operator !=(Delegate? left, Delegate? right) => !(left == right);
+        public static bool operator !=(Delegate? d1, Delegate? d2) => !(d1 == d2);
 
-        public override bool Equals(object? value)
+        public override bool Equals(object? obj)
         {
-            if (value is not Delegate other || GetType() != other.GetType()) return false;
+            if (obj is not Delegate other || GetType() != other.GetType()) return false;
             if (ReferenceEquals(this, other)) return true;
 
             if (_invocationList is null)
             {
                 return other._invocationList is null &&
                     MethodId == other.MethodId &&
-                    ReferenceEquals(_target, other._target);
+                    (ReferenceEquals(_target, other._target) ||
+                        // Only a program whose expression trees make delegates of method groups has such a target.
+                        _target is Linq.Expressions.MethodGroupTarget group && group.Equals(other._target));
             }
             if (other._invocationList is null ||
                 _invocationCount != other._invocationCount)
@@ -263,7 +272,9 @@ namespace System
             if (_invocationList is null)
             {
                 return MethodId * 13 +
-                    Runtime.CompilerServices.RuntimeHelpers.GetHashCode(_target) * 17;
+                    (_target is Linq.Expressions.MethodGroupTarget group
+                        ? group.GetHashCode()
+                        : Runtime.CompilerServices.RuntimeHelpers.GetHashCode(_target)) * 17;
             }
 
             var hash = 0;
@@ -309,8 +320,8 @@ namespace System
             public InvocationListEnumerator<TDelegate> GetEnumerator() => this;
         }
 
-        public static InvocationListEnumerator<TDelegate> EnumerateInvocationList<TDelegate>(TDelegate? value)
-            where TDelegate : Delegate => new(value);
+        public static InvocationListEnumerator<TDelegate> EnumerateInvocationList<TDelegate>(TDelegate? d)
+            where TDelegate : Delegate => new(d);
 
         private Delegate NewMulticastDelegate(Delegate?[] invocationList, int invocationCount)
         {
@@ -416,7 +427,7 @@ namespace System
 
     public abstract partial class MulticastDelegate : Delegate
     {
-        public sealed override bool Equals(object? value) => base.Equals(value);
+        public sealed override bool Equals(object? obj) => base.Equals(obj);
         public sealed override int GetHashCode() => base.GetHashCode();
 
         // Delegate already composes flat invocation lists; MulticastDelegate seals those
@@ -424,10 +435,10 @@ namespace System
         protected sealed override Delegate CombineImpl(Delegate? follow) => base.CombineImpl(follow);
         protected sealed override Delegate? RemoveImpl(Delegate? value) => base.RemoveImpl(value);
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        public static bool operator ==(MulticastDelegate? left, MulticastDelegate? right) =>
-            (Delegate?)left == right;
+        public static bool operator ==(MulticastDelegate? d1, MulticastDelegate? d2) =>
+            (Delegate?)d1 == d2;
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        public static bool operator !=(MulticastDelegate? left, MulticastDelegate? right) =>
-            (Delegate?)left != right;
+        public static bool operator !=(MulticastDelegate? d1, MulticastDelegate? d2) =>
+            (Delegate?)d1 != d2;
     }
 }

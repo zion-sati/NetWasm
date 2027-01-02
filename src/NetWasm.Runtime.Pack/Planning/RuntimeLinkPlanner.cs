@@ -61,15 +61,18 @@ public static class RuntimeLinkPlanner
             import.EntryPoint,
             import.Parameters.Select(MapNativeType).ToImmutableArray(),
             import.ReturnType is { } result ? MapNativeType(result) : null)).ToImmutableArray();
-        var nativeLibraries = request.NativeLibraries.Select(library => new RuntimeNativeLibrary(
-            library.LibraryName,
-            library.Target,
-            library.Path,
-            library.Sha256)).ToImmutableArray();
+        // The selector takes the host's full paths, which on Windows start with a drive.
+        var nativePaths = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (var library in request.NativeLibraries)
         {
             ValidateVirtualPath(library.Path);
+            nativePaths[Path.GetFullPath(library.Path)] = WithSingleSeparators(library.Path);
         }
+        var nativeLibraries = request.NativeLibraries.Select(library => new RuntimeNativeLibrary(
+            library.LibraryName,
+            library.Target,
+            Path.GetFullPath(library.Path),
+            library.Sha256)).ToImmutableArray();
         // Imports of the C library are the runtime's own exports (RuntimeSystemImportPartitioner).
         var imports = new RuntimeSystemImportPartitioner().Partition(nativeImports);
         var nativeBindings = new RuntimeNativeProviderSelector().Select(new(
@@ -104,7 +107,7 @@ public static class RuntimeLinkPlanner
             request.AssetRoot, target.AllowedUndefinedSymbols);
         var nativeInputs = nativeBindings.Select(binding => binding.Provider)
             .DistinctBy(provider => provider.Path, StringComparer.Ordinal)
-            .Select(provider => new RuntimeLinkPlanAsset(provider.Path, provider.Sha256));
+            .Select(provider => new RuntimeLinkPlanAsset(nativePaths[provider.Path], provider.Sha256));
         // A browser link takes the stand-ins too: like a component's, its module has no Emscripten JavaScript.
         var emscriptenArchives = target.EmscriptenArchives is { } emscripten
             ? ImmutableArray.Create(emscripten.Support, emscripten.StandIns)
@@ -121,7 +124,7 @@ public static class RuntimeLinkPlanner
 
         // The existing builder canonicalizes paths using the host platform.
         // Map only those path values back to MEMFS names; every flag/order is unchanged.
-        var paths = new Dictionary<string, string>(StringComparer.Ordinal);
+        var paths = new Dictionary<string, string>(nativePaths, StringComparer.Ordinal);
         paths[Path.GetFullPath(Path.Combine(Path.GetFullPath(request.AssetRoot), target.RuntimeArchive.Path))] = runtimeInput.Path;
         paths[Path.GetFullPath(Path.Combine(
             Path.GetFullPath(request.AssetRoot), target.CollectorArchive.Path))] =
@@ -140,10 +143,6 @@ public static class RuntimeLinkPlanner
         {
             paths[Path.GetFullPath(Path.Combine(Path.GetFullPath(request.AssetRoot), asset.Path))] =
                 ResolveInput(request.AssetRoot, asset).Path;
-        }
-        foreach (var nativeLibrary in request.NativeLibraries)
-        {
-            paths[Path.GetFullPath(nativeLibrary.Path)] = nativeLibrary.Path;
         }
         paths[Path.GetFullPath(request.OutputPath)] = request.OutputPath;
         var virtualArguments = arguments.Select(argument => MapPathArgument(argument, paths))
@@ -214,6 +213,10 @@ public static class RuntimeLinkPlanner
 
         return argument;
     }
+
+    // One name for each file, so that an output is recognized as an input however the input was written.
+    private static string WithSingleSeparators(string path) =>
+        "/" + string.Join('/', path.Split('/', StringSplitOptions.RemoveEmptyEntries));
 
     private static void ValidateVirtualPath(string path)
     {

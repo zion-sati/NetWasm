@@ -18,7 +18,7 @@ internal sealed class DelegateAsynchronousCallBodyBuilder(
 
     private readonly Lazy<MethodInstanceModel> _constructor = new(() =>
     {
-        var exception = types.Create(snapshot).FindType("System.PlatformNotSupportedException");
+        var exception = types.Create(snapshot).FindType("System.PlatformNotSupportedException", "a delegate's BeginInvoke or EndInvoke");
         // The type declares only its three constructors; this one takes the message.
         var constructor = exception.Methods.Select(methods.GetMethod)
             .ContractMember(static method =>

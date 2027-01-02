@@ -30,6 +30,9 @@ public static class RuntimeExceptionGetters
         _ => $"Get{kind}Exception",
     };
 
+    // What needs the kind's types, for the diagnostic of a System library that lacks one.
+    public static string Feature(ManagedExceptionKind kind) => $"an implicit {kind} check";
+
     // A kind that stops the program instead of throwing: its getter only reports, writing no exception, and
     // managed.throw traps after it. No handler catches a trap, in any host; Environment.FailFast would instead throw
     // PlatformNotSupportedException where the host has no process exit.

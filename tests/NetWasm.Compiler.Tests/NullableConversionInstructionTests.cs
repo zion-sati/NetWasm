@@ -13,7 +13,7 @@ public sealed class NullableConversionInstructionTests
     public void NumericConversionPreservesPresentValues(bool liftedToNull)
     {
         var instruction = new NumericConvertInstruction(TypeCode.Int32, TypeCode.Int64, liftedToNull);
-        var frame = new InterpretedFrame([], 0, 1);
+        var frame = new InterpretedFrame(new([], maxStackDepth: 1, maxContinuationDepth: 0, []), [], localCount: 0);
         frame.Push(42);
 
         Assert.Equal(1, instruction.Run(frame));
@@ -28,7 +28,7 @@ public sealed class NullableConversionInstructionTests
     public void LiftedNumericConversionPropagatesNull()
     {
         var instruction = new NumericConvertInstruction(TypeCode.Int32, TypeCode.Int64, true);
-        var frame = new InterpretedFrame([], 0, 1);
+        var frame = new InterpretedFrame(new([], maxStackDepth: 1, maxContinuationDepth: 0, []), [], localCount: 0);
         frame.Push(null);
 
         Assert.Equal(1, instruction.Run(frame));
@@ -40,7 +40,7 @@ public sealed class NullableConversionInstructionTests
     public void NonNullableNumericConversionRejectsNull()
     {
         var instruction = new NumericConvertInstruction(TypeCode.Int32, TypeCode.Int64, false);
-        var frame = new InterpretedFrame([], 0, 1);
+        var frame = new InterpretedFrame(new([], maxStackDepth: 1, maxContinuationDepth: 0, []), [], localCount: 0);
         frame.Push(null);
 
         Assert.Throws<InvalidOperationException>(() => instruction.Run(frame));
@@ -51,7 +51,7 @@ public sealed class NullableConversionInstructionTests
     public void NullableValueGuardPreservesTheBoxedUnderlyingValue()
     {
         var instruction = new NullableValueInstruction();
-        var frame = new InterpretedFrame([], 0, 1);
+        var frame = new InterpretedFrame(new([], maxStackDepth: 1, maxContinuationDepth: 0, []), [], localCount: 0);
         object value = true;
         frame.Push(value);
 
@@ -66,7 +66,7 @@ public sealed class NullableConversionInstructionTests
     public void NullableValueGuardRejectsNull()
     {
         var instruction = new NullableValueInstruction();
-        var frame = new InterpretedFrame([], 0, 1);
+        var frame = new InterpretedFrame(new([], maxStackDepth: 1, maxContinuationDepth: 0, []), [], localCount: 0);
         frame.Push(null);
 
         Assert.Throws<InvalidOperationException>(() => instruction.Run(frame));

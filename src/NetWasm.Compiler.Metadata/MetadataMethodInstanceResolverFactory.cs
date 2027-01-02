@@ -42,7 +42,7 @@ public sealed class MetadataMethodInstanceResolverFactory(
             _types.Create(snapshot),
             definitions,
             _methods.Create(snapshot),
-            new ArrayMethodResolver(signatureComparer),
+            new ArrayMethodResolver(signatureComparer, stackTypes),
             stackTypes,
             new FrameworkMethodContractValidator(new MetadataAssemblyResolver(
                 materialized.MetadataAssemblies, ImmutableDictionary<string, string>.Empty, availability)),
@@ -51,15 +51,9 @@ public sealed class MetadataMethodInstanceResolverFactory(
             new MetadataCrossAssemblyPrivateAccessValidator(new MetadataAssemblyResolver(
                 materialized.MetadataAssemblies, ImmutableDictionary<string, string>.Empty, availability)),
             new MetadataBaseTypeIdentityResolver(definitions,
-                new MetadataAssemblyResolver(materialized.MetadataAssemblies,
-                    materialized.ReferenceAssemblyAliases, availability), signatures));
+                MetadataDefinitionSourceResolverFactory.Create(materialized, availability), signatures));
         return new MetadataMethodInstanceResolver(
-            new ManagedAssemblyResolver(
-                materialized.Assemblies.ToImmutableDictionary(
-                    assembly => assembly.Identity.Name,
-                    StringComparer.Ordinal),
-                materialized.ReferenceAssemblyAliases,
-                availability),
+            MetadataDefinitionSourceResolverFactory.Create(materialized, availability),
             references);
     }
 }

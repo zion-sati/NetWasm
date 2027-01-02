@@ -117,8 +117,9 @@ def publish(side, feed, version, workload, optimization, root, sdk, environment=
     env = dict(isolated_environment(root / side), **(environment or {}))
     selection = [f'-p:NetWasmGarbageCollector={collector}'] if collector else []
     selection += [f'-p:{value}' for value in properties]
+    # Versions before 0.19 ignore NetWasmRelaxedSimd.
     run(['dotnet', 'publish', f'{name}.csproj', '-c', 'Release', f'-p:NetWasmOptimization={optimization}',
-         '-p:NetWasmOptimizerConverge=true', *selection, '-o', 'out', '--disable-build-servers', '--nologo'], cell, env, cell / 'publish.log')
+         '-p:NetWasmOptimizerConverge=true', '-p:NetWasmRelaxedSimd=true', *selection, '-o', 'out', '--disable-build-servers', '--nologo'], cell, env, cell / 'publish.log')
     return cell / 'out' / f'{name}.wasm'
 
 

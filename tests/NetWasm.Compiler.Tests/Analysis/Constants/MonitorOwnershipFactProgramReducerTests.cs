@@ -7,6 +7,7 @@ using NetWasm.Compiler.Analysis.Constants;
 using NetWasm.Compiler.ControlFlow;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Metadata;
+using NetWasm.Compiler.Tests.Analysis.Contradictions;
 
 namespace NetWasm.Compiler.Tests.Analysis.Constants;
 
@@ -14,7 +15,7 @@ using static NetWasm.Compiler.Tests.Analysis.StaticArrays.StaticArrayTestSupport
 
 // Monitor.OwnershipObserved loads false over a program that names neither Monitor.Exit nor Monitor.IsEntered, and stays
 // a call over one that names either, by any instruction; a program that never asks is left alone, and one that names
-// either after the query folded fails.
+// either after the query folded is recorded.
 public sealed class MonitorOwnershipFactProgramReducerTests
 {
     private static readonly AssemblyIdentity CoreLib = new("CoreLibMonitor");
@@ -62,7 +63,7 @@ public sealed class MonitorOwnershipFactProgramReducerTests
     {
         var types = new Types();
 
-        var changes = new MonitorOwnershipFactProgramReducer(types, new Methods(), new CountingSpecializer(), UnrecordedProgramFacts.Instance)
+        var changes = new MonitorOwnershipFactProgramReducer(types, new Methods(), new CountingSpecializer(), _contradictions)
             .Reduce(Program(Using(OtherExit), Using(Exit)), ReachabilityRoots.Empty);
 
         Assert.Empty(changes);
@@ -82,46 +83,33 @@ public sealed class MonitorOwnershipFactProgramReducerTests
     }
 
     [Fact]
-    public void AnObserverAfterTheFoldFailsTheCompile()
+    public void AnObserverAfterTheFoldIsRecorded()
     {
         var reducer = Reducer(new CountingSpecializer());
         var folded = Assert.Single(reducer.Reduce(Program(Asking()), ReachabilityRoots.Empty)).Value;
         var settled = Body(0x06000010, [.. folded.Instructions]);
 
         Assert.Empty(reducer.Reduce(Program(settled), ReachabilityRoots.Empty));
-        Assert.Throws<InvalidOperationException>(() => reducer.Reduce(Program(settled, Using(IsEntered)), ReachabilityRoots.Empty));
-    }
-
-    // An analysis held to a whole program that observed ownership keeps the call though it names no observer itself;
-    // one held to a program that folded folds, and records it.
-    [Theory]
-    [InlineData(true, false)]
-    [InlineData(false, true)]
-    public void AHeldAnswerDecidesAndAFoldIsRecorded(bool observed, bool folds)
-    {
-        var facts = new ProgramFactRecorder(new ProgramFactAnswers(observed, ContextsMayChange: true, []));
-
-        var changes = new MonitorOwnershipFactProgramReducer(new Types(), new Methods(), new CountingSpecializer(), facts)
-            .Reduce(Program(Asking()), ReachabilityRoots.Empty);
-
-        Assert.Equal(folds ? 1 : 0, changes.Count);
-        Assert.Equal(!folds, facts.Answers.OwnershipObserved);
+        Assert.Empty(reducer.Reduce(Program(settled, Using(IsEntered)), ReachabilityRoots.Empty));
+        Assert.Contains("Monitor.IsEntered after its monitors stopped", Assert.Single(_contradictions.Found), StringComparison.Ordinal);
     }
 
     [Fact]
     public void TheDependenciesAreRequired()
     {
-        Assert.Throws<ArgumentNullException>(() => new MonitorOwnershipFactProgramReducer(null!, new Methods(), new CountingSpecializer(), UnrecordedProgramFacts.Instance));
-        Assert.Throws<ArgumentNullException>(() => new MonitorOwnershipFactProgramReducer(new Types(), null!, new CountingSpecializer(), UnrecordedProgramFacts.Instance));
-        Assert.Throws<ArgumentNullException>(() => new MonitorOwnershipFactProgramReducer(new Types(), new Methods(), null!, UnrecordedProgramFacts.Instance));
+        Assert.Throws<ArgumentNullException>(() => new MonitorOwnershipFactProgramReducer(null!, new Methods(), new CountingSpecializer(), _contradictions));
+        Assert.Throws<ArgumentNullException>(() => new MonitorOwnershipFactProgramReducer(new Types(), null!, new CountingSpecializer(), _contradictions));
+        Assert.Throws<ArgumentNullException>(() => new MonitorOwnershipFactProgramReducer(new Types(), new Methods(), null!, _contradictions));
         Assert.Throws<ArgumentNullException>(() => new MonitorOwnershipFactProgramReducer(new Types(), new Methods(), new CountingSpecializer(), null!));
         var reducer = Reducer(new CountingSpecializer());
         Assert.Throws<ArgumentNullException>(() => reducer.Reduce(null!, ReachabilityRoots.Empty));
         Assert.Throws<ArgumentNullException>(() => reducer.Reduce(Program(Asking()), null!));
     }
 
-    private static MonitorOwnershipFactProgramReducer Reducer(IMethodSpecializer specializer) =>
-        new(new Types(), new Methods(), specializer, UnrecordedProgramFacts.Instance);
+    private readonly RecordingContradictions _contradictions = new();
+
+    private MonitorOwnershipFactProgramReducer Reducer(IMethodSpecializer specializer) =>
+        new(new Types(), new Methods(), specializer, _contradictions);
 
     // Asks, then calls the namesakes, which are not the query.
     private static ManagedMethodBody Asking() => Body(0x06000010,
@@ -163,7 +151,7 @@ public sealed class MonitorOwnershipFactProgramReducerTests
     {
         public int Lookups { get; private set; }
 
-        public TypeDefinitionModel FindType(string fullName)
+        public TypeDefinitionModel FindType(string fullName, string feature)
         {
             Lookups++;
             return fullName == "System.Threading.Monitor"

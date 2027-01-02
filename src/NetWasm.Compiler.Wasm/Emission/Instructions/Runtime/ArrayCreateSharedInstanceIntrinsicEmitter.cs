@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Core.Numbering;
 using NetWasm.Compiler.Wasm.Emission.Support;
 using NetWasm.Compiler.Wasm.Encoding;
 
@@ -54,7 +55,7 @@ internal sealed class ArrayCreateSharedInstanceIntrinsicEmitter(
             {
                 Get(code, request.Local(2, CliValueKind.NativeInt));
                 code.Write(WasmInstruction.WithOperand(WasmOpcodes.I32Load, WasmInstructionOperand.Memory(2, 0)));
-                I32(code, typeId);
+                code.Write(WasmInstruction.Constant(typeId, wide: false));
                 Get(code, elementId);
                 Call(code, request, RuntimeImportSymbol.AllocateReferenceArray);
                 Set(code, result);
@@ -91,7 +92,7 @@ internal sealed class ArrayCreateSharedInstanceIntrinsicEmitter(
     private void Allocate(
         RuntimeIntrinsicEmissionRequest request,
         IWasmInstructionWriter code,
-        int typeId,
+        ProgramNumber typeId,
         int elementId,
         int rank,
         int result,
@@ -99,7 +100,7 @@ internal sealed class ArrayCreateSharedInstanceIntrinsicEmitter(
     {
         Get(code, rank);
         Get(code, request.Local(2, CliValueKind.NativeInt));
-        I32(code, typeId);
+        code.Write(WasmInstruction.Constant(typeId, wide: false));
         Get(code, elementId);
         I32(code, 0);
         I32(code, 1);

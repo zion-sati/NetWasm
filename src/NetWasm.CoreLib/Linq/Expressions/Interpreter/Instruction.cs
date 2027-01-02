@@ -11,21 +11,30 @@ namespace System.Linq.Expressions.Interpreter
 
         internal virtual int ProducedStack => 0;
 
-        internal int StackBalance => ProducedStack - ConsumedStack;
-
         internal abstract int Run(InterpretedFrame frame);
     }
 
-    internal readonly struct InstructionArray
+    internal readonly struct RuntimeLabel(int index, int continuationStackDepth, int stackDepth)
     {
-        internal InstructionArray(Instruction[] instructions, int maxStackDepth)
-        {
-            Instructions = instructions;
-            MaxStackDepth = maxStackDepth;
-        }
+        internal int Index { get; } = index;
 
-        internal Instruction[] Instructions { get; }
+        internal int StackDepth { get; } = stackDepth;
 
-        internal int MaxStackDepth { get; }
+        internal int ContinuationStackDepth { get; } = continuationStackDepth;
+    }
+
+    internal readonly struct InstructionArray(
+        Instruction[] instructions,
+        int maxStackDepth,
+        int maxContinuationDepth,
+        RuntimeLabel[] labels)
+    {
+        internal Instruction[] Instructions { get; } = instructions;
+
+        internal int MaxStackDepth { get; } = maxStackDepth;
+
+        internal int MaxContinuationDepth { get; } = maxContinuationDepth;
+
+        internal RuntimeLabel[] Labels { get; } = labels;
     }
 }

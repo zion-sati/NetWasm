@@ -36,6 +36,8 @@ internal sealed record CompiledUnit(
     public bool IsAggressiveInlining { get; init; }
     public bool IsNoInlining { get; init; }
     public string EnvironmentKey { get; init; } = "";
+    // What the body takes of the program's numbers.
+    public UnitCodeNumbers Numbers { get; init; } = UnitCodeNumbers.None;
     // How many times emission wrote each of the method's original blocks.
     public ImmutableDictionary<int, int> BlockEmissionCounts { get; init; } =
         ImmutableDictionary<int, int>.Empty;

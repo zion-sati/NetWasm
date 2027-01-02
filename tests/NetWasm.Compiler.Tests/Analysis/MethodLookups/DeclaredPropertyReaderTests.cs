@@ -73,11 +73,11 @@ public sealed class DeclaredPropertyReaderTests
     [Fact]
     public void RejectsMissingInputs()
     {
-        Assert.Throws<ArgumentNullException>(() => Reader().Read(null!, Lookups.Of(LookupKind.Property, "Value", 0)));
+        Assert.Throws<ArgumentNullException>(() => Reader().Read(null!, Lookups.Of(MemberLookupKind.Property, "Value", 0)));
         Assert.Throws<ArgumentNullException>(() => Reader().Read(_box, null!));
     }
 
-    private ImmutableArray<LookupMember> Read(int flags) => Reader().Read(_box, Lookups.Of(LookupKind.Property, "Value", flags));
+    private ImmutableArray<LookupMember> Read(int flags) => Reader().Read(_box, Lookups.Of(MemberLookupKind.Property, "Value", flags));
 
     private DeclaredPropertyReader Reader() => new(_world, _world, new DeclaredMethodResolver(_world, _world), _world);
 }

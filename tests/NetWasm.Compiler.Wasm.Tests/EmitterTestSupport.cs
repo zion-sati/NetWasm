@@ -4,12 +4,12 @@
 using System.Collections.Immutable;
 using System.Collections.Generic;
 using System.Runtime.CompilerServices;
-using Microsoft.Extensions.DependencyInjection;
 using NetWasm.Compiler.ControlFlow.Structured;
 using NetWasm.Compiler.ControlFlow.Structuring;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Core.IntermediateRepresentation.Delegates;
 using NetWasm.Compiler.Core.IntermediateRepresentation.Members;
+using NetWasm.Compiler.Core.Numbering;
 using NetWasm.Compiler.Core.Types;
 using NetWasm.Compiler.Wasm.Emission.Instructions.Objects.Allocation;
 using NetWasm.Compiler.Wasm.Emission;
@@ -24,6 +24,7 @@ using NetWasm.Compiler.Wasm.Emission.Methods;
 using NetWasm.Compiler.Wasm.Emission.Planning;
 using NetWasm.Compiler.Wasm.Emission.Support;
 using NetWasm.Compiler.Wasm.Encoding;
+using NetWasm.Extensions.DependencyInjection;
 using static NetWasm.Compiler.Wasm.Tests.EmitterTestSupport;
 
 using NetWasm.Compiler.Wasm.Emission.Instructions.Calls.ManagedCallSites;
@@ -311,7 +312,7 @@ internal static class EmitterTestSupport
 
     // The emitter's direct value load selection, as the composition root builds it, over the program's methods.
     public static DirectValueLoadSelector CreateDirectValueLoads(IMethodRepository methods) => new(
-        new FrameAddressEscapeFinder(new FrameAddressUseClassifier(), new InstructionStackEffectResolver(methods)),
+        new FrameAddressTracer(new FrameAddressUseClassifier(), new InstructionStackEffectResolver(methods)),
         new PendingWriteFinder());
 
     public static ValueFrameLayoutPlanner CreateValueFrameLayoutPlanner(
@@ -355,7 +356,7 @@ internal static class EmitterTestSupport
     public static IValueFrameEntryEmitter CreateValueFrameEntry(
         FakeProgram program, RecordingLayoutProvider layouts, IRuntimeImportResolver imports) =>
         new ValueFrameEntryEmitter(layouts, layouts, CreateArgumentSignatureTypes(program),
-            imports, CreateValueFrameAddresses(layouts),
+            imports, new RuntimeValueFrameAllocator(CreateAddressInstructions(layouts), imports), CreateValueFrameAddresses(layouts),
             new ValueFrameInitializationEmitter(layouts, layouts, CreateValueFrameAddresses(layouts)),
             new SmallValueCopyEmitter(new BulkValueCopyEmitter(layouts)),
             new ManagedAggregateValueInitializer(layouts));
@@ -369,6 +370,7 @@ internal static class EmitterTestSupport
         IRuntimeImportResolver runtimeImports) =>
             new MethodFrameExitEmitter(
                 runtimeImports,
+                new RuntimeValueFrameReleaser(runtimeImports),
                 new StackTraceFrameExitEmitter(runtimeImports),
                 new LazyRootFrameEmitter(new RecordingLayoutProvider(), runtimeImports));
 
@@ -381,7 +383,6 @@ internal static class EmitterTestSupport
     public static IRuntimeCoreInitializer CreateRuntimeCoreInitializer(
         RecordingLayoutProvider layouts,
         IRuntimeImportResolver runtimeImports) => new RuntimeCoreInitializer(
-            layouts,
             layouts,
             runtimeImports,
             CreateAddressInstructions(layouts));
@@ -396,6 +397,7 @@ internal static class EmitterTestSupport
             runtimeImports,
             CreateAddressInstructions(layouts),
             CreateRuntimeCoreInitializer(layouts, runtimeImports),
+            new TypeObjectRegistrationEmitter(runtimeImports, CreateAddressInstructions(layouts)),
             new GeneratedFunctionWriterFactory());
 
     public static IReferenceComparisonEmitter CreateReferenceComparisons(
@@ -598,21 +600,23 @@ internal static class EmitterTestSupport
         instructions[^1].Opcode == WasmOpcodes.Call &&
         instructions[^1].Operand.UnsignedValue == RecordReferenceWriteImport(request);
 
+    // A context whose instruction at offset 0 stores a call's result whole: an int, which local 7 holds.
+    internal static MethodEmissionContext CallResultStoredWhole(MethodEmissionContext context, CliTypeIdentity valueType) => context with
+    {
+        StructResultLocals = NetWasm.Compiler.Wasm.Emission.StructResults.StructResultLocals.Sequential(7, [CliValueKind.I4]),
+        CallResultLanes = CallResultLanePlan.Empty with
+        {
+            WholeStores = ImmutableDictionary<int, NetWasm.Compiler.Wasm.Emission.StructResults.StructResultShape>.Empty.Add(0, new(valueType,
+                [new(0, 4, CliTypeIdentity.Primitive("i4", CliValueKind.I4), CliValueKind.I4)], 4)),
+        },
+    };
+
     // A context whose instruction at offset 0 stores a call's result whole, and whose aggregate projection (address-taken
     // or by-reference) owns that same store: a pairing the lane planner never makes.
     internal static MethodEmissionContext CallResultStoredWholeThroughProjection(MethodEmissionContext context,
         CliTypeIdentity valueType, bool addressTaken)
     {
-        var shape = new NetWasm.Compiler.Wasm.Emission.StructResults.StructResultShape(valueType,
-            [new(0, 4, CliTypeIdentity.Primitive("i4", CliValueKind.I4), CliValueKind.I4)], 4);
-        context = context with
-        {
-            CallResultLanes = CallResultLanePlan.Empty with
-            {
-                WholeStores = ImmutableDictionary<int, NetWasm.Compiler.Wasm.Emission.StructResults.StructResultShape>.Empty
-                    .Add(0, shape),
-            },
-        };
+        context = CallResultStoredWhole(context, valueType);
         return addressTaken
             ? context with
             {
@@ -721,8 +725,6 @@ internal static class EmitterTestSupport
             Lookups.Of(ImmutableDictionary<string, TypeTestSiteModel>.Empty),
             Lookups.Whole(ImmutableDictionary<string, MethodInstanceModel>.Empty),
             Lookups.Whole<IReadOnlyList<CliTypeIdentity>>([CliTypeIdentity.Named(Assembly, "Test", "Callback", isValueType: false)]),
-            [],
-            ImmutableDictionary<EntityKey, JavaScriptAsyncMethodBinding>.Empty,
             StackTraceMethodPlan.Disabled,
             new RuntimeImportSelection(
                 WasmModuleProfile.CoreApplication,
@@ -730,8 +732,7 @@ internal static class EmitterTestSupport
                 IncludeFinalization: true),
             FinalizationPlan.Empty,
             ManagedCallSites: Lookups.Of(ImmutableDictionary<NetWasm.Compiler.Core.IntermediateRepresentation.Calls.ManagedCallSiteKey, NetWasm.Compiler.Core.IntermediateRepresentation.Calls.ManagedCallSite>.Empty),
-            ImmutableDictionary<string, ObjectArrayDelegateAdapterPlan>.Empty,
-            MemberExecutionPlan.Empty);
+            InstructionModulePlans.None);
     }
 
     internal static IFunctionIndexResolver CreateFunctionIndexResolver(
@@ -826,6 +827,19 @@ internal static class EmitterTestSupport
                     RuntimeImportSelection = instruction.Target.RuntimeImportSelection with
                     {
                         IncludeDispatchMissReport = true,
+                    },
+                },
+            };
+        }
+        else if (intrinsic == RuntimeIntrinsic.ReportUnobservedTaskException)
+        {
+            instruction = instruction with
+            {
+                Target = instruction.Target with
+                {
+                    RuntimeImportSelection = instruction.Target.RuntimeImportSelection with
+                    {
+                        IncludeUnobservedTaskReport = true,
                     },
                 },
             };
@@ -1046,6 +1060,8 @@ internal sealed class RecordingLayoutProvider(
     public EntityKey? FieldRequest { get; private set; }
     public EntityKey? StaticFieldRequest { get; private set; }
     public string? StringRequest { get; private set; }
+    private readonly List<(int First, string Member)> _descriptors = [];
+
     public MethodInstanceModel? MethodDescriptorRequest { get; private set; }
     public FieldInstanceModel? FieldDescriptorRequest { get; private set; }
 
@@ -1059,32 +1075,29 @@ internal sealed class RecordingLayoutProvider(
     public int ArrayElementTypeIdOffset => ArrayDataPointerOffset + Target.AddressSize;
     public RectangularArrayLayout Provide() =>
         RectangularArrayLayout.Create(Target, ArrayElementTypeIdOffset);
-    public int StringTypeId => 13;
-    public int TypeTypeId => 14;
+    public ProgramNumber StringTypeId => new(ProgramNumberKind.Type, 13);
+    public ProgramNumber TypeTypeId => new(ProgramNumberKind.Type, 14);
     public int DelegateTargetOffset => 4;
     public int DelegateMethodIdOffset => 8;
     public int DelegateInvocationListOffset => 12;
     public int DelegateInvocationCountOffset => 16;
-    public int GetExceptionObject(ManagedExceptionKind kind) => 300 + (int)kind * 4;
+    public ProgramNumber GetExceptionObject(ManagedExceptionKind kind) => new(ProgramNumberKind.ExceptionObject, 300 + (int)kind * 4);
     public int StaticDataEnd => 256;
     public ImmutableArray<TypeDescriptorLayout> TypeDescriptors =>
         [new(TypeKey, 9, 0, 16, [], null)];
     public ImmutableArray<ConstructedTypeDescriptorLayout> ConstructedTypeDescriptors => [];
     public ImmutableArray<ValueTypeDescriptorLayout> ValueTypeDescriptors => [];
     public ImmutableArray<EnumMetadataLayout> EnumMetadata => [];
-    public ImmutableArray<int> StaticRootAddresses => [200];
+    public int StaticRootTableAddress => 200;
     public ImmutableArray<DataSegment> DataSegments => [];
     public int DeclaringTypeIdOffset => 24;
     public int RequiresDeclaringTypeOffset => 28;
-    public int TypeTableAddress { get; init; } = 160;
-    public IEntryLookup<string, int> TypeObjectAddresses { get; init; } = Lookups.NoEntries<string, int>();
-    public int TypeObjectTableAddress { get; init; }
-    public int TypeObjectCacheAddress { get; init; }
+    public ProgramNumber TypeTableAddress { get; init; } = new(ProgramNumberKind.TypeTable, 160);
+    public IEntryLookup<string, ProgramNumber> TypeObjectAddresses { get; init; } = Lookups.NoEntries<string, ProgramNumber>();
+    public ProgramNumber TypeObjectCacheAddress { get; init; }
 
     // Types the program lays out no object for.
     public ImmutableHashSet<string> TypesWithoutObjectLayout { get; init; } = [];
-    public int TypeObjectCount { get; init; }
-    public int TypeObjectSize { get; init; }
 
     public ImmutableArray<int> ObjectReferenceOffsets { get; init; } = [];
 
@@ -1141,16 +1154,23 @@ internal sealed class RecordingLayoutProvider(
         return new StringLayout(220, 1, StringDataOffset);
     }
 
-    public int GetDescriptorAddress(MethodInstanceModel method)
+    public ProgramNumber GetDescriptorAddress(MethodInstanceModel method)
     {
         MethodDescriptorRequest = method;
-        return 224;
+        return new(ProgramNumberKind.MethodDescriptor, DescriptorAddress(method.CanonicalName, 224));
     }
 
-    public int GetDescriptorAddress(FieldInstanceModel field)
+    public ProgramNumber GetDescriptorAddress(FieldInstanceModel field)
     {
         FieldDescriptorRequest = field;
-        return 228;
+        return new(ProgramNumberKind.FieldDescriptor, DescriptorAddress(field.CanonicalName, 228));
+    }
+
+    // The first member asked for is at the first address, the others 8 bytes apart in the order they are asked for.
+    private int DescriptorAddress(string member, int first)
+    {
+        if (!_descriptors.Contains((first, member))) _descriptors.Add((first, member));
+        return first + 8 * _descriptors.Where(entry => entry.First == first).ToList().IndexOf((first, member));
     }
 }
 

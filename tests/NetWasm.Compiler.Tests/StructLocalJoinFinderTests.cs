@@ -43,6 +43,10 @@ public sealed class StructLocalJoinFinderTests
         Assert.Null(_finder.Find(Joined(), 5, static producer => producer == 4));
     }
 
+    [Fact]
+    public void ASwitchIntoTheJoinFindsNone() =>
+        Assert.Null(_finder.Find(Joined().SetItem(1, I(1, CilOperation.Switch, new CilOperand.SwitchTargets([4, 5]))), 5, static _ => true));
+
     // `x = a ? b : c ? d : e` after inlining: the arm building b branches to the branch ending the arm building d, so
     // both values reach the join through it.
     // 0 ldarg; 1 brtrue 6; 2 ldarg; 3 brtrue 8; 4 ldloc 0; 5 br 7 (b's arm ends); 6 ldloc 1; 7 br 9 (d's arm

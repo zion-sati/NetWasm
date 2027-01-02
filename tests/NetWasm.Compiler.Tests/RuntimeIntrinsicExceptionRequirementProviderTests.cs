@@ -66,11 +66,11 @@ public sealed class RuntimeIntrinsicExceptionRequirementProviderTests
         Assert.Equal(ManagedExceptionKind.DivideByZero, requirement.Kind);
     }
 
-    // A PackedSimd lane index outside the vector throws as upstream does; the other shapes, the internal Shuffle
-    // among them (any index is defined: zero beyond 31), throw nothing.
+    // A PackedSimd lane index outside the vector, or an index of Shuffle outside both, throws as upstream does; the other
+    // shapes throw nothing.
     [Theory]
     [InlineData("Add", "v:i4,v:i4", false)]
-    [InlineData("Shuffle", "v:u1,v:u1,v:u1", false)]
+    [InlineData("Shuffle", "v:u1,v:u1,v:u1", true)]
     [InlineData("ExtractScalar", "v:i4,s:u1", true)]
     [InlineData("LoadScalarAndInsert", "p:i4,v:i4,s:u1", true)]
     [InlineData("StoreSelectedScalar", "p:i4,v:i4,s:u1", true)]
@@ -149,11 +149,16 @@ public sealed class RuntimeIntrinsicExceptionRequirementProviderTests
             // The generic GetValues still allocates the array it fills.
             cases.Add(RuntimeIntrinsic.EnumGetValues, "Run", 1, [ManagedExceptionKind.OutOfMemory]);
 
-            cases.Add(
-                RuntimeIntrinsic.EnumConvert,
-                "InternalToDateTime",
-                0,
-                [ManagedExceptionKind.InvalidCast]);
+            cases.Add(RuntimeIntrinsic.EnumGetMetadata, "Run", 1, [ManagedExceptionKind.Argument]);
+
+            foreach (var prefix in new[] { "Internal", "System.IConvertible." })
+            {
+                cases.Add(RuntimeIntrinsic.EnumConvert, prefix + "ToDateTime", 0, [ManagedExceptionKind.InvalidCast]);
+                foreach (var type in new[] { "Boolean", "Single", "Double", "Decimal" })
+                    cases.Add(RuntimeIntrinsic.EnumConvert, prefix + "To" + type, 0, []);
+                foreach (var type in new[] { "Char", "SByte", "Byte", "Int16", "UInt16", "Int32", "UInt32", "Int64", "UInt64" })
+                    cases.Add(RuntimeIntrinsic.EnumConvert, prefix + "To" + type, 0, [ManagedExceptionKind.Overflow]);
+            }
             return cases;
         }
     }
@@ -214,7 +219,11 @@ public sealed class RuntimeIntrinsicExceptionRequirementProviderTests
             RuntimeIntrinsic.IntegerDivRem =>
                 [ManagedExceptionKind.DivideByZero, ManagedExceptionKind.Overflow],
             RuntimeIntrinsic.EnumGetValues =>
-                [ManagedExceptionKind.ArgumentNull, ManagedExceptionKind.Argument, ManagedExceptionKind.OutOfMemory],
+                [ManagedExceptionKind.ArgumentNull, ManagedExceptionKind.Argument, ManagedExceptionKind.NotSupported,
+                    ManagedExceptionKind.OutOfMemory],
+            RuntimeIntrinsic.DelegateClone => [ManagedExceptionKind.InvalidCast, ManagedExceptionKind.OutOfMemory],
+            RuntimeIntrinsic.EnumConvert => [ManagedExceptionKind.Overflow],
+            RuntimeIntrinsic.EnumGetMetadata or
             RuntimeIntrinsic.EnumGetNames or
             RuntimeIntrinsic.EnumGetName or
             RuntimeIntrinsic.EnumIsDefined or

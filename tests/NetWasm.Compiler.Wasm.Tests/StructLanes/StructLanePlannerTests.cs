@@ -35,10 +35,27 @@ public sealed class StructLanePlannerTests
         Assert.Same(PairShape, plan.CallResults.Calls[79]);
     }
 
+    // A call whose result is returned as it is: with a returned local in lanes elsewhere, or as the only one.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AReturnedCallsResultStaysInTheReturnsLanes(bool besideALocal)
+    {
+        var finders = new Finders { Returns = besideALocal ? Returned : null, ReturnedCalls = ImmutableDictionary<int, int>.Empty.Add(41, 40) };
+
+        var plan = Plan(finders, PairShape);
+
+        Assert.Equal(besideALocal ? [1] : [], plan.Return!.Locals);
+        Assert.Equal([41], plan.Return.Returns);
+        Assert.Same(PairShape, plan.Return.Shape);
+        Assert.Equal([40, 79], plan.CallResults.Calls.Keys.Order());
+        Assert.Same(PairShape, plan.CallResults.Calls[40]);
+    }
+
     [Fact]
     public void AMethodReturningNoShapeHasNoReturnedLocal()
     {
-        var finders = new Finders();
+        var finders = new Finders { ReturnedCalls = ImmutableDictionary<int, int>.Empty.Add(41, 40) };
 
         Assert.Null(Plan(finders, null).Return);
 
@@ -58,12 +75,12 @@ public sealed class StructLanePlannerTests
     private static StructLanePlan Plan(Finders finders, StructResultShape? shape) =>
         Planner(finders).Plan(Planned, Roots(), shape, Locals(7), Locals(60));
 
-    private static StructLanePlanner Planner(Finders finders) => new(finders, finders, finders, finders, finders, finders);
+    private static StructLanePlanner Planner(Finders finders) => new(finders, finders, finders, finders, finders, finders, finders);
 
     // Local 1 is the returned one's, local 2 a call result's and local 3 an argument's; each finder records the locals it
     // must leave alone.
     private sealed class Finders : ILocalReferenceReader, IFilterCaptureFinder, IReturnedLaneFinder, ICallResultLaneFinder,
-        IArgumentLaneFinder, ICallResultStoreFinder
+        IArgumentLaneFinder, ICallResultStoreFinder, IReturnedCallFinder
     {
         private readonly Dictionary<int, LocalReferences> _references = [];
 
@@ -72,6 +89,10 @@ public sealed class StructLanePlannerTests
         public ImmutableHashSet<CapturedSlot>? Captures { get; init; }
 
         public ReturnLanePlan? Returns { get; init; }
+
+        public ImmutableDictionary<int, int> ReturnedCalls { get; init; } = ImmutableDictionary<int, int>.Empty;
+
+        ImmutableDictionary<int, int> IReturnedCallFinder.Find(StructuredMethod method, StructResultShape shape) => ReturnedCalls;
 
         public IReadOnlyDictionary<int, LocalReferences> Read(StructuredMethod method) => _references;
 

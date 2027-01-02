@@ -16,8 +16,11 @@ internal sealed class NullableBoxEmitter(
     ITypeLayoutProvider typeLayouts,
     IValueLayoutProvider values,
     IObjectAllocationCallEmitter allocationCalls,
-    IImplicitExceptionEmitter exceptions) : INullableBoxEmitter
+    IImplicitExceptionEmitter exceptions,
+    ITypeDefinitionResolver definitions) : INullableBoxEmitter
 {
+    private readonly ITypeDefinitionResolver _definitions = definitions ?? throw new ArgumentNullException(nameof(definitions));
+
     private static readonly CliTypeIdentity BooleanType =
         CliTypeIdentity.Primitive("bool", CliValueKind.I4);
 
@@ -55,6 +58,9 @@ internal sealed class NullableBoxEmitter(
                 "Nullable boxing requires distinct source and target locals.",
                 nameof(targetLocal));
         }
+
+        // The same code for an enum whichever name of Nullable<T> the program met first.
+        underlyingType = StackStorageTypes.Settle(underlyingType, _definitions);
 
         var underlying = values.GetValueLayout(underlyingType);
         var boxed = typeLayouts.GetObjectLayout(underlyingType);

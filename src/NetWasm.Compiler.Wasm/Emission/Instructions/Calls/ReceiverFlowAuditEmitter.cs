@@ -42,35 +42,19 @@ internal sealed class ReceiverFlowAuditEmitter(
         ArgumentNullException.ThrowIfNull(functionIndices);
         if (site.AuditedReceivers.IsDefault || site.AuditMessage is not { } message || site.AuditFailure is not { } failure)
             return;
-        var ids = site.AuditedReceivers.Select(type => _typeLayouts.GetObjectLayout(type).TypeId).Distinct().Order()
-            .ToArray();
-        var ranges = Ranges(ids);
         code.Write(WasmInstruction.WithOperand(WasmOpcodes.LocalGet, WasmInstructionOperand.Unsigned((uint)receiverLocal)));
         code.Write(WasmInstruction.WithOperand(WasmOpcodes.I32Load, WasmInstructionOperand.Memory(2, 0)));
         code.Write(WasmInstruction.WithOperand(WasmOpcodes.LocalSet, WasmInstructionOperand.Unsigned((uint)typeIdLocal)));
-        _keyedDispatch.Emit(code, new(typeIdLocal, wide: false, ranges, static _ => { }, () =>
+        _keyedDispatch.Emit(code, new NumberMembership(
+            site.AuditedReceivers.Select(type => _typeLayouts.GetObjectLayout(type).TypeId), static () => { }, () =>
         {
             var address = _staticData.GetStringLayout(message).Address;
-            code.Write(_layouts.Target.UsesMemory64
-                ? WasmInstruction.WithOperand(WasmOpcodes.I64Constant, WasmInstructionOperand.Signed64(address))
-                : WasmInstruction.WithOperand(WasmOpcodes.I32Constant, WasmInstructionOperand.Signed(address)));
+            code.Write(WasmInstruction.Constant(address, _layouts.Target.UsesMemory64));
             code.Write(WasmInstruction.WithOperand(WasmOpcodes.LocalGet, WasmInstructionOperand.Unsigned((uint)typeIdLocal)));
             code.Write(WasmInstruction.WithOperand(WasmOpcodes.Call,
                 WasmInstructionOperand.Unsigned((uint)functionIndices.Resolve(failure))));
             code.Write(WasmInstruction.NoOperand(WasmOpcodes.Unreachable));
-        }));
-    }
-
-    // Consecutive ids as one range each.
-    private static System.Collections.Immutable.ImmutableArray<KeyRange> Ranges(int[] ids)
-    {
-        var ranges = System.Collections.Immutable.ImmutableArray.CreateBuilder<KeyRange>();
-        for (var index = 0; index < ids.Length; index++)
-        {
-            var low = ids[index];
-            while (index + 1 < ids.Length && ids[index + 1] == ids[index] + 1) index++;
-            ranges.Add(new KeyRange(low, ids[index]));
-        }
-        return ranges.ToImmutable();
+        }, writer => writer.Write(
+            WasmInstruction.WithOperand(WasmOpcodes.LocalGet, WasmInstructionOperand.Unsigned((uint)typeIdLocal)))));
     }
 }

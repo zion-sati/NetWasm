@@ -6,6 +6,7 @@ using Microsoft.Build.Framework;
 using Microsoft.Build.Utilities;
 using NetWasm.Compiler.ComponentModel.Catalogs;
 using NetWasm.Compiler.Tasks.Artifacts;
+using NetWasm.Hosting.Build.MsBuild;
 
 namespace NetWasm.Compiler.Tasks.MsBuild;
 
@@ -41,9 +42,9 @@ public sealed class NetWasmReadRawBindingManifestTask : Microsoft.Build.Utilitie
                 .. manifest.RequiredImports.Select(item => item.Interface)
                     .Distinct(StringComparer.Ordinal)
                     .Order(StringComparer.Ordinal)
-                    .Select(item => new TaskItem(item)),
+                    .Select(item => LiteralItem.Of(item)),
             ];
-            ImportModules = [.. manifest.ImportModules.Select(module => new TaskItem(module))];
+            ImportModules = [.. manifest.ImportModules.Select(module => LiteralItem.Of(module))];
             return true;
         }
         catch (Exception exception)
@@ -55,11 +56,11 @@ public sealed class NetWasmReadRawBindingManifestTask : Microsoft.Build.Utilitie
 
     private static TaskItem CreateFunctionItem(WitInterfaceFunction function)
     {
-        var item = new TaskItem($"{function.Interface}/{function.Name}");
-        item.SetMetadata("Interface", function.Interface);
-        item.SetMetadata("Name", function.Name);
-        item.SetMetadata("Parameters", JsonSerializer.Serialize(function.Parameters, TaskJsonContext.Metadata.ImmutableArrayString));
-        item.SetMetadata("Results", JsonSerializer.Serialize(function.Results, TaskJsonContext.Metadata.ImmutableArrayString));
+        var item = LiteralItem.Of($"{function.Interface}/{function.Name}");
+        item.SetText("Interface", function.Interface);
+        item.SetText("Name", function.Name);
+        item.SetText("Parameters", JsonSerializer.Serialize(function.Parameters, TaskJsonContext.Metadata.ImmutableArrayString));
+        item.SetText("Results", JsonSerializer.Serialize(function.Results, TaskJsonContext.Metadata.ImmutableArrayString));
         return item;
     }
 }

@@ -20,7 +20,10 @@ public sealed class RootMapAnalyzer(
     IRootSlotAllocator rootSlots,
     IYoungObjectStoreFinder youngObjectStores,
     INullStackValueFinder nullStackValues,
+    IVariableCopyStackValueFinder variableCopies,
     IExceptionalTransferClassifier transfers,
+    IFrameAddressFinder frameAddresses,
+    IConstructedObjectClassifier constructedObjects,
     IAllocationTemporaryCallClassifier? allocationCalls = null) :
     IRootMapAnalyzer
 {
@@ -43,8 +46,14 @@ public sealed class RootMapAnalyzer(
         youngObjectStores ?? throw new ArgumentNullException(nameof(youngObjectStores));
     private readonly INullStackValueFinder _nullStackValues =
         nullStackValues ?? throw new ArgumentNullException(nameof(nullStackValues));
+    private readonly IVariableCopyStackValueFinder _variableCopies =
+        variableCopies ?? throw new ArgumentNullException(nameof(variableCopies));
     private readonly IExceptionalTransferClassifier _transfers = transfers ??
         throw new ArgumentNullException(nameof(transfers));
+    private readonly IFrameAddressFinder _frameAddresses = frameAddresses ??
+        throw new ArgumentNullException(nameof(frameAddresses));
+    private readonly IConstructedObjectClassifier _constructedObjects = constructedObjects ??
+        throw new ArgumentNullException(nameof(constructedObjects));
 
     public MethodRootMap Analyze(RootMapAnalysisRequest request)
     {
@@ -112,8 +121,11 @@ public sealed class RootMapAnalyzer(
         var storage = selected.Count == 0
             ? StackStorageAnalysis.Empty
             : _stackStorage.Analyze(method);
-        // A null an ldnull pushed is no root: the collector never needs to see it.
-        var nulls = _nullStackValues.Find(method, selected.Select(static point => point.Instruction.Offset).ToHashSet());
+        // A null an ldnull pushed or a literal an ldstr pushed is no root: the collector never needs to see it.
+        var points = selected.Select(static point => point.Instruction.Offset).ToHashSet();
+        var nulls = _nullStackValues.Find(method, points);
+        var copies = _variableCopies.Find(method, points);
+        var frameAddresses = _frameAddresses.Find(method, points);
         var pending = new List<(CilInstruction Instruction, ImmutableHashSet<RootSource> Roots,
             ImmutableHashSet<RootSource>? Kept)>();
         var demands = ImmutableDictionary.CreateBuilder<int, ImmutableHashSet<StackStorageAnchor>>();
@@ -133,7 +145,11 @@ public sealed class RootMapAnalyzer(
                         new(StackStorageLocationKind.Local, localIndex), demanded);
                 }
             }
-            AddStackRoots(roots, entryStack, calleeRooted, nulls.GetValueOrDefault(instruction.Offset, []));
+            // Nor is a copy of a variable that is a root here itself: the variable's slot keeps the object.
+            var rooted = nulls.GetValueOrDefault(instruction.Offset, []);
+            if (copies.TryGetValue(instruction.Offset, out var copied))
+                rooted = rooted.Union(copied.Where(copy => roots.Contains(copy.Value)).Select(static copy => copy.Key));
+            AddStackRoots(roots, entryStack, calleeRooted, rooted);
             if (storage.Entries.TryGetValue(instruction.Offset, out var stackTypes))
             {
                 AddEmbeddedStackRoots(method, instruction, entryStack, stackTypes, calleeRooted, roots);
@@ -143,6 +159,8 @@ public sealed class RootMapAnalyzer(
                         new(StackStorageLocationKind.EvaluationStack, index), demanded);
                 }
             }
+            // Nor is an address in a frame: it keeps no object alive.
+            roots.ExceptWith(frameAddresses.GetValueOrDefault(instruction.Offset, []));
             // What a throw-only point must still publish: what its handlers read, and storage that stays a root wherever
             // its address reaches.
             var kept = throwingBlock is { } thrower
@@ -167,6 +185,7 @@ public sealed class RootMapAnalyzer(
             var orderedRoots = Order(roots);
             var constructorRoots = ImmutableArray<RootSource>.Empty;
             if (instruction.Operation == CilOperation.NewObject &&
+                _constructedObjects.Classify(instruction) &&
                 IsAllocatingConstructor(
                     instruction,
                     allocatingMethods,

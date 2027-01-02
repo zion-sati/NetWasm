@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using System.Collections.Immutable;
-using System.Reflection;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Metadata.RuntimeProvidedMembers;
 using NetWasm.Compiler.Metadata.RuntimeProvidedMembers.RuntimeAsync;
@@ -95,7 +94,7 @@ public sealed class StateMachineRewriterDeclineTests : IDisposable
         var (kickoff, kickoffBody, moveNext, moveNextBody) = Machine("Machines", "Sum");
         Assert.False(Kept(_rewriter.Rewrite(kickoff, kickoffBody, (moveNext, moveNextBody))));
         // A struct's async method is no kickoff the rewrite takes, whatever machine it is given.
-        var owner = MetadataCapabilityTestData.TypeFinder(_lease.Snapshot).FindType("Valued");
+        var owner = MetadataCapabilityTestData.TypeFinder(_lease.Snapshot).FindType("Valued", "a test");
         var get = owner.Methods.Select(_methods.GetMethod).Single(candidate => candidate.Name == "Get");
         var valued = new MethodInstanceModel(get, CliTypeIdentity.FromDefinition(owner), [], get.Signature);
         Assert.True(Kept(_rewriter.Rewrite(valued, Decoded(valued), (moveNext, moveNextBody))));
@@ -252,12 +251,10 @@ public sealed class StateMachineRewriterDeclineTests : IDisposable
     {
         var (kickoff, _, moveNext, _) = Machine("Machines", "Sum");
         var reader = MetadataCapabilityTestData.MethodBodies(_lease.Snapshot);
-        object Kept(Type type) => reader.GetType().GetFields(BindingFlags.Instance | BindingFlags.NonPublic)
-            .Single(field => field.FieldType == type).GetValue(reader)!;
-        var decoders = new Decoders((ICilDecoderFactory)Kept(typeof(ICilDecoderFactory)), moveNext.Definition.Key, missingMember);
+        var decoders = new Decoders(MetadataCapabilityTestData.PartOf<ICilDecoderFactory>(reader), moveNext.Definition.Key, missingMember);
         var rewriter = new Recording();
 
-        new StateMachineBodyBuilder(decoders, (IManagedAssemblyResolver)Kept(typeof(IManagedAssemblyResolver)), _methods, rewriter)
+        new StateMachineBodyBuilder(decoders, MetadataCapabilityTestData.PartOf<IManagedAssemblyResolver>(reader), _methods, rewriter)
             .Build(kickoff);
 
         Assert.True(rewriter.Called);
@@ -378,7 +375,7 @@ public sealed class StateMachineRewriterDeclineTests : IDisposable
     private (MethodInstanceModel Kickoff, CilMethodBody KickoffBody, MethodInstanceModel MoveNext, CilMethodBody MoveNextBody)
         Machine(string type, string method)
     {
-        var owner = MetadataCapabilityTestData.TypeFinder(_lease.Snapshot).FindType(type);
+        var owner = MetadataCapabilityTestData.TypeFinder(_lease.Snapshot).FindType(type, "a test");
         var kickoff = owner.Methods.Select(_methods.GetMethod).Single(candidate => candidate.Name == method);
         var moveNext = _methods.GetMethod(kickoff.StateMachineMoveNext!.Value);
         var machine = MetadataCapabilityTestData.Types(_lease.Snapshot).GetTypeDefinition(moveNext.DeclaringType);
@@ -393,10 +390,8 @@ public sealed class StateMachineRewriterDeclineTests : IDisposable
     private CilMethodBody Decoded(MethodInstanceModel kickoff)
     {
         var reader = MetadataCapabilityTestData.MethodBodies(_lease.Snapshot);
-        object Kept(Type type) => reader.GetType().GetFields(BindingFlags.Instance | BindingFlags.NonPublic)
-            .Single(field => field.FieldType == type).GetValue(reader)!;
-        var decoders = (ICilDecoderFactory)Kept(typeof(ICilDecoderFactory));
-        var assemblies = (IManagedAssemblyResolver)Kept(typeof(IManagedAssemblyResolver));
+        var decoders = MetadataCapabilityTestData.PartOf<ICilDecoderFactory>(reader);
+        var assemblies = MetadataCapabilityTestData.PartOf<IManagedAssemblyResolver>(reader);
         return decoders.Create().Decode(assemblies.Resolve(kickoff.Definition.Key.Assembly), kickoff);
     }
 

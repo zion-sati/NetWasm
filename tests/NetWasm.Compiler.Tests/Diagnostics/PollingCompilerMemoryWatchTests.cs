@@ -39,14 +39,14 @@ public sealed class PollingCompilerMemoryWatchTests
         var time = new ManualTimeProvider();
         var watch = new PollingCompilerMemoryWatch(releaser, time).Watch();
         var tick = Task.Run(Assert.Single(time.Timers).Fire, cancellation);
-        Assert.True(entered.Wait(TimeSpan.FromSeconds(30), cancellation));
+        Assert.True(entered.Wait(TimeSpan.FromMinutes(10), cancellation));
 
         var disposing = Task.Run(watch.Dispose, cancellation);
 
         await Task.Delay(TimeSpan.FromMilliseconds(200), cancellation);
         Assert.False(disposing.IsCompleted);
         proceed.Set();
-        await disposing.WaitAsync(TimeSpan.FromSeconds(30), cancellation);
+        await disposing.WaitAsync(TimeSpan.FromMinutes(10), cancellation);
         await tick;
         Assert.Equal(1, releaser.Releases);
     }

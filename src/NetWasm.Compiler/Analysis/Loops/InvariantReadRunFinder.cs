@@ -5,6 +5,7 @@ using System;
 using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Linq;
+using NetWasm.Compiler.Analysis.Constants;
 using NetWasm.Compiler.Core;
 using Slot = (bool IsArgument, int Index);
 
@@ -35,11 +36,14 @@ internal sealed class InvariantReadRunFinder(IInvariantRunReader runs, IBlockEnd
         var instructions = method.Instructions;
         var stack = new List<InvariantRun?>();
         var candidates = new List<InvariantRun>();
+        // Folding a branch can leave code after a jump that nothing lands on: it never runs, whatever it takes off the stack.
+        var reached = true;
         for (var index = loop.Jump + 1; index <= loop.End; index++)
         {
             var instruction = instructions[index];
             if (method.Layout.Landings.Contains(instruction.Offset))
             {
+                reached = true;
                 // A value pushed before a landing cannot join one pushed after it.
                 for (var slot = 0; slot < stack.Count; slot++)
                 {
@@ -53,6 +57,7 @@ internal sealed class InvariantReadRunFinder(IInvariantRunReader runs, IBlockEnd
                     stack.Add(null);
                 }
             }
+            if (!reached) continue;
             if (claimed.TryGetValue(index, out var moved))
             {
                 stack.Add(InvariantRun.Moved(moved));
@@ -65,6 +70,7 @@ internal sealed class InvariantReadRunFinder(IInvariantRunReader runs, IBlockEnd
             {
                 return null;
             }
+            reached = ControlTransfers.FallsThrough(instruction);
             if (_runs.Read(method, index, stack, pops, effects) is { } value)
             {
                 stack.RemoveRange(stack.Count - pops, pops);

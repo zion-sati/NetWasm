@@ -1,29 +1,35 @@
 // Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
-using NetWasm.Compiler.Core.IntermediateRepresentation.Identity;
-using System;
 using System.Collections.Immutable;
-using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.Logging.Abstractions;
-using NetWasm.Compiler.ControlFlow.Structured;
+using System;
 using NetWasm.Compiler.ComponentModel.Optimization;
-using NetWasm.Compiler.Core;
+using NetWasm.Compiler.ControlFlow.ExactArrayStores;
+using NetWasm.Compiler.ControlFlow.Structured;
+using NetWasm.Compiler.ControlFlow;
+using NetWasm.Compiler.Core.IntermediateRepresentation.Identity;
 using NetWasm.Compiler.Core.IntermediateRepresentation.Members;
-using NetWasm.Compiler.Wasm.Emission;
-using NetWasm.Compiler.Wasm.Units;
-using NetWasm.Compiler.Wasm.Emission.GeneratedFunctions;
-using NetWasm.Compiler.Wasm.Emission.Instructions;
-using NetWasm.Compiler.Wasm.Emission.Methods;
-using NetWasm.Compiler.Wasm.Emission.Planning;
-using NetWasm.Compiler.Wasm.Emission.Support;
-using NetWasm.Compiler.Wasm.Encoding;
+using NetWasm.Compiler.Core.Numbering;
+using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Wasm.Emission.AddressTakenValues;
-using NetWasm.Compiler.Wasm.Emission.Values;
 using NetWasm.Compiler.Wasm.Emission.Arrays;
 using NetWasm.Compiler.Wasm.Emission.CallLifetimes;
-using NetWasm.Compiler.ControlFlow;
-using NetWasm.Compiler.ControlFlow.ExactArrayStores;
+using NetWasm.Compiler.Wasm.Emission.GeneratedFunctions;
+using NetWasm.Compiler.Wasm.Emission.Instructions.Runtime.RootPublication;
+using NetWasm.Compiler.Wasm.Emission.Instructions;
+using NetWasm.Compiler.Wasm.Emission.Methods.BlockFrameAddresses;
+using NetWasm.Compiler.Wasm.Emission.Methods.LoopRoots;
+using NetWasm.Compiler.Wasm.Emission.Methods;
+using NetWasm.Compiler.Wasm.Emission.NumberOrders;
+using NetWasm.Compiler.Wasm.Emission.Planning;
+using NetWasm.Compiler.Wasm.Emission.Support;
+using NetWasm.Compiler.Wasm.Emission.Values.AggregateAnalysis;
+using NetWasm.Compiler.Wasm.Emission.Values;
+using NetWasm.Compiler.Wasm.Emission;
+using NetWasm.Compiler.Wasm.Encoding;
+using NetWasm.Compiler.Wasm.Units;
+using NetWasm.Extensions.Logging.Abstractions;
+using NetWasm.Extensions.Logging;
 
 namespace NetWasm.Compiler.Wasm.Tests;
 
@@ -46,11 +52,14 @@ public sealed class ManagedMethodBodyEmitterTests
         var structured = Structure(program, method, I(0, CilOperation.Return));
         var roots = new MethodRootMap(ConstructorKey, [], []);
         var byRefEffects = new ManagedByRefMethodEffects([0], [], []);
-        var target = CreateInstructionModuleTarget(program) with
+        var target = CreateInstructionModuleTarget(program).With(new()
         {
             MemberExecution = MemberExecutionPlan.Empty with { MethodInvokers = [EntryKey] },
+        }) with
+        {
             EnableAddressTakenAggregatePromotion = true,
             HoistArrayNullChecks = true,
+            CreatesBoundedArrays = false,
             LoopRotation = LoopRotationPolicy.Guarded,
             EliminateArrayStoreChecks = true,
             ManagedByRefEffects = Lookups.Of(
@@ -134,10 +143,11 @@ public sealed class ManagedMethodBodyEmitterTests
         Assert.Equal(ConstructorKey.ToString(), result.MethodKey);
         Assert.Same(method, methods.Method);
         Assert.Same(structured, methods.Structured);
-        Assert.Same(target.NativeImports, methods.NativeImports);
-        Assert.Same(target.MemberExecution, methods.MemberExecution);
+        Assert.Same(target.MethodPlans.NativeImports, methods.NativeImports);
+        Assert.Same(target.MethodPlans.MemberExecution, methods.MemberExecution);
         Assert.Same(byRefEffects, methods.ByRefEffects);
         Assert.True(methods.HoistArrayNullChecks);
+        Assert.False(methods.CreatesBoundedArrays);
         Assert.Equal(LoopRotationPolicy.Guarded, methods.LoopRotation);
         Assert.True(methods.EliminateArrayStoreChecks);
         Assert.Same(promotionPlan, methods.AddressTakenScalarPromotions);
@@ -363,10 +373,8 @@ public sealed class ManagedMethodBodyEmitterTests
         var frameExit = CreateMethodFrameExit(imports);
         var addresses = CreateAddressInstructions(layouts);
         var returnEmitter = new ExceptionAndReturnEmitter(layouts, imports,
-            exceptions,
+            new RuntimeThrowEmitter(exceptions, CreateFilterEnvironmentRoots(layouts), addresses),
             frameExit,
-            CreateFilterEnvironmentRoots(layouts),
-            addresses,
             new NetWasm.Compiler.Wasm.Emission.StructResults.ValueTypeReturnConventionFactory(new NetWasm.Compiler.Wasm.Emission.StructResults.NullStructResultClassifier(), new NetWasm.Compiler.Wasm.Emission.StructResults.StructResultEmitter(layouts), layouts, new SmallValueCopyEmitter(new BulkValueCopyEmitter(layouts))),
             TestExceptionFrames.Steps(layouts, imports));
         var dispatcher = new CilInstructionDispatcher(new InstructionCommandRegistry(
@@ -389,10 +397,11 @@ public sealed class ManagedMethodBodyEmitterTests
                 ExceptionGroupShapes.Enumerator(),
                 frameEntry,
                 new GeneratedFunctionWriterFactory(),
-                new InstructionCountingWriterFactory(), TerminalBranchValueFramePlannerFactory.Create(CreateArgumentSignatureTypes(program)),
-                new ArrayMetadataCachingPlanner(types, UnmarkedOrigins.Instance),
+                new InstructionCountingWriterFactory(new NoIntegerConstantLog()), TerminalBranchValueFramePlannerFactory.Create(CreateArgumentSignatureTypes(program)),
+                new ArrayMetadataCachingPlanner(types, UnmarkedOrigins.Instance, new RepeatedArrayStoreFinder(new RepeatedCodeReader(), new LoopArrayReadFinder()), new ArrayFirstAccessFinder(), new ArrayLoopEntryReadFinder()),
+                new ArrayLoopEntrySnapshotPlanner(new HeldArraySnapshotFinder(CallingInstructionClassifier.Instance)),
                 new ArrayLengthRunPlanner(types, UnmarkedOrigins.Instance),
-                new ArrayMetadataSnapshotEmitter(layouts, layouts, new RectangularArrayLayoutProvider(layouts, layouts), addresses),
+                new ArrayMetadataSnapshotEmitter(layouts, layouts, new RectangularArrayLayoutProvider(layouts, layouts), new ArrayMetadataReadEmitter(layouts, layouts), addresses),
                 new ArrayStoreCheckPlanner(types, new ExactArrayStoreAnalysisFactory().Create(new UnusedTypeDefinitionResolver(), new UnusedFieldRepository())),
                 ScalarCallLifetimePlannerFactory.Create(new ControlFlowGraphBuilderFactory().Create(),
                     new ControlFlowNaturalLoopAnalyzer(new ControlFlowDominanceAnalyzer(new DominatorTreeBuilder())),
@@ -402,25 +411,35 @@ public sealed class ManagedMethodBodyEmitterTests
                 LazyRootFramePlannerFactory.Create(new RootClearElisionPlanner(new StructuredBlockPredecessorReader(), new DeferredRootSelector()),
                     new FallbackPublicationClassifier()),
                 new RootValueElisionPlanner(new StructuredBlockPredecessorReader(), new DeferredRootSelector()),
+                new LoopRootPublicationPlanner(new StructuredBlockPredecessorReader(), new FallbackPublicationClassifier()),
                 new ValueFrameReferenceMapPlanner(layouts, layouts, CreateArgumentSignatureTypes(program)),
                 new LaneRootExcluder(new RootSourceRemover(new NetWasm.Compiler.GarbageCollection.RootSlotAllocator()), new UnwrittenStackValueFinder()),
                 new FrameRootExcluder(new RootSourceRemover(new NetWasm.Compiler.GarbageCollection.RootSlotAllocator())),
-                TestExceptionFrames.Strategies(layouts, imports), new LandingPadRestorePlanner(),
-                new EmittedCallSiteReader(new WasmIndexOperandScanner()), new NoReturnBufferLocal()),
+                TestExceptionFrames.Strategies(layouts, imports), new LandingPadRestorePlanner(new AnyProtectedCodeThrows()),
+                new EmittedCallSiteReader(new WasmIndexOperandScanner()), new NoReturnBufferLocal(),
+                new BlockFrameAddressPlanner(new FrameLocalUseReader(), new PublishedLocalReader(), new StructuredLoopDepthMeasurer()),
+                new StringAllocationFinder(new FakeIntrinsics())),
             new ManagedMethodSequenceEmitter(
                 layouts,
                 new ExceptionRegionEmitter(
-                    layouts,
-                    exceptionPayloadBlocks,
-                    TestExceptionFrames.Steps(layouts, imports),
-                    new PassThroughCatchLocalFinder(),
-                    imports),
+                    new AnyProtectedCodeThrows(),
+                    new UnthrownRegionEmitter(new ProtectedPartsEmitter(), new NormalContinuationEmitter()),
+                    new RuntimeThrownRegionEmitter(
+                        layouts,
+                        exceptionPayloadBlocks,
+                        TestExceptionFrames.Steps(layouts, imports),
+                        new PassThroughCatchLocalFinder(),
+                        new ProtectedPartsEmitter(),
+                        new NormalContinuationEmitter(),
+                        imports)),
                 new StructuredControlFlowEmitter(
                     new StructuredConditionValueEmitter(layouts),
                     new ControlFlowDispatcherEmitter(
                         DispatcherFixtures.Planner()),
-                    new ArrayLoopEntryNullCheckEmitter(addresses, new ImplicitExceptionEmitter(layouts)),
-                    new LazyRootFrameEmitter(layouts, WasmRuntimeImports.CreateCatalog())),
+                    new ArrayLoopEntrySnapshotEmitter(new ArrayMetadataSnapshotEmitter(layouts, layouts, new RectangularArrayLayoutProvider(layouts, layouts), new ArrayMetadataReadEmitter(layouts, layouts), addresses)),
+                    new ArrayLoopEntryNullCheckEmitter(addresses, new ImplicitExceptionEmitter(layouts), new ArrayMetadataReadEmitter(layouts, layouts)),
+                    new LazyRootFrameEmitter(layouts, WasmRuntimeImports.CreateCatalog()),
+                    new LoopRootPublicationEmitter(layouts, new RootSourceLocalFinder(layouts))),
                 new StructuredLeaveEmitter(),
                 new BranchComparisonEmitter(
                     layouts,
@@ -434,7 +453,10 @@ public sealed class ManagedMethodBodyEmitterTests
                     layouts,
                     new ValueFrameAddressEmitter(layouts)),
                 CreateTerminalBranchValueFrames(program, layouts, imports),
-                new ScalarCallPreservationEmitter(layouts, new ValueFrameAddressEmitter(layouts))),
+                new ScalarCallPreservationEmitter(layouts, new ValueFrameAddressEmitter(layouts)),
+                new NetWasm.Compiler.Wasm.Emission.Instructions.ProofVerification.ProofVerificationRequestFactory(
+                    new NetWasm.Compiler.Wasm.Emission.Instructions.ProofVerification.RuledOutExceptionReader()),
+                new BlockFrameAddressEmitter(new ValueFrameAddressEmitter(layouts))),
             new StackTraceMethodIdProvider(),
             heap,
             AddressTakenScalarPromotionPlannerFactory.Create(),
@@ -477,9 +499,9 @@ public sealed class ManagedMethodBodyEmitterTests
 
         public StructuredMethod? Structured { get; private set; }
 
-        public NativeImportPlan? NativeImports { get; private set; }
+        public NativeImportLookups? NativeImports { get; private set; }
 
-        public MemberExecutionPlan? MemberExecution { get; private set; }
+        public MemberExecutionReads? MemberExecution { get; private set; }
 
         public ManagedByRefMethodEffects? ByRefEffects { get; private set; }
 
@@ -498,6 +520,8 @@ public sealed class ManagedMethodBodyEmitterTests
 
         public bool HoistArrayNullChecks { get; private set; }
 
+        public bool CreatesBoundedArrays { get; private set; }
+
         public LoopRotationPolicy LoopRotation { get; private set; }
 
         public bool EliminateArrayStoreChecks { get; private set; }
@@ -508,11 +532,11 @@ ManagedMethodIdentity callerIdentity,
 StructuredMethod structured,
             MethodRootMap rootMap,
             MethodInstanceModel? methodInstance,
-            int stackTraceMethodId,
+            TracedMethod stackTraceMethod,
             RuntimeImportSelection runtimeImportSelection,
             Action<IWasmInstructionWriter, StructuredMethod, MethodEmissionContext> emitBody,
-            NativeImportPlan? nativeImports = null,
-            MemberExecutionPlan? memberExecution = null,
+            NativeImportLookups? nativeImports = null,
+            MemberExecutionReads? memberExecution = null,
             ManagedByRefMethodEffects? byRefEffects = null,
             NetWasm.Compiler.Wasm.Emission.AddressTakenValues.AddressTakenScalarPromotionPlan?
                 addressTakenScalarPromotions = null,
@@ -521,7 +545,7 @@ StructuredMethod structured,
             ManagedAggregateSsaPlan? managedAggregateValues = null,
             BranchPrefixDuplicationPolicy branchPrefixDuplication = BranchPrefixDuplicationPolicy.Disabled,
             bool enableArrayMetadataCaching = false,
-            bool enableScalarCallPreservation = false,
+            ScalarCallPreservationPolicy scalarCallPreservation = ScalarCallPreservationPolicy.Disabled,
             bool hoistArrayNullChecks = false,
             LoopRotationPolicy loopRotation = LoopRotationPolicy.Disabled,
             bool eliminateArrayStoreChecks = false,
@@ -529,10 +553,12 @@ OptionalFunctionIndex managedThrowFunction = default,
             bool inlineSmallBlocks = false,
             bool inlineArrayData = false,
             bool conditionalAllocationRoots = false,
-            bool reachesFilters = true)
+            bool reachesFilters = true,
+            bool createsBoundedArrays = true)
         {
             Method = method;
             HoistArrayNullChecks = hoistArrayNullChecks;
+            CreatesBoundedArrays = createsBoundedArrays;
             LoopRotation = loopRotation;
             EliminateArrayStoreChecks = eliminateArrayStoreChecks;
             Structured = structured;

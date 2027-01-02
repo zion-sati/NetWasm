@@ -14,9 +14,30 @@ internal static class ByRefLoopVersionerFactory
         IByRefLoopConditionReader conditions,
         ILoopVersionFallback fallback,
         bool enabled) =>
-        new ByRefLoopVersioner(
+        Create(intrinsics, methods, Candidates(intrinsics, conditions, fallback), fallback, enabled);
+
+    // Versions only the loops that hold loops.
+    public static IByRefLoopVersioner CreateForNests(
+        IRuntimeIntrinsicRegistry intrinsics,
+        IVectorLoopMethodResolver methods,
+        IByRefLoopConditionReader conditions,
+        ILoopVersionFallback fallback,
+        bool enabled) =>
+        Create(intrinsics, methods, new NestCandidateFinder(Candidates(intrinsics, conditions, fallback)), fallback, enabled);
+
+    private static ByRefCandidateFinder Candidates(
+        IRuntimeIntrinsicRegistry intrinsics, IByRefLoopConditionReader conditions, ILoopVersionFallback fallback) =>
+        new(conditions, fallback, new ByRefReadFinder(intrinsics, new StoreBypassDecider()), new CarriedReadCollector(new CounterInitialValueReader()), new ByRefLoopEntryFinder(), new AddressTakenVariableFinder());
+
+    private static ByRefLoopVersioner Create(
+        IRuntimeIntrinsicRegistry intrinsics,
+        IVectorLoopMethodResolver methods,
+        IByRefCandidateFinder candidates,
+        ILoopVersionFallback fallback,
+        bool enabled) =>
+        new(
             intrinsics,
-            new ByRefCandidateFinder(conditions, fallback, new ByRefReadFinder(intrinsics, new StoreBypassDecider()), new CarriedReadCollector(new CounterInitialValueReader()), new ByRefLoopEntryFinder(), new AddressTakenVariableFinder()),
+            candidates,
             new ByRefVersionWriter(new ByRefTestWriter(), new ByRefLoopCopyWriter(methods), fallback, new CounterInitialValueReader()),
             new ByRefLoopExitFinder(),
             new CilSlotLivenessAnalyzer(new SlotAccessReader()),

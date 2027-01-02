@@ -89,8 +89,10 @@ public sealed class InstanceConstructorFieldFlowTests
 
         public List<ManagedMethodBody> Bodies { get; } = [];
 
-        public ConstructorFieldFlowResult Walk(ManagedMethodBody method, IReadOnlyCollection<EntityKey> fields, IConstructorInstructionStep step)
+        public ConstructorFieldFlowResult Walk(ManagedMethodBody method, IReadOnlyCollection<EntityKey> fields, IConstructorInstructionStep step,
+            bool hasObject)
         {
+            Assert.True(hasObject);
             Bodies.Add(method);
             Steps.Add(step);
             return Result;

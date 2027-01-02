@@ -23,7 +23,7 @@ internal sealed class MemberSupportTargetResolver(
     public MethodInstanceModel Resolve(string name, int parameterCount)
     {
         var type = _typeFinder.FindType(
-            "System.Runtime.CompilerServices.RuntimeMemberExecution");
+            "System.Runtime.CompilerServices.RuntimeMemberExecution", "a call through reflection");
         var candidates = type.Methods
             .Select(_methods.GetMethod)
             .Where(candidate =>

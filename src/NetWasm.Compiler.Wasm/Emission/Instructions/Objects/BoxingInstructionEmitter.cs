@@ -21,7 +21,7 @@ internal sealed class BoxingInstructionEmitter(
     IValueLayoutProvider values,
     ICilTypeOperandResolver types,
     IObjectAllocationCallEmitter allocationCalls,
-    IImplicitExceptionEmitter exceptions,
+    IAllocationFailureCheckEmitter allocationFailures,
     INullableTypeResolver nullableTypes,
     INullableBoxEmitter nullableBoxes,
     IUnboxEmitter unboxes) :
@@ -67,7 +67,7 @@ internal sealed class BoxingInstructionEmitter(
             value.Alignment);
         allocationCalls.Emit(code, request.Target.ObjectAllocation, boxed);
         code.Write(WasmInstruction.WithOperand(WasmOpcodes.LocalSet, WasmInstructionOperand.Unsigned((uint)(request.Context.ObjectTemporary))));
-        EmitAllocationFailureCheck(code, request.Context.ObjectTemporary, request.Context.ManagedThrowFunction);
+        allocationFailures.Emit(code, request.Context.ObjectTemporary, request.Context.ManagedThrowFunction);
         code.Write(WasmInstruction.WithOperand(WasmOpcodes.LocalGet, WasmInstructionOperand.Unsigned((uint)(request.Context.ObjectTemporary))));
         addresses.Emit(code, payloadOffset);
         addresses.Emit(code, AddressOperation.Add);
@@ -99,18 +99,6 @@ internal sealed class BoxingInstructionEmitter(
             slot,
             CliValueKind.ManagedReference)))));
         request.Stack[slot] = CliValueKind.ManagedReference;
-    }
-
-    private void EmitAllocationFailureCheck(
-        IWasmInstructionWriter code,
-        int objectLocal,
-        OptionalFunctionIndex throwFunction)
-    {
-        code.Write(WasmInstruction.WithOperand(WasmOpcodes.LocalGet, WasmInstructionOperand.Unsigned((uint)(objectLocal))));
-        addresses.Emit(code, AddressOperation.EqualZero);
-        code.Write(WasmInstruction.WithOperand(WasmOpcodes.If, WasmInstructionOperand.BlockType(WasmOpcodes.EmptyBlockType)));
-        exceptions.Emit(code, ManagedExceptionKind.OutOfMemory, throwFunction);
-        code.Write(WasmInstruction.NoOperand(WasmOpcodes.End));
     }
 
     private int GetStackLocal(

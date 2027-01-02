@@ -8,7 +8,7 @@
   </PropertyGroup>
   <ItemGroup>
     <NetWasmJavaScriptModule Include="notifications.mjs"
-                             Module="netwasm:worker-template/notifications@1.0.0" />
+                             Module="app:worker-template/notifications@1.0.0" />
     <Content Include="index.html;app.mjs" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

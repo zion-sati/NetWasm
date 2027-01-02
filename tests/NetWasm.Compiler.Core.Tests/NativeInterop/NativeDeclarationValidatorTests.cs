@@ -33,7 +33,7 @@ public sealed class NativeDeclarationValidatorTests
             method.Definition with { NativeImport = import with { TranslatesHResult = true } },
             method.Definition with { DisablesRuntimeMarshalling = true, NativeImport = import with { TranslatesHResult = true } },
             method.Definition with { NativeImport = import with { UnsupportedCallingConvention = "calling convention 'x' is not supported" } },
-            method.Definition with { NativeImport = import with { Attributes = import.Attributes | MethodImportAttributes.SetLastError } },
+            method.Definition with { DisablesRuntimeMarshalling = true, NativeImport = import with { Attributes = import.Attributes | MethodImportAttributes.SetLastError } },
             method.Definition with { NativeImport = import with { Attributes = import.Attributes | unchecked((MethodImportAttributes)0x8000) } },
             method.Definition with { NativeImport = import with { Attributes = 0 } },
             method.Definition with { NativeImport = import with { Attributes = MethodImportAttributes.CallingConventionFastCall } },
@@ -89,6 +89,8 @@ public sealed class NativeDeclarationValidatorTests
         MethodImportAttributes.ThrowOnUnmappableCharEnable)]
     [InlineData(MethodImportAttributes.CallingConventionCDecl | MethodImportAttributes.BestFitMappingDisable |
         MethodImportAttributes.ThrowOnUnmappableCharDisable)]
+    // The import's marshalling stub keeps errno around the call.
+    [InlineData(MethodImportAttributes.CallingConventionCDecl | MethodImportAttributes.SetLastError)]
     public void AcceptsOnlyExplicitQualifiedImportSemantics(MethodImportAttributes attributes)
     {
         var method = Method(CliTypeIdentity.FromStackKind(CliValueKind.Void));
@@ -116,6 +118,16 @@ public sealed class NativeDeclarationValidatorTests
             method with { Definition = method.Definition with { NativeImport = import } }));
 
         Assert.Contains(named, error.Diagnostic.Message, StringComparison.Ordinal);
+    }
+
+    // Which modules a program may name is ReservedImportModuleValidator's to say.
+    [Fact]
+    public void AWasmImportLinkageMayNameAnyModule()
+    {
+        var method = Method(CliTypeIdentity.FromStackKind(CliValueKind.Void));
+        var import = method.Definition.NativeImport! with { LibraryName = "wasi_snapshot_preview1", HasWasmImportLinkage = true };
+
+        Validator().Validate(method with { Definition = method.Definition with { NativeImport = import } });
     }
 
     private static MethodInstanceModel Method(CliTypeIdentity result, params CliTypeIdentity[] parameters)

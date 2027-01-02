@@ -5,6 +5,7 @@ using Microsoft.Build.Framework;
 using Microsoft.Build.Utilities;
 using NetWasm.Compiler.Tasks.Framework;
 using MsBuildTask = Microsoft.Build.Utilities.Task;
+using NetWasm.Hosting.Build.MsBuild;
 
 namespace NetWasm.Compiler.Tasks.MsBuild;
 
@@ -33,6 +34,10 @@ public sealed class NetWasmSelectFrameworkAssembliesTask : MsBuildTask
     // The compiler's metadata facades (netstandard.dll): a reference to one reaches what it forwards to.
     public ITaskItem[] Facades { get; set; } = [];
 
+    // Names of framework assemblies the compiler gets whether the program reaches them or not: a running program an edit
+    // patches may hold objects of an assembly the edited one no longer names.
+    public string[] KeptAssemblies { get; set; } = [];
+
     [Output]
     public ITaskItem[] SelectedAssemblies { get; private set; } = [];
 
@@ -48,9 +53,9 @@ public sealed class NetWasmSelectFrameworkAssembliesTask : MsBuildTask
             var program = ProgramAssemblies.DistinctBy(item => item.GetMetadata("FullPath"), StringComparer.Ordinal)
                 .ToDictionary(item => item.GetMetadata("FullPath"), StringComparer.Ordinal);
             var selection = _selector.Select([.. program.Keys], [.. framework.Keys],
-                [.. Facades.Select(item => item.GetMetadata("FullPath")).Distinct(StringComparer.Ordinal)]);
-            SelectedAssemblies = [.. selection.Framework.Select(path => (ITaskItem)new TaskItem(framework[path]))];
-            DisplacedAssemblies = [.. selection.Displaced.Select(path => (ITaskItem)new TaskItem(program[path]))];
+                [.. Facades.Select(item => item.GetMetadata("FullPath")).Distinct(StringComparer.Ordinal)], KeptAssemblies);
+            SelectedAssemblies = [.. selection.Framework.Select(path => (ITaskItem)LiteralItem.Copy(framework[path]))];
+            DisplacedAssemblies = [.. selection.Displaced.Select(path => (ITaskItem)LiteralItem.Copy(program[path]))];
             return true;
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or

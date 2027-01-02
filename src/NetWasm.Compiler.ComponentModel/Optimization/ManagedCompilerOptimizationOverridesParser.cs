@@ -163,6 +163,30 @@ public sealed class ManagedCompilerOptimizationOverridesParser :
             ["Enabled"] = ManagedConstantMathFolding.Enabled,
         }.ToFrozenDictionary(StringComparer.Ordinal);
 
+    private static readonly FrozenDictionary<string, ManagedConditionalLoopVectorization> ConditionalLoopVectorizationValues =
+        new Dictionary<string, ManagedConditionalLoopVectorization>(StringComparer.Ordinal)
+        {
+            ["Auto"] = ManagedConditionalLoopVectorization.Auto,
+            ["Disabled"] = ManagedConditionalLoopVectorization.Disabled,
+            ["Enabled"] = ManagedConditionalLoopVectorization.Enabled,
+        }.ToFrozenDictionary(StringComparer.Ordinal);
+
+    private static readonly FrozenDictionary<string, ManagedUntakenBranchElimination> UntakenBranchEliminationValues =
+        new Dictionary<string, ManagedUntakenBranchElimination>(StringComparer.Ordinal)
+        {
+            ["Auto"] = ManagedUntakenBranchElimination.Auto,
+            ["Disabled"] = ManagedUntakenBranchElimination.Disabled,
+            ["Enabled"] = ManagedUntakenBranchElimination.Enabled,
+        }.ToFrozenDictionary(StringComparer.Ordinal);
+
+    private static readonly FrozenDictionary<string, ManagedStartupSnapshot> StartupSnapshotValues =
+        new Dictionary<string, ManagedStartupSnapshot>(StringComparer.Ordinal)
+        {
+            ["Auto"] = ManagedStartupSnapshot.Auto,
+            ["Disabled"] = ManagedStartupSnapshot.Disabled,
+            ["Enabled"] = ManagedStartupSnapshot.Enabled,
+        }.ToFrozenDictionary(StringComparer.Ordinal);
+
     private static readonly FrozenDictionary<string, ManagedConditionalSelects> ConditionalSelectValues =
         new Dictionary<string, ManagedConditionalSelects>(StringComparer.Ordinal)
         {
@@ -436,7 +460,11 @@ public sealed class ManagedCompilerOptimizationOverridesParser :
         string? tailRecursionElimination = null,
         string? deadValueElimination = null,
         string? staticPreinitialization = null,
-        string? constantMathFolding = null)
+        string? constantMathFolding = null,
+        string? startupSnapshot = null,
+        string? conditionalLoopVectorization = null,
+        string? untakenBranchElimination = null,
+        string? checkedMode = null)
     {
         var fieldHoisting = ParseFieldHoisting(loopInvariantFieldHoisting);
         var staticDataViews = ParseStaticDataViews(staticDataViewElimination);
@@ -613,6 +641,24 @@ public sealed class ManagedCompilerOptimizationOverridesParser :
         var constantMathValue = ConstantMathFoldingValues.TryGetValue(constantMathFolding ?? "Auto", out var constantMathParsed)
             ? constantMathParsed
             : throw ComponentException.Invalid("Managed constant math folding must be Auto, Disabled or Enabled.");
+        var startupSnapshotValue = StartupSnapshotValues.TryGetValue(startupSnapshot ?? "Auto", out var startupSnapshotParsed)
+            ? startupSnapshotParsed
+            : throw ComponentException.Invalid("Startup snapshot must be Auto, Disabled or Enabled.");
+        var conditionalLoopsValue = ConditionalLoopVectorizationValues.TryGetValue(
+            conditionalLoopVectorization ?? "Auto", out var conditionalLoopsParsed)
+            ? conditionalLoopsParsed
+            : throw ComponentException.Invalid("Managed conditional loop vectorization must be Auto, Disabled or Enabled.");
+        var untakenBranchesValue = UntakenBranchEliminationValues.TryGetValue(
+            untakenBranchElimination ?? "Auto", out var untakenBranchesParsed)
+            ? untakenBranchesParsed
+            : throw ComponentException.Invalid("Managed untaken branch elimination must be Auto, Disabled or Enabled.");
+        var checkedModeValue = checkedMode switch
+        {
+            null or "Disabled" => ManagedCheckedMode.Disabled,
+            "Proofs" => ManagedCheckedMode.Proofs,
+            "Memory" => ManagedCheckedMode.Memory,
+            _ => throw ComponentException.Invalid("Managed checked mode must be Disabled, Proofs or Memory."),
+        };
         return fieldHoisting == ManagedLoopInvariantFieldHoisting.Auto &&
                staticDataViews == ManagedStaticDataViewElimination.Auto &&
                valuePromotion == ManagedAddressTakenValuePromotion.Auto &&
@@ -656,7 +702,11 @@ public sealed class ManagedCompilerOptimizationOverridesParser :
                tailRecursionValue == ManagedTailRecursionElimination.Auto &&
                deadValuesValue == ManagedDeadValueElimination.Auto &&
                preinitializationValue == ManagedStaticPreinitialization.Auto &&
-               constantMathValue == ManagedConstantMathFolding.Auto
+               constantMathValue == ManagedConstantMathFolding.Auto &&
+               startupSnapshotValue == ManagedStartupSnapshot.Auto &&
+               conditionalLoopsValue == ManagedConditionalLoopVectorization.Auto &&
+               untakenBranchesValue == ManagedUntakenBranchElimination.Auto &&
+               checkedModeValue == ManagedCheckedMode.Disabled
             ? null
             : new(
                 LoopInvariantFieldHoisting: fieldHoisting,
@@ -702,7 +752,11 @@ public sealed class ManagedCompilerOptimizationOverridesParser :
                 TailRecursionElimination: tailRecursionValue,
                 DeadValueElimination: deadValuesValue,
                 StaticPreinitialization: preinitializationValue,
-                ConstantMathFolding: constantMathValue);
+                ConstantMathFolding: constantMathValue,
+                StartupSnapshot: startupSnapshotValue,
+                ConditionalLoopVectorization: conditionalLoopsValue,
+                UntakenBranchElimination: untakenBranchesValue,
+                CheckedMode: checkedModeValue);
     }
 
     private static ManagedLoopInvariantFieldHoisting ParseFieldHoisting(string? value) =>

@@ -67,6 +67,8 @@ public enum RawPayloadOperation
     StreamNew,
     StreamRead,
     StreamWrite,
+    StreamCancelRead,
+    StreamCancelWrite,
     StreamDropReadable,
     StreamDropWritable,
     FutureNew,

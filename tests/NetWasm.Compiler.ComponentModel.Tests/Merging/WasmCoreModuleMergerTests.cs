@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using System.Text;
+using NetWasm.Compiler.ComponentModel.Debugging;
 using NetWasm.Compiler.ComponentModel.Inlining;
 using NetWasm.Compiler.ComponentModel.Merging;
 using NetWasm.Compiler.Core;
@@ -41,6 +42,58 @@ public sealed class WasmCoreModuleMergerTests
             Section(3, Vec(U(0), U(0))),
             Section(7, Vec(Export("fa", 0, 1), Export("g", 0, 2))),
             Section(10, Vec(Body([], [0x10, 2], [0x41, 1, 0x10, 0], [0x10, 1]), Body([], [0x10, 1])))), merged);
+    }
+
+    // A linked library answers the program under its own name, takes the program's functions from the module a linker names,
+    // and starts with a function it exports. What it exports is not the merged module's.
+    [Fact]
+    public void AnInputCanBeAnotherOnesLibrary()
+    {
+        var library = Module(
+            Section(1, Vec(FuncType([], []))),
+            Section(2, Vec(ImportFunction("env", "callback", 0), ImportFunction("env", "host", 0), ImportFunction("other", "callback", 0),
+                ImportMemory("env", "callback", 1))),
+            Section(3, Vec(U(0), U(0))),
+            Section(7, Vec(Export("callback", 0, 3), Export("start", 0, 4))),
+            Section(10, Vec(Body([], [0x10, 0], [0x10, 1], [0x10, 2]), Body([]))));
+        var program = Module(
+            Section(1, Vec(FuncType([], []))),
+            Section(2, Vec(ImportFunction("library", "callback", 0))),
+            Section(3, Vec(U(0))),
+            Section(7, Vec(Export("callback", 0, 1))),
+            Section(10, Vec(Body([], [0x10, 0]))));
+
+        var merged = Merger.Merge(
+        [
+            new("library", library)
+            {
+                HasInternalExports = true,
+                StartExport = "start",
+                Redirection = new("env", ["callback"], "program"),
+            },
+            new("program", program),
+        ]);
+
+        Assert.Equal(Module(
+            Section(1, Vec(FuncType([], []))),
+            Section(2, Vec(ImportFunction("env", "host", 0), ImportFunction("other", "callback", 0), ImportMemory("env", "callback", 1))),
+            Section(3, Vec(U(0), U(0), U(0))),
+            Section(7, Vec(Export("callback", 0, 4))),
+            Section(8, U(3)),
+            Section(10, Vec(Body([], [0x10, 4], [0x10, 0], [0x10, 1]), Body([]), Body([], [0x10, 2])))), merged);
+    }
+
+    [Fact]
+    public void AStartExportHasToExist()
+    {
+        var module = Module(
+            Section(1, Vec(FuncType([], []))),
+            Section(3, Vec(U(0))),
+            Section(7, Vec(Export("run", 0, 0))),
+            Section(10, Vec(Body([]))));
+
+        var error = Assert.ThrowsAny<Exception>(() => Merger.Merge([new("library", module) { StartExport = "start" }]));
+        Assert.Contains("'library' does not export the function 'start'", error.Message, StringComparison.Ordinal);
     }
 
     // A diagnostic twin names the merged functions as its inputs do: a definition keeps its
@@ -548,7 +601,7 @@ public sealed class WasmCoreModuleMergerTests
         var runner = new WasmCoreModuleMergeRunner(files, files, merger);
 
         WasmExportSelection exports = new("cm32", []);
-        runner.Run(new("application.wasm", "runtime.wasm", "environment.wasm", "merged.wasm", ComponentTarget.Wasm32Wasi02,
+        runner.Run(new("application.wasm", "runtime.wasm", "environment.wasm", "merged.wasm", ComponentTarget.Wasm32Wasi03,
             managedExecutable ? "host.wasm" : null, managedExecutable ? "adapter.wasm" : null)
         {
             ApplicationInlineAnnotations = WasmInlineAnnotationSelection.SizeAware,
@@ -571,6 +624,77 @@ public sealed class WasmCoreModuleMergerTests
         Assert.Throws<ArgumentNullException>(() => new WasmCoreModuleMergeRunner(files, null!, merger));
         Assert.Throws<ArgumentNullException>(() => new WasmCoreModuleMergeRunner(files, files, null!));
     }
+
+    // Only the runtime's component-type sections go, all of them, and only when the request says so. A name that
+    // only starts alike stays, and so does another input's section of the same name.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void TheRunnerLeavesOutTheRuntimesComponentTypesForARawModule(bool keep)
+    {
+        WasmCustomSection producers = new("producers", [1]), alike = new("component-type", [2]),
+            types = new("component-type:netwasm-runtime", [3, 4]), library = new("component-type:library", [5]),
+            own = new("component-type:application", [6]);
+        var runtime = WithSections(types, producers, library, alike);
+        var files = new ModuleFiles(new()
+        {
+            ["runtime.wasm"] = runtime,
+            ["application.wasm"] = WithSections(own),
+            ["environment.wasm"] = WithSections(),
+        });
+
+        Run(files, keep);
+
+        Assert.Equal(
+            keep ? WithSections(types, producers, library, alike, own) : WithSections(producers, alike, own),
+            files.Written);
+    }
+
+    [Fact]
+    public void ARuntimeWithoutComponentTypesMergesTheSameEitherWay()
+    {
+        var runtime = WithSections(new WasmCustomSection("producers", [1]));
+        var files = new ModuleFiles(new()
+        {
+            ["runtime.wasm"] = runtime,
+            ["application.wasm"] = WithSections(),
+            ["environment.wasm"] = WithSections(),
+        });
+
+        Run(files, keep: false);
+
+        Assert.Equal(runtime, files.Written);
+    }
+
+    // Leaving sections out reads the runtime before the merger does, so it refuses the same broken modules.
+    [Theory]
+    [InlineData("")]
+    [InlineData("0061736d02000000")]
+    [InlineData("0061736d01000000007f00")]
+    [InlineData("0061736d010000000002ff01")]
+    public void AMalformedRuntimeWritesNothingWhenItsSectionsAreLeftOut(string runtime)
+    {
+        var files = new ModuleFiles(new()
+        {
+            ["runtime.wasm"] = Convert.FromHexString(runtime),
+            ["application.wasm"] = WithSections(),
+            ["environment.wasm"] = WithSections(),
+        });
+
+        Assert.ThrowsAny<CompilerException>(() => Run(files, keep: false));
+
+        Assert.Null(files.Written);
+    }
+
+    private static void Run(ModuleFiles files, bool keep) =>
+        new WasmCoreModuleMergeRunner(files, files, Merger).Run(
+            new("application.wasm", "runtime.wasm", "environment.wasm", "merged.wasm", ComponentTarget.Wasm32Wasi03)
+            {
+                KeepComponentTypes = keep,
+            });
+
+    private static byte[] WithSections(params WasmCustomSection[] sections) =>
+        WasmCustomSections.Replace([0, 0x61, 0x73, 0x6d, 1, 0, 0, 0], _ => false, sections);
 
     // Every kind of immediate; `move` is how far function, table, memory, global, tag, data and
     // element indices moved, and `types` how far type indices did.
@@ -602,6 +726,15 @@ public sealed class WasmCoreModuleMergerTests
         public byte[] Read(string path) => Encoding.UTF8.GetBytes(path);
 
         public void Write(string path, byte[] bytes) => Written = (path, Encoding.UTF8.GetString(bytes));
+    }
+
+    private sealed class ModuleFiles(Dictionary<string, byte[]> modules) : IByteFileReader, IByteFileWriter
+    {
+        public byte[]? Written { get; private set; }
+
+        public byte[] Read(string path) => modules[path];
+
+        public void Write(string path, byte[] bytes) => Written = bytes;
     }
 
     private sealed class RecordingMerger : IWasmCoreModuleMerger

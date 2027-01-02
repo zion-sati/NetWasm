@@ -36,8 +36,13 @@ internal sealed class ReachabilitySessionFactory(
     ITypeFinder typeFinder,
     ITypeIdentityResolver typeIdentities,
     ITypeRepository typeRepository,
-    ITypeInitializerResolver typeInitializers) : IReachabilitySessionFactory
+    ITypeInitializerResolver typeInitializers,
+    IFailedCheckClassifier failedChecks,
+    IAllocationMethodFinder allocationMethods) : IReachabilitySessionFactory
 {
+    private readonly IFailedCheckClassifier _failedChecks = failedChecks ?? throw new ArgumentNullException(nameof(failedChecks));
+    private readonly IAllocationMethodFinder _allocationMethods = allocationMethods ??
+        throw new ArgumentNullException(nameof(allocationMethods));
     private readonly ITypeInitializerResolver _typeInitializers = typeInitializers ??
         throw new ArgumentNullException(nameof(typeInitializers));
     private readonly IReachabilityLedgerFactory _ledgers = ledgers ??
@@ -111,6 +116,8 @@ internal sealed class ReachabilitySessionFactory(
             _typeFinder,
             _typeIdentities,
             _typeRepository,
-            _typeInitializers);
+            _typeInitializers,
+            _failedChecks,
+            _allocationMethods);
     }
 }

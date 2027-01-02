@@ -27,16 +27,18 @@ internal sealed class RuntimeMemoryPlanBuilder : IRuntimeMemoryPlanBuilder
             "wasm64" => 8,
             _ => throw new InvalidOperationException("The NetWasm runtime target is unsupported."),
         };
-        if (request.ApplicationStaticDataEnd < 0 || request.WasmPageSize != 65_536 ||
+        // The native stack is below the application's data, which the compiler starts at its size.
+        if (request.WasmPageSize != 65_536 ||
             target.PointerSizeBytes != pointerSize || target.Alignment <= 0 ||
             (target.Alignment & (target.Alignment - 1)) != 0 || target.NativeStackSizeBytes < 0 ||
-            target.NativeStackSizeBytes % target.Alignment != 0)
+            target.NativeStackSizeBytes % target.Alignment != 0 ||
+            request.ApplicationStaticDataEnd < target.NativeStackSizeBytes)
             throw new InvalidOperationException("The NetWasm application memory layout is invalid.");
 
         var initialHeap = request.InitialHeapSizeBytes ?? target.DefaultInitialHeapSizeBytes;
         var maximum = request.MaximumMemorySizeBytes ?? target.DefaultMaximumMemorySizeBytes;
         if (initialHeap < 0 || maximum <= 0 || maximum > target.MaximumMemorySizeBytes ||
-            maximum % request.WasmPageSize != 0 || target.NativeStackSizeBytes > maximum ||
+            maximum % request.WasmPageSize != 0 ||
             (pointerSize == 4 && maximum > Wasm32MaximumMemorySizeBytes))
             throw new InvalidTaskInputException("The requested NetWasm memory limits are invalid.");
 

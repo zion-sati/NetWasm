@@ -3,19 +3,21 @@
 
 using System;
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Core.Types;
 
 namespace NetWasm.Compiler.Analysis.Constants;
 
 // A class constructor's own reading: an access to another type's static runs that type's class constructor first,
 // which may read these statics, so it shows them; the type's own statics run nothing when accessed. A stored static is
-// set; a loaded one not set yet fails. Any call runs other code first. The rest is left to the walk.
+// set; a loaded one not set yet fails. Another instantiation of a generic type is another type, whose fields have the same
+// definitions. Any call runs other code first. The rest is left to the walk.
 internal sealed class ClassConstructorStep(
-    IFieldRepository fields,
+    IOwnStaticFieldClassifier ownStatics,
     IConstructorFieldAccessRecorder accesses,
     IConstructorEscapeRecorder escapes,
     IConstructorCallReader calls) : IConstructorInstructionStep
 {
-    private readonly IFieldRepository _fields = fields ?? throw new ArgumentNullException(nameof(fields));
+    private readonly IOwnStaticFieldClassifier _ownStatics = ownStatics ?? throw new ArgumentNullException(nameof(ownStatics));
     private readonly IConstructorFieldAccessRecorder _accesses = accesses ?? throw new ArgumentNullException(nameof(accesses));
     private readonly IConstructorEscapeRecorder _escapes = escapes ?? throw new ArgumentNullException(nameof(escapes));
     private readonly IConstructorCallReader _calls = calls ?? throw new ArgumentNullException(nameof(calls));
@@ -28,16 +30,17 @@ internal sealed class ClassConstructorStep(
         {
             case CilOperation.StoreStaticField or CilOperation.LoadStaticField or CilOperation.LoadStaticFieldAddress:
                 {
-                    var key = CilOperands.FieldKey(instruction.Operand);
-                    if (_fields.GetField(key).DeclaringType != state.Owner) _escapes.Record(state);
-                    if (instruction.Operation == CilOperation.StoreStaticField)
+                    var isStore = instruction.Operation == CilOperation.StoreStaticField;
+                    if (_ownStatics.Classify(state.Constructor.Definition, state.Constructor.DeclaringType, instruction))
                     {
-                        state.Stack.RemoveAt(state.Stack.Count - 1);
-                        _accesses.Record(key, isStore: true, state);
-                        return true;
+                        _accesses.Record(CilOperands.FieldKey(instruction.Operand), isStore, state);
                     }
-                    _accesses.Record(key, isStore: false, state);
-                    state.Stack.Add(ConstructorValue.Other);
+                    else
+                    {
+                        _escapes.Record(state);
+                    }
+                    if (isStore) state.Stack.RemoveAt(state.Stack.Count - 1);
+                    else state.Stack.Add(ConstructorValue.Other);
                     return true;
                 }
             case CilOperation.Call or CilOperation.CallVirtual or CilOperation.NewObject when callee is not null:

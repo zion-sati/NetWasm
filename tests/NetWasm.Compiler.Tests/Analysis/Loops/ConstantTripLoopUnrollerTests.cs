@@ -25,7 +25,7 @@ public sealed class ConstantTripLoopUnrollerTests
         var body = Body();
         var call = body.Instructions.Single(static instruction => instruction.Operation == CilOperation.Call);
 
-        var unrolled = new ConstantTripLoopUnroller(enabled: true).Rewrite(body);
+        var unrolled = new ConstantTripLoopUnroller(new IntCounterStepReader(), enabled: true).Rewrite(body);
 
         var calls = unrolled.Instructions.Where(static instruction => instruction.Operation == CilOperation.Call).ToArray();
         Assert.Equal(3, calls.Length);
@@ -39,7 +39,7 @@ public sealed class ConstantTripLoopUnrollerTests
         var body = CallSiteStamps.Stamp(Body());
         var call = body.Instructions.IndexOf(body.Instructions.Single(static instruction => instruction.Operation == CilOperation.Call));
 
-        var unrolled = new ConstantTripLoopUnroller(enabled: true).Rewrite(body);
+        var unrolled = new ConstantTripLoopUnroller(new IntCounterStepReader(), enabled: true).Rewrite(body);
 
         Assert.Equal(3, CallSiteStamps.Copies(body, unrolled, call));
         Assert.All(Enumerable.Range(0, body.Instructions.Length), index => CallSiteStamps.Copies(body, unrolled, index));
@@ -57,7 +57,7 @@ public sealed class ConstantTripLoopUnrollerTests
             Instructions = body.Instructions.Replace(suspension, suspension with { Suspends = true }),
         };
 
-        var unrolled = new ConstantTripLoopUnroller(enabled: true).Rewrite(body);
+        var unrolled = new ConstantTripLoopUnroller(new IntCounterStepReader(), enabled: true).Rewrite(body);
 
         Assert.NotSame(body, unrolled);
         var returns = unrolled.Instructions.Where(static instruction => instruction.Operation == CilOperation.Return).ToArray();
@@ -75,7 +75,7 @@ public sealed class ConstantTripLoopUnrollerTests
             Instructions = body.Instructions.SetItem(0, body.Instructions[0] with { Operation = CilOperation.LoadLocalAddress }),
         };
 
-        Assert.Same(body, new ConstantTripLoopUnroller(enabled: true).Rewrite(body));
+        Assert.Same(body, new ConstantTripLoopUnroller(new IntCounterStepReader(), enabled: true).Rewrite(body));
     }
 
     // A protected region holds the whole loop or none of it: where its try, its handler or its filter starts inside, the
@@ -99,7 +99,38 @@ public sealed class ConstantTripLoopUnrollerTests
             ],
         };
 
-        Assert.Equal(unrolls, !ReferenceEquals(body, new ConstantTripLoopUnroller(enabled: true).Rewrite(body)));
+        Assert.Equal(unrolls, !ReferenceEquals(body, new ConstantTripLoopUnroller(new IntCounterStepReader(), enabled: true).Rewrite(body)));
+    }
+
+    // A branch goes forward within the body, or out of it: one that goes back, or into the loop from elsewhere, would run
+    // other iterations than the copies do.
+    [Theory]
+    [InlineData("", true)]
+    [InlineData("before the loop, past it", true)]
+    [InlineData("before the loop, into its body", false)]
+    [InlineData("back within the body", false)]
+    [InlineData("after the loop, into its body", false)]
+    public void ABranchOutOfTheLoopsShapeKeepsTheLoop(string branch, bool unrolls)
+    {
+        var code = new CilBuilder().Local(CilOperation.LoadArgument, 0).Local(CilOperation.StoreLocal, 1);
+        if (branch.StartsWith("before", StringComparison.Ordinal))
+        {
+            code.Local(CilOperation.LoadLocal, 1).Branch(CilOperation.BranchIfTrue, branch.EndsWith("body", StringComparison.Ordinal) ? "inside" : "end");
+        }
+        code.Op(CilOperation.LoadInt32, 0).Local(CilOperation.StoreLocal, 0).Branch(CilOperation.Branch, "condition")
+            .Label("head").Op(CilOperation.Nop)
+            .Label("inside").Local(CilOperation.LoadLocal, 1).Local(CilOperation.LoadLocal, 0)
+            .Op(CilOperation.Call, new CilOperand.MethodInstance(Step)).Local(CilOperation.StoreLocal, 1);
+        if (branch.StartsWith("back", StringComparison.Ordinal)) code.Local(CilOperation.LoadLocal, 1).Branch(CilOperation.BranchIfTrue, "inside");
+        code.Local(CilOperation.LoadLocal, 0).Op(CilOperation.LoadInt32, 1).Op(CilOperation.Add).Local(CilOperation.StoreLocal, 0)
+            .Label("condition").Local(CilOperation.LoadLocal, 0).Op(CilOperation.LoadInt32, 3).Branch(CilOperation.BranchIfLessThanSigned, "head");
+        if (branch.StartsWith("after", StringComparison.Ordinal)) code.Local(CilOperation.LoadLocal, 1).Branch(CilOperation.BranchIfTrue, "inside");
+        var body = new CilMethodBody(Owner, 4, [CliValueKind.I4, CliValueKind.I4], code.Label("end").Local(CilOperation.LoadLocal, 1).Return().Build())
+        {
+            LocalSignatureTypes = [Int32, Int32],
+        };
+
+        Assert.Equal(unrolls, !ReferenceEquals(body, new ConstantTripLoopUnroller(new IntCounterStepReader(), enabled: true).Rewrite(body)));
     }
 
     // i in local 0, sum in local 1; the argument is the starting sum. With returnsFromTheBody, the body returns the sum

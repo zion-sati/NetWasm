@@ -26,6 +26,7 @@ public sealed class InvariantExpressionMoverTests
         // The run's three instructions after what was there, its branch past the run on the store that keeps the value.
         Assert.Equal([CilOperation.LoadArgument, CilOperation.BranchIfTrue, CilOperation.LoadInt32, CilOperation.StoreLocal],
             prefix.Skip(2).Select(static instruction => instruction.Operation));
+        Assert.Equal([1, 2, 3], prefix[2..^1].Select(static instruction => instruction.LineOffset));
         Assert.Equal(RenumberedInstructions.Local(5), prefix[3].Operand);
         Assert.Equal(new CilOperand.Index(7), prefix[^1].Operand);
         var load = Assert.Single(replacements[1]);

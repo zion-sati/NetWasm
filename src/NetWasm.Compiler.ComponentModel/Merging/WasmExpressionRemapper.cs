@@ -185,7 +185,7 @@ internal static class WasmExpressionRemapper
                     Atomic(code, ref at, ref copied, indices, sink, observer);
                     break;
                 default:
-                    throw Unsupported($"0x{opcode:x2}");
+                    throw WasmMergeRead.Unsupported($"0x{opcode:x2}");
             }
         }
         if (constant || at != limit)
@@ -231,7 +231,7 @@ internal static class WasmExpressionRemapper
                 Observed(code, ref at, ref copied, indices.Tables, sink, observer, WasmIndexSpace.Table);
                 break;
             default:
-                throw Unsupported($"0xfc {instruction}");
+                throw WasmMergeRead.Unsupported($"0xfc {instruction}");
         }
     }
 
@@ -239,7 +239,7 @@ internal static class WasmExpressionRemapper
         WasmMergeSink? sink, IWasmIndexObserver? observer)
     {
         var instruction = WasmMergeRead.Unsigned(code, ref at);
-        if (instruction >= VectorOpcodes.Length) throw Unsupported($"0xfd {instruction}");
+        if (instruction >= VectorOpcodes.Length) throw WasmMergeRead.Unsupported($"0xfd {instruction}");
         switch (VectorOpcodes[instruction])
         {
             case VectorImmediate.MemArg:
@@ -271,7 +271,7 @@ internal static class WasmExpressionRemapper
                 WasmMergeRead.Byte(code, ref at);
                 break;
             default:
-                throw Unsupported($"0xfe {instruction}");
+                throw WasmMergeRead.Unsupported($"0xfe {instruction}");
         }
     }
 
@@ -339,9 +339,6 @@ internal static class WasmExpressionRemapper
 
     public static int Mapped(int[] map, uint index) =>
         index < map.Length ? map[index] : throw WasmMergeRead.Invalid($"a core module refers to index {index}, which it does not define");
-
-    private static Core.CompilerException Unsupported(string instruction) =>
-        WasmMergeRead.Invalid($"a core module uses instruction {instruction}, which the merger does not copy");
 
     private static Immediate[] OpcodeImmediates()
     {

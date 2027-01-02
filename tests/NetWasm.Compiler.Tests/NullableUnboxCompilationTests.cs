@@ -2,11 +2,11 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using System.Text.RegularExpressions;
-using Microsoft.Extensions.DependencyInjection;
 using NetWasm.Compiler.ComponentModel;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Core.Types;
 using NetWasm.Compiler.Tests.Correctness;
+using NetWasm.Extensions.DependencyInjection;
 using NetWasm.TestInfrastructure;
 
 namespace NetWasm.Compiler.Tests;
@@ -18,14 +18,14 @@ namespace NetWasm.Compiler.Tests;
 // frame at any level.
 public sealed partial class NullableUnboxCompilationTests
 {
-    // Values that go only to a return or a call's argument, which the struct conventions carry in lanes, so their locals
+    // Values that go only to a return, a call's argument or a field, which take them by their fields, so their locals
     // split at every optimizing level. UnboxPairBelow's Pair argument keeps it a frame of its own.
-    private static readonly string[] PassedOn = ["UnboxBelow", "UnboxArgument", "UnboxGenericArgument", "UnboxReturned"];
+    private static readonly string[] PassedOn = ["UnboxBelow", "UnboxArgument", "UnboxGenericArgument", "UnboxReturned", "UnboxField"];
 
     // Values read through Nullable's accessors, whose locals split once the accessors inline.
     private static readonly string[] ReadInPlace =
     [
-        "UnboxInt", "UnboxEnum", "UnboxLong", "UnboxCoalesce", "UnboxVector", "UnboxTwoSites", "UnboxLoop", "UnboxCaught",
+        "UnboxInt", "UnboxEnum", "UnboxDay", "UnboxLong", "UnboxCoalesce", "UnboxVector", "UnboxTwoSites", "UnboxLoop", "UnboxCaught",
         "UnboxPair", "UnboxNamed",
     ];
 
@@ -37,9 +37,9 @@ public sealed partial class NullableUnboxCompilationTests
     // Structs unboxed into a local, which splits at every optimizing level.
     private static readonly string[] PlainLocals = ["UnboxPlainLocal", "UnboxPlainNamed", "UnboxPlainUnread"];
 
-    // Values a box, a field, an array element, a virtual call or an escaping address takes whole, which keep their
+    // Values a box, an array element, a virtual call or an escaping address takes whole, which keep their
     // unbox at every level, as does a struct of more fields than a split takes (UnboxWide).
-    private static readonly string[] Whole = ["UnboxBoxed", "UnboxField", "UnboxElement", "UnboxVirtual", "UnboxEscaped", "UnboxWide"];
+    private static readonly string[] Whole = ["UnboxBoxed", "UnboxElement", "UnboxVirtual", "UnboxEscaped", "UnboxWide"];
 
     [Theory]
     [InlineData(FinalWasmOptimization.O0, WasmTarget.Wasm32)]

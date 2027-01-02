@@ -2,7 +2,9 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Core.StructComparisons;
 using NetWasm.Compiler.Wasm.Emission.GeneratedFunctions;
+using NetWasm.Compiler.Wasm.Emission.Planning;
 using NetWasm.Compiler.Wasm.Encoding;
 
 namespace NetWasm.Compiler.Wasm.Emission.Instructions.Runtime;
@@ -14,6 +16,7 @@ internal sealed class ValueTypeEqualsEmitter(
     ICoreLibraryMethods coreLibrary,
     IReferenceComparisonEmitter references,
     IValueTypeEqualityFieldPlanner fields,
+    IStructFieldMethodCallEmitter fieldMethods,
     IRootPublicationEmitter roots) : IValueTypeEqualsEmitter
 {
 
@@ -49,12 +52,12 @@ internal sealed class ValueTypeEqualsEmitter(
         code.Write(WasmInstruction.WithOperand(
             WasmOpcodes.I32Load,
             WasmInstructionOperand.Memory(2, 0)));
-        WriteI32(code, boxed.TypeId);
+        code.Write(WasmInstruction.Constant(boxed.TypeId, wide: false));
         code.Write(WasmInstruction.NoOperand(WasmOpcodes.I32Equal));
         code.Write(WasmInstruction.NoOperand(WasmOpcodes.I32EqualZero));
         BranchIf(code, 0);
 
-        foreach (var field in fields.Plan(type))
+        foreach (var field in fields.Plan(type, StructComparison.Equality))
         {
             EmitFieldComparison(
                 code,
@@ -63,7 +66,7 @@ internal sealed class ValueTypeEqualsEmitter(
                 receiverKind,
                 right,
                 payloadOffset,
-                functionIndices.Resolve(coreLibrary.ObjectEquals));
+                functionIndices);
             code.Write(WasmInstruction.NoOperand(WasmOpcodes.I32EqualZero));
             BranchIf(code, 0);
         }
@@ -82,12 +85,17 @@ internal sealed class ValueTypeEqualsEmitter(
         CliValueKind receiverKind,
         int right,
         int payloadOffset,
-        int objectEquals)
+        IFunctionIndexResolver functionIndices)
     {
         var leftOffset = receiverKind == CliValueKind.ManagedReference
             ? checked(payloadOffset + field.Offset)
             : field.Offset;
         var rightOffset = checked(payloadOffset + field.Offset);
+        if (field.Method is { } method)
+        {
+            fieldMethods.Emit(code, functionIndices, method, [new(left, leftOffset), new(right, rightOffset)]);
+            return;
+        }
         if (!field.Type.IsValueType)
         {
             GetLocal(code, left);
@@ -102,7 +110,7 @@ internal sealed class ValueTypeEqualsEmitter(
                 rightOffset);
             code.Write(WasmInstruction.WithOperand(
                 WasmOpcodes.Call,
-                WasmInstructionOperand.Unsigned((uint)objectEquals)));
+                WasmInstructionOperand.Unsigned((uint)functionIndices.Resolve(coreLibrary.ObjectEqualsByFirst))));
             return;
         }
 

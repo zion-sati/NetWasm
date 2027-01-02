@@ -160,11 +160,13 @@ internal sealed class TypeComparisonSiteFinder(
         return false;
     }
 
-    // A class, struct or closed generic instantiation, not a generic definition. Arrays, pointers and by-references are
-    // made from their element at run time (a shared array's GetType, MakeArrayType), and primitives always exist.
+    // A class, struct, native integer or closed generic instantiation, not a generic definition. Arrays, pointers and
+    // by-references are made from their element at run time (a shared array's GetType, MakeArrayType), and the other
+    // primitives are in every program.
     private static bool IsCandidate(CliTypeIdentity type) =>
         !type.ContainsGenericParameters &&
         (type.Shape == CliTypeShape.GenericInstantiation ||
+         type.Shape == CliTypeShape.Primitive && type.StackKind == CliValueKind.NativeInt ||
          type.Shape == CliTypeShape.Named && type.FullName is { } name && !name.Contains('`', StringComparison.Ordinal));
 
     private static bool ReadsLocalOrArgument(CilInstruction instruction) =>

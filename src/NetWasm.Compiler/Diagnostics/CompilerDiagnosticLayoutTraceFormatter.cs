@@ -32,20 +32,20 @@ internal sealed class CompilerDiagnosticLayoutTraceFormatter :
         ArgumentNullException.ThrowIfNull(fields);
         var text = new StringBuilder();
         text.AppendLine("[layouts]");
-        foreach (var descriptor in layouts.TypeDescriptors.OrderBy(item => item.TypeId))
+        foreach (var descriptor in layouts.TypeDescriptors.OrderBy(item => item.TypeId.Value))
         {
             var layout = typeLayouts.GetObjectLayout(descriptor.Type);
-            text.Append("type ").Append(descriptor.TypeId).Append(' ')
+            text.Append("type ").Append(descriptor.TypeId.Value).Append(' ')
                 .Append(symbols.Format(descriptor.Type))
                 .Append(" size=").Append(layout.Size)
                 .Append(" refs=").AppendJoin(',', layout.ReferenceOffsets)
                 .AppendLine();
         }
         foreach (var descriptor in layouts.ConstructedTypeDescriptors.OrderBy(
-                     item => item.TypeId))
+                     item => item.TypeId.Value))
         {
             var layout = typeLayouts.GetObjectLayout(descriptor.Type);
-            text.Append("type ").Append(descriptor.TypeId).Append(' ')
+            text.Append("type ").Append(descriptor.TypeId.Value).Append(' ')
                 .Append(descriptor.Type.CanonicalName)
                 .Append(" size=").Append(layout.Size)
                 .Append(" refs=").AppendJoin(',', layout.ReferenceOffsets)
@@ -63,7 +63,7 @@ internal sealed class CompilerDiagnosticLayoutTraceFormatter :
             }
             text.Append("static-field ").Append(fieldKey)
                 .Append(" address=")
-                .Append(staticFields.GetStaticFieldLayout(fieldKey).Address)
+                .Append(staticFields.GetStaticFieldLayout(fieldKey).Address.Value)
                 .Append(" type=").Append(field.SignatureType.CanonicalName)
                 .AppendLine();
         }
@@ -72,7 +72,7 @@ internal sealed class CompilerDiagnosticLayoutTraceFormatter :
                      StringComparer.Ordinal))
         {
             var layout = field.Value.Definition.IsStatic
-                ? staticFields.GetStaticFieldLayout(field.Value).Address
+                ? staticFields.GetStaticFieldLayout(field.Value).Address.Value
                 : instanceFields.GetFieldLayout(field.Value).Offset;
             text.Append("field ").Append(field.Key).Append(" offset=")
                 .Append(layout).AppendLine();

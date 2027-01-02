@@ -4,6 +4,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createComponentExportSessionOpener } from "./component-export-session-opener.mjs";
+import { NetWasmHostError } from "./managed-errors.mjs";
 import { createScopeReleaseCommand } from "./scope-release-command.mjs";
 
 function fixture({
@@ -67,8 +68,8 @@ test("instantiates once, retains state and closes exactly once", async () => {
   assert.equal(Object.isFrozen(state.controls.instantiateRequest), true);
   assert.deepEqual(Object.keys(state.controls.instantiateRequest).sort(),
     ["imports", "instantiateCore", "loadCoreModule"]);
-  assert.equal(state.controls.instantiateRequest.imports, state.request.imports);
-  assert.equal(state.controls.instantiateRequest.instantiateCore, state.request.instantiateCore);
+  assert.deepEqual(Object.keys(state.controls.instantiateRequest.imports), ["provider"]);
+  assert.equal(typeof state.controls.instantiateRequest.instantiateCore, "function");
   assert.equal(state.controls.instantiateRequest.loadCoreModule, state.request.loadCoreModule);
 
   const firstClose = session.close();
@@ -127,6 +128,34 @@ test("validates dependencies, requests, boundaries and exported operations", asy
     current.request.adapter = { ...current.request.adapter, instantiate: async () => boundary };
     await assert.rejects(() => current.opener.open(current.request), TypeError);
   }
+});
+
+test("refuses a call while the component waits for a provider function", async () => {
+  const state = fixture();
+  const refused = [];
+  let session;
+  const items = {
+    count: 20,
+    find(value) {
+      assert.throws(() => session.exports.read(), error => {
+        refused.push(error.message);
+        return error instanceof NetWasmHostError;
+      });
+      return this.count + value;
+    },
+  };
+  state.request.imports = Object.freeze({ "app:data/items": items });
+  // The component's core module, which calls the provider through what the glue code makes of it.
+  state.request.instantiateCore = (_, { host }) => ({ exports: { run: value => host.find(value) } });
+  session = await state.opener.open(state.request);
+  const { imports, instantiateCore } = state.controls.instantiateRequest;
+  const { find } = imports["app:data/items"];
+  const { run } = instantiateCore({}, { host: { find: value => find(value) } }).exports;
+
+  assert.equal(run(22), 42);
+  assert.equal(session.exports.add(1), 1);
+  assert.deepEqual(refused, ["the program cannot be called while it waits for host.find"]);
+  await session.close();
 });
 
 test("rejects calls while close is in progress", async () => {

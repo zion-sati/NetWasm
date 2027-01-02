@@ -47,6 +47,21 @@ public sealed class SimdVectorConvertIntrinsicEmitterTests
         Assert.Contains("has no lowering", exception.Message, StringComparison.Ordinal);
     }
 
+    // The Native conversions leave NaN and overflow to the hardware; the others saturate on every engine.
+    [Theory]
+    [InlineData("ConvertToInt32Native", false, "101")]
+    [InlineData("ConvertToUInt32Native", true, "102")]
+    [InlineData("ConvertToInt32", false, "f8")]
+    [InlineData("ConvertToUInt32", true, "f9")]
+    public void RelaxedSimdConvertsOnlyWhatTheNativeMethodsLeaveToTheHardware(string name, bool resultUnsigned, string opcode) =>
+        Assert.Equal($"get 0,simd {opcode},set 0", EmitRelaxed(name, guard => new SimdVectorConvertIntrinsicEmitter(guard),
+            RuntimeIntrinsic.SimdConvert, 1, true, Lanes(SimdLaneShape.F32, false, SimdLaneShape.I32, resultUnsigned)));
+
+    [Fact]
+    public void TheNativeConversionsSaturateWithoutRelaxedSimd() =>
+        Assert.Equal("get 0,simd f8,set 0", EmitNamed("ConvertToInt32Native", guard => new SimdVectorConvertIntrinsicEmitter(guard),
+            RuntimeIntrinsic.SimdConvert, 1, true, Lanes(SimdLaneShape.F32, false, SimdLaneShape.I32), null));
+
     [Fact]
     public void AnElementTypeTheVectorsDoNotSupportEmitsNothing() =>
         Assert.Equal("", Run(false, Lanes(SimdLaneShape.F32, false, SimdLaneShape.I32)));

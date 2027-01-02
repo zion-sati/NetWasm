@@ -20,18 +20,23 @@ public sealed class RootDecisionClassifierFactory(
         IFieldRepository fields,
         IMethodRepository methods,
         IEntryLookup<string, DispatchCallSiteModel> dispatchCallSites,
-        ITypeClassifier typeClassifier) =>
-        new RootDecisionClassifier(
+        ITypeClassifier typeClassifier)
+    {
+        var triggers = new MethodInitializationTriggerClassifier(types, new PreciseStaticConstructorClassifier(methods));
+        var initializers = new TypeInitializerAllocationClassifier(types, methods);
+        return new RootDecisionClassifier(
             types,
             fields,
             methods,
             dispatchCallSites,
             _runtimeSafepoints,
             typeClassifier,
-            new MethodInitializationTriggerClassifier(types, new PreciseStaticConstructorClassifier(methods)),
+            triggers,
             new StaticFieldInitializationClassifier(types, new StaticFieldAccessClassifier(),
                 new StaticFieldOwnerReader(fields), new EntryStaticAccessReader(new StaticFieldAccessClassifier())),
-            new TypeInitializerAllocationClassifier(types, methods),
+            initializers,
             new UnconditionalSafepointClassifier(),
-            new ExceptionalTransferClassifier());
+            new ExceptionalTransferClassifier(),
+            new CollectingTargetClassifier(_runtimeSafepoints, triggers, initializers));
+    }
 }

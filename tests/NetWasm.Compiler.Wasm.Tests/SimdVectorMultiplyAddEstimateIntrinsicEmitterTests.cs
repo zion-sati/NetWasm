@@ -9,7 +9,8 @@ using static NetWasm.Compiler.Wasm.Tests.SimdLaneNumbers;
 
 namespace NetWasm.Compiler.Wasm.Tests;
 
-// MultiplyAddEstimate: the product rounds before the addend is added, as Wasm SIMD has no fused multiply-add.
+// MultiplyAddEstimate: the product rounds before the addend is added, as fixed-width SIMD has no fused
+// multiply-add. Relaxed SIMD has one the engine may fuse.
 public sealed class SimdVectorMultiplyAddEstimateIntrinsicEmitterTests
 {
     [Theory]
@@ -27,6 +28,21 @@ public sealed class SimdVectorMultiplyAddEstimateIntrinsicEmitterTests
         Assert.Equal("get 0,get 1,simd 9e,get 0,get 1,simd 9f,shuffle 0 2 4 6 8 10 12 14 16 18 20 22 24 26 28 30,get 2,simd 6e,set 0",
             Run(true, "I8"));
 
+    [Theory]
+    [InlineData("F32", "105")]
+    [InlineData("F64", "107")]
+    public void RelaxedSimdLeavesTheRoundingToTheEngine(string lane, string opcode) =>
+        Assert.Equal($"get 0,get 1,get 2,simd {opcode},set 0", RunRelaxed(lane));
+
+    [Fact]
+    public void ARelaxedScalarOperandIsBroadcast() =>
+        Assert.Equal("get 0,get 1,simd 13,get 2,simd 105,set 0", RunRelaxed("F32", null, Scalar(CliValueKind.F4)));
+
+    // An integer product is exact, so there is nothing to relax.
+    [Fact]
+    public void RelaxedSimdLeavesIntegerLanesAsTheyAre() =>
+        Assert.Equal(Run(true, "I32"), RunRelaxed("I32"));
+
     [Fact]
     public void AnElementTypeTheVectorsDoNotSupportEmitsNothing() =>
         Assert.Equal("", Run(false, "F32"));
@@ -34,4 +50,8 @@ public sealed class SimdVectorMultiplyAddEstimateIntrinsicEmitterTests
     private static string Run(bool resolved, string lane, CliTypeIdentity? second = null) =>
         Emit(guard => new SimdVectorMultiplyAddEstimateIntrinsicEmitter(guard), RuntimeIntrinsic.SimdMultiplyAddEstimate, 3,
             resolved, Lanes(Shape(lane)), null, second);
+
+    private static string RunRelaxed(string lane, params CliTypeIdentity?[] scalars) =>
+        EmitRelaxed("MultiplyAddEstimate", guard => new SimdVectorMultiplyAddEstimateIntrinsicEmitter(guard),
+            RuntimeIntrinsic.SimdMultiplyAddEstimate, 3, true, Lanes(Shape(lane)), scalars);
 }

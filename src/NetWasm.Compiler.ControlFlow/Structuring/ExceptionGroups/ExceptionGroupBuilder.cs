@@ -13,6 +13,7 @@ internal sealed class ExceptionGroupBuilder(
     IContinuationBoundaryFinder boundaries,
     IProtectedPartBuilder parts,
     IContinuationTargetPlanner targets,
+    IContinuationJoiner joins,
     IContinuationBuilder continuations,
     IContinuationDispatchPlanner dispatch,
     IExceptionClauseBuilder clauses) : IExceptionGroupBuilder
@@ -20,6 +21,7 @@ internal sealed class ExceptionGroupBuilder(
     private readonly IContinuationBoundaryFinder _boundaries = boundaries ?? throw new ArgumentNullException(nameof(boundaries));
     private readonly IProtectedPartBuilder _parts = parts ?? throw new ArgumentNullException(nameof(parts));
     private readonly IContinuationTargetPlanner _targets = targets ?? throw new ArgumentNullException(nameof(targets));
+    private readonly IContinuationJoiner _joins = joins ?? throw new ArgumentNullException(nameof(joins));
     private readonly IContinuationBuilder _continuations = continuations ?? throw new ArgumentNullException(nameof(continuations));
     private readonly IContinuationDispatchPlanner _dispatch = dispatch ?? throw new ArgumentNullException(nameof(dispatch));
     private readonly IExceptionClauseBuilder _clauses = clauses ?? throw new ArgumentNullException(nameof(clauses));
@@ -56,7 +58,7 @@ internal sealed class ExceptionGroupBuilder(
             foreach (var entry in childEntries) state.ExceptionGroupsByEntry.Remove(entry);
         }
         var protectedParts = _parts.Build(inputs, group, built);
-        var continuationTargets = _targets.Plan(inputs, group, continuationBoundary);
+        var (continuationTargets, join) = _joins.Join(inputs, group, _targets.Plan(inputs, group, continuationBoundary), continuationBoundary);
         var normalContinuations = _continuations.Build(state, group, continuationTargets);
         var dispatcher = _dispatch.Plan(inputs, group, continuationBoundary, continuationTargets, normalContinuations);
         yield return HeapCall.Return(new StructuredExceptionGroupDraft(
@@ -69,9 +71,7 @@ internal sealed class ExceptionGroupBuilder(
                 : [.. normalContinuations.Select(continuation => continuation with { Body = StructuredSequenceDraft.Empty })])
         {
             PendingContinuationDispatcher = dispatcher,
-            ContinuationJoinBlock = dispatcher is null || dispatcher.End >= inputs.MethodEnd
-                ? null
-                : state.Graph.GetBlockAtOffset(continuationBoundary).Index,
+            ContinuationJoinBlock = join,
         });
     }
 }

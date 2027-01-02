@@ -419,6 +419,16 @@ internal static class CryptographyCases
         yield return "ecdh material " + Hex(first.DeriveKeyMaterial(second.PublicKey));
         using ECDiffieHellman other = ECDiffieHellman.Create(ECCurve.NamedCurves.nistP384);
         yield return "ecdh curves " + Failure(() => first.DeriveKeyFromHash(other.PublicKey, HashAlgorithmName.SHA256));
+
+        // .NET 11.0.1 checks that an imported private key belongs to its public key.
+        foreach (bool explicitCurve in new[] { false, true })
+        {
+            ECParameters mismatched = explicitCurve ? ecdsa.ExportExplicitParameters(true) : ecdsa.ExportParameters(true);
+            using ECDsa target = ECDsa.Create();
+            yield return "matched pair " + Failure(() => target.ImportParameters(mismatched));
+            mismatched.D![0] ^= 1;
+            yield return "mismatched pair " + Failure(() => target.ImportParameters(mismatched));
+        }
     }
 
     private static string Observe(Func<string> action)

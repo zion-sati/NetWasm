@@ -8,6 +8,6 @@ namespace NetWasm.Compiler.Analysis.Devirtualization.ExactReceivers;
 internal interface IExactReceiverTypeReader
 {
     // The exact class of the receiver the instruction at `receiver` pushes (for a constrained call, loads the address
-    // of), or an SZ array's type, which fixes its interface methods; null where not known.
+    // of), or an SZ array's declared type, which fixes its interface methods; null where not known.
     CliTypeIdentity? Read(CilMethodBody body, int receiver, bool constrained, ReceiverFacts facts);
 }

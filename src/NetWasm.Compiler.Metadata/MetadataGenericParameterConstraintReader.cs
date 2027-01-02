@@ -49,14 +49,14 @@ public sealed class MetadataGenericParameterConstraintReader : IGenericParameter
             throw new CompilerException(new(DiagnosticCode.AssemblyResolution,
                 $"Generic constraint owner assembly '{owner.Assembly.Name}' is not in the compilation unit."));
         var reader = source.Reader;
-        var handle = MetadataTokens.EntityHandle(owner.MetadataToken);
+        var handle = source.Tokens.Handle(owner.MetadataToken);
         var handles = handle.Kind switch
         {
             HandleKind.MethodDefinition => reader.GetMethodDefinition((MethodDefinitionHandle)handle).GetGenericParameters(),
             HandleKind.TypeDefinition => reader.GetTypeDefinition((TypeDefinitionHandle)handle).GetGenericParameters(),
             _ => throw new ArgumentException("A type or method definition is required.", nameof(owner)),
         };
-        var provider = SignatureTypeProviderFactory.Create(source.Identity, reader, source.AssemblyIdentityAliases);
+        var provider = SignatureTypeProviderFactory.Create(source.Identity, reader, source.AssemblyIdentityAliases, names: source.Names);
         var result = ImmutableArray.CreateBuilder<GenericParameterConstraintModel>(handles.Count);
         foreach (var parameterHandle in handles)
         {

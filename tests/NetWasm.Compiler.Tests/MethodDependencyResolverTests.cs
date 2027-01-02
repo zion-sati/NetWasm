@@ -178,7 +178,7 @@ public sealed class MethodDependencyResolverTests
 
     private sealed class FixedTypeFinder : ITypeFinder
     {
-        public TypeDefinitionModel FindType(string fullName) => new(
+        public TypeDefinitionModel FindType(string fullName, string feature) => new(
             TypeKey,
             "Tests",
             "Array",
@@ -217,7 +217,7 @@ public sealed class MethodDependencyResolverTests
 
     private sealed class UnusedTypeFinder : ITypeFinder
     {
-        public TypeDefinitionModel FindType(string fullName) =>
+        public TypeDefinitionModel FindType(string fullName, string feature) =>
             throw new InvalidOperationException();
     }
 

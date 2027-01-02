@@ -4,7 +4,11 @@
     <NetWasmStandardContractPackageVersion>2.1.0</NetWasmStandardContractPackageVersion>
     <!-- The .NET 11 SDK's Microsoft.NETCore.App.Ref targeting pack, whose assemblies NetWasm.App.Ref's framework facades
          take their names and identities from. -->
-    <NetWasmFrameworkContractPackageVersion>11.0.0</NetWasmFrameworkContractPackageVersion>
+    <NetWasmFrameworkContractPackageVersion>11.0.1</NetWasmFrameworkContractPackageVersion>
+    <!-- The .NET release whose assemblies NetWasm.App ships unchanged (src/libraries/MicrosoftAssembly.targets). -->
+    <NetWasmMicrosoftAssemblyPackageVersion>11.0.1</NetWasmMicrosoftAssemblyPackageVersion>
+    <!-- SHA-512 of that version's Microsoft.NETCore.App.Runtime.NativeAOT.linux-x64 package. -->
+    <NetWasmMicrosoftAssemblyPackageHash>67b11dd1a46ebd3bd17f07ab494c0bb1d225f7881410eb36627998694e4a7292c9df25d87ece0905e8f616044da43146820d88c32c840391fb498bfa80a28063</NetWasmMicrosoftAssemblyPackageHash>
     <NetWasmCompilerTasksPackageVersion Condition="'$(NetWasmCompilerTasksPackageVersion)' == ''">0.4.2</NetWasmCompilerTasksPackageVersion>
     <NetWasmHostToolsPackageVersion Condition="'$(NetWasmHostToolsPackageVersion)' == ''">0.4.2</NetWasmHostToolsPackageVersion>
   </PropertyGroup>

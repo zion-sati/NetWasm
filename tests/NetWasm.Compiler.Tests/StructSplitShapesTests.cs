@@ -33,6 +33,27 @@ public sealed class StructSplitShapesTests
         Assert.Equal(2, shape.Leaves);
     }
 
+    // An enum that a type reference names is a value type there, and an integer by its definition: the struct splits for both.
+    [Theory]
+    [InlineData("i4", CliValueKind.I4)]
+    [InlineData("i8", CliValueKind.I8)]
+    public void AnEnumFieldIsAScalarHoweverItIsNamed(string storage, CliValueKind kind)
+    {
+        var integer = CliTypeIdentity.Primitive(storage, kind);
+        var choice = CliTypeIdentity.Named(Assembly, "Fixture", "Choice", isValueType: true);
+        var shapes = Shapes(Definition("Fixture", "Pair`1", CliTypeIdentity.GenericParameter(method: false, 0)),
+            (new(new(Assembly, 0x02000200), "Fixture", "Choice", true, [], []) { IsEnum = true, EnumUnderlyingType = integer }, []));
+
+        foreach (var named in new[] { choice, choice.WithStackStorageType(integer) })
+        {
+            var shape = shapes.Shape(CliTypeIdentity.GenericInstantiation(Pair, [named]));
+
+            Assert.NotNull(shape);
+            Assert.Equal(2, shape.Leaves);
+            Assert.Equal((choice, kind, integer), (shape.Fields[0].Type, shape.Fields[0].Type.StackKind, shape.Fields[0].Type.StackStorageType));
+        }
+    }
+
     // The argument-list types keep their storage, though two ints of any other name split.
     [Theory]
     [InlineData("TypedReference", false)]

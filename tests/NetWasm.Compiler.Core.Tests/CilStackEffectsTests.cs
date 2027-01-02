@@ -88,6 +88,7 @@ public sealed class CilStackEffectsTests
     [InlineData(CilOperation.ConvertNumeric, 1, 1)]
     [InlineData(CilOperation.CheckFinite, 1, 1)]
     [InlineData(CilOperation.ShuffleConstant, 1, 1)]
+    [InlineData(CilOperation.ShufflePairConstant, 2, 1)]
     [InlineData(CilOperation.StoreField, 2, 0)]
     [InlineData(CilOperation.StoreObject, 2, 0)]
     [InlineData(CilOperation.Add, 2, 1)]

@@ -9,11 +9,11 @@ namespace NetWasm.Compiler.Analysis.FieldLoadReuse;
 
 internal sealed class FieldLoadStoreFinder(
     IFieldRepository fields,
-    IFieldContainers containers,
+    IFieldLoadKeyReader keys,
     IFieldStoreOwnerFinder storeOwners) : IFieldLoadStoreFinder
 {
     private readonly IFieldRepository _fields = fields ?? throw new ArgumentNullException(nameof(fields));
-    private readonly IFieldContainers _containers = containers ?? throw new ArgumentNullException(nameof(containers));
+    private readonly IFieldLoadKeyReader _keys = keys ?? throw new ArgumentNullException(nameof(keys));
     private readonly IFieldStoreOwnerFinder _storeOwners = storeOwners ?? throw new ArgumentNullException(nameof(storeOwners));
 
     // The stores whose value a later read can take: a slot's field store or a static field store, without a prefix,
@@ -36,12 +36,11 @@ internal sealed class FieldLoadStoreFinder(
             }
             if (instruction.Operation == CilOperation.StoreStaticField)
             {
-                stores[index] = new FieldLoadKey(null, field.Field, field.Definition, field.DeclaringType, FieldContainer.Object);
+                stores[index] = _keys.Read(body, null, instruction.Operand, field);
             }
             else if (owners.TryGetValue(index, out var owner) && !scan.ExposedSlots.Contains(owner))
             {
-                stores[index] = new FieldLoadKey(owner, field.Field, field.Definition, field.DeclaringType,
-                    _containers.Of(body, owner, instruction.Operand));
+                stores[index] = _keys.Read(body, owner, instruction.Operand, field);
             }
         }
         return stores;

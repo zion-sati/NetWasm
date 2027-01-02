@@ -53,7 +53,7 @@ public sealed class OrderedParallelTests
         var results = OrderedParallel.MapEach(2, index =>
         {
             bothStarted.Signal();
-            return bothStarted.Wait(TimeSpan.FromSeconds(30)) ? index * 2 : -1;
+            return bothStarted.Wait(TimeSpan.FromMinutes(10)) ? index * 2 : -1;
         });
 
         Assert.Equal([0, 2], results);

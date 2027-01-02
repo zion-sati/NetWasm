@@ -87,7 +87,10 @@ public sealed class WitWorkerClientWriterTests
             Assert.Throws<ArgumentException>(() => writer.Write(invalid));
         Assert.Throws<InvalidTaskInputException>(() => new WitWorkerClientWriter(reader, planner,
             System.Collections.Immutable.ImmutableDictionary<string, IWitWorkerValueSourceWriter>.Empty).Write(request));
-        var json = JsonNode.Parse(request.ContractJson.Span)!.AsObject(); json["types"]![0]!["kind"] = "resource";
+        var json = JsonNode.Parse(request.ContractJson.Span)!.AsObject(); json["exports"]![0]!["kind"]!["name"] = "async-freestanding";
+        Assert.Contains("declare 'echo' as func, not async func", Assert.Throws<InvalidTaskInputException>(() =>
+            writer.Write(request with { ContractJson = Encoding.UTF8.GetBytes(json.ToJsonString()) })).Message, StringComparison.Ordinal);
+        json["types"]![0]!["kind"] = "resource";
         json["exports"]![0]!["kind"] = JsonNode.Parse("{\"name\":\"constructor\",\"resourceType\":42}");
         Assert.Throws<InvalidTaskInputException>(() => writer.Write(request with { ContractJson = Encoding.UTF8.GetBytes(json.ToJsonString()) }));
     }

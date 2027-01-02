@@ -8,8 +8,8 @@ namespace NetWasm.Compiler.Wasm.Emission.Instructions.Runtime;
 /// <summary>The core library methods that runtime intrinsics call.</summary>
 internal interface ICoreLibraryMethods
 {
-    /// <summary>The static <c>Object.Equals(object, object)</c>.</summary>
-    EntityKey ObjectEquals { get; }
+    /// <summary>The static <c>Object.EqualsByFirst(object, object)</c>.</summary>
+    EntityKey ObjectEqualsByFirst { get; }
 
     /// <summary>The static <c>Object.GetValueHashCode(object)</c>.</summary>
     EntityKey ObjectGetValueHashCode { get; }

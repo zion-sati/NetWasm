@@ -25,6 +25,10 @@ internal sealed class MethodContributionAttacher : IMethodContributionAttacher
                 FlowSites = contribution.FlowSites,
             };
         }
-        return current with { Contributions = contributions.ToFrozenDictionary(StringComparer.Ordinal) };
+        return current with
+        {
+            Contributions = contributions.ToFrozenDictionary(StringComparer.Ordinal),
+            Items = program.Items.ToFrozenSet(),
+        };
     }
 }

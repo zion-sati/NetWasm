@@ -191,7 +191,7 @@ namespace System.Linq.Expressions
         {
             ArgumentNullException.ThrowIfNull(body);
             ParameterExpression[] parameterArray = CopyParameters(parameters);
-            ValidateLambda<TDelegate>(ref body, parameterArray);
+            body = ValidateLambda<TDelegate>(body, parameterArray);
             return new Expression<TDelegate>(body, parameterArray, name, tailCall);
         }
 
@@ -501,8 +501,9 @@ namespace System.Linq.Expressions
             return copy.ToArray();
         }
 
-        private static void ValidateLambda<TDelegate>(
-            ref Expression body,
+        // The lambda's body, quoted where the delegate returns an expression.
+        private static Expression ValidateLambda<TDelegate>(
+            Expression body,
             ParameterExpression[] parameters)
         {
             Type delegateType = typeof(TDelegate);
@@ -552,16 +553,14 @@ namespace System.Linq.Expressions
 
             Type returnType = invoke.ReturnType;
             ExpressionValidation.RequiresCanRead(body, nameof(body));
-            if (returnType != typeof(void) &&
-                !ExpressionValidation.AreReferenceAssignable(
-                    returnType,
-                    body.Type) &&
-                !ExpressionValidation.TryQuote(returnType, ref body))
+            if (returnType == typeof(void) || ExpressionValidation.AreReferenceAssignable(returnType, body.Type))
             {
+                return body;
+            }
+            return ExpressionValidation.QuoteLambda(returnType, body) ??
                 throw new ArgumentException(
                     "The lambda body does not match the delegate return type.",
                     nameof(body));
-            }
         }
     }
 }

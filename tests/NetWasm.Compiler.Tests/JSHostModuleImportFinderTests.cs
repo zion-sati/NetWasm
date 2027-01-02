@@ -235,8 +235,40 @@ public sealed class JSHostModuleImportFinderTests
         new(new ManagedCallSiteKey(new ManagedMethodIdentity(caller.CanonicalName), offset), operation,
             new ManagedMethodIdentity(target.CanonicalName), target, null);
 
+    // Only an edit of a method with one of these calls can change what the program imports.
+    [Fact]
+    public void TheMethodsWhoseCallsNameAModuleAreFound()
+    {
+        var wrapper = Wrapper(0x06000013);
+        var caller = Method(0x06000014, "Caller", 0);
+        var callerBody = Body(caller,
+            (CilOperation.LoadString, new CilOperand.UserString("a")),
+            (CilOperation.LoadString, new CilOperand.UserString("./a.js")),
+            (CilOperation.Call, new CilOperand.MethodInstance(wrapper)),
+            (CilOperation.Pop, null),
+            (CilOperation.Call, new CilOperand.MethodInstance(caller)),
+            (CilOperation.Return, null));
+
+        var found = FindAll([Body(wrapper, WrapperCode), callerBody], [Site(wrapper, 3, Import), Site(caller, 2, wrapper), Site(caller, 4, caller)]);
+
+        Assert.Equal(new[] { Import.CanonicalName, wrapper.CanonicalName }.Order(StringComparer.Ordinal), found.NamedByCallsOf);
+        Assert.Same(JSHostModuleImports.None, FindAll([callerBody], [Site(caller, 2, wrapper)]));
+    }
+
+    [Fact]
+    public void AProgramThatStartsFromTheLastCompilesHasTheModulesItFound()
+    {
+        var found = new JSHostModuleImports([new("a", "a.js", "caller")], ["wrapper"]);
+
+        Assert.Same(found, new JSHostModuleImportFinder().Find(Pipeline.KeptPrograms.KeptProgramFixtures.Kept((Import, [])) with { ModuleImports = found }));
+    }
+
     // A library: no entry point, exports or callable methods unless given.
     private static ImmutableArray<HostInteropModuleImport> Find(ManagedMethodBody[] bodies, ManagedCallSite[] sites,
+        ImmutableArray<ProgramExport> exports = default, MethodDefinitionModel? entryPoint = null,
+        MethodInstanceModel[]? callable = null) => FindAll(bodies, sites, exports, entryPoint, callable).Imports;
+
+    private static JSHostModuleImports FindAll(ManagedMethodBody[] bodies, ManagedCallSite[] sites,
         ImmutableArray<ProgramExport> exports = default, MethodDefinitionModel? entryPoint = null,
         MethodInstanceModel[]? callable = null) =>
         new JSHostModuleImportFinder().Find(new ReachableProgram(entryPoint,

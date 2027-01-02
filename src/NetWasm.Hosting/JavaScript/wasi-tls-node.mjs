@@ -89,8 +89,8 @@ export function createNodeWasiTls(services) {
           for await (const chunk of socket) yield new Uint8Array(chunk);
           cleartext.resolve();
         } catch (error) {
+          // receive's future has the reason; the stream only ends.
           cleartext.reject(error);
-          throw error;
         }
       }
       return [decrypted(), received];

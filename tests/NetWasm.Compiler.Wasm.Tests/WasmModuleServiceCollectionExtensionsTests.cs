@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using System.Collections.Immutable;
-using Microsoft.Extensions.DependencyInjection;
 using NetWasm.Compiler.ControlFlow;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Wasm.Emission;
@@ -13,6 +12,7 @@ using NetWasm.Compiler.Wasm.Emission.Instructions.Interop;
 using NetWasm.Compiler.Wasm.Emission.Instructions.Runtime;
 using NetWasm.Compiler.Wasm.Emission.Methods;
 using NetWasm.Compiler.Wasm.Emission.Planning;
+using NetWasm.Extensions.DependencyInjection;
 
 namespace NetWasm.Compiler.Wasm.Tests;
 
@@ -78,7 +78,7 @@ public sealed class WasmModuleServiceCollectionExtensionsTests
         Assert.IsType<WasmModulePlanner>(
             provider.GetRequiredService<IWasmModulePlanner>());
         Assert.IsType<DirectValueLoadSelector>(provider.GetRequiredService<IDirectValueLoadSelector>());
-        Assert.IsType<FrameAddressEscapeFinder>(provider.GetRequiredService<IFrameAddressEscapeFinder>());
+        Assert.IsType<FrameAddressTracer>(provider.GetRequiredService<IFrameAddressTracer>());
         Assert.IsType<PendingWriteFinder>(provider.GetRequiredService<IPendingWriteFinder>());
         Assert.IsType<InstructionStackEffectResolver>(provider.GetRequiredService<IStackEffectResolver>());
         Assert.IsType<ModuleDataPlanner>(

@@ -10,5 +10,5 @@ internal interface IKeptSymbolNamer
 {
     // The kept compile's symbols named by the request's sources, or why they cannot be.
     CutoffFinding<KeptSymbolNames> Name(EarlyCutoffRequest request, KeptCompilation kept, IMethodRepository methods,
-        ISymbolFormatter symbols, IReadOnlyCollection<EntityKey> edited);
+        ISymbolFormatter symbols, IReadOnlyCollection<EntityKey> edited, WrittenMethods written);
 }

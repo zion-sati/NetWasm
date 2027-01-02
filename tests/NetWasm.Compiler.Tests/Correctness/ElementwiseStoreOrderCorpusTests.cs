@@ -165,6 +165,7 @@ public sealed class ElementwiseStoreOrderCorpusTests(CorrectnessTestRunner runne
             ExecuteWasm64 = true,
             ExecuteOptimizedWasm = true,
         });
+
     // The loops still have their vector form, which two different arrays take; StoreInValue, which reads the array it
     // then stores into, has none.
     [Fact]

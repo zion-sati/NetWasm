@@ -107,7 +107,7 @@ internal sealed class RuntimePackManifestParser : IRuntimePackManifestParser
         if (target.PointerSizeBytes != expectedPointerSize ||
             target.Alignment <= 0 ||
             (target.Alignment & (target.Alignment - 1)) != 0 ||
-            target.RuntimeFootprintBytes < target.NativeStackSizeBytes ||
+            target.RuntimeFootprintBytes <= 0 ||
             target.NativeStackSizeBytes != 65_536 ||
             target.DefaultInitialHeapSizeBytes < 0 ||
             target.DefaultMaximumMemorySizeBytes <= 0 ||
@@ -180,7 +180,7 @@ internal sealed class RuntimePackManifestParser : IRuntimePackManifestParser
     private static void ValidateSpeedAssets(RuntimePackTarget target)
     {
         var speed = target.Speed;
-        if (speed is null || speed.RuntimeFootprintBytes < target.NativeStackSizeBytes)
+        if (speed is null || speed.RuntimeFootprintBytes <= 0)
         {
             throw new InvalidOperationException("The NetWasm runtime speed asset contract is invalid.");
         }

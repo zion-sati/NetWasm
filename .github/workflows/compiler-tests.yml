@@ -32,7 +32,7 @@ on:
         type: boolean
         default: false
       corpus-backend:
-        description: NETWASM_CORPUS_BACKEND for every shard; linked runs each executed fixture on the linked runtime.
+        description: NETWASM_CORPUS_BACKEND for every shard; linked runs each executed fixture on the linked runtime, linked64 the same on wasm64.
         type: string
         default: ''
       collector:
@@ -55,6 +55,10 @@ on:
         description: Collect each shard's Coverlet JSON report as an artifact.
         type: boolean
         default: false
+      companions:
+        description: Other test projects, separated by spaces, that one more job tests with what the compiler build leaves; empty for none.
+        type: string
+        default: ''
       timeout-minutes:
         type: number
         required: true
@@ -63,28 +67,32 @@ on:
         type: string
         required: true
 
+env:
+  # What a Python script says shows at once, not when it ends.
+  PYTHONUNBUFFERED: 1
+
 jobs:
-  shard:
-    name: compiler ${{ matrix.shard }} of ${{ strategy.job-total }}
+  # Every shard tests the same binaries, so they are built once.
+  build:
+    name: compiler build
     runs-on: ubuntu-24.04
-    timeout-minutes: ${{ inputs.timeout-minutes }}
-    strategy:
-      fail-fast: false
-      matrix:
-        shard: ${{ fromJSON(inputs.shards) }}
+    timeout-minutes: 60
     steps:
-      - name: Check out source
+      - &checkout
+        name: Check out source
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           ref: ${{ inputs.ref }}
           fetch-depth: 0
 
-      - name: Install .NET SDK
+      - &dotnet
+        name: Install .NET SDK
         uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6
         with:
           global-json-file: global.json
 
-      - name: Read pinned .NET SDKs
+      - &sdks-read
+        name: Read pinned .NET SDKs
         id: csharp15
         shell: bash
         run: |
@@ -96,14 +104,16 @@ jobs:
           print(f"sdk10={toolchain['sdk10BuildVersion']}")
           PY
 
-      - name: Install pinned .NET SDKs for C# 14 and C# 15 fixtures
+      - &sdks
+        name: Install pinned .NET SDKs for C# 14 and C# 15 fixtures
         uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6
         with:
           dotnet-version: |
             ${{ steps.csharp15.outputs.sdk10 }}
             ${{ steps.csharp15.outputs.sdk }}
 
-      - name: Read pinned Node.js version
+      - &tools-read
+        name: Read pinned Node.js version
         id: toolchain
         shell: bash
         run: |
@@ -116,20 +126,23 @@ jobs:
           print(f"emscripten={manifest['emscripten']}")
           PY
 
-      - name: Install Node.js
+      - &node
+        name: Install Node.js
         uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: ${{ steps.toolchain.outputs.node }}
           package-manager-cache: false
 
-      - name: Install pinned Emscripten
+      - &emscripten
+        name: Install pinned Emscripten
         shell: bash
         run: |
           git clone --depth 1 --branch "${{ steps.toolchain.outputs.emscripten }}" https://github.com/emscripten-core/emsdk.git "$RUNNER_TEMP/emsdk"
           "$RUNNER_TEMP/emsdk/emsdk" install "${{ steps.toolchain.outputs.emscripten }}"
           "$RUNNER_TEMP/emsdk/emsdk" activate "${{ steps.toolchain.outputs.emscripten }}"
 
-      - name: Install pinned wasm-tools
+      - &wasm-tools
+        name: Install pinned wasm-tools
         shell: bash
         run: |
           archive="$RUNNER_TEMP/wasm-tools-1.256.0-x86_64-linux.tar.gz"
@@ -146,7 +159,8 @@ jobs:
             --strip-components=1
           echo "$RUNNER_TEMP/wasm-tools" >> "$GITHUB_PATH"
 
-      - name: Install pinned Wasmtime
+      - &wasmtime
+        name: Install pinned Wasmtime
         shell: bash
         run: |
           archive="$RUNNER_TEMP/wasmtime-v50.0.1-x86_64-linux.tar.xz"
@@ -163,14 +177,52 @@ jobs:
             --strip-components=1
           echo "$RUNNER_TEMP/wasmtime" >> "$GITHUB_PATH"
 
-      - name: Prepare compiler qualification inputs
+      - &inputs
+        name: Prepare compiler qualification inputs
         shell: bash
         run: bash eng/prepare-compiler-qualification-inputs.sh "$RUNNER_TEMP/compiler-qualification"
+
+      - name: Take the built Emscripten system libraries
+        # Only what CI tests: a release and its validation build them. Emscripten builds what is missing.
+        if: github.workflow == 'CI'
+        id: emscripten-libraries
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: |
+            ${{ runner.temp }}/emsdk/upstream/emscripten/cache/sysroot/lib/wasm32-emscripten/lto
+            ${{ runner.temp }}/emsdk/upstream/emscripten/cache/sysroot/lib/wasm64-emscripten
+          key: >-
+            emscripten-libraries-${{ runner.os }}-${{ runner.arch }}-${{
+            hashFiles('eng/toolchain.json', 'eng/prepare-emscripten-system-libraries.sh',
+            'src/NetWasm.Runtime.Pack/runtime/runtime-policy.json') }}
+
+      - name: Build missing Emscripten system libraries
+        shell: bash
+        run: |
+          source "$RUNNER_TEMP/emsdk/emsdk_env.sh"
+          bash eng/prepare-emscripten-system-libraries.sh
+
+      - name: Take the built native libraries
+        # Only what CI tests, as above: a release and its validation build them.
+        if: github.workflow == 'CI'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: ${{ runner.temp }}/native-libraries
+          key: >-
+            native-libraries-${{ runner.os }}-${{ runner.arch }}-${{
+            hashFiles('eng/toolchain.json', 'eng/build-app-native-libraries.sh', 'eng/build-crypto-native.sh',
+            'eng/build-compression-native.sh', 'src/native/**') }}
 
       - name: Build compiler test binaries
         shell: bash
         env:
+          COMPANIONS: ${{ inputs.companions }}
           CORPUS_PROFILE: ${{ inputs.corpus-profile }}
+          NETWASM_NATIVE_LIBRARY_STORE: ${{ github.workflow == 'CI' && format('{0}/native-libraries', runner.temp) || '' }}
+          NETWASM_COMPILE_JOBS: 4
+          # An MSBuild property. CI's remaining projects job builds every project here with the analyzers on but the tests
+          # themselves, which turn them on again.
+          RunAnalyzers: false
           NETWASM_CORPUS_RECEIPTS: ${{ runner.temp }}/compiler-qualification/linked-receipts
           NETWASM_EMSDK_ROOT: ${{ runner.temp }}/emsdk
           NETWASM_WASM_TOOLS_PATH: ${{ runner.temp }}/wasm-tools/wasm-tools
@@ -182,25 +234,119 @@ jobs:
           fi
           NETWASM_NODE_PATH="$(command -v node)"
           export NETWASM_NODE_PATH
+          source eng/progress.sh
+          read -ra companions <<< "$COMPANIONS"
+          progress_start "Compiler test binaries" "$(( 4 + ${#companions[@]} ))"
+          progress "Prepare the tools and the runtime pack"
           npm ci --ignore-scripts --no-audit --no-fund
           bash eng/verify-toolchain.sh
+          # The build below finds them ready.
+          bash eng/build-app-native-libraries.sh &
+          native_libraries=$!
           bash src/NetWasm.Runtime.Pack/tools/regenerate-runtime-pack.sh --allow-emscripten
           project=tests/NetWasm.Compiler.Tests/NetWasm.Compiler.Tests.csproj
           corelib_project=src/NetWasm.CoreLib/NetWasm.CoreLib.csproj
           timezone_project=tools/NetWasm.TimeZones/NetWasm.TimeZones.csproj
+          progress "Restore"
           dotnet restore "$project" --disable-build-servers --nologo
           dotnet restore "$corelib_project" --disable-build-servers --nologo
           dotnet restore "$timezone_project" --disable-build-servers --nologo
+          wait "$native_libraries"
+          progress "Build the compiler tests"
           dotnet build "$project" -c Release --no-restore \
             --disable-build-servers --nologo
+          progress "Build CoreLib and the time zones"
           dotnet build "$corelib_project" -c Release --no-restore \
             --disable-build-servers --nologo
           dotnet build "$timezone_project" -c Release --no-restore \
             --disable-build-servers --nologo
-          NETWASM_TIMEZONE_ASSET_PATH="$(
-            bash eng/prepare-timezone-test-asset.sh "$RUNNER_TEMP/timezone-assets"
-          )"
-          echo "NETWASM_TIMEZONE_ASSET_PATH=$NETWASM_TIMEZONE_ASSET_PATH" >> "$GITHUB_ENV"
+          bash eng/prepare-timezone-test-asset.sh artifacts/timezone-assets
+          for companion in $COMPANIONS; do
+            progress "Build $(basename "$companion" .csproj)"
+            dotnet restore "$companion" --disable-build-servers --nologo
+            dotnet build "$companion" -c Release --no-restore --disable-build-servers --nologo
+          done
+
+      - name: Pack compiler test binaries
+        shell: bash
+        run: bash eng/compiler-test-binaries.sh pack "$RUNNER_TEMP/compiler-test-binaries.tar.zst"
+
+      - name: Hand the binaries to the shards
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: compiler-test-binaries-${{ inputs.artifact-prefix }}
+          path: ${{ runner.temp }}/compiler-test-binaries.tar.zst
+          if-no-files-found: error
+          compression-level: 0
+          # A shard may be run again later on its own.
+          retention-days: 7
+
+  # Other test projects that need nothing but those binaries, which one job tests without a build of its own.
+  companions:
+    name: compiler companions
+    needs: build
+    if: inputs.companions != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: ${{ inputs.timeout-minutes }}
+    steps:
+      - *checkout
+      - *dotnet
+      - *sdks-read
+      - *sdks
+      - *wasm-tools
+
+      - name: Take the compiler test binaries
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: compiler-test-binaries-${{ inputs.artifact-prefix }}
+          path: ${{ runner.temp }}/compiler-test-binaries
+
+      - name: Test the companion projects
+        shell: bash
+        env:
+          COMPANIONS: ${{ inputs.companions }}
+        run: |
+          bash eng/compiler-test-binaries.sh unpack "$RUNNER_TEMP/compiler-test-binaries/compiler-test-binaries.tar.zst"
+          read -ra companions <<< "$COMPANIONS"
+          python3 eng/run-companion-tests.py "$RUNNER_TEMP/companion-tests" "${companions[@]}"
+
+  shard:
+    needs: build
+    name: compiler ${{ matrix.shard }} of ${{ strategy.job-total }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: ${{ inputs.timeout-minutes }}
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ${{ fromJSON(inputs.shards) }}
+    steps:
+      - *checkout
+      - *dotnet
+      - *sdks-read
+      - *sdks
+      - *tools-read
+      - *node
+      - *emscripten
+      - *wasm-tools
+      - *wasmtime
+      - *inputs
+
+      - name: Take the compiler test binaries
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: compiler-test-binaries-${{ inputs.artifact-prefix }}
+          path: ${{ runner.temp }}/compiler-test-binaries
+
+      - name: Prepare compiler test binaries
+        shell: bash
+        run: |
+          bash eng/compiler-test-binaries.sh unpack "$RUNNER_TEMP/compiler-test-binaries/compiler-test-binaries.tar.zst"
+          npm ci --ignore-scripts --no-audit --no-fund
+          for project in tests/NetWasm.Compiler.Tests src/NetWasm.CoreLib tools/NetWasm.TimeZones; do
+            dotnet restore "$project" --disable-build-servers --nologo
+          done
+          echo "NETWASM_TIMEZONE_ASSET_PATH=$PWD/artifacts/timezone-assets/timezones.nwtz" >> "$GITHUB_ENV"
+
       - name: Execute compiler shard
         shell: bash
         env:
@@ -216,6 +362,10 @@ jobs:
           NETWASM_CORPUS_RECEIPTS: ${{ runner.temp }}/compiler-qualification/linked-receipts
           NETWASM_EMSDK_ROOT: ${{ runner.temp }}/emsdk
           NETWASM_WASM_TOOLS_PATH: ${{ runner.temp }}/wasm-tools/wasm-tools
+          # A test process that aborts names no test. The runtime writes the stacks of its threads, without a memory dump.
+          DOTNET_DbgEnableMiniDump: 1
+          DOTNET_EnableCrashReportOnly: 1
+          DOTNET_DbgMiniDumpName: ${{ runner.temp }}/compiler-test-results/crash-%e-%p
         run: |
           source "$RUNNER_TEMP/emsdk/emsdk_env.sh"
           export PATH="$RUNNER_TEMP/emsdk/upstream/bin:$PATH"
@@ -271,7 +421,8 @@ jobs:
             # told to wait: a host stopped sooner leaves its modules' hits out of the report.
             export VSTEST_TESTHOST_SHUTDOWN_TIMEOUT=60000
           fi
-          dotnet test "$project" -c Release --no-build --no-restore \
+          python3 eng/run-tests-with-progress.py --listing "$listing" --plan "$plan" -- \
+            dotnet test "$project" -c Release --no-build --no-restore \
             --disable-build-servers --nologo --settings "$settings" \
             --blame-hang-timeout 45m --blame-hang-dump-type none \
             --results-directory "$RUNNER_TEMP/compiler-test-results" \
@@ -295,7 +446,9 @@ jobs:
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: ${{ inputs.artifact-prefix }}-${{ strategy.job-index }}
-          path: ${{ runner.temp }}/compiler-test-results/*.trx
+          path: |
+            ${{ runner.temp }}/compiler-test-results/*.trx
+            ${{ runner.temp }}/compiler-test-results/*.crashreport.json
           if-no-files-found: warn
           retention-days: 14
       - name: Retain compiler test coverage

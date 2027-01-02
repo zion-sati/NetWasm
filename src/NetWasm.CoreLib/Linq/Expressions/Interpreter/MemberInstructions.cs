@@ -62,10 +62,11 @@ namespace System.Linq.Expressions.Interpreter
                 }
             }
 
-            var result = RuntimeMemberExecution.InvokeMethod(
-                _method,
-                receiver,
-                arguments);
+            // A type test, which the compiler removes from a program whose trees call no method that runs itself. The member
+            // execution stands here, as in a method of its own it would have a second collector frame.
+            var result = _method is SelfRunningMethod selfRunning
+                ? selfRunning.Run(receiver, arguments)
+                : RuntimeMemberExecution.InvokeMethod(_method, receiver, arguments);
             for (var index = first; index < frame.StackIndex; index++)
             {
                 frame.Data[index] = null;

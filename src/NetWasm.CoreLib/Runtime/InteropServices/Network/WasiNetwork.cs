@@ -31,56 +31,18 @@ internal sealed class WasiSocket(bool stream, AddressFamily family, int resource
     internal int ReceiveFuture { get; set; }
     internal bool Connected { get; set; }
     internal bool ReceiveEnded { get; set; }
-    internal WasiPendingCopy? PendingRead { get; set; }
-    internal WasiPendingCopy? PendingWrite { get; set; }
+    internal CancellableWait? PendingRead { get; set; }
+    internal CancellableWait? PendingWrite { get; set; }
     internal Dictionary<(SocketOptionLevel, SocketOptionName), int> Options { get; } = [];
-}
-
-// A stream copy the event loop completes: BLOCKED becomes a task its event completes, and a
-// cancellation stops waiting for the event and cancels the copy at once.
-internal sealed class WasiPendingCopy
-{
-    private readonly TaskCompletionSource<int> _completion = new();
-    private IPlatformSchedule? _tracking;
-
-    internal Task<int> Completion => _completion.Task;
-
-    internal static WasiPendingCopy Start(int status, int waitable)
-    {
-        var copy = new WasiPendingCopy();
-        if (status != Layout.Blocked)
-        {
-            copy._completion.SetResult(status);
-        }
-        else if (PlatformServices.Scheduler is CommandWorldScheduler loop)
-        {
-            copy._tracking = loop.TrackCopy(payload => copy._completion.TrySetResult(unchecked((int)payload)), waitable);
-        }
-        else
-        {
-            throw new PlatformNotSupportedException(
-                "An asynchronous socket operation needs the Component Model's event loop, which a core module does not have.");
-        }
-
-        return copy;
-    }
-
-    internal void Cancel(Func<int> cancelCopy)
-    {
-        if (_completion.Task.IsCompleted)
-        {
-            return;
-        }
-
-        _tracking!.Cancel();
-        _completion.TrySetResult(cancelCopy());
-    }
 }
 
 // NetWasm's WASI 0.3 network: TCP and UDP sockets and name lookup over wasi:sockets. A blocking
 // call waits for its subtask or copy; an async one completes its task from the event loop.
+// Once the program has set a timeout, the waits of blocking transfers are TimedSocketWaits'.
 internal sealed class WasiNetwork : INetwork
 {
+    private const string Operation = "An asynchronous socket operation";
+
     private readonly ISubtaskReturnAwaiter _subtasks;
     private readonly IWaitableEventAwaiter _copies;
     private readonly ICanonicalBufferAllocator _allocator;
@@ -136,10 +98,8 @@ internal sealed class WasiNetwork : INetwork
             return;
         }
 
-        state.PendingRead?.Cancel(() => state.Connections != 0
-            ? Imports.CancelReadConnections(state.Connections)
-            : Imports.CancelReadBytes(state.ReceiveReadable));
-        state.PendingWrite?.Cancel(() => Imports.CancelWriteBytes(state.SendWritable));
+        state.PendingRead?.Cancel();
+        state.PendingWrite?.Cancel();
         DropSend(state);
         DropReceive(state);
         if (state.Connections != 0)
@@ -248,15 +208,14 @@ internal sealed class WasiNetwork : INetwork
         var buffer = _allocator.Allocate(4, 4);
         try
         {
-            var copy = WasiPendingCopy.Start(Imports.ReadConnections(state.Connections, buffer.Address, 1), state.Connections);
-            state.PendingRead = copy;
-            int progress;
-            using (cancellationToken.Register(() => copy.Cancel(() => Imports.CancelReadConnections(state.Connections))))
+            var progress = Imports.ReadConnections(state.Connections, buffer.Address, 1);
+            if (progress == Layout.Blocked)
             {
-                progress = await copy.Completion.ConfigureAwait(false);
+                state.PendingRead = PendingCopy(state.Connections, () => Imports.CancelReadConnections(state.Connections));
+                progress = await state.PendingRead.EndWith(cancellationToken).ConfigureAwait(false);
+                state.PendingRead = null;
             }
 
-            state.PendingRead = null;
             var error = Accepted(state, progress, buffer.Address, out var accepted, out var remote);
             return new NetworkAcceptResult(error, accepted, remote);
         }
@@ -326,7 +285,11 @@ internal sealed class WasiNetwork : INetwork
         {
             CanonicalAbi.WriteInt32(parameters.Address, 0, state.Resource);
             Layout.WriteAddress(parameters.Address + 4, host);
-            await PlatformServices.AwaitSubtask(Imports.ConnectTcp(parameters.Address, result.Address)).ConfigureAwait(false);
+            if (await FinalState(Imports.ConnectTcp(parameters.Address, result.Address), cancellationToken).ConfigureAwait(false) != PlatformServices.SubtaskReturned)
+            {
+                return SocketError.OperationAborted;
+            }
+
             return Connected(state, Layout.ReadResult(result.Address));
         }
         finally
@@ -350,11 +313,21 @@ internal sealed class WasiNetwork : INetwork
         while (written < length)
         {
             var status = Imports.WriteBytes(state.SendWritable, buffer.Address + written, length - written);
-            var progress = status == Layout.Blocked ? _copies.Await(state.SendWritable) : unchecked((uint)status);
+            var progress = status == Layout.Blocked
+                ? WasiNetworkTimeouts.Shared is null
+                    ? _copies.Await(state.SendWritable)
+                    : WasiNetworkTimeouts.Shared.Waits.AwaitWrite(state.SendWritable)
+                : unchecked((uint)status);
             written += progress >> 4;
             if ((progress & 0xF) != Layout.Completed)
             {
                 bytesSent = unchecked((int)written);
+                if (WasiNetworkTimeouts.Shared is not null && (progress & 0xF) == Layout.Cancelled)
+                {
+                    // The host may have taken the last bytes just as the time ran out; the cancel then counts them all.
+                    return written == length ? SocketError.Success : SocketError.TimedOut;
+                }
+
                 return SendFailure(state);
             }
         }
@@ -417,16 +390,15 @@ internal sealed class WasiNetwork : INetwork
             var length = unchecked((nuint)data.Length);
             while (written < length)
             {
-                var copy = WasiPendingCopy.Start(
-                    Imports.WriteBytes(state.SendWritable, buffer.Address + written, length - written), state.SendWritable);
-                state.PendingWrite = copy;
-                uint progress;
-                using (cancellationToken.Register(() => copy.Cancel(() => Imports.CancelWriteBytes(state.SendWritable))))
+                var status = Imports.WriteBytes(state.SendWritable, buffer.Address + written, length - written);
+                if (status == Layout.Blocked)
                 {
-                    progress = unchecked((uint)await copy.Completion.ConfigureAwait(false));
+                    state.PendingWrite = PendingCopy(state.SendWritable, () => Imports.CancelWriteBytes(state.SendWritable));
+                    status = await state.PendingWrite.EndWith(cancellationToken).ConfigureAwait(false);
+                    state.PendingWrite = null;
                 }
 
-                state.PendingWrite = null;
+                var progress = unchecked((uint)status);
                 written += progress >> 4;
                 if ((progress & 0xF) != Layout.Completed)
                 {
@@ -462,9 +434,19 @@ internal sealed class WasiNetwork : INetwork
         do
         {
             var status = Imports.ReadBytes(state.ReceiveReadable, copy.Address, length);
-            progress = status == Layout.Blocked ? _copies.Await(state.ReceiveReadable) : unchecked((uint)status);
+            progress = status == Layout.Blocked
+                ? WasiNetworkTimeouts.Shared is null
+                    ? _copies.Await(state.ReceiveReadable)
+                    : WasiNetworkTimeouts.Shared.Waits.AwaitRead(state.ReceiveReadable)
+                : unchecked((uint)status);
         }
         while (progress == Layout.Completed);
+
+        // Cancelled with no bytes. The stream stays readable, so the next receive goes on from here.
+        if (WasiNetworkTimeouts.Shared is not null && progress == Layout.Cancelled)
+        {
+            return SocketError.TimedOut;
+        }
 
         return Received(state, progress, copy.Address, buffer, out bytesReceived);
     }
@@ -521,14 +503,15 @@ internal sealed class WasiNetwork : INetwork
             uint progress;
             do
             {
-                var copy = WasiPendingCopy.Start(Imports.ReadBytes(state.ReceiveReadable, copied.Address, length), state.ReceiveReadable);
-                state.PendingRead = copy;
-                using (cancellationToken.Register(() => copy.Cancel(() => Imports.CancelReadBytes(state.ReceiveReadable))))
+                var status = Imports.ReadBytes(state.ReceiveReadable, copied.Address, length);
+                if (status == Layout.Blocked)
                 {
-                    progress = unchecked((uint)await copy.Completion.ConfigureAwait(false));
+                    state.PendingRead = PendingCopy(state.ReceiveReadable, () => Imports.CancelReadBytes(state.ReceiveReadable));
+                    status = await state.PendingRead.EndWith(cancellationToken).ConfigureAwait(false);
+                    state.PendingRead = null;
                 }
 
-                state.PendingRead = null;
+                progress = unchecked((uint)status);
             }
             while (progress == Layout.Completed);
 
@@ -563,7 +546,15 @@ internal sealed class WasiNetwork : INetwork
         using var bytes = Copy(data);
         using var parameters = DatagramParameters(state, bytes, data.Length, host);
         using var result = _allocator.Allocate(Layout.SmallResultSize, Layout.Pointer);
-        _subtasks.AwaitReturn(Imports.SendDatagram(parameters.Address, result.Address));
+        if (WasiNetworkTimeouts.Shared is null)
+        {
+            _subtasks.AwaitReturn(Imports.SendDatagram(parameters.Address, result.Address));
+        }
+        else if (!WasiNetworkTimeouts.Shared.Waits.AwaitReturn(Imports.SendDatagram(parameters.Address, result.Address)))
+        {
+            return SocketError.TimedOut;
+        }
+
         var error = Layout.ReadResult(result.Address);
         bytesSent = error == SocketError.Success ? data.Length : 0;
         return error;
@@ -588,7 +579,11 @@ internal sealed class WasiNetwork : INetwork
         var result = _allocator.Allocate(Layout.SmallResultSize, Layout.Pointer);
         try
         {
-            await PlatformServices.AwaitSubtask(Imports.SendDatagram(parameters.Address, result.Address)).ConfigureAwait(false);
+            if (await FinalState(Imports.SendDatagram(parameters.Address, result.Address), cancellationToken).ConfigureAwait(false) != PlatformServices.SubtaskReturned)
+            {
+                return new NetworkTransferResult(SocketError.OperationAborted, 0);
+            }
+
             var error = Layout.ReadResult(result.Address);
             return new NetworkTransferResult(error, error == SocketError.Success ? data.Length : 0);
         }
@@ -610,7 +605,15 @@ internal sealed class WasiNetwork : INetwork
         }
 
         using var result = _allocator.Allocate(DatagramResultSize, Layout.Pointer);
-        _subtasks.AwaitReturn(Imports.ReceiveDatagram(state.Resource, result.Address));
+        if (WasiNetworkTimeouts.Shared is null)
+        {
+            _subtasks.AwaitReturn(Imports.ReceiveDatagram(state.Resource, result.Address));
+        }
+        else if (!WasiNetworkTimeouts.Shared.Waits.AwaitReturn(Imports.ReceiveDatagram(state.Resource, result.Address)))
+        {
+            return SocketError.TimedOut;
+        }
+
         var error = Datagram(result.Address, buffer, out bytesReceived, out var remote);
         remoteEndPoint = FromHost(state, remote);
         return error;
@@ -626,7 +629,11 @@ internal sealed class WasiNetwork : INetwork
         var result = _allocator.Allocate(DatagramResultSize, Layout.Pointer);
         try
         {
-            await PlatformServices.AwaitSubtask(Imports.ReceiveDatagram(state.Resource, result.Address)).ConfigureAwait(false);
+            if (await FinalState(Imports.ReceiveDatagram(state.Resource, result.Address), cancellationToken).ConfigureAwait(false) != PlatformServices.SubtaskReturned)
+            {
+                return new NetworkTransferResult(SocketError.OperationAborted, 0);
+            }
+
             var error = Datagram(result.Address, buffer.Span, out var received, out var remote);
             return new NetworkTransferResult(error, received, FromHost(state, remote));
         }
@@ -652,13 +659,13 @@ internal sealed class WasiNetwork : INetwork
 
         if (state.IsStream && how != SocketShutdown.Receive)
         {
-            state.PendingWrite?.Cancel(() => Imports.CancelWriteBytes(state.SendWritable));
+            state.PendingWrite?.Cancel();
             DropSend(state);
         }
 
         if (state.IsStream && how != SocketShutdown.Send)
         {
-            state.PendingRead?.Cancel(() => Imports.CancelReadBytes(state.ReceiveReadable));
+            state.PendingRead?.Cancel();
             DropReceive(state);
         }
 
@@ -780,7 +787,13 @@ internal sealed class WasiNetwork : INetwork
         var result = _allocator.Allocate(Layout.SmallResultSize, Layout.Pointer);
         try
         {
-            await PlatformServices.AwaitSubtask(Imports.ResolveAddresses(name.Address, name.Length, result.Address)).ConfigureAwait(false);
+            var state = await PlatformServices.AwaitSubtask(
+                Imports.ResolveAddresses(name.Address, name.Length, result.Address), cancellationToken).ConfigureAwait(false);
+            if (state != PlatformServices.SubtaskReturned)
+            {
+                return new NetworkResolveResult(SocketError.OperationAborted, []);
+            }
+
             var error = Resolved(result.Address, out var addresses);
             return new NetworkResolveResult(error, addresses);
         }
@@ -790,6 +803,16 @@ internal sealed class WasiNetwork : INetwork
             result.Dispose();
         }
     }
+
+    private static CancellableWait PendingCopy(int waitable, Func<int> cancelCopy) =>
+        CancellableWait.ForCopy(PlatformServices.EventLoopFor(Operation), waitable, cancelCopy);
+
+    // A socket's subtask, which its token cancels at once, not on the event loop: closing a socket cancels its operations,
+    // then drops the resource they borrow.
+    private static Task<int> FinalState(int status, CancellationToken cancellationToken) =>
+        PlatformServices.SubtaskEndsInPlace(status)
+            ? PlatformServices.AwaitSubtask(status, cancellationToken)
+            : CancellableWait.ForSubtask(PlatformServices.EventLoopFor(Operation), status >> 4).EndWith(cancellationToken);
 
     // result<tuple<list<u8>, ip-socket-address>, error-code>: the list at P, the address at 3P.
     private static nuint DatagramResultSize => Layout.Pointer * 3 + Layout.SocketAddressSize;
@@ -943,10 +966,7 @@ internal sealed class WasiNetwork : INetwork
     private SocketError Received(WasiSocket state, uint progress, nuint copied, Span<byte> buffer, out int bytesReceived)
     {
         bytesReceived = unchecked((int)(progress >> 4));
-        for (var index = 0; index < bytesReceived; index++)
-        {
-            buffer[index] = CanonicalAbi.ReadByte(copied, unchecked((nuint)index));
-        }
+        CanonicalAbi.ReadBytes(copied, buffer[..bytesReceived]);
 
         if (bytesReceived != 0 || (progress & 0xF) != Layout.Dropped)
         {
@@ -996,10 +1016,7 @@ internal sealed class WasiNetwork : INetwork
         var length = unchecked((int)CanonicalAbi.ReadAddress(result, pointer * 2));
         remote = Layout.ReadAddress(result + pointer * 3);
         bytesReceived = Math.Min(length, buffer.Length);
-        for (var index = 0; index < bytesReceived; index++)
-        {
-            buffer[index] = CanonicalAbi.ReadByte(data, unchecked((nuint)index));
-        }
+        CanonicalAbi.ReadBytes(data, buffer[..bytesReceived]);
 
         if (length != 0)
         {
@@ -1154,11 +1171,7 @@ internal sealed class WasiNetwork : INetwork
     private CanonicalBuffer Copy(ReadOnlySpan<byte> data)
     {
         var buffer = _allocator.Allocate(unchecked((nuint)Math.Max(data.Length, 1)), 1);
-        for (var index = 0; index < data.Length; index++)
-        {
-            CanonicalAbi.WriteByte(buffer.Address, unchecked((nuint)index), data[index]);
-        }
-
+        CanonicalAbi.WriteBytes(buffer.Address, data);
         return buffer;
     }
 

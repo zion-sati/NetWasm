@@ -1,13 +1,14 @@
 // Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
-using Microsoft.Extensions.DependencyInjection.Extensions;
-using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.Logging.Abstractions;
-using Microsoft.Extensions.DependencyInjection;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Core.NativeInterop;
+using NetWasm.Compiler.Core.StaticData;
 using NetWasm.Compiler.Wasm.Emission.Planning.ModulePlans;
+using NetWasm.Extensions.DependencyInjection;
+using NetWasm.Extensions.DependencyInjection.Extensions;
+using NetWasm.Extensions.Logging;
+using NetWasm.Extensions.Logging.Abstractions;
 
 namespace NetWasm.Compiler.Wasm.Emission.Planning;
 
@@ -17,7 +18,7 @@ internal static class PlanningServiceCollectionExtensions
     {
         services.TryAddSingleton<ILogger>(NullLogger.Instance);
         services.AddSingleton<IEntryPointValidator, EntryPointValidator>();
-        services.TryAddSingleton<INativeDeclarationValidator, NativeDeclarationValidator>();
+        services.TryAddSingleton<INativeDeclarationValidator>(static _ => new ReservedImportModuleValidator(new NativeDeclarationValidator()));
         services.TryAddSingleton<INativeCallbackDeclarationValidator,
             NativeCallbackDeclarationValidator>();
         services.TryAddSingleton<INativeAggregateAbiPlanner, NativeAggregateAbiPlanner>();
@@ -44,10 +45,21 @@ internal static class PlanningServiceCollectionExtensions
         services.AddTransient<ManagedBoundaryPlanBuilder>();
         services.AddTransient<IManagedBoundaryPlanBuilder>(provider =>
             provider.GetRequiredService<ManagedBoundaryPlanBuilder>());
+        services.AddSingleton<IFilterNamer, FilterNamer>();
+        services.AddSingleton<IFilterFuncletPlanner, FilterFuncletPlanner>();
+        services.AddSingleton<IExceptionClauseTableEncoder, ExceptionClauseTableEncoder>();
+        services.AddSingleton<IStaticDataAllocatorFactory, StaticDataAllocatorFactory>();
         services.AddSingleton<ModuleDataPlanner>();
+        services.AddSingleton<IStaticInitializerFailurePlanner, StaticInitializerFailurePlanner>();
+        services.AddSingleton<ILibraryAllocationFunctionPlanner, NoLibraryAllocations>();
         services.AddSingleton<IStaticInitializerFunctionPlanner, StaticInitializerFunctionPlanner>();
         services.AddSingleton<IJSImportForwarderPlanner, JSImportForwarderPlanner>();
         services.AddSingleton<IStructuredExceptionGroupKeyFactory, StructuredExceptionGroupKeyFactory>();
+        services.AddSingleton<IStackTraceMethodClassifier, StackTraceMethodClassifier>();
+        services.AddSingleton<IEditedSymbolPlanner, EditedSymbolPlanner>();
+        services.AddSingleton<IMovedLineNamer, MovedLineNamer>();
+        services.AddSingleton<ISymbolNamesFactory, SymbolNamesFactory>();
+        services.AddSingleton<IStackTraceTableBuilderFactory, StackTraceTableBuilderFactory>();
         services.AddSingleton<IStackTraceMethodPlanBuilder,
             StackTraceMethodPlanBuilder>();
         services.AddSingleton<IStackTraceMethodIdProvider,
@@ -55,6 +67,7 @@ internal static class PlanningServiceCollectionExtensions
         services.AddSingleton<IStructuredMethodEmissionPlanner, StructuredMethodEmissionPlanner>();
         services.AddSingleton<IModuleDataPlanner>(provider =>
             provider.GetRequiredService<ModuleDataPlanner>());
+        services.AddSingleton<IFunctionNumberer, FunctionNumberer>();
         services.AddSingleton<IFunctionIndexResolverFactory,
             FunctionIndexResolverFactory>();
         services.AddSingleton<IModuleExportCollector, ModuleExportCollector>();

@@ -38,7 +38,7 @@ internal sealed class BoxedValueUnboxEmitter(
             slot,
             CliValueKind.ManagedReference);
         EmitNullCheck(code, objectLocal, request.Context.ManagedThrowFunction);
-        typeValidator.Validate(code, objectLocal, type, request.Context.ManagedThrowFunction);
+        typeValidator.Validate(code, objectLocal, type, request.Context.ManagedThrowFunction, request.Target.RuntimeImportSelection);
         var payloadOffset = WasmTargetLayout.Align(
             layouts.Target.ObjectHeaderSize,
             value.Alignment);

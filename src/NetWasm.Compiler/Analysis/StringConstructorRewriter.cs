@@ -2,11 +2,9 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using System;
-using System.Collections.Concurrent;
 using System.Collections.Immutable;
 using System.Linq;
 using NetWasm.Compiler.Core;
-using NetWasm.Compiler.Metadata;
 
 namespace NetWasm.Compiler.Analysis;
 
@@ -16,12 +14,13 @@ namespace NetWasm.Compiler.Analysis;
 // new string where the arguments were.
 internal sealed class StringConstructorRewriter(
     ICalledMethodResolver calledMethods,
-    ITypeFinder types,
-    IMethodRepository methods,
-    IMethodInstanceResolver instances,
+    IStringCreationMethodResolver creations,
     ISymbolFormatter symbols) : IMethodRewriteRule
 {
-    private readonly ConcurrentDictionary<EntityKey, MethodInstanceModel> _targets = new();
+    private readonly ICalledMethodResolver _calledMethods = calledMethods ??
+        throw new ArgumentNullException(nameof(calledMethods));
+    private readonly IStringCreationMethodResolver _creations = creations ?? throw new ArgumentNullException(nameof(creations));
+    private readonly ISymbolFormatter _symbols = symbols ?? throw new ArgumentNullException(nameof(symbols));
 
     public CilMethodBody Rewrite(CilMethodBody body)
     {
@@ -32,8 +31,8 @@ internal sealed class StringConstructorRewriter(
         {
             var instruction = instructions[index];
             if (instruction.Operation != CilOperation.NewObject ||
-                calledMethods.Resolve(instruction)?.Definition is not { } constructor ||
-                symbols.Format(constructor.DeclaringType) != "System.String")
+                _calledMethods.Resolve(instruction)?.Definition is not { } constructor ||
+                _symbols.Format(constructor.DeclaringType) != "System.String")
             {
                 continue;
             }
@@ -41,7 +40,7 @@ internal sealed class StringConstructorRewriter(
             rewritten[index] = instruction with
             {
                 Operation = CilOperation.Call,
-                Operand = new CilOperand.MethodInstance(Resolve(constructor, instruction.Offset)),
+                Operand = new CilOperand.MethodInstance(_creations.Resolve(constructor, instruction.Offset)),
             };
         }
         return rewritten is null ? body : body with { Instructions = rewritten.ToImmutable() };
@@ -50,20 +49,4 @@ internal sealed class StringConstructorRewriter(
     // The call a newobj of a string constructor becomes, which allocates the string as the newobj did.
     public static bool IsConstructorCall(MethodInstanceModel? method) =>
         method is { DeclaringType.CanonicalName: "primitive:string", Definition: { Name: "Ctor", IsStatic: true } };
-
-    private MethodInstanceModel Resolve(MethodDefinitionModel constructor, int offset) =>
-        _targets.GetOrAdd(constructor.Key, _ =>
-        {
-            var parameters = constructor.Signature.ParameterSignatureTypes;
-            var method = types.FindType("System.String").Methods.Select(methods.GetMethod)
-                .SingleOrDefault(method => method is { Name: "Ctor", IsStatic: true } &&
-                    method.Signature.ParameterSignatureTypes.SequenceEqual(parameters)) ??
-                throw new CompilerException(new CompilerDiagnostic(
-                    DiagnosticCode.UnsupportedMetadata,
-                    "the System.String constructor signature is not supported",
-                    "System.String",
-                    offset));
-            return instances.ResolveMethodInstance(
-                method.Key.Assembly, method.Key.MetadataToken, symbols.Format(method), 0);
-        });
 }

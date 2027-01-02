@@ -81,7 +81,7 @@ public sealed class RuntimeTypeMethodLookupCompilationTests
     {
         using var assets = TestAssets.Create();
         var application = assets.CompileSource(name, source);
-        var result = NetWasmCompiler.Compile(new(application, [assets.CoreLib, .. TestAssets.FrameworkAssemblies(assets.Root)],
+        var result = NetWasmCompiler.Compile(new(application, [assets.CoreLib, .. TestAssets.FrameworkReferences(assets.Root)],
             $"{name}.EntryPoint", "Run", [new("run", $"{name}.EntryPoint", "Run")], Target: target, Optimization: optimization,
             WitPath: Path.Combine(assets.Root, "wit", "netwasm-platform-1.0.0"),
             WitWorld: "netwasm:platform@1.0.0/platform"));
@@ -116,7 +116,7 @@ public sealed class RuntimeTypeMethodLookupCompilationTests
     private static long CompiledSize(TestAssets assets, string source, string name)
     {
         var application = assets.CompileSource(name, source);
-        var result = NetWasmCompiler.Compile(new(application, [assets.CoreLib, .. TestAssets.FrameworkAssemblies(assets.Root)],
+        var result = NetWasmCompiler.Compile(new(application, [assets.CoreLib, .. TestAssets.FrameworkReferences(assets.Root)],
             "LookupSize.EntryPoint", "Run", [new("run", "LookupSize.EntryPoint", "Run")], Target: WasmTarget.Wasm32,
             WitPath: Path.Combine(assets.Root, "wit", "netwasm-platform-1.0.0"),
             WitWorld: "netwasm:platform@1.0.0/platform"));

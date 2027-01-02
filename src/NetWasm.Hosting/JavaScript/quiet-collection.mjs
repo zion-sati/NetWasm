@@ -23,12 +23,7 @@ const restPerCollection = 20;
 // A collection paid when it freed an eighth of what the heap occupied; the runtime answers in 255ths.
 const paidShare = 32;
 
-export function createQuietCollection(options) {
-  if (options === null || typeof options !== "object" || typeof options.collect !== "function"
-      || typeof options.setTimer !== "function" || typeof options.now !== "function") {
-    throw new TypeError("quiet collection requires a collect action, a timer and a clock");
-  }
-  const { collect, setTimer, now } = options;
+export function createQuietCollection({ collect, setTimer, now }) {
   let ranSinceTimer = false;
   let ranSinceCollection = false;
   let waiting = false;

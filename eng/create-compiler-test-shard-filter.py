@@ -21,11 +21,12 @@ DEFAULT_SPLIT_THRESHOLD_SECONDS = 300.0
 # xUnit runs a class's tests one after another, and as many classes at once as
 # the host has processors. GitHub's standard Linux runners have four.
 DEFAULT_PARALLEL_LANES = 4
-# VSTest's filter operators and its escape character.
+# VSTest's filter operators and its escape character, each of which a backslash escapes.
 FILTER_SPECIAL_CHARACTERS = frozenset("()&|=!~\\")
-# A case's parentheses, escaped for VSTest, around its arguments in a DisplayName filter.
-CASE_OPEN = "\\("
-CASE_CLOSE = "\\)"
+# What a listing ends a name with that it has cut off at LISTED_LENGTH, the closing parenthesis of a case's arguments
+# included. Test results have the whole name.
+SHORTENED = "···"
+LISTED_LENGTH = 447
 
 
 @dataclass(frozen=True)
@@ -150,6 +151,10 @@ def load_timing_weights(
     return weights, len(method_counts) - len(known)
 
 
+def listed_name(display_name: str) -> str:
+    return display_name if len(display_name) <= LISTED_LENGTH else display_name[:LISTED_LENGTH - len(SHORTENED)] + SHORTENED
+
+
 def load_case_timing_weights(path: Path) -> dict[str, float]:
     try:
         value = json.loads(path.read_text(encoding="utf-8"))
@@ -173,20 +178,31 @@ def load_case_timing_weights(path: Path) -> dict[str, float]:
         ):
             raise ValueError(f"Invalid timing history for {display_name}.")
         if duration > 0:
-            weights[display_name] = float(duration)
+            weights[listed_name(display_name)] = float(duration)
     return weights
 
 
-def case_filter_arguments(method_name: str, display_name: str) -> str | None:
-    prefix = f"{method_name}("
-    if not display_name.startswith(prefix) or not display_name.endswith(")"):
+def case_arguments(method_name: str, display_name: str) -> str | None:
+    """A case's arguments in their parentheses."""
+    if not display_name.startswith(f"{method_name}(") or not display_name.endswith((")", SHORTENED)):
         return None
-    arguments = display_name[len(prefix):-1]
-    if not arguments or any(
-        character in arguments for character in FILTER_SPECIAL_CHARACTERS
-    ):
-        return None
-    return arguments
+    arguments = display_name[len(method_name):]
+    return None if arguments == "()" else arguments
+
+
+def escape_for_vstest(text: str) -> str:
+    return "".join(f"\\{character}" if character in FILTER_SPECIAL_CHARACTERS else character for character in text)
+
+
+def are_selectable(arguments: list[str | None]) -> bool:
+    """Whether a DisplayName filter can select each case alone. VSTest keeps every name that contains the filter's
+    text, without regard to case, so no case may contain another one's arguments."""
+    if any(value is None for value in arguments):
+        return False
+    folded = [value.casefold() for value in arguments]
+    if len(set(folded)) != len(folded):
+        return False
+    return not any(value in container[1:] for container in folded if "(" in container[1:] for value in folded)
 
 
 def create_execution_items(
@@ -205,9 +221,6 @@ def create_execution_items(
     for method_name in sorted(test_cases):
         display_names = test_cases[method_name]
         method_weight = method_weights[method_name]
-        arguments = [case_filter_arguments(method_name, name) for name in display_names]
-        # VSTest matches a DisplayName filter without regard to case, so a case selected alone would also run
-        # the one whose arguments differ from it only in case: such a theory stays whole.
         # A theory the history leaves out may take far longer than the average
         # its weight assumes, so its cases are placed one by one.
         unrecorded = case_weights is not None and not any(
@@ -215,9 +228,8 @@ def create_execution_items(
         )
         can_split = (
             len(display_names) > 1
-            and len(display_names) == len({name.casefold() for name in display_names})
             and (method_weight > split_threshold_seconds or unrecorded)
-            and all(value is not None for value in arguments)
+            and are_selectable([case_arguments(method_name, name) for name in display_names])
         )
         if not can_split:
             items.append(ShardItem(method_name, None, len(display_names), method_weight))
@@ -297,15 +309,15 @@ def create_vstest_filter(
         if item.display_name is None:
             clauses.append(f"FullyQualifiedName={item.method_name}")
             continue
-        arguments = case_filter_arguments(item.method_name, item.display_name)
+        arguments = case_arguments(item.method_name, item.display_name)
         if arguments is None:
             raise ValueError(f"Cannot select discovered test case exactly: {item.display_name}")
-        # DisplayName~ matches a substring, so the arguments go between their own escaped
-        # parentheses: "chunk: 1" alone also matches the case "chunk: 10".
+        # DisplayName~ matches a substring, so the arguments go with their parentheses: "chunk: 1" alone also matches the
+        # case "chunk: 10".
         encode = escape or filter_value
         clauses.append(
             f"(FullyQualifiedName={item.method_name}"
-            f"&DisplayName~{encode(CASE_OPEN)}{encode(arguments)}{encode(CASE_CLOSE)})"
+            f"&DisplayName~{encode(escape_for_vstest(arguments))})"
         )
     return f"({'|'.join(sorted(clauses))})&{NORMAL_RUN_EXCLUSION}"
 
@@ -326,9 +338,8 @@ def filter_value(text: str) -> str:
 def write_run_settings(path: Path, items: list[str | ShardItem]) -> None:
     """Writes the shard's filter as run settings: it can pass Linux's 128 KiB limit on one
     command-line argument, which a file does not have. VSTest reads it as written, so case
-    arguments stay as they are; the percent-encoding filter_value adds is for MSBuild, which
-    decodes the command line's filter, and a case whose arguments VSTest would need
-    escaped is never split out (case_filter_arguments)."""
+    arguments only have VSTest's own escapes; the percent-encoding filter_value adds is for
+    MSBuild, which decodes the command line's filter."""
     settings = ElementTree.Element("RunSettings")
     configuration = ElementTree.SubElement(settings, "RunConfiguration")
     ElementTree.SubElement(configuration, "TestCaseFilter").text = create_vstest_filter(

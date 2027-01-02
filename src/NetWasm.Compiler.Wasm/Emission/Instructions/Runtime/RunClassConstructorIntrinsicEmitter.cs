@@ -6,6 +6,7 @@ using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Linq;
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Core.Numbering;
 using NetWasm.Compiler.Wasm.Emission.Instructions.Dispatch;
 using NetWasm.Compiler.Wasm.Emission.Planning;
 using NetWasm.Compiler.Wasm.Emission.Support;
@@ -30,14 +31,12 @@ internal sealed class RunClassConstructorIntrinsicEmitter(
     {
         var guards = request.Instruction.Target.StaticInitializerGuards;
         var handle = request.Local(0, CliValueKind.I4);
-        var emitted = new HashSet<int>();
         // The handle's type id picks the class constructor to run, searched among the types that have one.
-        var cases = new List<(long Key, Action Emit)>();
+        var cases = new List<(ProgramNumber Key, Action Emit)>();
         foreach (var type in Candidates())
         {
             if (!layouts.GetObjectLayout(type, out var layout) ||
-                Guard(type, guards) is not { } guard ||
-                !emitted.Add(layout.TypeId))
+                Guard(type, guards) is not { } guard)
             {
                 continue;
             }
@@ -56,14 +55,14 @@ internal sealed class RunClassConstructorIntrinsicEmitter(
             }
             ));
         }
-        keyedDispatch.Emit(code, KeyedDispatch.Of(handle, false, cases, () => { }));
+        keyedDispatch.Emit(code, new NumberedDispatch(handle, false, cases, () => { }));
     }
 
     // Every type that has a semantic type ID can produce a handle.
     private IEnumerable<CliTypeIdentity> Candidates() =>
         descriptors.TypeDescriptors.Select(descriptor =>
                 CliTypeIdentity.FromDefinition(types.GetTypeDefinition(descriptor.Type)))
-            .Concat(descriptors.ConstructedTypeDescriptors.Select(descriptor => descriptor.Type))
+            .Concat(descriptors.ConstructedTypes.Select(descriptor => descriptor.Type))
             .Concat(descriptors.ValueTypeDescriptors.Select(descriptor => descriptor.Type))
             .Concat(descriptors.MetadataTypeDescriptors.Select(descriptor => descriptor.Type))
             .Where(type => !type.ContainsGenericParameters &&

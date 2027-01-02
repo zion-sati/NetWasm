@@ -127,7 +127,7 @@ internal sealed class BitCastCallRewriter(
         _targets.GetOrAdd((type, name, string.Join(",", arguments.Select(static argument => argument.CanonicalName))), _ =>
         {
             // Each is the only method of its name: BitConverter's conversions and the vectors' As.
-            var method = types.FindType(type).Methods.Select(methods.GetMethod)
+            var method = types.FindType(type, "a reinterpretation of a value's bits").Methods.Select(methods.GetMethod)
                 .ContractMember(method => method.Name == name, type, name);
             return instances.ResolveMethodInstance(method.Key.Assembly, method.Key.MetadataToken, symbols.Format(method), 0,
                 new CliGenericContext([], arguments));

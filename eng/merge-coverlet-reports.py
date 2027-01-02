@@ -6,7 +6,9 @@
 
 The compiler tests run in shards, each with its own Coverlet report, and the
 other compiler test projects add theirs; the coverage baseline is checked
-against the merged report.
+against the merged report. Shards that ran on another system have the sources in
+another folder: with --source-root, a file below that folder goes by its path from
+there, as run-loaded-compiler-tests.py names the files of its report.
 """
 
 from __future__ import annotations
@@ -17,7 +19,7 @@ from pathlib import Path
 import sys
 
 
-def merge_coverlet_reports(paths: list[Path], output: Path) -> None:
+def merge_coverlet_reports(paths: list[Path], output: Path, source_root: str | None = None) -> None:
     merged: dict[str, object] = {}
     for path in paths:
         try:
@@ -26,12 +28,26 @@ def merge_coverlet_reports(paths: list[Path], output: Path) -> None:
             raise ValueError(f"Cannot read Coverlet report {path}: {error}") from error
         if not isinstance(report, dict):
             raise ValueError(f"Coverlet report {path} is not a JSON object.")
+        if source_root is not None:
+            report = below(report, source_root)
         merge_coverlet_report(merged, report, path)
 
     output.parent.mkdir(parents=True, exist_ok=True)
     temporary = output.with_name(f".{output.name}.tmp")
     temporary.write_text(json.dumps(merged, indent=2) + "\n", encoding="utf-8")
     temporary.replace(output)
+
+
+def below(report: dict[str, object], source_root: str) -> dict[str, object]:
+    """The report with every file below a folder named by its path from there, with slashes."""
+    root = source_root.replace("\\", "/").rstrip("/") + "/"
+    return {module: {from_root(name, root): classes for name, classes in files.items()} if isinstance(files, dict) else files
+            for module, files in report.items()}
+
+
+def from_root(name: str, root: str) -> str:
+    path = name.replace("\\", "/")
+    return path[len(root):] if path.startswith(root) else name
 
 
 def merge_coverlet_report(
@@ -143,10 +159,11 @@ def branch_identity(
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--source-root", help="the folder the sources were in")
     parser.add_argument("reports", type=Path, nargs="+")
     args = parser.parse_args(argv)
     try:
-        merge_coverlet_reports(args.reports, args.output)
+        merge_coverlet_reports(args.reports, args.output, args.source_root)
     except ValueError as error:
         parser.error(str(error))
     print(f"Merged {len(args.reports)} Coverlet reports into {args.output}", file=sys.stderr)

@@ -379,11 +379,11 @@ public sealed class ValueFrameLayoutPlannerTests
             I(11, CilOperation.Call, new CilOperand.MethodInstance(fixture.ReferenceInstance)),
         ]);
 
-        var frame = ThroughContract(planner).Create(PlanningMethod(body), memberExecution: plan);
+        var frame = ThroughContract(planner).Create(PlanningMethod(body), memberExecution: MemberExecutionReads.Of(plan));
 
-        Assert.Equal(2, frame.MemberResultOffsets.Count);
-        Assert.Equal(8, frame.MemberResultOffsets[3]);
-        Assert.Equal(8, frame.MemberResultOffsets[7]);
+        Assert.Equal(2, frame.MemberScratchOffsets.Count);
+        Assert.Equal(8, frame.MemberScratchOffsets[3]);
+        Assert.Equal(8, frame.MemberScratchOffsets[7]);
         Assert.Equal(24, frame.Size);
         Assert.Equal(2, values.Requests.Count(type => type.Equals(small)));
         Assert.Equal(2, values.Requests.Count(type => type.Equals(large)));
@@ -426,23 +426,33 @@ public sealed class ValueFrameLayoutPlannerTests
             EmptyTransientAggregatePromotionPlanner.Instance,
             new SimdValueFrameSlotAlignmentResolver());
 
-        var frame = ThroughContract(planner).Create(PlanningMethod(body), memberExecution: plan);
+        var frame = ThroughContract(planner).Create(PlanningMethod(body), memberExecution: plan is null ? null : MemberExecutionReads.Of(plan));
 
         Assert.Equal(0, frame.Size);
-        Assert.Empty(frame.MemberResultOffsets);
+        Assert.Empty(frame.MemberScratchOffsets);
         Assert.Empty(frame.TemporaryOffsets);
         Assert.Empty(values.Requests);
     }
 
-    [Fact]
-    public void MemberScratchRejectsResultsThatWouldRequireManagedRoots()
+    // The collector reads a result's references, so each such type has one slot in the method, apart from the scratch and
+    // from the storage that instructions leave to each other.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ANullableResultWithReferencesHasItsOwnSlot(bool isDynamicInvoke)
     {
         var fixture = new PlannerFixture();
-        var nullable = NullableType(CliTypeIdentity.Named(Assembly, "Test", "ReferenceValue", true));
-        var values = new MemberValueLayouts(new ValueLayout(nullable, 16, 8, [8]));
+        var first = NullableType(CliTypeIdentity.Named(Assembly, "Test", "A", true));
+        var second = NullableType(CliTypeIdentity.Named(Assembly, "Test", "B", true));
+        var number = NullableType(CliTypeIdentity.Primitive("i8", CliValueKind.I8));
+        var values = new MemberValueLayouts(
+            new ValueLayout(first, 12, 4, [8]), new ValueLayout(second, 16, 8, [8]), new ValueLayout(number, 16, 8, []));
         var invoker = MemberMethod(0x06000070, CliTypeIdentity.FromStackKind(CliValueKind.ManagedReference));
         var body = new CilMethodBody(fixture.BodyMethod, 1, [],
-            [I(19, CilOperation.Call, new CilOperand.MethodInstance(invoker))]);
+        [
+            I(3, CilOperation.Call, new CilOperand.MethodInstance(invoker)),
+            I(7, CilOperation.Call, new CilOperand.MethodInstance(invoker)),
+        ]);
         var planner = new ValueFrameLayoutPlanner(
             fixture, fixture, fixture.Layouts, values, fixture.TypeOperands, fixture.TypeIdentities,
             fixture.ArgumentTypes, fixture.ArgumentSignatures,
@@ -450,14 +460,73 @@ public sealed class ValueFrameLayoutPlannerTests
             EmptyTransientAggregatePromotionPlanner.Instance,
             new SimdValueFrameSlotAlignmentResolver());
 
-        var error = Assert.Throws<CompilerException>(() => ThroughContract(planner).Create(
-            PlanningMethod(body), memberExecution: MemberPlan(invoker, nullable)));
+        var frame = ThroughContract(planner).Create(PlanningMethod(body), memberExecution: MemberExecutionReads.Of(
+            isDynamicInvoke ? DelegatePlan(invoker, second, number, first) : MemberPlan(invoker, second, number, first)));
 
-        Assert.Equal(DiagnosticCode.RuntimeContract, error.Diagnostic.Code);
-        Assert.Contains("managed references", error.Diagnostic.Message);
-        Assert.Equal(invoker.Definition.Name, error.Diagnostic.Method);
-        Assert.Equal(19, error.Diagnostic.IlOffset);
-        Assert.Equal([nullable], values.Requests);
+        Assert.Equal(new Dictionary<CliTypeIdentity, int> { [first] = 16, [second] = 32 }, frame.MemberResultOffsets);
+        Assert.Equal(new Dictionary<int, int> { [3] = 0, [7] = 0 }, frame.MemberScratchOffsets);
+        Assert.Equal(48, frame.Size);
+        Assert.Equal((16, 32, 0), (frame.FindMemberResult(3, first), frame.FindMemberResult(7, second), frame.FindMemberResult(7, number)));
+        Assert.Null(frame.FindMemberResult(9, number));
+    }
+
+    // The scratch also holds the Nullable<T> a nullable's own method runs on. Its references may be there: the box they came
+    // from stays rooted. A static method has no receiver.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void MemberScratchFitsTheNullableAMethodRunsOn(bool isStatic)
+    {
+        var fixture = new PlannerFixture();
+        var nullable = NullableType(CliTypeIdentity.Named(Assembly, "Test", "ReferenceValue", true));
+        var values = new MemberValueLayouts(new ValueLayout(nullable, 16, 8, [8]));
+        var invoker = MemberMethod(0x06000070, CliTypeIdentity.FromStackKind(CliValueKind.ManagedReference));
+        var getter = MemberMethod(0x06000080, CliTypeIdentity.FromStackKind(CliValueKind.I4));
+        getter = getter with { Definition = getter.Definition with { IsStatic = isStatic }, DeclaringType = nullable };
+        var plan = MemberPlan(invoker) with
+        {
+            Methods = ImmutableDictionary<string, MemberMethodExecutionPlan>.Empty.Add(getter.CanonicalName, new(getter, getter, false, [])),
+        };
+        var body = new CilMethodBody(fixture.BodyMethod, 1, [],
+            [I(3, CilOperation.Call, new CilOperand.MethodInstance(invoker))]);
+        var planner = new ValueFrameLayoutPlanner(
+            fixture, fixture, fixture.Layouts, values, fixture.TypeOperands, fixture.TypeIdentities,
+            fixture.ArgumentTypes, fixture.ArgumentSignatures,
+            EmitterTestSupport.CreateDirectValueLoads(fixture),
+            EmptyTransientAggregatePromotionPlanner.Instance,
+            new SimdValueFrameSlotAlignmentResolver());
+
+        var frame = ThroughContract(planner).Create(PlanningMethod(body), memberExecution: MemberExecutionReads.Of(plan));
+
+        Assert.Equal(isStatic ? 0 : 16, frame.Size);
+        Assert.Equal(isStatic ? [] : [3], frame.MemberScratchOffsets.Keys);
+    }
+
+    [Fact]
+    public void MemberScratchFitsTheLargestOfItsResultsAndReceivers()
+    {
+        var fixture = new PlannerFixture();
+        var nullable = NullableType(CliTypeIdentity.Named(Assembly, "Test", "ReferenceValue", true));
+        var result = NullableType(CliTypeIdentity.FromStackKind(CliValueKind.I4));
+        var values = new MemberValueLayouts(new ValueLayout(nullable, 16, 8, [8]), new ValueLayout(result, 8, 4, []));
+        var invoker = MemberMethod(0x06000070, CliTypeIdentity.FromStackKind(CliValueKind.ManagedReference));
+        var getter = MemberMethod(0x06000080, CliTypeIdentity.FromStackKind(CliValueKind.I4));
+        getter = getter with { Definition = getter.Definition with { IsStatic = false }, DeclaringType = nullable };
+        var plan = MemberPlan(invoker, result);
+        plan = plan with { Methods = plan.Methods.Add("getter", new(getter, getter, false, [])) };
+        var body = new CilMethodBody(fixture.BodyMethod, 1, [],
+            [I(3, CilOperation.Call, new CilOperand.MethodInstance(invoker))]);
+        var planner = new ValueFrameLayoutPlanner(
+            fixture, fixture, fixture.Layouts, values, fixture.TypeOperands, fixture.TypeIdentities,
+            fixture.ArgumentTypes, fixture.ArgumentSignatures,
+            EmitterTestSupport.CreateDirectValueLoads(fixture),
+            EmptyTransientAggregatePromotionPlanner.Instance,
+            new SimdValueFrameSlotAlignmentResolver());
+
+        var frame = ThroughContract(planner).Create(PlanningMethod(body), memberExecution: MemberExecutionReads.Of(plan));
+
+        Assert.Equal(16, frame.Size);
+        Assert.Equal([3], frame.MemberScratchOffsets.Keys);
     }
 
     // Only a member's nullable result uses the scratch: another struct, generic or not, goes to a box the intrinsic
@@ -478,25 +547,20 @@ public sealed class ValueFrameLayoutPlannerTests
             new SimdValueFrameSlotAlignmentResolver());
 
         var frame = ThroughContract(planner).Create(
-            PlanningMethod(body), memberExecution: MemberPlan(invoker, GenericPair(), fixture.ValueType));
+            PlanningMethod(body), memberExecution: MemberExecutionReads.Of(MemberPlan(invoker, GenericPair(), fixture.ValueType)));
 
         Assert.Equal(0, frame.Size);
-        Assert.Empty(frame.MemberResultOffsets);
+        Assert.Empty(frame.MemberScratchOffsets);
         Assert.Empty(values.Requests);
     }
 
-    // DynamicInvoke's nullable results share one scratch like a member call's; its other results take none. A nullable
-    // result that would hold a managed reference is rejected: the scratch is reused across cases and holds no roots.
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void DelegateInvokeScratchHoldsOnlyRootFreeNullableResults(bool references)
+    // DynamicInvoke's nullable results share one scratch like a member call's; its other results take none.
+    [Fact]
+    public void DelegateInvokeScratchHoldsOnlyNullableResults()
     {
         var fixture = new PlannerFixture();
-        var nullable = NullableType(references
-            ? CliTypeIdentity.Named(Assembly, "Test", "ReferenceValue", true)
-            : CliTypeIdentity.Primitive("i8", CliValueKind.I8));
-        var values = new MemberValueLayouts(new ValueLayout(nullable, 16, 8, references ? [8] : []));
+        var nullable = NullableType(CliTypeIdentity.Primitive("i8", CliValueKind.I8));
+        var values = new MemberValueLayouts(new ValueLayout(nullable, 16, 8, []));
         var invoker = MemberMethod(0x06000070, CliTypeIdentity.FromStackKind(CliValueKind.ManagedReference));
         var body = new CilMethodBody(fixture.BodyMethod, 1, [],
             [I(19, CilOperation.Call, new CilOperand.MethodInstance(invoker))]);
@@ -506,27 +570,14 @@ public sealed class ValueFrameLayoutPlannerTests
             EmitterTestSupport.CreateDirectValueLoads(fixture),
             EmptyTransientAggregatePromotionPlanner.Instance,
             new SimdValueFrameSlotAlignmentResolver());
-        var plan = DelegatePlan(invoker, nullable, GenericPair(), fixture.ValueType,
-            CliTypeIdentity.Primitive("i4", CliValueKind.I4));
 
-        if (references)
-        {
-            var error = Assert.Throws<CompilerException>(() => ThroughContract(planner).Create(
-                PlanningMethod(body), memberExecution: plan));
+        var frame = ThroughContract(planner).Create(PlanningMethod(body), memberExecution: MemberExecutionReads.Of(
+            DelegatePlan(invoker, nullable, GenericPair(), fixture.ValueType, CliTypeIdentity.Primitive("i4", CliValueKind.I4))));
 
-            Assert.Equal(DiagnosticCode.RuntimeContract, error.Diagnostic.Code);
-            Assert.Equal("DynamicInvoke nullable result scratch cannot contain managed references.", error.Diagnostic.Message);
-            Assert.Equal(invoker.Definition.Name, error.Diagnostic.Method);
-            Assert.Equal(19, error.Diagnostic.IlOffset);
-        }
-        else
-        {
-            var frame = ThroughContract(planner).Create(PlanningMethod(body), memberExecution: plan);
-
-            Assert.Equal(19, Assert.Single(frame.MemberResultOffsets).Key);
-            Assert.Equal(16, frame.Size);
-            Assert.Empty(frame.TemporaryOffsets);
-        }
+        Assert.Equal(19, Assert.Single(frame.MemberScratchOffsets).Key);
+        Assert.Equal(16, frame.Size);
+        Assert.Empty(frame.TemporaryOffsets);
+        Assert.Empty(frame.MemberResultOffsets);
         Assert.Equal([nullable], values.Requests);
     }
 
@@ -565,7 +616,7 @@ public sealed class ValueFrameLayoutPlannerTests
     private static MemberExecutionPlan MemberPlan(MethodInstanceModel invoker, params CliTypeIdentity[] results) =>
         new(results.Select((type, index) => MemberMethod(0x06000080 + index, type))
                 .ToImmutableDictionary(method => method.CanonicalName,
-                    method => new MemberMethodExecutionPlan(method, false, [])),
+                    method => new MemberMethodExecutionPlan(method, method, false, [])),
             ImmutableDictionary<string, FieldInstanceModel>.Empty, null)
         {
             MethodInvokers = [invoker.Definition.Key],
@@ -609,7 +660,7 @@ public sealed class ValueFrameLayoutPlannerTests
         ]);
 
         var frame = ThroughContract(CreateValueFrameLayoutPlanner(program, layouts)).Create(
-            PlanningMethod(body, (3, 2), (7, 2)), imports);
+            PlanningMethod(body, (3, 2), (7, 2)), NativeImportLookups.Of(imports));
 
         Assert.Equal(32, frame.NativeArgumentOffsets[(3, 0)]);
         Assert.Equal(44, frame.NativeArgumentOffsets[(3, 1)]);
@@ -650,7 +701,7 @@ public sealed class ValueFrameLayoutPlannerTests
             [I(3, CilOperation.CallIndirect, new CilOperand.CallSite(logical, Unmanaged: true))]);
 
         var frame = ThroughContract(CreateValueFrameLayoutPlanner(program, layouts)).Create(
-            PlanningMethod(body, (3, 3)), imports);
+            PlanningMethod(body, (3, 3)), NativeImportLookups.Of(imports));
 
         Assert.True(frame.NativeArgumentOffsets.ContainsKey((3, 0)));
         Assert.True(frame.NativeArgumentOffsets.ContainsKey((3, 1)));
@@ -687,7 +738,7 @@ public sealed class ValueFrameLayoutPlannerTests
             [I(3, CilOperation.Call, new CilOperand.MethodInstance(method))]);
 
         var frame = ThroughContract(CreateValueFrameLayoutPlanner(program, layouts)).Create(
-            PlanningMethod(body, (3, 1)), imports);
+            PlanningMethod(body, (3, 1)), NativeImportLookups.Of(imports));
 
         Assert.Equal(0, Assert.Single(frame.TemporaryOffsets).Value);
         Assert.Equal(layouts.Target.ObjectReferenceAlignment, frame.Size);
@@ -717,7 +768,7 @@ public sealed class ValueFrameLayoutPlannerTests
 
         var error = Assert.Throws<CompilerException>(() =>
             ThroughContract(CreateValueFrameLayoutPlanner(program, layouts)).Create(
-                PlanningMethod(body), imports));
+                PlanningMethod(body), NativeImportLookups.Of(imports)));
 
         Assert.Equal(DiagnosticCode.CompilerInvariant, error.Diagnostic.Code);
     }
@@ -735,7 +786,7 @@ public sealed class ValueFrameLayoutPlannerTests
             Assert.Throws<CompilerException>(() => planner.Create(PlanningMethod(body))).Diagnostic.Code);
         Assert.Equal(DiagnosticCode.CompilerInvariant,
             Assert.Throws<CompilerException>(() => planner.Create(
-                PlanningMethod(body), NativeImportPlan.Empty)).Diagnostic.Code);
+                PlanningMethod(body), NativeImportLookups.Of(NativeImportPlan.Empty))).Diagnostic.Code);
     }
 
     // A native call named by its definition token consumes its definition's arguments, and its aggregate result takes
@@ -764,7 +815,7 @@ public sealed class ValueFrameLayoutPlannerTests
 
         if (entryCount == 0)
         {
-            var error = Assert.Throws<CompilerException>(() => planner.Create(PlanningMethod(body, (3, 0)), imports));
+            var error = Assert.Throws<CompilerException>(() => planner.Create(PlanningMethod(body, (3, 0)), NativeImportLookups.Of(imports)));
 
             Assert.Equal(DiagnosticCode.CompilerInvariant, error.Diagnostic.Code);
             Assert.Equal("A value temporary has an invalid evaluation-stack result slot.", error.Diagnostic.Message);
@@ -772,7 +823,7 @@ public sealed class ValueFrameLayoutPlannerTests
             Assert.Equal(3, error.Diagnostic.IlOffset);
             return;
         }
-        var frame = planner.Create(PlanningMethod(body, (3, entryCount)), imports);
+        var frame = planner.Create(PlanningMethod(body, (3, entryCount)), NativeImportLookups.Of(imports));
 
         Assert.Contains((3, 0), frame.NativeArgumentOffsets.Keys);
         Assert.Contains(3, frame.TemporaryOffsets.Keys);
@@ -1234,6 +1285,38 @@ public sealed class ValueFrameLayoutPlannerTests
         Assert.All(layout.ConstructedValueTypes.Values, type => Assert.True(type.IsValueType));
     }
 
+    // A struct field or static field the next instruction stores is read where it lies and takes no temporary; one that
+    // waits beneath a call takes one.
+    [Theory]
+    [InlineData(CilOperation.LoadField, true)]
+    [InlineData(CilOperation.LoadField, false)]
+    [InlineData(CilOperation.LoadStaticField, true)]
+    [InlineData(CilOperation.LoadStaticField, false)]
+    public void AStructFieldReadInPlaceTakesNoTemporary(CilOperation load, bool stored)
+    {
+        var fixture = new PlannerFixture();
+        var field = new CilOperand.FieldInstance(new FieldInstanceModel(fixture.ValueField, fixture.ReferenceType, fixture.ValueType));
+        var owners = load == CilOperation.LoadField ? 1 : 0;
+        CilInstruction[] owner = owners == 1 ? [I(0, CilOperation.LoadArgument, new CilOperand.Index(0))] : [];
+        CilInstruction[] use = stored
+            ? [I(2, CilOperation.StoreLocal, new CilOperand.Index(0))]
+            : [I(2, CilOperation.Call, new CilOperand.Entity(fixture.ScalarStatic.Key)), I(3, CilOperation.Pop)];
+        var body = new CilMethodBody(fixture.BodyMethod, 2, [CliValueKind.ValueType], [.. owner, I(1, load, field), .. use]);
+        var method = PlanningMethod(body, (0, 0), (1, owners), (2, 1), (3, 2));
+        if (owners == 1)
+        {
+            method = method with
+            {
+                InstructionEntryStacks = method.InstructionEntryStacks.SetItem(1, [CliValueKind.ManagedReference]),
+            };
+        }
+
+        var layout = ThroughContract(fixture.CreatePlanner()).Create(method);
+
+        Assert.Equal(stored, layout.DirectValueLoadOffsets.Contains(1));
+        Assert.Equal(!stored, layout.TemporaryOffsets.ContainsKey(1));
+    }
+
     [Fact]
     public void RejectsMalformedFieldCallAndConstructorOperands()
     {
@@ -1295,6 +1378,7 @@ public sealed class ValueFrameLayoutPlannerTests
                      CilOperation.LoadArrayElement,
                      CilOperation.LoadRectangularArrayElement,
                      CilOperation.LoadObject,
+                     CilOperation.LoadStaticField,
                  })
             foreach (var consumer in new[]
                      {

@@ -553,6 +553,7 @@ public sealed class RandomCilGeneratorTests
             CilOperation.LoadRectangularArrayElementAddress,
             CilOperation.Select,
             CilOperation.ShuffleConstant,
+            CilOperation.ShufflePairConstant,
             CilOperation.LoadVector128,
         ];
         var missing = SupportedCil.Operations

@@ -3,6 +3,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Linq;
 
 namespace NetWasm.Compiler.Analysis.Constants.ArgumentPropagation;
 
@@ -17,7 +18,11 @@ internal sealed class ConstantRelianceRecorder : IConstantRelianceRecorder
             for (var index = 0; index < values.Length && index < earlier.Length; index++)
             {
                 if (earlier[index] is not { } seen) continue;
-                if (values[index] is { } kept) kept.IntersectWith(seen);
+                if (values[index] is { } kept)
+                {
+                    values[index] = [.. kept.Where(value => seen.Any(earliest => ArgumentFacts.Covers(earliest, value))),
+                        .. seen.Where(value => kept.Any(latest => ArgumentFacts.Covers(latest, value)))];
+                }
                 else values[index] = [.. seen];
             }
         }

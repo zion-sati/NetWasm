@@ -21,6 +21,11 @@ install Microsoft's SDK with the
 [install script](https://learn.microsoft.com/dotnet/core/install/linux-scripted-manual)
 instead. A NetWasm project built with an older SDK stops with `NWSDK086`.
 
+Visual Studio loads a .NET SDK only when it is recent enough for it: SDK
+10.0.3xx and 10.0.4xx need Visual Studio 2026 (18.0) or newer, and SDK 11.0.1xx needs
+18.11 or newer ([Microsoft's table](https://learn.microsoft.com/dotnet/core/porting/versioning-sdk-msbuild-vs#targeting-and-support-rules)).
+Visual Studio 2022 is not supported: it loads none of the SDKs NetWasm accepts.
+
 The supported development hosts are Linux x64/ARM64, macOS ARM64 and Windows
 x64/ARM64. On Windows ARM64, use the native ARM64 .NET SDK; the x64 SDK under
 emulation cannot select the ARM64 host-tools package.
@@ -35,11 +40,15 @@ NetWasm accepts SDK 10.0.303 or newer, including .NET 11; to compile C# 15
 source, use the .NET 11 SDK version recorded in
 [`eng/csharp15-toolchain.json`](../eng/csharp15-toolchain.json). An isolated
 .NET 11 SDK installation is sufficient; NetWasm does not also require the
-.NET 10 SDK. The target framework is `net10.0-netwasm` with either SDK.
+.NET 10 SDK. The templates target `net10.0-netwasm`, which builds with either
+SDK. With the .NET 11 SDK a project can target `net11.0-netwasm`, or both: the
+same code compiles to the same module, with C# 15 and packages' `net11.0`
+builds. See [which to choose](project-kinds.md#net100-netwasm-or-net110-netwasm).
 
 `net10.0-netwasm` is .NET's own target framework on the `netwasm` platform, as
 `net10.0-browser` is for Blazor, so NuGet takes a package's `net10.0`, `net9.0`,
-`net8.0` or .NET Standard build, newest first. The project still compiles
+`net8.0` or .NET Standard build, newest first; `net11.0-netwasm` adds the
+`net11.0` build. The project still compiles
 against NetWasm's framework, NetWasm.App, not Microsoft.NETCore.App. The
 platform version, 1.0, changes only when NetWasm's platform contract breaks.
 Older projects target `netwasm0.1`; it still builds, with warning
@@ -119,14 +128,11 @@ calls to `NoInlining` methods that an earlier round found empty, which makes som
 micro-benchmarks up to three times faster. The published benchmarks build with
 it, as a CI release build can afford to.
 
-Set `NetWasmOptimizerMergeSimilarFunctions=true` to have Binaryen merge functions
-that differ only in constants and the functions they call, such as the copies of
-a generic method that a serializer makes for each type it handles. The module gets
-smaller uncompressed and the engine compiles it faster, but it changes little once
-compressed, and the merged functions call through typed function references
-instead of calling each other directly. The module then needs a host that supports
-typed function references, as current browsers (Baseline since September 2024),
-Wasmtime and Node.js do. It has no effect at `O0`, which runs no Binaryen passes.
+At `Os` and `Oz`, functions that differ only in constants and the functions they
+call, such as the copies of a generic method that a serializer makes for each type
+it handles, share one body. `NetWasmOptimizerMergeSimilarFunctions=false` turns it
+off, and `true` turns it on at `O1` to `O3`. See
+[similar functions](optimization.md#similar-functions) for what it saves and costs.
 
 NetWasm places nothing in the first KiB of memory, so it can let Binaryen assume
 that memory is unused, as Emscripten's optimized builds do. Binaryen then folds a
@@ -228,13 +234,19 @@ any static web server, and call the generated `run()` from
 `dotnet run -p:NetWasmPublishTarget=browser` does both; see
 [Run a browser project](#run-a-browser-project). It starts the
 published deployment with the project's arguments, environment and grants; see
-[JavaScript interop](javascript-interop.md) for its options and for
-`executeNetWasm`, which takes a request you build yourself. This is an authored
-module binding; the host does not read a global module registry. Custom hosts can instead use their declared
-application-provider contracts. WASI-backed
-APIs supplied by NetWasm, including `HttpClient`, sockets and files, do not
-become application-owned `[JSImport]` modules and do not require raw output
-for this reason.
+[JavaScript interop](javascript-interop.md) for its options.
+
+A program that is not published for a browser gets the same modules when
+`dotnet run`, `dotnet test` or `node netwasm.host.mjs` runs it in Node.js. The
+host imports each module the program uses as the program starts. A module that
+needs a page, such as one that reads `document` as it loads, fails the run, and
+the error names the module.
+
+This is an authored module binding; the host does not read a global module
+registry. Custom hosts can instead use their declared application-provider
+contracts. WASI-backed APIs supplied by NetWasm, including `HttpClient`, sockets
+and files, do not become application-owned `[JSImport]` modules and do not
+require raw output for this reason.
 
 Configuration failures identify the mismatched boundary:
 
@@ -254,8 +266,7 @@ task. When C# should keep answering JavaScript for the life of the page,
 publish a `JsModule` and call its exports instead of keeping `Main` waiting. A
 service returning `JSSubscription` must return an object
 with a `dispose()` method, such as `{ dispose() { /* remove the listener */ } }`.
-Release the subscription in a managed `finally` block. Output sinks passed to
-`executeNetWasm` must be frozen objects with a synchronous `write(bytes)` method.
+Release the subscription in a managed `finally` block.
 
 Command execution returns an execution outcome, not a live export table; a
 `JsModule` provides live exports on the page or in a worker. The
@@ -306,9 +317,8 @@ NetWasm's defaults include no more than Blazor WebAssembly's:
 `UseSystemResourceKeys` is true (libraries report resource keys; set it to
 false for their full messages), `Http3Support` and `EnableUnsafeUTF7Encoding`
 are false, and `DebuggerSupport` is false outside Debug builds.
-`UseSizeOptimizedLinq` follows the optimization preset: false at `O1`, `O2` and
-`O3`, which take LINQ's speed-optimized iterators, and true otherwise, including
-the Release default `Oz`. Diagnostics are off, as in .NET's own WebAssembly runtime:
+`UseSizeOptimizedLinq` is false, where Blazor WebAssembly sets it to true, so
+LINQ uses the iterators desktop .NET uses by default. Diagnostics are off, as in .NET's own WebAssembly runtime:
 `MetricsSupport`, `HttpActivityPropagationSupport` and `EventSourceSupport` are
 false, and a project that wants HttpClient's distributed tracing or metrics sets
 the first two to true.
@@ -337,8 +347,140 @@ only and serves each file as it is on disk, without caching. A library cannot
 be run (`NWSDK018`).
 
 Under `dotnet watch`, the server stays up for the whole session. Each rebuild
-after a save updates the site it serves, and the pages it serves reload
-themselves when the build ends.
+after a save updates the site it serves.
+
+#### Hot reload
+
+Hot reload is a preview feature. In a Debug build under `dotnet watch`, an edit
+of C# replaces the changed code in the pages that are open. Their state stays: static fields, objects, what the
+user typed. An edit may change method bodies and add methods, overrides, lambdas,
+classes, enums, fields and properties, or be the first to use a library.
+
+Five things differ from an app that starts with the edited code:
+
+- A field added to a class has its default value in the objects that already
+  exist, and `MemberwiseClone` does not copy it.
+- An added static field with an initial value has that value, also in a class that
+  is in use already, where .NET's own hot reload shows the default. In a class
+  whose static constructor has run it has its default value, as in .NET. Only
+  what the initial value calls itself counts as code of the app: a lambda that a
+  library runs at once, or a `ToString` that it calls, runs without a restart.
+  So does a library's method that changes an object the app has, as in
+  `static bool added = Names.Add("x");`.
+- A delegate made before its lambda was changed to capture another variable, or
+  taken away, goes on running the lambda's old code.
+- An added `GetHashCode` applies to objects that are in a dictionary or a set
+  already, which keeps the hash codes it has. It may no longer find them, as
+  after an edit of the body of `GetHashCode`.
+- An `async` method or iterator that waits while you edit it may run its old
+  code to its end.
+
+Most edits take a moment. For some, NetWasm compiles the whole application again,
+which takes longer in a large one. The page still keeps its state, and the
+terminal says why:
+
+```text
+NetWasm: Compiling the whole application for this edit: the edit of App.Page.Show needs something that the running app was built without.
+```
+
+Some edits start the app again, and the terminal says why:
+
+```text
+NetWasm: Hot reload starts the app again: App changed a type or member it had, an attribute, a reference, a resource or its first module initializer.
+```
+
+These are a base type or interface added to or removed from a type, a virtual
+method added to or removed from a struct or an interface, a finalizer, a field
+added to a struct, a field taken away or given another type, the first static
+constructor you write for a class, the first initial value of a static field in
+a class if it calls code of the app, changes an object or array the app has, or
+the field was there before, a changed constant, a class, or an iterator or
+anonymous type in use, taken away, an `await` or `yield` that is removed, moved
+or added before another one, another form of `Main`, a first module initializer,
+a `JSHost.ImportAsync` of a module the app did not name when it started, and the
+first use of files, sockets, standard input, local time or another type of
+multi-dimensional array.
+A change of the project file, the page's own JavaScript or its other files
+reloads the page. So does every edit in a project with a
+[custom host](configuration.md).
+
+In a very large application, of a hundred thousand methods or more, an edit
+takes much longer than in a small one. An edit that adds an interface, an enum
+or a delegate type, adds a class with an attribute that the app looks up as it
+runs, boxes a struct it adds, as an interpolated string does, or is the first to
+use a generic type such as `List<T>` with another type argument, takes longer
+too. It keeps the state, but the app is compiled whole for it.
+
+`dotnet watch` itself can miss a save made while it builds, as it can for any
+.NET app. If the page does not show your last edit, save the file again.
+After you delete `obj` or move the project's folder, start `dotnet watch` again.
+
+A type named by `[assembly: MetadataUpdateHandler(typeof(...))]` is told of
+each edit, as in .NET, so that a UI library can draw again.
+
+Only code in the solution's own projects is replaced. A build with code
+splitting, or with `NetWasmOptimization` other than `O0`, reloads the page
+instead. Hot reload works in pages and their module workers, but not in Node or
+in components, which `dotnet watch` starts again. A hot-reload build asks the
+host for the console, the clocks and random numbers, and for files to read its
+type names from, even if the program does not use them yet. If your page has its own WASI host that lacks one, the
+browser console names it. If the project denies the clocks or random numbers,
+each edit reloads the page. To build as without `dotnet watch`, set
+`NetWasmHotReload` to `false`.
+
+To answer an edit sooner, `dotnet watch` leaves the `.wasm` file in `bin` as it
+was and writes the edits beside it, in `*.load.wasm`. The page starts with both.
+When something else requests the `.wasm` file, such as a script of your own, the
+development server has it built whole and then answers. That takes longer, and the
+terminal names the file. The next `dotnet build`, `dotnet run` or `dotnet publish`
+makes it whole too. `dotnet publish --no-build` and `dotnet pack --no-build` cannot,
+so right after an edit they fail with NWSDK146: run `dotnet build` first, or leave
+out `--no-build`.
+
+Saving a C# file of the app updates the page without a `dotnet build`, and so does
+adding, renaming or deleting one:
+while `dotnet watch` runs, the C# compiler stays loaded and compiles the edit
+with your project's own generators and analyzers. Everything else is still a
+build: XAML, project files, packages, resources,
+projects that your app references, and every edit that NetWasm cannot show to
+give what a build gives. The first save after `dotnet watch` starts is a build
+too. An error of the compiler or of an analyzer leaves the page as it is and
+appears in the terminal, as in a build.
+
+None of your project's build targets runs for such an edit. A target that runs
+after the build, such as one that copies files, runs again with the next build. If
+a target of yours uses the C# files before NetWasm compiles the app, or runs a
+program there, each edit is a build, and the terminal names the target. So is it
+with a package whose target uses the C# files or the compiled assembly there, as
+one that rewrites the assembly does:
+
+```text
+NetWasm: Each edit of a C# file is a build. The target ListPages in /work/App/App.csproj uses C# files. If the page does not depend on it, set NetWasmFastEdits to true.
+```
+
+Each edit is also a build on Windows, in a project with `EnableDefaultItems` set
+to `false`, where `NetWasmLoadedCompiler` is `false`, and once something other than
+NetWasm's own host has requested the edited `.wasm` file. The loaded C# compiler
+takes about 0.3 GB of memory for a small project and 1 to 1.5 GB for a very large
+one. To build for each edit, set
+`NetWasmFastEdits` to `false`.
+
+While `dotnet watch` runs, NetWasm's own compiler stays loaded between your edits
+as well, so that the next one takes less time. Between edits it holds about 200 MB for a small
+page project and 1.8 GB or more for a very large one, which takes about 3 GB while it compiles.
+It gives that back 15 minutes after the last edit, when memory runs short, or
+when `dotnet watch` ends; the next edit starts another. When it ended for a reason
+of its own, the next build or edit says which. It starts only on a machine with
+7 GB of memory or more, and only if what the project needs is free. On Windows it runs from a copy in
+`%LOCALAPPDATA%\NetWasm\nwc`, about 60 MB for each NetWasm version; a new
+version removes the old copies. On Windows, a build that runs with other
+administrator rights than the loaded compiler compiles by itself. An error that keeps it from starting is told in
+one line, and the edit is compiled as before. To build without it, set
+`NetWasmLoadedCompiler` to `false`.
+
+A Release build never contains hot reload. A Debug build outside `dotnet watch`
+has it when you ask with `NetWasmHotReload=true`, for a
+[development server of your own](hot-reload-servers.md).
 
 The site is every file the project publishes: its content items, NetWasm's own
 files and its workers' files. A target that copies files into the publish
@@ -423,12 +565,6 @@ minifies only the JavaScript host closure needed by that deployment. It does
 not bundle unused local/component or browser/raw strategies into one universal
 file. Set `-p:NetWasmMinifyJavaScript=false` only when readable JavaScript is
 useful for diagnosis.
-
-A Release page or worker also trusts its deployment manifest instead of
-validating its shape again: the build validated it, and the host checks its
-SHA-256 against the digest built into the page. Set
-`-p:NetWasmValidateDeploymentManifest=true` to keep the check, as Debug builds
-do.
 
 ## 5. Create a dual-target library
 

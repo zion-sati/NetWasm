@@ -7,13 +7,6 @@ using NetWasm.Compiler.Core;
 
 namespace NetWasm.Compiler.Analysis.MethodLookups;
 
-internal enum LookupKind
-{
-    Method,
-    Property,
-    Field,
-}
-
 // What each argument of a lookup call is for; the arguments but the Type are the constants the reducer reads.
 internal enum LookupArgument
 {
@@ -29,13 +22,17 @@ internal enum LookupArgument
 
 internal static class MethodLookupApis
 {
+    internal static readonly ImmutableHashSet<string> OwnerTypes = ["System.Type"];
+
+    internal static readonly ImmutableHashSet<string> Operations = ["GetMethod", "GetProperty", "GetField"];
+
     // The lookups RuntimeTypeMethodLookupReducer answers: Type.GetMethod(string, BindingFlags, Binder?, Type[],
     // ParameterModifier[]?), and every Type.GetProperty and Type.GetField overload, each of which starts with the name and
     // takes only flags, a return type, index parameter types, a binder and modifiers.
     internal static bool IsLookup(MethodInstanceModel method) => Describe(method) is not null;
 
     // The kind of lookup a call is and what each of its arguments is, or null for any other method.
-    internal static (LookupKind Kind, ImmutableArray<LookupArgument> Arguments)? Describe(MethodInstanceModel method)
+    internal static (MemberLookupKind Kind, ImmutableArray<LookupArgument> Arguments)? Describe(MethodInstanceModel method)
     {
         if (method.Definition.IsStatic || method.DeclaringType.FullName != "System.Type")
         {
@@ -45,10 +42,10 @@ internal static class MethodLookupApis
         return method.Definition.Name switch
         {
             // Of the GetMethod overloads, only (string, BindingFlags, Binder?, Type[], ParameterModifier[]?) takes five.
-            "GetMethod" when parameters.Length == 5 => (LookupKind.Method, [LookupArgument.Name, LookupArgument.Flags,
+            "GetMethod" when parameters.Length == 5 => (MemberLookupKind.Method, [LookupArgument.Name, LookupArgument.Flags,
                 LookupArgument.Null, LookupArgument.Types, LookupArgument.Null]),
-            "GetProperty" => (LookupKind.Property, [.. parameters.Select(Classify)]),
-            "GetField" => (LookupKind.Field, [.. parameters.Select(Classify)]),
+            "GetProperty" => (MemberLookupKind.Property, [.. parameters.Select(Classify)]),
+            "GetField" => (MemberLookupKind.Field, [.. parameters.Select(Classify)]),
             _ => null,
         };
     }

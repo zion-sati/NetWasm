@@ -3,13 +3,15 @@
 
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import { instantiateNetWasm } from "../../../../src/NetWasm.Runtime/browser-host.mjs";
+import { pathToFileURL } from "node:url";
+import { openLinkedModule } from "../../../NetWasm.Runtime.Tests/linked-module-host.mjs";
 import { createRuntimeContractImports } from "../../../NetWasm.Runtime.Tests/runtime-contract-imports.mjs";
 
-const [modulePath, manifestPath, target] = process.argv.slice(2);
+const [modulePath, manifestPath, programPath, target] = process.argv.slice(2);
 assert.ok(target === "wasm32" || target === "wasm64");
 const manifest = JSON.parse(fs.readFileSync(manifestPath, "utf8"));
 assert.equal(manifest.target, target);
+const { program } = await import(pathToFileURL(programPath));
 const module = await WebAssembly.compile(fs.readFileSync(modulePath));
 assert.ok(WebAssembly.Module.imports(module).every(({ module }) =>
   module !== "wasi_snapshot_preview1" && module !== "wasi_unstable"));
@@ -27,9 +29,10 @@ async function createInstance() {
     assert.equal(memory.buffer.byteLength, length + 65536);
     growths++;
   };
-  managed = await instantiateNetWasm({
+  managed = await openLinkedModule({
     module,
     manifest,
+    program,
     runtimeModules: createRuntimeContractImports(target, () => managed.instance.exports.memory),
     consumerModules: {
       "consumer.memory": {

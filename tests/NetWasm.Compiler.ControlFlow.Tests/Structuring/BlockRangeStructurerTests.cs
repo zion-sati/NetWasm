@@ -4,6 +4,7 @@
 using System.Collections.Immutable;
 using NetWasm.Compiler.ControlFlow.Draft;
 using NetWasm.Compiler.ControlFlow.Structuring;
+using NetWasm.Compiler.ControlFlow.Structuring.DispatcherLabels;
 using NetWasm.Compiler.Core;
 
 namespace NetWasm.Compiler.ControlFlow.Tests.Structuring;
@@ -26,24 +27,44 @@ public sealed class BlockRangeStructurerTests
 
         Assert.Same(StructuredSequenceDraft.Empty, sequence);
         Assert.Equal(Block(state, 0), builder.Start);
+        Assert.Null(builder.Stop);
         Assert.Equal([0, 2, 3], Offsets(state, builder.Allowed));
         Assert.NotEqual(scope, builder.Scope);
         Assert.Equal(scope, state.LabelScope);
     }
 
-    [Fact]
-    public void AContinuationsBlocksAreThoseItsEntryReachesInTheRange()
+    [Theory]
+    [InlineData(null, new[] { 2, 3 })]
+    [InlineData(3, new[] { 2 })]
+    public void AContinuationsBlocksAreThoseItsEntryReachesInTheRangeBeforeTheJoin(int? join, int[] blocks)
     {
         var state = State();
         var builder = new Builder(StructuredSequenceDraft.Empty);
         var scope = state.LabelScope;
 
-        new BlockRangeStructurer(builder, new Reducible(Labeled)).Structure(state, entry: 2, start: 0, end: 4);
+        new BlockRangeStructurer(builder, new Reducible(Labeled)).Structure(state, entry: 2, start: 0, end: 4,
+            join is int met ? Block(state, met) : null);
 
         Assert.Equal(Block(state, 2), builder.Start);
-        Assert.Equal([2, 3], Offsets(state, builder.Allowed));
+        Assert.Equal(join is int stop ? Block(state, stop) : null, builder.Stop);
+        Assert.Equal(blocks, Offsets(state, builder.Allowed));
         Assert.NotEqual(scope, builder.Scope);
         Assert.Equal(scope, state.LabelScope);
+    }
+
+    [Fact]
+    public void AContinuationsBlocksInALoopEndAtItsLabels()
+    {
+        var state = ExceptionGroups.ExceptionGroupFixtures.State([(2, 3), (3, 4), (4, 5), (3, 6), (6, 7), (2, 8)]);
+        state.LoopContinueTargets.Push(9);
+        state.LoopContinueTargets.Push(4);
+        state.LoopExitTargets.Push(8);
+        state.LoopExitTargets.Push(6);
+        var builder = new Builder(StructuredSequenceDraft.Empty);
+
+        new BlockRangeStructurer(builder).Structure(state, entry: 2, start: 0, end: 10, join: null);
+
+        Assert.Equal([2, 3, 8], builder.Allowed!.Order());
     }
 
     [Fact]
@@ -86,6 +107,33 @@ public sealed class BlockRangeStructurerTests
         Assert.Null(reducible.Range);
     }
 
+    // What is laid out as a whole has no dispatcher left.
+    [Fact]
+    public void TheDispatchersThatStayAreLaidOutOneByOne()
+    {
+        var labels = new Labels();
+        var state = State();
+
+        Assert.Same(Labels.Laid, new BlockRangeStructurer(new Builder(Dispatched), new Reducible(null), labels).Structure(state, 0, 4));
+        Assert.Same(Labels.Laid, new BlockRangeStructurer(new Builder(Dispatched), new Reducible(Labeled), labels).Structure(state, 2, 0, 4, null));
+        Assert.Equal([Dispatched, Dispatched], labels.Asked);
+        Assert.Same(Labeled, new BlockRangeStructurer(new Builder(Dispatched), new Reducible(Labeled), labels).Structure(state, 0, 4));
+        Assert.Equal(2, labels.Asked.Count);
+    }
+
+    private sealed class Labels : IDispatcherLabeler
+    {
+        public static StructuredSequenceDraft Laid { get; } = new([]);
+
+        public List<StructuredSequenceDraft> Asked { get; } = [];
+
+        public StructuredSequenceDraft Label(ValidatedControlFlowGraph validated, StructuredSequenceDraft sequence)
+        {
+            Asked.Add(sequence);
+            return Laid;
+        }
+    }
+
     [Fact]
     public void AFailedBuildLeavesItsLabelScope()
     {
@@ -124,13 +172,13 @@ public sealed class BlockRangeStructurerTests
         public int? Start { get; private set; }
         public ImmutableHashSet<int> Allowed { get; private set; } = [];
         public int Scope { get; private set; }
+        public int? Stop { get; private set; }
 
         public override StructuredSequenceDraft Build(ControlFlowStructuringState state, int? start, int? stop,
             ImmutableHashSet<int> allowed, HashSet<int> path)
         {
-            Assert.Null(stop);
             Assert.Empty(path);
-            (Start, Allowed, Scope) = (start, allowed, state.LabelScope);
+            (Start, Allowed, Scope, Stop) = (start, allowed, state.LabelScope, stop);
             return sequence ?? throw new InvalidOperationException();
         }
 

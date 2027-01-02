@@ -3,12 +3,12 @@
 
 using System;
 using System.Collections.Immutable;
-using Microsoft.Extensions.Logging;
 using NetWasm.Compiler.ControlFlow.Structured;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Core.IntermediateRepresentation.Identity;
 using NetWasm.Compiler.Wasm.Emission;
 using NetWasm.Compiler.Wasm.Emission.Planning;
+using NetWasm.Extensions.Logging;
 using Xunit;
 
 namespace NetWasm.Compiler.Wasm.Tests;
@@ -70,7 +70,7 @@ public sealed class StructuredMethodEmissionPlannerTests
         };
         var planner = new StructuredMethodEmissionPlanner(identities,
             new TestCilTypeIdentityResolver(),
-            Microsoft.Extensions.Logging.Abstractions.NullLogger<StructuredMethodEmissionPlanner>.Instance);
+            NetWasm.Extensions.Logging.Abstractions.NullLogger<StructuredMethodEmissionPlanner>.Instance);
 
         var result = ((IStructuredMethodEmissionPlanner)planner).Plan(request);
 
@@ -114,7 +114,7 @@ public sealed class StructuredMethodEmissionPlannerTests
         };
         var planner = new StructuredMethodEmissionPlanner(identities,
             new TestCilTypeIdentityResolver(),
-            Microsoft.Extensions.Logging.Abstractions.NullLogger<StructuredMethodEmissionPlanner>.Instance);
+            NetWasm.Extensions.Logging.Abstractions.NullLogger<StructuredMethodEmissionPlanner>.Instance);
 
         var missing = Assert.Throws<CompilerException>(
             () => ((IStructuredMethodEmissionPlanner)planner).Plan(request));
@@ -168,7 +168,7 @@ public sealed class StructuredMethodEmissionPlannerTests
         var planner = new StructuredMethodEmissionPlanner(
             identities,
             new TestCilTypeIdentityResolver(),
-            Microsoft.Extensions.Logging.Abstractions.NullLogger<
+            NetWasm.Extensions.Logging.Abstractions.NullLogger<
                 StructuredMethodEmissionPlanner>.Instance);
 
         var result = ((IStructuredMethodEmissionPlanner)planner).Plan(request);
@@ -183,7 +183,7 @@ public sealed class StructuredMethodEmissionPlannerTests
         var identities = new ManagedMethodIdentityFactory();
         var planner = new StructuredMethodEmissionPlanner(identities,
             new TestCilTypeIdentityResolver(),
-            Microsoft.Extensions.Logging.Abstractions.NullLogger<StructuredMethodEmissionPlanner>.Instance);
+            NetWasm.Extensions.Logging.Abstractions.NullLogger<StructuredMethodEmissionPlanner>.Instance);
 
         Assert.Throws<ArgumentNullException>(
             () => ((IStructuredMethodEmissionPlanner)planner).Plan(null!));

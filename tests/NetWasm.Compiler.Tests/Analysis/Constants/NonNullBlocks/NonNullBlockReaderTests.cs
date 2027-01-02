@@ -6,9 +6,11 @@ using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Linq;
 using NetWasm.Compiler.Analysis;
+using NetWasm.Compiler.Analysis.Allocations;
 using NetWasm.Compiler.Analysis.Constants;
 using NetWasm.Compiler.Analysis.Constants.NonNullBlocks;
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Core.Types;
 using Xunit;
 using static NetWasm.Compiler.Tests.Analysis.Constants.NonNullTestSupport;
 
@@ -16,9 +18,10 @@ namespace NetWasm.Compiler.Tests.Analysis.Constants.NonNullBlocks;
 
 public sealed class NonNullBlockReaderTests
 {
+    private static readonly BoxedStructReader Boxes = new(new NullableTypeResolver());
     private readonly Needs _needs = new();
 
-    private NonNullBlockReader Reader() => new(new Calls(), new StackEffectResolver(new Calls()), _needs);
+    private NonNullBlockReader Reader() => new(new Calls(), new StackEffectResolver(new Calls()), _needs, Boxes);
 
     // Reads the entry block of a body from nothing known, following every reference local not listed.
     private (NonNullBlockOutcome Outcome, NonNullBody Body) Read((CilOperation Operation, CilOperand? Operand)[] code,
@@ -28,8 +31,9 @@ public sealed class NonNullBlockReaderTests
         var method = Body(Method(1, returns ?? NonNullTestSupport.Void, parameters), code, locals);
         var graph = method.ControlFlow.Graph;
         var kinds = graph.MethodBody.Locals;
-        var values = new BlockLocalValues<ImmutableHashSet<string>?>(graph.Blocks, kinds.Length,
-            local => kinds[local] == CliValueKind.ManagedReference);
+        var values = new BlockLocalValues<ImmutableHashSet<string>?>(graph.Blocks, kinds.Length + (parameters?.Length ?? 0),
+            variable => variable >= kinds.Length || kinds[variable] == CliValueKind.ManagedReference,
+            instruction => BlockLocalValues<ImmutableHashSet<string>?>.VariableAccess(instruction, kinds.Length));
         var body = new NonNullBody(method, ImmutableDictionary<string, DispatchCallSiteModel>.Empty, values,
             new([.. unfollowed ?? []], [.. arguments ?? []]));
         var entry = new NonNullBlockEntry(stack ?? [], LocalValueTrie<ImmutableHashSet<string>?>.Empty(values.Crossing));
@@ -63,6 +67,18 @@ public sealed class NonNullBlockReaderTests
         Assert.False(outcome.Returns);
     }
 
+    // A nullable's box is null where it has no value.
+    [Fact]
+    public void ABoxedStructIsNotNullAndABoxedNullableMayBe()
+    {
+        var nullable = CliTypeIdentity.GenericInstantiation(CliTypeIdentity.Named(Assembly, "System", "Nullable`1", true), [Pair]);
+        var (outcome, _) = Read([Op(CilOperation.LoadLocal, new CilOperand.Index(0)), Op(CilOperation.Box, new CilOperand.TypeIdentity(Pair)),
+            Op(CilOperation.LoadLocal, new CilOperand.Index(1)), Op(CilOperation.Box, new CilOperand.TypeIdentity(nullable)),
+            Branch(CilOperation.Branch, 5), Pop(), Pop(), Ret()], locals: [Pair, nullable]);
+
+        Assert.Equal(["", "?"], Stack(outcome));
+    }
+
     [Fact]
     public void ACallLeavesWhatItsResultNeeds()
     {
@@ -74,12 +90,49 @@ public sealed class NonNullBlockReaderTests
     }
 
     [Fact]
+    public void ACallAndATypeReadOnAReferenceNotNullAreRecorded()
+    {
+        var read = Op(CilOperation.GetObjectType);
+        var call = Op(CilOperation.CallVirtual, new CilOperand.MethodInstance(Method(2, NonNullTestSupport.Void, isStatic: false)));
+        var (outcome, _) = Read([New(Owner), read, Pop(), Null(), read, Pop(), New(Owner), call, Null(), call, Ret()]);
+
+        Assert.Equal([1, 7], outcome.ProvenReceivers!);
+    }
+
+    // A delegate over an instance method throws when its target is null.
+    [Fact]
+    public void ANewDelegatesTargetIsRecordedWhereItIsNotNull()
+    {
+        var address = CliTypeIdentity.FromStackKind(CliValueKind.NativeInt);
+        var function = Op(CilOperation.LoadFunction, new CilOperand.MethodInstance(Method(2)));
+        var delegateMade = New(Owner, [NonNullTestSupport.Object, address]);
+        var (outcome, _) = Read([New(Owner), function, delegateMade, Null(), function, delegateMade, New(Owner), New(Owner),
+            New(Owner, [NonNullTestSupport.Object, NonNullTestSupport.Object]), Pop(), Pop(), Pop(), Ret()]);
+
+        Assert.Equal([2], outcome.ProvenReceivers!);
+    }
+
+    [Fact]
     public void AnArgumentNoCallerPassesNullIsNotNullAndAnotherMayBe()
     {
         var (outcome, _) = Read([Arg(0), Arg(1), Branch(CilOperation.Branch, 3), Pop(), Pop(), Ret()],
             parameters: [NonNullTestSupport.Object, NonNullTestSupport.Object], arguments: [0]);
 
         Assert.Equal(["", "?"], Stack(outcome));
+    }
+
+    // The arguments are numbered after the one local.
+    [Fact]
+    public void AnArgumentHoldsWhatItIsGivenAndAnUnfollowedOneNothing()
+    {
+        (CilOperation, CilOperand?) Store(int argument) => Op(CilOperation.StoreArgument, new CilOperand.Index(argument));
+        var (outcome, body) = Read(
+            [New(Owner), Store(0), New(Owner), Store(1), Null(), StoreLocal(0), Arg(0), Arg(1), Branch(CilOperation.Branch, 9), Pop(), Pop(), Arg(0), Pop(), LoadLocal(0), Pop(), Ret()],
+            locals: [NonNullTestSupport.Object], parameters: [NonNullTestSupport.Object, NonNullTestSupport.Object], unfollowed: [2]);
+
+        Assert.Equal(["", "?"], Stack(outcome));
+        Assert.Empty(body.Values.Read(outcome.Exit!.Locals, 1)!);
+        Assert.Null(body.Values.Read(outcome.Exit.Locals, 0));
     }
 
     [Fact]
@@ -166,14 +219,14 @@ public sealed class NonNullBlockReaderTests
         // A call that does not resolve has no known effect: the values below the next height less one stay.
         var (unknown, _) = Read([New(Owner), New(Owner), Call(Method(9, name: "Unresolved")),
             Branch(CilOperation.Branch, 4), Pop(), Pop(), Pop(), Ret()]);
-        // A conditional branch ends its block: what stays is as high as its successors start, less the one value a
-        // comparison whose effect the resolver does not say may give.
+        // A comparing branch takes its two operands and gives nothing: the check of an element read as a call's argument leaves
+        // the call's object below it.
         var (compared, _) = Read([New(Owner), New(Owner), Int(1), Int(2), Branch(CilOperation.BranchIfEqual, 8), Pop(), Pop(),
             Ret(), Pop(), Pop(), Ret()]);
 
         Assert.Equal(["", "?"], Stack(known));
         Assert.Equal(["", "", "?"], Stack(unknown));
-        Assert.Equal(["", "?"], Stack(compared));
+        Assert.Equal(["", ""], Stack(compared));
         Assert.Null(Read([New(Owner), Op(CilOperation.Throw)]).Outcome.Exit);
     }
 
@@ -185,11 +238,13 @@ public sealed class NonNullBlockReaderTests
     [InlineData("calls")]
     [InlineData("effects")]
     [InlineData("needs")]
+    [InlineData("boxes")]
     public void CollaboratorsAreRequired(string missing) => Assert.Equal(missing, Assert.Throws<ArgumentNullException>(
         () => new NonNullBlockReader(
             missing == "calls" ? null! : new Calls(),
             missing == "effects" ? null! : new StackEffectResolver(new Calls()),
-            missing == "needs" ? null! : _needs)).ParamName);
+            missing == "needs" ? null! : _needs,
+            missing == "boxes" ? null! : Boxes)).ParamName);
 
     private sealed class Needs : INonNullNeedsResolver
     {

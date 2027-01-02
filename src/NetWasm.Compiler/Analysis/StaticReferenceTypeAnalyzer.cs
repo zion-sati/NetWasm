@@ -5,6 +5,7 @@ using System;
 using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Linq;
+using System.Runtime.InteropServices;
 using NetWasm.Compiler.ControlFlow;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Metadata;
@@ -15,7 +16,7 @@ internal interface IStaticReferenceTypeAnalyzer
 {
     // Each instruction's entry stack, by offset: every slot's static type, or null where the value's
     // producers disagree or declare none.
-    ImmutableDictionary<int, ImmutableArray<CliTypeIdentity?>> Analyze(ValidatedControlFlowGraph controlFlow);
+    IReadOnlyDictionary<int, ImmutableArray<CliTypeIdentity?>> Analyze(ValidatedControlFlowGraph controlFlow);
 }
 
 // Strategy: a forward analysis of the declared type of every stack value, from the local, argument,
@@ -40,14 +41,14 @@ internal sealed class StaticReferenceTypeAnalyzer(
     private static readonly CliTypeIdentity NullLiteral =
         CliTypeIdentity.Primitive("<null literal>", CliValueKind.ManagedReference, isValueType: false);
 
-    public ImmutableDictionary<int, ImmutableArray<CliTypeIdentity?>> Analyze(ValidatedControlFlowGraph controlFlow)
+    public IReadOnlyDictionary<int, ImmutableArray<CliTypeIdentity?>> Analyze(ValidatedControlFlowGraph controlFlow)
     {
         ArgumentNullException.ThrowIfNull(controlFlow);
         var graph = controlFlow.Graph;
         var body = graph.MethodBody;
         var entries = new Dictionary<int, CliTypeIdentity?[]>();
         var pending = new Queue<int>();
-        var results = ImmutableDictionary.CreateBuilder<int, ImmutableArray<CliTypeIdentity?>>();
+        var results = new Dictionary<int, ImmutableArray<CliTypeIdentity?>>(body.Instructions.Length);
         Merge(graph.Entry.Index, []);
         foreach (var region in body.ExceptionRegions)
         {
@@ -61,7 +62,7 @@ internal sealed class StaticReferenceTypeAnalyzer(
             for (var index = 0; index < block.Instructions.Length; index++)
             {
                 var instruction = block.Instructions[index];
-                results[instruction.Offset] = [.. stack.Select(static type => ReferenceEquals(type, NullLiteral) ? null : type)];
+                results[instruction.Offset] = Declared(stack);
                 var outgoing = index + 1 < block.Instructions.Length
                     ? controlFlow.InstructionEntryStacks[block.Instructions[index + 1].Offset].Length
                     : graph.Successors[blockIndex].IsEmpty
@@ -74,7 +75,7 @@ internal sealed class StaticReferenceTypeAnalyzer(
                 Merge(successor, [.. stack]);
             }
         }
-        return results.ToImmutable();
+        return results;
 
         void Enter(int offset)
         {
@@ -108,6 +109,13 @@ internal sealed class StaticReferenceTypeAnalyzer(
                 pending.Enqueue(block);
             }
         }
+    }
+
+    private static ImmutableArray<CliTypeIdentity?> Declared(List<CliTypeIdentity?> stack)
+    {
+        var types = new CliTypeIdentity?[stack.Count];
+        for (var slot = 0; slot < types.Length; slot++) types[slot] = ReferenceEquals(stack[slot], NullLiteral) ? null : stack[slot];
+        return ImmutableCollectionsMarshal.AsImmutableArray(types);
     }
 
     private void Transfer(CilMethodBody body, CilInstruction instruction, int outgoing, List<CliTypeIdentity?> stack)

@@ -98,7 +98,7 @@ public sealed class ParameterlessNewExpressionRewriterTests
 
         public string Format(MethodDefinitionModel method) => method.Name;
 
-        public TypeDefinitionModel FindType(string fullName) =>
+        public TypeDefinitionModel FindType(string fullName, string feature) =>
             new(ExpressionType, "System.Linq.Expressions", "Expression", false, [], scenario == "no helper" ? [] : [Helper]);
     }
 }

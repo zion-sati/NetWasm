@@ -3,4 +3,6 @@
 
 using System.Runtime.CompilerServices;
 
+[assembly: InternalsVisibleTo("NetWasm.FastEdits")]
+[assembly: InternalsVisibleTo("NetWasm.FastEdits.Tests")]
 [assembly: InternalsVisibleTo("NetWasm.Hosting.Build.Tests")]

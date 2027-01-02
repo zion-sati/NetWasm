@@ -4,6 +4,7 @@
 import {
   createManagedExceptionEventReporter,
 } from "./managed-exception-reporter.mjs";
+import { readTypeSymbolArtifacts } from "./type-symbol-artifacts.mjs";
 
 export const componentDiagnosticsModule = "netwasm:diagnostics/terminal";
 
@@ -17,10 +18,8 @@ export function createComponentManagedExceptionHost({
       managedExceptionReporting.maximumMessageLength ?? Number.POSITIVE_INFINITY,
     reportImmediate: managedExceptionReporting.reportImmediate ?? (() => {}),
     reportEnriched: managedExceptionReporting.reportEnriched ?? (() => {}),
-    loadArtifacts: async () => {
-      if (typeof diagnosticArtifacts === "function") return diagnosticArtifacts();
-      return diagnosticArtifacts ?? null;
-    },
+    loadArtifacts: async () =>
+      readTypeSymbolArtifacts(await (typeof diagnosticArtifacts === "function" ? diagnosticArtifacts() : diagnosticArtifacts)),
     stackTraceSymbols,
   });
   return Object.freeze({

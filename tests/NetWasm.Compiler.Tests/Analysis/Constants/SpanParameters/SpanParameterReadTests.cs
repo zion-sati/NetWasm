@@ -4,11 +4,12 @@
 using System.Collections.Immutable;
 using NetWasm.Compiler.Analysis;
 using NetWasm.Compiler.Analysis.Constants.SpanParameters;
+using NetWasm.Compiler.Analysis.Constants.StructParameters;
 using NetWasm.Compiler.Core;
 
 namespace NetWasm.Compiler.Tests.Analysis.Constants.SpanParameters;
 
-// The reads a character span parameter's address leaves it as its caller passed it: Length or IsEmpty, one field load,
+// The reads a span parameter's address leaves it as its caller passed it: Length or IsEmpty, one field load,
 // or the scalarized copy (ldarga; dup; ldfld; stloc; ldfld), which reads _length first or second; scalar replacement
 // writes _reference first, so a copy that reads _length first, or reads it in neither load, is IL the compiler does
 // not write. Nops between the instructions do not matter.
@@ -39,6 +40,19 @@ public sealed class SpanParameterReadTests
         ];
 
         Assert.Equal(expected, new SpanFieldReadReader().Read(instructions, 0).LengthLoad);
+    }
+
+    [Fact]
+    public void ADuplicateThatFeedsAnythingElseReadsNoLength()
+    {
+        ImmutableArray<CilInstruction> instructions =
+        [
+            Instruction(0, CilOperation.LoadArgumentAddress, new CilOperand.Index(0)),
+            Instruction(1, CilOperation.Duplicate),
+            Instruction(2, CilOperation.Call, new CilOperand.MethodInstance(Method("Slice", Span))),
+        ];
+
+        Assert.Null(new SpanFieldReadReader().Read(instructions, 0).LengthLoad);
     }
 
     [Theory]
@@ -94,10 +108,12 @@ public sealed class SpanParameterReadTests
     [InlineData("property", true)]
     [InlineData("field", true)]
     [InlineData("writable field", true)]
+    [InlineData("field of another struct", true)]
+    [InlineData("nothing", false)]
     [InlineData("scalarized", true)]
     [InlineData("call", false)]
     [InlineData("return", false)]
-    public void ASpanAddressIsOnlyReadFromByItsPropertyAFieldLoadOrItsScalarizedCopy(string shape, bool readsOnly)
+    public void AnAddressIsOnlyReadFromByAFieldLoadASpansPropertyOrItsScalarizedCopy(string shape, bool readsOnly)
     {
         var load = new CilOperand.Index(0);
         ImmutableArray<CilInstruction> instructions = shape switch
@@ -108,6 +124,9 @@ public sealed class SpanParameterReadTests
                 Instruction(1, CilOperation.LoadField, Field("_reference"))],
             "writable field" => [Instruction(0, CilOperation.LoadArgumentAddress, load),
                 Instruction(1, CilOperation.LoadField, Field("_reference", WritableSpan))],
+            "field of another struct" => [Instruction(0, CilOperation.LoadArgumentAddress, load), Instruction(1, CilOperation.Nop),
+                Instruction(2, CilOperation.LoadField, Field("_object", Other))],
+            "nothing" => [Instruction(0, CilOperation.LoadArgumentAddress, load), Instruction(1, CilOperation.Duplicate)],
             "scalarized" => [Instruction(0, CilOperation.LoadArgumentAddress, load), Instruction(1, CilOperation.Duplicate),
                 Instruction(2, CilOperation.LoadField, Field("_reference")), Instruction(3, CilOperation.StoreLocal, load),
                 Instruction(4, CilOperation.LoadField, Field("_length"))],
@@ -116,7 +135,29 @@ public sealed class SpanParameterReadTests
             _ => [Instruction(0, CilOperation.LoadArgumentAddress, load), Instruction(1, CilOperation.Return)],
         };
 
-        Assert.Equal(readsOnly, new SpanAddressReadDecider(new SpanPropertyReadReader(new Calls()), new SpanFieldReadReader()).ReadsOnly(instructions, 0));
+        Assert.Equal(readsOnly, new ParameterAddressReadDecider(new SpanPropertyReadReader(new Calls()), new ParameterFieldLoadReader()).ReadsOnly(instructions, 0));
+    }
+
+    // Either of CoreLib's spans, of any element; not a type of the same name a program declares, nor another type.
+    [Fact]
+    public void ASpanIsCoreLibsOfAnyElement()
+    {
+        static CliTypeIdentity Of(AssemblyIdentity assembly, string name) => CliTypeIdentity.GenericInstantiation(
+            CliTypeIdentity.Named(assembly, "System", name, true), [CliTypeIdentity.Primitive("string", CliValueKind.ManagedReference, isValueType: false)]);
+
+        Assert.True(SpanTypes.IsSpan(Of(Core, "ReadOnlySpan`1")));
+        Assert.True(SpanTypes.IsSpan(Of(Core, "Span`1")));
+        Assert.True(SpanTypes.IsSpan(Span));
+        Assert.False(SpanTypes.IsSpan(Of(new("Program"), "Span`1")));
+        Assert.False(SpanTypes.IsSpan(Of(Core, "Memory`1")));
+        Assert.False(SpanTypes.IsSpan(Other));
+    }
+
+    [Fact]
+    public void TheAddressReadDeciderNeedsBothReaders()
+    {
+        Assert.Throws<ArgumentNullException>(() => new ParameterAddressReadDecider(null!, new ParameterFieldLoadReader()));
+        Assert.Throws<ArgumentNullException>(() => new ParameterAddressReadDecider(new SpanPropertyReadReader(new Calls()), null!));
     }
 
     private static MethodInstanceModel Method(string name, CliTypeIdentity declaringType)

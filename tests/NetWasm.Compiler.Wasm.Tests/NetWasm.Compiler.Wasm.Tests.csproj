@@ -7,6 +7,7 @@
     <PackageReference Include="coverlet.collector" />
     <PackageReference Include="coverlet.msbuild" />
     <PackageReference Include="Microsoft.NET.Test.Sdk" />
+    <PackageReference Include="NetWasm.Extensions.DependencyInjection" />
     <PackageReference Include="xunit.v3" />
     <PackageReference Include="xunit.runner.visualstudio" />
   </ItemGroup>
@@ -15,6 +16,8 @@
     <ProjectReference Include="../../src/NetWasm.Compiler.GarbageCollection/NetWasm.Compiler.GarbageCollection.csproj" />
   </ItemGroup>
   <ItemGroup>
+    <Compile Include="../TestInfrastructure/Numbers.cs" Link="Numbers.cs" />
+    <Compile Include="../TestInfrastructure/WholeUnitAnswers.cs" Link="WholeUnitAnswers.cs" />
     <Compile Include="../TestInfrastructure/StructuredSequenceFixtures.cs" Link="StructuredSequenceFixtures.cs" />
     <Compile Include="../TestInfrastructure/StructuredNestingFixture.cs" Link="StructuredNestingFixture.cs" />
     <Compile Include="../TestInfrastructure/MethodSignatureModelFactories.cs" Link="MethodSignatureModelFactories.cs" />

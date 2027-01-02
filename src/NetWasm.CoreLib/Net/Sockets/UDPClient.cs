@@ -265,7 +265,7 @@ namespace System.Net.Sockets
                 // We need to set the Broadcast socket option.
                 // Note that once we set the option on the Socket we never reset it.
                 _isBroadcast = true;
-                _clientSocket.SetSocketOption(SocketOptionLevel.Socket, SocketOptionName.Broadcast, 1);
+                _clientSocket.SetOption(SocketOptionLevel.Socket, SocketOptionName.Broadcast, 1); // NetWasm: see Socket.SetOption
             }
         }
 

@@ -20,8 +20,8 @@ internal sealed class HostArrayReader(ITypeFinder typeFinder) : IHostArrayReader
         }
         into.AllocatedTypes.Add(returnType);
         into.ConstructedTypes.Add(returnType);
-        into.Types.Add(_typeFinder.FindType("System.Array").Key);
-        into.Types.Add(_typeFinder.FindType(JavaScriptValueArray.GetElementTypeName(returnType)).Key);
+        into.Types.Add(_typeFinder.FindType("System.Array", "an array that an import returns").Key);
+        into.Types.Add(_typeFinder.FindType(JavaScriptValueArray.GetElementTypeName(returnType), "an array that an import returns").Key);
         into.Exceptions.Add(new(ManagedExceptionKind.OutOfMemory, "System.OutOfMemoryException"));
     }
 }

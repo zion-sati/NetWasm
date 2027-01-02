@@ -107,14 +107,15 @@ internal sealed record RuntimeNativeCallbackDescriptor(
     RuntimeNativeValueType? ReturnType);
 
 // The object's unmanaged calli trampolines (Trampolines) follow its callback getters among the
-// temporary runtime exports.
+// temporary runtime exports. Native code's indirect calls with the signature of an asking one are sent through it.
 internal sealed record RuntimeNativeCallbackSupport(
     string FileName,
     string Sha256,
     ImmutableArray<RuntimeNativeCallbackDescriptor> Callbacks,
     ImmutableArray<string> TemporaryApplicationExports,
     ImmutableArray<string> TemporaryRuntimeExports,
-    ImmutableArray<string> Trampolines);
+    ImmutableArray<string> Trampolines,
+    ImmutableArray<string> AskingTrampolines);
 
 internal sealed record RuntimeMemoryLayoutRequest(
     RuntimePackTarget Target,
@@ -170,7 +171,11 @@ internal sealed record RuntimeOptimizationRequest(
 internal sealed record RuntimeCommand(
     string ExecutablePath,
     ImmutableArray<string> Arguments,
-    string LogPath);
+    string LogPath)
+{
+    // The most threads a Binaryen tool runs on; null for one per core. Its output does not depend on them.
+    public int? MaximumThreads { get; init; }
+}
 
 internal sealed record RuntimeBuildIdentity(
     string SdkVersion,
@@ -182,7 +187,12 @@ internal sealed record RuntimeBuildIdentity(
     string WasmLdVersion,
     string WasmOptVersion,
     string WasmToolsVersion,
-    string NodeVersion);
+    string NodeVersion)
+{
+    // Tells apart tools that report the same versions (IRuntimeToolStampReader); a cache other projects share would
+    // otherwise keep one build of them after another replaced it.
+    public string? ToolStamps { get; init; }
+}
 
 internal sealed record RuntimeMaterializationRequest(
     string ManifestPath,
@@ -211,10 +221,14 @@ internal sealed record RuntimeMaterializationRequest(
     public bool PlainCoreModule { get; init; }
     // Raw WebAssembly output (JsModule, or NetWasmRawWasm), whose JavaScript host supplies its imports.
     public bool RawWasmOutput { get; init; }
+    // Whether NetWasm's JavaScript host runs the output. A plain core module is its embedder's to run.
+    public bool RunsOnJavaScriptHost => RawWasmOutput && !PlainCoreModule;
     // The Emscripten JavaScript functions raw output's JavaScript supplies (<NetWasmEnvImport>).
     public ImmutableArray<RuntimeEnvImport> EnvImports { get; init; } = [];
     // <NetWasmRuntimeGlobalBaseAlignment>: see RuntimeMemoryLayoutRequest.
     public long GlobalBaseAlignmentBytes { get; init; }
+    // The most threads wasm-opt runs on (<NetWasmMaxCpuCount>). The module is the same, so no cache key holds it.
+    public int? MaximumThreads { get; init; }
 }
 
 internal sealed record RuntimeMaterializationCacheKeyRequest(

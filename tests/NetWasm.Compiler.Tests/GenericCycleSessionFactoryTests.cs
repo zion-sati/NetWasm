@@ -3,6 +3,7 @@
 
 using System.Diagnostics.CodeAnalysis;
 using NetWasm.Compiler.Analysis;
+using NetWasm.Compiler.Analysis.GenericCycles;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Metadata;
 
@@ -299,13 +300,14 @@ public sealed class GenericCycleSessionFactoryTests
     public void RejectsMissingCollaboratorsAndInvalidBounds()
     {
         var types = new Types([]);
-        Assert.Throws<ArgumentNullException>(() => new GenericCycleSessionFactory(null!, types, types, types, types));
-        Assert.Throws<ArgumentNullException>(() => new GenericCycleSessionFactory(types, null!, types, types, types));
-        Assert.Throws<ArgumentNullException>(() => new GenericCycleSessionFactory(types, types, null!, types, types));
-        Assert.Throws<ArgumentNullException>(() => new GenericCycleSessionFactory(types, types, types, null!, types));
+        var names = new NamedParameterReader(types);
+        Assert.Throws<ArgumentNullException>(() => new GenericCycleSessionFactory(null!, types, types, types, names));
+        Assert.Throws<ArgumentNullException>(() => new GenericCycleSessionFactory(types, null!, types, types, names));
+        Assert.Throws<ArgumentNullException>(() => new GenericCycleSessionFactory(types, types, null!, types, names));
+        Assert.Throws<ArgumentNullException>(() => new GenericCycleSessionFactory(types, types, types, null!, names));
         Assert.Throws<ArgumentNullException>(() => new GenericCycleSessionFactory(types, types, types, types, null!));
-        Assert.Throws<ArgumentOutOfRangeException>(() => new GenericCycleSessionFactory(types, types, types, types, types, limit: -1));
-        Assert.Throws<ArgumentOutOfRangeException>(() => new GenericCycleSessionFactory(types, types, types, types, types, breadth: 0));
+        Assert.Throws<ArgumentOutOfRangeException>(() => new GenericCycleSessionFactory(types, types, types, types, names, limit: -1));
+        Assert.Throws<ArgumentOutOfRangeException>(() => new GenericCycleSessionFactory(types, types, types, types, names, breadth: 0));
         var session = Cutoff(limit: 0).Create();
         Assert.Throws<ArgumentNullException>(() => session.Admit(null!, []));
         Assert.Throws<ArgumentNullException>(() => session.Admit(Instance(Grow, 0), null!));
@@ -320,7 +322,7 @@ public sealed class GenericCycleSessionFactoryTests
     private static GenericCycleSessionFactory Using(int limit, int breadth, params (MethodDefinitionModel, CilOperand[])[] bodies)
     {
         var types = new Types(bodies);
-        return new(types, types, types, types, types, limit, breadth);
+        return new(types, types, types, types, new NamedParameterReader(types), limit, breadth);
     }
 
     // A definition with IL of its own (a body address), as the code-naming rule reads; Types gives the body.
@@ -359,7 +361,7 @@ public sealed class GenericCycleSessionFactoryTests
         private static readonly MethodDefinitionModel Constructor =
             new(ExceptionConstructor, ExceptionType, ".ctor", false, ConstructorSignature, 0);
 
-        public TypeDefinitionModel FindType(string fullName) =>
+        public TypeDefinitionModel FindType(string fullName, string feature) =>
             fullName == "System.TypeLoadException"
                 ? new(ExceptionType, "System", "TypeLoadException", false, [], [ExceptionConstructor])
                 : throw new InvalidOperationException(fullName);

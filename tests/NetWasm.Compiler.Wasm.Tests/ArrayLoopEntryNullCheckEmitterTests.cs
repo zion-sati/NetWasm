@@ -26,7 +26,7 @@ public sealed class ArrayLoopEntryNullCheckEmitterTests
     public void ALoopEntryChecksItsArraysForNull(WasmTarget target, bool argument)
     {
         var layouts = new RecordingLayoutProvider(WasmTargetLayout.For(target));
-        var emitter = new[] { new ArrayLoopEntryNullCheckEmitter(CreateAddressInstructions(layouts), new ImplicitExceptionEmitter(layouts)) }
+        var emitter = new[] { new ArrayLoopEntryNullCheckEmitter(CreateAddressInstructions(layouts), new ImplicitExceptionEmitter(layouts), new ArrayMetadataReadEmitter(layouts, layouts)) }
             .Cast<IArrayLoopEntryNullCheckEmitter>().Single();
         var first = new ArrayReferenceSlot(argument, 0);
         var second = new ArrayReferenceSlot(argument, 1);
@@ -55,13 +55,40 @@ public sealed class ArrayLoopEntryNullCheckEmitterTests
         Assert.Empty(absent.ToInstructions());
     }
 
+    // The entry reads the metadata of an array stored right before the loop, after that array's check.
+    [Fact]
+    public void ALoopEntryReadsTheArraysThatTheStoresLeftToIt()
+    {
+        var layouts = new RecordingLayoutProvider(WasmTargetLayout.Wasm32);
+        var (first, second) = (new ArrayReferenceSlot(false, 0), new ArrayReferenceSlot(false, 1));
+        var context = CreateMethodEmissionContext() with
+        {
+            ArrayMetadata = new(new ArrayMetadataCachingPlan([first, second], [])
+            {
+                EntryNullChecks = ImmutableDictionary<StructuredBlockId, ImmutableArray<ArrayReferenceSlot>>.Empty.Add(new(7), [first, second]),
+                EntryReads = new([3], ImmutableDictionary<StructuredBlockId, ImmutableHashSet<ArrayReferenceSlot>>.Empty.Add(new(7), [second])),
+            }, ImmutableDictionary<ArrayReferenceSlot, ArrayMetadataSnapshotLocals>.Empty.Add(first, new(30, 31)).Add(second, new(32, 33))),
+        };
+        var code = new RecordingInstructionWriter();
+
+        new ArrayLoopEntryNullCheckEmitter(CreateAddressInstructions(layouts), new ImplicitExceptionEmitter(layouts), new ArrayMetadataReadEmitter(layouts, layouts))
+            .Emit(code, context, new StructuredBlockId(7));
+
+        var instructions = code.ToInstructions().ToList();
+        Assert.Equal([32u, 33u], instructions.Where(instruction => instruction.Opcode == WasmOpcodes.LocalSet).Select(set => (uint)set.Operand.UnsignedValue));
+        Assert.True(instructions.FindIndex(instruction => instruction.Opcode == WasmOpcodes.LocalSet) >
+            instructions.FindLastIndex(instruction => instruction.Opcode == WasmOpcodes.If));
+    }
+
     [Fact]
     public void RequiresItsCollaborators()
     {
         var layouts = new RecordingLayoutProvider(WasmTargetLayout.Wasm32);
         Assert.Equal("addresses", Assert.Throws<ArgumentNullException>(() =>
-            new ArrayLoopEntryNullCheckEmitter(null!, new ImplicitExceptionEmitter(layouts))).ParamName);
+            new ArrayLoopEntryNullCheckEmitter(null!, new ImplicitExceptionEmitter(layouts), new ArrayMetadataReadEmitter(layouts, layouts))).ParamName);
         Assert.Equal("exceptions", Assert.Throws<ArgumentNullException>(() =>
-            new ArrayLoopEntryNullCheckEmitter(CreateAddressInstructions(layouts), null!)).ParamName);
+            new ArrayLoopEntryNullCheckEmitter(CreateAddressInstructions(layouts), null!, new ArrayMetadataReadEmitter(layouts, layouts))).ParamName);
+        Assert.Equal("reads", Assert.Throws<ArgumentNullException>(() =>
+            new ArrayLoopEntryNullCheckEmitter(CreateAddressInstructions(layouts), new ImplicitExceptionEmitter(layouts), null!)).ParamName);
     }
 }

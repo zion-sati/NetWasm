@@ -523,6 +523,104 @@ public sealed class BranchJoinSelectorTests
         Assert.Equal(ImmutableHashSet.Create(4, 5), result.TerminalTransfers);
     }
 
+    // Each candidate is asked about on its own; the search's answer is the first without duplicated blocks, or else the
+    // first with the fewest, in the order of the distances.
+    [Theory]
+    [InlineData(BranchPrefixDuplicationPolicy.Speed)]
+    [InlineData(BranchPrefixDuplicationPolicy.SizeAware)]
+    public void TheSearchFindsWhatAskingAboutEachCandidateAloneFinds(BranchPrefixDuplicationPolicy policy)
+    {
+        var random = new Random(7);
+        var walks = new ReachableBlockFinder(new ControlFlowDistanceFinder());
+        var (joined, duplicating, better) = (0, 0, 0);
+        for (var round = 0; round < 6000; round++)
+        {
+            var state = CreateState(RandomEdges(random, 5 + random.Next(12)));
+            var blocks = state.Graph.ReachableBlocks;
+            var request = new BranchJoinSelectionRequest(state, 1, 2, random.Next(3) == 0 ? 3 + random.Next(blocks.Count - 3) : null,
+                random.Next(3) == 0 ? blocks.Remove(3 + random.Next(blocks.Count - 3)) : blocks, null, null);
+            var (first, second) = (Distances(request, 1), Distances(request, 2));
+
+            var accepted = first.Keys.Where(second.ContainsKey)
+                .OrderBy(join => first[join] + second[join]).ThenBy(join => Math.Max(first[join], second[join])).ThenBy(join => join)
+                .Select(join => (Join: join, Shared: Before(request, 1, join).Intersect(Before(request, 2, join)),
+                    Alone: Selector(walks, new MappedDistanceFinder((1, [(join, 1)]), (2, [(join, 1)])), policy).Select(request)))
+                .Where(candidate => candidate.Alone.Join == candidate.Join && candidate.Alone.DuplicatedPrefixBlocks.SetEquals(candidate.Shared))
+                .ToArray();
+            var expected = accepted.OrderBy(candidate => candidate.Shared.Count).FirstOrDefault();
+            var result = Selector(walks, new ControlFlowDistanceFinder(), policy).Select(request);
+
+            if (accepted.Length > 0)
+            {
+                Assert.Equal(expected.Join, result.Join);
+                Assert.True(expected.Shared.SetEquals(result.DuplicatedPrefixBlocks), $"round {round}");
+                joined++;
+                if (!expected.Shared.IsEmpty) duplicating++;
+                if (accepted[0].Join != expected.Join) better++;
+            }
+            else
+            {
+                Assert.Empty(result.DuplicatedPrefixBlocks);
+                Assert.True(result.Join is null || result.Join == request.Stop, $"round {round}");
+            }
+        }
+
+        Assert.True(joined > 1000 && duplicating > 100 && better > 0, $"{joined} joined, {duplicating} duplicating, {better} better later");
+
+        static Dictionary<int, int> Distances(BranchJoinSelectionRequest request, int start) =>
+            new ControlFlowDistanceFinder().Find(request.State, start, request.Stop, request.AllowedBlocks);
+
+        ImmutableHashSet<int> Before(BranchJoinSelectionRequest request, int start, int join) =>
+            walks.Find(request.State, start, join, request.AllowedBlocks);
+    }
+
+    // 1 and 2 both go on at 3 or 4, which meet at 5; no block may be laid out twice beside a protected block, so 5 is no
+    // join, and none of the row after it is.
+    [Theory]
+    [InlineData(4)]
+    [InlineData(40)]
+    public void NoCandidateBehindTheSharedBlocksIsWalkedTo(int row)
+    {
+        var state = CreateState(Edges(
+            [(1, [3, 4]), (2, [3, 4]), (3, [5]), (4, [5]), .. Enumerable.Range(5, row).Select(block => (block, ImmutableArray.Create(block + 1)))]),
+            hasExceptions: true);
+        var walks = new CountingReachableBlockFinder(new ReachableBlockFinder(new ControlFlowDistanceFinder()));
+
+        var result = Selector(walks, new ControlFlowDistanceFinder(), BranchPrefixDuplicationPolicy.Speed).Select(Request(state));
+
+        Assert.Null(result.Join);
+        Assert.Equal(6, walks.Count);
+    }
+
+    // 1 and 2 meet at 3, the start of a row of blocks that goes back to 1: each block of the row is asked about on its own,
+    // and a search asks about so many at most.
+    [Fact]
+    public void ASearchAsksAboutACertainNumberOfCandidates()
+    {
+        Assert.True(Walks(100) > Walks(50));
+        Assert.Equal(Walks(BranchJoinSelector.MaximumCandidates), Walks(BranchJoinSelector.MaximumCandidates + 5));
+
+        static int Walks(int row)
+        {
+            var state = CreateState(Edges(
+                [(1, [3]), (2, [3]), .. Enumerable.Range(3, row).Select(block => (block, ImmutableArray.Create(block == row + 2 ? 1 : block + 1)))]));
+            var walks = new CountingReachableBlockFinder(new ReachableBlockFinder(new ControlFlowDistanceFinder()));
+
+            Assert.Null(Selector(walks, new ControlFlowDistanceFinder(), BranchPrefixDuplicationPolicy.Speed).Select(Request(state)).Join);
+            return walks.Count;
+        }
+    }
+
+    private static ImmutableDictionary<int, ImmutableArray<int>> RandomEdges(Random random, int count) =>
+        Enumerable.Range(1, count).ToImmutableDictionary(block => block, block =>
+            Enumerable.Range(0, block <= 2 ? 1 + random.Next(2) : random.Next(12) == 0 ? 0 : 1 + random.Next(2))
+                .Select(_ => random.Next(12) == 0 ? 1 + random.Next(count) : Math.Min(count, Math.Max(block + 1, 3) + random.Next(3)))
+                .Distinct().ToImmutableArray());
+
+    private static BranchJoinSelector Selector(
+        IReachableBlockFinder walks, IControlFlowDistanceFinder distances, BranchPrefixDuplicationPolicy policy) =>
+        CreateSelector(null, walks, distances, overlaps: true, policy);
+
     [Fact]
     public void ConstructorRejectsNullDependencies()
     {
@@ -700,6 +798,23 @@ public sealed class BranchJoinSelectorTests
             int[] starts,
             int? stop,
             ImmutableHashSet<int> allowed) => result;
+    }
+
+    private sealed class CountingReachableBlockFinder(IReachableBlockFinder inner) : IReachableBlockFinder
+    {
+        public int Count { get; private set; }
+
+        public ImmutableHashSet<int> Find(ControlFlowStructuringState state, int start, int? stop, ImmutableHashSet<int> allowed)
+        {
+            Count++;
+            return inner.Find(state, start, stop, allowed);
+        }
+
+        public ImmutableHashSet<int> Find(ControlFlowGraph graph, int entry, ImmutableHashSet<int> allowed) =>
+            throw new InvalidOperationException();
+
+        public ImmutableHashSet<int> Find(ControlFlowGraph graph, int entry, ImmutableHashSet<int> stops, ImmutableHashSet<int> allowed) =>
+            throw new InvalidOperationException();
     }
 
     private sealed class MappedReachableBlockFinder(

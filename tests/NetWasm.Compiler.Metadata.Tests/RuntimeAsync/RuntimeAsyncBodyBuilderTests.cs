@@ -560,7 +560,7 @@ public sealed class RuntimeAsyncBodyBuilderTests : IDisposable
         var frame = lowered.Instructions.ToList().FindIndex(set, instruction => instruction.Operation == CilOperation.NewObject);
         Assert.True(frame > set);
         var guard = lowered.ExceptionRegions[^1];
-        Assert.Equal(_types.FindType("System.Exception").Key, guard.CatchType);
+        Assert.Equal(_types.FindType("System.Exception", "a test").Key, guard.CatchType);
         var guardCalls = CalledNames(Handler(lowered, guard));
         Assert.Equal("DropInterrupted", guardCalls[0]);
         Assert.Contains("RestoreContexts", guardCalls);
@@ -637,7 +637,7 @@ public sealed class RuntimeAsyncBodyBuilderTests : IDisposable
         };
         var callee = new CilOperand.MethodInstance(new MethodInstanceModel(calleeDefinition,
             CliTypeIdentity.Named(Assembly, "", "Shapes", false), [], calleeDefinition.Signature));
-        var exceptionType = _types.FindType("System.Exception");
+        var exceptionType = _types.FindType("System.Exception", "a test");
         // 1-3: the protected block; then its handler, a filter's ahead of it; then the return.
         List<CilInstruction> instructions =
         [
@@ -812,10 +812,10 @@ public sealed class RuntimeAsyncBodyBuilderTests : IDisposable
         { IsRuntimeAsync = true };
         var callee = new CilOperand.MethodInstance(new MethodInstanceModel(calleeDefinition,
             CliTypeIdentity.Named(Assembly, "", "Shapes", false), [], calleeDefinition.Signature));
-        var taskType = _types.FindType("System.Threading.Tasks.Task");
+        var taskType = _types.FindType("System.Threading.Tasks.Task", "a test");
         var configure = taskType.Methods.Select(_methods.GetMethod).Single(candidate => candidate.Name == "ConfigureAwait" &&
             candidate.Signature.ParameterSignatureTypes is [{ CanonicalName: "primitive:bool" }]);
-        var helpers = _types.FindType("System.Runtime.CompilerServices.AsyncHelpers");
+        var helpers = _types.FindType("System.Runtime.CompilerServices.AsyncHelpers", "a test");
         var awaitConfigured = helpers.Methods.Select(_methods.GetMethod).Single(candidate => candidate.Name == "Await" &&
             candidate.GenericArity == 0 && candidate.Signature.ParameterSignatureTypes is
                 [{ FullName: "System.Runtime.CompilerServices.ConfiguredTaskAwaitable" }]);
@@ -866,10 +866,10 @@ public sealed class RuntimeAsyncBodyBuilderTests : IDisposable
         { IsRuntimeAsync = true };
         var callee = new CilOperand.MethodInstance(new MethodInstanceModel(calleeDefinition,
             CliTypeIdentity.Named(Assembly, "", "Shapes", false), [], calleeDefinition.Signature));
-        var valueTaskType = _types.FindType("System.Threading.Tasks.ValueTask");
+        var valueTaskType = _types.FindType("System.Threading.Tasks.ValueTask", "a test");
         var configure = valueTaskType.Methods.Select(_methods.GetMethod).Single(candidate =>
             candidate.Name == "ConfigureAwait" && candidate.Signature.ParameterSignatureTypes is [{ CanonicalName: "primitive:bool" }]);
-        var helpers = _types.FindType("System.Runtime.CompilerServices.AsyncHelpers");
+        var helpers = _types.FindType("System.Runtime.CompilerServices.AsyncHelpers", "a test");
         var awaitConfigured = helpers.Methods.Select(_methods.GetMethod).Single(candidate => candidate.Name == "Await" &&
             candidate.GenericArity == 0 && candidate.Signature.ParameterSignatureTypes is
                 [{ FullName: "System.Runtime.CompilerServices.ConfiguredValueTaskAwaitable" }]);
@@ -933,7 +933,7 @@ public sealed class RuntimeAsyncBodyBuilderTests : IDisposable
     public void NestedProtectedBlocksAtOneStartAreEnteredAtTheirStarts(string shape)
     {
         var task = Identity("System.Threading.Tasks.Task");
-        var exceptionType = _types.FindType("System.Exception");
+        var exceptionType = _types.FindType("System.Exception", "a test");
         var exception = CliTypeIdentity.FromDefinition(exceptionType);
         var definition = new MethodDefinitionModel(new(Assembly, 0x06000001), new(Assembly, 0x02000002), "M", true,
             new MethodSignatureModel(task, []), 1);
@@ -1006,7 +1006,7 @@ public sealed class RuntimeAsyncBodyBuilderTests : IDisposable
     public void SpillsAFieldNamedByItsDefinitionAndAConvertedInteger(string value)
     {
         var task = Identity("System.Threading.Tasks.Task");
-        var stringType = _types.FindType("System.String");
+        var stringType = _types.FindType("System.String", "a test");
         var empty = stringType.Fields.Select(_fields.GetField).Single(field => field.Name == "Empty");
         var definition = new MethodDefinitionModel(new(Assembly, 0x06000001), new(Assembly, 0x02000002), "M", true,
             new MethodSignatureModel(task, []), 1);
@@ -1065,18 +1065,18 @@ public sealed class RuntimeAsyncBodyBuilderTests : IDisposable
     // AsyncHelpers.Await(Task).
     private MethodInstanceModel AwaitTask()
     {
-        var helpers = _types.FindType("System.Runtime.CompilerServices.AsyncHelpers");
+        var helpers = _types.FindType("System.Runtime.CompilerServices.AsyncHelpers", "a test");
         var await = helpers.Methods.Select(_methods.GetMethod).Single(method => method.Name == "Await" &&
             method.GenericArity == 0 && method.Signature.ParameterSignatureTypes is [{ FullName: "System.Threading.Tasks.Task" }]);
         return new(await, CliTypeIdentity.FromDefinition(helpers), [], await.Signature);
     }
 
-    private CliTypeIdentity Identity(string fullName) => CliTypeIdentity.FromDefinition(_types.FindType(fullName));
+    private CliTypeIdentity Identity(string fullName) => CliTypeIdentity.FromDefinition(_types.FindType(fullName, "a test"));
 
     // AsyncHelpers.Await<T>(Task<T>), instantiated.
     private MethodInstanceModel AwaitTaskOf(CliTypeIdentity result)
     {
-        var helpers = _types.FindType("System.Runtime.CompilerServices.AsyncHelpers");
+        var helpers = _types.FindType("System.Runtime.CompilerServices.AsyncHelpers", "a test");
         var await = helpers.Methods.Select(_methods.GetMethod).Single(method => method.Name == "Await" &&
             method.GenericArity == 1 && method.Signature.ParameterSignatureTypes is [{ Shape: CliTypeShape.GenericInstantiation } parameter] &&
             parameter.ElementType!.FullName == "System.Threading.Tasks.Task`1");

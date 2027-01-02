@@ -6,7 +6,7 @@ using NetWasm.Compiler.Core;
 namespace NetWasm.Compiler.Metadata;
 
 internal sealed class MetadataMethodInstanceResolver(
-    IManagedAssemblyResolver assemblies,
+    IMetadataDefinitionSourceResolver sources,
     IMetadataMethodReferenceResolver references) : IMethodInstanceResolver
 {
     public MethodInstanceModel ResolveMethodInstance(
@@ -16,7 +16,7 @@ internal sealed class MetadataMethodInstanceResolver(
         int ilOffset,
         CliGenericContext? genericContext = null) =>
         references.Resolve(
-            assemblies.Resolve(source).Metadata,
+            sources.Resolve(new(source, metadataToken)),
             metadataToken,
             methodDisplayName,
             ilOffset,

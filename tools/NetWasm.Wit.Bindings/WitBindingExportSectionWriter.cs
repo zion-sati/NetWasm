@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using System;
+using NetWasm.Wit.Bindings.Cancellation;
 using NetWasm.Wit.Bindings.FlatSlots;
 
 namespace NetWasm.Wit.Bindings;
@@ -18,9 +19,10 @@ public sealed class WitBindingExportSectionWriter(
     IWitBindingFunctionModelBuilder models,
     IWitBindingSyntaxFormatter syntax,
     IWitFlatSlotCoercionFormatter slotCoercions,
+    IWitSentHandleFinder sentHandles,
     ICodeWriterFactory writers) :
     WitBindingMethodSectionBase(
-        types, flattener, layouts, models, syntax, slotCoercions),
+        types, flattener, layouts, models, syntax, slotCoercions, sentHandles),
     IWitBindingExportSectionWriter
 {
     private readonly ICodeWriterFactory _writers = writers ??

@@ -8,7 +8,7 @@ namespace NetWasm.Compiler.Tests.Analysis.Loops;
 
 // A body's layout: each branch's target index (-1 for none or one no instruction has), the branches to each index,
 // every offset a branch or a block's edge lands on, each instruction's innermost try, filter or handler, and the
-// first return, throw or leave at or after each index.
+// first return or leave at or after each index.
 public sealed class MethodBranchLayoutReaderTests
 {
     [Fact]

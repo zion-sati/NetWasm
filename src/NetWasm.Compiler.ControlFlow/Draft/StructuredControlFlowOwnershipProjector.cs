@@ -192,7 +192,12 @@ internal sealed class StructuredControlFlowOwnershipProjector : IStructuredContr
         // Whether a region owns its condition, or a dispatcher's blocks with their ownership.
         private readonly record struct Owned(bool IsOriginal, ImmutableArray<StructuredDispatcherBlockDraft> Blocks);
 
-        private bool Owns(int block) => selectedOwners[block] == _ordinal++;
+        // Owners are selected among the blocks the method's body reaches. A block without one is in an exception group
+        // the layout lists but its body never reaches.
+        private bool Owns(int block) => selectedOwners.TryGetValue(block, out var owner)
+            ? owner == _ordinal++
+            : throw new StructuredMethodValidationException(new(
+                $"Block {block} is in an exception region the method's body does not reach."));
 
         // The head and each chain block are occurrences of their own, in the order the collector recorded them; the
         // chain's blocks appear nowhere else, so they are owned exactly when the head is.

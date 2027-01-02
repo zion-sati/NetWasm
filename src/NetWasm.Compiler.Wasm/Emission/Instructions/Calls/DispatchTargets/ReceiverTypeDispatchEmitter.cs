@@ -43,7 +43,7 @@ internal sealed class ReceiverTypeDispatchEmitter(
         code.Write(WasmInstruction.WithOperand(WasmOpcodes.LocalGet, WasmInstructionOperand.Unsigned((uint)call.ReceiverLocal)));
         code.Write(WasmInstruction.WithOperand(WasmOpcodes.I32Load, WasmInstructionOperand.Memory(2, 0)));
         code.Write(WasmInstruction.WithOperand(WasmOpcodes.LocalSet, WasmInstructionOperand.Unsigned((uint)typeIdLocal)));
-        _keyedDispatch.Emit(code, new(
+        _keyedDispatch.Emit(code, new KeyedDispatch(
             typeIdLocal,
             wide: false,
             [.. cases.Select(dispatchCase => new KeyRange(dispatchCase.LowTypeId, dispatchCase.HighTypeId))],

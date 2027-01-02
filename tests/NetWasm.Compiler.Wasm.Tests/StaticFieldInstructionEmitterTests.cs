@@ -87,6 +87,27 @@ public sealed class StaticFieldInstructionEmitterTests
         Assert.Contains(WasmOpcodes.Prefixed, GetCodeBytes(request));
     }
 
+    // A value its consumer reads in place leaves the static's address and copies nothing.
+    [Fact]
+    public void AValueReadInPlaceIsTheStaticsAddress()
+    {
+        var program = StaticProgram.For(CliValueKind.ValueType);
+        var context = CreateMethodEmissionContext() with
+        {
+            ValueLayout = new ValueFrameLayout(0, [], [], [], []) { DirectValueLoadOffsets = [0] },
+        };
+        var value = CreateRequest(
+            program, CilOperation.LoadStaticField, [], new CilOperand.FieldInstance(program.FieldInstance), context);
+        var address = CreateRequest(
+            program, CilOperation.LoadStaticFieldAddress, [], new CilOperand.FieldInstance(program.FieldInstance), context);
+
+        Emit((IInstructionCommandProvider)CreateEmitter(program), value);
+        Emit((IInstructionCommandProvider)CreateEmitter(program), address);
+
+        Assert.Equal([CliValueKind.ValueType], value.Stack);
+        Assert.Equal(GetCodeBytes(address)[..^1], GetCodeBytes(value)[..^1]);
+    }
+
     [Fact]
     public void ValueStoreCopiesTheTemporaryValueToStaticMemory()
     {
@@ -206,6 +227,44 @@ public sealed class StaticFieldInstructionEmitterTests
             .Any(static instruction => instruction.Opcode == WasmOpcodes.Call));
     }
 
+    // Only the initializer can collect, so the access publishes its roots where that runs, unless a handler of the method
+    // could see the frame's roots when it throws. An access whose type is initialized publishes nothing.
+    [Theory]
+    [InlineData(CilOperation.LoadStaticField, false, true)]
+    [InlineData(CilOperation.LoadStaticFieldAddress, false, true)]
+    [InlineData(CilOperation.StoreStaticField, false, true)]
+    [InlineData(CilOperation.LoadStaticField, true, true)]
+    [InlineData(CilOperation.StoreStaticField, true, true)]
+    [InlineData(CilOperation.LoadStaticField, false, false)]
+    public void AnAccessPublishesItsRootsWhereTheInitializerRuns(CilOperation operation, bool isProtected, bool hasGuard)
+    {
+        var program = StaticProgram.For(CliValueKind.I4, hasInitializer: true);
+        var target = hasGuard ? CreateInstructionModuleTarget() with
+        {
+            StaticInitializerGuards = Lookups.Of(ImmutableDictionary<string, StaticInitializerGuard>.Empty.Add(
+                StaticInitializerGuard.KeyFor(program.InitializerKey),
+                new(240, program.InitializerKey, null) { FunctionIndex = OptionalFunctionIndex.At(41) })),
+        } : null;
+        var context = CreateMethodEmissionContext() with { ActiveExceptionGroup = isProtected ? new(new(0), null, 0, 0, [], [], [], null, null) : null };
+        CliValueKind[] stack = operation == CilOperation.StoreStaticField ? [CliValueKind.I4] : [];
+        var request = CreateRequest(program, operation, stack, new CilOperand.Entity(program.FieldKey), context, target);
+        var roots = new MarkingRootPublication();
+        var emitter = CreateEmitter(program, roots: roots);
+
+        Assert.All(emitter.Commands, static command => Assert.True(command.PublishesRoots));
+        Emit((IInstructionCommandProvider)emitter, request);
+
+        var codes = ((RecordingInstructionWriter)GetCodeWriter(request)).ToInstructions().Select(static instruction => instruction.Opcode).ToList();
+        if (!isProtected && !hasGuard)
+        {
+            Assert.Empty(roots.Published);
+            return;
+        }
+        Assert.Same(request, Assert.Single(roots.Published));
+        Assert.Equal(isProtected ? 0 : codes.IndexOf(WasmOpcodes.If) + 1, codes.IndexOf(WasmOpcodes.Drop));
+        Assert.Equal(WasmOpcodes.Call, codes[codes.IndexOf(WasmOpcodes.If) + (isProtected ? 1 : 2)]);
+    }
+
     [Fact]
     public void MissingStaticInitializerGuardDoesNotEmitGuardInstructions()
     {
@@ -238,14 +297,17 @@ public sealed class StaticFieldInstructionEmitterTests
 
     private static StaticFieldInstructionEmitter CreateEmitter(
         StaticProgram? program = null,
-        NetWasm.Compiler.Core.Types.IStaticFieldInitializationClassifier? initialized = null)
+        NetWasm.Compiler.Core.Types.IStaticFieldInitializationClassifier? initialized = null,
+        MarkingRootPublication? roots = null)
     {
+        var actualRoots = roots ?? new MarkingRootPublication();
         var layouts = new RecordingLayoutProvider();
         var actualProgram = program ?? StaticProgram.For(CliValueKind.I4);
         return new(actualProgram, layouts, layouts, layouts,
             new AddressInstructionEmitter(layouts),
-            new StaticInitializationEmitter(new StaticInitializerGuardResolver(actualProgram, actualProgram), new AddressInstructionEmitter(layouts)),
-            initialized ?? new NoInitializedFields());
+            new StaticInitializationEmitter(new StaticInitializerGuardResolver(actualProgram, actualProgram), new AddressInstructionEmitter(layouts),
+                actualRoots),
+            initialized ?? new NoInitializedFields(), actualRoots);
     }
 
     // Every access checks its type's initialization.

@@ -5,14 +5,9 @@ using NetWasm.Compiler.Metadata.ManagedExecutables;
 
 namespace NetWasm.Compiler.Tasks.Compilation;
 
-internal sealed class ManagedEntryPointReader : IManagedEntryPointReader
+internal sealed class ManagedEntryPointReader(IManagedExecutableEntryPointSelector entries) : IManagedEntryPointReader
 {
-    private readonly IManagedExecutableEntryPointSelector _entries;
-
-    public ManagedEntryPointReader() : this(new ManagedExecutableEntryPointSelectorFactory().Create()) { }
-
-    public ManagedEntryPointReader(IManagedExecutableEntryPointSelector entries) =>
-        _entries = entries ?? throw new ArgumentNullException(nameof(entries));
+    private readonly IManagedExecutableEntryPointSelector _entries = entries ?? throw new ArgumentNullException(nameof(entries));
 
     public ManagedEntryPoint Read(string assemblyPath)
     {

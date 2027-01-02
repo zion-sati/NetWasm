@@ -80,6 +80,9 @@ public sealed class TypeSystemCoverageTests
     [Theory]
     [InlineData(nameof(MethodDefinitionModel.NativeImportForwarder))]
     [InlineData(nameof(MethodDefinitionModel.ForwardsNativeImport))]
+    [InlineData(nameof(MethodDefinitionModel.NativeDelegateStub))]
+    [InlineData(nameof(MethodDefinitionModel.NativeDelegateCallback))]
+    [InlineData(nameof(MethodDefinitionModel.NativeDelegateCallbackOf))]
     [InlineData(nameof(MethodDefinitionModel.RuntimeAsyncResumer))]
     [InlineData(nameof(MethodDefinitionModel.RuntimeAsyncBody))]
     [InlineData(nameof(MethodDefinitionModel.RuntimeAsyncBodyOf))]
@@ -94,6 +97,9 @@ public sealed class TypeSystemCoverageTests
         {
             nameof(MethodDefinitionModel.NativeImportForwarder) => definition with { NativeImportForwarder = key },
             nameof(MethodDefinitionModel.ForwardsNativeImport) => definition with { ForwardsNativeImport = key },
+            nameof(MethodDefinitionModel.NativeDelegateStub) => definition with { NativeDelegateStub = key },
+            nameof(MethodDefinitionModel.NativeDelegateCallback) => definition with { NativeDelegateCallback = key },
+            nameof(MethodDefinitionModel.NativeDelegateCallbackOf) => definition with { NativeDelegateCallbackOf = key },
             nameof(MethodDefinitionModel.RuntimeAsyncResumer) => definition with { RuntimeAsyncResumer = key },
             nameof(MethodDefinitionModel.RuntimeAsyncBody) => definition with { RuntimeAsyncBody = key },
             nameof(MethodDefinitionModel.RuntimeAsyncBodyOf) => definition with { RuntimeAsyncBodyOf = key },

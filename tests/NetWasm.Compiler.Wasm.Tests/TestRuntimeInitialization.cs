@@ -3,6 +3,7 @@
 
 using System.Collections.Immutable;
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Core.Numbering;
 using NetWasm.Compiler.Wasm.Emission;
 using NetWasm.Compiler.Wasm.Emission.GeneratedFunctions;
 using NetWasm.Compiler.Wasm.Emission.Planning;
@@ -41,6 +42,7 @@ internal sealed class DisabledStackTraceMethodPlanBuilder : IStackTraceMethodPla
         ImmutableArray<EntityKey> directMethods,
         ImmutableArray<StackTraceConstructedMethod> constructedMethods,
         ImmutableDictionary<EntityKey, ImmutableArray<WasmSourceLocation>>
-            sourceLocations) =>
+            sourceLocations,
+        StackTraceNumbers? running) =>
         StackTraceMethodPlan.Disabled;
 }

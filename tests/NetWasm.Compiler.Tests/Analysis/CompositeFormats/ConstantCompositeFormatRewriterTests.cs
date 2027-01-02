@@ -110,7 +110,7 @@ public sealed class ConstantCompositeFormatRewriterTests
 
         public CliTypeIdentity? Resolve(CliTypeIdentity type) => throw new NotSupportedException();
 
-        public TypeDefinitionModel FindType(string fullName) => throw new NotSupportedException();
+        public TypeDefinitionModel FindType(string fullName, string feature) => throw new NotSupportedException();
 
         public MethodDefinitionModel GetMethod(EntityKey key) => throw new NotSupportedException();
 
@@ -149,7 +149,7 @@ public sealed class ConstantCompositeFormatRewriterTests
 
         StackSlotOrigins IStackSlotOriginAnalyzer.Analyze(ValidatedControlFlowGraph controlFlow) => Scan.Origins;
 
-        ImmutableDictionary<int, ImmutableArray<CliTypeIdentity?>> IStaticReferenceTypeAnalyzer.Analyze(
+        IReadOnlyDictionary<int, ImmutableArray<CliTypeIdentity?>> IStaticReferenceTypeAnalyzer.Analyze(
             ValidatedControlFlowGraph controlFlow) => ImmutableDictionary<int, ImmutableArray<CliTypeIdentity?>>.Empty;
 
         public CompositeFormatSources? Locate(CompositeFormatScan scan, int index, CompositeFormatCall call) => Sources;
@@ -160,7 +160,7 @@ public sealed class ConstantCompositeFormatRewriterTests
             CompositeFormatScan scan, int index, CompositeFormatCall call, CompositeFormatSources sources) => Format;
 
         public CompositeFormatArguments Type(CompositeFormatScan scan, CompositeFormatSources sources, ConstantFormat format,
-            Lazy<ImmutableDictionary<int, ImmutableArray<CliTypeIdentity?>>> declared)
+            Lazy<IReadOnlyDictionary<int, ImmutableArray<CliTypeIdentity?>>> declared)
         {
             Assert.Empty(declared.Value);
             return new([], [], []);

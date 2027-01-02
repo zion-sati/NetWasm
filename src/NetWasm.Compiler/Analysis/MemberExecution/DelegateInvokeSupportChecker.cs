@@ -20,23 +20,9 @@ internal sealed class DelegateInvokeSupportChecker(IDelegateTypeRecognizer deleg
         !method.Definition.IsStatic &&
         !method.DeclaringType.ContainsGenericParameters &&
         _delegateTypes.Recognize(method.DeclaringType) &&
-        IsSupportedResult(method.Signature.ReturnSignatureType) &&
+        (method.Signature.ReturnSignatureType.StackKind == CliValueKind.Void ||
+            IsSupportedDynamicValue(method.Signature.ReturnSignatureType, allowNullable: true)) &&
         method.Signature.ParameterSignatureTypes.All(IsSupportedParameter);
-
-    private bool IsSupportedResult(CliTypeIdentity type)
-    {
-        if (type.StackKind == CliValueKind.Void)
-        {
-            return true;
-        }
-        if (_nullableTypes.Resolve(type) is { } underlying)
-        {
-            return !type.ContainsGenericParameters && underlying.StackKind is
-                CliValueKind.I4 or CliValueKind.I8 or
-                CliValueKind.F4 or CliValueKind.F8 or CliValueKind.NativeInt;
-        }
-        return IsSupportedDynamicValue(type, allowNullable: true);
-    }
 
     private bool IsSupportedParameter(CliTypeIdentity type)
     {
@@ -54,6 +40,6 @@ internal sealed class DelegateInvokeSupportChecker(IDelegateTypeRecognizer deleg
             CliValueKind.ManagedReference or
             CliValueKind.I4 or CliValueKind.I8 or
             CliValueKind.F4 or CliValueKind.F8 or
-            CliValueKind.NativeInt or CliValueKind.ValueType) &&
+            CliValueKind.NativeInt or CliValueKind.V128 or CliValueKind.ValueType) &&
         (allowNullable || _nullableTypes.Resolve(type) is null);
 }

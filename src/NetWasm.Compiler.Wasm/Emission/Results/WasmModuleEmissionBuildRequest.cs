@@ -19,4 +19,5 @@ internal sealed record WasmModuleEmissionBuildRequest(
     public NativeCallbackPlan NativeCallbacks { get; init; } = NativeCallbackPlan.Empty;
     public string BuildId { get; init; } = "";
     public Planning.FunctionIndexMap? FunctionIndices { get; init; }
+    public ModuleParts? Parts { get; init; }
 }

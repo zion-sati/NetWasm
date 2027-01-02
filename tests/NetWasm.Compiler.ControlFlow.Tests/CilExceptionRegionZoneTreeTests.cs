@@ -117,6 +117,7 @@ public sealed class CilExceptionRegionZoneTreeTests
         new ExceptionClauseValidator(),
         new ExceptionZoneIndexer(new ExceptionZoneLister(), new ZoneSetBuilder(), new ZoneSetBuilder()),
         new ExceptionRegionPlacementValidator(),
+        new LocalAllocationPlacementValidator(),
         new ExceptionTransferValidator());
 
     private static (string? Message, int? Offset) Outcome(

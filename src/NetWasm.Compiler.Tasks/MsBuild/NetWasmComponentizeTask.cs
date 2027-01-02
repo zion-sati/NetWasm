@@ -11,6 +11,7 @@ using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Tasks.ComponentModel;
 using NetWasm.Compiler.Tasks.Compilation;
 using NetWasm.Compiler.Tasks.Composition;
+using NetWasm.Hosting.Build.MsBuild;
 
 namespace NetWasm.Compiler.Tasks.MsBuild;
 
@@ -29,7 +30,7 @@ public sealed class NetWasmComponentizeTask : Microsoft.Build.Utilities.Task
             CompilerTaskComposition.CreateComponentManifestInputsReader(),
             CompilerTaskComposition.CreateComponentWitWorldSelector(),
             CompilerTaskComposition.CreateComponentManifestWriter(),
-            new ManagedEntryPointReader(), new ManagedInliningHintsParser())
+            CompilerTaskComposition.CreateManagedEntryPointReader(), new ManagedInliningHintsParser())
     {
     }
 
@@ -56,7 +57,7 @@ public sealed class NetWasmComponentizeTask : Microsoft.Build.Utilities.Task
     [Required]
     public string CoreModulePath { get; set; } = string.Empty;
 
-    [Required]
+    // Every program has one but a barebones program, which has no runtime.
     public string RuntimeModulePath { get; set; } = string.Empty;
 
     [Required]
@@ -95,6 +96,9 @@ public sealed class NetWasmComponentizeTask : Microsoft.Build.Utilities.Task
     [Required]
     public string BinaryenWasmMergePath { get; set; } = string.Empty;
 
+    [Required]
+    public string BinaryenWasmCtorEvalPath { get; set; } = string.Empty;
+
     public string NativeBinaryenWasmOptPath { get; set; } = string.Empty;
 
 
@@ -111,12 +115,22 @@ public sealed class NetWasmComponentizeTask : Microsoft.Build.Utilities.Task
     // Repeats wasm-opt's preset until the module stops shrinking.
     public bool OptimizerConverge { get; set; }
 
-    // Has wasm-opt merge functions that differ only in constants and call targets.
-    public bool OptimizerMergeSimilarFunctions { get; set; }
+    // Whether functions that differ only in constants and call targets share one body: true or false overrides the
+    // preset's choice; empty keeps it.
+    public string OptimizerMergeSimilarFunctions { get; set; } = string.Empty;
+
+    // Whether the core module may use relaxed SIMD.
+    public bool RelaxedSimd { get; set; }
+
+    // NetWasmMaxCpuCount: the most threads the native wasm-opt runs on; empty for one per core.
+    public string MaxCpuCount { get; set; } = string.Empty;
 
     // A plain core module (OutputType CoreModule): the linked core module itself, without WASI,
     // and no component manifest.
     public bool PlainCoreModule { get; set; }
+
+    // A barebones program's module, which nwc has finished: it is wrapped as it is, without a runtime module.
+    public bool Barebones { get; set; }
 
     // true or false overrides the preset's choice; empty keeps it.
     public string OptimizerLowMemoryUnused { get; set; } = string.Empty;
@@ -150,15 +164,16 @@ public sealed class NetWasmComponentizeTask : Microsoft.Build.Utilities.Task
         {
             var componentTarget = Target switch
             {
-                "wasm32" => ComponentTarget.Wasm32Wasi02,
-                "wasm64" => ComponentTarget.Wasm64Wasi02,
+                "wasm32" => ComponentTarget.Wasm32Wasi03,
+                "wasm64" => ComponentTarget.Wasm64Wasi03,
                 _ => throw new InvalidTaskInputException(
                     "The NetWasm component target must be wasm32 or wasm64."),
             };
+            RequireRuntimeModule();
             var optimization = ParseOptimization();
             var optimizationOverrides = OptimizerOverridesParser.Apply(
                 _inlineHints.Parse(ManagedInliningHints), OptimizerConverge, OptimizerLowMemoryUnused,
-                OptimizerMergeSimilarFunctions);
+                OptimizerMergeSimilarFunctions, RelaxedSimd);
             var inputs = _manifestInputs.Read(new(
                 InteropManifestPath,
                 Target,
@@ -175,10 +190,11 @@ public sealed class NetWasmComponentizeTask : Microsoft.Build.Utilities.Task
             using var session = _sessions.Create(
                 CreateWasmToolsCommand(),
                 CreateBinaryenConfiguration(),
-                new MsBuildProgressLoggerProvider(Log));
+                new MsBuildProgressLoggerProvider(Log),
+                Barebones);
             var manifest = session.Build(new(
                 CoreModulePath,
-                RuntimeModulePath,
+                NullIfEmpty(RuntimeModulePath),
                 wit.Path,
                 wit.World,
                 OutputPath,
@@ -211,6 +227,14 @@ public sealed class NetWasmComponentizeTask : Microsoft.Build.Utilities.Task
         }
     }
 
+    // Without this the core module would go on unlinked.
+    private void RequireRuntimeModule()
+    {
+        if (!Barebones && string.IsNullOrWhiteSpace(RuntimeModulePath))
+            throw new InvalidTaskInputException(
+                $"{nameof(RuntimeModulePath)} must name the runtime module. Only a barebones program has none.");
+    }
+
     private ExternalToolCommand CreateWasmToolsCommand() =>
         CompilerTaskComposition.CreateWasmToolsCommand(
             WasmToolsNodePath,
@@ -223,16 +247,18 @@ public sealed class NetWasmComponentizeTask : Microsoft.Build.Utilities.Task
             WasmToolsNodePath,
             BinaryenWasmOptPath,
             BinaryenWasmMergePath,
-            NullIfEmpty(NativeBinaryenWasmOptPath));
+            BinaryenWasmCtorEvalPath,
+            NullIfEmpty(NativeBinaryenWasmOptPath),
+            MaxCpuCountParser.Parse(MaxCpuCount, Environment.ProcessorCount));
 
     private TaskItem CreateComponentItem(ComponentManifest manifest)
     {
-        var item = new TaskItem(Path.GetFullPath(OutputPath));
-        item.SetMetadata("Kind", PlainCoreModule ? "CoreModule" : "Component");
-        item.SetMetadata("MediaType", "application/wasm");
-        item.SetMetadata("WasmTarget", manifest.Target);
-        item.SetMetadata("WasiVersion", manifest.WasiVersion);
-        item.SetMetadata("World", manifest.World);
+        var item = LiteralItem.Of(Path.GetFullPath(OutputPath));
+        item.SetText("Kind", PlainCoreModule ? "CoreModule" : "Component");
+        item.SetText("MediaType", "application/wasm");
+        item.SetText("WasmTarget", manifest.Target);
+        item.SetText("WasiVersion", manifest.WasiVersion);
+        item.SetText("World", manifest.World);
         return item;
     }
 

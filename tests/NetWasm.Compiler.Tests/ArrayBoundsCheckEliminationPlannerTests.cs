@@ -3,6 +3,7 @@
 
 using System.Collections.Immutable;
 using NetWasm.Compiler.Analysis.Arrays;
+using NetWasm.Compiler.Tests.Analysis.Arrays;
 using NetWasm.Compiler.ControlFlow;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.ComponentModel;
@@ -69,9 +70,10 @@ public sealed class ArrayBoundsCheckEliminationPlannerTests
         var fixture = ArrayLoopInductionAnalyzerTests.Create(0, 1);
         var dominance = new ControlFlowDominanceAnalyzer(new DominatorTreeBuilder());
 
-        Assert.Throws<ArgumentNullException>(() => new ArrayBoundsCheckEliminationPlanner(null!, dominance, new ValueOriginTracker()));
-        Assert.Throws<ArgumentNullException>(() => new ArrayBoundsCheckEliminationPlanner(fixture.Analyzer, null!, new ValueOriginTracker()));
-        Assert.Throws<ArgumentNullException>(() => new ArrayBoundsCheckEliminationPlanner(fixture.Analyzer, dominance, null!));
+        Assert.Throws<ArgumentNullException>(() => new ArrayBoundsCheckEliminationPlanner(null!, dominance, LoopBoundArrayFinderTests.Arrays(), new ValueOriginTracker()));
+        Assert.Throws<ArgumentNullException>(() => new ArrayBoundsCheckEliminationPlanner(fixture.Analyzer, null!, LoopBoundArrayFinderTests.Arrays(), new ValueOriginTracker()));
+        Assert.Throws<ArgumentNullException>(() => new ArrayBoundsCheckEliminationPlanner(fixture.Analyzer, dominance, null!, new ValueOriginTracker()));
+        Assert.Throws<ArgumentNullException>(() => new ArrayBoundsCheckEliminationPlanner(fixture.Analyzer, dominance, LoopBoundArrayFinderTests.Arrays(), null!));
         Assert.Throws<ArgumentNullException>(() => Create([], fixture.Flow).Plan(null!));
     }
 
@@ -169,11 +171,12 @@ public sealed class ArrayBoundsCheckEliminationPlannerTests
                 LoopUnrolling: NetWasm.Compiler.ComponentModel.Optimization.ManagedLoopUnrolling.Disabled,
                 ArrayLoopIdioms: NetWasm.Compiler.ComponentModel.Optimization.ManagedArrayLoopIdioms.Disabled,
                 LoopVectorization: NetWasm.Compiler.ComponentModel.Optimization.ManagedLoopVectorization.Disabled,
+                ConditionalLoopVectorization: NetWasm.Compiler.ComponentModel.Optimization.ManagedConditionalLoopVectorization.Disabled,
                 LoopStrengthReduction: NetWasm.Compiler.ComponentModel.Optimization.ManagedLoopStrengthReduction.Disabled)));
         var method = compilation.Program.Methods.Values.Single(m => m.Method.Definition.LoopTwinOf is null && m.Method.Definition.Name == "Run");
         var dominance = new ControlFlowDominanceAnalyzer(new DominatorTreeBuilder());
         var planner = new ArrayBoundsCheckEliminationPlanner(
-            new ArrayLoopInductionAnalyzerFactory().Create(dominance), dominance, new ValueOriginTracker());
+            new ArrayLoopInductionAnalyzerFactory().Create(dominance), dominance, LoopBoundArrayFinderTests.Arrays(), new ValueOriginTracker());
         var accesses = planner.Plan(method.ControlFlow);
         var load = Assert.Single(method.Body.Instructions.Where(i => i.Operation == CilOperation.LoadArrayElement));
         Assert.Equal([load.Offset], accesses.ToArray());
@@ -200,7 +203,9 @@ public sealed class ArrayBoundsCheckEliminationPlannerTests
     [InlineData("if (values.Length > 0) { values = other; result = values[^1]; } result += values.Length;", 0)]
     [InlineData("if (values.Length > 0 || count > 3) result = values[^1];", 0)]
     [InlineData("result = count + (values.Length > 0 ? values[^1] : 0);", 1)]
-    [InlineData("if (values.Length > 0) result = values[^1]; Touch(ref values);", 0)]
+    // Touch gives its argument back as a result; passed twice, it stays in memory, where a call may change it.
+    [InlineData("if (values.Length > 0) result = values[^1]; Touch(ref values);", 1)]
+    [InlineData("if (values.Length > 0) result = values[^1]; TouchBoth(ref values, ref values);", 0)]
     [InlineData("if (values.Length > 0) result = values[^1]; Touch(ref other);", 1)]
     public void ProvesOffsetAndLastElementAccesses(string statement, int proven)
     {
@@ -219,6 +224,9 @@ public sealed class ArrayBoundsCheckEliminationPlannerTests
 
                 [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
                 private static void Touch(ref int[] values) => values = new int[1];
+
+                [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+                private static void TouchBoth(ref int[] values, ref int[] same) => values = new int[same.Length + 1];
             }
             """);
         var compilation = NetWasmCompiler.Compile(new CompilerOptions(
@@ -231,6 +239,60 @@ public sealed class ArrayBoundsCheckEliminationPlannerTests
         var method = compilation.Program.Methods.Values.Single(m => m.Method.Definition.LoopTwinOf is null && m.Method.Definition.Name == "Run");
 
         Assert.Equal(proven, method.Body.ArrayBoundsProof?.AccessOffsets.Count ?? 0);
+    }
+
+    // A loop up to a local that holds the array's length reads within the array, while the two belong together.
+    [Theory]
+    [InlineData("var length = values.Length; for (var i = 0; i < length; i++) result += values[i];", 1)]
+    [InlineData("var length = values.Length; for (var i = 0; i + 1 < length; i++) result += values[i + 1];", 1)]
+    [InlineData("for (var pass = 0; pass < count; pass++) { var each = Make(pass); var length = each.Length; for (var i = 0; i < length; i++) result += each[i]; }", 1)]
+    [InlineData("var length = values.Length; for (var i = 0; i < length; i++) result += other[i];", 0)]
+    [InlineData("var length = values.Length; for (var i = 0; i < length; i++) result += values[i + 1];", 0)]
+    [InlineData("var length = values.Length; values = other; for (var i = 0; i < length; i++) result += values[i];", 0)]
+    [InlineData("var length = values.Length; length += count; for (var i = 0; i < length; i++) result += values[i];", 0)]
+    [InlineData("var length = values.Length + 1; for (var i = 0; i < length; i++) result += values[i];", 0)]
+    [InlineData("try { var length = values.Length; for (var i = 0; i < length; i++) result += values[i]; } catch (System.InvalidOperationException) { result = -1; }", 0)]
+    public void ALocalThatHoldsTheLengthBoundsItsArray(string statement, int proven)
+    {
+        using var assets = TestAssets.Create();
+        var assembly = assets.CompileOptimizedSource("ArrayLengthLocals", $$"""
+            public static class EntryPoint
+            {
+                public static int Run(int count)
+                {
+                    var values = new int[count];
+                    var other = new int[count + 1];
+                    var result = 0;
+                    {{statement}}
+                    return result + other.Length;
+                }
+
+                private static int[] Make(int length) => new int[length];
+            }
+            """);
+        var compilation = NetWasmCompiler.Compile(new CompilerOptions(
+            assembly, [assets.CoreLib], "EntryPoint", "Run", [], Optimization: FinalWasmOptimization.O0));
+        var method = compilation.Program.Methods.Values.Single(m => m.Method.Definition.Name == "Run");
+        var dominance = new ControlFlowDominanceAnalyzer(new DominatorTreeBuilder());
+        var planner = new ArrayBoundsCheckEliminationPlanner(
+            new ArrayLoopInductionAnalyzerFactory().Create(dominance), dominance, LoopBoundArrayFinderTests.Arrays(), new ValueOriginTracker());
+
+        Assert.Equal(proven, planner.Plan(method.ControlFlow).Count);
+    }
+
+    // The loop reads the array the finder names, and no other.
+    [Theory]
+    [InlineData(0, 1)]
+    [InlineData(1, 0)]
+    public void TheArrayThatBoundsTheLoopIsTheOneRead(int added, int proven)
+    {
+        var fixture = ArrayLoopInductionAnalyzerTests.Create(0, 1);
+        var loop = Assert.Single(fixture.Analyzer.Analyze(fixture.Flow));
+        var planner = new ArrayBoundsCheckEliminationPlanner(
+            new FrozenInduction([loop with { ArrayLocal = -1, LengthLocal = 5 }]), new ControlFlowDominanceAnalyzer(new DominatorTreeBuilder()),
+            new FrozenArrays([loop.ArrayLocal + added]), new ValueOriginTracker());
+
+        Assert.Equal(proven, planner.Plan(fixture.Flow).Count);
     }
 
     // The guard on i + 1 alone proves neither read: planned over the loop as written, with no copy behind a range test.
@@ -257,7 +319,7 @@ public sealed class ArrayBoundsCheckEliminationPlannerTests
         var method = compilation.Program.Methods.Values.Single(m => m.Method.Definition.LoopTwinOf is null && m.Method.Definition.Name == "Run");
         var dominance = new ControlFlowDominanceAnalyzer(new DominatorTreeBuilder());
         var planner = new ArrayBoundsCheckEliminationPlanner(
-            new ArrayLoopInductionAnalyzerFactory().Create(dominance), dominance, new ValueOriginTracker());
+            new ArrayLoopInductionAnalyzerFactory().Create(dominance), dominance, LoopBoundArrayFinderTests.Arrays(), new ValueOriginTracker());
 
         Assert.Single(method.Body.Instructions, instruction => instruction.Operation == CilOperation.LoadArrayElement);
         Assert.Empty(planner.Plan(method.ControlFlow));
@@ -283,7 +345,7 @@ public sealed class ArrayBoundsCheckEliminationPlannerTests
         var load = Assert.Single(method.Body.Instructions.Where(i => i.Operation == CilOperation.LoadArrayElement));
         var dominance = new ControlFlowDominanceAnalyzer(new DominatorTreeBuilder());
         var planner = new ArrayBoundsCheckEliminationPlanner(
-            new ArrayLoopInductionAnalyzerFactory().Create(dominance), dominance, new ValueOriginTracker());
+            new ArrayLoopInductionAnalyzerFactory().Create(dominance), dominance, LoopBoundArrayFinderTests.Arrays(), new ValueOriginTracker());
 
         Assert.Equal([load.Offset], planner.Plan(method.ControlFlow).ToArray());
         Assert.Empty(planner.Plan(method.ControlFlow with
@@ -351,7 +413,7 @@ public sealed class ArrayBoundsCheckEliminationPlannerTests
         ImmutableArray<ArrayLoopInduction> proofs, ValidatedControlFlowGraph flow) =>
         Assert.IsAssignableFrom<IArrayBoundsCheckEliminationPlanner>(new ArrayBoundsCheckEliminationPlanner(new FrozenInduction(proofs),
             new FrozenDominance(new ControlFlowDominanceAnalyzer(new DominatorTreeBuilder()).Analyze(
-                flow.Graph, flow.Graph.Entry.Index, flow.Graph.ReachableBlocks)), new ValueOriginTracker()));
+                flow.Graph, flow.Graph.Entry.Index, flow.Graph.ReachableBlocks)), LoopBoundArrayFinderTests.Arrays(), new ValueOriginTracker()));
 
     private static ValidatedControlFlowGraph Replace(ValidatedControlFlowGraph flow,
         int offset, CilInstruction instruction) => flow with
@@ -361,6 +423,12 @@ public sealed class ArrayBoundsCheckEliminationPlannerTests
                 Instructions = flow.Graph.MethodBody.Instructions.SetItem(offset, instruction),
             }),
         };
+
+    private sealed class FrozenArrays(ImmutableArray<int> arrays) : ILoopBoundArrayFinder
+    {
+        public ImmutableArray<int> Find(
+            ValidatedControlFlowGraph controlFlow, ImmutableArray<ArrayLoopInduction> loops, DominatorTree dominators) => arrays;
+    }
 
     private sealed class FrozenInduction(ImmutableArray<ArrayLoopInduction> facts) : IArrayLoopInductionAnalyzer
     {

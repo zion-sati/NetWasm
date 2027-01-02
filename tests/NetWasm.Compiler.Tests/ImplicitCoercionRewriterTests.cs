@@ -160,6 +160,26 @@ public sealed class ImplicitCoercionRewriterTests
     private static readonly CliTypeIdentity Byte = CliTypeIdentity.Primitive("u1", CliValueKind.I4);
     private static readonly CilOperand.NumericConversion ToByte = new(8, true, false, false, false);
 
+    // A float64 stored to a float32 local is rounded first, and a float32 stored to a float64 local widened.
+    [Fact]
+    public void ConvertsAFloatToTheKindOfTheLocalThatTakesIt()
+    {
+        CliTypeIdentity[] locals = [CliTypeIdentity.FromStackKind(CliValueKind.F4), CliTypeIdentity.FromStackKind(CliValueKind.F8)];
+        var body = Body(code => code.Local(CilOperation.LoadLocal, 1).Local(CilOperation.StoreLocal, 0)
+            .Local(CilOperation.LoadLocal, 0).Local(CilOperation.StoreLocal, 1).Return()) with
+        {
+            Locals = [.. locals.Select(static local => local.StackKind)],
+            LocalSignatureTypes = [.. locals],
+        };
+
+        Assert.Equal(
+            [
+                Load(1), (CilOperation.ConvertFloat32, None), Store(0), Load(0), (CilOperation.ConvertFloat64, None), Store(1),
+                (CilOperation.Return, None),
+            ],
+            Code(Rewriter().Rewrite(body)));
+    }
+
     // A float32 added to a float64 widens after its producer.
     [Fact]
     public void WidensAFloat32BesideAFloat64AfterItsProducer()

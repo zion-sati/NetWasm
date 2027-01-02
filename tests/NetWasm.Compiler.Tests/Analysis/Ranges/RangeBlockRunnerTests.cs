@@ -20,7 +20,7 @@ public sealed class RangeBlockRunnerTests
     {
         public List<int> Stepped { get; } = [];
 
-        public void Step(CilInstruction instruction, IntegerRange?[] slots, ImmutableList<RangeValue>.Builder stack,
+        public void Step(CilInstruction instruction, RangeSlotsBuilder slots, ImmutableList<RangeValue>.Builder stack,
             ValidatedControlFlowGraph controlFlow, RangeSlotPlan plan)
         {
             Stepped.Add(instruction.Offset);
@@ -34,10 +34,10 @@ public sealed class RangeBlockRunnerTests
     {
         public List<(string Values, RangeComparison Relation)> Asked { get; } = [];
 
-        public bool Narrow(IntegerRange?[] slots, RangeValue[] compared, RangeComparison relation)
+        public bool Narrow(RangeSlotsBuilder slots, RangeValue[] compared, RangeComparison relation)
         {
             Asked.Add((Show(compared), relation));
-            if (slots.Length > 0) slots[0] = R(Asked.Count, Asked.Count);
+            if (slots.Slots.Count > 0) slots[0] = R(Asked.Count, Asked.Count);
             return Asked.Count > answers.Length || answers[Asked.Count - 1];
         }
     }
@@ -147,6 +147,73 @@ public sealed class RangeBlockRunnerTests
              ("[0,1]@-1", RangeComparison.Equal), ("[5,5]@-1 [6,6]@-1", RangeComparison.GreaterOrEqual)],
             allows.Asked);
         Assert.Equal(["[2,2]", "[4,4]"], states.Select(state => state.Slots));
+    }
+
+    // Each edge narrows the slots as the block's instructions left them: neither as the block began nor as the other edge's
+    // comparison narrowed them.
+    [Fact]
+    public void EachEdgeNarrowsTheSlotsTheBlockLeft()
+    {
+        var narrower = new Follows();
+
+        var states = Run(new(new Stores(), narrower), Request(Conditional(CilOperation.BranchIfLessThanSigned)), 0);
+
+        Assert.Equal(["[7,7]", "[7,7]"], narrower.Given);
+        Assert.Equal(["[1,1]", "[2,2]"], states.Select(state => state.Slots));
+    }
+
+    // Each load leaves 7 in the slot, and a value on the stack.
+    private sealed class Stores : IRangeInstructionStepper
+    {
+        public void Step(CilInstruction instruction, RangeSlotsBuilder slots, ImmutableList<RangeValue>.Builder stack,
+            ValidatedControlFlowGraph controlFlow, RangeSlotPlan plan)
+        {
+            slots[0] = R(7, 7);
+            stack.Add(Value(0, 0));
+        }
+    }
+
+    private sealed class Follows : IBranchNarrower
+    {
+        public List<string> Given { get; } = [];
+
+        public bool Narrow(RangeSlotsBuilder slots, RangeValue[] compared, RangeComparison relation)
+        {
+            Given.Add(Show(slots.Slots));
+            slots[0] = R(Given.Count, Given.Count);
+            return true;
+        }
+    }
+
+    // Takes the sum of the slot the block began with for that of another, and keeps it on every way out.
+    private sealed class Sums : IRangeInstructionStepper
+    {
+        public void Step(CilInstruction instruction, RangeSlotsBuilder slots, ImmutableList<RangeValue>.Builder stack,
+            ValidatedControlFlowGraph controlFlow, RangeSlotPlan plan)
+        {
+            if (slots.Sums[1] is { } sum) slots.Sums = SlotSums.None.Stored(2, sum);
+            if (instruction.Operation == CilOperation.LoadArgument) stack.Add(Value(0, 0));
+        }
+    }
+
+    [Theory]
+    [InlineData(CilOperation.Branch, 0, 1)]
+    [InlineData(CilOperation.Leave, 0, 1)]
+    [InlineData(CilOperation.Nop, 0, 1)]
+    [InlineData(CilOperation.BranchIfLessThanSigned, 2, 2)]
+    public void EachWayOutKnowsTheSumsTheBlockLeft(CilOperation operation, int loads, int ways)
+    {
+        var request = Request(Conditional(CilOperation.BranchIfEqual));
+        var target = request.ControlFlow.Graph.Blocks[^1].StartOffset;
+        CilInstruction[] code = [.. Enumerable.Range(0, loads + 1).Select(index => At(index, CilOperation.LoadArgument, new CilOperand.Index(0))),
+            At(loads + 1, operation, new CilOperand.BranchTarget(target))];
+        var entry = new RangeState([R(0, 9)], []) { Sums = SlotSums.None.Stored(1, new(0, 5)) };
+
+        var states = new RangeBlockRunner(new Sums(), new Allows())
+            .Run(new BasicBlock(0, 0, [.. code]), entry, request).ToArray();
+
+        Assert.Equal(ways, states.Length);
+        Assert.All(states, state => Assert.Equal(new SlotSum(0, 5), state.State.Sums[2]));
     }
 
     [Fact]

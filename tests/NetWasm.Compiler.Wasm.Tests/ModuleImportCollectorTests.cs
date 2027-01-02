@@ -3,6 +3,7 @@
 
 using System.Collections.Immutable;
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Core.JavaScriptInterop;
 using NetWasm.Compiler.Core.NativeInterop;
 using NetWasm.Compiler.Wasm.Emission;
 using NetWasm.Compiler.Wasm.Emission.Instructions.Interop;
@@ -54,7 +55,7 @@ public sealed class ModuleImportCollectorTests
         var program = new FakeProgram();
         var request = EmitterTestSupport.CreateEmissionRequest(program);
         var callSites = NativeAbiTestSupport.CallSitePlanner().Plan(
-            [new(MethodSignatureModel.Create(CliValueKind.Void, CliValueKind.I8), "M", 0)], 1);
+            [new(MethodSignatureModel.Create(CliValueKind.Void, CliValueKind.I8), "M", 0)], NativeCallbackPlan.Empty, 1);
 
         var imports = CreateCollector(program, new RecordingJavaScriptParameterTypeResolver()).Collect(new(request,
             [Import("runtime", "first")], [], WasmTarget.Wasm32, [])
@@ -175,7 +176,7 @@ public sealed class ModuleImportCollectorTests
         var callbacks = ImmutableDictionary<
             (EntityKey Method, int ParameterIndex), HostCallbackDeclaration>.Empty.Add(
                 (jsKey, 0),
-                new(jsKey, 0, callbackInstance, "callback"));
+                new(jsKey, 0, callbackInstance));
         var runtimeImport = Import("runtime", "first");
         var interopImport = Import("interop", "second");
         var parameters = new RecordingJavaScriptParameterTypeResolver();
@@ -340,6 +341,73 @@ public sealed class ModuleImportCollectorTests
                 $"{import.Module} {import.Name} ({string.Join(", ", import.Type.Parameters)}) -> {import.Type.Result}"));
     }
 
+    // Three methods import one function: the module has an import for each, and each has its own method's type. A
+    // [WasmImportLinkage] import takes the plain name.
+    [Theory]
+    [InlineData(false, "log", "log#1")]
+    [InlineData(true, "log#1", "log#2")]
+    public void MethodsThatImportOneFunctionHaveAnImportEach(bool linked, string first, string second)
+    {
+        var program = new FakeProgram();
+        var request = EmitterTestSupport.CreateEmissionRequest(program);
+        MethodDefinitionModel Method(int token, CliValueKind parameter) => request.EntryPoint! with
+        {
+            Key = new(EmitterTestSupport.Assembly, token),
+            Signature = MethodSignatureModel.Create(CliValueKind.Void, parameter),
+            JSImport = new("log", "app.js"),
+        };
+        var signature = MethodSignatureModel.Create(CliValueKind.Void);
+        var native = request.EntryPoint! with
+        {
+            Signature = signature,
+            NativeImport = new("app.js", "log", System.Reflection.MethodImportAttributes.CallingConventionCDecl, false, false, null)
+            {
+                HasWasmImportLinkage = true,
+            },
+        };
+        var imports = CreateCollector(program, new RecordingJavaScriptParameterTypeResolver()).Collect(new(
+            request with
+            {
+                JSImportMethods = [Method(0x06000070, CliValueKind.I4), Method(0x06000071, CliValueKind.F8)],
+            }, [], [], WasmTarget.Wasm32, [])
+        {
+            NativeImports = linked
+                ? new([new(new(native, CliTypeIdentity.Named(EmitterTestSupport.Assembly, "Test", "Native", false), [], signature),
+                    NativeAbiTestSupport.Plan(native.NativeImport!, signature, signature), Import("app.js", "log"))])
+                : NativeImportPlan.Empty,
+        });
+
+        Assert.Equal(linked ? [first, second, "log"] : [first, second], imports.Select(import => import.Name));
+        Assert.All(imports, import => Assert.Equal("app.js", import.Module));
+    }
+
+    // A nullable argument is its presence and its value.
+    [Fact]
+    public void ANullableArgumentCrossesAsTwo()
+    {
+        var program = new FakeProgram();
+        var request = EmitterTestSupport.CreateEmissionRequest(program);
+        var nullable = CliTypeIdentity.GenericInstantiation(
+            CliTypeIdentity.Named(EmitterTestSupport.Assembly, "System", "Nullable`1", true),
+            [CliTypeIdentity.Primitive("i4", CliValueKind.I4)]);
+        var method = request.EntryPoint! with
+        {
+            Signature = MethodSignatureModel.Create(CliTypeIdentity.Primitive("void", CliValueKind.Void), nullable),
+            JSImport = new("log", "app.js"),
+        };
+
+        var import = Assert.Single(CreateCollector(program, new RecordingJavaScriptParameterTypeResolver()).Collect(
+            new(request with { JSImportMethods = [method] }, [], [], WasmTarget.Wasm32, [])));
+
+        Assert.Equal([CliValueKind.I4, CliValueKind.I4, CliValueKind.ManagedAddress], import.Type.Parameters.ToArray());
+    }
+
+    [Fact]
+    public void TheCollectorNeedsANamer() => Assert.Throws<ArgumentNullException>("javaScriptNames", () => new ModuleImportCollector(
+        new FakeProgram(), new RecordingLayoutProvider(), new RecordingJavaScriptParameterTypeResolver(),
+        new CanonicalAbiFunctionTypePlanner(new CanonicalAbiSignaturePlanner(new CanonicalAbiTypeFlattener())),
+        new ComponentBuiltInImportResolver(), null!));
+
     [Fact]
     public void BuiltInResolverRejectsMethodsThatAreNotBuiltIns()
     {
@@ -374,7 +442,8 @@ public sealed class ModuleImportCollectorTests
             parameters,
             new CanonicalAbiFunctionTypePlanner(
                 new CanonicalAbiSignaturePlanner(new CanonicalAbiTypeFlattener())),
-            new ComponentBuiltInImportResolver()),
+            new ComponentBuiltInImportResolver(),
+            new JavaScriptImportLinkNamer()),
     }.Cast<IModuleImportCollector>().Single();
 
     private static WasmFunctionImport Import(string module, string name) => new(

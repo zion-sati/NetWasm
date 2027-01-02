@@ -11,7 +11,7 @@ public sealed class WasmCoreModuleValidatorTests
     public void UsesAuthoritativeWasmToolsValidationContract(bool memory64)
     {
         var operations = new RecordingOperations();
-        var target = memory64 ? ComponentTarget.Wasm64Wasi02 : ComponentTarget.Wasm32Wasi02;
+        var target = memory64 ? ComponentTarget.Wasm64Wasi03 : ComponentTarget.Wasm32Wasi03;
         var features = "mvp,mutable-global,saturating-float-to-int,sign-extension,reference-types," +
             "multi-value,bulk-memory,exceptions,multi-memory,simd" + (memory64 ? ",memory64" : "");
 
@@ -22,22 +22,16 @@ public sealed class WasmCoreModuleValidatorTests
         Assert.Equal("validate the linked core module", operations.Operation);
     }
 
-    // A module whose similar functions were merged calls through typed function references, which the validation
-    // then allows; nothing else is added.
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void AllowsFunctionReferencesOnlyWhenAsked(bool memory64)
+    // A module compiled with relaxed SIMD may use it; any other module that does stops the build.
+    [Fact]
+    public void AllowsRelaxedSimdOnlyWhenAsked()
     {
         var operations = new RecordingOperations();
-        var target = memory64 ? ComponentTarget.Wasm64Wasi02 : ComponentTarget.Wasm32Wasi02;
-        var features = "mvp,mutable-global,saturating-float-to-int,sign-extension,reference-types," +
-            "multi-value,bulk-memory,exceptions,multi-memory,simd" + (memory64 ? ",memory64" : "") +
-            ",function-references";
 
-        new WasmCoreModuleValidator(operations).Validate("linked.wasm", target, functionReferences: true);
+        new WasmCoreModuleValidator(operations).Validate("linked.wasm", ComponentTarget.Wasm32Wasi03, relaxedSimd: true);
 
-        Assert.Equal(["validate", "linked.wasm", "--features", features], operations.Arguments);
+        Assert.Equal("mvp,mutable-global,saturating-float-to-int,sign-extension,reference-types," +
+            "multi-value,bulk-memory,exceptions,multi-memory,simd,relaxed-simd", operations.Arguments[3]);
     }
 
     [Fact]
@@ -49,7 +43,7 @@ public sealed class WasmCoreModuleValidatorTests
         };
 
         Assert.Same(operations.Failure, Assert.Throws<InvalidOperationException>(() =>
-            new WasmCoreModuleValidator(operations).Validate("linked.wasm", ComponentTarget.Wasm32Wasi02)));
+            new WasmCoreModuleValidator(operations).Validate("linked.wasm", ComponentTarget.Wasm32Wasi03)));
     }
 
     [Fact]
@@ -58,10 +52,10 @@ public sealed class WasmCoreModuleValidatorTests
         Assert.Throws<ArgumentNullException>(() => new WasmCoreModuleValidator(null!));
         var operations = new RecordingOperations();
         var validator = new WasmCoreModuleValidator(operations);
-        Assert.Throws<ArgumentException>(() => validator.Validate(" ", ComponentTarget.Wasm32Wasi02));
+        Assert.Throws<ArgumentException>(() => validator.Validate(" ", ComponentTarget.Wasm32Wasi03));
         Assert.Throws<ArgumentNullException>(() => validator.Validate("linked", null!));
-        Assert.Throws<ArgumentNullException>(() => validator.Validate(null!, ComponentTarget.Wasm32Wasi02));
-        Assert.Throws<ArgumentOutOfRangeException>(() => validator.Validate("linked", new("wasm128", "0.2", "utf8")));
+        Assert.Throws<ArgumentNullException>(() => validator.Validate(null!, ComponentTarget.Wasm32Wasi03));
+        Assert.Throws<ArgumentOutOfRangeException>(() => validator.Validate("linked", new("wasm128", "0.3", "utf8")));
         Assert.Empty(operations.Arguments);
     }
 

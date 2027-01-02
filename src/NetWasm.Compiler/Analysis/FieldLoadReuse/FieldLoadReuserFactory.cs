@@ -12,16 +12,21 @@ internal static class FieldLoadReuserFactory
     public static IFieldLoadReuser Create(
         IControlFlowGraphBuilder graphs,
         IFieldLoadEffectsFactory effects,
-        IFieldContainers containers,
+        IFieldLoadKeyReader keys,
         IFieldRepository fields,
         IFieldStoreOwnerFinder storeOwners,
         IExceptionalFlowFinder exceptionalFlow,
-        bool enabled) =>
-        new FieldLoadReuser(graphs, effects, exceptionalFlow,
+        bool enabled)
+    {
+        var planner = new FieldLoadPlanner(graphs, effects, exceptionalFlow,
             new FieldLoadScanner(new AddressTakenVariableFinder()),
-            new FieldLoadReadFinder(fields, containers),
-            new FieldLoadStoreFinder(fields, containers, storeOwners),
-            new AvailableFieldReadFinder(new FieldLoadAvailabilityTransfer(), new ReversePostorderPlacer()),
+            new FieldLoadReadFinder(fields, keys),
+            new FieldLoadStoreFinder(fields, keys, storeOwners),
+            new AvailableFieldReadFinder(new FieldLoadAvailabilityTransfer(), new ReversePostorderPlacer()));
+        return new FieldLoadReuser(planner,
+            new LoopEntryReadAdder(new LoopEntryReadFinder(new MethodBranchLayoutReader(new NonFallthroughEntryFinder())),
+                new LoopEntryReadWriter(), planner),
             new FieldLoadCacheWriter(),
             enabled);
+    }
 }

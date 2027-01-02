@@ -62,8 +62,16 @@ namespace System
         // Like .NET Core, NetWasm does not run finalizers during shutdown.
         public static bool HasShutdownStarted => false;
 
-        // The process's exit code once Main returns, unless an int Main returns its own.
-        public static int ExitCode { get; set; }
+        // The process's exit code once Main returns, unless an int Main returns its own. A field, as Native
+        // AOT's, which PlatformServices.RunProcessExit reads itself: where nothing writes it, every optimization level reads it as
+        // zero there and drops the exit, with the host import only it reaches.
+        internal static int s_latchedExitCode;
+
+        public static int ExitCode
+        {
+            get => s_latchedExitCode;
+            set => s_latchedExitCode = value;
+        }
 
         // Ends the process with the exit code, whatever it is, through the program's platform.
         [Diagnostics.CodeAnalysis.DoesNotReturn]

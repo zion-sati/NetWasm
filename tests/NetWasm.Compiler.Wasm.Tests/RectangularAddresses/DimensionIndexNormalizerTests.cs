@@ -55,6 +55,23 @@ public sealed class DimensionIndexNormalizerTests
         Assert.Equal([Get(11), Get(32), Op(WasmOpcodes.I32Subtract), Set(11)], Written(writer));
     }
 
+    // No array of the program has lower bounds: the index is the offset in its dimension.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AProgramWithoutLowerBoundsSubtractsNone(bool cached)
+    {
+        var layouts = new RecordingLayoutProvider();
+        var writer = new RecordingInstructionWriter();
+        var request = Request(rank: 2);
+        request = request with { Context = request.Context with { CreatesBoundedArrays = false } };
+
+        new DimensionIndexNormalizer(layouts).Emit(Site(request),
+            new(layouts.Provide(), cached ? new([new(30, 31), new(32, 33)], 34) : null), 11, 1, writer);
+
+        Assert.Empty(Written(writer));
+    }
+
     [Fact]
     public void RequiresTheTargetLayout() =>
         Assert.Throws<ArgumentNullException>(() => new DimensionIndexNormalizer(null!));

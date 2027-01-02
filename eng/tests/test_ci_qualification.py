@@ -60,6 +60,7 @@ class CiQualificationTests(unittest.TestCase):
             "checkedOutTree": "tree",
             "workflowSha256": "workflow",
             "workflowRunId": "42",
+            "loadedCompiler": QUALIFICATION.LOADED_COMPILER_CHECKS,
         }
         QUALIFICATION.validate_receipt(
             receipt,
@@ -81,6 +82,40 @@ class CiQualificationTests(unittest.TestCase):
                     workflow_sha256="workflow",
                     run_id=42,
                 )
+
+    def test_a_run_without_the_loaded_compiler_on_every_system_does_not_qualify(self):
+        receipt = {
+            "schemaVersion": 1, "repository": "zion-sati/NetWasm", "eventName": "pull_request", "pullRequestHead": "head",
+            "checkedOutTree": "tree", "workflowSha256": "workflow", "workflowRunId": "42",
+        }
+        for result in ({}, {"loadedCompiler": {}}, {"loadedCompiler": "passed"},
+                       {"loadedCompiler": QUALIFICATION.LOADED_COMPILER_CHECKS | {"macos-arm64-packages": ""}}):
+            with self.subTest(result=result), self.assertRaisesRegex(ValueError, "loadedCompiler"):
+                QUALIFICATION.validate_receipt(
+                    receipt | result, repository="zion-sati/NetWasm", pull_request_head="head", tree="tree",
+                    workflow_sha256="workflow", run_id=42,
+                )
+
+    def test_a_receipt_is_created_only_when_the_loaded_compiler_passed_on_every_system(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            (root / "ci.yml").write_text("name: CI\n")
+            for arguments in (["init", "-q"], ["add", "ci.yml"],
+                              ["-c", "user.name=CI", "-c", "user.email=ci@example.invalid", "commit", "-q", "-m", "workflow"]):
+                subprocess.run(["git", "-C", str(root), *arguments], check=True)
+            event = {"pull_request": {"number": 7, "head": {"sha": "head"}, "base": {"sha": "base"}}}
+            created = QUALIFICATION.create_receipt(root, "zion-sati/NetWasm", event, "42", "1", Path("ci.yml"),
+                                                    dict(QUALIFICATION.LOADED_COMPILER_CHECKS))
+            QUALIFICATION.validate_receipt(
+                created, repository="zion-sati/NetWasm", pull_request_head="head", tree=created["checkedOutTree"],
+                workflow_sha256=created["workflowSha256"], run_id=42,
+            )
+            self.assertEqual({f"{host}-{part}" for host in ("linux-x64", "macos-arm64", "windows-x64")
+                              for part in ("packages", "processes", "classes")}, set(QUALIFICATION.LOADED_COMPILER_CHECKS))
+            for missing in QUALIFICATION.LOADED_COMPILER_CHECKS:
+                result = {name: passed for name, passed in QUALIFICATION.LOADED_COMPILER_CHECKS.items() if name != missing}
+                with self.subTest(missing=missing), self.assertRaisesRegex(ValueError, "did not pass on every system"):
+                    QUALIFICATION.create_receipt(root, "zion-sati/NetWasm", event, "42", "1", Path("ci.yml"), result)
 
     def test_archive_rejects_extra_entries_and_large_receipts(self):
         with tempfile.TemporaryFile() as file:
@@ -109,6 +144,7 @@ class CiQualificationTests(unittest.TestCase):
                 "checkedOutTree": "tree",
                 "workflowSha256": hashlib.sha256((root / workflow).read_bytes()).hexdigest(),
                 "workflowRunId": "42",
+                "loadedCompiler": QUALIFICATION.LOADED_COMPILER_CHECKS,
             }
             responses = iter([
                 {"workflow_runs": [{"id": 42, "head_sha": "head"}]},
@@ -154,6 +190,7 @@ class CiQualificationTests(unittest.TestCase):
                     "checkedOutTree": tree,
                     "workflowSha256": digest,
                     "workflowRunId": str(run),
+                    "loadedCompiler": QUALIFICATION.LOADED_COMPILER_CHECKS,
                 }
                 for run, tree in enumerate(receipt_trees, start=40)
             }
@@ -194,7 +231,8 @@ class CiQualificationTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             QUALIFICATION.validate_receipt(
                 {"schemaVersion": 1, "repository": "someone/else", "eventName": "pull_request",
-                 "pullRequestHead": "head", "checkedOutTree": "tree", "workflowSha256": "x", "workflowRunId": "40"},
+                 "pullRequestHead": "head", "checkedOutTree": "tree", "workflowSha256": "x", "workflowRunId": "40",
+                 "loadedCompiler": QUALIFICATION.LOADED_COMPILER_CHECKS},
                 repository="zion-sati/NetWasm", pull_request_head="head", tree="tree", workflow_sha256="x", run_id=40,
             )
 
@@ -240,6 +278,7 @@ class FindQualificationAcrossABaseThatMovedTests(unittest.TestCase):
                 "checkedOutTree": tested,
                 "workflowSha256": hashlib.sha256((self.root / workflow).read_bytes()).hexdigest(),
                 "workflowRunId": "42",
+                "loadedCompiler": QUALIFICATION.LOADED_COMPILER_CHECKS,
             }
             subprocess.run(["git", "-C", str(self.root), "gc", "-q", "--prune=now"], check=True)
             self.assertFalse(QUALIFICATION._has_object(self.root, f"{tested}^{{tree}}"))
@@ -366,9 +405,10 @@ class FindRunQualificationTests(unittest.TestCase):
                     projects.add(other)
         self.assertGreater(len(reached), 25)
         workflow = ".github/workflows/compiler-tests.yml"
-        scripts = re.findall(r"eng/[\w./-]+\.(?:sh|py)", (root / workflow).read_text(encoding="utf-8"))
+        steps = (root / workflow).read_text(encoding="utf-8") if (root / workflow).is_file() else ""
+        scripts = re.findall(r"eng/[\w./-]+\.(?:sh|py)", steps)
         searched = [str(project.parent.relative_to(root)) for project in reached] + [
-            workflow, *scripts, "Directory.Build.props", "Directory.Build.targets", "Directory.Packages.props"]
+            *([workflow] if steps else []), *scripts, "Directory.Build.props", "Directory.Build.targets", "Directory.Packages.props"]
         found = subprocess.run(
             ["git", "-C", str(root), "grep", "-h", "-o", "-I", "-E",
              r"NetWasm\.Sdk[/\\\"'][A-Za-z0-9_./\\-]*|qualify-sdk-consumers", "--", *sorted(set(searched))],
@@ -376,7 +416,7 @@ class FindRunQualificationTests(unittest.TestCase):
         read = {f"src/{name}".replace("\\", "/") for name in found if name}
         self.assertIn("src/NetWasm.Sdk/Sdk/NetWasm.Toolchain.targets", read)
         for name in read:
-            self.assertTrue(name.endswith((".props", ".targets", ".mjs", ".template", ".globalconfig")), name)
+            self.assertTrue(name.endswith((".props", ".targets", ".mjs", ".template", ".globalconfig", ".LICENSE.txt")), name)
             self.assertNotIn(name, QUALIFICATION.SDK_ONLY_FILES)
 
     def test_ci_runs_the_architecture_test_that_reads_all_build_files(self):

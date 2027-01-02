@@ -188,6 +188,20 @@ public sealed class SingleConstantCallRewriterTests
             new FixedResults(new CilOperand.ConstantF4(0.25f))).Rewrite(body));
     }
 
+    // A call beside the constant that takes no float has nothing to fold either.
+    [Fact]
+    public void ABodyWithoutACallOfAFloatFunctionPaysForNoFlow()
+    {
+        var body = Floats(
+            Instruction(0, CilOperation.LoadFloat32, new CilOperand.ConstantF4(0.5f)),
+            Instruction(1, CilOperation.LoadInt32, new CilOperand.ConstantI4(1)),
+            Instruction(2, CilOperation.Call, new CilOperand.MethodInstance(Function(CliValueKind.I4))),
+            Instruction(3, CilOperation.Return));
+
+        Assert.Same(body, new SingleConstantCallRewriter(new UnusedGraphs(), Flow(), new FloatingConstantReader(), new MethodFacts(),
+            new FixedResults(new CilOperand.ConstantF4(0.25f))).Rewrite(body));
+    }
+
     [Fact]
     public void AResultOfAnotherTypeThrows()
     {

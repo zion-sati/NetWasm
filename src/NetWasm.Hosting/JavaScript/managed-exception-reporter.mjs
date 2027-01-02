@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: MIT
 
 import { guestUnsigned } from "./guest-unsigned.mjs";
-import { readTypeSymbols } from "./symbol-sidecar-reader.mjs";
 
 export function createManagedExceptionReporter(options) {
   const {
@@ -10,8 +9,6 @@ export function createManagedExceptionReporter(options) {
     stringDataOffset,
   } = options;
 
-  if (typeof getMemory !== "function") throw new TypeError("getMemory must be a function");
-  if (!Number.isSafeInteger(stringDataOffset) || stringDataOffset < 0) throw new RangeError("stringDataOffset must be a non-negative safe integer");
   const reporter = createManagedExceptionEventReporter(options);
 
   function reportTerminalException(
@@ -26,19 +23,9 @@ export function createManagedExceptionReporter(options) {
       copyManagedString(getMemory(), stackTraceReference, stackTraceLength, stringDataOffset));
   }
 
-  function reportTerminalExceptionV1(typeId, messageReference, messageLength) {
-    reportTerminalException(typeId, messageReference, messageLength);
-  }
-
   return Object.freeze({
     importObject: Object.freeze({
-      report_terminal_exception_v1: reportTerminalExceptionV1,
       report_terminal_exception_v2: reportTerminalException,
-      raise_terminal_exception() {
-        // Raw modules execute the emitter's immediately following `unreachable`.
-        // Throwing from JavaScript here would create a catchable foreign
-        // exception instead of preserving the terminal Wasm trap contract.
-      },
     }),
     reportTerminalException,
     reportTerminalEvent: reporter.reportTerminalEvent,
@@ -56,12 +43,6 @@ export function createManagedExceptionEventReporter(options) {
     maximumReportedMessageLength = Number.POSITIVE_INFINITY,
   } = options;
 
-  if (typeof reportImmediate !== "function") throw new TypeError("reportImmediate must be a function");
-  if (typeof reportEnriched !== "function") throw new TypeError("reportEnriched must be a function");
-  if (typeof loadArtifacts !== "function") throw new TypeError("loadArtifacts must be a function");
-  if (maximumReportedMessageLength !== Number.POSITIVE_INFINITY &&
-      (!Number.isSafeInteger(maximumReportedMessageLength) || maximumReportedMessageLength < 0))
-    throw new RangeError("maximumReportedMessageLength must be a non-negative safe integer or Infinity");
   const stackTraceSymbolNames = readStackTraceSymbolNames(stackTraceSymbols);
 
   let nextEventId = 1;
@@ -97,19 +78,20 @@ export function createManagedExceptionEventReporter(options) {
     terminalEvents.push(terminalEvent);
     reportImmediate(terminalEvent);
 
-    artifactsPromise ??= loadAndValidateArtifacts(loadArtifacts);
+    artifactsPromise ??= loadTypeNames(loadArtifacts);
     let enrichment;
     // The program's type-symbols sidecar names every exception type it can throw (issue 225). A deployment built
     // with NetWasmTypeNames None, or whose host could not read the file, has none: the type reads as its ID, as in
     // the program, and that is not a failure.
     enrichment = artifactsPromise.then(
-      artifacts => {
+      async artifacts => {
+        const type = artifacts?.types.get(typeId) ?? await artifacts?.findAddedType?.(typeId);
         reportEnriched(artifacts === null
           ? { eventId, typeId, typeName: `type#${typeId}`, message, stackTrace: resolvedStackTrace }
           : {
             eventId,
             typeId,
-            typeName: artifacts.types.get(typeId)?.displayName ?? `type#${typeId}`,
+            typeName: type?.displayName ?? `type#${typeId}`,
             message,
             stackTrace: resolvedStackTrace,
             buildId: artifacts.buildId,
@@ -138,22 +120,8 @@ export function createManagedExceptionEventReporter(options) {
   });
 }
 
-export function readStackTraceSymbolNames(symbols) {
-  if (!Array.isArray(symbols)) {
-    throw new TypeError("Managed stack-trace symbols must be an array.");
-  }
-  const names = new Map();
-  for (const symbol of symbols) {
-    if (symbol === null || typeof symbol !== "object"
-        || !Number.isSafeInteger(symbol.id) || symbol.id <= 0
-        || typeof symbol.name !== "string" || symbol.name.length === 0
-        || names.has(symbol.id)) {
-      throw new TypeError("Managed stack-trace symbol is invalid.");
-    }
-    names.set(symbol.id, symbol.name);
-  }
-  return names;
-}
+// The names by method ID. parseStackTraceSymbols has checked the symbols.
+export const readStackTraceSymbolNames = symbols => new Map(symbols.map(({ id, name }) => [id, name]));
 
 export function resolveStackTrace(stackTrace, symbols) {
   if (stackTrace === null || symbols.size === 0) return stackTrace;
@@ -172,24 +140,17 @@ export function copyManagedString(memory, reference, length, stringDataOffset) {
   const address = guestUnsigned(reference);
   if (!Number.isSafeInteger(address)) return "<message unavailable>";
 
-  const start = BigInt(address) + BigInt(stringDataOffset);
-  const byteLength = BigInt(length) * 2n;
-  const end = start + byteLength;
-  const memoryLength = BigInt(memory.buffer.byteLength);
-  if (start < 0n || end > memoryLength) return "<message unavailable>";
-
-  if ((start & 1n) !== 0n) return "<message unavailable>";
-  const units = new Uint16Array(memory.buffer, Number(start), length);
+  // A sum too large to be exact is still far beyond the end of any memory.
+  const start = address + stringDataOffset;
+  if (start + length * 2 > memory.buffer.byteLength || start % 2 !== 0) return "<message unavailable>";
+  const units = new Uint16Array(memory.buffer, start, length);
   let result = "";
   for (const unit of units) result += String.fromCharCode(unit);
   return result;
 }
 
-// The deployment's type-symbols sidecar, which its loader has checked against the deployment manifest; null when
-// the deployment has none or its host could not read it.
-export async function loadAndValidateArtifacts(loadArtifacts) {
-  const artifacts = await loadArtifacts();
-  if (artifacts == null || artifacts.typeSymbols === undefined) return null;
-  if (!(artifacts.typeSymbols instanceof Uint8Array)) throw new Error("the type-symbols sidecar must be bytes");
-  return readTypeSymbols(artifacts.typeSymbols);
+// The deployment's type names, which its loader has read; null when the deployment has none or its host could not read
+// them. A host whose program takes edits gives findAddedType too, for a type that has none among them.
+export async function loadTypeNames(loadArtifacts) {
+  return (await loadArtifacts())?.typeSymbols ?? null;
 }

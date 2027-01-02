@@ -11,7 +11,7 @@ internal sealed class DelegateAdapterPlanReader : IDelegateAdapterPlanReader
 {
     public ObjectArrayDelegateAdapterPlan Read(RuntimeIntrinsicEmissionRequest request)
     {
-        if (!request.Instruction.Target.ObjectArrayDelegateAdapters.TryGetValue(
+        if (!request.Instruction.Target.MethodPlans.ObjectArrayDelegateAdapters.TryGetValue(
                 request.Method.CanonicalName,
                 out var plan))
         {

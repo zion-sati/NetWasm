@@ -6,15 +6,17 @@ using NetWasm.TestInfrastructure;
 namespace NetWasm.Compiler.Tests.Correctness;
 
 // The release's GC stress sweep runs the classes eng/compiler-gc-stress-classes.txt
-// lists, so the list names every class that runs differential fixtures and no other.
+// lists, so the list names every class that runs differential fixtures or linked hot reload builds, and no other.
 public sealed class GcStressClassListTests
 {
     [Fact]
-    public void TheListNamesEveryClassThatRunsDifferentialFixtures()
+    public void TheListNamesEveryClassThatRunsLinkedPrograms()
     {
         var expected = typeof(GcStressClassListTests).Assembly.GetTypes()
-            .Where(static type => type.GetConstructors().Any(static constructor =>
-                constructor.GetParameters().Any(static parameter => parameter.ParameterType == typeof(CorrectnessTestRunner))))
+            // A test class is public and of its own; helpers that are given the runner are not.
+            .Where(static type => type.IsPublic && type.GetConstructors().Any(static constructor =>
+                constructor.GetParameters().Any(static parameter =>
+                    parameter.ParameterType == typeof(CorrectnessTestRunner) || parameter.ParameterType == typeof(HotReloadProgramRunner))))
             .Select(static type => type.FullName!)
             .ToHashSet(StringComparer.Ordinal);
         var listed = File.ReadAllLines(Path.Combine(TestAssets.FindRepositoryRoot(), "eng", "compiler-gc-stress-classes.txt"))

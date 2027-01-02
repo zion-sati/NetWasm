@@ -19,7 +19,7 @@ internal static class ManagedAssemblyTestFactory
         INativeImportDeclarationReader nativeImports, INativeCallbackDeclarationReader? nativeCallbacks = null,
         NetWasm.Compiler.Core.NativeInterop.INativeImportBinder? nativeBinding = null,
         NetWasm.Compiler.Core.NativeInterop.INativeVariadicCallPlanner? nativeVariadics = null,
-        NetWasm.Compiler.Core.JavaScriptImportBinding? javaScriptBinding = null) =>
+        NetWasm.Compiler.Core.JavaScriptImportBinding? javaScriptBinding = null, IDefinitionAssigner? definitions = null) =>
         NetWasm.Compiler.Metadata.Assemblies.ManagedAssemblyParserFactory.Create(stackKinds, nativeImports,
-            nativeCallbacks ?? new NativeCallbackDeclarationReader(), nativeBinding, nativeVariadics, javaScriptBinding).Parse(path, image, aliases);
+            nativeCallbacks ?? new NativeCallbackDeclarationReader(), nativeBinding, nativeVariadics, javaScriptBinding, definitions).Parse(path, image, aliases);
 }

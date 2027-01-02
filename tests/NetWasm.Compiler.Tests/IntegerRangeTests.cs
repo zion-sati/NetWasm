@@ -246,6 +246,22 @@ public sealed class IntegerRangeTests
         Assert.Equal(nonZero, NonZero(proof, 4));
     }
 
+    // An array's length is a native integer, and the target says what one holds. C# converts it before it adds; other
+    // compilers need not.
+    [Theory]
+    [InlineData(CilOperation.AddChecked)]
+    [InlineData(CilOperation.MultiplyCheckedUnsigned)]
+    [InlineData(CilOperation.Divide)]
+    public void ArithmeticOnArrayLengthsKeepsItsCheck(CilOperation operation)
+    {
+        var proof = Prove([CliTypeIdentity.SzArray(Int32)], [],
+            Argument(0), I(CilOperation.LoadArrayLength), Argument(0), I(CilOperation.LoadArrayLength), I(operation),
+            I(CilOperation.ConvertInt32), I(CilOperation.Return));
+
+        Assert.False(NonOverflowing(proof, 4));
+        Assert.False(NonZero(proof, 4));
+    }
+
     // A call leaves its result, and an instruction whose effect is unknown
     // leaves the stack the next instruction starts with; neither changes a slot.
     [Fact]
@@ -613,6 +629,27 @@ public sealed class IntegerRangeTests
 
         Assert.Equal(blocks, graph.Graph.ReachableBlocks.Count);
         Assert.Equal(analyzed, stacks.ContainsKey(1));
+    }
+
+    // `if ((uint)x < 10u) read x`: only the analysis for unsigned tests knows what x is there.
+    [Fact]
+    public void AnUnsignedTestNarrowsOnlyWhereAskedFor()
+    {
+        var graph = Validator().Validate(new ControlFlowGraphBuilderFactory().Create().Build(new CilMethodBody(
+            new MethodDefinitionModel(new(Assembly, 0x06000001), new(Assembly, 0x02000001), "Test", true, new MethodSignatureModel(Int32, [Int32]), 1), 2, [],
+            [
+                .. ((Code[])
+                [
+                    Argument(0), I(CilOperation.LoadInt32, new CilOperand.ConstantI4(10)), I(CilOperation.BranchIfLessThanUnsigned, new CilOperand.BranchTarget(5)),
+                    I(CilOperation.LoadInt32, new CilOperand.ConstantI4(0)), I(CilOperation.Return), Argument(0), I(CilOperation.Return),
+                ]).Select(static (code, index) => new CilInstruction(index, index + 1, code.Operation, code.Operand ?? new CilOperand.None())),
+            ])));
+        var effects = new StackEffectResolver(new Calls());
+
+        IntegerRange? Read(IntegerRangeAnalysis analysis) => analysis.StacksAt(graph, new HashSet<int> { 6 })[6][^1];
+
+        Assert.Equal(new IntegerRange(0, 9), Read(IntegerRangeAnalysisFactory.CreateForUnsignedTests(effects, NoDeclaredValueRanges.Instance)));
+        Assert.Equal(IntegerRange.Int32, Read(IntegerRangeAnalysisFactory.Create(effects, NoDeclaredValueRanges.Instance)));
     }
 
     [Fact]

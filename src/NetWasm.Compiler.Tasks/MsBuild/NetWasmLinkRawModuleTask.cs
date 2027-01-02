@@ -11,6 +11,7 @@ using NetWasm.Compiler.ComponentModel.Raw;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Tasks.ComponentModel;
 using NetWasm.Compiler.Tasks.Composition;
+using NetWasm.Hosting.Build.MsBuild;
 
 namespace NetWasm.Compiler.Tasks.MsBuild;
 
@@ -65,6 +66,9 @@ public sealed class NetWasmLinkRawModuleTask : Microsoft.Build.Utilities.Task
     [Required]
     public string BinaryenWasmMergePath { get; set; } = string.Empty;
 
+    [Required]
+    public string BinaryenWasmCtorEvalPath { get; set; } = string.Empty;
+
     public string NativeBinaryenWasmOptPath { get; set; } = string.Empty;
 
 
@@ -74,11 +78,18 @@ public sealed class NetWasmLinkRawModuleTask : Microsoft.Build.Utilities.Task
     public string Optimization { get; set; } = "Oz";
     public string ManagedInliningHints { get; set; } = "Auto";
 
+    // NetWasmMaxCpuCount: the most threads the native wasm-opt runs on; empty for one per core.
+    public string MaxCpuCount { get; set; } = string.Empty;
+
     // Repeats wasm-opt's preset until the module stops shrinking.
     public bool OptimizerConverge { get; set; }
 
-    // Has wasm-opt merge functions that differ only in constants and call targets.
-    public bool OptimizerMergeSimilarFunctions { get; set; }
+    // Whether functions that differ only in constants and call targets share one body: true or false overrides the
+    // preset's choice; empty keeps it.
+    public string OptimizerMergeSimilarFunctions { get; set; } = string.Empty;
+
+    // Whether the core module may use relaxed SIMD.
+    public bool RelaxedSimd { get; set; }
 
     // Debug information (NetWasmDebugInfo, on in Debug): the module's names for a debugger and trap backtraces, and
     // with the program's method symbols (written with managed stack traces on) DWARF lines that find relative source
@@ -97,6 +108,10 @@ public sealed class NetWasmLinkRawModuleTask : Microsoft.Build.Utilities.Task
     // Code splitting (docs/code-splitting.md): link the pieces nwc listed beside the core module.
     public bool CodeSplitting { get; set; }
 
+    // For a module that gets a JavaScript host of its own: the version of the host's code, and the program's interop.
+    public string HostVersion { get; set; } = string.Empty;
+    public string InteropManifestPath { get; set; } = string.Empty;
+
     [Output]
     public ITaskItem[] Modules { get; private set; } = [];
 
@@ -107,15 +122,15 @@ public sealed class NetWasmLinkRawModuleTask : Microsoft.Build.Utilities.Task
         {
             var componentTarget = Target switch
             {
-                "wasm32" => ComponentTarget.Wasm32Wasi02,
-                "wasm64" => ComponentTarget.Wasm64Wasi02,
+                "wasm32" => ComponentTarget.Wasm32Wasi03,
+                "wasm64" => ComponentTarget.Wasm64Wasi03,
                 _ => throw new InvalidTaskInputException(
                     "The NetWasm raw-module target must be wasm32 or wasm64."),
             };
             var optimization = ParseOptimization();
             var optimizationOverrides = OptimizerOverridesParser.Apply(
                 _inlineHints.Parse(ManagedInliningHints), OptimizerConverge, OptimizerLowMemoryUnused,
-                OptimizerMergeSimilarFunctions);
+                OptimizerMergeSimilarFunctions, RelaxedSimd);
             var internalExports = _exports.Read(InternalRuntimeExports);
             var internalApplicationExports = _exports.Read(
                 InternalApplicationExports);
@@ -132,7 +147,9 @@ public sealed class NetWasmLinkRawModuleTask : Microsoft.Build.Utilities.Task
                     WasmToolsNodePath,
                     BinaryenWasmOptPath,
                     BinaryenWasmMergePath,
-                    NullIfEmpty(NativeBinaryenWasmOptPath)),
+                    BinaryenWasmCtorEvalPath,
+                    NullIfEmpty(NativeBinaryenWasmOptPath),
+                    MaxCpuCountParser.Parse(MaxCpuCount, Environment.ProcessorCount)),
                 new MsBuildProgressLoggerProvider(Log));
             session.Link(new(
                 CoreModulePath,
@@ -145,6 +162,7 @@ public sealed class NetWasmLinkRawModuleTask : Microsoft.Build.Utilities.Task
                 OptimizationOverrides = optimizationOverrides,
                 InternalApplicationExports = internalApplicationExports,
                 DebugInformation = DebugInfo ? new(MethodSymbolsPath, SourceDirectory) : null,
+                HostInterface = HostVersion.Length == 0 ? null : new(InteropManifestPath, HostVersion),
                 Pieces = [.. pieces.Select(piece => new RawModuleLinkPiece(piece.ModulePath, piece.OutputPath))],
             });
             Modules = [CreateModuleItem()];
@@ -170,11 +188,11 @@ public sealed class NetWasmLinkRawModuleTask : Microsoft.Build.Utilities.Task
 
     private TaskItem CreateModuleItem()
     {
-        var item = new TaskItem(Path.GetFullPath(OutputPath));
-        item.SetMetadata("Kind", "RawModule");
-        item.SetMetadata("MediaType", "application/wasm");
-        item.SetMetadata("WasmTarget", Target);
-        item.SetMetadata("WasiVersion", "0.2");
+        var item = LiteralItem.Of(Path.GetFullPath(OutputPath));
+        item.SetText("Kind", "RawModule");
+        item.SetText("MediaType", "application/wasm");
+        item.SetText("WasmTarget", Target);
+        item.SetText("WasiVersion", "0.3");
         return item;
     }
 

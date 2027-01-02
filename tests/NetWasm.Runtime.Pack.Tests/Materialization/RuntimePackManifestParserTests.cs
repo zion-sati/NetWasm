@@ -50,7 +50,7 @@ public sealed class RuntimePackManifestParserTests
         RuntimePackSpeedAssets?[] invalid =
         [
             null,
-            speed with { RuntimeFootprintBytes = original.NativeStackSizeBytes - 1 },
+            speed with { RuntimeFootprintBytes = 0 },
             speed with { RuntimeArchive = original.RuntimeArchive },
             speed with { CollectorArchive = original.CollectorArchive },
             speed with { RuntimeArchive = null! },
@@ -143,6 +143,8 @@ public sealed class RuntimePackManifestParserTests
             original with { ExceptionSystemLibraries = original.SystemLibraries },
             original with { ExceptionSystemLibraries = libraries with { Names = ["../libc++-wasmexcept.a", "libunwind-wasmexcept.a"] } },
             original with { ExceptionSystemLibraries = libraries with { Names = ["libc++-wasmexcept.a", "libc++-wasmexcept.a"] } },
+            original with { ExceptionSystemLibraries = libraries with { Names = [" ", "libunwind-wasmexcept.a"] } },
+            original with { ExceptionSystemLibraries = libraries with { Assets = [] } },
             original with { ExceptionSystemLibraries = libraries with { Assets = [libraries.Assets[0]] } },
             original with { ExceptionSystemLibraries = libraries with { Assets = [libraries.Assets[1], libraries.Assets[0]] } },
         ];
@@ -353,7 +355,7 @@ public sealed class RuntimePackManifestParserTests
             target with { PointerSizeBytes = 8 },
             target with { Alignment = 0 },
             target with { Alignment = 3 },
-            target with { RuntimeFootprintBytes = 1 },
+            target with { RuntimeFootprintBytes = 0 },
             target with { NativeStackSizeBytes = 1 },
             target with { DefaultInitialHeapSizeBytes = -1 },
             target with { DefaultMaximumMemorySizeBytes = 0 },

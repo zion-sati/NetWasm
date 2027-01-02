@@ -2,11 +2,12 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using System.Globalization;
-using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.DependencyInjection.Extensions;
 using NetWasm.Compiler.ComponentModel;
+using NetWasm.Compiler.ComponentModel.HotReload;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Wasm.Units;
+using NetWasm.Extensions.DependencyInjection;
+using NetWasm.Extensions.DependencyInjection.Extensions;
 using NetWasm.TestInfrastructure;
 
 namespace NetWasm.Compiler.Tests.Units;
@@ -222,12 +223,11 @@ public sealed class CompiledUnitRestoreTests
     [InlineData(WasmTarget.Wasm32, true)]
     public void RestoredUnitsGiveThePlainModuleAcrossRuntimeEdits(WasmTarget target, bool stackTrace)
     {
-        // These edits change the program's shape, so its own units are not reused; with stack
-        // traces on, the library's units name stack-trace symbols the edit moves, so nothing
-        // is left to reuse there.
+        // These edits change the program's shape, so its own units are not reused; the library's are, with the numbers the edit
+        // moved, the stack-trace symbols' among them.
         Verify(target, stackTrace, [
             ("cold", Runtime), ("unchanged", Runtime), ("edit", RuntimeEdit), ("back", Runtime),
-        ], step => step == "unchanged" || !stackTrace);
+        ]);
     }
 
     // The early cutoff's premise: when an edit keeps what its method adds to the program,
@@ -246,8 +246,8 @@ public sealed class CompiledUnitRestoreTests
                 CompiledUnits = true,
             };
         _ = NetWasmCompiler.Compile(Options(Base));
-        var before = File.ReadAllBytes(Path.Combine(kept, "module.wasm"));
-        var functions = UnitFunctionIndices.Read(File.ReadAllBytes(Path.Combine(kept, "functions.bin")));
+        var before = KeptFile.Read(Path.Combine(kept, "module.wasm"));
+        var functions = UnitFunctionIndices.Read(KeptFile.Read(Path.Combine(kept, "functions.bin")));
         var after = NetWasmCompiler.Compile(Options(BodyEdit)).ApplicationModule;
         var report = File.ReadAllText(Path.Combine(kept, "last-inputs.txt"));
         Assert.Contains("early cutoff: yes", report, StringComparison.Ordinal);
@@ -256,10 +256,10 @@ public sealed class CompiledUnitRestoreTests
         var token = System.Text.RegularExpressions.Regex.Match(report, @"BodiesChanged 1 \((0x[0-9a-f]{8})\)").Groups[1].Value;
         var edited = functions.Functions.Single(pair => pair.Key.EndsWith("::" + token, StringComparison.Ordinal));
         var position = edited.Value - functions.ImportedFunctions;
-        var patched = WasmCodePatcher.ReplaceBodies(before, new Dictionary<int, byte[]>
+        var patched = ModulePatcherFactory.Create().Patch(before, new(new Dictionary<int, byte[]>
         {
-            [position] = WasmCodePatcher.Bodies(after)![position],
-        });
+            [position] = WasmCodeReader.Bodies(after)![position],
+        }));
 
         Assert.NotEqual(before, after);
         Assert.True(after.AsSpan().SequenceEqual(patched), "the edit changed more than its method's body");
@@ -449,7 +449,7 @@ public sealed class CompiledUnitRestoreTests
         {
             var bytes = File.ReadAllBytes(segment);
             // Keep the header so the segment opens; scramble every record behind it.
-            for (var index = 64; index < bytes.Length; index++) bytes[index] = (byte)(index * 31 + 7);
+            for (var index = UnitStoreFormat.SegmentHeaderSize; index < bytes.Length; index++) bytes[index] = (byte)(index * 31 + 7);
             File.WriteAllBytes(segment, bytes);
         }
 
@@ -475,7 +475,7 @@ public sealed class CompiledUnitRestoreTests
             byte[] restored;
             using (var services = InMemory(memory).BuildServiceProvider())
             {
-                restored = services.GetRequiredService<INetWasmCompiler>().Compile(options with
+                restored = NetWasmCompiler.Compile(services, options with
                 {
                     IntermediateOutputPath = Name,
                     CompiledUnits = true,
@@ -521,8 +521,7 @@ public sealed class CompiledUnitRestoreTests
         }
     }
 
-    private static void Verify(WasmTarget target, bool stackTrace, (string Step, string Source)[] steps,
-        Func<string, bool>? reuses = null)
+    private static void Verify(WasmTarget target, bool stackTrace, (string Step, string Source)[] steps)
     {
         using var assets = TestAssets.Create();
         var units = Path.Combine(assets.Directory, "obj");
@@ -543,7 +542,7 @@ public sealed class CompiledUnitRestoreTests
 
             Assert.True(plain.AsSpan().SequenceEqual(restored), $"{step}: the module differs from a plain compile");
             var reuse = File.ReadAllText(summary);
-            if (step == "cold" || reuses?.Invoke(step) == false)
+            if (step == "cold")
                 continue;
             Assert.False(reuse.StartsWith("restored 0 ", StringComparison.Ordinal), $"{step}: nothing was restored: {reuse}");
             Assert.False(reuse.Contains("outlined 0;", StringComparison.Ordinal), $"{step}: nothing was outlined: {reuse}");

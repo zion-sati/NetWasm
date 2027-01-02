@@ -4,6 +4,7 @@
 using System.Collections.Immutable;
 using NetWasm.Compiler.Analysis;
 using NetWasm.Compiler.Analysis.ConstrainedCalls;
+using NetWasm.Compiler.Analysis.InterfaceMembers;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Metadata;
 using static NetWasm.Compiler.Tests.Analysis.ConstrainedCalls.ConstrainedFixtures;
@@ -162,7 +163,7 @@ internal sealed class RecordingTypes(TypeDefinitionModel type) : ITypeFinder
 {
     public List<string> Asked { get; } = [];
 
-    public TypeDefinitionModel FindType(string fullName)
+    public TypeDefinitionModel FindType(string fullName, string feature)
     {
         Asked.Add(fullName);
         return type;
@@ -171,7 +172,7 @@ internal sealed class RecordingTypes(TypeDefinitionModel type) : ITypeFinder
 
 internal sealed class RejectingTypes : ITypeFinder
 {
-    public TypeDefinitionModel FindType(string fullName) => throw new InvalidOperationException("No type should be found.");
+    public TypeDefinitionModel FindType(string fullName, string feature) => throw new InvalidOperationException("No type should be found.");
 }
 
 internal sealed class FixedIntrinsics(params (EntityKey Method, RuntimeIntrinsic Intrinsic)[] known) : IRuntimeIntrinsicRegistry
@@ -201,4 +202,21 @@ internal sealed class FixedBuilder(Func<MethodDefinitionModel, ImmutableArray<Cl
         Built.Add((method, typeArguments, methodArguments));
         return build(method, typeArguments, methodArguments);
     }
+}
+
+internal sealed class NoStaticMethods : IStaticInterfaceMethodResolver
+{
+    public MethodInstanceModel? Resolve(CliTypeIdentity type, MethodInstanceModel declaration) => null;
+}
+
+internal sealed class RejectingBuilder : IConstrainedInstanceBuilder
+{
+    public MethodInstanceModel Build(
+        MethodDefinitionModel method, ImmutableArray<CliTypeIdentity> typeArguments, ImmutableArray<CliTypeIdentity> methodArguments) =>
+        throw new InvalidOperationException("No method should be instantiated.");
+}
+
+internal sealed class NoDispatch : IDispatchTargetResolver
+{
+    public DispatchTargetModel? Resolve(MethodInstanceModel declaration, CliTypeIdentity receiver) => null;
 }

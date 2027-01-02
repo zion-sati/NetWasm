@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import { describeFailureCause } from "./execution-result.mjs";
-import { NetWasmManagedError } from "./managed-errors.mjs";
+import { NetWasmExitError, NetWasmManagedError } from "./managed-errors.mjs";
 
 const optionKeys = ["close", "exports", "generation", "onFailure", "post"];
 const protocolVersion = 2;
@@ -174,6 +174,7 @@ function failureEnvelope(cause, operation, failureCategory) {
     operation,
     stack: typeof error.stack === "string" ? error.stack : null,
     ...(managed === null ? {} : { managed }),
+    ...(error instanceof NetWasmExitError ? { exitCode: error.exitCode } : {}),
   });
 }
 

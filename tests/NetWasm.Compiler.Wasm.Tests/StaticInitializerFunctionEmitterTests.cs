@@ -23,7 +23,7 @@ public sealed class StaticInitializerFunctionEmitterTests
         var emitter = Assert.IsAssignableFrom<IStaticInitializerFunctionEmitter>(new StaticInitializerFunctionEmitter(layouts, imports,
             new AddressInstructionEmitter(layouts), new ExceptionPayloadBlockEmitter(layouts), writers));
         var initializer = new StaticInitializerFunction("owner", 101, 71, 240);
-        var plan = new StaticInitializerFunctionPlan([initializer], 480, 102);
+        var plan = new StaticInitializerFunctionPlan([initializer], new(480, 102));
 
         emitter.Emit(initializer, plan);
 
@@ -48,6 +48,17 @@ public sealed class StaticInitializerFunctionEmitterTests
         Assert.Equal(target == WasmTarget.Wasm64 ? WasmOpcodes.I64Constant : WasmOpcodes.I32Constant, code[0].Opcode);
         Assert.Equal(240L, target == WasmTarget.Wasm64 ? code[0].Operand.Signed64Value : code[0].Operand.SignedValue);
         Assert.Equal(WasmOpcodes.Return, code[8].Opcode);
+    }
+
+    [Fact]
+    public void APlanWithoutAFailureFunctionIsRefused()
+    {
+        var layouts = new RecordingLayoutProvider(WasmTargetLayout.For(WasmTarget.Wasm32));
+        var initializer = new StaticInitializerFunction("owner", 101, 71, 240);
+
+        Assert.Throws<ArgumentException>("plan", () => new StaticInitializerFunctionEmitter(layouts,
+            WasmRuntimeImports.CreateCatalog(), new AddressInstructionEmitter(layouts), new ExceptionPayloadBlockEmitter(layouts),
+            new StaticInitializerRecordingWriters()).Emit(initializer, new([initializer], null)));
     }
 }
 

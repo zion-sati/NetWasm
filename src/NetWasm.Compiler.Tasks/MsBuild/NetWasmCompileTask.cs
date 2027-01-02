@@ -81,15 +81,26 @@ public sealed class NetWasmCompileTask : ToolTask
     // build fails calls into modules it does not link.
     public ITaskItem[] NativeLibraries { get; set; } = [];
     public bool LinkedNativeOnly { get; set; }
+    // A list of calls that call another method instead, which an earlier build step wrote; empty for none.
+    public string? CallReplacementsPath { get; set; }
     // NetWasmMissingApiAsError: a reached method naming a member its declaring type lacks fails the compile, rather
     // than compiling to a body that throws MissingMethodException or MissingFieldException.
     public bool MissingApiAsError { get; set; }
     // NetWasmJavaScriptInteropAsError: a program no JavaScript host runs fails the compile if it reaches JavaScript
     // interop, rather than compiling it to throw PlatformNotSupportedException.
     public bool JavaScriptInteropAsError { get; set; }
+    // NetWasmBarebones: a program without a runtime, whose failed checks trap.
+    public bool Barebones { get; set; }
     // NetWasmReceiverFlowAudit: a qualification build whose precise dispatch sites fail fast on a receiver outside
     // the receiver flow analysis's set.
     public bool ReceiverFlowAudit { get; set; }
+
+    // NetWasmValueSetAudit: a qualification build that fails where code runs that no value was found to run.
+    public bool ValueSetAudit { get; set; }
+
+    // NetWasmHotReload: the assemblies the solution builds, whose methods a patch may replace in the running program.
+    public ITaskItem[] HotReloadAssemblies { get; set; } = [];
+
     // The project's RuntimeHostConfigurationOption items; those marked Trim="true" with a Boolean value are folded,
     // as ILLink folds them.
     public ITaskItem[] RuntimeHostConfigurationOptions { get; set; } = [];
@@ -106,12 +117,41 @@ public sealed class NetWasmCompileTask : ToolTask
     public bool VerifyCompiledUnits { get; set; }
     // NetWasmCompileTimings: nwc writes the time each compiler stage took (-timings+).
     public bool Timings { get; set; }
+    // Leave the module as it was and write what a program that starts from it needs beside it, where the edit allows.
+    public bool LoadPatch { get; set; }
+
+    /// <summary>The file that names the project's loaded compiler, which does the compile where it can; empty for a build that uses none.</summary>
+    public string? LoadedCompilerNotePath { get; set; }
+
+    /// <summary>The file the development server keeps while it runs: a loaded compiler ends with that server.</summary>
+    public string? LoadedCompilerServerPath { get; set; }
+
+    /// <summary>Whether this build ended a loaded compiler, for which another <c>nwc</c> may still have waited.</summary>
+    public bool LoadedCompilerEnded { get; set; }
+
+    /// <summary>Where to leave the arguments for the edits after this build, in the folder that they get; empty for a build without them.</summary>
+    public string? EditArgumentsPath { get; set; }
+
+    /// <summary>Why there are no such arguments, or empty. The build is as good as any other.</summary>
+    [Output]
+    public string EditArgumentsFailure { get; private set; } = string.Empty;
+
+    // NetWasmMaxCpuCount: the most cores nwc runs on; empty for all of them.
+    public string MaxCpuCount { get; set; } = string.Empty;
     // Cut lazily loaded pieces (NetWasmCodeSplitting; docs/code-splitting.md).
     public bool CodeSplitting { get; set; }
+    // Vector operations whose results may depend on the hardware use relaxed SIMD.
+    public bool RelaxedSimd { get; set; }
     public bool CompileAsLibrary { get; set; }
     // A plain core module of the selected WIT world, without WASI (-target:coremodule).
     public bool PlainCoreModule { get; set; }
     public bool UseJavaScriptExportBoundary { get; set; }
+    // The JavaScript host's own files, which answer at once, are the only ones the program can use.
+    public bool HostFilesAnswerAtOnce { get; set; }
+    // The JavaScript host is one that the build writes, which takes console output with one call.
+    public bool HostTakesOutput { get; set; }
+    // The JavaScript host is one that the build writes, which gives the program its symbols files with one call.
+    public bool HostGivesSymbols { get; set; }
     public bool NoLogo { get; set; }
     public string Optimization { get; set; } = "Oz";
     public string ManagedLoopInvariantFieldHoisting { get; set; } = "Auto";
@@ -163,6 +203,10 @@ public sealed class NetWasmCompileTask : ToolTask
     public string ManagedStaticPreinitialization { get; set; } = "Auto";
     public string ManagedConstantMathFolding { get; set; } = "Auto";
 
+    public string ManagedConditionalLoopVectorization { get; set; } = "Auto";
+    public string ManagedUntakenBranchElimination { get; set; } = "Auto";
+    public string StartupSnapshot { get; set; } = "Auto";
+
     protected override string ToolName => "nwc";
 
     protected override MessageImportance StandardOutputLoggingImportance => MessageImportance.High;
@@ -171,6 +215,15 @@ public sealed class NetWasmCompileTask : ToolTask
 
     public override bool Execute()
     {
+        try
+        {
+            LimitCores(Environment.ProcessorCount);
+        }
+        catch (InvalidTaskInputException exception)
+        {
+            Log.LogError(exception.Message);
+            return false;
+        }
         Log.LogMessage(
             MessageImportance.High,
             "NetWasm: Compiling {0} for {1}...",
@@ -180,8 +233,22 @@ public sealed class NetWasmCompileTask : ToolTask
         {
             return false;
         }
+        if (EditArgumentsPath is { Length: > 0 })
+        {
+            EditArgumentsFailure = EditArgumentsWriter.Write(EditArgumentsPath, EditArguments()) ?? string.Empty;
+        }
         Log.LogMessage(MessageImportance.High, "NetWasm: Wrote {0}.", Path.GetFullPath(CoreModulePath));
         return true;
+    }
+
+    // The .NET runtime counts this many processors, in decimal, so everything nwc sizes by the processor count
+    // follows, the collector's heaps included.
+    internal void LimitCores(int processorCount)
+    {
+        if (MaxCpuCountParser.Parse(MaxCpuCount, processorCount) is { } count)
+        {
+            EnvironmentVariables = [.. EnvironmentVariables ?? [], $"DOTNET_PROCESSOR_COUNT={count}"];
+        }
     }
 
     internal string FullPathToTool => GenerateFullPathToTool();
@@ -229,10 +296,16 @@ public sealed class NetWasmCompileTask : ToolTask
         return builder.ToString();
     }
 
-    protected override string GenerateResponseFileCommands()
+    protected override string GenerateResponseFileCommands() => ResponseFile(NoLogo, LoadPatch).ToString();
+
+    // Whoever compiles an edit adds its name and asks for a load patch, which this build may have been unable to make. It reads
+    // the first line as nwc's answer. All else is as in the build, or the loaded nwc of one would not serve the other.
+    internal string EditArguments() => ResponseFile(noLogo: true, loadPatch: false).ToString();
+
+    private CommandLineBuilder ResponseFile(bool noLogo, bool loadPatch)
     {
         var builder = new CommandLineBuilder(quoteHyphensOnCommandLine: false, useNewLineSeparator: true);
-        if (NoLogo)
+        if (noLogo)
         {
             builder.AppendSwitch("-nologo");
         }
@@ -307,6 +380,7 @@ public sealed class NetWasmCompileTask : ToolTask
         {
             builder.AppendSwitchIfNotNull("-nativearchive:", $"{library}={archive}");
         }
+        AppendIfNotEmpty(builder, "-callreplacements:", CallReplacementsPath);
         if (MissingApiAsError)
         {
             builder.AppendSwitch("-missingapierror+");
@@ -315,9 +389,21 @@ public sealed class NetWasmCompileTask : ToolTask
         {
             builder.AppendSwitch("-javascriptinteroperror+");
         }
+        if (Barebones)
+        {
+            builder.AppendSwitch("-barebones+");
+        }
         if (ReceiverFlowAudit)
         {
             builder.AppendSwitch("-receiverflowaudit+");
+        }
+        if (ValueSetAudit)
+        {
+            builder.AppendSwitch("-valuesetaudit+");
+        }
+        foreach (var assembly in HotReloadAssemblies)
+        {
+            builder.AppendSwitchIfNotNull("-hotreloadassembly:", assembly.ItemSpec);
         }
         if (LinkedNativeOnly)
         {
@@ -334,6 +420,18 @@ public sealed class NetWasmCompileTask : ToolTask
         {
             builder.AppendSwitch("-jsexportboundary+");
         }
+        if (HostFilesAnswerAtOnce)
+        {
+            builder.AppendSwitch("-hostfilesatonce+");
+        }
+        if (HostTakesOutput)
+        {
+            builder.AppendSwitch("-hosttakesoutput+");
+        }
+        if (HostGivesSymbols)
+        {
+            builder.AppendSwitch("-hostgivessymbols+");
+        }
         if (StructuredDiagnostics)
         {
             builder.AppendSwitch("-structureddiagnostics+");
@@ -346,9 +444,30 @@ public sealed class NetWasmCompileTask : ToolTask
         {
             builder.AppendSwitch("-verifycompiledunits+");
         }
+        if (loadPatch)
+        {
+            builder.AppendSwitch("-loadpatch+");
+        }
+        if (LoadedCompilerServerPath is { Length: > 0 })
+        {
+            builder.AppendSwitchIfNotNull("-loadedcompiler:", LoadedCompilerNotePath);
+            builder.AppendSwitchIfNotNull("-loadedcompilerserver:", LoadedCompilerServerPath);
+        }
+        else if (LoadedCompilerEnded)
+        {
+            builder.AppendSwitchIfNotNull("-loadedcompilerended:", LoadedCompilerNotePath);
+        }
+        if (EditArgumentsPath is { Length: > 0 })
+        {
+            builder.AppendSwitchIfNotNull("-editfolder:", Path.GetDirectoryName(Path.GetFullPath(EditArgumentsPath)));
+        }
         if (CodeSplitting)
         {
             builder.AppendSwitch("-codesplitting+");
+        }
+        if (RelaxedSimd)
+        {
+            builder.AppendSwitch("-relaxedsimd+");
         }
         if (Timings)
         {
@@ -408,6 +527,8 @@ public sealed class NetWasmCompileTask : ToolTask
                      ("deadvalueelimination", ManagedDeadValueElimination),
                      ("staticpreinitialization", ManagedStaticPreinitialization),
                      ("constantmathfolding", ManagedConstantMathFolding),
+                     ("conditionalloopvectorization", ManagedConditionalLoopVectorization),
+                     ("untakenbranchelimination", ManagedUntakenBranchElimination),
                  })
         {
             if (value is not ("" or "Auto"))
@@ -415,7 +536,11 @@ public sealed class NetWasmCompileTask : ToolTask
                 builder.AppendSwitchIfNotNull($"-managed{name}:", value);
             }
         }
-        return builder.ToString();
+        if (StartupSnapshot is not ("" or "Auto"))
+        {
+            builder.AppendSwitchIfNotNull("-startupsnapshot:", StartupSnapshot);
+        }
+        return builder;
     }
 
     private static void AppendIfNotEmpty(CommandLineBuilder builder, string option, string? value)

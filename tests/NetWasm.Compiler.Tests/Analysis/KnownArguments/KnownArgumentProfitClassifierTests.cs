@@ -4,6 +4,7 @@
 using NetWasm.Compiler.Analysis;
 using NetWasm.Compiler.Analysis.Constants;
 using NetWasm.Compiler.Analysis.KnownArguments;
+using NetWasm.Compiler.Analysis.TypeFacts;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Core.UnsafeAccessors;
 
@@ -23,6 +24,31 @@ public sealed class KnownArgumentProfitClassifierTests
         facts: static definition => definition with { IsVirtual = true });
     private static readonly MethodInstanceModel SquarePerimeter = Method("Perimeter", 14, 0, isStatic: false, declaringType: Square,
         facts: static definition => definition with { RelativeVirtualAddress = 0 });
+
+    // A cast the object always passes is not worth a copy of its own.
+    [Fact]
+    public void ATypeTestTheObjectsClassDecidesProfits()
+    {
+        Assert.True(Profits(CilOperation.IsInstance, Shape, SquareObject));
+        Assert.True(Profits(CilOperation.IsInstance, Circle, SquareObject));
+        Assert.False(Profits(CilOperation.IsInstance, Point, SquareObject));
+        Assert.False(Profits(CilOperation.IsInstance, Shape, KnownNull.Instance));
+        Assert.False(Profits(CilOperation.CastClass, Shape, SquareObject));
+
+        static bool Profits(CilOperation operation, CliTypeIdentity type, KnownValue value) => Classifier(new Bodies(Body(Tester,
+            Argument(0, 0), Row(operation, 1, new CilOperand.TypeIdentity(type)), Row(CilOperation.Pop, 1), Row(CilOperation.Return, 0))))
+            .Profits(Tester, 0, value);
+    }
+
+    // Null has no class to compare: reading it throws.
+    [Fact]
+    public void AComparisonOfTheObjectsClassProfits()
+    {
+        var bodies = new Bodies(Body(Tester, [.. Compares(Circle), Row(CilOperation.Return, 0)]));
+
+        Assert.True(Classifier(bodies).Profits(Tester, 0, SquareObject));
+        Assert.False(Classifier(bodies).Profits(Tester, 0, KnownNull.Instance));
+    }
 
     [Fact]
     public void ANullTestProfitsFromEitherValue()
@@ -204,20 +230,19 @@ public sealed class KnownArgumentProfitClassifierTests
     public void RejectsMissingDependenciesAndInputs()
     {
         var bodies = new Bodies();
-        var analyzer = Analyzer();
-        var uses = new KnownArgumentUseFinder(Resolver.Instance, new BranchOperandCounter(), new LoweredSwitchTestReader());
+        var uses = CalleeUses(bodies);
         var dispatch = new Dispatch();
-        var copies = new KnownArgumentCopyClassifier(new CompilerHandledCallClassifier(new Intrinsics()));
+        var copies = Copies();
         var delegates = new DelegateCalls();
+        var typeTests = new TypeTests();
         var constants = new Constants();
 
-        Assert.Throws<ArgumentNullException>(() => new KnownArgumentProfitClassifier(null!, analyzer, uses, dispatch, copies, delegates, constants));
-        Assert.Throws<ArgumentNullException>(() => new KnownArgumentProfitClassifier(bodies, null!, uses, dispatch, copies, delegates, constants));
-        Assert.Throws<ArgumentNullException>(() => new KnownArgumentProfitClassifier(bodies, analyzer, null!, dispatch, copies, delegates, constants));
-        Assert.Throws<ArgumentNullException>(() => new KnownArgumentProfitClassifier(bodies, analyzer, uses, null!, copies, delegates, constants));
-        Assert.Throws<ArgumentNullException>(() => new KnownArgumentProfitClassifier(bodies, analyzer, uses, dispatch, null!, delegates, constants));
-        Assert.Throws<ArgumentNullException>(() => new KnownArgumentProfitClassifier(bodies, analyzer, uses, dispatch, copies, null!, constants));
-        Assert.Throws<ArgumentNullException>(() => new KnownArgumentProfitClassifier(bodies, analyzer, uses, dispatch, copies, delegates, null!));
+        Assert.Throws<ArgumentNullException>(() => new KnownArgumentProfitClassifier(null!, dispatch, copies, delegates, constants, typeTests));
+        Assert.Throws<ArgumentNullException>(() => new KnownArgumentProfitClassifier(uses, null!, copies, delegates, constants, typeTests));
+        Assert.Throws<ArgumentNullException>(() => new KnownArgumentProfitClassifier(uses, dispatch, null!, delegates, constants, typeTests));
+        Assert.Throws<ArgumentNullException>(() => new KnownArgumentProfitClassifier(uses, dispatch, copies, null!, constants, typeTests));
+        Assert.Throws<ArgumentNullException>(() => new KnownArgumentProfitClassifier(uses, dispatch, copies, delegates, null!, typeTests));
+        Assert.Throws<ArgumentNullException>(() => new KnownArgumentProfitClassifier(uses, dispatch, copies, delegates, constants, null!));
         var classifier = Classifier(bodies);
         Assert.Throws<ArgumentNullException>(() => classifier.Profits(null!, 0, KnownNull.Instance));
         Assert.Throws<ArgumentNullException>(() => classifier.Profits(Tester, 0, null!));

@@ -38,6 +38,7 @@ public sealed class SharedObjectDispatchResolverTests
         Assert.Null(resolver.Resolve(f.Method(1, "GetHashCode", Type("Owner"))));
         Assert.Null(resolver.Resolve(f.Method(2, "Equals", Object, parameters: [Object, Object], isStatic: true)));
         Assert.Null(resolver.Resolve(f.Method(3, "Equals", Object)));
+        Assert.Null(resolver.Resolve(f.Method(5, "Equals", Object, parameters: [Object], isStatic: true)));
         Assert.Null(resolver.Resolve(f.Method(4, "Finalize", Object)));
         Assert.Empty(f.Lookups);
     }
@@ -58,14 +59,15 @@ public sealed class SharedObjectDispatchResolverTests
     public void RejectsNullDependenciesAndDeclaration()
     {
         var f = new ExecutionPlannerFixture();
-        Assert.Throws<ArgumentNullException>(() => new SharedObjectDispatchResolver(null!, f, f, f));
-        Assert.Throws<ArgumentNullException>(() => new SharedObjectDispatchResolver(f, null!, f, f));
-        Assert.Throws<ArgumentNullException>(() => new SharedObjectDispatchResolver(f, f, null!, f));
-        Assert.Throws<ArgumentNullException>(() => new SharedObjectDispatchResolver(f, f, f, null!));
+        Assert.Throws<ArgumentNullException>(() => new SharedObjectDispatchResolver(null!, f, f, f, f));
+        Assert.Throws<ArgumentNullException>(() => new SharedObjectDispatchResolver(new ObjectMethodBodyNamer(), null!, f, f, f));
+        Assert.Throws<ArgumentNullException>(() => new SharedObjectDispatchResolver(new ObjectMethodBodyNamer(), f, null!, f, f));
+        Assert.Throws<ArgumentNullException>(() => new SharedObjectDispatchResolver(new ObjectMethodBodyNamer(), f, f, null!, f));
+        Assert.Throws<ArgumentNullException>(() => new SharedObjectDispatchResolver(new ObjectMethodBodyNamer(), f, f, f, null!));
         Assert.Throws<ArgumentNullException>(() => Create(f).Resolve(null!));
     }
 
-    private static SharedObjectDispatchResolver Create(ExecutionPlannerFixture f) => new(f, f, f, f);
+    private static SharedObjectDispatchResolver Create(ExecutionPlannerFixture f) => new(new ObjectMethodBodyNamer(), f, f, f, f);
 
     private static void RegisterHelpers(ExecutionPlannerFixture f) => f.RegisterType(
         "System.Runtime.CompilerServices.SharedObjectDispatch",

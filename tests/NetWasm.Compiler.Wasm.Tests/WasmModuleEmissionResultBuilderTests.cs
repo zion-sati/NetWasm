@@ -58,6 +58,30 @@ public sealed class WasmModuleEmissionResultBuilderTests
         Assert.Null(result.NativeCallbackSupport);
     }
 
+    // The module keeps an import for each number its calls use; what links it is told of each import once. Two imports
+    // that only look the same are the program's own, and stay for the link to reject.
+    [Fact]
+    public void ListsAnImportThatStandsInForAnotherOnce()
+    {
+        var modules = new RecordingModuleBuilder();
+        var initialize = new WasmFunctionImport("runtime", "initialize", WasmFunctionType.Create(CliValueKind.Void));
+        var first = new WasmFunctionImport("host", "call", WasmFunctionType.Create(CliValueKind.Void));
+        var second = new WasmFunctionImport("host", "call", WasmFunctionType.Create(CliValueKind.Void));
+        var function = new WasmFunctionDefinition("run", WasmFunctionType.Create(CliValueKind.Void), [1]);
+        var request = new WasmModuleEmissionBuildRequest(
+            new([initialize, initialize, first, second], "runtime", "memory", [function], [], [], false, WasmTarget.Wasm32, false),
+            512, [], [], []);
+
+        var result = CreateBuilder(modules, new RecordingMetricProjector()).Build(request);
+
+        Assert.Equal(4, modules.Imports.Count);
+        Assert.Equal(5, result.FunctionCount);
+        Assert.Collection(result.FunctionImports,
+            import => Assert.Same(initialize, import),
+            import => Assert.Same(first, import),
+            import => Assert.Same(second, import));
+    }
+
     [Theory]
     [InlineData(WasmTarget.Wasm32, WasmValueType.I32)]
     [InlineData(WasmTarget.Wasm64, WasmValueType.I64)]
@@ -107,7 +131,23 @@ public sealed class WasmModuleEmissionResultBuilderTests
         var result = CreateBuilder(new RecordingModuleBuilder(), new RecordingMetricProjector()).Build(request);
 
         Assert.Equal("scalar", Assert.Single(result.NativeImports).EntryPoint);
-        Assert.Equal(["host_ui"], result.ImportModules.ToArray());
+        Assert.Equal([("host_ui", "create_node"), ("host_ui", "remove_node")],
+            result.UnchangedImports.Select(import => (import.Module, import.Name)));
+    }
+
+    [Fact]
+    public void NamesTheUnmanagedCallTrampolines()
+    {
+        var callSites = NativeAbiTestSupport.CallSitePlanner().Plan(
+            [new(MethodSignatureModel.Create(CliValueKind.Void, CliValueKind.I8), "M", 0)], NativeCallbackPlan.Empty, 0);
+        var plan = NativeImportPlan.Empty with { CallSites = callSites };
+        var request = new WasmModuleEmissionBuildRequest(
+            new([], "runtime", "memory", [], [], [], false, WasmTarget.Wasm32, false), 512, [], [], [])
+        { NativeImports = plan };
+
+        var result = CreateBuilder(new RecordingModuleBuilder(), new RecordingMetricProjector()).Build(request);
+
+        Assert.Equal([callSites.Trampolines[0].Symbol], result.NativeCallbackSupport!.Trampolines);
     }
 
     [Theory]
@@ -171,6 +211,15 @@ public sealed class WasmModuleEmissionResultBuilderTests
             [])
         {
             NativeCallbacks = callbacks,
+            NativeImports = NativeImportPlan.Empty with
+            {
+                CallSites = new([
+                new("netwasm_calli_i", WasmFunctionType.Create(CliValueKind.I4, CliValueKind.NativeInt), new(20)),
+                new("netwasm_calli_v", WasmFunctionType.Create(CliValueKind.Void, CliValueKind.NativeInt), new(21))
+                {
+                    DelegateStubFinder = callbacks.Methods[0].RuntimeImportSymbol,
+                }], ImmutableDictionary<string, NativeCallSiteLowering>.Empty)
+            },
         };
 
         var result = CreateBuilder(
@@ -193,8 +242,10 @@ public sealed class WasmModuleEmissionResultBuilderTests
             callback.ReturnType);
         Assert.Equal([callback.ApplicationExportName],
             support.TemporaryApplicationExports.ToArray());
-        Assert.Equal([callback.RuntimeGetterExportName!],
+        Assert.Equal([callback.RuntimeGetterExportName!, "netwasm_calli_i", "netwasm_calli_v"],
             support.TemporaryRuntimeExports.ToArray());
+        // The native link sends C's calls of these signatures through their trampolines.
+        Assert.Equal(["netwasm_calli_v"], support.AskingTrampolines);
     }
 
     private static NativeMethodImport CreateNativeImport(int token, string library, string entry,
@@ -208,7 +259,7 @@ public sealed class WasmModuleEmissionResultBuilderTests
         { NativeImport = declaration };
         var method = new MethodInstanceModel(definition, CliTypeIdentity.Named(assembly, "Test", "Native", false), [], signature);
         return new(method, NativeAbiTestSupport.Plan(declaration, signature, signature),
-            new(RuntimeAbi.RuntimeModule, entry, new(signature.ParameterTypes, signature.ReturnType)));
+            new(wasmImportLinkage ? library : RuntimeAbi.RuntimeModule, entry, new(signature.ParameterTypes, signature.ReturnType)));
     }
 
     [Fact]
@@ -244,6 +295,10 @@ public sealed class WasmModuleEmissionResultBuilderTests
         public bool IncludeManagedExceptionTag { get; private set; }
         public bool IncludeNameSection { get; private set; }
         public WasmTarget Target { get; private set; }
+
+        public byte[] Build(WasmModuleBuildRequest request) => Build(
+            request.FunctionImports, request.MemoryImportModule, request.MemoryImportName, request.Functions, request.Exports,
+            request.DataSegments, request.IncludeManagedExceptionTag, request.Target, request.IncludeNameSection);
 
         public byte[] Build(IReadOnlyList<WasmFunctionImport> functionImports,
             string memoryImportModule, string memoryImportName,

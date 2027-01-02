@@ -45,6 +45,29 @@ public sealed class AppContextHostPropertiesCompilationTests
             result.ApplicationModule, assets.Directory, 41, WasmTarget.Wasm32, result.StaticDataEnd));
     }
 
+    // A program that sets no data pays only for the value of a property it reads by a constant name.
+    [Fact]
+    public void APropertyReadByAConstantNameKeepsNoSearch()
+    {
+        using var assets = TestAssets.Create();
+        var assembly = assets.CompileOptimizedSource("HostPropertiesFixture", """
+            public static class EntryPoint
+            {
+                public static int Run(int input) =>
+                    System.AppContext.GetData("Example.Set") as string == "yes" && System.AppContext.GetData("Example.Missing") is null ? 1 : 0;
+            }
+            """);
+
+        var result = NetWasmCompiler.Compile(new CompilerOptions(assembly, [assets.CoreLib], "EntryPoint", "Run", []) with
+        {
+            RuntimeProperties = [("Example.Other", "no"), ("Example.Set", "yes")],
+        });
+
+        Assert.DoesNotContain(result.Program.Methods.Values, static body =>
+            body.Method.Definition.Name is "GetData" or "ConfiguredValue" or "HostValue" or "ConfigurationProperties");
+        Assert.Equal(1, ExecuteWithStandardWasiNode(result.ApplicationModule, assets.Directory, 41, WasmTarget.Wasm32, result.StaticDataEnd));
+    }
+
     private const string Source = """
         using System;
         using System.IO;

@@ -14,6 +14,9 @@ namespace NetWasm.Compiler.Analysis.Constants;
 // before the branch meets the instruction after it. Code a folded check cut
 // off, such as a throw, is what usually lies between. No exception region may
 // begin or end inside the span.
+// A return with nothing but unreachable blocks after it leaves it to the body's last return in the same way. Inlined,
+// it would be a branch to the code after the call, where the value it returns meets no other. A return that suspends a lowered
+// runtime-async method is none of these: its caller tells it apart.
 internal sealed class DeadJumpRewriter(IControlFlowGraphBuilder graphs) : IMethodRewriteRule
 {
     private readonly IControlFlowGraphBuilder _graphs = graphs ?? throw new ArgumentNullException(nameof(graphs));
@@ -21,7 +24,7 @@ internal sealed class DeadJumpRewriter(IControlFlowGraphBuilder graphs) : IMetho
     public CilMethodBody Rewrite(CilMethodBody body)
     {
         ArgumentNullException.ThrowIfNull(body);
-        if (!body.Instructions.Any(static instruction => instruction.Operation == CilOperation.Branch)) return body;
+        if (!body.Instructions.SkipLast(1).Any(static instruction => instruction.Operation is CilOperation.Branch or CilOperation.Return)) return body;
         var graph = _graphs.Build(body);
         var blocks = graph.Blocks;
         var boundaries = body.ExceptionRegions
@@ -32,12 +35,24 @@ internal sealed class DeadJumpRewriter(IControlFlowGraphBuilder graphs) : IMetho
                 region.FilterOffset ?? -1,
             })
             .ToHashSet();
+        var last = body.Instructions[^1];
         var nops = new System.Collections.Generic.HashSet<int>();
         for (var index = 0; index < blocks.Length; index++)
         {
             var block = blocks[index];
-            if (!graph.ReachableBlocks.Contains(block.Index) ||
-                block.Terminator is not { Operation: CilOperation.Branch, Operand: CilOperand.BranchTarget { Offset: var target } } ||
+            if (!graph.ReachableBlocks.Contains(block.Index)) continue;
+            if (block.Terminator.Operation == CilOperation.Return)
+            {
+                if (last is { Operation: CilOperation.Return, Suspends: false } && !block.Terminator.Suspends && block.Terminator.Offset < last.Offset &&
+                    !blocks[(index + 1)..].Any(later => graph.ReachableBlocks.Contains(later.Index)) &&
+                    !boundaries.Any(offset => offset > block.Terminator.Offset))
+                {
+                    nops.UnionWith(body.Instructions.Select(static instruction => instruction.Offset)
+                        .Where(offset => offset >= block.Terminator.Offset && offset < last.Offset));
+                }
+                continue;
+            }
+            if (block.Terminator is not { Operation: CilOperation.Branch, Operand: CilOperand.BranchTarget { Offset: var target } } ||
                 target <= block.Terminator.Offset)
             {
                 continue;

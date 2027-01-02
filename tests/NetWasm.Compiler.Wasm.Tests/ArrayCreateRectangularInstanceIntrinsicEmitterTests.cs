@@ -4,8 +4,10 @@
 using System.Collections.Immutable;
 using System.Linq;
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Core.Numbering;
 using NetWasm.Compiler.Wasm.Emission;
 using NetWasm.Compiler.Wasm.Emission.Instructions;
+using NetWasm.Compiler.Wasm.Emission.NumberOrders;
 using NetWasm.Compiler.Wasm.Emission.Planning;
 using NetWasm.Compiler.Wasm.Emission.Instructions.Runtime;
 using NetWasm.Compiler.Wasm.Emission.Support;
@@ -46,7 +48,7 @@ public sealed class ArrayCreateRectangularInstanceIntrinsicEmitterTests
         };
         var emitter = Assert.IsAssignableFrom<IRuntimeIntrinsicEmitter>(new ArrayCreateRectangularInstanceIntrinsicEmitter(
             descriptors, layout, layout, imports, roots, addresses, new RectangularArrayFailureEmitter(exceptions),
-            new KeyedDispatchEmitter()));
+            new KeyedDispatchEmitter(new ProgramNumberOrderer()), new ProgramNumberOrderer()));
         var writer = new RecordingInstructionWriter();
 
         emitter.Emit(request, writer);
@@ -99,6 +101,8 @@ public sealed class ArrayCreateRectangularInstanceIntrinsicEmitterTests
 
     private sealed class RecordingAddresses : IAddressInstructionEmitter
     {
+        public void Emit(IWasmInstructionWriter code, ProgramNumber address) => Emit(code, address.Value + address.Offset);
+
         public List<int> Constants { get; } = [];
         public List<AddressOperation> Operations { get; } = [];
 

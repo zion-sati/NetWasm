@@ -4,6 +4,7 @@
 using Microsoft.Build.Framework;
 using Microsoft.Build.Utilities;
 using MsBuildTask = Microsoft.Build.Utilities.Task;
+using NetWasm.Hosting.Build.MsBuild;
 
 namespace NetWasm.Sdk.Pack.References;
 
@@ -59,9 +60,9 @@ public sealed class GenerateFrameworkFacadesTask : MsBuildTask
                 var path = Path.Combine(output, facade.Name + ".dll");
                 if (!File.Exists(path) || !File.ReadAllBytes(path).AsSpan().SequenceEqual(facade.Image))
                     File.WriteAllBytes(path, facade.Image);
-                var item = new TaskItem(path);
-                item.SetMetadata("ContractTypes", facade.ContractTypes.ToString(System.Globalization.CultureInfo.InvariantCulture));
-                item.SetMetadata("Forwarded", facade.Forwarded.ToString(System.Globalization.CultureInfo.InvariantCulture));
+                var item = LiteralItem.Of(path);
+                item.SetText("ContractTypes", facade.ContractTypes.ToString(System.Globalization.CultureInfo.InvariantCulture));
+                item.SetText("Forwarded", facade.Forwarded.ToString(System.Globalization.CultureInfo.InvariantCulture));
                 facades.Add(item);
             }
             Facades = [.. facades];

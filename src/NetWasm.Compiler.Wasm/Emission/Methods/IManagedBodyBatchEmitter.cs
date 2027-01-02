@@ -19,6 +19,8 @@ internal sealed record ManagedBodyEmission(
 {
     // The queries the body's emission made, when compiled units are on.
     public ImmutableArray<NetWasm.Compiler.Wasm.Units.UnitDependency> Dependencies { get; init; } = [];
+    // The program's numbers in the body, when compiled units are on; a restored body's unit keeps them.
+    public NumberOrders.EmittedNumbers Numbers { get; init; } = NumberOrders.EmittedNumbers.None;
     // Whether the body was restored from its compiled unit rather than emitted.
     public bool IsRestored => Unit is not null;
     // Where the unit the body was restored from is; it is kept there for the next compile.

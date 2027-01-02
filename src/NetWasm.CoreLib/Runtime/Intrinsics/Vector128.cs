@@ -1,6 +1,7 @@
 // Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
 // Copied from dotnet/runtime deae2e32bf0e018e09d64597b7c59b62b73bb3ce src/libraries/System.Private.CoreLib/src/System/Runtime/Intrinsics/Vector128.cs
+// UnpackLow and UnpackHigh use PackedSimd.Shuffle, as in dotnet/runtime b48d9e4e4bafd1e6776b28d6d6a430b287768087 (.NET 12).
 
 using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
@@ -1937,6 +1938,11 @@ namespace System.Runtime.Intrinsics
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static Vector128<double> FusedMultiplyAdd(Vector128<double> left, Vector128<double> right, Vector128<double> addend)
         {
+            // NetWasm: with NetWasmRelaxedSimd, the engine's multiply-add, which rounds twice on a CPU without FMA.
+            if (RelaxedSimd.IsSupported)
+            {
+                return MultiplyAddEstimate(left, right, addend);
+            }
             return Create(
                 Vector64.FusedMultiplyAdd(left._lower, right._lower, addend._lower),
                 Vector64.FusedMultiplyAdd(left._upper, right._upper, addend._upper)
@@ -1948,6 +1954,11 @@ namespace System.Runtime.Intrinsics
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static Vector128<float> FusedMultiplyAdd(Vector128<float> left, Vector128<float> right, Vector128<float> addend)
         {
+            // NetWasm: with NetWasmRelaxedSimd, the engine's multiply-add, which rounds twice on a CPU without FMA.
+            if (RelaxedSimd.IsSupported)
+            {
+                return MultiplyAddEstimate(left, right, addend);
+            }
             return Create(
                 Vector64.FusedMultiplyAdd(left._lower, right._lower, addend._lower),
                 Vector64.FusedMultiplyAdd(left._upper, right._upper, addend._upper)
@@ -4415,17 +4426,8 @@ namespace System.Runtime.Intrinsics
             }
             else if (PackedSimd.IsSupported)
             {
-                // Compose with two PackedSimd.Swizzle calls (clamp out-of-range to 0) plus OR.
-                // We call PackedSimd.Swizzle directly rather than Vector128.ShuffleNative because
-                // the latter goes through a Ssse3 -> AdvSimd.Arm64 -> PackedSimd dispatcher chain
-                // that the Mono SIMD intrinsic recognizer doesn't always lower cleanly.
-                // PackedSimd.Shuffle (two-vector i8x16.shuffle) requires constant lane indices
-                // and is impractical to call portably from generic code paths.
-                Vector128<byte> leftPart = PackedSimd.Swizzle(left,
-                    Vector128.Create((byte)0, 0xFF, 1, 0xFF, 2, 0xFF, 3, 0xFF, 4, 0xFF, 5, 0xFF, 6, 0xFF, 7, 0xFF));
-                Vector128<byte> rightPart = PackedSimd.Swizzle(right,
-                    Vector128.Create((byte)0xFF, 0, 0xFF, 1, 0xFF, 2, 0xFF, 3, 0xFF, 4, 0xFF, 5, 0xFF, 6, 0xFF, 7));
-                return leftPart | rightPart;
+                return PackedSimd.Shuffle(left, right,
+                    Vector128.Create((byte)0, 16, 1, 17, 2, 18, 3, 19, 4, 20, 5, 21, 6, 22, 7, 23));
             }
             ThrowHelper.ThrowNotSupportedException();
             return default;
@@ -4447,11 +4449,8 @@ namespace System.Runtime.Intrinsics
             }
             else if (PackedSimd.IsSupported)
             {
-                Vector128<byte> leftPart = PackedSimd.Swizzle(left,
-                    Vector128.Create((byte)8, 0xFF, 9, 0xFF, 10, 0xFF, 11, 0xFF, 12, 0xFF, 13, 0xFF, 14, 0xFF, 15, 0xFF));
-                Vector128<byte> rightPart = PackedSimd.Swizzle(right,
-                    Vector128.Create((byte)0xFF, 8, 0xFF, 9, 0xFF, 10, 0xFF, 11, 0xFF, 12, 0xFF, 13, 0xFF, 14, 0xFF, 15));
-                return leftPart | rightPart;
+                return PackedSimd.Shuffle(left, right,
+                    Vector128.Create((byte)8, 24, 9, 25, 10, 26, 11, 27, 12, 28, 13, 29, 14, 30, 15, 31));
             }
             ThrowHelper.ThrowNotSupportedException();
             return default;

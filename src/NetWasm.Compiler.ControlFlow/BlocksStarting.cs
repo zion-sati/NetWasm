@@ -3,6 +3,7 @@
 
 using System.Collections.Generic;
 using System.Collections.Immutable;
+using System.Linq;
 
 namespace NetWasm.Compiler.ControlFlow;
 
@@ -29,15 +30,15 @@ internal static class BlocksStarting
         return found.ToImmutable();
     }
 
-    // The blocks among those that the entry reaches by any edge (normal, exceptional or through a finally) without
-    // leaving them: every block that structuring from the entry can meet, and an edge from one of them leads into the
-    // range exactly when it leads to one of them. Listing the whole range instead cost each of a row of protected
-    // blocks' continuations, which run to the method's end, a walk over the rest of the method.
-    internal static ImmutableHashSet<int> ReachedBetween(ControlFlowGraph graph, int entry, int start, int end)
+    // The blocks among those, without the ones left out, that the entries reach by any edge (normal, exceptional or
+    // through a finally) without leaving them: every block that structuring from an entry can meet, and an edge from one
+    // of them leads into the range exactly when it leads to one of them. Listing the whole range instead cost each of a
+    // row of protected blocks' continuations, which run to the method's end, a walk over the rest of the method.
+    internal static ImmutableHashSet<int> ReachedBetween(ControlFlowGraph graph, IEnumerable<int> entries, int start, int end,
+        ImmutableHashSet<int>? leftOut = null)
     {
         var found = ImmutableHashSet.CreateBuilder<int>();
-        var pending = new Stack<int>();
-        if (Within(entry)) pending.Push(entry);
+        var pending = new Stack<int>(entries.Where(Within));
         while (pending.TryPop(out var block))
         {
             if (!found.Add(block)) continue;
@@ -47,7 +48,8 @@ internal static class BlocksStarting
         }
         return found.ToImmutable();
 
-        bool Within(int block) => graph.GetBlock(block).StartOffset >= start && graph.GetBlock(block).StartOffset < end;
+        bool Within(int block) =>
+            leftOut?.Contains(block) != true && graph.GetBlock(block).StartOffset >= start && graph.GetBlock(block).StartOffset < end;
 
         void Follow(ImmutableArray<int> successors)
         {

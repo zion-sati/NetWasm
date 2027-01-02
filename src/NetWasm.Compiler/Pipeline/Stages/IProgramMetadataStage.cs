@@ -8,5 +8,5 @@ namespace NetWasm.Compiler.Pipeline.Stages;
 internal interface IProgramMetadataStage
 {
     // Checks the metadata the compile loaded and detects what changed since the last compile.
-    ProgramMetadata Read(CompilationRun run, MetadataCompilationSnapshot metadata);
+    ProgramMetadata Read(CompilationRun run, MetadataCompilationSnapshot metadata, LastCompilationInputs? last);
 }

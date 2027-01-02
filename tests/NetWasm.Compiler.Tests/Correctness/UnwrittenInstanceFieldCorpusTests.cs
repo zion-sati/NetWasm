@@ -12,7 +12,9 @@ namespace NetWasm.Compiler.Tests.Correctness;
 // A field one generic instantiation writes (directly, through a derived class's code, or from outside) keeps its values
 // there, and reads as its default in an instantiation nothing writes. A read through a receiver other than `this` (an
 // inlined getter's) reads the default too and still throws on a null receiver; a struct's field is left alone, since a
-// struct is written whole (here through memory) without the field being named.
+// struct is written whole (here through memory) without the field being named. Fields one statement resets to zero read
+// as their default, and fields one statement gives another value (a chained assignment, one that widens) keep it.
+// A long whose only plain store resets it keeps what Interlocked.Add, a pointer or an expression tree gives it.
 public sealed class UnwrittenInstanceFieldCorpusTests(CorrectnessTestRunner runner)
 {
     [Fact]
@@ -21,14 +23,16 @@ public sealed class UnwrittenInstanceFieldCorpusTests(CorrectnessTestRunner runn
             "UnwrittenInstanceFieldCorpus",
             "NetWasm.Correctness.UnwrittenInstanceFields",
             Source,
-            [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14])
+            [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19])
         {
+            AllowUnsafe = true,
             ExecuteWasm64 = true,
             ExecuteOptimizedWasm = true,
         });
 
     internal const string Source = """
             using System;
+            using System.Linq.Expressions;
             using System.Text;
             using System.Runtime.InteropServices;
             using System.Threading;
@@ -147,6 +151,79 @@ public sealed class UnwrittenInstanceFieldCorpusTests(CorrectnessTestRunner runn
                 private static void Store(ref int target, int value) => target = value;
             }
 
+            public sealed class Chained
+            {
+                private int _first = 1;
+                private int _second;
+                private int _third;
+                private long _wide;
+                private int _narrow;
+                private nint _native;
+                private int _mixed;
+                private long _mixedWide;
+                private double _real;
+                private double _negative;
+                private static int s_shared;
+                private int _own;
+
+                public void Reset()
+                {
+                    _second = _third = 0;
+                    _wide = _narrow = 0;
+                    _native = 0;
+                    _real = 0.0;
+                }
+
+                public void Fill(int input)
+                {
+                    _first = _mixed = 0;
+                    _mixedWide = _mixed = input + 3;
+                    _negative = -0.0;
+                    _own = s_shared = input + 2;
+                }
+
+                public long Read() => _first + _second * 10L + _third * 100L + _wide * 1000 + _narrow * 7 + (long)_native +
+                    _mixed * 3 + _mixedWide * 5 + (long)_real + (double.IsNegative(_negative) ? 10000 : 0) + _own * 11 + s_shared * 13;
+            }
+
+            public sealed class ResetThenAdded
+            {
+                private long _count;
+
+                public long Run(int input)
+                {
+                    _count = 0;
+                    Interlocked.Add(ref _count, input);
+                    return _count;
+                }
+            }
+
+            public sealed class ResetThenPointedAt
+            {
+                private long _count;
+
+                public unsafe long Run(int input)
+                {
+                    _count = 0;
+                    fixed (long* count = &_count) *count = input * 2L;
+                    return _count;
+                }
+            }
+
+            public sealed class ResetThenAssigned
+            {
+                private long _count;
+
+                public long Run(int input)
+                {
+                    _count = 0;
+                    Expression<Func<ResetThenAssigned, long>> read = counter => counter._count;
+                    var count = Expression.Field(Expression.Constant(this), (System.Reflection.FieldInfo)((MemberExpression)read.Body).Member);
+                    Expression.Lambda<Action>(Expression.Assign(count, Expression.Constant(input * 3L))).Compile()();
+                    return _count;
+                }
+            }
+
             public sealed class Failure : Exception
             {
                 private int _code;
@@ -176,6 +253,11 @@ public sealed class UnwrittenInstanceFieldCorpusTests(CorrectnessTestRunner runn
                     13 => MemoryMarshal.Cast<int, Pair>(new[] { input, input * 2 })[0].A * 100 +
                         MemoryMarshal.Cast<int, Pair>(new[] { input, input * 2 })[0].B,
                     14 => ByAddressRead(input),
+                    15 => ChainedRead(input, fill: false),
+                    16 => ChainedRead(input, fill: true),
+                    17 => (int)new ResetThenAdded().Run(input),
+                    18 => (int)new ResetThenPointedAt().Run(input),
+                    19 => (int)new ResetThenAssigned().Run(input),
                     _ => input > 100 ? new Settings(true, 5).Describe() : new Settings().Describe() + 1,
                 };
 
@@ -196,6 +278,14 @@ public sealed class UnwrittenInstanceFieldCorpusTests(CorrectnessTestRunner runn
                     var filled = new ByAddress();
                     filled.Fill(input);
                     return filled.Read();
+                }
+
+                private static int ChainedRead(int input, bool fill)
+                {
+                    var chained = new Chained();
+                    chained.Reset();
+                    if (fill) chained.Fill(input);
+                    return (int)chained.Read();
                 }
 
                 private static int ReadOutside(Plain? plain)

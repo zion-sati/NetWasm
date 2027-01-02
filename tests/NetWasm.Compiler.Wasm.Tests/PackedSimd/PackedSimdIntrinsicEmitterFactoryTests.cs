@@ -12,9 +12,9 @@ namespace NetWasm.Compiler.Wasm.Tests.PackedSimd;
 
 public sealed class PackedSimdIntrinsicEmitterFactoryTests
 {
-    // The shuffle shape has no collaborators, so a shuffle is lowered whole by what the factory makes.
+    // A shuffle is lowered whole by what the factory makes, its index check with the exception emitter it is given.
     [Fact]
-    public void TheEmitterTheFactoryMakesLowersAShuffleAndTheLaneShapesWithTheExceptionEmitterItIsGiven()
+    public void TheEmitterTheFactoryMakesLowersAShuffleWithTheExceptionEmitterItIsGiven()
     {
         var exceptions = new RecordingExceptions();
         var vector = CliTypeIdentity.GenericInstantiation(
@@ -30,11 +30,13 @@ public sealed class PackedSimdIntrinsicEmitterFactoryTests
 
         Assert.Equal(
             [
+                "get a2", Const(Enumerable.Repeat((byte)0xE0, 16).ToArray()), Simd(WasmSimdOpcodes.V128And), Simd(WasmSimdOpcodes.V128AnyTrue),
+                Op(WasmOpcodes.If), Op(WasmOpcodes.End),
                 "get a0", "get a2", Simd(WasmSimdOpcodes.I8x16Swizzle), "get a1", "get a2", Const(Enumerable.Repeat((byte)16, 16).ToArray()),
                 Simd(WasmSimdOpcodes.I8x16Subtract), Simd(WasmSimdOpcodes.I8x16Swizzle), Simd(WasmSimdOpcodes.V128Or), "set a0",
             ],
             shuffle.Emitted());
-        Assert.Empty(exceptions.Raised);
+        Assert.Equal([(ManagedExceptionKind.ArgumentOutOfRange, shuffle.Instruction.Context.ManagedThrowFunction)], exceptions.Raised);
     }
 
     [Fact]

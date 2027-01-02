@@ -18,6 +18,9 @@ internal sealed class Il
 
     public int Offset(string label) => _labels[label];
 
+    // The offset of the next instruction.
+    public int Count => _instructions.Count;
+
     // The method's int locals.
     public int Locals { get; init; } = 1;
 

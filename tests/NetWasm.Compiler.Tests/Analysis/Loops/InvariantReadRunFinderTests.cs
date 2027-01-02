@@ -80,6 +80,18 @@ public sealed class InvariantReadRunFinderTests
 
     // h.count; brfalse L; L: + 1: a value pushed before a landing is a run of its own, and the one after it does not
     // join it.
+    // After a jump, up to the next landing, nothing runs: a branch there that takes a value nothing pushed is no part of the
+    // loop's stack, and a read there is no candidate.
+    [Fact]
+    public void CodeAfterAJumpThatNothingLandsOnIsNotRead()
+    {
+        // Test at 2: br 7; brfalse 7; ldarg.0; ldfld; pop; ldarg.0; ldfld.
+        var run = Assert.Single(Find([To(CilOperation.Branch, 7), To(CilOperation.BranchIfFalse, 7), Arg(0), ReadCount, Op(CilOperation.Pop),
+            Arg(0), ReadCount])!);
+
+        Assert.Equal((7, 8), (run.Start, run.End));
+    }
+
     [Fact]
     public void AValuePushedBeforeALandingDoesNotJoinOnePushedAfterIt() =>
         Assert.Equal("2-3 I4", Show(Find([Arg(0), ReadCount, Arg(1), To(CilOperation.BranchIfFalse, 6), Int(1), Op(CilOperation.Add)])));
@@ -143,7 +155,7 @@ public sealed class InvariantReadRunFinderTests
     public void RequiresItsCollaborators()
     {
         var facts = new Facts();
-        var runs = new InvariantRunReader(new FieldContainers(facts, facts, new SlotDeclaredTypeReader(new ArgumentTypeReader())), facts, facts);
+        var runs = new InvariantRunReader(FieldStoreFixtures.Containers(facts, facts), new FieldStorageClassifier(), facts, facts);
         Assert.Throws<ArgumentNullException>(() => new InvariantReadRunFinder(null!, new BlockEndStackEffectResolver(new StackEffectResolver(new NoCalls()))));
         Assert.Throws<ArgumentNullException>(() => new InvariantReadRunFinder(runs, null!));
     }
@@ -174,7 +186,7 @@ public sealed class InvariantReadRunFinderTests
     private static InvariantReadRunFinder Finder()
     {
         var facts = new Facts();
-        return new(new InvariantRunReader(new FieldContainers(facts, facts, new SlotDeclaredTypeReader(new ArgumentTypeReader())), facts, facts),
+        return new(new InvariantRunReader(FieldStoreFixtures.Containers(facts, facts), new FieldStorageClassifier(), facts, facts),
             new BlockEndStackEffectResolver(new StackEffectResolver(new NoCalls())));
     }
 

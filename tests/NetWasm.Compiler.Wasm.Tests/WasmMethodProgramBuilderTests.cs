@@ -21,7 +21,7 @@ public sealed class WasmMethodProgramBuilderTests
             2,
             [CliTypeIdentity.Primitive("i4", CliValueKind.I4)]);
         var lowerer = new RecordingLowerer();
-        var builder = new WasmMethodProgramBuilder(lowerer, new IndexedWorkExecutor(LargeStackWorkRunner.Shared), new CompilerParallelism(1));
+        var builder = new WasmMethodProgramBuilder(lowerer, new IndexedWorkExecutor(LargeStackWorkRunnerFactory.Shared), new CompilerParallelism(1));
 
         var result = ((IWasmMethodProgramBuilder)builder).Build(
             ImmutableDictionary<EntityKey, ManagedMethodBody>.Empty.Add(
@@ -48,7 +48,7 @@ public sealed class WasmMethodProgramBuilderTests
     [Fact]
     public void ConstructorAndBuildRejectMissingInputs()
     {
-        var work = new IndexedWorkExecutor(LargeStackWorkRunner.Shared);
+        var work = new IndexedWorkExecutor(LargeStackWorkRunnerFactory.Shared);
         var parallelism = new CompilerParallelism(1);
         Assert.Throws<ArgumentNullException>(() => new WasmMethodProgramBuilder(null!, work, parallelism));
         Assert.Throws<ArgumentNullException>(() =>
@@ -74,7 +74,7 @@ public sealed class WasmMethodProgramBuilderTests
             .Select(token => CreateManagedMethodBody(token, [CliTypeIdentity.Primitive("i4", CliValueKind.I4)]))
             .ToImmutableDictionary(body => body.Method.CanonicalName, StringComparer.Ordinal);
         var builder = new WasmMethodProgramBuilder(
-            new ConcurrentLowerer(), new IndexedWorkExecutor(LargeStackWorkRunner.Shared), new CompilerParallelism(4));
+            new ConcurrentLowerer(), new IndexedWorkExecutor(LargeStackWorkRunnerFactory.Shared), new CompilerParallelism(4));
 
         var result = builder.Build(methods, constructed);
 
@@ -92,7 +92,7 @@ public sealed class WasmMethodProgramBuilderTests
         var order = methods.Keys.ToArray();
         var failing = new HashSet<EntityKey> { order[7], order[21] };
         var builder = new WasmMethodProgramBuilder(
-            new ConcurrentLowerer(failing), new IndexedWorkExecutor(LargeStackWorkRunner.Shared), new CompilerParallelism(4));
+            new ConcurrentLowerer(failing), new IndexedWorkExecutor(LargeStackWorkRunnerFactory.Shared), new CompilerParallelism(4));
 
         var failure = Assert.Throws<InvalidOperationException>(() =>
             builder.Build(methods, ImmutableDictionary<string, ManagedMethodBody>.Empty));

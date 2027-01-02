@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using System;
+using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.IO;
 using System.Linq;
@@ -25,7 +26,8 @@ internal sealed class StackTraceSourceLocationReader(
 
     public ImmutableDictionary<EntityKey, ImmutableArray<WasmSourceLocation>> Read(
         MetadataCompilationSnapshot metadata,
-        CompilerOptions options)
+        CompilerOptions options,
+        IReadOnlySet<string>? assemblies = null)
     {
         ArgumentNullException.ThrowIfNull(metadata);
         ArgumentNullException.ThrowIfNull(options);
@@ -37,7 +39,7 @@ internal sealed class StackTraceSourceLocationReader(
         var result = ImmutableDictionary.CreateBuilder<
             EntityKey,
             ImmutableArray<WasmSourceLocation>>();
-        foreach (var assembly in metadata.Assemblies)
+        foreach (var assembly in metadata.Assemblies.Where(assembly => assemblies?.Contains(assembly.Identity.Name) != false))
         {
             ReadAssembly(assembly, options, result);
         }
@@ -74,7 +76,7 @@ internal sealed class StackTraceSourceLocationReader(
                          .Select(method => (
                              Method: method,
                              Row: MetadataTokens.GetRowNumber(
-                                 (MethodDefinitionHandle)MetadataTokens.Handle(
+                                 (MethodDefinitionHandle)assembly.Tokens.Handle(
                                      (method.StateMachineMoveNext ?? method.AsyncIteratorMoveNext ?? method.Key)
                                      .MetadataToken))))
                          .Where(item => HasMethodDebugInformation(

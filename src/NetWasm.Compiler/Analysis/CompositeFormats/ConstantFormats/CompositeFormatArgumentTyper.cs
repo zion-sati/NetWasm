@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using System;
+using System.Collections.Generic;
 using System.Collections.Immutable;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Core.Types;
@@ -31,7 +32,7 @@ internal sealed class CompositeFormatArgumentTyper(
         CompositeFormatScan scan,
         CompositeFormatSources sources,
         ConstantFormat format,
-        Lazy<ImmutableDictionary<int, ImmutableArray<CliTypeIdentity?>>> declared)
+        Lazy<IReadOnlyDictionary<int, ImmutableArray<CliTypeIdentity?>>> declared)
     {
         var count = sources.Arguments.Length;
         var arguments = new CliTypeIdentity[count];
@@ -95,5 +96,5 @@ internal sealed class CompositeFormatArgumentTyper(
             : null;
 
     private CliTypeIdentity Hole(string hole, CliTypeIdentity type) =>
-        CliTypeIdentity.GenericInstantiation(CliTypeIdentity.FromDefinition(_types.FindType(hole)), [type]);
+        CliTypeIdentity.GenericInstantiation(CliTypeIdentity.FromDefinition(_types.FindType(hole, "a formatted string")), [type]);
 }

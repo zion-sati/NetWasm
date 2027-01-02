@@ -3,31 +3,18 @@
 
 using Draft = NetWasm.Compiler.ControlFlow.Draft;
 using System;
-using System.Collections.Generic;
-using System.Linq;
 using Final = NetWasm.Compiler.ControlFlow.Structured;
 
 namespace NetWasm.Compiler.ControlFlow.Structuring;
 
 internal sealed class ValidatedStructuredMethodBuilder(
-    IControlFlowStructuringStateBuilder stateBuilder,
-    IExceptionGroupStructurer exceptionGroups,
-    IStructuredControlFlowBuilder structuredControlFlow,
-    IPlacedExceptionGroupSelector placedExceptionGroups,
+    IStructuredMethodLayoutBuilder layouts,
     Draft.IExceptionRegionOwnershipProjectorDraft exceptionRegionOwnership,
     Draft.IStructuredControlFlowOwnershipResolverDraft ownership,
     Draft.IStructuredControlFlowValidatorDraft validator,
-    Final.IStructuredMethodCompleter completer,
-    IReducibleControlFlowStructurer? reducibleControlFlow = null) : IValidatedStructuredMethodBuilder
+    Final.IStructuredMethodCompleter completer) : IValidatedStructuredMethodBuilder
 {
-    private readonly IControlFlowStructuringStateBuilder _stateBuilder =
-        stateBuilder ?? throw new ArgumentNullException(nameof(stateBuilder));
-    private readonly IExceptionGroupStructurer _exceptionGroups =
-        exceptionGroups ?? throw new ArgumentNullException(nameof(exceptionGroups));
-    private readonly IStructuredControlFlowBuilder _structuredControlFlow =
-        structuredControlFlow ?? throw new ArgumentNullException(nameof(structuredControlFlow));
-    private readonly IPlacedExceptionGroupSelector _placedExceptionGroups =
-        placedExceptionGroups ?? throw new ArgumentNullException(nameof(placedExceptionGroups));
+    private readonly IStructuredMethodLayoutBuilder _layouts = layouts ?? throw new ArgumentNullException(nameof(layouts));
     private readonly Draft.IExceptionRegionOwnershipProjectorDraft _exceptionRegionOwnership =
         exceptionRegionOwnership ?? throw new ArgumentNullException(nameof(exceptionRegionOwnership));
     private readonly Draft.IStructuredControlFlowOwnershipResolverDraft _ownership =
@@ -40,30 +27,11 @@ internal sealed class ValidatedStructuredMethodBuilder(
     public Final.StructuredMethod Build(ValidatedControlFlowGraph validated)
     {
         ArgumentNullException.ThrowIfNull(validated);
-        var state = _stateBuilder.Build(validated);
-        var exceptionGroups = _exceptionGroups.Structure(
-            state,
-            validated.Graph.MethodBody.ExceptionRegions);
-        state.ExceptionGroupsByEntry = exceptionGroups.ToDictionary(
-            group => state.Graph.GetBlockAtOffset(group.TryOffset).Index);
-        var body = _structuredControlFlow.Build(
-            state,
-            validated.Graph.Entry.Index,
-            stop: null,
-            allowed: validated.Graph.ReachableBlocks,
-            new HashSet<int>());
-        // A dispatcher routes every transition through a program counter;
-        // reducible control flow needs none.
-        if (reducibleControlFlow is not null &&
-            StructuredDispatcherDrafts.Contains(body) &&
-            reducibleControlFlow.Structure(validated) is { } labeled)
-        {
-            body = labeled;
-        }
+        var layout = _layouts.Build(validated);
         var draft = _ownership.Resolve(_exceptionRegionOwnership.Project(new Draft.StructuredMethodDraft(
             validated,
-            body,
-            _placedExceptionGroups.Select(state, validated, exceptionGroups, body),
+            layout.Body,
+            layout.Groups,
             [])));
         _validator.Validate(draft);
         return _completer.Complete(draft);

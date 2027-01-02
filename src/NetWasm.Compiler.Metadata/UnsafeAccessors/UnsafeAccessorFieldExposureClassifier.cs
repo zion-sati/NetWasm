@@ -39,7 +39,9 @@ public sealed class UnsafeAccessorFieldExposureClassifier : IUnsafeAccessorField
         {
             return true;
         }
-        if (!result.ElementType!.Unmodified().Equals(field.Definition.SignatureType.Unmodified()))
+        // A type that names the owner's type parameters is written with the accessor's own there.
+        if (!field.Definition.SignatureType.ContainsGenericParameters &&
+            !result.ElementType!.Unmodified().Equals(field.Definition.SignatureType.Unmodified()))
         {
             return false;
         }

@@ -91,6 +91,12 @@ public sealed class DiagnosticsDirectActorTests
             UseJavaScriptExportBoundary: true);
 
         var command = builder.Build(options);
+        Assert.DoesNotContain("-hostfilesatonce", command);
+        Assert.Contains("'-hostfilesatonce+'", builder.Build(options with { HostFilesAnswerAtOnce = true }));
+        Assert.DoesNotContain("-hosttakesoutput", command);
+        Assert.Contains("'-hosttakesoutput+'", builder.Build(options with { HostTakesOutput = true }));
+        Assert.DoesNotContain("-hostgivessymbols", command);
+        Assert.Contains("'-hostgivessymbols+'", builder.Build(options with { HostGivesSymbols = true }));
 
         Assert.Contains("'-wit:worker.wit'", command);
         Assert.Contains("'-jsexportboundary+'", command);

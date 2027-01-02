@@ -16,6 +16,20 @@ namespace System.Linq.Expressions.Interpreter
         }
     }
 
+    // Gives the struct on the stack a box of its own.
+    internal sealed class ValueTypeCopyInstruction : Instruction
+    {
+        internal override int ConsumedStack => 1;
+
+        internal override int ProducedStack => 1;
+
+        internal override int Run(InterpretedFrame frame)
+        {
+            frame.Push(System.Runtime.CompilerServices.RuntimeHelpers.GetObjectValue(frame.Pop()));
+            return 1;
+        }
+    }
+
     // A new box of a value type's zero value on each run, which a member initializer or a mutating call may change;
     // a one-element array's element, as the interpreter's other defaults are.
     internal sealed class NewDefaultValueInstruction(Type type) : Instruction

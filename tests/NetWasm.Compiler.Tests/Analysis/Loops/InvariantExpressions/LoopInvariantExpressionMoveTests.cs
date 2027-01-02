@@ -98,7 +98,7 @@ public sealed class LoopInvariantExpressionMoveTests
 
     private sealed class Skippable(bool[]? rare) : ISkippableLoopInstructionFinder
     {
-        public bool[] Find(int[] targets, bool[] handlers, int jump, int end) => rare ?? new bool[end - jump - 1];
+        public bool[] Find(MethodBranchLayout layout, bool[] handlers, RoslynLoop loop) => rare ?? new bool[loop.End - loop.Jump - 1];
     }
 
     private sealed class Reader(Func<int, int, InvariantExpression?> read) : IInvariantExpressionReader

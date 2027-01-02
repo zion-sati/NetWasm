@@ -9,10 +9,12 @@ namespace NetWasm.Compiler.Diagnostics;
 [JsonSourceGenerationOptions(
     PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase,
     UseStringEnumConverter = true,
+    Converters = [typeof(ProgramNumberJsonConverter)],
     WriteIndented = true,
     NewLine = "\n")]
 [JsonSerializable(typeof(CompilerOptionsArtifact))]
 [JsonSerializable(typeof(Analysis.ReceiverFlow.ReceiverFlowReport))]
+[JsonSerializable(typeof(Analysis.ValueSets.ValueSetReport))]
 [JsonSerializable(typeof(CompilerSourceArtifact[]))]
 [JsonSerializable(typeof(CompilerProvenanceArtifact))]
 [JsonSerializable(typeof(CompilerEntryArtifact))]

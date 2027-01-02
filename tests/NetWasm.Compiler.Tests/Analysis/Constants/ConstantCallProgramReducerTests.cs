@@ -46,6 +46,29 @@ public sealed class ConstantCallProgramReducerTests
         }
     }
 
+    // The rule reads only the body, so one it left alone is read again only where verification asks, which fails if the
+    // rule then folds it. A body it folded is folded again.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ABodyTheRuleLeftAloneIsNotReadAgain(bool verifies)
+    {
+        var rule = new Scripted();
+        var reducer = AsReducer(new ConstantCallProgramReducer(rule, verifies));
+        var program = Program(Managed());
+
+        Assert.Empty(reducer.Reduce(program, ReachabilityRoots.Empty));
+        Assert.Empty(reducer.Reduce(program, ReachabilityRoots.Empty));
+        Assert.Equal(verifies ? 2 : 1, rule.Read);
+        rule.Changes = true;
+        if (verifies) Assert.Throws<InvalidOperationException>(() => reducer.Reduce(program, ReachabilityRoots.Empty));
+        else Assert.Empty(reducer.Reduce(program, ReachabilityRoots.Empty));
+
+        var other = Program(Managed());
+        Assert.Single(reducer.Reduce(other, ReachabilityRoots.Empty));
+        Assert.Single(reducer.Reduce(other, ReachabilityRoots.Empty));
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -69,6 +92,19 @@ public sealed class ConstantCallProgramReducerTests
         {
             Assert.Same(body, result);
             Assert.Null(cleanup.Body);
+        }
+    }
+
+    private sealed class Scripted : IMethodRewriteRule
+    {
+        public bool Changes { get; set; }
+
+        public int Read { get; private set; }
+
+        public CilMethodBody Rewrite(CilMethodBody body)
+        {
+            Read++;
+            return Changes ? body with { MaxStack = body.MaxStack + 1 } : body;
         }
     }
 

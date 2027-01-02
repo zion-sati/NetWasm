@@ -9,8 +9,10 @@ using NetWasm.Compiler.Wasm.Emission.Planning;
 
 namespace NetWasm.Compiler.Pipeline.ModuleEmission;
 
-internal sealed class EmissionPolicySelector : IEmissionPolicySelector
+internal sealed class EmissionPolicySelector(IStartupSnapshotSelector snapshots) : IEmissionPolicySelector
 {
+    private readonly IStartupSnapshotSelector _snapshots = snapshots ?? throw new ArgumentNullException(nameof(snapshots));
+
     public WasmEmissionRequest Select(WasmEmissionRequest request, WasmOptimizationSettings settings)
     {
         ArgumentNullException.ThrowIfNull(request);
@@ -34,12 +36,13 @@ internal sealed class EmissionPolicySelector : IEmissionPolicySelector
             EliminateArrayStoreChecks =
                 settings.ArrayStoreCheckElimination ==
                 ArrayStoreCheckEliminationPolicy.ExactElementTypes,
-            EnableScalarCallPreservation =
-                settings.ScalarCallPreservation ==
-                ScalarCallPreservationPolicy.Conservative,
+            VerifyProofs = settings.CheckedMode != ManagedCheckedMode.Disabled,
+            CheckAccesses = settings.CheckedMode == ManagedCheckedMode.Memory,
+            ScalarCallPreservation = settings.ScalarCallPreservation,
             InlineSmallBlockOperations =
                 settings.SmallBlockOperations ==
                 SmallBlockOperationPolicy.Inline,
+            RelaxedSimd = settings.RelaxedSimd,
             InlineArrayData =
                 settings.InlineArrayData ==
                 InlineArrayDataPolicy.Inline,
@@ -51,12 +54,15 @@ internal sealed class EmissionPolicySelector : IEmissionPolicySelector
             InlineMulticastDispatch =
                 settings.MulticastDispatch ==
                 MulticastDispatchPolicy.Inline,
+            TestEntries = settings.EntryRuntimeCalls == EntryRuntimeCallPolicy.WhenNeeded,
             FoldImplicitThrows =
                 settings.ImplicitThrowFolding ==
                 ImplicitThrowFoldingPolicy.SharedBlocks,
             OutlineSuspendPaths =
                 settings.SuspendPathOutlining ==
                 SuspendPathOutliningPolicy.Outlined,
+            PatchReserve = settings.ProgramTypes == ProgramTypesPolicy.Open ? PatchReserve.HotReload : PatchReserve.None,
+            SnapshotStartup = _snapshots.Selects(settings.StartupSnapshot, request.RegisteredTypeCount),
         };
     }
 }

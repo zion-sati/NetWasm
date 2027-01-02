@@ -39,6 +39,14 @@ public sealed class ReferenceVariableAccessMatcherTests
         Assert.Null(new ReferenceVariableAccessMatcher().Match(Access(operation, Other), Shape));
     }
 
+    // ldind.ref and stind.ref, which C# writes for every ref or out parameter of a class, name no type but object.
+    [Theory]
+    [InlineData(CilOperation.LoadObject)]
+    [InlineData(CilOperation.StoreObject)]
+    public void AnAccessToAnyReferenceIsItsValue(CilOperation operation) =>
+        Assert.Same(WholeVariableAccess.Value,
+            new ReferenceVariableAccessMatcher().Match(Access(operation, CliTypeIdentity.Primitive("object", CliValueKind.ManagedReference, isValueType: false)), Shape));
+
     [Fact]
     public void OtherAccessesDoNotFold()
     {

@@ -12,49 +12,79 @@ namespace NetWasm.Compiler.ControlFlow.Tests.Structuring;
 public sealed class ContinuationDispatcherBuilderTests
 {
     [Fact]
-    public void ConstructorRejectsNullCollaborators() =>
-        Assert.Equal("reachableBlocks",
-            Assert.Throws<ArgumentNullException>(() => new ContinuationDispatcherBuilder(null!)).ParamName);
+    public void ConstructorRejectsNullCollaborators()
+    {
+        Assert.Throws<ArgumentNullException>("code", () => new ContinuationDispatcherBuilder(null!, new Joins(null)));
+        Assert.Throws<ArgumentNullException>("joins", () => new ContinuationDispatcherBuilder(new RecordingCode(), null!));
+    }
 
     [Fact]
-    public void BuildRequiresTheStructuringBuilder() =>
-        Assert.Equal("structuredControlFlow", Assert.Throws<ArgumentNullException>(() =>
-            ((IContinuationDispatcherBuilder)new ContinuationDispatcherBuilder(new RecordingReachableBlockFinder()))
-                .Build(null!, ControlFlowStructuringStateTestFactory.Create(), [11], 22)).ParamName);
+    public void BuildRequiresTheStructuringBuilderAndWhatToBuild()
+    {
+        var actor = new ContinuationDispatcherBuilder(new RecordingCode(), new Joins(null));
+        var state = ControlFlowStructuringStateTestFactory.Create();
+
+        Assert.Throws<ArgumentNullException>("structuredControlFlow", () => { Build(actor, null!, state, new([11], 11, 22)); });
+        Assert.Throws<ArgumentNullException>("pending", () => { Build(actor, new RecordingStructuredControlFlowBuilder(), state, null!); });
+    }
 
     [Fact]
     public void BuildTakesTheBlocksTheTargetsReachUpToTheEnd()
     {
         var state = ControlFlowStructuringStateTestFactory.Create();
         var controlFlow = new RecordingStructuredControlFlowBuilder(state, [11, 99]);
-        var reachable = new RecordingReachableBlockFinder();
-        var actor = new ContinuationDispatcherBuilder(reachable);
+        var code = new RecordingCode();
+        var actor = new ContinuationDispatcherBuilder(code, new Joins(null));
 
-        var result = Build(actor, controlFlow, state, [99, 11, 99], 103);
+        var result = Build(actor, controlFlow, state, new([99, 11, 99], 11, 103));
 
-        Assert.Equal([11, 99], reachable.Entries);
+        Assert.Null(result.Join);
+        Assert.Equal([11, 99], code.Entries);
         var call = Assert.Single(controlFlow.DispatcherCalls);
         Assert.True(call.Component.SetEquals([11, 99]));
-        Assert.Contains(102, call.Allowed);
+        Assert.Superset(call.Component, call.Allowed);
         Assert.Empty(call.Path);
-        Assert.True(Assert.Single(result.Blocks, block => block.Block.Index == 11).IsOriginal);
-        Assert.False(Assert.Single(result.Blocks, block => block.Block.Index == 99).IsOriginal);
+        Assert.True(Assert.Single(result.Dispatcher.Blocks, block => block.Block.Index == 11).IsOriginal);
+        Assert.False(Assert.Single(result.Dispatcher.Blocks, block => block.Block.Index == 99).IsOriginal);
         Assert.True(state.ContinuationOwnedBlocks.SetEquals([11, 99]));
     }
 
-    [Fact]
-    public void BuildStopsBeforeTheEnd()
+    // 2 branches to 4 or 5, and both go to 7: the code ends there, at a join before the end or at the end.
+    [Theory]
+    [InlineData(8, 7)]
+    [InlineData(7, null)]
+    public void BuildStopsBeforeTheEndAndBeforeTheJoin(int end, int? join)
     {
-        var state = ControlFlowStructuringStateTestFactory.Create();
-        var controlFlow = new RecordingStructuredControlFlowBuilder(state, [11]);
-        var actor = new ContinuationDispatcherBuilder(new RecordingReachableBlockFinder());
+        var graph = ExitJoinGraphs.Branching();
+        var state = new ControlFlowStructuringState(new ValidatedControlFlowGraph(graph,
+            ImmutableDictionary<int, ImmutableArray<CliValueKind>>.Empty,
+            ImmutableDictionary<int, ImmutableArray<CliValueKind>>.Empty));
+        int Block(int offset) => graph.GetBlockAtOffset(offset).Index;
+        var controlFlow = new RecordingStructuredControlFlowBuilder(state, []);
+        var joins = new Joins(join is int offset ? Block(offset) : null);
+        var pending = new PendingContinuationDispatcher([2], 2, end);
 
-        Build(actor, controlFlow, state, [11], 22);
+        var result = Build(new ContinuationDispatcherBuilder(new RecordingCode(), joins), controlFlow, state, pending);
 
-        var allowed = Assert.Single(controlFlow.DispatcherCalls).Allowed;
-        Assert.Contains(11, allowed);
-        Assert.Contains(21, allowed);
-        Assert.DoesNotContain(22, allowed);
+        Assert.Equal(join, result.Join is int block ? graph.GetBlock(block).StartOffset : null);
+        Assert.Same(pending, joins.Asked);
+        Assert.Equal([2, 4, 5], Assert.Single(controlFlow.DispatcherCalls).Allowed.Select(at => graph.GetBlock(at).StartOffset).Order());
+    }
+
+    // The code of 4 and 5 may lie before the target, from where the group ends: a bottom-tested loop's body does.
+    [Theory]
+    [InlineData(2, new[] { 2, 4 })]
+    [InlineData(3, new[] { 4 })]
+    [InlineData(4, new[] { 4 })]
+    [InlineData(6, new[] { 4 })]
+    public void BuildTakesBlocksFromTheGroupsEndOn(int extent, int[] allowed)
+    {
+        var state = ExceptionGroups.ExceptionGroupFixtures.State([(4, 2), (2, 4)]);
+        var controlFlow = new RecordingStructuredControlFlowBuilder(state, []);
+
+        Build(new ContinuationDispatcherBuilder(new RecordingCode(), new Joins(null)), controlFlow, state, new([4], extent, 8));
+
+        Assert.Equal(allowed, Assert.Single(controlFlow.DispatcherCalls).Allowed.Order());
     }
 
     private sealed class RecordingStructuredControlFlowBuilder : SynchronousStructuredControlFlowBuilder
@@ -106,38 +136,34 @@ public sealed class ContinuationDispatcherBuilderTests
             HashSet<int> Path);
     }
 
-    private sealed class RecordingReachableBlockFinder : IReachableBlockFinder
+    // Takes the entries for the code.
+    private sealed class RecordingCode : IContinuationCodeFinder
     {
         public List<int> Entries { get; } = [];
 
-        public ImmutableHashSet<int> Find(
-            ControlFlowStructuringState state,
-            int start,
-            int? stop,
-            ImmutableHashSet<int> allowed) => throw new InvalidOperationException();
-
-        public ImmutableHashSet<int> Find(
-            ControlFlowGraph graph,
-            int entry,
-            ImmutableHashSet<int> allowed)
+        public ImmutableHashSet<int> Find(ControlFlowStructuringState state, IEnumerable<int> entries, ImmutableHashSet<int> allowed)
         {
-            Entries.Add(entry);
-            return [entry];
+            Entries.AddRange(entries);
+            return [.. Entries];
         }
-
-        public ImmutableHashSet<int> Find(
-            ControlFlowGraph graph,
-            int entry,
-            ImmutableHashSet<int> stops,
-            ImmutableHashSet<int> allowed) => throw new InvalidOperationException();
     }
 
-    private static StructuredDispatcherDraft Build<TBuilder>(
+    private sealed class Joins(int? join) : IContinuationJoinFinder
+    {
+        public PendingContinuationDispatcher? Asked { get; private set; }
+
+        public int? Find(ControlFlowGraph graph, PendingContinuationDispatcher pending)
+        {
+            Asked = pending;
+            return join;
+        }
+    }
+
+    private static ContinuationDispatch Build<TBuilder>(
         TBuilder builder,
         IStructuredControlFlowBuilder structuredControlFlow,
         ControlFlowStructuringState state,
-        IEnumerable<int> targets,
-        int end)
+        PendingContinuationDispatcher pending)
         where TBuilder : IContinuationDispatcherBuilder =>
-        builder.Build(structuredControlFlow, state, targets, end);
+        builder.Build(structuredControlFlow, state, pending);
 }

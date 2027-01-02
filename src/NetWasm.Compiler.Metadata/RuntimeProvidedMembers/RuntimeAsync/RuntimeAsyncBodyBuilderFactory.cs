@@ -75,6 +75,7 @@ internal static class RuntimeAsyncBodyBuilderFactory
                 rewriter,
                 new RuntimeAsyncExitEmitter(runtime, restores, returns, returned)),
             new RuntimeAsyncDraftAssembler(),
-            layout);
+            layout,
+            new RuntimeAsyncSuspensionDescriber(new PrecedingCodeReader()));
     }
 }

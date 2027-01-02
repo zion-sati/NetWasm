@@ -70,16 +70,24 @@ internal sealed class IntegerCode
         return this;
     }
 
-    // Runs the integer subset these bodies use.
-    public static int Run(CilMethodBody body, int a, int b, int c)
+    public int Count => _lines.Count;
+
+    // Runs the integer subset these bodies use. A division by zero throws, as does a checked sum that does not fit, and a catch gets the exception as 1. A run that ends
+    // with an exception nothing catches gives what local 0 holds then, as a number no return gives.
+    public static int Run(CilMethodBody body, int a, int b, int c) => Run(body, a, b, c, []);
+
+    // The first locals start with the values given. A reference is a number too, and null is 0.
+    public static int Run(CilMethodBody body, int a, int b, int c, int[] held)
     {
         int[] arguments = [a, b, c];
         var locals = new int[body.Locals.Length];
+        held.CopyTo(locals, 0);
         var indices = body.Instructions.Select(static (instruction, index) => (instruction.Offset, index))
             .ToDictionary(static pair => pair.Offset, static pair => pair.index);
         var stack = new Stack<int>();
+        var handlers = new HandlerRun(body);
         var position = 0;
-        for (var executed = 0; executed < 1000; executed++)
+        for (var executed = 0; executed < 10_000; executed++)
         {
             var instruction = body.Instructions[position++];
             var target = instruction.Operand is CilOperand.BranchTarget branch ? indices[branch.Offset] : -1;
@@ -102,8 +110,14 @@ internal sealed class IntegerCode
                 case CilOperation.LoadInt32:
                     stack.Push(((CilOperand.ConstantI4)instruction.Operand).Value);
                     break;
+                case CilOperation.LoadNull:
+                    stack.Push(0);
+                    break;
                 case CilOperation.Pop:
                     stack.Pop();
+                    break;
+                case CilOperation.Duplicate:
+                    stack.Push(stack.Peek());
                     break;
                 case CilOperation.Select:
                     var condition = stack.Pop();
@@ -111,8 +125,23 @@ internal sealed class IntegerCode
                     var whenTrue = stack.Pop();
                     stack.Push(condition != 0 ? whenTrue : whenFalse);
                     break;
-                case CilOperation.Branch or CilOperation.Leave:
+                case CilOperation.Branch:
                     position = target;
+                    break;
+                case CilOperation.Leave:
+                    position = indices[handlers.Leave(instruction.Offset, ((CilOperand.BranchTarget)instruction.Operand).Offset)!.Value];
+                    stack.Clear();
+                    break;
+                case CilOperation.EndFinally:
+                    if (handlers.EndHandler() is not { } onward) return Uncaught(locals[0]);
+                    position = indices[onward];
+                    stack = Entered(body, onward);
+                    break;
+                case CilOperation.Divide when stack.Peek() == 0:
+                case CilOperation.AddChecked or CilOperation.SubtractChecked when Overflows(instruction.Operation, stack):
+                    if (handlers.Throw(instruction.Offset) is not { } handler) return Uncaught(locals[0]);
+                    position = indices[handler];
+                    stack = Entered(body, handler);
                     break;
                 case CilOperation.BranchIfTrue:
                     position = stack.Pop() != 0 ? target : position;
@@ -140,10 +169,23 @@ internal sealed class IntegerCode
         throw new InvalidOperationException("The body did not return.");
     }
 
+    private static int Uncaught(int held) => 1_000_000 + held;
+
+    private static Stack<int> Entered(CilMethodBody body, int offset) => new(body.ExceptionRegions.Any(region =>
+        region.Kind == CilExceptionRegionKind.Catch && region.HandlerOffset == offset) ? [1] : Array.Empty<int>());
+
+    private static bool Overflows(CilOperation operation, Stack<int> stack)
+    {
+        long right = stack.Peek(), left = stack.ElementAt(1);
+        var sum = operation == CilOperation.AddChecked ? left + right : left - right;
+        return sum != (int)sum;
+    }
+
     private static (int Value, bool Branches) Binary(CilOperation operation, int left, int right) => operation switch
     {
-        CilOperation.Add => (unchecked(left + right), false),
-        CilOperation.Subtract => (unchecked(left - right), false),
+        CilOperation.Add or CilOperation.AddChecked => (unchecked(left + right), false),
+        CilOperation.Subtract or CilOperation.SubtractChecked => (unchecked(left - right), false),
+        CilOperation.Divide => (left / right, false),
         CilOperation.BitwiseAnd => (left & right, false),
         CilOperation.BitwiseOr => (left | right, false),
         CilOperation.CompareEqual => (left == right ? 1 : 0, false),

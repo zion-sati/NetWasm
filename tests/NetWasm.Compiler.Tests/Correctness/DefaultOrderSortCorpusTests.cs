@@ -204,6 +204,8 @@ public sealed class DefaultOrderSortCorpusTests(CorrectnessTestRunner runner)
             constructed.Method.DeclaringType.CanonicalName.StartsWith(
                 "[NetWasm.CoreLib]System.Collections.Generic." + helper, StringComparison.Ordinal));
 
+    // The sorts' lengths depend on the input: at a known one the compiler keeps only the sort that length takes, which
+    // for 17 keys or more is the SIMD sort alone.
     private const string EnumReachSource = """
         using System;
 
@@ -217,7 +219,7 @@ public sealed class DefaultOrderSortCorpusTests(CorrectnessTestRunner runner)
         {
             public static int Run(int input)
             {
-                var array = new ELEMENT[20];
+                var array = new ELEMENT[16 + (input & 15)];
                 for (var index = 0; index < array.Length; index++) array[index] = (ELEMENT)(byte)(input * 7919 + index * 104729);
                 array.AsSpan().Sort();
                 var hash = 17;
@@ -485,7 +487,7 @@ public sealed class DefaultOrderSortCorpusTests(CorrectnessTestRunner runner)
         {
             public static int Run(int input)
             {
-                var array = new ELEMENT[20];
+                var array = new ELEMENT[16 + (input & 15)];
                 for (var index = 0; index < array.Length; index++) array[index] = unchecked((ELEMENT)(input * 7919 + index * 104729));
                 SORT
                 var hash = 17;
@@ -555,7 +557,7 @@ public sealed class DefaultOrderSortCorpusTests(CorrectnessTestRunner runner)
         {
             public static int Run(int input)
             {
-                var array = new ELEMENT[20];
+                var array = new ELEMENT[16 + (input & 15)];
                 for (var index = 0; index < array.Length; index++) array[index] = unchecked((ELEMENT)(input * 7919 + index * 104729));
                 var list = new List<ELEMENT>(array);
                 array.AsSpan().Sort(static (x, y) => x.CompareTo(y));
@@ -590,7 +592,8 @@ public sealed class DefaultOrderSortCorpusTests(CorrectnessTestRunner runner)
         {
             public static int Run(int input)
             {
-                int[] array = [input, 3, -1, 7, input * 5, 2, 0, 9, -4, 6, 1, 8, 5, 11, -9, 13, 4, 12, 10, -2];
+                int[] values = [input, 3, -1, 7, input * 5, 2, 0, 9, -4, 6, 1, 8, 5, 11, -9, 13, 4, 12, 10, -2];
+                var array = values[(input & 7)..];
                 var list = new List<int>(array);
                 var span = array.AsSpan();
                 SORT;

@@ -25,6 +25,10 @@ internal sealed record ArrayLoopInduction(
 
     // c, the index's value on every entry to the loop.
     public int Initial { get; init; }
+
+    // Whether the evaluation stack is empty where the guard starts; the caller of an inlined loop may hold values there,
+    // as `total += Sum(values)` holds total.
+    public bool StartsOnEmptyStack { get; init; } = true;
 }
 
 internal interface IArrayLoopInductionAnalyzer

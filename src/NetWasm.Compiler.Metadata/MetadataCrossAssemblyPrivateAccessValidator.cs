@@ -22,7 +22,7 @@ internal sealed class MetadataCrossAssemblyPrivateAccessValidator(IMetadataAssem
         if (request.CallerAssembly == request.Member.Assembly)
             return;
         var source = _assemblies.Resolve(request.Member.Assembly);
-        var handle = MetadataTokens.EntityHandle(request.Member.MetadataToken);
+        var handle = source.Tokens.Handle(request.Member.MetadataToken);
         var inaccessible = handle.Kind switch
         {
             HandleKind.MethodDefinition => (source.Reader.GetMethodDefinition((MethodDefinitionHandle)handle).Attributes

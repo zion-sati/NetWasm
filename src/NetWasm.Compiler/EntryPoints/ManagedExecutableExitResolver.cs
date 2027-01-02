@@ -30,7 +30,7 @@ internal sealed class ManagedExecutableExitResolver : IManagedExecutableExitReso
         // An int Main's result is the exit code, which the entry hands to the process exit; any
         // other Main exits with Environment.ExitCode.
         CliValueKind[] parameters = entryResult == CliValueKind.I4 ? [CliValueKind.I4] : [];
-        var candidates = types.FindType(PlatformServicesType).Methods
+        var candidates = types.FindType(PlatformServicesType, "an executable's exit code").Methods
             .Select(methods.GetMethod)
             .Where(method => method.Name == ExitMethod && method.IsStatic &&
                 method.Signature.ParameterTypes.SequenceEqual(parameters) &&

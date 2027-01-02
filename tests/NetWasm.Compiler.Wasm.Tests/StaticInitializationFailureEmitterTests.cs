@@ -27,6 +27,32 @@ public sealed class StaticInitializationFailureEmitterTests
     };
 
     [Theory]
+    [InlineData(false, RuntimeImportSymbol.BeginThrow)]
+    [InlineData(true, RuntimeImportSymbol.BeginRethrow)]
+    internal void OnlyAProgramWithStackTracesKeepsTheTraceOfTheFirstThrow(bool keepsStackTrace, RuntimeImportSymbol symbol)
+    {
+        var writers = new StaticInitializerRecordingWriters();
+        var imports = WasmRuntimeImports.CreateCatalog();
+        var emitter = Assert.IsAssignableFrom<IStaticInitializationFailureEmitter>(new StaticInitializationFailureEmitter(
+            new RecordingLayoutProvider(WasmTargetLayout.For(WasmTarget.Wasm32)), imports, writers));
+
+        emitter.Emit(new([], new(480, 102, keepsStackTrace)));
+
+        var called = writers.Instructions.ToInstructions().Where(instruction => instruction.Opcode == WasmOpcodes.Call);
+        Assert.Equal((uint)imports.Resolve(symbol), called.Last().Operand.UnsignedValue);
+    }
+
+    [Fact]
+    public void APlanWithoutAFailureFunctionIsRefused()
+    {
+        var emitter = Assert.IsAssignableFrom<IStaticInitializationFailureEmitter>(new StaticInitializationFailureEmitter(
+            new RecordingLayoutProvider(WasmTargetLayout.For(WasmTarget.Wasm32)), WasmRuntimeImports.CreateCatalog(),
+            new StaticInitializerRecordingWriters()));
+
+        Assert.Throws<ArgumentException>("plan", () => emitter.Emit(new([], null)));
+    }
+
+    [Theory]
     [MemberData(nameof(States))]
     public void PublishesOriginalBeforeFilterDispatchAndRejectsInvalidHandles(
         WasmTarget target, uint initialState, uint handle, bool valid)
@@ -36,7 +62,7 @@ public sealed class StaticInitializationFailureEmitterTests
         var imports = WasmRuntimeImports.CreateCatalog();
         var emitter = Assert.IsAssignableFrom<IStaticInitializationFailureEmitter>(
             new StaticInitializationFailureEmitter(layouts, imports, writers));
-        emitter.Emit(new([], 480, 102));
+        emitter.Emit(new([], new(480, 102)));
         var code = writers.Instructions.ToInstructions().ToArray();
 
         var execution = Execute(code, imports, initialState, handle);

@@ -9,6 +9,7 @@ import json
 from pathlib import Path
 import tempfile
 import unittest
+from unittest import mock
 
 
 SCRIPT_PATH = Path(__file__).parents[1] / "qualify-open-source-suts.py"
@@ -171,6 +172,38 @@ class FailedCellTests(unittest.TestCase):
             self.assertTrue(results["wasm32 Release"].endswith(
                 "TASK : error NW1011: the compiler failed with System.NullReferenceException: no object\n      at A.B()"))
             self.assertEqual(log, kept.read_text())
+
+class TargetTests(unittest.TestCase):
+    def cells(self, *options: str) -> list[tuple[str, str]]:
+        """The system and target of every NetWasm run that the script starts with these options."""
+        started = []
+
+        def qualify(system, target, *_):
+            started.append((system.name, target))
+            return {f"{target} Debug": None}
+
+        with tempfile.TemporaryDirectory() as directory:
+            systems = Path(directory) / "systems"
+            for name in ("one", "two"):
+                (systems / name).mkdir(parents=True)
+                (systems / name / "packages.txt").write_text("")
+            command = ["qualify", directory, "1.0.0", "--systems-root", str(systems),
+                       "--work", str(Path(directory) / "work"), *options]
+            with mock.patch.object(MODULE.sys, "argv", command), \
+                    mock.patch.object(MODULE, "desktop", return_value=[MODULE.Run(0, "printed\n", "")]), \
+                    mock.patch.object(MODULE, "qualify", side_effect=qualify), \
+                    mock.patch("builtins.print"):
+                self.assertEqual(0, MODULE.main())
+        return sorted(started)
+
+    def test_every_target_runs_by_default(self) -> None:
+        self.assertEqual([("one", "wasm32"), ("one", "wasm64"), ("two", "wasm32"), ("two", "wasm64")], self.cells())
+
+    def test_the_targets_apart_run_what_they_run_together(self) -> None:
+        apart = [self.cells("--target", target) for target in MODULE.TARGETS]
+        self.assertEqual([[("one", "wasm32"), ("two", "wasm32")], [("one", "wasm64"), ("two", "wasm64")]], apart)
+        self.assertEqual(self.cells(), sorted(apart[0] + apart[1]))
+
 
 if __name__ == "__main__":
     unittest.main()

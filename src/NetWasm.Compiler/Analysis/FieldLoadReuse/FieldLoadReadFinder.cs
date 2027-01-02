@@ -8,10 +8,10 @@ using Slot = (bool IsArgument, int Index);
 
 namespace NetWasm.Compiler.Analysis.FieldLoadReuse;
 
-internal sealed class FieldLoadReadFinder(IFieldRepository fields, IFieldContainers containers) : IFieldLoadReadFinder
+internal sealed class FieldLoadReadFinder(IFieldRepository fields, IFieldLoadKeyReader keys) : IFieldLoadReadFinder
 {
     private readonly IFieldRepository _fields = fields ?? throw new ArgumentNullException(nameof(fields));
-    private readonly IFieldContainers _containers = containers ?? throw new ArgumentNullException(nameof(containers));
+    private readonly IFieldLoadKeyReader _keys = keys ?? throw new ArgumentNullException(nameof(keys));
 
     public Dictionary<int, FieldLoadRead> Find(CilMethodBody body, FieldLoadScan scan)
     {
@@ -44,12 +44,11 @@ internal sealed class FieldLoadReadFinder(IFieldRepository fields, IFieldContain
         {
             return index > 0 && instructions[index - 1].Operation == CilOperation.Volatile
                 ? null
-                : new(new FieldLoadKey(null, field.Field, field.Definition, field.DeclaringType, FieldContainer.Object), field.Type);
+                : new(_keys.Read(body, null, instruction.Operand, field), field.Type);
         }
         if (index == 0 || starts.Contains(instruction.Offset)) return null;
         return Owner(instructions[index - 1]) is { } owner
-            ? new(new FieldLoadKey(owner, field.Field, field.Definition, field.DeclaringType,
-                _containers.Of(body, owner, instruction.Operand)), field.Type)
+            ? new(_keys.Read(body, owner, instruction.Operand, field), field.Type)
             : null;
     }
 

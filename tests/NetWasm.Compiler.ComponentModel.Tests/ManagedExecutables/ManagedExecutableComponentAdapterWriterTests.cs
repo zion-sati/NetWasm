@@ -66,7 +66,7 @@ public sealed class ManagedExecutableComponentAdapterWriterTests
     }
 
     private static ManagedExecutableComponentAdapterRequest Request(ManagedExecutableCompletionShape shape) =>
-        new("output.wasm", ComponentTarget.Wasm32Wasi02,
+        new("output.wasm", ComponentTarget.Wasm32Wasi03,
             new(ManagedExecutableParameterShape.None, ManagedExecutableReturnShape.Void, shape));
 
     private sealed class RecordingWriter : IManagedExecutableComponentAdapterWriter

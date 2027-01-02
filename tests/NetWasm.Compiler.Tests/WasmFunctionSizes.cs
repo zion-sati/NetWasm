@@ -19,41 +19,7 @@ internal static class WasmFunctionSizes
             var end = position + size;
             if (id == 2)
             {
-                var at = position;
-                for (var count = Unsigned(module, ref at); count > 0; count--)
-                {
-                    // The module's and the field's names.
-                    for (var name = 0; name < 2; name++)
-                    {
-                        var nameLength = (int)Unsigned(module, ref at);
-                        at += nameLength;
-                    }
-                    var kind = module[at++];
-                    switch (kind)
-                    {
-                        case 0:
-                            imports++;
-                            Unsigned(module, ref at);
-                            break;
-                        case 1:
-                            at++;
-                            if ((Unsigned(module, ref at) & 1) != 0) Unsigned(module, ref at);
-                            Unsigned(module, ref at);
-                            break;
-                        case 2:
-                            var flags = Unsigned(module, ref at);
-                            Unsigned(module, ref at);
-                            if ((flags & 1) != 0) Unsigned(module, ref at);
-                            break;
-                        case 3:
-                            at += 2;
-                            break;
-                        default:
-                            at++;
-                            Unsigned(module, ref at);
-                            break;
-                    }
-                }
+                imports = FunctionImports(module, position);
             }
             else if (id == 10)
             {
@@ -97,6 +63,59 @@ internal static class WasmFunctionSizes
             body += size;
         }
         return sizes;
+    }
+
+    /// <summary>How many functions the module imports: its own ones have the numbers after theirs.</summary>
+    internal static int Imports(byte[] module)
+    {
+        for (var position = 8; position < module.Length;)
+        {
+            var id = module[position];
+            var size = (int)Unsigned(module, ref position, 1);
+            if (id == 2) return FunctionImports(module, position);
+            position += size;
+        }
+        return 0;
+    }
+
+    private static int FunctionImports(byte[] module, int section)
+    {
+        var (imports, at) = (0, section);
+        for (var count = Unsigned(module, ref at); count > 0; count--)
+        {
+            // The module's and the field's names.
+            for (var name = 0; name < 2; name++)
+            {
+                var nameLength = (int)Unsigned(module, ref at);
+                at += nameLength;
+            }
+            var kind = module[at++];
+            switch (kind)
+            {
+                case 0:
+                    imports++;
+                    Unsigned(module, ref at);
+                    break;
+                case 1:
+                    at++;
+                    if ((Unsigned(module, ref at) & 1) != 0) Unsigned(module, ref at);
+                    Unsigned(module, ref at);
+                    break;
+                case 2:
+                    var flags = Unsigned(module, ref at);
+                    Unsigned(module, ref at);
+                    if ((flags & 1) != 0) Unsigned(module, ref at);
+                    break;
+                case 3:
+                    at += 2;
+                    break;
+                default:
+                    at++;
+                    Unsigned(module, ref at);
+                    break;
+            }
+        }
+        return imports;
     }
 
     private static ulong Unsigned(byte[] bytes, ref int position, int skip = 0)

@@ -31,7 +31,7 @@ public sealed class InvokedMethodReaderTests
             MemberExecution = MemberExecutionPlan.Empty with
             {
                 Methods = ImmutableDictionary<string, MemberMethodExecutionPlan>.Empty.Add(Described.CanonicalName,
-                    new MemberMethodExecutionPlan(Described, true, [new DispatchTargetModel(Point, Target)])),
+                    new MemberMethodExecutionPlan(Bound, Described, true, [new DispatchTargetModel(Point, Target)])),
                 DelegateInvocation = new DelegateDynamicInvokePlan(
                     ImmutableDictionary<string, MethodInstanceModel>.Empty.Add(Invoke.CanonicalName, Invoke), [], Bound, Bound, Bound, Bound),
             },

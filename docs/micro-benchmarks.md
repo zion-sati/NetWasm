@@ -674,9 +674,9 @@ NetWasm takes less time than Mono AOT in all 171 cases and less than desktop
 instruction that does: its floating-point multiply and add each round, and
 Wasmtime compiles them to separate instructions on x64 and ARM64, so NetWasm
 computes the exact result in software, through the C library's `fma`.
-Relaxed SIMD's multiply-add may fuse, but an engine may also round twice, so
-it cannot give the exact result either. Desktop .NET uses the CPU's FMA
-instruction, which is why the `Double` case trails it.
+With [relaxed SIMD](optimization.md#relaxed-simd) on, which this table's build
+leaves off, it uses the engine's multiply-add instead. Desktop .NET uses the
+CPU's FMA instruction, which is why the `Double` case trails it.
 
 | Case | NetWasm (ns) | Mono AOT (ns) | Desktop JIT (ns) | NetWasm / Mono AOT | NetWasm / desktop |
 | --- | ---: | ---: | ---: | ---: | ---: |

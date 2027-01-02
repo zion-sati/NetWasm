@@ -35,7 +35,7 @@ internal static class AssemblyDefinitionReaderFactory
         var methods = new MethodDefinitionReader(interop, new RuntimeAsyncDeclarationReader(new StateMachineBuilderReader()),
             new RuntimeAsyncMethodBuilder(), new NativeImportMethodBuilder(nativeBinding, stubs, new NativeVariadicSignatureLowerer(stubs)), nativeCallbacks,
             new UnsafeAccessorDeclarationReader(new CustomAttributeTypeNameProvider()), attributes, host);
-        var types = new TypeDefinitionReader(names, enums, valueTypes, stackKinds, new EnumMemberReader(),
+        var types = new TypeDefinitionReader(names, enums, valueTypes, new DelegateBaseChecker(), stackKinds, new EnumMemberReader(),
             new InlineArrayLengthReader(attributeNames), attributes);
         return new AssemblyDefinitionReader(new FieldDefinitionReader(new LiteralValueReader(), new FieldMarshallingReader()), methods,
             new PropertyDefinitionReader(), types, new FieldInitialDataReader(), valueTypes, new FeatureSwitchNameReader(attributes),

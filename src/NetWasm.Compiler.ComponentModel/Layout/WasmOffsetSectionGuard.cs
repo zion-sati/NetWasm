@@ -19,7 +19,7 @@ public sealed class WasmOffsetSectionGuard : IWasmOffsetSectionGuard
                 name.StartsWith("metadata.code.", StringComparison.Ordinal) || name == "sourceMappingURL")
             {
                 throw WasmMergeRead.Invalid(
-                    $"a core module holds the '{name}' section, whose code offsets the loop layout would move");
+                    $"a core module holds the '{name}' section, whose code offsets an edit of the final code would move");
             }
         }
     }

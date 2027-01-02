@@ -7,19 +7,35 @@
 // at, served from where it is. The run command is a launcher. The first one starts the server,
 // detached from itself, so dotnet watch, which restarts the run command after every rebuild,
 // never stops it; later ones join the session. The server exits when every process that joined
-// it has exited, and reloads the pages it served whenever the build writes the map again. A
-// development server only: files are read on every request and never cached.
+// it has exited. It tells the pages it served about each build that changes the site. In a site
+// with hot reload the build put netwasm.hot-reload.mjs into the pages, which then take the edit or
+// load again; the server puts a script of its own into the pages of any other site, which loads
+// them again (netwasm-reload.js). A development server only: files are read on every request and
+// never cached.
 
 import { execFile, spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { createReadStream, unwatchFile, watchFile } from "node:fs";
-import { readFile, rename, rm, stat, writeFile } from "node:fs/promises";
+import { unwatchFile, watchFile } from "node:fs";
+import { open, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
-import { extname, resolve } from "node:path";
+import { extname, posix, relative, resolve } from "node:path";
+import { pipeline } from "node:stream/promises";
+import { setTimeout as pause } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
+
+import { followServer, printable, readCSharpFiles, startFastEdits } from "./netwasm-fast-edits.mjs";
+import { haveChanged, readContents } from "./netwasm-site-changes.mjs";
+import { forgetWholeModules, mayAskForBuild, needsWholeModule, waitForWholeModule } from "./netwasm-site-modules.mjs";
+import { changedSource, neededPath, repeatRequests, requestBuild, wholePath } from "./netwasm-site-sources.mjs";
 
 const defaultPort = 5080;
 const command = fileURLToPath(new URL("./netwasm-serve.mjs", import.meta.url));
+const pageScript = new URL("./netwasm-reload.js", import.meta.url);
+// What a build with hot reload adds to its site: the page's side and the record of the newest build, which is written after
+// every other file. The page's side listens for builds at an address beside them.
+const hotReloadModule = "netwasm.hot-reload.mjs";
+const hotReloadRecord = "netwasm.hot-reload.json";
+const hotReloadEvents = "netwasm.hot-reload.events";
 const types = new Map(Object.entries({
   ".css": "text/css; charset=utf-8",
   ".gif": "image/gif",
@@ -49,10 +65,6 @@ export class DevServerError extends Error {
   }
 }
 
-// A page the session serves listens for the server's reloads.
-const reloadScript =
-  "<script type=\"module\">new EventSource(\"/_netwasm/events\").addEventListener(\"reload\", () => location.reload());</script>";
-
 // Where a session over a site keeps its state: beside the site's map.
 export const sessionStatePath = site => resolve(site) + ".server.json";
 
@@ -67,13 +79,32 @@ export async function readSite(path) {
   return new Map(Object.entries(files));
 }
 
-// A session: its token, the processes that joined it, and the pages listening for reloads.
-export function createSession(token) {
-  return { token, owners: new Set(), pages: new Set() };
+// The path of a site's file with a name that only one file of a site has.
+const pathOf = (files, name) => [...files.keys()].find(path => posix.basename(path) === name);
+
+// A session: its token, the processes that joined it, the pages listening for changes, those of a
+// site with hot reload, which listen for builds, the site's version, which the last change
+// gave it, and whether dotnet watch builds the site while it is served.
+export function createSession(token, version = 0, builds = false) {
+  return { token, version, owners: new Set(), pages: new Set(), hotPages: new Set(), builds };
 }
 
+const reloadEvent = "event: reload\ndata: \n\n";
+
 export function reloadPages(session) {
-  for (const page of session.pages) page.write("event: reload\ndata: \n\n");
+  for (const page of session.pages) page.write(reloadEvent);
+}
+
+export function announceBuild(session) {
+  for (const page of session.hotPages) page.write("data:\n\n");
+}
+
+// Keeps a request's answer open for events, one of `listeners` until the page leaves.
+function openEvents(request, response, listeners) {
+  response.writeHead(200, { "cache-control": "no-store", "content-type": "text/event-stream" });
+  response.write(": connected\n\n");
+  listeners.add(response);
+  request.once("close", () => listeners.delete(response));
 }
 
 // Serves the files a site's map names; `site.files` is the map, which the session replaces when
@@ -95,6 +126,16 @@ export function createSiteServer(site, session = null) {
       response.writeHead(400).end();
       return;
     }
+    if (session !== null && posix.basename(path) === hotReloadEvents && request.method === "GET") {
+      openEvents(request, response, session.hotPages);
+      return;
+    }
+    if (session !== null && await needsWholeModule(site.files, path, new URL(request.url, "http://localhost").searchParams)
+        && !(session.builds && mayAskForBuild(request.headers) && await waitForWholeModule(site, path, { ended: () => response.destroyed }))) {
+      response.writeHead(503, { "content-type": "text/plain; charset=utf-8" })
+        .end(`${path} lacks the edits since it was last built whole. Build the project, with dotnet build or dotnet run.\n`);
+      return;
+    }
     const file = site.files.get(path === "" || path.endsWith("/") ? path + "index.html" : path);
     if (file === undefined) {
       // A page in a folder resolves its relative URLs against the folder.
@@ -109,29 +150,37 @@ export function createSiteServer(site, session = null) {
       const info = await stat(file);
       if (!info.isFile()) throw new Error("not a file");
       const type = types.get(extname(file).toLowerCase()) ?? "application/octet-stream";
-      if (session !== null && type.startsWith("text/html")) {
-        const page = withReload(await readFile(file, "utf8"));
+      if (session !== null && type.startsWith("text/html") && pathOf(site.files, hotReloadModule) === undefined) {
+        const page = withPageScript(await readFile(file, "utf8"), session);
         response.writeHead(200, { "cache-control": "no-store", "content-length": Buffer.byteLength(page), "content-type": type });
         response.end(request.method === "HEAD" ? undefined : page);
         return;
       }
+      const content = request.method === "HEAD" ? null : await open(file);
       response.writeHead(200, { "cache-control": "no-store", "content-length": info.size, "content-type": type });
-      if (request.method === "HEAD") response.end();
-      else createReadStream(file).pipe(response);
+      if (content === null) response.end();
+      // A file that stops reading, or a page that leaves, ends this answer only. The pipeline closes both ends, but not
+      // the file of a page that left before it.
+      else await pipeline(content.createReadStream(), response).finally(() => content.close()).catch(() => {});
     } catch {
       notFound(response);
     }
   });
 }
 
-function withReload(page) {
-  const head = page.search(/<\/head>/iu);
-  return head < 0 ? page + reloadScript : page.slice(0, head) + reloadScript + page.slice(head);
+// First in the page, so that it also loads a page again whose own scripts have an error.
+function withPageScript(page, session) {
+  const script = `<script src="/_netwasm/reload.js?version=${session.version}"></script>`;
+  const start = /<head(?:\s[^>]*)?>/iu.exec(page) ?? /<!doctype[^>]*>/iu.exec(page);
+  const at = start === null ? 0 : start.index + start[0].length;
+  return page.slice(0, at) + script + page.slice(at);
 }
 
-// The session's own requests: who it is, a process joining it, and a page's reloads.
+// The session's own requests: who it is, a process joining it, the page's script, and the changes
+// it listens for.
 async function answerSession(request, response, session, site) {
-  const route = `${request.method} ${request.url}`;
+  const { pathname, searchParams } = new URL(request.url, "http://localhost");
+  const route = `${request.method} ${pathname}`;
   if (route === "GET /_netwasm/session") {
     response.writeHead(200, { "cache-control": "no-store", "content-type": "application/json" })
       .end(JSON.stringify({ token: session.token, site: site.path }));
@@ -145,10 +194,12 @@ async function answerSession(request, response, session, site) {
     session.owners.add(Number(body));
     response.writeHead(204).end();
   } else if (route === "GET /_netwasm/events") {
-    response.writeHead(200, { "cache-control": "no-store", "content-type": "text/event-stream" });
-    response.write(": connected\n\n");
-    session.pages.add(response);
-    request.once("close", () => session.pages.delete(response));
+    openEvents(request, response, session.pages);
+    // The site changed since the page was served.
+    const served = searchParams.get("version");
+    if (served !== null && served !== String(session.version)) response.write(reloadEvent);
+  } else if (route === "GET /_netwasm/reload.js") {
+    response.writeHead(200, { "cache-control": "no-store", "content-type": types.get(".js") }).end(await readFile(pageScript));
   } else {
     notFound(response);
   }
@@ -162,6 +213,7 @@ function notFound(response) {
 // process's parent.
 export const processHost = {
   environment: process.env,
+  directory: process.cwd(),
   parent: process.ppid,
   platform: process.platform,
   start: (file, arguments_) => spawn(file, arguments_, { detached: true, stdio: "ignore" }).unref(),
@@ -170,6 +222,8 @@ export const processHost = {
   readText: path => readFile(path, "utf8"),
   // How long a launcher waits for the server it started to listen.
   startup: 15000,
+  // How often a launcher looks whether the server still runs.
+  look: 1000,
   // A process exists while it can be signaled, or refuses to be.
   alive: pid => {
     try {
@@ -183,7 +237,9 @@ export const processHost = {
 
 // Usage: netwasm-serve.mjs --site <file> [--port <port>]. --site names the map the build wrote.
 // Without --port the server takes 5080, or a free port when 5080 is in use. The launcher returns
-// true: it waits until it is stopped. Its --detach and --server forms are the session's own.
+// true: it waits until it is stopped, or, under dotnet watch, ends once a file of the site changes
+// that dotnet watch does not build for by itself. Its --detach and --server forms are the session's own. The build adds what the
+// edits of its C# files need (netwasm-fast-edits.mjs): --edits <folder> --editor <program> --compiler <configuration> --dotnet <path>.
 export async function run(arguments_, log, host = processHost) {
   const options = readArguments(arguments_);
   if (options.mode === "detach") {
@@ -194,15 +250,52 @@ export async function run(arguments_, log, host = processHost) {
     await serveSession(options, host);
     return false;
   }
-  const state = await launch(options, host);
+  const owner = await sessionOwner(host);
+  const state = await launch(options, host, owner);
   log(`Now listening on: http://localhost:${state.port}/`);
   log(`Serving ${options.site}. Press Ctrl+C to stop.`);
-  return true;
+  if (host.environment.DOTNET_WATCH !== "1") return true;
+  const stopFollowing = await followServer(options.site, log);
+  // A session that began without the edits does not watch the C# files, and dotnet watch does not see them now.
+  const stopped = new AbortController();
+  const unseen = typeof options.edits === "string" && state.edits !== true ? await readCSharpFiles(options.site) : [];
+  const changed = await Promise.race([
+    changedSource(options.site, unseen, stopped.signal),
+    keepServer(state.pid, owner, options, log, host, stopped.signal),
+  ]).finally(() => stopped.abort());
+  if (changed === null) return true;
+  await stopFollowing();
+  log(printable(await reasonFor(changed, options.site, host.directory)));
+  await requestBuild(options.site);
+  return false;
+}
+
+async function reasonFor(changed, site, directory) {
+  // Another process may have removed the file, or be writing it.
+  const text = () => readFile(changed, "utf8").catch(() => "");
+  if (changed === wholePath(site)) return `NetWasm: ${await text() || "A program"} was requested as a whole module. Building it with all edits, now and after each edit.`;
+  if (changed === neededPath(site)) return `NetWasm: ${(await text()).replace(/^\d+ /u, "")} Building the site.`;
+  return `NetWasm: ${relative(directory, changed)} changed. Building the site again.`;
+}
+
+// The user or the system may end the server alone. Then nobody would serve the page, or see the C# files, which dotnet watch
+// leaves to it. So the launcher starts it again while the session has its owner. A C# file saved in between is one that nobody saw,
+// so that needs a build. Otherwise it ends only with the signal, or if it cannot.
+async function keepServer(pid, owner, options, log, host, signal) {
+  for (;;) {
+    await pause(host.look, undefined, { signal });
+    if (host.alive(pid) || !host.alive(owner)) continue;
+    const state = await launch(options, host, owner);
+    pid = state.pid;
+    log(`NetWasm: The development server had ended. It runs again on http://localhost:${state.port}/`);
+    if (typeof options.edits !== "string") continue;
+    await writeFile(neededPath(options.site), `${Date.now()} Nobody saw the C# files for a moment.`);
+    return neededPath(options.site);
+  }
 }
 
 // The launcher: joins the session over the site, or starts one.
-export async function launch(options, host) {
-  const owner = await sessionOwner(host);
+export async function launch(options, host, owner) {
   const files = await readSite(options.site).catch(error => {
     if (error.code === "ENOENT") {
       throw new DevServerError(`${options.site} is missing: dotnet run serves the site the project's build maps, so build the project`);
@@ -264,7 +357,8 @@ async function startSession(options, owner, host) {
   const token = randomBytes(16).toString("hex");
   await rm(sessionStatePath(options.site), { force: true });
   host.start(process.execPath, [command, "--detach", "--site", options.site, "--owner", String(owner), "--token", token,
-    ...(options.port === null ? [] : ["--port", String(options.port)])]);
+    ...(options.port === null ? [] : ["--port", String(options.port)]),
+    ...(typeof options.edits !== "string" ? [] : ["--edits", options.edits, "--editor", options.editor, "--compiler", options.compiler, "--dotnet", options.dotnet])]);
   for (const deadline = Date.now() + host.startup; Date.now() < deadline;) {
     const state = await readFile(sessionStatePath(options.site), "utf8").then(JSON.parse, () => null);
     if (state?.token === token) {
@@ -276,13 +370,15 @@ async function startSession(options, owner, host) {
   throw new DevServerError("the development server did not start");
 }
 
-// The server: serves the site until every process that joined the session has exited, and
-// reloads its pages whenever the build writes the site's map again. It returns the session and
-// how to stop it.
+// The server: serves the site until every process that joined the session has exited, and tells
+// its pages of each build that changes the site. It returns the session and how to stop it.
 export async function serveSession(options, host) {
-  const session = createSession(options.token);
+  const path = resolve(options.site);
+  const session = createSession(options.token, versionOf(await stat(path)), host.environment.DOTNET_WATCH === "1");
+  await forgetWholeModules(path);
   session.owners.add(options.owner);
-  const site = { path: resolve(options.site), files: await readSite(options.site) };
+  const site = { path, files: await readSite(path) };
+  let contents = await readContents(site.files);
   const server = createSiteServer(site, session);
   let port;
   try {
@@ -294,14 +390,41 @@ export async function serveSession(options, host) {
     await writeState(options.site, { token: options.token, error: `the development server cannot listen: ${error.message}` });
     throw error;
   }
+  const watched = new Map();
+  const follow = (file, changed) => {
+    const listener = (current, previous) => {
+      if (current.mtimeMs !== 0 && current.mtimeMs !== previous.mtimeMs) changed(current);
+    };
+    watched.set(file, listener);
+    watchFile(file, { interval: 100 }, listener);
+  };
   // A map that does not read yet is being written; the next change reads it.
-  watchFile(site.path, { interval: 100 }, (current, previous) => {
-    if (current.mtimeMs === 0 || current.mtimeMs === previous.mtimeMs) return;
-    readSite(site.path).then(files => {
-      site.files = files;
-      reloadPages(session);
-    }, () => {});
-  });
+  let reading = Promise.resolve();
+  const readAgain = then => {
+    reading = reading.then(async () => {
+      site.files = await readSite(site.path);
+      followRecord();
+      await then();
+    }).catch(() => {});
+  };
+  // The pages of a site with hot reload look at the record, so it is the record that tells them of a build.
+  const followRecord = () => {
+    const record = site.files.get(pathOf(site.files, hotReloadRecord));
+    if (record !== undefined && !watched.has(record)) follow(record, () => readAgain(() => announceBuild(session)));
+  };
+  follow(site.path, current => readAgain(async () => {
+    const before = contents;
+    contents = await readContents(site.files, before);
+    if (!haveChanged(before, contents)) return;
+    session.version = versionOf(current);
+    reloadPages(session);
+  }));
+  followRecord();
+  const stopRequests = repeatRequests(site.path);
+  const makesEdits = session.builds && typeof options.edits === "string";
+  const stopEdits = makesEdits
+    ? startFastEdits(site.path, { directory: host.directory, folder: options.edits, program: options.editor, compiler: options.compiler, dotnet: options.dotnet }, host.edit)
+    : () => {};
   let stopped;
   const done = new Promise(resolveStopped => { stopped = resolveStopped; });
   const monitor = setInterval(() => {
@@ -312,16 +435,22 @@ export async function serveSession(options, host) {
   }, 250);
   const stop = async () => {
     clearInterval(monitor);
-    unwatchFile(site.path);
+    for (const [file, listener] of watched) unwatchFile(file, listener);
+    stopRequests();
+    await stopEdits();
     server.closeAllConnections();
     await new Promise(resolveClosed => server.close(resolveClosed));
     const state = await readFile(sessionStatePath(options.site), "utf8").then(JSON.parse, () => null);
     if (state?.token === options.token) await rm(sessionStatePath(options.site), { force: true });
+    await forgetWholeModules(path);
     stopped();
   };
-  await writeState(options.site, { token: options.token, port, pid: process.pid });
+  await writeState(options.site, { token: options.token, port, pid: process.pid, loadPatches: session.builds, edits: makesEdits, owner: options.owner });
   return { session, server, port, stop, done };
 }
+
+// When the build wrote the map, which a server that starts again over the same site also reads.
+const versionOf = map => Math.trunc(map.mtimeMs);
 
 async function writeState(site, state) {
   const path = sessionStatePath(site);
@@ -332,7 +461,7 @@ async function writeState(site, state) {
 const usage = "usage: netwasm-serve.mjs --site <file> [--port <port>]";
 
 function readArguments(values) {
-  const options = { mode: "launch", site: null, port: null, owner: null, token: null };
+  const options = { mode: "launch", site: null, port: null, owner: null, token: null, edits: null, editor: null, compiler: null, dotnet: null };
   let index = 0;
   if (values[0] === "--detach" || values[0] === "--server") {
     options.mode = values[0].slice(2);
@@ -345,8 +474,11 @@ function readArguments(values) {
     else if (name === "--port" && /^\d{1,5}$/u.test(value ?? "") && Number(value) <= 65535 && options.port === null) options.port = Number(value);
     else if (name === "--owner" && /^\d{1,10}$/u.test(value ?? "") && options.owner === null && own) options.owner = Number(value);
     else if (name === "--token" && /^[0-9a-f]{32}$/u.test(value ?? "") && options.token === null && own) options.token = value;
+    else if (/^--(?:edits|editor|compiler|dotnet)$/u.test(name) && value !== undefined && options[name.slice(2)] === null) options[name.slice(2)] = resolve(value);
     else throw new DevServerError(usage);
   }
+  const editing = [options.edits, options.editor, options.compiler, options.dotnet].filter(value => value !== null).length;
+  if (editing !== 0 && editing !== 4) throw new DevServerError(usage);
   if (options.site === null || (own && (options.owner === null || options.token === null))) throw new DevServerError(usage);
   return options;
 }

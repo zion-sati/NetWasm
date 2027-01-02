@@ -3,6 +3,7 @@
 
 using System.Collections.Immutable;
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Core.Numbering;
 using NetWasm.Compiler.Core.Types;
 using NetWasm.Compiler.Core.IntermediateRepresentation.Delegates;
 using NetWasm.Compiler.Core.IntermediateRepresentation.Members;
@@ -87,7 +88,8 @@ internal sealed class ExpressionIntrinsicEmissionFixture : INullableTypeResolver
             AllocationRootPublications.Add(Code.Length);
             return;
         }
-        Assert.Empty(Code);
+        // Roots are published before any code; DynamicInvoke publishes them again once it has made its boxes.
+        if (RootCount == 0) Assert.Empty(Code);
         PublishedRequest = request;
         RootCount++;
     });
@@ -112,13 +114,13 @@ internal sealed class ExpressionIntrinsicEmissionFixture : INullableTypeResolver
             Enumerable.Repeat(CliValueKind.ManagedReference, count), maxStack: count);
         var instruction = original with
         {
-            Target = original.Target with
+            Target = original.Target.With(new()
             {
                 ObjectArrayDelegateAdapters = adapter is null
                     ? ImmutableDictionary<string, ObjectArrayDelegateAdapterPlan>.Empty
                     : ImmutableDictionary<string, ObjectArrayDelegateAdapterPlan>.Empty.Add(factory.CanonicalName, adapter),
                 MemberExecution = members ?? MemberExecutionPlan.Empty,
-            },
+            }),
         };
         return new(new CallEmissionRequest(instruction, factory, 0, count), intrinsic, null, Target, Functions);
     }
@@ -148,7 +150,7 @@ internal sealed class ExpressionIntrinsicEmissionFixture : INullableTypeResolver
         FieldInstanceModel? field = null) => new(
             method is null ? ImmutableDictionary<string, MemberMethodExecutionPlan>.Empty
                 : ImmutableDictionary<string, MemberMethodExecutionPlan>.Empty.Add(method.CanonicalName,
-                    new(method, dispatch, targets.IsDefault ? [] : targets)),
+                    new(method, method, dispatch, targets.IsDefault ? [] : targets)),
             field is null ? ImmutableDictionary<string, FieldInstanceModel>.Empty
                 : ImmutableDictionary<string, FieldInstanceModel>.Empty.Add(field.CanonicalName, field),
             Method(
@@ -174,6 +176,9 @@ internal sealed class ExpressionIntrinsicEmissionFixture : INullableTypeResolver
     {
         public OptionalFunctionIndex ManagedThrowFunction => OptionalFunctionIndex.At(7);
 
+        public ProgramNumber Resolve(FunctionAddress address) =>
+            new(ProgramNumberKind.TableSlot, Resolve(address.Method));
+
         public int Resolve(InteropImportKey import) => Resolve(import.Method);
 
         public List<MethodInstanceModel> Methods { get; } = [];
@@ -195,6 +200,7 @@ internal sealed class ExpressionIntrinsicEmissionFixture : INullableTypeResolver
             int objectLocal,
             CliTypeIdentity targetType,
             OptionalFunctionIndex throwFunction,
+            RuntimeImportSelection runtime,
             ManagedExceptionKind mismatchException = ManagedExceptionKind.InvalidCast) =>
             Requests.Add((objectLocal, targetType));
     }
@@ -219,14 +225,19 @@ internal sealed class ExpressionIntrinsicEmissionFixture : INullableTypeResolver
 
     public sealed class ScalarLayouts(bool memory64) : IValueLayoutProvider, IInstanceFieldLayoutProvider
     {
+        // The sizes of the structs a test gives one, aligned to 8 bytes; any other struct has 4.
+        public Dictionary<CliTypeIdentity, int> Sizes { get; } = [];
+
         public ValueLayout GetValueLayout(CliTypeIdentity type)
         {
+            if (Sizes.TryGetValue(type, out var given)) return new(type, given, 8, []);
             var size = type.CanonicalName switch
             {
                 "primitive:bool" or "primitive:i1" or "primitive:u1" => 1,
                 "primitive:char" or "primitive:i2" or "primitive:u2" => 2,
                 "primitive:i8" or "primitive:u8" or "primitive:f8" => 8,
-                _ when type.StackKind == CliValueKind.ManagedReference && memory64 => 8,
+                _ when type.StackKind is CliValueKind.ManagedReference or CliValueKind.NativeInt && memory64 => 8,
+                _ when type.StackKind == CliValueKind.V128 => 16,
                 _ => 4,
             };
             return new(type, size, size, []);

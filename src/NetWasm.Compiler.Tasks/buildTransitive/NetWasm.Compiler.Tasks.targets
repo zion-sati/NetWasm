@@ -18,6 +18,11 @@
              Architecture="CurrentArchitecture"
              TaskFactory="$(_NetWasmBuildTaskFactory)"
              AssemblyFile="$(MSBuildThisFileDirectory)..\tasks\net10.0\NetWasm.Compiler.Tasks.dll" />
+  <UsingTask TaskName="NetWasm.Compiler.Tasks.MsBuild.NetWasmEndLoadedCompilerTask"
+             Runtime="NET"
+             Architecture="CurrentArchitecture"
+             TaskFactory="$(_NetWasmBuildTaskFactory)"
+             AssemblyFile="$(MSBuildThisFileDirectory)..\tasks\net10.0\NetWasm.Compiler.Tasks.dll" />
   <UsingTask TaskName="NetWasm.Compiler.Tasks.MsBuild.NetWasmWriteCompileArtifactManifestTask"
              Runtime="NET"
              Architecture="CurrentArchitecture"
@@ -33,12 +38,27 @@
              Architecture="CurrentArchitecture"
              TaskFactory="$(_NetWasmBuildTaskFactory)"
              AssemblyFile="$(MSBuildThisFileDirectory)..\tasks\net10.0\NetWasm.Compiler.Tasks.dll" />
+  <UsingTask TaskName="NetWasm.Compiler.Tasks.MsBuild.NetWasmWriteConstantRegexDeclarationsTask"
+             Runtime="NET"
+             Architecture="CurrentArchitecture"
+             TaskFactory="$(_NetWasmBuildTaskFactory)"
+             AssemblyFile="$(MSBuildThisFileDirectory)..\tasks\net10.0\NetWasm.Compiler.Tasks.dll" />
+  <UsingTask TaskName="NetWasm.Compiler.Tasks.MsBuild.NetWasmWriteRegexCallReplacementsTask"
+             Runtime="NET"
+             Architecture="CurrentArchitecture"
+             TaskFactory="$(_NetWasmBuildTaskFactory)"
+             AssemblyFile="$(MSBuildThisFileDirectory)..\tasks\net10.0\NetWasm.Compiler.Tasks.dll" />
   <UsingTask TaskName="NetWasm.Compiler.Tasks.MsBuild.NetWasmReadPreviousCompileOutputsTask"
              Runtime="NET"
              Architecture="CurrentArchitecture"
              TaskFactory="$(_NetWasmBuildTaskFactory)"
              AssemblyFile="$(MSBuildThisFileDirectory)..\tasks\net10.0\NetWasm.Compiler.Tasks.dll" />
   <UsingTask TaskName="NetWasm.Compiler.Tasks.MsBuild.NetWasmComponentizeTask"
+             Runtime="NET"
+             Architecture="CurrentArchitecture"
+             TaskFactory="$(_NetWasmBuildTaskFactory)"
+             AssemblyFile="$(MSBuildThisFileDirectory)..\tasks\net10.0\NetWasm.Compiler.Tasks.dll" />
+  <UsingTask TaskName="NetWasm.Compiler.Tasks.MsBuild.NetWasmWriteHostProgramTask"
              Runtime="NET"
              Architecture="CurrentArchitecture"
              TaskFactory="$(_NetWasmBuildTaskFactory)"
@@ -107,7 +127,7 @@
   <PropertyGroup Condition="'$(NetWasmGuestFramework)' == 'true'">
     <NetWasmManagedStackTrace Condition="'$(NetWasmManagedStackTrace)' == '' AND '$(Configuration)' == 'Debug'">true</NetWasmManagedStackTrace>
     <NetWasmManagedStackTrace Condition="'$(NetWasmManagedStackTrace)' == ''">false</NetWasmManagedStackTrace>
-    <!-- Type names (#225), in the type-symbols sidecar: Full names every type, and a program that reads a name loads
+    <!-- Type names (#225), in the type-symbols sidecar: Full names the types whose names the program can read, and a program that reads a name loads
          them (only such a program carries the loader); ExceptionTypeNamesOnly names only the exception types, for a
          host's report of an unhandled exception, and the program's own names read type#<id>; None writes no sidecar,
          so the host's reports read type#<id> too. Full in every configuration. An assembly's name does not depend on
@@ -124,9 +144,13 @@
     <!-- JavaScript interop a program reaches where no JavaScript host runs it (a WASI component) compiles to code that
          throws PlatformNotSupportedException, with warning NW1023; true makes NW1023 an error. -->
     <NetWasmJavaScriptInteropAsError Condition="'$(NetWasmJavaScriptInteropAsError)' == ''">false</NetWasmJavaScriptInteropAsError>
+    <!-- A program without a runtime: a failed check traps, and what needs a garbage collector fails the compile (NW1028).
+         It behaves differently from .NET, so no optimization level turns it on. -->
+    <NetWasmBarebones Condition="'$(NetWasmBarebones)' == ''">false</NetWasmBarebones>
     <!-- Qualification only: dispatch sites the receiver flow analysis follows precisely fail fast on a receiver
          outside its set. -->
     <NetWasmReceiverFlowAudit Condition="'$(NetWasmReceiverFlowAudit)' == ''">false</NetWasmReceiverFlowAudit>
+    <NetWasmValueSetAudit Condition="'$(NetWasmValueSetAudit)' == ''">false</NetWasmValueSetAudit>
     <NetWasmStructuredDiagnostics Condition="'$(NetWasmStructuredDiagnostics)' == '' AND '$(Configuration)' == 'Debug'">true</NetWasmStructuredDiagnostics>
     <NetWasmStructuredDiagnostics Condition="'$(NetWasmStructuredDiagnostics)' == ''">false</NetWasmStructuredDiagnostics>
     <!-- Debug information: a Debug build keeps the module's names, for a debugger and trap backtraces. -->
@@ -143,12 +167,20 @@
     <!-- Code splitting (docs/code-splitting.md): cuts the code only LazyModule.LoadAsync's lambdas reach into pieces
          the host loads on first use. Off by default. -->
     <NetWasmCodeSplitting Condition="'$(NetWasmCodeSplitting)' == ''">false</NetWasmCodeSplitting>
+    <!-- A build whose running program takes the edits of the solution's own assemblies as patches: one that a development
+         server asks for with this property, and a Debug build of a page or a module that dotnet watch starts. The path of
+         its MSBuild is all dotnet watch leaves in a build's environment. _NetWasmDecideHotReload says whether it can. -->
+    <_NetWasmMSBuildPath>$([System.Environment]::GetEnvironmentVariable('MSBUILD_EXE_PATH'))</_NetWasmMSBuildPath>
+    <NetWasmHotReload Condition="'$(NetWasmHotReload)' == '' AND $(_NetWasmMSBuildPath.Contains('dotnet-watch')) AND '$(NetWasmRawWasm)' == 'true' AND '$(Configuration)' == 'Debug'">true</NetWasmHotReload>
+    <NetWasmHotReload Condition="'$(NetWasmHotReload)' == ''">false</NetWasmHotReload>
+    <!-- true lowers the vector operations whose results may depend on the hardware to relaxed SIMD: the module then
+         needs an engine with it. -->
+    <NetWasmRelaxedSimd Condition="'$(NetWasmRelaxedSimd)' == ''">false</NetWasmRelaxedSimd>
     <NetWasmManagedInliningHints Condition="'$(NetWasmManagedInliningHints)' == ''">Auto</NetWasmManagedInliningHints>
     <!-- Repeats wasm-opt's preset until the module stops shrinking: slower builds for a little size. -->
     <NetWasmOptimizerConverge Condition="'$(NetWasmOptimizerConverge)' == ''">false</NetWasmOptimizerConverge>
-    <!-- Has wasm-opt merge functions that differ only in constants and call targets: a smaller module that needs typed
-         function references; off by default. -->
-    <NetWasmOptimizerMergeSimilarFunctions Condition="'$(NetWasmOptimizerMergeSimilarFunctions)' == ''">false</NetWasmOptimizerMergeSimilarFunctions>
+    <!-- NetWasmOptimizerMergeSimilarFunctions: whether functions that differ only in constants and call targets share one
+         body, for a smaller module; empty, the default, does so at Os and Oz. -->
     <!-- NetWasmOptimizerLowMemoryUnused: true lets wasm-opt fold constant address adds into offsets
          (static data starts above the first KiB); off by default. -->
     <NetWasmManagedLoopInvariantFieldHoisting Condition="'$(NetWasmManagedLoopInvariantFieldHoisting)' == ''">Auto</NetWasmManagedLoopInvariantFieldHoisting>
@@ -195,11 +227,17 @@
     <NetWasmManagedDeadValueElimination Condition="'$(NetWasmManagedDeadValueElimination)' == ''">Auto</NetWasmManagedDeadValueElimination>
     <NetWasmManagedStaticPreinitialization Condition="'$(NetWasmManagedStaticPreinitialization)' == ''">Auto</NetWasmManagedStaticPreinitialization>
     <NetWasmManagedConstantMathFolding Condition="'$(NetWasmManagedConstantMathFolding)' == ''">Auto</NetWasmManagedConstantMathFolding>
+    <NetWasmManagedConditionalLoopVectorization Condition="'$(NetWasmManagedConditionalLoopVectorization)' == ''">Auto</NetWasmManagedConditionalLoopVectorization>
+    <NetWasmManagedUntakenBranchElimination Condition="'$(NetWasmManagedUntakenBranchElimination)' == ''">Auto</NetWasmManagedUntakenBranchElimination>
+    <NetWasmStartupSnapshot Condition="'$(NetWasmStartupSnapshot)' == ''">Auto</NetWasmStartupSnapshot>
     <_NetWasmCanonicalOptimization Condition="'$(_NetWasmCanonicalOptimization)' == ''">$(NetWasmOptimization)</_NetWasmCanonicalOptimization>
+    <NetWasmBuildTimeRegex Condition="'$(NetWasmBuildTimeRegex)' == ''">true</NetWasmBuildTimeRegex>
+    <_NetWasmCompilesConstantRegexes Condition="'$(NetWasmBuildTimeRegex)' == 'true' AND '$(_NetWasmCanonicalOptimization)' != 'O0' AND '$(_NetWasmCanonicalOptimization)' != 'None'">true</_NetWasmCompilesConstantRegexes>
     <NetWasmTarget Condition="'$(NetWasmTarget)' == ''">wasm32</NetWasmTarget>
     <NetWasmIntermediateOutputPath Condition="'$(NetWasmIntermediateOutputPath)' == ''">$(IntermediateOutputPath)netwasm\$(NetWasmTarget)\</NetWasmIntermediateOutputPath>
     <_NetWasmCompileAsLibrary Condition="'$(_NetWasmCompileAsLibrary)' == ''">false</_NetWasmCompileAsLibrary>
     <NetWasmCompilationIdentityPath Condition="'$(NetWasmCompilationIdentityPath)' == ''">$(NetWasmIntermediateOutputPath)compilation.identity</NetWasmCompilationIdentityPath>
+    <_NetWasmKeptFrameworkAssemblies>$(NetWasmIntermediateOutputPath)hot-reload.assemblies.txt</_NetWasmKeptFrameworkAssemblies>
     <NetWasmPackagingIdentityPath Condition="'$(NetWasmPackagingIdentityPath)' == ''">$(NetWasmIntermediateOutputPath)packaging.identity</NetWasmPackagingIdentityPath>
     <NetWasmCoreModuleOutputPath Condition="'$(NetWasmCoreModuleOutputPath)' == ''">$(OutputPath)$(AssemblyName).core.wasm</NetWasmCoreModuleOutputPath>
     <NetWasmRuntimeLayoutPath Condition="'$(NetWasmRuntimeLayoutPath)' == ''">$(OutputPath)runtime-layout.json</NetWasmRuntimeLayoutPath>
@@ -259,7 +297,7 @@
     </NetWasmArtifact>
     <NetWasmArtifact Include="$(NetWasmTypeSymbolsPath)" Condition="'$(NetWasmTypeSymbolsPath)' != ''">
       <Kind>TypeSymbols</Kind>
-      <MediaType>application/vnd.netwasm.type-symbols;version=1</MediaType>
+      <MediaType>application/vnd.netwasm.type-symbols;version=2</MediaType>
       <WasmTarget>$(NetWasmTarget)</WasmTarget>
       <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
     </NetWasmArtifact>
@@ -309,7 +347,115 @@
             Condition="'$(_NetWasmPreviousCompileOutputsReadable)' == 'false'" />
   </Target>
 
+  <Target Name="NetWasmCollectProgramAssemblies"
+          Condition="'$(NetWasmGuestFramework)' == 'true' AND '$(_NetWasmBuildsModule)' == 'true'">
+    <ItemGroup>
+      <_NetWasmProgramAssembly Remove="@(_NetWasmProgramAssembly)" />
+      <_NetWasmProgramAssembly Include="@(IntermediateAssembly->'%(FullPath)')" />
+      <!-- A package's satellite resource assemblies (ca/Hangfire.Core.resources.dll and its siblings, which share an
+           identity) are not program assemblies: NetWasm's globalization is invariant, so no culture loads them. -->
+      <_NetWasmProgramAssembly Include="@(ReferenceCopyLocalPaths)"
+                               Condition="'%(ReferenceCopyLocalPaths.Extension)' == '.dll' and '%(ReferenceCopyLocalPaths.Filename)' != 'NetWasm.CoreLib' and '%(ReferenceCopyLocalPaths.Culture)' == ''" />
+    </ItemGroup>
+  </Target>
+
+  <!-- Build-time regex (NetWasmBuildTimeRegex): a pattern the program or a package writes as a constant, in new Regex or in
+       one of Regex's static methods, becomes code at build time. .NET's own generator writes it, from [GeneratedRegex]
+       declarations this step writes and compiles into an assembly of their own; a list then tells the compiler which calls
+       call that assembly instead. The program's assemblies stay as they are. Without a constant pattern nothing is written. -->
+  <Target Name="NetWasmWriteConstantRegexDeclarations"
+          DependsOnTargets="NetWasmCollectProgramAssemblies">
+    <PropertyGroup>
+      <_NetWasmRegexDirectory>$([MSBuild]::NormalizeDirectory('$(MSBuildProjectDirectory)', '$(NetWasmIntermediateOutputPath)', 'regexes'))</_NetWasmRegexDirectory>
+      <_NetWasmRegexSource>$(_NetWasmRegexDirectory)NetWasm.GeneratedRegexes.cs</_NetWasmRegexSource>
+      <_NetWasmRegexCompileIdentity>$(_NetWasmRegexDirectory)compile.identity</_NetWasmRegexCompileIdentity>
+      <_NetWasmCompiledRegexes>$(_NetWasmRegexDirectory)NetWasm.GeneratedRegexes.dll</_NetWasmCompiledRegexes>
+    </PropertyGroup>
+    <NetWasmWriteConstantRegexDeclarationsTask Assemblies="@(_NetWasmProgramAssembly)"
+                                               SourcePath="$(_NetWasmRegexSource)">
+      <Output TaskParameter="HasDeclarations" PropertyName="_NetWasmHasConstantRegexes" />
+    </NetWasmWriteConstantRegexDeclarationsTask>
+    <ItemGroup Condition="'$(_NetWasmHasConstantRegexes)' == 'true'">
+      <_NetWasmRegexGenerator Remove="@(_NetWasmRegexGenerator)" />
+      <_NetWasmRegexGenerator Include="@(Analyzer)"
+                              Condition="'%(Analyzer.Filename)' == 'System.Text.RegularExpressions.Generator' AND '%(Analyzer.NuGetPackageId)' == 'NetWasm.App.Ref'" />
+      <_NetWasmRegexReference Remove="@(_NetWasmRegexReference)" />
+      <_NetWasmRegexReference Include="@(ReferencePath)"
+                              Condition="'%(ReferencePath.NuGetPackageId)' == 'NetWasm.Ref' OR '%(ReferencePath.NuGetPackageId)' == 'NetWasm.App.Ref'" />
+    </ItemGroup>
+    <WriteLinesToFile File="$(_NetWasmRegexCompileIdentity)"
+                      Lines="csc=$(CscToolPath)$(CscToolExe);sdk=$(NETCoreSdkVersion);@(_NetWasmRegexGenerator);@(_NetWasmRegexReference)"
+                      Overwrite="true"
+                      WriteOnlyWhenDifferent="true"
+                      Condition="'$(_NetWasmHasConstantRegexes)' == 'true'" />
+  </Target>
+
+  <Target Name="NetWasmCompileConstantRegexes"
+          Condition="'$(_NetWasmHasConstantRegexes)' == 'true' AND '@(_NetWasmRegexGenerator)' != ''"
+          Inputs="$(_NetWasmRegexSource);$(_NetWasmRegexCompileIdentity);@(_NetWasmRegexGenerator);@(_NetWasmRegexReference)"
+          Outputs="$(_NetWasmCompiledRegexes)">
+    <Delete Files="$(_NetWasmCompiledRegexes)" />
+    <Csc Sources="$(_NetWasmRegexSource)"
+         References="@(_NetWasmRegexReference)"
+         Analyzers="@(_NetWasmRegexGenerator)"
+         OutputAssembly="$(_NetWasmCompiledRegexes)"
+         TargetType="library"
+         LangVersion="latest"
+         Optimize="true"
+         Deterministic="true"
+         DebugType="none"
+         EmitDebugInformation="false"
+         NoConfig="true"
+         NoStandardLib="true"
+         NoLogo="true"
+         WarningLevel="0"
+         TreatWarningsAsErrors="false"
+         PathMap="$(_NetWasmRegexDirectory.Replace(',', ',,').Replace('=', '=='))=/_/"
+         ToolExe="$(CscToolExe)"
+         ToolPath="$(CscToolPath)"
+         UseSharedCompilation="$(UseSharedCompilation)"
+         ContinueOnError="WarnAndContinue" />
+    <Warning Code="NWSDK127"
+             Condition="!Exists('$(_NetWasmCompiledRegexes)')"
+             Text="The program's constant regex patterns did not compile, so they are interpreted at run time. NetWasmBuildTimeRegex=false skips this step." />
+  </Target>
+
+  <Target Name="NetWasmGenerateConstantRegexes"
+          DependsOnTargets="NetWasmWriteConstantRegexDeclarations;NetWasmCompileConstantRegexes"
+          Condition="'$(NetWasmGuestFramework)' == 'true' AND '$(_NetWasmBuildsModule)' == 'true' AND '$(DesignTimeBuild)' != 'true' AND '$(_NetWasmCompilesConstantRegexes)' == 'true'">
+    <PropertyGroup Condition="'$(_NetWasmHasConstantRegexes)' == 'true' AND Exists('$(_NetWasmCompiledRegexes)')">
+      <_NetWasmRegexAssembly>$(_NetWasmCompiledRegexes)</_NetWasmRegexAssembly>
+      <_NetWasmRegexCallReplacements>$(_NetWasmRegexDirectory)call-replacements.txt</_NetWasmRegexCallReplacements>
+    </PropertyGroup>
+  </Target>
+
+  <!-- Whether a build that asks for hot reload can have it. One that cannot goes on without, and says why. A Debug build then
+       still tells its pages about each build, which they answer with a reload (_NetWasmHotReloadSite). The grants count
+       since such a build imports the clocks and random numbers for the edits to come, which a host the project denies them
+       could not start. -->
+  <Target Name="_NetWasmDecideHotReload"
+          BeforeTargets="NetWasmWriteCompilationIdentity"
+          Condition="'$(NetWasmHotReload)' == 'true'">
+    <PropertyGroup>
+      <_NetWasmHotReloadSite Condition="'$(Configuration)' == 'Debug'">true</_NetWasmHotReloadSite>
+      <_NetWasmClockGrants>;@(NetWasmClockGrant);</_NetWasmClockGrants>
+      <_NetWasmHotReloadObstacle></_NetWasmHotReloadObstacle>
+      <_NetWasmHotReloadObstacle Condition="'$(NetWasmRandomness)' == 'false' OR ('$(_NetWasmClockGrants)' != ';;' AND
+        (!$(_NetWasmClockGrants.Contains(';wall;')) OR !$(_NetWasmClockGrants.Contains(';monotonic;'))))">it needs both clocks and random numbers, which the project denies with NetWasmClockGrant or NetWasmRandomness.</_NetWasmHotReloadObstacle>
+      <_NetWasmHotReloadObstacle Condition="'$(NetWasmCodeSplitting)' == 'true'">it does not work with code splitting. Set NetWasmCodeSplitting to false while you develop.</_NetWasmHotReloadObstacle>
+      <_NetWasmHotReloadObstacle Condition="'$(NetWasmOptimization)' != 'O0'">it needs NetWasmOptimization O0, and this build uses $(NetWasmOptimization).</_NetWasmHotReloadObstacle>
+      <_NetWasmHotReloadObstacle Condition="'$(NetWasmRawWasm)' != 'true'">it works in browser pages and their module workers only.</_NetWasmHotReloadObstacle>
+      <_NetWasmHotReloadObstacle Condition="'$(NetWasmBarebones)' == 'true'">a barebones module has no hot reload.</_NetWasmHotReloadObstacle>
+      <_NetWasmHotReloadObstacle Condition="'$(Configuration)' != 'Debug'">it needs a Debug build, and this one is $(Configuration).</_NetWasmHotReloadObstacle>
+      <NetWasmHotReload Condition="'$(_NetWasmHotReloadObstacle)' != ''">false</NetWasmHotReload>
+      <_NetWasmFileDigestNotes Condition="'$(NetWasmHotReload)' == 'true'">$(NetWasmIntermediateOutputPath)file-digests.json</_NetWasmFileDigestNotes>
+    </PropertyGroup>
+    <Message Condition="'$(_NetWasmHotReloadObstacle)' != ''" Importance="high"
+             Text="NetWasm: Hot reload is off: $(_NetWasmHotReloadObstacle)" />
+  </Target>
+
   <Target Name="NetWasmWriteCompilationIdentity"
+          DependsOnTargets="NetWasmGenerateConstantRegexes"
           Condition="'$(NetWasmGuestFramework)' == 'true' AND '$(_NetWasmBuildsModule)' == 'true'">
     <ItemGroup>
       <!-- Reference facades supply type-forwarding metadata to the CIL compiler: the framework reference
@@ -332,8 +478,13 @@
       <_NetWasmCompilationIdentityLine Remove="@(_NetWasmCompilationIdentityLine)" />
       <_NetWasmCompilationIdentityLine Include="@(_NetWasmMetadataFacadeReference->'metadataFacade=%(FullPath)')" />
       <_NetWasmCompilationIdentityLine Include="library=$(_NetWasmCompileAsLibrary)" />
+      <_NetWasmCompilationIdentityLine Include="callReplacements=$(_NetWasmRegexCallReplacements)"
+                                       Condition="'$(_NetWasmRegexCallReplacements)' != ''" />
       <_NetWasmCompilationIdentityLine Include="worker=$(_NetWasmWorkerKind)" />
       <_NetWasmCompilationIdentityLine Include="javascriptExportBoundary=$(NetWasmRawWasm)" />
+      <_NetWasmCompilationIdentityLine Include="hostFilesAnswerAtOnce=$(_NetWasmHostFilesAnswerAtOnce)" />
+      <_NetWasmCompilationIdentityLine Include="hostTakesOutput=$(_NetWasmHostTakesOutput)" />
+      <_NetWasmCompilationIdentityLine Include="hostGivesSymbols=$(_NetWasmHostGivesSymbols)" />
       <_NetWasmCompilationIdentityLine Include="target=$(NetWasmTarget)" />
       <_NetWasmCompilationIdentityLine Include="compiler=$(NetWasmCompilerVersion)" />
       <_NetWasmCompilationIdentityLine Include="wit=$(_NetWasmCompilerWitPath)" />
@@ -344,7 +495,9 @@
       <_NetWasmCompilationIdentityLine Include="garbageCollector=$(NetWasmGarbageCollector)" />
       <_NetWasmCompilationIdentityLine Include="missingApiAsError=$(NetWasmMissingApiAsError)" />
       <_NetWasmCompilationIdentityLine Include="javaScriptInteropAsError=$(NetWasmJavaScriptInteropAsError)" />
+      <_NetWasmCompilationIdentityLine Include="barebones=$(NetWasmBarebones)" />
       <_NetWasmCompilationIdentityLine Include="receiverFlowAudit=$(NetWasmReceiverFlowAudit)" />
+      <_NetWasmCompilationIdentityLine Include="valueSetAudit=$(NetWasmValueSetAudit)" />
       <!-- The linked native libraries decide which P/Invokes bind and which throw DllNotFoundException. -->
       <_NetWasmCompilationIdentityLine Include="@(NativeLibrary->'nativeLibrary=%(NetWasmLibraryName)/%(WasmTarget)')" />
       <!-- Folded feature switches change compiled bodies. -->
@@ -355,6 +508,8 @@
       <!-- Code splitting cuts the module into pieces; the line is absent when it is off, so builds without it keep
            their identity. -->
       <_NetWasmCompilationIdentityLine Include="codeSplitting=true" Condition="'$(NetWasmCodeSplitting)' == 'true'" />
+      <_NetWasmCompilationIdentityLine Include="hotReload=true" Condition="'$(NetWasmHotReload)' == 'true'" />
+      <_NetWasmCompilationIdentityLine Include="relaxedSimd=true" Condition="'$(NetWasmRelaxedSimd)' == 'true'" />
       <_NetWasmCompilationIdentityLine Include="optimization=$(_NetWasmCanonicalOptimization)" />
       <_NetWasmCompilationIdentityLine Include="managedLoopInvariantFieldHoisting=$(NetWasmManagedLoopInvariantFieldHoisting)" />
       <_NetWasmCompilationIdentityLine Include="managedStaticDataViewElimination=$(NetWasmManagedStaticDataViewElimination)" />
@@ -400,13 +555,16 @@
       <_NetWasmCompilationIdentityLine Include="managedDeadValueElimination=$(NetWasmManagedDeadValueElimination)" />
       <_NetWasmCompilationIdentityLine Include="managedStaticPreinitialization=$(NetWasmManagedStaticPreinitialization)" />
       <_NetWasmCompilationIdentityLine Include="managedConstantMathFolding=$(NetWasmManagedConstantMathFolding)" />
+      <_NetWasmCompilationIdentityLine Include="managedConditionalLoopVectorization=$(NetWasmManagedConditionalLoopVectorization)" />
+      <_NetWasmCompilationIdentityLine Include="managedUntakenBranchElimination=$(NetWasmManagedUntakenBranchElimination)" />
+      <_NetWasmCompilationIdentityLine Include="startupSnapshot=$(NetWasmStartupSnapshot)" />
       <_NetWasmCompilationIdentityLine Include="pathMap=$(PathMap)" />
       <!-- Modules the project's native archives may import from: each declared
-           NetWasmImportModule and each registered JavaScript module. -->
+           NetWasmImportModule and each registered JavaScript module, except one that serves a WASI interface. -->
       <_NetWasmCompilerImportModule Remove="@(_NetWasmCompilerImportModule)" />
       <_NetWasmCompilerImportModule Include="@(NetWasmImportModule)" />
       <_NetWasmCompilerImportModule Include="@(NetWasmJavaScriptModule->'%(Module)')"
-                                    Condition="'%(NetWasmJavaScriptModule.NetWasmGeneratedWorkerClient)' != 'true' AND '%(NetWasmJavaScriptModule.Module)' != ''" />
+                                    Condition="'%(NetWasmJavaScriptModule.NetWasmGeneratedWorkerClient)' != 'true' AND '%(NetWasmJavaScriptModule.Module)' != '' AND !$([System.String]::Copy('%(NetWasmJavaScriptModule.Module)').StartsWith('wasi:'))" />
       <_NetWasmCompilerImportModuleDistinct Remove="@(_NetWasmCompilerImportModuleDistinct)" />
       <_NetWasmCompilerImportModuleDistinct Include="@(_NetWasmCompilerImportModule->Distinct())" />
     </ItemGroup>
@@ -458,42 +616,98 @@
   <!-- A design-time build (an IDE's, or dotnet watch's, which reads the compiler's command
        line) compiles no module: it resolves no build environment. -->
   <!-- NetWasm.App's implementations (NetWasmFrameworkAssembly, from NetWasm.App.Runtime) that the program's
-       assemblies reach, transitively: the compiler gets those, as an application's framework references. -->
+       assemblies reach, transitively: the compiler gets those, as an application's framework references. A hot-reload
+       build also gives it those of the builds before: the running app may hold objects of an assembly whose last use an
+       edit removed. The list is the intermediate folder's, so it starts again with a clean build. -->
   <Target Name="NetWasmSelectFrameworkAssemblies"
-          DependsOnTargets="NetWasmWriteCompilationIdentity"
+          DependsOnTargets="NetWasmWriteCompilationIdentity;NetWasmCollectProgramAssemblies"
           Condition="'$(NetWasmGuestFramework)' == 'true' AND '$(_NetWasmBuildsModule)' == 'true'">
     <ItemGroup>
-      <_NetWasmProgramAssembly Remove="@(_NetWasmProgramAssembly)" />
-      <_NetWasmProgramAssembly Include="@(IntermediateAssembly->'%(FullPath)')" />
-      <!-- A package's satellite resource assemblies (ca/Hangfire.Core.resources.dll and its siblings, which share an
-           identity) are not program assemblies: NetWasm's globalization is invariant, so no culture loads them. -->
-      <_NetWasmProgramAssembly Include="@(ReferenceCopyLocalPaths)"
-                               Condition="'%(ReferenceCopyLocalPaths.Extension)' == '.dll' and '%(ReferenceCopyLocalPaths.Filename)' != 'NetWasm.CoreLib' and '%(ReferenceCopyLocalPaths.Culture)' == ''" />
+      <_NetWasmProgramAssembly Include="$(_NetWasmRegexAssembly)" />
       <_NetWasmFrameworkLinkReference Remove="@(_NetWasmFrameworkLinkReference)" />
       <_NetWasmDisplacedProgramAssembly Remove="@(_NetWasmDisplacedProgramAssembly)" />
+      <_NetWasmKeptFrameworkAssembly Remove="@(_NetWasmKeptFrameworkAssembly)" />
     </ItemGroup>
+    <ReadLinesFromFile File="$(_NetWasmKeptFrameworkAssemblies)" Condition="'$(NetWasmHotReload)' == 'true'">
+      <Output TaskParameter="Lines" ItemName="_NetWasmKeptFrameworkAssembly" />
+    </ReadLinesFromFile>
     <NetWasmSelectFrameworkAssembliesTask ProgramAssemblies="@(_NetWasmProgramAssembly)"
                                           FrameworkAssemblies="@(NetWasmFrameworkAssembly)"
                                           Facades="@(_NetWasmMetadataFacadeReference)"
+                                          KeptAssemblies="@(_NetWasmKeptFrameworkAssembly)"
                                           Condition="'@(NetWasmFrameworkAssembly)' != ''">
       <Output TaskParameter="SelectedAssemblies" ItemName="_NetWasmFrameworkLinkReference" />
       <Output TaskParameter="DisplacedAssemblies" ItemName="_NetWasmDisplacedProgramAssembly" />
     </NetWasmSelectFrameworkAssembliesTask>
+    <WriteLinesToFile File="$(_NetWasmKeptFrameworkAssemblies)" Lines="@(_NetWasmFrameworkLinkReference->'%(Filename)')"
+                      Overwrite="true" WriteOnlyWhenDifferent="true" Condition="'$(NetWasmHotReload)' == 'true'" />
   </Target>
 
+  <Target Name="NetWasmWriteRegexCallReplacements"
+          DependsOnTargets="NetWasmSelectFrameworkAssemblies"
+          Condition="'$(NetWasmGuestFramework)' == 'true' AND '$(_NetWasmBuildsModule)' == 'true' AND '$(_NetWasmCompilesConstantRegexes)' == 'true'">
+    <ItemGroup Condition="'$(_NetWasmRegexCallReplacements)' != ''">
+      <_NetWasmRegexCaller Remove="@(_NetWasmRegexCaller)" />
+      <_NetWasmRegexCaller Include="@(_NetWasmProgramAssembly)" />
+      <_NetWasmRegexCaller Remove="$(_NetWasmRegexAssembly);@(_NetWasmDisplacedProgramAssembly)" />
+    </ItemGroup>
+    <NetWasmWriteRegexCallReplacementsTask Assemblies="@(_NetWasmRegexCaller)"
+                                           GeneratedAssembly="$(_NetWasmRegexAssembly)"
+                                           ListPath="$(_NetWasmRegexCallReplacements)"
+                                           Condition="'$(_NetWasmRegexCallReplacements)' != ''" />
+  </Target>
+
+  <!-- After an edit under dotnet watch, the compiler leaves the module and writes a load patch beside it: the edits since that
+       module was made. The site's side decides when (_NetWasmSiteTakesLoadPatches). Any other build makes such a module whole
+       again, for which it is deleted first, so that a build that is stopped leaves none that lacks edits. -->
+  <Target Name="_NetWasmDecideLoadPatch"
+          DependsOnTargets="_NetWasmDecideHotReload"
+          Condition="'$(NetWasmGuestFramework)' == 'true' AND '$(_NetWasmBuildsModule)' == 'true' AND '$(DesignTimeBuild)' != 'true'">
+    <!-- One that a watched build left would write the same files as this build. -->
+    <NetWasmEndLoadedCompilerTask Condition="'$(_NetWasmLoadedCompilerServer)' == '' AND Exists('$(NetWasmIntermediateOutputPath)loaded-compiler.json')"
+                                  NotePath="$(NetWasmIntermediateOutputPath)loaded-compiler.json">
+      <!-- Another nwc may still have waited for it, so this build's compiles only while no other does. -->
+      <Output TaskParameter="Ended" PropertyName="_NetWasmLoadedCompilerEnded" />
+    </NetWasmEndLoadedCompilerTask>
+    <PropertyGroup>
+      <_NetWasmLoadPatchPath>$(NetWasmCoreModuleOutputPath).load.wasm</_NetWasmLoadPatchPath>
+      <_NetWasmLoadPatch>false</_NetWasmLoadPatch>
+      <_NetWasmLoadPatch Condition="'$(_NetWasmSiteTakesLoadPatches)' == 'true' AND '$(NetWasmHotReload)' == 'true' AND '$(NetWasmRawWasm)' == 'true' AND Exists('$(NetWasmCoreModuleOutputPath)') AND Exists('$(NetWasmOutputPath)')">true</_NetWasmLoadPatch>
+    </PropertyGroup>
+    <Delete Condition="'$(_NetWasmLoadPatch)' != 'true' AND Exists('$(_NetWasmLoadPatchPath)')"
+            Files="$(NetWasmCoreModuleOutputPath)" />
+    <Delete Condition="'$(_NetWasmLoadPatch)' != 'true'" Files="$(_NetWasmLoadPatchPath)" />
+    <PropertyGroup>
+      <_NetWasmNewestModulePath>$(NetWasmCoreModuleOutputPath)</_NetWasmNewestModulePath>
+      <_NetWasmNewestModulePath Condition="Exists('$(_NetWasmLoadPatchPath)')">$(_NetWasmLoadPatchPath)</_NetWasmNewestModulePath>
+    </PropertyGroup>
+    <!-- Written by the same step. One that a build without edits left has none yet. -->
+    <ItemGroup Condition="'$(_NetWasmEditArguments)' != ''">
+      <_NetWasmConditionalCompileOutput Include="$(_NetWasmEditArguments)" />
+    </ItemGroup>
+  </Target>
+
+  <!-- A native archive is an input: it gives a C variadic function the type its calls are compiled for. -->
   <Target Name="NetWasmCompileCoreModule"
-          DependsOnTargets="NetWasmWriteCompilationIdentity;NetWasmReadPreviousCompileOutputs;NetWasmSelectFrameworkAssemblies"
+          DependsOnTargets="NetWasmWriteCompilationIdentity;NetWasmReadPreviousCompileOutputs;NetWasmSelectFrameworkAssemblies;NetWasmWriteRegexCallReplacements;_NetWasmDecideLoadPatch"
           AfterTargets="CoreCompile"
           Condition="'$(NetWasmGuestFramework)' == 'true' AND '$(_NetWasmBuildsModule)' == 'true' AND '$(DesignTimeBuild)' != 'true'"
-          Inputs="@(IntermediateAssembly);@(ReferenceCopyLocalPaths);@(_NetWasmFrameworkLinkReference);@(_NetWasmMetadataFacadeReference);$(NetWasmRuntimeCoreLibPath);@(Compile);@(_NetWasmCompilerWitInput);@(_NetWasmPortablePdbInput);@(_NetWasmCompilerExecutableInput);$(NetWasmCompilationIdentityPath)"
-          Outputs="$(NetWasmCoreModuleOutputPath);$(NetWasmRuntimeLayoutPath);$(NetWasmInteropManifestPath);$(NetWasmCompilerMetadataPath);$(NetWasmTypeSymbolsPath);$(NetWasmArtifactManifestPath);@(_NetWasmConditionalCompileOutput)">
+          Inputs="@(IntermediateAssembly);@(ReferenceCopyLocalPaths);@(_NetWasmFrameworkLinkReference);@(_NetWasmMetadataFacadeReference);$(NetWasmRuntimeCoreLibPath);$(_NetWasmRegexAssembly);$(_NetWasmRegexCallReplacements);@(Compile);@(_NetWasmCompilerWitInput);@(NativeLibrary);@(_NetWasmPortablePdbInput);@(_NetWasmCompilerExecutableInput);$(NetWasmCompilationIdentityPath)"
+          Outputs="$(_NetWasmNewestModulePath);$(NetWasmRuntimeLayoutPath);$(NetWasmInteropManifestPath);$(NetWasmCompilerMetadataPath);$(NetWasmTypeSymbolsPath);$(NetWasmArtifactManifestPath);@(_NetWasmConditionalCompileOutput)">
     <ItemGroup>
       <_NetWasmManagedLinkReference Include="@(ReferenceCopyLocalPaths)"
                                     Condition="'%(ReferenceCopyLocalPaths.Extension)' == '.dll' and '%(ReferenceCopyLocalPaths.Filename)' != 'NetWasm.CoreLib' and '%(ReferenceCopyLocalPaths.Culture)' == ''" />
       <!-- A package's copy of a framework assembly the framework's version replaces. -->
       <_NetWasmManagedLinkReference Remove="@(_NetWasmDisplacedProgramAssembly)" />
       <_NetWasmManagedLinkReference Include="@(_NetWasmFrameworkLinkReference)" />
+      <_NetWasmManagedLinkReference Include="$(_NetWasmRegexAssembly)" />
       <_NetWasmManagedLinkReference Include="$(NetWasmRuntimeCoreLibPath)" />
+      <_NetWasmHotReloadAssembly Remove="@(_NetWasmHotReloadAssembly)" />
+    </ItemGroup>
+    <ItemGroup Condition="'$(NetWasmHotReload)' == 'true'">
+      <_NetWasmHotReloadAssembly Include="$(AssemblyName)" />
+      <_NetWasmHotReloadAssembly Include="@(_NetWasmManagedLinkReference->'%(Filename)')"
+                                 Condition="'%(_NetWasmManagedLinkReference.ReferenceSourceTarget)' == 'ProjectReference'" />
     </ItemGroup>
     <Error Code="NWSDK002"
            Condition="'$(NetWasmRuntimeCoreLibPath)' == '' OR !Exists('$(NetWasmRuntimeCoreLibPath)')"
@@ -512,6 +726,9 @@
                         CompileAsLibrary="$(_NetWasmCompileAsLibrary)"
                         PlainCoreModule="$(_NetWasmPlainCoreModule)"
                         UseJavaScriptExportBoundary="$(NetWasmRawWasm)"
+                        HostFilesAnswerAtOnce="$(_NetWasmHostFilesAnswerAtOnce)"
+                        HostTakesOutput="$(_NetWasmHostTakesOutput)"
+                        HostGivesSymbols="$(_NetWasmHostGivesSymbols)"
                         Target="$(NetWasmTarget)"
                         CoreModulePath="$(NetWasmCoreModuleOutputPath)"
                         RuntimeLayoutPath="$(NetWasmRuntimeLayoutPath)"
@@ -530,9 +747,18 @@
                         NativeLibraries="@(NativeLibrary)"
                         RuntimeHostConfigurationOptions="@(RuntimeHostConfigurationOption)"
                         LinkedNativeOnly="true"
+                        CallReplacementsPath="$(_NetWasmRegexCallReplacements)"
                         MissingApiAsError="$(NetWasmMissingApiAsError)"
                         JavaScriptInteropAsError="$(NetWasmJavaScriptInteropAsError)"
+                        Barebones="$(NetWasmBarebones)"
                         ReceiverFlowAudit="$(NetWasmReceiverFlowAudit)"
+                        ValueSetAudit="$(NetWasmValueSetAudit)"
+                        HotReloadAssemblies="@(_NetWasmHotReloadAssembly)"
+                        LoadPatch="$(_NetWasmLoadPatch)"
+                        LoadedCompilerNotePath="$(NetWasmIntermediateOutputPath)loaded-compiler.json"
+                        LoadedCompilerServerPath="$(_NetWasmLoadedCompilerServer)"
+                        LoadedCompilerEnded="$(_NetWasmLoadedCompilerEnded)"
+                        EditArgumentsPath="$(_NetWasmEditArguments)"
                         WasmToolsNodePath="$(NetWasmNodePath)"
                         WasmToolsCommandPath="$(NetWasmWasmToolsCommandPath)"
                         WasmToolsModulePath="$(NetWasmWasmToolsModulePath)"
@@ -544,7 +770,9 @@
                         CompiledUnits="$(NetWasmCompiledUnits)"
                         VerifyCompiledUnits="$(NetWasmVerifyCompiledUnits)"
                         Timings="$(NetWasmCompileTimings)"
+                        MaxCpuCount="$(NetWasmMaxCpuCount)"
                         CodeSplitting="$(NetWasmCodeSplitting)"
+                        RelaxedSimd="$(NetWasmRelaxedSimd)"
                         Optimization="$(_NetWasmCanonicalOptimization)"
                         ManagedLoopInvariantFieldHoisting="$(NetWasmManagedLoopInvariantFieldHoisting)"
                         ManagedStaticDataViewElimination="$(NetWasmManagedStaticDataViewElimination)"
@@ -590,9 +818,14 @@
                         ManagedDeadValueElimination="$(NetWasmManagedDeadValueElimination)"
                         ManagedStaticPreinitialization="$(NetWasmManagedStaticPreinitialization)"
                         ManagedConstantMathFolding="$(NetWasmManagedConstantMathFolding)"
+                        ManagedConditionalLoopVectorization="$(NetWasmManagedConditionalLoopVectorization)"
+                        ManagedUntakenBranchElimination="$(NetWasmManagedUntakenBranchElimination)"
+                        StartupSnapshot="$(NetWasmStartupSnapshot)"
                         NoLogo="$(NoLogo)"
                         TypeSymbolsPath="$(NetWasmTypeSymbolsPath)"
-                        MethodSymbolsPath="$(NetWasmMethodSymbolsPath)" />
+                        MethodSymbolsPath="$(NetWasmMethodSymbolsPath)">
+      <Output TaskParameter="EditArgumentsFailure" PropertyName="_NetWasmEditArgumentsFailure" />
+    </NetWasmCompileTask>
     <NetWasmWriteCompileArtifactManifestTask InputAssemblyPath="@(IntermediateAssembly->'%(FullPath)')"
                                              References="@(_NetWasmManagedLinkReference)"
                                              MetadataReferences="@(_NetWasmMetadataFacadeReference)"
@@ -603,6 +836,7 @@
                                              Target="$(NetWasmTarget)"
                                              NativeCallbackObjectPath="$(NetWasmNativeCallbackObjectPath)"
                                              ArtifactManifestPath="$(NetWasmArtifactManifestPath)"
+                                             FileDigestNotesPath="$(_NetWasmFileDigestNotes)"
                                              ProjectDirectory="$(MSBuildProjectDirectory)"
                                              Profile="$(NetWasmProfile)"
                                              FeatureSet="$(NetWasmFeatureSet)"
@@ -630,8 +864,10 @@
       <_NetWasmPackagingIdentityLine Include="optimizerConverge=$(NetWasmOptimizerConverge)" />
       <_NetWasmPackagingIdentityLine Include="optimizerMergeSimilarFunctions=$(NetWasmOptimizerMergeSimilarFunctions)" />
       <_NetWasmPackagingIdentityLine Include="optimizerLowMemoryUnused=$(NetWasmOptimizerLowMemoryUnused)" />
+      <_NetWasmPackagingIdentityLine Include="relaxedSimd=true" Condition="'$(NetWasmRelaxedSimd)' == 'true'" />
       <_NetWasmPackagingIdentityLine Include="packagingPolicyRevision=4" />
       <_NetWasmPackagingIdentityLine Include="target=$(NetWasmTarget)" />
+      <_NetWasmPackagingIdentityLine Include="moduleHost=$(_NetWasmModuleHostVersion)" Condition="'$(_NetWasmModuleHostVersion)' != ''" />
       <_NetWasmPackagingIdentityLine Include="worker=$(_NetWasmWorkerKind)" />
       <_NetWasmPackagingIdentityLine Include="raw=$(NetWasmRawWasm)" />
       <_NetWasmPackagingIdentityLine Include="runtimeWit=$(_NetWasmRuntimeWitPath)" />
@@ -656,6 +892,7 @@
       <_NetWasmPackagingIdentityLine Include="wasmToolsNative=$(NetWasmNativeWasmToolsPath)" />
       <_NetWasmPackagingIdentityLine Include="binaryenOpt=$(NetWasmBinaryenWasmOptPath)" />
       <_NetWasmPackagingIdentityLine Include="binaryenMerge=$(NetWasmBinaryenWasmMergePath)" />
+      <_NetWasmPackagingIdentityLine Include="binaryenCtorEval=$(NetWasmBinaryenWasmCtorEvalPath)" />
       <_NetWasmPackagingIdentityLine Include="binaryenPortableVersion=$(NetWasmBinaryenPortableVersion)" />
       <_NetWasmPackagingIdentityLine Include="binaryenOptImplementation=$(NetWasmBinaryenWasmOptImplementation)" />
       <_NetWasmPackagingIdentityLine Include="binaryenOptNativePath=$(NetWasmNativeBinaryenWasmOptPath)" />
@@ -674,7 +911,7 @@
   <Target Name="NetWasmCompilerTasksComponentize"
           DependsOnTargets="NetWasmRuntimePackMaterialize;NetWasmWritePackagingIdentity"
           Condition="'$(NetWasmGuestFramework)' == 'true' AND '$(_NetWasmBuildsModule)' == 'true'"
-          Inputs="$(NetWasmCoreModuleOutputPath);@(NetWasmComponentRuntime);$(_NetWasmComponentWitPath);@(NetWasmComponentWitVariant);$(NetWasmInteropManifestPath);$(NetWasmNodePath);$(NetWasmWasmToolsCommandPath);$(NetWasmWasmToolsModulePath);$(NetWasmNativeWasmToolsPath);$(NetWasmBinaryenWasmOptPath);$(NetWasmBinaryenWasmMergePath);$(NetWasmPackagingIdentityPath)"
+          Inputs="$(NetWasmCoreModuleOutputPath);@(NetWasmComponentRuntime);$(_NetWasmComponentWitPath);@(NetWasmComponentWitVariant);$(NetWasmInteropManifestPath);$(NetWasmNodePath);$(NetWasmWasmToolsCommandPath);$(NetWasmWasmToolsModulePath);$(NetWasmNativeWasmToolsPath);$(NetWasmBinaryenWasmOptPath);$(NetWasmBinaryenWasmMergePath);$(NetWasmBinaryenWasmCtorEvalPath);$(NetWasmPackagingIdentityPath)"
           Outputs="$(NetWasmOutputPath);$(NetWasmComponentManifestPath)">
     <Error Code="NWSDK022"
            Condition="'@(NetWasmComponentRuntime)' == ''"
@@ -683,7 +920,7 @@
            Condition="'$(NetWasmWasmToolsCommandPath)' == '' OR !Exists('$(NetWasmWasmToolsCommandPath)') OR '$(NetWasmWasmToolsModulePath)' == '' OR !Exists('$(NetWasmWasmToolsModulePath)')"
            Text="The pinned platform-neutral NetWasm wasm-tools command is unavailable." />
     <Error Code="NWSDK038"
-           Condition="'$(NetWasmBinaryenWasmOptPath)' == '' OR !Exists('$(NetWasmBinaryenWasmOptPath)') OR '$(NetWasmBinaryenWasmMergePath)' == '' OR !Exists('$(NetWasmBinaryenWasmMergePath)')"
+           Condition="'$(NetWasmBinaryenWasmOptPath)' == '' OR !Exists('$(NetWasmBinaryenWasmOptPath)') OR '$(NetWasmBinaryenWasmMergePath)' == '' OR !Exists('$(NetWasmBinaryenWasmMergePath)') OR '$(NetWasmBinaryenWasmCtorEvalPath)' == '' OR !Exists('$(NetWasmBinaryenWasmCtorEvalPath)')"
            Text="Component packaging requires the pinned platform-neutral NetWasm Binaryen commands." />
     <NetWasmComponentizeTask InputAssemblyPath="@(IntermediateAssembly->'%(FullPath)')"
                              CompileAsLibrary="$(_NetWasmCompileAsLibrary)"
@@ -702,6 +939,7 @@
                              NativeWasmToolsPath="$(NetWasmNativeWasmToolsPath)"
                              BinaryenWasmOptPath="$(NetWasmBinaryenWasmOptPath)"
                              BinaryenWasmMergePath="$(NetWasmBinaryenWasmMergePath)"
+                             BinaryenWasmCtorEvalPath="$(NetWasmBinaryenWasmCtorEvalPath)"
                              NativeBinaryenWasmOptPath="$(NetWasmNativeBinaryenWasmOptPath)"
                              Target="$(NetWasmTarget)"
                              JcoVersion="$(NetWasmJcoVersion)"
@@ -709,7 +947,9 @@
                              Optimization="$(_NetWasmCanonicalOptimization)"
                              ManagedInliningHints="$(NetWasmManagedInliningHints)"
                              OptimizerConverge="$(NetWasmOptimizerConverge)"
+                             MaxCpuCount="$(NetWasmMaxCpuCount)"
                              OptimizerMergeSimilarFunctions="$(NetWasmOptimizerMergeSimilarFunctions)"
+                             RelaxedSimd="$(NetWasmRelaxedSimd)"
                              OptimizerLowMemoryUnused="$(NetWasmOptimizerLowMemoryUnused)"
                              StructuredDiagnostics="$(NetWasmStructuredDiagnostics)"
                              DebugInfo="$(NetWasmDebugInfo)"
@@ -724,7 +964,7 @@
   <Target Name="NetWasmCompilerTasksLinkRawModule"
           DependsOnTargets="NetWasmRuntimePackMaterialize;NetWasmWritePackagingIdentity"
           Condition="'$(NetWasmGuestFramework)' == 'true' AND '$(_NetWasmBuildsModule)' == 'true' AND '$(NetWasmRawWasm)' == 'true'"
-          Inputs="$(NetWasmCoreModuleOutputPath);@(NetWasmComponentRuntime);$(NetWasmNodePath);$(NetWasmWasmToolsCommandPath);$(NetWasmWasmToolsModulePath);$(NetWasmNativeWasmToolsPath);$(NetWasmBinaryenWasmOptPath);$(NetWasmBinaryenWasmMergePath);$(NetWasmPackagingIdentityPath)"
+          Inputs="$(NetWasmCoreModuleOutputPath);@(NetWasmComponentRuntime);$(NetWasmNodePath);$(NetWasmWasmToolsCommandPath);$(NetWasmWasmToolsModulePath);$(NetWasmNativeWasmToolsPath);$(NetWasmBinaryenWasmOptPath);$(NetWasmBinaryenWasmMergePath);$(NetWasmBinaryenWasmCtorEvalPath);$(NetWasmPackagingIdentityPath)"
           Outputs="$(NetWasmOutputPath)">
     <Error Code="NWSDK028"
            Condition="'@(NetWasmComponentRuntime)' == ''"
@@ -733,7 +973,7 @@
            Condition="'$(NetWasmWasmToolsCommandPath)' == '' OR !Exists('$(NetWasmWasmToolsCommandPath)') OR '$(NetWasmWasmToolsModulePath)' == '' OR !Exists('$(NetWasmWasmToolsModulePath)')"
            Text="Raw linking requires the pinned platform-neutral wasm-tools command." />
     <Error Code="NWSDK039"
-           Condition="'$(NetWasmBinaryenWasmOptPath)' == '' OR !Exists('$(NetWasmBinaryenWasmOptPath)') OR '$(NetWasmBinaryenWasmMergePath)' == '' OR !Exists('$(NetWasmBinaryenWasmMergePath)')"
+           Condition="'$(NetWasmBinaryenWasmOptPath)' == '' OR !Exists('$(NetWasmBinaryenWasmOptPath)') OR '$(NetWasmBinaryenWasmMergePath)' == '' OR !Exists('$(NetWasmBinaryenWasmMergePath)') OR '$(NetWasmBinaryenWasmCtorEvalPath)' == '' OR !Exists('$(NetWasmBinaryenWasmCtorEvalPath)')"
            Text="Raw linking requires the pinned platform-neutral NetWasm Binaryen commands." />
     <NetWasmLinkRawModuleTask CoreModulePath="$(NetWasmCoreModuleOutputPath)"
                               RuntimeModulePath="@(NetWasmComponentRuntime->'%(FullPath)')"
@@ -746,19 +986,43 @@
                               NativeWasmToolsPath="$(NetWasmNativeWasmToolsPath)"
                               BinaryenWasmOptPath="$(NetWasmBinaryenWasmOptPath)"
                               BinaryenWasmMergePath="$(NetWasmBinaryenWasmMergePath)"
+                              BinaryenWasmCtorEvalPath="$(NetWasmBinaryenWasmCtorEvalPath)"
                               NativeBinaryenWasmOptPath="$(NetWasmNativeBinaryenWasmOptPath)"
                               Target="$(NetWasmTarget)"
                               ManagedInliningHints="$(NetWasmManagedInliningHints)"
                               OptimizerConverge="$(NetWasmOptimizerConverge)"
+                              MaxCpuCount="$(NetWasmMaxCpuCount)"
                               OptimizerMergeSimilarFunctions="$(NetWasmOptimizerMergeSimilarFunctions)"
+                              RelaxedSimd="$(NetWasmRelaxedSimd)"
                               OptimizerLowMemoryUnused="$(NetWasmOptimizerLowMemoryUnused)"
                               CodeSplitting="$(NetWasmCodeSplitting)"
                               DebugInfo="$(NetWasmDebugInfo)"
                               MethodSymbolsPath="$(NetWasmMethodSymbolsPath)"
                               SourceDirectory="$(MSBuildProjectDirectory)"
+                              HostVersion="$(_NetWasmModuleHostVersion)"
+                              InteropManifestPath="$(NetWasmInteropManifestPath)"
                               Optimization="$(_NetWasmCanonicalOptimization)">
       <Output TaskParameter="Modules" ItemName="_NetWasmBuiltRawModule" />
     </NetWasmLinkRawModuleTask>
+  </Target>
+
+  <!-- What the compiler says about a hot-reload build, the edit's patch and the load patch belong beside the module that a site serves. A
+       build that has one of them already leaves it, since a page may be reading it. No patch means the edit needs a new
+       start; neither, that the program has no hot reload. -->
+  <Target Name="NetWasmCompilerTasksPlacePatch"
+          AfterTargets="NetWasmCompilerTasksLinkRawModule"
+          Condition="'$(NetWasmRawWasm)' == 'true'">
+    <ItemGroup>
+      <_NetWasmHotReloadFile Remove="@(_NetWasmHotReloadFile)" />
+      <_NetWasmHotReloadFile Include="$(NetWasmCoreModuleOutputPath).patch.wasm" Placed="$(NetWasmOutputPath).patch.wasm" />
+      <_NetWasmHotReloadFile Include="$(NetWasmCoreModuleOutputPath).load.wasm" Placed="$(NetWasmOutputPath).load.wasm" />
+      <_NetWasmHotReloadFile Include="$(NetWasmCoreModuleOutputPath).hot-reload.json" Placed="$(NetWasmOutputPath).hot-reload.json" />
+    </ItemGroup>
+    <Delete Condition="'$(NetWasmHotReload)' != 'true' OR !Exists('%(_NetWasmHotReloadFile.Identity)')"
+            Files="%(_NetWasmHotReloadFile.Placed)" />
+    <Copy Condition="'$(NetWasmHotReload)' == 'true' AND Exists('%(_NetWasmHotReloadFile.Identity)')"
+          SourceFiles="%(_NetWasmHotReloadFile.Identity)" DestinationFiles="%(_NetWasmHotReloadFile.Placed)"
+          SkipUnchangedFiles="true" />
   </Target>
 
   <Target Name="NetWasmCompilerTasksBuildRawBindings"
@@ -776,7 +1040,7 @@
     <Error Code="NWSDK032"
            Condition="'$(NetWasmBinaryenModulePath)' == '' OR !Exists('$(NetWasmBinaryenModulePath)')"
            Text="The NetWasm Toolchain Binaryen module is unavailable." />
-    <Error Code="NWSDK040"
+    <Error Code="NWSDK139"
            Condition="'$(NetWasmWasmToolsCommandPath)' == '' OR !Exists('$(NetWasmWasmToolsCommandPath)') OR '$(NetWasmWasmToolsModulePath)' == '' OR !Exists('$(NetWasmWasmToolsModulePath)')"
            Text="Raw binding generation requires the pinned platform-neutral wasm-tools command." />
     <NetWasmBuildRawBindingsTask CompilerMetadataPath="$(NetWasmCompilerMetadataPath)"
@@ -810,6 +1074,7 @@
                                               Condition="'%(ReferenceCopyLocalPaths.Extension)' == '.dll' and '%(ReferenceCopyLocalPaths.Filename)' != 'NetWasm.CoreLib' and '%(ReferenceCopyLocalPaths.Culture)' == ''" />
       <_NetWasmValidationManagedLinkReference Remove="@(_NetWasmDisplacedProgramAssembly)" />
       <_NetWasmValidationManagedLinkReference Include="@(_NetWasmFrameworkLinkReference)" />
+      <_NetWasmValidationManagedLinkReference Include="$(_NetWasmRegexAssembly)" />
       <_NetWasmValidationManagedLinkReference Include="$(NetWasmRuntimeCoreLibPath)" />
     </ItemGroup>
     <NetWasmValidateArtifactTask InputAssemblyPath="@(IntermediateAssembly->'%(FullPath)')"
@@ -867,6 +1132,9 @@
   <Target Name="NetWasmCleanCompilerArtifacts"
           BeforeTargets="CoreClean"
           Condition="'$(NetWasmGuestFramework)' == 'true'">
+    <NetWasmEndLoadedCompilerTask Condition="Exists('$(NetWasmIntermediateOutputPath)loaded-compiler.json')"
+                                  NotePath="$(NetWasmIntermediateOutputPath)loaded-compiler.json" />
+    <Delete Files="$(NetWasmCoreModuleOutputPath).patch.wasm;$(NetWasmCoreModuleOutputPath).load.wasm;$(NetWasmCoreModuleOutputPath).hot-reload.json;$(NetWasmIntermediateOutputPath)loaded-compiler.memory;$(NetWasmIntermediateOutputPath)loaded-compiler.ended.txt;$(NetWasmIntermediateOutputPath)loaded-compiler.ended-told.txt" />
     <Delete Files="$(NetWasmCoreModuleOutputPath);$(NetWasmRuntimeLayoutPath);$(NetWasmInteropManifestPath);$(NetWasmCompilerMetadataPath);$(NetWasmNativeCallbackObjectPath);$(NetWasmTypeSymbolsPath);$(NetWasmMethodSymbolsPath);$(_NetWasmDefaultTypeSymbolsPath);$(_NetWasmDefaultMethodSymbolsPath);$(NetWasmArtifactManifestPath);$(NetWasmOutputPath);$(NetWasmComponentManifestPath);$(NetWasmRawAdapterPath);$(NetWasmRawBindingManifestPath);$(NetWasmPackagingIdentityPath)" />
     <PropertyGroup Condition="'$(NetWasmOutputPath)' != ''">
       <_NetWasmCleanLazyPieceStem>$([System.IO.Path]::GetFileNameWithoutExtension('$(NetWasmOutputPath)'))</_NetWasmCleanLazyPieceStem>
@@ -883,4 +1151,6 @@
     <RemoveDir Directories="$(NetWasmIntermediateOutputPath)"
                Condition="'$(NetWasmIntermediateOutputPath)' != '' AND Exists('$(NetWasmIntermediateOutputPath)')" />
   </Target>
+
+  <Import Project="$(MSBuildThisFileDirectory)NetWasm.FastEdits.targets" />
 </Project>

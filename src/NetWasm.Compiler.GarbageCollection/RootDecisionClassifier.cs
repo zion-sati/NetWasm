@@ -22,7 +22,8 @@ public sealed class RootDecisionClassifier(
     IStaticFieldInitializationClassifier initializedFields,
     ITypeInitializerAllocationClassifier initializerAllocations,
     IUnconditionalSafepointClassifier unconditional,
-    IExceptionalTransferClassifier transfers) :
+    IExceptionalTransferClassifier transfers,
+    ICollectingTargetClassifier targets) :
     IRootDecisionClassifier
 {
     private readonly ITypeRepository _types =
@@ -48,6 +49,8 @@ public sealed class RootDecisionClassifier(
         throw new ArgumentNullException(nameof(unconditional));
     private readonly IExceptionalTransferClassifier _transfers = transfers ??
         throw new ArgumentNullException(nameof(transfers));
+    private readonly ICollectingTargetClassifier _targets = targets ??
+        throw new ArgumentNullException(nameof(targets));
 
     public bool Decide(RootDecisionRequest request)
     {
@@ -112,12 +115,8 @@ public sealed class RootDecisionClassifier(
         var dispatchKey = $"{caller}@{instruction.Offset:x8}";
         if (_dispatchCallSites.TryGetValue(dispatchKey, out var dispatch))
         {
-            return dispatch.Targets.Any(target =>
-                IsAllocatingMethodInitialization(target.Method.Definition, target.Method.DeclaringType, request) ||
-                _runtimeSafepoints.Classify(target.Method) ||
-                (target.Method.IsConstructed
-                    ? request.AllocatingConstructedMethods.Contains(target.Method.CanonicalName)
-                    : request.AllocatingMethods.Contains(target.Method.Definition.Key)));
+            // A type a patch adds may bring a method that collects.
+            return dispatch.OpenReceivers || dispatch.Targets.Any(target => _targets.Collects(target, request));
         }
         return instruction.Operand switch
         {

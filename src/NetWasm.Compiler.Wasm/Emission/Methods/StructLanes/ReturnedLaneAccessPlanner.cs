@@ -11,13 +11,13 @@ namespace NetWasm.Compiler.Wasm.Emission.Methods.StructLanes;
 // The local is first cleared (`ldloca V; initobj`), then used only through field accesses to the shape's fields, and
 // nothing between its first reference and the last instruction may collect or take the lanes: they hold references no
 // root map covers.
-internal sealed class ReturnedLaneAccessPlanner(IInstanceFieldPlaceReader fields, ILanePreservationClassifier preservation)
+internal sealed class ReturnedLaneAccessPlanner(ILaneAccessReader accesses, ILanePreservationClassifier preservation)
     : IReturnedLaneAccessPlanner
 {
-    private readonly IInstanceFieldPlaceReader _fields = fields ?? throw new ArgumentNullException(nameof(fields));
+    private readonly ILaneAccessReader _accesses = accesses ?? throw new ArgumentNullException(nameof(accesses));
     private readonly ILanePreservationClassifier _preservation = preservation ?? throw new ArgumentNullException(nameof(preservation));
 
-    public ReturnedLaneAccesses? Plan(ImmutableArray<CilInstruction> instructions, int local, StructResultShape shape)
+    public LaneAccesses? Plan(ImmutableArray<CilInstruction> instructions, int local, StructResultShape shape)
     {
         ArgumentNullException.ThrowIfNull(shape);
         var first = 0;
@@ -27,33 +27,14 @@ internal sealed class ReturnedLaneAccessPlanner(IInstanceFieldPlaceReader fields
         {
             return null;
         }
-        var addresses = ImmutableArray.CreateBuilder<int>();
-        var stores = ImmutableDictionary.CreateBuilder<int, int>();
-        var loads = ImmutableDictionary.CreateBuilder<int, int>();
-        var clears = ImmutableArray.CreateBuilder<int>();
+        var pushes = ImmutableArray.CreateBuilder<int>();
         for (var index = first; index < instructions.Length - 1; index++)
         {
-            var instruction = instructions[index];
-            if (!_preservation.Preserves(instruction.Operation)) return null;
-            if (!CilOperandReader.RefersToLocal(instruction, local)) continue;
-            if (instruction.Operation != CilOperation.LoadLocalAddress || AddressConsumer.Find(instructions, index) is not { } at)
-            {
-                return null;
-            }
-            addresses.Add(instruction.Offset);
-            var taken = instructions[at];
-            if (taken.Operation == CilOperation.InitializeObject)
-            {
-                clears.Add(taken.Offset);
-                continue;
-            }
-            if (taken.Operation is not (CilOperation.StoreField or CilOperation.LoadField) ||
-                _fields.Read(taken) is not { } accessed || shape.LaneOf(accessed.Offset, accessed.Type) is not (>= 0 and var lane))
-            {
-                return null;
-            }
-            (taken.Operation == CilOperation.StoreField ? stores : loads)[taken.Offset] = lane;
+            if (!_preservation.Preserves(instructions[index].Operation)) return null;
+            if (!CilOperandReader.RefersToLocal(instructions[index], local)) continue;
+            if (instructions[index].Operation != CilOperation.LoadLocalAddress) return null;
+            pushes.Add(index);
         }
-        return new(addresses.ToImmutable(), stores.ToImmutable(), loads.ToImmutable(), clears.ToImmutable());
+        return _accesses.Read(instructions, pushes.ToImmutable(), shape);
     }
 }

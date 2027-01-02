@@ -4,6 +4,7 @@
 using System.Collections.Immutable;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Wasm.Encoding;
+using NetWasm.Compiler.Wasm.Emission.Instructions.Runtime;
 using NetWasm.Compiler.Wasm.Emission.Planning;
 
 using NetWasm.Compiler.Wasm.Emission.Instructions.Calls.ManagedCallSites;
@@ -15,6 +16,8 @@ internal sealed class CallInstructionEmitter(
     IManagedCallSiteResolver callSites,
     ICallEmissionKindResolver kinds,
     ICallEmissionRegistry emitters,
+    ITargetPublicationClassifier targetPublications,
+    IRootPublicationEmitter roots,
     IAddressTakenScalarSynchronizationEmitter addressTakenScalarSynchronization,
     IAddressTakenAggregateSynchronizationEmitter addressTakenAggregateSynchronization) :
     InstructionCommandProvider
@@ -28,7 +31,10 @@ internal sealed class CallInstructionEmitter(
     private InstructionCommand Command(CilOperation operation) => new(
         operation,
         InstructionFamily.CallsAndCallableLoading,
-        EmitCall);
+        EmitCall)
+    {
+        PublishesRoots = true,
+    };
 
     private void EmitCall(
         InstructionEmissionRequest instruction, IWasmInstructionWriter code,
@@ -42,6 +48,10 @@ internal sealed class CallInstructionEmitter(
             instruction.Stack.Count - consumed,
             consumed,
             callSite.ConstrainedType);
+        // A call publishes its safepoint's roots itself (PublishesRoots): first, or in the branch that may collect.
+        var kind = kinds.Resolve(request, code);
+        request = request with { LeavesRootsToTargets = targetPublications.Leaves(instruction, kind) };
+        if (!request.LeavesRootsToTargets) roots.Emit(instruction, code);
         instruction.Context.AddressTakenScalarPromotions.Plan.CallSynchronizations
             .TryGetValue(instruction.Instruction.Offset, out var scalarSynchronization);
         instruction.Context.AddressTakenAggregatePromotions.Plan.CallSynchronizations
@@ -62,7 +72,7 @@ internal sealed class CallInstructionEmitter(
                 aggregateSynchronization,
                 AddressTakenValueSynchronizationPhase.BeforeCall);
         }
-        emitters.Get(kinds.Resolve(request, code)).Emit(request, code, functionIndices);
+        emitters.Get(kind).Emit(request, code, functionIndices);
         if (aggregateSynchronization is not null)
         {
             addressTakenAggregateSynchronization.Emit(

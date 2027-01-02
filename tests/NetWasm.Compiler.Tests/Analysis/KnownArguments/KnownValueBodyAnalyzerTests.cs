@@ -32,7 +32,7 @@ public sealed class KnownValueBodyAnalyzerTests
     {
         var stores = new Stores(new Dictionary<int, ImmutableArray<int>> { [4] = [3] });
 
-        var analyzed = new KnownValueBodyAnalyzer(Graphs(), new Validator(), Origins(), stores).Analyze(Mixed, [0, 1, 2]);
+        var analyzed = new KnownValueBodyAnalyzer(Graphs(), new Validator(), Origins(), stores, StoredSlots.Arguments).Analyze(Mixed, [0, 1, 2]);
 
         Assert.Equal([1], stores.Asked);
         Assert.Equal([ReachingStores.Entry], analyzed.DefinitionsOf(0));
@@ -40,6 +40,7 @@ public sealed class KnownValueBodyAnalyzerTests
         Assert.Equal([3], analyzed.DefinitionsOf(4));
         Assert.False(analyzed.ReadsEntryValue(4));
         Assert.Empty(analyzed.DefinitionsOf(8));
+        Assert.False(analyzed.ReadsEntryValue(8));
         Assert.Empty(analyzed.DefinitionsOf(10));
         Assert.Same(Mixed, analyzed.Body);
         Assert.Same(analyzed.Validated.Graph.MethodBody, Mixed);
@@ -53,12 +54,38 @@ public sealed class KnownValueBodyAnalyzerTests
         var tooLarge = new Stores(null);
         var none = new Stores(null);
 
-        var analyzed = new KnownValueBodyAnalyzer(Graphs(), new Validator(), Origins(), tooLarge).Analyze(Mixed, [0, 1]);
-        new KnownValueBodyAnalyzer(Graphs(), new Validator(), Origins(), none).Analyze(Mixed, [0, 2, 3]);
+        var analyzed = new KnownValueBodyAnalyzer(Graphs(), new Validator(), Origins(), tooLarge, StoredSlots.Arguments).Analyze(Mixed, [0, 1]);
+        new KnownValueBodyAnalyzer(Graphs(), new Validator(), Origins(), none, StoredSlots.Arguments).Analyze(Mixed, [0, 2, 3]);
 
         Assert.Empty(analyzed.DefinitionsOf(4));
         Assert.Equal([ReachingStores.Entry], analyzed.DefinitionsOf(0));
         Assert.Empty(none.Asked);
+    }
+
+    // Locals are followed as arguments are, but have no value on entry: a load no store reaches, or of a local never
+    // stored, reads none, and an argument's load is not followed.
+    [Fact]
+    public void ALoadOfALocalReadsItsStores()
+    {
+        var body = Body(Owner,
+            Row(CilOperation.LoadLocal, 0, new CilOperand.Index(0)), Row(CilOperation.Pop, 1),
+            Row(CilOperation.LoadNull, 0), Row(CilOperation.StoreLocal, 1, new CilOperand.Index(0)),
+            Row(CilOperation.LoadLocal, 0, new CilOperand.Index(0)), Row(CilOperation.Pop, 1),
+            Row(CilOperation.LoadLocal, 0, new CilOperand.Index(1)), Row(CilOperation.Pop, 1),
+            Row(CilOperation.LoadNull, 0), Row(CilOperation.StoreLocal, 1, new CilOperand.Index(2)),
+            Row(CilOperation.LoadLocalAddress, 0, new CilOperand.Index(2)), Row(CilOperation.Pop, 1),
+            Row(CilOperation.LoadLocal, 0, new CilOperand.Index(2)), Row(CilOperation.Pop, 1),
+            Argument(0, 0), Row(CilOperation.Pop, 1),
+            Row(CilOperation.Return, 0));
+
+        var analyzed = new KnownValueBodyAnalyzer(Graphs(), new Validator(), Origins(),
+            new ReachingStores(StoredSlots.Locals), StoredSlots.Locals).Analyze(body, [0, 1, 2]);
+
+        Assert.Empty(analyzed.DefinitionsOf(0));
+        Assert.Equal([3], analyzed.DefinitionsOf(4));
+        Assert.Empty(analyzed.DefinitionsOf(6));
+        Assert.Empty(analyzed.DefinitionsOf(12));
+        Assert.Empty(analyzed.DefinitionsOf(14));
     }
 
     [Fact]
@@ -70,10 +97,11 @@ public sealed class KnownValueBodyAnalyzerTests
         var stores = new Stores(null);
         var (validated, producers) = Analyze(Mixed);
 
-        Assert.Throws<ArgumentNullException>(() => new KnownValueBodyAnalyzer(null!, stacks, origins, stores));
-        Assert.Throws<ArgumentNullException>(() => new KnownValueBodyAnalyzer(graphs, null!, origins, stores));
-        Assert.Throws<ArgumentNullException>(() => new KnownValueBodyAnalyzer(graphs, stacks, null!, stores));
-        Assert.Throws<ArgumentNullException>(() => new KnownValueBodyAnalyzer(graphs, stacks, origins, null!));
+        Assert.Throws<ArgumentNullException>(() => new KnownValueBodyAnalyzer(null!, stacks, origins, stores, StoredSlots.Arguments));
+        Assert.Throws<ArgumentNullException>(() => new KnownValueBodyAnalyzer(graphs, null!, origins, stores, StoredSlots.Arguments));
+        Assert.Throws<ArgumentNullException>(() => new KnownValueBodyAnalyzer(graphs, stacks, null!, stores, StoredSlots.Arguments));
+        Assert.Throws<ArgumentNullException>(() => new KnownValueBodyAnalyzer(graphs, stacks, origins, null!, StoredSlots.Arguments));
+        Assert.Throws<ArgumentNullException>(() => new KnownValueBodyAnalyzer(graphs, stacks, origins, stores, null!));
         Assert.Throws<ArgumentNullException>(() => Analyzer().Analyze(null!, []));
         Assert.Throws<ArgumentNullException>(() => Analyzer().Analyze(Mixed, null!));
         Assert.Throws<ArgumentNullException>(() => new KnownValueBody(null!, validated, producers, new Dictionary<int, ImmutableArray<int>>()));

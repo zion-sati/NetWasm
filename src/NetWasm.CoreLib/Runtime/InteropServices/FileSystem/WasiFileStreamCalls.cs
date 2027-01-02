@@ -73,10 +73,7 @@ internal sealed class WasiFileReadCall(IWaitableEventAwaiter awaiter, ICanonical
         }
         while (count == 0 && copy == Layout.Completed);
 
-        for (var index = 0; index < count; index++)
-        {
-            destination[index] = CanonicalAbi.ReadByte(buffer.Address, unchecked((nuint)index));
-        }
+        CanonicalAbi.ReadBytes(buffer.Address, destination[..count]);
 
         WasiFileSystemImports.DropReadBytes(ends.readable);
         var error = FileSystemError.None;
@@ -120,10 +117,7 @@ internal sealed class WasiFileWriteCall(IWaitableEventAwaiter awaiter, ICanonica
         var future = WasiFileSystemImports.WriteViaStream(descriptor, readable, offset);
         var length = unchecked((nuint)source.Length);
         using var buffer = Allocator.Allocate(length, 1);
-        for (var index = 0; index < source.Length; index++)
-        {
-            CanonicalAbi.WriteByte(buffer.Address, unchecked((nuint)index), source[index]);
-        }
+        CanonicalAbi.WriteBytes(buffer.Address, source);
 
         nuint written = 0;
         var stopped = false;

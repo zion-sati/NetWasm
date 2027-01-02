@@ -12,7 +12,6 @@ internal static class MemberExecutionPlannerFactory
 {
     public static MemberExecutionPlanner Create(
         IMemberExecutionDemandClassifier demands,
-        IRuntimeIntrinsicRegistry intrinsics,
         IDelegateTypeRecognizer delegateTypes,
         ITypeFinder typeFinder,
         IMethodRepository methods,
@@ -22,14 +21,19 @@ internal static class MemberExecutionPlannerFactory
         ITypeDefinitionResolver typeDefinitions)
     {
         var structs = new SupportedStructChecker(nullableTypes, typeDefinitions);
-        var parameters = new SupportedParameterChecker(structs);
+        var parameters = new SupportedParameterChecker(structs, nullableTypes);
         var owners = new SupportedOwnerChecker(structs);
-        var results = new SupportedResultChecker(parameters, nullableTypes);
         return new(
             demands,
+            new MemberCalleeResolver(
+                nullableTypes,
+                new StringCreationMethodResolver(typeFinder, methods, methodInstances, symbols),
+                new NullableCreationMethodResolver(typeDefinitions, methods, methodInstances, symbols)),
             new MemberMethodSupportChecker(
-                intrinsics, delegateTypes, parameters, new ConstructibleTypeChecker(structs, typeDefinitions), owners, results),
-            new MemberFieldSupportChecker(owners, results),
+                new ConcreteDelegateTypeRecognizer(delegateTypes, typeDefinitions), parameters,
+                new ConstructibleTypeChecker(structs, typeDefinitions),
+                new SupportedReceiverChecker(owners, parameters, nullableTypes)),
+            new MemberFieldSupportChecker(owners, parameters),
             new DelegateInvokeSupportChecker(delegateTypes, nullableTypes),
             new MemberSupportTargetResolver(typeFinder, methods, methodInstances, symbols));
     }

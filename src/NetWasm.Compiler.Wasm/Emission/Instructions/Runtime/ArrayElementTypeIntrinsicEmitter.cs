@@ -20,7 +20,7 @@ internal sealed class ArrayElementTypeIntrinsicEmitter(
         code.Write(WasmInstruction.WithOperand(WasmOpcodes.LocalGet, WasmInstructionOperand.Unsigned((uint)local)));
         code.Write(WasmInstruction.WithOperand(WasmOpcodes.I32Load,
             WasmInstructionOperand.Memory(2, (uint)objects.ArrayElementTypeIdOffset)));
-        code.Write(WasmInstruction.WithOperand(WasmOpcodes.I32Constant, WasmInstructionOperand.Signed(types.TypeTypeId)));
+        code.Write(WasmInstruction.Constant(types.TypeTypeId, wide: false));
         code.Write(WasmInstruction.WithOperand(WasmOpcodes.Call, WasmInstructionOperand.Unsigned((uint)imports.Resolve(
             RuntimeImportSymbol.GetTypeObject, request.Instruction.Target.RuntimeImportSelection))));
         code.Write(WasmInstruction.WithOperand(WasmOpcodes.LocalTee, WasmInstructionOperand.Unsigned((uint)local)));

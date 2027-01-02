@@ -1941,7 +1941,7 @@ public sealed class HostInteropCompilationTests
         Assert.Equal(0, callback.ParameterIndex);
         Assert.Equal("i32", Assert.Single(callback.Parameters));
         Assert.Equal("i32", callback.Result);
-        Assert.StartsWith("netwasm.callback.", callback.ExportName, StringComparison.Ordinal);
+        Assert.Equal("netwasm.callback.0.consumer.callbacks#subscribe.0", callback.ExportName);
     }
 
     // A callback takes and returns what a synchronous export does: any number of

@@ -31,15 +31,17 @@ internal sealed class ElementwiseWalkMatcher(IElementwiseBodyParser parser, IEle
                 : -1)
             .Where(static local => local >= 0)
             .ToHashSet();
-        if (_parser.Parse(body, -1, written, pointer) is not ElementwiseBody(var stores, var folds, _, var copies, _) || stores.Count != 0 || folds.Count == 0 ||
+        if (_parser.Parse(body, -1, written, pointer) is not ElementwiseBody(var stores, var folds, _, var copies, _, var values) ||
+            stores.Count != 0 || folds.Count == 0 ||
             Lane(element) is var kind && kind is not (CliValueKind.I4 or CliValueKind.I8) ||
-            folds.SelectMany(static fold => Elements(fold.Value)).Concat(copies.Values)
+            folds.Select(static fold => fold.Value).Concat(values.Values).SelectMany(Elements).Concat(copies.Values)
                 .Any(found => found.Type.CanonicalName != element.CanonicalName) ||
             folds.Any(fold => locals[fold.Local] != kind ||
-                Kind(fold.Value) is var value && value != kind && value != CliValueKind.Unknown || !_support.Decide(fold.Value, kind)))
+                Kind(fold.Value) is var value && value != kind && value != CliValueKind.Unknown || !_support.Decide(fold.Value, kind)) ||
+            !values.Values.All(value => _support.Decide(value, kind)))
         {
             return null;
         }
-        return new ElementwiseWalk(pointer, counted.Count, counted.Advance, folds, copies, kind);
+        return new ElementwiseWalk(pointer, counted.Count, counted.Advance, folds, copies, kind, values);
     }
 }

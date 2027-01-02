@@ -12,7 +12,7 @@ import { join } from "node:path";
 import test from "node:test";
 
 import { readSyncFuture, syncDrainKey } from "./sync-values.mjs";
-import { createWasiFilesystem } from "./wasi-filesystem.mjs";
+import { createFileView, createWasiFilesystem } from "./wasi-filesystem.mjs";
 
 const hostFiles = Object.freeze({
   closeSync, ftruncateSync, lstatSync, mkdirSync, openSync, readdirSync, readlinkSync, readSync, realpathSync,
@@ -257,6 +257,53 @@ test("a read-only grant and mounted files refuse every change", async () => {
     assert.deepEqual(await listed, { tag: "ok", val: undefined });
     await filesystem.dispose();
   });
+});
+
+test("a component's descriptor has every operation, and a view has only those it is given", async () => {
+  const request = Object.freeze({ hostFiles: null, preopens: Object.freeze([]) });
+  const own = ["constructor", "openAt", "readDirectory", "readViaStream", "stat", "statAt", "sync", "writeViaStream"];
+  const namesOf = filesystem => Object.getOwnPropertyNames(filesystem.types.Descriptor.prototype).sort();
+  assert.deepEqual(namesOf(createWasiFilesystem(request)), [
+    ...own, "advise", "appendViaStream", "createDirectoryAt", "getFlags", "getType", "isSameObject", "linkAt", "metadataHash",
+    "metadataHashAt", "readlinkAt", "removeDirectoryAt", "renameAt", "setSize", "setTimes", "setTimesAt", "symlinkAt",
+    "syncData", "unlinkFileAt",
+  ].sort());
+  const settings = { grants: [], hostFiles: null, refusesNames: () => false };
+  assert.deepEqual(namesOf(createFileView(settings, {}).filesystem), own);
+
+  const given = [];
+  const { actions, filesystem } = createFileView(settings, { getType: (...values) => given.push(values) });
+  filesystem.mountReadOnlyFile({ guestPath: "/zones/data.bin", bytes: Uint8Array.of(1) });
+  const [[directory]] = filesystem.preopens.getDirectories();
+  directory.getType("a", 2);
+  assert.deepEqual(given, [[actions, directory, "a", 2]]);
+  assert.equal(given[0][0], actions);
+  await filesystem.dispose();
+});
+
+test("a view asks its host about names and lets nothing through a directory without a root", async () => {
+  const asked = [];
+  const { filesystem } = createFileView({
+    grants: [
+      { guestPath: "/", hostPath: "/data", readOnly: false, root: "/data" },
+      { guestPath: "/none", hostPath: "/data", readOnly: false, root: null },
+    ],
+    hostFiles: fakeHost({
+      lstatSync: () => ({ isDirectory: () => false, isFile: () => true, isSymbolicLink: () => false }),
+      realpathSync: path => path,
+      statSync: () => ({ isDirectory: () => false, isFile: () => true, isSymbolicLink: () => false }),
+    }),
+    refusesNames(root, names) {
+      asked.push([root, names]);
+      return names.includes("refused");
+    },
+  }, {});
+  const [[directory], [without]] = filesystem.preopens.getDirectories();
+  assert.equal(directory.openAt(noFlags, "a/b", noFlags, read).tag, "ok");
+  assert.deepEqual(directory.openAt(noFlags, "a/refused", noFlags, read), error("not-permitted"));
+  assert.deepEqual(asked, [["/data", ["a", "b"]], ["/data", ["a", "refused"]]]);
+  assert.deepEqual(without.openAt(noFlags, "a", noFlags, read), error("not-permitted"));
+  await filesystem.dispose();
 });
 
 test("mounts read-only files until the guest first lists its directories", async () => {

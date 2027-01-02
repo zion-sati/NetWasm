@@ -83,8 +83,8 @@ public sealed class CheckedSlotNullCheckProofCompilationTests
 
     // A known-argument copy for a delegate its caller makes (Roslyn's cached static lambda, a closure) reads the
     // delegate's target without a null check from O1 on: every call that reaches the copy passes that delegate. O0
-    // makes no copies. Once the lambda is inlined, the cached lambda's copy has no read left: that lambda reads
-    // nothing from its instance, so the read is dead and goes, unless inlining or dead values are switched off.
+    // makes no copies. The cached lambda reads nothing from its instance, so its copy never loads the target, with
+    // inlining or dead values switched off too.
     [Theory]
     [InlineData(FinalWasmOptimization.O0, ManagedMethodInlining.Auto, ManagedDeadValueElimination.Auto)]
     [InlineData(FinalWasmOptimization.O1, ManagedMethodInlining.Auto, ManagedDeadValueElimination.Auto)]
@@ -128,8 +128,7 @@ public sealed class CheckedSlotNullCheckProofCompilationTests
             {
                 var closure = copy.Method.KnownArguments!.Arguments is [{ Value: KnownDelegateObject bound }] &&
                     bound.Method.DeclaringType.FullName?.Contains("DisplayClass", StringComparison.Ordinal) == true;
-                var keepsRead = closure || inlining == ManagedMethodInlining.Disabled || deadValues == ManagedDeadValueElimination.Disabled;
-                Assert.Equal(keepsRead ? 1 : 0, copy.Body.Instructions.Count(instruction =>
+                Assert.Equal(closure ? 1 : 0, copy.Body.Instructions.Count(instruction =>
                     instruction.Operation == CilOperation.LoadField && copy.Body.ArrayBoundsProof?.ProvesNonNull(instruction.Offset) == true));
             });
         }

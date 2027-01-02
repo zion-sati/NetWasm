@@ -23,7 +23,8 @@ internal sealed class AllocationCapabilityAnalyzerFactory(
         IFieldRepository fields,
         IMethodRepository methods,
         IRuntimeIntrinsicRegistry intrinsics,
-        ITypeClassifier typeClassifier) =>
+        ITypeClassifier typeClassifier,
+        IReplaceableMethodClassifier replaceable) =>
         new AllocationCapabilityAnalyzer(
             types,
             fields,
@@ -34,5 +35,5 @@ internal sealed class AllocationCapabilityAnalyzerFactory(
             new MethodInitializationTriggerClassifier(types, new PreciseStaticConstructorClassifier(methods)),
             new StaticFieldInitializationClassifier(types, new StaticFieldAccessClassifier(),
                 new StaticFieldOwnerReader(fields), new EntryStaticAccessReader(new StaticFieldAccessClassifier())),
-            _returnPaths, new UnconditionalSafepointClassifier());
+            new ReplaceableMethodReturnPathAnalyzer(replaceable, _returnPaths), new UnconditionalSafepointClassifier());
 }

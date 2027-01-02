@@ -26,7 +26,8 @@ public sealed class LoopRotationCompatibilityTests(CorrectnessTestRunner runner)
     // a continue reaches the test must match desktop .NET: from an if's arm, from inside an inner loop (a goto to the
     // end of the outer body), into the code after the loop, with either polarity of the test, with a test that throws
     // when a continue reaches it, from inside a protected region, and in an encode loop whose rare arm calls with out
-    // arguments. The inner loop allocates and recurses, so a frame entry lost before it shows under GC stress.
+    // arguments. The inner loop allocates and recurses, so a frame entry lost before it shows under GC stress. So does a row
+    // of conditions that each lead to the test when they fail, whose arm keeps the objects it made.
     [Theory]
     [InlineData("Release-Wasm32-Direct-Linked", FinalWasmOptimization.O0)]
     [InlineData("Release-Wasm32-Direct-Linked", FinalWasmOptimization.Oz)]
@@ -60,6 +61,11 @@ public sealed class LoopRotationCompatibilityTests(CorrectnessTestRunner runner)
                 total += Encode(source, new byte[count]) * 11;
                 total += Polarity(count) * 13 + Countdown(count) * 17 + Protected(count) * 19 + s_finally;
                 total += Chains(count % 6, 2) * 23;
+                foreach (var clearAt in new[] { -1, 6, 25 })
+                {
+                    try { total += Row(new[] { 0, 63, 30, 12, 12, 8, 8 }, new[] { count }, clearAt, 1) * 29; }
+                    catch (NullReferenceException) { total += clearAt * 200000; }
+                }
                 try { total += Reset(new int[count + 1], count); } catch (NullReferenceException) { total += 100000; }
                 return total;
             }
@@ -232,6 +238,29 @@ public sealed class LoopRotationCompatibilityTests(CorrectnessTestRunner runner)
                 next:;
                 }
                 return total;
+            }
+
+            // Every condition that fails leads to the test, which throws when the pass cleared its array. Each reads memory,
+            // so the compiler can't join them into one. 1, 13 and 37 pass them all.
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            private static int Row(int[] gates, int[] limit, int clearAt, int depth)
+            {
+                var total = 0;
+                var index = 0;
+                Node? kept = null;
+                while (index < limit[0])
+                {
+                    var value = index++;
+                    if (value == clearAt) limit = null!;
+                    if ((gates[value % 2] & 1) != 0 && (gates[value % 3] & 2) != 0 && (gates[value % 5] & 4) != 0 &&
+                        (gates[value % 7] & 8) != 0 && (gates[value % 4] & 16) != 0 && (gates[value % 6] & 32) != 0)
+                    {
+                        kept = new Node(value, kept);
+                        if (depth > 0) total += Row(gates, new[] { value }, clearAt, depth - 1);
+                        total += Sum(kept);
+                    }
+                }
+                return total * 3 + Sum(kept);
             }
 
             private static int Sum(Node? node)

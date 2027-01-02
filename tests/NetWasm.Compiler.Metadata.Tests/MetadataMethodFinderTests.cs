@@ -1,7 +1,6 @@
 // Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
-using System.Collections.Frozen;
 using System.Collections.Immutable;
 using NetWasm.Compiler.Core;
 
@@ -17,10 +16,7 @@ public sealed class MetadataMethodFinderTests
         var first = Method(new(assembly, 2), typeKey, "Run");
         var second = Method(new(assembly, 3), typeKey, "Run");
         var repository = new MetadataMethodRepository(
-            ImmutableDictionary<EntityKey, MethodDefinitionModel>.Empty
-                .Add(first.Key, first)
-                .Add(second.Key, second)
-                .ToFrozenDictionary(),
+            DefinitionTable<MethodDefinitionModel>.Of([first, second], static method => method.Key),
             MetadataActorTestData.CreateAvailabilityValidator());
         var unique = new MetadataMethodFinder(
             [Type(typeKey, [first.Key])],

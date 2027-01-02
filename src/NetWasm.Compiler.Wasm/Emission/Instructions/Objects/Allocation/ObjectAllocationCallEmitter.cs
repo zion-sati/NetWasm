@@ -23,7 +23,7 @@ internal sealed class ObjectAllocationCallEmitter(
     {
         ArgumentNullException.ThrowIfNull(code);
         _addresses.Emit(code, layout.Size);
-        code.Write(WasmInstruction.WithOperand(WasmOpcodes.I32Constant, WasmInstructionOperand.Signed(layout.TypeId)));
+        code.Write(WasmInstruction.Constant(layout.TypeId, wide: false));
         if (!policy.Inline)
         {
             _runtime.Emit(code, RuntimeImportSymbol.Allocate, policy.Selection);

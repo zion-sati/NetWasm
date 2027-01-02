@@ -5,6 +5,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Core.StaticData;
 using NetWasm.Compiler.Layout.MemberDescriptors;
 using NetWasm.Compiler.Metadata;
 
@@ -37,7 +38,8 @@ internal sealed class MemberDescriptorDataBuilder(
             .OrderBy(value => value.CanonicalName, StringComparer.Ordinal)
             .Select(method => _reserver.Reserve(
                 method,
-                _typeFinder.FindType(MemberDescriptorTypes.Of(method.Definition)),
+                _typeFinder.FindType(MemberDescriptorTypes.Of(method.Definition), "a reflected member"),
+                StaticDataKind.MethodDescriptor,
                 _state.MethodDescriptors,
                 method.CanonicalName))
             .ToArray();
@@ -45,7 +47,8 @@ internal sealed class MemberDescriptorDataBuilder(
             .OrderBy(value => value.CanonicalName, StringComparer.Ordinal)
             .Select(field => _reserver.Reserve(
                 field,
-                _typeFinder.FindType(MemberDescriptorTypes.Field),
+                _typeFinder.FindType(MemberDescriptorTypes.Field, "a reflected member"),
+                StaticDataKind.FieldDescriptor,
                 _state.FieldDescriptors,
                 field.CanonicalName))
             .ToArray();
@@ -53,7 +56,8 @@ internal sealed class MemberDescriptorDataBuilder(
             .OrderBy(value => value.CanonicalName, StringComparer.Ordinal)
             .Select(property => _reserver.Reserve(
                 property,
-                _typeFinder.FindType(MemberDescriptorTypes.Property),
+                _typeFinder.FindType(MemberDescriptorTypes.Property, "a reflected member"),
+                StaticDataKind.PropertyDescriptor,
                 _state.PropertyDescriptors,
                 property.CanonicalName))
             .ToArray();

@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using System.Collections.Immutable;
-using System.Reflection;
 using System.Reflection.Metadata;
 using System.Reflection.Metadata.Ecma335;
 using System.Reflection.PortableExecutable;
@@ -210,10 +209,8 @@ public sealed class AsyncIteratorRewriterDeclineTests : IDisposable
     private AsyncIteratorBodyBuilder Builder(IAsyncIteratorRewriter rewriter)
     {
         var reader = MetadataCapabilityTestData.MethodBodies(_lease.Snapshot);
-        object Kept(Type type) => reader.GetType().GetFields(BindingFlags.Instance | BindingFlags.NonPublic)
-            .Single(field => field.FieldType == type).GetValue(reader)!;
         var members = MetadataCapabilityTestData.RuntimeAsyncMembers(_lease.Snapshot);
-        return new((ICilDecoderFactory)Kept(typeof(ICilDecoderFactory)), (IManagedAssemblyResolver)Kept(typeof(IManagedAssemblyResolver)),
+        return new(MetadataCapabilityTestData.PartOf<ICilDecoderFactory>(reader), MetadataCapabilityTestData.PartOf<IManagedAssemblyResolver>(reader),
             MetadataCapabilityTestData.Methods(_lease.Snapshot), rewriter, new KickoffAwaitBuilder(() => members, new CilBodyLayout()));
     }
 
@@ -258,7 +255,7 @@ public sealed class AsyncIteratorRewriterDeclineTests : IDisposable
         var stateField = instructions[1].Operand;
         var modeField = instructions.First(instruction => instruction.Operation == CilOperation.LoadField &&
             IsNamed(instruction, "<>w__disposeMode")).Operand;
-        var notSupported = MetadataCapabilityTestData.TypeFinder(_lease.Snapshot).FindType("System.NotSupportedException");
+        var notSupported = MetadataCapabilityTestData.TypeFinder(_lease.Snapshot).FindType("System.NotSupportedException", "a test");
         var methods = MetadataCapabilityTestData.Methods(_lease.Snapshot);
         var constructor = notSupported.Methods.Select(methods.GetMethod)
             .First(method => method.Name == ".ctor" && method.Signature.ParameterSignatureTypes.IsEmpty);

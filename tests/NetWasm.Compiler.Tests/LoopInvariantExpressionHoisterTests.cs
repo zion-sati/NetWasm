@@ -301,7 +301,7 @@ public sealed class LoopInvariantExpressionHoisterTests
         object?[] collaborators =
         [
             new OperandCalledMethodResolver(), new Intrinsics(new Dictionary<EntityKey, RuntimeIntrinsic>()), new PureMathCallClassifier(),
-            new MethodBranchLayoutReader(new NonFallthroughEntryFinder()), new RoslynLoopFinder(), new HandlerInstructionFinder(), new SkippableLoopInstructionFinder(),
+            new MethodBranchLayoutReader(new NonFallthroughEntryFinder()), new RoslynLoopFinder(), new HandlerInstructionFinder(), new SkippableLoopInstructionFinder(new LoopExitFinder()),
             new WrittenSlotFinder(),
         ];
         collaborators[missing] = null;
@@ -319,7 +319,7 @@ public sealed class LoopInvariantExpressionHoisterTests
             [StaticVectorElement(Int64).Definition.Key] = RuntimeIntrinsic.SimdGetElement,
             [AsInt64.Definition.Key] = RuntimeIntrinsic.SimdReinterpret,
         }), new PureMathCallClassifier(), new MethodBranchLayoutReader(new NonFallthroughEntryFinder()), new RoslynLoopFinder(), new HandlerInstructionFinder(),
-        new SkippableLoopInstructionFinder(), new WrittenSlotFinder(), enabled);
+        new SkippableLoopInstructionFinder(new LoopExitFinder()), new WrittenSlotFinder(), enabled);
 
     // Each body leaves one value that the loop adds to local 1; local 2 is a
     // temporary, local 3 a local the loop leaves alone, local 4 a vector,

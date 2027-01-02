@@ -3,6 +3,7 @@
 
 using System.Collections.Immutable;
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Core.Numbering;
 using NetWasm.Compiler.Wasm.Emission.Instructions;
 using NetWasm.Compiler.Wasm.Emission.Planning;
 using NetWasm.Compiler.Wasm.Emission.Support;
@@ -41,7 +42,7 @@ public sealed class StaticInitializationEmitterTests
         };
         var writer = new RecordingInstructionWriter();
         var emitter = Assert.IsAssignableFrom<IStaticInitializationEmitter>(new StaticInitializationEmitter(new StaticInitializerGuardResolver(program, program),
-            new AddressInstructionEmitter(new RecordingLayoutProvider(WasmTargetLayout.For(target)))));
+            new AddressInstructionEmitter(new RecordingLayoutProvider(WasmTargetLayout.For(target))), new MarkingRootPublication()));
 
         var request = new StaticInitializationEmissionRequest(TypeKey, owner, Lookups.Of(data.StaticInitializerGuards), methodCall);
         emitter.Emit(request, writer, new RecordingIndices());
@@ -73,7 +74,7 @@ public sealed class StaticInitializationEmitterTests
         var indices = new RecordingIndices();
         var writer = new RecordingInstructionWriter();
         var emitter = Assert.IsAssignableFrom<IStaticInitializationEmitter>(new StaticInitializationEmitter(new StaticInitializerGuardResolver(program, program),
-            new AddressInstructionEmitter(new RecordingLayoutProvider(WasmTargetLayout.For(target)))));
+            new AddressInstructionEmitter(new RecordingLayoutProvider(WasmTargetLayout.For(target))), new MarkingRootPublication()));
 
         emitter.Emit(new(TypeKey, owner, Lookups.Of(data.StaticInitializerGuards)), writer, indices);
 
@@ -90,6 +91,28 @@ public sealed class StaticInitializationEmitterTests
         Assert.Null(indices.Direct);
     }
 
+    // The roots of an instruction that leaves them to the initializer are published right before its call.
+    [Fact]
+    public void AnInstructionsUnpublishedRootsArePublishedBeforeTheInitializerRuns()
+    {
+        var program = new InitializerProgram(true);
+        var guards = Lookups.Of(ImmutableDictionary<string, StaticInitializerGuard>.Empty.Add(StaticInitializerGuard.KeyFor(EntryKey),
+            new(240, EntryKey, null) { FunctionIndex = OptionalFunctionIndex.At(42) }));
+        var roots = new MarkingRootPublication();
+        var writer = new RecordingInstructionWriter();
+        var instruction = CreateInstructionRequest(CilOperation.LoadStaticField, []);
+        var emitter = new StaticInitializationEmitter(new StaticInitializerGuardResolver(program, program),
+            new AddressInstructionEmitter(new RecordingLayoutProvider()), roots);
+
+        emitter.Emit(new(TypeKey, null, guards) { UnpublishedInstruction = instruction }, writer, new RecordingIndices());
+
+        Assert.Same(instruction, Assert.Single(roots.Published));
+        Assert.Equal([WasmOpcodes.If, WasmOpcodes.Drop, WasmOpcodes.Call, WasmOpcodes.End],
+            writer.ToInstructions().Select(static item => item.Opcode).SkipWhile(static code => code != WasmOpcodes.If));
+        Assert.Throws<ArgumentNullException>(() => new StaticInitializationEmitter(new StaticInitializerGuardResolver(program, program),
+            new AddressInstructionEmitter(new RecordingLayoutProvider()), null!));
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -99,7 +122,7 @@ public sealed class StaticInitializationEmitterTests
         var indices = new RecordingIndices();
         var writer = new RecordingInstructionWriter();
         var emitter = Assert.IsAssignableFrom<IStaticInitializationEmitter>(new StaticInitializationEmitter(new StaticInitializerGuardResolver(program, program),
-            new AddressInstructionEmitter(new RecordingLayoutProvider())));
+            new AddressInstructionEmitter(new RecordingLayoutProvider()), new MarkingRootPublication()));
 
         emitter.Emit(new(TypeKey, null, Lookups.Of(ModuleDataPlan.Empty.StaticInitializerGuards)), writer, indices);
 
@@ -121,6 +144,8 @@ public sealed class StaticInitializationEmitterTests
     private sealed class RecordingIndices : IFunctionIndexResolver
     {
         public OptionalFunctionIndex ManagedThrowFunction => OptionalFunctionIndex.At(7);
+
+        public ProgramNumber Resolve(FunctionAddress address) => throw new NotSupportedException();
 
         public int Resolve(InteropImportKey import) => Resolve(import.Method);
 

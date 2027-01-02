@@ -5,10 +5,10 @@ using System;
 using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Linq;
-using Microsoft.Extensions.Logging;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Metadata;
 using NetWasm.Compiler.Pipeline;
+using NetWasm.Extensions.Logging;
 
 namespace NetWasm.Compiler.Splitting;
 
@@ -86,7 +86,7 @@ internal sealed class CodeSplittingRootFinder(
             int? trailing = null;
             if (methods.TryGetValue(key, out var method) && assemblies.TryGetValue(key.Assembly, out var assembly))
             {
-                switch (forwarderAttributes.Read(assembly.Reader, key.MetadataToken, method.Signature.ParameterTypes.Length))
+                switch (forwarderAttributes.Read(assembly.Reader, assembly.Tokens.InImage(key.MetadataToken), method.Signature.ParameterTypes.Length))
                 {
                     case (int arguments, null):
                         trailing = arguments;

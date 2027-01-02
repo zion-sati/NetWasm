@@ -19,6 +19,8 @@
     <Using Remove="Xunit" />
     <PackageReference Include="Microsoft.TestPlatform.ObjectModel"
                       PrivateAssets="all" />
+    <!-- The bridge's package carries the client this adapter runs a program with, as it does for any framework's adapter. -->
+    <ProjectReference Include="../../src/NetWasm.Hosting/NetWasm.Hosting.csproj" />
   </ItemGroup>
   <ItemGroup>
     <None Include="buildTransitive/NetWasm.Testing.VSTest.Tests.Adapter.targets"

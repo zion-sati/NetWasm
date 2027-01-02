@@ -16,7 +16,8 @@ namespace NetWasm.Compiler.Metadata.Assemblies.Methods;
 //   entry, where the compilation separates bodies (RuntimeAsyncBodyPlacement). Its own protected blocks stay in the body;
 //   only the lowering's catch moves to the entry, which a direct await skips.
 // - One Roslyn compiled to a state machine over one of the task builders: its body is its MoveNext rewritten
-//   (StateMachineRewriter). A struct's method keeps the machine, which works on a copy of the struct.
+//   (StateMachineRewriter). A struct's method keeps the machine, which works on a copy of the struct, and so does one that
+//   does not return the task: runtime async returns nothing else.
 // - An async iterator's machine's (a class over the iterator builder) MoveNextAsync and DisposeAsync: MoveNextAsync's body is
 //   MoveNext's rewritten, DisposeAsync's awaits it in dispose mode (AsyncIteratorBodyBuilder). Both or neither, as the
 //   machine's members.
@@ -32,20 +33,22 @@ internal sealed class RuntimeAsyncDeclarationReader : IRuntimeAsyncDeclarationRe
         _builders = builders ?? throw new ArgumentNullException(nameof(builders));
     }
 
-    public RuntimeAsyncDeclaration Read(AssemblyDefinitionTables tables, bool declaresValueType, MethodDefinitionHandle handle)
+    public RuntimeAsyncDeclaration Read(AssemblyDefinitionTables tables, bool declaresValueType, MethodDefinitionHandle handle,
+        CliTypeIdentity returned)
     {
         ArgumentNullException.ThrowIfNull(tables);
+        ArgumentNullException.ThrowIfNull(returned);
         var method = tables.Reader.GetMethodDefinition(handle);
         if ((method.ImplAttributes & RuntimeAsyncImplementation) != 0)
         {
             return new(true, method.RelativeVirtualAddress != 0
-                ? new EntityKey(tables.Identity, RuntimeAsyncBodies.Token(MetadataTokens.GetToken(handle)))
+                ? new EntityKey(tables.Identity, RuntimeAsyncBodies.Token(tables.Tokens.Of(handle)))
                 : null, null, null);
         }
         var moveNext = !declaresValueType && tables.StateMachines.TryGetValue(handle, out var stateMachine) &&
             _builders.Read(tables.Reader, stateMachine.Machine, tables.Signatures) is { } builder &&
-            AsyncMethodBuilders.TakesBuilder(builder)
-                ? new EntityKey(tables.Identity, MetadataTokens.GetToken(stateMachine.MoveNext))
+            AsyncMethodBuilders.MakesTask(builder, returned)
+                ? new EntityKey(tables.Identity, tables.Tokens.Of(stateMachine.MoveNext))
                 : (EntityKey?)null;
         var member = tables.Iterators.TryGetValue(handle, out var iterator) &&
             _builders.Read(tables.Reader, iterator.Machine, tables.Signatures) is { } iteratorBuilder &&

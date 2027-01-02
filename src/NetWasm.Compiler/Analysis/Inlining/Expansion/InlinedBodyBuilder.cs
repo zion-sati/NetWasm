@@ -41,7 +41,8 @@ internal sealed class InlinedBodyBuilder(
             LocalSignatureTypes = output.LocalTypes.ToImmutable(),
             PinnedLocals = output.Pinned.ToImmutable(),
             Instructions = instructions.MoveToImmutable(),
-            ExceptionRegions = [.. body.ExceptionRegions.Select(region => _regions.Remap(region, output.Offsets))],
+            // An inner region comes before the ones around it (ECMA-335 II.19), and a callee's lie inside the caller's.
+            ExceptionRegions = [.. output.Regions, .. body.ExceptionRegions.Select(region => _regions.Remap(region, output.Offsets))],
         };
     }
 }

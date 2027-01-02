@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using System;
+using System.IO;
 using System.Runtime.InteropServices.JavaScript;
 using System.Threading.Tasks;
 using NetWasm.Splitting;
@@ -16,6 +17,35 @@ public static class WorkerExports
     // Nothing calls this, so trimming removes it and its module is left out.
     [JSImport("optionalFeature", "app.optional")]
     internal static extern string OptionalFeature();
+
+    [JSExport("readFile")]
+    public static string ReadFile(string path) => File.Exists(path) ? File.ReadAllText(path) : "none";
+
+    // Writes a file of 3 MB, reads from its middle, cuts it and adds to it.
+    [JSExport("editFile")]
+    public static string EditFile(string path)
+    {
+        var bytes = new byte[3_000_000];
+        for (var index = 0; index < bytes.Length; index++) bytes[index] = (byte)(index * 31);
+        var part = new byte[100_000];
+        long written, cut;
+        bool same;
+        using (var file = new FileStream(path, FileMode.Create, FileAccess.ReadWrite, FileShare.None, 65536))
+        {
+            for (var at = 0; at < bytes.Length; at += 50_000) file.Write(bytes, at, 50_000);
+            written = file.Length;
+            file.Position = 1_234_567;
+            file.ReadExactly(part);
+            same = part.AsSpan().SequenceEqual(bytes.AsSpan(1_234_567, part.Length));
+            file.SetLength(2_000_000);
+            cut = file.Length;
+        }
+
+        File.AppendAllText(path, "end");
+        using var end = File.OpenRead(path);
+        end.Position = cut;
+        return $"{written} {same} {cut} {end.Length} {end.ReadByte() == 'e'}";
+    }
 
     [JSExport("objectCell")]
     public static Task<string> ObjectCell(string cell, bool displace) => InteropCells.Run(cell, displace);

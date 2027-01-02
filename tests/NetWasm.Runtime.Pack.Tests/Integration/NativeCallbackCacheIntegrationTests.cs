@@ -5,13 +5,13 @@ using System.Collections.Immutable;
 using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Serialization;
-using Microsoft.Extensions.DependencyInjection;
 using NetWasm.Compiler;
 using NetWasm.Compiler.ComponentModel;
 using NetWasm.Compiler.ComponentModel.Node;
 using NetWasm.Compiler.ComponentModel.Raw;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Wasm.Emission;
+using NetWasm.Extensions.DependencyInjection;
 using NetWasm.Runtime.Pack.Composition;
 using NetWasm.Runtime.Pack.Materialization;
 using NetWasm.Runtime.Pack.Planning;
@@ -226,6 +226,7 @@ public sealed class NativeCallbackCacheIntegrationTests
                 support.TemporaryApplicationExports,
                 support.TemporaryRuntimeExports,
                 support.Trampolines,
+                support.AskingTrampolines,
             },
         }, JsonOptions);
         var layoutPath = Path.Combine(root, "runtime-layout.json");
@@ -347,8 +348,8 @@ public sealed class NativeCallbackCacheIntegrationTests
             ValidateScopes = true,
         });
         var componentTarget = wasmTarget == WasmTarget.Wasm64
-            ? ComponentTarget.Wasm64Wasi02
-            : ComponentTarget.Wasm32Wasi02;
+            ? ComponentTarget.Wasm64Wasi03
+            : ComponentTarget.Wasm32Wasi03;
         var internalRuntimeExports = runtime.InternalRuntimeExports
             .Select(export => new WasmInternalExport(export.Name, export.Kind))
             .ToImmutableArray();

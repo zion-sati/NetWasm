@@ -47,6 +47,19 @@ public sealed class CalleeAccessRewriterTests
     public void AnyOtherInstructionOnlyTakesTheCallsSourceOffset() => Assert.Equal(
         ExpansionShapes.Made(CilOperation.Add), _rewriter.Rewrite(I(5, CilOperation.Add), ExpansionShapes.Inlined(Callee), Locals));
 
+    // A call copied with its loop or its path reports the line it was at, and so does what is inlined in its place: never the
+    // callee's own.
+    [Theory]
+    [InlineData(null, 70)]
+    [InlineData(90, 90)]
+    public void WhatIsInlinedReportsTheCallsLine(int? site, int line)
+    {
+        var call = ExpansionShapes.Inlined(Callee, site: ExpansionShapes.Site with { SequencePointOffset = site });
+
+        Assert.Equal(line, _rewriter.Rewrite(I(5, CilOperation.Add) with { SequencePointOffset = 3 }, call, Locals).LineOffset);
+        Assert.Equal(line, call.Synthesize(CilOperation.Pop, new CilOperand.None()).LineOffset);
+    }
+
     [Theory]
     [InlineData("LoadArgument")]
     [InlineData("LoadArgumentAddress")]

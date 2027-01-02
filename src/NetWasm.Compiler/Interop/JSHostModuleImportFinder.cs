@@ -15,7 +15,7 @@ namespace NetWasm.Compiler.Interop;
 internal interface IJSHostModuleImportFinder
 {
     // The JSHost.ImportAsync calls the program reaches, with each call's module name and URL where they are constants.
-    ImmutableArray<HostInteropModuleImport> Find(ReachableProgram program);
+    JSHostModuleImports Find(ReachableProgram program);
 }
 
 // A host binds a program's JavaScript modules before it starts, so the build must know each module JSHost.ImportAsync
@@ -31,12 +31,14 @@ internal sealed class JSHostModuleImportFinder : IJSHostModuleImportFinder
     private const string HostType = "System.Runtime.InteropServices.JavaScript.JSHost";
     private const string ImportMethod = "ImportAsync";
 
-    public ImmutableArray<HostInteropModuleImport> Find(ReachableProgram program)
+    public JSHostModuleImports Find(ReachableProgram program)
     {
         ArgumentNullException.ThrowIfNull(program);
+        // A program that starts from the last compile's has the call sites of few methods.
+        if (program.ModuleImports is { } found) return found;
         var sites = program.ManagedCallSites.Values.Where(site => IsImport(site.Target)).ToArray();
         var addressTaken = program.CallableMethods.Values.Any(IsImport);
-        if (sites.Length == 0 && !addressTaken) return [];
+        if (sites.Length == 0 && !addressTaken) return JSHostModuleImports.None;
         var session = new ImportArgumentResolution(program);
         var imports = new List<HostInteropModuleImport>();
         foreach (var site in sites.OrderBy(site => site.Key.Caller.CanonicalName, StringComparer.Ordinal)
@@ -61,7 +63,7 @@ internal sealed class JSHostModuleImportFinder : IJSHostModuleImportFinder
         {
             imports.Add(new(null, null, "a delegate or function pointer to JSHost.ImportAsync"));
         }
-        return [.. imports.Distinct()];
+        return new([.. imports.Distinct()], [.. sites.Select(site => site.Target.CanonicalName).Concat(session.Followed).Distinct().Order(StringComparer.Ordinal)]);
     }
 
     private static bool IsImport(MethodInstanceModel method) =>
@@ -91,6 +93,10 @@ internal sealed class JSHostModuleImportFinder : IJSHostModuleImportFinder
         private Dictionary<string, List<ManagedCallSite>>? _callers;
         private readonly Dictionary<string, List<string?[]>> _resolved = new(StringComparer.Ordinal);
         private readonly HashSet<string> _resolving = new(StringComparer.Ordinal);
+
+        // The methods whose callers were read.
+        internal HashSet<string> Followed { get; } = new(StringComparer.Ordinal);
+
         private readonly Dictionary<string, Overwritable> _overwritable = new(StringComparer.Ordinal);
 
         internal ManagedMethodBody? Body(string canonicalName)
@@ -144,16 +150,17 @@ internal sealed class JSHostModuleImportFinder : IJSHostModuleImportFinder
             }
         }
 
-        // A known-argument copy shares its method's key, but only the direct calls that pass its values reach it.
+        // A copy shares its method's key, but only the direct calls that name the copy reach it.
         private bool Follow(MethodInstanceModel method) =>
             !method.Definition.IsVirtual &&
             !program.CallableMethods.ContainsKey(method.CanonicalName) &&
-            (method.KnownArguments is not null ||
+            (method.IsCopy ||
                 !program.Exports.Any(export => export.Method == method.Definition.Key) &&
                 program.EntryPoint?.Key != method.Definition.Key);
 
         private List<string?[]>? CallerTuples(MethodInstanceModel method, int[] parameters)
         {
+            Followed.Add(method.CanonicalName);
             _callers ??= program.ManagedCallSites.Values
                 .GroupBy(site => site.Target.CanonicalName, StringComparer.Ordinal)
                 .ToDictionary(group => group.Key, group => group.ToList(), StringComparer.Ordinal);

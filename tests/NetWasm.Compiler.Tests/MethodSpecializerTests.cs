@@ -2,8 +2,10 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using NetWasm.Compiler.Analysis;
+using NetWasm.Compiler.Analysis.ConstrainedCalls;
 using NetWasm.Compiler;
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Core.Types;
 using NetWasm.Compiler.Metadata;
 using System.Collections.Immutable;
 
@@ -37,7 +39,7 @@ public sealed class MethodSpecializerTests
         var rewritten = Specialize(
             new MethodSpecializer(
             [
-                new Int32LocalInitializerRewriter(),
+                new Int32LocalInitializerRewriter(new NonFallthroughEntryFinder()),
             ]),
             body);
 
@@ -74,7 +76,9 @@ public sealed class MethodSpecializerTests
         var rewritten = Rewrite(
             new IntrinsicCallRewriter(
                 new FixedCalledMethodResolver(target),
-                new FixedSymbolFormatter("System.Type")),
+                new FixedSymbolFormatter("System.Type"),
+                new NullableTypeResolver(),
+                new ConstrainedCallBoxer()),
             Body(new CilInstruction(
                 0,
                 1,
@@ -97,7 +101,7 @@ public sealed class MethodSpecializerTests
         var rewritten = Rewrite(
             new InterlockedCallRewriter(
                 new FixedCalledMethodResolver(target),
-                new FixedSymbolFormatter("System.Threading.Interlocked")),
+                new FixedSymbolFormatter("System.Threading.Interlocked"), Enums),
             Body(new CilInstruction(
                 0,
                 1,
@@ -126,7 +130,7 @@ public sealed class MethodSpecializerTests
         var rewritten = Rewrite(
             new InterlockedCallRewriter(
                 new FixedCalledMethodResolver(target),
-                new FixedSymbolFormatter("System.Threading.Interlocked")),
+                new FixedSymbolFormatter("System.Threading.Interlocked"), Enums),
             body);
 
         Assert.Same(body, rewritten);
@@ -153,6 +157,9 @@ public sealed class MethodSpecializerTests
         data.Add("System.Threading.Interlocked", "CompareExchange", false, "struct", false);
         data.Add("System.Threading.Interlocked", "CompareExchange", false, "type parameter", false);
         data.Add("System.Threading.Interlocked", "Or", true, "enum", true);
+        data.Add("System.Threading.Interlocked", "Or", true, "enum of another assembly", true);
+        data.Add("System.Threading.Interlocked", "Exchange", true, "enum of another assembly", true);
+        data.Add("System.Threading.Interlocked", "Exchange", true, "struct", false);
         data.Add("System.Threading.Interlocked", "And", true, "handle", false);
         data.Add("System.Threading.Volatile", "Read", false, "i4", true);
         data.Add("System.Threading.Volatile", "Write", false, "i4", true);
@@ -173,6 +180,8 @@ public sealed class MethodSpecializerTests
             "struct" => CliTypeIdentity.Named(assembly, "Fixtures", "Pair", true),
             "type parameter" => CliTypeIdentity.GenericParameter(false, 0),
             "enum" => CliTypeIdentity.Named(assembly, "Fixtures", "Flags", true, CliValueKind.I8),
+            // A type reference does not say what an enum is stored as.
+            "enum of another assembly" => CliTypeIdentity.Named(assembly, "Fixtures", "Flags", true),
             "handle" => CliTypeIdentity.Named(assembly, "System", "RuntimeMethodHandle", true, CliValueKind.NativeInt),
             "no location" or "i4" => CliTypeIdentity.Primitive("i4", CliValueKind.I4),
             "f4" => CliTypeIdentity.Primitive("f4", CliValueKind.F4),
@@ -191,7 +200,7 @@ public sealed class MethodSpecializerTests
         var body = Body(new CilInstruction(0, 1, CilOperation.Call, new CilOperand.Entity(target.Definition.Key)));
 
         var rewritten = Rewrite(
-            new InterlockedCallRewriter(new FixedCalledMethodResolver(target), new FixedSymbolFormatter(type)),
+            new InterlockedCallRewriter(new FixedCalledMethodResolver(target), new FixedSymbolFormatter(type), Enums),
             body);
 
         Assert.Equal(lowered, !ReferenceEquals(body, rewritten));
@@ -210,7 +219,7 @@ public sealed class MethodSpecializerTests
         var rewritten = Rewrite(
             new InterlockedCallRewriter(
                 new FixedCalledMethodResolver(target),
-                new FixedSymbolFormatter("System.Threading.Interlocked")),
+                new FixedSymbolFormatter("System.Threading.Interlocked"), Enums),
             Body(new CilInstruction(
                 0,
                 1,
@@ -235,7 +244,7 @@ public sealed class MethodSpecializerTests
         var rewritten = Rewrite(
             new InterlockedCallRewriter(
                 new FixedCalledMethodResolver(target),
-                new FixedSymbolFormatter("System.Threading.Interlocked")),
+                new FixedSymbolFormatter("System.Threading.Interlocked"), Enums),
             body);
 
         Assert.Same(body, rewritten);
@@ -556,7 +565,7 @@ public sealed class MethodSpecializerTests
         var error = Assert.Throws<CompilerException>(() => Rewrite(
             new InterlockedCallRewriter(
                 new FixedCalledMethodResolver(target),
-                new FixedSymbolFormatter("System.Threading.Interlocked")),
+                new FixedSymbolFormatter("System.Threading.Interlocked"), Enums),
             Body(new CilInstruction(
                 0,
                 1,
@@ -622,7 +631,9 @@ public sealed class MethodSpecializerTests
         var rewritten = Rewrite(
             new IntrinsicCallRewriter(
                 new FixedCalledMethodResolver(target),
-                new FixedSymbolFormatter("System.Object")),
+                new FixedSymbolFormatter("System.Object"),
+                new NullableTypeResolver(),
+                new ConstrainedCallBoxer()),
             Body(new CilInstruction(
                 0,
                 1,
@@ -644,7 +655,9 @@ public sealed class MethodSpecializerTests
         var rewritten = Rewrite(
             new IntrinsicCallRewriter(
                 new FixedCalledMethodResolver(target),
-                new FixedSymbolFormatter("System.Object")),
+                new FixedSymbolFormatter("System.Object"),
+                new NullableTypeResolver(),
+                new ConstrainedCallBoxer()),
             Body(
                 new CilInstruction(
                     0,
@@ -667,12 +680,41 @@ public sealed class MethodSpecializerTests
     }
 
     [Fact]
+    public void IntrinsicRuleReadsTheTypeOfANullablesBox()
+    {
+        var target = Target("GetType", 122, "System.Object");
+        var nullable = CliTypeIdentity.GenericInstantiation(
+            CliTypeIdentity.Named(new AssemblyIdentity("in-memory"), "System", "Nullable`1", isValueType: true),
+            [CliTypeIdentity.Primitive("i4", CliValueKind.I4)]);
+        var rewritten = Rewrite(
+            new IntrinsicCallRewriter(
+                new FixedCalledMethodResolver(target),
+                new FixedSymbolFormatter("System.Object"),
+                new NullableTypeResolver(),
+                new ConstrainedCallBoxer()),
+            Body(
+                new CilInstruction(0, 1, CilOperation.Constrained, new CilOperand.TypeIdentity(nullable)),
+                new CilInstruction(1, 2, CilOperation.CallVirtual, new CilOperand.Entity(target.Definition.Key))));
+
+        // The box has the underlying type, or is null for an empty one, and the read takes it as any object.
+        Assert.Equal(
+            [
+                (CilOperation.LoadObject, new CilOperand.TypeIdentity(nullable)),
+                (CilOperation.Box, new CilOperand.TypeIdentity(nullable)),
+                (CilOperation.GetObjectType, new CilOperand.None()),
+            ],
+            rewritten.Instructions.Select(static instruction => (instruction.Operation, instruction.Operand)));
+    }
+
+    [Fact]
     public void IntrinsicRuleLeavesUnresolvedCallsUnchanged()
     {
         var rewritten = Rewrite(
             new IntrinsicCallRewriter(
                 new FixedCalledMethodResolver(null!),
-                new FixedSymbolFormatter("System.Type")),
+                new FixedSymbolFormatter("System.Type"),
+                new NullableTypeResolver(),
+                new ConstrainedCallBoxer()),
             Body(new CilInstruction(
                 0,
                 1,
@@ -689,7 +731,9 @@ public sealed class MethodSpecializerTests
         var rewritten = Rewrite(
             new IntrinsicCallRewriter(
                 new FixedCalledMethodResolver(target),
-                new FixedSymbolFormatter("Test.Service")),
+                new FixedSymbolFormatter("Test.Service"),
+                new NullableTypeResolver(),
+                new ConstrainedCallBoxer()),
             Body(new CilInstruction(
                 0,
                 1,
@@ -1703,7 +1747,7 @@ public sealed class MethodSpecializerTests
             new UnusedTypeFinder(),
             new FixedTypeDefinitionResolver(definition),
             new MapMethodRepository(method.Definition),
-            new UnusedMethodInstanceResolver(),
+            new FixedMethodInstanceResolver(method.Definition, method.DeclaringType),
             new FixedSymbolFormatter("Fixtures.Value"));
         var prefix = new CilInstruction(0, 1, CilOperation.Constrained,
             new CilOperand.TypeIdentity(constrainedType));
@@ -1733,7 +1777,7 @@ public sealed class MethodSpecializerTests
                     Methods = [first.Key, second.Key],
                 }),
                 new MapMethodRepository(first, second, method.Definition),
-                new UnusedMethodInstanceResolver(),
+                new FixedMethodInstanceResolver(method.Definition, method.DeclaringType),
                 new FixedSymbolFormatter("Fixtures.Value")),
             Body(prefix, new CilInstruction(1, 2, CilOperation.Call,
                 new CilOperand.Entity(method.Definition.Key)))));
@@ -1976,6 +2020,20 @@ public sealed class MethodSpecializerTests
         Assert.Equal(DiagnosticCode.UnsupportedMetadata, error.Diagnostic.Code);
     }
 
+    // The call a string's construction becomes is recognized by its type, name and staticness together.
+    [Fact]
+    public void OnlyAStringsStaticCtorIsAConstructorCall()
+    {
+        var (constructor, ctors, _) = StringConstructorRule("System.String");
+        var call = new MethodInstanceModel(ctors[0], constructor.DeclaringType, [], ctors[0].Signature);
+
+        Assert.True(StringConstructorRewriter.IsConstructorCall(call));
+        Assert.False(StringConstructorRewriter.IsConstructorCall(null));
+        Assert.False(StringConstructorRewriter.IsConstructorCall(constructor));
+        Assert.False(StringConstructorRewriter.IsConstructorCall(call with { DeclaringType = CliTypeIdentity.Primitive("i4", CliValueKind.I4) }));
+        Assert.False(StringConstructorRewriter.IsConstructorCall(call with { Definition = ctors[0] with { IsStatic = false } }));
+    }
+
     // A string type whose Ctor methods take (char, int) and char[], and its (char, int)
     // constructor, which the rule resolves through the type's own methods.
     private static (MethodInstanceModel Constructor, MethodDefinitionModel[] Ctors, StringConstructorRewriter Rule)
@@ -1999,9 +2057,11 @@ public sealed class MethodSpecializerTests
         ];
         var rule = new StringConstructorRewriter(
             new CalledMethodResolver(new UnusedMethodRepository(), new UnusedMethodInstanceResolver(), new FixedSymbolFormatter(declaringType)),
-            new FixedTypeFinder(new TypeDefinitionModel(stringType, "System", "String", false, [], [.. ctors.Select(ctor => ctor.Key)])),
-            new MapMethodRepository([constructor, .. ctors]),
-            new FixedMethodInstanceResolver(ctors[0], text),
+            new StringCreationMethodResolver(
+                new FixedTypeFinder(new TypeDefinitionModel(stringType, "System", "String", false, [], [.. ctors.Select(ctor => ctor.Key)])),
+                new MapMethodRepository([constructor, .. ctors]),
+                new FixedMethodInstanceResolver(ctors[0], text),
+                new FixedSymbolFormatter(declaringType)),
             new FixedSymbolFormatter(declaringType));
         return (new MethodInstanceModel(constructor, text, [], constructor.Signature), ctors, rule);
     }
@@ -2079,6 +2139,8 @@ public sealed class MethodSpecializerTests
                 types,
                 methods,
                 new EmptyMethodImplementationResolver()),
+            new Analysis.ConstrainedCalls.NoStaticMethods(),
+            new Analysis.ConstrainedCalls.NoDispatch(),
             new NoRuntimeIntrinsics());
 
     // The rewriter's tests name no runtime intrinsic.
@@ -2107,6 +2169,19 @@ public sealed class MethodSpecializerTests
         public string Format(EntityKey key) => declaringType;
 
         public string Format(MethodDefinitionModel method) => method.Name;
+    }
+
+    // Flags is an enum of int64 and every other type a struct.
+    private static ITypeDefinitionResolver Enums { get; } = new FlagsResolver();
+
+    private sealed class FlagsResolver : ITypeDefinitionResolver
+    {
+        public TypeDefinitionModel ResolveTypeIdentity(CliTypeIdentity identity) =>
+            new(new(new("in-memory"), 0x02000001), "Fixtures", "Location", true, [], [])
+            {
+                IsEnum = identity.FullName == "Fixtures.Flags",
+                EnumUnderlyingType = CliTypeIdentity.Primitive("i8", CliValueKind.I8),
+            };
     }
 
     private sealed class FixedTypeDefinitionResolver(TypeDefinitionModel definition) :
@@ -2190,12 +2265,12 @@ public sealed class MethodSpecializerTests
 
     private sealed class UnusedTypeFinder : ITypeFinder
     {
-        public TypeDefinitionModel FindType(string fullName) => throw new InvalidOperationException();
+        public TypeDefinitionModel FindType(string fullName, string feature) => throw new InvalidOperationException();
     }
 
     private sealed class FixedTypeFinder(TypeDefinitionModel type) : ITypeFinder
     {
-        public TypeDefinitionModel FindType(string fullName) => type;
+        public TypeDefinitionModel FindType(string fullName, string feature) => type;
     }
 
     private sealed class EmptyMethodImplementationResolver : IMethodImplementationResolver

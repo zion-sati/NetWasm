@@ -8,15 +8,15 @@ using NetWasm.Compiler.Core;
 
 namespace NetWasm.Compiler.ControlFlow.ExactArrayStores;
 
-// Inlined bodies keep the array on the stack across their branches, so the state follows control flow: a slot is exact
-// where it is on every path in.
+// Inlined bodies keep the array on the stack across their branches, so the state follows control flow: what is known of a
+// slot is what every path in says of it.
 public sealed class ExactArrayStateSolver(IInstructionSuccessorFinder successors, IExactSlotTransfer transfer) :
     IExactArrayStateSolver
 {
     private readonly IInstructionSuccessorFinder _successors = successors ?? throw new ArgumentNullException(nameof(successors));
     private readonly IExactSlotTransfer _transfer = transfer ?? throw new ArgumentNullException(nameof(transfer));
 
-    public bool[]?[] Solve(
+    public StackSlot[]?[] Solve(
         ImmutableArray<CilInstruction> instructions,
         IReadOnlyDictionary<int, ImmutableArray<CliValueKind>> instructionEntryStacks,
         ImmutableArray<CliTypeIdentity> localSignatureTypes,
@@ -24,13 +24,13 @@ public sealed class ExactArrayStateSolver(IInstructionSuccessorFinder successors
     {
         ArgumentNullException.ThrowIfNull(instructionEntryStacks);
         ArgumentNullException.ThrowIfNull(argumentType);
-        var states = new bool[]?[instructions.Length];
+        var states = new StackSlot[]?[instructions.Length];
         var indexes = new Dictionary<int, int>(instructions.Length);
         for (var index = 0; index < instructions.Length; index++)
         {
             indexes[instructions[index].Offset] = index;
         }
-        var sealedClasses = new Dictionary<CliTypeIdentity, bool>();
+        var soleElements = new Dictionary<CliTypeIdentity, bool>();
         var pending = new Stack<int>();
         states[0] = [];
         pending.Push(0);
@@ -43,29 +43,27 @@ public sealed class ExactArrayStateSolver(IInstructionSuccessorFinder successors
             {
                 continue;
             }
-            var exact = new List<bool>(states[index]!);
-            _transfer.Transfer(instruction, exact, next.Length, localSignatureTypes, argumentType, sealedClasses);
+            var slots = new List<StackSlot>(states[index]!);
+            _transfer.Transfer(instruction, slots, next.Length, localSignatureTypes, argumentType, soleElements);
             foreach (var successor in successors)
             {
                 if (!instructionEntryStacks.TryGetValue(instructions[successor].Offset, out var stack) ||
-                    stack.Length != exact.Count)
+                    stack.Length != slots.Count)
                 {
                     continue;
                 }
                 if (states[successor] is not { } current)
                 {
-                    states[successor] = [.. exact];
+                    states[successor] = [.. slots];
                     pending.Push(successor);
                     continue;
                 }
                 var changed = false;
                 for (var slot = 0; slot < current.Length; slot++)
                 {
-                    if (current[slot] && !exact[slot])
-                    {
-                        current[slot] = false;
-                        changed = true;
-                    }
+                    var met = current[slot].Meet(slots[slot]);
+                    changed |= met != current[slot];
+                    current[slot] = met;
                 }
                 if (changed)
                 {

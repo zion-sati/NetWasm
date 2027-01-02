@@ -80,8 +80,8 @@ internal sealed class RectangularArrayAllocationEmitter(
         Get(code, request.Context.ValueFrame);
         addresses.Emit(code, scratchOffset);
         addresses.Emit(code, AddressOperation.Add);
-        WriteI32(code, typeLayouts.GetObjectLayout(arrayType).TypeId);
-        WriteI32(code, typeLayouts.GetObjectLayout(elementType).TypeId);
+        code.Write(WasmInstruction.Constant(typeLayouts.GetObjectLayout(arrayType).TypeId, wide: false));
+        code.Write(WasmInstruction.Constant(typeLayouts.GetObjectLayout(elementType).TypeId, wide: false));
         var elementsAreReferences = elementType.StackKind == CliValueKind.ManagedReference;
         WriteI32(code, elementsAreReferences ? 0 : values.GetValueLayout(elementType).Size);
         WriteI32(code, elementsAreReferences ? 1 : 0);

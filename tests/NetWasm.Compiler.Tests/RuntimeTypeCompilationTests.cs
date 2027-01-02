@@ -1382,18 +1382,19 @@ public sealed class RuntimeTypeCompilationTests
             "TypeFacadeFixture.EntryPoint",
             "Run",
             [],
-            Target: target
-            ));
+            Target: target,
+            Optimization: optimized ? FinalWasmOptimization.Oz : FinalWasmOptimization.O0));
 
         foreach (var input in Enumerable.Range(1, 10).Append(41))
         {
             Assert.Equal(32767, CompilerTestSupport.ExecuteWithStandardWasiNode(result.ApplicationModule, assets.Directory, input, target, result.StaticDataEnd));
         }
-        Assert.Contains(
+        // The optimizer answers every one of these comparisons while it compiles, so only O0 keeps their tokens.
+        Assert.Equal(!optimized,
             result.Program.Methods.Values
                 .Concat(result.Program.ConstructedMethods.Values)
-                .SelectMany(method => method.Body.Instructions),
-            instruction => instruction.Operation == CilOperation.LoadTypeToken);
+                .SelectMany(method => method.Body.Instructions)
+                .Any(instruction => instruction.Operation == CilOperation.LoadTypeToken));
         foreach (var method in result.Program.Methods.Values)
         {
             var roots = result.Program.RootMaps[method.Method.Definition.Key];
@@ -1557,13 +1558,16 @@ public sealed class RuntimeTypeCompilationTests
     }
 
     [Theory]
-    [InlineData(false, WasmTarget.Wasm32)]
-    [InlineData(false, WasmTarget.Wasm64)]
-    [InlineData(true, WasmTarget.Wasm32)]
-    [InlineData(true, WasmTarget.Wasm64)]
+    [InlineData(false, WasmTarget.Wasm32, FinalWasmOptimization.O0, 0)]
+    [InlineData(true, WasmTarget.Wasm64, FinalWasmOptimization.O0, 0)]
+    [InlineData(false, WasmTarget.Wasm64, FinalWasmOptimization.Oz, 61)]
+    [InlineData(true, WasmTarget.Wasm32, FinalWasmOptimization.Oz, 61)]
+    [InlineData(true, WasmTarget.Wasm32, FinalWasmOptimization.O3, 61)]
     public void CompilerExecutesDemandedRuntimeTypeNames(
         bool optimized,
-        WasmTarget target)
+        WasmTarget target,
+        FinalWasmOptimization optimization,
+        int withoutSidecar)
     {
         using var assets = TestAssets.Create();
 
@@ -1607,12 +1611,15 @@ public sealed class RuntimeTypeCompilationTests
             Target: target,
             WitPath: Path.Combine(assets.Root, "wit", "netwasm-platform-1.0.0"),
             WitWorld: "netwasm:platform/platform@1.0.0",
-            EmitTypeNames: true));
+            EmitTypeNames: true)
+        {
+            Optimization = optimization,
+        });
 
-        // The names come from the type-symbols sidecar; the module carries none (issue 225), so
-        // without the sidecar it keeps running with every name read as a type ID.
+        // The names come from the type-symbols sidecar (issue 225), so without it the program keeps running with a name read
+        // as a type ID. An optimized build knows these types and writes their names into the module; a namespace it does not.
         Assert.Equal(63, RunWithTypeSymbols(compilation, assets.Directory, target));
-        Assert.Equal(0, RunWithTypeSymbols(compilation, assets.Directory, target, loadSidecar: false));
+        Assert.Equal(withoutSidecar, RunWithTypeSymbols(compilation, assets.Directory, target, loadSidecar: false));
     }
 
     [Theory]

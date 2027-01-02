@@ -33,7 +33,6 @@ public sealed class ProcessJavaScriptBundler : IJavaScriptBundler
                 request.Platform,
                 "--minify",
                 request.Minify ? "true" : "false",
-                .. request.RuntimeImportsPath is null ? [] : new[] { "--runtime", request.RuntimeImportsPath },
             ],
             "JavaScript bundler"));
         if (!File.Exists(request.OutputPath))
@@ -43,37 +42,10 @@ public sealed class ProcessJavaScriptBundler : IJavaScriptBundler
         }
     }
 
-    public void BundleRuntime(JavaScriptRuntimeBundleRequest request)
-    {
-        ArgumentNullException.ThrowIfNull(request);
-        RequireAbsolute(request.NodePath, request.CommandPath, request.FacadeDirectory, request.OutputDirectory);
-        _process.Run(new(
-            request.NodePath,
-            request.CommandPath,
-            [
-                "bundle-runtime",
-                request.FacadeDirectory,
-                "--output",
-                request.OutputDirectory,
-                "--minify",
-                request.Minify ? "true" : "false",
-            ],
-            "JavaScript runtime bundler"));
-        if (!File.Exists(Path.Combine(request.OutputDirectory, "runtime.json")))
-        {
-            throw new InvalidOperationException(
-                "The NetWasm JavaScript runtime bundler produced no runtime manifest.");
-        }
-    }
-
     private static void Validate(JavaScriptBundleRequest request)
     {
         ArgumentNullException.ThrowIfNull(request);
         RequireAbsolute(request.NodePath, request.CommandPath, request.EntryPath, request.OutputPath);
-        if (request.RuntimeImportsPath is not null)
-        {
-            RequireAbsolute(request.RuntimeImportsPath);
-        }
         if (request.Platform is not ("browser" or "node"))
         {
             throw new ArgumentException(

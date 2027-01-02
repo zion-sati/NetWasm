@@ -57,11 +57,11 @@ public sealed class KnownNonBugCorpusPartitionerTests
                 Assert.Equal(manifest.Inputs.Length,
                     partition.ActiveManifest.Inputs.Length + partition.SkippedInputs.Length);
                 verifier.Verify(partition.ActiveManifest);
-                var composed = CorpusCaseTestData.Partition(caseId, cell.Id);
-                Assert.Equal(partition.SkippedInputs.AsEnumerable(), composed.SkippedInputs.AsEnumerable());
-                Assert.Equal(partition.ActiveManifest.Inputs.AsEnumerable(), composed.ActiveManifest.Inputs.AsEnumerable());
-                Assert.Equal(partition.ActiveManifest.Expectations.AsEnumerable(),
-                    composed.ActiveManifest.Expectations.AsEnumerable());
+                Assert.Equal(partition.SkippedInputs.AsEnumerable(),
+                    CorpusCaseTestData.Partition(caseId, cell.Id).SkippedInputs.AsEnumerable());
+                var active = CorpusCaseTestData.Active(caseId, cell.Id);
+                Assert.Equal(partition.ActiveManifest.Inputs.AsEnumerable(), active.Inputs.AsEnumerable());
+                Assert.Equal(partition.ActiveManifest.Expectations.AsEnumerable(), active.Expectations.AsEnumerable());
             }
         }
     }

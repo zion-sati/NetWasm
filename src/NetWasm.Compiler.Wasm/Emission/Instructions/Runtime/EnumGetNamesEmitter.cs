@@ -5,6 +5,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Core.Numbering;
 using NetWasm.Compiler.Wasm;
 using NetWasm.Compiler.Wasm.Emission;
 using NetWasm.Compiler.Wasm.Emission.Instructions.Dispatch;
@@ -54,7 +55,7 @@ internal sealed class EnumGetNamesEmitter(
             WasmOpcodes.LocalSet,
             WasmInstructionOperand.Unsigned((uint)result)));
         // The enum type's id picks its metadata, searched among the enums the program describes.
-        var cases = new List<(long Key, Action Emit)>();
+        var cases = new List<(ProgramNumber Key, Action Emit)>();
         foreach (var entry in metadata.EnumMetadata)
         {
             cases.Add((entry.TypeId, () =>
@@ -63,7 +64,7 @@ internal sealed class EnumGetNamesEmitter(
             }
             ));
         }
-        keyedDispatch.Emit(code, KeyedDispatch.Of(typeId, false, cases, () => { }));
+        keyedDispatch.Emit(code, new NumberedDispatch(typeId, false, cases, () => { }));
         code.Write(WasmInstruction.WithOperand(
             WasmOpcodes.LocalGet,
             WasmInstructionOperand.Unsigned((uint)result)));
@@ -80,9 +81,9 @@ internal sealed class EnumGetNamesEmitter(
         bool inlineData)
     {
         WriteI32(code, entry.Members.Length);
-        WriteI32(code, typeLayouts.GetObjectLayout(CliTypeIdentity.SzArray(
-            CliTypeIdentity.Primitive("string", CliValueKind.ManagedReference, false))).TypeId);
-        WriteI32(code, typeLayouts.StringTypeId);
+        code.Write(WasmInstruction.Constant(typeLayouts.GetObjectLayout(CliTypeIdentity.SzArray(
+            CliTypeIdentity.Primitive("string", CliValueKind.ManagedReference, false))).TypeId, wide: false));
+        code.Write(WasmInstruction.Constant(typeLayouts.StringTypeId, wide: false));
         code.Write(WasmInstruction.WithOperand(
             WasmOpcodes.Call,
             WasmInstructionOperand.Unsigned((uint)runtimeImports.Resolve(
@@ -106,7 +107,7 @@ internal sealed class EnumGetNamesEmitter(
 
     private EnumMetadataLayout Find(CliTypeIdentity enumType) =>
         metadata.EnumMetadata
-            .SingleOrDefault(candidate => candidate.EnumType.Equals(enumType)) is { TypeId: not 0 } match
+            .SingleOrDefault(candidate => candidate.EnumType.Equals(enumType)) is { TypeId.IsNone: false } match
             ? match
             : throw new InvalidOperationException(
                 $"enum metadata is unavailable for '{enumType.CanonicalName}'");

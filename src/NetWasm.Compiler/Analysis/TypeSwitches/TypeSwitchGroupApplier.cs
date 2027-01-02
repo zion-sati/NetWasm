@@ -42,7 +42,7 @@ internal sealed class TypeSwitchGroupApplier(
         }
         _catchTypes.Apply(session, held.Regions);
         _instructions.Apply(session, held.Instructions);
-        session.State.RequiredTypes.UnionWith(held.RequiredTypes);
+        session.AddRequiredTypes(held.RequiredTypes);
         foreach (var child in method.Children[group]) switches.File(method, child);
     }
 }

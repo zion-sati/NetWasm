@@ -131,6 +131,30 @@ public sealed class WasiHttpTransportTests
         Assert.True(body.Disposed);
     }
 
+    // As with .NET's handlers, a cancelled read ends the exchange; a token cancelled before a read leaves it alone.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ACancelledReadEndsTheExchange(bool copies)
+    {
+        var body = new PendingStream();
+        var client = new RecordingClient { Response = new WasiHttpResponse(200, [], body) };
+        var transport = new WasiHttpTransport(client, new WasiHttpFailureMapper());
+        using var response = await transport.SendAsync(new HttpRequestMessage(HttpMethod.Get, "http://example.com/"), default);
+        var stream = await response.Content.ReadAsStreamAsync();
+        Task Read(CancellationToken token) =>
+            copies ? stream.CopyToAsync(new MemoryStream(), token) : stream.ReadAsync(new byte[4], 0, 4, token);
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => Read(new CancellationToken(true)));
+        Assert.False(body.Disposed);
+        using var source = new CancellationTokenSource();
+        var pending = Read(source.Token);
+        source.Cancel();
+        var cancelled = await Assert.ThrowsAnyAsync<OperationCanceledException>(() => pending);
+        Assert.Equal(source.Token, cancelled.CancellationToken);
+        Assert.True(body.Disposed);
+    }
+
     [Fact]
     public async Task RejectsRequestsWithoutAnAbsoluteUriAndMissingCollaborators()
     {
@@ -173,7 +197,20 @@ public sealed class WasiHttpTransportTests
         }
     }
 
-    private sealed class TrackingStream : MemoryStream
+    // A body whose reads wait until they are cancelled.
+    private sealed class PendingStream : TrackingStream
+    {
+        public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            await Task.Delay(Timeout.Infinite, cancellationToken);
+            return 0;
+        }
+
+        public override Task CopyToAsync(Stream destination, int bufferSize, CancellationToken cancellationToken) =>
+            Task.Delay(Timeout.Infinite, cancellationToken);
+    }
+
+    private class TrackingStream : MemoryStream
     {
         public bool Disposed { get; private set; }
 

@@ -51,6 +51,7 @@ public sealed class ProcessSessionSubstitutabilityTests
     private sealed class RecordingSession : IProcessSession
     {
         public RecordingEnvironmentTarget Environment { get; } = new();
+        public RecordingVariableTarget Variables { get; } = new();
         public RecordingArgumentTarget Arguments { get; } = new();
         public RecordingStartTarget Starter { get; } = new();
         public RecordingOutputTarget StandardOutput { get; } = new("output");
@@ -59,6 +60,7 @@ public sealed class ProcessSessionSubstitutabilityTests
         public RecordingExitCodeTarget ExitCode { get; } = new(23);
 
         IProcessEnvironmentTarget IProcessSession.Environment => Environment;
+        IProcessVariableTarget IProcessSession.Variables => Variables;
         IProcessArgumentTarget IProcessSession.Arguments => Arguments;
         IProcessStartTarget IProcessSession.Starter => Starter;
         IProcessStandardOutputTarget IProcessSession.StandardOutput => StandardOutput;
@@ -76,6 +78,13 @@ public sealed class ProcessSessionSubstitutabilityTests
         public List<string> Prefixes { get; } = [];
 
         public void RemoveByPrefix(string prefix) => Prefixes.Add(prefix);
+    }
+
+    private sealed class RecordingVariableTarget : IProcessVariableTarget
+    {
+        public void Assign(string name, string value)
+        {
+        }
     }
 
     private sealed class RecordingArgumentTarget : IProcessArgumentTarget

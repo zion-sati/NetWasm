@@ -8,10 +8,11 @@ using static NetWasm.Compiler.ControlFlow.Tests.ExactArrayStores.ExactArrayFixtu
 
 namespace NetWasm.Compiler.ControlFlow.Tests.ExactArrayStores;
 
-// The solution follows control flow: a stack slot is exact at an instruction where it is on every path to it. The
+// The solution follows control flow: what is known of a stack slot at an instruction is what every path to it says. The
 // successors and what each instruction does to the slots are scripted.
 public sealed class ExactArrayStateSolverTests
 {
+    private static readonly StackSlot Known = new(StringType);
     private readonly Successors _successors = new();
     private readonly Transfers _transfers = new();
     private readonly ImmutableArray<CliTypeIdentity> _locals = [Of(StringType)];
@@ -22,12 +23,12 @@ public sealed class ExactArrayStateSolverTests
         var instructions = Nops(3);
         _successors.Edges[0] = [1];
         _successors.Edges[1] = [2];
-        _transfers.After[0] = [true];
-        _transfers.After[1] = [true, false];
+        _transfers.After[0] = [Known];
+        _transfers.After[1] = [Known, default];
 
         var states = Solve(instructions, Stacks((0, 0), (1, 1), (2, 2)));
 
-        Assert.Equal([[], [true], [true, false]], states.Select(static state => state?.ToArray()));
+        Assert.Equal([[], [Known], [Known, default]], states.Select(static state => state?.ToArray()));
         Assert.Equal([(0, 1), (1, 2)], _transfers.Calls.Select(static call => (call.Offset, call.After)));
         Assert.Equal([0, 1], _transfers.Calls.Select(static call => call.Before.Length));
     }
@@ -88,12 +89,12 @@ public sealed class ExactArrayStateSolverTests
     {
         var instructions = Nops(4);
         _successors.Edges[0] = [1, 2, 3];
-        _transfers.After[0] = [true];
+        _transfers.After[0] = [Known];
 
         // Instruction 1 is one deep, 2 is three deep, and 3 has none recorded.
         var states = Solve(instructions, Stacks((0, 0), (1, 1), (2, 3)));
 
-        Assert.Equal([true], states[1]!);
+        Assert.Equal([Known], states[1]!);
         Assert.Null(states[2]);
         Assert.Null(states[3]);
     }
@@ -106,13 +107,13 @@ public sealed class ExactArrayStateSolverTests
         _successors.Edges[0] = [1, 2];
         _successors.Edges[1] = [3];
         _successors.Edges[2] = [3];
-        _transfers.After[0] = [true, true];
-        _transfers.After[1] = [true, false];
-        _transfers.After[2] = [true, true];
+        _transfers.After[0] = [Known, Known];
+        _transfers.After[1] = [Known, default];
+        _transfers.After[2] = [Known, Known];
 
         var states = Solve(instructions, Stacks((0, 0), (1, 2), (2, 2), (3, 2)));
 
-        Assert.Equal([true, false], states[3]!);
+        Assert.Equal([Known, default], states[3]!);
         Assert.Equal(2, _successors.Found.Count(static index => index == 3));
     }
 
@@ -123,13 +124,13 @@ public sealed class ExactArrayStateSolverTests
         _successors.Edges[0] = [1, 2];
         _successors.Edges[1] = [3];
         _successors.Edges[2] = [3];
-        _transfers.After[0] = [true, true];
-        _transfers.After[1] = [true, true];
-        _transfers.After[2] = [true, false];
+        _transfers.After[0] = [Known, Known];
+        _transfers.After[1] = [Known, Known];
+        _transfers.After[2] = [Known, default];
 
         var states = Solve(instructions, Stacks((0, 0), (1, 2), (2, 2), (3, 2)));
 
-        Assert.Equal([true, false], states[3]!);
+        Assert.Equal([Known, default], states[3]!);
         Assert.Equal(1, _successors.Found.Count(static index => index == 3));
     }
 
@@ -152,7 +153,7 @@ public sealed class ExactArrayStateSolverTests
 
     private ExactArrayStateSolver Solver() => new(_successors, _transfers);
 
-    private bool[]?[] Solve(ImmutableArray<CilInstruction> instructions, IReadOnlyDictionary<int, ImmutableArray<CliValueKind>> stacks) =>
+    private StackSlot[]?[] Solve(ImmutableArray<CilInstruction> instructions, IReadOnlyDictionary<int, ImmutableArray<CliValueKind>> stacks) =>
         Solver().Solve(instructions, stacks, _locals, Arguments);
 
     private sealed class Successors : IInstructionSuccessorFinder
@@ -177,24 +178,24 @@ public sealed class ExactArrayStateSolverTests
     private sealed class Transfers : IExactSlotTransfer
     {
         // What each instruction, by offset, leaves.
-        public Dictionary<int, bool[]> After { get; } = [];
+        public Dictionary<int, StackSlot[]> After { get; } = [];
 
-        public List<(int Offset, bool[] Before, int After)> Calls { get; } = [];
+        public List<(int Offset, StackSlot[] Before, int After)> Calls { get; } = [];
 
         public List<Dictionary<CliTypeIdentity, bool>> Caches { get; } = [];
 
         public void Transfer(
             CilInstruction instruction,
-            List<bool> exact,
+            List<StackSlot> slots,
             int after,
             ImmutableArray<CliTypeIdentity> localSignatureTypes,
             Func<int, CliTypeIdentity> argumentType,
-            Dictionary<CliTypeIdentity, bool> sealedClasses)
+            Dictionary<CliTypeIdentity, bool> soleElements)
         {
-            Calls.Add((instruction.Offset, [.. exact], after));
-            Caches.Add(sealedClasses);
-            exact.Clear();
-            exact.AddRange(After[instruction.Offset]);
+            Calls.Add((instruction.Offset, [.. slots], after));
+            Caches.Add(soleElements);
+            slots.Clear();
+            slots.AddRange(After[instruction.Offset]);
         }
     }
 }

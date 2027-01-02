@@ -22,6 +22,49 @@ public sealed class ManagedMethodBodyTests
     }
 
     [Fact]
+    public void ABodyReadTwiceIsTheSameAndSoAreItsFacts()
+    {
+        var (method, controlFlow) = CreateControlFlow();
+
+        var body = new ManagedMethodBody(method, controlFlow);
+        var same = new ManagedMethodBody(method, controlFlow with { });
+
+        Assert.Equal(body, same);
+        Assert.Equal(body.GetHashCode(), same.GetHashCode());
+        Assert.NotEqual(body, ManagedMethodBody.From(method, new KeptSource()));
+        Assert.Same(body.Facts, body.Facts);
+        Assert.False(new ReadMethodBodySource(controlFlow).Equals((object?)null));
+    }
+
+    // What the last compile kept of a method answers for its facts without the body.
+    [Fact]
+    public void AKeptBodyGivesItsFactsWithoutBeingRead()
+    {
+        var source = new KeptSource();
+        var (method, controlFlow) = CreateControlFlow();
+
+        var body = ManagedMethodBody.From(method, source);
+
+        Assert.Same(source.Facts, body.Facts);
+        Assert.False(body.WasRead);
+        Assert.True(new ManagedMethodBody(method, controlFlow).WasRead);
+        Assert.Throws<NotSupportedException>(() => body.Body);
+        Assert.Throws<ArgumentNullException>("method", () => ManagedMethodBody.From(null!, source));
+        Assert.Throws<ArgumentNullException>("source", () => ManagedMethodBody.From(CreateControlFlow().Method, null!));
+    }
+
+    private sealed class KeptSource : IMethodBodySource
+    {
+        public ValidatedControlFlowGraph ControlFlow => throw new NotSupportedException();
+
+        public CilMethodBody Settled => throw new NotSupportedException();
+
+        public bool WasRead => false;
+
+        public MethodBodyFacts Facts { get; } = new([], [], []);
+    }
+
+    [Fact]
     public void ConstructorRejectsMissingInputs()
     {
         var (method, controlFlow) = CreateControlFlow();

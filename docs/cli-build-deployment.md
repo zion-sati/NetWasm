@@ -52,6 +52,11 @@ world.
 `error NW1234: message`, the form MSBuild reads as a build error, and exits
 with code 1. `nwc -help` lists every option.
 
+The SDK passes a project's feature switches to `nwc`. Run directly, `nwc` takes
+them as `-featureswitch:<name>=<true|false>`. Without
+`System.Resources.UseSystemResourceKeys`, the framework's messages are full text;
+SDK builds set it to true, for resource keys.
+
 `-diagnosticlog:<path>` enables the structured compiler `ILogger` stream
 and writes JSON Lines to that file. `-diagnosticloglevel:<level>` sets the
 least severe entries it keeps: `Trace`, `Debug` (the default), `Information`,
@@ -68,14 +73,17 @@ DWARF itself: the SDK adds it when it links a Debug build (see
 [debug information](support-status.md#debug-information-dwarf)). See the
 [support status](support-status.md#managed-stack-traces) for the frames.
 `-typesymbols:<path>` writes the exception types' names, which hosts read for
-crash reports. `-typenames:Full` names every type there and makes the program
-read them; `-typenames:ExceptionTypeNamesOnly`, the default, keeps the
+crash reports. `-typenames:Full` also names there every type whose name the
+program can read, and makes the program read them; `-typenames:ExceptionTypeNamesOnly`, the default, keeps the
 exception types; and `-typenames:None` writes no names, so it takes no
 `-typesymbols` (see
 [type names](support-status.md#type-names)). A program opens these files from
 `/netwasm-sidecars/` under its assembly's name with `.wasm`: one compiled from
 `App.dll` opens `App.wasm.type-symbols` and `App.wasm.method-symbols`, so name
 the files to match. See [program sidecars](diagnostics.md#program-sidecars).
+A JavaScript host that NetWasm writes gives a raw module these files with one
+call, which takes less code: the SDK passes `-hostgivessymbols+` for it. A host of
+your own needs nothing new: without the option, the module opens its files.
 
 `-gc:<collector>` names the collector the program will run with: `Compact`,
 `NetWasm`, `NetWasmGen` or `Bump`, as `NetWasmGarbageCollector` spells them,
@@ -131,6 +139,13 @@ embeds the linked core module itself calls the first when it is idle between
 calls into the module and the second once it has stayed quiet; NetWasm's
 JavaScript hosts and a component's own event loop already do. See
 [collection policy](runtime-garbage-collection.md#collection-policy).
+
+A raw module built with `NetWasmRawWasm`, which a `JsModule` sets, is run by
+NetWasm's JavaScript hosts, so of the runtime's functions it exports only the
+ones they call: `collect_when_idle`, `collect_when_quiet`, `handle_release`,
+`native_alloc`, `native_free`, `exception_get_active`,
+`exception_get_active_type_id` and `exception_clear_active`. Another host of
+such a module can't call the rest. A plain core module exports them all.
 
 Raw core output runs through the generated JavaScript adapter in Node or a
 browser served over HTTP, with explicit `consumerModules`. Components run in

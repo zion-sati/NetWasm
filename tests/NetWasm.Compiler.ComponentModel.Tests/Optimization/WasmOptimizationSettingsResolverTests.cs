@@ -3,6 +3,7 @@
 
 using NetWasm.Compiler.ComponentModel.Inlining;
 using NetWasm.Compiler.ComponentModel.Optimization;
+using NetWasm.Compiler.Core;
 
 namespace NetWasm.Compiler.ComponentModel.Tests.Optimization;
 
@@ -26,6 +27,11 @@ public sealed class WasmOptimizationSettingsResolverTests
 
     // Every optimizing preset turns a branch whose arms only compute a number into a select.
     // Without wasm-opt, locals that never hold a value from one block into another share slots.
+    private static IdleTargetPolicy IdleTargets(FinalWasmOptimization preset) =>
+        preset is FinalWasmOptimization.O1 or FinalWasmOptimization.O2 or FinalWasmOptimization.O3
+            ? IdleTargetPolicy.SeveralCollectingTargets
+            : IdleTargetPolicy.OneCollectingTarget;
+
     private static LocalSlotSharingPolicy LocalSlotSharing(FinalWasmOptimization preset) =>
         preset is FinalWasmOptimization.None or FinalWasmOptimization.O0
             ? LocalSlotSharingPolicy.BlockLocals
@@ -68,17 +74,61 @@ public sealed class WasmOptimizationSettingsResolverTests
             ? StaticPreinitializationPolicy.Disabled
             : StaticPreinitializationPolicy.ConstantInitializers;
 
+    // Every optimizing preset's repeated entries ask before they call the runtime; the dev loop's keep calling it, since an
+    // edit replaces a method and not its entry.
+    private static EntryRuntimeCallPolicy EntryRuntimeCalls(FinalWasmOptimization preset) =>
+        preset is FinalWasmOptimization.None or FinalWasmOptimization.O0
+            ? EntryRuntimeCallPolicy.Always
+            : EntryRuntimeCallPolicy.WhenNeeded;
+
     // Every optimizing preset folds MathF.Sin, Cos and Tan of a constant to the C library's value; the dev loop calls them.
     private static ConstantMathFoldingPolicy ConstantMathFolding(FinalWasmOptimization preset) =>
         preset is FinalWasmOptimization.None or FinalWasmOptimization.O0
             ? ConstantMathFoldingPolicy.Disabled
             : ConstantMathFoldingPolicy.SingleTrigonometry;
 
+    // The speed presets start an instance from a snapshot of the runtime's setup when setup is long enough to be worth it; the size presets keep the module small,
+    // and the dev loop patches the module it built.
+    private static StartupSnapshotPolicy StartupSnapshot(FinalWasmOptimization preset) =>
+        preset is FinalWasmOptimization.O1 or FinalWasmOptimization.O2 or FinalWasmOptimization.O3
+            ? StartupSnapshotPolicy.WorthwhileRuntimeSetup
+            : StartupSnapshotPolicy.Disabled;
+
     // The speed presets run a versioned loop's original in the method's loop twin; the others keep it in the function.
     private static LoopVersionPlacementPolicy LoopVersionPlacement(FinalWasmOptimization preset) =>
         preset is FinalWasmOptimization.O1 or FinalWasmOptimization.O2 or FinalWasmOptimization.O3
             ? LoopVersionPlacementPolicy.MethodTwin
             : LoopVersionPlacementPolicy.InFunction;
+
+    // Every optimizing preset inlines whole callees to replace an object by its fields: the speed ones up to 512
+    // instructions of them a method, the size ones up to 256.
+    private static int ObjectFusionBudget(FinalWasmOptimization preset) => preset switch
+    {
+        FinalWasmOptimization.None or FinalWasmOptimization.O0 => 0,
+        FinalWasmOptimization.Os or FinalWasmOptimization.Oz => 256,
+        _ => 512,
+    };
+
+    // A fusion may bring in twice the budget to find out what it leaves.
+    private static int ObjectFusionTrialBudget(FinalWasmOptimization preset) => 2 * ObjectFusionBudget(preset);
+
+    // None and O0 keep a state machine's tests, the size presets thread one that does not grow its method, and the speed
+    // presets may grow it.
+    private static int? LocalStateThreadingGrowth(FinalWasmOptimization preset) => preset switch
+    {
+        FinalWasmOptimization.None or FinalWasmOptimization.O0 => null,
+        FinalWasmOptimization.Os or FinalWasmOptimization.Oz => 0,
+        _ => 64,
+    };
+
+    // The size presets too make a fused query's states straight paths.
+    private static int FusedStateThreadingGrowth(FinalWasmOptimization preset) => preset is FinalWasmOptimization.None or FinalWasmOptimization.O0 ? 0 : 64;
+
+    // Every optimizing preset tests for a class and keeps the call for the others, so the method has its loop twice.
+    private static MadeObjectClassTestPolicy MadeObjectClassTests(FinalWasmOptimization preset) =>
+        preset is FinalWasmOptimization.None or FinalWasmOptimization.O0
+            ? MadeObjectClassTestPolicy.Disabled
+            : MadeObjectClassTestPolicy.DeclaredClasses;
 
     // Every optimizing preset copies small finally handlers into their normal exits: the speed ones up to 256
     // instructions of copies, the size ones up to 48.
@@ -99,6 +149,11 @@ public sealed class WasmOptimizationSettingsResolverTests
         preset is FinalWasmOptimization.None or FinalWasmOptimization.O0
             ? CommutativeOperandOrderPolicy.Disabled
             : CommutativeOperandOrderPolicy.ByLocal;
+
+    // The optimizing presets hold what a loop stores in a local.
+    private static LoopValueHoldingPolicy LoopValueHolding(FinalWasmOptimization preset) =>
+        preset is FinalWasmOptimization.None or FinalWasmOptimization.O0
+            ? LoopValueHoldingPolicy.Disabled : LoopValueHoldingPolicy.InnermostLoops;
 
     // Above O0, each function's failed checks branch to one throw block per exception kind; None and O0 keep the throw
     // at each check, which the early cutoff's edited bodies give as a full compile does.
@@ -166,10 +221,22 @@ public sealed class WasmOptimizationSettingsResolverTests
             ? ArrayLoopIdiomPolicy.Bulk
             : ArrayLoopIdiomPolicy.Disabled;
 
+    // Every optimizing preset runs element-wise loops with vectors; the dev loop keeps the loop.
     private static LoopVectorizationPolicy LoopVectorization(FinalWasmOptimization preset) =>
-        preset is FinalWasmOptimization.O1 or FinalWasmOptimization.O2 or FinalWasmOptimization.O3
-            ? LoopVectorizationPolicy.CountedLoops
-            : LoopVectorizationPolicy.Disabled;
+        preset is FinalWasmOptimization.None or FinalWasmOptimization.O0
+            ? LoopVectorizationPolicy.Disabled
+            : LoopVectorizationPolicy.CountedLoops;
+
+    // Every optimizing preset runs a search or a count with vectors; the dev loop keeps the loop.
+    private static ConditionalLoopVectorizationPolicy ConditionalLoopVectorization(FinalWasmOptimization preset) =>
+        preset is FinalWasmOptimization.None or FinalWasmOptimization.O0
+            ? ConditionalLoopVectorizationPolicy.Disabled
+            : ConditionalLoopVectorizationPolicy.Conditions;
+
+    private static UntakenBranchEliminationPolicy UntakenBranchElimination(FinalWasmOptimization preset) =>
+        preset is FinalWasmOptimization.None or FinalWasmOptimization.O0
+            ? UntakenBranchEliminationPolicy.Disabled
+            : UntakenBranchEliminationPolicy.WholeProgram;
 
     private static PureCallReusePolicy PureCallReuse(FinalWasmOptimization preset) =>
         preset is FinalWasmOptimization.None or FinalWasmOptimization.O0
@@ -227,6 +294,18 @@ public sealed class WasmOptimizationSettingsResolverTests
             ? RuntimeAsyncSuspensionPolicy.Local
             : RuntimeAsyncSuspensionPolicy.WholeProgram;
 
+    // An open program (a hot-reload build's) dispatches by declared type: what an edit hands on then moves no call's targets.
+    [Fact]
+    public void AnOpenProgramDispatchesNoCallByReceiverFlow() =>
+        Assert.Equal(ReceiverFlowDispatchPolicy.NoCall, new WasmOptimizationSettingsResolver(new ManagedOptimizationModeResolver())
+            .Resolve(FinalWasmOptimization.O0, new() { ProgramTypes = ProgramTypesPolicy.Open }).ReceiverFlowDispatch);
+
+    // The type an edit adds may be the one that brings object's calls to a threshold, which must not rewrite them all.
+    [Fact]
+    public void AnOpenProgramSharesObjectDispatchAtAnyTargetCount() =>
+        Assert.Equal(ObjectDispatchPolicy.AlwaysShared, new WasmOptimizationSettingsResolver(new ManagedOptimizationModeResolver())
+            .Resolve(FinalWasmOptimization.O0, new() { ProgramTypes = ProgramTypesPolicy.Open }).ObjectDispatch);
+
     // Every preset dispatches every virtual call by receiver flow, so every level reaches the same host imports; the
     // early cutoff serves an edit at None and O0 when the edited methods give the flow what they gave before.
     private static ReceiverFlowDispatchPolicy ReceiverFlowDispatch(FinalWasmOptimization preset) =>
@@ -281,8 +360,13 @@ public sealed class WasmOptimizationSettingsResolverTests
                 ? ManagedDeadValueElimination.Enabled : ManagedDeadValueElimination.Disabled));
             var preinitialization = resolver.Resolve(preset, new(StaticPreinitialization: enabled
                 ? ManagedStaticPreinitialization.Enabled : ManagedStaticPreinitialization.Disabled));
+            var protectedMethods = resolver.Resolve(preset, new(InlineProtectedMethods: enabled));
             var constantMath = resolver.Resolve(preset, new(ConstantMathFolding: enabled
                 ? ManagedConstantMathFolding.Enabled : ManagedConstantMathFolding.Disabled));
+            var snapshot = resolver.Resolve(preset, new(StartupSnapshot: !enabled
+                ? ManagedStartupSnapshot.Disabled
+                // The dev loop refuses one (TheDevLoopRefusesAStartupSnapshot).
+                : preset == FinalWasmOptimization.O0 ? ManagedStartupSnapshot.Auto : ManagedStartupSnapshot.Enabled));
             var allocations = resolver.Resolve(preset, new(AllocationElimination: enabled
                 ? ManagedAllocationElimination.Enabled : ManagedAllocationElimination.Disabled));
             var rotation = resolver.Resolve(preset, new(LoopRotation: enabled
@@ -305,6 +389,12 @@ public sealed class WasmOptimizationSettingsResolverTests
                 ? ManagedArrayLoopIdioms.Enabled : ManagedArrayLoopIdioms.Disabled));
             var vectorization = resolver.Resolve(preset, new(LoopVectorization: enabled
                 ? ManagedLoopVectorization.Enabled : ManagedLoopVectorization.Disabled));
+            var conditionalLoops = resolver.Resolve(preset, new(ConditionalLoopVectorization: enabled
+                ? ManagedConditionalLoopVectorization.Enabled : ManagedConditionalLoopVectorization.Disabled));
+            var untakenBranches = resolver.Resolve(preset, new(UntakenBranchElimination: !enabled
+                ? ManagedUntakenBranchElimination.Disabled
+                // The dev loop refuses it (TheDevLoopRefusesUntakenBranchElimination).
+                : preset == FinalWasmOptimization.O0 ? ManagedUntakenBranchElimination.Auto : ManagedUntakenBranchElimination.Enabled));
             var pureCalls = resolver.Resolve(preset, new(PureCallReuse: enabled
                 ? ManagedPureCallReuse.Enabled : ManagedPureCallReuse.Disabled));
             var fieldLoads = resolver.Resolve(preset, new(FieldLoadReuse: enabled
@@ -385,8 +475,17 @@ public sealed class WasmOptimizationSettingsResolverTests
             }, preinitialization);
             Assert.Equal(baseline with
             {
+                ProtectedMethodInlining = enabled
+                    ? ProtectedMethodInliningPolicy.Enabled : ProtectedMethodInliningPolicy.Disabled,
+            }, protectedMethods);
+            Assert.Equal(baseline with
+            {
                 ConstantMathFolding = enabled ? ConstantMathFoldingPolicy.SingleTrigonometry : ConstantMathFoldingPolicy.Disabled,
             }, constantMath);
+            Assert.Equal(baseline with
+            {
+                StartupSnapshot = enabled && preset != FinalWasmOptimization.O0 ? StartupSnapshotPolicy.RuntimeSetup : StartupSnapshotPolicy.Disabled,
+            }, snapshot);
             Assert.Equal(baseline with
             {
                 AllocationElimination = enabled ? AllocationEliminationPolicy.Unused : AllocationEliminationPolicy.Disabled,
@@ -440,6 +539,16 @@ public sealed class WasmOptimizationSettingsResolverTests
                 LoopVectorization = enabled
                     ? LoopVectorizationPolicy.CountedLoops : LoopVectorizationPolicy.Disabled,
             }, vectorization);
+            Assert.Equal(baseline with
+            {
+                ConditionalLoopVectorization = enabled
+                    ? ConditionalLoopVectorizationPolicy.Conditions : ConditionalLoopVectorizationPolicy.Disabled,
+            }, conditionalLoops);
+            Assert.Equal(baseline with
+            {
+                UntakenBranchElimination = enabled && preset != FinalWasmOptimization.O0
+                    ? UntakenBranchEliminationPolicy.WholeProgram : UntakenBranchEliminationPolicy.Disabled,
+            }, untakenBranches);
             Assert.Equal(baseline with
             {
                 PureCallReuse = enabled
@@ -530,6 +639,10 @@ public sealed class WasmOptimizationSettingsResolverTests
         Assert.Throws<ArgumentOutOfRangeException>(() => resolver.Resolve(FinalWasmOptimization.Oz,
             new(ConstantMathFolding: (ManagedConstantMathFolding)255)));
         Assert.Throws<ArgumentOutOfRangeException>(() => resolver.Resolve(FinalWasmOptimization.Oz,
+            new(StartupSnapshot: (ManagedStartupSnapshot)255)));
+        Assert.Throws<ArgumentOutOfRangeException>(() => resolver.Resolve(FinalWasmOptimization.Oz,
+            new(CheckedMode: (ManagedCheckedMode)255)));
+        Assert.Throws<ArgumentOutOfRangeException>(() => resolver.Resolve(FinalWasmOptimization.Oz,
             new(Devirtualization: (ManagedDevirtualization)255)));
         Assert.Throws<ArgumentOutOfRangeException>(() => resolver.Resolve(FinalWasmOptimization.Oz,
             new(AllocationElimination: (ManagedAllocationElimination)255)));
@@ -553,6 +666,10 @@ public sealed class WasmOptimizationSettingsResolverTests
             new(ArrayLoopIdioms: (ManagedArrayLoopIdioms)255)));
         Assert.Throws<ArgumentOutOfRangeException>(() => resolver.Resolve(FinalWasmOptimization.Oz,
             new(LoopVectorization: (ManagedLoopVectorization)255)));
+        Assert.Throws<ArgumentOutOfRangeException>(() => resolver.Resolve(FinalWasmOptimization.Oz,
+            new(ConditionalLoopVectorization: (ManagedConditionalLoopVectorization)255)));
+        Assert.Throws<ArgumentOutOfRangeException>(() => resolver.Resolve(FinalWasmOptimization.Oz,
+            new(UntakenBranchElimination: (ManagedUntakenBranchElimination)255)));
         Assert.Throws<ArgumentOutOfRangeException>(() => resolver.Resolve(FinalWasmOptimization.Oz,
             new(PureCallReuse: (ManagedPureCallReuse)255)));
         Assert.Throws<ArgumentOutOfRangeException>(() => resolver.Resolve(FinalWasmOptimization.Oz,
@@ -622,6 +739,8 @@ public sealed class WasmOptimizationSettingsResolverTests
         Assert.Throws<ArgumentException>(() => resolver.Resolve(FinalWasmOptimization.None,
             new(LoopVectorization: ManagedLoopVectorization.Enabled)));
         Assert.Throws<ArgumentException>(() => resolver.Resolve(FinalWasmOptimization.None,
+            new(ConditionalLoopVectorization: ManagedConditionalLoopVectorization.Enabled)));
+        Assert.Throws<ArgumentException>(() => resolver.Resolve(FinalWasmOptimization.None,
             new(PureCallReuse: ManagedPureCallReuse.Enabled)));
         Assert.Throws<ArgumentException>(() => resolver.Resolve(FinalWasmOptimization.None,
             new(FieldLoadReuse: ManagedFieldLoadReuse.Enabled)));
@@ -665,6 +784,8 @@ public sealed class WasmOptimizationSettingsResolverTests
                 LoopStoreForwarding: ManagedLoopStoreForwarding.Disabled,
                 ArrayLoopIdioms: ManagedArrayLoopIdioms.Disabled,
                 LoopVectorization: ManagedLoopVectorization.Disabled,
+                ConditionalLoopVectorization: ManagedConditionalLoopVectorization.Disabled,
+                UntakenBranchElimination: ManagedUntakenBranchElimination.Disabled,
                 PureCallReuse: ManagedPureCallReuse.Disabled,
                 FieldLoadReuse: ManagedFieldLoadReuse.Disabled,
                 ConditionalStoreMerging: ManagedConditionalStoreMerging.Disabled,
@@ -734,7 +855,9 @@ public sealed class WasmOptimizationSettingsResolverTests
             branchPrefixDuplication,
             preset is FinalWasmOptimization.O1 or FinalWasmOptimization.O2 or FinalWasmOptimization.O3
                 ? ScalarCallPreservationPolicy.Conservative
-                : ScalarCallPreservationPolicy.Disabled,
+                : preset is FinalWasmOptimization.Os or FinalWasmOptimization.Oz
+                    ? ScalarCallPreservationPolicy.FloatingPoint
+                    : ScalarCallPreservationPolicy.Disabled,
             preset is FinalWasmOptimization.None or FinalWasmOptimization.O0
                 ? ArrayBoundsCheckEliminationPolicy.Disabled
                 : ArrayBoundsCheckEliminationPolicy.Conservative,
@@ -773,21 +896,33 @@ public sealed class WasmOptimizationSettingsResolverTests
             ObjectDispatch: ObjectDispatch(preset),
             ConditionalSelects: ConditionalSelects(preset),
             LocalSlotSharing: LocalSlotSharing(preset),
+            IdleTargets: IdleTargets(preset),
             RuntimeAsyncSuspension: RuntimeAsyncSuspension(preset),
             ByRefNullCheckElimination: ByRefNullChecks(preset),
             FinallyCloningBudget: FinallyCloningBudget(preset),
+            ObjectFusionBudget: ObjectFusionBudget(preset),
+            ObjectFusionTrialBudget: ObjectFusionTrialBudget(preset),
+            LocalStateThreadingGrowth: LocalStateThreadingGrowth(preset),
+            FusedStateThreadingGrowth: FusedStateThreadingGrowth(preset),
+            MadeObjectClassTests: MadeObjectClassTests(preset),
             ReceiverFlowDispatch: ReceiverFlowDispatch(preset),
             LoopVersionPlacement: LoopVersionPlacement(preset),
             KnownArgumentSpecialization: KnownArgumentSpecialization(preset),
+            MergeSimilarFunctions: preset is FinalWasmOptimization.Os or FinalWasmOptimization.Oz,
             LoopBranchLayout: LoopBranchLayout(preset),
             CommutativeOperandOrder: CommutativeOperandOrder(preset),
+            LoopValueHolding: LoopValueHolding(preset),
             ImplicitThrowFolding: ImplicitThrowFolding(preset),
             SuspendPathOutlining: SuspendPathOutlining(preset),
             DeadLoopDeletion: DeadLoopDeletion(preset),
             TailRecursionElimination: TailRecursionElimination(preset),
             DeadValueElimination: DeadValueElimination(preset),
             StaticPreinitialization: StaticPreinitialization(preset),
-            ConstantMathFolding: ConstantMathFolding(preset));
+            ConstantMathFolding: ConstantMathFolding(preset),
+            StartupSnapshot: StartupSnapshot(preset),
+            EntryRuntimeCalls: EntryRuntimeCalls(preset),
+            ConditionalLoopVectorization: ConditionalLoopVectorization(preset),
+            UntakenBranchElimination: UntakenBranchElimination(preset));
         var actual = resolver.Resolve(preset);
         Assert.Equal(expected, actual);
         Assert.Equal(preset, actual.BackendPreset);
@@ -816,6 +951,34 @@ public sealed class WasmOptimizationSettingsResolverTests
         }
     }
 
+    // The dev loop patches the module it built, so it never starts from a snapshot: asking for one is the user's error.
+    [Theory]
+    [InlineData(FinalWasmOptimization.None)]
+    [InlineData(FinalWasmOptimization.O0)]
+    public void TheDevLoopRefusesAStartupSnapshot(FinalWasmOptimization preset)
+    {
+        var error = Assert.Throws<CompilerException>(() =>
+            Create().Resolve(preset, new(StartupSnapshot: ManagedStartupSnapshot.Enabled)));
+
+        Assert.Equal(DiagnosticCode.ComponentContract, error.Diagnostic.Code);
+        Assert.Contains("startup snapshot", error.Diagnostic.Message, StringComparison.Ordinal);
+        Assert.Equal(StartupSnapshotPolicy.Disabled,
+            Create().Resolve(preset, new(StartupSnapshot: ManagedStartupSnapshot.Disabled)).StartupSnapshot);
+    }
+
+    // The dev loop compiles an edited method alone, so it cannot follow the whole program's values.
+    [Theory]
+    [InlineData(FinalWasmOptimization.None)]
+    [InlineData(FinalWasmOptimization.O0)]
+    public void TheDevLoopRefusesUntakenBranchElimination(FinalWasmOptimization preset)
+    {
+        var error = Assert.Throws<CompilerException>(() =>
+            Create().Resolve(preset, new(UntakenBranchElimination: ManagedUntakenBranchElimination.Enabled)));
+
+        Assert.Equal(DiagnosticCode.ComponentContract, error.Diagnostic.Code);
+        Assert.Contains("NetWasmManagedUntakenBranchElimination", error.Diagnostic.Message, StringComparison.Ordinal);
+    }
+
     // The settings follow the mode the resolver is given, not the level's name.
     [Fact]
     public void TheModeDecidesTheSettings()
@@ -842,18 +1005,70 @@ public sealed class WasmOptimizationSettingsResolverTests
         Assert.True(resolver.Resolve(FinalWasmOptimization.O3, new(Converge: true)).Converge);
     }
 
+    // Every level's program has all its types unless the build leaves it open to more.
     [Fact]
-    public void TheOptimizerMergesSimilarFunctionsOnlyWhereAProjectAsks()
+    public void AProgramIsOpenToMoreTypesOnlyWhereTheBuildSaysSo()
     {
         var resolver = new WasmOptimizationSettingsResolver(new ManagedOptimizationModeResolver());
 
-        Assert.False(resolver.Resolve(FinalWasmOptimization.Oz).MergeSimilarFunctions);
-        Assert.False(resolver.Resolve(FinalWasmOptimization.Oz, new()).MergeSimilarFunctions);
-        Assert.True(resolver.Resolve(FinalWasmOptimization.Oz, new(MergeSimilarFunctions: true)).MergeSimilarFunctions);
+        Assert.Equal(ProgramTypesPolicy.Closed, resolver.Resolve(FinalWasmOptimization.O0).ProgramTypes);
+        Assert.Equal(ProgramTypesPolicy.Closed, resolver.Resolve(FinalWasmOptimization.O0, new()).ProgramTypes);
+        Assert.Equal(ProgramTypesPolicy.Open,
+            resolver.Resolve(FinalWasmOptimization.O0, new(ProgramTypes: ProgramTypesPolicy.Open)).ProgramTypes);
     }
 
-    // A merged similar function is called through a typed reference, which the loop layout and the operand order
-    // read, so merging similar functions keeps both.
+    // The loop such a test makes is the class's own method's, which a patch may change.
+    [Fact]
+    public void AProgramAPatchMayChangeGetsNoClassTests()
+    {
+        var resolver = Create();
+
+        Assert.Equal(MadeObjectClassTestPolicy.DeclaredClasses, resolver.Resolve(FinalWasmOptimization.O3, new()).MadeObjectClassTests);
+        Assert.Equal(MadeObjectClassTestPolicy.Disabled,
+            resolver.Resolve(FinalWasmOptimization.O3, new(ProgramTypes: ProgramTypesPolicy.Open)).MadeObjectClassTests);
+    }
+
+    // A patch may give a method that did nothing something to do, and leaves its entry as it was.
+    [Fact]
+    public void AProgramAPatchMayChangeKeepsItsEntriesCallingTheRuntime() =>
+        Assert.Equal(EntryRuntimeCallPolicy.Always,
+            Create().Resolve(FinalWasmOptimization.O3, new(ProgramTypes: ProgramTypesPolicy.Open)).EntryRuntimeCalls);
+
+    // The presets that shrink merge similar functions; a project's choice counts at every preset.
+    [Theory]
+    [InlineData(FinalWasmOptimization.None, false)]
+    [InlineData(FinalWasmOptimization.O0, false)]
+    [InlineData(FinalWasmOptimization.O1, false)]
+    [InlineData(FinalWasmOptimization.O2, false)]
+    [InlineData(FinalWasmOptimization.O3, false)]
+    [InlineData(FinalWasmOptimization.Os, true)]
+    [InlineData(FinalWasmOptimization.Oz, true)]
+    public void TheSizePresetsMergeSimilarFunctions(FinalWasmOptimization preset, bool merges)
+    {
+        var resolver = Create();
+
+        Assert.Equal(merges, resolver.Resolve(preset).MergeSimilarFunctions);
+        Assert.Equal(merges, resolver.Resolve(preset, new()).MergeSimilarFunctions);
+        Assert.True(resolver.Resolve(preset, new(MergeSimilarFunctions: true)).MergeSimilarFunctions);
+        Assert.False(resolver.Resolve(preset, new(MergeSimilarFunctions: false)).MergeSimilarFunctions);
+    }
+
+    // Relaxed SIMD decides which engines run the module, so no level turns it on and every level honors it.
+    [Theory]
+    [InlineData(FinalWasmOptimization.None)]
+    [InlineData(FinalWasmOptimization.O0)]
+    [InlineData(FinalWasmOptimization.O3)]
+    [InlineData(FinalWasmOptimization.Oz)]
+    public void RelaxedSimdIsUsedOnlyWhereAProjectAsks(FinalWasmOptimization preset)
+    {
+        var resolver = Create();
+
+        Assert.False(resolver.Resolve(preset).RelaxedSimd);
+        Assert.False(resolver.Resolve(preset, new()).RelaxedSimd);
+        Assert.True(resolver.Resolve(preset, new(RelaxedSimd: true)).RelaxedSimd);
+    }
+
+    // The loop layout and the operand order read a merged module as any other, so merging similar functions keeps both.
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -940,7 +1155,9 @@ public sealed class WasmOptimizationSettingsResolverTests
                     branchPrefixDuplication,
                     preset is FinalWasmOptimization.O1 or FinalWasmOptimization.O2 or FinalWasmOptimization.O3
                         ? ScalarCallPreservationPolicy.Conservative
-                        : ScalarCallPreservationPolicy.Disabled,
+                        : preset is FinalWasmOptimization.Os or FinalWasmOptimization.Oz
+                            ? ScalarCallPreservationPolicy.FloatingPoint
+                            : ScalarCallPreservationPolicy.Disabled,
                     preset is FinalWasmOptimization.None or FinalWasmOptimization.O0
                         ? ArrayBoundsCheckEliminationPolicy.Disabled
                         : ArrayBoundsCheckEliminationPolicy.Conservative,
@@ -979,21 +1196,33 @@ public sealed class WasmOptimizationSettingsResolverTests
                     ObjectDispatch: ObjectDispatch(preset),
                     ConditionalSelects: ConditionalSelects(preset),
                     LocalSlotSharing: LocalSlotSharing(preset),
+            IdleTargets: IdleTargets(preset),
                     RuntimeAsyncSuspension: RuntimeAsyncSuspension(preset),
                     ByRefNullCheckElimination: ByRefNullChecks(preset),
                     FinallyCloningBudget: FinallyCloningBudget(preset),
+                    ObjectFusionBudget: ObjectFusionBudget(preset),
+                    ObjectFusionTrialBudget: ObjectFusionTrialBudget(preset),
+                    LocalStateThreadingGrowth: LocalStateThreadingGrowth(preset),
+                    FusedStateThreadingGrowth: FusedStateThreadingGrowth(preset),
+                    MadeObjectClassTests: MadeObjectClassTests(preset),
                     ReceiverFlowDispatch: ReceiverFlowDispatch(preset),
                     LoopVersionPlacement: LoopVersionPlacement(preset),
                     KnownArgumentSpecialization: KnownArgumentSpecialization(preset),
+                    MergeSimilarFunctions: preset is FinalWasmOptimization.Os or FinalWasmOptimization.Oz,
                     LoopBranchLayout: LoopBranchLayout(preset),
                     CommutativeOperandOrder: CommutativeOperandOrder(preset),
+                    LoopValueHolding: LoopValueHolding(preset),
                     ImplicitThrowFolding: ImplicitThrowFolding(preset),
                     SuspendPathOutlining: SuspendPathOutlining(preset),
                     DeadLoopDeletion: DeadLoopDeletion(preset),
                     TailRecursionElimination: TailRecursionElimination(preset),
                     DeadValueElimination: DeadValueElimination(preset),
                     StaticPreinitialization: StaticPreinitialization(preset),
-                    ConstantMathFolding: ConstantMathFolding(preset)),
+                    ConstantMathFolding: ConstantMathFolding(preset),
+                    StartupSnapshot: StartupSnapshot(preset),
+                    EntryRuntimeCalls: EntryRuntimeCalls(preset),
+                    ConditionalLoopVectorization: ConditionalLoopVectorization(preset),
+                    UntakenBranchElimination: UntakenBranchElimination(preset)),
                 resolver.Resolve(preset, new(hint)));
         }
     }
@@ -1217,6 +1446,21 @@ public sealed class WasmOptimizationSettingsResolverTests
         }
     }
 
+    // Replacing an object by its fields brings callees into the method too, so it goes with the switch.
+    [Theory]
+    [InlineData(ManagedMethodInlining.Disabled, false)]
+    [InlineData(ManagedMethodInlining.Enabled, true)]
+    [InlineData(ManagedMethodInlining.Loops, true)]
+    public void NoCalleeComesIntoAMethodForItsObjectsWhereInliningIsOff(ManagedMethodInlining option, bool fuses)
+    {
+        foreach (var preset in new[] { FinalWasmOptimization.O1, FinalWasmOptimization.O3, FinalWasmOptimization.Oz })
+        {
+            var settings = Create().Resolve(preset, new(ManagedMethodInlining: option));
+            Assert.Equal(fuses ? (ObjectFusionBudget(preset), ObjectFusionTrialBudget(preset)) : (0, 0),
+                (settings.ObjectFusionBudget, settings.ObjectFusionTrialBudget));
+        }
+    }
+
     [Fact]
     public void DisabledManagedMethodInliningIsAcceptedWithoutFinalOptimization()
     {
@@ -1404,4 +1648,22 @@ public sealed class WasmOptimizationSettingsResolverTests
 
     private static IWasmOptimizationSettingsResolver Create() =>
         Assert.IsAssignableFrom<IWasmOptimizationSettingsResolver>(new WasmOptimizationSettingsResolver(new ManagedOptimizationModeResolver()));
+
+    // The checked mode is allowed at every level. It turns off what would read a register where the compiler emitted a
+    // load, and changes no other setting.
+    [Theory]
+    [InlineData(FinalWasmOptimization.None)]
+    [InlineData(FinalWasmOptimization.O3)]
+    [InlineData(FinalWasmOptimization.Oz)]
+    public void TheCheckedModeTurnsOffOnlyTheHeldValues(FinalWasmOptimization preset)
+    {
+        var resolver = Create();
+
+        Assert.Equal(resolver.Resolve(preset) with
+        {
+            CheckedMode = ManagedCheckedMode.Proofs,
+            LoopValueHolding = LoopValueHoldingPolicy.Disabled,
+        },
+            resolver.Resolve(preset, new(CheckedMode: ManagedCheckedMode.Proofs)));
+    }
 }

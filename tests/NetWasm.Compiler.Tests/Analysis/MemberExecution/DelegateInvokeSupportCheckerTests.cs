@@ -52,6 +52,7 @@ public sealed class DelegateInvokeSupportCheckerTests
     [Theory]
     [InlineData(CliValueKind.I4, true)]
     [InlineData(CliValueKind.NativeInt, true)]
+    [InlineData(CliValueKind.V128, true)]
     [InlineData(CliValueKind.ManagedReference, true)]
     [InlineData(CliValueKind.ManagedAddress, false)]
     public void AResultOfAKindThatMayBeBoxedIsSupported(CliValueKind kind, bool supported) =>
@@ -65,18 +66,12 @@ public sealed class DelegateInvokeSupportCheckerTests
     public void AResultWithGenericParametersIsNotSupported() =>
         Assert.False(Check(result: MemberExecutionFixtures.OpenGeneric("Box`1")));
 
-    [Theory]
-    [InlineData(CliValueKind.I4, true)]
-    [InlineData(CliValueKind.I8, true)]
-    [InlineData(CliValueKind.F4, true)]
-    [InlineData(CliValueKind.F8, true)]
-    [InlineData(CliValueKind.NativeInt, true)]
-    [InlineData(CliValueKind.ManagedReference, false)]
-    public void ANullableResultIsSupportedWhenItsUnderlyingTypeIsANumber(CliValueKind underlying, bool supported)
+    [Fact]
+    public void ANullableResultIsSupported()
     {
-        _f.NullableTypes[Pair] = CliTypeIdentity.FromStackKind(underlying);
+        _f.NullableTypes[Pair] = Type("Point", valueType: true);
 
-        Assert.Equal(supported, Check(result: Pair));
+        Assert.True(Check(result: Pair));
     }
 
     [Fact]

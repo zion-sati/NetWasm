@@ -1,10 +1,10 @@
 // Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
-using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.DependencyInjection.Extensions;
 using NetWasm.Compiler.Wasm.Emission.Methods.StructLanes;
 using NetWasm.Compiler.Wasm.Emission.StructResults.FieldArguments;
+using NetWasm.Extensions.DependencyInjection;
+using NetWasm.Extensions.DependencyInjection.Extensions;
 
 namespace NetWasm.Compiler.Wasm.Emission.StructResults;
 
@@ -25,7 +25,7 @@ internal static class StructResultServiceCollectionExtensions
         services.TryAddSingleton<IFieldArgumentLayoutReader, FieldArgumentLayoutReader>();
         services.TryAddSingleton<IForwardedCallFinder, ForwardedCallFinder>();
         services.TryAddSingleton<IReturnedArgumentFinder, ReturnedArgumentFinder>();
-        services.TryAddSingleton<IStoringLocalFinder, StoringLocalFinder>();
+        services.TryAddSingleton<IStoringInstructionFinder, StoringInstructionFinder>();
         services.TryAddSingleton<IParameterFieldChainReader, ParameterFieldChainReader>();
         services.TryAddSingleton<IFieldArgumentUseReader, FieldArgumentUseReader>();
         services.TryAddSingleton<IFieldArgumentUseScanner, FieldArgumentUseScanner>();

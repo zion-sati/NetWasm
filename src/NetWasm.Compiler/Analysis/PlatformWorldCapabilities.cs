@@ -32,6 +32,15 @@ public sealed record PlatformWorldCapabilities(bool EventLoop, bool MonotonicClo
     // complete a task through a JavaScript promise the program awaits.
     public bool HostEventLoop { get; init; }
 
+    // Whether that host may answer a call about a file after the call: CompilerOptions.HostFilesAnswerAtOnce rules it out.
+    public bool HostFilesCanComeLater { get; init; }
+
+    // Whether that host takes standard output and standard error with one call (CompilerOptions.HostTakesOutput).
+    public bool HostTakesOutput { get; init; }
+
+    // Whether that host gives the program its symbols files with one call (CompilerOptions.HostGivesSymbols).
+    public bool HostGivesSymbols { get; init; }
+
     // Whether the program has WASI, so that NetWasm's WASI 0.3 platform services are the
     // defaults; a plain core module has none.
     public bool Wasi { get; init; } = true;
@@ -39,6 +48,12 @@ public sealed record PlatformWorldCapabilities(bool EventLoop, bool MonotonicClo
     // Whether the selected world imports wasi:cli/exit, whose exit-with-code ends a process with
     // a non-zero code; without it an int Main's result goes to wasi:cli/run's result.
     public bool ProcessExit { get; init; }
+
+    // A program without a runtime (CompilerOptions.Barebones): its failed checks trap.
+    public bool Barebones { get; init; }
+
+    // Whether an exception can reach the program's handlers. None does in a barebones program without a throw or a catch.
+    public bool Throws { get; init; } = true;
 
     // The program's declared platform (NetWasmPlatformAttribute), or null for the default one.
     public PlatformServices.DeclaredPlatform? DeclaredPlatform { get; init; }

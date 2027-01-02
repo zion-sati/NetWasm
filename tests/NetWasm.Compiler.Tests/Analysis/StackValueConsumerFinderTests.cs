@@ -9,7 +9,8 @@ namespace NetWasm.Compiler.Tests.Analysis;
 
 public sealed class StackValueConsumerFinderTests
 {
-    private static readonly StackValueConsumerFinder Consumers = new(new StackEffectResolver(new NoCalls()));
+    private static readonly StackValueTakerFinder Takers = new(new StackEffectResolver(new NoCalls()));
+    private static readonly StackValueConsumerFinder Consumers = new(Takers);
 
     // A conditional branch takes the value it tests.
     [Theory]
@@ -53,10 +54,27 @@ public sealed class StackValueConsumerFinderTests
         Assert.Null(Consumers.Find(instructions, new HashSet<int> { 0 }, 0));
     }
 
+    // An addition takes the value above another: its taker, but not its consumer. Of the value beneath it is both.
+    [Fact]
+    public void ALaterOperandHasATakerOnly()
+    {
+        ImmutableArray<CilInstruction> instructions =
+        [
+            Load(0, 0), Load(1, 1), new(2, 3, CilOperation.Add, new CilOperand.None()), new(3, 4, CilOperation.Pop, new CilOperand.None()),
+        ];
+
+        Assert.Equal(new(2, 1), Takers.Find(instructions, new HashSet<int>(), 1));
+        Assert.Null(Consumers.Find(instructions, new HashSet<int>(), 1));
+        Assert.Equal(new(2, 0), Takers.Find(instructions, new HashSet<int>(), 0));
+        Assert.Equal(2, Consumers.Find(instructions, new HashSet<int>(), 0));
+        Assert.Null(Takers.Find(instructions, new HashSet<int> { 2 }, 1));
+    }
+
     [Fact]
     public void RequiresItsCollaborators()
     {
         Assert.Throws<ArgumentNullException>(() => new StackValueConsumerFinder(null!));
+        Assert.Throws<ArgumentNullException>(() => new StackValueTakerFinder(null!));
         Assert.Throws<ArgumentNullException>(() => new StackEffectResolver(null!));
     }
 

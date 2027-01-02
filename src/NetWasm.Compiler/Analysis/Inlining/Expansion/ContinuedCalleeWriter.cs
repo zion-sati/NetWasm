@@ -22,9 +22,10 @@ internal sealed class ContinuedCalleeWriter(ICalleeEntryWriter entries, ICalleeI
         var locals = _entries.Write(call, output);
         var body = call.Plan.Body;
         var suffix = call.Continuation.Suffix;
-        var offsets = Landings(body, output.Instructions.Count, suffix.Length);
+        var offsets = Landings(call, output.Instructions.Count, suffix.Length);
         foreach (var instruction in body.Instructions)
         {
+            if (call.LeavesOut(instruction)) continue;
             ImmutableArray<CilInstruction> written = instruction.Operation == CilOperation.Return
                 ? suffix
                 : [_instructions.Rewrite(instruction, call, locals, offsets)];
@@ -33,14 +34,15 @@ internal sealed class ContinuedCalleeWriter(ICalleeEntryWriter entries, ICalleeI
     }
 
     // A return takes the length of the instructions copied to it.
-    private static Dictionary<int, int> Landings(CilMethodBody body, int first, int suffixLength)
+    private static Dictionary<int, int> Landings(InlinedCall call, int first, int suffixLength)
     {
+        var body = call.Plan.Body;
         var offsets = new Dictionary<int, int>(body.Instructions.Length + 1);
         var next = first;
         foreach (var instruction in body.Instructions)
         {
             offsets.Add(instruction.Offset, next);
-            next += instruction.Operation == CilOperation.Return ? suffixLength : 1;
+            next += instruction.Operation == CilOperation.Return ? suffixLength : call.LeavesOut(instruction) ? 0 : 1;
         }
         offsets.Add(body.Instructions[^1].NextOffset, next);
         return offsets;

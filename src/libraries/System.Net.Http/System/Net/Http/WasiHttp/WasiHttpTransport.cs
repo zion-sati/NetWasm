@@ -60,7 +60,7 @@ internal sealed class WasiHttpTransport : IHttpTransport
 
             response = new HttpResponseMessage((HttpStatusCode)incoming.StatusCode)
             {
-                Content = new StreamContent(incoming.Body),
+                Content = new StreamContent(new WasiHttpResponseStream(incoming.Body)),
             };
             var received = incoming.Headers;
             incoming = null;

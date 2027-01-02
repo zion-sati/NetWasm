@@ -53,6 +53,13 @@ internal sealed record RuntimeTypeTableRequest(
     bool IncludeRelatedTypes,
     bool IncludeGenericDefinitions)
 {
+    // The type IDs the table has room for, zero included; none for just those it describes.
+    public int? Capacity { get; init; }
+
+    // The bytes each section and the assembly table start at a multiple of: an entry an edit adds then fills what its section
+    // leaves of the last one and moves none after it. None where each follows the one before.
+    public int? SectionMultiple { get; init; }
+
     // Whether the table holds the assembly runs.
     public bool IncludeAssemblies { get; init; }
 

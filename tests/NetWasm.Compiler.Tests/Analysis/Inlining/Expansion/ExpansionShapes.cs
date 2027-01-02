@@ -19,8 +19,8 @@ internal static class ExpansionShapes
     internal static InliningOutput Output() => new(Body([Integer], [I(0, CilOperation.Return)]));
 
     internal static InlinedCall Inlined(
-        ManagedInliningPlan plan, CilInstruction? receiver = null, ConstructedInstance? instance = null,
-        params (int Argument, CilInstruction Load)[] forwarded) => new(Site, plan)
+        ManagedInliningPlan plan, CilInstruction? receiver = null, ConstructedInstance? instance = null, CilInstruction? site = null,
+        params (int Argument, CilInstruction Load)[] forwarded) => new(site ?? Site, plan)
         {
             Receiver = receiver,
             Instance = instance,

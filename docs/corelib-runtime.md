@@ -160,10 +160,12 @@ do not isolate the native symbol namespace.
 | Scalar `ref`/`out` | Call-scoped address; native code must not retain managed storage |
 | By-value structs and unions | Unmanaged sequential/explicit layouts, including nested values, packed narrow fields, fixed buffers, explicit padding and qualified empty root values |
 | Counted arrays | Qualified byte, integer and aggregate-element input, output and in-out arrays with explicit count/capacity; storage is caller-owned and call-scoped |
-| UTF-8 strings | Stock source-generated input marshalling, including null, empty, non-ASCII and embedded-NUL behavior; native code must not retain the buffer |
-| `SafeHandle` inputs | Borrowed for the call with lifetime protection; ownership, repeated/reentrant disposal and finalization preserve exact release behavior |
-| Raw `DllImport` handles and arrays | Desktop .NET's runtime marshalling: `SafeHandle` and `CriticalHandle` arguments, results, `out` and `ref` parameters, `HandleRef` arguments, and pinned arrays of blittable elements |
-| Static callbacks | Address-taken or named `UnmanagedCallersOnly` methods with the supported scalar/pointer signatures, any supported calling convention, explicit registration lifetime and `nint` user tokens |
+| Strings | Stock source-generated UTF-8 marshalling, as input, including null, empty, non-ASCII and embedded-NUL behavior, and by `ref`; raw `DllImport` arguments, results, strings by reference and `StringBuilder` as desktop .NET marshals them; native code must not retain the buffer |
+| Converted arrays and custom marshallers | With `LibraryImport`, what its generated code converts: elements such as `bool` and `string`, and types with a `[CustomMarshaller]` |
+| `SetLastError` | On `LibraryImport` and raw `DllImport`: the C library's `errno`, with [its own numbers](static-native-interop.md#errno) |
+| `SafeHandle` | Inputs borrowed for the call with lifetime protection; ownership, repeated/reentrant disposal and finalization preserve exact release behavior; with `LibraryImport`, results, `out` and `ref` parameters of a type with a public parameterless constructor |
+| Raw `DllImport` handles and arrays | Desktop .NET's runtime marshalling: `SafeHandle` and `CriticalHandle` arguments, results, `out` and `ref` parameters, `HandleRef` arguments, pinned arrays of blittable elements, and converted copies of arrays of `bool`, `char`, `string` and structs that hold a `bool` or `char` |
+| Static callbacks | Address-taken or named `UnmanagedCallersOnly` methods taking and returning scalars, pointers and by-value structs, any supported calling convention, explicit registration lifetime and `nint` user tokens |
 | Unmanaged function pointers | Calls through `delegate* unmanaged`, with any supported calling convention, to native functions or `UnmanagedCallersOnly` methods, with the argument and result shapes a raw `DllImport` supports |
 
 The supported calling conventions are those .NET accepts on its 64-bit
@@ -201,25 +203,31 @@ the array's address:
   a `HandleRef` passes its handle and keeps its wrapper alive.
 - An array of blittable elements is pinned: null passes a null pointer, an empty
   array an address, and native writes are visible whatever `[In]` and `[Out]`
-  say. Arrays that need their elements converted (`bool`, `char`, elements
-  holding references) and multidimensional arrays are rejected.
+  say. An array of `bool`, `char`, `string` or structs that hold a `bool` or
+  `char` passes a [converted copy](static-native-interop.md#arrays-and-stringbuilder).
+  Other arrays whose elements hold references, and multidimensional arrays, are
+  rejected.
 
-Strings, delegates and other classes that runtime marshalling would convert are
-rejected where a program reaches them.
+Strings, `StringBuilder`, `bool`, `char` and structs that hold them convert as
+[Static native C interop](static-native-interop.md#deliberate-exclusions)
+describes. Delegates and other classes that runtime marshalling would convert
+are rejected where a program reaches them.
 
-Callback signatures remain scalar/pointer only. Callback aggregates, arrays,
-byrefs, SafeHandle values and callback-valued parameters/results are rejected.
+Callbacks take and return scalars, pointers and the structs the C ABI passes by
+value. Arrays, by-reference parameters, `SafeHandle` values and delegates are
+rejected in their signatures, as C# rejects them on `UnmanagedCallersOnly`
+methods.
 The `Fastcall` convention, which .NET rejects everywhere, and `Swift`, which it
-supports only on Apple platforms, fail with NW1012. Delegate-to-native-pointer
-conversion, dynamic
+supports only on Apple platforms, fail with NW1012. A delegate can be made
+[over a native function](static-native-interop.md#delegates-over-a-native-function).
+Converting a managed delegate to a native pointer, dynamic
 trampolines, worker-thread callbacks and constructor-time managed entry remain
 unsupported. A named callback requires normal managed application startup
 before native entry.
 
 Broad runtime marshalling (the HRESULT translation of `PreserveSig = false`
-among it), raw string leaves, bool and char outside an assembly with
-`[DisableRuntimeMarshalling]`, byref returns, varargs, custom marshallers and
-`SetLastError` remain outside the profile. Under `[DisableRuntimeMarshalling]`
+among it), byref returns, `__arglist` and the custom marshallers of a raw
+`DllImport` remain outside the profile. Under `[DisableRuntimeMarshalling]`
 bool is C's one-byte `bool`, char is `char16_t`, `[MarshalAs]` has no effect
 and scalar `ref`/`out` is rejected, as on desktop .NET. Dynamic libraries, thin archives and direct consumer `.o` inputs are rejected. Object
 and compatible LTO archive members must match guest width and the qualified

@@ -21,13 +21,15 @@ internal sealed record FlowValue(ImmutableArray<FlowObject> Objects, ImmutableAr
 internal sealed class ReceiverFlowGraph(
     ITypeRelationshipClassifier relationships,
     ITypeRelationshipKeyResolver relationshipKeys,
-    TypePairMemo passes)
+    TypePairMemo passes,
+    IRetypedReferenceClassifier retypedReferences)
 {
     // More objects than this make a node top, bounded by its declared type.
     internal const int MaximumObjects = 64;
 
-    // More bounds than this make a node top without a bound.
-    internal const int MaximumBounds = 8;
+    // More bounds than this are kept as one, of the types all of them require. The bound then depends on the order they
+    // came in, so past it an edit's module may differ from a clean build's: both are right, and one may be larger.
+    internal const int MaximumBounds = 64;
 
     private readonly ITypeRelationshipClassifier _relationships =
         relationships ?? throw new ArgumentNullException(nameof(relationships));
@@ -43,6 +45,8 @@ internal sealed class ReceiverFlowGraph(
     // and took 17 of the 40 s Within spent on the issue-253 three-app at O0. Graphs over the same type relationships
     // may share it (ReceiverFlowServices.Passes).
     private readonly TypePairMemo _passes = passes ?? throw new ArgumentNullException(nameof(passes));
+    private readonly IRetypedReferenceClassifier _retypedReferences =
+        retypedReferences ?? throw new ArgumentNullException(nameof(retypedReferences));
     private int _edgeCount;
 
     public int NodeCount => _nodes.Count;
@@ -177,6 +181,7 @@ internal sealed class ReceiverFlowGraph(
     {
         var target = _nodes[node];
         var tops = target.Tops ??= [];
+        bound = Tested(bound);
         foreach (var existing in tops)
         {
             if (Includes(existing, bound)) return;
@@ -187,7 +192,7 @@ internal sealed class ReceiverFlowGraph(
             // one of them requires (a value assignable to all of one bound's types is assignable to the types they
             // share). It includes each of them, which go.
             bound = new FlowBound([.. bound.Types.Where(type => tops.All(existing => existing.Types.Contains(type)))],
-                "more than eight bounds")
+                $"more than {MaximumBounds} bounds")
             {
                 Followed = bound.Followed && tops.All(static existing => existing.Followed),
             };
@@ -203,6 +208,12 @@ internal sealed class ReceiverFlowGraph(
         tops.Add(bound);
         Enqueue(target, node);
     }
+
+    // What a value passed a cast to last, it is. A type before it may be a declared one the object is none of, so where a
+    // reference of that type may hold such an object, it excludes none.
+    private FlowBound Tested(FlowBound bound) =>
+        bound.Types.Length < 2 || !bound.Types[..^1].Any(_retypedReferences.MayHoldAnother) ? bound
+            : bound with { Types = [.. bound.Types[..^1].Where(type => !_retypedReferences.MayHoldAnother(type)), bound.Types[^1]] };
 
     // Whether the first bound admits everything the second does: each type it requires, the second requires too, and
     // a followed bound includes only followed ones.

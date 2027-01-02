@@ -3,9 +3,12 @@
 
 using System.Collections.Immutable;
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Core.Numbering;
+using NetWasm.Compiler.TestInfrastructure;
 using NetWasm.Compiler.Wasm.Emission;
 using NetWasm.Compiler.Wasm.Emission.Instructions.Objects;
 using NetWasm.Compiler.Wasm.Emission.Instructions.Runtime;
+using NetWasm.Compiler.Wasm.Emission.NumberOrders;
 using NetWasm.Compiler.Wasm.Emission.Support;
 using NetWasm.Compiler.Wasm.Encoding;
 using NetWasm.Compiler.Wasm.Emission.Instructions.Dispatch;
@@ -21,9 +24,10 @@ public sealed class BoxedValueTypeValidatorTests
         CliTypeIdentity.FromStackKind(CliValueKind.I4);
     private static readonly CliTypeIdentity Byte =
         CliTypeIdentity.Primitive("u1", CliValueKind.I4);
-    private static readonly CliTypeIdentity FirstEnum = EnumType("First");
-    private static readonly CliTypeIdentity SecondEnum = EnumType("Second");
-    private static readonly CliTypeIdentity ByteEnum = EnumType("ByteBacked");
+    private static readonly CliTypeIdentity FirstEnum = ValueType("First");
+    private static readonly CliTypeIdentity SecondEnum = ValueType("Second");
+    private static readonly CliTypeIdentity ByteEnum = ValueType("ByteBacked");
+    private static readonly CliTypeIdentity Point = ValueType("Point");
 
     [Fact]
     public void ValidateAcceptsOnlyTheExactBoxedTypeForNonEnumValues()
@@ -53,6 +57,16 @@ public sealed class BoxedValueTypeValidatorTests
         Assert.Equal([11, 12, 21], AcceptedTypeIds(instructions));
     }
 
+    // So an edit that is the first to unbox a struct needs nothing the program does not have.
+    [Fact]
+    public void AStructTakesOnlyItselfWithoutTheListOfEnums()
+    {
+        var code = Validate(Point, default);
+
+        Assert.Equal([23], AcceptedTypeIds(code));
+        Assert.True(ContainsManagedThrow(code));
+    }
+
     [Fact]
     public void ValidateOmitsThePrimitiveAliasWhenItsBoxedLayoutIsUnreachable()
     {
@@ -71,10 +85,11 @@ public sealed class BoxedValueTypeValidatorTests
         var validator = new BoxedValueTypeValidator(
             layouts,
             new StorageResolver(storages),
-            new ImplicitExceptionEmitter(exceptionLayouts), new KeyedDispatchEmitter());
+            new Definitions(),
+            new ImplicitExceptionEmitter(exceptionLayouts), new KeyedDispatchEmitter(new ProgramNumberOrderer()));
         var writer = new RecordingInstructionWriter();
 
-        ((IBoxedValueTypeValidator)validator).Validate(writer, 3, targetType, OptionalFunctionIndex.At(7));
+        ((IBoxedValueTypeValidator)validator).Validate(writer, 3, targetType, OptionalFunctionIndex.At(7), new(WasmModuleProfile.CoreApplication, IncludeTerminalExceptionReporter: false));
 
         return writer.ToInstructions();
     }
@@ -105,6 +120,11 @@ public sealed class BoxedValueTypeValidatorTests
         return [.. accepted];
     }
 
+    private sealed class Definitions : ITypeDefinitionResolver
+    {
+        public TypeDefinitionModel ResolveTypeIdentity(CliTypeIdentity type) => new FakeProgram().ResolveTypeIdentity(type) with { IsEnum = type.Shape == CliTypeShape.Named && !type.Equals(Point) };
+    }
+
     private static ImmutableArray<EnumStorage> Storages() =>
         [
             Storage(FirstEnum, Int32, 11),
@@ -116,13 +136,13 @@ public sealed class BoxedValueTypeValidatorTests
         CliTypeIdentity enumType,
         CliTypeIdentity underlyingType,
         int typeId) => new(
-            typeId,
+            Numbers.Type(typeId),
             enumType,
             underlyingType,
             new ValueLayout(underlyingType, 4, 4, []),
             4);
 
-    private static CliTypeIdentity EnumType(string name) =>
+    private static CliTypeIdentity ValueType(string name) =>
         CliTypeIdentity.Named(Assembly, "Test", name, isValueType: true);
 
     private sealed class StorageResolver(
@@ -133,8 +153,8 @@ public sealed class BoxedValueTypeValidatorTests
 
     private sealed class TypeLayouts(bool primitiveLayoutReachable) : ITypeLayoutProvider
     {
-        public int StringTypeId => 31;
-        public int TypeTypeId => 32;
+        public ProgramNumber StringTypeId => new(ProgramNumberKind.Type, 31);
+        public ProgramNumber TypeTypeId => new(ProgramNumberKind.Type, 32);
 
         public ObjectLayout GetObjectLayout(CliTypeIdentity type) =>
             new(type.Equals(FirstEnum) ? 11 :
@@ -142,6 +162,7 @@ public sealed class BoxedValueTypeValidatorTests
                 type.Equals(ByteEnum) ? 13 :
                 type.Equals(Int32) ? 21 :
                 type.Equals(Byte) ? 22 :
+                type.Equals(Point) ? 23 :
                 throw new InvalidOperationException($"Unexpected type {type}."),
                 16,
                 []);

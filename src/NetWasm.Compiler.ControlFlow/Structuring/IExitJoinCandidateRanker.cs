@@ -8,7 +8,7 @@ namespace NetWasm.Compiler.ControlFlow.Structuring;
 
 internal interface IExitJoinCandidateRanker
 {
-    // The blocks outside the loop that every exit reaches, the nearest first.
-    IReadOnlyList<int> Rank(ControlFlowGraph graph, IReadOnlyCollection<int> exits, ImmutableHashSet<int> loop,
+    // The blocks outside the loop that every exit reaches, the nearest first, each found when it is asked for.
+    IEnumerable<int> Rank(ControlFlowGraph graph, IReadOnlyCollection<int> exits, ImmutableHashSet<int> loop,
         ImmutableHashSet<int> allowed);
 }

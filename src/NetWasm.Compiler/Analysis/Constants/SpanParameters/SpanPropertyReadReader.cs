@@ -16,9 +16,8 @@ internal sealed class SpanPropertyReadReader(ICalledMethodResolver calledMethods
         new InstructionSequence(instructions).Next(position) is var call && instructions[call].Operation == CilOperation.Call &&
         _calledMethods.Resolve(instructions[call]) is
         {
-            DeclaringType.CanonicalName: CharSpanTypes.ReadOnlyCharSpan or CharSpanTypes.CharSpan,
             Definition.Name: "get_Length" or "get_IsEmpty",
-        } read
+        } read && SpanTypes.IsSpan(read.DeclaringType)
             ? read.Definition.Name
             : null;
 }

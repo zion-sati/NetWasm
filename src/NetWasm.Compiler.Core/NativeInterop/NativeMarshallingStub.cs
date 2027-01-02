@@ -20,4 +20,9 @@ public sealed record NativeMarshallingStub(EntityKey NativeMethod)
 
 // The native signature an unmanaged calli's stub calls its pointer with, and the declaration that stands for the
 // pointer's: no DllImport attributes, so ANSI chars and strings, BOOL bools, and no [In], [Out] or [MarshalAs].
-public sealed record NativeFunctionPointerCall(MethodSignatureModel Native, NativeImportDeclaration Declaration);
+public sealed record NativeFunctionPointerCall(MethodSignatureModel Native, NativeImportDeclaration Declaration)
+{
+    // The stub of a delegate over a native function: the delegate's target object, its first argument, holds the pointer
+    // (NativeFunctionPointerWrapper), and the declaration is what the delegate type's own attributes say.
+    public bool HeldByFirstArgument { get; init; }
+}

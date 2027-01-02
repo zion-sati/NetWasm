@@ -47,6 +47,17 @@ public sealed class EnumRootContributorTests
         Assert.Empty(_arrays.Elements);
     }
 
+    // An open enum has an underlying type of its own too.
+    [Fact]
+    public void TheUnderlyingTypeOfEveryEnumCanBeAskedFor()
+    {
+        var roots = RootShapes.Contribute(new EnumUnderlyingRootContributor(_enums),
+            RootShapes.Sources(new(EnumUnderlyingTypes: true), types: [RootShapes.Color, RootShapes.Point, OpenKind]));
+
+        Assert.Equal([RootShapes.Integer], roots.RuntimeTypes);
+        Assert.Empty(roots.AllocatedTypes);
+    }
+
     [Fact]
     public void AGenericCallNeedsTheArrayOfItsOneEnum()
     {

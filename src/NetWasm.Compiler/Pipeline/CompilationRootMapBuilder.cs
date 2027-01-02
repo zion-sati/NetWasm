@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
+using NetWasm.Compiler.ComponentModel.Optimization;
 using NetWasm.Compiler.Wasm.Units;
 using System;
 using System.Collections.Generic;
@@ -61,8 +62,10 @@ internal sealed class CompilationRootMapBuilder(
         MetadataCompilationSnapshot metadata,
         CompilationLayouts layouts,
         ReachableProgram program,
+        IdleTargetPolicy idleTargets,
         CompiledUnitState? units = null)
     {
+        var severalMayCollect = idleTargets == IdleTargetPolicy.SeveralCollectingTargets;
         ArgumentNullException.ThrowIfNull(metadata);
         ArgumentNullException.ThrowIfNull(layouts);
         ArgumentNullException.ThrowIfNull(program);
@@ -89,7 +92,7 @@ internal sealed class CompilationRootMapBuilder(
                 layouts.Snapshot.TypeLayouts.ValueLayoutState);
             var values = _valueProviders.Create(valueResolver);
             var analyzer = _analyzers.Create(
-                types, fields, methods, values, dispatchCallSites, typeClassifier);
+                types, fields, methods, values, dispatchCallSites, typeClassifier, typeDefinitions, severalMayCollect);
             var serial = program with
             {
                 RootMaps = program.Methods.ToImmutableDictionary(
@@ -124,7 +127,7 @@ internal sealed class CompilationRootMapBuilder(
             var recorder = units?.Directory is null ? null : new UnitRootMapRecorder(units, fork.Values,
                 dispatchCallSites, allocatingMethods, allocatingConstructedMethods, _unitTypes.Create(fields));
             return (Analyzer: _analyzers.Create(types, fields, methods, recorder?.Values ?? fork.Values,
-                recorder?.DispatchCallSites ?? dispatchCallSites, typeClassifier), Units: recorder);
+                recorder?.DispatchCallSites ?? dispatchCallSites, typeClassifier, typeDefinitions, severalMayCollect), Units: recorder);
         }).ToArray();
         var results = _work.Execute(workers, bodies.Length, (worker, index) => worker.Units is { } recorder
             ? recorder.Map(bodies[index], () => worker.Analyzer.Analyze(new RootMapAnalysisRequest(

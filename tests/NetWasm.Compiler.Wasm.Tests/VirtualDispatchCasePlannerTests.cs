@@ -3,7 +3,10 @@
 
 using System.Collections.Immutable;
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Core.Numbering;
+using NetWasm.Compiler.TestInfrastructure;
 using NetWasm.Compiler.Wasm.Emission.Instructions.Calls;
+using NetWasm.Compiler.Wasm.Emission.NumberOrders;
 
 namespace NetWasm.Compiler.Wasm.Tests;
 
@@ -32,7 +35,7 @@ public sealed class VirtualDispatchCasePlannerTests
         var cases = Planner(receivers.Select(target => target.ReceiverType)
             .Zip<CliTypeIdentity, int>([10, 11, 13, 15, 3])).Plan(receivers, receivers, exhaustive: true);
 
-        VirtualDispatchCase[] expected = [new(int32, 3, 3), new(enums[0], 10, 15)];
+        VirtualDispatchCase[] expected = [new(int32, Numbers.Type(3), Numbers.Type(3)), new(enums[0], Numbers.Type(10), Numbers.Type(15))];
         Assert.Equal(expected, cases);
     }
 
@@ -63,7 +66,7 @@ public sealed class VirtualDispatchCasePlannerTests
         var cases = Planner(receivers.Select(target => target.ReceiverType).Zip<CliTypeIdentity, int>(ids))
             .Plan(receivers, receivers, exhaustive: false);
 
-        VirtualDispatchCase[] expected = [new(enums[0], 10, 11), new(enums[2], 13, 13), new(enums[3], 15, 15)];
+        VirtualDispatchCase[] expected = [new(enums[0], Numbers.Type(10), Numbers.Type(11)), new(enums[2], Numbers.Type(13), Numbers.Type(13)), new(enums[3], Numbers.Type(15), Numbers.Type(15))];
         Assert.Equal(expected, cases);
     }
 
@@ -84,8 +87,8 @@ public sealed class VirtualDispatchCasePlannerTests
         var cases = planner.Plan(checkedReceiver ? receivers : [first, last], receivers, exhaustive: true);
 
         VirtualDispatchCase[] expected = checkedReceiver
-            ? [new(first, 30, 30), new(between, 31, 31), new(last, 32, 32)]
-            : [new(first, 30, 30), new(last, 32, 32)];
+            ? [new(first, Numbers.Type(30), Numbers.Type(30)), new(between, Numbers.Type(31), Numbers.Type(31)), new(last, Numbers.Type(32), Numbers.Type(32))]
+            : [new(first, Numbers.Type(30), Numbers.Type(30)), new(last, Numbers.Type(32), Numbers.Type(32))];
         Assert.Equal(expected, cases);
     }
 
@@ -103,9 +106,9 @@ public sealed class VirtualDispatchCasePlannerTests
         ImmutableArray<DispatchTargetModel> receivers = [first, second];
         var planner = new VirtualDispatchCasePlanner(
             new Layouts(receivers.Select(target => target.ReceiverType).Zip<CliTypeIdentity, int>([20, 21])),
-            new Intrinsics(intrinsic is { } value ? new() { [method.Definition.Key] = value } : new()));
+            new Intrinsics(intrinsic is { } value ? new() { [method.Definition.Key] = value } : new()), new ProgramNumberOrderer());
 
-        VirtualDispatchCase[] expected = [new(first, 20, 20), new(second, 21, 21)];
+        VirtualDispatchCase[] expected = [new(first, Numbers.Type(20), Numbers.Type(20)), new(second, Numbers.Type(21), Numbers.Type(21))];
         Assert.Equal(expected, planner.Plan(receivers, receivers, exhaustive: true));
     }
 
@@ -116,22 +119,24 @@ public sealed class VirtualDispatchCasePlannerTests
 
         var cases = Planner([(target.ReceiverType, 10)]).Plan([target, target], [target, target], exhaustive: true);
 
-        Assert.Equal(new VirtualDispatchCase(target, 10, 10), Assert.Single(cases));
+        Assert.Equal(new VirtualDispatchCase(target, Numbers.Type(10), Numbers.Type(10)), Assert.Single(cases));
     }
 
     [Fact]
     public void RejectsMissingCollaborators()
     {
         Assert.Equal("typeLayouts", Assert.Throws<ArgumentNullException>(() =>
-            new VirtualDispatchCasePlanner(null!, new Intrinsics(new()))).ParamName);
+            new VirtualDispatchCasePlanner(null!, new Intrinsics(new()), new ProgramNumberOrderer())).ParamName);
         Assert.Equal("intrinsics", Assert.Throws<ArgumentNullException>(() =>
-            new VirtualDispatchCasePlanner(new Layouts([]), null!)).ParamName);
+            new VirtualDispatchCasePlanner(new Layouts([]), null!, new ProgramNumberOrderer())).ParamName);
+        Assert.Equal("numbers", Assert.Throws<ArgumentNullException>(() =>
+            new VirtualDispatchCasePlanner(new Layouts([]), new Intrinsics(new()), null!)).ParamName);
         Assert.Equal("intrinsics", Assert.Throws<ArgumentNullException>(() =>
             new VirtualDispatchCaseSharing(null!)).ParamName);
     }
 
     private static VirtualDispatchCasePlanner Planner(IEnumerable<(CliTypeIdentity Type, int Id)> ids) =>
-        new(new Layouts(ids), Intrinsic());
+        new(new Layouts(ids), Intrinsic(), new ProgramNumberOrderer());
 
     private static Intrinsics Intrinsic() => new(new() { [EnumToInt64.Definition.Key] = RuntimeIntrinsic.EnumConvert });
 
@@ -155,8 +160,8 @@ public sealed class VirtualDispatchCasePlannerTests
     {
         private readonly Dictionary<CliTypeIdentity, int> _ids = ids.ToDictionary(item => item.Type, item => item.Id);
 
-        public int StringTypeId => throw new NotSupportedException();
-        public int TypeTypeId => throw new NotSupportedException();
+        public ProgramNumber StringTypeId => throw new NotSupportedException();
+        public ProgramNumber TypeTypeId => throw new NotSupportedException();
 
         public ObjectLayout GetObjectLayout(CliTypeIdentity type) => new(_ids[type], 16, []);
 

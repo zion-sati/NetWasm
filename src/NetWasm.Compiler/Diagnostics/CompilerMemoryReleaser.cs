@@ -4,7 +4,7 @@
 using System;
 using System.Diagnostics;
 using System.Threading;
-using Microsoft.Extensions.Logging;
+using NetWasm.Extensions.Logging;
 
 namespace NetWasm.Compiler.Diagnostics;
 

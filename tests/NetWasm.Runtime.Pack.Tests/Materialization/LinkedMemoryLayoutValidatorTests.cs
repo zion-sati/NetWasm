@@ -29,17 +29,16 @@ public sealed class LinkedMemoryLayoutValidatorTests
     [InlineData("target")]
     [InlineData("global-base")]
     [InlineData("application-overlap")]
-    [InlineData("negative-global-base")]
+    [InlineData("stack-above-address-0")]
+    [InlineData("stack-application-overlap")]
     [InlineData("data-before-base")]
-    [InlineData("data-stack-overlap")]
+    [InlineData("data-heap-overlap")]
     [InlineData("stack-order")]
-    [InlineData("stack-heap-overlap")]
     [InlineData("heap-outside-memory")]
     [InlineData("initial-beyond-maximum")]
     [InlineData("maximum")]
     [InlineData("stack-size")]
     [InlineData("unaligned-global-base")]
-    [InlineData("unaligned-stack-low")]
     [InlineData("unaligned-stack-high")]
     [InlineData("unaligned-heap")]
     [InlineData("unaligned-initial-memory")]
@@ -55,18 +54,17 @@ public sealed class LinkedMemoryLayoutValidatorTests
             "target" => (plan, layout with { Target = "wasm64" }),
             "global-base" => (plan, layout with { RuntimeGlobalBase = 65_536 }),
             "application-overlap" => (plan with { ApplicationStaticDataEnd = 65_553 }, layout),
-            "negative-global-base" => (plan with { ApplicationStaticDataEnd = -1, RuntimeGlobalBase = -1 }, layout with { RuntimeGlobalBase = -1 }),
+            "stack-above-address-0" => (plan with { NativeStackSizeBytes = 65_520 }, layout with { StackLow = 16 }),
+            "stack-application-overlap" => (plan with { NativeStackSizeBytes = 65_568 }, layout with { StackHigh = 65_568 }),
             "data-before-base" => (plan, layout with { DataEnd = 65_551 }),
-            "data-stack-overlap" => (plan, layout with { DataEnd = 70_000 }),
+            "data-heap-overlap" => (plan, layout with { DataEnd = 70_000 }),
             "stack-order" => (plan, layout with { StackHigh = layout.StackLow - 1 }),
-            "stack-heap-overlap" => (plan, layout with { HeapBase = layout.StackHigh - 1 }),
             "heap-outside-memory" => (plan, layout with { InitialMemorySizeBytes = 65_536 }),
             "initial-beyond-maximum" => (plan, layout with { InitialMemorySizeBytes = plan.MaximumMemorySizeBytes + 65_536 }),
             "maximum" => (plan, layout with { MaximumMemorySizeBytes = 524_288 }),
             "stack-size" => (plan with { NativeStackSizeBytes = 32_768 }, layout),
             "unaligned-global-base" => (plan with { RuntimeGlobalBase = 65_553 }, layout with { RuntimeGlobalBase = 65_553 }),
-            "unaligned-stack-low" => (plan, layout with { StackLow = layout.StackLow + 1, StackHigh = layout.StackHigh + 1 }),
-            "unaligned-stack-high" => (plan with { NativeStackSizeBytes = 65_537 }, layout with { StackHigh = layout.StackHigh + 1 }),
+            "unaligned-stack-high" => (plan with { NativeStackSizeBytes = 65_535 }, layout with { StackHigh = layout.StackHigh - 1 }),
             "unaligned-heap" => (plan, layout with { HeapBase = layout.HeapBase + 1 }),
             "unaligned-initial-memory" => (plan, layout with { InitialMemorySizeBytes = layout.InitialMemorySizeBytes + 1 }),
             "unaligned-maximum-memory" => (plan with { MaximumMemorySizeBytes = 1_048_577 }, layout with { MaximumMemorySizeBytes = 1_048_577 }),
@@ -92,5 +90,5 @@ public sealed class LinkedMemoryLayoutValidatorTests
         new(target, pointerSize, 65_536, 16, 65_537, 65_552, 65_537, 1_048_576, 65_536);
 
     private static RuntimeLinkedMemoryLayout Layout(string target) =>
-        new(target, 65_552, 66_576, 66_576, 132_112, 132_128, 196_608, 1_048_576);
+        new(target, 65_552, 66_576, 0, 65_536, 66_592, 131_072 + 65_536, 1_048_576);
 }

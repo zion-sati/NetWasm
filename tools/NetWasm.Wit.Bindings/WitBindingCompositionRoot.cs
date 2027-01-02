@@ -3,6 +3,7 @@
 
 using NetWasm.Compiler.ComponentModel.Functions;
 using NetWasm.Wit.Bindings.Aliases;
+using NetWasm.Wit.Bindings.Cancellation;
 using NetWasm.Wit.Bindings.FlatSlots;
 using NetWasm.Wit.Bindings.TypeDefinitions;
 
@@ -21,6 +22,7 @@ public static class WitBindingCompositionRoot
         var layouts = new CanonicalAbiMemoryLayoutPlanner();
         var models = new WitBindingFunctionModelBuilder(new WitCanonicalFunctionBuilder(canonicalTypes), signatures);
         var slotCoercions = new WitFlatSlotCoercionFormatter();
+        var sentHandles = new WitSentHandleFinder();
 
         var imports = new WitBindingImportSectionWriter(
             canonicalTypes,
@@ -29,7 +31,9 @@ public static class WitBindingCompositionRoot
             models,
             syntax,
             slotCoercions,
-            writers);
+            sentHandles,
+            writers,
+            [new UncancellableWitImports(), new CancellableWitImports()]);
         var exports = new WitBindingExportSectionWriter(
             canonicalTypes,
             flattener,
@@ -37,6 +41,7 @@ public static class WitBindingCompositionRoot
             models,
             syntax,
             slotCoercions,
+            sentHandles,
             writers);
         var methods = new WitBindingMethodWriter(
             imports,
@@ -53,7 +58,8 @@ public static class WitBindingCompositionRoot
                 layouts,
                 new WitCanonicalTypeReachabilityResolver(),
                 syntax,
-                writers));
+                writers,
+                sentHandles));
 
         return new WitCSharpBindingGenerator(
             new WitWorldValidator(),

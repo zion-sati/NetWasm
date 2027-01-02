@@ -102,7 +102,7 @@ public sealed class ArrayLoopIdiomRewriterTests
 
         public List<(int Jump, int Condition)> Asked { get; } = [];
 
-        public IdiomCall? Match(ImmutableArray<CilInstruction> instructions, int jump, int condition, LoopFacts facts)
+        public IdiomCall? Match(CilMethodBody method, int jump, int condition, LoopFacts facts)
         {
             Asked.Add((jump, condition));
             return Result;

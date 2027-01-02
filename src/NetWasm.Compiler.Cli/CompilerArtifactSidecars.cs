@@ -30,7 +30,8 @@ internal sealed record CompilerNativeCallbackSupport(
     ImmutableArray<WasmNativeCallbackDescriptor> Callbacks,
     ImmutableArray<string> TemporaryApplicationExports,
     ImmutableArray<string> TemporaryRuntimeExports,
-    ImmutableArray<string> Trampolines);
+    ImmutableArray<string> Trampolines,
+    ImmutableArray<string> AskingTrampolines);
 
 internal sealed record CompilerMetadataSidecar(
     int SchemaVersion,

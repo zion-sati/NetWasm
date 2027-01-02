@@ -31,7 +31,8 @@ internal sealed class CompilerRuntimeLayoutBuilder(ICompilerRuntimeFeatureLister
                     callbackSupport.Callbacks,
                     callbackSupport.TemporaryApplicationExports,
                     callbackSupport.TemporaryRuntimeExports,
-                    callbackSupport.Trampolines),
+                    callbackSupport.Trampolines,
+                    callbackSupport.AskingTrampolines),
             }
             : layout;
     }

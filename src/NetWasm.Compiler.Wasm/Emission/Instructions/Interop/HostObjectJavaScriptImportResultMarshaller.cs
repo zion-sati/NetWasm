@@ -55,7 +55,7 @@ internal sealed class HostObjectJavaScriptImportResultMarshaller(
         else
         {
             addresses.Emit(code, objectLayout.Size);
-            code.Write(WasmInstruction.WithOperand(WasmOpcodes.I32Constant, WasmInstructionOperand.Signed(objectLayout.TypeId)));
+            code.Write(WasmInstruction.Constant(objectLayout.TypeId, wide: false));
             code.Write(WasmInstruction.WithOperand(WasmOpcodes.Call, WasmInstructionOperand.Unsigned((uint)(runtimeImports.Resolve(RuntimeImportSymbol.Allocate)))));
         }
         code.Write(WasmInstruction.WithOperand(WasmOpcodes.LocalSet, WasmInstructionOperand.Unsigned((uint)(context.ObjectTemporary))));

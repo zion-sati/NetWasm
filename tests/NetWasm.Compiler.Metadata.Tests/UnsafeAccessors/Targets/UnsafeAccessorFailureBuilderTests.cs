@@ -53,7 +53,7 @@ public sealed class UnsafeAccessorFailureBuilderTests
     {
         private readonly Dictionary<EntityKey, MethodDefinitionModel> _methods = [];
 
-        public TypeDefinitionModel FindType(string fullName)
+        public TypeDefinitionModel FindType(string fullName, string feature)
         {
             var key = new EntityKey(Home, 0x02000002);
             var members = new[]

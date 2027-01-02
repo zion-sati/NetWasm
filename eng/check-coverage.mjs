@@ -26,7 +26,8 @@ for (const [moduleName, files] of Object.entries(coverage)) {
     coveredBranches: 0,
     branches: 0,
   };
-  for (const classes of Object.values(files)) {
+  for (const [file, classes] of Object.entries(files)) {
+    if (isGenerated(file)) continue;
     for (const methods of Object.values(classes)) {
       for (const method of Object.values(methods)) {
         for (const hits of Object.values(method.Lines ?? {})) {
@@ -64,6 +65,12 @@ if (failures.length !== 0) {
   throw new Error(failures.join("\n"));
 }
 console.log(JSON.stringify(report, null, 2));
+
+// Source generators write their files under obj during the build: the dependency injection registrations, and .NET's
+// regular expression matchers. Nobody writes or edits that code here, so the bar is for the rest.
+function isGenerated(file) {
+  return file.endsWith(".g.cs") && /[\\/]obj[\\/]/.test(file);
+}
 
 function rates(totals) {
   return {

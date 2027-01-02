@@ -1,8 +1,9 @@
 // Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
 // SPDX-License-Identifier: MIT
 
-import { fieldValueBytes, fieldValueText } from "./field-value-text.mjs";
+import { disposable } from "./disposable-promise.mjs";
 import { isForbiddenFieldName } from "./forbidden-header-filter.mjs";
+import { err, errorCode, ok, sendOverFetch } from "./http-fetch.mjs";
 import { createGuestByteReader } from "./output-sink-stream.mjs";
 
 // wasi:http 0.3 for hosts that reach the network through fetch, such as browsers: the types
@@ -16,14 +17,9 @@ const schemePattern = /^[A-Za-z][A-Za-z0-9+.-]*$/u;
 const pathPattern = /^[^\s\u0000-\u001f\u007f]*$/u;
 const authorityPattern = /^[^\s\u0000-\u001f\u007f/?#]+$/u;
 const methodNames = ["get", "head", "post", "put", "delete", "connect", "options", "trace", "patch"];
-const nanosecondsPerMillisecond = 1_000_000n;
-const maximumTimerDelay = 0x7fffffff;
 
-const ok = value => Object.freeze({ tag: "ok", val: value });
-const err = value => Object.freeze({ tag: "err", val: value });
 // A case without a payload, of header-error or request-options-error.
 const variantCase = tag => Object.freeze({ tag });
-const errorCode = (tag, val) => Object.freeze(val === undefined ? { tag } : { tag, val });
 
 const fieldsState = new WeakMap();
 const requestState = new WeakMap();
@@ -353,34 +349,6 @@ function createResponse(status, headers, body, trailers) {
 }
 
 
-function milliseconds(duration) {
-  return duration === undefined ? undefined
-    : Number((duration + nanosecondsPerMillisecond - 1n) / nanosecondsPerMillisecond);
-}
-
-function shortest(...values) {
-  const defined = values.filter(value => value !== undefined);
-  return defined.length === 0 ? undefined : Math.min(...defined);
-}
-
-function startTimer(delay, onTimeout) {
-  if (delay === undefined) return () => {};
-  const timer = setTimeout(onTimeout, Math.min(delay, maximumTimerDelay));
-  return () => clearTimeout(timer);
-}
-
-async function readBody(contents) {
-  const chunks = [];
-  for await (const chunk of guestBody(contents)) chunks.push(chunk);
-  const body = new Uint8Array(chunks.reduce((total, chunk) => total + chunk.length, 0));
-  let offset = 0;
-  for (const chunk of chunks) {
-    body.set(chunk, offset);
-    offset += chunk.length;
-  }
-  return body;
-}
-
 // A request's trailers settle before it is sent; fetch can send none.
 function trailerFailure(trailers) {
   if (trailers === null || typeof trailers !== "object" || trailers.tag === "err") {
@@ -398,122 +366,33 @@ export function createWasiHttpFetch(services) {
   }
   const { fetch } = services;
 
-  async function send(request) {
-    const outgoing = consume(requestState, request, "request");
-    const fail = code => {
-      outgoing.settle(err(code));
-      return err(code);
-    };
-    const scheme = outgoing.scheme ?? Object.freeze({ tag: "HTTPS" });
-    if (scheme.tag === "other" || outgoing.authority === undefined) {
-      return fail(errorCode("HTTP-request-URI-invalid"));
-    }
-    let url;
-    try {
-      url = new URL(`${scheme.tag === "HTTP" ? "http" : "https"}://${outgoing.authority}${outgoing.pathWithQuery ?? "/"}`);
-    } catch {
-      return fail(errorCode("HTTP-request-URI-invalid"));
-    }
-    let body;
-    let trailers;
-    try {
-      body = outgoing.contents === undefined ? undefined : await readBody(outgoing.contents);
-      trailers = await outgoing.trailers;
-    } catch (cause) {
-      return fail(errorCode("internal-error", failureText(cause)));
-    }
-    const trailersFailed = trailerFailure(trailers);
-    if (trailersFailed !== null) return fail(trailersFailed);
-
-    const headers = new Headers();
-    for (const [name, value] of outgoing.headers) headers.append(name, fieldValueText(value));
-    const options = outgoing.options === undefined ? {} : state(optionsState, outgoing.options, "request-options");
+  // A request the guest cancels is disposed, which ends it.
+  function send(request) {
     const controller = new AbortController();
-    let timedOut = false;
-    const stopTimer = startTimer(
-      shortest(milliseconds(options.connect), milliseconds(options.firstByte)),
-      () => {
-        timedOut = true;
-        controller.abort();
-      });
-    let response;
-    try {
-      response = await fetch(url.href, {
-        method: outgoing.method.tag === "other" ? outgoing.method.val : outgoing.method.tag.toUpperCase(),
-        headers,
-        body,
-        signal: controller.signal,
-      });
-    } catch (cause) {
-      return fail(timedOut ? errorCode("connection-timeout")
-        : errorCode("internal-error", failureText(cause)));
-    } finally {
-      stopTimer();
+    return disposable(sendUntilAborted(request, controller), () => controller.abort());
+  }
+
+  async function sendUntilAborted(request, controller) {
+    const outgoing = consume(requestState, request, "request");
+    const options = outgoing.options === undefined ? {} : state(optionsState, outgoing.options, "request-options");
+    const outcome = await sendOverFetch(fetch, {
+      ...outgoing,
+      contents: guestBody(outgoing.contents),
+      hasContents: outgoing.contents !== undefined,
+      timeouts: options,
+      trailerFailure: async () => trailerFailure(await outgoing.trailers),
+    }, controller);
+    if (outcome.tag === "err") {
+      outgoing.settle(outcome);
+      return outcome;
     }
     outgoing.settle(ok(undefined));
-    const entries = [];
-    response.headers.forEach((value, name) => entries.push([name, fieldValueBytes(value)]));
-    return ok(receive(response, entries, milliseconds(options.betweenBytes), controller));
+    const { body, headers, status, trailers } = outcome.val;
+    return ok(createResponse(status, headers, body, trailers));
   }
 
   return Object.freeze({
     "wasi:http/types@0.3.2": Object.freeze({ Fields, Request, RequestOptions, Response }),
     "wasi:http/client@0.3.2": Object.freeze({ send }),
   });
-}
-
-// A fetched response's body streams as the guest reads it; its trailers resolve to none once
-// the body ends, or to the error that ended it.
-function receive(response, headers, betweenBytes, controller) {
-  let settleTrailers;
-  const trailers = new Promise(resolve => { settleTrailers = resolve; });
-  async function* body() {
-    const reader = response.body?.getReader();
-    if (reader === undefined) {
-      settleTrailers(ok(undefined));
-      return;
-    }
-    let completed = false;
-    try {
-      for (;;) {
-        let timedOut = false;
-        const stopTimer = startTimer(betweenBytes, () => {
-          timedOut = true;
-          controller.abort();
-        });
-        let next;
-        try {
-          next = await reader.read();
-        } catch {
-          settleTrailers(err(errorCode(timedOut ? "connection-read-timeout" : "HTTP-response-incomplete")));
-          return;
-        } finally {
-          stopTimer();
-        }
-        if (next.done) {
-          completed = true;
-          settleTrailers(ok(undefined));
-          return;
-        }
-        yield next.value;
-      }
-    } finally {
-      // A reader that stops early cancels the rest of the body.
-      if (!completed) {
-        settleTrailers(err(errorCode("HTTP-response-incomplete")));
-        await reader.cancel().catch(() => {});
-      }
-    }
-  }
-  return createResponse(response.status, headers, body(), trailers);
-}
-
-// A failure's message followed by its causes' messages: Node's fetch fails with "fetch failed" and keeps the reason,
-// such as a refused connection, in its cause. A cause seen before ends the chain.
-function failureText(cause) {
-  const seen = new Set();
-  for (let current = cause; current !== undefined && current !== null && !seen.has(current); current = current.cause) {
-    seen.add(current);
-  }
-  return [...seen].map(current => String(current.message ?? current)).join(": ");
 }

@@ -4,7 +4,8 @@
 // SslStream.IO.cs): the public surface, argument and state validation, and messages.
 // NetWasm: a client-side SslStream over the platform's TLS provider (ITlsClientProvider; wasi:tls on WASI). The
 // provider runs the handshake and validates the server's certificate against the host's roots. What wasi:tls does not
-// offer throws PlatformNotSupportedException (server mode, client certificates, null encryption) or reads as unknown:
+// offer throws PlatformNotSupportedException (server mode, client certificates, null encryption, checking revocation,
+// refusing TLS 1.2) or reads as unknown:
 // the negotiated protocol (SslProtocols.None), the remote certificate (null), no application protocol, no cipher
 // details. A RemoteCertificateValidationCallback runs after the host has accepted the certificate, without the
 // certificate or chain (null) and with no policy errors; returning false rejects the connection, but no callback
@@ -514,11 +515,22 @@ namespace System.Net.Security
                 throw new PlatformNotSupportedException(SR.net_ssl_client_certificates_NotSupported);
             }
 
+            // wasi:tls takes no options, so a stricter setting the host would not hear of is refused, never ignored.
+            if (options.CertificateRevocationCheckMode != X509RevocationMode.NoCheck)
+            {
+                throw new PlatformNotSupportedException(SR.net_ssl_revocation_NotSupported);
+            }
+
             // The host negotiates TLS 1.2 or 1.3; a set that allows neither cannot be met.
             var protocols = options.EnabledSslProtocols;
             if (protocols != SslProtocols.None && (protocols & (SslProtocols.Tls12 | SslProtocols.Tls13)) == 0)
             {
                 throw new AuthenticationException(SR.net_auth_SSPI, new NotSupportedException(SR.net_securityprotocolnotsupported));
+            }
+
+            if (protocols != SslProtocols.None && (protocols & SslProtocols.Tls12) == 0)
+            {
+                throw new PlatformNotSupportedException(SR.net_ssl_tls13_only_NotSupported);
             }
         }
 

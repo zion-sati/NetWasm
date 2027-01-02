@@ -137,9 +137,9 @@ public sealed class FieldFlowSoundnessCorpusTests(CorrectnessTestRunner runner)
     // From O1 the call names the one method where only its type can run it (final, or its type sealed), so the
     // inliner sees it and inlines Scale.Apply, which reads its field first; elsewhere it names the declaration
     // and the emitter calls the method directly. An audit build keeps the declaration, checked at the call. A final
-    // method is named only where no call that depends on its receivers stays in the method (not in Call124 or Call125):
-    // inlining renumbers the whole method, which then keeps no receivers of its own; and only a final method with no
-    // such call of its own (not Wrap126.Apply in Call126), which inlining would move into the caller.
+    // method is named also where another call of the method's own depends on its receivers (Call124, Call125), which the
+    // later builds find by its key; and only a final method with no such call of its own (not Wrap126.Apply in Call126),
+    // which inlining would move into the caller.
     [Theory]
     [InlineData(FinalWasmOptimization.O1, false)]
     [InlineData(FinalWasmOptimization.Oz, false)]
@@ -158,8 +158,9 @@ public sealed class FieldFlowSoundnessCorpusTests(CorrectnessTestRunner runner)
         Assert.Equal("IOp", Owner(Assert.Single(Calls(result, "Call53"))));
         Assert.Equal("IDefault57", Owner(Assert.Single(Calls(result, "Call57"))));
         Assert.Equal("IOp", Owner(Assert.Single(Calls(result, "Call2"))));
-        Assert.Equal(["IOp", "IOp"], Calls(result, "Call124").Select(Owner));
-        Assert.Equal(["IOp", "IOp"], Calls(result, "Call125").Select(Owner));
+        string[] others = audit ? ["IOp", "IOp"] : ["IOp"];
+        Assert.Equal(others, Calls(result, "Call124").Select(Owner));
+        Assert.Equal(others, Calls(result, "Call125").Select(Owner));
         Assert.Equal("IOp", Owner(Assert.Single(Calls(result, "Call126"))));
     }
 
@@ -1154,7 +1155,8 @@ public sealed class FieldFlowSoundnessCorpusTests(CorrectnessTestRunner runner)
                     case 68:
                     {
                         Func<IOp, int> call = Call68;
-                        return Call68(new AddOne()) * 100 + call(new Twice());
+                        // Both through the delegate: a direct call may get a copy of the method for its object.
+                        return call(new AddOne()) * 100 + call(new Twice());
                     }
                     case 69:
                     {

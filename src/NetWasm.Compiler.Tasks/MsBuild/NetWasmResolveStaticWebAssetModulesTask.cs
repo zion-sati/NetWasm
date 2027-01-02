@@ -7,6 +7,7 @@ using Microsoft.Build.Utilities;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Tasks.Artifacts;
 using NetWasm.Compiler.Tasks.Composition;
+using NetWasm.Hosting.Build.MsBuild;
 
 namespace NetWasm.Compiler.Tasks.MsBuild;
 
@@ -109,9 +110,9 @@ public sealed partial class NetWasmResolveStaticWebAssetModulesTask : Microsoft.
         [
             .. bound.OrderBy(entry => entry.Key, StringComparer.Ordinal).Select(entry =>
             {
-                var item = new TaskItem(entry.Value.File);
-                item.SetMetadata("Module", entry.Key);
-                item.SetMetadata("NetWasmJavaScriptModuleOwner", entry.Value.Owner);
+                var item = LiteralItem.Of(entry.Value.File);
+                item.SetText("Module", entry.Key);
+                item.SetText("NetWasmJavaScriptModuleOwner", entry.Value.Owner);
                 return (ITaskItem)item;
             }),
         ];

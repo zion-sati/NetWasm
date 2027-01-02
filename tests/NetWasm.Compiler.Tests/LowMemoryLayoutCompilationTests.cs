@@ -9,13 +9,14 @@ namespace NetWasm.Compiler.Tests;
 
 using static CompilerTestSupport;
 
-// Static data starts above the first KiB, which nothing then uses, so wasm-opt may assume it
-// is unused (--low-memory-unused) and fold constant address adds into load and store offsets.
-// A program's statics, string literals and type data all sit at or above Binaryen's 1024-byte
-// bound, and the program still runs from there.
+// The runtime links with its native stack below the program's data, at address 0, so native code that overflows the
+// stack traps instead of overwriting the data. A program's statics, string literals and type data all sit above it,
+// which also leaves the first KiB free of data (wasm-opt's --low-memory-unused), and the program runs from there.
 public sealed class LowMemoryLayoutCompilationTests
 {
-    private const int LowMemoryBound = 1024;
+    private static readonly int NativeStackSize = System.Text.Json.JsonElement.Parse(File.ReadAllText(Path.Combine(
+        TestAssets.FindRepositoryRoot(), "src", "NetWasm.Runtime.Pack", "runtime", "runtime-policy.json")))
+        .GetProperty("nativeStackSizeBytes").GetInt32();
 
     private const string Source = """
         public static class EntryPoint
@@ -37,7 +38,7 @@ public sealed class LowMemoryLayoutCompilationTests
     [Theory]
     [InlineData(WasmTarget.Wasm32)]
     [InlineData(WasmTarget.Wasm64)]
-    public void NothingIsPlacedInTheFirstKiBOfMemory(WasmTarget target)
+    public void NothingIsPlacedInTheNativeStack(WasmTarget target)
     {
         using var assets = TestAssets.Create();
         var assembly = assets.CompileOptimizedSource("LowMemoryLayout", Source);
@@ -47,9 +48,9 @@ public sealed class LowMemoryLayoutCompilationTests
             Optimization: FinalWasmOptimization.O3));
 
         Assert.NotEmpty(compilation.Layouts.DataSegments);
-        Assert.All(compilation.Layouts.DataSegments, segment => Assert.True(segment.Address >= LowMemoryBound,
-            $"a data segment starts at {segment.Address}, below {LowMemoryBound}"));
-        Assert.True(compilation.StaticDataEnd > LowMemoryBound);
+        Assert.All(compilation.Layouts.DataSegments, segment => Assert.True(segment.Address >= NativeStackSize,
+            $"a data segment starts at {segment.Address}, below {NativeStackSize}"));
+        Assert.True(compilation.StaticDataEnd > NativeStackSize);
         Assert.Equal(3 + 4 + 23 + 7 + 7, ExecuteWithStandardWasiNode(
             compilation.ApplicationModule, assets.Directory, 4, target, compilation.StaticDataEnd));
     }

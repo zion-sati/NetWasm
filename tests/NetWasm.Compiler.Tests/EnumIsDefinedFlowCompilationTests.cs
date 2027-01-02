@@ -5,9 +5,9 @@ using System.Reflection;
 using System.Runtime.Loader;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
-using Microsoft.Extensions.DependencyInjection;
 using NetWasm.Compiler.ComponentModel;
 using NetWasm.Compiler.Core;
+using NetWasm.Extensions.DependencyInjection;
 using NetWasm.TestInfrastructure;
 
 namespace NetWasm.Compiler.Tests;
@@ -16,7 +16,7 @@ namespace NetWasm.Compiler.Tests;
 // the answer onto the Wasm stack, which only validated while the call stayed in its own function under a return. Once
 // inlined into ordinary flow (SharpCompress's ZipFileEntry.LoadExtra tests IsDefined in an if), a block ended with that
 // value still on the stack and wasm-opt rejected the module. The fixture tests each underlying width, both overloads and
-// both outcomes from branch conditions inside a loop.
+// both outcomes from branch conditions inside a loop, and Enum.GetName's answers for the signed widths.
 public sealed class EnumIsDefinedFlowCompilationTests
 {
     [Theory]
@@ -71,6 +71,8 @@ public sealed class EnumIsDefinedFlowCompilationTests
         public enum Wide : long { Low = -5, High = 1L << 40 }
         public enum Huge : ulong { Top = ulong.MaxValue }
         public enum Plain { Zero, Two = 2 }
+        public enum Signed8 : sbyte { Low = -9, Lowest = sbyte.MinValue, High = 9, Next = -2, Zero = 0 }
+        public enum Signed16 : short { Low = -300, Lowest = short.MinValue, High = 300, Next = -2, Zero = 0 }
 
         public sealed class Entry
         {
@@ -97,6 +99,8 @@ public sealed class EnumIsDefinedFlowCompilationTests
 
         public static class EntryPoint
         {
+            private static string? Name<T>(T value) where T : struct, Enum => Enum.GetName(value);
+
             private static int Count<T>(T[] values) where T : struct, Enum
             {
                 var count = 0;
@@ -129,6 +133,12 @@ public sealed class EnumIsDefinedFlowCompilationTests
                     if (Enum.IsDefined((Plain)raw)) hits += 100;
                 }
                 if (hits != 202) return 9;
+
+                if (Count(new[] { Signed8.Low, Signed8.Lowest, Signed8.High, Signed8.Next, (Signed8)(-8) }) != 14) return 10;
+                if (Count(new[] { Signed16.Low, Signed16.Lowest, Signed16.High, Signed16.Next, (Signed16)300 - 1 }) != 14) return 11;
+                if (!Enum.IsDefined(typeof(Signed8), Signed8.Low) || !Enum.IsDefined(typeof(Signed16), Signed16.Low)) return 12;
+                if (Name(Signed8.Low) != "Low" || Name(Signed16.Lowest) != "Lowest" || Name((Signed8)(-8)) != null) return 13;
+                if (Enum.GetName(typeof(Signed8), Signed8.Lowest) != "Lowest" || Enum.GetName(typeof(Signed16), Signed16.Low) != "Low") return 14;
                 return input + 1;
             }
         }

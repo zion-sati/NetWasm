@@ -3,12 +3,12 @@
 
 using System.Collections.Immutable;
 using System.Text.Json;
-using Microsoft.Extensions.DependencyInjection;
 using NetWasm.Compiler;
 using NetWasm.Compiler.ComponentModel;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Core.ManagedExecutables;
 using NetWasm.Compiler.Metadata.ManagedExecutables;
+using NetWasm.Extensions.DependencyInjection;
 
 if (args is ["compile", var repository, var input, var application, var layout,
         .. var compileOptions])
@@ -109,7 +109,7 @@ if (args is ["package", var appModule, var runtimeModule, var commandWit,
                 ? "netwasm:component/diagnostic-command@1.0.0"
                 : "command",
             Path.GetFullPath(component),
-            ComponentTarget.Wasm32Wasi02,
+            ComponentTarget.Wasm32Wasi03,
             RuntimeModulePath: Path.GetFullPath(runtimeModule),
             ManagedExecutableEntryPoint: new ManagedExecutableEntryPointAbi(
                 ManagedExecutableParameterShape.None,

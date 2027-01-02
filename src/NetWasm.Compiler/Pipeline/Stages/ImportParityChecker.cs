@@ -7,10 +7,11 @@ using NetWasm.Compiler.ComponentModel.Optimization;
 
 namespace NetWasm.Compiler.Pipeline.Stages;
 
-// The reference is the speed mode's program without the folds that decide a branch from what other methods pass or
-// return: where they prove a guard constant (RuntimeHelpers.TryEnsureSufficientExecutionStack is always true), they drop
-// a path the development mode keeps, with the host imports only it reaches. Every virtual call is still dispatched by
-// which receivers reach it, so a call the development mode dispatches too widely shows.
+// The reference is the speed mode's program without the folds that decide a branch from what other methods pass, return
+// or store: where they prove a guard constant (RuntimeHelpers.TryEnsureSufficientExecutionStack is always true), or that
+// no value takes a branch, they drop a path the development mode keeps, with the host imports only it reaches. Every
+// virtual call is still dispatched by which receivers reach it, so a call the development mode dispatches too widely
+// shows.
 internal sealed class ImportParityChecker(
     ICompilationPreparationBuilder preparation,
     ICompilationAnalysisBuilder analysis,
@@ -30,7 +31,8 @@ internal sealed class ImportParityChecker(
         ArgumentNullException.ThrowIfNull(run);
         ArgumentNullException.ThrowIfNull(metadata);
         var options = run.Options;
-        if (!options.VerifyImportParity ||
+        // A hot-reload build keeps code no type runs yet, whose imports O1 drops.
+        if (!options.VerifyImportParity || !options.HotReloadAssemblies.IsEmpty ||
             _optimizationModes.Resolve(options.Optimization) != ManagedOptimizationMode.Development)
         {
             return;
@@ -48,6 +50,7 @@ internal sealed class ImportParityChecker(
                     ConstantCallFolding = ManagedConstantCallFolding.Disabled,
                     StaticArrayPopulationElimination = ManagedStaticArrayPopulationElimination.Disabled,
                     KnownArgumentSpecialization = ManagedKnownArgumentSpecialization.Disabled,
+                    UntakenBranchElimination = ManagedUntakenBranchElimination.Disabled,
                 },
                 // The reference analysis writes no diagnostics of its own over the compile's.
                 DiagnosticTracePath = null,

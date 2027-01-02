@@ -12,6 +12,8 @@ public sealed class RawPayloadCoreSignaturePlannerTests
     [InlineData(RawPayloadOperation.StreamNew, "", "I8")]
     [InlineData(RawPayloadOperation.StreamRead, "I4,ManagedAddress,ManagedAddress", "I4")]
     [InlineData(RawPayloadOperation.StreamWrite, "I4,ManagedAddress,ManagedAddress", "I4")]
+    [InlineData(RawPayloadOperation.StreamCancelRead, "I4", "I4")]
+    [InlineData(RawPayloadOperation.StreamCancelWrite, "I4", "I4")]
     [InlineData(RawPayloadOperation.StreamDropReadable, "I4", "Void")]
     [InlineData(RawPayloadOperation.StreamDropWritable, "I4", "Void")]
     [InlineData(RawPayloadOperation.FutureNew, "", "I8")]

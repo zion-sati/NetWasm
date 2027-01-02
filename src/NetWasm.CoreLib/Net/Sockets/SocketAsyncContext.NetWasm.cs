@@ -8,10 +8,12 @@
 // blocking call, and an asynchronous method starts its async call: when that has already completed
 // the method returns the result, and otherwise it returns IOPending and the callback reports the
 // result. Closing the socket aborts the operations in flight. Socket addresses are SocketAddressPal's
-// layout. Timeouts are not supported (Socket rejects them), so the timeout arguments are unused.
+// layout. A blocking transfer's timeout (ReceiveTimeout or SendTimeout, not positive when there is none)
+// ends it with SocketError.TimedOut and leaves the socket as it was (WasiNetworkTimeouts).
 
 using System.Collections.Generic;
 using System.Runtime.InteropServices;
+using System.Runtime.InteropServices.Network;
 using System.Runtime.InteropServices.WebAssembly;
 using System.Threading;
 using System.Threading.Tasks;
@@ -94,12 +96,14 @@ namespace System.Net.Sockets
             Receive(buffer.Span, flags, timeout, out bytesReceived);
 
         public SocketError Receive(Span<byte> buffer, SocketFlags flags, int timeout, out int bytesReceived) =>
-            Network.Receive(Handle, buffer, out bytesReceived);
+            WasiNetworkTimeouts.Shared is null || timeout <= 0
+                ? Network.Receive(Handle, buffer, out bytesReceived)
+                : WasiNetworkTimeouts.Shared.Transfers.Receive(Handle, buffer, timeout, out bytesReceived);
 
         public SocketError Receive(IList<ArraySegment<byte>> buffers, SocketFlags flags, int timeout, out int bytesReceived)
         {
             var data = new byte[Length(buffers)];
-            var error = Network.Receive(Handle, data, out bytesReceived);
+            var error = Receive(data.AsSpan(), flags, timeout, out bytesReceived);
             Scatter(data.AsSpan(0, bytesReceived), buffers);
             return error;
         }
@@ -141,10 +145,12 @@ namespace System.Net.Sockets
             if (IsStream)
             {
                 socketAddressLen = 0;
-                return Network.Receive(Handle, buffer, out bytesReceived);
+                return Receive(buffer, flags, timeout, out bytesReceived);
             }
 
-            var error = Network.ReceiveFrom(Handle, buffer, out bytesReceived, out var remote);
+            var error = WasiNetworkTimeouts.Shared is null || timeout <= 0
+                ? Network.ReceiveFrom(Handle, buffer, out bytesReceived, out var remote)
+                : WasiNetworkTimeouts.Shared.Transfers.ReceiveFrom(Handle, buffer, timeout, out bytesReceived, out remote);
             socketAddressLen = Serialize(remote, socketAddress.Span);
             return error;
         }
@@ -223,13 +229,15 @@ namespace System.Net.Sockets
         }
 
         public SocketError Send(ReadOnlySpan<byte> buffer, SocketFlags flags, int timeout, out int bytesSent) =>
-            Network.Send(Handle, buffer, out bytesSent);
+            WasiNetworkTimeouts.Shared is null || timeout <= 0
+                ? Network.Send(Handle, buffer, out bytesSent)
+                : WasiNetworkTimeouts.Shared.Transfers.Send(Handle, buffer, timeout, out bytesSent);
 
         public SocketError Send(byte[] buffer, int offset, int count, SocketFlags flags, int timeout, out int bytesSent) =>
-            Network.Send(Handle, buffer.AsSpan(offset, count), out bytesSent);
+            Send(buffer.AsSpan(offset, count), flags, timeout, out bytesSent);
 
         public SocketError Send(IList<ArraySegment<byte>> buffers, SocketFlags flags, int timeout, out int bytesSent) =>
-            Network.Send(Handle, Gather(buffers), out bytesSent);
+            Send(Gather(buffers).AsSpan(), flags, timeout, out bytesSent);
 
         public SocketError SendAsync(Memory<byte> buffer, int offset, int count, SocketFlags flags, out int bytesSent,
             Action<int, Memory<byte>, SocketFlags, SocketError> callback, CancellationToken cancellationToken) =>
@@ -250,8 +258,10 @@ namespace System.Net.Sockets
 
         public SocketError SendTo(ReadOnlySpan<byte> buffer, SocketFlags flags, Memory<byte> socketAddress, int timeout, out int bytesSent) =>
             IsStream
-                ? Network.Send(Handle, buffer, out bytesSent)
-                : Network.SendTo(Handle, buffer, OptionalEndPoint(socketAddress), out bytesSent);
+                ? Send(buffer, flags, timeout, out bytesSent)
+                : WasiNetworkTimeouts.Shared is null || timeout <= 0
+                    ? Network.SendTo(Handle, buffer, OptionalEndPoint(socketAddress), out bytesSent)
+                    : WasiNetworkTimeouts.Shared.Transfers.SendTo(Handle, buffer, OptionalEndPoint(socketAddress), timeout, out bytesSent);
 
         public SocketError SendTo(IList<ArraySegment<byte>> buffers, SocketFlags flags, Memory<byte> socketAddress, int timeout,
             out int bytesSent) =>
@@ -269,6 +279,7 @@ namespace System.Net.Sockets
             out int bytesSent, Action<int, Memory<byte>, SocketFlags, SocketError> callback) =>
             SendToAsync(Gather(buffers), socketAddress, out bytesSent, callback, default);
 
+        // Each chunk has the whole timeout, as each of Unix's sendfile calls does.
         public SocketError SendFile(SafeFileHandle fileHandle, long offset, long count, int timeout, out long bytesSent)
         {
             bytesSent = 0;
@@ -281,7 +292,7 @@ namespace System.Net.Sockets
                     break;
                 }
 
-                var error = Network.Send(Handle, chunk.AsSpan(0, read), out var sent);
+                var error = Send(chunk.AsSpan(0, read), SocketFlags.None, timeout, out var sent);
                 bytesSent += sent;
                 if (error != SocketError.Success)
                 {

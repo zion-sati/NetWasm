@@ -1,0 +1,285 @@
+<Project>
+  <!-- What the builds under dotnet watch do for the edits between them. Such an edit of C# runs no build: a process that keeps
+       the C# compiler loaded compiles it, and nwc makes the patch. Each build ends the edits before it, and leaves what the
+       next ones need. -->
+  <PropertyGroup>
+    <_NetWasmFastEditTasks>$(MSBuildThisFileDirectory)..\tasks\net10.0\NetWasm.FastEdits.dll</_NetWasmFastEditTasks>
+  </PropertyGroup>
+  <UsingTask TaskName="NetWasm.FastEdits.MsBuild.NetWasmEndEditsTask"
+             Runtime="NET"
+             Architecture="CurrentArchitecture"
+             TaskFactory="$(_NetWasmBuildTaskFactory)"
+             AssemblyFile="$(_NetWasmFastEditTasks)" />
+  <UsingTask TaskName="NetWasm.FastEdits.MsBuild.NetWasmViewProjectTask"
+             Runtime="NET"
+             Architecture="CurrentArchitecture"
+             TaskFactory="$(_NetWasmBuildTaskFactory)"
+             AssemblyFile="$(_NetWasmFastEditTasks)" />
+  <UsingTask TaskName="NetWasm.FastEdits.MsBuild.NetWasmNoteInputsTask"
+             Runtime="NET"
+             Architecture="CurrentArchitecture"
+             TaskFactory="$(_NetWasmBuildTaskFactory)"
+             AssemblyFile="$(_NetWasmFastEditTasks)" />
+  <UsingTask TaskName="NetWasm.FastEdits.MsBuild.NetWasmNoteCSharpCompileTask"
+             Runtime="NET"
+             Architecture="CurrentArchitecture"
+             TaskFactory="$(_NetWasmBuildTaskFactory)"
+             AssemblyFile="$(_NetWasmFastEditTasks)" />
+  <UsingTask TaskName="NetWasm.FastEdits.MsBuild.NetWasmAllowEditsTask"
+             Runtime="NET"
+             Architecture="CurrentArchitecture"
+             TaskFactory="$(_NetWasmBuildTaskFactory)"
+             AssemblyFile="$(_NetWasmFastEditTasks)" />
+  <UsingTask TaskName="NetWasm.FastEdits.MsBuild.NetWasmFindEditServerTask"
+             Runtime="NET"
+             Architecture="CurrentArchitecture"
+             TaskFactory="$(_NetWasmBuildTaskFactory)"
+             AssemblyFile="$(_NetWasmFastEditTasks)" />
+
+  <PropertyGroup Condition="'$(NetWasmGuestFramework)' == 'true'">
+    <_NetWasmEditFolder>$([System.IO.Path]::GetFullPath($([System.IO.Path]::Combine('$(MSBuildProjectDirectory)', '$(IntermediateOutputPath)', 'netwasm', 'fast-edit'))))</_NetWasmEditFolder>
+    <!-- The files of the project are read by now. -->
+    <_NetWasmEvaluated>$([System.DateTime]::UtcNow.Ticks)</_NetWasmEvaluated>
+  </PropertyGroup>
+
+  <!-- First of all, in every build and clean that finds the folder, also one that nothing watches. An edit may still write what a
+       clean deletes, and what runs before CoreClean runs in the order of its declaration, so this comes before BeforeClean. The manifest is what makes
+       nwc's step run after an edit: a source may be back with its old time, and the page would keep the edit. -->
+  <Target Name="_NetWasmEndEdits"
+          BeforeTargets="BeforeBuild;PrepareForBuild;CoreCompile;BeforeClean;CoreClean"
+          Condition="'$(NetWasmGuestFramework)' == 'true' AND '$(DesignTimeBuild)' != 'true'">
+    <PropertyGroup>
+      <!-- dotnet watch does not leave the C# files of a project without default items to the edits. None on Windows yet. -->
+      <_NetWasmMakesEdits>false</_NetWasmMakesEdits>
+      <_NetWasmMakesEdits Condition="'$(NetWasmFastEdits)' != 'false' AND '$(NetWasmIsolateBuildTasks)' != 'true' AND '$(NetWasmLoadedCompiler)' != 'false' AND '$(NetWasmHotReload)' == 'true' AND '$(_NetWasmBuildsModule)' == 'true' AND '$(Configuration)' == 'Debug' AND '$(EnableDefaultItems)' != 'false' AND $(_NetWasmMSBuildPath.Contains('dotnet-watch')) AND !$([MSBuild]::IsOSPlatform('Windows'))">true</_NetWasmMakesEdits>
+      <_NetWasmEditArguments Condition="'$(_NetWasmMakesEdits)' == 'true'">$([System.IO.Path]::Combine('$(_NetWasmEditFolder)', 'nwc.rsp'))</_NetWasmEditArguments>
+      <_NetWasmInputsNote Condition="'$(_NetWasmMakesEdits)' == 'true'">$([System.IO.Path]::Combine('$(_NetWasmEditFolder)', 'inputs.json'))</_NetWasmInputsNote>
+      <_NetWasmCSharpNote Condition="'$(_NetWasmMakesEdits)' == 'true'">$([System.IO.Path]::Combine('$(_NetWasmEditFolder)', 'csharp.json'))</_NetWasmCSharpNote>
+    </PropertyGroup>
+    <NetWasmEndEditsTask Condition="'$(_NetWasmMakesEdits)' == 'true' OR Exists('$(_NetWasmEditFolder)')"
+                         Folder="$(_NetWasmEditFolder)"
+                         Output="$(NetWasmArtifactManifestPath)">
+      <Output TaskParameter="Identity" PropertyName="_NetWasmEditBuild" />
+    </NetWasmEndEditsTask>
+    <NetWasmViewProjectTask Condition="'$(_NetWasmMakesEdits)' == 'true'" Project="$(MSBuildProjectFullPath)">
+      <Output TaskParameter="Files" ItemName="_NetWasmEditProject" />
+      <Output TaskParameter="Folders" ItemName="_NetWasmEditSourceFolder" />
+      <Output TaskParameter="Compiled" ItemName="_NetWasmNamedSource" />
+      <Output TaskParameter="Obstacle" PropertyName="_NetWasmEditObstacle" />
+      <Output TaskParameter="TakesNewFiles" PropertyName="_NetWasmEditTakesNewFiles" />
+      <Output TaskParameter="Properties" ItemName="_NetWasmEditBuildProperty" />
+      <Output TaskParameter="Missing" ItemName="_NetWasmEditMissing" />
+      <Output TaskParameter="Found" ItemName="_NetWasmEditFound" />
+    </NetWasmViewProjectTask>
+    <!-- Whoever sets it to true knows the project better. -->
+    <PropertyGroup Condition="'$(NetWasmFastEdits)' == 'true'">
+      <_NetWasmEditObstacle></_NetWasmEditObstacle>
+    </PropertyGroup>
+    <!-- An input may change while the build runs. So each is noted before the build reads it: here what the project names. -->
+    <ItemGroup Condition="'$(_NetWasmMakesEdits)' == 'true'">
+      <_NetWasmEditInput Remove="@(_NetWasmEditInput)" />
+      <_NetWasmEditItem Remove="@(_NetWasmEditItem)" />
+      <_NetWasmEditContent Remove="@(_NetWasmEditContent)" />
+      <_NetWasmEditInput Include="$(ProjectAssetsFile);$(NetWasmCompilerPath);$(NetWasmRuntimeCoreLibPath);$(AssemblyOriginatorKeyFile);@(Analyzer);@(EditorConfigFiles);@(NativeLibrary)" />
+      <_NetWasmEditItem Include="@(AdditionalFiles);@(EmbeddedResource);@(AvaloniaResource);@(AvaloniaXaml)" />
+      <_NetWasmEditContent Include="@(Content);@(None)" />
+    </ItemGroup>
+    <NetWasmNoteInputsTask Condition="'$(_NetWasmMakesEdits)' == 'true'"
+                           NotePath="$(_NetWasmInputsNote)"
+                           Identity="$(_NetWasmEditBuild)"
+                           ProjectDirectory="$(MSBuildProjectDirectory)"
+                           OwnFolder="$(BaseIntermediateOutputPath)"
+                           IsFirst="true"
+                           Projects="@(_NetWasmEditProject)"
+                           Evaluated="$(_NetWasmEvaluated)"
+                           Files="@(_NetWasmEditInput);@(_NetWasmEditItem);@(_NetWasmEditContent)">
+      <Output TaskParameter="Failure" PropertyName="_NetWasmEditInputsFailure" />
+    </NetWasmNoteInputsTask>
+  </Target>
+
+  <!-- What a process that was killed left goes too, and a folder that others can open, as in a copied project: no edit trusts it. The edits
+       have ended, and whoever still waits for a lock finds neither the lock nor the note. A rebuild has just left there what its
+       edits need. -->
+  <Target Name="_NetWasmCleanEdits"
+          BeforeTargets="CoreClean"
+          DependsOnTargets="_NetWasmEndEdits"
+          Condition="'$(NetWasmGuestFramework)' == 'true' AND '$(DesignTimeBuild)' != 'true'">
+    <RemoveDir Condition="'$(_NetWasmMakesEdits)' != 'true'" Directories="$(_NetWasmEditFolder)" />
+  </Target>
+
+  <!-- The note is an output of the C# compiler's step, so that a first build that makes it does not skip the step. -->
+  <Target Name="_NetWasmPrepareCSharpNote"
+          BeforeTargets="CoreCompile"
+          DependsOnTargets="_NetWasmEndEdits"
+          Condition="'$(NetWasmGuestFramework)' == 'true' AND '$(DesignTimeBuild)' != 'true'">
+    <PropertyGroup Condition="'$(_NetWasmMakesEdits)' == 'true'">
+      <ProvideCommandLineArgs>true</ProvideCommandLineArgs>
+      <_NetWasmCSharpStarted>$([System.DateTime]::UtcNow.Ticks)</_NetWasmCSharpStarted>
+    </PropertyGroup>
+    <ItemGroup Condition="'$(_NetWasmMakesEdits)' == 'true'">
+      <CustomAdditionalCompileOutputs Include="$(_NetWasmCSharpNote)" />
+      <!-- What the build has found by now. The C# compiler, the XAML step and nwc read it from here on. -->
+      <_NetWasmEditInput Include="$(KeyOriginatorFile);@(ReferencePathWithRefAssemblies);@(ReferenceCopyLocalPaths);@(_CoreCompileResourceInputs);@(Analyzer);@(EditorConfigFiles);@(NativeLibrary)" />
+      <_NetWasmEditItem Include="@(AdditionalFiles);@(EmbeddedResource);@(AvaloniaResource);@(AvaloniaXaml)" />
+      <_NetWasmEditContent Include="@(Content);@(None)" />
+    </ItemGroup>
+    <NetWasmNoteInputsTask Condition="'$(_NetWasmMakesEdits)' == 'true' AND '$(_NetWasmEditInputsFailure)' == ''"
+                           NotePath="$(_NetWasmInputsNote)"
+                           Identity="$(_NetWasmEditBuild)"
+                           ProjectDirectory="$(MSBuildProjectDirectory)"
+                           OwnFolder="$(BaseIntermediateOutputPath)"
+                           Evaluated="$(_NetWasmEvaluated)"
+                           Files="@(_NetWasmEditInput);@(_NetWasmEditItem);@(_NetWasmEditContent)">
+      <Output TaskParameter="Failure" PropertyName="_NetWasmEditInputsFailure" />
+    </NetWasmNoteInputsTask>
+  </Target>
+
+  <!-- Avalonia's step rewrites the assembly while the C# compiler's step still runs. -->
+  <Target Name="_NetWasmDigestCSharpOutput"
+          BeforeTargets="CompileAvaloniaXaml"
+          Condition="'$(_NetWasmMakesEdits)' == 'true'">
+    <GetFileHash Files="@(IntermediateAssembly)" Algorithm="SHA256" HashEncoding="hex">
+      <Output TaskParameter="Hash" PropertyName="_NetWasmCSharpDigest" />
+    </GetFileHash>
+  </Target>
+
+  <Target Name="_NetWasmNoteCSharpCompile"
+          AfterTargets="CoreCompile"
+          Condition="'$(_NetWasmMakesEdits)' == 'true' AND '@(CscCommandLineArgs)' != ''">
+    <NetWasmNoteCSharpCompileTask NotePath="$(_NetWasmCSharpNote)"
+                                  Arguments="@(CscCommandLineArgs)"
+                                  Started="$(_NetWasmCSharpStarted)"
+                                  Assembly="@(IntermediateAssembly->'%(FullPath)')"
+                                  Digest="$(_NetWasmCSharpDigest)">
+      <Output TaskParameter="Failure" PropertyName="_NetWasmEditCSharpFailure" />
+    </NetWasmNoteCSharpCompileTask>
+  </Target>
+
+  <!-- The server knows only the files that the site's map names, and a page that loads again during an edit waits for its patch.
+       A build lists the patches that it has made, and an edit after one that made none adds them. -->
+  <Target Name="_NetWasmListEditPatches"
+          BeforeTargets="NetWasmSdkWriteSite"
+          Condition="'$(_NetWasmMakesEdits)' == 'true'">
+    <PropertyGroup>
+      <_NetWasmEditModuleSitePath>$(_NetWasmSiteBrowserPath)$([System.IO.Path]::GetFileName('$(NetWasmOutputPath)'))</_NetWasmEditModuleSitePath>
+    </PropertyGroup>
+    <ItemGroup>
+      <_NetWasmEditSiteFile Remove="@(_NetWasmEditSiteFile)" />
+      <_NetWasmEditSiteFile Include="$(NetWasmOutputPath).patch.wasm" RelativePath="$(_NetWasmEditModuleSitePath).patch.wasm" Condition="!Exists('$(NetWasmOutputPath).patch.wasm')" />
+      <_NetWasmEditSiteFile Include="$(NetWasmOutputPath).load.wasm" RelativePath="$(_NetWasmEditModuleSitePath).load.wasm" Condition="!Exists('$(NetWasmOutputPath).load.wasm')" />
+    </ItemGroup>
+  </Target>
+
+  <!-- The last step, once the page can take the build. A build that fails does not get here. -->
+  <Target Name="_NetWasmAllowEdits"
+          AfterTargets="NetWasmSdkWriteSite"
+          Condition="'$(_NetWasmMakesEdits)' == 'true' AND '$(_NetWasmEditBuild)' != '' AND '$(_NetWasmHotReloadSite)' == 'true' AND '$(_NetWasmLoadedCompilerServer)' != '' AND '$(NetWasmHotReload)' == 'true'">
+    <ItemGroup>
+      <!-- With what the build came to know since. That must be older than the build. -->
+      <_NetWasmEditInput Include="@(_NetWasmFrameworkLinkReference);@(_NetWasmMetadataFacadeReference);@(ReferenceCopyLocalPaths);@(EditorConfigFiles)" />
+      <_NetWasmEditInput Include="@(NativeLibrary);@(_NetWasmEditProject)" />
+      <_NetWasmEditItem Include="@(EmbeddedResource);@(AvaloniaResource);@(AvaloniaXaml)" />
+      <_NetWasmEditContent Include="@(Content);@(None)" />
+      <_NetWasmXamlValue Remove="@(_NetWasmXamlValue)" />
+      <_NetWasmXamlFile Remove="@(_NetWasmXamlFile)" />
+    </ItemGroup>
+    <!-- The .NET SDK takes each file below the project, also what the builds of a library in a folder of it write there. The C# compiler
+         reads none of these. -->
+    <NetWasmFindWrittenFilesTask Files="@(_NetWasmEditContent)"
+                                 ProjectDirectory="$(MSBuildProjectDirectory)"
+                                 Output="$(BaseIntermediateOutputPath);$(IntermediateOutputPath);$(BaseOutputPath);$(OutputPath);$(ArtifactsPath)"
+                                 References="@(_ResolvedProjectReferencePaths)">
+      <Output TaskParameter="Written" ItemName="_NetWasmEditItem" />
+    </NetWasmFindWrittenFilesTask>
+    <!-- As CompileAvaloniaXaml gives them to its task. The process compares what it makes of them with this build. -->
+    <PropertyGroup Condition="'@(AvaloniaResource)@(AvaloniaXaml)' != '' AND '$(EnableAvaloniaXamlCompilation)' != 'false'">
+      <_NetWasmXamlTask>$(AvaloniaBuildTasksLocation)</_NetWasmXamlTask>
+      <_NetWasmXamlSourceInfo>$(AvaloniaXamlCreateSourceInfo)</_NetWasmXamlSourceInfo>
+      <_NetWasmXamlSourceInfo Condition="'$(_NetWasmXamlSourceInfo)' == ''">true</_NetWasmXamlSourceInfo>
+    </PropertyGroup>
+    <ItemGroup Condition="'$(_NetWasmXamlTask)' != ''">
+      <_NetWasmXamlValue Include="ProjectDirectory" Value="$(MSBuildProjectDirectory)" />
+      <_NetWasmXamlValue Include="VerifyIl" Value="$(AvaloniaXamlIlVerifyIl)" />
+      <_NetWasmXamlValue Include="ReportImportance" Value="$(AvaloniaXamlReportImportance)" />
+      <_NetWasmXamlValue Condition="'$(AssemblyOriginatorKeyFile)' != ''" Include="AssemblyOriginatorKeyFile" Value="$([MSBuild]::NormalizePath('$(MSBuildProjectDirectory)', '$(AssemblyOriginatorKeyFile)'))" />
+      <_NetWasmXamlValue Include="SignAssembly" Value="$(SignAssembly)" />
+      <_NetWasmXamlValue Include="DelaySign" Value="$(DelaySign)" />
+      <_NetWasmXamlValue Include="SkipXamlCompilation" Value="$(_AvaloniaSkipXamlCompilation)" />
+      <_NetWasmXamlValue Include="CreateSourceInfo" Value="$(_NetWasmXamlSourceInfo)" />
+      <_NetWasmXamlValue Include="DefaultCompileBindings" Value="$(AvaloniaUseCompiledBindingsByDefault)" />
+      <_NetWasmXamlValue Include="VerboseExceptions" Value="$(AvaloniaXamlVerboseExceptions)" />
+      <_NetWasmXamlFile Include="@(ReferencePathWithRefAssemblies->'%(FullPath)')" Parameter="References" />
+      <_NetWasmXamlFile Include="@(EditorConfigFiles->'%(FullPath)')" Parameter="AnalyzerConfigFiles" />
+    </ItemGroup>
+    <NetWasmAllowEditsTask Folder="$(_NetWasmEditFolder)"
+                           Program="$(_NetWasmFastEditTasks)"
+                           Identity="$(_NetWasmEditBuild)"
+                           ProjectDirectory="$(MSBuildProjectDirectory)"
+                           Project="$(MSBuildProjectFullPath)"
+                           TakesNewFiles="$(_NetWasmEditTakesNewFiles)"
+                           Properties="@(_NetWasmEditBuildProperty)"
+                           Missing="@(_NetWasmEditMissing)"
+                           Found="@(_NetWasmEditFound)"
+                           Assembly="@(IntermediateAssembly->'%(FullPath)')"
+                           CSharpNotePath="$(_NetWasmCSharpNote)"
+                           InputsNotePath="$(_NetWasmInputsNote)"
+                           CompilerFolder="$(RoslynTargetsPath)/bincore"
+                           BuildFolder="$(MSBuildToolsPath)"
+                           NwcPath="$(NetWasmCompilerPath)"
+                           NwcArgumentsPath="$(_NetWasmEditArguments)"
+                           DotNetPath="$(DOTNET_HOST_PATH)"
+                           XamlTaskPath="$(_NetWasmXamlTask)"
+                           XamlTaskValues="@(_NetWasmXamlValue)"
+                           XamlTaskFiles="@(_NetWasmXamlFile)"
+                           CoreModulePath="$(NetWasmCoreModuleOutputPath)"
+                           InteropManifestPath="$(NetWasmInteropManifestPath)"
+                           CompilerMetadataPath="$(NetWasmCompilerMetadataPath)"
+                           ModulePath="$(NetWasmOutputPath)"
+                           ModuleSitePath="$(_NetWasmEditModuleSitePath)"
+                           SiteMapPath="$(NetWasmSiteMap)"
+                           TypeSymbolsPath="$(NetWasmTypeSymbolsPath)"
+                           MethodSymbolsPath="$(NetWasmMethodSymbolsPath)"
+                           StartupPath="$(_NetWasmStartupPath)"
+                           RecordPath="$(_NetWasmHotReloadRecord)"
+                           RecordSitePath="$(_NetWasmHotReloadRecordSitePath)"
+                           Files="@(_NetWasmEditInput)"
+                           Items="@(_NetWasmEditItem)"
+                           OutputFolder="$(OutDir)"
+                           Analyzers="@(Analyzer)"
+                           Folders="@(_NetWasmEditSourceFolder)"
+                           Sources="@(Compile)"
+                           NamedSources="@(_NetWasmNamedSource)"
+                           Obstacle="$(_NetWasmEditObstacle)"
+                           InputsFailure="$(_NetWasmEditInputsFailure)"
+                           CSharpFailure="$(_NetWasmEditCSharpFailure)"
+                           WatchedListPath="$(NetWasmSiteMap).compiling"
+                           NwcFailure="$(_NetWasmEditArgumentsFailure)" />
+  </Target>
+
+  <!-- dotnet watch loads the project after each build, for the list of the files that it watches. It gets none of the C# files
+       while its own server watches them. After the first build of a session no server runs yet, so the first save is a build.
+       After a build that failed there is no note, and dotnet watch has to see the fix. The property keeps it from evaluating the
+       project again when an editor saves by renaming: it ignores what it names. An editor's own design-time build is none of
+       dotnet watch. -->
+  <Target Name="_NetWasmLeaveCSharpToEdits"
+          AfterTargets="Compile;CompileDesignTime"
+          Condition="'$(NetWasmGuestFramework)' == 'true' AND '$(DesignTimeBuild)' == 'true' AND $(_NetWasmMSBuildPath.Contains('dotnet-watch')) AND Exists('$(_NetWasmEditFolder)/fast-edit.json')">
+    <NetWasmFindEditServerTask SiteMapPath="$(NetWasmSiteMap)">
+      <Output TaskParameter="Watches" PropertyName="_NetWasmServerWatchesCSharp" />
+    </NetWasmFindEditServerTask>
+    <ItemGroup Condition="'$(_NetWasmServerWatchesCSharp)' == 'true'">
+      <Compile Remove="@(Compile)" />
+    </ItemGroup>
+    <PropertyGroup Condition="'$(_NetWasmServerWatchesCSharp)' == 'true'">
+      <DefaultItemExcludes>$(DefaultItemExcludes);**/*.cs</DefaultItemExcludes>
+    </PropertyGroup>
+  </Target>
+
+  <Target Name="_NetWasmAddRunEditArguments"
+          BeforeTargets="NetWasmSdkComputeRunArguments"
+          Condition="'$(NetWasmGuestFramework)' == 'true' AND Exists('$(_NetWasmEditFolder)/fast-edit.json')">
+    <PropertyGroup>
+      <_NetWasmRunEditArguments> --edits &quot;$(_NetWasmEditFolder)&quot; --editor &quot;$(_NetWasmFastEditTasks)&quot; --compiler &quot;$([MSBuild]::NormalizePath('$(RoslynTargetsPath)', 'bincore', 'csc.runtimeconfig.json'))&quot; --dotnet &quot;$(DOTNET_HOST_PATH)&quot;</_NetWasmRunEditArguments>
+    </PropertyGroup>
+  </Target>
+</Project>

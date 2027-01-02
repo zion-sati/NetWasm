@@ -45,6 +45,28 @@ class MergeCoverletReportsTests(unittest.TestCase):
         self.assertEqual(1, len(method["Branches"]))
         self.assertEqual(1, method["Branches"][0]["Hits"])
 
+    def test_reports_of_two_systems_name_a_file_by_its_path_from_the_root(self):
+        def of(name: str, hits: int) -> dict:
+            files = {name: value for value in report(hits, 0)["Compiler.dll"].values()}
+            return {"Compiler.dll": files}
+
+        for root, file in (("/work/N/N", "/work/N/N/src/A/B.cs"), ("D:\\a\\N\\N\\", "D:\\a\\N\\N\\src\\A\\B.cs")):
+            with self.subTest(root=root):
+                self.assertEqual({"src/A/B.cs"}, REPORTS.below(of(file, 1), root)["Compiler.dll"].keys())
+        # What is in another folder keeps its name, and so does what has its path from the root already.
+        for name in ("src/A/B.cs", "/_/src/A/obj/C.g.cs", "/work/N/NN/src/A/B.cs"):
+            self.assertEqual({name}, REPORTS.below(of(name, 1), "/work/N/N")["Compiler.dll"].keys())
+
+    def test_the_merge_adds_a_report_of_another_system(self):
+        with tempfile.TemporaryDirectory() as directory:
+            here, there, output = (Path(directory) / name for name in ("here.json", "there.json", "merged.json"))
+            here.write_text(json.dumps({"A.dll": {"/work/src/A.cs": report(0, 0)["Compiler.dll"]["Compiler.cs"]}}), encoding="utf-8")
+            there.write_text(json.dumps({"A.dll": {"src/A.cs": report(2, 1)["Compiler.dll"]["Compiler.cs"]}}), encoding="utf-8")
+            self.assertEqual(0, REPORTS.main(["--source-root", "/work", "--output", str(output), str(here), str(there)]))
+            merged = json.loads(output.read_text(encoding="utf-8"))["A.dll"]
+        self.assertEqual({"src/A.cs"}, merged.keys())
+        self.assertEqual({"10": 2}, merged["src/A.cs"]["Compiler"]["Run"]["Lines"])
+
     # A line or branch run more than 2^31 times in one report wraps Coverlet's
     # 32-bit counter negative; it was still run.
     def test_reads_a_wrapped_hit_count_as_run(self):

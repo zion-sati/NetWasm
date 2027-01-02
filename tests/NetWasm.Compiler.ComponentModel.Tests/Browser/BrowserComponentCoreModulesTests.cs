@@ -23,7 +23,7 @@ public sealed class BrowserComponentCoreModulesTests
     [InlineData(true)]
     public void RawPlanPreservesExactVirtualPathsAndAuthoritativeReleaseArguments(bool memory64)
     {
-        var target = memory64 ? ComponentTarget.Wasm64Wasi02 : ComponentTarget.Wasm32Wasi02;
+        var target = memory64 ? ComponentTarget.Wasm64Wasi03 : ComponentTarget.Wasm32Wasi03;
         var plan = BrowserComponentCoreModules.CreateOrderedLinkPlan(
             CreateRequest(target) with { Optimization = FinalWasmOptimization.Oz }, CreateWorkspace());
         var width = memory64 ? "i64" : "i32";
@@ -80,7 +80,7 @@ public sealed class BrowserComponentCoreModulesTests
         var abi = new ManagedExecutableEntryPointAbi(ManagedExecutableParameterShape.StringArray, returns,
             asynchronous ? ManagedExecutableCompletionShape.Asynchronous : ManagedExecutableCompletionShape.Synchronous);
         var plan = BrowserComponentCoreModules.CreateOrderedLinkPlan(
-            CreateRequest(ComponentTarget.Wasm32Wasi02) with { ManagedExecutableEntryPoint = abi }, CreateWorkspace());
+            CreateRequest(ComponentTarget.Wasm32Wasi03) with { ManagedExecutableEntryPoint = abi }, CreateWorkspace());
 
         Assert.Equal(ExpectedManagedModulePaths, plan.Operations.OfType<BrowserLinkTextOperation>().ToArray().Select(module => module.OutputPath));
         Assert.Contains("report_terminal_exception_v2", plan.Operations.OfType<BrowserLinkTextOperation>().ToArray()[1].Text);
@@ -109,7 +109,7 @@ public sealed class BrowserComponentCoreModulesTests
     [Fact]
     public void CaseDistinctVirtualPathsRemainDistinct()
     {
-        var request = CreateRequest(ComponentTarget.Wasm32Wasi02) with { OutputPath = "v/application.wasm" };
+        var request = CreateRequest(ComponentTarget.Wasm32Wasi03) with { OutputPath = "v/application.wasm" };
         var plan = BrowserComponentCoreModules.CreateOrderedLinkPlan(request, CreateWorkspace());
         Assert.Equal("v/Application.wasm", plan.Operations.OfType<BrowserLinkInlineOperation>().First().InputPath);
         Assert.Contains(plan.Operations.OfType<BrowserLinkInlineOperation>().First().OutputPath, plan.Operations.OfType<BrowserLinkToolOperation>().First().Arguments);
@@ -121,7 +121,7 @@ public sealed class BrowserComponentCoreModulesTests
     public void NonePlanCopiesSanitizedCoreWithoutOptimizerInvocation()
     {
         var plan = BrowserComponentCoreModules.CreateOrderedLinkPlan(
-            CreateRequest(ComponentTarget.Wasm32Wasi02) with
+            CreateRequest(ComponentTarget.Wasm32Wasi03) with
             {
                 Optimization = FinalWasmOptimization.None,
             }, CreateWorkspace());
@@ -137,11 +137,11 @@ public sealed class BrowserComponentCoreModulesTests
     public void RejectsInputsThatAliasOwnedIntermediatesOrOutput()
     {
         Assert.Throws<ArgumentException>(() => BrowserComponentCoreModules.CreateOrderedLinkPlan(
-            CreateRequest(ComponentTarget.Wasm32Wasi02) with { OutputPath = "v/runtime.wasm" }, CreateWorkspace()));
+            CreateRequest(ComponentTarget.Wasm32Wasi03) with { OutputPath = "v/runtime.wasm" }, CreateWorkspace()));
         Assert.Throws<ArgumentException>(() => BrowserComponentCoreModules.CreateOrderedLinkPlan(
-            CreateRequest(ComponentTarget.Wasm32Wasi02), CreateWorkspace() with { MergedModulePath = "v/Application.wasm" }));
+            CreateRequest(ComponentTarget.Wasm32Wasi03), CreateWorkspace() with { MergedModulePath = "v/Application.wasm" }));
         Assert.Throws<ArgumentException>(() => BrowserComponentCoreModules.CreateOrderedLinkPlan(
-            CreateRequest(ComponentTarget.Wasm32Wasi02), CreateWorkspace() with { SanitizedModulePath = "v/merged.wasm" }));
+            CreateRequest(ComponentTarget.Wasm32Wasi03), CreateWorkspace() with { SanitizedModulePath = "v/merged.wasm" }));
     }
 
     [Fact]
@@ -149,13 +149,13 @@ public sealed class BrowserComponentCoreModulesTests
     {
         Assert.Throws<ArgumentNullException>(() => BrowserComponentCoreModules.CreateOrderedLinkPlan(null!, CreateWorkspace()));
         Assert.Throws<ArgumentNullException>(() => BrowserComponentCoreModules.CreateOrderedLinkPlan(
-            CreateRequest(ComponentTarget.Wasm32Wasi02), null!));
+            CreateRequest(ComponentTarget.Wasm32Wasi03), null!));
         Assert.Throws<ArgumentNullException>(() => BrowserComponentCoreModules.CreateOrderedLinkPlan(
             CreateRequest(null!), CreateWorkspace()));
         Assert.Throws<ArgumentException>(() => BrowserComponentCoreModules.CreateOrderedLinkPlan(
-            CreateRequest(ComponentTarget.Wasm32Wasi02) with { ApplicationModulePath = " " }, CreateWorkspace()));
+            CreateRequest(ComponentTarget.Wasm32Wasi03) with { ApplicationModulePath = " " }, CreateWorkspace()));
         Assert.Throws<ArgumentException>(() => BrowserComponentCoreModules.CreateOrderedLinkPlan(
-            CreateRequest(ComponentTarget.Wasm32Wasi02), CreateWorkspace() with { EnvironmentModulePath = " " }));
+            CreateRequest(ComponentTarget.Wasm32Wasi03), CreateWorkspace() with { EnvironmentModulePath = " " }));
     }
 
     [Fact]
@@ -164,7 +164,7 @@ public sealed class BrowserComponentCoreModulesTests
         var invalid = new ManagedExecutableEntryPointAbi(ManagedExecutableParameterShape.None,
             ManagedExecutableReturnShape.Void, (ManagedExecutableCompletionShape)99);
         Assert.Throws<ArgumentOutOfRangeException>(() => BrowserComponentCoreModules.CreateOrderedLinkPlan(
-            CreateRequest(ComponentTarget.Wasm32Wasi02) with { ManagedExecutableEntryPoint = invalid }, CreateWorkspace()));
+            CreateRequest(ComponentTarget.Wasm32Wasi03) with { ManagedExecutableEntryPoint = invalid }, CreateWorkspace()));
     }
 
     [Theory]

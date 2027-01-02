@@ -34,7 +34,7 @@ public sealed class ComponentizeCliCommandTests
         Assert.Equal("app.wasm", request.CoreModulePath);
         Assert.Equal("runtime.wasm", request.RuntimeModulePath);
         Assert.Equal("component.wasm", request.OutputPath);
-        Assert.Equal(ComponentTarget.Wasm32Wasi02, request.Target);
+        Assert.Equal(ComponentTarget.Wasm32Wasi03, request.Target);
         Assert.Equal(expectedOptimization, request.Optimization);
         Assert.Equal(expectedHints, request.OptimizationOverrides?.ManagedInliningHints ?? ManagedInliningHints.Auto);
         Assert.False(request.OptimizationOverrides?.Converge ?? false);
@@ -89,7 +89,7 @@ public sealed class ComponentizeCliCommandTests
             "-coremodule:app.wasm", "-wit:contract.wit", "-out:component.wasm", "-manifest:component.json",
             "-platform:wasm64");
 
-        Assert.Equal(ComponentTarget.Wasm64Wasi02, harness.Packager.Request!.Target);
+        Assert.Equal(ComponentTarget.Wasm64Wasi03, harness.Packager.Request!.Target);
         Assert.Contains("wasm64", Assert.Single(harness.Files.TextWrites).Content, StringComparison.Ordinal);
     }
 
@@ -113,18 +113,37 @@ public sealed class ComponentizeCliCommandTests
         Assert.Equal(hints is null ? ManagedInliningHints.Auto : ManagedInliningHints.Preserve, overrides.ManagedInliningHints);
     }
 
+    // Without the option the choice is the preset's.
+    [Theory]
+    [InlineData(null, null)]
+    [InlineData("-mergesimilarfunctions", true)]
+    [InlineData("-mergesimilarfunctions-", false)]
+    public void PassesTheChoiceOfMergingSimilarFunctions(string? option, bool? merge)
+    {
+        var harness = new Harness("wasm32");
+        string[] arguments =
+        [
+            "-coremodule:app.wasm", "-runtimemodule:runtime.wasm", "-wit:contract.wit", "-out:component.wasm",
+            "-manifest:component.json", "-optimize:Oz",
+        ];
+
+        Assert.Equal(0, harness.Run(option is null ? arguments : [.. arguments, option]));
+
+        var overrides = harness.Packager.Request!.OptimizationOverrides;
+        Assert.Equal(merge, overrides?.MergeSimilarFunctions);
+        Assert.NotEqual(true, overrides?.Converge);
+    }
+
     [Fact]
-    public void MergesSimilarFunctionsOnlyWhenAsked()
+    public void AllowsRelaxedSimdOnlyWhenAsked()
     {
         var harness = new Harness("wasm32");
 
         Assert.Equal(0, harness.Run(
             "-coremodule:app.wasm", "-runtimemodule:runtime.wasm", "-wit:contract.wit", "-out:component.wasm",
-            "-manifest:component.json", "-optimize:Oz", "-mergesimilarfunctions"));
+            "-manifest:component.json", "-optimize:Oz", "-relaxedsimd"));
 
-        var overrides = harness.Packager.Request!.OptimizationOverrides!;
-        Assert.True(overrides.MergeSimilarFunctions);
-        Assert.False(overrides.Converge);
+        Assert.True(harness.Packager.Request!.OptimizationOverrides!.RelaxedSimd);
     }
 
     [Theory]
@@ -219,7 +238,7 @@ public sealed class ComponentizeCliCommandTests
                 new RecordingDocuments(),
                 Validator,
                 new RecordingManifestBuilder(new ComponentManifest(
-                    1, "example:test@1.0.0", "main", target, "0.2", "utf8", "hash", "wasm-tools 1", [], [], [], [])),
+                    1, "example:test@1.0.0", "main", target, "0.3", "utf8", "hash", "wasm-tools 1", [], [], [], [])),
                 Packager,
                 new RecordingManifestInputs(),
                 Files,

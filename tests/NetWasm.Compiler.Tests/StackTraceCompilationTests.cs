@@ -511,6 +511,102 @@ public sealed class StackTraceCompilationTests
         Assert.Equal(frames, result);
     }
 
+    // Eight levels of a small recursion: O3 inlines it into itself twice, so every third level has a frame, and the first
+    // three are in Run's. NoInlining keeps every level.
+    [Theory]
+    [InlineData(FinalWasmOptimization.O0, false, 8, WasmTarget.Wasm32)]
+    [InlineData(FinalWasmOptimization.O3, false, 2, WasmTarget.Wasm32)]
+    [InlineData(FinalWasmOptimization.O3, true, 8, WasmTarget.Wasm32)]
+    [InlineData(FinalWasmOptimization.Oz, false, 8, WasmTarget.Wasm32)]
+    [InlineData(FinalWasmOptimization.O0, false, 8, WasmTarget.Wasm64)]
+    [InlineData(FinalWasmOptimization.O3, false, 2, WasmTarget.Wasm64)]
+    public void AMethodInlinedIntoItselfHasAFrameForEveryThirdLevel(
+        FinalWasmOptimization optimization, bool noInlining, int frames, WasmTarget target)
+    {
+        using var assets = TestAssets.Create();
+        ICompilationScenarioExecutor executor = new CompilationScenarioExecutor(assets);
+        var source = $$"""
+            using System;
+            using System.Diagnostics;
+            using System.Runtime.CompilerServices;
+
+            public static class EntryPoint
+            {
+                public static int Run(int input) => Levels(7) - 7;
+
+                {{(noInlining ? "[MethodImpl(MethodImplOptions.NoInlining)]" : "")}}
+                private static int Levels(int n) => n == 0 ? Frames() : Levels(n - 1) + 1;
+
+                [MethodImpl(MethodImplOptions.NoInlining)]
+                private static int Frames() => new StackTrace().ToString().Split("EntryPoint::Levels").Length - 1;
+            }
+            """;
+
+        var result = executor.Execute(new CompilationScenario("RecursiveFrames", source, "EntryPoint", true, target, 0, [])
+        {
+            EmitStackTrace = true,
+            Optimization = optimization,
+        });
+
+        Assert.Equal(frames, result);
+    }
+
+    // A throw at each of three levels. The level that throws has a frame with the throw's line, unless it is an inlined
+    // copy: then the trace starts at the level above, with the line of its call, as for every inlined method. The levels
+    // above show the line of their call.
+    [Theory]
+    [InlineData(FinalWasmOptimization.O0, 111)]
+    [InlineData(FinalWasmOptimization.O3, 122)]
+    public void ATraceOfAMethodInlinedIntoItselfShowsTheLinesOfItsFrames(FinalWasmOptimization optimization, int expected)
+    {
+        using var assets = TestAssets.Create();
+        ICompilationScenarioExecutor executor = new CompilationScenarioExecutor(assets);
+        const string source = """
+            using System;
+
+            public static class EntryPoint
+            {
+                public static int Run(int input)
+                {
+                    var lines = 0;
+                    for (var level = 0; level < 3; level++)
+                    {
+                        try { Levels(9, level); }
+                        catch (InvalidOperationException error)
+                        {
+                            var trace = error.StackTrace!.Split('\n');
+                            var thrown = trace[0].Contains("EntryPoint::Levels in Safe/Recursion.cs:line 101") ? 1
+                                : trace[0].Contains("EntryPoint::Levels in Safe/Recursion.cs:line 202") ? 2 : 3;
+                            var called = trace[1].Contains("EntryPoint::Levels in Safe/Recursion.cs:line 202");
+                            lines = lines * 10 + (called ? thrown : 4);
+                        }
+                    }
+                    return lines;
+                }
+
+                private static int Levels(int n, int level)
+                {
+                    if (n == level)
+            #line 101 "Safe/Recursion.cs"
+                        throw new InvalidOperationException();
+            #line 202 "Safe/Recursion.cs"
+                    return Levels(n - 1, level) + 1;
+            #line default
+                }
+            }
+            """;
+
+        var result = executor.Execute(
+            new CompilationScenario("RecursiveThrow", source, "EntryPoint", true, WasmTarget.Wasm32, 0, [])
+            {
+                EmitPortablePdb = true,
+                EmitStackTrace = true,
+                Optimization = optimization,
+            });
+
+        Assert.Equal(expected, result);
+    }
+
     [Theory]
     [InlineData(1)]
     [InlineData(2)]
@@ -619,6 +715,123 @@ public sealed class StackTraceCompilationTests
         });
 
         Assert.Equal(0, result);
+    }
+
+    // A generic frame reads as any other, by its definition's type and method, as on desktop: what the compiler calls an
+    // instance (its assembly, arguments and token) is in no trace, also not in one of an exception nothing catches.
+    [Theory]
+    [InlineData(WasmTarget.Wasm32)]
+    [InlineData(WasmTarget.Wasm64)]
+    public void GenericFramesAreNamedByTheirDefinition(WasmTarget target)
+    {
+        using var assets = TestAssets.Create();
+        ICompilationScenarioExecutor executor = new CompilationScenarioExecutor(assets);
+        const string source = """
+            using System;
+            using System.Collections.Generic;
+            using System.Threading.Tasks;
+
+            public static class EntryPoint
+            {
+                private static string traces = "";
+
+                public static int Run(int value)
+                {
+                    Capture(static () => new Box<Dto>().Read());
+                    Capture(static () => new Box<int>().Read());
+                    Capture(static () => new Box<Dto>().Map<string>());
+                    Capture(static () => _ = new Box<Dto>().Item);
+                    Capture(static () => ((IReader<Dto>)new Box<Dto>()).ReadAs());
+                    Capture(static () => new Box<Dto>.Inner<int>().Read());
+                    Capture(static () => new Cell<Dto>().Read());
+                    Capture(static () => new Made<Dto>());
+                    Capture(static () => Started<Dto>.Touch());
+                    Capture(static () => Tools.Convert<Dto, string>());
+                    Capture(static () => Tools.Lambda<Dto>());
+                    Capture(static () => Tools.Local<Dto>());
+                    Capture(static () => { foreach (var item in Tools.Iterate<Dto>()) { } });
+                    Capture(static () => Tools.WaitAsync<Dto>().GetAwaiter().GetResult());
+                    Tools.Unhandled<Dto>(traces);
+                    return 0;
+                }
+
+                private static void Capture(Action action)
+                {
+                    try { action(); }
+                    catch (Exception error) { traces += (error.InnerException ?? error).StackTrace + "\n"; }
+                }
+            }
+
+            public sealed class Dto { }
+
+            public interface IReader<T> { T ReadAs(); }
+
+            public class Box<T> : IReader<T>
+            {
+                public T Item => throw new InvalidOperationException();
+                T IReader<T>.ReadAs() => throw new InvalidOperationException();
+                public TOther Map<TOther>() => throw new InvalidOperationException();
+                public T Read()
+                {
+            #line 77 "Safe/GenericNames.cs"
+                    throw new InvalidOperationException();
+            #line default
+                }
+
+                public sealed class Inner<TInner> { public T Read() => throw new InvalidOperationException(); }
+            }
+
+            public struct Cell<T> { public T Read() => throw new InvalidOperationException(); }
+
+            public sealed class Made<T> { public Made() => throw new InvalidOperationException(); }
+
+            public static class Started<T>
+            {
+                private static readonly int value;
+                static Started() { value = 1; throw new InvalidOperationException(); }
+                public static void Touch() { if (value == 0) throw new NotSupportedException(); }
+            }
+
+            public static class Tools
+            {
+                public static TOut Convert<TIn, TOut>() => throw new InvalidOperationException();
+                public static void Lambda<T>() { Action<T[]> thrower = static items => throw new InvalidOperationException(); thrower(null!); }
+                public static void Local<T>() { Thrower(); static T Thrower() => throw new InvalidOperationException(); }
+                public static IEnumerable<T> Iterate<T>() { yield return default!; throw new InvalidOperationException(); }
+                public static async Task<T> WaitAsync<T>() { await Task.CompletedTask; throw new InvalidOperationException(); }
+                public static void Unhandled<T>(string text) => throw new InvalidOperationException(text);
+            }
+            """;
+
+        var error = Assert.ThrowsAny<Exception>(() => executor.Execute(new CompilationScenario(
+            $"GenericFrameNames{target}", source, "EntryPoint", false, target, 0, [])
+        {
+            EmitPortablePdb = true,
+            EmitStackTrace = true,
+            Optimization = FinalWasmOptimization.O0,
+        }));
+
+        Assert.All(
+            [
+                "Box`1::Read in Safe/GenericNames.cs:line 77",
+                "Box`1::Map",
+                "Box`1::get_Item",
+                "Box`1::IReader<T>.ReadAs",
+                "Inner`1::Read",
+                "Cell`1::Read",
+                "Made`1::.ctor",
+                "Started`1::.cctor",
+                "Tools::Convert",
+                "Tools::Lambda",
+                "<Lambda>b__",
+                "Tools::<Local>g__Thrower|",
+                "<Iterate>d__",
+                "WaitAsync",
+                "Tools::Unhandled",
+            ],
+            frame => Assert.Contains(frame, error.Message, StringComparison.Ordinal));
+        Assert.DoesNotContain("::0x", error.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("[GenericFrameNames", error.Message, StringComparison.Ordinal);
     }
 
     [Theory]

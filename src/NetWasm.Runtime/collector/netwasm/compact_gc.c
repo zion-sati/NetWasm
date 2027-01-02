@@ -288,7 +288,7 @@ static unsigned char *take_span(NetWasmGc *gc, size_t bytes, size_t wanted, size
         slot = gc->spans[list];
         memcpy(&gc->spans[list], slot + HEADER, sizeof(unsigned char *));
         /* An uninitialized object never reads the heap's own addresses. */
-        memset(slot + HEADER, 0, sizeof(unsigned char *));
+        memset(slot + HEADER, 0, sizeof(void *));
         if (gc->spans[list] == NULL) gc->span_lists[word] &= ~((uintptr_t)1 << (list % WORD_BITS));
         span = *(size_t *)(void *)slot & ~FLAGS;
         *chunk = chunk_of(gc, slot);
@@ -411,7 +411,8 @@ static void collect_if_due(NetWasmGc *gc, size_t size)
 static bool refill_run(NetWasmGc *gc, size_t class_index, size_t traced)
 {
     size_t size = (class_index + 1) * ALIGNMENT;
-    size_t wanted = RUN_BYTES > size ? RUN_BYTES / size * size : size;
+    const size_t run_bytes = RUN_BYTES;
+    size_t wanted = run_bytes > size ? run_bytes / size * size : size;
     close_run(gc, class_index, traced);
     collect_if_due(gc, wanted);
     size_t taken;
@@ -788,6 +789,13 @@ uintptr_t netwasm_gc_base(const NetWasmGc *gc, uintptr_t address)
 bool netwasm_gc_contains(const NetWasmGc *gc, uintptr_t address)
 {
     return netwasm_gc_base(gc, address) != 0;
+}
+
+bool netwasm_gc_holds(const NetWasmGc *gc, uintptr_t address)
+{
+    if (gc == NULL) return false;
+    size_t before = areas_before(gc, address);
+    return before != 0 && address < gc->areas[before - 1]->end;
 }
 
 bool netwasm_gc_is_collecting(const NetWasmGc *gc) { return gc != NULL && gc->collecting; }

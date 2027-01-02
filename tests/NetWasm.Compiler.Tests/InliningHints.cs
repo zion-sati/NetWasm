@@ -5,7 +5,7 @@ using System.Text;
 
 namespace NetWasm.Compiler.Tests;
 
-// Reads a compiled module's Binaryen function-level inlining hints and its functions' indices by name.
+// Reads a compiled module's Binaryen function-level inlining hints and its functions' names and indices.
 internal static class InliningHints
 {
     // The function-level inlining hint of each function the module hints: 0 never to inline, 127 always.
@@ -28,6 +28,18 @@ internal static class InliningHints
     // A function's index by the name section's function names.
     internal static uint FunctionIndex(byte[] module, string name)
     {
+        foreach (var (index, function) in NamedFunctions(module))
+        {
+            if (function == name) return index;
+        }
+        throw new InvalidOperationException($"{name} has no function name.");
+    }
+
+    // The names of the functions the name section names.
+    internal static IEnumerable<string> FunctionNames(byte[] module) => NamedFunctions(module).Select(static named => named.Name);
+
+    private static IEnumerable<(uint Index, string Name)> NamedFunctions(byte[] module)
+    {
         var (payload, at) = CustomSection(module, "name");
         while (at < payload.Length)
         {
@@ -41,13 +53,12 @@ internal static class InliningHints
                 {
                     var index = Leb(payload, ref at);
                     var length = (int)Leb(payload, ref at);
-                    if (Encoding.UTF8.GetString(payload, at, length) == name) return index;
+                    yield return (index, Encoding.UTF8.GetString(payload, at, length));
                     at += length;
                 }
             }
             at = end;
         }
-        throw new InvalidOperationException($"{name} has no function name.");
     }
 
     // A custom section's payload and where its content starts, past the name.

@@ -14,5 +14,6 @@ internal sealed class ReportUnobservedTaskExceptionIntrinsicEmitter(
         code.Write(WasmInstruction.WithOperand(
             WasmOpcodes.Call,
             WasmInstructionOperand.Unsigned((uint)runtimeImports.Resolve(
-                RuntimeImportSymbol.ReportUnobservedTaskException))));
+                RuntimeImportSymbol.ReportUnobservedTaskException,
+                request.Instruction.Target.RuntimeImportSelection))));
 }

@@ -78,11 +78,18 @@ internal sealed class UnsafeAccessorTargetResolver : IUnsafeAccessorTargetResolv
 
         var name = kind == UnsafeAccessorMemberKind.Constructor ? ".ctor"
             : declaration.NameSpecified ? declaration.Name ?? "" : accessor.Definition.Name;
-        var match = members.Resolve(new(kind, name, accessor.Definition, signature, ownerDefinition));
-        if (match is UnsafeAccessorMemberMatch.Failure failure)
-            return _failures.Build(failure.Kind);
-        if (translations is not null && _checker.Check(kind, signature, translations, accessor) is { } issue)
-            return _failures.Build(issue.Failure) with { Undefined = issue.Undefined };
-        return _binder.Bind(match, kind, owner, accessor);
+        return Bind(members.Resolve(new(kind, name, accessor.Definition, signature, ownerDefinition))) with
+        {
+            Asked = new(kind is UnsafeAccessorMemberKind.Field or UnsafeAccessorMemberKind.StaticField ? MemberLookupKind.Field : MemberLookupKind.Method, name),
+        };
+
+        UnsafeAccessorBinding Bind(UnsafeAccessorMemberMatch match)
+        {
+            if (match is UnsafeAccessorMemberMatch.Failure failure)
+                return _failures.Build(failure.Kind);
+            if (translations is not null && _checker.Check(kind, signature, translations, accessor) is { } issue)
+                return _failures.Build(issue.Failure) with { Undefined = issue.Undefined };
+            return _binder.Bind(match, kind, owner, accessor);
+        }
     }
 }

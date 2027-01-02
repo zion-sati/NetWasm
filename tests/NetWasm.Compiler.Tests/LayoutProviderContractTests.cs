@@ -51,7 +51,10 @@ public sealed class LayoutProviderContractTests
             [],
             [],
             [],
-            [32]);
+            [32])
+        {
+            StaticRootTableAddress = 192,
+        };
         var snapshot = new ManagedLayoutSnapshot(types, staticData);
 
         var typeProvider = new TypeLayoutProviderFactory().Create(
@@ -72,11 +75,11 @@ public sealed class LayoutProviderContractTests
         Assert.Equal(staticFieldLayout, staticFields.GetStaticFieldLayout(fieldKey));
         Assert.Equal(stringLayout, staticDataProvider.GetStringLayout("hello"));
         Assert.Equal(dataSegment, Assert.Single(staticDataProvider.DataSegments));
-        Assert.Equal(32, Assert.Single(staticDataProvider.StaticRootAddresses));
+        Assert.Equal(192, staticDataProvider.StaticRootTableAddress);
         Assert.Equal(56, exceptionObjects.GetExceptionObject(
-            ManagedExceptionKind.NullReference));
+            ManagedExceptionKind.NullReference).Value);
         Assert.Equal(64, staticDataProvider.StaticDataEnd);
-        Assert.Equal(0, staticDataProvider.TypeTableAddress);
+        Assert.Equal(0, staticDataProvider.TypeTableAddress.Value);
         Assert.IsType<MemberDescriptorLayoutProvider>(memberDescriptors);
         Assert.IsNotAssignableFrom<IMemberDescriptorLayout>(staticDataProvider);
     }

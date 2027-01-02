@@ -4,11 +4,13 @@
 namespace NetWasm.Compiler.Tasks.Framework;
 
 // The NetWasm.App assemblies a program reaches, and the program assemblies they replace. A reference to a
-// metadata facade (netstandard.dll) reaches the assemblies the facade forwards to.
+// metadata facade (netstandard.dll) reaches the assemblies the facade forwards to. The assemblies named kept are reached
+// whatever the program references.
 internal interface IFrameworkAssemblySelector
 {
     FrameworkAssemblySelection Select(
-        IReadOnlyList<string> programAssemblies, IReadOnlyList<string> frameworkAssemblies, IReadOnlyList<string> facades);
+        IReadOnlyList<string> programAssemblies, IReadOnlyList<string> frameworkAssemblies, IReadOnlyList<string> facades,
+        IReadOnlyList<string> kept);
 }
 
 // Framework: the framework assemblies the compiler gets. Displaced: the program assemblies (a package's copy

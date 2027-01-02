@@ -1,18 +1,18 @@
 // Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
-using Microsoft.Extensions.DependencyInjection;
 using NetWasm.Compiler.ComponentModel;
 using NetWasm.Compiler.ComponentModel.Catalogs;
 using NetWasm.Compiler.ComponentModel.Worlds;
+using NetWasm.Extensions.DependencyInjection;
 
 namespace NetWasm.Compiler.Tasks.ComponentModel;
 
 internal sealed class WitFunctionProjectionSessionFactory(
-    Func<ExternalToolCommand, WitFunctionProjectionSession> factory) :
+    Func<ExternalToolCommand, IWitFunctionProjectionSession> factory) :
     IWitFunctionProjectionSessionFactory
 {
-    private readonly Func<ExternalToolCommand, WitFunctionProjectionSession> _factory = factory ??
+    private readonly Func<ExternalToolCommand, IWitFunctionProjectionSession> _factory = factory ??
         throw new ArgumentNullException(nameof(factory));
 
     public IWitFunctionProjectionSession Create(ExternalToolCommand wasmToolsCommand)

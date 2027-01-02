@@ -91,11 +91,15 @@ public sealed class HardwareIntrinsicSupportCallRewriterTests
     public void AnUnresolvedOrVirtualCallIsLeftAlone()
     {
         var unresolved = Body(CilOperation.Call);
-        Assert.Same(unresolved, new HardwareIntrinsicSupportCallRewriter(new FixedMethodResolver(null), new Symbols(""), new Bodies(null))
+        Assert.Same(unresolved, new HardwareIntrinsicSupportCallRewriter(new FixedMethodResolver(null), new Symbols(""), new AcceleratedVectorAnswerReader(new Symbols(""), new Bodies(null)))
             .Rewrite(unresolved));
         var virtualCall = Body(CilOperation.CallVirtual);
         Assert.Same(virtualCall, Rewriter("System.Runtime.Intrinsics.X86.Fma", "get_IsSupported", true).Rewrite(virtualCall));
         Assert.Throws<ArgumentNullException>(() => Rewriter("Fixtures.Caller", "Run", true).Rewrite(null!));
+        Assert.Throws<ArgumentNullException>("vectors", () => new HardwareIntrinsicSupportCallRewriter(new FixedMethodResolver(null), new Symbols(""), null!));
+        Assert.Throws<ArgumentNullException>("symbols", () => new AcceleratedVectorAnswerReader(null!, new Bodies(null)));
+        Assert.Throws<ArgumentNullException>("calleeBodies", () => new AcceleratedVectorAnswerReader(new Symbols(""), null!));
+        Assert.Throws<ArgumentNullException>("method", () => new AcceleratedVectorAnswerReader(new Symbols(""), new Bodies(null)).Read(null!));
     }
 
     private static CilMethodBody Rewrite(string type, string name, bool isStatic) =>
@@ -109,8 +113,8 @@ public sealed class HardwareIntrinsicSupportCallRewriterTests
             isStatic, signature, 0);
         var target = new MethodInstanceModel(definition,
             CliTypeIdentity.Named(Assembly, "Fixtures", "Query", isValueType: false), [], signature);
-        return new(new FixedMethodResolver(target), new Symbols(type),
-            new Bodies(calleeBody is null ? null : new CilMethodBody(definition, 1, [], [.. calleeBody])));
+        return new(new FixedMethodResolver(target), new Symbols(type), new AcceleratedVectorAnswerReader(new Symbols(type),
+            new Bodies(calleeBody is null ? null : new CilMethodBody(definition, 1, [], [.. calleeBody]))));
     }
 
     private static CilMethodBody Body(CilOperation callOperation) => new(

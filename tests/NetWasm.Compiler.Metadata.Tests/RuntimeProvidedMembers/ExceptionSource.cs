@@ -26,7 +26,7 @@ internal sealed class ExceptionSource : ITypeFinderFactory, ITypeFinder, IMethod
 
     public ITypeFinder Create(MetadataCompilationSnapshot snapshot) => this;
 
-    public TypeDefinitionModel FindType(string fullName)
+    public TypeDefinitionModel FindType(string fullName, string feature)
     {
         Lookups.Add(fullName);
         var separator = fullName.LastIndexOf('.');

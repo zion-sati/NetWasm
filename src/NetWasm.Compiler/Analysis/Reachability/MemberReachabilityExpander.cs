@@ -8,6 +8,7 @@ using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Linq;
 using NetWasm.Compiler;
+using NetWasm.Compiler.Analysis.Reachability.Expansion;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Core.Types;
 using NetWasm.Compiler.Metadata;
@@ -20,8 +21,8 @@ internal sealed class MemberReachabilityExpander(
     IMemberDescriptorPlanner memberDescriptors,
     IMemberExecutionDemandClassifier memberExecutionDemands,
     IMemberExecutionPlanner memberExecutions,
-    IDispatchTargetResolver dispatchTargets,
-    IDispatchTargetBodyClassifier dispatchTargetBodies) : IMemberReachabilityExpander
+    IMemberDispatchTargetExpander dispatchTargets,
+    IDispatchTargetBodyClassifier bodies) : IMemberReachabilityExpander
 {
     private readonly IMemberDescriptorPlanner _memberDescriptors = memberDescriptors ??
         throw new ArgumentNullException(nameof(memberDescriptors));
@@ -29,10 +30,9 @@ internal sealed class MemberReachabilityExpander(
         throw new ArgumentNullException(nameof(memberExecutionDemands));
     private readonly IMemberExecutionPlanner _memberExecutions = memberExecutions ??
         throw new ArgumentNullException(nameof(memberExecutions));
-    private readonly IDispatchTargetResolver _dispatchTargets = dispatchTargets ??
+    private readonly IMemberDispatchTargetExpander _dispatchTargets = dispatchTargets ??
         throw new ArgumentNullException(nameof(dispatchTargets));
-    private readonly IDispatchTargetBodyClassifier _dispatchTargetBodies = dispatchTargetBodies ??
-        throw new ArgumentNullException(nameof(dispatchTargetBodies));
+    private readonly IDispatchTargetBodyClassifier _bodies = bodies ?? throw new ArgumentNullException(nameof(bodies));
 
     public void Expand(ReachabilitySession session)
     {
@@ -43,19 +43,19 @@ internal sealed class MemberReachabilityExpander(
                 session.State.FieldDescriptors.ToImmutable(),
                 IncludePropertyAssociations: true,
                 IncludeNames: session.State.RequiresMemberNames));
-        foreach (var method in memberDescriptorPlan.Methods.Values)
+        foreach (var method in New(memberDescriptorPlan.Methods, session.State.MethodDescriptors))
         {
             session.AddMethodDescriptor(method);
         }
-        foreach (var field in memberDescriptorPlan.Fields.Values)
+        foreach (var field in New(memberDescriptorPlan.Fields, session.State.FieldDescriptors))
         {
             session.AddFieldDescriptor(field);
         }
-        foreach (var property in memberDescriptorPlan.Properties.Values)
+        foreach (var property in InOrder(memberDescriptorPlan.Properties))
         {
             session.AddPropertyDescriptor(property);
         }
-        foreach (var type in memberDescriptorPlan.RequiredTypes)
+        foreach (var type in memberDescriptorPlan.RequiredTypes.OrderBy(static type => type.CanonicalName, StringComparer.Ordinal))
         {
             session.AddDescriptorType(type);
         }
@@ -84,7 +84,7 @@ internal sealed class MemberReachabilityExpander(
             session.EnqueueGenerated(delegateInvocation.ArgumentTarget);
             session.EnqueueGenerated(delegateInvocation.ParameterCountTarget);
             session.EnqueueGenerated(delegateInvocation.InvocationTarget);
-            foreach (var method in delegateInvocation.Methods.Values)
+            foreach (var method in InOrder(delegateInvocation.Methods))
             {
                 foreach (var parameter in method.Signature.ParameterSignatureTypes)
                 {
@@ -97,10 +97,9 @@ internal sealed class MemberReachabilityExpander(
             }
         }
         var plannedExecutions = memberExecution.Methods.ToBuilder();
-        foreach (var pair in memberExecution.Methods)
+        foreach (var execution in InOrder(memberExecution.Methods))
         {
-            var execution = pair.Value;
-            MethodInstanceModel method = execution.Descriptor;
+            MethodInstanceModel method = execution.Callee;
             if (method.Definition.Name == ".ctor")
             {
                 // New runs the constructor on an object or box the intrinsic allocates.
@@ -110,25 +109,14 @@ internal sealed class MemberReachabilityExpander(
             else if (!execution.RequiresDispatch)
             {
                 session.VisitGenerated(CilOperation.Call, method);
+                // A method the compiler replaces at its calls has no function: this call runs the one a delegate to it does.
+                if (!_bodies.RunsAsBody(method)) session.AddCallable(method);
             }
             else
             {
-                var targets = session.State.AllocatedTypes
-                    .OrderBy(type => type.CanonicalName, StringComparer.Ordinal)
-                    .Select(type => _dispatchTargets.Resolve(method, type))
-                    .Where(target => target is not null && _dispatchTargetBodies.RunsAsBody(target.Method))
-                    .Select(target => target!)
-                    .DistinctBy(target => (
-                        target.ReceiverType.CanonicalName,
-                        target.Method.CanonicalName))
-                    .ToImmutableArray();
-                foreach (var target in targets)
+                plannedExecutions[execution.Descriptor.CanonicalName] = execution with
                 {
-                    session.VisitGenerated(CilOperation.CallVirtual, target.Method);
-                }
-                plannedExecutions[pair.Key] = execution with
-                {
-                    Targets = targets,
+                    Targets = _dispatchTargets.Expand(session, method),
                 };
             }
             foreach (var parameter in method.Signature.ParameterSignatureTypes)
@@ -142,7 +130,7 @@ internal sealed class MemberReachabilityExpander(
                 session.AddMemberExecutionValue(method.DeclaringType);
             }
         }
-        foreach (var field in memberExecution.Fields.Values)
+        foreach (var field in InOrder(memberExecution.Fields))
         {
             session.VisitField(field);
             session.AddMemberExecutionValue(field.FieldType);
@@ -156,4 +144,13 @@ internal sealed class MemberReachabilityExpander(
             Methods = plannedExecutions.ToImmutable(),
         };
     }
+
+    // A plan's members by name: the closure reaches them in the order they are added, and the plan's dictionaries list
+    // them in one that differs between two runs of the compiler.
+    private static IEnumerable<T> InOrder<T>(IEnumerable<KeyValuePair<string, T>> members) =>
+        members.OrderBy(static member => member.Key, StringComparer.Ordinal).Select(static member => member.Value);
+
+    // Each expansion plans every descriptor again, and only those the closure lacks add to it.
+    private static IEnumerable<T> New<T>(ImmutableDictionary<string, T> planned, IReadOnlyDictionary<string, T> known) =>
+        InOrder(planned.Where(member => !known.ContainsKey(member.Key)));
 }

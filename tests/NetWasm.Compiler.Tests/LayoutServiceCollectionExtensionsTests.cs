@@ -1,8 +1,8 @@
 // Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
-using Microsoft.Extensions.DependencyInjection;
 using NetWasm.Compiler.Layout;
+using NetWasm.Extensions.DependencyInjection;
 
 namespace NetWasm.Compiler.Tests;
 
@@ -23,6 +23,7 @@ public sealed class LayoutServiceCollectionExtensionsTests
             typeof(IExplicitValueLayoutResolver),
             typeof(IValueLayoutResolverFactory),
             typeof(IValueLayoutProviderFactory),
+            typeof(ITypeIdNumbererFactory),
             typeof(IManagedTypeLayoutCompilerFactory),
             typeof(IManagedObjectLayoutBuilderFactory),
             typeof(IExceptionTypeNameResolver),

@@ -5,6 +5,7 @@ using System;
 using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Linq;
+using System.Runtime.CompilerServices;
 using NetWasm.Compiler.Analysis;
 using NetWasm.Compiler.Analysis.ReceiverFlow;
 using NetWasm.Compiler.Core;
@@ -31,7 +32,7 @@ public sealed class ReplayedExpansionsTests
     public void ALaterBuildWithTheSameReceiversReusesTheExpansionAndTheJoin()
     {
         var calls = 0;
-        var expansions = new ReplayedExpansions(verifies: false);
+        var expansions = SharedReceiverExpansions.Create(verifies: false);
         IReadOnlyList<FlowBound> bounds = [Bound];
         ImmutableHashSet<CliTypeIdentity> reached = [Outside];
 
@@ -51,7 +52,7 @@ public sealed class ReplayedExpansionsTests
     public void ASlotUseWhoseReceiversChangedIsUpdatedByTheChange()
     {
         var calls = new List<CliTypeIdentity>();
-        var expansions = new ReplayedExpansions(verifies: false);
+        var expansions = SharedReceiverExpansions.Create(verifies: false);
         IReadOnlyList<FlowBound> bounds = [Bound];
         ImmutableHashSet<CliTypeIdentity> reached = [ArraySeq];
 
@@ -79,7 +80,7 @@ public sealed class ReplayedExpansionsTests
     [Fact]
     public void UpdatedExpansionsPassVerification()
     {
-        var expansions = new ReplayedExpansions(verifies: true);
+        var expansions = SharedReceiverExpansions.Create(verifies: true);
         IReadOnlyList<FlowBound> bounds = [Bound];
         ImmutableHashSet<CliTypeIdentity> reached = [];
         CliTypeIdentity[][] builds = [[ArraySeq], [ArraySeq, ListSeq, Outside], [ListSeq], [], [Outside, ArraySeq]];
@@ -97,7 +98,7 @@ public sealed class ReplayedExpansionsTests
     [Fact]
     public void SitesWithEqualBoundsShareAnExpansion()
     {
-        var expansions = new ReplayedExpansions(verifies: true);
+        var expansions = SharedReceiverExpansions.Create(verifies: true);
         var targets = Targets(ArraySeq, ListSeq);
         expansions.BeginBuild();
 
@@ -114,7 +115,7 @@ public sealed class ReplayedExpansionsTests
     [Fact]
     public void VerificationFailsLoudlyWhenAReuseDiffersFromAFreshComputation()
     {
-        var expansions = new ReplayedExpansions(verifies: true);
+        var expansions = SharedReceiverExpansions.Create(verifies: true);
         IReadOnlyList<FlowBound> bounds = [Bound];
         ImmutableHashSet<CliTypeIdentity> reached = [ArraySeq];
         expansions.BeginBuild();
@@ -131,7 +132,7 @@ public sealed class ReplayedExpansionsTests
     [Fact]
     public void VerificationUsesEachBuildsOwnWithin()
     {
-        var expansions = new ReplayedExpansions(verifies: true, static () => static (_, _) => false);
+        var expansions = SharedReceiverExpansions.Create(verifies: true, static () => static (_, _) => false);
         IReadOnlyList<FlowBound> bounds = [Bound];
         ImmutableHashSet<CliTypeIdentity> reached = [];
         expansions.BeginBuild();
@@ -150,7 +151,7 @@ public sealed class ReplayedExpansionsTests
     [InlineData(false)]
     public void AJoinFollowsItsExpansionsChange(bool verifies)
     {
-        var expansions = new ReplayedExpansions(verifies);
+        var expansions = SharedReceiverExpansions.Create(verifies);
         IReadOnlyList<FlowBound> bounds = [Bound];
         ImmutableHashSet<CliTypeIdentity> reached = [ArraySeq, Outside];
         CliTypeIdentity[][] builds = [[ArraySeq, ListSeq], [ListSeq], [ListSeq, ArraySeq], [ArraySeq], [ArraySeq]];
@@ -170,7 +171,7 @@ public sealed class ReplayedExpansionsTests
     [Fact]
     public void AJoinMoreThanOneChangeBehindIsMadeAgain()
     {
-        var expansions = new ReplayedExpansions(verifies: true);
+        var expansions = SharedReceiverExpansions.Create(verifies: true);
         IReadOnlyList<FlowBound> bounds = [Bound];
         ImmutableHashSet<CliTypeIdentity> reached = [ArraySeq];
 
@@ -187,14 +188,105 @@ public sealed class ReplayedExpansionsTests
         Assert.True(other.SetEquals([ListSeq, Sequence, Outside]));
     }
 
+    // A first build's calls whose bounds hold what reached them admit the expansion itself; those the same receivers from
+    // outside the bounds reached admit one set, whichever set brought them.
     [Fact]
-    public void AJoinIsTheExpansionItselfWhenItHoldsWhatReached()
+    public void AFirstBuildsCallsThatAdmitTheSameShareOneSet()
     {
-        ImmutableHashSet<CliTypeIdentity> expansion = [ArraySeq, ListSeq];
+        var expansions = SharedReceiverExpansions.Create(verifies: false);
+        var targets = Targets(ArraySeq, ListSeq);
+        expansions.BeginBuild();
+        ImmutableHashSet<CliTypeIdentity> Joined(params CliTypeIdentity[] reached) =>
+            expansions.Joined(Slot, [Bound], reached.ToHashSet(), targets, Within([]));
 
-        Assert.Same(expansion, ReplayedExpansions.Joined(expansion, new HashSet<CliTypeIdentity> { ListSeq }));
-        Assert.True(ReplayedExpansions.Joined(expansion, new HashSet<CliTypeIdentity> { Outside }).SetEquals([ArraySeq, ListSeq, Outside]));
+        var within = Joined(ListSeq);
+        var outside = Joined(Outside);
+
+        Assert.True(within.SetEquals([ArraySeq, ListSeq]));
+        Assert.Same(within, Joined());
+        Assert.True(outside.SetEquals([ArraySeq, ListSeq, Outside]));
+        Assert.Same(outside, Joined(Outside, ArraySeq));
         Assert.Empty(ReplayedExpansions.Expand(null, [Bound], static (_, _) => true));
+    }
+
+    [Fact]
+    public void CallsWithoutBoundsThatTheSameReceiversReachedShareOneSet()
+    {
+        var expansions = SharedReceiverExpansions.Create(verifies: false);
+        expansions.BeginFirstBuild();
+
+        var first = expansions.Reached(new HashSet<CliTypeIdentity> { ArraySeq, Outside });
+
+        Assert.True(first.SetEquals([ArraySeq, Outside]));
+        Assert.Same(first, expansions.Reached(new HashSet<CliTypeIdentity> { Outside, ArraySeq }));
+    }
+
+    // Calls whose different bounds hold the same receivers admit one set. Each bound is asked about each receiver once,
+    // in whatever calls it is, and about those that arrive later.
+    [Fact]
+    public void DifferentBoundsThatHoldTheSameShareOneSet()
+    {
+        var asked = new List<(CliTypeIdentity Receiver, CliTypeIdentity Bound)>();
+        bool Within(CliTypeIdentity receiver, FlowBound bound)
+        {
+            asked.Add((receiver, bound.Types[0]));
+            return bound.Types[0] == Sequence || bound.Types[0] == receiver;
+        }
+        var expansions = SharedReceiverExpansions.Create(verifies: false);
+        var array = FlowBound.Of(ArraySeq, "array");
+        var list = FlowBound.Of(ListSeq, "list");
+        HashSet<CliTypeIdentity> nothing = [];
+
+        expansions.BeginBuild();
+        var targets = Targets(ArraySeq, ListSeq);
+        var all = expansions.Joined(Slot, [Bound], nothing, targets, Within);
+        var withArray = expansions.Joined(Slot, [array, Bound], nothing, targets, Within);
+        var withBoth = expansions.Joined(Slot, [list, Bound, array], nothing, targets, Within);
+        var listOnly = expansions.Joined(Slot, [list], nothing, targets, Within);
+        var narrow = expansions.Joined(Slot, [list, array], nothing, targets, Within);
+
+        Assert.True(all.SetEquals([ArraySeq, ListSeq]));
+        Assert.Same(all, withArray);
+        Assert.Same(all, withBoth);
+        Assert.Equal([ListSeq], listOnly);
+        Assert.Same(all, narrow);
+        Assert.Equal(6, asked.Count);
+
+        asked.Clear();
+        expansions.BeginBuild();
+        targets = Targets(ArraySeq, Outside);
+
+        Assert.True(expansions.Joined(Slot, [array, Bound], nothing, targets, Within).SetEquals([ArraySeq, Outside]));
+        Assert.Equal([ArraySeq], expansions.Joined(Slot, [list, array], nothing, targets, Within));
+        Assert.Empty(expansions.Joined(Slot, [list], nothing, targets, Within));
+        Assert.Equal(3, asked.Count);
+        Assert.All(asked, static question => Assert.Equal(Outside, question.Receiver));
+    }
+
+    // Sites that different sets reached share the set they admit while they add the same to the expansion: when a type
+    // leaves the slot use that reached them all, and when it comes back.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void SitesThatAddTheSameToAnExpansionShareTheSetTheyAdmit(bool verifies)
+    {
+        var expansions = SharedReceiverExpansions.Create(verifies);
+        IReadOnlyList<FlowBound> bounds = [Bound];
+        ImmutableHashSet<CliTypeIdentity> one = [ArraySeq];
+        ImmutableHashSet<CliTypeIdentity> other = [ArraySeq, ListSeq];
+        CliTypeIdentity[][] builds = [[ArraySeq, ListSeq], [ListSeq], [ListSeq, Sequence], [ListSeq, ArraySeq]];
+
+        foreach (var receivers in builds)
+        {
+            expansions.BeginBuild();
+            var first = expansions.Admitted("Caller@20", Slot, bounds, one, Targets(receivers), Within([]));
+            var second = expansions.Admitted("Other@4", Slot, bounds, other, Targets(receivers), Within([]));
+            var again = expansions.Admitted("Third@7", Slot, bounds, one, Targets(receivers), Within([]));
+
+            Assert.True(first.SetEquals([ArraySeq, .. receivers]));
+            Assert.Same(first, second);
+            Assert.Same(first, again);
+        }
     }
 
     // A first build's expansion is kept: the next build (a replay, or a first build again after a restart) updates it by
@@ -203,16 +295,16 @@ public sealed class ReplayedExpansionsTests
     public void AFirstBuildsExpansionIsKeptForTheNextBuild()
     {
         var calls = new List<CliTypeIdentity>();
-        var expansions = new ReplayedExpansions(verifies: false);
+        var expansions = SharedReceiverExpansions.Create(verifies: false);
         IReadOnlyList<FlowBound> bounds = [Bound];
 
         expansions.BeginBuild();
-        var first = expansions.Expanded(Slot, bounds, Targets(ArraySeq, Outside), Within(calls));
+        var first = expansions.Joined(Slot, bounds, new HashSet<CliTypeIdentity>(), Targets(ArraySeq, Outside), Within(calls));
         calls.Clear();
         expansions.BeginBuild();
-        var again = expansions.Expanded(Slot, [Bound], Targets(Outside, ArraySeq), Within(calls));
+        var again = expansions.Joined(Slot, [Bound], new HashSet<CliTypeIdentity>(), Targets(Outside, ArraySeq), Within(calls));
         expansions.BeginBuild();
-        var restarted = expansions.Expanded(Slot, [Bound], Targets(ArraySeq, Outside, ListSeq), Within(calls));
+        var restarted = expansions.Joined(Slot, [Bound], new HashSet<CliTypeIdentity>(), Targets(ArraySeq, Outside, ListSeq), Within(calls));
         var replayed = expansions.Admitted("Caller@20", Slot, bounds, restarted, Targets(ArraySeq, Outside, ListSeq), Within(calls));
 
         Assert.True(first.SetEquals([ArraySeq]));
@@ -222,39 +314,68 @@ public sealed class ReplayedExpansionsTests
         Assert.Equal([ListSeq], calls);
     }
 
-    // A replay's first join where what reached the site is the expansion, or the expansion before its last update, reads
-    // nothing that reached it: the join is the expansion, or the expansion with what the update took out. Verification
-    // checks each against a join made from what reached the site.
+    // A replay's first join where what reached the site is the expansion before its last update reads nothing that
+    // reached it: the join is the expansion with what the update took out. Verification checks it against a join made
+    // from what reached the site.
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
     public void AReplaysJoinOverTheFirstBuildsExpansionFollowsItsUpdate(bool verifies)
     {
-        var expansions = new ReplayedExpansions(verifies);
+        var expansions = SharedReceiverExpansions.Create(verifies);
         IReadOnlyList<FlowBound> bounds = [Bound];
 
         expansions.BeginBuild();
-        var first = expansions.Expanded(Slot, bounds, Targets(ArraySeq, ListSeq, Outside), Within([]));
+        var first = expansions.Joined(Slot, bounds, new HashSet<CliTypeIdentity>(), Targets(ArraySeq, ListSeq, Outside), Within([]));
         expansions.BeginBuild();
-        var same = expansions.Admitted("Caller@20", Slot, bounds, first, Targets(ArraySeq, ListSeq, Outside), Within([]));
-        expansions.BeginBuild();
-        var updated = expansions.Admitted("Other@4", Slot, bounds, first, Targets(ArraySeq, Sequence), Within([]));
+        var updated = expansions.Admitted("Caller@20", Slot, bounds, first, Targets(ArraySeq, Sequence), Within([]));
 
-        Assert.Same(first, same);
+        Assert.True(first.SetEquals([ArraySeq, ListSeq]));
         Assert.True(updated.SetEquals([ArraySeq, ListSeq, Sequence]));
+    }
+
+    // The expansions outlive the builds, but not what reached the calls of a flow that a new one replaced, nor the sets a
+    // build made that nothing holds.
+    [Fact]
+    public void ANewFlowHoldsNothingOfTheOneBefore()
+    {
+        var expansions = SharedReceiverExpansions.Create(verifies: false);
+        IReadOnlyList<FlowBound> bounds = [Bound];
+
+        var earlier = Reached(expansions, bounds);
+        expansions.BeginFirstBuild();
+        GC.Collect();
+        GC.WaitForPendingFinalizers();
+        GC.Collect();
+
+        Assert.All(earlier, static set => Assert.False(set.IsAlive));
+        Assert.True(expansions.Joined(Slot, bounds, new HashSet<CliTypeIdentity>(), Targets(ArraySeq, ListSeq), Within([]))
+            .SetEquals([ArraySeq, ListSeq]));
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static WeakReference[] Reached(ReplayedExpansions expansions, IReadOnlyList<FlowBound> bounds)
+    {
+        expansions.BeginFirstBuild();
+        var reached = expansions.Reached(new HashSet<CliTypeIdentity> { ArraySeq, Outside });
+        expansions.BeginBuild();
+        var admitted = expansions.Admitted("Caller@20", Slot, bounds, reached, Targets(ArraySeq, ListSeq), Within([]));
+        return [new(reached), new(admitted)];
     }
 
     [Fact]
     public void RejectsMissingArguments()
     {
-        var expansions = new ReplayedExpansions(verifies: false);
+        var expansions = SharedReceiverExpansions.Create(verifies: false);
         var targets = Targets(ArraySeq);
         Assert.Throws<ArgumentNullException>(() => expansions.Admitted(null!, Slot, [Bound], [], targets, static (_, _) => true));
         Assert.Throws<ArgumentNullException>(() => expansions.Admitted("s", Slot, null!, [], targets, static (_, _) => true));
         Assert.Throws<ArgumentNullException>(() => expansions.Admitted("s", Slot, [Bound], null!, targets, static (_, _) => true));
         Assert.Throws<ArgumentNullException>(() => expansions.Admitted("s", Slot, [Bound], [], targets, null!));
-        Assert.Throws<ArgumentNullException>(() => expansions.Expanded(Slot, null!, targets, static (_, _) => true));
-        Assert.Throws<ArgumentNullException>(() => expansions.Expanded(Slot, [Bound], targets, null!));
+        Assert.Throws<ArgumentNullException>(() => expansions.Joined(Slot, null!, new HashSet<CliTypeIdentity>(), targets, static (_, _) => true));
+        Assert.Throws<ArgumentNullException>(() => expansions.Joined(Slot, [Bound], new HashSet<CliTypeIdentity>(), targets, null!));
+        Assert.Throws<ArgumentNullException>(() => expansions.Joined(Slot, [Bound], null!, targets, static (_, _) => true));
+        Assert.Throws<ArgumentNullException>(() => new ReplayedExpansions(verifies: false, null!));
     }
 
     private static CliTypeIdentity Named(string name) => CliTypeIdentity.Named(new("Test"), "Test", name, false);

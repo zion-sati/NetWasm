@@ -24,7 +24,7 @@ public sealed class RangeCalculatorTests
         var graph = Validated(Body([source], [],
             Code(CilOperation.LoadArgument, 0), Code(operation, conversion), Code(CilOperation.Pop), Code(CilOperation.Return)));
         var stack = Stack(Value(low, high));
-        var computed = new RangeCalculator().Calculate(graph.Graph.MethodBody.Instructions[1], stack, kind, graph);
+        var computed = new RangeCalculator(new BranchDecider(new BranchNarrower())).Calculate(graph.Graph.MethodBody.Instructions[1], stack, kind, graph);
         Assert.Equal(computed is null ? 1 : 0, stack.Count);
         return Show(computed);
     }
@@ -58,7 +58,7 @@ public sealed class RangeCalculatorTests
     private static string Compute(CilOperation operation, IntegerRange? left, IntegerRange? right, CliValueKind kind = CliValueKind.I4)
     {
         var stack = Stack(new RangeValue(left, -1), new RangeValue(right, -1));
-        var computed = new RangeCalculator().Calculate(At(0, operation), stack, kind, null!);
+        var computed = new RangeCalculator(new BranchDecider(new BranchNarrower())).Calculate(At(0, operation), stack, kind, null!);
         Assert.Equal(computed is null ? 2 : 0, stack.Count);
         return Show(computed);
     }
@@ -70,6 +70,22 @@ public sealed class RangeCalculatorTests
     [InlineData(CilOperation.CompareLessThanSigned)]
     [InlineData(CilOperation.CompareLessThanUnsigned)]
     public void AComparisonPushesZeroOrOne(CilOperation operation) => Assert.Equal("[0,1]", Compute(operation, R(0, 9), R(0, 9)));
+
+    // Take's limit less one is never the -1 that stands for no limit.
+    [Theory]
+    [InlineData(CilOperation.CompareEqual, 0, 9, -1, -1, "[0,0]")]
+    [InlineData(CilOperation.CompareEqual, 4, 4, 4, 4, "[1,1]")]
+    [InlineData(CilOperation.CompareGreaterThanSigned, 5, 9, 2, 4, "[1,1]")]
+    [InlineData(CilOperation.CompareGreaterThanSigned, 2, 5, 5, 9, "[0,0]")]
+    [InlineData(CilOperation.CompareLessThanSigned, 2, 4, 5, 9, "[1,1]")]
+    [InlineData(CilOperation.CompareLessThanSigned, 5, 9, 2, 5, "[0,0]")]
+    [InlineData(CilOperation.CompareGreaterThanUnsigned, 5, 9, -2, -1, "[0,1]")]
+    [InlineData(CilOperation.CompareLessThanUnsigned, -2, -1, 5, 9, "[0,1]")]
+    public void AComparisonTheRangesSettleGivesItsAnswer(CilOperation operation, long low, long high, long otherLow, long otherHigh,
+        string expected) => Assert.Equal(expected, Compute(operation, R(low, high), R(otherLow, otherHigh)));
+
+    [Fact]
+    public void AComparisonOfNoIntegersPushesZeroOrOne() => Assert.Equal("[0,1]", Compute(CilOperation.CompareEqual, null, R(1, 1)));
 
     [Theory]
     [InlineData(CilOperation.Divide, 10, 20, 2, 5, "[2,10]")]

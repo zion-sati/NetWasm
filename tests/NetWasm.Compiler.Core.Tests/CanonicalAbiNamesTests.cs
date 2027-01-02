@@ -143,6 +143,18 @@ public sealed class CanonicalAbiNamesTests
             CanonicalAbiNames.CoreInterfaceName(interfaceName));
     }
 
+    [Theory]
+    [InlineData(WasmTarget.Wasm32, "cm32p2_startup_snapshot")]
+    [InlineData(WasmTarget.Wasm64, "cm64p2_startup_snapshot")]
+    public void NamesTheStartupSnapshotForItsTarget(WasmTarget target, string expected) =>
+        Assert.Equal(expected, CanonicalAbiNames.StartupSnapshot(target));
+
+    [Theory]
+    [InlineData("", "run", "[async-lift]run")]
+    [InlineData("pkg:api/iface@1.2.0", "[method]file.read", "[async-lift]pkg:api/iface@1.2.0#[method]file.read")]
+    public void NamesAnAsynchronousExportByItsFullWorldKey(string interfaceName, string function, string expected) =>
+        Assert.Equal(expected, CanonicalAbiNames.AsyncExport(interfaceName, function));
+
     [Fact]
     public void RejectsUnknownTargets()
     {

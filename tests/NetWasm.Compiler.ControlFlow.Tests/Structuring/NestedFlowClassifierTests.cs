@@ -19,7 +19,7 @@ public sealed class NestedFlowClassifierTests
     public void AGroupWithoutNestedGroupsHasOnePartAndOneFoundIsNotAskedAgain()
     {
         var group = new ExceptionGroupSource(0, 4, []);
-        var transfers = new CountedTransfers();
+        var transfers = new CountedTransfers(null);
         var classifier = new NestedFlowClassifier(new ProtectedPartStartReader(), new TryTreeBuilder(), transfers);
         var state = State(4, (0, 1), (1, 2), (2, 1));
 
@@ -76,48 +76,29 @@ public sealed class NestedFlowClassifierTests
         Assert.Equal([middle], Classify(state, (outer, [middle]), (middle, [inner]), (inner, [])));
     }
 
+    // Each group's try holds the next one's, and the steps into them are each to the next part's entry. One transfer
+    // returns to the first part of the innermost group's parent. Reading each group's whole try made this the square of
+    // the depth. One pass asks about each edge at most once and climbs the try tree for it, a logarithm of the depth.
     [Fact]
-    public void DeepNestingReadsEachEdgeOnce()
+    public void DeepNestingAsksAboutEachEdgeOnce()
     {
-        // Each group's try holds the next one's, and the steps into them are each to the next part's entry. One transfer
-        // returns to the first part of the innermost group's parent. Reading each group's whole try made this the
-        // square of the depth: four times the depth took sixteen times as long. One pass over the edges, with a climb of
-        // the try tree per edge, takes a little over four times as long. Each depth keeps its fastest of five runs, so a
-        // shared or instrumented machine's pauses do not decide the ratio.
-        _ = DeepNesting(20_000);
-        var shallow = Fastest(50_000);
-        var deep = Fastest(200_000);
-
-        Assert.True(deep < shallow * 8, $"Four times the depth took {deep / shallow:F1} times as long ({shallow} then {deep}).");
-    }
-
-    private static TimeSpan Fastest(int depth) => Enumerable.Range(0, 5).Select(_ => DeepNesting(depth)).Min();
-
-    // Classifies the nesting at the depth, checks the answer and gives the time it took.
-    private static TimeSpan DeepNesting(int depth)
-    {
-        var blocks = depth * 2 + 2;
-        var groups = new (ExceptionGroupSource Source, ExceptionGroupSource[] Children)[depth];
+        const int depth = 20_000;
+        const int blocks = depth * 2 + 2;
         var sources = Enumerable.Range(0, depth).Select(level => new ExceptionGroupSource(level, blocks - 2 * level, [])).ToArray();
-        for (var level = 0; level < depth; level++)
-        {
-            groups[level] = (sources[level], level + 1 < depth ? [sources[level + 1]] : []);
-        }
-        var innermost = sources[depth - 1];
-        var edges = Enumerable.Range(0, blocks - 1).Select(block => (block, block + 1)).ToList();
+        var groups = new CountedList<NestedFlowGroup>(
+            [.. sources.Select((source, level) => new NestedFlowGroup(source, level + 1 < depth ? [sources[level + 1]] : []))]);
         var parent = sources[depth - 2];
-        edges.Add((parent.TryOffset + 2, parent.TryOffset));
-        var state = State(blocks, [.. edges]);
-        GC.Collect();
-        GC.WaitForPendingFinalizers();
-        var started = System.Diagnostics.Stopwatch.StartNew();
+        (int, int)[] edges =
+            [.. Enumerable.Range(0, blocks - 1).Select(block => (block, block + 1)), (parent.TryOffset + 2, parent.TryOffset)];
+        var transfers = new CountedTransfers(new PartTransferClassifier());
 
-        var found = Classify(state, groups);
+        var found = new NestedFlowClassifier(new ProtectedPartStartReader(), new TryTreeBuilder(), transfers)
+            .Classify(State(blocks, edges), groups);
 
-        var elapsed = started.Elapsed;
         Assert.Equal([parent], found);
-        Assert.DoesNotContain(innermost, found);
-        return elapsed;
+        Assert.InRange(transfers.Asked, 1, edges.Length);
+        // A few reads for each group and block to build the tree, and for each edge at most two for each of its 15 levels.
+        Assert.InRange(groups.Read, 1, edges.Length * 40);
     }
 
     private static ExceptionGroupSource[] Classify(
@@ -152,14 +133,35 @@ public sealed class NestedFlowClassifierTests
             ImmutableDictionary<int, ImmutableArray<CliValueKind>>.Empty));
     }
 
-    private sealed class CountedTransfers : IPartTransferClassifier
+    // Counts the questions; without a classifier to ask, every transfer crosses parts.
+    private sealed class CountedTransfers(IPartTransferClassifier? classifier) : IPartTransferClassifier
     {
         public int Asked { get; private set; }
 
         public bool Crosses(int[] partStarts, int from, int to)
         {
             Asked++;
-            return true;
+            return classifier is null || classifier.Crosses(partStarts, from, to);
         }
+    }
+
+    private sealed class CountedList<T>(IReadOnlyList<T> items) : IReadOnlyList<T>
+    {
+        public int Read { get; private set; }
+
+        public int Count => items.Count;
+
+        public T this[int index]
+        {
+            get
+            {
+                Read++;
+                return items[index];
+            }
+        }
+
+        public IEnumerator<T> GetEnumerator() => items.GetEnumerator();
+
+        System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
     }
 }

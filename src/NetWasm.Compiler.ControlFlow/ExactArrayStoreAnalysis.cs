@@ -14,8 +14,8 @@ namespace NetWasm.Compiler.ControlFlow;
 public interface IExactArrayStoreAnalysis
 {
     /// <summary>
-    /// The offsets of the stelem and stelem.ref instructions whose array's static element type is its actual one on
-    /// every path to them. The entry stacks give each reachable instruction's stack; an argument's type is asked for by
+    /// The offsets of the stelem and stelem.ref instructions whose array's static element type is its actual one, and
+    /// whose value is known to be of it, on every path to them. The entry stacks give each reachable instruction's stack; an argument's type is asked for by
     /// its index, counting <c>this</c>.
     /// </summary>
     ImmutableHashSet<int> ExactStores(
@@ -25,14 +25,17 @@ public interface IExactArrayStoreAnalysis
         Func<int, CliTypeIdentity> argumentType);
 }
 
-// A reference store needs the covariant check only because an array can be typed by a base of its element type.
-// Verified IL makes the value assignable to the static element type, so when that type is the array's actual element
-// type the check cannot fail: the array came from newarr, or its static element type is a sealed class or string.
-// RyuJIT skips the same check.
+// A reference store needs the covariant check only because an array can be typed by a base of its element type. When the
+// static element type is the array's actual one, as when the array came from newarr or its static element type is string or
+// a sealed class no variance applies to, a value of that type cannot fail it. The value's own type has to say so: C# checks a value against the
+// type its array has in the source, and a rewrite can put the string[] an object[] was made of in the object[]'s place.
+// An object[] takes any value. RyuJIT skips the same check.
 // Emission plans its checks with this analysis and exception discovery asks it which stores need no exception, so a
 // program whose every reference store is exact carries no ArrayTypeMismatchException.
 public sealed class ExactArrayStoreAnalysis(IExactArrayStateSolver states) : IExactArrayStoreAnalysis
 {
+    private static readonly CliTypeIdentity Object =
+        CliTypeIdentity.Primitive("object", CliValueKind.ManagedReference, isValueType: false);
     private readonly IExactArrayStateSolver _states = states ?? throw new ArgumentNullException(nameof(states));
 
     public ImmutableHashSet<int> ExactStores(
@@ -54,7 +57,8 @@ public sealed class ExactArrayStoreAnalysis(IExactArrayStateSolver states) : IEx
         for (var index = 0; index < instructions.Length; index++)
         {
             if (instructions[index].Operation is CilOperation.StoreArrayElementReference or CilOperation.StoreArrayElement &&
-                states[index] is { Length: >= 3 } state && state[^3])
+                states[index] is [.., { IsExactArray: true, Type.ElementType: { } element }, _, var value] &&
+                (value.IsNull || element.Equals(Object) || element.Equals(value.Type)))
             {
                 stores.Add(instructions[index].Offset);
             }

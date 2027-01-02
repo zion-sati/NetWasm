@@ -37,7 +37,7 @@ internal sealed class DeclaredTypeFixture : ITypeFinder, ITypeDefinitionResolver
     internal MethodInstanceModel Instance(int method, params CliTypeIdentity[] arguments) =>
         new(_methods[method], Identity, [.. arguments], _methods[method].Signature);
 
-    public TypeDefinitionModel FindType(string fullName)
+    public TypeDefinitionModel FindType(string fullName, string feature)
     {
         Assert.Equal(Type.FullName, fullName);
         return Type;

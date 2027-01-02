@@ -40,6 +40,14 @@ public sealed class EditedFlowCallPairerTests
         Assert.Empty(calls.Calls);
     }
 
+    // The last compile lists no calls where none waits for the flow.
+    [Fact]
+    public void CallsDispatchedByTheirDeclaringTypePairNothing()
+    {
+        Assert.True(Pair([Site(4, Virtual)], [], ReceiverFlowDispatchPolicy.NoCall).Holds(out var calls, out _));
+        Assert.Empty(calls.Calls);
+    }
+
     [Fact]
     public void AnotherNumberOfCallsDoesNotPair()
     {
@@ -55,21 +63,27 @@ public sealed class EditedFlowCallPairerTests
             obstacle);
     }
 
+    [Theory]
+    [InlineData(4, null)]
+    [InlineData(6, "'s audited call 0 moved")]
+    public void AnAuditedCallPairsWhereItWas(int offset, string? obstacle)
+    {
+        var paired = Pair([Site(offset, Virtual)], [new(4, Virtual.CanonicalName)], audits: true).Holds(out var calls, out var found);
+
+        Assert.Equal(obstacle is null, paired);
+        Assert.Equal(obstacle is null ? null : Caller.CanonicalName + obstacle, found);
+        Assert.Equal(obstacle is null ? 1 : 0, calls?.Calls.Length ?? 0);
+    }
+
     private static DispatchCallSiteModel Site(int offset, MethodInstanceModel declaration) =>
         new(Caller.CanonicalName, offset, declaration, []);
 
-    private static CutoffFinding<EditedFlowCalls> Pair(DispatchCallSiteModel[] sites, ImmutableArray<FlowSiteRecord> before) =>
+    private static CutoffFinding<EditedFlowCalls> Pair(DispatchCallSiteModel[] sites, ImmutableArray<FlowSiteRecord> before,
+        ReceiverFlowDispatchPolicy dispatch = ReceiverFlowDispatchPolicy.EveryVirtualCall, bool audits = false) =>
         new EditedFlowCallPairer().Pair(EditedMethodFixtures.Edited(sites, EditedMethodFixtures.Analysis(Caller)),
             new Dictionary<string, MethodContributionRecord>
             {
                 [Caller.CanonicalName] = new("App", 0x06000001, default) { FlowSites = before },
             },
-            Preparation());
-
-    private static CompilationPreparation Preparation() => new(
-        ComponentBoundaryContract.Empty, new(Caller.Definition, []), [], ReachabilityRoots.Empty, null, null,
-        new WasmOptimizationSettings(FinalWasmOptimization.O0, ManagedOptimizationMode.Development,
-            WasmInlineAnnotationSelection.SizeAware, WasmInlineAnnotationSelection.SizeAware)
-        { ReceiverFlowDispatch = ReceiverFlowDispatchPolicy.EveryVirtualCall },
-        PlatformWorldCapabilities.Of(false, false, false));
+            EditedMethodFixtures.Preparation(dispatch) with { ReceiverFlowAuditFailure = audits ? Direct.Definition.Key : null });
 }

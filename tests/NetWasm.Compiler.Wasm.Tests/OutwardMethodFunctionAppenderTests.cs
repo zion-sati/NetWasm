@@ -3,6 +3,7 @@
 
 using System.Collections.Immutable;
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Core.Numbering;
 using NetWasm.Compiler.Wasm.Emission;
 using NetWasm.Compiler.Wasm.Emission.GeneratedFunctions;
 using NetWasm.Compiler.Wasm.Emission.Methods;
@@ -27,7 +28,7 @@ public sealed class OutwardMethodFunctionAppenderTests
         var request = CreateRequest(method) with
         {
             AsyncBinding = binding,
-            AsyncNames = ManagedAsyncBoundaryNames.ForExport(binding),
+            AsyncNames = ManagedAsyncBoundaryNames.ForExport(binding, "run"),
             AsyncKinds = ManagedAsyncBoundaryKinds.Export,
             Initialization = TestRuntimeInitialization.Create(64, selection),
         };
@@ -38,7 +39,7 @@ public sealed class OutwardMethodFunctionAppenderTests
         Assert.Equal(1, helpers.Count);
         Assert.Same(ManagedAsyncBoundaryKinds.Export, helpers.Kinds);
         Assert.Equal(new AsyncTaskCompletionPlan(0,
-            WasmRuntimeImports.CreateCatalog().Resolve(RuntimeImportSymbol.ManagedExceptionCapture, selection)),
+            WasmRuntimeImports.CreateCatalog().Resolve(RuntimeImportSymbol.ManagedExceptionCapture, selection), 0),
             helpers.Completion);
     }
 
@@ -117,7 +118,7 @@ public sealed class OutwardMethodFunctionAppenderTests
         var binding = asynchronous ? CreateBinding(method) : null;
         var names = binding is null
             ? null
-            : ManagedAsyncBoundaryNames.ForExport(binding);
+            : ManagedAsyncBoundaryNames.ForExport(binding, "run");
         var kinds = binding is null ? null : ManagedAsyncBoundaryKinds.Export;
         var selection = new RuntimeImportSelection(WasmModuleProfile.CoreApplication, false,
             IncludeExceptionCapture: true);
@@ -157,7 +158,7 @@ public sealed class OutwardMethodFunctionAppenderTests
             Assert.Same(names, helpers.Names);
             Assert.Same(kinds, helpers.Kinds);
             Assert.Equal(new AsyncTaskCompletionPlan(0,
-                WasmRuntimeImports.CreateCatalog().Resolve(RuntimeImportSymbol.ManagedExceptionCapture, selection)),
+                WasmRuntimeImports.CreateCatalog().Resolve(RuntimeImportSymbol.ManagedExceptionCapture, selection), 0),
                 helpers.Completion);
             Assert.Equal(CliValueKind.I4, functions[0].Type.Result);
         }
@@ -221,15 +222,25 @@ public sealed class OutwardMethodFunctionAppenderTests
         Assert.Throws<ArgumentException>(() => appender.Append(valid with
         {
             AsyncBinding = binding,
-            AsyncNames = ManagedAsyncBoundaryNames.ForExport(binding),
+            AsyncNames = ManagedAsyncBoundaryNames.ForExport(binding, "run"),
             AsyncKinds = null,
         }));
         Assert.Throws<InvalidOperationException>(() => appender.Append(valid with
         {
             AsyncBinding = binding with { GetVoidResult = null },
-            AsyncNames = ManagedAsyncBoundaryNames.ForExport(binding),
+            AsyncNames = ManagedAsyncBoundaryNames.ForExport(binding, "run"),
             AsyncKinds = ManagedAsyncBoundaryKinds.Export,
         }));
+        // The runtime has its exception capture here, so it is the missing method that is refused.
+        var refused = Assert.Throws<InvalidOperationException>(() => appender.Append(valid with
+        {
+            AsyncBinding = binding with { NotifyCompletion = null },
+            AsyncNames = ManagedAsyncBoundaryNames.ForExport(binding, "run"),
+            AsyncKinds = ManagedAsyncBoundaryKinds.Export,
+            Initialization = TestRuntimeInitialization.Create(64, new RuntimeImportSelection(
+                WasmModuleProfile.CoreApplication, false, IncludeExceptionCapture: true)),
+        }));
+        Assert.Equal("An asynchronous boundary requires task completion notification.", refused.Message);
         Assert.Empty(valid.Functions);
     }
 
@@ -276,7 +287,7 @@ public sealed class OutwardMethodFunctionAppenderTests
             AsyncBinding = binding,
             AsyncNames = binding is null
                 ? null
-                : ManagedAsyncBoundaryNames.ForExport(binding),
+                : ManagedAsyncBoundaryNames.ForExport(binding, "run"),
             AsyncKinds = binding is null ? null : ManagedAsyncBoundaryKinds.Export,
             Initialization = TestRuntimeInitialization.Create(64, new RuntimeImportSelection(
                 WasmModuleProfile.CoreApplication, false, IncludeExceptionCapture: true)),
@@ -314,7 +325,7 @@ public sealed class OutwardMethodFunctionAppenderTests
         var request = CreateRequest(method) with
         {
             AsyncBinding = binding,
-            AsyncNames = ManagedAsyncBoundaryNames.ForExport(binding),
+            AsyncNames = ManagedAsyncBoundaryNames.ForExport(binding, "run"),
             AsyncKinds = ManagedAsyncBoundaryKinds.Export,
             Initialization = TestRuntimeInitialization.Create(64, new RuntimeImportSelection(
                 WasmModuleProfile.CoreApplication, false, IncludeExceptionCapture: true)),
@@ -376,7 +387,7 @@ public sealed class OutwardMethodFunctionAppenderTests
             instance,
             instance,
             instance)
-        { GetVoidResult = instance };
+        { GetVoidResult = instance, NotifyCompletion = instance };
     }
 
     private sealed class RecordingAsyncWrapperEmitter :
@@ -494,6 +505,8 @@ public sealed class OutwardMethodFunctionAppenderTests
     private sealed class FixedFunctionIndexResolver : IFunctionIndexResolver
     {
         public OptionalFunctionIndex ManagedThrowFunction => OptionalFunctionIndex.At(7);
+
+        public ProgramNumber Resolve(FunctionAddress address) => throw new NotSupportedException();
 
         public int Resolve(InteropImportKey import) => Resolve(import.Method);
 

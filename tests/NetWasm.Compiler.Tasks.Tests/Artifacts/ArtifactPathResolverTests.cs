@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using NetWasm.Compiler.Tasks.Artifacts;
+using NetWasm.Hosting.Build.Digests;
 
 namespace NetWasm.Compiler.Tasks.Tests.Artifacts;
 
@@ -52,7 +53,7 @@ public sealed class ArtifactPathResolverTests : IDisposable
     [Fact]
     public void ItsUsersNeedIt()
     {
-        Assert.Throws<ArgumentNullException>(() => new CompilerArtifactManifestBuilder(new Sha256ArtifactFileDigestCalculator(), null!));
+        Assert.Throws<ArgumentNullException>(() => new CompilerArtifactManifestBuilder(new FileDigestReader(), null!));
         Assert.Throws<ArgumentNullException>(() => new NetWasm.Compiler.Tasks.MsBuild.CompilerArtifactManifestTaskRequestBuilder(null!));
     }
 }

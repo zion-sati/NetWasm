@@ -11,14 +11,14 @@
 #include "../../src/NetWasm.Runtime/collector/netwasm/runtime_state.h"
 void runtime_initialize_libc(void) { }
 void runtime_initialize_system(void) { }
-u32 netwasm_managed_finalize(netwasm_reference_t object, u32 type) { (void)object; (void)type; return 0; }
+void netwasm_managed_finalize(netwasm_reference_t object, u32 type) { (void)object; (void)type; }
 static void mark_word(uintptr_t *bitmap, size_t bit)
 {
     *bitmap |= (uintptr_t)1 << bit;
 }
 int main(void)
 {
-    initialize(0, 8, 8);
+    initialize(0, 8);
     uintptr_t box_bits = 0, value_bits = 0, nullable_bits = 0, array_bits = 0;
     mark_word(&box_bits, 1);
     mark_word(&value_bits, 0);

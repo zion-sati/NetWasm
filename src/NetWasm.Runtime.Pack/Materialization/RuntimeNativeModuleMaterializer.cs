@@ -43,6 +43,7 @@ internal sealed class RuntimeNativeModuleMaterializer(
     ILinkerCommandFactory linkerCommands,
     IRuntimeExceptionHandlingTranslator exceptionHandling,
     IRuntimeEnvImportRelocator envImportRelocator,
+    IRuntimeIndirectCallRedirector indirectCalls,
     IRuntimeUndefinedSymbolReporter undefinedSymbols) : IRuntimeNativeModuleMaterializer
 {
     public RuntimeMaterialization Materialize(RuntimeNativeMaterializationRequest request)
@@ -127,6 +128,7 @@ internal sealed class RuntimeNativeModuleMaterializer(
             RuntimeFeatures = request.SourceLayout.RuntimeFeatures,
             NativeCallbackSupport = callbackSupport,
             SystemExports = request.SystemExports,
+            JavaScriptHost = consumer.RunsOnJavaScriptHost,
         };
         var internalExports = exports.Build(exportRequest).InternalExports;
         var identityCallbackAllowPath = callbackSupport is null
@@ -276,6 +278,8 @@ internal sealed class RuntimeNativeModuleMaterializer(
             }
             if (!envImports.IsEmpty)
                 artifactWriter.Write(output, envImportRelocator.Relocate(artifacts.Read(output), envImports));
+            if (callbackSupport is { AskingTrampolines.IsEmpty: false })
+                artifactWriter.Write(output, indirectCalls.Redirect(artifacts.Read(output), callbackSupport.AskingTrampolines));
         }
         var link = identityLink with
         {
@@ -305,14 +309,20 @@ internal sealed class RuntimeNativeModuleMaterializer(
         bindingValidator.Validate(new RuntimeNativeBindingValidationRequest(ownedBindings, generated, finalTrace, linked));
         if (legacyExceptions)
             exceptionHandling.Translate(new(consumer.WasmOptPath, output, profile.Features,
-                Path.Combine(workspace.LogDirectoryPath, "native-exnref.log")));
+                Path.Combine(workspace.LogDirectoryPath, "native-exnref.log"))
+            {
+                MaximumThreads = consumer.MaximumThreads,
+            });
         if (consumer.Optimization != RuntimeWasmOptimization.None)
             commands.Invoke(new(consumer.WasmOptPath,
                 optimizationArguments.Build(new(request.Target, output, consumer.Optimization)
                 {
                     RuntimeGlobalBase = plan.RuntimeGlobalBase,
                 }),
-                Path.Combine(workspace.LogDirectoryPath, "native-optimize.log")));
+                Path.Combine(workspace.LogDirectoryPath, "native-optimize.log"))
+            {
+                MaximumThreads = consumer.MaximumThreads,
+            });
         var annotated = inlineIntents.Write(
             artifacts.Read(output), request.Manifest.InlineIntents);
         artifactWriter.Write(output, annotated);

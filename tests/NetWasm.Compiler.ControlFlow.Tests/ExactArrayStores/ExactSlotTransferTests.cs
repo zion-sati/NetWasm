@@ -8,11 +8,11 @@ using static NetWasm.Compiler.ControlFlow.Tests.ExactArrayStores.ExactArrayFixtu
 
 namespace NetWasm.Compiler.ControlFlow.Tests.ExactArrayStores;
 
-// What an instruction does to which stack slots hold an array of exact elements: a duplicate copies the top one; any
-// other leaves the slots below what it pops, or below the next stack's top when its effect is not known, and pushes the
-// slot its push proves.
+// What an instruction does to what is known of the stack's slots: a duplicate copies the top one; any other leaves the
+// slots below what it pops, or below the next stack's top when its effect is not known, and pushes what the reader reads.
 public sealed class ExactSlotTransferTests
 {
+    private static readonly StackSlot Known = new(StringType);
     private readonly Pushes _pushes = new();
     private readonly ImmutableArray<CliTypeIdentity> _locals = [Of(StringType)];
     private readonly Dictionary<CliTypeIdentity, bool> _cache = [];
@@ -20,13 +20,14 @@ public sealed class ExactSlotTransferTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void ADuplicateCopiesTheTopSlot(bool top)
+    public void ADuplicateCopiesTheTopSlot(bool isKnown)
     {
-        List<bool> exact = [true, top];
+        var top = isKnown ? Known : default;
+        List<StackSlot> slots = [Known, top];
 
-        Transfer(CilOperation.Duplicate, exact, 3);
+        Transfer(CilOperation.Duplicate, slots, 3);
 
-        Assert.Equal([true, top, top], exact);
+        Assert.Equal([Known, top, top], slots);
         Assert.Equal(0, _pushes.Asked);
     }
 
@@ -34,83 +35,110 @@ public sealed class ExactSlotTransferTests
     [Fact]
     public void ADuplicateOfNothingIsReadLikeAnyInstruction()
     {
-        List<bool> exact = [];
-        _pushes.Answer = true;
+        List<StackSlot> slots = [];
+        _pushes.Answer = Known;
 
-        Transfer(CilOperation.Duplicate, exact, 2);
+        Transfer(CilOperation.Duplicate, slots, 2);
 
-        Assert.Equal([false, true], exact);
+        Assert.Equal([default, Known], slots);
         Assert.Equal(1, _pushes.Asked);
     }
 
     [Fact]
     public void AnInstructionLeavesTheSlotsBelowWhatItPops()
     {
-        List<bool> exact = [true, true, false, true];
+        List<StackSlot> slots = [Known, Known, default, Known];
 
         // A store of an element pops three and pushes none: four values become one.
-        Transfer(CilOperation.StoreArrayElementReference, exact, 1);
+        Transfer(CilOperation.StoreArrayElementReference, slots, 1);
 
-        Assert.Equal([true], exact);
+        Assert.Equal([Known], slots);
+    }
+
+    // `o[0] = c ? a : b` leaves each arm's value on the stack over the branch to the store.
+    [Theory]
+    [InlineData(CilOperation.Branch, 3)]
+    [InlineData(CilOperation.BranchIfEqual, 1)]
+    public void ABranchLeavesWhatItDoesNotTake(CilOperation operation, int after)
+    {
+        List<StackSlot> slots = [Known, default, Known];
+
+        Transfer(operation, slots, after);
+
+        Assert.Equal(new[] { Known, default, Known }[..after], slots);
+        Assert.Equal(0, _pushes.Asked);
     }
 
     [Fact]
     public void AnEffectThatDisagreesWithTheNextDepthIsReadAsUnknown()
     {
-        List<bool> exact = [true, true, false, true];
+        List<StackSlot> slots = [Known, Known, default, Known];
 
         // Four values do not become three by popping three, so the instruction is read like a call.
-        Transfer(CilOperation.StoreArrayElementReference, exact, 3);
+        Transfer(CilOperation.StoreArrayElementReference, slots, 3);
 
-        Assert.Equal([true, true, false], exact);
+        Assert.Equal([Known, Known, default], slots);
     }
 
     [Fact]
     public void AnInstructionWhoseEffectIsNotKnownLeavesTheSlotsBelowTheNextTop()
     {
-        List<bool> exact = [true, false, true];
+        List<StackSlot> slots = [Known, default, Known];
 
-        Transfer(CilOperation.Call, exact, 2);
+        Transfer(CilOperation.Call, slots, 2);
 
-        Assert.Equal([true, false], exact);
+        Assert.Equal([Known, default], slots);
     }
 
     [Fact]
     public void AnInstructionThatPopsMoreThanTheStackHoldsIsReadAsUnknown()
     {
-        List<bool> exact = [true];
+        List<StackSlot> slots = [Known];
 
         // A binary operation pops two, but one is recorded: the one is dropped for the value pushed.
-        Transfer(CilOperation.LoadArrayElement, exact, 1);
+        Transfer(CilOperation.LoadArrayElement, slots, 1);
 
-        Assert.Equal([false], exact);
+        Assert.Equal([default], slots);
     }
 
     [Fact]
-    public void ThePushedSlotIsExactWhenThePushProverProvesIt()
+    public void ThePushedSlotIsWhatTheReaderReads()
     {
-        List<bool> exact = [];
-        _pushes.Answer = true;
+        List<StackSlot> slots = [];
+        _pushes.Answer = Known;
         var instruction = At(4, CilOperation.LoadLocal, new CilOperand.Index(0));
 
-        new ExactSlotTransfer(_pushes).Transfer(instruction, exact, 1, _locals, Arguments, _cache);
+        new ExactSlotTransfer(_pushes).Transfer(instruction, slots, 1, _locals, Arguments, _cache);
 
-        Assert.Equal([true], exact);
+        Assert.Equal([Known], slots);
         Assert.Same(instruction, _pushes.Instruction);
         Assert.Equal(_locals, _pushes.Locals);
         Assert.Same(_cache, _pushes.Cache);
         Assert.Same(Arguments, _pushes.Arguments);
     }
 
+    // An element's type is that of the array under its index, which the load itself pops.
+    [Fact]
+    public void TheReaderSeesTheSlotsBeforeTheInstruction()
+    {
+        List<StackSlot> slots = [default, Known, default];
+        _pushes.Answer = Known;
+
+        Transfer(CilOperation.LoadArrayElementReference, slots, 2);
+
+        Assert.Equal([default, Known, default], _pushes.Before);
+        Assert.Equal([default, Known], slots);
+    }
+
     [Fact]
     public void NothingLeftOnTheStackAsksNoOne()
     {
-        List<bool> exact = [true];
-        _pushes.Answer = true;
+        List<StackSlot> slots = [Known];
+        _pushes.Answer = Known;
 
-        Transfer(CilOperation.Pop, exact, 0);
+        Transfer(CilOperation.Pop, slots, 0);
 
-        Assert.Empty(exact);
+        Assert.Empty(slots);
         Assert.Equal(0, _pushes.Asked);
     }
 
@@ -119,27 +147,29 @@ public sealed class ExactSlotTransferTests
     {
         var transfer = new ExactSlotTransfer(_pushes);
         var instruction = At(0, CilOperation.Nop);
-        List<bool> exact = [];
+        List<StackSlot> slots = [];
 
         Assert.Throws<ArgumentNullException>(() => new ExactSlotTransfer(null!));
-        Assert.Throws<ArgumentNullException>(() => transfer.Transfer(null!, exact, 0, _locals, Arguments, _cache));
+        Assert.Throws<ArgumentNullException>(() => transfer.Transfer(null!, slots, 0, _locals, Arguments, _cache));
         Assert.Throws<ArgumentNullException>(() => transfer.Transfer(instruction, null!, 0, _locals, Arguments, _cache));
-        Assert.Throws<ArgumentNullException>(() => transfer.Transfer(instruction, exact, 0, _locals, null!, _cache));
-        Assert.Throws<ArgumentNullException>(() => transfer.Transfer(instruction, exact, 0, _locals, Arguments, null!));
+        Assert.Throws<ArgumentNullException>(() => transfer.Transfer(instruction, slots, 0, _locals, null!, _cache));
+        Assert.Throws<ArgumentNullException>(() => transfer.Transfer(instruction, slots, 0, _locals, Arguments, null!));
     }
 
     private static readonly Func<int, CliTypeIdentity> Arguments = static _ => Of(ObjectType);
 
-    private void Transfer(CilOperation operation, List<bool> exact, int after) =>
-        new ExactSlotTransfer(_pushes).Transfer(At(0, operation), exact, after, _locals, Arguments, _cache);
+    private void Transfer(CilOperation operation, List<StackSlot> slots, int after) =>
+        new ExactSlotTransfer(_pushes).Transfer(At(0, operation), slots, after, _locals, Arguments, _cache);
 
-    private sealed class Pushes : IExactArrayPushProver
+    private sealed class Pushes : IPushedSlotReader
     {
-        public bool Answer { get; set; }
+        public StackSlot Answer { get; set; }
 
         public int Asked { get; private set; }
 
         public CilInstruction? Instruction { get; private set; }
+
+        public StackSlot[] Before { get; private set; } = [];
 
         public ImmutableArray<CliTypeIdentity> Locals { get; private set; }
 
@@ -147,17 +177,19 @@ public sealed class ExactSlotTransferTests
 
         public Dictionary<CliTypeIdentity, bool>? Cache { get; private set; }
 
-        public bool Prove(
+        public StackSlot Read(
             CilInstruction instruction,
+            IReadOnlyList<StackSlot> before,
             ImmutableArray<CliTypeIdentity> localSignatureTypes,
             Func<int, CliTypeIdentity> argumentType,
-            Dictionary<CliTypeIdentity, bool> sealedClasses)
+            Dictionary<CliTypeIdentity, bool> soleElements)
         {
             Asked++;
             Instruction = instruction;
+            Before = [.. before];
             Locals = localSignatureTypes;
             Arguments = argumentType;
-            Cache = sealedClasses;
+            Cache = soleElements;
             return Answer;
         }
     }

@@ -72,9 +72,7 @@ internal sealed class EnumTypeCodeEmitter(
             code.Write(WasmInstruction.WithOperand(
                 WasmOpcodes.I32Load,
                 WasmInstructionOperand.Memory(2, 0)));
-            code.Write(WasmInstruction.WithOperand(
-                WasmOpcodes.I32Constant,
-                WasmInstructionOperand.Signed(storage.TypeId)));
+            code.Write(WasmInstruction.Constant(storage.TypeId, wide: false));
             code.Write(WasmInstruction.NoOperand(WasmOpcodes.I32Equal));
             code.Write(WasmInstruction.WithOperand(
                 WasmOpcodes.If,

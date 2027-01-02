@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using System;
-using Microsoft.Extensions.DependencyInjection;
 using NetWasm.Compiler.ComponentModel.Worlds;
+using NetWasm.Extensions.DependencyInjection;
 
 namespace NetWasm.Compiler.ComponentModel.Packaging;
 
@@ -25,6 +25,7 @@ internal static class PackagingServiceCollectionExtensions
         services.AddSingleton<IPlainCoreModuleImportValidator, PlainCoreModuleImportValidator>();
         services.AddSingleton<IWasmModuleImportReader, WasmModuleImportReader>();
         services.AddSingleton<IComponentImportModuleValidator, ComponentImportModuleValidator>();
+        services.AddSingleton<ICommandExportValidator, CommandExportValidator>();
         services.AddSingleton<IComponentPackagingCapability,
             ComponentPackagingCapability>();
         services.AddSingleton<IComponentPackager, ComponentPackager>();

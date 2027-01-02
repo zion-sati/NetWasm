@@ -5,7 +5,9 @@ using System;
 using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Linq;
+using NetWasm.Compiler.Analysis.Constants.SpanLengths;
 using NetWasm.Compiler.Analysis.Constants.SpanParameters;
+using NetWasm.Compiler.Analysis.Constants.StructParameters;
 using NetWasm.Compiler.Analysis.NullChecks;
 using NetWasm.Compiler.ControlFlow;
 using NetWasm.Compiler.Core;
@@ -17,12 +19,12 @@ internal sealed class CallArgumentConstantCollector(
     INonNullValueFlow flow,
     IConstantValueFlow constants,
     IStackEffectResolver effects,
-    ISpanAddressReadDecider spanAddresses)
+    IParameterAddressReadDecider addresses,
+    ISpanLengthSourceReader spanLengths,
+    IDefaultStructReader defaultStructs,
+    INewObjectTypeReader newObjects)
     : ICallArgumentConstantCollector
 {
-    private const string ReadOnlyCharSpan = CharSpanTypes.ReadOnlyCharSpan;
-    private const string CharSpan = CharSpanTypes.CharSpan;
-
     // Beside a stack entry not known, in place of the parameter it forwards: a value that entered its block, on the
     // block's stack as it starts or in a local the block loads before it stores it.
     private const int Entering = -2;
@@ -31,7 +33,10 @@ internal sealed class CallArgumentConstantCollector(
     private readonly INonNullValueFlow _flow = flow ?? throw new ArgumentNullException(nameof(flow));
     private readonly IConstantValueFlow _constants = constants ?? throw new ArgumentNullException(nameof(constants));
     private readonly IStackEffectResolver _effects = effects ?? throw new ArgumentNullException(nameof(effects));
-    private readonly ISpanAddressReadDecider _spanAddresses = spanAddresses ?? throw new ArgumentNullException(nameof(spanAddresses));
+    private readonly IParameterAddressReadDecider _addresses = addresses ?? throw new ArgumentNullException(nameof(addresses));
+    private readonly ISpanLengthSourceReader _spanLengths = spanLengths ?? throw new ArgumentNullException(nameof(spanLengths));
+    private readonly IDefaultStructReader _defaultStructs = defaultStructs ?? throw new ArgumentNullException(nameof(defaultStructs));
+    private readonly INewObjectTypeReader _newObjects = newObjects ?? throw new ArgumentNullException(nameof(newObjects));
 
     // Across blocks, references that are not null (NonNullValueFlow) and the constants locals hold (ConstantValueFlow:
     // null and int32, as an inlined callee's argument stored before a branch and passed after it) are followed, and only
@@ -60,7 +65,7 @@ internal sealed class CallArgumentConstantCollector(
         for (var position = 0; position < instructions.Length; position++)
         {
             if (instructions[position].Operation is CilOperation.StoreArgument ||
-                instructions[position].Operation is CilOperation.LoadArgumentAddress && !_spanAddresses.ReadsOnly(instructions, position))
+                instructions[position].Operation is CilOperation.LoadArgumentAddress && !_addresses.ReadsOnly(instructions, position))
                 changed.Add(((CilOperand.Index)instructions[position].Operand).Value);
         }
         // A local whose address the method takes may change through it, so only the others are followed, and only
@@ -158,11 +163,16 @@ internal sealed class CallArgumentConstantCollector(
                             : null,
                     });
                 }
-                if (EmptySpanProduced(block.Instructions, position, target) is { } popped)
+                if (_spanLengths.Read(block.Instructions, position, target) is { } span)
                 {
-                    stack.RemoveRange(stack.Count - popped, popped);
-                    forwarded.RemoveRange(forwarded.Count - popped, popped);
-                    Push(new ScalarConstant.EmptySpan());
+                    stack.RemoveRange(stack.Count - span.Pops, span.Pops);
+                    forwarded.RemoveRange(forwarded.Count - span.Pops, span.Pops);
+                    Push(new ScalarConstant.SpanLength(span.Length));
+                    continue;
+                }
+                if (_defaultStructs.Pushes(block.Instructions, position, locals))
+                {
+                    Push(new ScalarConstant.DefaultStruct());
                     continue;
                 }
                 // A call to methods that return no null (a factory, a caching getter) passes on a reference.
@@ -184,7 +194,7 @@ internal sealed class CallArgumentConstantCollector(
                     var consumed = instruction.Operation == CilOperation.NewArray ? 1 : target!.Signature.ParameterTypes.Length;
                     stack.RemoveRange(stack.Count - consumed, consumed);
                     forwarded.RemoveRange(forwarded.Count - consumed, consumed);
-                    Push(new ScalarConstant.NonNull());
+                    Push(Created(instruction));
                     continue;
                 }
                 // The stack holds the validated entry's height, so each instruction finds what it pops, and the
@@ -197,7 +207,13 @@ internal sealed class CallArgumentConstantCollector(
                         Push(new ScalarConstant.Null());
                         break;
                     case { Operation: CilOperation.LoadString }:
-                        Push(new ScalarConstant.NonNull());
+                        Push(Created(instruction));
+                        break;
+                    // The box of a value that is no nullable one: it pops the value and pushes the box, as for an unmodeled
+                    // instruction.
+                    case { Operation: CilOperation.Box } when _newObjects.Read(method.Body, instruction) is { } boxed:
+                        unmodeled = instruction;
+                        produced = new ScalarConstant.ExactObject(boxed);
                         break;
                     case { Operation: CilOperation.StoreLocal }:
                         var written = ((CilOperand.Index)instruction.Operand).Value;
@@ -279,30 +295,14 @@ internal sealed class CallArgumentConstantCollector(
         }
         return result.ToImmutable();
 
+        // The object the instruction makes, which is not null: with its class where that is known.
+        ScalarConstant Created(CilInstruction instruction) =>
+            _newObjects.Read(method.Body, instruction) is { } type ? new ScalarConstant.ExactObject(type) : new ScalarConstant.NonNull();
+
         void Push(ScalarConstant? constant, int parameter = -1)
         {
             stack.Add(constant);
             forwarded.Add(parameter);
         }
-    }
-
-    // An empty character span the instruction at position pushes, with how many entries it pops: the load of a local
-    // the two instructions before it initialized to default (Roslyn's default(ReadOnlySpan<char>)), ReadOnlySpan<char>.Empty,
-    // or "" converted to ReadOnlySpan<char>. Null for anything else.
-    private static int? EmptySpanProduced(ImmutableArray<CilInstruction> block, int position, MethodInstanceModel? target)
-    {
-        var instruction = block[position];
-        if (instruction is { Operation: CilOperation.LoadLocal, Operand: CilOperand.Index local } && position >= 2 &&
-            block[position - 2] is { Operation: CilOperation.LoadLocalAddress, Operand: CilOperand.Index initialized } &&
-            initialized.Value == local.Value &&
-            block[position - 1] is { Operation: CilOperation.InitializeObject, Operand: CilOperand.TypeIdentity { Value: var type } } &&
-            type.CanonicalName is ReadOnlyCharSpan or CharSpan)
-            return 0;
-        if (instruction.Operation != CilOperation.Call || target?.DeclaringType.CanonicalName != ReadOnlyCharSpan) return null;
-        if (target.Definition.Name == "get_Empty" && target.Signature.ParameterTypes.IsEmpty) return 0;
-        return target.Definition.Name == "op_Implicit" && position >= 1 &&
-            block[position - 1] is { Operation: CilOperation.LoadString, Operand: CilOperand.UserString { Value: "" } }
-            ? 1
-            : null;
     }
 }

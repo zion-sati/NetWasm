@@ -15,15 +15,17 @@ namespace NetWasm.Compiler.Tests;
 public sealed class ReceiverFlowStringLiteralCompilationTests
 {
     private const string Source = """
+        using System.Runtime.CompilerServices;
+
         public sealed class Box { public override string ToString() => "box"; }
 
         public static class EntryPoint
         {
-            public static int Run(int input)
-            {
-                object value = input == 0 ? "text" : new Box();
-                return value.ToString()!.Length;
-            }
+            // Called, so that the caller has one path and one call for both objects.
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            private static object Make(int input) => input == 0 ? "text" : new Box();
+
+            public static int Run(int input) => Make(input).ToString()!.Length;
         }
         """;
 

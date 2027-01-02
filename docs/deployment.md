@@ -49,15 +49,18 @@ The publish directory is a static site:
 | `index.html` and your other content | Your page, from the project's content items |
 | `browser/<AssemblyName>.mjs` and `.d.mts` | The module your page imports (`open()` or `run()`), and its TypeScript declarations |
 | `browser/<AssemblyName>.wasm` | The program |
-| `browser/<AssemblyName>.wasm.type-symbols`, `.wasm.method-symbols` | Type names (none with `NetWasmTypeNames=None`) and stack-trace names, when the program uses them ([program sidecars](diagnostics.md#program-sidecars)) |
+| `browser/<AssemblyName>.wasm.type-symbols`, `.wasm.method-symbols` | Type names (as `.wasm.type-names.json` for a program that opens no files and reads no names itself; none with `NetWasmTypeNames=None`) and stack-trace names, when the program uses them ([program sidecars](diagnostics.md#program-sidecars)) |
 | `browser/<AssemblyName>.<piece>.lazy.wasm` | Each piece of a [split](code-splitting.md) program, fetched the first time its code runs |
-| `browser/deployment.json`, `interop.json`, `runtime-layout.json` | The deployment manifest and what it describes |
-| `browser/netwasm.*.mjs`, `browser/<AssemblyName>.raw-adapter.mjs` | NetWasm's JavaScript host, split into chunks, and the program's adapter to it |
+| `browser/deployment.json` | A list of the deployment's files with their digests, for your own tools. Only the page of a component loads it |
+| `browser/netwasm.page.mjs` | The JavaScript host of a module that a page opens with `open()`: written for the program, with only what it uses |
+| `browser/netwasm.file-mounting.mjs` | What puts picked files into the program's file system, when the program uses files. The host loads it at the first `mount` |
+| `browser/netwasm.*.mjs` of a component | NetWasm's JavaScript host for components, split into chunks |
 | `browser/workers/<Name>/` | Each worker's own files |
 
-Deploy the whole directory. Some host chunks load only when a page needs them,
-such as the JavaScript SHA-256 used on a page served over plain HTTP, so a
-directory missing one works until that moment.
+Deploy the whole directory. Some files load only when a page needs them, such as
+the lazy pieces, the code behind `mount`, and for a component the JavaScript
+SHA-256 used on a page served over plain HTTP, so a directory missing one works
+until that moment.
 
 During development, `dotnet run` serves the published site on localhost; see
 [run a browser project](sdk-quickstart.md#run-a-browser-project).
@@ -68,8 +71,7 @@ Copy the publish directory to any static host. It needs no server code and no
 `Cross-Origin-Opener-Policy` or `Cross-Origin-Embedder-Policy` headers, and it
 works over plain HTTP as well as HTTPS, for example a development build opened
 from a phone on the local network. Startup checks each file it loads against its
-SHA-256 digest, with `crypto.subtle` in a secure context and in JavaScript
-elsewhere. Opening `index.html` from a `file://` URL does not work: browsers
+SHA-256 digest, which the browser does as it downloads the file. Opening `index.html` from a `file://` URL does not work: browsers
 block module scripts and `fetch` there.
 
 The server must send `.mjs` files with a JavaScript MIME type such as
@@ -90,13 +92,12 @@ Under a Content Security Policy, see [security](security.md).
 
 ## Caching
 
-The `netwasm.runtime.*.mjs` files are named after their content, so a server can
-let browsers cache them for as long as it likes. The other files keep their
-names from one build to the next. Serve them so browsers revalidate (for
+The files keep their names from one build to the next, except the host chunks of
+a component, which are named after their content. Serve them so browsers revalidate (for
 example `Cache-Control: no-cache` with an `ETag`), because startup checks each
-file against the digests of the deployment it belongs to: a page that loads a
-new `deployment.json` and an old cached `.wasm` file stops with an integrity
-error instead of running mismatched code.
+file against the digests of the build the page module belongs to: a page that
+loads a new `<AssemblyName>.mjs` and an old cached `.wasm` file stops with an
+error that names the file instead of running mismatched code.
 
 ## Compression
 
@@ -122,6 +123,26 @@ choices trade size for speed or features:
 | Time zone data | Only shipped when you add it; see [time zones](timezone-assets.md). |
 | `NetWasmCodeSplitting` | Moves code only some features reach, such as a page or a dialog, into pieces fetched on first use, so the page starts with a smaller module. See [code splitting](code-splitting.md). |
 | `NetWasmTlsSupport=false` | Leaves the `wasi:tls` import out of a program that can reach TLS but never uses it. |
+
+### What adds to a download
+
+An app that a page opens carries the parts of the runtime and of NetWasm's
+JavaScript host that its reachable code needs. There is nothing to switch on or
+off. When a download grows more than you expect, look for one of these:
+
+| Your reachable C# code | Adds |
+| --- | --- |
+| Calls JavaScript with `[JSImport]`, or passes strings, objects or callbacks | The code that converts those values, and the one that binds modules |
+| Awaits something that is not finished, or uses a timer | The event loop, in the program and in the page |
+| Reads or writes files | The file system in memory, with the operations the program calls. The code behind `mount()` is a file of its own, loaded at the first call |
+| Writes to the console | The console's encoding and buffering |
+| Prints or reads the name of a type that is not known when it is built | The code that reads names, and a file with the names the program can read |
+| Reads or writes JSON through a `JsonSerializerContext` | Converters and type information for each type in it and for the types of their properties, which can be most of an app with many types. See [many types in a JSON context](size-and-methodology.md#many-types-in-a-json-context) |
+| Uses 64-bit memory or relaxed SIMD | The check that the browser has them |
+| Creates objects that should be freed | The collector, and in the page the code that asks for a collection when the page is idle. A project with `NetWasmGarbageCollector` set to `Bump` has neither, and never frees memory |
+
+Reachable includes the libraries you call: one call may bring files or
+`async` with it.
 
 [Size measurements](size-and-methodology.md) shows how small programs are and
 how to reproduce the numbers, and how JSON and other features add to a

@@ -3,6 +3,7 @@
 
 using System.Collections.Immutable;
 using NetWasm.Compiler.Analysis.Arrays;
+using NetWasm.Compiler.Analysis.Arrays.GuardedIndexes;
 using NetWasm.Compiler.ControlFlow;
 using NetWasm.Compiler.Core;
 
@@ -15,10 +16,11 @@ public sealed class ArrayBoundsCheckEliminatorTests
     {
         var flow = ArrayLoopInductionAnalyzerTests.Create(0, 1).Flow;
         var collaborators = new RecordingAnalysis(flow, []);
-        Assert.Throws<ArgumentNullException>(() => new ArrayBoundsCheckEliminator(null!, collaborators, collaborators, true));
-        Assert.Throws<ArgumentNullException>(() => new ArrayBoundsCheckEliminator(collaborators, null!, collaborators, true));
-        Assert.Throws<ArgumentNullException>(() => new ArrayBoundsCheckEliminator(collaborators, collaborators, null!, true));
-        Assert.Throws<ArgumentNullException>(() => new ArrayBoundsCheckEliminator(collaborators, collaborators, collaborators, true).Rewrite(null!));
+        Assert.Throws<ArgumentNullException>(() => new ArrayBoundsCheckEliminator(null!, collaborators, collaborators, collaborators, true));
+        Assert.Throws<ArgumentNullException>(() => new ArrayBoundsCheckEliminator(collaborators, null!, collaborators, collaborators, true));
+        Assert.Throws<ArgumentNullException>(() => new ArrayBoundsCheckEliminator(collaborators, collaborators, null!, collaborators, true));
+        Assert.Throws<ArgumentNullException>(() => new ArrayBoundsCheckEliminator(collaborators, collaborators, collaborators, null!, true));
+        Assert.Throws<ArgumentNullException>(() => new ArrayBoundsCheckEliminator(collaborators, collaborators, collaborators, collaborators, true).Rewrite(null!));
         Assert.Empty(collaborators.Events);
     }
 
@@ -34,7 +36,7 @@ public sealed class ArrayBoundsCheckEliminatorTests
             ArrayBoundsProof = new(body.Instructions, body.Locals, body.LocalSignatureTypes, [7]),
         };
         var collaborators = new RecordingAnalysis(flow, [7]);
-        var actor = new ArrayBoundsCheckEliminator(collaborators, collaborators, collaborators, false);
+        var actor = new ArrayBoundsCheckEliminator(collaborators, collaborators, collaborators, collaborators, false);
         var result = actor.Rewrite(body);
         Assert.Null(result.ArrayBoundsProof);
         Assert.Empty(collaborators.Events);
@@ -52,9 +54,9 @@ public sealed class ArrayBoundsCheckEliminatorTests
             ArrayBoundsProof = new(body.Instructions, body.Locals, body.LocalSignatureTypes, [999]),
         };
         var collaborators = new RecordingAnalysis(flow, [7]);
-        var actor = new ArrayBoundsCheckEliminator(collaborators, collaborators, collaborators, true);
+        var actor = new ArrayBoundsCheckEliminator(collaborators, collaborators, collaborators, collaborators, true);
         var result = actor.Rewrite(body);
-        Assert.Equal(["graph", "validate", "plan"], collaborators.Events);
+        Assert.Equal(["graph", "validate", "plan", "guards"], collaborators.Events);
         Assert.NotNull(result.ArrayBoundsProof);
         Assert.Equal([7], result.ArrayBoundsProof.AccessOffsets.ToArray());
         Assert.Equal(body.Instructions, result.ArrayBoundsProof.Instructions);
@@ -62,14 +64,27 @@ public sealed class ArrayBoundsCheckEliminatorTests
         Assert.Equal(body.Locals, result.ArrayBoundsProof.Locals);
     }
 
+    // The accesses a guard proves join the planners', and one at a local plus a constant is addressed from the local.
+    [Fact]
+    public void AGuardedAccessIsProvenAndReadsFromItsLocal()
+    {
+        var flow = ArrayLoopInductionAnalyzerTests.Create(0, 1).Flow;
+        var collaborators = new RecordingAnalysis(flow, [7]) { Guarded = [new(9, (false, 2), 3), new(11, (false, 2), 0), new(13, (true, 1), 1)] };
+
+        var proof = new ArrayBoundsCheckEliminator(collaborators, collaborators, collaborators, collaborators, true).Rewrite(flow.Graph.MethodBody).ArrayBoundsProof!;
+
+        Assert.Equal([7, 9, 11, 13], proof.AccessOffsets.Order());
+        Assert.Equal(new KeyValuePair<int, ArrayIndexOffset>(9, new(2, 3)), Assert.Single(proof.IndexOffsets));
+    }
+
     [Fact]
     public void EmptyProofPreservesBodyIdentity()
     {
         var flow = ArrayLoopInductionAnalyzerTests.Create(0, 1).Flow;
         var collaborators = new RecordingAnalysis(flow, []);
-        var actor = new ArrayBoundsCheckEliminator(collaborators, collaborators, collaborators, true);
+        var actor = new ArrayBoundsCheckEliminator(collaborators, collaborators, collaborators, collaborators, true);
         Assert.Same(flow.Graph.MethodBody, actor.Rewrite(flow.Graph.MethodBody));
-        Assert.Equal(["graph", "validate", "plan"], collaborators.Events);
+        Assert.Equal(["graph", "validate", "plan", "guards"], collaborators.Events);
     }
 
     // index < length always branches, so its loads and the throw it skips go;
@@ -279,7 +294,7 @@ public sealed class ArrayBoundsCheckEliminatorTests
     private static CilMethodBody Fold(CilMethodBody body)
     {
         var analysis = new ProvingAnalysis();
-        return new ArrayBoundsCheckEliminator(analysis, analysis, analysis, true).Rewrite(body);
+        return new ArrayBoundsCheckEliminator(analysis, analysis, analysis, new NoGuards(), true).Rewrite(body);
     }
 
     private static CilOperation[] Operations(CilMethodBody body) =>
@@ -307,9 +322,17 @@ public sealed class ArrayBoundsCheckEliminatorTests
     }
 
     private sealed class RecordingAnalysis(ValidatedControlFlowGraph flow, ImmutableHashSet<int> offsets) :
-        IControlFlowGraphBuilder, ITypedStackValidator, IArrayBoundsCheckEliminationPlanner
+        IControlFlowGraphBuilder, ITypedStackValidator, IArrayBoundsCheckEliminationPlanner, IGuardedElementAccessFinder
     {
         public List<string> Events { get; } = [];
+        public ImmutableArray<GuardedElementAccess> Guarded { get; init; } = [];
+        public ImmutableArray<GuardedElementAccess> Find(ValidatedControlFlowGraph controlFlow, IReadOnlySet<int> proven)
+        {
+            Assert.Same(flow, controlFlow);
+            Assert.True(proven.SetEquals(offsets));
+            Events.Add("guards");
+            return Guarded;
+        }
         public ControlFlowGraph Build(CilMethodBody method)
         {
             Assert.Null(method.ArrayBoundsProof);
@@ -328,5 +351,10 @@ public sealed class ArrayBoundsCheckEliminatorTests
             Events.Add("plan");
             return offsets;
         }
+    }
+
+    private sealed class NoGuards : IGuardedElementAccessFinder
+    {
+        public ImmutableArray<GuardedElementAccess> Find(ValidatedControlFlowGraph controlFlow, IReadOnlySet<int> proven) => [];
     }
 }

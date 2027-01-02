@@ -68,7 +68,7 @@ internal sealed class FewCallSiteInliningProgramReducer(
         foreach (var (callee, callers) in sites.OrderBy(static pair => pair.Key, StringComparer.Ordinal))
         {
             if (callers.Count < 2 || callers.Count > MaximumCallSites || kept.Contains(callee) ||
-                !byName.TryGetValue(callee, out var body) || body.Method.KnownArguments is not null ||
+                !byName.TryGetValue(callee, out var body) || body.Method.IsCopy ||
                 body.Method.Definition.IsNoInlining ||
                 boundary.Contains(body.Method.Definition.Key) ||
                 (long)(callers.Count - 1) * body.Body.NonNopInstructionCount > MaximumGrowth ||
@@ -100,8 +100,7 @@ internal sealed class FewCallSiteInliningProgramReducer(
             var name = callee.CanonicalName;
             if (instructions[index].Operation is CilOperation.Call or CilOperation.CallVirtual &&
                 !callee.Definition.IsVirtual && !inLoop[index] && !string.Equals(name, caller, StringComparison.Ordinal) &&
-                !(index > 0 && (instructions[index - 1].Operation == CilOperation.Constrained ||
-                    RuntimeAsync.RuntimeAsyncVirtualRequest.Is(instructions[index - 1]))))
+                CilPrefixes.StandsAlone(instructions, index))
             {
                 if (!sites.TryGetValue(name, out var callers)) sites.Add(name, callers = []);
                 callers.Add(caller);

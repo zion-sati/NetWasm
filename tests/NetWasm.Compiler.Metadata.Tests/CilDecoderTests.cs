@@ -56,7 +56,7 @@ public sealed class CilDecoderTests
         var signatures = new CatchTypeSignatures(context, catchIdentity);
         var entities = new CatchTypeEntities(context);
         var decoder = Assert.IsAssignableFrom<ICilDecoder>(new CilDecoder(
-            new MetadataMethodBodyBlockReader(new FixedSymbols()), new FixedSymbols(),
+            new MetadataMethodBodyBlockReader(new FixedSymbols(), new MethodCodeLedger()), new FixedSymbols(),
             new FixedMethodReferences(method), entities,
             new FixedFieldReferences(MetadataActorTestData.Field, false), signatures,
             new FixedCallSiteSignatures(), new IdentityMetadataStackTypeResolver(), new CilSwitchLowerer(), PlatformGuardPlannerFactory.Create(RawCilReaders.Create()), CilTryReentryLowererFactory.Create(), CilLeaveChainerFactory.Create(), new NoTypedReferences()));
@@ -608,7 +608,7 @@ public sealed class CilDecoderTests
             instruction.Operation == CilOperation.LoadArrayElementReference);
         Assert.Contains(body.Instructions, instruction =>
             instruction.Operation == CilOperation.LoadArrayLength);
-        Assert.Equal("System.Array", typeFinder.FindType("System.Array").FullName);
+        Assert.Equal("System.Array", typeFinder.FindType("System.Array", "a test").FullName);
 
     }
 
@@ -762,7 +762,7 @@ public sealed class CilDecoderTests
             var method = assembly.Methods[target.Key.MetadataToken];
             var fieldType = CliTypeIdentity.FromStackKind(CliValueKind.I4);
             var decoder = new CilDecoder(
-                new MetadataMethodBodyBlockReader(new FixedSymbols()),
+                new MetadataMethodBodyBlockReader(new FixedSymbols(), new MethodCodeLedger()),
                 new FixedSymbols(),
                 new FixedMethodReferences(method),
                 new FixedTypeEntities(),
@@ -825,7 +825,7 @@ public sealed class CilDecoderTests
         using var assembly = ManagedAssemblyTestFactory.Load(path);
         var method = assembly.Methods.Values.Single(candidate => candidate.Name == "Run");
         var decoder = new CilDecoder(
-            new MetadataMethodBodyBlockReader(new FixedSymbols()),
+            new MetadataMethodBodyBlockReader(new FixedSymbols(), new MethodCodeLedger()),
             new FixedSymbols(),
             new FixedMethodReferences(method),
             new FixedTypeEntities(),
@@ -851,7 +851,7 @@ public sealed class CilDecoderTests
     {
         using var assets = TestAssets.Create();
         using var original = ManagedAssemblyTestFactory.Load(assets.CoreLib);
-        var bodyReader = new MetadataMethodBodyBlockReader(new FixedSymbols());
+        var bodyReader = new MetadataMethodBodyBlockReader(new FixedSymbols(), new MethodCodeLedger());
         var target = original.Methods.Values
             .Where(method => method.HasBody)
             .Select(method => (Method: method, Body: bodyReader.Read(
@@ -890,7 +890,7 @@ public sealed class CilDecoderTests
             using var assembly = ManagedAssemblyTestFactory.Load(patchedPath);
             var method = assembly.Methods[target.Method.Key.MetadataToken];
             var decoder = new CilDecoder(
-                new MetadataMethodBodyBlockReader(new FixedSymbols()),
+                new MetadataMethodBodyBlockReader(new FixedSymbols(), new MethodCodeLedger()),
                 new FixedSymbols(),
                 new FixedMethodReferences(method),
                 new FixedTypeEntities(),
@@ -989,7 +989,7 @@ public sealed class CilDecoderTests
             using var assembly = ManagedAssemblyTestFactory.Load(patchedPath);
             var method = assembly.Methods[target.Method.Key.MetadataToken];
             var decoder = new CilDecoder(
-                new MetadataMethodBodyBlockReader(new FixedSymbols()),
+                new MetadataMethodBodyBlockReader(new FixedSymbols(), new MethodCodeLedger()),
                 new FixedSymbols(),
                 new FixedMethodReferences(method, constructedMethod),
                 new FixedTypeEntities(),

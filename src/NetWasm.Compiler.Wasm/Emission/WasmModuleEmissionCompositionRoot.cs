@@ -2,12 +2,15 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using System;
-using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.DependencyInjection.Extensions;
-using Microsoft.Extensions.Logging;
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Wasm.Emission.Barebones;
+using NetWasm.Compiler.Wasm.Emission.GeneratedFunctions;
 using NetWasm.Compiler.Wasm.Emission.Methods;
+using NetWasm.Compiler.Wasm.Emission.PatchedPrograms;
 using NetWasm.Compiler.Wasm.Emission.Planning;
+using NetWasm.Extensions.DependencyInjection;
+using NetWasm.Extensions.DependencyInjection.Extensions;
+using NetWasm.Extensions.Logging;
 
 using NetWasm.Compiler.Wasm.Units;
 
@@ -65,6 +68,16 @@ internal static class WasmModuleEmissionCompositionRoot
             exceptionObjects,
             typeDescriptors,
             logger);
+        if (request.Barebones)
+        {
+            services.UseBarebonesModule();
+        }
+        if (request.BarebonesExceptions)
+        {
+            services.UseBarebonesExceptions();
+        }
+        if (request.PatchReserve != PatchReserve.None)
+            services.UsePatchedProgramBodies();
         if (request.CompiledUnits?.Structuring is { } structuring)
             services.AddSingleton(structuring);
         if (layoutForks is not null && (workerCount > 1 || request.CompiledUnits is not null))
@@ -74,12 +87,17 @@ internal static class WasmModuleEmissionCompositionRoot
                 types, typeDefinitions, fields, methods, symbols,
                 typeClassifier, intrinsics, targetLayout, typeLayouts,
                 staticFields, staticData, memberDescriptors, runtimeObjects, exceptionObjects,
-                typeDescriptors, logger, units);
+                typeDescriptors, logger, units)
+            {
+                Barebones = request.Barebones,
+                BarebonesExceptions = request.BarebonesExceptions,
+                TakesEdits = request.PatchReserve != PatchReserve.None,
+            };
             services.AddSingleton<IManagedBodyWorkerFactory>(
                 new ManagedBodyWorkerFactory(shared));
             services.AddSingleton<IManagedBodyBatchEmitterFactory>(provider =>
                 new ManagedBodyBatchEmitterFactory(layoutForks, workerCount,
-                    provider.GetRequiredService<IManagedBodyWorkerFactory>(), LargeStackWorkRunner.Shared));
+                    provider.GetRequiredService<IManagedBodyWorkerFactory>(), LargeStackWorkRunnerFactory.Shared));
             services.Replace(ServiceDescriptor.Singleton<
                 IManagedDefinitionSetAppender,
                 ParallelManagedDefinitionSetAppender>());

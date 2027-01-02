@@ -147,6 +147,9 @@ public enum CilOperation
     // -> the operand's 16 bytes (VectorBytes) as a vector (v128), as Wasm's v128.const: the compiler's form of a
     // Vector128.Create of constants (ConstantVectorRewriter).
     LoadVector128,
+    // lower (v128), upper (v128) -> the two vectors' bytes picked by the operand's bytes, each 0 to 31 (VectorBytes), as
+    // Wasm's i8x16.shuffle: the compiler's form of a PackedSimd.Shuffle whose indices are constants (ConstantShuffleRewriter).
+    ShufflePairConstant,
 }
 
 public abstract record CilOperand
@@ -171,7 +174,17 @@ public abstract record CilOperand
     public sealed record ExactType(CliTypeIdentity Value) : CilOperand;
     // A throw that never runs: the one after a call to a method that never returns, which ends the call's block
     // (NonReturningCallRewriter). It lowers to Wasm's unreachable.
-    public sealed record NeverRuns : CilOperand;
+    public sealed record NeverRuns : CilOperand
+    {
+        // The stop in place of code that only values the program never has would run (WithheldCodeCutter). The finished
+        // program is checked again for a value that leads to it.
+        public bool RuledOut { get; init; }
+
+        // The class no object of which was found, where that is what rules the code out. The stop stands after a load of a
+        // field of it, which goes once nothing uses the value.
+        public EntityKey? Unmade { get; init; }
+    }
+
     // A calli's signature. An unmanaged one (delegate* unmanaged) calls native code through the
     // C ABI, with its arguments lowered as a DllImport's (issue 226).
     public sealed record CallSite(MethodSignatureModel Signature, bool Unmanaged = false) : CilOperand;
@@ -222,7 +235,7 @@ public sealed record CilInstruction(
 
     // Which call of the program as read a call is (CallSites), or 0 for a call made since: every copy of a call keeps
     // it, so the module encoder sees the calls the optimizer's copies of one call make as that one call. Only a call's
-    // is read.
+    // is read, and that of a test of a call's receiver (ClassTestWriter).
     public long CallSite { get; init; }
 
     // The methods whose bodies the inliner copied the instruction out of (InlineChain), or null for an instruction of
@@ -253,6 +266,9 @@ public sealed record CilMethodBody(
     // The instructions that are not nops: a nop emits nothing, being what a rewrite left of code it removed, so this is
     // the body's size wherever a bound weighs it.
     public int NonNopInstructionCount => Instructions.Count(static instruction => instruction.Operation != CilOperation.Nop);
+
+    // Where a call of an async method lowered onto a frame (RuntimeAsyncBodyBuilder) can wait, in the order of the code.
+    public ImmutableArray<SuspensionPoint> SuspensionPoints { get; init; } = [];
 
     public ArrayBoundsProof? ArrayBoundsProof { get; init; }
 
@@ -356,6 +372,13 @@ public sealed record CilMethodBody(
     // Set by a whole-program reduction whose rewrite the method optimizer should see: a body a reduction rewrote is
     // otherwise only proved again, not optimized (ReachableMethodAnalyzer).
     public bool OptimizesAgain { get; init; }
+
+    // The attribute types of the queries that became a switch over the program's types that carry one: a type more that
+    // carries one is a case more. The array has a type once for each such query.
+    public ImmutableArray<CliTypeIdentity> AskedAttributes { get; init; } = [];
+
+    // The members looked up by name whose answers the code has, those that were not found too.
+    public ImmutableArray<AskedMember> AskedMembers { get; init; } = [];
 }
 
 public enum MissingMemberKind
@@ -426,6 +449,9 @@ public sealed record CilExceptionRegion(
 
     // Whether the instruction at an offset runs inside the try.
     public bool Protects(int offset) => offset >= TryOffset && offset < TryOffset + TryLength;
+
+    // Whether the instruction at an offset is the handler's.
+    public bool Handles(int offset) => offset >= HandlerOffset && offset < HandlerOffset + HandlerLength;
 }
 
 public static class SupportedCil

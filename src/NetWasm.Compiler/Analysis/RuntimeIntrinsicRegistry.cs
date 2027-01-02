@@ -21,7 +21,8 @@ public sealed class RuntimeIntrinsicRegistry : IRuntimeIntrinsicRegistry
 
     private readonly Dictionary<EntityKey, RuntimeIntrinsic> _intrinsics;
 
-    public RuntimeIntrinsicRegistry(ISymbolFormatter symbols, IEnumerable<MethodDefinitionModel> methods)
+    // Without relaxed SIMD, RelaxedSimd's methods are ordinary ones, whose bodies throw PlatformNotSupportedException.
+    public RuntimeIntrinsicRegistry(ISymbolFormatter symbols, IEnumerable<MethodDefinitionModel> methods, bool relaxedSimd = false)
     {
         ArgumentNullException.ThrowIfNull(symbols);
         ArgumentNullException.ThrowIfNull(methods);
@@ -73,14 +74,16 @@ public sealed class RuntimeIntrinsicRegistry : IRuntimeIntrinsicRegistry
                 ("System.Array", "InternalCloneRange") => RuntimeIntrinsic.ArrayCloneRange,
                 ("System.String", "get_Chars") when IsStringCharacterAt(method) =>
                     RuntimeIntrinsic.StringCharacterAt,
+                ("System.String", "LiteralsStart") => RuntimeIntrinsic.StringLiteralsStart,
+                ("System.String", "LiteralsEnd") => RuntimeIntrinsic.StringLiteralsEnd,
                 ("System.String", "GetRawStringData") =>
                     RuntimeIntrinsic.StringGetRawDataReference,
                 ("System.String", "EqualsHelper") when IsStringEqualsHelper(method) =>
                     RuntimeIntrinsic.StringEqualsOrdinal,
                 ("System.String", "FastAllocateString") => RuntimeIntrinsic.StringAllocate,
                 ("System.GCCollectionRuntime", "Collect") => RuntimeIntrinsic.GcCollect,
-                ("System.GC", "SuppressFinalize") => RuntimeIntrinsic.SuppressFinalize,
-                ("System.GC", "ReRegisterForFinalize") => RuntimeIntrinsic.ReRegisterForFinalize,
+                ("System.GC", "SuppressFinalizeInternal") => RuntimeIntrinsic.SuppressFinalize,
+                ("System.GC", "ReRegisterForFinalizeInternal") => RuntimeIntrinsic.ReRegisterForFinalize,
                 ("System.WeakReferenceRuntime", "Create") => RuntimeIntrinsic.WeakHandleCreate,
                 ("System.WeakReferenceRuntime", "Get") => RuntimeIntrinsic.WeakHandleGet,
                 ("System.WeakReferenceRuntime", "Set") => RuntimeIntrinsic.WeakHandleSet,
@@ -141,6 +144,7 @@ public sealed class RuntimeIntrinsicRegistry : IRuntimeIntrinsicRegistry
                 ("System.Threading.Tasks.TaskDiagnostics", "ReportUnobservedException") =>
                     RuntimeIntrinsic.ReportUnobservedTaskException,
                 ("System.DispatchMissRuntime", "Report") => RuntimeIntrinsic.ReportDispatchMiss,
+                ("System.TrapRuntime", "Trap") => RuntimeIntrinsic.Trap,
                 ("System.Runtime.ExceptionServices.ExceptionDispatchInfo", "InternalThrow") =>
                     RuntimeIntrinsic.ExceptionDispatchPreserved,
                 ("System.Runtime.InteropServices.JavaScript.JSObject", "Dispose") =>
@@ -364,6 +368,8 @@ public sealed class RuntimeIntrinsicRegistry : IRuntimeIntrinsicRegistry
                 (PackedSimdInstructions.DeclaringType, "get_IsSupported") => RuntimeIntrinsic.PackedSimdIsSupported,
                 (PackedSimdInstructions.DeclaringType, _) when PackedSimdInstructions.TryGet(method, out _) =>
                     RuntimeIntrinsic.PackedSimdInstruction,
+                (RelaxedSimdInstructions.DeclaringType, _) when relaxedSimd && RelaxedSimdInstructions.TryGet(method, out _) =>
+                    RuntimeIntrinsic.RelaxedSimdInstruction,
                 (var declaringType, _) => SimdVectorIntrinsicClassifier.Classify(declaringType, method),
             };
             if (intrinsic is not null)

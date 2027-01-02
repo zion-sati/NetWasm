@@ -6,6 +6,7 @@ using Microsoft.Build.Framework;
 using Microsoft.Build.Utilities;
 using MsBuildTask = Microsoft.Build.Utilities.Task;
 using NetWasm.Compiler.Tasks.Artifacts;
+using NetWasm.Hosting.Build.MsBuild;
 
 namespace NetWasm.Compiler.Tasks.MsBuild;
 
@@ -83,27 +84,27 @@ public abstract class CompilerArtifactManifestTaskBase : MsBuildTask
 
     private static TaskItem CreateTaskItem(CompilerArtifactResult result)
     {
-        var item = new TaskItem(result.FullPath);
+        var item = LiteralItem.Of(result.FullPath);
         var artifact = result.ManifestArtifact;
-        item.SetMetadata("Kind", artifact.Kind);
-        item.SetMetadata("ManifestPath", artifact.Path);
-        item.SetMetadata("RelativePath", Path.GetFileName(result.FullPath));
-        item.SetMetadata("MediaType", artifact.MediaType);
-        item.SetMetadata("Digest", artifact.Sha256);
-        item.SetMetadata("SchemaVersion", artifact.SchemaVersion.ToString(System.Globalization.CultureInfo.InvariantCulture));
-        item.SetMetadata("WasmTarget", artifact.Target);
-        item.SetMetadata("Profile", artifact.Profile);
-        item.SetMetadata("SemanticBuildId", artifact.SemanticBuildId);
-        item.SetMetadata("CopyToPublishDirectory", result.CopyToPublishDirectory);
+        item.SetText("Kind", artifact.Kind);
+        item.SetText("ManifestPath", artifact.Path);
+        item.SetText("RelativePath", Path.GetFileName(result.FullPath));
+        item.SetText("MediaType", artifact.MediaType);
+        item.SetText("Digest", artifact.Sha256);
+        item.SetText("SchemaVersion", artifact.SchemaVersion.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        item.SetText("WasmTarget", artifact.Target);
+        item.SetText("Profile", artifact.Profile);
+        item.SetText("SemanticBuildId", artifact.SemanticBuildId);
+        item.SetText("CopyToPublishDirectory", result.CopyToPublishDirectory);
         return item;
     }
 
     private static TaskItem CreateInputTaskItem(CompilerArtifactManifestTaskArtifact artifact)
     {
-        var item = new TaskItem(artifact.Path);
-        item.SetMetadata("Kind", artifact.Kind);
-        item.SetMetadata("MediaType", artifact.MediaType);
-        item.SetMetadata("CopyToPublishDirectory", artifact.CopyToPublishDirectory);
+        var item = LiteralItem.Of(artifact.Path);
+        item.SetText("Kind", artifact.Kind);
+        item.SetText("MediaType", artifact.MediaType);
+        item.SetText("CopyToPublishDirectory", artifact.CopyToPublishDirectory);
         return item;
     }
 }

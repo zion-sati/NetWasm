@@ -21,7 +21,7 @@ internal static class TestWasmModulePlanner
         IFinalizationPlanBuilder finalizationPlans)
         where TProgram : ITypeRepository, IMethodRepository, ITypeClassifier =>
         new(
-            new SharedVirtualDispatchPlanner(new SharedVirtualDispatchPolicy(intrinsics)),
+            new SharedVirtualDispatchPlanner(new SharedVirtualDispatchPolicy(new IntrinsicTargetFinder(intrinsics))),
             new CalledIntrinsicReader(intrinsics),
             finalizationPlans,
             new RuntimeImportSelector(),
@@ -33,7 +33,7 @@ internal static class TestWasmModulePlanner
                 NativeAbiTestSupport.CallSitePlanner()),
             new ManagedDefinitionOrderer(),
             new StackTraceFramePlanner(stackTraceMethods),
-            new DelegateInvokeFinder(program, program, program),
+            new DelegateInvokeFinder(new InvokedDelegateReader(program, program, program)),
             new FunctionIndexAllocator(),
             new InteropConversionBinder(),
             new WasmModulePlanInvariantValidator());

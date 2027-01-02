@@ -143,6 +143,8 @@ public sealed class RawWitImportCatalogBuilderTests
             ("[stream-new-0]send", 0, 0, RawPayloadOperation.StreamNew),
             ("[async-lower][stream-read-0]send", 0, 0, RawPayloadOperation.StreamRead),
             ("[async-lower][stream-write-0]send", 0, 0, RawPayloadOperation.StreamWrite),
+            ("[stream-cancel-read-0]send", 0, 0, RawPayloadOperation.StreamCancelRead),
+            ("[stream-cancel-write-0]send", 0, 0, RawPayloadOperation.StreamCancelWrite),
             ("[stream-drop-readable-0]send", 0, 0, RawPayloadOperation.StreamDropReadable),
             ("[stream-drop-writable-0]send", 0, 0, RawPayloadOperation.StreamDropWritable),
             ("[future-new-1]send", 1, 1, RawPayloadOperation.FutureNew),
@@ -160,7 +162,7 @@ public sealed class RawWitImportCatalogBuilderTests
         }
         Assert.Equal(RawPayloadOperation.FutureNew,
             Assert.IsType<RawWitImportDeclaration.Payload>(catalog.Imports[new("$root", "[future-new-0]poll")]).Operation);
-        Assert.Equal(1 + 1 + 1 + 1 + 1 + 10 + 5, catalog.Imports.Count);
+        Assert.Equal(1 + 1 + 1 + 1 + 1 + 12 + 5, catalog.Imports.Count);
     }
 
     [Fact]

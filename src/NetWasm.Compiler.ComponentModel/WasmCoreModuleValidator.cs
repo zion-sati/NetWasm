@@ -7,8 +7,8 @@ namespace NetWasm.Compiler.ComponentModel;
 
 public interface IWasmCoreModuleValidator
 {
-    // Function references are allowed only in a module whose similar functions were merged.
-    void Validate(string path, ComponentTarget target, bool functionReferences = false);
+    // Relaxed SIMD is allowed only in a module compiled with it.
+    void Validate(string path, ComponentTarget target, bool relaxedSimd = false);
 }
 
 public sealed class WasmCoreModuleValidator(
@@ -21,7 +21,7 @@ public sealed class WasmCoreModuleValidator(
         "mvp,mutable-global,saturating-float-to-int,sign-extension,reference-types," +
         "multi-value,bulk-memory,exceptions,multi-memory,simd";
 
-    public void Validate(string path, ComponentTarget target, bool functionReferences = false)
+    public void Validate(string path, ComponentTarget target, bool relaxedSimd = false)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(path);
         ArgumentNullException.ThrowIfNull(target);
@@ -32,9 +32,9 @@ public sealed class WasmCoreModuleValidator(
         var features = target.Width == "wasm64"
             ? SupportedFeatures + ",memory64"
             : SupportedFeatures;
-        if (functionReferences)
+        if (relaxedSimd)
         {
-            features += ",function-references";
+            features += ",relaxed-simd";
         }
         _operations.Run(["validate", path, "--features", features],
             "validate the linked core module");

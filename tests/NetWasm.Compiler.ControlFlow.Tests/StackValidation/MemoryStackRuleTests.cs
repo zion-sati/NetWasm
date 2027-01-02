@@ -39,5 +39,13 @@ public sealed class MemoryStackRuleTests
     [InlineData(CilOperation.CompareExchange, "ManagedAddress I4 I8", "invalid: I4 is not I8")]
     [InlineData(CilOperation.CompareExchange, "NativeInt I8 I8", "invalid: NativeInt is not ManagedAddress")]
     public void TakesAddressesAndValues(CilOperation operation, string entry, string left) =>
-        Assert.Equal(left, Run(new MemoryStackRule(new ExactValues()), operation, entry, LongType));
+        Assert.Equal(left, Run(new MemoryStackRule(new ExactValues(), new CoercedValuePopper(new ExactValues())), operation, entry, LongType));
+
+    [Theory]
+    [InlineData(CilOperation.StoreObject, "ManagedAddress F8", "; 1 F8 to F4")]
+    [InlineData(CilOperation.CompareExchange, "ManagedAddress F4 F8", "invalid: F8 is not F4")]
+    public void AStoreTakesAValueThatCoerces(CilOperation operation, string entry, string left) =>
+        Assert.Equal(left, Run(
+            new MemoryStackRule(new ExactValues(), new CoercedValuePopper(new ExactValues())), operation, entry,
+            new CilOperand.TypeIdentity(CliTypeIdentity.FromStackKind(CliValueKind.F4))));
 }

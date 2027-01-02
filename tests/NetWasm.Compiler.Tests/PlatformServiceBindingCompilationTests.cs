@@ -95,6 +95,134 @@ public sealed class PlatformServiceBindingCompilationTests
             ExecuteWithStandardWasiNode(result.ApplicationModule, assets.Directory, 5, target, result.StaticDataEnd));
     }
 
+    // File's async methods open a program's own file system at once, as the synchronous ones do, and link no WASI opener. A
+    // file that is only written is not asked for its length.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void FilesAsyncMethodsUseTheProgramsFileSystem(bool javaScriptHost)
+    {
+        using var assets = TestAssets.Create();
+        var assembly = assets.CompileSource("OwnFiles", """
+            using System;
+            using System.IO;
+            using System.Runtime.InteropServices.WebAssembly;
+            using System.Threading.Tasks;
+
+            [assembly: NetWasmPlatform(typeof(OwnFiles.HostPlatform))]
+
+            namespace OwnFiles;
+
+            public sealed class OneFile : PlatformFileSystem
+            {
+                private static byte[]? s_bytes;
+                public static int Lengths;
+
+                public override FileSystemError Open(string path, FileMode mode, FileAccess access, FileOptions options, out long file)
+                {
+                    file = 1;
+                    if (path != "/one") return FileSystemError.NotFound;
+                    if (s_bytes is null && mode is FileMode.Open) return FileSystemError.NotFound;
+                    if (s_bytes is null || mode is FileMode.Create) s_bytes = [];
+                    return FileSystemError.None;
+                }
+
+                public override void Close(long file)
+                {
+                }
+
+                public override FileSystemError Read(long file, long offset, Span<byte> destination, out int bytesRead)
+                {
+                    var rest = s_bytes.AsSpan((int)Math.Min(offset, s_bytes!.Length));
+                    bytesRead = Math.Min(rest.Length, destination.Length);
+                    rest[..bytesRead].CopyTo(destination);
+                    return FileSystemError.None;
+                }
+
+                public override FileSystemError Write(long file, long offset, ReadOnlySpan<byte> source)
+                {
+                    if (s_bytes!.Length < offset + source.Length) Array.Resize(ref s_bytes, (int)offset + source.Length);
+                    source.CopyTo(s_bytes.AsSpan((int)offset));
+                    return FileSystemError.None;
+                }
+
+                public override FileSystemError GetLength(long file, out long length)
+                {
+                    Lengths++;
+                    length = s_bytes!.Length;
+                    return FileSystemError.None;
+                }
+
+                public override FileSystemError SetLength(long file, long length)
+                {
+                    Array.Resize(ref s_bytes, (int)length);
+                    return FileSystemError.None;
+                }
+
+                public override FileSystemError GetStatus(string path, bool followLinks, out FileSystemEntryStatus status)
+                {
+                    status = new FileSystemEntryStatus(FileSystemEntryKind.Directory, 0, default, default, default);
+                    return path == "/" ? FileSystemError.None : FileSystemError.NotFound;
+                }
+            }
+
+            public sealed class HostPlatform : NetWasmPlatform
+            {
+                public override IFileSystem FileSystem => new OneFile();
+            }
+
+            public static class EntryPoint
+            {
+                public static int Run(int input)
+                {
+                    var work = WorkAsync();
+                    return work.IsCompleted ? work.GetAwaiter().GetResult() + input : -1;
+                }
+
+                private static async Task<int> WorkAsync()
+                {
+                    await File.WriteAllBytesAsync("/one", "one\n"u8.ToArray());
+                    if (OneFile.Lengths != 0) return 1;
+                    await File.AppendAllBytesAsync("/one", "tw"u8.ToArray());
+                    await File.AppendAllTextAsync("/one", "o\n");
+                    await File.AppendAllLinesAsync("/one", ["three"]);
+                    OneFile.Lengths = 0;
+                    if (File.ReadAllText("/one") != "one\ntwo\nthree\n") return 2;
+                    var lengths = OneFile.Lengths;
+                    if (await File.ReadAllTextAsync("/one") != "one\ntwo\nthree\n") return 2;
+                    if (OneFile.Lengths != 2 * lengths) return 6;
+                    if ((await File.ReadAllBytesAsync("/one")).Length != 14) return 3;
+                    var lines = 0;
+                    var reading = File.ReadLinesAsync("/one");
+                    await foreach (var line in reading) lines += line.Length;
+                    await foreach (var line in reading) lines += line.Length;
+                    if (lines != 22) return 4;
+                    try
+                    {
+                        _ = File.ReadAllBytesAsync("/two");
+                        return 5;
+                    }
+                    catch (FileNotFoundException)
+                    {
+                        return 100;
+                    }
+                }
+            }
+            """);
+
+        var result = NetWasmCompiler.Compile(new CompilerOptions(
+            assembly, [assets.CoreLib], "OwnFiles.EntryPoint", "Run", [], UseJavaScriptExportBoundary: javaScriptHost));
+
+        var reached = result.Program.Methods.Values.Concat(result.Program.ConstructedMethods.Values)
+            .Select(body => body.Method.DeclaringType.FullName)
+            .ToHashSet(StringComparer.Ordinal);
+        Assert.DoesNotContain("System.Runtime.InteropServices.FileSystem.WasiFileSystem", reached);
+        Assert.DoesNotContain("System.Runtime.InteropServices.FileSystem.WasiFileOpener", reached);
+        Assert.DoesNotContain("System.Runtime.InteropServices.FileSystem.WasiWaitingFileOpener", reached);
+        Assert.Equal(105, ExecuteWithStandardWasiNode(
+            result.ApplicationModule, assets.Directory, 5, WasmTarget.Wasm32, result.StaticDataEnd));
+    }
+
     // The platform search reads each assembly's NetWasmPlatformAttribute by name, so another assembly attribute whose
     // type's assembly the compile does not have (System.Runtime.CompilerServices.Unsafe 4.5.3's references
     // [System.Runtime]AssemblyProductAttribute) does not fail the build.

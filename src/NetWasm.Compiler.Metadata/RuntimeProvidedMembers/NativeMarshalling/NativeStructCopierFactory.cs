@@ -14,8 +14,14 @@ internal sealed class NativeStructCopierFactory(INativeStructLayoutPlanner layou
 
     // Whether a struct lays out natively, and whether it converts, does not depend on the pointer size; only its sizes
     // and offsets do.
-    public INativeStructCopier? Create(CliTypeIdentity type, NativeScalarConversions conversions) =>
-        _layouts.Plan(type, pointerSize: 4) is { Converts: true } narrow
-            ? new NativeStructCopier(type, narrow, _layouts.Plan(type, pointerSize: 8)!, conversions)
-            : null;
+    public INativeStructCopier? Create(CliTypeIdentity type, NativeScalarConversions conversions)
+    {
+        if (_layouts.Plan(type, pointerSize: 4) is not { Converts: true } narrow)
+        {
+            return null;
+        }
+        var wide = _layouts.Plan(type, pointerSize: 8)!;
+        return new NativeStructCopier(type, narrow, wide, conversions, new NativeStructDelegateKeeper(type, narrow, conversions.Members),
+            new NativeStructStringFreer(narrow, wide, conversions.Members));
+    }
 }

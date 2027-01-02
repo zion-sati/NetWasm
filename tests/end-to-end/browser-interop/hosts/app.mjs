@@ -61,6 +61,44 @@ try {
     pageMicrosecondsPerCall: median(pageRuns),
     workerMicrosecondsPerCall: median(workerRuns),
   });
+  // A call stack that ran out stops the module halfway: the caller gets the engine's error, and the module takes no
+  // further call, in either host. The instances above are others and go on.
+  const engineError = /Maximum call stack size exceeded|too much recursion/u;
+  const attempt = async call => {
+    try { return `returned ${await call()}`; } catch (error) { return `${error?.name}: ${error?.message}`; }
+  };
+  const crashedPage = await open();
+  let failed = false;
+  crashedPage.failure.then(() => { failed = true; });
+  const pageOverflow = await attempt(() => crashedPage.overflow(0));
+  await Promise.resolve();
+  check(engineError.test(pageOverflow), `The page's overflow: ${pageOverflow}`);
+  check(failed, "The page's failure did not settle after an overflow.");
+  const pageAfter = await attempt(() => crashedPage.descending());
+  check(pageAfter.startsWith("NetWasmHostError"), `The page after an overflow: ${pageAfter}`);
+  const crashedWorker = await createWorker();
+  const workerOverflow = await attempt(() => crashedWorker.overflow(0));
+  check(engineError.test(workerOverflow), `The worker's overflow: ${workerOverflow}`);
+  const workerAfter = await attempt(() => crashedWorker.descending());
+  check(!workerAfter.startsWith("returned"), `The worker after an overflow: ${workerAfter}`);
+  crashedWorker.terminate();
+  // The program's own exit ends its instance in a worker as on the page: the call, a call that waited and a later call
+  // all learn the exit code. The behavior fixture has the page's cases.
+  const exitCode = async call => {
+    try { return `returned ${await call()}`; } catch (error) { return error?.exitCode; }
+  };
+  const exits = [[app => app.exit(3), 3], [app => app.exit(0), 0], [app => app.exitLater(4), 4], [app => app.failFast(), 134]];
+  for (const [end, code] of exits) {
+    const lines = [];
+    const ended = await createWorker({ stderr: line => lines.push(line) });
+    const waiting = exitCode(() => ended.never());
+    const codes = [await exitCode(() => end(ended)), await waiting, await exitCode(() => ended.twice(1))];
+    check(codes.every(value => value === code), `The worker's exit with ${code}: ${codes.join(" | ")}`);
+    check(lines.join() === (code === 134 ? "Process terminated.,hosts fail fast" : ""),
+      `The worker's output before its exit with ${code}: ${lines}`);
+    ended.terminate();
+  }
+  check(page.twice(21) === 42 && await worker.twice(21) === 42, "Another instance's crash reached this one.");
   await page.close();
   await worker.dispose();
   result.textContent = "passed";

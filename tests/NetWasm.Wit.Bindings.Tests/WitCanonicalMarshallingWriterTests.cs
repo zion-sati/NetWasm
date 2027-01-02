@@ -154,6 +154,31 @@ public sealed class WitCanonicalMarshallingWriterTests
             StringComparison.Ordinal);
     }
 
+    // A list's elements are in memory. Those that are ends of a stream or a future are kept for a call that may take them back.
+    [Theory]
+    [InlineData("stream", "Stream")]
+    [InlineData("future", "Future")]
+    public void EndsInAListAreKeptWithTheCallsHandles(string kind, string intrinsics)
+    {
+        var function = new WitFunction(
+            "send",
+            [new WitParameter("value", new WitTypeReference.Defined(1))],
+            new WitTypeReference.Defined(1),
+            new WitFunctionKind("async-freestanding"));
+        var document = new WitDocument(
+            [],
+            [new WitInterface(0, "api", "example:test@1.0.0", ImmutableDictionary<string, int>.Empty, [function])],
+            [new WitWorld(0, "test", "example:test@1.0.0", [new WitWorldItem("api", 0, null)], [])],
+            [Type(0, null, "{\"" + kind + "\":\"u8\"}"), Type(1, null, """{"list":0}""")],
+            "{}");
+
+        var source = WitCanonicalMarshallingWriterFixture.Create().Generate(document, document.Worlds[0]);
+
+        Assert.Contains("bool exportBoundary, WitSentHandles? sent = null)", source, StringComparison.Ordinal);
+        Assert.Matches($@"WriteInt32\([^;]*__WitIntrinsics\.{intrinsics}0\.Lower\([^;]*, sent\)\);", source);
+        Assert.Matches($@"__WitIntrinsics\.{intrinsics}0\.Lift\(CanonicalAbi\.ReadInt32\(", source);
+    }
+
     [Fact]
     public void NestedResourcesUseBoundarySpecificOwnershipSemantics()
     {
@@ -194,10 +219,10 @@ public sealed class WitCanonicalMarshallingWriterTests
             .Generate(document, world);
 
         Assert.Contains(
-            "internal static CanonicalBuffer LowerType3(Envelope value, bool exportBoundary)",
+            "internal static CanonicalBuffer LowerType3(Envelope value, bool exportBoundary, WitSentHandles? sent = null)",
             source);
         Assert.Contains(
-            "exportBoundary ? value.Owned.LowerExport() : value.Owned.LowerImport(true)",
+            "exportBoundary ? value.Owned.LowerExport() : value.Owned.LowerImport(true, sent)",
             source);
         Assert.Contains(
             "exportBoundary ? value.Borrowed.LowerExport() : value.Borrowed.LowerImport(false)",

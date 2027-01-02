@@ -3,6 +3,7 @@
 
 using System.Collections.Immutable;
 using NetWasm.Compiler.Analysis;
+using NetWasm.Compiler.ComponentModel.Optimization;
 using NetWasm.Compiler.ControlFlow;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.GarbageCollection;
@@ -32,7 +33,7 @@ public sealed class CompilationRootMapBuilderTests
         var program = Program();
         using var units = keepsUnits ? new CompiledUnitState(Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"))) : null;
 
-        var mapped = Builder(workers).Analyze(EmissionFixtures.Snapshot, StageFixtures.Layouts, program, units);
+        var mapped = Builder(workers).Analyze(EmissionFixtures.Snapshot, StageFixtures.Layouts, program, IdleTargetPolicy.OneCollectingTarget, units);
 
         Assert.Equal(program.Methods.Keys, mapped.RootMaps.Keys);
         Assert.Equal(program.ConstructedMethods.Keys, mapped.ConstructedRootMaps.Keys);
@@ -57,7 +58,7 @@ public sealed class CompilationRootMapBuilderTests
         using var units = new CompiledUnitState(null);
         units.RootMapSources["restored"] = default;
 
-        Builder(2).Analyze(EmissionFixtures.Snapshot, StageFixtures.Layouts, Program(), units);
+        Builder(2).Analyze(EmissionFixtures.Snapshot, StageFixtures.Layouts, Program(), IdleTargetPolicy.OneCollectingTarget, units);
 
         Assert.Equal("restored", Assert.Single(Assert.IsAssignableFrom<IReadOnlySet<string>>(_capabilities.ArgumentsOf<IRootMapInvariantValidator>()[5])));
     }
@@ -72,7 +73,7 @@ public sealed class CompilationRootMapBuilderTests
             ConstructedMethods = ImmutableDictionary<string, ManagedMethodBody>.Empty.ToProgramDictionary(),
         };
 
-        var mapped = Builder(4).Analyze(EmissionFixtures.Snapshot, StageFixtures.Layouts, program);
+        var mapped = Builder(4).Analyze(EmissionFixtures.Snapshot, StageFixtures.Layouts, program, IdleTargetPolicy.OneCollectingTarget);
 
         Assert.Empty(mapped.RootMaps);
         Assert.Equal([1], _workers);
@@ -82,9 +83,9 @@ public sealed class CompilationRootMapBuilderTests
     public void NeedsAProgramAndItsLayouts()
     {
         var builder = Builder(1);
-        Assert.Throws<ArgumentNullException>(() => builder.Analyze(null!, StageFixtures.Layouts, Program()));
-        Assert.Throws<ArgumentNullException>(() => builder.Analyze(EmissionFixtures.Snapshot, null!, Program()));
-        Assert.Throws<ArgumentNullException>(() => builder.Analyze(EmissionFixtures.Snapshot, StageFixtures.Layouts, null!));
+        Assert.Throws<ArgumentNullException>(() => builder.Analyze(null!, StageFixtures.Layouts, Program(), IdleTargetPolicy.OneCollectingTarget));
+        Assert.Throws<ArgumentNullException>(() => builder.Analyze(EmissionFixtures.Snapshot, null!, Program(), IdleTargetPolicy.OneCollectingTarget));
+        Assert.Throws<ArgumentNullException>(() => builder.Analyze(EmissionFixtures.Snapshot, StageFixtures.Layouts, null!, IdleTargetPolicy.OneCollectingTarget));
     }
 
     private static EntityKey Collecting { get; } = new(ValidationTestData.Assembly, 0x06000077);

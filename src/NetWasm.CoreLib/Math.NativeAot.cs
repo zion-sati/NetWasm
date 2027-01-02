@@ -13,6 +13,8 @@
 
 using System.Runtime;
 using System.Runtime.CompilerServices;
+using System.Runtime.Intrinsics;
+using System.Runtime.Intrinsics.Wasm;
 
 namespace System
 {
@@ -107,6 +109,12 @@ namespace System
         [Intrinsic]
         public static double FusedMultiplyAdd(double x, double y, double z)
         {
+            // NetWasm: with NetWasmRelaxedSimd, the engine's multiply-add, which rounds twice on a CPU without FMA.
+            if (RelaxedSimd.IsSupported)
+            {
+                return Vector128.MultiplyAddEstimate(Vector128.CreateScalarUnsafe(x), Vector128.CreateScalarUnsafe(y),
+                    Vector128.CreateScalarUnsafe(z)).ToScalar();
+            }
             return RuntimeImports.fma(x, y, z);
         }
 

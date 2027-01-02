@@ -346,6 +346,20 @@ public sealed class ExactReceiverDevirtualizerTests
         Assert.Same(ArrayHelper, Assert.IsType<CilOperand.MethodInstance>(rewritten.Instructions[1].Operand).Value);
     }
 
+    // An interface without a type argument reaches System.Array's own method. It may not touch the array first, so its call goes on
+    // checking for null.
+    [Fact]
+    public void ArrayReceiverNamesTheArraysOwnMethod()
+    {
+        var own = Implementation with { Definition = Implementation.Definition with { IsFinal = true } };
+        var fixture = new Fixture(ArrayReceiver()) { LocalTypes = [Integers], Target = own };
+
+        var rewritten = fixture.Rewrite();
+
+        Assert.Equal(CilOperation.CallVirtual, rewritten.Instructions[1].Operation);
+        Assert.Same(own, Assert.IsType<CilOperand.MethodInstance>(rewritten.Instructions[1].Operand).Value);
+    }
+
     // A helper that might return before touching the array would not throw
     // for null as the interface call does.
     [Fact]
@@ -438,7 +452,8 @@ public sealed class ExactReceiverDevirtualizerTests
     {
         var fixture = new Fixture(Allocated());
         var devirtualizer = ExactReceiverDevirtualizerFactory.Create(fixture, fixture, fixture, fixture,
-            new ControlFlowGraphBuilderFactory().Create(), fixture, new ControlFlowDominanceAnalyzer(new DominatorTreeBuilder()), true);
+            new ControlFlowGraphBuilderFactory().Create(), fixture, new ControlFlowDominanceAnalyzer(new DominatorTreeBuilder()),
+            new SlotDeclaredTypeReader(new ArgumentTypeReader()), true);
 
         Assert.Throws<ArgumentNullException>(() => devirtualizer.Rewrite(null!, ImmutableDictionary<int, ImmutableArray<CliValueKind>>.Empty));
         Assert.Throws<ArgumentNullException>(() => devirtualizer.Rewrite(fixture.Body, null!));
@@ -455,12 +470,14 @@ public sealed class ExactReceiverDevirtualizerTests
     [InlineData(7)]
     [InlineData(8)]
     [InlineData(9)]
+    [InlineData(10)]
     public void RequiresEveryActor(int missing)
     {
         var fixture = new Fixture(Allocated());
         var constrained = new ConstrainedReadRecognizer(fixture);
         var declared = new DeclaredArrayTypeReader(fixture);
-        var pushed = new PushedArrayTypeReader(declared, new ReturnedArrayTypeReader(fixture, declared, new NonFallthroughEntryFinder()));
+        var pushed = new PushedArrayTypeReader(declared, new ReturnedArrayTypeReader(fixture, declared, new NonFallthroughEntryFinder()),
+            new SlotDeclaredTypeReader(new ArgumentTypeReader()));
 
         Assert.Throws<ArgumentNullException>(() => new ExactReceiverDevirtualizer(
             missing == 0 ? null! : fixture,
@@ -473,6 +490,7 @@ public sealed class ExactReceiverDevirtualizerTests
             missing == 7 ? null! : new ArrayLocalFinder(pushed),
             missing == 8 ? null! : new ExactReceiverTypeReader(pushed, new StoreReachDecider()),
             missing == 9 ? null! : new ExactTargetResolver(fixture, fixture),
+            missing == 10 ? null! : new ArrayMethodResolver(fixture),
             true));
     }
 
@@ -546,7 +564,8 @@ public sealed class ExactReceiverDevirtualizerTests
             .ToImmutableDictionary(step => step.Offset, step => step.Stack);
 
         public CilMethodBody Rewrite() => ExactReceiverDevirtualizerFactory.Create(this, this, this, this,
-            new ControlFlowGraphBuilderFactory().Create(), this, new ControlFlowDominanceAnalyzer(new DominatorTreeBuilder()), Enabled)
+            new ControlFlowGraphBuilderFactory().Create(), this, new ControlFlowDominanceAnalyzer(new DominatorTreeBuilder()),
+            new SlotDeclaredTypeReader(new ArgumentTypeReader()), Enabled)
             .Rewrite(Body, KnownStacks ? Stacks : ImmutableDictionary<int, ImmutableArray<CliValueKind>>.Empty);
 
         public MethodInstanceModel? Resolve(CilInstruction instruction) =>

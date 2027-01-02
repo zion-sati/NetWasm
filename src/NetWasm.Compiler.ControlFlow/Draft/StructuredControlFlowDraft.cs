@@ -27,11 +27,16 @@ internal sealed record StructuredExceptionGroupDraft(
     // end, before knowing which are enclosed, made a row of groups cost the square of its length.
     public PendingContinuationDispatcher? PendingContinuationDispatcher { get; init; }
 
+    // Where the code after the group goes on: after its dispatcher, or where its continuations' own code meets.
     public int? ContinuationJoinBlock { get; init; }
 }
 
-// A dispatcher over the blocks the targets reach before end (IContinuationDispatcherBuilder).
-internal sealed record PendingContinuationDispatcher(ImmutableArray<int> Targets, int End);
+// A dispatcher over the blocks the targets of a group, whose own code ends at extent, reach before end. It is built where
+// the group is placed (IContinuationDispatcherBuilder).
+internal sealed record PendingContinuationDispatcher(ImmutableArray<int> Targets, int Extent, int End);
+
+// The dispatcher as built, and the block the code after it goes on at; without one nothing follows it.
+internal sealed record ContinuationDispatch(StructuredDispatcherDraft Dispatcher, int? Join);
 
 internal sealed record StructuredExceptionContinuationDraft(
     int TargetOffset,
@@ -71,7 +76,8 @@ internal sealed record StructuredDispatcherContinueDraft(int TargetBlock) : Stru
 // A branch to NextBlock inside Body leaves the block, and NextBlock's code
 // follows it. OriginBlock is set when NextBlock is a copy that splitting an
 // irreducible cycle made, numbered past the method's blocks: the block whose
-// code the copy runs.
+// code the copy runs. It is also set when NextBlock is only the end of code
+// laid out with labels: the block that code starts at.
 internal sealed record StructuredLabeledBlockDraft(int NextBlock, StructuredSequenceDraft Body)
     : StructuredRegionDraft
 {

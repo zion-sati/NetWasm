@@ -96,6 +96,17 @@ public sealed class RootValueElisionPlannerTests
         Assert.Empty(plan[2]);
     }
 
+    // A static field access and an inline string allocation publish on a rare branch, after which a slot keeps only a value
+    // it already held.
+    [Theory]
+    [InlineData(CilOperation.StoreStaticField, false)]
+    [InlineData(CilOperation.Call, true)]
+    public void EveryRarePublicationKeepsOnlyValuesPublishedBeforeIt(CilOperation operation, bool stringAllocation)
+    {
+        var context = Context([new(0, [Source], []), new(1, [Source], [])]) with { StringAllocations = stringAllocation ? [0] : [] };
+        Assert.Empty(_planner.Plan(Method([I(0, operation), I(1, CilOperation.Call)]), context)[1]);
+    }
+
     // An allocation that bumps its run inline publishes only when it calls the
     // collector, so afterwards a slot keeps only a value it already held.
     [Theory]
@@ -114,6 +125,21 @@ public sealed class RootValueElisionPlannerTests
         Assert.Equal([0], plan[1]);
         Assert.Contains(0, plan[2]);
         Assert.Equal(!conditional, plan[2].Contains(1));
+    }
+
+    // So does a call that publishes only for one of its targets.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ACallWithAnIdleTargetKeepsOnlyValuesPublishedBeforeIt(bool idle)
+    {
+        var other = new RootSource(RootSourceKind.Argument, 1);
+        var context = Context([new(0, [Source], []), new(1, [Source, other], []) { IdleTargets = idle ? ["idle"] : [] }, new(2, [Source, other], [])]);
+        context = context with { RootMap = context.RootMap with { Slots = context.RootMap.Slots.Add(other, 1) } };
+        var plan = _planner.Plan(Method([I(0, CilOperation.Call), I(1, CilOperation.CallVirtual), I(2, CilOperation.Call)]), context);
+        Assert.Equal([0], plan[1]);
+        Assert.Contains(0, plan[2]);
+        Assert.Equal(!idle, plan[2].Contains(1));
     }
 
     // A stable variable published on every ordinary path into a block, and not assigned since,

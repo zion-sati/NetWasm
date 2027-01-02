@@ -175,6 +175,25 @@ public sealed class ValueFrameReferenceMapPlannerTests
             Planner(target).Plan(Header([]), adjacent, FilterEnvironmentLayout.Empty, null).EntryClears);
     }
 
+    // A nullable a member execution's method returns is written while the method runs, before the box it goes to is made.
+    [Theory]
+    [InlineData(WasmTarget.Wasm32)]
+    [InlineData(WasmTarget.Wasm64)]
+    public void MemberResultsAreMappedAndZeroedAtEntry(WasmTarget target)
+    {
+        var size = WasmTargetLayout.For(target).ObjectReferenceSize;
+        var layout = new ValueFrameLayout(8 * size, [], [], [], [])
+        {
+            MemberResultOffsets = ImmutableDictionary<CliTypeIdentity, int>.Empty.Add(Pair, 2 * size),
+        };
+
+        var map = Planner(target).Plan(Header([]), layout, FilterEnvironmentLayout.Empty, null);
+
+        Assert.Equal(new[] { 1UL << 3 }, map.Words.ToArray());
+        Assert.Empty(map.Storages);
+        Assert.Equal(new[] { (3 * size, size) }, map.EntryClears);
+    }
+
     // A reference past the sixty-fourth word needs a further word.
     [Fact]
     public void LaterWordsHoldLaterReferences()
@@ -219,6 +238,51 @@ public sealed class ValueFrameReferenceMapPlannerTests
 
         Assert.Same(ValueFrameReferenceMap.Empty,
             Planner(WasmTarget.Wasm32).Plan(Header([Scalar]), layout, FilterEnvironmentLayout.Empty, null));
+    }
+
+    // A struct whose address a callee takes keeps only the fields in lanes that its plan reads there. The rest, as here
+    // the second of two references, is in the frame at every safepoint; an argument's is written there first when the
+    // plan says so.
+    [Fact]
+    public void TheFieldsOfASplitLocalThatNoLaneHoldsAreCovered()
+    {
+        var local = new ManagedAggregateStorageId(ManagedAggregateStorageKind.Local, 0);
+        var argument = new ManagedAggregateStorageId(ManagedAggregateStorageKind.Argument, 0);
+        var aggregates = ManagedAggregateSsaPlan.Empty with
+        {
+            Storages = ImmutableDictionary<ManagedAggregateStorageId, ManagedAggregateStorage>.Empty.Add(local, null!).Add(argument, null!),
+            Lanes = [new(local, 8), new(argument, 8), new(new(ManagedAggregateStorageKind.Local, 1), 4)],
+        };
+        var layout = new ValueFrameLayout(32, ImmutableDictionary<int, int>.Empty.Add(0, 0), ImmutableDictionary<int, int>.Empty.Add(0, 16), [], []);
+
+        var map = Planner(WasmTarget.Wasm32, Pair).Plan(Header([Pair]), layout, FilterEnvironmentLayout.Empty, aggregates);
+
+        Assert.True(map.Covers(new(RootSourceKind.Local, 0, 4)));
+        Assert.False(map.Covers(new(RootSourceKind.Local, 0, 8)));
+        Assert.False(map.Covers(new(RootSourceKind.Local, 1, 0)));
+        Assert.False(map.Covers(new(RootSourceKind.Argument, 0, 4)));
+        Assert.False(map.CoversNothing);
+        Assert.Empty(map.Storages);
+        Assert.True(ValueFrameReferenceMap.Empty.CoversNothing);
+    }
+
+    // A method that enters its frame on one side of an if still reads its arguments and scalars elsewhere on the other.
+    [Fact]
+    public void AFrameOnOneSideCoversOnlyTheLocalsThatSideAloneUses()
+    {
+        var map = new ValueFrameReferenceMap([15], [(false, 0), (false, 1), (true, 0)])
+        {
+            LaneOffsets = ImmutableDictionary<int, ImmutableHashSet<int>>.Empty.Add(2, [8]),
+        };
+
+        var side = map.OnOneSide([1]);
+
+        Assert.True(side.Covers(new(RootSourceKind.Local, 0)));
+        Assert.False(side.Covers(new(RootSourceKind.Local, 1)));
+        Assert.False(side.Covers(new(RootSourceKind.Argument, 0)));
+        Assert.True(side.Covers(new(RootSourceKind.Local, 2, 4)));
+        Assert.Equal(map.Words, side.Words);
+        Assert.Throws<ArgumentNullException>(() => map.OnOneSide(null!));
     }
 
     // Only a local's or an argument's own storage is covered: what a byref it

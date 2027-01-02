@@ -28,12 +28,12 @@ internal sealed class StackTraceReachabilityRootProvider :
         {
             return ReachabilityRoots.Empty;
         }
-        var exception = types.FindType("System.Exception");
+        var exception = types.FindType("System.Exception", "stack traces");
         var stackTrace = exception.Fields
             .Select(fields.GetField)
             .ContractMember(field => field.Name == "_stackTrace", "System.Exception", "_stackTrace");
-        var @string = types.FindType("System.String");
-        var sidecars = types.FindType("System.Runtime.InteropServices.ProgramSidecars");
+        var @string = types.FindType("System.String", "stack traces");
+        var sidecars = types.FindType("System.Runtime.InteropServices.ProgramSidecars", "stack traces");
         var loader = sidecars.Methods.ContractMember(method => methods.GetMethod(method).Name == "LoadMethodSymbols",
             "System.Runtime.InteropServices.ProgramSidecars", "LoadMethodSymbols");
         return new([exception.Key, @string.Key], [stackTrace.Key], [loader]);

@@ -9,6 +9,7 @@ using System.Collections.Immutable;
 using System.Linq;
 using NetWasm.Compiler;
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Core.StructComparisons;
 using NetWasm.Compiler.Core.Types;
 using NetWasm.Compiler.Metadata;
 using NetWasm.Compiler.Analysis.ManagedCallSites;
@@ -38,6 +39,8 @@ internal sealed class ReachabilitySession : IDisposable
     private readonly ITypeRepository _typeRepository;
     private readonly IGenericCycleSession _genericCycleSession;
     private readonly ITypeInitializerResolver _typeInitializers;
+    private readonly IFailedCheckClassifier _failedChecks;
+    private readonly IAllocationMethodFinder _allocationMethods;
     private readonly IDispatchCandidateIndex _dispatchCandidateIndex;
     private readonly IReadOnlySet<EntityKey> _outwardBoundaries;
     private readonly MethodDefinitionModel? _entryPoint;
@@ -76,8 +79,12 @@ internal sealed class ReachabilitySession : IDisposable
         ITypeFinder typeFinder,
         ITypeIdentityResolver typeIdentities,
         ITypeRepository typeRepository,
-        ITypeInitializerResolver typeInitializers)
+        ITypeInitializerResolver typeInitializers,
+        IFailedCheckClassifier failedChecks,
+        IAllocationMethodFinder allocationMethods)
     {
+        _allocationMethods = allocationMethods ?? throw new ArgumentNullException(nameof(allocationMethods));
+        _failedChecks = failedChecks ?? throw new ArgumentNullException(nameof(failedChecks));
         _typeInitializers = typeInitializers;
         _state = state;
         MethodAnalysis = methodAnalysis;
@@ -117,6 +124,9 @@ internal sealed class ReachabilitySession : IDisposable
     // The type facts closure planned so far for the reads the program has, which each derived root expansion grows by
     // the types the closure has gained since.
     internal RuntimeTypeFactsClosure? TypeFactsClosure { get; set; }
+
+    // The structs whose default comparison and hash code the program reaches so far.
+    internal HashSet<(CliTypeIdentity Type, StructComparison Comparison)> StructComparisons { get; } = [];
 
     // The intrinsic type roots planned so far.
     internal RuntimeIntrinsicTypeRoots? IntrinsicTypeRoots { get; set; }
@@ -329,7 +339,7 @@ internal sealed class ReachabilitySession : IDisposable
         {
             // A known-argument copy is reached only by the direct calls that pass its values, never from outside: it
             // is no boundary nor the entry point, though it shares their key.
-            var copy = method.KnownArguments is not null;
+            var copy = method.IsCopy;
             import = _importClassifier.Classify(new ReachabilityImportRequest(
                 method,
                 !copy && _outwardBoundaries.Contains(method.Definition.Key),
@@ -364,6 +374,7 @@ internal sealed class ReachabilitySession : IDisposable
         }
 
         SeeTypeObject(type);
+        if (_allocationMethods.Find(type) is { } allocation) EnqueueGenerated(allocation);
 
         EnqueueDispatches(_dispatchCandidateIndex.Index(
             new DispatchReceiverCandidate(type)));
@@ -427,15 +438,33 @@ internal sealed class ReachabilitySession : IDisposable
         }
     }
 
+    // Types only a removed allocation named: a failure in one still says which code led there.
+    internal void AddRequiredTypes(ImmutableArray<CliTypeIdentity> types)
+    {
+        foreach (var type in types)
+        {
+            _state.TypeDependencyPaths.TryAdd(type.CanonicalName, CurrentDependencyPath);
+            _state.RequiredTypes.Add(type);
+        }
+    }
+
     private void AddConstructedIdentity(string identity)
     {
         _state.ConstructedIdentities.Add(identity);
     }
 
+    // A run-time type whose Type object the program can make.
+    internal void AddTypeObject(CliTypeIdentity type)
+    {
+        AddRuntimeType(type);
+        if (_state.TypeObjects.Add(type)) SeeTypeObject(type);
+    }
+
+    // A closed type the program needs at run time: its type id, and what its definition adds.
     internal void AddRuntimeType(CliTypeIdentity type)
     {
         _state.TypeDependencyPaths.TryAdd(type.CanonicalName, CurrentDependencyPath);
-        if (_state.RuntimeTypes.Add(type)) SeeTypeObject(type);
+        _state.RuntimeTypes.Add(type);
         if (type.Shape is CliTypeShape.Named or
             CliTypeShape.GenericInstantiation)
         {
@@ -460,7 +489,7 @@ internal sealed class ReachabilitySession : IDisposable
         }
         if (PrimitiveTypeNames.TryGetFullName(type.CanonicalName, out var primitive))
         {
-            _state.Types.Add(_typeFinder.FindType(primitive).Key);
+            _state.Types.Add(_typeFinder.FindType(primitive, "a primitive type's Type object").Key);
         }
     }
 
@@ -477,7 +506,7 @@ internal sealed class ReachabilitySession : IDisposable
         if (operation == CilOperation.NewArray)
         {
             _state.Types.Add(key);
-            _state.Types.Add(_typeFinder.FindType("System.Array").Key);
+            _state.Types.Add(_typeFinder.FindType("System.Array", "an array").Key);
             return;
         }
         if (operation is CilOperation.CastClass or CilOperation.IsInstance)
@@ -510,10 +539,7 @@ internal sealed class ReachabilitySession : IDisposable
     internal void VisitMethod(CilOperation operation, MethodInstanceModel target)
     {
         EnqueueInstance(target);
-        if (_initializationTriggers.Classify(target.Definition))
-        {
-            EnsureTypeInitialized(target.Definition.DeclaringType, target.DeclaringType);
-        }
+        EnsureInitializedForCall(target);
         _state.Types.Add(target.Definition.DeclaringType);
         AddConstructedType(target.DeclaringType);
         foreach (var argument in target.MethodArguments)
@@ -532,22 +558,20 @@ internal sealed class ReachabilitySession : IDisposable
         // A Type.GetProperty a reducer answers later (RuntimeTypeMethodLookupReducer) returns a property descriptor, whose
         // accessors are method descriptors; the program constructs their classes now, so a call on the result is not
         // taken to have no receiver before the answer exists.
-        if (MethodLookups.MethodLookupApis.Describe(target) is { Kind: MethodLookups.LookupKind.Property })
+        if (MethodLookups.MethodLookupApis.Describe(target) is { Kind: MemberLookupKind.Property })
         {
             AddDescriptorImplementationType(Layout.MemberDescriptorTypes.Property);
             AddDescriptorImplementationType(Layout.MemberDescriptorTypes.Method);
         }
-        if (operation != CilOperation.NewObject)
-        {
-            return;
-        }
+        if (operation == CilOperation.NewObject) AddFinalizer(target.DeclaringType);
+    }
 
-        var finalizer = _finalizerResolver.Resolve(target.DeclaringType);
-        if (finalizer is not null)
-        {
-            _state.Finalizers[target.DeclaringType] = finalizer;
-            EnqueueInstance(finalizer);
-        }
+    // The runtime calls the finalizer of the objects of a type that has one.
+    internal void AddFinalizer(CliTypeIdentity type)
+    {
+        if (_finalizerResolver.Resolve(type) is not { } finalizer) return;
+        _state.Finalizers[type] = finalizer;
+        EnqueueInstance(finalizer);
     }
 
     internal void VisitField(FieldInstanceModel field)
@@ -628,14 +652,14 @@ internal sealed class ReachabilitySession : IDisposable
 
     private void AddDescriptorImplementationType(string fullName)
     {
-        var definition = _typeFinder.FindType(fullName);
+        var definition = _typeFinder.FindType(fullName, "a reflected member");
         _state.Types.Add(definition.Key);
         AddAllocatedType(_typeIdentities.GetTypeIdentity(definition.Key));
     }
 
     internal void AddDescriptorType(CliTypeIdentity type)
     {
-        AddRuntimeType(type);
+        AddTypeObject(type);
         AddConstructedType(type, retainElementModifierIdentity: true);
     }
 
@@ -667,6 +691,12 @@ internal sealed class ReachabilitySession : IDisposable
         var instance = DirectInstance(constructor);
         _state.StructMarshallingConstructors.Add(type, instance);
         EnqueueInstance(instance);
+    }
+
+    internal void EnsureInitializedForCall(MethodInstanceModel target)
+    {
+        if (_initializationTriggers.Classify(target.Definition))
+            EnsureTypeInitialized(target.Definition.DeclaringType, target.DeclaringType);
     }
 
     internal void EnsureTypeInitialized(EntityKey definition, CliTypeIdentity declaringType)
@@ -717,19 +747,19 @@ internal sealed class ReachabilitySession : IDisposable
             new CliGenericContext(typeArguments, []));
 
     // managed.throw calls the kind's CoreLib getter for a failed check's
-    // exception, or for the report of a stop, which allocates no exception.
+    // exception, or for the report of a stop, which allocates no exception. A program whose failed checks trap calls none.
     internal void AddImplicit(ManagedExceptionKind kind, string? typeName)
     {
-        if (_state.ImplicitExceptions.Add(kind))
+        if (_failedChecks.Throws(kind) && _state.ImplicitExceptions.Add(kind))
         {
             if (typeName is not null)
             {
-                var type = _typeFinder.FindType(typeName);
+                var type = _typeFinder.FindType(typeName, RuntimeExceptionGetters.Feature(kind));
                 _state.Types.Add(type.Key);
                 AddAllocatedType(_typeIdentities.GetTypeIdentity(type.Key));
             }
             var getter = RuntimeExceptionGetters.MethodName(kind);
-            EnqueueGenerated(DirectInstance(_typeFinder.FindType(RuntimeExceptionGetters.TypeName).Methods
+            EnqueueGenerated(DirectInstance(_typeFinder.FindType(RuntimeExceptionGetters.TypeName, RuntimeExceptionGetters.Feature(kind)).Methods
                 .Select(_methodRepository.GetMethod)
                 .ContractMember(method => method.Name == getter, RuntimeExceptionGetters.TypeName, getter,
                     $"for implicit {kind} checks")));

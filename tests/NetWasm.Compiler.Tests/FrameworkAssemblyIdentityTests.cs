@@ -48,6 +48,7 @@ public sealed class FrameworkAssemblyIdentityTests
         var root = TestAssets.FindRepositoryRoot();
         var referencePack = UpstreamReferencePack.Directory();
         var coreLib = Defined(Path.Combine(root, "src", "NetWasm.CoreLib", "bin", "Release", "net10.0", "ref", "NetWasm.CoreLib.dll"));
+        var facades = TestAssets.FrameworkFacades(root).ToDictionary(path => Path.GetFileNameWithoutExtension(path)!, Forwarded, StringComparer.Ordinal);
         var missing = new List<string>();
 
         foreach (var path in TestAssets.FrameworkAssemblies(root))
@@ -59,11 +60,15 @@ public sealed class FrameworkAssemblyIdentityTests
             upstream.UnionWith(Forwarded(upstreamPath).Keys);
             missing.AddRange(upstream
                 .Where(type => coreLib.Contains(type) && !own.Contains(type) &&
-                    !(forwarded.TryGetValue(type, out var owner) && owner == "NetWasm.CoreLib"))
+                    !(forwarded.TryGetValue(type, out var owner) && ReachesCoreLib(owner, type)))
                 .Select(type => $"{Path.GetFileNameWithoutExtension(path)}: {type}"));
         }
 
         Assert.True(missing.Count == 0, string.Join(Environment.NewLine, missing));
+
+        // Microsoft's assemblies forward to .NET's own names, which a facade forwards on.
+        bool ReachesCoreLib(string owner, string type) => owner == "NetWasm.CoreLib" ||
+            facades.TryGetValue(owner, out var facade) && facade.TryGetValue(type, out var target) && target == "NetWasm.CoreLib";
     }
 
     // A package built for .NET 5 or later names each type by the assembly .NET's reference pack declares it in, and one

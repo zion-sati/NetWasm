@@ -29,6 +29,9 @@ internal sealed record StructureMarshallingReach(
 {
     // The enums of ByValArray arrays, whose arrays PtrToStructure creates.
     public ImmutableArray<CliTypeIdentity> EnumArrayElements { get; init; } = [];
+
+    // The types of the delegate fields.
+    public ImmutableArray<CliTypeIdentity> Delegates { get; init; } = [];
 }
 
 internal sealed class StructureMarshallingClosure(
@@ -48,6 +51,7 @@ internal sealed class StructureMarshallingClosure(
         var embedded = new HashSet<CliTypeIdentity>();
         var elements = new HashSet<CliTypeIdentity>();
         var enums = new HashSet<CliTypeIdentity>();
+        var delegates = new HashSet<CliTypeIdentity>();
         var pending = new Stack<CliTypeIdentity>(types);
         while (pending.TryPop(out var type))
         {
@@ -69,6 +73,10 @@ internal sealed class StructureMarshallingClosure(
                 {
                     enums.Add(fieldType.ElementType!);
                 }
+                else if (IsDelegate(fieldType))
+                {
+                    delegates.Add(fieldType);
+                }
                 else if (IsFormattedClass(fieldType))
                 {
                     embedded.Add(fieldType);
@@ -86,6 +94,7 @@ internal sealed class StructureMarshallingClosure(
             [.. elements.OrderBy(type => type.CanonicalName, StringComparer.Ordinal)])
         {
             EnumArrayElements = [.. enums.OrderBy(type => type.CanonicalName, StringComparer.Ordinal)],
+            Delegates = [.. delegates.OrderBy(type => type.CanonicalName, StringComparer.Ordinal)],
         };
     }
 
@@ -112,6 +121,9 @@ internal sealed class StructureMarshallingClosure(
 
     private bool IsEnum(CliTypeIdentity type) =>
         type.IsValueType && Definition(type) is { IsEnum: true };
+
+    private bool IsDelegate(CliTypeIdentity type) =>
+        !type.IsValueType && Definition(type) is { IsDelegate: true };
 
     private bool IsFormattedClass(CliTypeIdentity type) =>
         !type.IsValueType && Definition(type) is { IsInterface: false, LayoutKind: not CliTypeLayoutKind.Auto };

@@ -29,6 +29,9 @@ internal static class SimdByteShuffles
     internal static readonly byte[] EvenWords =
         [0, 1, 2, 3, 8, 9, 10, 11, 16, 17, 18, 19, 24, 25, 26, 27];
 
+    internal static readonly byte[] OddWords =
+        [4, 5, 6, 7, 12, 13, 14, 15, 20, 21, 22, 23, 28, 29, 30, 31];
+
     // The low two lanes of each of two vectors, and the upper two lanes of one.
     internal static readonly byte[] LowWords =
         [0, 1, 2, 3, 4, 5, 6, 7, 16, 17, 18, 19, 20, 21, 22, 23];
@@ -39,6 +42,10 @@ internal static class SimdByteShuffles
     // Value in every lane of the given byte size, little-endian.
     internal static byte[] Repeat(int size, long value) =>
         [.. Enumerable.Range(0, 16).Select(index => (byte)(value >> (index % size * 8)))];
+
+    // The lanes of the given byte size from the last to the first.
+    internal static byte[] ReversedLanes(int size) =>
+        [.. Enumerable.Range(0, 16).Select(index => (byte)(16 - size - index / size * size + index % size))];
 
     // Upstream builds these from Vector64 halves: ZipLower interleaves the lower
     // halves of its operands, UnzipEven takes the even lanes of the first and then

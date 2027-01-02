@@ -22,7 +22,7 @@ internal sealed class DescriptorNameWriter(
             return;
         }
         var address = _state.Strings.TryGetValue(name, out var layout)
-            ? layout.Address
+            ? layout.Address.Value
             : throw new CompilerException(new CompilerDiagnostic(
                 DiagnosticCode.RuntimeContract,
                 $"member name '{name}' was not assigned static storage"));

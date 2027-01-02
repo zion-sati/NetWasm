@@ -15,7 +15,7 @@ public sealed class UnusedPushRewriterTests
     private readonly Dropped _dropped = new();
 
     [Fact]
-    public void ConstructorRejectsMissingClassifier() => Assert.Throws<ArgumentNullException>(() => new UnusedPushRewriter(null!));
+    public void ConstructorRejectsMissingFinder() => Assert.Throws<ArgumentNullException>(() => new UnusedPushRewriter(null!));
 
     [Fact]
     public void RejectsMissingArguments()
@@ -116,7 +116,16 @@ public sealed class UnusedPushRewriterTests
         Assert.Empty(_dropped.Asked);
     }
 
-    private UnusedPushRewriter Rewriter() => new(_dropped);
+    // Two instructions cannot pop three values.
+    [Fact]
+    public void APushThatConsumedMoreValuesStays()
+    {
+        _dropped.Answers[CilOperation.NewObject] = 3;
+
+        Assert.False(Rewriter().Rewrite(Numbered(CilOperation.NewObject, CilOperation.Pop, CilOperation.Return), new HashSet<int>()));
+    }
+
+    private UnusedPushRewriter Rewriter() => new(new DroppedPushFinder(_dropped));
 
     // Instructions at offsets 0, 1, 2.
     private static CilInstruction[] Numbered(params CilOperation[] operations) =>

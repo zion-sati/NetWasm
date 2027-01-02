@@ -1,8 +1,9 @@
 // Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
-using Microsoft.Extensions.DependencyInjection;
+using NetWasm.Compiler.Wasm.Emission.Instructions.Runtime;
 using NetWasm.Compiler.Core;
+using NetWasm.Extensions.DependencyInjection;
 
 namespace NetWasm.Compiler.Wasm.Emission.Instructions.Calls.DispatchTargets;
 
@@ -12,7 +13,9 @@ internal static class DispatchTargetServiceCollectionExtensions
     {
         services.AddSingleton<IDispatchCallSiteReader, DispatchCallSiteReader>();
         services.AddSingleton<IDispatchReceiverEmitter, DispatchReceiverEmitter>();
-        services.AddSingleton<IDispatchTargetEmitter, DispatchTargetEmitter>();
+        services.AddSingleton<DispatchTargetEmitter>();
+        services.AddSingleton<IDispatchTargetEmitter>(static provider => new PublishingDispatchTargetEmitter(
+            provider.GetRequiredService<DispatchTargetEmitter>(), provider.GetRequiredService<IRootPublicationEmitter>()));
         services.AddSingleton<IDispatchTargetCallEmitter, DispatchTargetCallEmitter>();
         services.AddSingleton<IReceiverTypeDispatchEmitter, ReceiverTypeDispatchEmitter>();
         services.AddSingleton<IDispatchIntrinsicEmitterFinder, DispatchIntrinsicEmitterFinder>();

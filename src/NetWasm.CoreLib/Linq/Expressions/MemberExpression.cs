@@ -32,7 +32,11 @@ namespace System.Linq.Expressions
         public MemberExpression Update(Expression? expression) =>
             ReferenceEquals(expression, Expression)
                 ? this
-                : MakeMemberAccess(expression, Member);
+                : WithType(MakeMemberAccess(expression, Member));
+
+        // NetWasm: a quoted variable is read from a StrongBox<object> as the variable's type (ExpressionQuoter).
+        private MemberExpression WithType(MemberExpression access) =>
+            access.Type == _type ? access : new MemberExpression(access.Expression, Member, _type);
 
         protected internal override Expression Accept(ExpressionVisitor visitor) =>
             visitor.VisitMember(this);

@@ -24,7 +24,7 @@ public sealed class StandardFacadeBindingCompilationTests
         Assert.True(File.Exists(facade), "Build src/NetWasm.App.Ref to generate netstandard.dll.");
         var library = assets.CompileSourceAgainstCoreLib("StandardLibrary", LibrarySource, StandardContract(standard));
         var application = assets.CompileSource("StandardApplication", ApplicationSource, library, facade);
-        var result = NetWasmCompiler.Compile(new(application, [assets.CoreLib, library, .. TestAssets.FrameworkAssemblies(assets.Root)],
+        var result = NetWasmCompiler.Compile(new(application, [assets.CoreLib, library, .. TestAssets.FrameworkReferences(assets.Root)],
             "StandardApplication.EntryPoint", "Run", [new("run", "StandardApplication.EntryPoint", "Run")], Target: target,
             WitPath: Path.Combine(assets.Root, "wit", "netwasm-platform-1.0.0"),
             WitWorld: "netwasm:platform@1.0.0/platform",

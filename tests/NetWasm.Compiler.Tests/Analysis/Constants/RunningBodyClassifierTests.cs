@@ -9,7 +9,8 @@ using NetWasm.Compiler.Core.UnsafeAccessors;
 namespace NetWasm.Compiler.Tests.Analysis.Constants;
 
 // A method's IL body runs when it is called unless something else answers the call: no body, the JIT or this compiler
-// (an intrinsic), the runtime-async lowering, a feature switch, a JSImport, an UnsafeAccessor or a whole-program fact.
+// (an intrinsic), the runtime-async lowering, a feature switch, a JSImport, an UnsafeAccessor or a whole-program fact,
+// or its call marks an await's suspension.
 public sealed class RunningBodyClassifierTests
 {
     private static readonly AssemblyIdentity Assembly = new("fixture");
@@ -55,15 +56,19 @@ public sealed class RunningBodyClassifierTests
     public void ProgramFactQueryDoesNotRun() => Assert.False(Classifier(query: Plain.Key).Runs(Plain));
 
     [Fact]
+    public void SuspensionMarkerDoesNotRun() => Assert.False(Classifier(marker: Plain.Key).Runs(Plain));
+
+    [Fact]
     public void NullArgumentsThrow()
     {
-        Assert.Throws<ArgumentNullException>(() => new RunningBodyClassifier(null!, new Queries(null)));
-        Assert.Throws<ArgumentNullException>(() => new RunningBodyClassifier(new Registry(null), null!));
+        Assert.Throws<ArgumentNullException>(() => new RunningBodyClassifier(null!, new Queries(null), new Markers(null)));
+        Assert.Throws<ArgumentNullException>(() => new RunningBodyClassifier(new Registry(null), null!, new Markers(null)));
+        Assert.Throws<ArgumentNullException>(() => new RunningBodyClassifier(new Registry(null), new Queries(null), null!));
         Assert.Throws<ArgumentNullException>(() => Classifier().Runs(null!));
     }
 
-    private static RunningBodyClassifier Classifier(EntityKey? intrinsic = null, EntityKey? query = null) =>
-        new(new Registry(intrinsic), new Queries(query));
+    private static RunningBodyClassifier Classifier(EntityKey? intrinsic = null, EntityKey? query = null, EntityKey? marker = null) =>
+        new(new Registry(intrinsic), new Queries(query), new Markers(marker));
 
     private sealed class Queries(EntityKey? query) : IProgramFactQueries
     {

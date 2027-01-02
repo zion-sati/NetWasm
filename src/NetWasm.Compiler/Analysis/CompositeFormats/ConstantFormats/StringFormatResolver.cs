@@ -31,7 +31,7 @@ internal sealed class StringFormatResolver(
     // StringCompositeFormat.Format for the arguments' types.
     public MethodInstanceModel Resolve(CliTypeIdentity[] typeArguments)
     {
-        var helper = _stringHelpers.GetOrAdd(typeArguments.Length, count => _types.FindType(StringHelperType).Methods
+        var helper = _stringHelpers.GetOrAdd(typeArguments.Length, count => _types.FindType(StringHelperType, "a formatted string").Methods
             .Select(_methods.GetMethod)
             .ContractMember(method => method.Name == "Format" && method.GenericArity == count, StringHelperType, "Format",
                 $"of {count} type parameter(s)"));

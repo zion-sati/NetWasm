@@ -20,14 +20,15 @@ internal sealed class FieldArgumentPlanner(IFieldArgumentLayoutReader layouts, I
     private readonly IFieldArgumentUseScanner _scanner = scanner ?? throw new ArgumentNullException(nameof(scanner));
 
     public FieldArgumentPlan Plan(StructuredMethod method, MethodDefinitionModel definition, MethodSignatureModel signature,
-        StructResultShape? returnShape, IReadOnlySet<int> laneLocals)
+        StructResultShape? returnShape, IReadOnlySet<int> laneLocals, IReadOnlySet<int> ownedStores)
     {
         ArgumentNullException.ThrowIfNull(method);
         ArgumentNullException.ThrowIfNull(definition);
         ArgumentNullException.ThrowIfNull(signature);
         ArgumentNullException.ThrowIfNull(laneLocals);
+        ArgumentNullException.ThrowIfNull(ownedStores);
         var layout = _layouts.Read(definition, signature);
-        var scan = new FieldArgumentScan(method, returnShape, laneLocals, HasFilters(method));
+        var scan = new FieldArgumentScan(method, returnShape, laneLocals, ownedStores, HasFilters(method));
         var copied = layout.Arguments.ToBuilder();
         var inPlace = new Dictionary<int, FieldArgument>();
         var addresses = ImmutableHashSet.CreateBuilder<int>();

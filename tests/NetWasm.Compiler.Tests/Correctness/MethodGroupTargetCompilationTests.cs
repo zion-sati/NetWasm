@@ -91,6 +91,7 @@ public sealed class MethodGroupTargetCompilationTests(CorrectnessTestRunner runn
         {
             public int X;
             public int Y;
+            public decimal Price;
             public int Sum() => X + Y;
         }
 
@@ -412,7 +413,7 @@ public sealed class MethodGroupTargetCompilationTests(CorrectnessTestRunner runn
             {
                 public static int Run(int input)
                 {
-                    var point = new Point { X = input, Y = 2 };
+                    var point = new Point { X = input, Y = 2, Price = 1.0m };
                     Func<object?, bool> equals = point.Equals;
                     Func<int> hash = point.GetHashCode;
                     Func<int> sum = point.Sum;
@@ -421,7 +422,8 @@ public sealed class MethodGroupTargetCompilationTests(CorrectnessTestRunner runn
                     Func<string> number = input.ToString;
                     Func<string?, string> formatted = input.ToString;
                     point.X = 100;
-                    return (equals(new Point { X = input, Y = 2 }) ? 1 : 0) + (hash() == new Point { X = input, Y = 2 }.GetHashCode() ? 10 : 0) +
+                    return (equals(new Point { X = input, Y = 2, Price = 1.00m }) ? 1 : 0) +
+                        (hash() == new Point { X = input, Y = 2, Price = 1.00m }.GetHashCode() ? 10 : 0) +
                         sum() * 100 + text().Length * 10000 + number().Length * 100000 + formatted("D3").Length * 1000000;
                 }
             }

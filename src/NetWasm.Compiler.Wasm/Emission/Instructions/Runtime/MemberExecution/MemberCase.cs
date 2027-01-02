@@ -2,14 +2,15 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using System;
+using NetWasm.Compiler.Core.Numbering;
 
 namespace NetWasm.Compiler.Wasm.Emission.Instructions.Runtime.MemberExecution;
 
 // One member's case of a member execution: its descriptor's address, and the code that runs when the descriptor is
 // that one.
-internal sealed class MemberCase(int descriptorAddress, Action emit)
+internal sealed class MemberCase(ProgramNumber descriptorAddress, Action emit)
 {
-    public int DescriptorAddress { get; } = descriptorAddress;
+    public ProgramNumber DescriptorAddress { get; } = descriptorAddress;
 
     public Action Emit { get; } = emit;
 }

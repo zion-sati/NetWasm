@@ -31,10 +31,10 @@ public sealed class ConstantLookupReaderTests
         var code = Receiver().Name("Run").Int(LookupFlags.Instance).Null().NewArray(2).Element(0, LookupWorld.Int)
             .Copy().Int(1).Type(LookupWorld.Text).Call(Method("MakeByRefType", SystemType), pops: 1).Store().Null();
 
-        var read = Read(code, LookupKind.Method, Name, Flags, Null, Types, Null)!;
+        var read = Read(code, MemberLookupKind.Method, Name, Flags, Null, Types, Null)!;
 
         Assert.Equal(2, read.First);
-        Assert.Equal((LookupKind.Method, "Run", LookupFlags.Instance, null),
+        Assert.Equal((MemberLookupKind.Method, "Run", LookupFlags.Instance, null),
             (read.Lookup.Kind, read.Lookup.Name, read.Lookup.Flags, read.Lookup.ReturnType));
         Assert.Equal([LookupWorld.Int, CliTypeIdentity.ManagedByReference(LookupWorld.Text)], read.Lookup.Parameters);
     }
@@ -42,9 +42,9 @@ public sealed class ConstantLookupReaderTests
     [Fact]
     public void ANameAloneLooksForThePublicMembers()
     {
-        var read = Read(Receiver().Name("Value"), LookupKind.Field, Name)!;
+        var read = Read(Receiver().Name("Value"), MemberLookupKind.Field, Name)!;
 
-        Assert.Equal((LookupKind.Field, "Value", LookupFlags.Default, null),
+        Assert.Equal((MemberLookupKind.Field, "Value", LookupFlags.Default, null),
             (read.Lookup.Kind, read.Lookup.Name, read.Lookup.Flags, read.Lookup.ReturnType));
         Assert.Empty(read.Lookup.Parameters);
     }
@@ -52,8 +52,8 @@ public sealed class ConstantLookupReaderTests
     [Fact]
     public void ReadsAReturnTypeOrNone()
     {
-        Assert.Equal(LookupWorld.Int, Read(Receiver().Name("Value").Type(LookupWorld.Int), LookupKind.Property, Name, ReturnType)!.Lookup.ReturnType);
-        Assert.Null(Read(Receiver().Name("Value").Null(), LookupKind.Property, Name, ReturnType)!.Lookup.ReturnType);
+        Assert.Equal(LookupWorld.Int, Read(Receiver().Name("Value").Type(LookupWorld.Int), MemberLookupKind.Property, Name, ReturnType)!.Lookup.ReturnType);
+        Assert.Null(Read(Receiver().Name("Value").Null(), MemberLookupKind.Property, Name, ReturnType)!.Lookup.ReturnType);
     }
 
     // Type.EmptyTypes, or Array.Empty<Type>() as a call or inlined to its field, however the body names the field.
@@ -68,10 +68,10 @@ public sealed class ConstantLookupReaderTests
         ];
         foreach (var field in fields)
         {
-            Assert.Empty(Read(Receiver().Name("Item").Add(CilOperation.LoadStaticField, field), LookupKind.Property, Name, Types)!.Lookup.Parameters);
+            Assert.Empty(Read(Receiver().Name("Item").Add(CilOperation.LoadStaticField, field), MemberLookupKind.Property, Name, Types)!.Lookup.Parameters);
         }
         var empty = Receiver().Name("Item").Add(CilOperation.Call, new CilOperand.MethodInstance(Method("Empty", Other, Box)));
-        Assert.Empty(Read(empty, LookupKind.Property, Name, Types)!.Lookup.Parameters);
+        Assert.Empty(Read(empty, MemberLookupKind.Property, Name, Types)!.Lookup.Parameters);
     }
 
     [Fact]
@@ -79,14 +79,14 @@ public sealed class ConstantLookupReaderTests
     {
         var code = Receiver;
         LookupCode Argument(LookupCode before) => before.Add(CilOperation.LoadArgument, new CilOperand.Index(0));
-        Assert.Null(Read(Argument(code()), LookupKind.Field, Name));
-        Assert.Null(Read(Argument(code().Name("Value")), LookupKind.Field, Name, Flags));
-        Assert.Null(Read(code().Name("Value").Int(64), LookupKind.Field, Name, Flags));
-        Assert.Null(Read(Argument(code().Name("Value")), LookupKind.Method, Name, Null));
-        Assert.Null(Read(Argument(code().Name("Value")), LookupKind.Property, Name, ReturnType));
-        Assert.Null(Read(Argument(code().Name("Value")), LookupKind.Property, Name, Types));
+        Assert.Null(Read(Argument(code()), MemberLookupKind.Field, Name));
+        Assert.Null(Read(Argument(code().Name("Value")), MemberLookupKind.Field, Name, Flags));
+        Assert.Null(Read(code().Name("Value").Int(64), MemberLookupKind.Field, Name, Flags));
+        Assert.Null(Read(Argument(code().Name("Value")), MemberLookupKind.Method, Name, Null));
+        Assert.Null(Read(Argument(code().Name("Value")), MemberLookupKind.Property, Name, ReturnType));
+        Assert.Null(Read(Argument(code().Name("Value")), MemberLookupKind.Property, Name, Types));
         // Something else between the arguments and the call.
-        Assert.Null(Read(code().Name("Value").Add(CilOperation.Nop, pushes: 0), LookupKind.Field, Name));
+        Assert.Null(Read(code().Name("Value").Add(CilOperation.Nop, pushes: 0), MemberLookupKind.Field, Name));
     }
 
     [Fact]
@@ -96,7 +96,7 @@ public sealed class ConstantLookupReaderTests
         var call = code.Count;
         code.Call(Method("GetField", SystemType), pops: 3).Add(CilOperation.Branch, new CilOperand.BranchTarget(call - 1), pops: 1, pushes: 0);
 
-        Assert.Null(Reader().Read(code.Producers, call, 1, LookupKind.Field, [Name, Flags]));
+        Assert.Null(Reader().Read(code.Producers, call, 1, MemberLookupKind.Field, [Name, Flags]));
     }
 
     [Fact]
@@ -109,16 +109,16 @@ public sealed class ConstantLookupReaderTests
         ];
         foreach (var called in calls)
         {
-            Assert.Null(Read(Receiver().Name("Item").Add(CilOperation.Call, new CilOperand.MethodInstance(called)), LookupKind.Property, Name, Types));
+            Assert.Null(Read(Receiver().Name("Item").Add(CilOperation.Call, new CilOperand.MethodInstance(called)), MemberLookupKind.Property, Name, Types));
         }
-        Assert.Null(Read(Receiver().Name("Item").Add(CilOperation.Call), LookupKind.Property, Name, Types));
+        Assert.Null(Read(Receiver().Name("Item").Add(CilOperation.Call), MemberLookupKind.Property, Name, Types));
         EntityKey[] fields =
         [
             _symbols.Field("EmptyTypes", new(foreign, 0x02000001)), _symbols.Field("Value", Other), _symbols.Field("Other", EmptyArray),
         ];
         foreach (var field in fields)
         {
-            Assert.Null(Read(Receiver().Name("Item").Add(CilOperation.LoadStaticField, new CilOperand.Entity(field)), LookupKind.Property, Name, Types));
+            Assert.Null(Read(Receiver().Name("Item").Add(CilOperation.LoadStaticField, new CilOperand.Entity(field)), MemberLookupKind.Property, Name, Types));
         }
     }
 
@@ -145,18 +145,18 @@ public sealed class ConstantLookupReaderTests
         ];
         foreach (var (index, code) in codes.Index())
         {
-            Assert.True(Read(code, LookupKind.Property, Name, Types) is null, $"array {index}");
+            Assert.True(Read(code, MemberLookupKind.Property, Name, Types) is null, $"array {index}");
         }
     }
 
     [Fact]
     public void RejectsMissingProducers() =>
-        Assert.Throws<ArgumentNullException>(() => Reader().Read(null!, 0, 0, LookupKind.Field, [Name]));
+        Assert.Throws<ArgumentNullException>(() => Reader().Read(null!, 0, 0, MemberLookupKind.Field, [Name]));
 
     private static LookupCode Receiver() => new LookupCode().Type(Box);
 
     // Reads the arguments of a call that follows the code, which leaves the receiver and the arguments on the stack.
-    private ConstantLookup? Read(LookupCode code, LookupKind kind, params LookupArgument[] arguments)
+    private ConstantLookup? Read(LookupCode code, MemberLookupKind kind, params LookupArgument[] arguments)
     {
         var call = code.Count;
         code.Call(Method("Lookup", SystemType), pops: arguments.Length + 1);

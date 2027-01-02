@@ -17,6 +17,9 @@ internal sealed record ManagedInliningRequest(
     MethodInstanceModel Caller,
     CilInstruction Call)
 {
+    // The fusion planner chose the call (IFusionPlanner), so its callee's size does not matter.
+    public bool Planned { get; init; }
+
     // The call came from a callee inlined in an earlier round.
     public bool Nested { get; init; }
 

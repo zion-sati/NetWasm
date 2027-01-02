@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
+using NetWasm.Compiler.ComponentModel.Snapshots;
 using NetWasm.Compiler.ComponentModel.Tests.Debugging;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.ComponentModel.Inlining;
@@ -58,7 +59,7 @@ public sealed class ComponentModelCoverageTests
                 "missing-application.wasm",
                 "missing-runtime.wasm",
                 "output.wasm",
-                ComponentTarget.Wasm32Wasi02)));
+                ComponentTarget.Wasm32Wasi03)));
 
         var package = new ComponentPackageInputValidator(
             new SystemFileExistence(), new SystemDirectoryExistence());
@@ -69,7 +70,7 @@ public sealed class ComponentModelCoverageTests
                 "missing.wit",
                 null,
                 "output.wasm",
-                ComponentTarget.Wasm32Wasi02)));
+                ComponentTarget.Wasm32Wasi03)));
     }
 
     [Fact]
@@ -92,7 +93,7 @@ public sealed class ComponentModelCoverageTests
             witDirectory,
             null,
             files.PathFor("output.wasm"),
-            ComponentTarget.Wasm32Wasi02,
+            ComponentTarget.Wasm32Wasi03,
             ManagedExecutableEntryPoint: entryPoint)));
         Assert.Contains("requires a runtime core module", exception.Diagnostic.Message,
             StringComparison.Ordinal);
@@ -102,7 +103,7 @@ public sealed class ComponentModelCoverageTests
             witDirectory,
             null,
             files.PathFor("output.wasm"),
-            ComponentTarget.Wasm32Wasi02,
+            ComponentTarget.Wasm32Wasi03,
             "runtime.wasm",
             entryPoint));
     }
@@ -154,10 +155,10 @@ public sealed class ComponentModelCoverageTests
         var optimizer = new ComponentCoreModuleOptimizer(
             new RecordingProcessRunner(), new SystemFileExistence(),
             new WasmCoreModuleValidator(new NoopPackageOperations()),
-            new NoopInlineAnnotations(), new NoopLoopBranchLayout(), new NoopOperandOrder());
+            new NoopInlineAnnotations(), new NoopSimilarFunctions(), new NoopLoopBranchLayout(), new NoopOperandOrder(), new NoopHeldValues(), new NoopTrapBranchSplit());
         Assert.Throws<CompilerException>(() => optimizer.Optimize(
             files.PathFor("missing.wasm"), files.PathFor("output.wasm"),
-            ComponentTarget.Wasm32Wasi02, FinalWasmOptimization.Oz));
+            ComponentTarget.Wasm32Wasi03, FinalWasmOptimization.Oz));
 
         var core = files.Create("core.wasm", 0);
         var package = new ComponentPackageInputValidator(
@@ -168,7 +169,7 @@ public sealed class ComponentModelCoverageTests
                 files.PathFor("missing.wit"),
                 null,
                 files.PathFor("output.wasm"),
-                ComponentTarget.Wasm32Wasi02)));
+                ComponentTarget.Wasm32Wasi03)));
     }
 
     [Fact]
@@ -236,23 +237,25 @@ public sealed class ComponentModelCoverageTests
         Assert.Throws<ArgumentNullException>(() => new ComponentCoreModuleLinker(
             coreValidator, coreFactory, null!));
         Assert.Throws<ArgumentNullException>(() => new ComponentCoreModuleLinkExecution(
-            null!, environment, host, managedExecutables, optimizer, new WasmOptimizationSettingsResolver(new ManagedOptimizationModeResolver())));
+            null!, environment, host, managedExecutables, new NoopSnapshots(), optimizer, new WasmOptimizationSettingsResolver(new ManagedOptimizationModeResolver())));
         Assert.Throws<ArgumentNullException>(() => new ComponentCoreModuleLinkExecution(
-            merge, null!, host, managedExecutables, optimizer, new WasmOptimizationSettingsResolver(new ManagedOptimizationModeResolver())));
+            merge, null!, host, managedExecutables, new NoopSnapshots(), optimizer, new WasmOptimizationSettingsResolver(new ManagedOptimizationModeResolver())));
         Assert.Throws<ArgumentNullException>(() => new ComponentCoreModuleLinkExecution(
-            merge, environment, null!, managedExecutables, optimizer, new WasmOptimizationSettingsResolver(new ManagedOptimizationModeResolver())));
+            merge, environment, null!, managedExecutables, new NoopSnapshots(), optimizer, new WasmOptimizationSettingsResolver(new ManagedOptimizationModeResolver())));
         Assert.Throws<ArgumentNullException>(() => new ComponentCoreModuleLinkExecution(
-            merge, environment, host, null!, optimizer, new WasmOptimizationSettingsResolver(new ManagedOptimizationModeResolver())));
+            merge, environment, host, null!, new NoopSnapshots(), optimizer, new WasmOptimizationSettingsResolver(new ManagedOptimizationModeResolver())));
         Assert.Throws<ArgumentNullException>(() => new ComponentCoreModuleLinkExecution(
-            merge, environment, host, managedExecutables, null!, new WasmOptimizationSettingsResolver(new ManagedOptimizationModeResolver())));
+            merge, environment, host, managedExecutables, null!, optimizer, new WasmOptimizationSettingsResolver(new ManagedOptimizationModeResolver())));
+        Assert.Throws<ArgumentNullException>(() => new ComponentCoreModuleLinkExecution(
+            merge, environment, host, managedExecutables, new NoopSnapshots(), null!, new WasmOptimizationSettingsResolver(new ManagedOptimizationModeResolver())));
         Assert.Throws<ArgumentNullException>(() => new ComponentCoreModuleOptimizer(
             null!, new SystemFileExistence(),
             new WasmCoreModuleValidator(new NoopPackageOperations()),
-            new NoopInlineAnnotations(), new NoopLoopBranchLayout(), new NoopOperandOrder()));
+            new NoopInlineAnnotations(), new NoopSimilarFunctions(), new NoopLoopBranchLayout(), new NoopOperandOrder(), new NoopHeldValues(), new NoopTrapBranchSplit()));
         Assert.Throws<ArgumentNullException>(() => new ComponentCoreModuleOptimizer(
             new RecordingProcessRunner(), null!,
             new WasmCoreModuleValidator(new NoopPackageOperations()),
-            new NoopInlineAnnotations(), new NoopLoopBranchLayout(), new NoopOperandOrder()));
+            new NoopInlineAnnotations(), new NoopSimilarFunctions(), new NoopLoopBranchLayout(), new NoopOperandOrder(), new NoopHeldValues(), new NoopTrapBranchSplit()));
         Assert.Throws<ArgumentNullException>(() => new ComponentPackageExecution(
             null!, coreLinker, new SystemFileMover(), PlainCoreModuleImports.Validator(), new RecordingDebugInformation()));
         Assert.Throws<ArgumentNullException>(() => new ComponentPackageExecution(
@@ -304,44 +307,51 @@ public sealed class ComponentModelCoverageTests
         var coreLayouts = new CanonicalAbiMemoryLayoutPlanner();
         var coreModels = new WitBindingFunctionModelBuilder(new WitCanonicalFunctionBuilder(coreTypes), coreSignatures);
         var slotCoercions = new WitFlatSlotCoercionFormatter();
+        var sentHandles = new NetWasm.Wit.Bindings.Cancellation.WitSentHandleFinder();
         Assert.Throws<ArgumentNullException>(() => new WitBindingImportSectionWriter(
             coreTypes, coreFlattener, coreLayouts, coreModels, syntax,
-            slotCoercions, null!));
+            slotCoercions, sentHandles, null!, [new NetWasm.Wit.Bindings.Cancellation.UncancellableWitImports()]));
         Assert.Throws<ArgumentNullException>(() => new WitBindingExportSectionWriter(
             coreTypes, coreFlattener, coreLayouts, coreModels, syntax,
-            slotCoercions, null!));
+            slotCoercions, sentHandles, null!));
         Assert.Throws<ArgumentNullException>(() => new CoverageMethodSection(
             null!, coreFlattener, coreLayouts, coreModels, syntax,
-            slotCoercions));
+            slotCoercions, sentHandles));
         Assert.Throws<ArgumentNullException>(() => new CoverageMethodSection(
             coreTypes, null!, coreLayouts, coreModels, syntax,
-            slotCoercions));
+            slotCoercions, sentHandles));
         Assert.Throws<ArgumentNullException>(() => new CoverageMethodSection(
             coreTypes, coreFlattener, null!, coreModels, syntax,
-            slotCoercions));
+            slotCoercions, sentHandles));
         Assert.Throws<ArgumentNullException>(() => new CoverageMethodSection(
             coreTypes, coreFlattener, coreLayouts, null!, syntax,
-            slotCoercions));
+            slotCoercions, sentHandles));
         Assert.Throws<ArgumentNullException>(() => new CoverageMethodSection(
             coreTypes, coreFlattener, coreLayouts, coreModels, null!,
-            slotCoercions));
+            slotCoercions, sentHandles));
         Assert.Throws<ArgumentNullException>(() => new CoverageMethodSection(
             coreTypes, coreFlattener, coreLayouts, coreModels, syntax,
-            null!));
+            null!, sentHandles));
+        Assert.Throws<ArgumentNullException>(() => new CoverageMethodSection(
+            coreTypes, coreFlattener, coreLayouts, coreModels, syntax,
+            slotCoercions, null!));
         Assert.Throws<ArgumentNullException>(() => new WitCanonicalMarshallingWriter(null!));
         Assert.Throws<ArgumentNullException>(() => new WitCanonicalMarshallingTypeSectionWriter(
             null!, coreLayouts, new WitCanonicalTypeReachabilityResolver(), syntax,
-            new CodeWriterFactory()));
+            new CodeWriterFactory(), sentHandles));
         Assert.Throws<ArgumentNullException>(() => new WitCanonicalMarshallingTypeSectionWriter(
             coreTypes, null!, new WitCanonicalTypeReachabilityResolver(), syntax,
-            new CodeWriterFactory()));
+            new CodeWriterFactory(), sentHandles));
         Assert.Throws<ArgumentNullException>(() => new WitCanonicalMarshallingTypeSectionWriter(
-            coreTypes, coreLayouts, null!, syntax, new CodeWriterFactory()));
+            coreTypes, coreLayouts, null!, syntax, new CodeWriterFactory(), sentHandles));
         Assert.Throws<ArgumentNullException>(() => new WitCanonicalMarshallingTypeSectionWriter(
             coreTypes, coreLayouts, new WitCanonicalTypeReachabilityResolver(), null!,
-            new CodeWriterFactory()));
+            new CodeWriterFactory(), sentHandles));
         Assert.Throws<ArgumentNullException>(() => new WitCanonicalMarshallingTypeSectionWriter(
-            coreTypes, coreLayouts, new WitCanonicalTypeReachabilityResolver(), syntax, null!));
+            coreTypes, coreLayouts, new WitCanonicalTypeReachabilityResolver(), syntax, null!, sentHandles));
+        Assert.Throws<ArgumentNullException>(() => new WitCanonicalMarshallingTypeSectionWriter(
+            coreTypes, coreLayouts, new WitCanonicalTypeReachabilityResolver(), syntax,
+            new CodeWriterFactory(), null!));
         Assert.Throws<ArgumentNullException>(() => new WitCSharpBindingGenerator(
             null!, declarations, methods, new WitCanonicalMarshallingWriter(marshallingTypes),
             syntax, new CodeWriterFactory(), new WitTypeDefinitionClassifier()));
@@ -436,13 +446,14 @@ public sealed class ComponentModelCoverageTests
             merged, sanitized, files.PathFor("runtime-sanitized.wasm"));
         var request = new ComponentCoreModuleLinkRequest(
             "application.wasm", "runtime.wasm", "output.wasm",
-            ComponentTarget.Wasm64Wasi02);
+            ComponentTarget.Wasm64Wasi03);
 
         new ComponentCoreModuleLinkExecution(
                 new NoopMerge(),
                 new NoopEnvironment(),
                 new NoopHost(),
                 new NoopManagedExecutables(),
+                new NoopSnapshots(),
                 new NoopOptimizer(), new WasmOptimizationSettingsResolver(new ManagedOptimizationModeResolver()))
             .Run(request, workspace);
 
@@ -512,6 +523,13 @@ public sealed class ComponentModelCoverageTests
             default;
     }
 
+    private sealed class NoopSnapshots : IStartupSnapshotEvaluator
+    {
+        public void Evaluate(string modulePath, ComponentTarget target, bool keepNames, bool relaxedSimd)
+        {
+        }
+    }
+
     private sealed class NoopOptimizer : IComponentCoreModuleOptimizer
     {
         public void Optimize(
@@ -524,7 +542,10 @@ public sealed class ComponentModelCoverageTests
             bool keepNames,
             bool mergeSimilarFunctions,
             LoopBranchLayoutPolicy loopBranchLayout,
-            CommutativeOperandOrderPolicy commutativeOperandOrder)
+            CommutativeOperandOrderPolicy commutativeOperandOrder,
+            LoopValueHoldingPolicy loopValueHolding,
+            bool relaxedSimd,
+            bool functionEffects)
         {
         }
     }
@@ -532,6 +553,21 @@ public sealed class ComponentModelCoverageTests
     private sealed class NoopOperandOrder : NetWasm.Compiler.ComponentModel.Layout.IWasmCoreModuleCommutativeOperandOrderEditor
     {
         public int Order(string inputPath, string outputPath) => 0;
+    }
+
+    private sealed class NoopHeldValues : NetWasm.Compiler.ComponentModel.Layout.IWasmCoreModuleHeldValueEditor
+    {
+        public int Hold(string inputPath, string outputPath, bool keepsTraps) => 0;
+    }
+
+    private sealed class NoopSimilarFunctions : NetWasm.Compiler.ComponentModel.SimilarFunctions.IWasmCoreModuleSimilarFunctionEditor
+    {
+        public int Merge(string inputPath, string outputPath) => 0;
+    }
+
+    private sealed class NoopTrapBranchSplit : NetWasm.Compiler.ComponentModel.Layout.IWasmCoreModuleTrapBranchSplitEditor
+    {
+        public int Split(string inputPath, string outputPath) => 0;
     }
 
     private sealed class NoopCoreExecution : IComponentCoreModuleLinkExecution
@@ -600,8 +636,9 @@ public sealed class ComponentModelCoverageTests
         ICanonicalAbiMemoryLayoutPlanner layouts,
         IWitBindingFunctionModelBuilder models,
         IWitBindingSyntaxFormatter syntax,
-        IWitFlatSlotCoercionFormatter slotCoercions) : WitBindingMethodSectionBase(
-            types, flattener, layouts, models, syntax, slotCoercions);
+        IWitFlatSlotCoercionFormatter slotCoercions,
+        NetWasm.Wit.Bindings.Cancellation.IWitSentHandleFinder sentHandles) : WitBindingMethodSectionBase(
+            types, flattener, layouts, models, syntax, slotCoercions, sentHandles);
 
     private sealed class NoopWorldValidator : IWitWorldValidator
     {

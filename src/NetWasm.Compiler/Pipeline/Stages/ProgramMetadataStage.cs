@@ -24,7 +24,7 @@ internal sealed class ProgramMetadataStage(
     private readonly ICompilerProgressReporter _progress = progress ?? throw new ArgumentNullException(nameof(progress));
     private readonly ICompilationRunCounter _counter = counter ?? throw new ArgumentNullException(nameof(counter));
 
-    public ProgramMetadata Read(CompilationRun run, MetadataCompilationSnapshot metadata)
+    public ProgramMetadata Read(CompilationRun run, MetadataCompilationSnapshot metadata, LastCompilationInputs? last)
     {
         ArgumentNullException.ThrowIfNull(run);
         ArgumentNullException.ThrowIfNull(metadata);
@@ -33,9 +33,7 @@ internal sealed class ProgramMetadataStage(
             run.AssemblySources = metadata.Assemblies.Select(assembly =>
                 new CompilationAssemblySource(assembly.Identity, assembly.Path)).ToImmutableArray();
         _metadataStage.ValidateAndWrite(options, metadata);
-        // A split compile is cut after emission, which the compiled units and the early cutoff do not
-        // record, so it is always compiled whole.
-        var inputs = options.CodeSplitting ? null : _inputs.Detect(options, metadata);
+        var inputs = last is null ? null : _inputs.Detect(options, metadata, last);
         var symbols = _symbols.Create(metadata);
         _counter.Count(run, "referenceAssemblies", options.ReferencePaths.Length);
         _progress.Report(CompilerProgressStage.Metadata);

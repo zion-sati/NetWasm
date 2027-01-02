@@ -73,6 +73,7 @@ public sealed class LinkedCorpusBuildPlanFactoryTests
         Assert.Contains("--enable-bulk-memory", merge.Arguments);
         Assert.Contains("--enable-multimemory", merge.Arguments);
         Assert.Contains("--enable-multivalue", merge.Arguments);
+        Assert.Contains("--enable-reference-types", merge.Arguments);
         Assert.Equal(new[] { "-g", "-o", plan.MergedModulePath }, merge.Arguments.TakeLast(3));
         Assert.Equal(request.Tools.Validate, plan.Steps[2].Process.FileName);
         Assert.Equal(new[] { "validate", plan.MergedModulePath, "--features", "all" }, plan.Steps[2].Process.Arguments);
@@ -102,7 +103,31 @@ public sealed class LinkedCorpusBuildPlanFactoryTests
         });
         Assert.All(plan.Steps.Skip(1), step => Assert.Empty(step.Process.EnvironmentVariables));
         Assert.StartsWith(request.RunDirectory, plan.RuntimeModulePath, StringComparison.Ordinal);
+        Assert.Equal(request.RuntimeLayoutPath, plan.RuntimeLayoutPath);
         Assert.StartsWith(request.RunDirectory, plan.OutputModulePath, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(WasmTarget.Wasm32, 0, "cm32p2_startup_snapshot")]
+    [InlineData(WasmTarget.Wasm64, 1, "cm64p2_startup_snapshot")]
+    public void ASnapshotBuildRunsSetupAndGoesOnFromItsMemory(WasmTarget target, int formValue, string export)
+    {
+        var form = (CorpusWasmForm)formValue;
+        var request = Request with { Target = target, Form = form, StartsFromSnapshot = true };
+
+        var plan = new LinkedCorpusBuildPlanFactory().Create(request);
+
+        Assert.Equal(LinkedCorpusBuildStage.EvaluateStartup, plan.Steps[2].Stage);
+        var evaluate = plan.Steps[2].Process;
+        Assert.Equal(request.Tools.EvaluateStartup, evaluate.FileName);
+        Assert.Equal(plan.Steps[1].Process.Arguments[^1], evaluate.Arguments[0]);
+        Assert.Equal("--ctors=" + export, evaluate.Arguments[1]);
+        Assert.Equal(target == WasmTarget.Wasm64, evaluate.Arguments.Contains("--enable-memory64"));
+        Assert.Equal(new[] { "-g", "--output", plan.MergedModulePath }, evaluate.Arguments.TakeLast(3));
+        Assert.NotEqual(plan.Steps[1].Process.Arguments[^1], plan.MergedModulePath);
+        Assert.Equal(plan.MergedModulePath, plan.Steps[3].Process.Arguments[1]);
+        Assert.Equal(form == CorpusWasmForm.Direct, plan.MergedModulePath == plan.OutputModulePath);
+        Assert.Equal(form == CorpusWasmForm.Direct ? 4 : 6, plan.Steps.Length);
     }
 
     [Fact]
@@ -140,7 +165,7 @@ public sealed class LinkedCorpusBuildPlanFactoryTests
             return new(root, Path.Combine(root, "run"), Path.Combine(root, "application.wasm"),
                 Path.Combine(root, "layout.json"), WasmTarget.Wasm32, CorpusWasmForm.Direct,
                 new(Path.Combine(root, "emsdk"), Path.Combine(root, "wasm-merge"),
-                    Path.Combine(root, "wasm-opt"), Path.Combine(root, "wasm-tools"),
+                    Path.Combine(root, "wasm-ctor-eval"), Path.Combine(root, "wasm-opt"), Path.Combine(root, "wasm-tools"),
                     Path.Combine(root, "node")), TimeSpan.FromMinutes(2));
         }
     }

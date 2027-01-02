@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using System;
-using Microsoft.Extensions.DependencyInjection;
+using NetWasm.Extensions.DependencyInjection;
 
 namespace NetWasm.Compiler.ComponentModel.Raw;
 
@@ -13,6 +13,10 @@ internal static class RawModuleLinkingServiceCollectionExtensions
     {
         ArgumentNullException.ThrowIfNull(services);
         services.AddSingleton<IRawModuleLinkInputValidator, RawModuleLinkInputValidator>();
+        services.AddSingleton<IInteropManifestContentReader, InteropManifestContentReader>();
+        services.AddSingleton<IModuleInterfaceIdWriter, ModuleInterfaceIdWriter>();
+        services.AddSingleton<IModuleInterfaceSectionWriter, ModuleInterfaceSectionWriter>();
+        services.AddSingleton<IModuleBuildSectionWriter, ModuleBuildSectionWriter>();
         services.AddSingleton<IRawModuleLinkExecution, RawModuleLinkExecution>();
         services.AddSingleton<IRawModuleLinker, RawModuleLinker>();
         return services;

@@ -98,29 +98,29 @@ public sealed class ReachabilityRoundReporterTests
     private static CliTypeIdentity Named(string name) => CliTypeIdentity.Named(new("Test"), "Test", name, false);
 
     // The diagnostic log of a timing run: debug entries and above.
-    private sealed class DebugLogger : Microsoft.Extensions.Logging.ILogger<ReachabilityRoundReporter>
+    private sealed class DebugLogger : NetWasm.Extensions.Logging.ILogger<ReachabilityRoundReporter>
     {
         public List<string> Messages { get; } = [];
 
         public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
 
-        public bool IsEnabled(Microsoft.Extensions.Logging.LogLevel logLevel) =>
-            logLevel >= Microsoft.Extensions.Logging.LogLevel.Debug;
+        public bool IsEnabled(NetWasm.Extensions.Logging.LogLevel logLevel) =>
+            logLevel >= NetWasm.Extensions.Logging.LogLevel.Debug;
 
-        public void Log<TState>(Microsoft.Extensions.Logging.LogLevel logLevel, Microsoft.Extensions.Logging.EventId eventId,
+        public void Log<TState>(NetWasm.Extensions.Logging.LogLevel logLevel, NetWasm.Extensions.Logging.EventId eventId,
             TState state, Exception? exception, Func<TState, Exception?, string> formatter)
         {
             if (IsEnabled(logLevel)) Messages.Add(formatter(state, exception));
         }
     }
 
-    private sealed class DisabledLogger : Microsoft.Extensions.Logging.ILogger<ReachabilityRoundReporter>
+    private sealed class DisabledLogger : NetWasm.Extensions.Logging.ILogger<ReachabilityRoundReporter>
     {
         public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
 
-        public bool IsEnabled(Microsoft.Extensions.Logging.LogLevel logLevel) => false;
+        public bool IsEnabled(NetWasm.Extensions.Logging.LogLevel logLevel) => false;
 
-        public void Log<TState>(Microsoft.Extensions.Logging.LogLevel logLevel, Microsoft.Extensions.Logging.EventId eventId,
+        public void Log<TState>(NetWasm.Extensions.Logging.LogLevel logLevel, NetWasm.Extensions.Logging.EventId eventId,
             TState state, Exception? exception, Func<TState, Exception?, string> formatter) =>
             throw new InvalidOperationException("a disabled logger takes no entries");
     }

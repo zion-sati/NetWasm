@@ -1,0 +1,109 @@
+using System;
+using System.Runtime.InteropServices;
+
+namespace NativeMule;
+
+[StructLayout(LayoutKind.Sequential)]
+internal struct ErrorTriple
+{
+    public int First;
+    public double Second;
+    public int Third;
+}
+
+public static unsafe partial class EntryPoint
+{
+    [DllImport("mule", EntryPoint = "mule_error_count")]
+    private static extern int ErrorCount();
+
+    [DllImport("mule", EntryPoint = "mule_error_number")]
+    private static extern int ErrorNumber(int index);
+
+    [DllImport("mule", EntryPoint = "mule_error_text")]
+    private static extern byte* ErrorText(int number);
+
+    [DllImport("mule", EntryPoint = "mule_fail", SetLastError = true)]
+    private static extern int Fail(int index);
+
+    [DllImport("mule", EntryPoint = "mule_fail")]
+    private static extern int FailUnkept(int index);
+
+    [LibraryImport("mule", EntryPoint = "mule_fail", SetLastError = true)]
+    private static partial int FailGenerated(int index);
+
+    [DllImport("mule", EntryPoint = "mule_fail_raw", SetLastError = true)]
+    private static extern int FailRaw(int value);
+
+    [DllImport("mule", EntryPoint = "mule_succeed", SetLastError = true)]
+    private static extern int Succeed();
+
+    [DllImport("mule", EntryPoint = "mule_succeed")]
+    private static extern int Entered();
+
+    [DllImport("mule", EntryPoint = "mule_fail_array", SetLastError = true)]
+    private static extern int FailArray(int[] values, int count, int index);
+
+    [DllImport("mule", EntryPoint = "mule_fail_text", SetLastError = true)]
+    private static extern int FailText(string text, int index);
+
+    [LibraryImport("mule", EntryPoint = "mule_fail_text", SetLastError = true, StringMarshalling = StringMarshalling.Utf8)]
+    private static partial int FailTextGenerated(string text, int index);
+
+    [DllImport("mule", EntryPoint = "mule_fail_double", SetLastError = true)]
+    private static extern double FailDouble(double value, int index);
+
+    [DllImport("mule", EntryPoint = "mule_fail_struct", SetLastError = true)]
+    private static extern ErrorTriple FailStruct(ErrorTriple value, int index);
+
+    public static int Run(int input)
+    {
+        int[] errors = new int[ErrorCount()];
+        if (errors.Length < 100) return 1;
+        for (int index = 0; index < errors.Length; index++) errors[index] = ErrorNumber(index);
+        for (int index = 0; index < errors.Length; index++)
+        {
+            // Each call enters with errno zero, whatever was there, and its own errno is the last error.
+            Marshal.SetLastSystemError(errors[^1]);
+            if (Fail(index) != -1 || Marshal.GetLastPInvokeError() != errors[index]) return 2;
+            if (Marshal.GetLastSystemError() != errors[index]) return 3;
+            if (FailGenerated(index) != -1 || Marshal.GetLastPInvokeError() != errors[index]) return 4;
+            // What managed code stores is what native code reads.
+            Marshal.SetLastSystemError(errors[index]);
+            if (Entered() != index) return 5;
+            if (Marshal.GetPInvokeErrorMessage(errors[index]) != Marshal.PtrToStringUTF8((nint)ErrorText(errors[index]))) return 17;
+        }
+
+        // An import without SetLastError leaves both alone.
+        Marshal.SetLastPInvokeError(77);
+        Marshal.SetLastSystemError(errors[0]);
+        if (FailUnkept(1) != 0 || Marshal.GetLastPInvokeError() != 77 || Marshal.GetLastSystemError() != errors[1]) return 6;
+
+        // A call that sets nothing leaves zero.
+        if (Succeed() != -1 || Marshal.GetLastPInvokeError() != 0) return 7;
+
+        // Numbers of the program's own.
+        foreach (int value in new[] { 1, 44, 1000, -5, int.MinValue, int.MaxValue, 200 + (input & 7) })
+        {
+            if (FailRaw(value) != -1 || Marshal.GetLastPInvokeError() != value) return 8;
+        }
+
+        // Signatures the stub converts, and results that wait on the stack while errno is read.
+        if (FailArray([10, 20, 30], 3, 2) != 59 || Marshal.GetLastPInvokeError() != errors[2]) return 9;
+        if (FailText("héllo", 3) != 6 || Marshal.GetLastPInvokeError() != errors[3]) return 10;
+        if (FailTextGenerated("héllo", 4) != 6 || Marshal.GetLastPInvokeError() != errors[4]) return 11;
+        if (FailDouble(1.25, 5) != 2.5 || Marshal.GetLastPInvokeError() != errors[5]) return 12;
+        ErrorTriple swapped = FailStruct(new ErrorTriple { First = 1, Second = 2.5, Third = 3 }, 6);
+        if (swapped.First != 3 || swapped.Second != 2.5 || swapped.Third != 1 || Marshal.GetLastPInvokeError() != errors[6]) return 13;
+
+        // Calls that reach the import another way.
+        Func<int, int> throughDelegate = Fail;
+        if (throughDelegate(7) != -1 || Marshal.GetLastPInvokeError() != errors[7]) return 14;
+        delegate*<int, int> throughPointer = &Fail;
+        if (throughPointer(8) != -1 || Marshal.GetLastPInvokeError() != errors[8]) return 15;
+
+        // The message is the number's own: ENOENT's.
+        Fail(74);
+        if (Marshal.GetLastPInvokeErrorMessage() != "No such file or directory") return 16;
+        return 42;
+    }
+}

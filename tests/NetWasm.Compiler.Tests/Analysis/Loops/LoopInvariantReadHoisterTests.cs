@@ -3,6 +3,7 @@
 
 using System.Collections.Immutable;
 using NetWasm.Compiler.Analysis;
+using NetWasm.Compiler.Analysis.DelegateTargets;
 using NetWasm.Compiler.Analysis.Loops;
 using NetWasm.Compiler.Core;
 
@@ -60,6 +61,8 @@ public sealed class LoopInvariantReadHoisterTests
 
         Assert.Equal("Branch 1; LoadArgument 0; LoadField count; Pop; Branch 5; LoadArgument 0; LoadField item; Pop; Nop; " +
             "LoadArgument 0; LoadField count; StoreLocal 1; Branch 13; LoadLocal 1; Pop; Return", Show(rewritten));
+        // What moves ahead of the loop may throw there, at the line it was at in the loop.
+        Assert.Equal([10, 11], rewritten.Instructions[9..11].Select(static instruction => instruction.LineOffset));
         Assert.Equal([CliValueKind.I4, CliValueKind.I4], rewritten.Locals);
         Assert.Equal([I4, I4], rewritten.LocalSignatureTypes);
         Assert.Equal(8 + 2, rewritten.MaxStack);
@@ -106,6 +109,18 @@ public sealed class LoopInvariantReadHoisterTests
         Assert.Equal([4, 9], empty.Summarized);
     }
 
+    // An object the method holds from its entry on is not null in any loop, whichever loop it follows.
+    [Fact]
+    public void EveryLoopSeesWhatTheMethodHoldsFromItsEntryOn()
+    {
+        var script = new Script { [0] = [Run(1, 2, receivers: [(true, 0)])], [4] = [Run(5, 6)], [9] = [Run(10, 11)] };
+        script.Selects.Add(0);
+
+        Hoister(script, [Outer, Inner, After], entry: new EntryLocal()).Rewrite(Body(Nest, locals: [I4]));
+
+        Assert.Equal(["False:0", "False:0 True:0", "False:0"], script.Selected.Select(static facts => string.Join(" ", Describe(facts).Split(' ').Order())));
+    }
+
     // h.item + 1 in an inner loop, whose h.item the outer loop moved: the inner loop's copy reads the outer one's local,
     // which its copy runs after, in place of the moved instructions.
     [Fact]
@@ -141,12 +156,17 @@ public sealed class LoopInvariantReadHoisterTests
         Assert.False(same.Equals((0, 1), (4, 7)));
     }
 
-    private static LoopInvariantReadHoister Hoister(Script script, RoslynLoop[] loops, bool enabled = true)
+    private static LoopInvariantReadHoister Hoister(Script script, RoslynLoop[] loops, bool enabled = true, IEntryObjectSlotReader? entry = null)
     {
         var facts = new Facts();
-        return new(new FieldLoadEffectsFactory(new NoCalls(), new PureMathCallClassifier(), NoVersionMarks.Instance, facts, new OverwrittenContainerFinder(), FixedStaticAccessInitializers.Running, new SlotDeclaredTypeReader(new ArgumentTypeReader()), new AddressTakenVariableFinder()),
-            new MethodBranchLayoutReader(new NonFallthroughEntryFinder()), new Loops(loops), new HandlerInstructionFinder(), new SkippableLoopInstructionFinder(), script,
-            script, script, new SlotDeclaredTypeReader(new ArgumentTypeReader()), new AddressTakenVariableFinder(), enabled);
+        return new(new FieldLoadEffectsFactory(new NoCalls(), new PureMathCallClassifier(), NoVersionMarks.Instance, facts, new FieldStorageClassifier(), FieldStoreFixtures.Places(facts, facts), FixedStaticAccessInitializers.Running, new SlotDeclaredTypeReader(new ArgumentTypeReader()), new AddressTakenVariableFinder()),
+            new MethodBranchLayoutReader(new NonFallthroughEntryFinder()), new Loops(loops), new HandlerInstructionFinder(), new SkippableLoopInstructionFinder(new LoopExitFinder()), script,
+            script, script, new SlotDeclaredTypeReader(new ArgumentTypeReader()), new AddressTakenVariableFinder(), entry ?? NoEntryObjects.Instance, enabled);
+    }
+
+    private sealed class EntryLocal : IEntryObjectSlotReader
+    {
+        public ImmutableHashSet<(bool IsArgument, int Index)> Read(CilMethodBody body) => [(false, 0)];
     }
 
     private static InvariantRun Run(int start, int end, int height = 1, (bool, int)[]? receivers = null, string[]? statics = null) =>

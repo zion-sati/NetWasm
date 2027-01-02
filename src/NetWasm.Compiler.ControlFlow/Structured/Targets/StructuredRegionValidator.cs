@@ -52,8 +52,8 @@ internal sealed class StructuredRegionValidator(
                 var dispatcher = (StructuredDispatcher)region;
                 var blocks = dispatcher.Blocks.Select(block => block.Occurrence.Block).ToHashSet();
                 var exits = dispatcher.Exits.Select(exit => exit.Target).ToHashSet();
-                if (dispatcher.EntryBlock is { } entry && !blocks.Contains(entry))
-                    throw new InvalidOperationException("A dispatcher entry does not reference one of its blocks.");
+                if (dispatcher.EntryBlock is { } entry && !blocks.Contains(entry) && !exits.Contains(entry))
+                    throw new InvalidOperationException("A dispatcher entry has no block or exit.");
                 foreach (var block in dispatcher.Blocks)
                 {
                     _occurrences.Validate(block.Occurrence, method, scope.ActiveGroup, allowConditional: true);
@@ -74,7 +74,9 @@ internal sealed class StructuredRegionValidator(
     }
 
     // A label names a block of the method, or a copy of one that splitting an irreducible cycle made, which is
-    // numbered apart from the method's blocks and names the block it copies.
+    // numbered apart from the method's blocks and names the block it copies, or
+    // the end of code laid out with labels, numbered so too, which names the
+    // block that code starts at.
     private static void RequireLabel(StructuredBlockId label, StructuredBlockId? origin, StructuredMethod method)
     {
         if (origin is not { } copied)

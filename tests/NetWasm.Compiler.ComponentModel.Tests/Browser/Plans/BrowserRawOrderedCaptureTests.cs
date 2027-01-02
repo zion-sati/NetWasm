@@ -27,7 +27,7 @@ public sealed class BrowserRawOrderedCaptureTests
     public void RecordsValidatedPublicationWithOptionalPruning(FinalWasmOptimization mode, bool memory64, bool prune)
     {
         var request = new RawModuleLinkRequest("v/app.wasm", "v/runtime.wasm", "v/output.wasm",
-            memory64 ? ComponentTarget.Wasm64Wasi02 : ComponentTarget.Wasm32Wasi02, mode)
+            memory64 ? ComponentTarget.Wasm64Wasi03 : ComponentTarget.Wasm32Wasi03, mode)
         {
             InternalApplicationExports = prune ? [new("internal", 0)] : [],
         };

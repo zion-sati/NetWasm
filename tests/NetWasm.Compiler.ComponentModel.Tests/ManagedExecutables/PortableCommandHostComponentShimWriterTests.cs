@@ -15,7 +15,7 @@ public sealed class PortableCommandHostComponentShimWriterTests
         var modules = new RecordingWasmTextModuleWriter();
         var writer = Assert.IsAssignableFrom<INetWasmHostComponentShimWriter>(
             new PortableCommandHostComponentShimWriter(modules));
-        writer.Write(new("host.wasm", new ComponentTarget(width, "0.2", "utf8")));
+        writer.Write(new("host.wasm", new ComponentTarget(width, "0.3", "utf8")));
         Assert.Equal("host.wasm", modules.OutputPath);
         Assert.Contains($"(param i32 {addressType} i32 {addressType} i32)", modules.Source);
         Assert.Contains("(func (export \"raise_terminal_exception\") unreachable)", modules.Source);
@@ -37,7 +37,7 @@ public sealed class PortableCommandHostComponentShimWriterTests
 
         writer.Write(new(
             "host.wasm",
-            new ComponentTarget(width, "0.2", "utf8"),
+            new ComponentTarget(width, "0.3", "utf8"),
             StructuredDiagnostics: true));
 
         Assert.Contains("(import \"netwasm.runtime.v1\" \"command_exception_capture\"", modules.Source);
@@ -55,9 +55,9 @@ public sealed class PortableCommandHostComponentShimWriterTests
             new PortableCommandHostComponentShimWriter(modules));
         Assert.Throws<ArgumentNullException>(() => new PortableCommandHostComponentShimWriter(null!));
         Assert.Throws<ArgumentNullException>(() => writer.Write(null!));
-        Assert.Throws<ArgumentException>(() => writer.Write(new(" ", ComponentTarget.Wasm32Wasi02)));
+        Assert.Throws<ArgumentException>(() => writer.Write(new(" ", ComponentTarget.Wasm32Wasi03)));
         Assert.Throws<ArgumentNullException>(() => writer.Write(new("host.wasm", null!)));
-        Assert.Throws<ArgumentOutOfRangeException>(() => writer.Write(new("host.wasm", new("invalid", "0.2", "utf8"))));
+        Assert.Throws<ArgumentOutOfRangeException>(() => writer.Write(new("host.wasm", new("invalid", "0.3", "utf8"))));
         Assert.Empty(modules.Source);
     }
 }

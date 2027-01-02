@@ -3,6 +3,7 @@
 
 using System.Collections.Generic;
 using NetWasm.Compiler.Analysis.Inlining.Forwarding;
+using NetWasm.Compiler.Analysis.Inlining.ProtectedCallees;
 using NetWasm.Compiler.Core;
 
 namespace NetWasm.Compiler.Analysis.Inlining.Expansion;
@@ -26,7 +27,18 @@ internal sealed record InlinedCall(CilInstruction Call, ManagedInliningPlan Plan
     // the code after the call.
     public TerminalContinuationInliningPlan? Continuation { get; init; }
 
+    // What the call holds on the stack, where the callee has exception regions; null where it has none.
+    public ProtectedCallSite? Site { get; init; }
+
+    // Where those values wait while the inlined body runs.
+    public HeldValues Held { get; init; } = HeldValues.None;
+
+    // What folding left empty in the callee is not copied: many rules look at the instruction next to a call or a store. A nop in a
+    // callee with protected blocks is, as it may be all a block holds.
+    public bool LeavesOut(CilInstruction instruction) =>
+        instruction.Operation == CilOperation.Nop && Plan.Body.ExceptionRegions.IsEmpty;
+
     // An instruction the inlined body needs that the callee does not have, at the call's source offset.
     public CilInstruction Synthesize(CilOperation operation, CilOperand operand) =>
-        new(-1, -1, operation, operand) { OriginalOffset = Call.SourceOffset };
+        new(-1, -1, operation, operand) { OriginalOffset = Call.SourceOffset, SequencePointOffset = Call.SequencePointOffset };
 }

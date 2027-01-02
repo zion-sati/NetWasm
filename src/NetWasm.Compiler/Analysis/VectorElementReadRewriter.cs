@@ -103,7 +103,7 @@ internal sealed class VectorElementReadRewriter(
         _targets.GetOrAdd((type, element.CanonicalName), _ =>
         {
             // Each class has one generic GetElement; Vector's others read a Vector2, Vector3 or Vector4.
-            var method = _types.FindType(type).Methods.Select(_methods.GetMethod)
+            var method = _types.FindType(type, "a read of a vector's element").Methods.Select(_methods.GetMethod)
                 .ContractMember(method => method is { Name: "GetElement", GenericArity: 1 }, type, "GetElement",
                     "of 1 type parameter(s)");
             return _instances.ResolveMethodInstance(method.Key.Assembly, method.Key.MetadataToken, _symbols.Format(method), 0,

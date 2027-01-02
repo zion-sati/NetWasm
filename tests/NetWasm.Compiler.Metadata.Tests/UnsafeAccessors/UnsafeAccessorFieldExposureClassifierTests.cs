@@ -111,6 +111,22 @@ public sealed class UnsafeAccessorFieldExposureClassifierTests
         Assert.False(Create().Classify(method, Field()));
     }
 
+    // Whatever the accessor calls the owner's type parameter, or puts in its place, a field whose type names one is exposed.
+    [Fact]
+    public void AFieldWhoseTypeNamesATypeParameterIsExposedByItsNameAndOwner()
+    {
+        var field = Field();
+        field = field with
+        {
+            Definition = field.Definition with { SignatureType = CliTypeIdentity.SzArray(CliTypeIdentity.GenericParameter(false, 0)) },
+            DeclaringType = CliTypeIdentity.GenericInstantiation(Owner, [Integer]),
+        };
+        var owner = CliTypeIdentity.GenericInstantiation(Owner, [CliTypeIdentity.GenericParameter(true, 0)]);
+
+        Assert.True(Create().Classify(WithSignature(Method(), CliTypeIdentity.ManagedByReference(CliTypeIdentity.SzArray(CliTypeIdentity.GenericParameter(true, 0))), owner), field));
+        Assert.False(Create().Classify(WithSignature(Method(), CliTypeIdentity.ManagedByReference(CliTypeIdentity.SzArray(CliTypeIdentity.GenericParameter(true, 0))), Integer), field));
+    }
+
     [Fact]
     public void MissingInputsFailAtTheBoundary()
     {

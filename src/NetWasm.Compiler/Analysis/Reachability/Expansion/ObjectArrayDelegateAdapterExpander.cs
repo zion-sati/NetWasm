@@ -9,7 +9,7 @@ using NetWasm.Compiler.Analysis.Delegates;
 namespace NetWasm.Compiler.Analysis.Reachability.Expansion;
 
 // A factory's adapter depends only on the factory, and an adapter added stays, so each expansion plans the adapters
-// of the methods reached since the last.
+// of the methods reached since the last, by factory name: the closure reaches what they call in the order they are added.
 internal sealed class ObjectArrayDelegateAdapterExpander(
     IObjectArrayDelegateAdapterPlanner objectArrayDelegateAdapters,
     bool verifies) : IDelegateAdapterExpander
@@ -22,7 +22,8 @@ internal sealed class ObjectArrayDelegateAdapterExpander(
         var reached = session.State.MethodInstanceOrder;
         var newMethods = reached.GetRange(session.AdapterMethodsRead, reached.Count - session.AdapterMethodsRead);
         session.AdapterMethodsRead = reached.Count;
-        foreach (var pair in _objectArrayDelegateAdapters.Plan(newMethods))
+        foreach (var pair in _objectArrayDelegateAdapters.Plan(newMethods)
+                     .OrderBy(static pair => pair.Key, StringComparer.Ordinal))
         {
             if (!session.State.ObjectArrayDelegateAdapters.TryAdd(pair.Key, pair.Value))
             {

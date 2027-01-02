@@ -73,7 +73,7 @@ public sealed class NwcArgumentReaderTests
         Assert.Equal(
             ["-jsexportboundary", "-out:\"bin/my app.wasm\"", "-r:first.dll", "-r:last.dll"],
             read.Options.Select(option => option.Spelling));
-        Assert.Equal("bin/my app.wasm", new NwcOptionValues(read).Single("out"));
+        Assert.Equal("bin/my app.wasm", read.Single("out"));
         Assert.Equal(["My App.dll", ""], read.Inputs);
         Assert.Empty(read.Errors);
     }
@@ -91,7 +91,7 @@ public sealed class NwcArgumentReaderTests
         var read = Reader(files).Read(["@build.rsp"], Known);
 
         Assert.Empty(read.Errors);
-        Assert.Equal(value, new NwcOptionValues(read).Single("out"));
+        Assert.Equal(value, read.Single("out"));
     }
 
     [Fact]
@@ -109,7 +109,7 @@ public sealed class NwcArgumentReaderTests
 
         Assert.Equal(
             ["lib/NetWasm,Version=v0.1/A.dll", "b.dll", "c d.dll", "say \"hi\";.dll", "e.dll", "f.dll", "g.dll"],
-            new NwcOptionValues(read).List("r"));
+            read.List("r"));
     }
 
     [Fact]

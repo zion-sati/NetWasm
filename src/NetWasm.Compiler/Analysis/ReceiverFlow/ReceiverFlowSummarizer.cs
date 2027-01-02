@@ -8,6 +8,7 @@ using System.Linq;
 using NetWasm.Compiler.Analysis.Attributes;
 using NetWasm.Compiler.ControlFlow;
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Layout;
 using NetWasm.Compiler.Metadata;
 
 namespace NetWasm.Compiler.Analysis.ReceiverFlow;
@@ -37,8 +38,10 @@ internal sealed class ReceiverFlowSummarizer(
     IReceiverFlowInlineArrays inlineArrays,
     IDroppedLoadFinder droppedLoads,
     IAddressCallClassifier addressCalls,
-    IAddressUseResolver addressUses) : IReceiverFlowSummarizer
+    IAddressUseResolver addressUses,
+    IPlacedReferenceReader placedReferences) : IReceiverFlowSummarizer
 {
+    private static readonly CliTypeIdentity Object = CliTypeIdentity.FromStackKind(CliValueKind.ManagedReference);
     // A string literal is a System.String, whether or not the closure has allocated one yet.
     private static readonly CliTypeIdentity String =
         CliTypeIdentity.Primitive("string", CliValueKind.ManagedReference, isValueType: false);
@@ -60,6 +63,8 @@ internal sealed class ReceiverFlowSummarizer(
     private readonly IDroppedLoadFinder _droppedLoads = droppedLoads ?? throw new ArgumentNullException(nameof(droppedLoads));
     private readonly IAddressCallClassifier _addressCalls = addressCalls ?? throw new ArgumentNullException(nameof(addressCalls));
     private readonly IAddressUseResolver _addressUses = addressUses ?? throw new ArgumentNullException(nameof(addressUses));
+    private readonly IPlacedReferenceReader _placedReferences =
+        placedReferences ?? throw new ArgumentNullException(nameof(placedReferences));
 
     public ReceiverFlowSummary Summarize(ManagedMethodBody body, IReadOnlyDictionary<int, int>? guarded = null)
     {
@@ -123,6 +128,10 @@ internal sealed class ReceiverFlowSummarizer(
     private sealed class Run(ReceiverFlowSummarizer owner, ManagedMethodBody body, IReadOnlyDictionary<int, int>? guarded)
     {
         private readonly List<FlowEdge> _edges = [];
+        // The types with explicit layout whose fields the body names.
+        private readonly HashSet<CliTypeIdentity> _placed = [];
+        // The reference fields that share an address in one of them.
+        private readonly HashSet<FlowNodeKey> _shared = [];
         private readonly List<FlowSite> _sites = [];
         private readonly List<MethodInstanceModel> _reached = [];
         private readonly List<MethodInstanceModel> _addressEscapes = [];
@@ -1243,6 +1252,7 @@ internal sealed class ReceiverFlowSummarizer(
         private Slot LoadField(CilOperand operand)
         {
             if (Field(operand) is not { } field) return Slot.Empty;
+            if (field.Overlaps) SeedPlaced(field.Container.Type);
             if (!IsReference(field.Type)) return RawIf(Slot.Empty, field.Type) with { Origins = Declared(field.Type) };
             if (field.Overlaps) Seed(field.Key, field.Type, "explicit-layout field");
             else if (field.RuntimeWritten) Seed(field.Key, field.Type, "field the runtime writes");
@@ -1251,20 +1261,48 @@ internal sealed class ReceiverFlowSummarizer(
 
         private void StoreField(CilOperand operand, Slot value)
         {
-            if (Field(operand) is { } field && IsReference(field.Type)) Flow(value, field.Key, field.Type);
-            else Escape(value, Field(operand)?.Type);
+            var stored = Field(operand);
+            if (stored is { Overlaps: true }) SeedPlaced(stored.Value.Container.Type);
+            if (stored is { } field && IsReference(field.Type)) Flow(value, field.Key, field.Type);
+            else Escape(value, stored?.Type);
         }
 
-        private Slot FieldAddress(CilOperand operand) =>
-            Field(operand) is not { Overlaps: false } field ? Slot.Empty
-            : IsReference(field.Type) ? ReferenceFieldAddress(field.Key, field.Type, field.Container)
-            : Slot.Empty with
+        private Slot FieldAddress(CilOperand operand)
+        {
+            if (Field(operand) is not { } field) return Slot.Empty;
+            if (field.Overlaps)
             {
-                Address = field.Key,
-                Container = field.Container,
-                Location = IsStruct(field.Type) ? field.Type : null,
-                Origins = [new AddressOrigin.Memory(new AddressMemory(field.Type))],
-            };
+                SeedPlaced(field.Container.Type);
+                if (!_shared.Contains(field.Key)) return Slot.Empty;
+            }
+            return IsReference(field.Type) ? ReferenceFieldAddress(field.Key, field.Type, field.Container)
+                : Slot.Empty with
+                {
+                    Address = field.Key,
+                    Container = field.Container,
+                    Location = IsStruct(field.Type) ? field.Type : null,
+                    Origins = [new AddressOrigin.Memory(new AddressMemory(field.Type))],
+                };
+        }
+
+        // Reference fields an explicit layout gives one address are one location: each may hold whatever is stored through any
+        // of them, an object of their type, or any object where their types differ.
+        private void SeedPlaced(CliTypeIdentity type)
+        {
+            if (!_placed.Add(type)) return;
+            foreach (var address in owner._placedReferences.Read(type))
+            {
+                foreach (var reference in address.References.Where(static reference => !reference.IsPointedTo))
+                {
+                    var node = NodeOf(reference);
+                    _shared.Add(node);
+                    Seed(node, address.Type ?? Object, "explicit-layout field");
+                }
+            }
+        }
+
+        private static FlowNodeKey NodeOf(PlacedReference reference) =>
+            ReceiverFlowFieldKeys.Of(reference.Definition.Key, reference.DeclaringType);
 
         // The address of a field of reference type: the flow follows what is loaded and stored through it.
         private static Slot ReferenceFieldAddress(FlowNodeKey field, CliTypeIdentity type, FlowContainer container) =>

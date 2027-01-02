@@ -3,6 +3,7 @@
 
 using System;
 using System.Collections.Concurrent;
+using System.Collections.Frozen;
 using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.IO;
@@ -12,6 +13,9 @@ using System.Runtime.InteropServices;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Core.IntermediateRepresentation.Calls;
 using NetWasm.Compiler.Core.IntermediateRepresentation.Identity;
+using NetWasm.Compiler.Core.Numbering;
+using NetWasm.Compiler.Wasm.Emission.Instructions.Objects;
+using NetWasm.Compiler.Wasm.Emission.Instructions.Runtime;
 using NetWasm.Compiler.Wasm.Emission.Planning;
 
 namespace NetWasm.Compiler.Wasm.Units;
@@ -23,15 +27,15 @@ namespace NetWasm.Compiler.Wasm.Units;
 /// </summary>
 internal static class UnitAnswerCodec
 {
-    private const byte Format = 5;
+    private const byte Format = 6;
 
     // The answer's encoding, or null for a kind that keeps no value. A site's caller is the
     // key's own ("caller@offset"), so it is written only when it is not.
-    public static byte[]? Encode(UnitQueryKind kind, string key, object? value)
+    public static UnitEncodedAnswer? Encode(UnitQueryKind kind, string key, object? value)
     {
         ArgumentNullException.ThrowIfNull(key);
         var caller = Caller(key);
-        if (value is UnitEncodedValue encoded) return encoded.Bytes;
+        if (value is UnitEncodedValue encoded) return Split(kind, encoded.Bytes) with { Numbers = encoded.Numbers };
         if (value is null) return null;
         var writer = UnitModelWriter.Rent();
         try
@@ -44,7 +48,7 @@ internal static class UnitAnswerCodec
         }
     }
 
-    private static byte[]? Encode(UnitModelWriter writer, UnitQueryKind kind, string? caller, object value)
+    private static UnitEncodedAnswer? Encode(UnitModelWriter writer, UnitQueryKind kind, string? caller, object value)
     {
         writer.Byte(Format);
         // A site's answer ends in its target list or matching types, which many sites share; the
@@ -56,15 +60,18 @@ internal static class UnitAnswerCodec
         switch (kind)
         {
             case UnitQueryKind.StaticDataEnd:
+            case UnitQueryKind.StaticRootTable:
+            case UnitQueryKind.MemberDescriptorOffsets:
+                writer.Int((int)value);
+                break;
             case UnitQueryKind.TypeTable:
-            case UnitQueryKind.TypeObjectTable:
+            case UnitQueryKind.TypeObjectCache:
             case UnitQueryKind.MethodDescriptorAddress:
             case UnitQueryKind.FieldDescriptorAddress:
-            case UnitQueryKind.MemberDescriptorOffsets:
             case UnitQueryKind.ExceptionObject:
             case UnitQueryKind.StringTypeId:
             case UnitQueryKind.TypeTypeId:
-                writer.Int((int)value);
+                writer.Number((ProgramNumber)value);
                 break;
             case UnitQueryKind.ObjectLayout:
             case UnitQueryKind.ObjectLayoutOfDefinition:
@@ -98,19 +105,16 @@ internal static class UnitAnswerCodec
                 }
             case UnitQueryKind.StaticField:
             case UnitQueryKind.StaticFieldOfDefinition:
-                writer.Int(((StaticFieldLayout)value).Address);
+                writer.Number(((StaticFieldLayout)value).Address);
                 break;
             case UnitQueryKind.StringLayout:
                 {
                     var layout = (StringLayout)value;
-                    writer.Int(layout.Address);
+                    writer.Number(layout.Address);
                     writer.Int(layout.Length);
                     writer.Int(layout.DataOffset);
                     break;
                 }
-            case UnitQueryKind.StaticRootAddresses:
-                writer.Ints((ImmutableArray<int>)value);
-                break;
             case UnitQueryKind.DataSegments:
                 {
                     var segments = (ImmutableArray<DataSegment>)value;
@@ -124,13 +128,21 @@ internal static class UnitAnswerCodec
                     break;
                 }
             case UnitQueryKind.TypeObjectAddress:
+                {
+                    var lookup = (UnitLookup<ProgramNumber>)value;
+                    writer.Bool(lookup.Found);
+                    if (lookup.Found) writer.Number(lookup.Value);
+                    else writer.Int(0);
+                    break;
+                }
             case UnitQueryKind.FunctionAddress:
             case UnitQueryKind.StackTraceDirectMethodId:
             case UnitQueryKind.StackTraceConstructedMethodId:
                 {
                     var lookup = (UnitLookup<int>)value;
                     writer.Bool(lookup.Found);
-                    writer.Int(lookup.Found ? lookup.Value : 0);
+                    if (lookup.Found) writer.Number(new(NumberKinds[kind], lookup.Value));
+                    else writer.Int(0);
                     break;
                 }
             case UnitQueryKind.Finalizable:
@@ -147,7 +159,7 @@ internal static class UnitAnswerCodec
                     foreach (var symbol in lookup.Value)
                     {
                         writer.Int(symbol.Offset);
-                        writer.Int(symbol.SymbolId);
+                        writer.Number(new(ProgramNumberKind.TracedLocation, symbol.SymbolId));
                     }
                     break;
                 }
@@ -157,7 +169,7 @@ internal static class UnitAnswerCodec
                     writer.Bool(lookup.Found);
                     if (!lookup.Found) break;
                     var guard = lookup.Value!;
-                    writer.Int(guard.Address);
+                    writer.Number(guard.Address);
                     writer.Bool(guard.Direct is not null);
                     if (guard.Direct is { } direct) writer.Entity(direct);
                     // The function index is the recording compile's; a replay takes the last compile's from its plans.
@@ -169,7 +181,7 @@ internal static class UnitAnswerCodec
                     var lookup = (UnitLookup<ExceptionGroupMetadata>)value;
                     writer.Bool(lookup.Found);
                     if (!lookup.Found) break;
-                    writer.Int(lookup.Value.Address);
+                    writer.Number(lookup.Value.Address);
                     writer.Int(lookup.Value.ClauseCount);
                     writer.Bool(lookup.Value.HasFilters);
                     break;
@@ -205,6 +217,8 @@ internal static class UnitAnswerCodec
                     // Whether receiver flow alone decides its targets, so its emission keeps no unchecked fallback: a
                     // site decoded without it replayed with the fallback a compile under receiver flow left out.
                     writer.Bool(site.PreciseTargets);
+                    // Whether the site calls its declaration's shared dispatch function however few its targets are.
+                    writer.Bool(site.OpenReceivers);
                     // The receiver flow audit's receivers, message and failure method, which an audit build's emission
                     // checks the receiver with: a site decoded without them replayed with no check. An audited site
                     // carries all three (ReceiverFlowReportingClosureBuilder sets them together).
@@ -228,6 +242,14 @@ internal static class UnitAnswerCodec
                     writer.Type(site.TargetType);
                     tail = writer.Length;
                     MatchingTypes(writer, target, tail, site.TargetType, site.MatchingTypes);
+                });
+                break;
+            case UnitQueryKind.TypeTestRuns:
+                Lookup(writer, (UnitLookup<TypeTestRuns>)value, static (writer, runs) =>
+                {
+                    UnitTypeRunCodec.Write(writer, runs.Matching);
+                    writer.Int(runs.Shared.Length);
+                    foreach (var shared in runs.Shared) UnitTypeRunCodec.Number(writer, shared);
                 });
                 break;
             case UnitQueryKind.ByRefEffects:
@@ -260,7 +282,7 @@ internal static class UnitAnswerCodec
                 Array(writer, (ImmutableArray<ValueTypeDescriptorLayout>)value, static (writer, descriptor) =>
                 {
                     writer.Type(descriptor.Type);
-                    writer.Int(descriptor.TypeId);
+                    writer.Number(descriptor.TypeId);
                     writer.Int(descriptor.Size);
                     writer.Int(descriptor.BoxedPayloadOffset);
                     writer.Ints(descriptor.ReferenceOffsets);
@@ -270,15 +292,15 @@ internal static class UnitAnswerCodec
                 Array(writer, (ImmutableArray<MetadataTypeDescriptorLayout>)value, static (writer, descriptor) =>
                 {
                     writer.Type(descriptor.Type);
-                    writer.Int(descriptor.TypeId);
+                    writer.Number(descriptor.TypeId);
                 });
                 break;
             case UnitQueryKind.StructMarshalling:
                 Array(writer, (ImmutableArray<StructMarshallingLayout>)value, static (writer, layout) =>
                 {
                     writer.Type(layout.Type);
-                    writer.Int(layout.TypeId);
-                    writer.Int(layout.Address);
+                    writer.Number(layout.TypeId);
+                    writer.Number(layout.Address);
                     writer.Bool(layout.Constructor is not null);
                     if (layout.Constructor is { } constructor)
                         writer.Method(constructor);
@@ -293,8 +315,8 @@ internal static class UnitAnswerCodec
                 {
                     writer.Entity(layout.Type);
                     writer.Type(layout.EnumType);
-                    writer.Int(layout.TypeId);
-                    writer.Int(layout.Address);
+                    writer.Number(layout.TypeId);
+                    writer.Number(layout.Address);
                     writer.Type(layout.UnderlyingType);
                     writer.Bool(layout.IsFlags);
                     writer.Bool(layout.IsOpenDefinition);
@@ -303,7 +325,7 @@ internal static class UnitAnswerCodec
                     {
                         writer.String(member.Name);
                         writer.Long((long)member.RawValue);
-                        writer.Int(member.NameLayout.Address);
+                        writer.Number(member.NameLayout.Address);
                         writer.Int(member.NameLayout.Length);
                         writer.Int(member.NameLayout.DataOffset);
                     }
@@ -329,22 +351,36 @@ internal static class UnitAnswerCodec
                     foreach (var type in types) writer.Type(type);
                     break;
                 }
+            case UnitQueryKind.StructEquality:
+            case UnitQueryKind.StructHashCode:
+                {
+                    var compared = (ImmutableArray<ValueTypeEqualityField>)value;
+                    writer.Int(compared.Length);
+                    foreach (var field in compared)
+                    {
+                        writer.Int(field.Offset);
+                        writer.Type(field.Type);
+                        writer.Bool(field.Method is not null);
+                        if (field.Method is { } method) writer.Method(method);
+                    }
+                    break;
+                }
             default:
                 return null;
         }
-        var bytes = writer.ToArray();
+        var head = writer.ToArray();
         if (tail != 0)
-            System.Buffers.Binary.BinaryPrimitives.WriteInt32LittleEndian(bytes.AsSpan(1), tail);
-        return bytes;
+            System.Buffers.Binary.BinaryPrimitives.WriteInt32LittleEndian(head.AsSpan(1), tail);
+        return new UnitEncodedAnswer(head, writer.Shared) { Numbers = writer.Numbers, SharesTail = true };
     }
 
     // A type test site's matching types, encoded once for each array and target encoding. The planner gives every site
     // that tests one target the same array, and the target is the only type a site's answer writes before them, so equal
     // target bytes leave the writer's type table alike and the matching types encode alike after them. The key is the
-    // bytes, not the target: two targets UnitTypeComparer takes as one (an instantiation over an enum with and without
-    // its storage type) write different bytes, and keyed by the target, the site encoded first decided the tail of every
-    // other, so a store's bytes changed with the order emission's workers encoded the sites in. Encoding them again for
-    // each site took 12 s of the issue-253 SampleApp's emission CPU on four cores.
+    // bytes, not the target: two targets of one name (an instantiation over an enum with and without its storage type)
+    // write different bytes, and keyed by the target, the site encoded first decided the tail of every other, so a
+    // store's bytes changed with the order emission's workers encoded the sites in. Encoding them again for each site
+    // took 12 s of the issue-253 SampleApp's emission CPU on four cores.
     private static readonly ConditionalWeakTable<CliTypeIdentity[], ConcurrentDictionary<byte[], byte[]>>
         s_matchingTypes = new();
 
@@ -371,7 +407,7 @@ internal static class UnitAnswerCodec
                 UnitModelWriter.Return(alone);
             }
         }
-        writer.Raw(bytes);
+        writer.EndWith(bytes);
     }
 
     // A dispatch site's targets, encoded once for each target array and declaration encoding. Every site of one slot
@@ -405,7 +441,7 @@ internal static class UnitAnswerCodec
                 UnitModelWriter.Return(alone);
             }
         }
-        writer.Raw(bytes);
+        writer.EndWith(bytes);
     }
 
     private static void Targets(UnitModelWriter writer, ImmutableArray<DispatchTargetModel> targets)
@@ -418,9 +454,27 @@ internal static class UnitAnswerCodec
         }
     }
 
+    // What the one number an answer of the kind holds is of.
+    private static readonly FrozenDictionary<UnitQueryKind, ProgramNumberKind> NumberKinds = new Dictionary<UnitQueryKind, ProgramNumberKind>
+    {
+        [UnitQueryKind.TypeTable] = ProgramNumberKind.TypeTable,
+        [UnitQueryKind.TypeObjectCache] = ProgramNumberKind.TypeObjectCache,
+        [UnitQueryKind.MethodDescriptorAddress] = ProgramNumberKind.MethodDescriptor,
+        [UnitQueryKind.FieldDescriptorAddress] = ProgramNumberKind.FieldDescriptor,
+        [UnitQueryKind.ExceptionObject] = ProgramNumberKind.ExceptionObject,
+        [UnitQueryKind.StringTypeId] = ProgramNumberKind.Type,
+        [UnitQueryKind.TypeTypeId] = ProgramNumberKind.Type,
+        [UnitQueryKind.FunctionAddress] = ProgramNumberKind.TableSlot,
+        [UnitQueryKind.StackTraceDirectMethodId] = ProgramNumberKind.TracedMethod,
+        [UnitQueryKind.StackTraceConstructedMethodId] = ProgramNumberKind.TracedMethod,
+    }.ToFrozenDictionary();
+
     // Whether answers of the kind carry the offset of a tail many answers share.
     private static bool HasSharedTail(UnitQueryKind kind) =>
         kind is UnitQueryKind.DispatchCallSite or UnitQueryKind.TypeTestSite;
+
+    private static UnitEncodedAnswer Split(UnitQueryKind kind, ReadOnlyMemory<byte> encoded) =>
+        TailStart(kind, encoded.Span) is > 0 and var tail && tail < encoded.Length ? new(encoded[..tail], encoded[tail..]) : new(encoded, default);
 
     // Where an encoded answer's shared tail starts, or zero when it has none (a site the lookup
     // did not find, or a kind without one).
@@ -443,15 +497,18 @@ internal static class UnitAnswerCodec
         switch (kind)
         {
             case UnitQueryKind.StaticDataEnd:
+            case UnitQueryKind.StaticRootTable:
+            case UnitQueryKind.MemberDescriptorOffsets:
+                value = reader.Int();
+                break;
             case UnitQueryKind.TypeTable:
-            case UnitQueryKind.TypeObjectTable:
+            case UnitQueryKind.TypeObjectCache:
             case UnitQueryKind.MethodDescriptorAddress:
             case UnitQueryKind.FieldDescriptorAddress:
-            case UnitQueryKind.MemberDescriptorOffsets:
             case UnitQueryKind.ExceptionObject:
             case UnitQueryKind.StringTypeId:
             case UnitQueryKind.TypeTypeId:
-                value = reader.Int();
+                value = reader.Number(NumberKinds[kind]);
                 break;
             case UnitQueryKind.ObjectLayout:
             case UnitQueryKind.ObjectLayoutOfDefinition:
@@ -484,9 +541,6 @@ internal static class UnitAnswerCodec
             case UnitQueryKind.StringLayout:
                 value = new StringLayout(reader.Int(), reader.Int(), reader.Int());
                 break;
-            case UnitQueryKind.StaticRootAddresses:
-                value = reader.Ints();
-                break;
             case UnitQueryKind.DataSegments:
                 {
                     var count = reader.Int();
@@ -503,6 +557,11 @@ internal static class UnitAnswerCodec
                     break;
                 }
             case UnitQueryKind.TypeObjectAddress:
+                {
+                    var found = reader.Bool();
+                    value = new UnitLookup<ProgramNumber>(found, new(ProgramNumberKind.TypeObject, reader.Int()));
+                    break;
+                }
             case UnitQueryKind.FunctionAddress:
             case UnitQueryKind.StackTraceDirectMethodId:
             case UnitQueryKind.StackTraceConstructedMethodId:
@@ -571,6 +630,7 @@ internal static class UnitAnswerCodec
                     var declaration = reader.Method();
                     var shares = reader.Bool();
                     var precise = reader.Bool();
+                    var open = reader.Bool();
                     var audited = reader.Bool() ? reader.Types() : default;
                     var message = audited.IsDefault ? null : reader.String();
                     var failure = audited.IsDefault ? null : reader.Method();
@@ -585,6 +645,7 @@ internal static class UnitAnswerCodec
                     {
                         SharesObjectDispatch = shares,
                         PreciseTargets = precise,
+                        OpenReceivers = open,
                         AuditedReceivers = audited,
                         AuditMessage = message,
                         AuditFailure = failure,
@@ -598,6 +659,15 @@ internal static class UnitAnswerCodec
                     var offset = reader.Int();
                     var target = reader.Type()!;
                     return new TypeTestSiteModel(siteCaller, offset, target, reader.Types());
+                });
+                break;
+            case UnitQueryKind.TypeTestRuns:
+                value = Lookup(reader, static reader =>
+                {
+                    var matching = UnitTypeRunCodec.Read(reader);
+                    var shared = ImmutableArray.CreateBuilder<ProgramNumber>();
+                    for (var left = reader.Int(); left > 0; left--) shared.Add(UnitTypeRunCodec.Number(reader));
+                    return new TypeTestRuns(matching, shared.ToImmutable());
                 });
                 break;
             case UnitQueryKind.ByRefEffects:
@@ -688,6 +758,19 @@ internal static class UnitAnswerCodec
             case UnitQueryKind.DelegateTypes:
                 value = reader.Types().ToList();
                 break;
+            case UnitQueryKind.StructEquality:
+            case UnitQueryKind.StructHashCode:
+                {
+                    var compared = ImmutableArray.CreateBuilder<ValueTypeEqualityField>();
+                    for (var count = reader.Int(); count > 0; count--)
+                    {
+                        var offset = reader.Int();
+                        var type = reader.Type()!;
+                        compared.Add(new(offset, type) { Method = reader.Bool() ? reader.Method() : null });
+                    }
+                    value = compared.ToImmutable();
+                    break;
+                }
             default:
                 throw new NotSupportedException($"Answers of kind {kind} are not kept.");
         }
@@ -750,10 +833,10 @@ internal static class UnitAnswerCodec
         return set.ToImmutable();
     }
 
-    private static void Descriptor(UnitModelWriter writer, int typeId, int baseTypeId, int size,
+    private static void Descriptor(UnitModelWriter writer, ProgramNumber typeId, int baseTypeId, int size,
         ImmutableArray<int> references, MethodInstanceModel? finalizer, ImmutableArray<int> assignable, bool isInterface)
     {
-        writer.Int(typeId);
+        writer.Number(typeId);
         writer.Int(baseTypeId);
         writer.Int(size);
         writer.Ints(references);
@@ -775,10 +858,10 @@ internal static class UnitAnswerCodec
 
     private static void Object(UnitModelWriter writer, ObjectLayout layout)
     {
-        writer.Int(layout.TypeId);
+        writer.Number(layout.TypeId);
         writer.Int(layout.Size);
         writer.Ints(layout.ReferenceOffsets);
-        writer.Int(layout.LastSubtypeId);
+        writer.Number(layout.LastSubtypeId);
     }
 
     private static ObjectLayout Object(UnitModelReader reader)
@@ -786,7 +869,7 @@ internal static class UnitAnswerCodec
         var typeId = reader.Int();
         var size = reader.Int();
         var references = reader.Ints();
-        return new ObjectLayout(typeId, size, references) { LastSubtypeId = reader.Int() };
+        return new ObjectLayout(typeId, size, references) { LastSubtypeId = new(ProgramNumberKind.LastSubtype, reader.Int()) };
     }
 
     // A root map in its unit format, with its anchors' backing types written structurally.

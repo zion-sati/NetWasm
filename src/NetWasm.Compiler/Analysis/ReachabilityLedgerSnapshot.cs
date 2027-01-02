@@ -54,6 +54,8 @@ internal sealed record ReachabilityLedgerSnapshot(
 
     internal ImmutableHashSet<CliTypeIdentity> RuntimeTypes { get; init; } = [];
 
+    internal ImmutableHashSet<CliTypeIdentity> TypeObjects { get; init; } = [];
+
     internal ImmutableHashSet<CliTypeIdentity> RequiredTypes { get; init; } = [];
 
     internal ImmutableHashSet<string> GeneratedCallees { get; init; } = [];
@@ -74,6 +76,9 @@ internal sealed record ReachabilityLedgerSnapshot(
 
     internal IReadOnlyDictionary<string, MethodContribution> Contributions { get; init; } =
         ImmutableDictionary<string, MethodContribution>.Empty;
+
+    internal IReadOnlySet<Metadata.Inputs.InputFingerprint> Items { get; init; } =
+        ImmutableHashSet<Metadata.Inputs.InputFingerprint>.Empty;
 
     internal ImmutableDictionary<string, MethodInstanceModel> JavaScriptConversions { get; init; } =
         ImmutableDictionary<string, MethodInstanceModel>.Empty;
@@ -189,11 +194,13 @@ internal sealed record ReachabilityLedgerSnapshot(
         ImportDependencyPaths = ImportPaths(ledger),
         ModuleInitializers = ledger.ModuleInitializers.ToImmutable(),
         Contributions = ledger.Contributions,
+        Items = ledger.Items,
         JavaScriptConversions = ledger.JavaScriptConversions.ToImmutable(),
         ProducesJavaScriptErrors = ledger.ProducesJavaScriptErrors,
         EnumMetadataRequirements = ledger.EnumMetadataRequirements.ToImmutable(),
         UninitializedObjectTypes = [.. ledger.UninitializedObjectTypes],
         RuntimeTypes = [.. ledger.RuntimeTypes],
+        TypeObjects = [.. ledger.TypeObjects],
         RequiredTypes = [.. ledger.RequiredTypes],
         GeneratedCallees = [.. ledger.GeneratedCallees],
         StructMarshallingTypes = [.. ledger.StructMarshallingTypes],

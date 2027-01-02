@@ -23,5 +23,6 @@ public interface IMetadataCompilationLoader
         IEnumerable<string>? originalContractReferencePaths = null,
         INativeImportBinder? nativeBinding = null,
         INativeVariadicCallPlanner? nativeVariadics = null,
-        JavaScriptImportBinding? javaScriptBinding = null);
+        JavaScriptImportBinding? javaScriptBinding = null,
+        IDefinitionAssigner? definitions = null);
 }

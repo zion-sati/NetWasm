@@ -5,6 +5,7 @@ using System.Collections.Immutable;
 using System.Reflection.Metadata;
 using System.Text;
 using System.Text.Json;
+using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Tests.Symbols;
 using NetWasm.Compiler.StackTraces;
 using NetWasm.Compiler.Wasm.Emission;
@@ -48,12 +49,51 @@ public sealed class StackTraceArtifactTests
             Encoding.Unicode.GetBytes(identity)));
     }
 
+    // The runtime is linked with the recorder's functions only for a program that lists the feature, so a module that
+    // imports any of them has to list it, and one that does not must import none.
+    [Theory]
+    [InlineData(WasmTarget.Wasm32, false)]
+    [InlineData(WasmTarget.Wasm32, true)]
+    [InlineData(WasmTarget.Wasm64, false)]
+    [InlineData(WasmTarget.Wasm64, true)]
+    public void AProgramListsTheStackTraceFeatureExactlyWhenItImportsTheRecorder(WasmTarget target, bool stackTrace)
+    {
+        using var assets = TestAssets.Create();
+        var assembly = assets.CompileSource(
+            "RecorderFixture",
+            """
+            using System;
+
+            public static class EntryPoint
+            {
+                public static int Run(int value)
+                {
+                    try
+                    {
+                        try { throw new InvalidOperationException(); }
+                        catch (InvalidOperationException) { throw; }
+                    }
+                    catch (Exception error) { return error.StackTrace is null ? value : value + 1; }
+                }
+            }
+            """);
+
+        var result = NetWasmCompiler.Compile(new CompilerOptions(
+            assembly, [assets.CoreLib], "EntryPoint", "Run", [], Target: target, EmitStackTrace: stackTrace));
+
+        Assert.Equal(stackTrace, result.RuntimeFeatures.Contains(NetWasmRuntimeFeatureIds.StackTrace));
+        Assert.Equal(
+            stackTrace,
+            result.FunctionImports.Any(import => import.Name.StartsWith("stack_trace_", StringComparison.Ordinal)));
+    }
+
     [Fact]
     [Trait("Issue", "64")]
     public void PortablePdbUsesSafeDocumentIdentities()
     {
         using var assets = TestAssets.Create();
-        var assembly = assets.CompileSourceWithPortablePdb(
+        var assembly = assets.CompileSourceWithPortablePdbUnder(
+            "/_",
             "SafeTraceFixture",
             """
             public static class EntryPoint
@@ -132,6 +172,15 @@ public sealed class StackTraceArtifactTests
             isWindows: true));
     }
 
+    // A trace shows only the name of a source on another drive or share than the project, never its directories.
+    [Theory]
+    [InlineData("R:/work/developer/File.cs")]
+    [InlineData("R:\\work\\developer\\File.cs")]
+    [InlineData("//server/share/developer/File.cs")]
+    public void ASourceOnAnotherDriveThanTheProjectKeepsOnlyItsName(string document) =>
+        Assert.Equal("File.cs", new SourceDocumentIdentityFormatter().Format(
+            document, Options(false) with { ProjectDirectory = "Q:/project" }));
+
     [Fact]
     [Trait("Issue", "64")]
     public void PortablePdbDoesNotTreatForeignWindowsPathAsProjectRelative()
@@ -170,7 +219,8 @@ public sealed class StackTraceArtifactTests
     public void PortablePdbPreservesConfiguredPathMapDestination()
     {
         using var assets = TestAssets.Create();
-        var assembly = assets.CompileSourceWithPortablePdb(
+        var assembly = assets.CompileSourceWithPortablePdbUnder(
+            "/mapped",
             "ConfiguredPathMapTraceFixture",
             """
             public static class EntryPoint
@@ -342,6 +392,21 @@ public sealed class StackTraceArtifactTests
         Assert.DoesNotContain(
             locations.Keys,
             key => key.Assembly == metadata.Snapshot.EntryAssemblyIdentity);
+    }
+
+    [Fact]
+    public void OnlyTheNamedAssembliesLinesAreRead()
+    {
+        using var assets = TestAssets.Create();
+        var library = assets.CompileSourceWithPortablePdb("LinedLibrary", "public static class Library { public static int Run(int value) => value; }");
+        var assembly = assets.CompileSourceWithPortablePdb("LinedApp", "public static class EntryPoint { public static int Run(int value) => value; }");
+        using var metadata = MetadataCompilationTestFactory.Load(assembly, [assets.CoreLib, library]);
+        string[] Read(IReadOnlySet<string>? assemblies) =>
+            [.. new StackTraceSourceLocationReader(new SourceDocumentIdentityFormatter()).Read(metadata.Snapshot, Options(true), assemblies)
+                .Select(static method => method.Key.Assembly.Name).Where(static name => name.StartsWith("Lined", StringComparison.Ordinal)).Order(StringComparer.Ordinal)];
+
+        Assert.Equal(["LinedApp", "LinedLibrary"], Read(null));
+        Assert.Equal(["LinedLibrary"], Read(new HashSet<string> { "LinedLibrary", "Absent" }));
     }
 
     [Fact]

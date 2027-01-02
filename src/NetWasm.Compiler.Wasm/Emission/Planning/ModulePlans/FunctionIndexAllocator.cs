@@ -18,7 +18,9 @@ internal sealed class FunctionIndexAllocator : IFunctionIndexAllocator
         var delegateInvokes = functions.DelegateInvokes;
         var firstConstructed = imports.EndIndex + methods.Length;
         var managedThrow = firstConstructed + constructedMethods.Length;
-        var firstInvoke = managedThrow + (functions.Rethrows ? 2 : 1);
+        var managedRethrow = managedThrow + (functions.Throws ? 1 : 0);
+        var firstRuledOutThrow = managedRethrow + (functions.Rethrows ? 1 : 0);
+        var firstInvoke = firstRuledOutThrow + (functions.VerifiesProofs ? (int)RuledOutExceptions.All : 0);
         var firstMulticast = firstInvoke + delegateInvokes.Length;
         var firstSharedDispatch = firstMulticast + delegateInvokes.Length;
         var invokeHelpers = ByName(delegateInvokes, static method => method.DeclaringType.CanonicalName, firstInvoke);
@@ -31,8 +33,9 @@ internal sealed class FunctionIndexAllocator : IFunctionIndexAllocator
                 invokeHelpers,
                 imports.Methods)
             {
-                ManagedThrowFunctionIndex = OptionalFunctionIndex.At(managedThrow),
-                ManagedRethrowFunctionIndex = functions.Rethrows ? OptionalFunctionIndex.At(managedThrow + 1) : OptionalFunctionIndex.Missing,
+                ManagedThrowFunctionIndex = functions.Throws ? OptionalFunctionIndex.At(managedThrow) : OptionalFunctionIndex.Missing,
+                ManagedRethrowFunctionIndex = functions.Rethrows ? OptionalFunctionIndex.At(managedRethrow) : OptionalFunctionIndex.Missing,
+                FirstRuledOutThrow = functions.VerifiesProofs ? OptionalFunctionIndex.At(firstRuledOutThrow) : OptionalFunctionIndex.Missing,
                 DelegateMulticastHelpers = ByName(delegateInvokes, static method => method.DeclaringType.CanonicalName, firstMulticast),
                 SharedVirtualDispatches = ByName(
                     functions.SharedVirtualDispatches, static dispatch => dispatch.Declaration.CanonicalName, firstSharedDispatch),

@@ -29,7 +29,8 @@ internal sealed class ReachabilityImportClassifierFactory(
         IJavaScriptConversionResolver conversions,
         IRuntimeIntrinsicRegistry intrinsics,
         ISymbolFormatter symbols,
-        IClosedGenericConstraintValidator constraints) =>
+        IClosedGenericConstraintValidator constraints,
+        bool barebones) =>
         new DiagnosticReachabilityImportClassifier(new GenericConstraintValidatingImportClassifier(
             Compose(
                 types,
@@ -40,7 +41,7 @@ internal sealed class ReachabilityImportClassifierFactory(
                 intrinsics,
                 symbols,
                 _enumMetadataRequirements,
-                _nativeDeclarations,
+                barebones ? _nativeDeclarations : new ReservedImportModuleValidator(_nativeDeclarations),
                 conversions),
             constraints), new CompilerDiagnosticProvenanceBinder());
 
@@ -68,7 +69,8 @@ internal sealed class ReachabilityImportClassifierFactory(
             new IntrinsicRequirementReader(
                 new EnumIntrinsicReader(enumMetadataRequirements, typeDefinitions, strings),
                 strings,
-                new IntrinsicHelperResolver(typeFinder, methods)),
+                new IntrinsicHelperResolver(typeFinder, methods),
+                new RuntimeIntrinsicExceptionRequirementProvider(intrinsics)),
             new JavaScriptImportReader(
                 new HostCallbackReader(delegateTypes, typeDefinitions, methods, typeFinder, objects, arrays),
                 arrays,

@@ -17,6 +17,11 @@ internal static class ConstantVectorTestSupport
     public const int BroadcastToken = 0x06000002;
     public const int ElementsToken = 0x06000003;
     public const int ToScalarToken = 0x06000004;
+    public const int AddToken = 0x06000005;
+    public const int MultiplyToken = 0x06000006;
+    public const int SubtractToken = 0x06000007;
+    public const int ReinterpretToken = 0x06000008;
+    public const int PackedToken = 0x06000009;
 
     private static readonly AssemblyIdentity Core = new("NetWasm.CoreLib");
     private static readonly CliTypeIdentity Vectors = CliTypeIdentity.Named(Core, "System.Runtime.Intrinsics", "Vector128", false);
@@ -44,6 +49,20 @@ internal static class ConstantVectorTestSupport
     // Vector128.ToScalar(Vector128<T>): an intrinsic whose result is no vector.
     public static MethodInstanceModel ToScalar(CliTypeIdentity lane) =>
         Method(ToScalarToken, "ToScalar", MethodSignatureModel.Create(lane, Vector(lane)));
+
+    // An operator of Vector128<T> on two vectors: + (AddToken), * (MultiplyToken) or - (SubtractToken).
+    public static MethodInstanceModel Operator(int token, CliTypeIdentity lane) =>
+        Method(token, "op", MethodSignatureModel.Create(Vector(lane), Vector(lane), Vector(lane)));
+
+    // Vector128.As<TFrom, TTo> and its named forms.
+    public static MethodInstanceModel Reinterpret(CliTypeIdentity from, CliTypeIdentity to) =>
+        Method(ReinterpretToken, "As", MethodSignatureModel.Create(Vector(to), Vector(from)));
+
+    // A PackedSimd method of vectors.
+    public static MethodInstanceModel Packed(string name, CliTypeIdentity lane, int parameters) =>
+        Method(PackedToken, name, MethodSignatureModel.Create(Vector(lane), [.. Enumerable.Repeat(Vector(lane), parameters)]));
+
+    public static CilInstruction Load(long low, long high) => Op(CilOperation.LoadVector128, new CilOperand.VectorBytes(low, high));
 
     public static CilInstruction Call(MethodInstanceModel method) => new(0, 0, CilOperation.Call, new CilOperand.MethodInstance(method));
 
@@ -104,9 +123,14 @@ internal static class ConstantVectorTestSupport
                 BroadcastToken => RuntimeIntrinsic.SimdCreateBroadcast,
                 ElementsToken => RuntimeIntrinsic.SimdCreateElements,
                 ToScalarToken => RuntimeIntrinsic.SimdToScalar,
+                AddToken => RuntimeIntrinsic.SimdAdd,
+                MultiplyToken => RuntimeIntrinsic.SimdMultiply,
+                SubtractToken => RuntimeIntrinsic.SimdSubtract,
+                ReinterpretToken => RuntimeIntrinsic.SimdReinterpret,
+                PackedToken => RuntimeIntrinsic.PackedSimdInstruction,
                 _ => default,
             };
-            return method.MetadataToken is >= ShuffleToken and <= ToScalarToken;
+            return method.MetadataToken is >= ShuffleToken and <= PackedToken;
         }
     }
 

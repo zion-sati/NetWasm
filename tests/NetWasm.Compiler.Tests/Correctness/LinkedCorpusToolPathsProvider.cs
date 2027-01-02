@@ -1,6 +1,8 @@
 // Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
+using NetWasm.Compiler.Core;
+
 namespace NetWasm.Compiler.Tests.Correctness;
 
 internal sealed record LinkedCorpusToolEnvironment(
@@ -9,7 +11,15 @@ internal sealed record LinkedCorpusToolEnvironment(
     string? WasmToolsPath,
     string? Collector = null,
     string? GcStress = null,
-    string? BashPath = null);
+    string? CheckMemory = null,
+    string? BashPath = null)
+{
+    // The compiler's collector of the name a run gives, for the programs it links: one for a collector with generations
+    // records its reference stores. Null for the default.
+    public RuntimeCollector? ProgramCollector => string.IsNullOrEmpty(Collector)
+        ? null
+        : RuntimeCollector.All.FirstOrDefault(collector => string.Equals(collector.Name, Collector, StringComparison.OrdinalIgnoreCase));
+}
 
 // What each linked collector gives a fixture. Bump never collects, finalizes or
 // clears weak references.
@@ -54,13 +64,23 @@ internal sealed class LinkedCorpusToolPathsProvider(
             "1" => true,
             _ => throw new InvalidOperationException("NETWASM_CORPUS_GC_STRESS must be 0 or 1"),
         };
+        // NETWASM_CORPUS_CHECK_MEMORY=1 compiles every fixture in the checked mode's Memory setting, whose check only the
+        // stress runtime has.
+        gcStress |= environment.CheckMemory switch
+        {
+            null or "" or "0" => false,
+            "1" => true,
+            _ => throw new InvalidOperationException("NETWASM_CORPUS_CHECK_MEMORY must be 0 or 1"),
+        };
         if (gcStress && collector == "bump")
         {
-            throw new InvalidOperationException("NETWASM_CORPUS_GC_STRESS requires a collecting collector");
+            throw new InvalidOperationException(
+                "NETWASM_CORPUS_GC_STRESS and NETWASM_CORPUS_CHECK_MEMORY require a collecting collector");
         }
         return new(
             emsdk,
             Path.Combine(emsdk, "upstream", "bin", "wasm-merge"),
+            Path.Combine(emsdk, "upstream", "bin", "wasm-ctor-eval"),
             Path.Combine(emsdk, "upstream", "bin", "wasm-opt"),
             wasmTools,
             node,

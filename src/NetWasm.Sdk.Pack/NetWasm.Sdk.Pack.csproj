@@ -20,6 +20,10 @@
     <DefaultItemExcludes>$(DefaultItemExcludes);$(MSBuildProjectDirectory)/obj/**;$(MSBuildProjectDirectory)/bin/**</DefaultItemExcludes>
   </PropertyGroup>
 
+  <ItemGroup>
+    <Compile Include="../NetWasm.Hosting.Build/MsBuild/Literal*.cs" Link="Shared/%(Filename)%(Extension)" />
+  </ItemGroup>
+
   <!-- The task runs inside the consumer's MSBuild, which supplies these assemblies.
        Compile against the versions .NET SDK 10.0.1xx ships, so the task loads in every
        supported .NET 10 SDK as well as newer ones. -->

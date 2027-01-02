@@ -15,5 +15,5 @@ internal interface ICompositeFormatArgumentTyper
         CompositeFormatScan scan,
         CompositeFormatSources sources,
         ConstantFormat format,
-        Lazy<ImmutableDictionary<int, ImmutableArray<CliTypeIdentity?>>> declared);
+        Lazy<IReadOnlyDictionary<int, ImmutableArray<CliTypeIdentity?>>> declared);
 }

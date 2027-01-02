@@ -1,5 +1,17 @@
-# Cases that never use what they compute: Mono AOT's LLVM removes their work and times
-# an empty loop. They carry a dagger and stay out of the NetWasm / Mono AOT means.
+# Cases that never use what they compute: Mono AOT's LLVM removes some or all of the work they time.
+# They carry a dagger and stay out of the NetWasm / Mono AOT means.
+# IfStatements' Consume and *Inner methods only compute, so LLVM removes the calls to them, as NetWasm does.
+IfStatements.IfStatements.Single()
+IfStatements.IfStatements.And()
+IfStatements.IfStatements.AndAnd()
+IfStatements.IfStatements.AndAndAnd()
+IfStatements.IfStatements.Or()
+IfStatements.IfStatements.OrOr()
+IfStatements.IfStatements.AndOr()
+IfStatements.IfStatements.SingleArray()
+IfStatements.IfStatements.AndArray()
+IfStatements.IfStatements.OrArray()
+# Each creates a delegate per iteration and drops it, which leaves an empty loop.
 # PerfLabTests.LowLevelPerfKept (workloads/DelegateCreation.cs) times them keeping each delegate.
 PerfLabTests.LowLevelPerf.NewDelegateClassEmptyInstanceFn()
 PerfLabTests.LowLevelPerf.NewDelegateClassEmptyStaticFn()

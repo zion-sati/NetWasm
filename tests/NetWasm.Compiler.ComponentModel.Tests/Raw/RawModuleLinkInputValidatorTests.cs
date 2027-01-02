@@ -14,7 +14,7 @@ public sealed class RawModuleLinkInputValidatorTests
     public void DelegatesExistingInputChecksWithoutComponentEntryPoint(string width)
     {
         var inputs = new RecordingInputs();
-        var request = new RawModuleLinkRequest("application", "runtime", "output", new(width, "0.2", "utf8"));
+        var request = new RawModuleLinkRequest("application", "runtime", "output", new(width, "0.3", "utf8"));
         request = request with { InternalRuntimeExports = [new("native", 0), new("__heap_base", 3)] };
         var validator = CreateValidator(inputs);
 
@@ -24,16 +24,19 @@ public sealed class RawModuleLinkInputValidatorTests
     }
 
     [Theory]
-    [InlineData("wasm16", "0.2", "utf8")]
-    [InlineData("wasm32", "0.1", "utf8")]
-    [InlineData("wasm64", "0.3", "utf8")]
-    [InlineData("wasm32", "0.2", "utf16")]
+    [InlineData("wasm16", "0.3", "utf8")]
+    [InlineData("wasm32", "0.2", "utf8")]
+    [InlineData("wasm64", "0.2", "utf8")]
+    [InlineData("wasm32", "0.3", "utf16")]
     public void RejectsUnsupportedTargetBeforeInputAccess(string width, string wasi, string encoding)
     {
         var inputs = new RecordingInputs();
         var validator = CreateValidator(inputs);
 
-        Assert.Throws<CompilerException>(() => validator.Validate(new("application", "runtime", "output", new(width, wasi, encoding))));
+        var refused = Assert.Throws<CompilerException>(() =>
+            validator.Validate(new("application", "runtime", "output", new(width, wasi, encoding))));
+
+        Assert.Contains("requires a WASI 0.3 UTF-8 wasm32 or wasm64 target", refused.Message, StringComparison.Ordinal);
 
         Assert.Null(inputs.Request);
     }
@@ -48,7 +51,7 @@ public sealed class RawModuleLinkInputValidatorTests
         var inputs = new RecordingInputs();
         var validator = CreateValidator(inputs);
 
-        Assert.Throws<CompilerException>(() => validator.Validate(new(application, runtime, output, ComponentTarget.Wasm32Wasi02)));
+        Assert.Throws<CompilerException>(() => validator.Validate(new(application, runtime, output, ComponentTarget.Wasm32Wasi03)));
 
         Assert.Null(inputs.Request);
     }
@@ -58,7 +61,7 @@ public sealed class RawModuleLinkInputValidatorTests
     {
         var inputs = new RecordingInputs();
         var validator = CreateValidator(inputs);
-        var request = new RawModuleLinkRequest("application", "runtime", "output", ComponentTarget.Wasm32Wasi02);
+        var request = new RawModuleLinkRequest("application", "runtime", "output", ComponentTarget.Wasm32Wasi03);
 
         Assert.Throws<ArgumentNullException>(() => new RawModuleLinkInputValidator(null!));
         Assert.Throws<ArgumentNullException>(() => validator.Validate(null!));
@@ -77,7 +80,7 @@ public sealed class RawModuleLinkInputValidatorTests
         var validator = CreateValidator(inputs);
 
         Assert.Same(failure, Assert.Throws<InvalidOperationException>(() => validator.Validate(
-            new("application", "runtime", "output", ComponentTarget.Wasm64Wasi02))));
+            new("application", "runtime", "output", ComponentTarget.Wasm64Wasi03))));
         Assert.NotNull(inputs.Request);
     }
 
@@ -89,7 +92,7 @@ public sealed class RawModuleLinkInputValidatorTests
     {
         var inputs = new RecordingInputs();
         var validator = CreateValidator(inputs);
-        var request = new RawModuleLinkRequest("application", "runtime", "output", ComponentTarget.Wasm32Wasi02);
+        var request = new RawModuleLinkRequest("application", "runtime", "output", ComponentTarget.Wasm32Wasi03);
         foreach (var exports in new System.Collections.Immutable.ImmutableArray<WasmInternalExport>[]
         {
             default, [null!], [new(" ", 0)], [new("n\0", 0)], [new("n\r", 0)], [new("n\n", 0)],
@@ -113,7 +116,7 @@ public sealed class RawModuleLinkInputValidatorTests
     {
         var inputs = new RecordingInputs();
         var validator = CreateValidator(inputs);
-        var request = new RawModuleLinkRequest("application", "runtime", "output", ComponentTarget.Wasm32Wasi02);
+        var request = new RawModuleLinkRequest("application", "runtime", "output", ComponentTarget.Wasm32Wasi03);
         foreach (var pieces in new System.Collections.Immutable.ImmutableArray<RawModuleLinkPiece>[]
         {
             default, [null!], [new(" ", "piece.wasm")], [new("piece.core.wasm", "")],
@@ -134,7 +137,7 @@ public sealed class RawModuleLinkInputValidatorTests
         var validator = CreateValidator(inputs);
 
         Assert.Throws<CompilerException>(() => validator.Validate(
-            new RawModuleLinkRequest("application", "runtime", "output", ComponentTarget.Wasm32Wasi02)
+            new RawModuleLinkRequest("application", "runtime", "output", ComponentTarget.Wasm32Wasi03)
             {
                 Pieces = [new(module, output), new("other.core.wasm", "other.wasm")],
             }));
@@ -153,7 +156,7 @@ public sealed class RawModuleLinkInputValidatorTests
             var missing = Path.Combine(directory.FullName, "missing.core.wasm");
             var inputs = new RecordingInputs();
             var validator = CreateValidator(inputs);
-            var request = new RawModuleLinkRequest("application", "runtime", "output", ComponentTarget.Wasm32Wasi02);
+            var request = new RawModuleLinkRequest("application", "runtime", "output", ComponentTarget.Wasm32Wasi03);
 
             var failure = Assert.Throws<CompilerException>(() => validator.Validate(request with
             {

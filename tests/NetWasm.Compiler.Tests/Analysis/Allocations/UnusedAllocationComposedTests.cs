@@ -87,12 +87,10 @@ public sealed class UnusedAllocationComposedTests
     }
 
     [Theory]
-    // Three arguments, a finalizer, a value type, a constructor with a static
-    // store, one with a call that is not a constructor, one that stores the new
+    // A finalizer, a value type, a constructor with a static store, one with a call that is not a constructor, one that stores the new
     // object into itself, one with a protected region, one without a body,
     // one with a branch, one that leaves a value behind, one that never
     // returns, and a chain deeper than the limit.
-    [InlineData(0)]
     [InlineData(1)]
     [InlineData(2)]
     [InlineData(3)]
@@ -108,14 +106,13 @@ public sealed class UnusedAllocationComposedTests
     [InlineData(12)]
     public void KeepsAllocationsWithObservableEffects(int shape)
     {
-        var arguments = shape == 0 ? 3 : 0;
         var owner = shape switch
         {
             2 => Value,
             12 => CliTypeIdentity.Named(Assembly, "System", "String", false),
             _ => Owner,
         };
-        var constructor = Constructor(2, owner, arguments, body: shape != 7);
+        var constructor = Constructor(2, owner, 0, body: shape != 7);
         var other = Constructor(3, Static, 0);
         var helper = new MethodInstanceModel(other.Definition with { Name = "Helper", IsStatic = true }, Static, [], other.Signature);
         ImmutableArray<CilInstruction> body = shape switch
@@ -127,7 +124,7 @@ public sealed class UnusedAllocationComposedTests
             9 => [.. Chain(), Arg(0)],
             _ => Chain(),
         };
-        var constructors = Constructs(constructor, body, arguments, regions: shape == 6, returns: shape != 10);
+        var constructors = Constructs(constructor, body, 0, regions: shape == 6, returns: shape != 10);
         if (shape == 11)
         {
             // Each constructor chains to the next, past the depth limit.
@@ -137,10 +134,9 @@ public sealed class UnusedAllocationComposedTests
         }
         var fixture = new Fixture(constructors) { Finalizable = shape == 1 };
         var program = Body(
-            [.. Enumerable.Range(0, arguments).Select(static _ => I(CilOperation.LoadInt32, new CilOperand.ConstantI4(7))),
             I(CilOperation.NewObject, new CilOperand.MethodInstance(constructor)),
             I(CilOperation.Pop),
-            I(CilOperation.Return)]);
+            I(CilOperation.Return));
 
         Assert.Same(program, fixture.Rule().Rewrite(program));
     }
@@ -241,11 +237,31 @@ public sealed class UnusedAllocationComposedTests
         Assert.Same(body, fixture.Rule(enabled: false).Rewrite(body));
     }
 
-    private static UnusedAllocationEliminator Compose(AllocationWorld world, bool enabled) => new(
-        new UnreadStoreRewriter(),
-        new UnusedPushRewriter(new DroppedValueClassifier(world, world, new PureConstructorClassifier(world, world, world))),
-        new NonFallthroughEntryFinder(),
-        enabled);
+    // Four arguments, one of them another object that takes three: the outer object goes, then the inner one, then what
+    // was pushed for both, and nothing is left of it.
+    [Fact]
+    public void AnObjectOfManyArgumentsGoesWithTheOneItWasGiven()
+    {
+        var inner = Constructor(2, Owner, 3);
+        var outer = Constructor(3, Static, 4);
+        var fixture = new Fixture([.. Constructs(inner, Chain(), 3), .. Constructs(outer, Chain(), 4)]);
+        var one = I(CilOperation.LoadInt32, new CilOperand.ConstantI4(1));
+        var body = Body(one, one, one, one, I(CilOperation.NewObject, new CilOperand.MethodInstance(inner)), one, one,
+            I(CilOperation.NewObject, new CilOperand.MethodInstance(outer)), I(CilOperation.StoreLocal, new CilOperand.Index(0)),
+            I(CilOperation.Return));
+
+        var result = fixture.Rule().Rewrite(body);
+
+        Assert.Equal([CilOperation.Return],
+            result.Instructions.Select(static instruction => instruction.Operation).Where(static operation => operation != CilOperation.Nop));
+    }
+
+    private static UnusedAllocationEliminator Compose(AllocationWorld world, bool enabled)
+    {
+        var dropped = new DroppedPushFinder(new DroppedValueClassifier(world, world, new PureConstructorClassifier(world, world, world, world)));
+        return new(new UnreadStoreRewriter(), new UnusedPushRewriter(dropped),
+            new UnusedConstructionRewriter(dropped, new NonFallthroughEntryFinder()), new NonFallthroughEntryFinder(), enabled);
+    }
 
     private sealed class Fixture(ImmutableArray<(MethodInstanceModel Constructor, CilMethodBody Body)> constructors) :
         AllocationWorld(constructors)

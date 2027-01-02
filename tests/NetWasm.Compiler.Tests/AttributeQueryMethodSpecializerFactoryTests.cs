@@ -6,11 +6,11 @@ using System.Reflection;
 using System.Reflection.Metadata;
 using System.Reflection.Metadata.Ecma335;
 using System.Reflection.PortableExecutable;
-using Microsoft.Extensions.DependencyInjection;
 using NetWasm.Compiler.Analysis;
 using NetWasm.Compiler.Analysis.Attributes;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Metadata;
+using NetWasm.Extensions.DependencyInjection;
 
 namespace NetWasm.Compiler.Tests;
 
@@ -40,6 +40,28 @@ public sealed class AttributeQueryMethodSpecializerFactoryTests
         // With no queries to lower, the lowering another specializer's bodies take leaves them as they are.
         Assert.Same(fixture.Input, services.Queries.Lower(fixture.Input));
         Assert.Equal(0, fixture.ConstructorResolutions);
+    }
+
+    // A System library whose Attribute has no queries cannot use the feature, so none of the feature's types is looked up.
+    [Fact]
+    public void ALibraryWithoutQueriesKeepsItsOriginalSpecializer()
+    {
+        using var fixture = new Fixture(withQueries: false);
+
+        Assert.Same(fixture, fixture.Services().Specializer);
+        Assert.Empty(fixture.Found);
+    }
+
+    // The first type missing from a library that declares queries is named with the feature.
+    [Fact]
+    public void ALibraryWithQueriesLooksUpTheirTypesForThem()
+    {
+        using var fixture = new Fixture();
+
+        fixture.Create();
+
+        Assert.Contains("System.SerializableAttribute", fixture.Found);
+        Assert.All(fixture.Features, feature => Assert.Equal("a query of a type's or member's attributes", feature));
     }
 
     [Fact]
@@ -74,9 +96,9 @@ public sealed class AttributeQueryMethodSpecializerFactoryTests
     {
         using var fixture = new Fixture();
         var definition = new MethodDefinitionModel(new(fixture.Assembly, 0x060000ff),
-            fixture.FindType(owner).Key, "GetCustomAttributes", isStatic,
+            fixture.FindType(owner, "a test").Key, "GetCustomAttributes", isStatic,
             MethodSignatureModel.Create(CliValueKind.ManagedReference), 0);
-        fixture.Query = new(definition, CliTypeIdentity.FromDefinition(fixture.FindType(owner)), [], definition.Signature);
+        fixture.Query = new(definition, CliTypeIdentity.FromDefinition(fixture.FindType(owner, "a test")), [], definition.Signature);
         // Unfiltered overloads keep their managed bodies and catchable platform fallbacks.
         Assert.Same(fixture.Specialized, fixture.Create().Rewrite(fixture.Input));
         Assert.Equal(1, fixture.Specializations);
@@ -90,7 +112,7 @@ public sealed class AttributeQueryMethodSpecializerFactoryTests
     public void AssemblyQueriesNeedRuntimeAssemblyOfAndTypeAssembly(bool withAssemblyOf)
     {
         using var fixture = new Fixture(withAssembly: true, withAssemblyOf);
-        var owner = fixture.FindType("System.Reflection.Assembly");
+        var owner = fixture.FindType("System.Reflection.Assembly", "a test");
         var definition = new MethodDefinitionModel(new(fixture.Assembly, 0x060000ff), owner.Key, "GetCustomAttributes", false,
             MethodSignatureModel.Create(CliValueKind.ManagedReference), 0);
         fixture.Query = new(definition, CliTypeIdentity.FromDefinition(owner), [], definition.Signature);
@@ -159,7 +181,7 @@ public sealed class AttributeQueryMethodSpecializerFactoryTests
         // assemblyQueryMembers: 1 adds RuntimeAssembly.Find, 2 also Assembly.GetEntryAssembly(), 3 also the type table's
         // EntryAssembly reader; Find beside a same-named instance method, which is not the one.
         internal Fixture(bool withAssembly = false, bool withAssemblyOf = false, bool withTypeAssembly = false,
-            int assemblyQueryMembers = 0)
+            int assemblyQueryMembers = 0, bool withQueries = true)
         {
             // A metadata-only in-memory assembly exercises factory composition;
             // behavioral inputs are supplied through the interfaces below.
@@ -168,7 +190,8 @@ public sealed class AttributeQueryMethodSpecializerFactoryTests
             metadata.AddAssembly(metadata.GetOrAddString("AttributeComposition"), new(1, 0), default, default, 0, 0);
             var methodRow = 1;
             AddType("System", "Object");
-            AddType("System", "Attribute");
+            if (withQueries) AddType("System", "Attribute", ("IsDefined", true, 0));
+            else AddType("System", "Attribute");
             if (withTypeAssembly) AddType("System", "Type", ("get_Assembly", false, 0));
             else AddType("System", "Type");
             AddType("System.Reflection", "MemberInfo");
@@ -202,7 +225,7 @@ public sealed class AttributeQueryMethodSpecializerFactoryTests
                 "System", "Attribute", false, [], []);
             _metadata = new([_assembly], Assembly, [.. _assembly.Types.Values, unrelated],
                 [.. _assembly.Methods.Values], []);
-            Input = new(new(new(Assembly, 0x060000fe), FindType("System.Object").Key, "Run", true,
+            Input = new(new(new(Assembly, 0x060000fe), FindType("System.Object", "a test").Key, "Run", true,
                 MethodSignatureModel.Create(CliValueKind.Void), 0), 0, [], []);
             Specialized = Input with { Instructions = [new(0, 1, CilOperation.Nop, new CilOperand.None())], MaxStack = 1 };
 
@@ -231,7 +254,7 @@ public sealed class AttributeQueryMethodSpecializerFactoryTests
 
         internal AttributeQueryServices Services(bool includeContracts = true) =>
             ((IAttributeQueryMethodSpecializerFactory)new AttributeQueryMethodSpecializerFactory(new MetadataCompilationMaterializationFactory(), new TypeNamesakeResolver())).Create(this,
-                includeContracts ? _metadata : _metadata with { Types = [FindType("System.Object")] },
+                includeContracts ? _metadata : _metadata with { Types = [FindType("System.Object", "a test")] },
                 this, this, this, this, this, this, this, this, this, this, this, this);
 
         public CilMethodBody Rewrite(CilMethodBody body)
@@ -266,7 +289,17 @@ public sealed class AttributeQueryMethodSpecializerFactoryTests
             return new(method, GetTypeIdentity(method.DeclaringType), [], method.Signature);
         }
 
-        public TypeDefinitionModel FindType(string fullName) => _assembly.Types.Values.Single(type => type.FullName == fullName);
+        internal List<string> Found { get; } = [];
+        internal List<string> Features { get; } = [];
+        public TypeDefinitionModel FindType(string fullName, string feature)
+        {
+            if (feature != "a test")
+            {
+                Found.Add(fullName);
+                Features.Add(feature);
+            }
+            return _assembly.Types.Values.Single(type => type.FullName == fullName);
+        }
         public TypeDefinitionModel GetTypeDefinition(EntityKey key) => _assembly.Types[key.MetadataToken];
         public MethodDefinitionModel GetMethod(EntityKey key) => _assembly.Methods[key.MetadataToken];
         public CliTypeIdentity GetTypeIdentity(EntityKey type) => CliTypeIdentity.FromDefinition(GetTypeDefinition(type));

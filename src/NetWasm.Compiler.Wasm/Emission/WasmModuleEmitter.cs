@@ -29,7 +29,9 @@ internal sealed class WasmModuleEmitter(
     IManagedDefinitionSetAppender managedDefinitions,
     IConstructedMethodSetAppender constructedMethods,
     IManagedThrowFunctionAppender managedThrowFunctions,
+    IRuledOutThrowFunctionAppender ruledOutThrowFunctions,
     IDelegateFunctionAppender delegateFunctions,
+    IKeptDelegateTargetTypeReader keptDelegateTargets,
     ISharedVirtualDispatchFunctionAppender sharedVirtualDispatches,
     IJSImportForwarderFunctionAppender jsImportForwarders,
     INativeCallbackFunctionAppender nativeCallbacks,
@@ -49,15 +51,45 @@ internal sealed class WasmModuleEmitter(
     IWasmModuleEmissionResultBuilder results,
     IStaticInitializerFunctionAppender staticInitializers,
     IRuntimeInitializerFunctionAppender runtimeInitializer,
+    IStartupSnapshotExportAppender startupSnapshots,
     ICompiledUnitSymbolBinder unitSymbols,
     ICompiledUnitPublisher units,
     ImplicitThrows.IImplicitThrowFolder implicitThrows,
     Outlining.IWasmFunctionOutliner outliner,
     Outlining.IWasmOutlineRegionSelectorProvider outlineSelectors,
-    IRequestedExportMethodSelector exportMethods) : IWasmModuleEmitter
+    IRequestedExportMethodSelector exportMethods,
+    CheckedAccesses.IMemoryAccessInstrumenter checkedAccesses,
+    IRuntimeImportResolver runtimeImports,
+    UnusedImports.IUnusedRuntimeImportReplacer unusedImports,
+    IModulePartsReader parts) : IWasmModuleEmitter
 {
+    // The runtime features a program's plan selects; its component's and what only its finished code names join them.
+    private static readonly ImmutableArray<(Func<RuntimeImportSelection, bool> IsIn, string Feature)> SelectedFeatures =
+    [
+        (static selection => selection.IncludeEphemeronHandles, NetWasmRuntimeFeatureIds.EphemeronHandles),
+        (static selection => selection.IncludeFinalization, NetWasmRuntimeFeatureIds.Finalization),
+        (static selection => selection.IncludeWeakHandles, NetWasmRuntimeFeatureIds.WeakHandles),
+        (static selection => selection.IncludeObjectClone, NetWasmRuntimeFeatureIds.ObjectClone),
+        (static selection => selection.IncludeRandomSeed, NetWasmRuntimeFeatureIds.RandomSeed),
+        (static selection => selection.IncludeArraySetValue, NetWasmRuntimeFeatureIds.ArraySetValue),
+        (static selection => selection.IncludeSharedArrays, NetWasmRuntimeFeatureIds.SharedArrays),
+        (static selection => selection.IncludeUninitializedArrays, NetWasmRuntimeFeatureIds.UninitializedArrays),
+        (static selection => selection.IncludeReferenceWriteBarrier, NetWasmRuntimeFeatureIds.ReferenceWriteBarrier),
+        (static selection => selection.IncludeObjectGeneration, NetWasmRuntimeFeatureIds.ObjectGeneration),
+        (static selection => selection.IncludeYoungCollection, NetWasmRuntimeFeatureIds.YoungCollection),
+        (static selection => selection.IncludeStartupSnapshot, NetWasmRuntimeFeatureIds.StartupSnapshot),
+        (static selection => selection.IncludeTypeExtension, NetWasmRuntimeFeatureIds.TypeExtension),
+        (static selection => selection.IncludeStackTrace, NetWasmRuntimeFeatureIds.StackTrace),
+        (static selection => selection.IncludeStackTraceRenaming, NetWasmRuntimeFeatureIds.StackTraceRenaming),
+        (static selection => selection.IncludeDispatchMissReport, NetWasmRuntimeFeatureIds.DispatchMissReport),
+        (static selection => selection.IncludeUnhandledExceptionHint, NetWasmRuntimeFeatureIds.UnhandledExceptionReport),
+        (static selection => selection.IncludeUnobservedTaskReport, NetWasmRuntimeFeatureIds.UnobservedTaskReport),
+    ];
+
     private readonly ImplicitThrows.IImplicitThrowFolder _implicitThrows = implicitThrows;
     private readonly Outlining.IWasmFunctionOutliner _outliner = outliner;
+    private readonly CheckedAccesses.IMemoryAccessInstrumenter _checkedAccesses = checkedAccesses;
+    private readonly IRuntimeImportResolver _runtimeImports = runtimeImports;
     private readonly Outlining.IWasmOutlineRegionSelectorProvider _outlineSelectors = outlineSelectors;
     private readonly IRequestedExportMethodSelector _exportMethods =
         exportMethods ?? throw new ArgumentNullException(nameof(exportMethods));
@@ -72,9 +104,15 @@ internal sealed class WasmModuleEmitter(
         managedDefinitions;
     private readonly IConstructedMethodSetAppender _constructedMethods =
         constructedMethods;
+    private readonly IRuledOutThrowFunctionAppender _ruledOutThrowFunctions = ruledOutThrowFunctions ??
+        throw new ArgumentNullException(nameof(ruledOutThrowFunctions));
+    private readonly UnusedImports.IUnusedRuntimeImportReplacer _unusedImports =
+        unusedImports ?? throw new ArgumentNullException(nameof(unusedImports));
+    private readonly IModulePartsReader _parts = parts ?? throw new ArgumentNullException(nameof(parts));
     private readonly IManagedThrowFunctionAppender _managedThrowFunctions =
         managedThrowFunctions;
     private readonly IDelegateFunctionAppender _delegateFunctions = delegateFunctions;
+    private readonly IKeptDelegateTargetTypeReader _keptDelegateTargets = keptDelegateTargets;
     private readonly INativeCallbackFunctionAppender _nativeCallbacks = nativeCallbacks;
     private readonly IHostCallbackSetAppender _hostCallbacks = hostCallbacks;
     private readonly IAsyncJSImportSetAppender _asyncJSImportFunctions =
@@ -125,9 +163,13 @@ internal sealed class WasmModuleEmitter(
         var orderedMethods = plan.OrderedMethods;
         var orderedConstructedMethods = plan.OrderedConstructedMethods;
         var delegateInvokes = plan.DelegateInvokes;
+        var keptTargetTypes = _keptDelegateTargets.Read(delegateInvokes, request.PatchReserve);
         var delegateInvokeTarget = new DelegateInvokeTarget(
             request.DelegateBindings, target.Instructions.StaticInitializerGuards, request.InlineArrayData,
-            request.InlineMulticastDispatch);
+            request.InlineMulticastDispatch)
+        {
+            KeptTargetTypes = KeptTargetTypes.First(keptTargetTypes),
+        };
         var imports = _moduleImports.Collect(new(
             request,
             plan.RuntimeImports,
@@ -159,6 +201,7 @@ internal sealed class WasmModuleEmitter(
             plan.FunctionIndices.ManagedRethrowFunctionIndex,
             orderedMethods,
             functionIndices);
+        _ruledOutThrowFunctions.Append(functions, plan.FunctionIndices);
         _delegateFunctions.Append(
             functions,
             delegateInvokes,
@@ -195,9 +238,10 @@ internal sealed class WasmModuleEmitter(
             plan.StackTraceMethods,
             plan.RuntimeImportSelection)
         {
+            TypeCapacity = request.TypeCapacity,
+            StaticInitializerGuards = moduleData.StaticInitializerGuards,
             NativeCallbackReadinessAddress =
                 moduleData.NativeCallbackReadinessAddress,
-            StateRegistrationGuardAddress = moduleData.StateRegistrationGuardAddress,
             SidecarDescriptorAddress = moduleData.SidecarDescriptorAddress,
             SidecarSlotAddress = moduleData.SidecarSlotAddress,
             ModuleInitializers = [
@@ -206,7 +250,7 @@ internal sealed class WasmModuleEmitter(
                     var guard = moduleData.StaticInitializerGuards[
                         StaticInitializerGuard.KeyFor(initializer)];
                     return new ModuleInitializerCall(
-                        guard.Address,
+                        guard.Address.Value,
                         guard.FunctionIndex.Value);
                 })
             ],
@@ -215,7 +259,7 @@ internal sealed class WasmModuleEmitter(
 
         var callbackIndices = ImmutableDictionary.CreateBuilder<string, int>(StringComparer.Ordinal);
         _hostCallbacks.Append(functions, imports.Length, callbackIndices,
-            request.HostCallbacks, plan.FunctionIndices, initialization,
+            request, plan.FunctionIndices, initialization,
             plan.InteropImports, plan.RuntimeImportSelection, boundaryEntries);
 
         var asyncImportIndices = ImmutableDictionary.CreateBuilder<string, int>(
@@ -243,6 +287,7 @@ internal sealed class WasmModuleEmitter(
             entryPoint,
             initialization,
             request.EntryPointProfile,
+            plan.RuntimeImportSelection.IncludeFinalization,
             entryPointAsyncBinding,
             asyncExportHelperIndices,
             functionIndices,
@@ -257,7 +302,7 @@ internal sealed class WasmModuleEmitter(
         _requestedExports.Append(functions, imports.Length, requestedExportIndices,
             asyncExportHelperIndices, selectedRequestedExports,
             request.JavaScriptAsyncBindings, initialization,
-            runtimeFunctions.HasFinalizers, request.ModuleProfile, functionIndices,
+            plan.RuntimeImportSelection.IncludeFinalization, request.ModuleProfile, functionIndices,
             plan.InteropImports, boundaryEntries);
         var exports = _moduleExports.Collect(
             request.EntryPointProfile,
@@ -269,6 +314,7 @@ internal sealed class WasmModuleEmitter(
             nativeCallbackIndices,
             asyncImportIndices,
             asyncExportHelperIndices).ToList();
+        startupSnapshots.Append(exports, boundaryEntries, functions, imports.Length, initialization, _layouts.Target.Target);
 
         var componentRuntimeFeatures = _componentFunctions.Append(
             functions,
@@ -279,97 +325,6 @@ internal sealed class WasmModuleEmitter(
             initialization,
             imports.Length,
             requestedExportIndices);
-        var runtimeFeatures = componentRuntimeFeatures;
-        if (plan.RuntimeImportSelection.IncludeEphemeronHandles)
-        {
-            runtimeFeatures = [.. componentRuntimeFeatures
-                .Append(NetWasmRuntimeFeatureIds.EphemeronHandles)
-                .Order(StringComparer.Ordinal)];
-        }
-        if (plan.RuntimeImportSelection.IncludeFinalization)
-        {
-            runtimeFeatures = [.. runtimeFeatures
-                .Append(NetWasmRuntimeFeatureIds.Finalization)
-                .Distinct(StringComparer.Ordinal)
-                .Order(StringComparer.Ordinal)];
-        }
-        if (plan.RuntimeImportSelection.IncludeWeakHandles)
-        {
-            runtimeFeatures = [.. runtimeFeatures
-                .Append(NetWasmRuntimeFeatureIds.WeakHandles)
-                .Distinct(StringComparer.Ordinal)
-                .Order(StringComparer.Ordinal)];
-        }
-        if (plan.RuntimeImportSelection.IncludeObjectClone)
-        {
-            runtimeFeatures = [.. runtimeFeatures
-                .Append(NetWasmRuntimeFeatureIds.ObjectClone)
-                .Distinct(StringComparer.Ordinal)
-                .Order(StringComparer.Ordinal)];
-        }
-        if (plan.RuntimeImportSelection.IncludeRandomSeed)
-        {
-            runtimeFeatures = [.. runtimeFeatures
-                .Append(NetWasmRuntimeFeatureIds.RandomSeed)
-                .Distinct(StringComparer.Ordinal)
-                .Order(StringComparer.Ordinal)];
-        }
-        if (plan.RuntimeImportSelection.IncludeArraySetValue)
-        {
-            runtimeFeatures = [.. runtimeFeatures
-                .Append(NetWasmRuntimeFeatureIds.ArraySetValue)
-                .Distinct(StringComparer.Ordinal)
-                .Order(StringComparer.Ordinal)];
-        }
-        if (plan.RuntimeImportSelection.IncludeObjectClone)
-        {
-            runtimeFeatures = [.. runtimeFeatures
-                .Append(NetWasmRuntimeFeatureIds.ObjectClone)
-                .Distinct(StringComparer.Ordinal)
-                .Order(StringComparer.Ordinal)];
-        }
-        if (plan.RuntimeImportSelection.IncludeSharedArrays)
-        {
-            runtimeFeatures = [.. runtimeFeatures
-                .Append(NetWasmRuntimeFeatureIds.SharedArrays)
-                .Distinct(StringComparer.Ordinal)
-                .Order(StringComparer.Ordinal)];
-        }
-        if (plan.RuntimeImportSelection.IncludeUninitializedArrays)
-        {
-            runtimeFeatures = [.. runtimeFeatures
-                .Append(NetWasmRuntimeFeatureIds.UninitializedArrays)
-                .Distinct(StringComparer.Ordinal)
-                .Order(StringComparer.Ordinal)];
-        }
-        if (plan.RuntimeImportSelection.IncludeReferenceWriteBarrier)
-        {
-            runtimeFeatures = [.. runtimeFeatures
-                .Append(NetWasmRuntimeFeatureIds.ReferenceWriteBarrier)
-                .Distinct(StringComparer.Ordinal)
-                .Order(StringComparer.Ordinal)];
-        }
-        if (plan.RuntimeImportSelection.IncludeObjectGeneration)
-        {
-            runtimeFeatures = [.. runtimeFeatures
-                .Append(NetWasmRuntimeFeatureIds.ObjectGeneration)
-                .Distinct(StringComparer.Ordinal)
-                .Order(StringComparer.Ordinal)];
-        }
-        if (plan.RuntimeImportSelection.IncludeYoungCollection)
-        {
-            runtimeFeatures = [.. runtimeFeatures
-                .Append(NetWasmRuntimeFeatureIds.YoungCollection)
-                .Distinct(StringComparer.Ordinal)
-                .Order(StringComparer.Ordinal)];
-        }
-        if (request.StructuredDiagnostics)
-        {
-            runtimeFeatures = [.. runtimeFeatures
-                .Append(NetWasmRuntimeFeatureIds.StructuredCommandDiagnostics)
-                .Distinct(StringComparer.Ordinal)
-                .Order(StringComparer.Ordinal)];
-        }
 
         // The regions' functions follow every other function, so they move no index. Before the fold, which takes each
         // failed check for a throw of its own: a region's checks fold in the region's function.
@@ -382,13 +337,29 @@ internal sealed class WasmModuleEmitter(
         {
             _implicitThrows.Fold(functions, imports.Length, plan.FunctionIndices.ManagedThrowFunctionIndex);
         }
+        // After every pass that writes code, so that it checks what the module really does.
+        if (request.CheckAccesses)
+        {
+            _checkedAccesses.Instrument(functions, imports.Length,
+                _runtimeImports.Resolve(RuntimeImportSymbol.CheckedAccess, plan.RuntimeImportSelection));
+        }
         _moduleExportValidator.Validate(exports, nativeCallbackIndices);
         _boundaryPlans.Validate(functions, exports, imports.Length, boundaryEntries);
+        // An edit may be the first to call any of them, so a hot-reload build keeps every import.
+        var linked = request.PatchReserve == PatchReserve.None
+            ? _unusedImports.Replace(imports, functions, exports)
+            : new(imports, [NetWasmRuntimeFeatureIds.StrongHandles, NetWasmRuntimeFeatureIds.ValueFrames]);
+        ImmutableArray<string> runtimeFeatures = [.. componentRuntimeFeatures
+            .Concat(SelectedFeatures.Where(selected => selected.IsIn(plan.RuntimeImportSelection)).Select(static selected => selected.Feature))
+            .Concat(request.StructuredDiagnostics ? [NetWasmRuntimeFeatureIds.StructuredCommandDiagnostics] : [])
+            .Concat(linked.Features)
+            .Distinct(StringComparer.Ordinal)
+            .Order(StringComparer.Ordinal)];
         units.Publish();
 
         return _results.Build(new(
             new WasmModuleBuildRequest(
-                imports,
+                linked.Imports,
                 RuntimeAbi.RuntimeModule,
                 "memory",
                 functions,
@@ -396,7 +367,10 @@ internal sealed class WasmModuleEmitter(
                 moduleData.DataSegments,
                 true,
                 _layouts.Target.Target,
-                !request.EmitStackTrace),
+                !request.EmitStackTrace)
+            {
+                CallTypes = keptTargetTypes,
+            },
             moduleData.StaticDataEnd,
             managedMethodEmissions,
             plan.StackTraceMethods.Symbols,
@@ -406,6 +380,7 @@ internal sealed class WasmModuleEmitter(
             NativeCallbacks = plan.NativeCallbacks,
             BuildId = target.BuildId,
             FunctionIndices = plan.FunctionIndices,
+            Parts = request.PatchReserve == PatchReserve.None ? null : _parts.Read(plan, moduleData, imports, functions),
         });
     }
 

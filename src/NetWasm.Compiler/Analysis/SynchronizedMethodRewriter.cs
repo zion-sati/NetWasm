@@ -144,7 +144,7 @@ internal sealed class SynchronizedMethodRewriter(
         if (_members is not null) return _members;
         MethodInstanceModel One(string type, string name, int parameters)
         {
-            var found = _types.FindType(type).Methods.Select(_methods.GetMethod)
+            var found = _types.FindType(type, "a synchronized method").Methods.Select(_methods.GetMethod)
                 .Where(method => method.IsStatic && method.Name == name && method.Signature.ParameterTypes.Length == parameters)
                 .Take(2).ToArray();
             return found.Length == 1

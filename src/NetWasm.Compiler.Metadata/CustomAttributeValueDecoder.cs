@@ -18,7 +18,7 @@ internal sealed class CustomAttributeValueDecoder(
     public CustomAttributeValue<CliTypeIdentity> Decode(CustomAttributeDescriptor attribute)
     {
         var source = sources[attribute.Source];
-        var handle = MetadataTokens.EntityHandle(attribute.ConstructorToken);
+        var handle = source.Tokens.Handle(attribute.ConstructorToken);
         var signature = handle.Kind switch
         {
             HandleKind.MethodDefinition => source.Reader.GetMethodDefinition((MethodDefinitionHandle)handle).Signature,

@@ -37,7 +37,7 @@ internal sealed record LandingPadRestore(ArenaRestoreSource Root, ArenaRestoreSo
 
 internal interface ILandingPadRestorePlanner
 {
-    // The restore of each protected block that keeps no registered frame's marks, by group.
+    // The restore of each protected block that an exception can leave and that keeps no registered frame's marks, by group.
     ImmutableDictionary<StructuredExceptionGroupId, LandingPadRestore> Plan(StructuredMethod method, MethodEmissionContext context);
 }
 
@@ -49,13 +49,16 @@ internal interface ILandingPadRestorePlanner
 // block at once; when only one block reads it and that block lies in no loop (no backward branch spans its start), the
 // block reads it as it begins instead, so a path that skips the block reads nothing. Stack-trace frames: a method that
 // records one does so in its prologue, and one that records none has none, so the read after the prologue serves both.
-internal sealed class LandingPadRestorePlanner : ILandingPadRestorePlanner
+internal sealed class LandingPadRestorePlanner(IProtectedCodeThrowClassifier throws) : ILandingPadRestorePlanner
 {
+    private readonly IProtectedCodeThrowClassifier _throws = throws ?? throw new ArgumentNullException(nameof(throws));
+
     public ImmutableDictionary<StructuredExceptionGroupId, LandingPadRestore> Plan(StructuredMethod method, MethodEmissionContext context)
     {
         ArgumentNullException.ThrowIfNull(method);
         ArgumentNullException.ThrowIfNull(context);
-        if (method.ExceptionGroups.Count == 0) return ImmutableDictionary<StructuredExceptionGroupId, LandingPadRestore>.Empty;
+        var groups = method.ExceptionGroups.Values.Where(group => _throws.Classify(method, group)).ToArray();
+        if (groups.Length == 0) return ImmutableDictionary<StructuredExceptionGroupId, LandingPadRestore>.Empty;
         // A method with exception groups has no terminal branch placement (TerminalBranchValueFramePlanner declines it), so
         // only a filter environment places the frame after entry.
         var placed = context.FilterEnvironment.Size != 0;
@@ -79,7 +82,6 @@ internal sealed class LandingPadRestorePlanner : ILandingPadRestorePlanner
             group.Clauses.Count(clause => Range(clause) is var (start, end) && group.TryOffset >= start && group.TryOffset < end);
         var loopCover = Covers(offsets, BackwardSpans(instructions));
         bool Looped(int offset) => loopCover(offset) != 0;
-        var groups = method.ExceptionGroups.Values.ToArray();
         var rootReaders = rootFrame == ArenaRestoreSource.EntryMark
             ? groups.Where(group => !InHandler(group)).ToArray()
             : [];

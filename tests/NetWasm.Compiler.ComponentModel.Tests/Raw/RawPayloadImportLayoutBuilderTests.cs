@@ -16,6 +16,8 @@ public sealed class RawPayloadImportLayoutBuilderTests
     // the signature planner say for its operation.
     [Theory]
     [InlineData(RawPayloadOperation.StreamRead, 0, CanonicalAbiTypeKind.Stream)]
+    [InlineData(RawPayloadOperation.StreamCancelRead, 0, CanonicalAbiTypeKind.Stream)]
+    [InlineData(RawPayloadOperation.StreamCancelWrite, 0, CanonicalAbiTypeKind.Stream)]
     [InlineData(RawPayloadOperation.FutureWrite, 1, CanonicalAbiTypeKind.Future)]
     public void PlansTheLayoutFromTheNameAndTheSignatureItsCollaboratorsGive(
         RawPayloadOperation operation, int index, CanonicalAbiTypeKind kind)

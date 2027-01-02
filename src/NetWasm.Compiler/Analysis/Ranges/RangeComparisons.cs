@@ -7,7 +7,7 @@ namespace NetWasm.Compiler.Analysis.Ranges;
 
 internal static class RangeComparisons
 {
-    // A test's relation is an equality or a signed comparison, or the opposite of one; never Unsigned.
+    // A test's relation is an equality or a signed comparison, or the opposite of one; never unsigned.
     public static RangeComparison Opposite(RangeComparison relation) => relation switch
     {
         RangeComparison.Equal => RangeComparison.NotEqual,
@@ -19,7 +19,7 @@ internal static class RangeComparisons
     };
 
     // What a branch's operands satisfy on its taken or fall-through edge, or null for an instruction that does not
-    // branch on a comparison. An unsigned comparison of values that may be negative narrows nothing.
+    // branch on a comparison.
     public static RangeComparison? Of(CilOperation operation, bool taken) => operation switch
     {
         CilOperation.BranchIfTrue => taken ? RangeComparison.NotEqual : RangeComparison.Equal,
@@ -30,8 +30,10 @@ internal static class RangeComparisons
         CilOperation.BranchIfLessThanOrEqualSigned => taken ? RangeComparison.LessOrEqual : RangeComparison.Greater,
         CilOperation.BranchIfGreaterThanSigned => taken ? RangeComparison.Greater : RangeComparison.LessOrEqual,
         CilOperation.BranchIfGreaterThanOrEqualSigned => taken ? RangeComparison.GreaterOrEqual : RangeComparison.Less,
-        CilOperation.BranchIfLessThanUnsigned or CilOperation.BranchIfLessThanOrEqualUnsigned or
-            CilOperation.BranchIfGreaterThanUnsigned or CilOperation.BranchIfGreaterThanOrEqualUnsigned => RangeComparison.Unsigned,
+        CilOperation.BranchIfLessThanUnsigned => taken ? RangeComparison.LessUnsigned : RangeComparison.GreaterOrEqualUnsigned,
+        CilOperation.BranchIfLessThanOrEqualUnsigned => taken ? RangeComparison.LessOrEqualUnsigned : RangeComparison.GreaterUnsigned,
+        CilOperation.BranchIfGreaterThanUnsigned => taken ? RangeComparison.GreaterUnsigned : RangeComparison.LessOrEqualUnsigned,
+        CilOperation.BranchIfGreaterThanOrEqualUnsigned => taken ? RangeComparison.GreaterOrEqualUnsigned : RangeComparison.LessUnsigned,
         _ => null,
     };
 }

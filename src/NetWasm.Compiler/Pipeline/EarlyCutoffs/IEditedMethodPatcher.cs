@@ -8,7 +8,7 @@ namespace NetWasm.Compiler.Pipeline.EarlyCutoffs;
 
 internal interface IEditedMethodPatcher
 {
-    // The edited methods' code for the last compile's module, or why only a full compile gives it.
+    // The written methods' code for the last compile's module, or why only a full compile gives it.
     CutoffFinding<EditedMethodPatch> Patch(EarlyCutoffRequest request, KeptCompilation kept, EarlyCutoffStackTraces? stackTraces,
-        IReadOnlyCollection<EntityKey> edited, ProgramMetadataServices metadata);
+        WrittenMethods written, ProgramMetadataServices metadata);
 }

@@ -13,6 +13,7 @@ public sealed class CompilationEmissionStageTests
 {
     private readonly List<object?[]> _verified = [];
     private readonly List<object?[]> _cuts = [];
+    private readonly List<object?[]> _finished = [];
 
     [Fact]
     public void AWholeProgramsModuleIsWhatEmissionMade()
@@ -43,11 +44,24 @@ public sealed class CompilationEmissionStageTests
         Assert.Equal("code splitting", run.Stage);
     }
 
-    private EmittedCompilation Emit(CompilationRun run, CodeSplittingPartition partition) => new CompilationEmissionStage(
+    [Fact]
+    public void TheModuleIsFinishedWithoutItsPieces()
+    {
+        var run = StageFixtures.Run();
+        var partition = new CodeSplittingPartition([new("piece", [], [])], default);
+
+        var emitted = Emit(run, partition, StageFixtures.Recording<IEmittedModuleFinisher>(_finished, new byte[] { 7 }));
+
+        Assert.Equal([7], emitted.ApplicationModule);
+        Assert.Equal([run, StageFixtures.Emission.Result, new byte[] { 1 }], Assert.Single(_finished));
+    }
+
+    private EmittedCompilation Emit(CompilationRun run, CodeSplittingPartition partition, IEmittedModuleFinisher? finisher = null) => new CompilationEmissionStage(
         EmissionFixtures.Fake<ICompilationEmissionBuilder>((_, _) => StageFixtures.Emission),
         StageFixtures.Recording<IEarlyCutoffVerifier>(_verified),
         StageFixtures.Recording<ICodeSplittingModuleCutter>(_cuts,
             (new byte[] { 1 }, ImmutableArray.Create(new CodeSplittingPiece("piece", 1, [2], 1)))),
+        finisher ?? new LinkedLaterModuleFinisher(),
         StageFixtures.Progress(),
         new CompilationStageStarter(),
         new CompilationRunCounter()).Emit(run, StageFixtures.Metadata, StageFixtures.Prepared, new(StageFixtures.Program, partition),

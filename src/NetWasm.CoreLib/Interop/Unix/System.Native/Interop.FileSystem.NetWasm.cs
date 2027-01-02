@@ -197,6 +197,18 @@ namespace System
                 return new SafeFileHandle((IntPtr)file, ownsHandle: true);
             }
 
+            // The handle of a file that was opened with a wait, or, as Open, an invalid one and its errno.
+            internal static SafeFileHandle Adopt(System.Runtime.InteropServices.FileSystem.FileOpening opened)
+            {
+                if (opened.Error != FileSystemError.None)
+                {
+                    Fail(opened.Error);
+                    return new SafeFileHandle();
+                }
+
+                return new SafeFileHandle((IntPtr)opened.File, ownsHandle: true);
+            }
+
             internal static int Close(IntPtr fd)
             {
                 PlatformServices.FileSystem.Close((long)fd);

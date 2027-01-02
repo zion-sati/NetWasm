@@ -55,6 +55,7 @@ public sealed class TypeSwitchGroupFactNamerTests
         return
         [
             facts with { RuntimeTypes = [Y] },
+            facts with { TypeObjects = [Y] },
             facts with { ConstructedTypes = [Y] },
             facts with { AllocatedTypes = [Y] },
             facts with { Strings = ["y"] },
@@ -81,6 +82,8 @@ public sealed class TypeSwitchGroupFactNamerTests
             facts with { RequiresAssemblyNames = true },
             facts with { RequiresAssemblyEnumeration = true },
             facts with { RequiresNullableUnderlyingTypes = true },
+            facts with { LookedUpDefinitions = [Y] },
+            facts with { LooksUpUnknownDefinition = true },
         ];
     }
 }

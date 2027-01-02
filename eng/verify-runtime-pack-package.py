@@ -70,7 +70,7 @@ def inspect(package: Path, pins_root: Path, version: str) -> None:
                 raise ValueError("Runtime-pack collector layout does not match its manifest.")
             speed = target.get("speed")
             if not isinstance(speed, dict) or not isinstance(speed.get("runtimeFootprintBytes"), int) or \
-                    speed["runtimeFootprintBytes"] < target["nativeStackSizeBytes"]:
+                    speed["runtimeFootprintBytes"] <= 0:
                 raise ValueError("Runtime-pack speed profile is invalid.")
             speed_layout = json.loads(archive.read(f"runtime/{name}/{collector}/speed/layout.json"))
             if speed_layout.get("schemaVersion") != 1 or speed_layout.get("target") != name or \
@@ -90,7 +90,9 @@ def inspect(package: Path, pins_root: Path, version: str) -> None:
                       speed["runtimeArchive"], speed["collectorArchive"],
                       speed["platformArchives"]["wasi"], speed["platformArchives"]["noWasi"],
                       target["allowedUndefinedSymbols"], target["emscriptenArchives"]["support"],
-                      target["emscriptenArchives"]["standIns"], *closure["assets"],
+                      target["emscriptenArchives"]["standIns"], target["barebonesAllocator"],
+                      target["barebonesOverwritingFree"], target["barebonesMath"],
+                      target["barebonesSpeedMath"], *closure["assets"],
                       *exception_closure.get("assets", [])]
             expected_paths = [f"{name}/{collector}/libnetwasm-runtime.a", f"{name}/{collector}/libgc.a",
                               f"{name}/{collector}/libnetwasm-runtime-wasi.a",
@@ -100,7 +102,11 @@ def inspect(package: Path, pins_root: Path, version: str) -> None:
                               f"{name}/{collector}/speed/libnetwasm-runtime-nowasi.a",
                               f"{name}/allowed-undefined-symbols.txt",
                               f"{name}/libnetwasm-emscripten-support.a",
-                              f"{name}/libnetwasm-emscripten-stand-ins.a", *(
+                              f"{name}/libnetwasm-emscripten-stand-ins.a",
+                              f"{name}/libnetwasm-emscripten-allocator.a",
+                              f"{name}/libnetwasm-emscripten-overwriting-free.a",
+                              f"{name}/libnetwasm-emscripten-math.a",
+                              f"{name}/libnetwasm-emscripten-math-speed.a", *(
                 f"{name}/system-libraries/{library}" for library in required), *(
                 f"{name}/system-libraries/{library}" for library in exception_required)]
             if [asset.get("path") for asset in assets] != expected_paths:

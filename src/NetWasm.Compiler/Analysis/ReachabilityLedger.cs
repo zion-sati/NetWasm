@@ -28,6 +28,9 @@ internal sealed class ReachabilityLedger
     // What each analyzed method adds to the whole program, by canonical name.
     internal Dictionary<string, MethodContribution> Contributions { get; } = new(StringComparer.Ordinal);
 
+    // The items any analyzed method adds, where the compile keeps them (IMethodItemFingerprinter).
+    internal HashSet<Metadata.Inputs.InputFingerprint> Items { get; } = [];
+
     internal Dictionary<EntityKey, ManagedMethodBody> Methods { get; } = [];
     internal Dictionary<string, ManagedMethodBody> ConstructedMethods { get; } = new(StringComparer.Ordinal);
     // The methods of Methods and ConstructedMethods in the order their bodies were added (AddBody), so a reader that
@@ -109,11 +112,14 @@ internal sealed class ReachabilityLedger
     // Every closed type the program has at run time (AddRuntimeType): a Type object can exist only for these and the
     // allocated types.
     internal HashSet<CliTypeIdentity> RuntimeTypes { get; } = [];
+    // Of those, the types whose Type object code makes from the type (AddTypeObject).
+    internal HashSet<CliTypeIdentity> TypeObjects { get; } = [];
 
     // Types that only managed optimization kept out of the program (ReachableMethodAnalysis.RequiredTypes).
     internal HashSet<CliTypeIdentity> RequiredTypes { get; } = [];
     // The comparisons with typeof the program makes, and what each holds back (TypeSwitches.TypeSwitchLedger).
     internal TypeSwitches.TypeSwitchLedger TypeSwitches { get; } = new();
+    internal Reachability.ReachedExceptions Exceptions { get; } = new();
 
     // The methods whose rewritten bodies the optimizer ran over again (ReachableMethodAnalysis.OptimizedAgain).
     internal HashSet<string> OptimizedAgain { get; } = new(StringComparer.Ordinal);

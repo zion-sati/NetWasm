@@ -38,7 +38,7 @@ public sealed class FieldArgumentUseScannerTests
         new([], [], [], [new FieldReadUse(load, [new ParameterFieldLoad(load + 1, 3, CliValueKind.I4)], last)]);
 
     private static ScannedFieldArgument? Scan(Uses uses, StructuredMethod method, bool hasFilters = false) =>
-        new FieldArgumentUseScanner(uses, new LanePreservationClassifier()).Scan(new(method, PairShape, new HashSet<int>(), hasFilters), 0, PairArgument);
+        new FieldArgumentUseScanner(uses, new LanePreservationClassifier()).Scan(new(method, PairShape, new HashSet<int>(), new HashSet<int>(), hasFilters), 0, PairArgument);
 
     private static StructuredMethod Entry(params CilInstruction[] instructions) =>
         Method([], Block(0, Return(90), instructions));
@@ -160,7 +160,7 @@ public sealed class FieldArgumentUseScannerTests
     public void RejectsMissingCollaboratorsAndArguments()
     {
         var scanner = new FieldArgumentUseScanner(new Uses(new()), new LanePreservationClassifier());
-        var scan = new FieldArgumentScan(Entry(At(0, CilOperation.Nop)), PairShape, new HashSet<int>(), false);
+        var scan = new FieldArgumentScan(Entry(At(0, CilOperation.Nop)), PairShape, new HashSet<int>(), new HashSet<int>(), false);
 
         Assert.Throws<ArgumentNullException>(() => new FieldArgumentUseScanner(null!, new LanePreservationClassifier()));
         Assert.Throws<ArgumentNullException>(() => new FieldArgumentUseScanner(new Uses(new()), null!));

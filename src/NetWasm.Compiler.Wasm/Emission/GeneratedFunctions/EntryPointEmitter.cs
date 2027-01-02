@@ -1,8 +1,10 @@
 // Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
+using System;
 using System.Collections.Immutable;
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Wasm.Emission.Instructions;
 using NetWasm.Compiler.Wasm.Emission.Planning;
 using NetWasm.Compiler.Wasm.Encoding;
 
@@ -10,12 +12,15 @@ namespace NetWasm.Compiler.Wasm.Emission.GeneratedFunctions;
 
 internal sealed class EntryPointEmitter(
     ITargetLayout layouts,
-    IRuntimeImportResolver runtimeImports,
+    IFinalizerSafepointEmitter safepoints,
     IEntryRuntimeInitializer runtimeInitialization,
-    IManagedTerminalExceptionBoundaryEmitter terminalExceptions,
-    IManagedTerminalTrapBoundaryEmitter terminalTraps,
+    IStaticInitializationEmitter staticInitialization,
+    IUnhandledExceptionBoundaryEmitter unhandledExceptions,
     IGeneratedFunctionWriterFactory writers) : IEntryPointEmitter
 {
+    private readonly IStaticInitializationEmitter _staticInitialization =
+        staticInitialization ?? throw new ArgumentNullException(nameof(staticInitialization));
+
     public byte[] Emit(
         MethodDefinitionModel entryPoint,
         RuntimeInitializationPlan initialization,
@@ -36,39 +41,10 @@ internal sealed class EntryPointEmitter(
             ? entryPoint.WasmParameterTypes.Length
             : 0;
         var resultLocal = wrapperParameterCount;
-        var exceptionLocal = resultLocal + (hasResult ? 1 : 0);
-        var rootFrameLocal = exceptionLocal + 1;
-        var typeIdLocal = rootFrameLocal + 1;
-        var messageLocal = typeIdLocal + 1;
-        var messageLengthLocal = messageLocal + 1;
-        var stackTraceLocal = messageLengthLocal + 1;
-        var stackTraceLengthLocal = stackTraceLocal + 1;
-        var locals = hasResult
-            ? new[]
-            {
-                resultKind,
-                CliValueKind.ManagedReference,
-                CliValueKind.ManagedAddress,
-                CliValueKind.I4,
-                CliValueKind.ManagedReference,
-                CliValueKind.I4,
-                CliValueKind.ManagedReference,
-                CliValueKind.I4,
-            }
-            : new[]
-            {
-                CliValueKind.ManagedReference,
-                CliValueKind.ManagedAddress,
-                CliValueKind.I4,
-                CliValueKind.ManagedReference,
-                CliValueKind.I4,
-                CliValueKind.ManagedReference,
-                CliValueKind.I4,
-            };
         var code = writers.Create();
         WasmLocalDeclarationWriter.Write(
             code.Bytes,
-            locals,
+            [.. (hasResult ? [resultKind] : Array.Empty<CliValueKind>()), .. UnhandledExceptionBoundary.LocalKinds],
             layouts.Target);
         void EmitBody()
         {
@@ -85,6 +61,8 @@ internal sealed class EntryPointEmitter(
                     WasmOpcodes.Call,
                     WasmInstructionOperand.Unsigned((uint)functionIndices.Resolve(preflight))));
             }
+            _staticInitialization.Emit(new(entryPoint.DeclaringType, null, Lookups.Of(initialization.StaticInitializerGuards), IsMethodInvocation: true),
+                code.Instructions, functionIndices);
             if (argumentFactory is { } factory)
             {
                 code.Instructions.Write(WasmInstruction.WithOperand(
@@ -129,61 +107,16 @@ internal sealed class EntryPointEmitter(
             }
             if (hasFinalizers)
             {
-                code.Instructions.Write(WasmInstruction.WithOperand(WasmOpcodes.Call,
-                    WasmInstructionOperand.Unsigned((uint)runtimeImports.Resolve(
-                        RuntimeImportSymbol.FinalizerSafepoint,
-                        initialization.RuntimeImportSelection))));
-                code.Instructions.Write(WasmInstruction.WithOperand(WasmOpcodes.LocalTee,
-                    WasmInstructionOperand.Unsigned((uint)exceptionLocal)));
-                EmitReferenceEqualZero(code);
-                code.Instructions.Write(WasmInstruction.WithOperand(WasmOpcodes.If, WasmInstructionOperand.BlockType(WasmOpcodes.EmptyBlockType)));
-                code.Instructions.Write(WasmInstruction.NoOperand(WasmOpcodes.Else));
-                code.Instructions.Write(WasmInstruction.WithOperand(WasmOpcodes.LocalGet,
-                    WasmInstructionOperand.Unsigned((uint)exceptionLocal)));
-                code.Instructions.Write(WasmInstruction.WithOperand(WasmOpcodes.Throw,
-                    WasmInstructionOperand.Unsigned(0)));
-                code.Instructions.Write(WasmInstruction.NoOperand(WasmOpcodes.End));
+                safepoints.Emit(code.Instructions, initialization);
             }
         }
 
         if (reportTerminalExceptions)
         {
-            if (initialization.RuntimeImportSelection.IncludeTerminalExceptionReporter)
-            {
-                terminalExceptions.Emit(
-                    code.Instructions,
-                    exceptionLocal,
-                    rootFrameLocal,
-                    typeIdLocal,
-                    messageLocal,
-                    messageLengthLocal,
-                    stackTraceLocal,
-                    stackTraceLengthLocal,
-                    resultKind,
-                    resultLocal,
-                    runtimeImports.Resolve(
-                        RuntimeImportSymbol.ManagedTerminalExceptionReport,
-                        initialization.RuntimeImportSelection),
-                    initialization.RuntimeImportSelection.IncludeTerminalExceptionRaise
-                        ? runtimeImports.Resolve(
-                            RuntimeImportSymbol.ManagedTerminalExceptionRaise,
-                            initialization.RuntimeImportSelection)
-                        : null,
-                    EmitBody);
-            }
-            else
-            {
-                terminalTraps.Emit(
-                    code.Instructions,
-                    resultKind,
-                    resultLocal,
-                    EmitBody,
-                    initialization.RuntimeImportSelection.Includes(RuntimeImportSymbol.ReportUnhandledException)
-                        ? runtimeImports.Resolve(
-                            RuntimeImportSymbol.ReportUnhandledException,
-                            initialization.RuntimeImportSelection)
-                        : null);
-            }
+            unhandledExceptions.Emit(
+                code.Instructions,
+                new(initialization.RuntimeImportSelection, resultLocal + (hasResult ? 1 : 0), resultKind, resultLocal),
+                EmitBody);
         }
         else
         {
@@ -195,13 +128,5 @@ internal sealed class EntryPointEmitter(
         code.Instructions.Write(WasmInstruction.NoOperand(WasmOpcodes.Return));
         code.Instructions.Write(WasmInstruction.NoOperand(WasmOpcodes.End));
         return code.Snapshots.Read();
-    }
-
-    private void EmitReferenceEqualZero(GeneratedFunctionWriterLease code)
-    {
-        code.Instructions.Write(WasmInstruction.NoOperand(
-            layouts.Target.UsesMemory64
-                ? WasmOpcodes.I64EqualZero
-                : WasmOpcodes.I32EqualZero));
     }
 }

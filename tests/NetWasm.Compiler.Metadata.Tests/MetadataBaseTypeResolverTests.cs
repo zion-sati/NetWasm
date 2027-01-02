@@ -66,13 +66,13 @@ public sealed class MetadataBaseTypeResolverTests
                 [type.Key.MetadataToken] = baseType,
             });
 
-    private static MetadataAssemblyResolver Resolver(MetadataAssemblySnapshot snapshot) =>
-        new(
+    private static MetadataDefinitionSourceResolver Resolver(MetadataAssemblySnapshot snapshot) =>
+        new(new MetadataAssemblyResolver(
             ImmutableDictionary<string, MetadataAssemblySnapshot>.Empty.Add(
                 snapshot.Identity.Name,
                 snapshot),
             ImmutableDictionary<string, string>.Empty,
-            MetadataActorTestData.CreateAvailabilityValidator());
+            MetadataActorTestData.CreateAvailabilityValidator()), ImmutableDictionary<EntityKey, MetadataAssemblySnapshot>.Empty);
 
     private static TypeDefinitionModel Type(int token, string name) => new(
         new(new("Test.Assembly"), token),

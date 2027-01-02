@@ -14,4 +14,9 @@
   <ItemGroup>
     <ProjectReference Include="../../src/NetWasm.Ref/NetWasm.Ref.csproj" />
   </ItemGroup>
+  <!-- What PublicSurfaceTests compares with: the reference assemblies of the .NET release that CoreLib follows. -->
+  <ItemGroup>
+    <AssemblyMetadata Include="FrameworkReferenceAssemblies" Value="$([MSBuild]::NormalizeDirectory('$(NetCoreRoot)', 'packs', 'Microsoft.NETCore.App.Ref', '$(NetWasmFrameworkContractPackageVersion)', 'ref', 'net11.0'))" />
+    <Content Include="PublicSurface.txt" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
 </Project>

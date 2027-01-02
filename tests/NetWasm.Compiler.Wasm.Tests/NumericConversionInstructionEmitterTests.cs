@@ -166,7 +166,26 @@ public sealed class NumericConversionInstructionEmitterTests
 
         Assert.Equal([CliValueKind.I4], request.Stack);
         Assert.False(ContainsManagedThrow(GetCodeBytes(request)));
-        Assert.Contains(WasmOpcodes.I32Extend8Signed, GetCodeBytes(request));
+        Assert.DoesNotContain(WasmOpcodes.I32Extend8Signed, GetCodeBytes(request));
+    }
+
+    [Theory]
+    [InlineData(8, false, WasmOpcodes.I32Extend8Signed)]
+    [InlineData(16, false, WasmOpcodes.I32Extend16Signed)]
+    [InlineData(8, true, WasmOpcodes.I32And)]
+    [InlineData(16, true, WasmOpcodes.I32And)]
+    public void UncheckedNarrowingKeepsTheLowBits(int bits, bool withoutSign, byte narrow)
+    {
+        var request = CreateRequest(CilOperation.ConvertNumeric, new CilOperand.NumericConversion(bits, withoutSign, false, false, false), CliValueKind.I4);
+
+        CreateEmitter(new RecordingLayoutProvider()).Emit(request);
+
+        var instructions = ((RecordingInstructionWriter)GetCodeWriter(request)).ToInstructions();
+        Assert.Equal(withoutSign
+            ? [WasmOpcodes.LocalGet, WasmOpcodes.I32Constant, narrow, WasmOpcodes.LocalSet]
+            : new[] { WasmOpcodes.LocalGet, narrow, WasmOpcodes.LocalSet }, instructions.TakeLast(withoutSign ? 4 : 3).Select(static item => item.Opcode));
+        if (withoutSign) Assert.Equal((1 << bits) - 1, instructions[^3].Operand.SignedValue);
+        Assert.Equal([CliValueKind.I4], request.Stack);
     }
 
     [Fact]
@@ -182,7 +201,7 @@ public sealed class NumericConversionInstructionEmitterTests
 
         Assert.Equal([CliValueKind.I4], request.Stack);
         Assert.True(ContainsManagedThrow(GetCodeBytes(request)));
-        Assert.Contains(WasmOpcodes.I32Extend8Signed, GetCodeBytes(request));
+        Assert.Contains(WasmOpcodes.I64Extend8Signed, GetCodeBytes(request));
     }
 
     [Theory]
@@ -331,6 +350,93 @@ public sealed class NumericConversionInstructionEmitterTests
                 layouts,
                 null!,
                 new ImplicitExceptionEmitter(layouts)));
+    }
+
+    public static TheoryData<CliValueKind, int, bool, bool> IntegerConversions
+    {
+        get
+        {
+            var data = new TheoryData<CliValueKind, int, bool, bool>();
+            foreach (var source in new[] { CliValueKind.I4, CliValueKind.I8, CliValueKind.NativeInt })
+                foreach (var bits in new[] { 8, 16, 32, 64 })
+                    foreach (var destinationUnsigned in new[] { false, true })
+                        foreach (var sourceUnsigned in new[] { false, true })
+                            data.Add(source, bits, destinationUnsigned, sourceUnsigned);
+            return data;
+        }
+    }
+
+    [Theory]
+    [MemberData(nameof(IntegerConversions))]
+    public void OneComparisonFindsTheIntegersOutsideTheTargetsRange(CliValueKind source, int bits, bool destinationUnsigned, bool sourceUnsigned)
+    {
+        foreach (var target in new[] { WasmTarget.Wasm32, WasmTarget.Wasm64 })
+        {
+            var request = CreateRequest(CilOperation.ConvertNumeric,
+                new CilOperand.NumericConversion(bits, destinationUnsigned, true, sourceUnsigned, false), source);
+            CreateEmitter(new RecordingLayoutProvider(WasmTargetLayout.For(target))).Emit(request);
+            var instructions = ((RecordingInstructionWriter)GetCodeWriter(request)).ToInstructions().ToList();
+            var check = instructions.FindIndex(static item => item.Opcode == WasmOpcodes.If);
+            var wide = source == CliValueKind.I8 || source == CliValueKind.NativeInt && target == WasmTarget.Wasm64;
+            var (low, high) = destinationUnsigned
+                ? (Int128.Zero, (Int128.One << bits) - 1)
+                : (-(Int128.One << (bits - 1)), (Int128.One << (bits - 1)) - 1);
+
+            Assert.True(instructions.Count(static item => item.Opcode == WasmOpcodes.If) <= 1);
+            foreach (var value in Edges(wide))
+            {
+                Int128 read = (wide, sourceUnsigned) switch
+                {
+                    (true, true) => (ulong)value,
+                    (true, false) => value,
+                    (false, true) => (uint)value,
+                    _ => (int)value,
+                };
+                Assert.Equal(read < low || read > high, check >= 0 && Overflows(instructions[..check], value, wide));
+            }
+        }
+    }
+
+    private static IEnumerable<long> Edges(bool wide)
+    {
+        foreach (var bits in new[] { 0, 7, 8, 15, 16, 31, 32, 63 })
+        {
+            if (!wide && bits > 31) continue;
+            for (var near = -2; near <= 2; near++)
+            {
+                var edge = unchecked((1L << bits) + near);
+                foreach (var value in new[] { edge, unchecked(-edge) }) yield return wide ? value : unchecked((int)value);
+            }
+        }
+    }
+
+    // Runs the instructions of a check on one value.
+    private static bool Overflows(IEnumerable<WasmInstruction> instructions, long value, bool wide)
+    {
+        ulong Unsigned(long number) => wide ? unchecked((ulong)number) : unchecked((uint)number);
+        var stack = new Stack<long>();
+        foreach (var instruction in instructions)
+        {
+            long Compare(Func<long, long, bool> compare)
+            {
+                var right = stack.Pop();
+                return compare(stack.Pop(), right) ? 1 : 0;
+            }
+            stack.Push(instruction.Opcode switch
+            {
+                WasmOpcodes.LocalGet => value,
+                WasmOpcodes.I32Constant => instruction.Operand.SignedValue,
+                WasmOpcodes.I64Constant => instruction.Operand.Signed64Value,
+                WasmOpcodes.I32Extend8Signed or WasmOpcodes.I64Extend8Signed => unchecked((sbyte)stack.Pop()),
+                WasmOpcodes.I32Extend16Signed or WasmOpcodes.I64Extend16Signed => unchecked((short)stack.Pop()),
+                WasmOpcodes.I64Extend32Signed => unchecked((int)stack.Pop()),
+                WasmOpcodes.I32NotEqual or WasmOpcodes.I64NotEqual => Compare(static (left, right) => left != right),
+                WasmOpcodes.I32LessThanSigned or WasmOpcodes.I64LessThanSigned => Compare(static (left, right) => left < right),
+                WasmOpcodes.I32GreaterThanUnsigned or WasmOpcodes.I64GreaterThanUnsigned => Compare((left, right) => Unsigned(left) > Unsigned(right)),
+                _ => throw new InvalidOperationException($"unexpected opcode {instruction.Opcode}"),
+            });
+        }
+        return Assert.Single(stack) != 0;
     }
 
     [Theory]

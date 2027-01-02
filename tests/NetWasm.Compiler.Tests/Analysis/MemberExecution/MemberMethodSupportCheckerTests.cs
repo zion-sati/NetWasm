@@ -15,26 +15,17 @@ public sealed class MemberMethodSupportCheckerTests
 {
     private readonly ExecutionPlannerFixture _f = new();
 
-    private bool Check(MethodInstanceModel method, bool parameters = true, bool constructible = true, bool owner = true, bool result = true) =>
+    private bool Check(MethodInstanceModel method, bool parameters = true, bool constructible = true, bool receiver = true) =>
         new MemberMethodSupportChecker(
-            _f, _f, new TypeAnswers(parameters), new TypeAnswers(constructible), new TypeAnswers(owner), new TypeAnswers(result)).Check(method);
+            _f, new TypeAnswers(parameters), new TypeAnswers(constructible), new TypeAnswers(receiver)).Check(method);
 
     [Fact]
-    public void AnOrdinaryInstanceMethodOfASupportedOwnerIsSupported() =>
+    public void AnOrdinaryInstanceMethodOfASupportedReceiverIsSupported() =>
         Assert.True(Check(_f.Method(1, "Run")));
 
     [Fact]
     public void ATypeInitializerIsNotSupported() =>
         Assert.False(Check(_f.Method(1, ".cctor", isStatic: true)));
-
-    [Fact]
-    public void AnIntrinsicIsNotSupported()
-    {
-        var method = _f.Method(1, "Run");
-        _f.Intrinsics.Add(method.Definition.Key, RuntimeIntrinsic.MemberExecuteMethod);
-
-        Assert.False(Check(method));
-    }
 
     [Fact]
     public void AMethodOfADelegateTypeIsNotSupported()
@@ -53,7 +44,7 @@ public sealed class MemberMethodSupportCheckerTests
     [InlineData(true)]
     [InlineData(false)]
     public void AConstructorIsSupportedWhenItsTypeIsConstructible(bool constructible) =>
-        Assert.Equal(constructible, Check(_f.Method(1, ".ctor", result: Void_), constructible: constructible, owner: false, result: false));
+        Assert.Equal(constructible, Check(_f.Method(1, ".ctor", result: Void_), constructible: constructible, receiver: false, parameters: false));
 
     [Theory]
     [InlineData(false, false, true)]
@@ -64,32 +55,30 @@ public sealed class MemberMethodSupportCheckerTests
         Assert.Equal(supported, Check(_f.Method(1, "Run", isAbstract: isAbstract, isVirtual: isVirtual)));
 
     [Fact]
-    public void AStaticMethodNeedsNoSupportedOwner() =>
-        Assert.True(Check(_f.Method(1, "Run", isStatic: true), owner: false));
+    public void AStaticMethodNeedsNoSupportedReceiver() =>
+        Assert.True(Check(_f.Method(1, "Run", isStatic: true), receiver: false));
 
     [Fact]
-    public void AnInstanceMethodNeedsASupportedOwner() =>
-        Assert.False(Check(_f.Method(1, "Run"), owner: false));
+    public void AnInstanceMethodNeedsASupportedReceiver() =>
+        Assert.False(Check(_f.Method(1, "Run"), receiver: false));
 
     [Fact]
     public void AMethodThatReturnsNothingNeedsNoSupportedResult() =>
-        Assert.True(Check(_f.Method(1, "Run", result: Void_), result: false));
+        Assert.True(Check(_f.Method(1, "Run", result: Void_), parameters: false));
 
     [Fact]
     public void AMethodThatReturnsSomethingNeedsASupportedResult() =>
-        Assert.False(Check(_f.Method(1, "Run"), result: false));
+        Assert.False(Check(_f.Method(1, "Run"), parameters: false));
 
     [Fact]
     public void RejectsMissingCollaborators()
     {
         var answer = new TypeAnswers(true);
 
-        Assert.Throws<ArgumentNullException>(() => new MemberMethodSupportChecker(null!, _f, answer, answer, answer, answer));
-        Assert.Throws<ArgumentNullException>(() => new MemberMethodSupportChecker(_f, null!, answer, answer, answer, answer));
-        Assert.Throws<ArgumentNullException>(() => new MemberMethodSupportChecker(_f, _f, null!, answer, answer, answer));
-        Assert.Throws<ArgumentNullException>(() => new MemberMethodSupportChecker(_f, _f, answer, null!, answer, answer));
-        Assert.Throws<ArgumentNullException>(() => new MemberMethodSupportChecker(_f, _f, answer, answer, null!, answer));
-        Assert.Throws<ArgumentNullException>(() => new MemberMethodSupportChecker(_f, _f, answer, answer, answer, null!));
+        Assert.Throws<ArgumentNullException>(() => new MemberMethodSupportChecker(null!, answer, answer, answer));
+        Assert.Throws<ArgumentNullException>(() => new MemberMethodSupportChecker(_f, null!, answer, answer));
+        Assert.Throws<ArgumentNullException>(() => new MemberMethodSupportChecker(_f, answer, null!, answer));
+        Assert.Throws<ArgumentNullException>(() => new MemberMethodSupportChecker(_f, answer, answer, null!));
     }
 
     private static CliTypeIdentity Void_ => MemberExecutionFixtures.Void;

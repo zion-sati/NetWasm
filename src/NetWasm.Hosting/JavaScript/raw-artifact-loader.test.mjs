@@ -95,6 +95,8 @@ test("verifies the complete closure before loading and returns the inspected imm
   assert.deepEqual(loaded.stackTraceSymbols, [
     { id: 7, name: "EntryPoint.Run in Program.cs:line 12" },
   ]);
+  assert.deepEqual(loaded.symbolFiles.typeNames, typeSymbolsBytes);
+  assert.ok(loaded.symbolFiles.stackTraceNames.length > 0);
   const firstUse = calls.findIndex(value => value.startsWith("compile:") || value.startsWith("import:"));
   assert.equal(calls.slice(0, firstUse).filter(value => value === "hash").length, 6);
   assert.equal(calls.slice(firstUse).includes("hash"), false);
@@ -129,6 +131,7 @@ test("loads a raw closure without symbols sidecars", async () => {
   const loaded = await loadRawArtifacts(request);
   assert.equal(loaded.diagnosticArtifacts, undefined);
   assert.deepEqual(loaded.stackTraceSymbols, []);
+  assert.deepEqual(loaded.symbolFiles, { typeNames: undefined, stackTraceNames: undefined });
 });
 
 // Issue 225: a symbols file the host cannot use is left out, and the program still loads.
@@ -344,6 +347,16 @@ test("accepts the import modules a compiled layout records", async () => {
 // Issue #128: a project may declare modules its native archives could import
 // from, but only those the final module imports are supplied, so a module for
 // a feature trimming removed is neither bundled nor required.
+test("gives the program's pieces, each read and checked when it is loaded", async () => {
+  const values = content().set("lazy-piece", new Uint8Array(application));
+  const list = [...artifacts(values), artifact("publish/app.charts.lazy.wasm", "lazy-piece", "application/wasm", values.get("lazy-piece"), 1)];
+  const loaded = await loadRawArtifacts(createRequest({ artifacts: list, readArtifact: async value => values.get(value.role) }));
+  assert.deepEqual(loaded.pieces.map(piece => piece.name), ["publish/app.charts.lazy.wasm"]);
+  assert.ok(await loaded.loadPiece(loaded.pieces[0]) instanceof WebAssembly.Module);
+  values.set("lazy-piece", Uint8Array.of(1));
+  await assert.rejects(() => loaded.loadPiece(loaded.pieces[0]), /integrity check failed/);
+});
+
 test("supplies only the declared import modules the module imports", async () => {
   const loaded = await loadRawArtifacts(requestWithContent("interop-manifest", encoder.encode(JSON.stringify({
     ...interop,
@@ -406,6 +419,7 @@ test("accepts and freezes schema-four compiler callback evidence", async () => {
     temporaryApplicationExports: [callbacks[0].applicationExportName],
     temporaryRuntimeExports: [callbacks[0].runtimeGetterExportName, "netwasm_calli_ii"],
     trampolines: ["netwasm_calli_ii"],
+    askingTrampolines: ["netwasm_calli_ii"],
   };
   // Issue 226: an object may define only unmanaged calli trampolines.
   const trampolinesOnly = {
@@ -453,6 +467,7 @@ test("rejects incomplete or contradictory schema-four callback evidence before l
     temporaryApplicationExports: [callback.applicationExportName],
     temporaryRuntimeExports: [callback.runtimeGetterExportName],
     trampolines: [],
+    askingTrampolines: [],
   };
   const invalidSupport = [
     null,
@@ -460,6 +475,8 @@ test("rejects incomplete or contradictory schema-four callback evidence before l
     { ...support, sha256: "A".repeat(64) },
     { ...support, callbacks: [], temporaryApplicationExports: [], temporaryRuntimeExports: [] },
     { ...support, trampolines: null },
+    { ...support, askingTrampolines: null },
+    { ...support, askingTrampolines: ["netwasm_calli_v"] },
     { ...support, trampolines: ["netwasm_calli_v"] },
     { ...support, trampolines: [""], temporaryRuntimeExports: [callback.runtimeGetterExportName, ""] },
     {
@@ -595,7 +612,7 @@ function artifacts(values) {
     artifact("publish/app.wasm", "application", "application/wasm", values.get("application")),
     artifact("publish/app.raw-adapter.mjs", "raw-adapter", "text/javascript", values.get("raw-adapter")),
     artifact("publish/app.wasm.type-symbols", "type-symbols",
-      "application/vnd.netwasm.type-symbols;version=1",
+      "application/vnd.netwasm.type-symbols;version=2",
       values.get("type-symbols"), 1),
     artifact("publish/runtime-layout.json", "runtime-layout", "application/json", values.get("runtime-layout"), 2),
     artifact("publish/interop.json", "interop-manifest", "application/json", values.get("interop-manifest"), 1),

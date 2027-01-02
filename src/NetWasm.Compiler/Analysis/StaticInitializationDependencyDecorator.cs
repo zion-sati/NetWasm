@@ -20,7 +20,7 @@ internal sealed class StaticInitializationDependencyDecorator(
 
         return result with
         {
-            Types = result.Types.Add(types.FindType("System.Exception").Key),
+            Types = result.Types.Add(types.FindType("System.Exception", "a static constructor, whose failure is an exception").Key),
         };
     }
 }

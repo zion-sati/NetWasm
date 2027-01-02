@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using System.Collections.Immutable;
+using NetWasm.Hosting.Build.Digests;
 using NetWasm.Hosting.Deployment;
 
 namespace NetWasm.Hosting.Build.Deployment;
@@ -46,12 +47,15 @@ public interface IDeploymentBuildWriter
 public sealed class DeploymentBuildWriter(
     IBuildArtifactStore artifacts,
     IContentHasher hashes,
+    IFileDigestReader digests,
     IDeploymentManifestWriter manifests) : IDeploymentBuildWriter
 {
     private readonly IBuildArtifactStore _artifacts = artifacts ??
         throw new ArgumentNullException(nameof(artifacts));
     private readonly IContentHasher _hashes = hashes ??
         throw new ArgumentNullException(nameof(hashes));
+    private readonly IFileDigestReader _digests = digests ??
+        throw new ArgumentNullException(nameof(digests));
     private readonly IDeploymentManifestWriter _manifests = manifests ??
         throw new ArgumentNullException(nameof(manifests));
 
@@ -63,14 +67,14 @@ public sealed class DeploymentBuildWriter(
         var staged = request.Artifacts.Select(source =>
         {
             ArgumentNullException.ThrowIfNull(source);
-            var bytes = _artifacts.Read(source.SourcePath);
+            var bytes = request.CopyArtifacts ? _artifacts.Read(source.SourcePath) : null;
             return new StagedArtifact(
                 bytes,
                 new(
                     source.RelativePath,
                     source.Role,
                     source.MediaType,
-                    _hashes.Hash(bytes),
+                    bytes is null ? _digests.Read(source.SourcePath) : _hashes.Hash(bytes),
                     source.SchemaVersion));
         }).ToImmutableArray();
 
@@ -85,11 +89,10 @@ public sealed class DeploymentBuildWriter(
             [.. staged.Select(item => item.Artifact)]);
         var manifestBytes = _manifests.Write(manifest);
 
-        foreach (var item in request.CopyArtifacts ? staged : [])
+        foreach (var item in staged)
         {
-            _artifacts.Write(
-                ResolveDeploymentPath(request.DeploymentRoot, item.Artifact.RelativePath),
-                item.Bytes);
+            if (item.Bytes is { } bytes)
+                _artifacts.Write(ResolveDeploymentPath(request.DeploymentRoot, item.Artifact.RelativePath), bytes);
         }
         _artifacts.Write(request.ManifestPath, manifestBytes);
         return new(manifest, _hashes.Hash(manifestBytes));
@@ -165,5 +168,5 @@ public sealed class DeploymentBuildWriter(
         }
     }
 
-    private sealed record StagedArtifact(byte[] Bytes, DeploymentArtifact Artifact);
+    private sealed record StagedArtifact(byte[]? Bytes, DeploymentArtifact Artifact);
 }

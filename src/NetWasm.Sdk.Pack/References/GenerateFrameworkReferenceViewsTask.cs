@@ -7,6 +7,7 @@ using Mono.Cecil;
 using System.Security.Cryptography;
 using System.Text;
 using MsBuildTask = Microsoft.Build.Utilities.Task;
+using NetWasm.Hosting.Build.MsBuild;
 
 namespace NetWasm.Sdk.Pack.References;
 
@@ -111,9 +112,9 @@ public sealed class GenerateFrameworkReferenceViewsTask : MsBuildTask
 
     private static TaskItem View(ITaskItem reference, string output, string inputPath)
     {
-        var item = new TaskItem(reference) { ItemSpec = output };
-        item.SetMetadata("NetWasmOriginalReference", inputPath);
-        item.SetMetadata("NetWasmMetadataReference", "true");
+        var item = LiteralItem.Copy(reference, output);
+        item.SetText("NetWasmOriginalReference", inputPath);
+        item.SetText("NetWasmMetadataReference", "true");
         return item;
     }
 

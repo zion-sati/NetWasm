@@ -147,16 +147,20 @@ public sealed class DispatchAndDelegateCompilationTests
 
             public static class EntryPoint
             {
+                // A call, so the compiler does not know which object a type test sees, and the test stays.
+                [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+                private static object Same(object value) => value;
+
                 public static int Run(int input)
                 {
                     var concrete = new Derived();
                     Base throughBase = concrete;
                     IRead throughInterface = concrete;
                     IExplicitRead throughExplicitInterface = concrete;
-                    object candidate = concrete;
+                    object candidate = Same(concrete);
                     IRead throughCast = (IRead)candidate;
-                    object unrelated = new Marker();
-                    object missing = null;
+                    object unrelated = Same(new Marker());
+                    object missing = Same(null);
                     return throughBase.Read(input)
                         + throughInterface.Read(input)
                         + throughExplicitInterface.Read(input)

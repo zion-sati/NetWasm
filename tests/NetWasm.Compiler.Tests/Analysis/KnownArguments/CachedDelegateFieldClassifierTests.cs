@@ -34,6 +34,7 @@ public sealed class CachedDelegateFieldClassifierTests
     private static readonly EntityKey I = new(Assembly, 0x04000014);
     private static readonly EntityKey X = new(Assembly, 0x04000015);
     private static readonly EntityKey G = new(Assembly, 0x04000016);
+    private static readonly EntityKey C = new(Assembly, 0x04000017);
     private static readonly MethodInstanceModel Target = Method("Target", 50, 2);
     private static readonly MethodInstanceModel Other = Method("Other", 51, 2);
 
@@ -52,10 +53,10 @@ public sealed class CachedDelegateFieldClassifierTests
             Row(CilOperation.Return, 0)));
         var classifier = program.Classifier();
 
-        Assert.True(classifier.HoldsOnly(F, DelegateConstructor, Target));
-        Assert.True(classifier.HoldsOnly(G, DelegateConstructor, Target));
-        Assert.False(classifier.HoldsOnly(F, DelegateConstructor, Other));
-        Assert.False(classifier.HoldsOnly(F, Method(".ctor", 73, 2, isStatic: false, declaringType: Square, returns: false), Target));
+        Assert.True(classifier.HoldsOnly(new CilOperand.Entity(F), DelegateConstructor, Target));
+        Assert.True(classifier.HoldsOnly(new CilOperand.Entity(G), DelegateConstructor, Target));
+        Assert.False(classifier.HoldsOnly(new CilOperand.Entity(F), DelegateConstructor, Other));
+        Assert.False(classifier.HoldsOnly(new CilOperand.Entity(F), Method(".ctor", 73, 2, isStatic: false, declaringType: Square, returns: false), Target));
         // The nest is read once, whatever is asked of it.
         Assert.Equal(4, program.Reads);
     }
@@ -121,27 +122,68 @@ public sealed class CachedDelegateFieldClassifierTests
 
         // Neither the first delegate written nor the last is the one the field holds.
         var classifier = program.Classifier();
-        Assert.False(classifier.HoldsOnly(F, DelegateConstructor, Target));
-        Assert.False(classifier.HoldsOnly(F, DelegateConstructor, Other));
+        Assert.False(classifier.HoldsOnly(new CilOperand.Entity(F), DelegateConstructor, Target));
+        Assert.False(classifier.HoldsOnly(new CilOperand.Entity(F), DelegateConstructor, Other));
     }
 
-    // Only a field one nest alone can name is read: one any code can name, one of a generic type, an instance field, or
-    // one an UnsafeAccessor exposes is declined; a private field's nest is its own type's.
+    // A field of an object, stored with the object loaded twice: once to store in, once to make the delegate over.
+    [Theory]
+    [InlineData("kept in a local", true)]
+    [InlineData("left on the stack", true)]
+    [InlineData("stored alone", true)]
+    [InlineData("through a parent", true)]
+    [InlineData("read elsewhere", true)]
+    [InlineData("over another object", false)]
+    [InlineData("over another's parent", false)]
+    [InlineData("over null", false)]
+    [InlineData("into what is not loaded", false)]
+    [InlineData("entered between the loads", false)]
+    [InlineData("stored from a local", false)]
+    [InlineData("its address is taken", false)]
+    public void AnObjectsFieldHoldsADelegateOverThatObject(string way, bool holds)
+    {
+        (CilOperation, CilOperand?, int) Closure(int height, int local = 0) => Row(CilOperation.LoadLocal, height, new CilOperand.Index(local));
+        (CilOperation, CilOperand?, int) Parent(int height, EntityKey field) => Row(CilOperation.LoadField, height, new CilOperand.Entity(field));
+        var store = Row(CilOperation.StoreField, 2, new CilOperand.Entity(C));
+        var copy = Row(CilOperation.Duplicate, 2);
+        (CilOperation, CilOperand?, int)[] made = [Calls(CilOperation.LoadFunction, Target, 2), Calls(CilOperation.NewObject, DelegateConstructor, 3)];
+        (CilOperation, CilOperand?, int)[] code = way switch
+        {
+            "kept in a local" => [Closure(0), Closure(1), .. made, copy, Row(CilOperation.StoreLocal, 3, new CilOperand.Index(1)), store],
+            "left on the stack" => [Closure(0), Closure(1), .. made, copy, store],
+            "through a parent" => [Closure(0), Parent(1, I), Closure(1), Parent(2, I), .. made, store],
+            "read elsewhere" => [Closure(0), Parent(1, C), Row(CilOperation.Pop, 1), Closure(0), Closure(1), .. made, store],
+            "over another object" => [Closure(0), Closure(1, 1), .. made, store],
+            "over another's parent" => [Closure(0), Parent(1, I), Closure(1), Parent(2, P), .. made, store],
+            "over null" => [Closure(0), Row(CilOperation.LoadNull, 1), .. made, store],
+            "into what is not loaded" => [Row(CilOperation.LoadNull, 0), Closure(1), .. made, store],
+            "entered between the loads" => [Closure(0), Closure(1), .. made, store, Row(CilOperation.Branch, 0, new CilOperand.BranchTarget(1))],
+            "stored from a local" => [Closure(0), Closure(1), .. made, Row(CilOperation.StoreLocal, 2, new CilOperand.Index(1)), store],
+            "its address is taken" => [Closure(0), Closure(1), .. made, store, Closure(0), Row(CilOperation.LoadFieldAddress, 1, new CilOperand.Entity(C))],
+            _ => [Closure(0), Closure(1), .. made, store],
+        };
+        var program = new Program();
+        program.In(Outer, Body(Method("Keeps", 66, 0, returns: false), [.. code, Row(CilOperation.Return, 0)]));
+
+        Assert.Equal(holds, program.Classifier().HoldsOnly(new CilOperand.Entity(C), DelegateConstructor, Target));
+    }
+
+    // Only a field one nest alone can name is read: one any code can name, one of a generic type that is named without its
+    // arguments, or one an UnsafeAccessor exposes is declined; a private field's nest is its own type's.
     [Fact]
-    public void OnlyAStaticFieldOneNestCanNameIsRead()
+    public void OnlyAFieldOneNestCanNameIsRead()
     {
         var program = new Program();
         program.In(Exposed, Stores(P, Target), Stores(R, Target, token: 62), Stores(X, Target, token: 64));
         program.In(Open, Stores(Q, Target, token: 63));
         var classifier = program.Classifier();
 
-        Assert.False(classifier.HoldsOnly(P, DelegateConstructor, Target));
-        Assert.False(classifier.HoldsOnly(Q, DelegateConstructor, Target));
-        Assert.False(classifier.HoldsOnly(I, DelegateConstructor, Target));
-        Assert.True(classifier.HoldsOnly(R, DelegateConstructor, Target));
-        Assert.False(classifier.HoldsOnly(X, DelegateConstructor, Target));
-        // Each static field of a type that is not generic is checked; the generic one and the instance one are not.
-        Assert.Equal([P, R, X], program.Exposures.Asked.Distinct().OrderBy(static key => key.MetadataToken));
+        Assert.False(classifier.HoldsOnly(new CilOperand.Entity(P), DelegateConstructor, Target));
+        Assert.False(classifier.HoldsOnly(new CilOperand.Entity(Q), DelegateConstructor, Target));
+        Assert.False(classifier.HoldsOnly(new CilOperand.Entity(I), DelegateConstructor, Target));
+        Assert.True(classifier.HoldsOnly(new CilOperand.Entity(R), DelegateConstructor, Target));
+        Assert.False(classifier.HoldsOnly(new CilOperand.Entity(X), DelegateConstructor, Target));
+        Assert.Equal([P, Q, R, I, X], program.Exposures.Asked.Distinct().OrderBy(static key => key.MetadataToken));
     }
 
     [Fact]
@@ -154,18 +196,87 @@ public sealed class CachedDelegateFieldClassifierTests
         var nested = new NestedTypeResolver([]);
         var exposures = new Accessors();
 
-        Assert.Throws<ArgumentNullException>(() => new CachedDelegateFieldClassifier(null!, types, methods, nested, exposures, program, Resolver.Instance, new NonFallthroughEntryFinder()));
-        Assert.Throws<ArgumentNullException>(() => new CachedDelegateFieldClassifier(fields, null!, methods, nested, exposures, program, Resolver.Instance, new NonFallthroughEntryFinder()));
-        Assert.Throws<ArgumentNullException>(() => new CachedDelegateFieldClassifier(fields, types, null!, nested, exposures, program, Resolver.Instance, new NonFallthroughEntryFinder()));
-        Assert.Throws<ArgumentNullException>(() => new CachedDelegateFieldClassifier(fields, types, methods, null!, exposures, program, Resolver.Instance, new NonFallthroughEntryFinder()));
-        Assert.Throws<ArgumentNullException>(() => new CachedDelegateFieldClassifier(fields, types, methods, nested, exposures, null!, Resolver.Instance, new NonFallthroughEntryFinder()));
-        Assert.Throws<ArgumentNullException>(() => new CachedDelegateFieldClassifier(fields, types, methods, nested, exposures, program, null!, new NonFallthroughEntryFinder()));
-        Assert.Throws<ArgumentNullException>(() => new CachedDelegateFieldClassifier(fields, types, methods, nested, null!, program, Resolver.Instance, new NonFallthroughEntryFinder()));
-        Assert.Throws<ArgumentNullException>(() => new CachedDelegateFieldClassifier(fields, types, methods, nested, exposures, program, Resolver.Instance, null!));
+        Assert.Throws<ArgumentNullException>(() => new CachedDelegateNestReader(null!, types, methods, nested, exposures, program, Resolver.Instance, new NonFallthroughEntryFinder(), new CachedDelegateWindowFinder()));
+        Assert.Throws<ArgumentNullException>(() => new CachedDelegateNestReader(fields, null!, methods, nested, exposures, program, Resolver.Instance, new NonFallthroughEntryFinder(), new CachedDelegateWindowFinder()));
+        Assert.Throws<ArgumentNullException>(() => new CachedDelegateNestReader(fields, types, null!, nested, exposures, program, Resolver.Instance, new NonFallthroughEntryFinder(), new CachedDelegateWindowFinder()));
+        Assert.Throws<ArgumentNullException>(() => new CachedDelegateNestReader(fields, types, methods, null!, exposures, program, Resolver.Instance, new NonFallthroughEntryFinder(), new CachedDelegateWindowFinder()));
+        Assert.Throws<ArgumentNullException>(() => new CachedDelegateNestReader(fields, types, methods, nested, exposures, null!, Resolver.Instance, new NonFallthroughEntryFinder(), new CachedDelegateWindowFinder()));
+        Assert.Throws<ArgumentNullException>(() => new CachedDelegateNestReader(fields, types, methods, nested, exposures, program, null!, new NonFallthroughEntryFinder(), new CachedDelegateWindowFinder()));
+        Assert.Throws<ArgumentNullException>(() => new CachedDelegateNestReader(fields, types, methods, nested, null!, program, Resolver.Instance, new NonFallthroughEntryFinder(), new CachedDelegateWindowFinder()));
+        Assert.Throws<ArgumentNullException>(() => new CachedDelegateNestReader(fields, types, methods, nested, exposures, program, Resolver.Instance, null!, new CachedDelegateWindowFinder()));
+        Assert.Throws<ArgumentNullException>(() => new CachedDelegateNestReader(fields, types, methods, nested, exposures, program, Resolver.Instance, new NonFallthroughEntryFinder(), null!));
+        Assert.Throws<ArgumentNullException>(() => new CachedDelegateFieldClassifier(null!));
+        Assert.Throws<ArgumentNullException>(() => new CachedDelegateReadClassifier(null!));
         var classifier = program.Classifier();
-        Assert.Throws<ArgumentNullException>(() => classifier.HoldsOnly(F, null!, Target));
-        Assert.Throws<ArgumentNullException>(() => classifier.HoldsOnly(F, DelegateConstructor, null!));
+        Assert.Throws<ArgumentNullException>(() => classifier.HoldsOnly(null!, DelegateConstructor, Target));
+        Assert.Throws<ArgumentNullException>(() => classifier.HoldsOnly(new CilOperand.Entity(F), null!, Target));
+        Assert.Throws<ArgumentNullException>(() => classifier.HoldsOnly(new CilOperand.Entity(F), DelegateConstructor, null!));
     }
+
+    // Nobody can tell a field that stayed null when each load of it goes on to fill it.
+    [Theory]
+    [InlineData("nothing else", true)]
+    [InlineData("a cache in a nested type", true)]
+    [InlineData("a load on its own", false)]
+    [InlineData("a load on its own in a nested type", false)]
+    [InlineData("a load of another field", true)]
+    [InlineData("a cache entered part way", false)]
+    [InlineData("a body that cannot be read", false)]
+    public void AFieldOnlyTheCachingCodeLoadsOnlyCaches(string also, bool onlyCaches)
+    {
+        var program = new Program();
+        program.In(Outer, Caches(F, 61));
+        var method = Method("Reads", 63, 0, returns: false);
+        switch (also)
+        {
+            case "a cache in a nested type":
+                program.In(Deep, Caches(F, 63));
+                break;
+            case "a load on its own":
+                program.In(Outer, Body(method, Load(F, 0), Row(CilOperation.Pop, 1), Row(CilOperation.Return, 0)));
+                break;
+            case "a load on its own in a nested type":
+                program.In(Deep, Body(method, Load(F, 0), Row(CilOperation.Pop, 1), Row(CilOperation.Return, 0)));
+                break;
+            case "a load of another field":
+                program.In(Outer, Body(method, Load(G, 0), Row(CilOperation.Pop, 1), Row(CilOperation.Return, 0)));
+                break;
+            case "a cache entered part way":
+                program.In(Outer, Caches(F, 63, Row(CilOperation.Branch, 0, new CilOperand.BranchTarget(4))));
+                break;
+            case "a body that cannot be read":
+                program.Unreadable(Outer, method);
+                break;
+        }
+        var nests = program.Nests();
+
+        Assert.Equal(onlyCaches, new CachedDelegateReadClassifier(nests).OnlyCaches(new CilOperand.Entity(F)));
+        Assert.Equal(also != "a body that cannot be read", new CachedDelegateFieldClassifier(nests).HoldsOnly(new CilOperand.Entity(F), DelegateConstructor, Target));
+    }
+
+    [Fact]
+    public void AFieldOthersCanNameMayBeLoadedAnywhere()
+    {
+        var program = new Program();
+        program.In(Outer, Caches(P, 61));
+        program.In(Exposed, Caches(X, 62), Caches(R, 63));
+        var classifier = new CachedDelegateReadClassifier(program.Nests());
+
+        Assert.False(classifier.OnlyCaches(new CilOperand.Entity(P)));
+        Assert.False(classifier.OnlyCaches(new CilOperand.Entity(X)));
+        Assert.True(classifier.OnlyCaches(new CilOperand.Entity(R)));
+        Assert.Throws<ArgumentNullException>(() => classifier.OnlyCaches(null!));
+    }
+
+    // `ldsfld F; dup; brtrue L; pop; ldnull; ldftn M; newobj D::.ctor; dup; stsfld F; L: pop; ret`.
+    private static CilMethodBody Caches(EntityKey field, int token, params (CilOperation, CilOperand?, int)[] rest) =>
+        Body(Method("Caches", token, 0, returns: false),
+        [
+            Load(field, 0), Row(CilOperation.Duplicate, 1), Row(CilOperation.BranchIfTrue, 2, new CilOperand.BranchTarget(9)), Row(CilOperation.Pop, 1),
+            Row(CilOperation.LoadNull, 0), Calls(CilOperation.LoadFunction, Target, 1), Calls(CilOperation.NewObject, DelegateConstructor, 2),
+            Row(CilOperation.Duplicate, 1), Row(CilOperation.StoreStaticField, 2, new CilOperand.Entity(field)), Row(CilOperation.Pop, 1),
+            Row(CilOperation.Return, 0), .. rest,
+        ]);
 
     // `ldnull; ldftn M; newobj D::.ctor; dup; stsfld F; pop; ret`.
     private static CilMethodBody Stores(EntityKey field, MethodInstanceModel method, int token = 61) =>
@@ -203,10 +314,12 @@ public sealed class CachedDelegateFieldClassifierTests
         internal List<MethodDefinitionModel> Of(EntityKey type) =>
             _methods.TryGetValue(type, out var methods) ? methods : _methods[type] = [];
 
-        internal CachedDelegateFieldClassifier Classifier()
+        internal CachedDelegateFieldClassifier Classifier() => new(Nests());
+
+        internal CachedDelegateNestReader Nests()
         {
             var types = new TypeTable(this);
-            return new(new FieldTable(), types, new MethodTable(this), new NestedTypeResolver(types.All), Exposures, this, Resolver.Instance, new NonFallthroughEntryFinder());
+            return new(new FieldTable(), types, new MethodTable(this), new NestedTypeResolver(types.All), Exposures, this, Resolver.Instance, new NonFallthroughEntryFinder(), new CachedDelegateWindowFinder());
         }
 
         public bool TryReadMethodBody(MethodDefinitionModel method, [NotNullWhen(true)] out CilMethodBody? body)
@@ -240,8 +353,8 @@ public sealed class CachedDelegateFieldClassifierTests
     private sealed class FieldTable : IFieldRepository
     {
         public FieldDefinitionModel GetField(EntityKey key) =>
-            new(key, key == F ? Cache : key == Q ? Open : key == I ? Outer : key == G ? Inner : Exposed, key.ToString(), CliValueKind.ManagedReference,
-                IsStatic: key != I)
+            new(key, key == F ? Cache : key == Q ? Open : key == I ? Outer : key == G ? Inner : key == C ? Cache : Exposed, key.ToString(), CliValueKind.ManagedReference,
+                IsStatic: key != I && key != C)
             {
                 IsPrivate = key == R || key == X,
             };

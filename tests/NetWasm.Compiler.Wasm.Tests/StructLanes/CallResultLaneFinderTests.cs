@@ -18,7 +18,7 @@ public sealed class CallResultLaneFinderTests
     [Fact]
     public void ACallsResultReadByFieldsStaysInLanes()
     {
-        var reads = new Reads([new(3, 4, 1), new(5, 6, 0)]);
+        var reads = new Reads(Accesses((3, 4, 1), (5, 6, 0)));
 
         var plan = Find(Method([Pair], Block(0, Return(7), Value(0), MakePair(1), Store(2), Address(3))), reads);
 
@@ -37,7 +37,7 @@ public sealed class CallResultLaneFinderTests
     [Fact]
     public void AnyOtherResultKeepsItsStorage()
     {
-        var reads = new Reads([new(3, 4, 0)]);
+        var reads = new Reads(Accesses((3, 4, 0)));
         Assert.Same(CallResultLanePlan.Empty, Find(Calling([Pair], At(0, CilOperation.Call), Store(1)), reads));
         Assert.Same(CallResultLanePlan.Empty, Find(Calling([IntType], Call(0, new(IntType, [])), Store(1)), reads));
         Assert.Same(CallResultLanePlan.Empty, Find(Calling([Pair], MakePair(0), Store(1)), reads, byConvention: false));
@@ -46,18 +46,18 @@ public sealed class CallResultLaneFinderTests
         Assert.Same(CallResultLanePlan.Empty, Find(Calling([Other], MakePair(0), Store(1)), reads));
         Assert.Same(CallResultLanePlan.Empty, Find(Calling([Pair], MakePair(0), Store(1)), reads, captured: 0));
         Assert.Null(reads.Asked);
-        Assert.Same(CallResultLanePlan.Empty, Find(Calling([Pair], MakePair(0), Store(1)), new Reads([])));
+        Assert.Same(CallResultLanePlan.Empty, Find(Calling([Pair], MakePair(0), Store(1)), new Reads(null)));
     }
 
     [Fact]
     public void AVirtualCallsResultStaysInLanes() =>
         Assert.Equal([0], Find(Calling([Pair], Call(0, new(Pair, []), operation: CilOperation.CallVirtual), Store(1)),
-            new Reads([new(3, 4, 0)])).Locals);
+            new Reads(Accesses((3, 4, 0)))).Locals);
 
     [Fact]
     public void NeedsItsInputs()
     {
-        var finder = new CallResultLaneFinder(new PairShapes(), new ResultsByConvention(), new Reads([]));
+        var finder = new CallResultLaneFinder(new PairShapes(), new ResultsByConvention(), new Reads(null));
         var method = Method([Pair], Block(0, Return(0)));
         var references = new Dictionary<int, LocalReferences>();
         Assert.Throws<ArgumentNullException>(() => finder.Find(null!, references, Locals()));
@@ -72,11 +72,15 @@ public sealed class CallResultLaneFinderTests
         new CallResultLaneFinder(new PairShapes(), new ResultsByConvention(byConvention), reads)
             .Find(method, new LocalReferenceReader().Read(method), Locals(captured));
 
-    private sealed class Reads(ImmutableArray<CallResultRead> reads) : ICallResultReadPlanner
+    private static LaneAccesses Accesses(params (int Address, int Load, int Lane)[] reads) => new(
+        [.. reads.Select(static read => read.Address)], ImmutableDictionary<int, int>.Empty,
+        reads.ToImmutableDictionary(static read => read.Load, static read => read.Lane), []);
+
+    private sealed class Reads(LaneAccesses? reads) : ICallResultReadPlanner
     {
         public (int Call, int Local, int References)? Asked { get; private set; }
 
-        public ImmutableArray<CallResultRead> Plan(ImmutableArray<CilInstruction> instructions, int call, int local, int references,
+        public LaneAccesses? Plan(ImmutableArray<CilInstruction> instructions, int call, int local, int references,
             StructResultShape shape)
         {
             Assert.Same(PairShape, shape);

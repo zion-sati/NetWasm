@@ -1,0 +1,407 @@
+// The conversions are of the values native code sees, null among them; nullable annotations add nothing here.
+#nullable disable
+using System;
+using System.Collections.Generic;
+using System.Runtime.InteropServices;
+using System.Text;
+
+namespace NativeMule;
+
+// Every raw DllImport conversion of strings by reference, StringBuilder, arrays whose elements convert and structs with strings. Each call's
+// result and what it leaves are one line, compared with the lines desktop .NET 11.0.1 printed on Linux x64.
+public static class EntryPoint
+{
+    private const string L = "mule";
+    [StructLayout(LayoutKind.Sequential)]
+    private struct Mixed { public bool Flag; public char C; public long Big; public IntPtr Ptr; }
+
+    [DllImport(L, EntryPoint = "mule_ref8")]
+    private static extern int Ref8(ref string s, int mode);
+    [DllImport(L, EntryPoint = "mule_ref8")]
+    private static extern int RefIn8([In] ref string s, int mode);
+    [DllImport(L, EntryPoint = "mule_ref16", CharSet = CharSet.Unicode)]
+    private static extern int Ref16(ref string s, int mode);
+    [DllImport(L, EntryPoint = "mule_ref16")]
+    private static extern int RefW([MarshalAs(UnmanagedType.LPWStr)] ref string s, int mode);
+    [DllImport(L, EntryPoint = "mule_out8")]
+    private static extern int Out8(out string s, int mode);
+    [DllImport(L, EntryPoint = "mule_out16", CharSet = CharSet.Unicode)]
+    private static extern int Out16(out string s, int mode);
+    [DllImport(L, EntryPoint = "mule_sb8")]
+    private static extern int Sb8(StringBuilder s, int mode);
+    [DllImport(L, EntryPoint = "mule_sb8")]
+    private static extern int Sb8U([MarshalAs(UnmanagedType.LPUTF8Str)] StringBuilder s, int mode);
+    [DllImport(L, EntryPoint = "mule_sb8")]
+    private static extern int Sb8In([In] StringBuilder s, int mode);
+    [DllImport(L, EntryPoint = "mule_sb8")]
+    private static extern int Sb8Out([Out] StringBuilder s, int mode);
+    [DllImport(L, EntryPoint = "mule_sb16", CharSet = CharSet.Unicode)]
+    private static extern int Sb16(StringBuilder s, int mode);
+    [DllImport(L, EntryPoint = "mule_sb16", CharSet = CharSet.Unicode)]
+    private static extern int Sb16In([In] StringBuilder s, int mode);
+    [DllImport(L, EntryPoint = "mule_sb16", CharSet = CharSet.Unicode)]
+    private static extern int Sb16Out([Out] StringBuilder s, int mode);
+    [DllImport(L, EntryPoint = "mule_bool4")]
+    private static extern int Bool4(bool[] a, int n);
+    [DllImport(L, EntryPoint = "mule_bool4")]
+    private static extern int Bool4Io([In, Out] bool[] a, int n);
+    [DllImport(L, EntryPoint = "mule_bool4")]
+    private static extern int Bool4Out([Out] bool[] a, int n);
+    [DllImport(L, EntryPoint = "mule_bool1")]
+    private static extern int Bool1([In, Out, MarshalAs(UnmanagedType.LPArray, ArraySubType = UnmanagedType.U1)] bool[] a, int n);
+    [DllImport(L, EntryPoint = "mule_bool1")]
+    private static extern int BoolI1([In, Out, MarshalAs(UnmanagedType.LPArray, ArraySubType = UnmanagedType.I1, SizeParamIndex = 1)] bool[] a, int n);
+    [DllImport(L, EntryPoint = "mule_chars8")]
+    private static extern int Chars8(char[] a, int n);
+    [DllImport(L, EntryPoint = "mule_chars8")]
+    private static extern int Chars8Io([In, Out] char[] a, int n);
+    [DllImport(L, EntryPoint = "mule_chars16", CharSet = CharSet.Unicode)]
+    private static extern int Chars16(char[] a, int n);
+    [DllImport(L, EntryPoint = "mule_chars16")]
+    private static extern int CharsU2([MarshalAs(UnmanagedType.LPArray, ArraySubType = UnmanagedType.U2)] char[] a, int n);
+    [DllImport(L, EntryPoint = "mule_strs8")]
+    private static extern int Strs8(string[] a, int n, int mode);
+    [DllImport(L, EntryPoint = "mule_strs8")]
+    private static extern int Strs8Io([In, Out] string[] a, int n, int mode);
+    [DllImport(L, EntryPoint = "mule_strs8")]
+    private static extern int Strs8Out([Out] string[] a, int n, int mode);
+    [DllImport(L, EntryPoint = "mule_strs16", CharSet = CharSet.Unicode)]
+    private static extern int Strs16([In, Out] string[] a, int n, int mode);
+    [DllImport(L, EntryPoint = "mule_strs16")]
+    private static extern int StrsW([In, Out, MarshalAs(UnmanagedType.LPArray, ArraySubType = UnmanagedType.LPWStr)] string[] a, int n, int mode);
+    [DllImport(L, EntryPoint = "mule_structs")]
+    private static extern int Structs(Mixed[] a, int n);
+    [DllImport(L, EntryPoint = "mule_structs")]
+    private static extern int StructsIo([In, Out] Mixed[] a, int n);
+    [DllImport(L, EntryPoint = "mule_structs")]
+    private static extern int StructsOut([Out] Mixed[] a, int n);
+    [StructLayout(LayoutKind.Sequential)]
+    private struct Named { public int Id; public string Name; [MarshalAs(UnmanagedType.LPWStr)] public string Wide; }
+    [StructLayout(LayoutKind.Sequential)]
+    private struct OnlyName { public string Name; }
+    [DllImport(L, EntryPoint = "mule_named")]
+    private static extern int ByValue(Named v);
+    [DllImport(L, EntryPoint = "mule_onlyname")]
+    private static extern int Only(OnlyName v);
+    [DllImport(L, EntryPoint = "mule_namedref")]
+    private static extern int NamedRef(ref Named v, int mode);
+    [DllImport(L, EntryPoint = "mule_namedref")]
+    private static extern int NamedIn(in Named v, int mode);
+    [DllImport(L, EntryPoint = "mule_namedref")]
+    private static extern int NamedOut(out Named v, int mode);
+    [DllImport(L, EntryPoint = "mule_makenamed")]
+    private static extern Named Make(int id);
+    [DllImport(L, EntryPoint = "mule_nameds")]
+    private static extern int Nameds(Named[] a, int n, int mode);
+    [DllImport(L, EntryPoint = "mule_nameds")]
+    private static extern int NamedsIo([In, Out] Named[] a, int n, int mode);
+    [DllImport(L, EntryPoint = "mule_nameds")]
+    private static extern int NamedsOut([Out] Named[] a, int n, int mode);
+
+    private static string Show(string s) => s is null ? "null" : "\"" + Escape(s) + "\"";
+    private static string Escape(string s) { var b = new StringBuilder(); foreach (var c in s) { if (c is >= ' ' and < (char)127) b.Append(c); else b.Append("\\u" + ((int)c).ToString("x4")); } return b.ToString(); }
+    private static readonly List<string> Lines = [];
+    private static void Line(string name, int result, string after) => Lines.Add((name + " " + result + " " + after).TrimEnd());
+
+    private delegate int RefCall(ref string s, int mode);
+    private static void Refs(string name, RefCall call)
+    {
+        foreach (var input in new[] { "h\u00e9y", "", null })
+            for (var mode = 0; mode < 4; mode++) { if (mode == 3 && input == "") continue; var s = input; var r = call(ref s, mode); Line(name + mode, r, Show(s)); }
+    }
+    private static void Builders(string name, Func<StringBuilder, int, int> call)
+    {
+        for (var mode = 0; mode < 4; mode++)
+        {
+            var b = new StringBuilder("ab\u00e9", 32); var r = call(b, mode); Line(name + mode, r, Show(b.ToString()) + " " + b.Length + " " + b.Capacity);
+            var chunks = new StringBuilder("start", 5); for (var i = 0; i < 8; i++) chunks.Append("chunk").Append(i); r = call(chunks, mode); Line(name + mode + "c", r, Show(chunks.ToString()) + " " + chunks.Length);
+        }
+        var empty = new StringBuilder(); Line(name + "e", call(empty, 1), Show(empty.ToString()) + " " + empty.Capacity);
+        Line(name + "n", call(null, 1), "null");
+    }
+    private static string Bools(bool[] a) { var b = new StringBuilder(); foreach (var x in a) b.Append(x ? '1' : '0'); return b.ToString(); }
+    private static void BoolArrays(string name, Func<bool[], int, int> call)
+    {
+        var a = new[] { true, false, true, true, false }; Line(name, call(a, a.Length), Bools(a));
+        Line(name + "e", call(new bool[0], 0), ""); Line(name + "n", call(null, 0), "null");
+    }
+    private static void CharArrays(string name, Func<char[], int, int> call)
+    {
+        var a = "xyz".ToCharArray(); Line(name, call(a, 3), Show(new string(a)));
+        a = "\u00e9b\u20ac".ToCharArray(); Line(name + "w", call(a, 3), Show(new string(a)));
+        Line(name + "e", call(new char[0], 0), ""); Line(name + "n", call(null, 0), "null");
+    }
+    private static void StringArrays(string name, Func<string[], int, int, int> call)
+    {
+        for (var mode = 0; mode < 2; mode++)
+        {
+            var a = new[] { "one", null, "h\u00e9", "" }; var r = call(a, 4, mode);
+            Line(name + mode, r, Show(a[0]) + Show(a[1]) + Show(a[2]) + Show(a[3]));
+        }
+        Line(name + "e", call(new string[0], 0, 0), ""); Line(name + "n", call(null, 0, 0), "null");
+    }
+    private static void StructArrays(string name, Func<Mixed[], int, int> call)
+    {
+        var a = new Mixed[] { new() { Flag = true, C = 'q', Big = 5, Ptr = 3 }, new() { C = 'r', Big = 70 } }; var r = call(a, 2); var b = new StringBuilder();
+        foreach (var m in a) b.Append(m.Flag).Append(m.C).Append(m.Big).Append('/').Append((int)m.Ptr).Append(' ');
+        Line(name, r, b.ToString()); Line(name + "n", call(null, 0), "null"); Line(name + "e", call(new Mixed[0], 0), "");
+    }
+    private static string Show(Named v) => v.Id + Show(v.Name) + Show(v.Wide);
+    private static void Structures()
+    {
+        foreach (var v in new Named[] { new() { Id = 1, Name = "h\u00e9y", Wide = "w\u00efde" }, new() { Id = 2 }, new() { Id = 3, Name = "", Wide = "" } })
+        {
+            Line("named", ByValue(v), Show(v)); Line("only", Only(new() { Name = v.Name }), "");
+            for (var mode = 0; mode < 3; mode++)
+            {
+                var s = v; Line("namedref." + mode, NamedRef(ref s, mode), Show(s)); s = v; Line("namedin." + mode, NamedIn(in s, mode), Show(s));
+                Line("namedout." + mode, NamedOut(out s, mode), Show(s));
+            }
+        }
+        Line("make", 0, Show(Make(0)) + Show(Make(7)));
+        foreach (var (name, call) in new (string, Func<Named[], int, int, int>)[] { ("nameds.", Nameds), ("namedsio.", NamedsIo), ("namedsout.", NamedsOut) })
+        {
+            for (var mode = 0; mode < 2; mode++)
+            {
+                var a = new Named[] { new() { Id = 1, Name = "a", Wide = "bb" }, new() { Id = 2 } }; var r = call(a, 2, mode); Line(name + mode, r, Show(a[0]) + Show(a[1]));
+            }
+            Line(name + "e", call(new Named[0], 0, 0), ""); Line(name + "n", call(null, 0, 0), "null");
+        }
+    }
+
+    public static int Run(int input)
+    {
+        Lines.Clear();
+        Convert();
+        var expected = Expected.Split('\n');
+        for (var index = 0; index < Lines.Count; index++)
+        {
+            if (index >= expected.Length || Lines[index] != expected[index].TrimEnd()) return 1000 + index;
+        }
+
+        return Lines.Count == expected.Length ? 42 : 2000 + Lines.Count;
+    }
+
+    private static void Convert()
+    {
+        Refs("ref8.", Ref8); Refs("refin8.", RefIn8); Refs("ref16.", Ref16); Refs("refw.", RefW);
+        for (var m = 0; m < 2; m++) { var s = "before"; Line("out8." + m, Out8(out s, m), Show(s)); s = "before"; Line("out16." + m, Out16(out s, m), Show(s)); }
+        Builders("sb8.", Sb8); Builders("sb8u.", Sb8U); Builders("sb8in.", Sb8In); 
+        Builders("sb16.", Sb16); Builders("sb16in.", Sb16In); 
+        { var b = new StringBuilder("ab", 32); Sb8Out(b, 1); Line("sb8out", 0, Show(b.ToString()) + " " + b.Capacity); b = new StringBuilder("ab", 32); Sb16Out(b, 1); Line("sb16out", 0, Show(b.ToString()) + " " + b.Capacity); }
+        BoolArrays("bool4", Bool4); BoolArrays("bool4io", Bool4Io); BoolArrays("bool4out", Bool4Out); BoolArrays("bool1", Bool1); BoolArrays("booli1", BoolI1);
+        CharArrays("chars8", Chars8); CharArrays("chars8io", Chars8Io); CharArrays("chars16", Chars16); CharArrays("charsu2", CharsU2);
+        StringArrays("strs8.", Strs8); StringArrays("strs8io.", Strs8Io); StringArrays("strs8out.", Strs8Out); StringArrays("strs16.", Strs16); StringArrays("strsw.", StrsW);
+        StructArrays("structs", Structs); StructArrays("structsio", StructsIo); StructArrays("structsout", StructsOut);
+        Structures();
+    }
+
+    private const string Expected = """""
+        ref8.0 4 "h\u00e9y"
+        ref8.1 4 "new\u00e9"
+        ref8.2 4 null
+        ref8.3 4 "X\u00e9y"
+        ref8.0 0 ""
+        ref8.1 0 "new\u00e9"
+        ref8.2 0 null
+        ref8.0 -1 null
+        ref8.1 -1 "new\u00e9"
+        ref8.2 -1 null
+        ref8.3 -1 null
+        refin8.0 4 "h\u00e9y"
+        refin8.1 4 "h\u00e9y"
+        refin8.2 4 "h\u00e9y"
+        refin8.3 4 "h\u00e9y"
+        refin8.0 0 ""
+        refin8.1 0 ""
+        refin8.2 0 ""
+        refin8.0 -1 null
+        refin8.1 -1 null
+        refin8.2 -1 null
+        refin8.3 -1 null
+        ref16.0 3 "h\u00e9y"
+        ref16.1 3 "new16"
+        ref16.2 3 null
+        ref16.3 3 "X\u00e9y"
+        ref16.0 0 ""
+        ref16.1 0 "new16"
+        ref16.2 0 null
+        ref16.0 -1 null
+        ref16.1 -1 "new16"
+        ref16.2 -1 null
+        ref16.3 -1 null
+        refw.0 3 "h\u00e9y"
+        refw.1 3 "new16"
+        refw.2 3 null
+        refw.3 3 "X\u00e9y"
+        refw.0 0 ""
+        refw.1 0 "new16"
+        refw.2 0 null
+        refw.0 -1 null
+        refw.1 -1 "new16"
+        refw.2 -1 null
+        refw.3 -1 null
+        out8.0 0 null
+        out16.0 0 null
+        out8.1 0 "out"
+        out16.1 0 "out16"
+        sb8.0 4 "ab\u00e9" 3 32
+        sb8.0c 53 "startchunk0chunk1chunk2chunk3chunk4chunk5chunk6chunk7" 53
+        sb8.1 4 "h\u00e9llo" 5 32
+        sb8.1c 53 "h\u00e9llo" 5
+        sb8.2 4 "" 0 32
+        sb8.2c 53 "" 0
+        sb8.3 4 "ab\u00e9+more" 8 32
+        sb8.3c 53 "startchunk0chunk1chunk2chunk3chunk4chunk5chunk6chunk7+more" 58
+        sb8.e 0 "h\u00e9llo" 16
+        sb8.n -1 null
+        sb8u.0 4 "ab\u00e9" 3 32
+        sb8u.0c 53 "startchunk0chunk1chunk2chunk3chunk4chunk5chunk6chunk7" 53
+        sb8u.1 4 "h\u00e9llo" 5 32
+        sb8u.1c 53 "h\u00e9llo" 5
+        sb8u.2 4 "" 0 32
+        sb8u.2c 53 "" 0
+        sb8u.3 4 "ab\u00e9+more" 8 32
+        sb8u.3c 53 "startchunk0chunk1chunk2chunk3chunk4chunk5chunk6chunk7+more" 58
+        sb8u.e 0 "h\u00e9llo" 16
+        sb8u.n -1 null
+        sb8in.0 4 "ab\u00e9" 3 32
+        sb8in.0c 53 "startchunk0chunk1chunk2chunk3chunk4chunk5chunk6chunk7" 53
+        sb8in.1 4 "ab\u00e9" 3 32
+        sb8in.1c 53 "startchunk0chunk1chunk2chunk3chunk4chunk5chunk6chunk7" 53
+        sb8in.2 4 "ab\u00e9" 3 32
+        sb8in.2c 53 "startchunk0chunk1chunk2chunk3chunk4chunk5chunk6chunk7" 53
+        sb8in.3 4 "ab\u00e9" 3 32
+        sb8in.3c 53 "startchunk0chunk1chunk2chunk3chunk4chunk5chunk6chunk7" 53
+        sb8in.e 0 "" 16
+        sb8in.n -1 null
+        sb16.0 3 "ab\u00e9" 3 32
+        sb16.0c 53 "startchunk0chunk1chunk2chunk3chunk4chunk5chunk6chunk7" 53
+        sb16.1 3 "hello" 5 32
+        sb16.1c 53 "hello" 5
+        sb16.2 3 "" 0 32
+        sb16.2c 53 "" 0
+        sb16.3 3 "ab\u00e9+" 4 32
+        sb16.3c 53 "startchunk0chunk1chunk2chunk3chunk4chunk5chunk6chunk7+" 54
+        sb16.e 0 "hello" 16
+        sb16.n -1 null
+        sb16in.0 3 "ab\u00e9" 3 32
+        sb16in.0c 53 "startchunk0chunk1chunk2chunk3chunk4chunk5chunk6chunk7" 53
+        sb16in.1 3 "ab\u00e9" 3 32
+        sb16in.1c 53 "startchunk0chunk1chunk2chunk3chunk4chunk5chunk6chunk7" 53
+        sb16in.2 3 "ab\u00e9" 3 32
+        sb16in.2c 53 "startchunk0chunk1chunk2chunk3chunk4chunk5chunk6chunk7" 53
+        sb16in.3 3 "ab\u00e9" 3 32
+        sb16in.3c 53 "startchunk0chunk1chunk2chunk3chunk4chunk5chunk6chunk7" 53
+        sb16in.e 0 "" 16
+        sb16in.n -1 null
+        sb8out 0 "h\u00e9llo" 32
+        sb16out 0 "hello" 32
+        bool4 13 10110
+        bool4e 0
+        bool4n -1 null
+        bool4io 13 01001
+        bool4ioe 0
+        bool4ion -1 null
+        bool4out 0 11111
+        bool4oute 0
+        bool4outn -1 null
+        bool1 13 01001
+        bool1e 0
+        bool1n -1 null
+        booli1 13 01001
+        booli1e 0
+        booli1n -1 null
+        chars8 119193 "xyz"
+        chars8w 192732 "\u00e9b\u20ac"
+        chars8e 0
+        chars8n -1 null
+        chars8io 119193 "abc"
+        chars8iow 192732 "abc"
+        chars8ioe 0
+        chars8ion -1 null
+        chars16 119193 "abc"
+        chars16w 235315 "abc"
+        chars16e 0
+        chars16n -1 null
+        charsu2 119193 "abc"
+        charsu2w 235315 "abc"
+        charsu2e 0
+        charsu2n -1 null
+        strs8.0 184605 "one"null"h\u00e9"""
+        strs8.1 184605 "one"null"h\u00e9"""
+        strs8.e 0
+        strs8.n -1 null
+        strs8io.0 184605 "one"null"h\u00e9"""
+        strs8io.1 184605 "s\u00e9"null"s\u00e9""s\u00e9"
+        strs8io.e 0
+        strs8io.n -1 null
+        strs8out.0 3047616 nullnullnullnull
+        strs8out.1 3047616 "s\u00e9"null"s\u00e9""s\u00e9"
+        strs8out.e 0
+        strs8out.n -1 null
+        strs16.0 184574 "one"null"h\u00e9"""
+        strs16.1 184574 "w"null"w""w"
+        strs16.e 0
+        strs16.n -1 null
+        strsw.0 184574 "one"null"h\u00e9"""
+        strsw.1 184574 "w"null"w""w"
+        strsw.e 0
+        strsw.n -1 null
+        structs 6942 Trueq5/3 Falser70/0
+        structsn -1 null
+        structse 0
+        structsio 6942 Falsez6/3 Truez71/0
+        structsion -1 null
+        structsioe 0
+        structsout 0 Truez1/0 Truez1/0
+        structsoutn -1 null
+        structsoute 0
+        named 10404 1"h\u00e9y""w\u00efde"
+        only 4
+        namedref.0 10404 1"h\u00e9y""w\u00efde"
+        namedin.0 10404 1"h\u00e9y""w\u00efde"
+        namedout.0 9899 0nullnull
+        namedref.1 10404 -1"new\u00e9"null
+        namedin.1 10404 1"h\u00e9y""w\u00efde"
+        namedout.1 9899 0"new\u00e9"null
+        namedref.2 10404 1"X\u00e9y""w\u00efde"
+        namedin.2 10404 1"h\u00e9y""w\u00efde"
+        namedout.2 9899 0nullnull
+        named 29899 2nullnull
+        only -1
+        namedref.0 29899 2nullnull
+        namedin.0 29899 2nullnull
+        namedout.0 9899 0nullnull
+        namedref.1 29899 -2"new\u00e9"null
+        namedin.1 29899 2nullnull
+        namedout.1 9899 0"new\u00e9"null
+        namedref.2 29899 2nullnull
+        namedin.2 29899 2nullnull
+        namedout.2 9899 0nullnull
+        named 30000 3""""
+        only 0
+        namedref.0 30000 3""""
+        namedin.0 30000 3""""
+        namedout.0 9899 0nullnull
+        namedref.1 30000 -3"new\u00e9"null
+        namedin.1 30000 3""""
+        namedout.1 9899 0"new\u00e9"null
+        namedref.2 30000 3""""
+        namedin.2 30000 3""""
+        namedout.2 9899 0nullnull
+        make 0 0null"wide"7"made\u00e9""wide"
+        nameds.0 343061 1"a""bb"2nullnull
+        nameds.1 343061 1"a""bb"2nullnull
+        nameds.e 0
+        nameds.n -1 null
+        namedsio.0 343061 1"a""bb"2nullnull
+        namedsio.1 343061 -1"new\u00e9"null-2"new\u00e9"null
+        namedsio.e 0
+        namedsio.n -1 null
+        namedsout.0 316768 0nullnull0nullnull
+        namedsout.1 316768 0"new\u00e9"null0"new\u00e9"null
+        namedsout.e 0
+        namedsout.n -1 null
+        """"";
+}

@@ -124,6 +124,7 @@ internal sealed class RuntimeLayoutReader : IRuntimeLayoutReader
         string[] known =
         [
             "array-set-value",
+            "dispatch-miss-report",
             "ephemeron-handles",
             "finalization",
             "local-time",
@@ -132,8 +133,16 @@ internal sealed class RuntimeLayoutReader : IRuntimeLayoutReader
             "random-seed",
             "reference-write-barrier",
             "shared-arrays",
+            "stack-trace",
+            "stack-trace-renaming",
+            "startup-snapshot",
+            "strong-handles",
             "structured-command-diagnostics",
+            "type-extension",
+            "unhandled-exception-report",
             "uninitialized-arrays",
+            "unobserved-task-report",
+            "value-frames",
             "weak-handles",
             "young-collection",
         ];
@@ -154,14 +163,16 @@ internal sealed class RuntimeLayoutReader : IRuntimeLayoutReader
             "temporaryApplicationExports",
             "temporaryRuntimeExports",
             "trampolines",
+            "askingTrampolines",
         ]);
-        if (fields.Count != 6 ||
+        if (fields.Count != 7 ||
             fields["fileName"].ValueKind != JsonValueKind.String ||
             fields["sha256"].ValueKind != JsonValueKind.String ||
             fields["callbacks"].ValueKind != JsonValueKind.Array ||
             fields["temporaryApplicationExports"].ValueKind != JsonValueKind.Array ||
             fields["temporaryRuntimeExports"].ValueKind != JsonValueKind.Array ||
-            fields["trampolines"].ValueKind != JsonValueKind.Array)
+            fields["trampolines"].ValueKind != JsonValueKind.Array ||
+            fields["askingTrampolines"].ValueKind != JsonValueKind.Array)
         {
             throw InvalidContract();
         }
@@ -198,6 +209,9 @@ internal sealed class RuntimeLayoutReader : IRuntimeLayoutReader
             !support.Trampolines.IsDefault &&
             (!support.Callbacks.IsEmpty || !support.Trampolines.IsEmpty) &&
             support.Trampolines.All(ValidName) &&
+            !support.AskingTrampolines.IsDefault &&
+            support.AskingTrampolines.SequenceEqual(
+                support.Trampolines.Where(support.AskingTrampolines.Contains), StringComparer.Ordinal) &&
             !support.TemporaryApplicationExports.IsDefault &&
             !support.TemporaryRuntimeExports.IsDefault &&
             support.Callbacks.All(callback =>

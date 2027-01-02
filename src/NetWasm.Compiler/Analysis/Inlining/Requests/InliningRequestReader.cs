@@ -17,7 +17,8 @@ internal sealed class InliningRequestReader(
     ILoopConditionCallDecider loopConditions,
     ILocalAddressArgumentFinder localAddresses,
     bool nested,
-    bool smallOnly) : IInliningRequestReader
+    bool smallOnly,
+    IReadOnlySet<int> planned) : IInliningRequestReader
 {
     private readonly InliningCaller _caller = caller ?? throw new ArgumentNullException(nameof(caller));
     private readonly IJoinedLocalAddresses _joined = joined ?? throw new ArgumentNullException(nameof(joined));
@@ -25,26 +26,27 @@ internal sealed class InliningRequestReader(
     private readonly IReceiverLocalReader _receivers = receivers ?? throw new ArgumentNullException(nameof(receivers));
     private readonly ILoopConditionCallDecider _loopConditions = loopConditions ?? throw new ArgumentNullException(nameof(loopConditions));
     private readonly ILocalAddressArgumentFinder _localAddresses = localAddresses ?? throw new ArgumentNullException(nameof(localAddresses));
+    private readonly IReadOnlySet<int> _planned = planned ?? throw new ArgumentNullException(nameof(planned));
     private readonly ImmutableArray<(int Start, int End)> _loops = LoopSpans.Of(caller.Body);
 
     public ManagedInliningRequest? Read(int index)
     {
         var body = _caller.Body;
         var instruction = body.Instructions[index];
-        // A constrained call passes its receiver by address. A call a runtime-async virtual request precedes stays the
-        // call the request is for.
+        // One that no value of the program returns from stays too (CallStops).
         if (instruction.Operation is not (CilOperation.Call or CilOperation.CallVirtual or CilOperation.NewObject) ||
-            index > 0 && (body.Instructions[index - 1].Operation == CilOperation.Constrained ||
-                RuntimeAsync.RuntimeAsyncVirtualRequest.Is(body.Instructions[index - 1])))
+            !CilPrefixes.StandsAlone(body.Instructions, index) ||
+            CallStops.After(body, index) is { RuledOut: true })
         {
             return null;
         }
         return new(_caller.Method, instruction)
         {
+            Planned = _planned.Contains(instruction.Offset),
             Nested = nested,
             SmallOnly = smallOnly,
             InLoop = LoopSpans.Contain(_loops, instruction.Offset),
-            ConditionsLoop = _loopConditions.ConditionsLoop(body, index),
+            ConditionsLoop = _loopConditions.ConditionsLoop(body, _loops, index),
             LocalAddressArguments = instruction.Operand is CilOperand.MethodInstance { Value: var method }
                 ? _localAddresses.Find(_caller.Producers, index, method, _joined)
                 : [],

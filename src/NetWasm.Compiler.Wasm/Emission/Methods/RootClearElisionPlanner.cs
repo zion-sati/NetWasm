@@ -47,10 +47,21 @@ internal sealed class RootClearElisionPlanner(IStructuredBlockPredecessorReader 
             ? null
             : RootFactFlow.Solve(method, _predecessors.Read(method), none, entry,
                 (left, right) => left.Intersect(right), (left, right) => left.SetEquals(right),
-                (block, zero) => Transfer(block, zero, record: false));
+                (block, zero) => Transfer(block, zero, record: false),
+                context.LoopRoots.ByRegion.Count == 0 ? null : Entering);
         foreach (var (id, block) in method.Blocks)
             Transfer(block, entries?[id] ?? none, record: true);
         return recorded;
+
+        // A slot written before a loop is not zero in it.
+        RootSlotSet Entering(StructuredBlockId from, StructuredBlockId to, RootSlotSet zero)
+        {
+            foreach (var loop in context.LoopRoots.ByBlock[to])
+            {
+                foreach (var root in loop.Roots) zero = zero.Remove(root.Slot);
+            }
+            return zero;
+        }
 
         RootSlotSet Transfer(StructuredBlockDefinition block, RootSlotSet zero, bool record)
         {
@@ -76,11 +87,9 @@ internal sealed class RootClearElisionPlanner(IStructuredBlockPredecessorReader 
                 }
                 foreach (var live in point.ConstructorCallRoots) inactive.Remove(roots.Slots[live]);
                 var made = inactive.ToSet();
-                // An allocation that bumps its run inline publishes only when it
-                // calls the collector: a slot is zero afterwards only if it was
+                // After a publication on a rare branch a slot is zero only if it was
                 // before. The constructor call's publication runs either way.
-                var conditional = context.ConditionalAllocationRoots &&
-                    instruction.Operation == CilOperation.NewObject;
+                var conditional = RarePublication.Is(instruction, point, context);
                 var stillZero = record || conditional ? zero.Intersect(made) : null;
                 if (record) Record((instruction.Offset, false), stillZero!);
                 if (record && !point.ConstructorCallRoots.IsEmpty)

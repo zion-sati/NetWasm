@@ -249,12 +249,18 @@ public sealed class GenericMethodDispatchCompilationTests
             "CovariantEnumeratorFixture",
             """
             using System.Collections.Generic;
+            using System.Runtime.CompilerServices;
             namespace CovariantEnumeratorFixture;
             public static class EntryPoint
             {
+                // Out of line and of two classes, so that the loop does not know which one it goes over.
+                [MethodImpl(MethodImplOptions.NoInlining)]
+                private static IEnumerable<string> Strings(int input) =>
+                    input == 0 ? new List<string> { "value" } : new HashSet<string> { "one", "two" };
+
                 public static int Run(int input)
                 {
-                    IEnumerable<string> strings = new List<string> { "value" };
+                    IEnumerable<string> strings = Strings(input);
                     IEnumerable<object> objects = strings;
                     var count = 0;
                     foreach (var value in objects)
@@ -282,6 +288,7 @@ public sealed class GenericMethodDispatchCompilationTests
 
         Assert.Equal(CliValueKind.ManagedReference, currentTarget.Method.Signature.ReturnType);
         Assert.Equal(1, ExecuteWithNode(result.ApplicationModule, assets.Directory, 0));
+        Assert.Equal(2, ExecuteWithNode(result.ApplicationModule, assets.Directory, 1));
     }
 
     // A variant interface instantiation is assignable to its variant target (IEnumerator<string> to
@@ -402,11 +409,11 @@ public sealed class GenericMethodDispatchCompilationTests
             baseTypes,
             new TypePairMemo());
         var enumeratorDefinition = identities.GetTypeIdentity(typeFinder.FindType(
-            "System.Collections.Generic.List`1+Enumerator").Key);
+            "System.Collections.Generic.List`1+Enumerator", "a test").Key);
         var interfaceDefinition = identities.GetTypeIdentity(typeFinder.FindType(
-            "System.Collections.Generic.IEnumerator`1").Key);
-        var stringType = identities.GetTypeIdentity(typeFinder.FindType("System.String").Key);
-        var objectType = identities.GetTypeIdentity(typeFinder.FindType("System.Object").Key);
+            "System.Collections.Generic.IEnumerator`1", "a test").Key);
+        var stringType = identities.GetTypeIdentity(typeFinder.FindType("System.String", "a test").Key);
+        var objectType = identities.GetTypeIdentity(typeFinder.FindType("System.Object", "a test").Key);
 
         var enumerator = CliTypeIdentity.GenericInstantiation(
             enumeratorDefinition,
@@ -453,19 +460,19 @@ public sealed class GenericMethodDispatchCompilationTests
             baseTypes,
             new TypePairMemo());
         var both = identities.GetTypeIdentity(typeFinder.FindType(
-            "VariantAssignabilityFixture.Both").Key);
+            "VariantAssignabilityFixture.Both", "a test").Key);
         var derived = identities.GetTypeIdentity(typeFinder.FindType(
-            "VariantAssignabilityFixture.Derived").Key);
+            "VariantAssignabilityFixture.Derived", "a test").Key);
         var baseType = identities.GetTypeIdentity(typeFinder.FindType(
-            "VariantAssignabilityFixture.Base").Key);
+            "VariantAssignabilityFixture.Base", "a test").Key);
         var objectType = identities.GetTypeIdentity(typeFinder.FindType(
-            "System.Object").Key);
+            "System.Object", "a test").Key);
         var valueOutput = identities.GetTypeIdentity(typeFinder.FindType(
-            "VariantAssignabilityFixture.ValueOutput").Key);
+            "VariantAssignabilityFixture.ValueOutput", "a test").Key);
         var input = identities.GetTypeIdentity(typeFinder.FindType(
-            "VariantAssignabilityFixture.IInput`1").Key);
+            "VariantAssignabilityFixture.IInput`1", "a test").Key);
         var output = identities.GetTypeIdentity(typeFinder.FindType(
-            "VariantAssignabilityFixture.IOutput`1").Key);
+            "VariantAssignabilityFixture.IOutput`1", "a test").Key);
 
         Assert.True(relationships.Classify(
             both,
@@ -497,11 +504,11 @@ public sealed class GenericMethodDispatchCompilationTests
             }
             public static class EntryPoint
             {
-                public static int Run(int input)
-                {
-                    object value = new Both();
-                    return ((IInput<Derived>)value).Read(new Derived());
-                }
+                public static int Run(int input) => ((IInput<Derived>)Create()).Read(new Derived());
+
+                // Not inlined, so the cast does not know the object's class and stays.
+                [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+                private static object Create() => new Both();
             }
             """);
         var result = NetWasmCompiler.Compile(new CompilerOptions(
@@ -566,7 +573,7 @@ public sealed class GenericMethodDispatchCompilationTests
             Assert.Equal(
                 CliGenericVariance.Covariant,
                 Assert.Single(typeFinder.FindType(
-                    "VariantExplicitDispatchFixture.IProducer`1")
+                    "VariantExplicitDispatchFixture.IProducer`1", "a test")
                     .GenericParameterVariances));
 
         }
@@ -603,6 +610,8 @@ public sealed class GenericMethodDispatchCompilationTests
 
             public static class EntryPoint
             {
+                // Not inlined, or both mappers become locals of Run and no dispatch is left.
+                [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
                 private static int Read(IMapper mapper, int input) =>
                     mapper.Map<int>(input) + mapper.Map<string>("abc").Length;
 
@@ -623,13 +632,14 @@ public sealed class GenericMethodDispatchCompilationTests
             OptimizationOverrides = new(KnownArgumentSpecialization: ManagedKnownArgumentSpecialization.Disabled),
         });
 
+        Assert.Equal(48, ExecuteWithNode(result.ApplicationModule, assets.Directory, 41));
+
         Assert.Contains(result.Program.MethodInstances.Values, method =>
             method.Definition.Name.Contains("Map", StringComparison.Ordinal) &&
             method.MethodArguments.Any(argument => argument.CanonicalName == "primitive:i4"));
         Assert.Contains(result.Program.MethodInstances.Values, method =>
             method.Definition.Name.Contains("Map", StringComparison.Ordinal) &&
             method.MethodArguments.Any(argument => argument.CanonicalName == "primitive:string"));
-        Assert.Equal(48, ExecuteWithNode(result.ApplicationModule, assets.Directory, 41));
     }
 
     [Fact]
@@ -751,6 +761,7 @@ public sealed class GenericMethodDispatchCompilationTests
         var assembly = assets.CompileSource(
             "RecursiveGenericFixture",
             """
+            using System.Runtime.CompilerServices;
             namespace RecursiveGenericFixture;
 
             public sealed class Box<T>
@@ -761,7 +772,9 @@ public sealed class GenericMethodDispatchCompilationTests
 
             public static class EntryPoint
             {
+                [MethodImpl(MethodImplOptions.NoInlining)]
                 private static Box<T> Outer<T>(T value) => Inner<T>(value);
+                [MethodImpl(MethodImplOptions.NoInlining)]
                 private static Box<T> Inner<T>(T value) => new(value);
 
                 public static int Run(int input) =>

@@ -13,17 +13,21 @@ internal static class WasmOpcodes
     internal const byte End = 0x0b;
     internal const byte Throw = 0x08;
     internal const byte ThrowRef = 0x0a;
+    internal const byte ReferenceNull = 0xd0;
     internal const byte Branch = 0x0c;
     internal const byte BranchIf = 0x0d;
     internal const byte BranchTable = 0x0e;
     internal const byte Return = 0x0f;
     internal const byte Call = 0x10;
+    internal const byte CallIndirect = 0x11;
     internal const byte TryTable = 0x1f;
     internal const byte Drop = 0x1a;
     internal const byte Select = 0x1b;
     internal const byte LocalGet = 0x20;
     internal const byte LocalSet = 0x21;
     internal const byte LocalTee = 0x22;
+    internal const byte GlobalGet = 0x23;
+    internal const byte GlobalSet = 0x24;
     internal const byte I32Load = 0x28;
     internal const byte I64Load = 0x29;
     internal const byte F32Load = 0x2a;
@@ -52,6 +56,7 @@ internal static class WasmOpcodes
     internal const byte I32GreaterThanOrEqualUnsigned = 0x4f;
     internal const byte I64EqualZero = 0x50;
     internal const byte I64Equal = 0x51;
+    internal const byte I64NotEqual = 0x52;
     internal const byte I64LessThanSigned = 0x53;
     internal const byte I64LessThanUnsigned = 0x54;
     internal const byte I64GreaterThanSigned = 0x55;
@@ -150,6 +155,9 @@ internal static class WasmOpcodes
     internal const byte F64ReinterpretI64 = 0xbf;
     internal const byte I32Extend8Signed = 0xc0;
     internal const byte I32Extend16Signed = 0xc1;
+    internal const byte I64Extend8Signed = 0xc2;
+    internal const byte I64Extend16Signed = 0xc3;
+    internal const byte I64Extend32Signed = 0xc4;
     internal const byte Prefixed = 0xfc;
     internal const byte SimdPrefixed = 0xfd;
 

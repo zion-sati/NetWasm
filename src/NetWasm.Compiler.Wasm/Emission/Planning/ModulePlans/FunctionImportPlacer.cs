@@ -34,7 +34,7 @@ internal sealed class FunctionImportPlacer(
             ? NativeCallbackPlan.Empty
             : _callbacks.Build(request.NativeCallbacks, request.AddressedNativeCallbacks, firstCallbackGetter);
         var firstTrampoline = firstCallbackGetter + callbackPlan.AddressedMethods.Length;
-        native = native with { CallSites = _callSites.Plan(UnmanagedCallSites(request), firstTrampoline) };
+        native = native with { CallSites = _callSites.Plan(UnmanagedCallSites(request), callbackPlan, firstTrampoline) };
         var witIndices = witIdentities
             .Select((identity, index) => (Identity: identity, Index: new WasmFunctionIndex(firstWit + index)))
             .ToImmutableDictionary(static item => item.Identity, static item => item.Index);
@@ -51,7 +51,7 @@ internal sealed class FunctionImportPlacer(
     private static IEnumerable<NativeCallSiteUse> UnmanagedCallSites(WasmEmissionRequest request) =>
         request.Methods.Values
             .Concat(request.ConstructedMethods.Values)
-            .SelectMany(static method => method.Header.Instructions
+            .SelectMany(static method => method.ProgramInstructions
                 .Where(static instruction => instruction.Operand is CilOperand.CallSite { Unmanaged: true })
                 .Select(instruction => new NativeCallSiteUse(
                     ((CilOperand.CallSite)instruction.Operand).Signature,

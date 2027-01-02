@@ -108,7 +108,8 @@ public sealed class ManagedByRefAggregatePromotionPlannerComposedTests
             [fixture.ByRefAggregate, CliTypeIdentity.FromStackKind(CliValueKind.NativeInt)],
             steps.ToArray()));
 
-        Assert.Single(plan.PromotedParameters);
+        // The other pointer may be the parameter's memory, so a store through it ends the promotion.
+        Assert.Equal(operation == CilOperation.StoreField ? 0 : 1, plan.PromotedParameters.Count);
         Assert.DoesNotContain(22, plan.Projections.Keys);
     }
 
@@ -126,7 +127,7 @@ public sealed class ManagedByRefAggregatePromotionPlannerComposedTests
 
         var plan = fixture.Plan(Fixture.Method([fixture.ByRefAggregate], steps));
 
-        Assert.Single(plan.PromotedParameters);
+        Assert.Equal(operation is CilOperation.StoreField or CilOperation.StoreObject ? 0 : 1, plan.PromotedParameters.Count);
         Assert.DoesNotContain(20, plan.Projections.Keys);
     }
 
@@ -434,7 +435,9 @@ public sealed class ManagedByRefAggregatePromotionPlannerComposedTests
         IInstanceFieldLayoutProvider,
         IArgumentSignatureTypeResolver,
         ICilTypeOperandResolver,
-        IRuntimeIntrinsicRegistry
+        IRuntimeIntrinsicRegistry,
+        ITypeRepository,
+        IMethodRepository
     {
         private static readonly AssemblyIdentity Assembly = new("byref-promotion-tests");
         private static readonly EntityKey TypeKey = new(Assembly, 0x02000001);
@@ -674,7 +677,11 @@ public sealed class ManagedByRefAggregatePromotionPlannerComposedTests
         }
 
         public ManagedByRefAggregatePromotionPlanner CreatePlanner() =>
-            ManagedByRefAggregatePromotionPlannerFactory.Create(this, this, this, this, this, this, this);
+            ManagedByRefAggregatePromotionPlannerFactory.Create(this, this, this, this, this, this, this, this, this);
+
+        public TypeDefinitionModel GetTypeDefinition(EntityKey key) => throw new InvalidOperationException();
+
+        public MethodDefinitionModel GetMethod(EntityKey key) => throw new InvalidOperationException();
 
         public TypeDefinitionModel ResolveTypeIdentity(CliTypeIdentity identity) => new(
             TypeKey,

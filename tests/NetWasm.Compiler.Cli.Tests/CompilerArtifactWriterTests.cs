@@ -20,14 +20,15 @@ public sealed class CompilerArtifactWriterTests
     public void RejectsMissingArguments()
     {
         Assert.Throws<ArgumentNullException>(() => Writer().Write(null!));
-        Assert.Throws<ArgumentNullException>(() => new CompilerArtifactWriter(null!, Symbols(), Layouts(), Metadata(), Callbacks(), Pieces(), _files, _files));
-        Assert.Throws<ArgumentNullException>(() => new CompilerArtifactWriter(Validator(), null!, Layouts(), Metadata(), Callbacks(), Pieces(), _files, _files));
-        Assert.Throws<ArgumentNullException>(() => new CompilerArtifactWriter(Validator(), Symbols(), null!, Metadata(), Callbacks(), Pieces(), _files, _files));
-        Assert.Throws<ArgumentNullException>(() => new CompilerArtifactWriter(Validator(), Symbols(), Layouts(), null!, Callbacks(), Pieces(), _files, _files));
-        Assert.Throws<ArgumentNullException>(() => new CompilerArtifactWriter(Validator(), Symbols(), Layouts(), Metadata(), null!, Pieces(), _files, _files));
-        Assert.Throws<ArgumentNullException>(() => new CompilerArtifactWriter(Validator(), Symbols(), Layouts(), Metadata(), Callbacks(), null!, _files, _files));
-        Assert.Throws<ArgumentNullException>(() => new CompilerArtifactWriter(Validator(), Symbols(), Layouts(), Metadata(), Callbacks(), Pieces(), null!, _files));
-        Assert.Throws<ArgumentNullException>(() => new CompilerArtifactWriter(Validator(), Symbols(), Layouts(), Metadata(), Callbacks(), Pieces(), _files, null!));
+        Assert.Throws<ArgumentNullException>(() => new CompilerArtifactWriter(null!, Symbols(), Layouts(), Metadata(), Callbacks(), Pieces(), Modules(), _files, _files));
+        Assert.Throws<ArgumentNullException>(() => new CompilerArtifactWriter(Validator(), null!, Layouts(), Metadata(), Callbacks(), Pieces(), Modules(), _files, _files));
+        Assert.Throws<ArgumentNullException>(() => new CompilerArtifactWriter(Validator(), Symbols(), null!, Metadata(), Callbacks(), Pieces(), Modules(), _files, _files));
+        Assert.Throws<ArgumentNullException>(() => new CompilerArtifactWriter(Validator(), Symbols(), Layouts(), null!, Callbacks(), Pieces(), Modules(), _files, _files));
+        Assert.Throws<ArgumentNullException>(() => new CompilerArtifactWriter(Validator(), Symbols(), Layouts(), Metadata(), null!, Pieces(), Modules(), _files, _files));
+        Assert.Throws<ArgumentNullException>(() => new CompilerArtifactWriter(Validator(), Symbols(), Layouts(), Metadata(), Callbacks(), null!, Modules(), _files, _files));
+        Assert.Throws<ArgumentNullException>("coreModules", () => new CompilerArtifactWriter(Validator(), Symbols(), Layouts(), Metadata(), Callbacks(), Pieces(), null!, _files, _files));
+        Assert.Throws<ArgumentNullException>(() => new CompilerArtifactWriter(Validator(), Symbols(), Layouts(), Metadata(), Callbacks(), Pieces(), Modules(), null!, _files));
+        Assert.Throws<ArgumentNullException>(() => new CompilerArtifactWriter(Validator(), Symbols(), Layouts(), Metadata(), Callbacks(), Pieces(), Modules(), _files, null!));
     }
 
     [Fact]
@@ -51,10 +52,9 @@ public sealed class CompilerArtifactWriterTests
             [
                 "validate", "select", "layout", "callback:out/app.callbacks.o", "text:layout.json", "text:interop.json",
                 "binary:type-symbols", "metadata", "text:metadata.json", "binary:method-symbols", "pieces:out/app.wasm:1",
-                "binary:out/app.wasm",
+                "module:out/app.wasm",
             ],
             _files.Operations);
-        Assert.Equal(compilation.CoreModule, _files.BinaryWrites[^1].Content);
     }
 
     [Fact]
@@ -65,8 +65,8 @@ public sealed class CompilerArtifactWriterTests
 
         Writer(selected: new(type, method)).Write(new(CliTestData.Compilation(), "app.wasm", "app.callbacks.o"));
 
-        Assert.Equal(["chosen-type", "chosen-method", "app.wasm"], _files.BinaryWrites.Select(write => write.Path));
-        Assert.Equal([[1, 2], [3], [0, 97, 115, 109]], _files.BinaryWrites.Select(write => write.Content));
+        Assert.Equal(["chosen-type", "chosen-method"], _files.BinaryWrites.Select(write => write.Path));
+        Assert.Equal([[1, 2], [3]], _files.BinaryWrites.Select(write => write.Content));
     }
 
     [Fact]
@@ -75,7 +75,7 @@ public sealed class CompilerArtifactWriterTests
         Writer().Write(new(CliTestData.Compilation(), "app.wasm", "app.callbacks.o"));
 
         Assert.Equal(
-            ["validate", "select", "layout", "callback:app.callbacks.o", "metadata", "pieces:app.wasm:0", "binary:app.wasm"],
+            ["validate", "select", "layout", "callback:app.callbacks.o", "metadata", "pieces:app.wasm:0", "module:app.wasm"],
             _files.Operations);
     }
 
@@ -114,7 +114,7 @@ public sealed class CompilerArtifactWriterTests
         var callbacks = Callbacks();
         var pieces = Pieces();
 
-        new CompilerArtifactWriter(validator, symbols, layouts, metadata, callbacks, pieces, _files, _files).Write(request);
+        new CompilerArtifactWriter(validator, symbols, layouts, metadata, callbacks, pieces, Modules(), _files, _files).Write(request);
 
         Assert.Same(request, validator.Seen);
         Assert.Same(request, symbols.Seen);
@@ -135,7 +135,7 @@ public sealed class CompilerArtifactWriterTests
     }
 
     private CompilerArtifactWriter Writer(CompilerSymbolSidecars? selected = null, bool failValidation = false) =>
-        new(Validator(failValidation), Symbols(selected), Layouts(), Metadata(), Callbacks(), Pieces(), _files, _files);
+        new(Validator(failValidation), Symbols(selected), Layouts(), Metadata(), Callbacks(), Pieces(), Modules(), _files, _files);
 
     private JsonDocument Json(string path) => JsonDocument.Parse(_files.TextWrites.Single(write => write.Path == path).Content);
 
@@ -150,6 +150,13 @@ public sealed class CompilerArtifactWriterTests
     private CallbackWrites Callbacks() => new(_files.Operations);
 
     private PieceWrites Pieces() => new(_files.Operations);
+
+    private ModuleWrites Modules() => new(_files.Operations);
+
+    private sealed class ModuleWrites(List<string> operations) : ICoreModuleFileWriter
+    {
+        public void Write(string coreModulePath, ManagedModuleCompilation compilation) => operations.Add($"module:{coreModulePath}");
+    }
 
     private sealed class Validation(List<string> operations, bool fail) : ICompilerArtifactValidator
     {

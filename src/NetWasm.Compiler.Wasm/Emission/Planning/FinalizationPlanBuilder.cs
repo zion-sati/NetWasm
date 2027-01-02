@@ -7,11 +7,12 @@ using System.Collections.Immutable;
 using System.Linq;
 using NetWasm.Compiler.ControlFlow.Structured;
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Core.Numbering;
 
 namespace NetWasm.Compiler.Wasm.Emission.Planning;
 
 internal sealed record FinalizationPlan(
-    IReadOnlySet<int> FinalizableTypeIds,
+    IReadOnlySet<ProgramNumber> FinalizableTypeIds,
     bool UsesExplicitFinalizationApi)
 {
     public bool RequiresRuntime => FinalizableTypeIds.Count != 0;
@@ -49,7 +50,7 @@ internal sealed class FinalizationPlanBuilder(
                 .Select(static descriptor => descriptor.TypeId))
             .ToImmutableHashSet();
         var usesExplicitFinalizationApi = methodEmissions
-            .SelectMany(static emission => emission.Method.Header.Instructions)
+            .SelectMany(static emission => emission.Method.ProgramInstructions)
             .Where(static instruction =>
                 instruction.Operation is CilOperation.Call or CilOperation.CallVirtual)
             .Select(static instruction => CilOperands.MethodKey(instruction.Operand))

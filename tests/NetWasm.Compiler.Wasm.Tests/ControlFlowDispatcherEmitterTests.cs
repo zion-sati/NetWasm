@@ -163,9 +163,15 @@ public sealed class ControlFlowDispatcherEmitterTests
 
     // A block that goes straight to an exit names the exit in the counter first: a dispatcher whose exit's body holds
     // this one dispatches on the counter once this one ends, and must not see the value that brought control in.
-    [Fact]
-    public void DenseDispatcherNamesTheExitItBranchesStraightTo()
+    // An exit with code of its own reads the counter once that code has run, as a dispatcher around this one does.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void DenseDispatcherNamesTheExitItBranchesStraightTo(bool runsCode)
     {
+        var body = runsCode
+            ? new StructuredSequence([new StructuredCode(Block(40, CilOperation.Return))])
+            : StructuredSequence.Empty;
         var blocks = Enumerable.Range(0, 32)
             .Select(index => new StructuredDispatcherBlock(
                 Block(index, CilOperation.Return),
@@ -175,7 +181,7 @@ public sealed class ControlFlowDispatcherEmitterTests
         var dispatcher = new StructuredDispatcher(
             new StructuredBlockId(0),
             blocks,
-            [new StructuredDispatcherExit(new StructuredBlockId(32), StructuredSequence.Empty)]);
+            [new StructuredDispatcherExit(new StructuredBlockId(32), body)]);
         var code = new EmitterTestSupport.RecordingInstructionWriter();
 
         EmitThroughCapability(

@@ -21,7 +21,7 @@
  * IN THE SOFTWARE.
  *
  * NetWasm adaptation: retain musl buffering and error behavior, but delegate
- * to the ordinary POSIX entry points backed by the Preview 2 stream adapter.
+ * to the ordinary POSIX entry points backed by the WASI 0.3 stream adapter.
  * Native AIO is outside this runtime's supported profile. Native code reads
  * no stream: there is no standard input, and files do not open
  * (runtime_posix_unavailable.c), so a read fails as musl's does on an error.

@@ -19,10 +19,9 @@ internal abstract record FieldLoadEffect
     {
     }
 
-    // For a store of a whole value of a value type, the first kind of field it may change through a managed pointer
-    // into the memory it writes (FieldContainer): every slot's read of a field of that kind or a later one. Null
-    // otherwise.
-    public FieldContainer? Overwrites { get; init; }
+    // The fields a store may change besides the one it names, as a managed pointer may see the memory it writes, or the
+    // memory of those fields, as another type. Null for an instruction that stores nothing.
+    public FieldOverwrite? Overwrites { get; init; }
 
     // Whether the instruction may change the reference an array element holds, as the row x[i] of a jagged array: a
     // store of a reference, or of a value whose type may be one, to an array element; a static access that may run its
@@ -81,7 +80,8 @@ internal sealed class FieldLoadEffectsFactory(
     IPureMathCallClassifier pureCalls,
     IVersionMarkReader marks,
     IFieldRepository fields,
-    IOverwrittenContainerFinder overwritten,
+    IFieldStorageClassifier storage,
+    IFieldStorePlaceFinder places,
     IStaticAccessInitializerClassifier staticInitializers,
     ISlotDeclaredTypeReader slots,
     IAddressTakenVariableFinder addressTaken)
@@ -91,7 +91,8 @@ internal sealed class FieldLoadEffectsFactory(
     private readonly IPureMathCallClassifier _pureCalls = pureCalls ?? throw new ArgumentNullException(nameof(pureCalls));
     private readonly IVersionMarkReader _marks = marks ?? throw new ArgumentNullException(nameof(marks));
     private readonly IFieldRepository _fields = fields ?? throw new ArgumentNullException(nameof(fields));
-    private readonly IOverwrittenContainerFinder _overwritten = overwritten ?? throw new ArgumentNullException(nameof(overwritten));
+    private readonly IFieldStorageClassifier _storage = storage ?? throw new ArgumentNullException(nameof(storage));
+    private readonly IFieldStorePlaceFinder _places = places ?? throw new ArgumentNullException(nameof(places));
     private readonly IStaticAccessInitializerClassifier _staticInitializers =
         staticInitializers ?? throw new ArgumentNullException(nameof(staticInitializers));
     private readonly ISlotDeclaredTypeReader _slots = slots ?? throw new ArgumentNullException(nameof(slots));
@@ -100,27 +101,28 @@ internal sealed class FieldLoadEffectsFactory(
     public IFieldLoadEffects Create(CilMethodBody body)
     {
         ArgumentNullException.ThrowIfNull(body);
-        return new FieldLoadEffects(_calledMethods, _pureCalls, _marks, _fields, _overwritten, _staticInitializers, _slots, body,
-            _addressTaken.Find(body.Instructions));
+        return new FieldLoadEffects(_calledMethods, _pureCalls, _marks, _fields, _storage, _staticInitializers, _slots, body,
+            _addressTaken.Find(body.Instructions), _places.Find(body));
     }
 }
 
 // A loop version's marks (InBoundsIndex, NonZeroAddress) return their first argument and change nothing.
 internal sealed class FieldLoadEffects(
     ICalledMethodResolver calledMethods, IPureMathCallClassifier pureCalls, IVersionMarkReader marks, IFieldRepository fields,
-    IOverwrittenContainerFinder overwritten, IStaticAccessInitializerClassifier staticInitializers, ISlotDeclaredTypeReader slots,
-    CilMethodBody body, HashSet<Slot> exposed) : IFieldLoadEffects
+    IFieldStorageClassifier storage, IStaticAccessInitializerClassifier staticInitializers, ISlotDeclaredTypeReader slots,
+    CilMethodBody body, HashSet<Slot> exposed, IReadOnlyDictionary<int, FieldStorePlace> places) : IFieldLoadEffects
 {
     private readonly ICalledMethodResolver _calledMethods = calledMethods ?? throw new ArgumentNullException(nameof(calledMethods));
     private readonly IPureMathCallClassifier _pureCalls = pureCalls ?? throw new ArgumentNullException(nameof(pureCalls));
     private readonly IVersionMarkReader _marks = marks ?? throw new ArgumentNullException(nameof(marks));
     private readonly IFieldRepository _fields = fields ?? throw new ArgumentNullException(nameof(fields));
-    private readonly IOverwrittenContainerFinder _overwritten = overwritten ?? throw new ArgumentNullException(nameof(overwritten));
+    private readonly IFieldStorageClassifier _storage = storage ?? throw new ArgumentNullException(nameof(storage));
     private readonly IStaticAccessInitializerClassifier _staticInitializers =
         staticInitializers ?? throw new ArgumentNullException(nameof(staticInitializers));
     private readonly ISlotDeclaredTypeReader _slots = slots ?? throw new ArgumentNullException(nameof(slots));
     private readonly CilMethodBody _body = body ?? throw new ArgumentNullException(nameof(body));
     private readonly HashSet<Slot> _exposed = exposed ?? throw new ArgumentNullException(nameof(exposed));
+    private readonly IReadOnlyDictionary<int, FieldStorePlace> _places = places ?? throw new ArgumentNullException(nameof(places));
 
     public FieldLoadEffect Of(int index)
     {
@@ -131,16 +133,20 @@ internal sealed class FieldLoadEffects(
         {
             case CilOperation.StoreField:
                 // A volatile field's store, or one into an explicit layout, is as a store of a type not known.
+                var stored = _storage.Classify(FieldOperand.Describe(instruction.Operand, _fields)?.Type);
+                var place = _places[index];
                 return new FieldLoadEffect.FieldStore(CilOperands.FieldKey(instruction.Operand))
                 {
-                    Overwrites = _overwritten.Find(FieldOperand.Describe(instruction.Operand, _fields)?.Type),
+                    Overwrites = place.IsNamed
+                        ? new FieldOverwrite(FieldContainer.Pointed, stored)
+                        : new FieldOverwrite(FieldContainer.Object, stored) { Spared = place.Through },
                 };
             case CilOperation.StoreLocal or CilOperation.StoreArgument:
                 Slot slot = (instruction.Operation == CilOperation.StoreArgument, ((CilOperand.Index)instruction.Operand).Value);
                 // A managed pointer may point into a slot whose address the method takes.
                 return new FieldLoadEffect.SlotStore(slot)
                 {
-                    Overwrites = exposed.Contains(slot) ? _overwritten.Find(_slots.Read(body, slot)) : null,
+                    Overwrites = exposed.Contains(slot) ? Named(_slots.Read(body, slot)) : null,
                 };
             case CilOperation.StoreArrayElement or CilOperation.StoreRectangularArrayElement:
                 // The decoder gives stelem its element type and a rectangular store its array type.
@@ -148,11 +154,15 @@ internal sealed class FieldLoadEffects(
                 var element = instruction.Operation == CilOperation.StoreArrayElement ? type : type.ElementType!;
                 return new FieldLoadEffect.ElementStore
                 {
-                    Overwrites = _overwritten.Find(element),
+                    Overwrites = Named(element),
                     MayStoreReference = !element.IsValueType,
                 };
             case CilOperation.StoreArrayElementReference:
-                return new FieldLoadEffect.ElementStore { MayStoreReference = true };
+                return new FieldLoadEffect.ElementStore
+                {
+                    Overwrites = new FieldOverwrite(FieldContainer.Pointed, FieldStorage.References),
+                    MayStoreReference = true,
+                };
             case CilOperation.LoadStaticField or CilOperation.StoreStaticField or CilOperation.LoadStaticFieldAddress:
                 return FieldOperand.Describe(instruction.Operand, _fields) is { } statics
                     ? new FieldLoadEffect.StaticAccess(statics.DeclaringType,
@@ -160,7 +170,7 @@ internal sealed class FieldLoadEffects(
                         _staticInitializers.MayRunInitializer(statics.DeclaringDefinition))
                     {
                         Overwrites = instruction.Operation == CilOperation.StoreStaticField
-                            ? _overwritten.Find(statics.Type)
+                            ? Named(statics.Type)
                             : null,
                     }
                     : FieldLoadEffect.Everything.Instance;
@@ -176,4 +186,7 @@ internal sealed class FieldLoadEffects(
                 return FieldLoadEffect.None.Instance;
         }
     }
+
+    // What a store of a value of the type to a place the method names overwrites.
+    private FieldOverwrite Named(CliTypeIdentity? type) => new(FieldContainer.Pointed, _storage.Classify(type));
 }

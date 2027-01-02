@@ -9,7 +9,7 @@ namespace NetWasm.Compiler.Wasm.Emission.StructResults;
 
 internal interface IFieldArgumentPlanner
 {
-    // laneLocals: the value locals kept in lanes or promoted, whose stores do not write a frame copy.
+    // laneLocals: the value locals kept in lanes or promoted, whose stores do not write a frame copy. ownedStores: the stores another plan emits.
     FieldArgumentPlan Plan(StructuredMethod method, MethodDefinitionModel definition, MethodSignatureModel signature,
-        StructResultShape? returnShape, IReadOnlySet<int> laneLocals);
+        StructResultShape? returnShape, IReadOnlySet<int> laneLocals, IReadOnlySet<int> ownedStores);
 }

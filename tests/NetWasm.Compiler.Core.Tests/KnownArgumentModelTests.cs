@@ -27,6 +27,38 @@ public sealed class KnownArgumentModelTests
         Assert.Throws<ArgumentNullException>(() => new KnownExactObject(null!));
     }
 
+    // A value that may be null has a class only where it is an object, so none to call through.
+    [Fact]
+    public void AnObjectOrNullIsNamedByItsClass()
+    {
+        var maybe = new KnownObjectOrNull(Square);
+
+        Assert.Equal((KnownValueKind.ObjectOrNull, $"exactOrNull:{Square.CanonicalName}", Square), (maybe.Kind, maybe.CanonicalText, maybe.Type));
+        Assert.Null(maybe.ExactType);
+        Assert.Equal(maybe, new KnownObjectOrNull(Square));
+        Assert.NotEqual(maybe, new KnownObjectOrNull(Holder));
+        Assert.Throws<ArgumentNullException>(() => new KnownObjectOrNull(null!));
+    }
+
+    // Known answers are named by the tests and what each gives, in one order; they are no object of a known class.
+    [Fact]
+    public void KnownAnswersAreNamedByTheirTests()
+    {
+        var answers = new KnownTypeAnswers([new(Square, true), new(Holder, false)]);
+
+        Assert.Equal((KnownValueKind.TypeAnswers, $"tests:-{Holder.CanonicalName},+{Square.CanonicalName}"), (answers.Kind, answers.CanonicalText));
+        Assert.Null(answers.ExactType);
+        Assert.Equal((true, false, null), (answers.AnswerOf(Square), answers.AnswerOf(Holder),
+            answers.AnswerOf(CliTypeIdentity.Named(Fixture, "Shapes", "Circle", false))));
+        var same = new KnownTypeAnswers([new(Holder, false), new(Square, true)]);
+        Assert.Equal((answers, answers.GetHashCode()), (same, same.GetHashCode()));
+        Assert.NotEqual(answers, new KnownTypeAnswers([new(Holder, true), new(Square, true)]));
+        Assert.False(answers.Equals((KnownTypeAnswers?)null));
+        Assert.Throws<ArgumentNullException>(() => new KnownTypeAnswers(null!));
+        Assert.Throws<ArgumentException>(() => new KnownTypeAnswers([]));
+        Assert.Throws<ArgumentNullException>(() => answers.AnswerOf(null!));
+    }
+
     // An int32 is named by its value in invariant digits, whatever the culture, and has no class.
     [Fact]
     public void AnInt32IsNamedByItsValue()
@@ -98,6 +130,20 @@ public sealed class KnownArgumentModelTests
         Assert.Throws<ArgumentNullException>(() => KnownArgumentSet.Of([new(0, null!)]));
         Assert.Throws<ArgumentOutOfRangeException>(() => KnownArgumentSet.Of([new(-1, KnownNull.Instance)]));
         Assert.Throws<ArgumentException>(() => KnownArgumentSet.Of([new(1, KnownNull.Instance), new(1, new KnownExactObject(Square))]));
+    }
+
+    // System.Object's constructor named as a class's own is no method of the class's, so it has a name of its own.
+    [Fact]
+    public void AMethodThatOnlyCreatesAnObjectIsAConstructedMethodOfItsOwnName()
+    {
+        var method = new MethodInstanceModel(Definition, Holder, [], Definition.Signature);
+        var creation = method with { CreatesOnly = true };
+
+        Assert.True(creation.IsConstructed);
+        Assert.Equal(method.CanonicalName + "[created]", creation.CanonicalName);
+        Assert.True((creation with { DeclaringType = Square }).CreatesOnly);
+        Assert.NotEqual(method, creation);
+        Assert.False(creation.HasEquivalentDescriptorFacts(method));
     }
 
     [Fact]

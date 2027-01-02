@@ -413,10 +413,10 @@ namespace System.IO
             }
         }
 
-        public override long Seek(long offset, SeekOrigin origin)
+        public override long Seek(long offset, SeekOrigin loc)
         {
             EnsureNotClosed();
-            var location = origin switch
+            var location = loc switch
             {
                 SeekOrigin.Begin => _origin,
                 SeekOrigin.Current => _position,

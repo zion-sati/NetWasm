@@ -82,11 +82,6 @@ public sealed class StructuredNestingStackTests
     public void ExceptionGroupCollectionCostsNoFrameALevel(DraftNesting container) =>
         AssertNoFrameALevel(container, body => new ExceptionGroupCollector().Collect(Method(body)));
 
-    [Theory]
-    [MemberData(nameof(SearchedContainers))]
-    public void EndFinallyPlacementCostsNoFrameALevel(DraftNesting container) =>
-        AssertNoFrameALevel(container, body => new EndFinallyPlacer().Place(body));
-
     // An exception group's code is walked on the same heap stack as the code around its region.
     [Fact]
     public void AnExceptionGroupsCodeCostsNoFrameALevel()

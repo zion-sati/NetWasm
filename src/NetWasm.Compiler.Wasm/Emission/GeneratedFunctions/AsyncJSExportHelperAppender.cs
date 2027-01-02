@@ -11,6 +11,7 @@ namespace NetWasm.Compiler.Wasm.Emission.GeneratedFunctions;
 internal sealed class AsyncJSExportHelperAppender(
     IAsyncJSExportStatusEmitter statuses,
     IAsyncJSExportResultEmitter results,
+    IAsyncJSExportWatchEmitter watches,
     IAsyncTaskCompletionEmitter completions,
     IAsyncJSExportResultTypeResolver resultTypes,
     IManagedBoundaryPlanBuilder boundaries) : IAsyncJSExportHelperAppender
@@ -69,6 +70,20 @@ internal sealed class AsyncJSExportHelperAppender(
                 kinds.Observation,
                 true)));
         }
+        var watchName = names.Watch;
+        var watchIndex = importCount + functions.Count;
+        indices.Add(watchName, watchIndex);
+        functions.Add(new WasmFunctionDefinition(
+            watchName,
+            WasmFunctionType.Create(CliValueKind.Void, CliValueKind.I4),
+            watches.Emit(completion.NotifyFunctionIndex)));
+        boundaryEntries.Add(boundaries.Build(new(
+            [.. functions],
+            importCount,
+            watchIndex,
+            watchName,
+            kinds.Observation,
+            true)));
         var completeName = names.Complete;
         indices.Add(completeName, importCount + functions.Count);
         var completeIndex = importCount + functions.Count;

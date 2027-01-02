@@ -214,56 +214,19 @@ public sealed class WitTypeDeclarationWriter(
 
         for (var index = 0; index < cases.Length; index++)
         {
-            var item = cases[index];
-            var caseName = item.GetProperty("name").GetString()!;
-            var caseTag = names.CaseTags[index];
-            var factoryName = names.Factories[index];
-            var type = item.GetProperty("type");
+            var type = cases[index].GetProperty("type");
+            var tag = $"{names.TagProperty} = {name}Tag.{names.CaseTags[index]}";
 
-            if (type.ValueKind == JsonValueKind.Null)
-            {
-                writer.Line(
-                    $"public static {name} {factoryName}() => new({name}Tag.{caseTag});");
-            }
-            else
-            {
-                var parameterName = _syntax.Format(
-                    new WitBindingSyntaxRequest.Variable(caseName));
-
-                writer.Line(
-                    $"public static {name} {factoryName}(" +
+            // Each factory sets only its own payload: a constructor that takes them all copies every one for each case.
+            writer.Line(type.ValueKind == JsonValueKind.Null
+                ? $"public static {name} {names.Factories[index]}() => new() {{ {tag} }};"
+                : $"public static {name} {names.Factories[index]}(" +
                     $"{_syntax.Format(new WitBindingSyntaxRequest.JsonTypeName(document, type))} value) " +
-                    $"=> new({name}Tag.{caseTag}, {parameterName}: value);");
-            }
+                    $"=> new() {{ {tag}, {names.PayloadProperties[index]} = value }};");
         }
 
         writer.Line();
-        writer.Line(
-            $"private {name}({name}Tag __tag{VariantConstructorParameters(document, cases)})");
-        writer.Line("{");
-        writer.Indent();
-        writer.Line($"{names.TagProperty} = __tag;");
-
-        for (var index = 0; index < cases.Length; index++)
-        {
-            var item = cases[index];
-            if (item.GetProperty("type").ValueKind == JsonValueKind.Null)
-            {
-                continue;
-            }
-
-            var caseName = item.GetProperty("name").GetString()!;
-            var parameterName = _syntax.Format(
-                new WitBindingSyntaxRequest.Variable(caseName));
-
-            writer.Line($"{names.PayloadProperties[index]} = {parameterName};");
-        }
-
-        writer.Unindent();
-        writer.Line("}");
-        writer.Line();
-
-        writer.Line($"public {name}Tag {names.TagProperty} {{ get; }}");
+        writer.Line($"public {name}Tag {names.TagProperty} {{ get; private init; }}");
 
         for (var index = 0; index < cases.Length; index++)
         {
@@ -275,22 +238,12 @@ public sealed class WitTypeDeclarationWriter(
 
             writer.Line(
                 $"public {_syntax.Format(new WitBindingSyntaxRequest.JsonTypeName(document, item.GetProperty("type")))} " +
-                $"{names.PayloadProperties[index]} {{ get; }}");
+                $"{names.PayloadProperties[index]} {{ get; private init; }}");
         }
 
         writer.Unindent();
         writer.Line("}");
     }
-
-    private string VariantConstructorParameters(
-        WitDocument document,
-        IEnumerable<JsonElement> cases) => string.Concat(cases
-        .Where(item => item.GetProperty("type").ValueKind != JsonValueKind.Null)
-        .Select(item =>
-        {
-            var name = item.GetProperty("name").GetString()!;
-            return $", {_syntax.Format(new WitBindingSyntaxRequest.JsonTypeName(document, item.GetProperty("type")))} {_syntax.Format(new WitBindingSyntaxRequest.Variable(name))} = default!";
-        }));
 
     private void WriteEnum(CodeWriter writer, string name, JsonElement value)
     {
@@ -492,7 +445,7 @@ public sealed class WitTypeDeclarationWriter(
         writer.Line($"~{name}() => Release();");
         writer.Line("public void Dispose() => Release();");
         writer.Line("internal uint RawHandle => _alive && _kind == 0 ? _handle : throw new InvalidOperationException();");
-        writer.Line("internal uint LowerImport(bool transferOwnership)");
+        writer.Line("internal uint LowerImport(bool transferOwnership, WitSentHandles? sent = null)");
         writer.Line("{");
         writer.Indent();
         writer.Line("if (!_alive || _kind != 0) throw new InvalidOperationException();");
@@ -502,6 +455,10 @@ public sealed class WitTypeDeclarationWriter(
         writer.Indent();
         writer.Line("if (!_ownsHandle) throw new InvalidOperationException();");
         writer.Line("Invalidate();");
+        if (imported)
+        {
+            writer.Line("sent?.Add(unchecked((int)handle), static dropped => DropImported(unchecked((uint)dropped)));");
+        }
         writer.Unindent();
         writer.Line("}");
         writer.Line("return handle;");

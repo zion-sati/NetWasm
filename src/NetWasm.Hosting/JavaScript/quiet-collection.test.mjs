@@ -121,11 +121,3 @@ test("keeps its period when the runtime did not collect", () => {
   assert.equal(state.timers[0].milliseconds, 2000);
   assert.equal(state.collections, 2);
 });
-
-test("requires a collect action, a timer and a clock", () => {
-  const complete = { collect() {}, now() {}, setTimer() {} };
-  for (const options of [null, "quiet", {}, { ...complete, collect: 1 }, { ...complete, now: 1 },
-    { ...complete, setTimer: undefined }]) {
-    assert.throws(() => createQuietCollection(options), /requires a collect action, a timer and a clock/u);
-  }
-});

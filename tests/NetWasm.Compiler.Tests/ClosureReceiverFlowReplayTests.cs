@@ -11,6 +11,7 @@ using NetWasm.Compiler.Analysis;
 using NetWasm.Compiler.Analysis.ReceiverFlow;
 using NetWasm.Compiler.ComponentModel.Optimization;
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Layout;
 using NetWasm.Compiler.Metadata;
 
 namespace NetWasm.Compiler.Tests;
@@ -33,7 +34,7 @@ public sealed class ClosureReceiverFlowReplayTests
     // The first build: Caller maps to text at 20 (array receivers) and to numbers at 31 (list receivers). Its slot uses
     // hold what their calls admitted, as a first build's do.
     private static ClosureReceiverFlow.Admissions FirstBuild() => new(
-        new Dictionary<DispatchSlot, (HashSet<CliTypeIdentity> Receivers, List<FlowBound> Bounds)>
+        new Dictionary<DispatchSlot, (HashSet<CliTypeIdentity> Receivers, HashSet<FlowBound> Bounds)>
         {
             [new(CilOperation.CallVirtual, MapToString.CanonicalName)] = ([ArraySeq, Sequence], []),
             [new(CilOperation.CallVirtual, MapToNumber.CanonicalName)] = ([ListSeq], []),
@@ -69,7 +70,7 @@ public sealed class ClosureReceiverFlowReplayTests
         ledger.DispatchDeclarations.Add("Caller@40", Call("Caller", 40, MapToString, CilOperation.Call));
         ledger.DispatchDeclarations.Add("Other@20", Call("Other", 20, MapToString));
 
-        var sites = ClosureReceiverFlow.Replay(FirstBuild(), static (_, _) => false, ledger, ReceiverFlowDispatchPolicy.EveryVirtualCall, new ReplayedExpansions(verifies: true)).SiteAdmissions();
+        var sites = ClosureReceiverFlow.Replay(FirstBuild(), static (_, _) => false, ledger, ReceiverFlowDispatchPolicy.EveryVirtualCall, SharedReceiverExpansions.Create(verifies: true)).SiteAdmissions();
 
         Assert.Equal([ArraySeq], sites["Caller@20"].Receivers);
         Assert.Equal([ListSeq], sites["Caller@31"].Receivers);
@@ -96,7 +97,7 @@ public sealed class ClosureReceiverFlowReplayTests
             ledger.DispatchDeclarations.Add("Caller@20", Call("Caller", 20, MapToString));
         }
 
-        var sites = ClosureReceiverFlow.Replay(FirstBuild(), static (_, _) => false, ledger, ReceiverFlowDispatchPolicy.EveryVirtualCall, new ReplayedExpansions(verifies: true)).SiteAdmissions();
+        var sites = ClosureReceiverFlow.Replay(FirstBuild(), static (_, _) => false, ledger, ReceiverFlowDispatchPolicy.EveryVirtualCall, SharedReceiverExpansions.Create(verifies: true)).SiteAdmissions();
 
         if (change == "moved")
         {
@@ -129,7 +130,7 @@ public sealed class ClosureReceiverFlowReplayTests
     public void ARenumberedBodysCallsKeepTheirOwnAdmissionsByCallSite(string keys)
     {
         var first = new ClosureReceiverFlow.Admissions(
-            new Dictionary<DispatchSlot, (HashSet<CliTypeIdentity> Receivers, List<FlowBound> Bounds)>(),
+            new Dictionary<DispatchSlot, (HashSet<CliTypeIdentity> Receivers, HashSet<FlowBound> Bounds)>(),
             new Dictionary<string, ClosureReceiverFlow.MethodCalls>
             {
                 ["Caller"] = new(
@@ -170,7 +171,7 @@ public sealed class ClosureReceiverFlowReplayTests
         if (keys == "inlined, optimized again") ledger.OptimizedAgain.Add("Caller");
 
         var sites = ClosureReceiverFlow.Replay(first, static (_, _) => false, ledger,
-            ReceiverFlowDispatchPolicy.EveryVirtualCall, new ReplayedExpansions(verifies: true),
+            ReceiverFlowDispatchPolicy.EveryVirtualCall, SharedReceiverExpansions.Create(verifies: true),
             optimizedEarlier: keys == "inlined, optimized earlier" ? new HashSet<string>(StringComparer.Ordinal) { "Caller" } : null)
             .SiteAdmissions();
 
@@ -218,7 +219,7 @@ public sealed class ClosureReceiverFlowReplayTests
             },
         };
         var first = new ClosureReceiverFlow.Admissions(
-            new Dictionary<DispatchSlot, (HashSet<CliTypeIdentity> Receivers, List<FlowBound> Bounds)>(),
+            new Dictionary<DispatchSlot, (HashSet<CliTypeIdentity> Receivers, HashSet<FlowBound> Bounds)>(),
             new Dictionary<string, ClosureReceiverFlow.MethodCalls>
             {
                 ["Caller"] = new(
@@ -241,7 +242,7 @@ public sealed class ClosureReceiverFlowReplayTests
         ledger.DispatchDeclarations.Add("Caller@40", Call("Caller", 40, MapToString));
 
         var sites = ClosureReceiverFlow.Replay(first, static (_, _) => false, ledger,
-            ReceiverFlowDispatchPolicy.EveryVirtualCall, new ReplayedExpansions(verifies: true)).SiteAdmissions();
+            ReceiverFlowDispatchPolicy.EveryVirtualCall, SharedReceiverExpansions.Create(verifies: true)).SiteAdmissions();
 
         HashSet<CliTypeIdentity> union = [ArraySeq, ListSeq];
         if (record == "record without declarations")
@@ -262,7 +263,7 @@ public sealed class ClosureReceiverFlowReplayTests
     public void ABoundedAdmissionWithoutRecordedBoundsIsReplayedAsRecorded()
     {
         var first = new ClosureReceiverFlow.Admissions(
-            new Dictionary<DispatchSlot, (HashSet<CliTypeIdentity> Receivers, List<FlowBound> Bounds)>(),
+            new Dictionary<DispatchSlot, (HashSet<CliTypeIdentity> Receivers, HashSet<FlowBound> Bounds)>(),
             new Dictionary<string, ClosureReceiverFlow.MethodCalls>
             {
                 ["Caller"] = new(
@@ -286,7 +287,7 @@ public sealed class ClosureReceiverFlowReplayTests
         ledger.DispatchDeclarations.Add("Caller@40", Call("Caller", 40, MapToString));
 
         var sites = ClosureReceiverFlow.Replay(first, static (_, _) => false, ledger,
-            ReceiverFlowDispatchPolicy.EveryVirtualCall, new ReplayedExpansions(verifies: true)).SiteAdmissions();
+            ReceiverFlowDispatchPolicy.EveryVirtualCall, SharedReceiverExpansions.Create(verifies: true)).SiteAdmissions();
 
         Assert.Equal([ArraySeq], sites["Caller@22"].Receivers);
         Assert.True(sites["Caller@22"].Bounded);
@@ -301,7 +302,7 @@ public sealed class ClosureReceiverFlowReplayTests
     {
         var bound = FlowBound.Of(Sequence, "exception handler entry");
         var first = new ClosureReceiverFlow.Admissions(
-            new Dictionary<DispatchSlot, (HashSet<CliTypeIdentity> Receivers, List<FlowBound> Bounds)>(),
+            new Dictionary<DispatchSlot, (HashSet<CliTypeIdentity> Receivers, HashSet<FlowBound> Bounds)>(),
             new Dictionary<string, ClosureReceiverFlow.MethodCalls>
             {
                 ["Caller"] = new(
@@ -333,7 +334,7 @@ public sealed class ClosureReceiverFlowReplayTests
         };
 
         var sites = ClosureReceiverFlow.Replay(first, (receiver, within) => receiver != outside && within == bound, ledger,
-            ReceiverFlowDispatchPolicy.EveryVirtualCall, new ReplayedExpansions(verifies: true)).SiteAdmissions();
+            ReceiverFlowDispatchPolicy.EveryVirtualCall, SharedReceiverExpansions.Create(verifies: true)).SiteAdmissions();
 
         Assert.Equal([ArraySeq, ListSeq, other], sites["Caller@22"].Receivers.OrderBy(static type => type.CanonicalName, StringComparer.Ordinal));
         Assert.True(sites["Caller@22"].Bounded);
@@ -372,7 +373,7 @@ public sealed class ClosureReceiverFlowReplayTests
         if (change == "unrecorded") methods["Copied"] = methods["Copied"] with { Declarations = null };
 
         var sites = ClosureReceiverFlow.Replay(first with { Methods = methods }, static (_, _) => false, ledger,
-            ReceiverFlowDispatchPolicy.EveryVirtualCall, new ReplayedExpansions(verifies: true)).SiteAdmissions();
+            ReceiverFlowDispatchPolicy.EveryVirtualCall, SharedReceiverExpansions.Create(verifies: true)).SiteAdmissions();
 
         if (change is "unadmitted" or "unrecorded")
         {
@@ -419,7 +420,7 @@ public sealed class ClosureReceiverFlowReplayTests
         if (now is not null) ledger.DispatchDeclarations.Add($"Caller@{offset}", Call("Caller", offset, now));
 
         var sites = ClosureReceiverFlow.Replay(FirstBuild(), static (_, _) => false, ledger,
-            ReceiverFlowDispatchPolicy.EveryVirtualCall, new ReplayedExpansions(verifies: true), renames).SiteAdmissions();
+            ReceiverFlowDispatchPolicy.EveryVirtualCall, SharedReceiverExpansions.Create(verifies: true), renames).SiteAdmissions();
 
         Assert.Equal([ListSeq], sites["Caller@31"].Receivers);
         if (!kept)
@@ -446,7 +447,7 @@ public sealed class ClosureReceiverFlowReplayTests
         if (inThisBuild) ledger.OptimizedAgain.Add("Caller");
 
         var sites = ClosureReceiverFlow.Replay(FirstBuild(), static (_, _) => false, ledger,
-            ReceiverFlowDispatchPolicy.EveryVirtualCall, new ReplayedExpansions(verifies: true),
+            ReceiverFlowDispatchPolicy.EveryVirtualCall, SharedReceiverExpansions.Create(verifies: true),
             optimizedEarlier: inThisBuild ? null : new HashSet<string>(StringComparer.Ordinal) { "Caller" })
             .SiteAdmissions();
 
@@ -465,7 +466,7 @@ public sealed class ClosureReceiverFlowReplayTests
         var dispose = Map(CliTypeIdentity.Named(new("Test"), "Test", "Dispose", false));
         var ownStream = CliTypeIdentity.Named(new("Test"), "Test", "OwnStream", false);
         var first = new ClosureReceiverFlow.Admissions(
-            new Dictionary<DispatchSlot, (HashSet<CliTypeIdentity> Receivers, List<FlowBound> Bounds)>(),
+            new Dictionary<DispatchSlot, (HashSet<CliTypeIdentity> Receivers, HashSet<FlowBound> Bounds)>(),
             new Dictionary<string, ClosureReceiverFlow.MethodCalls>
             {
                 [finalizer] = new(
@@ -479,7 +480,7 @@ public sealed class ClosureReceiverFlowReplayTests
         ledger.InlinedMethods[finalizer] = ["OwnStream::get_Log"];
 
         var sites = ClosureReceiverFlow.Replay(first, static (_, _) => false, ledger, ReceiverFlowDispatchPolicy.EveryVirtualCall,
-            new ReplayedExpansions(verifies: true)).SiteAdmissions();
+            SharedReceiverExpansions.Create(verifies: true)).SiteAdmissions();
 
         var admission = Assert.Single(sites);
         Assert.Equal($"{finalizer}@19", admission.Key);
@@ -512,7 +513,7 @@ public sealed class ClosureReceiverFlowReplayTests
                 definition.Signature),
         };
         var first = new ClosureReceiverFlow.Admissions(
-            new Dictionary<DispatchSlot, (HashSet<CliTypeIdentity> Receivers, List<FlowBound> Bounds)>(),
+            new Dictionary<DispatchSlot, (HashSet<CliTypeIdentity> Receivers, HashSet<FlowBound> Bounds)>(),
             new Dictionary<string, ClosureReceiverFlow.MethodCalls>
             {
                 [original.CanonicalName] = new(
@@ -533,7 +534,7 @@ public sealed class ClosureReceiverFlowReplayTests
         ledger.DispatchDeclarations.Add($"{made.CanonicalName}@9", Call(made.CanonicalName, 9, MapToString));
 
         var sites = ClosureReceiverFlow.Replay(first, static (_, _) => false, ledger, ReceiverFlowDispatchPolicy.EveryVirtualCall,
-            new ReplayedExpansions(verifies: true)).SiteAdmissions();
+            SharedReceiverExpansions.Create(verifies: true)).SiteAdmissions();
 
         if (kind == "unrelated")
         {
@@ -558,7 +559,7 @@ public sealed class ClosureReceiverFlowReplayTests
         var twin = LoopTwins.Of(original);
         var key = inlined ? Inlined : CallSites.Decoded(7);
         var first = new ClosureReceiverFlow.Admissions(
-            new Dictionary<DispatchSlot, (HashSet<CliTypeIdentity> Receivers, List<FlowBound> Bounds)>(),
+            new Dictionary<DispatchSlot, (HashSet<CliTypeIdentity> Receivers, HashSet<FlowBound> Bounds)>(),
             new Dictionary<string, ClosureReceiverFlow.MethodCalls>
             {
                 [original.CanonicalName] = new(
@@ -588,7 +589,7 @@ public sealed class ClosureReceiverFlowReplayTests
         ledger.DispatchDeclarations.Add($"{twin.CanonicalName}@9", Call(twin.CanonicalName, 9, MapToString) with { CallSite = key });
 
         var sites = ClosureReceiverFlow.Replay(first, static (_, _) => false, ledger, ReceiverFlowDispatchPolicy.EveryVirtualCall,
-            new ReplayedExpansions(verifies: true)).SiteAdmissions();
+            SharedReceiverExpansions.Create(verifies: true)).SiteAdmissions();
 
         Assert.Equal(inlined ? [ArraySeq, ListSeq] : [ArraySeq], Assert.Single(sites).Value.Receivers);
     }
@@ -602,7 +603,7 @@ public sealed class ClosureReceiverFlowReplayTests
     {
         var bound = FlowBound.Of(Sequence, "exception handler entry");
         var admissions = new ClosureReceiverFlow.Admissions(
-            new Dictionary<DispatchSlot, (HashSet<CliTypeIdentity> Receivers, List<FlowBound> Bounds)>(),
+            new Dictionary<DispatchSlot, (HashSet<CliTypeIdentity> Receivers, HashSet<FlowBound> Bounds)>(),
             new Dictionary<string, ClosureReceiverFlow.MethodCalls>
             {
                 ["Caller"] = new(
@@ -629,7 +630,7 @@ public sealed class ClosureReceiverFlowReplayTests
         }
 
         var sites = ClosureReceiverFlow.Replay(admissions, (receiver, within) => receiver != outside && within == bound, ledger,
-            ReceiverFlowDispatchPolicy.EveryVirtualCall, new ReplayedExpansions(verifies: true)).SiteAdmissions();
+            ReceiverFlowDispatchPolicy.EveryVirtualCall, SharedReceiverExpansions.Create(verifies: true)).SiteAdmissions();
 
         Assert.Equal([ArraySeq, ListSeq], sites["Caller@20"].Receivers.OrderBy(static type => type.CanonicalName, StringComparer.Ordinal));
         Assert.True(sites["Caller@20"].Bounded);
@@ -642,13 +643,13 @@ public sealed class ClosureReceiverFlowReplayTests
         var known = new DispatchSlot(CilOperation.CallVirtual, MapToString.CanonicalName);
         var unknown = new DispatchSlot(CilOperation.CallVirtual, MapToNumber.CanonicalName);
         var admissions = new ClosureReceiverFlow.Admissions(
-            new Dictionary<DispatchSlot, (HashSet<CliTypeIdentity> Receivers, List<FlowBound> Bounds)>
+            new Dictionary<DispatchSlot, (HashSet<CliTypeIdentity> Receivers, HashSet<FlowBound> Bounds)>
             {
                 [known] = ([ArraySeq], []),
             },
             new Dictionary<string, ClosureReceiverFlow.MethodCalls>());
 
-        var gate = ClosureReceiverFlow.Replay(admissions, static (_, _) => false, new ReachabilityLedger(), ReceiverFlowDispatchPolicy.EveryVirtualCall, new ReplayedExpansions(verifies: true)).Gate;
+        var gate = ClosureReceiverFlow.Replay(admissions, static (_, _) => false, new ReachabilityLedger(), ReceiverFlowDispatchPolicy.EveryVirtualCall, SharedReceiverExpansions.Create(verifies: true)).Gate;
 
         Assert.False(gate.Holds(new(known, Call("Caller", 20, MapToString), ArraySeq)));
         Assert.True(gate.Holds(new(known, Call("Caller", 20, MapToString), ListSeq)));
@@ -668,7 +669,7 @@ public sealed class ClosureReceiverFlowReplayTests
         var sealedMap = Map(sealedText);
         var overrideSlot = new DispatchSlot(CilOperation.CallVirtual, sealedMap.CanonicalName);
         var first = FirstBuild();
-        var slots = new Dictionary<DispatchSlot, (HashSet<CliTypeIdentity> Receivers, List<FlowBound> Bounds)>(first.Slots)
+        var slots = new Dictionary<DispatchSlot, (HashSet<CliTypeIdentity> Receivers, HashSet<FlowBound> Bounds)>(first.Slots)
         {
             [overrideSlot] = ([], []),
         };
@@ -676,7 +677,7 @@ public sealed class ClosureReceiverFlowReplayTests
         if (renamed) renames.Record("Caller", 20, new("Caller@20", MapToString.CanonicalName, sealedMap.CanonicalName));
 
         var gate = ClosureReceiverFlow.Replay(first with { Slots = slots }, static (_, _) => false, new ReachabilityLedger(),
-            ReceiverFlowDispatchPolicy.EveryVirtualCall, new ReplayedExpansions(verifies: true), renames).Gate;
+            ReceiverFlowDispatchPolicy.EveryVirtualCall, SharedReceiverExpansions.Create(verifies: true), renames).Gate;
 
         Assert.Equal(!renamed, gate.Holds(new(overrideSlot, Call("Caller", 20, sealedMap), ArraySeq)));
     }
@@ -691,7 +692,7 @@ public sealed class ClosureReceiverFlowReplayTests
 
         var failure = Assert.Throws<InvalidOperationException>(() => ClosureReceiverFlow.Replay(FirstBuild(),
             static (_, _) => false, new ReachabilityLedger(), ReceiverFlowDispatchPolicy.EveryVirtualCall,
-            new ReplayedExpansions(verifies: true), renames));
+            SharedReceiverExpansions.Create(verifies: true), renames));
 
         Assert.Contains("Caller@20", failure.Message, StringComparison.Ordinal);
     }
@@ -705,7 +706,7 @@ public sealed class ClosureReceiverFlowReplayTests
     {
         var known = new DispatchSlot(CilOperation.CallVirtual, MapToString.CanonicalName);
         var admissions = new ClosureReceiverFlow.Admissions(
-            new Dictionary<DispatchSlot, (HashSet<CliTypeIdentity> Receivers, List<FlowBound> Bounds)>
+            new Dictionary<DispatchSlot, (HashSet<CliTypeIdentity> Receivers, HashSet<FlowBound> Bounds)>
             {
                 [known] = ([ArraySeq], []),
             },
@@ -714,7 +715,7 @@ public sealed class ClosureReceiverFlowReplayTests
         var openedBefore = CliTypeIdentity.Named(new("Test"), "Test", "OpenedBefore", false);
         var ledger = new ReachabilityLedger();
         var flow = ClosureReceiverFlow.Replay(admissions, static (_, _) => false, ledger,
-            ReceiverFlowDispatchPolicy.EveryVirtualCall, new ReplayedExpansions(verifies: true), closedInFirst: new HashSet<CliTypeIdentity> { closed });
+            ReceiverFlowDispatchPolicy.EveryVirtualCall, SharedReceiverExpansions.Create(verifies: true), closedInFirst: new HashSet<CliTypeIdentity> { closed });
         var held = new DispatchCandidate(known, Call("Caller", 20, MapToString), ListSeq);
         Assert.True(flow.Gate.Holds(held));
 
@@ -761,6 +762,19 @@ public sealed class ClosureReceiverFlowReplayTests
         Assert.True(ReceiverFlowDispatchGate.Gates(policy, CilOperation.CallVirtual, MapToString, null));
         Assert.Equal(gatesPlainCalls, ReceiverFlowDispatchGate.Gates(policy, CilOperation.CallVirtual, plain, null));
         Assert.False(ReceiverFlowDispatchGate.Gates(policy, CilOperation.Call, MapToString, null));
+    }
+
+    // Under NoCall not even one with method arguments does, and there is no flow to run.
+    [Fact]
+    public void AProgramWhoseCallsAllGoByTypeHasNothingToSettleOrAdmit()
+    {
+        var flow = new NoReceiverFlowFactory().Create(null!, null, [], ReachabilityRoots.Empty);
+
+        Assert.False(ReceiverFlowDispatchGate.Gates(ReceiverFlowDispatchPolicy.NoCall, CilOperation.CallVirtual, MapToString, null));
+        Assert.False(flow.Gate.Holds(new(new(CilOperation.CallVirtual, MapToString.CanonicalName), Call("Caller", 31, MapToString), ListSeq)));
+        Assert.Equal(0, flow.Settle());
+        Assert.Empty(flow.SiteAdmissions());
+        Assert.Empty(flow.Admitted().Methods);
     }
 
     // The gate delays a slot use's candidates and must not reorder them: it releases them in the order the closure
@@ -870,7 +884,8 @@ public sealed class ClosureReceiverFlowReplayTests
         var body = NetWasm.Compiler.Tests.Analysis.Constants.ConstantArgumentProgramReducerTests.Managed();
         ledger.AddBody(body.Method, body);
         var flow = new ClosureReceiverFlow(Services(new NoIntrinsics()), ledger, null, [], ReachabilityRoots.Empty,
-            ReceiverFlowDispatchPolicy.EveryVirtualCall, failOnUnreachedBodies: audited, IgnoredReceiverFlowSummaries.Instance);
+            ReceiverFlowDispatchPolicy.EveryVirtualCall, failOnUnreachedBodies: audited, IgnoredReceiverFlowSummaries.Instance,
+            SharedReceiverExpansions.Create(verifies: true));
 
         if (!audited)
         {
@@ -884,11 +899,14 @@ public sealed class ClosureReceiverFlowReplayTests
     }
 
     [Fact]
-    public void RejectsAMissingLedgerExportsOrRoots()
+    public void RejectsAMissingLedgerExpansionsExportsOrRoots()
     {
         var ledger = new ReachabilityLedger();
         Assert.Throws<ArgumentNullException>(() => new ClosureReceiverFlow(Services(), null!, null, [], ReachabilityRoots.Empty,
-            ReceiverFlowDispatchPolicy.EveryVirtualCall, failOnUnreachedBodies: false, IgnoredReceiverFlowSummaries.Instance));
+            ReceiverFlowDispatchPolicy.EveryVirtualCall, failOnUnreachedBodies: false, IgnoredReceiverFlowSummaries.Instance,
+            SharedReceiverExpansions.Create(verifies: true)));
+        Assert.Throws<ArgumentNullException>("expansions", () => new ClosureReceiverFlow(Services(), ledger, null, [], ReachabilityRoots.Empty,
+            ReceiverFlowDispatchPolicy.EveryVirtualCall, failOnUnreachedBodies: false, IgnoredReceiverFlowSummaries.Instance, null!));
         Assert.Throws<ArgumentNullException>(() => new ReachabilityLedgerFlowView(null!, null, [], ReachabilityRoots.Empty));
         Assert.Throws<ArgumentNullException>(() => new ReachabilityLedgerFlowView(ledger, null, null!, ReachabilityRoots.Empty));
         Assert.Throws<ArgumentNullException>(() => new ReachabilityLedgerFlowView(ledger, null, [], null!));
@@ -932,7 +950,7 @@ public sealed class ClosureReceiverFlowReplayTests
         var (admissions, passed) = PassedOn();
         var mapToString = new DispatchSlot(CilOperation.CallVirtual, MapToString.CanonicalName);
         var other = FlowBound.Of(ArraySeq, "another bound");
-        var bound = passed[mapToString].Bounds[0];
+        var bound = Assert.Single(passed[mapToString].Bounds);
         switch (differs)
         {
             case "receiver":
@@ -975,9 +993,29 @@ public sealed class ClosureReceiverFlowReplayTests
         Assert.Contains($"holds a candidate it admits: {ArraySeq.CanonicalName}", error.Message, StringComparison.Ordinal);
     }
 
+    // Each call that nothing followed gains a bound of its own; at one slot use those of the same types admit the same
+    // receivers, so the gate asks once for them all, however many calls gained them.
+    [Fact]
+    public void TheGateAsksOnceForTheBoundsOfTheSameTypes()
+    {
+        var slot = new DispatchSlot(CilOperation.CallVirtual, MapToString.CanonicalName);
+        var asked = 0;
+        var gate = new ReceiverFlowDispatchGate((_, _) =>
+        {
+            asked++;
+            return false;
+        }, ReceiverFlowDispatchPolicy.EveryVirtualCall);
+        gate.Admit(slot, [], [FlowBound.Of(Sequence, "one call"), FlowBound.Of(Sequence, "another")]);
+        gate.Admit(slot, [], [FlowBound.Of(Sequence, "a third")]);
+
+        Assert.True(gate.Holds(new(slot, Call("Caller", 20, MapToString), ArraySeq)));
+
+        Assert.Equal(1, asked);
+    }
+
     // Two slot uses: one whose calls admitted receivers and a bound, one whose call admitted nothing yet.
     private static ((string Site, DispatchSlot Slot, IReadOnlySet<CliTypeIdentity> Receivers, IReadOnlyList<FlowBound> Bounds)[] Admissions,
-        Dictionary<DispatchSlot, (HashSet<CliTypeIdentity> Receivers, List<FlowBound> Bounds)> Passed) PassedOn()
+        Dictionary<DispatchSlot, (HashSet<CliTypeIdentity> Receivers, HashSet<FlowBound> Bounds)> Passed) PassedOn()
     {
         var mapToString = new DispatchSlot(CilOperation.CallVirtual, MapToString.CanonicalName);
         var mapToNumber = new DispatchSlot(CilOperation.CallVirtual, MapToNumber.CanonicalName);
@@ -988,7 +1026,7 @@ public sealed class ClosureReceiverFlowReplayTests
                 ("Caller@31", mapToString, new HashSet<CliTypeIdentity> { ListSeq }, [bound]),
                 ("Caller@40", mapToNumber, new HashSet<CliTypeIdentity>(), []),
             ],
-            new Dictionary<DispatchSlot, (HashSet<CliTypeIdentity> Receivers, List<FlowBound> Bounds)>
+            new Dictionary<DispatchSlot, (HashSet<CliTypeIdentity> Receivers, HashSet<FlowBound> Bounds)>
             {
                 [mapToString] = ([ListSeq, ArraySeq], [bound]),
                 [mapToNumber] = ([], []),
@@ -1000,16 +1038,17 @@ public sealed class ClosureReceiverFlowReplayTests
     {
         var ledger = new ReachabilityLedger();
         var flow = new ClosureReceiverFlow(Services(), ledger, null, [], ReachabilityRoots.Empty,
-            ReceiverFlowDispatchPolicy.EveryVirtualCall, failOnUnreachedBodies: false, IgnoredReceiverFlowSummaries.Instance);
+            ReceiverFlowDispatchPolicy.EveryVirtualCall, failOnUnreachedBodies: false, IgnoredReceiverFlowSummaries.Instance,
+            SharedReceiverExpansions.Create(verifies: true));
         return (flow, new WeakReference(ledger));
     }
 
     private static ReceiverFlowServices Services(IRuntimeIntrinsicRegistry? intrinsics = null) => new(
-        new ReceiverFlowSummarizerFactory(Unused<ICalledMethodResolver>(), Unused<ITypeOperandResolver>(), Unused<IFieldRepository>(),
-            Unused<IDelegateTypeRecognizer>(), Unused<IDispatchSiteKeyBuilder>(), Unused<IRuntimeWrittenFields>(),
-            Unused<IReflectionObjectBounds>(), Unused<ITypeIdentityResolver>(), Unused<IReceiverFlowInlineArrays>()),
+        new ReceiverFlowBatchSummarizerFactory(new ReceiverFlowSummarizerFactory(Unused<ICalledMethodResolver>(),
+            Unused<ITypeOperandResolver>(), Unused<IFieldRepository>(), Unused<IDelegateTypeRecognizer>(), Unused<IDispatchSiteKeyBuilder>(), Unused<IRuntimeWrittenFields>(),
+            Unused<IReflectionObjectBounds>(), Unused<ITypeIdentityResolver>(), Unused<IReceiverFlowInlineArrays>(), Unused<IPlacedReferenceReader>())),
         Unused<IAddressCallClassifier>(), Unused<IDelegateTypeRecognizer>(), Unused<ITypeRelationshipClassifier>(),
-        Unused<ITypeRelationshipKeyResolver>(), intrinsics ?? Unused<IRuntimeIntrinsicRegistry>(), new TypeNumbering(), Unused<IReceiverFlowFieldLayouts>(),
+        Unused<ITypeRelationshipKeyResolver>(), intrinsics ?? Unused<IRuntimeIntrinsicRegistry>(), new TypeNumbering(), Unused<IRetypedReferenceClassifier>(), Unused<IReceiverFlowFieldLayouts>(),
         Unused<IReceiverFlowBaseTypes>(), new ReceiverFlowArgumentTypeReader(new ArgumentTypeReader()));
 
     // A build that applies a body asks whether its method is an intrinsic.

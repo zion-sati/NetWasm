@@ -8,6 +8,7 @@ using System.Linq;
 using System.Text.Json;
 using Microsoft.Build.Framework;
 using Microsoft.Build.Utilities;
+using NetWasm.Hosting.Build.MsBuild;
 using NetWasm.Runtime.Pack.PackageNatives;
 
 namespace NetWasm.Runtime.Pack.MsBuild;
@@ -43,11 +44,11 @@ public sealed class PackageNativeArchiveSelectionTask : Task
                 .Where(archive => !named.Contains(archive.LibraryName))
                 .Select(archive =>
                 {
-                    var item = new TaskItem(archive.Path);
-                    item.SetMetadata("NetWasmLibraryName", archive.LibraryName);
-                    item.SetMetadata("WasmTarget", WasmTarget);
-                    item.SetMetadata("NetWasmPackageId", archive.PackageId);
-                    item.SetMetadata("NetWasmEmscriptenVersion", archive.EmscriptenVersion.ToString());
+                    var item = LiteralItem.Of(archive.Path);
+                    item.SetText("NetWasmLibraryName", archive.LibraryName);
+                    item.SetText("WasmTarget", WasmTarget);
+                    item.SetText("NetWasmPackageId", archive.PackageId);
+                    item.SetText("NetWasmEmscriptenVersion", archive.EmscriptenVersion.ToString());
                     return (ITaskItem)item;
                 })];
             return true;

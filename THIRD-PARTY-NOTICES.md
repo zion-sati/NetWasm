@@ -45,7 +45,9 @@ and in `THIRD-PARTY-NOTICES.TXT`.
 
 Selected .NET runtime and CoreLib sources retain their `.NET Foundation` MIT
 headers and remain subject to those notices in addition to the repository's
-MIT path assignment. Ported framework libraries are maintained separately. The
+MIT path assignment. The packages built from them carry the .NET runtime's
+license and third-party notices, from `src/NetWasm.CoreLib/licenses/`. Ported
+framework libraries are maintained separately. The
 micro-benchmark harness's two helpers copied from dotnet/performance, under
 `compiler-qualification/micro-benchmarks/shim/`, retain their `.NET
 Foundation` MIT headers; the benchmarks themselves are read from a

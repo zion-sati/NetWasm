@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using System;
+using System.Collections.Generic;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Metadata;
 
@@ -23,6 +24,9 @@ internal sealed class ProgramMetadataServices(
     public ISymbolFormatter Symbols { get; } = symbols;
     public ITypeClassifier TypeClassifier { get; } = typeClassifier;
     public ITypeDefinitionResolver TypeDefinitions { get; } = typeDefinitions;
+
+    // The types that the program still has and its assemblies have not (MetadataCompilationSnapshot.RemainingTypes).
+    public required IReadOnlySet<EntityKey> RemainingTypes { get; init; }
 
     // Made when first read: it looks at every method, and a compile served unchanged by the last one needs none.
     public IRuntimeIntrinsicRegistry Intrinsics => intrinsics.Value;

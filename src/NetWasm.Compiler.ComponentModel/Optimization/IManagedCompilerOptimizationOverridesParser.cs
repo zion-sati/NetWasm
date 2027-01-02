@@ -49,5 +49,9 @@ public interface IManagedCompilerOptimizationOverridesParser
         string? tailRecursionElimination = null,
         string? deadValueElimination = null,
         string? staticPreinitialization = null,
-        string? constantMathFolding = null);
+        string? constantMathFolding = null,
+        string? startupSnapshot = null,
+        string? conditionalLoopVectorization = null,
+        string? untakenBranchElimination = null,
+        string? checkedMode = null);
 }

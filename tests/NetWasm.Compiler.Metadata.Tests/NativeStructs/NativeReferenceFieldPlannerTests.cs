@@ -20,13 +20,16 @@ public sealed class NativeReferenceFieldPlannerTests
     {
         var pass = Pass();
         var array = CliTypeIdentity.SzArray(I4);
-        foreach (var type in new[] { Text, array, Class("Thing"), CliTypeIdentity.Array(I4, 2) })
+        var genericClass = CliTypeIdentity.GenericInstantiation(Class("Generic`1"), [I4]);
+        var genericStruct = CliTypeIdentity.GenericInstantiation(
+            CliTypeIdentity.Named(new("Structs"), "", "Pair`1", isValueType: true), [I4]);
+        foreach (var type in new[] { Text, array, Class("Thing"), genericClass, genericStruct, CliTypeIdentity.Array(I4, 2) })
             Assert.Null(Planner().Plan(Declared(type), pass, new FixedTypePlanner(null)));
 
         Assert.False(pass.Rejected);
         Assert.Equal([Text], _strings.Asked.Select(field => field.Type));
         Assert.Equal([array], _arrays.Asked.Select(field => field.Type));
-        Assert.Equal([Class("Thing")], _classes.Asked.Select(field => field.Type));
+        Assert.Equal([Class("Thing"), genericClass], _classes.Asked.Select(field => field.Type));
     }
 
     [Fact]

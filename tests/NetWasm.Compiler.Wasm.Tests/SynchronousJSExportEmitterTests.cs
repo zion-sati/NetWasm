@@ -5,6 +5,7 @@ using System.Collections.Generic;
 using System.Collections.Immutable;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Wasm.Encoding;
+using NetWasm.Compiler.Wasm.Emission.Instructions;
 using NetWasm.Compiler.Wasm.Emission;
 using NetWasm.Compiler.Wasm.Emission.GeneratedFunctions;
 using NetWasm.Compiler.Wasm.Emission.Instructions.Interop;
@@ -17,18 +18,15 @@ using static EmitterTestSupport;
 
 public sealed class SynchronousJSExportEmitterTests
 {
+    [Fact]
+    public void TheClassInitializationIsRequired() =>
+        Assert.Throws<ArgumentNullException>("staticInitialization", () => new SynchronousJSExportEmitter(new RecordingLayoutProvider(),
+            WasmRuntimeImports.CreateCatalog(), null!, new RecordingRuntimeInitializer(), null!, null!, null!, null!, null!, null!, null!, null!, null!));
+
     [Theory]
-    [InlineData(WasmTarget.Wasm32, WasmOpcodes.I32EqualZero, false, false, false)]
-    [InlineData(WasmTarget.Wasm64, WasmOpcodes.I64EqualZero, false, false, false)]
-    [InlineData(WasmTarget.Wasm32, WasmOpcodes.I32EqualZero, false, false, true)]
-    [InlineData(WasmTarget.Wasm32, WasmOpcodes.I32EqualZero, true, false, false)]
-    [InlineData(WasmTarget.Wasm64, WasmOpcodes.I64EqualZero, true, true, false)]
-    public void ScalarVoidExportRunsFinalizersWithoutRooting(
-        WasmTarget target,
-        byte expectedEqualZero,
-        bool includeReporter,
-        bool includeRaise,
-        bool includeHint)
+    [InlineData(WasmTarget.Wasm32)]
+    [InlineData(WasmTarget.Wasm64)]
+    public void ScalarVoidExportRunsFinalizersWithoutRooting(WasmTarget target)
     {
         var layouts = new RecordingLayoutProvider(WasmTargetLayout.For(target));
         var imports = WasmRuntimeImports.CreateCatalog();
@@ -47,27 +45,30 @@ public sealed class SynchronousJSExportEmitterTests
             [],
             []);
         var runtime = new RecordingRuntimeInitializer();
+        var (marks, guard) = (new MarkingStaticInitialization(marks: true), new StaticInitializerGuard(64, EntryKey, null));
         var strings = new RecordingStringMarshaller();
         var byteArrays = new RecordingByteArrayMarshaller();
-        var terminal = new RecordingTerminalBoundary();
+        var terminal = new RecordingUnhandledExceptionBoundary();
         var emitter = new SynchronousJSExportEmitter(
             layouts,
             imports,
+            new FinalizerSafepointEmitter(new NetWasm.Compiler.Wasm.Emission.Support.RuntimeImportCallEmitter(imports)),
             runtime,
+            marks,
             new JavaScriptReferenceArgumentEmitter(strings, byteArrays, new RecordingHostObjectMarshaller()),
             EmitterTestSupport.ValueFramePlanner(layouts),
             EmitterTestSupport.ValueFrames(layouts, imports),
-            terminal,
             terminal,
             new AddressInstructionEmitter(layouts),
             new GeneratedFunctionWriterFactory(), new NetWasm.Compiler.Wasm.Emission.StructResults.StackArgumentConventionFactory(), new NetWasm.Compiler.Wasm.Emission.StructResults.BufferResultConventionFactory());
         var selection = new RuntimeImportSelection(
             WasmModuleProfile.CoreApplication,
-            IncludeTerminalExceptionReporter: includeReporter,
-            IncludeTerminalExceptionRaise: includeRaise,
-            IncludeFinalization: true,
-            IncludeUnhandledExceptionHint: includeHint);
-        var initialization = TestRuntimeInitialization.Create(512, selection);
+            IncludeTerminalExceptionReporter: true,
+            IncludeFinalization: true);
+        var initialization = TestRuntimeInitialization.Create(512, selection) with
+        {
+            StaticInitializerGuards = ImmutableDictionary<string, StaticInitializerGuard>.Empty.Add("guard", guard),
+        };
 
         var body = emitter.Emit(
             method,
@@ -77,20 +78,11 @@ public sealed class SynchronousJSExportEmitterTests
             EmptyInteropImports());
 
         Assert.True(runtime.Called);
+        marks.AssertStandsBefore([WasmOpcodes.LocalGet, 0, WasmOpcodes.Call, 30], body, method.DeclaringType, guard);
         Assert.False(strings.Called);
         Assert.False(byteArrays.Called);
-        Assert.Equal(includeReporter, terminal.ReportCalled);
-        Assert.Equal(!includeReporter, terminal.TrapCalled);
-        // Without the reporter, a trap boundary hints at diagnostics when the hint's import is in the module.
-        Assert.Equal(includeHint
-            ? imports.Resolve(RuntimeImportSymbol.ReportUnhandledException, selection)
-            : (int?)null, terminal.UnhandledExceptionReporter);
-        Assert.Equal(includeRaise
-            ? imports.Resolve(RuntimeImportSymbol.ManagedTerminalExceptionRaise, selection)
-            : (int?)null, terminal.RaiseFunctionIndex);
-        if (includeReporter)
-            Assert.Equal(imports.Resolve(RuntimeImportSymbol.ManagedTerminalExceptionReport, selection),
-                terminal.ReportFunctionIndex);
+        Assert.Equal(selection, terminal.Boundary!.RuntimeImports);
+        Assert.False(terminal.Boundary.WithinProgram);
         Assert.True(body.AsSpan().IndexOf(new byte[]
         {
             WasmOpcodes.LocalGet,
@@ -105,8 +97,6 @@ public sealed class SynchronousJSExportEmitterTests
                 RuntimeImportSymbol.FinalizerSafepoint,
                 initialization.RuntimeImportSelection),
         }) >= 0);
-        Assert.Contains(expectedEqualZero, body);
-        Assert.Contains(WasmOpcodes.Throw, body);
         Assert.DoesNotContain(
             (byte)imports.Resolve(RuntimeImportSymbol.RootFrameEnter),
             Calls(body));
@@ -132,16 +122,17 @@ public sealed class SynchronousJSExportEmitterTests
         var indices = new FunctionIndexMap(
             ImmutableDictionary<EntityKey, WasmFunctionIndex>.Empty.Add(EntryKey, new(30)), [], [], []);
         var hostObjects = new RecordingHostObjectMarshaller();
-        var terminal = new RecordingTerminalBoundary();
+        var terminal = new RecordingUnhandledExceptionBoundary();
         var emitter = new SynchronousJSExportEmitter(
             layouts,
             imports,
+            new FinalizerSafepointEmitter(new NetWasm.Compiler.Wasm.Emission.Support.RuntimeImportCallEmitter(imports)),
             new RecordingRuntimeInitializer(),
+            new MarkingStaticInitialization(),
             new JavaScriptReferenceArgumentEmitter(
                 new RecordingStringMarshaller(), new RecordingByteArrayMarshaller(), hostObjects),
             EmitterTestSupport.ValueFramePlanner(layouts),
             EmitterTestSupport.ValueFrames(layouts, imports),
-            terminal,
             terminal,
             new AddressInstructionEmitter(layouts),
             new GeneratedFunctionWriterFactory(), new NetWasm.Compiler.Wasm.Emission.StructResults.StackArgumentConventionFactory(), new NetWasm.Compiler.Wasm.Emission.StructResults.BufferResultConventionFactory());
@@ -155,7 +146,7 @@ public sealed class SynchronousJSExportEmitterTests
 
         Assert.Equal([(jsObject, 1)], hostObjects.Calls);
         // The parameter wrapper is rooted; the result leaves as its i32 handle.
-        Assert.Equal(CliValueKind.I4, terminal.ResultType);
+        Assert.Equal(CliValueKind.I4, terminal.Boundary!.ResultType);
         Assert.Contains(WasmOpcodes.I32Load, body);
         Assert.Single(Calls(body), call => call == (byte)imports.Resolve(RuntimeImportSymbol.RootFrameEnter));
     }
@@ -176,16 +167,17 @@ public sealed class SynchronousJSExportEmitterTests
         };
         var indices = new FunctionIndexMap(
             ImmutableDictionary<EntityKey, WasmFunctionIndex>.Empty.Add(EntryKey, new(30)), [], [], []);
-        var terminal = new RecordingTerminalBoundary();
+        var terminal = new RecordingUnhandledExceptionBoundary();
         var emitter = new SynchronousJSExportEmitter(
             layouts,
             imports,
+            new FinalizerSafepointEmitter(new NetWasm.Compiler.Wasm.Emission.Support.RuntimeImportCallEmitter(imports)),
             new RecordingRuntimeInitializer(),
+            new MarkingStaticInitialization(),
             new JavaScriptReferenceArgumentEmitter(
                 new RecordingStringMarshaller(), new RecordingByteArrayMarshaller(), new RecordingHostObjectMarshaller()),
             EmitterTestSupport.ValueFramePlanner(layouts),
             EmitterTestSupport.ValueFrames(layouts, imports),
-            terminal,
             terminal,
             new AddressInstructionEmitter(layouts),
             new GeneratedFunctionWriterFactory(), new NetWasm.Compiler.Wasm.Emission.StructResults.StackArgumentConventionFactory(), new NetWasm.Compiler.Wasm.Emission.StructResults.BufferResultConventionFactory());
@@ -204,8 +196,7 @@ public sealed class SynchronousJSExportEmitterTests
             new FunctionIndexResolver(program, program, indices),
             interop);
 
-        Assert.True(terminal.ReportCalled);
-        Assert.Equal(hasOffer ? 77 : null, terminal.ExceptionObserver);
+        Assert.Equal(hasOffer ? 77 : null, terminal.Boundary!.ExceptionObserver);
     }
 
     // A program that builds JSExceptions holding JavaScript errors has reached the offer its exports give them to;
@@ -278,55 +269,5 @@ public sealed class SynchronousJSExportEmitterTests
             int handleParameter,
             int destination,
             OptionalFunctionIndex throwFunction) => Calls.Add((objectType, handleParameter));
-    }
-
-    private sealed class RecordingTerminalBoundary :
-        IManagedTerminalExceptionBoundaryEmitter,
-        IManagedTerminalTrapBoundaryEmitter
-    {
-        public bool ReportCalled { get; private set; }
-        public bool TrapCalled { get; private set; }
-        public int? ReportFunctionIndex { get; private set; }
-        public int? RaiseFunctionIndex { get; private set; }
-        public CliValueKind? ResultType { get; private set; }
-        public int? UnhandledExceptionReporter { get; private set; }
-        public int? ExceptionObserver { get; private set; }
-
-        public void Emit(
-            IWasmInstructionWriter code,
-            CliValueKind resultType,
-            int resultLocal,
-            Action emitBody,
-            int? unhandledExceptionReporter = null)
-        {
-            TrapCalled = true;
-            UnhandledExceptionReporter = unhandledExceptionReporter;
-            ResultType = resultType;
-            emitBody();
-        }
-
-        public void Emit(
-            IWasmInstructionWriter code,
-            int exceptionLocal,
-            int rootFrameLocal,
-            int typeIdLocal,
-            int messageLocal,
-            int messageLengthLocal,
-            int stackTraceLocal,
-            int stackTraceLengthLocal,
-            CliValueKind resultType,
-            int resultLocal,
-            int reportFunctionIndex,
-            int? raiseFunctionIndex,
-            Action emitBody,
-            int? exceptionObserverFunctionIndex = null)
-        {
-            ReportCalled = true;
-            ExceptionObserver = exceptionObserverFunctionIndex;
-            ResultType = resultType;
-            ReportFunctionIndex = reportFunctionIndex;
-            RaiseFunctionIndex = raiseFunctionIndex;
-            emitBody();
-        }
     }
 }

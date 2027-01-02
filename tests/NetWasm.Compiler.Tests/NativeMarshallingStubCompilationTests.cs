@@ -79,7 +79,16 @@ public sealed class NativeMarshallingStubCompilationTests
             [DllImport("mule", EntryPoint = "mule_text")] public static extern int Text(string text);
             [DllImport("mule", EntryPoint = "mule_callback")] public static extern int Callback(Func<int> callback);
             [DllImport("mule", EntryPoint = "mule_flags")] public static extern int Flags(bool[] flags);
-            [DllImport("mule", EntryPoint = "mule_flags")] public static extern int Structs(Flagged[] flags);
+            [DllImport("mule", EntryPoint = "mule_structs")] public static extern int Structs([In, Out] Flagged[] flags);
+            [DllImport("mule", EntryPoint = "mule_letters")] public static extern int Letters([In, Out] char[] letters);
+            [DllImport("mule", EntryPoint = "mule_names")] public static extern int Names([In, Out] string[] names,
+                [MarshalAs(UnmanagedType.LPArray, ArraySubType = UnmanagedType.LPWStr)] string[] wide);
+            [DllImport("mule", EntryPoint = "mule_fill")] public static extern int Fill(System.Text.StringBuilder text,
+                [MarshalAs(UnmanagedType.LPWStr)] System.Text.StringBuilder wide);
+            [DllImport("mule")] public static extern int WideFlags([MarshalAs(UnmanagedType.LPArray, ArraySubType = UnmanagedType.I4)] bool[] flags);
+            [DllImport("mule")] public static extern int NumberedNames([MarshalAs(UnmanagedType.LPArray, ArraySubType = UnmanagedType.I4)] string[] names);
+            [DllImport("mule")] public static extern int NumberedBuilder([MarshalAs(UnmanagedType.I4)] System.Text.StringBuilder text);
+            [DllImport("mule")] public static extern int NumberedArray([MarshalAs(UnmanagedType.I4)] int[] values);
             [DllImport("mule", EntryPoint = "mule_matrix")] public static extern int Matrix(int[,] matrix);
             [DllImport("mule", EntryPoint = "mule_resize")] public static extern int Resize(ref byte[] bytes);
             [DllImport("mule", EntryPoint = "mule_create")] public static extern AbstractHandle CreateAbstract();
@@ -162,6 +171,23 @@ public sealed class NativeMarshallingStubCompilationTests
                 .Order(StringComparer.Ordinal));
     }
 
+    // A string by reference, a StringBuilder and arrays of bool, char, string and converting structs pass as desktop
+    // .NET's runtime marshalling passes them on Unix, each P/Invoke through a stub over one import.
+    [Theory]
+    [InlineData(WasmTarget.Wasm32)]
+    [InlineData(WasmTarget.Wasm64)]
+    public void ConvertedReferencesAndArraysCallOneNativeImportEach(WasmTarget target)
+    {
+        var imports = Compile("""
+            var text = ""; Native.Rename(ref text); Native.Fill(new(), new()); Native.Flags([true]); Native.Letters(['a']);
+            Native.Names([text], [text]); Native.Structs([new Flagged()]);
+            """, target);
+
+        Assert.Equal(["mule_fill", "mule_flags", "mule_letters", "mule_names", "mule_rename", "mule_structs"],
+            imports.Select(import => import.Name).Where(name => name.StartsWith("mule_", StringComparison.Ordinal))
+                .Order(StringComparer.Ordinal));
+    }
+
     // A UTF-8 string argument's native copy is freed once the call returns, as desktop .NET's IL stub frees it; a
     // UTF-16 one is the string itself, pinned and kept alive; a string result is decoded and its native buffer freed
     // with the C library's free (inlining off, so the stub keeps its calls).
@@ -180,7 +206,7 @@ public sealed class NativeMarshallingStubCompilationTests
 
         // The finally that frees the copy runs on the call's normal exit as a copy of it (a finally's normal exits run
         // copies) and, as a fault, only when an exception leaves the call: one free on each way out.
-        Assert.Equal(["System.Runtime.InteropServices.Marshal.StringToCoTaskMemUTF8",
+        Assert.Equal(["System.Runtime.InteropServices.NativeUtf8String.StringToCoTaskMemUTF8",
             "System.Runtime.InteropServices.Marshal.FreeCoTaskMem",
             "System.Runtime.InteropServices.Marshal.FreeCoTaskMem"],
             Calls("Text").Where(call => call.StartsWith("System.", StringComparison.Ordinal)));
@@ -192,7 +218,7 @@ public sealed class NativeMarshallingStubCompilationTests
         // GetPinnableReference is the string's data address, which the compiler lowers in place.
         Assert.Equal(["System.GC.KeepAlive"],
             Calls("WideText").Where(call => call.StartsWith("System.", StringComparison.Ordinal)));
-        Assert.Equal(["System.Runtime.InteropServices.Marshal.PtrToStringUTF8",
+        Assert.Equal(["System.Runtime.InteropServices.NativeUtf8String.PtrToStringUTF8",
             "System.Runtime.InteropServices.Marshal.FreeCoTaskMem"],
             Calls("Name").Where(call => call.StartsWith("System.", StringComparison.Ordinal)));
         Assert.Equal(["System.Runtime.InteropServices.Marshal.PtrToStringUni",
@@ -201,7 +227,6 @@ public sealed class NativeMarshallingStubCompilationTests
     }
 
     [Theory]
-    [InlineData("var text = \"\"; Native.Rename(ref text);", "must be a SafeHandle or CriticalHandle")]
     [InlineData("Native.Numbered(\"x\");", "a string must be paired with LPStr, LPWStr or LPUTF8Str")]
     [InlineData("Native.NumberedName();", "a string must be paired with LPStr, LPWStr or LPUTF8Str")]
     [InlineData("Native.Basic(\"x\");", "runtime marshalling are unsupported")]
@@ -209,16 +234,18 @@ public sealed class NativeMarshallingStubCompilationTests
     [InlineData("Native.VariantResult();", "booleans must be paired with I1, U1, or Bool")]
     [InlineData("Native.WideInt('a');", "chars must be paired with U1, I1, U2 or I2")]
     [InlineData("Native.Short(1);", "Invalid managed/unmanaged type combination")]
-    [InlineData("Native.Callback(() => 1);", "delegates and other classes")]
-    [InlineData("Native.Object(new object());", "delegates and other classes")]
-    [InlineData("Native.Flags([true]);", "blittable elements")]
-    [InlineData("Native.Objects([new object()]);", "blittable elements")]
-    [InlineData("Native.Plains([new Plain()]);", "blittable elements")]
-    [InlineData("Native.Looses([new Loose()], 1);", "blittable elements")]
-    [InlineData("var plain = new Plain(); Native.Update(ref plain);", "must be a SafeHandle or CriticalHandle")]
-    [InlineData("Native.Structs([new Flagged()]);", "blittable elements")]
+    [InlineData("Native.Callback(() => 1);", "a delegate whose type is not generic; other classes need runtime marshalling")]
+    [InlineData("Native.Object(new object());", "a delegate whose type is not generic; other classes need runtime marshalling")]
+    [InlineData("Native.WideFlags([true]);", "Boolean[] must be paired")]
+    [InlineData("Native.NumberedNames([\"x\"]);", "String[] must be paired")]
+    [InlineData("Native.NumberedBuilder(new());", "StringBuilders must be paired")]
+    [InlineData("Native.NumberedArray([1]);", "Arrays can only be marshaled as LPArray")]
+    [InlineData("Native.Objects([new object()]);", "elements must be blittable")]
+    [InlineData("Native.Plains([new Plain()]);", "elements must be blittable")]
+    [InlineData("Native.Looses([new Loose()], 1);", "elements must be blittable")]
+    [InlineData("var plain = new Plain(); Native.Update(ref plain);", "must be a string, a delegate, a SafeHandle or a CriticalHandle")]
     [InlineData("Native.Matrix(new int[1, 1]);", "single-dimensional")]
-    [InlineData("byte[] bytes = []; Native.Resize(ref bytes);", "must be a SafeHandle or CriticalHandle")]
+    [InlineData("byte[] bytes = []; Native.Resize(ref bytes);", "must be a string, a delegate, a SafeHandle or a CriticalHandle")]
     [InlineData("Native.CreateAbstract();", "must not be abstract")]
     [InlineData("Native.OpenWithoutConstructor(out _);", "parameterless constructor")]
     [InlineData("Native.CreateReference();", "HandleRef cannot be a native result")]

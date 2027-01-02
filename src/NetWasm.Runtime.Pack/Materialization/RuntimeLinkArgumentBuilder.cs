@@ -68,7 +68,8 @@ internal sealed class RuntimeLinkArgumentBuilder(IRuntimeLinkExportPlanBuilder e
         arguments.Add($"--allow-undefined-file={allowedUndefinedPath}");
         arguments.Add("--no-entry");
         arguments.Add("--gc-sections");
-        arguments.Add("--no-stack-first");
+        // The stack grows down from below the application's data to address 0, so an overflow traps.
+        arguments.Add("--stack-first");
         arguments.Add($"--global-base={Format(request.Layout.RuntimeGlobalBase)}");
         arguments.Add("-z");
         arguments.Add($"stack-size={Format(request.Target.NativeStackSizeBytes)}");

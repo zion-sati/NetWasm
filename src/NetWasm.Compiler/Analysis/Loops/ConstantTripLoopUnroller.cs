@@ -22,12 +22,14 @@ internal interface IConstantTripLoopUnroller
 // instead, reading i as that constant. Each copy first stores i, so a break,
 // a return or a throw leaves i as the loop would, a continue moves on to the
 // next copy, and the last copy leaves i at k.
-internal sealed class ConstantTripLoopUnroller(bool enabled) : IConstantTripLoopUnroller
+internal sealed class ConstantTripLoopUnroller(IIntCounterStepReader steps, bool enabled) : IConstantTripLoopUnroller
 {
-    private const int MaximumTrips = 8;
+    public const int MaximumTrips = 8;
 
     // The copies together, nops left out.
     private const int MaximumInstructions = 96;
+
+    private readonly IIntCounterStepReader _steps = steps ?? throw new ArgumentNullException(nameof(steps));
 
     private sealed record Loop(int Head, int Increment, int Back, int Counter, int Start, int End);
 
@@ -66,7 +68,7 @@ internal sealed class ConstantTripLoopUnroller(bool enabled) : IConstantTripLoop
     // forward within itself, to the increment, or out of the loop; nothing
     // outside branches into the loop; and no protected region starts or ends
     // inside it.
-    private static Loop? Match(CilMethodBody body, Dictionary<int, int> indices, int head)
+    private Loop? Match(CilMethodBody body, Dictionary<int, int> indices, int head)
     {
         var instructions = body.Instructions;
         if (instructions[head] is not { Operation: CilOperation.Branch, Operand: CilOperand.BranchTarget { Offset: var conditionOffset } } ||
@@ -90,10 +92,7 @@ internal sealed class ConstantTripLoopUnroller(bool enabled) : IConstantTripLoop
         var end = back.Operation == CilOperation.BranchIfLessThanSigned ? (long)limit : (long)limit + 1;
         var increment = condition - 4;
         var trips = end - start;
-        if (!(IsLocal(instructions[increment], CilOperation.LoadLocal, counter) &&
-              instructions[increment + 1] is { Operation: CilOperation.LoadInt32, Operand: CilOperand.ConstantI4 { Value: 1 } } &&
-              instructions[increment + 2].Operation == CilOperation.Add &&
-              IsLocal(instructions[increment + 3], CilOperation.StoreLocal, counter)) ||
+        if (_steps.Read(instructions.AsSpan()[increment..], body.LocalSignatureTypes) != counter ||
             trips is < 1 or > MaximumTrips || end > int.MaxValue ||
             trips * Enumerable.Range(head + 1, increment - head - 1)
                 .Count(index => instructions[index].Operation != CilOperation.Nop) > MaximumInstructions)

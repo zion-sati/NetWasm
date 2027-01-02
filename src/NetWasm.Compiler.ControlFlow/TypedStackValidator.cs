@@ -30,7 +30,7 @@ internal sealed class TypedStackValidator(
             entryStacks.Add(entry.Block, entry.Stack);
             pending.Enqueue(entry.Block);
         }
-        var instructionEntryStacks = new Dictionary<int, ImmutableArray<CliValueKind>>();
+        var instructionStacks = new InstructionStacks(graph.Blocks);
         var exitStacks = new Dictionary<int, ImmutableArray<CliValueKind>>();
         var coercions = new List<ImplicitCoercion>();
         var maximumDepth = 0;
@@ -38,10 +38,11 @@ internal sealed class TypedStackValidator(
         {
             var block = graph.GetBlock(blockIndex);
             var stack = new EvaluationStack(graph.MethodBody, block.Instructions[0], entryStacks[blockIndex], coercions);
-            foreach (var instruction in block.Instructions)
+            var before = instructionStacks.Of(blockIndex);
+            for (var index = 0; index < before.Length; index++)
             {
-                stack.Instruction = instruction;
-                instructionEntryStacks[instruction.Offset] = stack.Share();
+                stack.Instruction = block.Instructions[index];
+                before[index] = stack.Share();
                 _effects.Apply(stack);
                 maximumDepth = Math.Max(maximumDepth, stack.Count);
                 if (stack.Count > graph.MethodBody.MaxStack)
@@ -74,7 +75,7 @@ internal sealed class TypedStackValidator(
         return new ValidatedControlFlowGraph(
             graph,
             StackDictionary.From(entryStacks),
-            StackDictionary.From(instructionEntryStacks))
+            instructionStacks.ToTable())
         {
             MaximumStackDepth = maximumDepth,
             ExitStacks = StackDictionary.From(exitStacks),

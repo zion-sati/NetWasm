@@ -7,8 +7,10 @@ namespace NetWasm.Compiler.Analysis;
 
 internal interface IImplicitExceptionDiscoveryFactory
 {
+    // With failed checks that trap, no instruction needs an exception of its own.
     IImplicitExceptionDiscovery Create(
         IMethodRepository methods,
         ISymbolFormatter symbols,
-        IRuntimeIntrinsicRegistry intrinsics);
+        IRuntimeIntrinsicRegistry intrinsics,
+        bool failedChecksTrap);
 }

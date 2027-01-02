@@ -22,7 +22,7 @@ internal sealed class MetadataSignatureTypeResolver(
                     SignatureTypeProviderFactory.Create(
                         source.Identity,
                         source.Reader,
-                        source.AssemblyIdentityAliases),
+                        source.AssemblyIdentityAliases, names: source.Names),
                     genericContext ?? CliGenericContext.Empty);
         }
         return identities.GetTypeIdentity(types.Resolve(source, handle).Key);

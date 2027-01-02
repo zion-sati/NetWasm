@@ -17,6 +17,7 @@ namespace NetWasm.Compiler.Metadata.Tests.Assemblies.Methods;
 public sealed class RuntimeAsyncDeclarationReaderTests
 {
     private static readonly AssemblyIdentity Assembly = new("A");
+    private static readonly CliTypeIdentity Task = CliTypeIdentity.Named(Assembly, "System.Threading.Tasks", "Task", false);
     private static readonly MethodDefinitionHandle Method = MetadataTokens.MethodDefinitionHandle(1);
     private static readonly MethodDefinitionHandle MoveNext = MetadataTokens.MethodDefinitionHandle(2);
 
@@ -40,6 +41,14 @@ public sealed class RuntimeAsyncDeclarationReaderTests
         Assert.Equal(rewritten ? new(true, null, new EntityKey(Assembly, 0x06000002), null) : default(RuntimeAsyncDeclaration),
             Read(default, 0, builder, machine: true, declaresValueType: declaresValueType));
 
+    // A compiler other than Roslyn may wait for the task in the method that starts the machine, and return nothing.
+    [Theory]
+    [InlineData("System", "Void")]
+    [InlineData("System.Threading.Tasks", "ValueTask")]
+    public void AMethodThatDoesNotReturnItsMachinesTaskKeepsTheMachine(string typeNamespace, string returned) =>
+        Assert.Equal(default, Read(default, 0, "AsyncTaskMethodBuilder", machine: true,
+            returned: CliTypeIdentity.Named(Assembly, typeNamespace, returned, true)));
+
     [Theory]
     [InlineData("AsyncIteratorMethodBuilder", true)]
     [InlineData("AsyncTaskMethodBuilder", false)]
@@ -55,11 +64,16 @@ public sealed class RuntimeAsyncDeclarationReaderTests
     public void AnyOtherMethodIsNone()
     {
         Assert.Equal(default, Read(default, 0, "AsyncTaskMethodBuilder"));
-        Assert.Throws<ArgumentNullException>("tables", () => new RuntimeAsyncDeclarationReader(new Builder(null)).Read(null!, false, Method));
+        Assert.Throws<ArgumentNullException>("tables", () => new RuntimeAsyncDeclarationReader(new Builder(null)).Read(null!, false, Method, Task));
+        Assert.Throws<ArgumentNullException>("returned", () => Read(default, 0, null, returned: null!));
     }
 
     private static RuntimeAsyncDeclaration Read(MethodImplAttributes implementation, int body, string? builder, bool machine = false,
-        bool iterator = false, bool declaresValueType = false)
+        bool iterator = false, bool declaresValueType = false) =>
+        Read(implementation, body, builder, Task, machine, iterator, declaresValueType);
+
+    private static RuntimeAsyncDeclaration Read(MethodImplAttributes implementation, int body, string? builder, CliTypeIdentity returned,
+        bool machine = false, bool iterator = false, bool declaresValueType = false)
     {
         using var metadata = TypeNameFixture.Read(added =>
         {
@@ -68,13 +82,13 @@ public sealed class RuntimeAsyncDeclarationReaderTests
         }, methodBodies: 0x2000);
         var reader = metadata.GetMetadataReader();
         var type = MetadataTokens.TypeDefinitionHandle(1);
-        var tables = new AssemblyDefinitionTables(reader, Assembly, SignatureTypeProviderFactory.Create(Assembly, reader),
+        var tables = new AssemblyDefinitionTables(reader, Assembly, DefinitionTokens.Image, DefinitionNames.Image, SignatureTypeProviderFactory.Create(Assembly, reader),
             new Dictionary<int, Constant>(), new Dictionary<int, NativeImportDeclaration>(), new Dictionary<int, NativeVariadicCall>(),
             machine ? new Dictionary<MethodDefinitionHandle, AsyncStateMachineKickoff> { [Method] = new(type, MoveNext) } : new Dictionary<MethodDefinitionHandle, AsyncStateMachineKickoff>(),
             iterator ? new Dictionary<MethodDefinitionHandle, AsyncIteratorMember> { [Method] = new(type, MoveNext, Method, false) } : new Dictionary<MethodDefinitionHandle, AsyncIteratorMember>(),
             false);
         return new RuntimeAsyncDeclarationReader(new Builder(builder is null ? null : CliTypeIdentity.Named(Assembly,
-            "System.Runtime.CompilerServices", builder, true))).Read(tables, declaresValueType, Method);
+            "System.Runtime.CompilerServices", builder, true))).Read(tables, declaresValueType, Method, returned);
     }
 
     private sealed class Builder(CliTypeIdentity? type) : IStateMachineBuilderReader

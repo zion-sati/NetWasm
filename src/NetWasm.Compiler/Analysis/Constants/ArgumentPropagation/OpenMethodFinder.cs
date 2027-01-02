@@ -28,7 +28,7 @@ internal sealed class OpenMethodFinder(IInlinedMethodOpener inlined) : IOpenMeth
         for (var position = 0; position < bodies.Length; position++)
         {
             // A known-argument copy shares its method's key, but only the direct calls that pass its values reach it.
-            boundary[position] = bodies[position].Method.KnownArguments is null &&
+            boundary[position] = !bodies[position].Method.IsCopy &&
                 boundaryKeys.Contains(bodies[position].Method.Definition.Key);
         }
         foreach (var name in program.CallableMethods.Keys.Concat(program.NativeCallbacks.Keys)

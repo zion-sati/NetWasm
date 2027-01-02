@@ -34,6 +34,12 @@ internal sealed class ExceptionalSuccessorFinder(IExceptionalTransferClassifier 
             var last = block.Instructions[^1].Offset;
             while (next < byStart.Length && regions[byStart[next]].TryOffset <= last) open.Add(byStart[next++]);
             open.RemoveAll(index => regions[index].TryOffset + regions[index].TryLength <= first);
+            // Outside every protected block nothing the block throws goes to a handler here.
+            if (open.Count == 0)
+            {
+                result[block.Index] = [];
+                continue;
+            }
             // The offsets of the block's instructions that may transfer control exceptionally, in order, found once:
             // a region holds one when the first at or after its try's start lies before its end.
             throwing.Clear();

@@ -36,6 +36,11 @@ internal sealed class NonNullCalls(IReadOnlySet<string> methods, IReadOnlyDictio
     internal bool Returns(MethodInstanceModel caller, ImmutableArray<CilInstruction> block, int position, MethodInstanceModel target) =>
         Sources(caller, block, position, target, _sites) is { } sources && sources.All(_methods.Contains);
 
+    // Whether a call whose result comes from there never gives null.
+    internal bool Returns(ReferenceCallSource source) => source.Callee is { } callee
+        ? _methods.Contains(callee)
+        : !source.Targets.IsDefault && source.Targets.All(target => _methods.Contains(target.Method.CanonicalName));
+
     // Whether a value that needs these methods to be a reference that is not null is one: null needs one that may be null.
     internal bool Proves(IReadOnlySet<string>? needs) => needs is not null && needs.All(_methods.Contains);
 
@@ -53,15 +58,21 @@ internal sealed class NonNullCalls(IReadOnlySet<string> methods, IReadOnlyDictio
     public static ImmutableArray<string>? Sources(MethodInstanceModel caller, ImmutableArray<CilInstruction> block, int position,
         MethodInstanceModel target, IReadOnlyDictionary<string, DispatchCallSiteModel> sites)
     {
-        var instruction = block[position];
         if (Direct(block, position, target)) return [target.CanonicalName];
         if (Constrained(block, position)) return null;
-        return sites.TryGetValue($"{caller.CanonicalName}@{instruction.Offset:x8}", out var site) && !site.SharesObjectDispatch &&
-            site.Declaration.DeclaringType.CanonicalName != ObjectType && !site.Targets.IsEmpty
-            ? [.. site.Targets.Select(static target => target.Method.CanonicalName)]
-            : null;
+        var targets = Targets(SiteKey(caller, block[position]), sites);
+        return targets.IsDefault ? null : [.. targets.Select(static target => target.Method.CanonicalName)];
     }
 
-    private static bool Constrained(ImmutableArray<CilInstruction> block, int position) =>
+    internal static string SiteKey(MethodInstanceModel caller, CilInstruction call) => $"{caller.CanonicalName}@{call.Offset:x8}";
+
+    // The targets of a dispatch site, by key, which are all its calls can run: default where they are not (Sources).
+    internal static ImmutableArray<DispatchTargetModel> Targets(string site, IReadOnlyDictionary<string, DispatchCallSiteModel> sites) =>
+        sites.TryGetValue(site, out var known) && !known.SharesObjectDispatch &&
+        known.Declaration.DeclaringType.CanonicalName != ObjectType && !known.Targets.IsEmpty
+            ? known.Targets
+            : default;
+
+    internal static bool Constrained(ImmutableArray<CilInstruction> block, int position) =>
         position >= 1 && block[position - 1].Operation == CilOperation.Constrained;
 }

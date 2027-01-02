@@ -126,4 +126,19 @@ internal static class ExitJoinGraphs
         var handler = graph.Blocks.Where(block => block.StartOffset is >= 1 and < 11).Select(block => block.Index).ToImmutableHashSet();
         return (graph, [Block(6), Block(8)], [Block(2), Block(4)], handler);
     }
+
+    // 0: ldarg; brfalse 2 or on to 2. 2: ldarg; brfalse 5, or on to 4: br 7. 5: nop; br 7. 7: return.
+    internal static ControlFlowGraph Branching() =>
+        ControlFlowGraphBuilder.Build(ControlFlowTestSupport.Body(
+            CliValueKind.Void,
+            1,
+            [],
+            I(0, CilOperation.LoadArgument, new CilOperand.Index(0)),
+            I(1, CilOperation.BranchIfFalse, new CilOperand.BranchTarget(2)),
+            I(2, CilOperation.LoadArgument, new CilOperand.Index(0)),
+            I(3, CilOperation.BranchIfFalse, new CilOperand.BranchTarget(5)),
+            I(4, CilOperation.Branch, new CilOperand.BranchTarget(7)),
+            I(5, CilOperation.Nop),
+            I(6, CilOperation.Branch, new CilOperand.BranchTarget(7)),
+            I(7, CilOperation.Return)));
 }

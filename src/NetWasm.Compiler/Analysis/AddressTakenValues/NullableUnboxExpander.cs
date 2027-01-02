@@ -58,11 +58,13 @@ internal sealed class NullableUnboxExpander(INullableTypeResolver nullableTypes,
         {
             var unbox = body.Instructions[index];
             if (unbox is not { Operation: CilOperation.UnboxAny, Operand: CilOperand.TypeIdentity { Value: var nullable } } ||
-                _nullableTypes.Resolve(nullable) is not { } underlying ||
+                _nullableTypes.Resolve(nullable) is null ||
                 _shapes.Shape(nullable) is not { DeclaredSize: false, Fields: var fields } || !expands(index))
             {
                 continue;
             }
+            // The field has an enum's underlying type whichever name of the enum the nullable has.
+            var underlying = Field(fields, "value").FieldType;
             replacements ??= [.. body.Instructions.Select(static original => new List<CilInstruction> { original })];
             locals ??= body.Locals.ToBuilder();
             localTypes ??= body.LocalSignatureTypes.ToBuilder();

@@ -98,6 +98,8 @@ void netwasm_gc_drain(NetWasmGc *gc);
 bool netwasm_gc_is_marked(const NetWasmGc *gc, uintptr_t address);
 uintptr_t netwasm_gc_base(const NetWasmGc *gc, uintptr_t address);
 bool netwasm_gc_contains(const NetWasmGc *gc, uintptr_t address);
+/* Whether the address is in memory the collector keeps objects in, whether or not one is there. */
+bool netwasm_gc_holds(const NetWasmGc *gc, uintptr_t address);
 bool netwasm_gc_is_collecting(const NetWasmGc *gc);
 
 uint64_t netwasm_gc_collection_count(const NetWasmGc *gc);

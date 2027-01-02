@@ -4,9 +4,9 @@
 // Foundation licenses this file to you under the MIT license.
 // NetWasm adaptation: elements are read, written and created through Array's GetValue, SetValue and CreateInstance,
 // which the compiler lowers for the element types a program names, so every element is held boxed as the
-// interpreter holds every value. Only one-dimensional arrays are created: the rectangular CreateInstance overloads
-// make the compiler root rank 2 and 3 arrays of every element type in the program, which every program compiling an
-// expression would pay for.
+// interpreter holds every value. The rectangular CreateInstance overloads would make the compiler root rank 2 and 3
+// arrays of every element type in the program, which every program compiling an expression would pay for, so an array of
+// several dimensions is created by an instruction of its own type.
 
 namespace System.Linq.Expressions.Interpreter
 {
@@ -109,8 +109,7 @@ namespace System.Linq.Expressions.Interpreter
         }
     }
 
-    // NewArrayBounds: an array with one length per rank. A negative length throws OverflowException, as newarr does.
-    // A one-dimensional array of the given length.
+    // NewArrayBounds of one dimension. A negative length throws OverflowException, as newarr does.
     internal sealed class NewArrayBoundsInstruction(Type elementType) : Instruction
     {
         private readonly Type _elementType = elementType;
@@ -129,5 +128,31 @@ namespace System.Linq.Expressions.Interpreter
             frame.Push(Array.CreateInstance(_elementType, length));
             return 1;
         }
+    }
+
+    // NewArrayBounds of the array type, which has the rank's lengths on the stack.
+    internal sealed class NewRectangularArrayInstruction<TArray>(int rank) : Instruction
+    {
+        private readonly int _rank = rank;
+
+        internal override int ConsumedStack => _rank;
+
+        internal override int ProducedStack => 1;
+
+        internal override int Run(InterpretedFrame frame)
+        {
+            frame.Push(Create(ArrayIndexes.Pop(frame, _rank)));
+            return 1;
+        }
+
+        private static object Create(int[] lengths) => RectangularArrayFactory.Create<TArray>(lengths);
+    }
+
+    internal static class RectangularArrayFactory
+    {
+        // The compiler replaces a call, whose lengths are an argument of the method it is in, with the creation of the array
+        // from each of them.
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.InternalCall)]
+        internal static extern object Create<TArray>(int[] lengths);
     }
 }

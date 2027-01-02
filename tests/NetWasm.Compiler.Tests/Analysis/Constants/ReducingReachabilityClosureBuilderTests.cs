@@ -23,7 +23,7 @@ public sealed class ReducingReachabilityClosureBuilderTests
         var reducer = new QueueReducer([rewritten, ImmutableDictionary<string, CilMethodBody>.Empty]);
         var steps = new RecordingAnalysisSteps();
         var memory = new CountingMemoryReleaser();
-        var builder = AsBuilder(new ReducingReachabilityClosureBuilder(inner, reducer, steps, memory, UntrackedRounds.Instance));
+        var builder = AsBuilder(new ReducingReachabilityClosureBuilder(inner, reducer, steps, memory, UntrackedRounds.Instance, UncheckedSettledProgram.Instance));
 
         Assert.Same(program, builder.Build(null, [new("entry", body.Method.Definition.Key)],
             suppliedState ? roots : null, suppliedState ? rewritten : null));
@@ -41,6 +41,25 @@ public sealed class ReducingReachabilityClosureBuilderTests
         Assert.Equal(1, memory.Releases);
     }
 
+    // A settled program that does not stand is built again from the same bodies.
+    [Fact]
+    public void BuildsASettledProgramAgainUntilItStands()
+    {
+        var body = ConstantArgumentProgramReducerTests.Managed();
+        var program = ConstantArgumentProgramReducerTests.Program(body);
+        var nothing = ImmutableDictionary<string, CilMethodBody>.Empty;
+        var inner = new RecordingBuilder(program);
+        var memory = new CountingMemoryReleaser();
+        var settled = new QueueChecker([false, true]);
+
+        Assert.Same(program, AsBuilder(new ReducingReachabilityClosureBuilder(inner, new QueueReducer([nothing, nothing]),
+            UnrecordedAnalysisSteps.Instance, memory, UntrackedRounds.Instance, settled)).Build(null, [new("entry", body.Method.Definition.Key)]));
+
+        Assert.Equal([nothing, nothing], inner.Inputs);
+        Assert.Equal([(program, ReachabilityRoots.Empty), (program, ReachabilityRoots.Empty)], settled.Checked);
+        Assert.Equal(1, memory.Releases);
+    }
+
     // The next closure gives a cut instance its cut body again, so a rewrite of one would repeat every round.
     [Fact]
     public void RejectsARewriteOfTheGenericCycleCutoffsBody()
@@ -51,7 +70,7 @@ public sealed class ReducingReachabilityClosureBuilderTests
         var inner = new RecordingBuilder(program);
         var reducer = new QueueReducer([ImmutableDictionary<string, CilMethodBody>.Empty.Add(body.Method.CanonicalName, cut)]);
         var builder = AsBuilder(new ReducingReachabilityClosureBuilder(inner, reducer, UnrecordedAnalysisSteps.Instance,
-            new CountingMemoryReleaser(), UntrackedRounds.Instance));
+            new CountingMemoryReleaser(), UntrackedRounds.Instance, UncheckedSettledProgram.Instance));
 
         var exception = Assert.Throws<InvalidOperationException>(() =>
             builder.Build(null, [new("entry", body.Method.Definition.Key)]));
@@ -68,10 +87,10 @@ public sealed class ReducingReachabilityClosureBuilderTests
         var steps = UnrecordedAnalysisSteps.Instance;
         var memory = new CountingMemoryReleaser();
         Assert.Throws<ArgumentNullException>(() =>
-            new ReducingReachabilityClosureBuilder(null!, reducer, steps, memory, UntrackedRounds.Instance));
+            new ReducingReachabilityClosureBuilder(null!, reducer, steps, memory, UntrackedRounds.Instance, UncheckedSettledProgram.Instance));
         Assert.Throws<ArgumentNullException>(() =>
-            new ReducingReachabilityClosureBuilder(inner, null!, steps, memory, UntrackedRounds.Instance));
-        var builder = AsBuilder(new ReducingReachabilityClosureBuilder(inner, reducer, steps, memory, UntrackedRounds.Instance));
+            new ReducingReachabilityClosureBuilder(inner, null!, steps, memory, UntrackedRounds.Instance, UncheckedSettledProgram.Instance));
+        var builder = AsBuilder(new ReducingReachabilityClosureBuilder(inner, reducer, steps, memory, UntrackedRounds.Instance, UncheckedSettledProgram.Instance));
 
         Assert.Throws<ArgumentNullException>(() => builder.Build(null, null!));
         Assert.Empty(inner.Inputs);
@@ -102,6 +121,19 @@ public sealed class ReducingReachabilityClosureBuilderTests
         {
             Calls++;
             return _results.Dequeue();
+        }
+    }
+
+    private sealed class QueueChecker(IEnumerable<bool> answers) : ISettledProgramChecker
+    {
+        private readonly Queue<bool> _answers = new(answers);
+
+        public List<(ReachableProgram Program, ReachabilityRoots Roots)> Checked { get; } = [];
+
+        public bool Check(ReachableProgram program, ReachabilityRoots roots)
+        {
+            Checked.Add((program, roots));
+            return _answers.Dequeue();
         }
     }
 

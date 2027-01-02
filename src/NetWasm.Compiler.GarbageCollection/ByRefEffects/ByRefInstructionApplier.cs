@@ -95,6 +95,11 @@ internal sealed class ByRefInstructionApplier(
             case CilOperation.StoreStaticField:
                 marks.Escape(stack[^1]);
                 break;
+            case CilOperation.StoreArgument:
+                // `a = ref b`: what a is read for from here on may be done to b, and counts only as done to a. An address
+                // from a itself, as in `a = ref Unsafe.Add(ref a, 1)`, is still a's.
+                marks.MarkUnknown([stack[^1].Remove(ReadIndex(instruction))]);
+                break;
             case CilOperation.StoreArrayElement:
             case CilOperation.StoreArrayElementReference:
             case CilOperation.StoreRectangularArrayElement:
@@ -144,7 +149,6 @@ internal sealed class ByRefInstructionApplier(
             CilOperation.BranchIfLessThanUnsigned or
             CilOperation.BranchIfLessThanOrEqualSigned or
             CilOperation.BranchIfLessThanOrEqualUnsigned or
-            CilOperation.StoreArgument or
             CilOperation.StoreLocal or CilOperation.Readonly or
             CilOperation.Volatile or CilOperation.Unaligned or
             CilOperation.Constrained or CilOperation.Leave or

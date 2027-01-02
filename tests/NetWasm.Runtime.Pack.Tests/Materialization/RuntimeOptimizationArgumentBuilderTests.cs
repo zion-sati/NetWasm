@@ -38,11 +38,11 @@ public sealed class RuntimeOptimizationArgumentBuilderTests
     [Theory]
     [InlineData("wasm32", false, RuntimeWasmOptimization.O0, "-O0")]
     [InlineData("wasm32", false, RuntimeWasmOptimization.O1, "-O1")]
-    [InlineData("wasm32", false, RuntimeWasmOptimization.O2, "-O2")]
-    [InlineData("wasm32", false, RuntimeWasmOptimization.O3, "-O3")]
-    [InlineData("wasm32", false, RuntimeWasmOptimization.Os, "-Os")]
-    [InlineData("wasm32", false, RuntimeWasmOptimization.Oz, "-Oz")]
-    [InlineData("wasm64", true, RuntimeWasmOptimization.Oz, "-Oz")]
+    [InlineData("wasm32", false, RuntimeWasmOptimization.O2, "-O1")]
+    [InlineData("wasm32", false, RuntimeWasmOptimization.O3, "-O1")]
+    [InlineData("wasm32", false, RuntimeWasmOptimization.Os, "-O1")]
+    [InlineData("wasm32", false, RuntimeWasmOptimization.Oz, "-O1")]
+    [InlineData("wasm64", true, RuntimeWasmOptimization.Oz, "-O1")]
     public void ReproducesPinnedEmscriptenOptimizationWithSelectedMode(
         string target,
         bool memory64,

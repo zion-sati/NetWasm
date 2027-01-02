@@ -53,17 +53,17 @@ public sealed class BrowserManagedInliningTests
     public void UnknownModeKeepsItsOriginalDiagnosticDespiteWorkspaceCleanup()
     {
         Assert.Throws<ArgumentOutOfRangeException>(() => BrowserComponentCoreModules.CreateOrderedLinkPlan(
-            new("application", "runtime", "output", ComponentTarget.Wasm32Wasi02,
+            new("application", "runtime", "output", ComponentTarget.Wasm32Wasi03,
                 Optimization: (FinalWasmOptimization)255),
             new("environment", "host", "adapter", "merged", "sanitized", "runtime-sanitized")));
         Assert.Throws<ArgumentOutOfRangeException>(() => BrowserRawCoreModules.CreateOrderedLinkPlan(
-            new("application", "runtime", "output", ComponentTarget.Wasm32Wasi02,
+            new("application", "runtime", "output", ComponentTarget.Wasm32Wasi03,
                 (FinalWasmOptimization)255), new("temporary", "linked")));
     }
 
     public static IEnumerable<object[]> ModesAndWidths =>
         from mode in Enum.GetValues<FinalWasmOptimization>()
-        from target in new[] { ComponentTarget.Wasm32Wasi02, ComponentTarget.Wasm64Wasi02 }
+        from target in new[] { ComponentTarget.Wasm32Wasi03, ComponentTarget.Wasm64Wasi03 }
         select new object[] { mode, target };
 
     [Theory]

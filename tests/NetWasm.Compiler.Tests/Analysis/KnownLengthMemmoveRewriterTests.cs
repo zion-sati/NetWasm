@@ -255,9 +255,12 @@ public sealed class KnownLengthMemmoveRewriterTests
         var graphs = new ControlFlowGraphBuilderFactory().Create();
         var called = new OperandCalledMethodResolver();
         var lengths = KnownLengthAnalyzerFactory.Create(Stacks(), called);
-        Assert.Throws<ArgumentNullException>(() => new KnownLengthMemmoveRewriter(null!, called, lengths, true));
-        Assert.Throws<ArgumentNullException>(() => new KnownLengthMemmoveRewriter(graphs, null!, lengths, true));
-        Assert.Throws<ArgumentNullException>(() => new KnownLengthMemmoveRewriter(graphs, called, null!, true));
+        Assert.Throws<ArgumentNullException>(() => new KnownLengthCallFinder(null!, called, lengths));
+        Assert.Throws<ArgumentNullException>(() => new KnownLengthCallFinder(graphs, null!, lengths));
+        Assert.Throws<ArgumentNullException>(() => new KnownLengthCallFinder(graphs, called, null!));
+        Assert.Throws<ArgumentNullException>(() => new KnownLengthCallFinder(graphs, called, lengths).Find(null!, "Memmove"));
+        Assert.Throws<ArgumentNullException>(() => new KnownLengthCallFinder(graphs, called, lengths).Find(Body([], static code => code.Return()), null!));
+        Assert.Throws<ArgumentNullException>(() => new KnownLengthMemmoveRewriter(null!, true));
         Assert.Throws<ArgumentNullException>(() => Rewriter().Rewrite(null!));
     }
 
@@ -411,9 +414,9 @@ public sealed class KnownLengthMemmoveRewriterTests
     }
 
     private static KnownLengthMemmoveRewriter Rewriter(bool enabled = true, IReachingStores? stores = null) =>
-        new(new ControlFlowGraphBuilderFactory().Create(), new OperandCalledMethodResolver(),
+        new(new KnownLengthCallFinder(new ControlFlowGraphBuilderFactory().Create(), new OperandCalledMethodResolver(),
             new KnownLengthAnalyzer(Stacks(), stores ?? new ReachingStores(StoredSlots.Locals), new AddressTakenLocalFinder(),
-                new StringLengthCallClassifier(new OperandCalledMethodResolver())), enabled);
+                new StringLengthCallClassifier(new OperandCalledMethodResolver()))), enabled);
 
     private static ITypedStackValidator Stacks()
     {

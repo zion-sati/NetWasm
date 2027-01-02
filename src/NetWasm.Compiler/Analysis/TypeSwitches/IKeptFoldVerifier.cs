@@ -9,8 +9,8 @@ namespace NetWasm.Compiler.Analysis.TypeSwitches;
 
 internal interface IKeptFoldVerifier
 {
-    // Keeps the folds of the bodies a reduction rewrote since the last build from a body that build folded, and fails the
-    // compile once the program can make the type of a fold it keeps.
+    // Keeps the folds of the bodies a reduction rewrote since the last build from a body that build folded, and records
+    // a contradiction once the program can make the type of a fold it keeps.
     void Verify(
         TypeSwitchLedger switches,
         ImmutableDictionary<string, CilMethodBody>? rewrittenBodies,

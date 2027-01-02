@@ -8,6 +8,7 @@ import {
   consoleLine,
   createLineOutput,
   mergeEnvironment,
+  mergeVariables,
   readEnvironmentOverride,
 } from "./session-options.mjs";
 
@@ -32,6 +33,14 @@ test("merges environment overrides and keeps the configuration otherwise", () =>
   const merged = mergeEnvironment(configuration, { A: "2", B: "3" });
   assert.deepEqual(merged.environment, [{ name: "A", value: "2" }, { name: "B", value: "3" }]);
   assert.deepEqual(merged.grants, { clocks: [], environment: ["A", "B"] });
+});
+
+test("an override's variables win over the build's", () => {
+  const variables = Object.freeze([Object.freeze({ name: "A", value: "1" }), Object.freeze({ name: "C", value: "4" })]);
+  assert.equal(mergeVariables(variables, undefined), variables);
+  assert.deepEqual(mergeVariables(variables, {}), [{ name: "A", value: "1" }, { name: "C", value: "4" }]);
+  assert.deepEqual(mergeVariables(variables, { A: "2", B: "3" }),
+    [{ name: "A", value: "2" }, { name: "C", value: "4" }, { name: "B", value: "3" }]);
 });
 
 test("delivers complete lines, joins split characters and flushes the remainder", () => {

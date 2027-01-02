@@ -10,10 +10,10 @@ namespace NetWasm.Compiler.Analysis.Ranges;
 
 internal sealed class RangeSlotPlanner(IUntrackedSlotFinder untracked) : IRangeSlotPlanner
 {
-    // The most slot ranges the states at a method's blocks hold, its reachable blocks times its slots. A state
-    // holds every slot, so a method with thousands of both, such as a long else-if chain in Debug IL, where each
-    // condition has a local of its own, would take gigabytes; such a method is left unanalyzed, and its branches and
-    // checks stay as they are.
+    // The most slot ranges the states at a method's blocks hold, its reachable blocks times its slots. States share
+    // the slots they have in common, but in the worst case that is none, and a method with thousands of both, such as
+    // a long else-if chain in Debug IL, where each condition has a local of its own, would take gigabytes; such a
+    // method is left unanalyzed, and its branches and checks stay as they are.
     internal const long MaximumSlotRanges = 1 << 24;
 
     private readonly IUntrackedSlotFinder _untracked = untracked ?? throw new ArgumentNullException(nameof(untracked));

@@ -5,16 +5,17 @@ using System.Collections.Immutable;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using NetWasm.Hosting.Build.Digests;
 
 namespace NetWasm.Compiler.Tasks.Artifacts;
 
 internal sealed class CompilerArtifactManifestBuilder : ICompilerArtifactManifestBuilder
 {
     private const int SchemaVersion = 1;
-    private readonly IArtifactFileDigestCalculator _digests;
+    private readonly IFileDigestReader _digests;
     private readonly IArtifactPathResolver _paths;
 
-    public CompilerArtifactManifestBuilder(IArtifactFileDigestCalculator digests, IArtifactPathResolver paths)
+    public CompilerArtifactManifestBuilder(IFileDigestReader digests, IArtifactPathResolver paths)
     {
         _digests = digests ?? throw new ArgumentNullException(nameof(digests));
         _paths = paths ?? throw new ArgumentNullException(nameof(paths));
@@ -87,7 +88,7 @@ internal sealed class CompilerArtifactManifestBuilder : ICompilerArtifactManifes
         return new CompilerArtifactManifestInput(
             input.Kind,
             NormalizePath(fullPath, resolvedProject),
-            _digests.Calculate(fullPath));
+            _digests.Read(fullPath));
     }
 
     private CompilerArtifactOutputIdentity CreateOutput(
@@ -104,7 +105,7 @@ internal sealed class CompilerArtifactManifestBuilder : ICompilerArtifactManifes
             output.Kind,
             output.MediaType,
             NormalizePath(fullPath, resolvedProject),
-            _digests.Calculate(fullPath),
+            _digests.Read(fullPath),
             output.CopyToPublishDirectory);
     }
 

@@ -33,7 +33,9 @@ public sealed class ManagedAssemblyLoader(
         ImmutableDictionary<(AssemblyIdentity Assembly, string FullName), AssemblyIdentity>? typeForwarders = null,
         INativeImportBinder? nativeBinding = null,
         INativeVariadicCallPlanner? nativeVariadics = null,
-        JavaScriptImportBinding? javaScriptBinding = null) =>
-        ManagedAssemblyParserFactory.Create(_stackKinds, _nativeImports, _nativeCallbacks, nativeBinding, nativeVariadics, javaScriptBinding)
+        JavaScriptImportBinding? javaScriptBinding = null,
+        IDefinitionAssigner? definitions = null) =>
+        ManagedAssemblyParserFactory.Create(_stackKinds, _nativeImports, _nativeCallbacks, nativeBinding, nativeVariadics, javaScriptBinding,
+                definitions)
             .Parse(path, _images.Read(path), new AssemblyIdentityAliases(referenceAssemblyAliases, typeForwarders));
 }

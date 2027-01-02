@@ -6,6 +6,7 @@ using NetWasm.Compiler.Analysis;
 using NetWasm.Compiler.Analysis.Constants;
 using NetWasm.Compiler.Analysis.Constants.ArgumentPropagation;
 using NetWasm.Compiler.Analysis.Constants.SpanParameters;
+using NetWasm.Compiler.Analysis.Constants.StructParameters;
 using NetWasm.Compiler.ControlFlow;
 using NetWasm.Compiler.Core;
 
@@ -16,7 +17,7 @@ using static PropagationFixtures;
 
 public sealed class ReliedArgumentFinderTests
 {
-    private static ReliedArgumentFinder Finder() => new ReliedArgumentFinder(new SpanAddressReadDecider(new SpanPropertyReadReader(new MethodFacts()), new SpanFieldReadReader()));
+    private static ReliedArgumentFinder Finder() => new ReliedArgumentFinder(new ParameterAddressReadDecider(new SpanPropertyReadReader(new MethodFacts()), new ParameterFieldLoadReader()));
 
     [Fact]
     public void NotesStoredArgumentsAndDropsThoseWhoseAddressIsTaken()
@@ -51,9 +52,26 @@ public sealed class ReliedArgumentFinderTests
         var body = Bodied(Static(1, CliValueKind.ValueType), At(0, CilOperation.LoadArgumentAddress, 0),
             Instruction(1, CilOperation.Call, new CilOperand.MethodInstance(read)), Instruction(2, CilOperation.Return));
 
-        var relied = Finder().Find(body, [[new ScalarConstant.EmptySpan()]]);
+        var relied = Finder().Find(body, [[new ScalarConstant.SpanLength(3)]]);
 
         Assert.NotNull(relied.Values[0]);
+    }
+
+    // What reads a default struct before its address goes elsewhere is found on its own (UnchangedParameterReadFinder).
+    [Fact]
+    public void KeepsADefaultStructWhoseAddressIsTaken()
+    {
+        var body = Bodied(Static(1, CliValueKind.ValueType, CliValueKind.ValueType, CliValueKind.ValueType),
+            At(0, CilOperation.LoadArgumentAddress, 0), Instruction(1, CilOperation.Pop),
+            At(2, CilOperation.LoadArgumentAddress, 1), Instruction(3, CilOperation.Pop),
+            At(4, CilOperation.LoadArgumentAddress, 2), Instruction(5, CilOperation.Pop), Instruction(6, CilOperation.Return));
+
+        var relied = Finder().Find(body, [[new ScalarConstant.DefaultStruct()], null, [new ScalarConstant.DefaultStruct(), Int(1)]]);
+
+        Assert.Equal(new ScalarConstant.DefaultStruct(), Assert.Single(relied.Values[0]!));
+        Assert.Equal(new ScalarConstant.DefaultStruct(), Assert.Single(relied.Relied[0]!));
+        Assert.Null(relied.Values[1]);
+        Assert.Null(relied.Values[2]);
     }
 
     [Fact]

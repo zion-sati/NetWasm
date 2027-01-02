@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using System.Collections.Immutable;
+using NetWasm.Compiler.Analysis.RuntimeAsync;
 using NetWasm.Compiler.Core;
 
 namespace NetWasm.Compiler.Analysis;
@@ -20,4 +21,13 @@ internal static class CilPrefixes
         }
         return index;
     }
+
+    // Whether the call passes its receiver by address, for whatever type the receiver has.
+    internal static bool IsConstrained(ImmutableArray<CilInstruction> instructions, int index) =>
+        index > 0 && instructions[index - 1].Operation == CilOperation.Constrained;
+
+    // Whether nothing before the call belongs to it: no prefix, and no request that is for this call alone. Only such a call may
+    // be opened or replaced by other instructions.
+    internal static bool StandsAlone(ImmutableArray<CilInstruction> instructions, int index) =>
+        FirstOf(instructions, index) == index && !(index > 0 && RuntimeAsyncVirtualRequest.Is(instructions[index - 1]));
 }

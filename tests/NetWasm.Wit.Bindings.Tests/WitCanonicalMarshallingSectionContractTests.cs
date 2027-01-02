@@ -18,17 +18,20 @@ public sealed class WitCanonicalMarshallingSectionContractTests
         var reachability = new WitCanonicalTypeReachabilityResolver();
         var syntax = new WitBindingSyntaxFormatter(new WitTypeDefinitionClassifier());
         var writers = new CodeWriterFactory();
+        var sentHandles = new WitSentHandleFinder();
 
         Assert.Throws<ArgumentNullException>(() => new WitCanonicalMarshallingTypeSectionWriter(
-            null!, layouts, reachability, syntax, writers));
+            null!, layouts, reachability, syntax, writers, sentHandles));
         Assert.Throws<ArgumentNullException>(() => new WitCanonicalMarshallingTypeSectionWriter(
-            types, null!, reachability, syntax, writers));
+            types, null!, reachability, syntax, writers, sentHandles));
         Assert.Throws<ArgumentNullException>(() => new WitCanonicalMarshallingTypeSectionWriter(
-            types, layouts, null!, syntax, writers));
+            types, layouts, null!, syntax, writers, sentHandles));
         Assert.Throws<ArgumentNullException>(() => new WitCanonicalMarshallingTypeSectionWriter(
-            types, layouts, reachability, null!, writers));
+            types, layouts, reachability, null!, writers, sentHandles));
         Assert.Throws<ArgumentNullException>(() => new WitCanonicalMarshallingTypeSectionWriter(
-            types, layouts, reachability, syntax, null!));
+            types, layouts, reachability, syntax, null!, sentHandles));
+        Assert.Throws<ArgumentNullException>(() => new WitCanonicalMarshallingTypeSectionWriter(
+            types, layouts, reachability, syntax, writers, null!));
     }
 
     [Fact]
@@ -61,7 +64,8 @@ public sealed class WitCanonicalMarshallingSectionContractTests
             new NetWasm.Compiler.Core.CanonicalAbiMemoryLayoutPlanner(),
             new WitCanonicalTypeReachabilityResolver(),
             new WitBindingSyntaxFormatter(new WitTypeDefinitionClassifier()),
-            new CodeWriterFactory()));
+            new CodeWriterFactory(),
+            new WitSentHandleFinder()));
 
         var source = section.Generate(document, world);
 

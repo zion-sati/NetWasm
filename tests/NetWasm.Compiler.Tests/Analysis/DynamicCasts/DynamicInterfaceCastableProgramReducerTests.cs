@@ -11,7 +11,8 @@ using static NetWasm.Compiler.Tests.Analysis.Constants.SoleAllocatedTypeFixtures
 
 namespace NetWasm.Compiler.Tests.Analysis.DynamicCasts;
 
-// Only a program that allocates a class implementing IDynamicInterfaceCastable has its bodies rewritten, each once.
+// Only a program that allocates a class implementing IDynamicInterfaceCastable has its bodies rewritten, the helpers' own
+// excepted.
 public sealed class DynamicInterfaceCastableProgramReducerTests
 {
     private static readonly CliTypeIdentity Castable = Named("Castable");
@@ -46,19 +47,27 @@ public sealed class DynamicInterfaceCastableProgramReducerTests
         AssertLeftAlone(Allocating(CliTypeIdentity.Named(Assembly, "Fixture", "Proxy", true), Trivial()));
     }
 
+    // An edited method is a program with the types of the whole one.
     [Fact]
-    public void AHelperAndABodyThatCallsOneAreLeftAlone()
+    public void TheTypesAreLookedThroughOnlyForAMethodThatHasAUse()
     {
-        var helper = Method(2) with { Definition = Method(2).Definition with { DeclaringType = Helpers } };
-        AssertLeftAlone(Allocating(Proxy, Managed(helper, Instruction(0, CilOperation.Return))));
-        AssertLeftAlone(Allocating(Proxy, Calling(new CilOperand.MethodInstance(helper))));
+        var relationships = new Counted(new PairsAssignable([(Proxy, Castable)]));
+        var rewriter = new Rewriter();
+        var program = Allocating(Proxy, Trivial());
+
+        Assert.Empty(new DynamicInterfaceCastableProgramReducer(relationships, new Names(), new Uses(false), rewriter, Castable).Reduce(program, ReachabilityRoots.Empty));
+        Assert.Equal(0, relationships.Asked);
+        Assert.Empty(rewriter.Asked);
+        Assert.Single(new DynamicInterfaceCastableProgramReducer(relationships, new Names(), new Uses(true), rewriter, Castable).Reduce(program, ReachabilityRoots.Empty));
+        Assert.Equal(1, relationships.Asked);
     }
 
     [Fact]
-    public void ABodyThatCallsAnyOtherMethodIsRewritten()
+    public void AHelperIsLeftAloneAndABodyThatCallsOneIsNot()
     {
-        Assert.Single(Reducer(new()).Reduce(Allocating(Proxy, Calling(new CilOperand.MethodInstance(Method(3)))), ReachabilityRoots.Empty));
-        Assert.Single(Reducer(new()).Reduce(Allocating(Proxy, Calling(new CilOperand.None())), ReachabilityRoots.Empty));
+        var helper = Method(2) with { Definition = Method(2).Definition with { DeclaringType = Helpers } };
+        AssertLeftAlone(Allocating(Proxy, Managed(helper, Instruction(0, CilOperation.Return))));
+        Assert.Single(Reducer(new()).Reduce(Allocating(Proxy, Calling(new CilOperand.MethodInstance(helper))), ReachabilityRoots.Empty));
     }
 
     [Fact]
@@ -82,7 +91,23 @@ public sealed class DynamicInterfaceCastableProgramReducerTests
     }
 
     private static DynamicInterfaceCastableProgramReducer Reducer(Rewriter rewriter) =>
-        new(new PairsAssignable([(Proxy, Castable)]), new MethodFacts(), new Names(), rewriter, Castable);
+        new(new PairsAssignable([(Proxy, Castable)]), new Names(), new Uses(true), rewriter, Castable);
+
+    private sealed class Uses(bool has) : IDynamicCastUseDetector
+    {
+        public bool Detect(ManagedMethodBody method) => has;
+    }
+
+    private sealed class Counted(ITypeRelationshipClassifier relationships) : ITypeRelationshipClassifier
+    {
+        public int Asked { get; private set; }
+
+        public TypeRelationship Classify(CliTypeIdentity candidate, CliTypeIdentity target)
+        {
+            Asked++;
+            return relationships.Classify(candidate, target);
+        }
+    }
 
     private sealed class Rewriter(bool changes = true) : IDynamicCastBodyRewriter
     {

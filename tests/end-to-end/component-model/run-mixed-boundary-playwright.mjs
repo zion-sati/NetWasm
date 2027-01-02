@@ -5,9 +5,9 @@ import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
 import { chromium } from "playwright";
 
-import { addRuntimeCompatibilityModules } from "../runtime-compatibility-module-map.mjs";
+import { addLinkedModuleHost } from "../linked-module-host-files.mjs";
 
-var [modulePath, manifestPath, adapterPath, target] = process.argv.slice(2);
+var [modulePath, manifestPath, programPath, target] = process.argv.slice(2);
 var files = {
   "/": ["text/html", "<!doctype html><meta charset=\"utf-8\"><title>NetWasm mixed boundary</title>"],
   "/application.wasm": ["application/wasm", await readFile(modulePath)],
@@ -19,7 +19,7 @@ var files = {
   "/NetWasm.Runtime.Tests/monotonic-clock-imports.mjs": ["text/javascript", await readFile(
     new URL("../../NetWasm.Runtime.Tests/monotonic-clock-imports.mjs", import.meta.url))],
 };
-var compatibilityHostUrl = await addRuntimeCompatibilityModules(files, adapterPath);
+var hostUrl = await addLinkedModuleHost(files, programPath);
 var server = createServer((request, response) => {
   var entry = files[request.url];
   if (!entry) {
@@ -43,17 +43,19 @@ try {
   await page.goto(`http://127.0.0.1:${server.address().port}/`, {
     waitUntil: "domcontentloaded",
   });
-  await page.evaluate(async ({ compatibilityHostUrl, target }) => {
-    var [{ instantiateNetWasm }, { runMixedBoundary }] = await Promise.all([
-      import(compatibilityHostUrl),
+  await page.evaluate(async ({ hostUrl, target }) => {
+    var [{ openLinkedModule }, { runMixedBoundary }, { program }] = await Promise.all([
+      import(hostUrl),
       import("/mixed-boundary-contract.mjs"),
+      import("/program.mjs"),
     ]);
     await runMixedBoundary(
-      instantiateNetWasm,
+      openLinkedModule,
       new Uint8Array(await (await fetch("/application.wasm")).arrayBuffer()),
       await (await fetch("/manifest.json")).json(),
+      program,
       target);
-  }, { compatibilityHostUrl, target });
+  }, { hostUrl, target });
   console.log(`Component Model mixed boundary ${target} Chromium PASS`);
 } finally {
   await browser.close();

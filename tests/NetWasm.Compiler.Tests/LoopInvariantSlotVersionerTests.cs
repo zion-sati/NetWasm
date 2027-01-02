@@ -40,12 +40,33 @@ public sealed class LoopInvariantSlotVersionerTests
         var planner = new Planner();
         var fallback = InFunctionLoopVersionFallback.Instance;
         var methods = new Marks();
-        Assert.Throws<ArgumentNullException>(() => new LoopInvariantSlotVersioner(null!, stacks, planner, fallback, methods, true));
-        Assert.Throws<ArgumentNullException>(() => new LoopInvariantSlotVersioner(graphs, null!, planner, fallback, methods, true));
-        Assert.Throws<ArgumentNullException>(() => new LoopInvariantSlotVersioner(graphs, stacks, null!, fallback, methods, true));
-        Assert.Throws<ArgumentNullException>(() => new LoopInvariantSlotVersioner(graphs, stacks, planner, null!, methods, true));
-        Assert.Throws<ArgumentNullException>(() => new LoopInvariantSlotVersioner(graphs, stacks, planner, fallback, null!, true));
+        var proofs = new MovedProofCarrier();
+        Assert.Throws<ArgumentNullException>(() => new LoopInvariantSlotVersioner(null!, stacks, planner, fallback, methods, proofs, true));
+        Assert.Throws<ArgumentNullException>(() => new LoopInvariantSlotVersioner(graphs, null!, planner, fallback, methods, proofs, true));
+        Assert.Throws<ArgumentNullException>(() => new LoopInvariantSlotVersioner(graphs, stacks, null!, fallback, methods, proofs, true));
+        Assert.Throws<ArgumentNullException>(() => new LoopInvariantSlotVersioner(graphs, stacks, planner, null!, methods, proofs, true));
+        Assert.Throws<ArgumentNullException>(() => new LoopInvariantSlotVersioner(graphs, stacks, planner, fallback, null!, proofs, true));
+        Assert.Throws<ArgumentNullException>(() => new LoopInvariantSlotVersioner(graphs, stacks, planner, fallback, methods, null!, true));
         Assert.Throws<ArgumentNullException>(() => Versioner(planner).Rewrite(null!));
+    }
+
+    // What is proven of an instruction holds in the loop and in its copy, and of one outside the loop where it is.
+    [Fact]
+    public void AProofReachesTheCopyToo()
+    {
+        var body = Body(Sum);
+        body = body with { ArrayBoundsProof = new(body.Instructions, body.Locals, body.LocalSignatureTypes, [0, Head + 1, Back + 1]) };
+
+        var result = Versioner(new Planner(SumLoop with { Slots = [new InvariantSlot(true, 0, null, false)] })).Rewrite(body);
+
+        var proof = result.ArrayBoundsProof!;
+        Assert.True(proof.Describes(result.Instructions, result.Locals, result.LocalSignatureTypes));
+        // The test's two instructions and the jump into the copy lie ahead of it, a branch out of it and the jump behind it.
+        var copy = Jump + 3;
+        var grown = copy + Back - Head + 2 - Jump;
+        Assert.Equal([0, copy + 1, Head + 1 + grown, Back + 1 + grown], proof.AccessOffsets.Order());
+        Assert.Equal(body.Instructions[Head + 1].Operation, result.Instructions[copy + 1].Operation);
+        Assert.Equal(body.Instructions[Back + 1].Operation, result.Instructions[Back + 1 + grown].Operation);
     }
 
     // The jump into the loop becomes: a test of each slot, a jump into the copy's condition, the copy, a jump past the
@@ -338,7 +359,7 @@ public sealed class LoopInvariantSlotVersionerTests
     private static LoopInvariantSlotVersioner Versioner(
         Planner planner, ILoopVersionFallback? fallback = null, Marks? methods = null, Stacks? stacks = null, bool enabled = true) =>
         new(new ControlFlowGraphBuilderFactory().Create(), stacks ?? new Stacks(), planner, fallback ?? InFunctionLoopVersionFallback.Instance,
-            methods ?? new Marks(), enabled);
+            methods ?? new Marks(), new MovedProofCarrier(), enabled);
 
     // Gives every instruction an empty entry stack, or AtJump at the jump into the loop, or none there where Unreached.
     private sealed class Stacks : ITypedStackValidator

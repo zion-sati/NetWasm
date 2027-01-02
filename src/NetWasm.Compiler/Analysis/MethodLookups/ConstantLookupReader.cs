@@ -26,7 +26,7 @@ internal sealed class ConstantLookupReader(
     // typeof(T) [.MakeByRefType()]; stelem.ref), or Type.EmptyTypes or Array.Empty<Type>(); ldnull for modifiers. They
     // must follow one another, with nothing branching into them, from the name to the call.
     public ConstantLookup? Read(
-        StackSlotProducers producers, int call, int slot, LookupKind kind, ImmutableArray<LookupArgument> arguments)
+        StackSlotProducers producers, int call, int slot, MemberLookupKind kind, ImmutableArray<LookupArgument> arguments)
     {
         ArgumentNullException.ThrowIfNull(producers);
         var instructions = producers.Body.Instructions;

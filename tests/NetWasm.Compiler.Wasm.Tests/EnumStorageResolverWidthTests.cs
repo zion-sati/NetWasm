@@ -40,7 +40,7 @@ public sealed class EnumStorageResolverWidthTests
 
             var result = Assert.Single(resolver.Resolve());
 
-            Assert.Equal(7, result.TypeId);
+            Assert.Equal(7, result.TypeId.Value);
             Assert.Same(enumType, result.EnumType);
             Assert.Equal(underlying, result.UnderlyingType);
             Assert.Equal(size, result.Layout.Size);

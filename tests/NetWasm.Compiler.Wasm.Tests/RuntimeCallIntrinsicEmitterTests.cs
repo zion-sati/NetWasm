@@ -1,6 +1,11 @@
 // Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using NetWasm.Compiler.Wasm.Emission.Instructions;
+using NetWasm.Compiler.Wasm.Encoding;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Wasm.Emission;
 using NetWasm.Compiler.Wasm.Emission.Instructions.Runtime;
@@ -73,7 +78,8 @@ public sealed class RuntimeCallIntrinsicEmitterTests
         var request = EmitterTestSupport.CreateRuntimeIntrinsicRequest(RuntimeIntrinsic.ArrayElementType, [CliValueKind.I4]);
         var arguments = Array.Empty<int>();
         int? thrown = null;
-        var run = Run(new StringAllocateIntrinsicEmitter(Layout, Imports, new AddressInstructionEmitter(Layout), new ThrowingCall()),
+        var roots = new MarkingRootPublication();
+        var run = Run(new StringAllocateIntrinsicEmitter(Layout, Imports, new AddressInstructionEmitter(Layout), new ThrowingCall(), roots),
             request, (function, run) =>
             {
                 if (function == ThrowingCall.Function)
@@ -87,10 +93,65 @@ public sealed class RuntimeCallIntrinsicEmitterTests
                 run.PushI32(allocated);
             }, 21);
 
-        Assert.Equal([0, 21, Layout.StringTypeId], arguments);
+        Assert.Empty(roots.Published);
+        Assert.Equal([0, 21, Layout.StringTypeId.Value], arguments);
         Assert.Equal(allocated == 0, run.Stopped);
         Assert.Equal(allocated == 0 ? (int)ManagedExceptionKind.OutOfMemory : null, thrown);
         Assert.Equal(allocated, run.I32(request.Local(0, CliValueKind.ManagedReference)));
+    }
+
+    // A string whose call left its roots to the allocation takes its slot from a run, where nothing is published. Only
+    // where the run has none are the roots published, before the call that may collect.
+    [Theory]
+    [InlineData(3000, 0, 1)]
+    [InlineData(0, 3000, 2)]
+    [InlineData(0, 0, 3)]
+    public void AStringsRootsArePublishedOnlyBeforeItsFallback(int fromRun, int fromFallback, int calls)
+    {
+        var request = EmitterTestSupport.CreateRuntimeIntrinsicRequest(RuntimeIntrinsic.StringAllocate, [CliValueKind.I4]);
+        request = request with { Call = request.Call with { LeavesRootsToTargets = true } };
+        var selection = request.Instruction.Target.RuntimeImportSelection;
+        var made = new List<uint>();
+        var roots = new CountingPublication();
+        var run = Run(new StringAllocateIntrinsicEmitter(Layout, Imports, new AddressInstructionEmitter(Layout), new ThrowingCall(), roots),
+            request, (function, run) =>
+            {
+                made.Add(function);
+                if (function == ThrowingCall.Function)
+                {
+                    Assert.Equal((int)ManagedExceptionKind.OutOfMemory, run.PopI32());
+                    return;
+                }
+                if (function == CountingPublication.Function) return;
+                Assert.Equal([21, Layout.StringTypeId.Value], Pop(run, 2));
+                run.PushI32(function == Imports.Resolve(RuntimeImportSymbol.AllocateStringFromRun, selection) ? fromRun : fromFallback);
+            }, 21);
+
+        uint[] expected =
+        [
+            (uint)Imports.Resolve(RuntimeImportSymbol.AllocateStringFromRun, selection), CountingPublication.Function,
+            (uint)Imports.Resolve(RuntimeImportSymbol.AllocateStringFallback, selection), ThrowingCall.Function,
+        ];
+        Assert.Equal(expected.Take(calls == 1 ? 1 : calls + 1), made);
+        Assert.Same(request.Instruction, roots.Instruction);
+        Assert.Equal(calls == 3, run.Stopped);
+        if (!run.Stopped) Assert.Equal(fromRun + fromFallback, run.I32(request.Local(0, CliValueKind.ManagedReference)));
+        Assert.Throws<ArgumentNullException>(() =>
+            new StringAllocateIntrinsicEmitter(Layout, Imports, new AddressInstructionEmitter(Layout), new ThrowingCall(), null!));
+    }
+
+    // Publishes by a call, so that a run shows whether it came there.
+    private sealed class CountingPublication : IRootPublicationEmitter
+    {
+        public const uint Function = 7777;
+
+        public InstructionEmissionRequest? Instruction { get; private set; }
+
+        public void Emit(InstructionEmissionRequest request, IWasmInstructionWriter code, bool constructorCall = false)
+        {
+            Instruction = request;
+            code.Write(WasmInstruction.WithOperand(WasmOpcodes.Call, WasmInstructionOperand.Unsigned(Function)));
+        }
     }
 
     private static int[] Pop(WasmEvaluator run, int count) =>

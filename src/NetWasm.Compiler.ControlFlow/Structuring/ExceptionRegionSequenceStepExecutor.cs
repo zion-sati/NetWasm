@@ -17,7 +17,10 @@ internal sealed class ExceptionRegionSequenceStepExecutor(
     ICommonReachableBlockFinder joins,
     IReachableBlockFinder reachableBlocks,
     IDispatcherFallthroughExitClassifier fallthroughExits,
-    IContinuationDispatcherBuilder continuationDispatchers) : IStructuredSequenceStepExecutor
+    IContinuationDispatcherBuilder continuationDispatchers,
+    IExceptionGroupEntryFinder exceptionGroupEntries,
+    IDispatcherExitFinder dispatcherExits,
+    IDispatcherCodeFinder dispatcherCode) : IStructuredSequenceStepExecutor
 {
     private readonly IReachableSetOverlapClassifier _reachableSetOverlaps =
         reachableSetOverlaps ?? throw new ArgumentNullException(nameof(reachableSetOverlaps));
@@ -31,6 +34,11 @@ internal sealed class ExceptionRegionSequenceStepExecutor(
         fallthroughExits ?? throw new ArgumentNullException(nameof(fallthroughExits));
     private readonly IContinuationDispatcherBuilder _continuationDispatchers =
         continuationDispatchers ?? throw new ArgumentNullException(nameof(continuationDispatchers));
+    private readonly IExceptionGroupEntryFinder _exceptionGroupEntries =
+        exceptionGroupEntries ?? throw new ArgumentNullException(nameof(exceptionGroupEntries));
+    private readonly IDispatcherExitFinder _dispatcherExits =
+        dispatcherExits ?? throw new ArgumentNullException(nameof(dispatcherExits));
+    private readonly IDispatcherCodeFinder _dispatcherCode = dispatcherCode ?? throw new ArgumentNullException(nameof(dispatcherCode));
 
     public IEnumerable<HeapCall<object?>> Structure(
         IStructuredControlFlowBuilder structuredControlFlowBuilder,
@@ -43,9 +51,9 @@ internal sealed class ExceptionRegionSequenceStepExecutor(
     {
         int? current = currentBlockOffset;
 
-        if (state.ExceptionGroupsByEntry.TryGetValue(current.Value, out var exceptionGroup))
+        if (_exceptionGroupEntries.Find(state, current.Value) is { } exceptionGroup)
         {
-            yield return HeapCall.Call(Placed(structuredControlFlowBuilder, state, exceptionGroup));
+            yield return HeapCall.Call(Placed(structuredControlFlowBuilder, state, exceptionGroup, stop));
             exceptionGroup = state.Returned<StructuredExceptionGroupDraft>();
             var fallthroughTarget = exceptionGroup.NormalContinuations.IsEmpty
                 ? (int?)null
@@ -66,10 +74,18 @@ internal sealed class ExceptionRegionSequenceStepExecutor(
                     .Select(continuation => continuation.Index)
                     .ToImmutableHashSet()
                 : [];
-            var fallthroughContinuation = fallthroughTarget is int target &&
-                allowed.Contains(target) &&
+            // A dispatcher that holds the protected block too takes its continuation on itself, unless the code ends where
+            // that starts, which it falls out to. One that starts after the block is laid out there, as any other code
+            // after it is: the continuation's own copy ends where the next protected block starts, which may be inside
+            // that dispatcher.
+            // Where a group's continuations meet, each has code of its own up to there, the first too, and the sequence goes
+            // on there. One that starts where the sequence stops has no code in it.
+            var continuationJoin = exceptionGroup.ContinuationDispatcher is null ? exceptionGroup.ContinuationJoinBlock : null;
+            var fallthroughContinuation = continuationJoin is null &&
+                fallthroughTarget is int target &&
+                (target == stop || allowed.Contains(target)) &&
                 !path.Contains(target) &&
-                !state.DispatchersByNode.ContainsKey(target) &&
+                (target == stop || !(state.DispatchersByNode.TryGetValue(target, out var holding) && holding.Contains(current.Value))) &&
                 !dispatcherContinuations.Contains(0)
                     ? 0
                     : (int?)null;
@@ -83,6 +99,10 @@ internal sealed class ExceptionRegionSequenceStepExecutor(
             {
                 regions.Add(continuationDispatcher);
                 current = exceptionGroup.ContinuationJoinBlock;
+            }
+            else if (continuationJoin is int join)
+            {
+                current = dispatcherContinuations.Count == exceptionGroup.NormalContinuations.Length ? null : join;
             }
             else
             {
@@ -99,44 +119,40 @@ internal sealed class ExceptionRegionSequenceStepExecutor(
 
         if (state.DispatchersByNode.TryGetValue(current.Value, out var dispatcher))
         {
-            dispatcher = _dispatcherBoundaries.Clip(dispatcher, allowed, stop);
+            dispatcher = _dispatcherCode.Find(state, _dispatcherBoundaries.Clip(dispatcher, allowed, stop), current.Value, stop, allowed);
             // Exception-region validation rejects direct branches across a
             // protected boundary. Leave edges terminate the current sequence,
             // so an SCC claimed by this table is always contained in `allowed`.
-            var exitTargets = dispatcher
-                .SelectMany(node => state.Graph.Successors[node])
-                .Where(successor => !dispatcher.Contains(successor))
-                .Distinct()
-                .Order()
-                .ToArray();
-            var inRegionExits = exitTargets.Where(allowed.Contains).ToArray();
+            var inRegionExits = _dispatcherExits.Find(state.Graph, dispatcher).Where(allowed.Contains).ToArray();
             // A dispatcher extension can own a leave block whose target is
             // beyond the protected region. Retain that target as an empty
             // dispatcher exit so emission leaves the dispatcher and allows
             // the exception-region cleanup to run.
-            // An exit that falls out of the allowed blocks ends this sequence,
-            // so the in-region exits continue to the sequence's stop rather
-            // than to a join that the falling exit would also reach.
-            var join = _fallthroughExits.Classify(state, dispatcher, allowed)
-                ? stop
+            // An exit that falls out of the allowed blocks ends this sequence, so the in-region exits continue to the
+            // sequence's stop rather than to a join that the falling exit would also reach. Exits that never meet, as
+            // when one throws, go no farther than the stop either: the sequence around this one goes on from there. Past
+            // it, a loop's back edge would reach the code before the dispatcher and take it in a second time, and each
+            // exit would lay out the rest of the method again, which multiplies with every such loop.
+            var exitsEnd = (_fallthroughExits.Classify(state, dispatcher, allowed)
+                ? null
                 : _joins.Find(state,
                     inRegionExits,
                     stop,
-                    allowed);
+                    allowed)) ?? stop;
             var dispatcherComponent = _reachableSetOverlaps.Overlaps(
                 [.. inRegionExits.Select(exit =>
-                    _reachableBlocks.Find(state, exit, join, allowed))])
-                ? _reachableBlocks.Find(state, current.Value, join, allowed)
+                    _reachableBlocks.Find(state, exit, exitsEnd, allowed))])
+                ? _dispatcherCode.Find(state, _reachableBlocks.Find(state, current.Value, exitsEnd, allowed), current.Value, exitsEnd, allowed)
                 : dispatcher;
             yield return HeapCall.Call(structuredControlFlowBuilder.Structure(
                 state,
                 current.Value,
                 dispatcherComponent,
                 allowed,
-                join,
+                exitsEnd,
                 [.. path]));
             regions.Add(state.Returned<StructuredDispatcherDraft>());
-            current = join;
+            current = exitsEnd;
             yield return HeapCall.Return<object?>(new StructuredSequenceStepResult(
                 StructuredSequenceStepDisposition.Continue,
                 current));
@@ -152,13 +168,16 @@ internal sealed class ExceptionRegionSequenceStepExecutor(
     // end, which holds the later groups' continuations too. Laid out inside a dispatcher that holds all of its own
     // continuations, a group leaves for them through that dispatcher, as a group with no dispatcher of its own does;
     // laying out its own as well would repeat the code after it inside each enclosing one, doubling the method's code
-    // with each such group (a using block with a return, ten times in a row, gave 1,024 copies of the last one). Laid
-    // out on its own, it has its dispatcher built here. Each form is made once per group, however often it is placed.
+    // with each such group (a using block with a return, ten times in a row, gave 1,024 copies of the last one). A
+    // continuation at the place where the sequence around the group stops needs neither: the code falls out to it. One of
+    // its own would start after the group, so code of a loop before the group would be missing from it. Laid out on its
+    // own, a group has its dispatcher built here. Each form is made once per group, however often it is placed.
     // Returns the StructuredExceptionGroupDraft to place.
     private IEnumerable<HeapCall<object?>> Placed(
         IStructuredControlFlowBuilder structuredControlFlowBuilder,
         ControlFlowStructuringState state,
-        StructuredExceptionGroupDraft group)
+        StructuredExceptionGroupDraft group,
+        int? stop)
     {
         if (group.PendingContinuationDispatcher is not { } pending)
         {
@@ -166,15 +185,14 @@ internal sealed class ExceptionRegionSequenceStepExecutor(
             yield break;
         }
         if (state.ActiveDispatchers.TryPeek(out var enclosing) &&
-            group.NormalContinuations.All(continuation =>
-                enclosing.Contains(state.Graph.GetBlockAtOffset(continuation.TargetOffset).Index)))
+            group.NormalContinuations.Select(continuation => state.Graph.GetBlockAtOffset(continuation.TargetOffset).Index)
+                .All(target => target == stop || enclosing.Contains(target)))
         {
             if (!state.EnclosedExceptionGroups.TryGetValue(group, out var enclosed))
             {
                 state.EnclosedExceptionGroups.Add(group, enclosed = group with
                 {
                     PendingContinuationDispatcher = null,
-                    ContinuationJoinBlock = null,
                 });
             }
             yield return HeapCall.Return<object?>(enclosed);
@@ -185,11 +203,12 @@ internal sealed class ExceptionRegionSequenceStepExecutor(
             yield return HeapCall.Call(_continuationDispatchers.Structure(
                 structuredControlFlowBuilder,
                 state,
-                pending.Targets,
-                pending.End));
+                pending));
+            var dispatch = state.Returned<ContinuationDispatch>();
             state.DispatchedExceptionGroups.Add(group, dispatched = group with
             {
-                ContinuationDispatcher = state.Returned<StructuredDispatcherDraft>(),
+                ContinuationDispatcher = dispatch.Dispatcher,
+                ContinuationJoinBlock = dispatch.Join,
                 PendingContinuationDispatcher = null,
             });
         }

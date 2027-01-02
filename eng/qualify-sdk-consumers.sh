@@ -157,13 +157,14 @@ package_cache_root="$consumer_root/packages"
 mkdir -p "$package_cache_root"
 
 run_log() {
-  local log_path="$1"
+  local log_path="$1" began="$SECONDS"
   shift
   if ! "$@" > "$log_path" 2>&1; then
     echo "Qualification stage failed: $(basename "$log_path" .log)" >&2
     cat "$log_path" >&2
     return 1
   fi
+  echo "$(basename "$log_path" .log): done after $(( SECONDS - began )) s ($(( SECONDS / 60 )) min so far)"
 }
 
 assert_log_contains() {
@@ -704,11 +705,13 @@ for target in wasm32 wasm64; do
         exit 1
       fi
     fi
-    if find "$consumer_root/publish" -type f \( \
+    # Here and below the list is read to its end: under pipefail, a grep that stops at its first match can fail find,
+    # and the check would pass.
+    if [[ -n "$(find "$consumer_root/publish" -type f \( \
         -name node -o -name node.exe -o \
         -name wasm-ld -o -name wasm-ld.exe -o \
         -name wasm-opt -o -name wasm-opt.exe -o \
-        -name wasm-merge -o -name wasm-merge.exe \) | grep -q .; then
+        -name wasm-merge -o -name wasm-merge.exe \))" ]]; then
       echo "Publish output contains a development-host executable" >&2
       exit 1
     fi
@@ -1374,7 +1377,11 @@ EOF
 cat > "$vstest_root/Program.cs" <<'EOF'
 public static class Program
 {
-    public static int Main() => 0;
+    public static int Main()
+    {
+        System.Console.WriteLine("The test program ran.");
+        return 0;
+    }
 }
 EOF
 run_log "$work_root/vstest-restore.log" \
@@ -1383,15 +1390,22 @@ run_log "$work_root/vstest-restore.log" \
     --disable-build-servers --nologo
 run_log "$work_root/vstest-test.log" \
   dotnet test "$vstest_project" -c Debug --no-restore \
-    --disable-build-servers --nologo
-assert_log_contains "$work_root/vstest-test.log" 'Passed!'
+    --disable-build-servers --nologo --logger 'console;verbosity=detailed'
+assert_log_contains "$work_root/vstest-test.log" 'Test Run Successful.'
+assert_log_contains "$work_root/vstest-test.log" 'The test program ran.'
 run_log "$work_root/vstest-no-build.log" \
   dotnet test "$vstest_project" -c Debug --no-build --no-restore \
     --disable-build-servers --nologo --list-tests
 assert_log_contains "$work_root/vstest-no-build.log" 'NetWasm.GenericVSTest.Contract'
+cat > "$vstest_root/Program.cs" <<'EOF'
+public static class Program
+{
+    public static int Main() => throw new System.InvalidOperationException("The test program failed.");
+}
+EOF
 expect_failure_contains "$work_root/vstest-failing-test.log" 'Failed!' \
-  env NETWASM_VSTEST_FAIL_CANARY=1 dotnet test "$vstest_project" -c Debug \
-    --no-build --no-restore --disable-build-servers --nologo
+  dotnet test "$vstest_project" -c Debug --no-restore --disable-build-servers --nologo
+assert_log_contains "$work_root/vstest-failing-test.log" 'The test program failed.'
 assert_log_contains "$work_root/vstest-failing-test.log" 'NetWasm.GenericVSTest.Contract'
 fi
 
@@ -1462,20 +1476,195 @@ EOF
     kill "$server"; wait "$server" 2>/dev/null || true
   }
 
+  qualify_barebones_components() {
+    local port=$((20000 + RANDOM % 20000)) server answered
+    answered="$(wasmtime run -Sp3 "$consumer_root/BarebonesComponent/publish/BarebonesComponent.wasm")"
+    [[ "$answered" = 42 ]] || { echo "The barebones component printed '$answered'" >&2; exit 1; }
+    wasmtime serve -Sp3 -Scli --addr "127.0.0.1:$port" "$consumer_root/BarebonesHttp/publish/BarebonesHttp.wasm" \
+      > "$work_root/barebones-serve.log" 2>&1 &
+    server=$!
+    for _ in $(seq 1 240); do (exec 3<>"/dev/tcp/127.0.0.1/$port") 2>/dev/null && break; sleep 0.25; done
+    # Requests that overlap each get the whole answer.
+    answered="$(seq 40 | xargs -P 8 -I{} curl -s -m 60 "http://127.0.0.1:$port/{}" | sort | uniq -c | tr -s ' ')" || answered+=" failed"
+    kill "$server"; wait "$server" 2>/dev/null || true
+    [[ "$answered" = " 40 Hello from barebones C#" ]] || { echo "The barebones handler answered '$answered'" >&2; exit 1; }
+  }
+
+  create_consumer WitWorker --worker wit
+  (cd "$consumer_root/WitWorker" && run_log "$work_root/wit-worker-publish.log" \
+    dotnet publish WitWorker.csproj -c Release --disable-build-servers --nologo)
+  require_file "$consumer_root/WitWorker/bin/Release/$app_target_framework/publish/browser/WitWorker.worker-client.mjs"
+
+  # The JSExport worker, whose module the compiler checks by name.
+  create_consumer HostWorker --host worker
+  (cd "$consumer_root/HostWorker" && run_log "$work_root/host-worker-publish.log" \
+    dotnet publish HostWorker.csproj -c Release --disable-build-servers --nologo)
+  require_file "$consumer_root/HostWorker/bin/Release/$app_target_framework/publish/browser/HostWorker.worker-client.mjs"
+
+  # The serverless template: its world is not the one a Debug command builds against.
+  (cd "$work_root" && run_log "$work_root/serverless-create.log" \
+    dotnet new netwasm-serverless -n Service -o "$consumer_root/Service")
+  cp "$app_root/global.json" "$consumer_root/Service/global.json"
+  (cd "$consumer_root/Service" && run_log "$work_root/serverless-build-debug.log" \
+    dotnet build Service.csproj -c Debug --disable-build-servers --nologo)
+  require_file "$consumer_root/Service/bin/Debug/$app_target_framework/Service.wasm"
   if command -v wasmtime >/dev/null 2>&1; then
-    (cd "$work_root" && run_log "$work_root/serverless-create.log" \
-      dotnet new netwasm-serverless -n Service -o "$consumer_root/Service")
-    cp "$app_root/global.json" "$consumer_root/Service/global.json"
     qualify_served_bodies
   elif [[ "${NETWASM_QUALIFY_REQUIRE_WASMTIME:-}" = 1 ]]; then
     echo "The service's responses need wasmtime on the PATH." >&2
     exit 1
   fi
 
-  create_consumer WitWorker --worker wit
-  (cd "$consumer_root/WitWorker" && run_log "$work_root/wit-worker-publish.log" \
-    dotnet publish WitWorker.csproj -c Release --disable-build-servers --nologo)
-  require_file "$consumer_root/WitWorker/bin/Release/$app_target_framework/publish/browser/WitWorker.worker-client.mjs"
+  # The barebones template, from its restore to its module's results: dotnet run starts run.mjs in the host tools' Node.js.
+  (cd "$work_root" && run_log "$work_root/barebones-create.log" \
+    dotnet new netwasm-barebones -n Barebones -o "$consumer_root/Barebones")
+  cp "$app_root/global.json" "$consumer_root/Barebones/global.json"
+  (cd "$consumer_root/Barebones" && run_log "$work_root/barebones-publish.log" \
+    dotnet publish Barebones.csproj -c Release --disable-build-servers --nologo)
+  require_file "$consumer_root/Barebones/bin/Release/$app_target_framework/publish/Barebones.wasm"
+  (cd "$consumer_root/Barebones" && run_log "$work_root/barebones-run.log" \
+    dotnet run -c Release --no-build)
+  assert_log_contains "$work_root/barebones-run.log" 'add(2, 40) = 42'
+  assert_log_contains "$work_root/barebones-run.log" 'sum(1,2,3,4) = 10'
+
+  # new and Delete call the allocator that the runtime pack brings, and Math the pack's musl. A Debug build overwrites what it frees, and a Release build does not.
+  cat > "$consumer_root/Barebones/Objects.cs" <<'EOF'
+using System.Runtime.InteropServices;
+
+public sealed class Node
+{
+    public static int Deleted;
+    public int First, Second, Value;
+    ~Node() { Deleted++; }
+}
+
+public static class Objects
+{
+    [UnmanagedCallersOnly(EntryPoint = "deleted")]
+    public static int Deleted(int value)
+    {
+        Node node = new Node { Value = value };
+        int before = node.Value;
+        node.Delete();
+        return before == value && Node.Deleted == 1 ? node.Value : 0;
+    }
+
+    [UnmanagedCallersOnly(EntryPoint = "sine")]
+    public static double Sine(double angle) => System.Math.Sin(angle);
+}
+EOF
+  for configuration in Debug Release; do
+    (cd "$consumer_root/Barebones" && run_log "$work_root/barebones-objects-$configuration.log" \
+      dotnet publish Barebones.csproj -c $configuration -p:ImplicitUsings=disable -o "objects/$configuration" --disable-build-servers --nologo)
+    run_log "$work_root/barebones-deleted-$configuration.log" "$node_override" --input-type=module -e \
+      'import { readFile } from "node:fs/promises";
+       const { instance } = await WebAssembly.instantiate(await readFile(process.argv[1]));
+       console.log(`deleted: ${instance.exports.deleted(1234)}`, `sine: ${instance.exports.sine(0.5)}`);' "$consumer_root/Barebones/objects/$configuration/Barebones.wasm"
+  done
+  assert_log_contains "$work_root/barebones-deleted-Debug.log" 'deleted: -572662307 sine: 0.479425538604203'
+  assert_log_contains "$work_root/barebones-deleted-Release.log" 'deleted: 1234 sine: 0.479425538604203'
+  # A project may take the namespace of Delete out again.
+  sed -i.kept 's#</Project>#  <ItemGroup><Using Remove="NetWasm" /></ItemGroup>\n</Project>#' "$consumer_root/Barebones/Barebones.csproj"
+  if (cd "$consumer_root/Barebones" &&
+      dotnet build Barebones.csproj -c Debug --disable-build-servers --nologo) > "$work_root/barebones-using.log" 2>&1; then
+    echo "A barebones project without the namespace NetWasm found Delete." >&2
+    exit 1
+  fi
+  assert_log_contains "$work_root/barebones-using.log" CS1061
+  mv "$consumer_root/Barebones/Barebones.csproj.kept" "$consumer_root/Barebones/Barebones.csproj"
+
+  # A barebones library as a package, in a barebones program. A package that only has a build for .NET is an error.
+  mkdir -p "$consumer_root/BarebonesLibrary" "$consumer_root/barebones-packages"
+  cp "$app_root/global.json" "$consumer_root/BarebonesLibrary/global.json"
+  cat > "$consumer_root/BarebonesLibrary/BarebonesLibrary.csproj" <<EOF
+<Project Sdk="NetWasm.Sdk/$version">
+  <PropertyGroup>
+    <TargetFramework>$app_target_framework</TargetFramework>
+    <OutputType>Library</OutputType>
+    <NetWasmBarebones>true</NetWasmBarebones>
+  </PropertyGroup>
+</Project>
+EOF
+  echo 'namespace BarebonesLibrary; public static class Library { public static int Twice(int value) => value * 2; }' \
+    > "$consumer_root/BarebonesLibrary/Library.cs"
+  (cd "$consumer_root/BarebonesLibrary" && run_log "$work_root/barebones-pack.log" \
+    dotnet pack BarebonesLibrary.csproj -c Release -p:Version=$version -o "$consumer_root/barebones-packages" --disable-build-servers --nologo)
+  cat > "$consumer_root/Barebones/Packaged.cs" <<'EOF'
+public static class Packaged
+{
+    [System.Runtime.InteropServices.UnmanagedCallersOnly(EntryPoint = "twice")]
+    public static int Twice(int value) => BarebonesLibrary.Library.Twice(value);
+}
+EOF
+  cp "$consumer_root/Barebones/Barebones.csproj" "$consumer_root/Barebones/Barebones.csproj.kept"
+  # With slashes, as sed takes a Windows path's backslashes for escapes.
+  sed -i.before "s#</Project>#  <PropertyGroup><RestoreAdditionalProjectSources>${consumer_root//\\//}/barebones-packages</RestoreAdditionalProjectSources></PropertyGroup>\n  <ItemGroup><PackageReference Include=\"BarebonesLibrary\" Version=\"$version\" /></ItemGroup>\n</Project>#" "$consumer_root/Barebones/Barebones.csproj"
+  (cd "$consumer_root/Barebones" && run_log "$work_root/barebones-package.log" \
+    dotnet publish Barebones.csproj -c Release -o packaged --disable-build-servers --nologo)
+  run_log "$work_root/barebones-packaged.log" "$node_override" --input-type=module -e \
+    'import { readFile } from "node:fs/promises";
+     const { instance } = await WebAssembly.instantiate(await readFile(process.argv[1]));
+     console.log(`twice: ${instance.exports.twice(21)}`);' "$consumer_root/Barebones/packaged/Barebones.wasm"
+  assert_log_contains "$work_root/barebones-packaged.log" 'twice: 42'
+  sed -i.before 's#</Project>#  <ItemGroup><PackageReference Include="Microsoft.Extensions.Primitives" Version="10.0.0" /></ItemGroup>\n</Project>#' "$consumer_root/Barebones/Barebones.csproj"
+  if (cd "$consumer_root/Barebones" &&
+      dotnet build Barebones.csproj -c Release --disable-build-servers --nologo) > "$work_root/barebones-unusable.log" 2>&1; then
+    echo "A barebones project took a package that is built for .NET." >&2
+    exit 1
+  fi
+  assert_log_contains "$work_root/barebones-unusable.log" "can't use the package Microsoft.Extensions.Primitives"
+  mv "$consumer_root/Barebones/Barebones.csproj.kept" "$consumer_root/Barebones/Barebones.csproj"
+  rm "$consumer_root/Barebones/Packaged.cs"
+
+  # As a component, and the sample that answers HTTP requests.
+  (cd "$work_root" && run_log "$work_root/barebones-component-create.log" \
+    dotnet new netwasm-barebones --component -n BarebonesComponent -o "$consumer_root/BarebonesComponent")
+  cp -R "$source_root/samples/barebones-http" "$consumer_root/BarebonesHttp"
+  # In the repository the root's global.json names the SDK's version.
+  sed -i.kept "s#Sdk=\"NetWasm.Sdk\"#Sdk=\"NetWasm.Sdk/$version\"#" "$consumer_root/BarebonesHttp/BarebonesHttp.csproj"
+  for project in BarebonesComponent BarebonesHttp; do
+    cp "$app_root/global.json" "$consumer_root/$project/global.json"
+    (cd "$consumer_root/$project" && run_log "$work_root/$project-publish.log" \
+      dotnet publish "$project.csproj" -c Release -o publish --disable-build-servers --nologo)
+    require_file "$consumer_root/$project/publish/$project.wasm"
+  done
+  # A component has no host functions of its own: an import from env is named, and the build fails.
+  if (cd "$consumer_root/BarebonesComponent" && cp Wasi.cs ../Wasi.cs.kept &&
+      sed 's#"wasi:cli/stdout@[^"]*"#"env"#' ../Wasi.cs.kept > Wasi.cs &&
+      dotnet build BarebonesComponent.csproj -c Debug --disable-build-servers --nologo) > "$work_root/barebones-import.log" 2>&1; then
+    echo "A barebones component that imports from env was built." >&2
+    exit 1
+  fi
+  assert_log_contains "$work_root/barebones-import.log" "is imported from 'env', which is no WIT interface"
+  mv "$consumer_root/Wasi.cs.kept" "$consumer_root/BarebonesComponent/Wasi.cs"
+  if command -v wasmtime >/dev/null 2>&1; then
+    qualify_barebones_components
+  elif [[ "${NETWASM_QUALIFY_REQUIRE_WASMTIME:-}" = 1 ]]; then
+    echo "The barebones components need wasmtime on the PATH." >&2
+    exit 1
+  fi
+
+  # A raw program gets its arguments and waits for a timer, by dotnet run and by Node.js.
+  create_consumer RawProgram
+  cat > "$consumer_root/RawProgram/Program.cs" <<'EOF'
+using System;
+using System.Threading.Tasks;
+
+await Task.Delay(1);
+Console.WriteLine(string.Join('|', args));
+Console.WriteLine(42);
+EOF
+  (cd "$consumer_root/RawProgram" && run_log "$work_root/raw-program-publish.log" \
+    dotnet publish RawProgram.csproj -c Release --disable-build-servers --nologo -v:normal \
+      -p:NetWasmRawWasm=true -o "$consumer_root/publish/raw-program")
+  assert_run_42 "$work_root/raw-program-run.log" \
+    --project "$consumer_root/RawProgram/RawProgram.csproj" -c Release --no-build \
+    -p:NetWasmRawWasm=true -- first "two words"
+  assert_log_contains "$work_root/raw-program-run.log" 'first|two words'
+  run_log "$work_root/raw-program-node.log" \
+    "$node_override" "$consumer_root/publish/raw-program/netwasm.host.mjs" first "two words"
+  assert_log_contains "$work_root/raw-program-node.log" 'first|two words'
+  assert_log_contains "$work_root/raw-program-node.log" 42
 
   # NetWasmWit items generate bindings during the build, here in a library:
   # a WIT file and a WIT package directory with its deps, both under paths with
@@ -1624,7 +1813,7 @@ EOF
     local name
     for name in SettingsPage QuietConsole; do
       if [[ -d "$consumer_root/$name/bin/Release/$app_target_framework/publish" ]] &&
-          find "$consumer_root/$name/bin/Release/$app_target_framework/publish" -type f | grep -q .; then
+          [[ -n "$(find "$consumer_root/$name/bin/Release/$app_target_framework/publish" -type f)" ]]; then
         echo "$name, which sets IsPublishable=false, published files" >&2
         exit 1
       fi
@@ -1638,12 +1827,12 @@ EOF
         -p:PageExportsPublishable=$publishable)
     require_file "$page_publish/PageModule.mjs"
     assert_unpublished
-    if find "$consumer_root/PageModule/bin/Release/$app_target_framework/publish" \( -name '*.dll' -o -name '*.pdb' \) | grep -q .; then
+    if [[ -n "$(find "$consumer_root/PageModule/bin/Release/$app_target_framework/publish" \( -name '*.dll' -o -name '*.pdb' \))" ]]; then
       echo "The page's publish holds managed assemblies" >&2
       exit 1
     fi
     if [[ -d "$consumer_root/PageExports/bin/Release/$app_target_framework/publish" ]] &&
-        find "$consumer_root/PageExports/bin/Release/$app_target_framework/publish" -type f | grep -q .; then
+        [[ -n "$(find "$consumer_root/PageExports/bin/Release/$app_target_framework/publish" -type f)" ]]; then
       echo "The library's publish staged files" >&2
       exit 1
     fi
@@ -1735,30 +1924,31 @@ PY
       exit 1
     }
   done
-  # The page runtime carries only what the application links (issue #121):
-  # this page links no filesystem, network or clock interface, and its raw
-  # adapter brings generated canonical-ABI code instead of an interpreter. A
-  # ceiling, not a pin (about 192,000 bytes when set), so hosting changes need
-  # not update it; bringing back the full Preview 2 shim, the provider catalog
-  # or the canonical-ABI interpreter crosses it.
-  # The page loads its entry and the shared runtime files beside it (issue
-  # #128), and this page-only publish holds only the files it loads.
-  page_runtime_files=("$page_publish/netwasm.page.mjs" "$page_publish"/netwasm.runtime.*.mjs)
-  page_runtime_bytes="$(cat "${page_runtime_files[@]}" | wc -c | tr -d ' ')"
-  if (( page_runtime_bytes > 210000 )); then
-    echo "The page runtime is $page_runtime_bytes bytes, over the 210000-byte ceiling" >&2
+  # The page's host is generated for its program and carries only what the
+  # program uses (issue #121): this page links no filesystem, network or clock
+  # interface. A ceiling, not a pin (about 39,000 bytes when set), so hosting
+  # changes need not update it; a WASI provider catalog or a file system crosses it.
+  page_host_bytes="$(wc -c < "$page_publish/netwasm.page.mjs" | tr -d ' ')"
+  if (( page_host_bytes > 45000 )); then
+    echo "The page host is $page_host_bytes bytes, over the 45000-byte ceiling" >&2
     exit 1
   fi
-  # A Release page trusts its digest-pinned deployment manifest, which the
-  # build validated, so it carries no manifest validator (issue #121).
-  if grep -Fq 'deployment manifest schema is unsupported' "${page_runtime_files[@]}"; then
-    echo "The Release page runtime still carries the deployment manifest validator" >&2
+  # The browser checks the files' digests, so the host has no SHA-256 in JavaScript, which starts with this constant.
+  if grep -Eiq '1116352408|0x428a2f98' "$page_publish/netwasm.page.mjs"; then
+    echo "The page host contains the JavaScript SHA-256" >&2
     exit 1
   fi
-  if grep -q '^  ' "$page_publish/PageModule.raw-adapter.mjs"; then
-    echo "The Release raw adapter is not minified" >&2
+  if grep -q '^  ' "$page_publish/netwasm.page.mjs"; then
+    echo "The Release page host is not minified" >&2
     exit 1
   fi
+  # The host has what the program uses, so nothing that describes the program to a host is published beside it.
+  for unread in PageModule.raw-adapter.mjs interop.json runtime-layout.json; do
+    if [[ -e "$page_publish/$unread" ]]; then
+      echo "The page publishes $unread, which its host does not read" >&2
+      exit 1
+    fi
+  done
 
   create_consumer ZoneApp
   cat > "$consumer_root/ZoneApp/Program.cs" <<'EOF'

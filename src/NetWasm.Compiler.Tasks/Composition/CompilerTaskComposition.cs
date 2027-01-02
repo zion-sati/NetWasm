@@ -1,16 +1,24 @@
 // Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
-using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.DependencyInjection.Extensions;
 using NetWasm.Compiler.ComponentModel;
 using NetWasm.Compiler.ComponentModel.Node;
 using NetWasm.Compiler.ComponentModel.Raw;
+using NetWasm.Compiler.ComponentModel.Snapshots;
 using NetWasm.Compiler.ComponentModel.Worlds;
+using NetWasm.Compiler.LoadedCompilers;
+using NetWasm.Compiler.Metadata.ManagedExecutables;
+using NetWasm.Compiler.Symbols;
 using NetWasm.Compiler.Tasks.Artifacts;
+using NetWasm.Compiler.Tasks.Compilation;
 using NetWasm.Compiler.Tasks.ComponentModel;
+using NetWasm.Compiler.Tasks.JavaScriptHosts;
 using NetWasm.Compiler.Tasks.MsBuild;
+using NetWasm.Extensions.DependencyInjection;
+using NetWasm.Extensions.DependencyInjection.Extensions;
+using NetWasm.Extensions.Logging;
+using NetWasm.Hosting.Build.Digests;
+using NetWasm.Hosting.Generation;
 
 namespace NetWasm.Compiler.Tasks.Composition;
 
@@ -21,8 +29,8 @@ internal static class CompilerTaskComposition
     public static ICompilerArtifactManifestTaskRequestBuilder CreateArtifactManifestTaskRequestBuilder() =>
         new CompilerArtifactManifestTaskRequestBuilder(new ArtifactPathResolver());
 
-    public static ICompilerArtifactManifestBuilder CreateArtifactManifestBuilder() =>
-        new CompilerArtifactManifestBuilder(new Sha256ArtifactFileDigestCalculator(), new ArtifactPathResolver());
+    public static ICompilerArtifactManifestBuilder CreateArtifactManifestBuilder(IFileDigestReader digests) =>
+        new CompilerArtifactManifestBuilder(digests, new ArtifactPathResolver());
 
     public static ICompilerArtifactManifestWriter CreateArtifactManifestWriter() =>
         new CompilerArtifactManifestWriter();
@@ -32,7 +40,7 @@ internal static class CompilerTaskComposition
 
     public static ICompilerArtifactManifestValidator CreateArtifactManifestValidator() =>
         new CompilerArtifactManifestValidator(
-            CreateArtifactManifestBuilder(),
+            CreateArtifactManifestBuilder(new FileDigestReader()),
             CreateArtifactManifestReader());
 
     public static IComponentBuildSessionFactory CreateComponentBuildSessionFactory() =>
@@ -57,8 +65,24 @@ internal static class CompilerTaskComposition
     public static IComponentManifestInputsReader CreateComponentManifestInputsReader() =>
         new ComponentManifestInputsReader(CreateHostInteropManifestReader());
 
+    public static IManagedEntryPointReader CreateManagedEntryPointReader() =>
+        new ManagedEntryPointReader(new ManagedExecutableEntryPointSelectorFactory().Create());
+
     public static IComponentWitWorldSelector CreateComponentWitWorldSelector() =>
         new ComponentWitWorldSelector();
+
+    public static ILoadedCompilerEnder CreateLoadedCompilerEnder()
+    {
+        IRunningProcessReader processes = OperatingSystem.IsWindows()
+            ? new WindowsRunningProcessReader(new WindowsProcessOpener())
+            : new RunningProcessReader(OperatingSystem.IsLinux() ? new LinuxProgramPathReader() : new ModuleProgramPathReader(), new ProcessStartReader());
+        return new LoadedCompilerEnder(new LoadedCompilerNoteFileReader(FileAttempts.OfThisSystem), new LoadedCompilerNoteFileDeleter(FileAttempts.OfThisSystem),
+            new LoadedCompilerNoteFileRestorer(FileAttempts.OfThisSystem), processes,
+            new LoadedCompilerCaller(new PipeConnector(), new MessageReader(), new MessageWriter(), new BuildVerdict(), TimeProvider.System),
+            OperatingSystem.IsWindows() ? new ProcessHandleExitWaiter(new WindowsProcessOpener(), TimeProvider.System) : new ProcessExitWaiter(processes, TimeProvider.System),
+            new ProcessEnder(processes), new PipeFileLocator(),
+            OperatingSystem.IsWindows() ? new WindowsPipeFinder(WindowsPipeFinder.Folder) : new NoPipeFinder(), TimeProvider.System);
+    }
 
     public static ICompilerBuildMetadataReader CreateCompilerBuildMetadataReader() =>
         new CompilerBuildMetadataReader();
@@ -73,27 +97,49 @@ internal static class CompilerTaskComposition
         string nodePath,
         string wasmOptPath,
         string wasmMergePath,
-        string? nativeWasmOptPath = null) => new(
+        string wasmCtorEvalPath,
+        string? nativeWasmOptPath = null,
+        int? maximumThreads = null) => new(
             nodePath,
             [
                 new(BinaryenToolIds.WasmOpt, wasmOptPath),
                 new(BinaryenToolIds.WasmMerge, wasmMergePath),
+                new(BinaryenToolIds.WasmCtorEval, wasmCtorEvalPath),
             ],
             string.IsNullOrWhiteSpace(nativeWasmOptPath)
                 ? []
-                : [new(BinaryenToolIds.WasmOpt, nativeWasmOptPath)]);
+                : [new(BinaryenToolIds.WasmOpt, nativeWasmOptPath)])
+        {
+            MaximumThreads = maximumThreads,
+        };
 
     public static IHostInteropManifestReader CreateHostInteropManifestReader() =>
         new HostInteropManifestReader();
 
     public static IComponentManifestWriter CreateComponentManifestWriter() =>
         new ComponentManifestWriter();
+
+    public static IHostProgramFileWriter CreateHostProgramFileWriter()
+    {
+        return new HostProgramFileWriter(
+            CreateHostInteropManifestReader(),
+            new HostModuleReader(
+                new WasmFunctionImportReader(), new ModuleInterfaceSectionReader(), new WasmFunctionExportFinder()),
+            HostProgramGeneratorFactory.Create(),
+            CreateByteArtifactWriter());
+    }
+
+    public static ITypeNameFileWriter CreateTypeNameFileWriter() =>
+        new TypeNameFileWriter(new SystemByteFileReader(), new TypeSymbolReader(), CreateByteArtifactWriter());
+
     private static ComponentBuildSession CreateComponentBuildSession(
         ExternalToolCommand wasmToolsCommand,
         BinaryenToolRunnerConfiguration binaryenConfiguration,
-        ILoggerProvider progress)
+        ILoggerProvider progress,
+        bool barebones)
     {
-        var services = CreateCompilerServices(wasmToolsCommand, binaryenConfiguration, progress);
+        var services = CreateCompilerServices(wasmToolsCommand, binaryenConfiguration, progress,
+            barebones ? static services => services.UseBarebonesComponents() : null);
         return new ComponentBuildSession(
             services,
             services.GetRequiredService<IComponentBuilder>());
@@ -135,7 +181,8 @@ internal static class CompilerTaskComposition
     private static ServiceProvider CreateCompilerServices(
         ExternalToolCommand wasmToolsCommand,
         BinaryenToolRunnerConfiguration? binaryenConfiguration = null,
-        ILoggerProvider? progress = null)
+        ILoggerProvider? progress = null,
+        Action<IServiceCollection>? configure = null)
     {
         var services = new ServiceCollection()
             .AddNetWasmCompiler();
@@ -162,8 +209,13 @@ internal static class CompilerTaskComposition
                 new BinaryenToolRunner(
                     binaryenConfiguration,
                     serviceProvider.GetRequiredService<ISystemNodeCommandRunner>(),
-                    serviceProvider.GetRequiredService<IExternalToolRunner>()));
+                    WasmOptToolRunnerFactory.Create(
+                        serviceProvider.GetRequiredService<IConfiguredExternalToolRunner>(),
+                        binaryenConfiguration.MaximumThreads,
+                        new WasmOptThreadLimitReporter(serviceProvider.GetRequiredService<ILoggerFactory>()
+                            .CreateLogger(MsBuildProgressLoggerProvider.OptimizationCategory)))));
         }
+        configure?.Invoke(services);
         return services.BuildServiceProvider();
     }
 }

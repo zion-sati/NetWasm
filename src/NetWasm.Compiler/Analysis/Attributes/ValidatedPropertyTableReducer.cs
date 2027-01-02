@@ -30,6 +30,7 @@ internal sealed class ValidatedPropertyTableReducer(
     EntityKey table,
     EntityKey value,
     EntityKey unattributed,
+    ImmutableArray<CliTypeIdentity> listed,
     IValidatedTypePlanner planner,
     IValidatedPropertyTableCilBuilder builder,
     IAttributeQueryBodyRewriter bodies) : IReachableProgramReducer
@@ -98,7 +99,14 @@ internal sealed class ValidatedPropertyTableReducer(
             replacements.Add(instruction.Offset, fragment);
             nextLocal += fragment.LocalTypes.Length;
         }
-        return _bodies.Rewrite(body, replacements.ToImmutable()) with { OptimizesAgain = true };
+        var answered = _bodies.Rewrite(body, replacements.ToImmutable());
+        return answered with
+        {
+            OptimizesAgain = true,
+            AskedAttributes = [.. body.AskedAttributes, .. listed],
+            // The table lists the properties of its types, so any property more or less may change it.
+            AskedMembers = [.. answered.AskedMembers, new(MemberLookupKind.Property, null)],
+        };
     }
 
     // The table call an instruction makes, if it makes one.

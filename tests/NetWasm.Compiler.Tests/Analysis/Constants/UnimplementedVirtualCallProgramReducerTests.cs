@@ -4,6 +4,7 @@
 using System.Collections.Immutable;
 using NetWasm.Compiler.Analysis;
 using NetWasm.Compiler.Analysis.Constants;
+using NetWasm.Compiler.Analysis.Reachability;
 using NetWasm.Compiler.ControlFlow;
 using NetWasm.Compiler.Core;
 using static NetWasm.Compiler.Tests.Analysis.Constants.ConstantRewriteTestSupport;
@@ -96,6 +97,29 @@ public sealed class UnimplementedVirtualCallProgramReducerTests
         Assert.Equal([method.Method.CanonicalName], Reducer().Reduce(program, ReachabilityRoots.Empty).Keys);
     }
 
+    // Without exceptions it stops the program where another one throws.
+    [Fact]
+    public void TheCallIsAStopWhereFailedChecksTrap()
+    {
+        CilOperand Thrown(IFailedCheckClassifier failedChecks) =>
+            Assert.Single(new UnimplementedVirtualCallProgramReducer(new Delegates(null), new UnchangedMethods(), new Entered([]), failedChecks)
+                .Reduce(WithSite(Calling(CilOperation.LoadNull), Site()), ReachabilityRoots.Empty)).Value.Instructions
+                .Single(static instruction => instruction.Operation == CilOperation.Throw).Operand;
+
+        Assert.Equal(new CilOperand.None(), Thrown(new ThrowingFailedChecks()));
+        Assert.Equal(new CilOperand.NeverRuns(), Thrown(new TrappingFailedChecks()));
+    }
+
+    [Theory]
+    [InlineData("delegates")]
+    [InlineData("rewrites")]
+    [InlineData("branchTargets")]
+    [InlineData("failedChecks")]
+    public void RejectsAMissingDependency(string missing) =>
+        Assert.Equal(missing, Assert.Throws<ArgumentNullException>(() => new UnimplementedVirtualCallProgramReducer(
+            missing == "delegates" ? null! : new Delegates(null), missing == "rewrites" ? null! : new UnchangedMethods(),
+            missing == "branchTargets" ? null! : new Entered([]), missing == "failedChecks" ? null! : new ThrowingFailedChecks())).ParamName);
+
     [Fact]
     public void RejectsAMissingProgram() =>
         Assert.Throws<ArgumentNullException>(() => Reducer().Reduce(null!, ReachabilityRoots.Empty));
@@ -122,7 +146,7 @@ public sealed class UnimplementedVirtualCallProgramReducerTests
         Assert.Empty(Reducer(audits, delegates).Reduce(WithSite(method, site), ReachabilityRoots.Empty));
 
     private static UnimplementedVirtualCallProgramReducer Reducer(bool audits = false, CliTypeIdentity? delegates = null, params int[] entered) =>
-        new(new Delegates(delegates), new UnchangedMethods(), new Entered(entered), audits);
+        new(new Delegates(delegates), new UnchangedMethods(), new Entered(entered), new ThrowingFailedChecks(), audits);
 
     private sealed class Delegates(CliTypeIdentity? type) : IDelegateTypeRecognizer
     {

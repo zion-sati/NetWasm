@@ -9,4 +9,8 @@ namespace NetWasm.Compiler.Analysis.Attributes;
 internal sealed record AttributeCilFragment(
     ImmutableArray<CilInstruction> Instructions,
     ImmutableArray<CliTypeIdentity> LocalTypes,
-    int MaxStack);
+    int MaxStack)
+{
+    // What the answer took from the program by name: the members that an attribute's named arguments set, and a type's nullability annotations.
+    public ImmutableArray<AskedMember> AskedMembers { get; init; } = [];
+}

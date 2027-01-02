@@ -22,18 +22,18 @@ internal sealed class FrameworkFieldContractValidator(IMetadataAssemblyResolver 
         var source = binding.OriginalSource ?? _assemblies.Resolve(binding.Original.Key.Assembly);
         var target = _assemblies.Resolve(binding.Target.Key.Assembly);
         var original = source.Reader.GetFieldDefinition(
-            (FieldDefinitionHandle)MetadataTokens.EntityHandle(binding.Original.Key.MetadataToken));
+            (FieldDefinitionHandle)source.Tokens.Handle(binding.Original.Key.MetadataToken));
         var replacement = target.Reader.GetFieldDefinition(
-            (FieldDefinitionHandle)MetadataTokens.EntityHandle(binding.Target.Key.MetadataToken));
+            (FieldDefinitionHandle)target.Tokens.Handle(binding.Target.Key.MetadataToken));
         if (!PreservesAccess(original.Attributes, replacement.Attributes, source.Identity == target.Identity))
             throw Incompatible(binding, "the field does not preserve a public or protected contract");
         var storage = FieldAttributes.Static | FieldAttributes.InitOnly | FieldAttributes.Literal;
         if ((original.Attributes & storage) != (replacement.Attributes & storage))
             throw Incompatible(binding, "the field changes static storage, mutability or literal semantics");
         var sourceType = original.DecodeSignature(SignatureTypeProviderFactory.Create(source.Identity,
-            source.Reader, source.AssemblyIdentityAliases, preserveCustomModifiers: true), null);
+            source.Reader, source.AssemblyIdentityAliases, preserveCustomModifiers: true, names: source.Names), null);
         var targetType = replacement.DecodeSignature(SignatureTypeProviderFactory.Create(target.Identity,
-            target.Reader, target.AssemblyIdentityAliases, preserveCustomModifiers: true), null);
+            target.Reader, target.AssemblyIdentityAliases, preserveCustomModifiers: true, names: target.Names), null);
         if (!sourceType.Equals(targetType))
             throw Incompatible(binding, "the field type or custom modifiers differ");
         if ((original.Attributes & FieldAttributes.Literal) == 0)

@@ -58,8 +58,6 @@ internal sealed class CompiledUnitSymbolBinder(
             }
         }
         state.FunctionIndices = UnitFunctionIndices.Write(functions, imports.Count);
-        state.Program = new(() => UnitQueryArguments.Of(state.Inputs.Bodies.Values),
-            System.Threading.LazyThreadSafetyMode.ExecutionAndPublication);
     }
 }
 
@@ -85,6 +83,7 @@ internal sealed class CompiledUnitPreparer(CompiledUnitState state) : ICompiledU
 internal sealed class CompiledUnitCapturer(
     CompiledUnitState state,
     IWasmIndexOperandScanner scanner,
+    IUnitNumberPlacer numbers,
     IUnitExceptionGroupDescriber exceptionGroups) : ICompiledUnitCapturer
 {
     // The facts a root map taken from a unit was built from; none if that unit cannot be read.
@@ -115,10 +114,17 @@ internal sealed class CompiledUnitCapturer(
             if (state.Directory is not null) state.Carried.Add(restored);
             return;
         }
+        if (state.Directory is null) return;
+        if (Unit(identity, emission, method, rootMap) is { } unit) state.EmittedSegments.Add(unit);
+        else state.AskedWithoutUnit?.Add(emission.Dependencies.AddRange(state.RootMapDependencies.GetValueOrDefault(identity, [])));
+    }
+
+    // The method's unit; null where a later compile cannot take its body.
+    private CompiledUnit? Unit(string identity, ManagedBodyEmission emission, StructuredMethod method, MethodRootMap rootMap)
+    {
         // A filter environment is shared with the method's filter funclets; such methods
         // are not kept until a unit can carry one.
-        if (state.Directory is null || !emission.Environment.IsEmpty)
-            return;
+        if (!emission.Environment.IsEmpty) return null;
         ImmutableArray<WasmIndexOperand> operands;
         try
         {
@@ -126,7 +132,7 @@ internal sealed class CompiledUnitCapturer(
         }
         catch (InvalidDataException)
         {
-            return;
+            return null;
         }
         var relocations = ImmutableArray.CreateBuilder<UnitRelocation>(operands.Length);
         foreach (var operand in operands)
@@ -135,7 +141,7 @@ internal sealed class CompiledUnitCapturer(
             if (operand.Space == WasmIndexSpace.Function)
             {
                 if (!state.Symbols.ByIndex.TryGetValue(operand.Index, out symbol))
-                    return;
+                    return null;
             }
             else
             {
@@ -145,14 +151,14 @@ internal sealed class CompiledUnitCapturer(
             relocations.Add(new(operand.Offset, operand.Length, operand.Space, symbol, operand.IsSigned33));
         }
         if (!state.Inputs.Bodies.TryGetValue(identity, out var body) || state.Inputs.Of(identity, rootMap) is not { } input)
-            return;
+            return null;
         var groups = exceptionGroups.Describe(method, body.Body.ExceptionRegions);
         // The root map is kept with the facts its analysis read: recorded in this compile, or
         // those of the unit it was taken from.
         ImmutableArray<UnitDependency>? rootMapDependencies =
             state.RootMapDependencies.TryGetValue(identity, out var recorded) ? recorded :
             state.RootMapSources.TryGetValue(identity, out var source) ? KeptRootMapDependencies(source) : null;
-        state.EmittedSegments.Add(new(identity, input, emission.Dependencies,
+        return new(identity, input, emission.Dependencies,
             ImmutableArray.Create(emission.Function.Body), relocations.MoveToImmutable(),
             emission.Record.Emission.WasmInstructionCount)
         {
@@ -163,12 +169,13 @@ internal sealed class CompiledUnitCapturer(
             IsAggressiveInlining = emission.Function.IsAggressiveInlining,
             IsNoInlining = emission.Function.IsNoInlining,
             CallSites = emission.Function.CallSites,
+            Numbers = new(numbers.Place(emission.Function.Body, emission.Numbers), emission.Numbers.Orders),
             EnvironmentKey = emission.EnvironmentKey,
             BlockEmissionCounts = emission.Record.Emission.OriginalBlockEmissionCounts,
             ExceptionGroups = groups,
             RootMap = rootMapDependencies is null ? null : UnitRootMapWriter.Write(rootMap),
             RootMapDependencies = rootMapDependencies ?? [],
-        });
+        };
     }
 }
 
@@ -179,9 +186,13 @@ internal sealed class CompiledUnitCapturer(
 /// so the store's size follows the program and each compile writes what it changed. The
 /// change is left on the state for the pipeline to commit through its storage.
 /// </summary>
-internal sealed class CompiledUnitPublisher(CompiledUnitState state) : ICompiledUnitPublisher
+internal sealed class CompiledUnitPublisher(CompiledUnitState state, IUnitAskedQueryReader askedQueries, IUnitRecordReader records)
+    : ICompiledUnitPublisher
 {
     private const int SegmentBudget = 16;
+
+    private readonly IUnitAskedQueryReader _askedQueries = askedQueries ?? throw new ArgumentNullException(nameof(askedQueries));
+    private readonly IUnitRecordReader _records = records ?? throw new ArgumentNullException(nameof(records));
 
     public void Publish()
     {
@@ -202,8 +213,9 @@ internal sealed class CompiledUnitPublisher(CompiledUnitState state) : ICompiled
     {
         var carried = new HashSet<UnitLocation>(state.Carried);
         var emittedSegments = state.EmittedSegments;
-        if (emittedSegments.Count == 0 && carried.Count == store.Count)
-            return new([], null, new HashSet<int>(), Summary(store.Count, store.Segments.Count));
+        if (emittedSegments.Count == 0 && carried.Count == store.Count &&
+            !store.Segments.OfType<UnitSegment>().Any(static segment => segment.Numbers.HasGiven))
+            return new([], null, new HashSet<int>(), Summary(store.Count, store.Segments.Count)) { Compile = store.Compile };
         var emittedIdentities = emittedSegments.Identities.GetAlternateLookup<ReadOnlySpan<char>>();
         var segments = store.Segments;
         var live = new int[segments.Count];
@@ -236,46 +248,47 @@ internal sealed class CompiledUnitPublisher(CompiledUnitState state) : ICompiled
         // Emitted units are in the segments already, as emission captured them; merged units follow.
         foreach (var unit in kept)
         {
-            if (merge[unit.Segment]) emittedSegments.Write(UnitRecordReader.Read(segments[unit.Segment]!.Record(unit.Offset)));
+            if (merge[unit.Segment]) emittedSegments.Write(_records.Read(segments[unit.Segment]!, segments[unit.Segment]!.Record(unit.Offset)));
         }
         var added = emittedSegments.Segments(store.NextSequence);
         var manifestSegments = new List<UnitManifestSegment>();
-        var ordinals = new int[segments.Count];
-        Array.Fill(ordinals, -1);
         var entries = new List<UnitManifestEntry>(kept.Count + added.Sum(segment => segment.Count));
-        foreach (var unit in kept)
+        foreach (var units in kept.Where(unit => !merge[unit.Segment]).GroupBy(static unit => unit.Segment, static unit => unit.Offset))
         {
-            if (merge[unit.Segment]) continue;
-            var segment = segments[unit.Segment]!;
-            if (ordinals[unit.Segment] < 0)
-            {
-                ordinals[unit.Segment] = manifestSegments.Count;
-                manifestSegments.Add(new(segment.Sequence, store.UnitsAtWrite(unit.Segment), segment.Length));
-            }
-            entries.Add(new(UnitStoreFormat.HashOf(segment.Record(unit.Offset).Identity),
-                ordinals[unit.Segment], unit.Offset));
+            var segment = segments[units.Key]!;
+            int[] offsets = [.. units];
+            foreach (var offset in offsets)
+                entries.Add(new(UnitStoreFormat.HashOf(segment.Record(offset).Identity), manifestSegments.Count, offset));
+            manifestSegments.Add(new(segment.Sequence, store.UnitsAtWrite(units.Key), segment.Length, segment.QueryCount,
+                _askedQueries.Read(segment, offsets), segment.Numbers.Kept())
+            { Compile = segment.Compile });
         }
         foreach (var segment in added)
         {
             var ordinal = manifestSegments.Count;
-            manifestSegments.Add(new(segment.Sequence, segment.Count, segment.Length));
+            manifestSegments.Add(new(segment.Sequence, segment.Count, segment.Length, segment.QueryCount, UnitQueryBits.All(segment.QueryCount), []) { Compile = emittedSegments.Compile });
             foreach (var (hash, offset) in segment.Entries) entries.Add(new(hash, ordinal, offset));
         }
         return new(added,
-            UnitManifestFormat.Write(manifestSegments, entries, store.NextSequence + added.Length),
+            UnitManifestFormat.Write(manifestSegments, entries, store.NextSequence + added.Length, emittedSegments.Compile),
             manifestSegments.Select(segment => segment.Sequence).ToHashSet(),
-            Summary(entries.Count, manifestSegments.Count));
+            Summary(entries.Count, manifestSegments.Count))
+        {
+            Compile = emittedSegments.Compile,
+        };
     }
 
     // A plain summary of the compile's reuse.
     private string Summary(int kept, int segments) =>
-        $"restored {state.Restored} emitted {state.Emitted} kept {kept} in {segments} segments; " +
+        $"restored {state.Restored} renumbered {state.Renumbered} emitted {state.Emitted} kept {kept} in {segments} segments; " +
         $"outlined {state.Outlined}; root maps {state.RestoredRootMaps}; " +
         $"missing {state.MissingUnits} input {state.InputChanged} symbols {state.UnresolvedSymbols} " +
         $"unbuildable {state.UnbuildableQueries} failed {state.ProviderFailures} changed {state.ChangedAnswers} " +
         $"corrupt {state.CorruptUnits}\n" +
         (state.Replay is { } replay ? replay.Describe() + "\n" : "") +
         "unbuildable: " + string.Join(", ", state.UnbuildableKinds.OrderByDescending(pair => pair.Value)
+            .Select(pair => $"{pair.Key} {pair.Value}")) + "\n" +
+        "not renumbered: " + string.Join(", ", state.FailedRenumberings.OrderBy(pair => pair.Key)
             .Select(pair => $"{pair.Key} {pair.Value}")) + "\n" +
         "changed: " + string.Join(", ", state.ChangedKinds.OrderByDescending(pair => pair.Value)
             .Select(pair => $"{pair.Key} {pair.Value}")) + "\n" +
@@ -297,7 +310,8 @@ internal sealed class EmittedUnitSegments(
     long sectionLimit = UnitSegmentWriter.SectionLimit,
     IUnitSegmentSealer? sealer = null,
     string? location = null,
-    int firstSequence = 0)
+    int firstSequence = 0,
+    Guid compile = default)
 {
     // A compile starts another segment once one reaches this length, so every segment stays well
     // inside the format's 32-bit offsets and an array's length, however many units it writes (issue 229).
@@ -306,8 +320,11 @@ internal sealed class EmittedUnitSegments(
     private readonly System.Threading.Lock _gate = new();
     // Sealed segments, then the open ones (one with a sealer), in sequence order.
     private readonly List<UnitStoreSegment> _sealed = [];
-    private readonly List<UnitSegmentWriter> _writers = [new(sectionLimit)];
+    private readonly List<UnitSegmentWriter> _writers = [new(sectionLimit) { Compile = compile }];
     private readonly HashSet<string> _identities = new(StringComparer.Ordinal);
+
+    // The compile that writes the segments.
+    internal Guid Compile => compile;
 
     // Units captured, including those no segment kept.
     internal int Count { get; private set; }
@@ -380,9 +397,9 @@ internal sealed class EmittedUnitSegments(
             var full = _writers[^1];
             var sequence = firstSequence + _sealed.Count;
             sealer.Seal(location, sequence, full);
-            _sealed.Add(new(sequence, full.Count, full.Length, [.. full.Entries], Writer: null));
+            _sealed.Add(new(sequence, full.Count, full.Length, full.QueryCount, [.. full.Entries], Writer: null));
             _writers.Clear();
         }
-        _writers.Add(new(sectionLimit));
+        _writers.Add(new(sectionLimit) { Compile = compile });
     }
 }

@@ -32,7 +32,7 @@ internal sealed class StaticDataElementInstructionEmitter(
         var data = request.Instruction.Operand as CilOperand.ReadOnlySpanData ??
             throw Invalid("Static data element metadata is missing.");
         var element = values.GetValueLayout(data.ElementType);
-        var staticAddress = staticFields.GetStaticFieldLayout(data.Field).Address;
+        var staticField = staticFields.GetStaticFieldLayout(data.Field);
         Require(request.Stack.Count > 0 && request.Stack[^1] == CliValueKind.I4,
             "Static data element index must be int32.");
         Require(data.ElementCount > 0, "Static data element count is invalid.");
@@ -41,7 +41,7 @@ internal sealed class StaticDataElementInstructionEmitter(
                 data.Field.Definition.InitialData.Length,
             $"Static data size does not match '{data.ElementType}'.");
         Require(
-            staticAddress % element.Alignment == 0,
+            staticField.IsAligned(element.Alignment),
             $"Static data for '{data.ElementType}' is not aligned.");
         Require(
             data.ElementType.StackKind is
@@ -67,7 +67,7 @@ internal sealed class StaticDataElementInstructionEmitter(
             WasmInstructionOperand.BlockType((byte)WasmValueTypes.FromCli(
                 data.ElementType.StackKind,
                 layouts.Target))));
-        addresses.Emit(code, staticAddress);
+        addresses.Emit(code, staticField.Address);
         Get(code, indexLocal);
         if (layouts.Target.UsesMemory64)
         {

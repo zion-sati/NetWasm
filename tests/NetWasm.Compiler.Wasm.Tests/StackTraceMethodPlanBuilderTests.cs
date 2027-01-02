@@ -19,7 +19,8 @@ public sealed class StackTraceMethodPlanBuilderTests
             false,
             default,
             default,
-            ImmutableDictionary<EntityKey, ImmutableArray<WasmSourceLocation>>.Empty);
+            ImmutableDictionary<EntityKey, ImmutableArray<WasmSourceLocation>>.Empty,
+            running: null);
 
         Assert.Same(StackTraceMethodPlan.Disabled, plan);
     }
@@ -36,7 +37,8 @@ public sealed class StackTraceMethodPlanBuilderTests
             true,
             [directMethod],
             [new("Example.Generic<System.Int32>.Run()", directMethod)],
-            ImmutableDictionary<EntityKey, ImmutableArray<WasmSourceLocation>>.Empty);
+            ImmutableDictionary<EntityKey, ImmutableArray<WasmSourceLocation>>.Empty,
+            running: null);
 
         Assert.Equal(1, plan.DirectMethodIds[directMethod]);
         Assert.Equal(2, plan.ConstructedMethodIds[
@@ -52,13 +54,34 @@ public sealed class StackTraceMethodPlanBuilderTests
             symbol =>
             {
                 Assert.Equal(2, symbol.Id);
-                Assert.Equal(
-                    "Example.Generic<System.Int32>.Run()",
-                    symbol.Name);
+                Assert.Equal(program.Format(program.GetMethod(directMethod)), symbol.Name);
             });
         Assert.Equal(29, plan.ExceptionTraceOffset);
-        Assert.Equal(layouts.StringTypeId, plan.StringTypeId);
+        Assert.Equal(layouts.StringTypeId.Value, plan.StringTypeId);
         Assert.Equal("_stackTrace", fields.RequestedField);
+    }
+
+    // Two instances of a method have an ID each, by their own names, and one name: their definition's, on their lines too.
+    [Fact]
+    public void InstancesOfAMethodShareItsName()
+    {
+        var program = new FakeProgram();
+        var run = new EntityKey(EmitterTestSupport.EntryKey.Assembly, 0x06000401);
+        var methods = new MethodTable(new() { [run] = program.GetMethod(EmitterTestSupport.EntryKey) with { Key = run, Name = "Run" } });
+
+        var plan = Create(methods, program, new FixedExceptionFieldLayoutResolver(29), new RecordingLayoutProvider()).Build(
+            true,
+            [],
+            [new("G<int>", run), new("G<long>", run)],
+            ImmutableDictionary<EntityKey, ImmutableArray<WasmSourceLocation>>.Empty.Add(run, [new(0, "a.cs", 3)]),
+            running: null);
+
+        var name = program.Format(methods.GetMethod(run));
+        Assert.Equal((1, 2), (plan.ConstructedMethodIds["G<int>"], plan.ConstructedMethodIds["G<long>"]));
+        Assert.Equal([run, run], [plan.ConstructedDefinitions["G<int>"], plan.ConstructedDefinitions["G<long>"]]);
+        Assert.Equal([new(1, name), new(2, name), new(3, name + " in a.cs:line 3"), new(4, name + " in a.cs:line 3")], plan.Symbols);
+        Assert.Equal([new(0, 3)], plan.LocationSymbols[1]);
+        Assert.Equal([new(0, 4)], plan.LocationSymbols[2]);
     }
 
     // .NET's StackTrace.ShowInStackTrace leaves out a method marked
@@ -84,7 +107,8 @@ public sealed class StackTraceMethodPlanBuilderTests
             true,
             [hidden, shown, inlined],
             [new("Example.Helpers.ThrowFor<System.Int32>()", genericHidden), new("Example.Generic<System.Int32>.Run()", shown)],
-            ImmutableDictionary<EntityKey, ImmutableArray<WasmSourceLocation>>.Empty);
+            ImmutableDictionary<EntityKey, ImmutableArray<WasmSourceLocation>>.Empty,
+            running: null);
 
         Assert.Equal([shown], plan.DirectMethodIds.Keys);
         Assert.Equal(1, plan.DirectMethodIds[shown]);
@@ -106,7 +130,8 @@ public sealed class StackTraceMethodPlanBuilderTests
             true,
             [method.Key, twin.Key],
             [new("Example.Generic<System.Int32>.Scan()", twin.Key)],
-            ImmutableDictionary<EntityKey, ImmutableArray<WasmSourceLocation>>.Empty);
+            ImmutableDictionary<EntityKey, ImmutableArray<WasmSourceLocation>>.Empty,
+            running: null);
 
         Assert.Equal([method.Key], plan.DirectMethodIds.Keys);
         Assert.Empty(plan.ConstructedMethodIds);
@@ -139,7 +164,8 @@ public sealed class StackTraceMethodPlanBuilderTests
             bodyCompiled
                 ? [new("Example.Map<System.Int32>()", generic), new("Example.Map<System.Int32>()#body", genericBody)]
                 : [new("Example.Map<System.Int32>()", generic)],
-            ImmutableDictionary<EntityKey, ImmutableArray<WasmSourceLocation>>.Empty);
+            ImmutableDictionary<EntityKey, ImmutableArray<WasmSourceLocation>>.Empty,
+            running: null);
 
         Assert.Equal(bodyCompiled ? [body] : [method], plan.DirectMethodIds.Keys);
         Assert.Equal(bodyCompiled ? ["Example.Map<System.Int32>()#body"] : ["Example.Map<System.Int32>()"],
@@ -158,7 +184,8 @@ public sealed class StackTraceMethodPlanBuilderTests
                     true,
                     [EmitterTestSupport.EntryKey],
                     [],
-                    ImmutableDictionary<EntityKey, ImmutableArray<WasmSourceLocation>>.Empty));
+                    ImmutableDictionary<EntityKey, ImmutableArray<WasmSourceLocation>>.Empty,
+            running: null));
 
         Assert.Contains("System.Exception._stackTrace", error.Message,
             StringComparison.Ordinal);
@@ -171,7 +198,8 @@ public sealed class StackTraceMethodPlanBuilderTests
         ITypeLayoutProvider,
         IStackTraceMethodPlanBuilder> Create =
         static (methods, symbols, fields, layouts) =>
-            new StackTraceMethodPlanBuilder(methods, symbols, fields, layouts);
+            new StackTraceMethodPlanBuilder(methods, symbols, fields, layouts, new StackTraceMethodClassifier(),
+                new StackTraceTableBuilderFactory(new EditedSymbolPlanner(), new MovedLineNamer(), new SymbolNamesFactory()));
 
     private sealed class MethodTable(Dictionary<EntityKey, MethodDefinitionModel> methods) : IMethodRepository
     {

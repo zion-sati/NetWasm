@@ -17,21 +17,21 @@ internal sealed class IntrinsicHelperResolver(ITypeFinder typeFinder, IMethodRep
     public MethodInstanceModel? Resolve(RuntimeIntrinsic intrinsic) => intrinsic switch
     {
         RuntimeIntrinsic.EnumToString or RuntimeIntrinsic.EnumFormat => ResolveEnumFormat(),
-        RuntimeIntrinsic.ValueTypeEquals => ResolveObjectEquals(),
+        RuntimeIntrinsic.ValueTypeEquals => ResolveEqualsByFirst(),
         RuntimeIntrinsic.ValueTypeGetHashCode => ResolveValueTypeHashCode(),
         _ => null,
     };
 
-    private MethodInstanceModel ResolveObjectEquals()
+    private MethodInstanceModel ResolveEqualsByFirst()
     {
-        var objectType = _typeFinder.FindType("System.Object");
+        var objectType = _typeFinder.FindType("System.Object", "Equals or GetHashCode on a struct that does not override it");
         var method = objectType.Methods
             .Select(_methods.GetMethod)
             .ContractMember(candidate =>
-                candidate.Name == "Equals" &&
+                candidate.Name == "EqualsByFirst" &&
                 candidate.IsStatic &&
                 candidate.Signature.ParameterTypes.Length == 2,
-                "System.Object", "Equals", "as a static method of 2 parameter(s)");
+                "System.Object", "EqualsByFirst", "as a static method of 2 parameter(s)");
         var declaringType = CliTypeIdentity.Named(
             objectType.Key.Assembly,
             objectType.Namespace,
@@ -42,7 +42,7 @@ internal sealed class IntrinsicHelperResolver(ITypeFinder typeFinder, IMethodRep
 
     private MethodInstanceModel ResolveValueTypeHashCode()
     {
-        var objectType = _typeFinder.FindType("System.Object");
+        var objectType = _typeFinder.FindType("System.Object", "Equals or GetHashCode on a struct that does not override it");
         var method = objectType.Methods
             .Select(_methods.GetMethod)
             .ContractMember(candidate =>
@@ -60,7 +60,7 @@ internal sealed class IntrinsicHelperResolver(ITypeFinder typeFinder, IMethodRep
 
     private MethodInstanceModel ResolveEnumFormat()
     {
-        var algorithmsType = _typeFinder.FindType("System.EnumAlgorithms");
+        var algorithmsType = _typeFinder.FindType("System.EnumAlgorithms", "an enum's ToString or Format");
         var method = algorithmsType.Methods
             .Select(_methods.GetMethod)
             .ContractMember(candidate =>

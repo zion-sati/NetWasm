@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Core.Numbering;
 
 namespace NetWasm.Compiler.Wasm.Emission.Planning;
 
@@ -21,7 +22,7 @@ internal interface IFunctionIndexResolver
     // A function's index written as a value (a function pointer), not as a call operand.
     // Compiled units rebind call operands by symbol but cannot rebind a value, so a unit
     // depends on the index itself.
-    int Resolve(FunctionAddress address) => Resolve(address.Method);
+    ProgramNumber Resolve(FunctionAddress address);
 }
 
 /// <summary>A method whose function index emission writes as a value.</summary>

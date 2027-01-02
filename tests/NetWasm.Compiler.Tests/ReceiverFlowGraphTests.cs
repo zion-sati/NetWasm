@@ -150,6 +150,29 @@ public sealed class ReceiverFlowGraphTests
         Assert.Contains(tops, bound => bound.Types.SequenceEqual([Animal]));
     }
 
+    // Up to the cap a node holds the same bounds whatever order they come in: here the first or the last one does not
+    // require what the others share.
+    [Fact]
+    public void TheOrderOfABoundDoesNotDecideWhatANodeHolds()
+    {
+        var bounds = Enumerable.Range(1, ReceiverFlowGraph.MaximumBounds - 1)
+            .Select(static index => new FlowBound([Animal, Type($"Bound{index}")], "boundary"))
+            .Prepend(new FlowBound([Type("Alone")], "boundary")).ToArray();
+        string[] Held(IEnumerable<FlowBound> order)
+        {
+            var graph = Graph();
+            var node = graph.Id(Key("node"));
+            foreach (var bound in order) graph.AddTop(node, bound);
+            return [.. graph.Value(Key("node")).Tops.Select(static bound => string.Join('&', bound.Types.Select(static type => type.CanonicalName)))
+                .Order(StringComparer.Ordinal)];
+        }
+
+        var held = Held(bounds);
+
+        Assert.Equal(bounds.Length, held.Length);
+        Assert.Equal(held, Held(bounds.Reverse()));
+    }
+
     // A bound another bound of the node includes adds nothing and goes, whichever came first, and does not count
     // toward the cap.
     [Fact]
@@ -226,7 +249,7 @@ public sealed class ReceiverFlowGraphTests
         Assert.True(graph.Within(Stone, new FlowBound([], "unknown")));
     }
 
-    private static ReceiverFlowGraph Graph() => new(new Hierarchy(), UnboundedTypeRelationshipKeys.Instance, new TypePairMemo());
+    private static ReceiverFlowGraph Graph() => new(new Hierarchy(), UnboundedTypeRelationshipKeys.Instance, new TypePairMemo(), new RetypedReferences());
 
     private static FlowNodeKey Key(string name) => new(FlowNodeKind.Local, name);
 

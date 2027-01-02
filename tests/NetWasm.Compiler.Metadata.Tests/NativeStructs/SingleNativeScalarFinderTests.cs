@@ -27,6 +27,8 @@ public sealed class SingleNativeScalarFinderTests
         Assert.Equal(function, Find(4, Item(function)));
         Assert.Equal(form.Native, Find(4, Item(Bool, form: form)));
         Assert.Equal(Utf16, Find(4, Item(Struct("Inner"), nested: Layout(4, 4) with { Scalar = Utf16 })));
+        Assert.Equal(CliTypeIdentity.UnmanagedPointer(CliTypeIdentity.FromStackKind(CliValueKind.Void)),
+            Find(4, Item(Class("Handler")) with { Reference = new(NativeReferenceKind.Delegate) }));
         Assert.Null(Find(4, Item(Struct("Inner"))));
         Assert.Null(Find(8, Item(I4), Item(I4, 4)));
         Assert.Null(Find(8, Item(I4, 4)));

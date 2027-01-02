@@ -19,5 +19,5 @@ internal interface IMemberReferenceCheckEmitter
 {
     // Throws NullReferenceException for a null reference and, given a value type, InvalidCastException unless the
     // reference is a box of exactly that type.
-    void Check(IWasmInstructionWriter code, int local, CliTypeIdentity? boxedType, OptionalFunctionIndex throwFunction);
+    void Check(IWasmInstructionWriter code, int local, CliTypeIdentity? boxedType, OptionalFunctionIndex throwFunction, RuntimeImportSelection runtime);
 }

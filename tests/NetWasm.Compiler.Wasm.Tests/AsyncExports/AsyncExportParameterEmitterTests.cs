@@ -30,11 +30,11 @@ public sealed class AsyncExportParameterEmitterTests
         var size = WasmTargetLayout.For(target).ObjectReferenceSize;
         Assert.Equal(
         [
-            "i32 2", "RootFrameEnter", "set 16",
-            "i32 50", "get 16", "get 19", $"{address}.store +0",
-            "i32 50", "get 16", $"{address} {size}", $"{address}.add", "get 19", $"{address}.store +0",
+            "i32 2", "RootFrameEnter", "set 15",
+            "i32 50", "get 15", "get 18", $"{address}.store +0",
+            "i32 50", "get 15", $"{address} {size}", $"{address}.add", "get 18", $"{address}.store +0",
         ], code);
-        Assert.Equal([(Text, 1, 19, 17, 18, OptionalFunctionIndex.At(7)), (Text, 3, 19, 17, 18, OptionalFunctionIndex.At(7))], references.Emitted);
+        Assert.Equal([(Text, 1, 18, 16, 17, OptionalFunctionIndex.At(7)), (Text, 3, 18, 16, 17, OptionalFunctionIndex.At(7))], references.Emitted);
         Assert.Empty(steps.Steps);
     }
 
@@ -46,7 +46,7 @@ public sealed class AsyncExportParameterEmitterTests
 
         Assert.Equal(["i32 1"], code);
         var enter = Assert.IsType<JavaScriptValueFrameEnter>(Assert.Single(steps.Steps));
-        Assert.Equal((Converted, 16, Interop), (enter.Frame, enter.FrameLocal, enter.Interop));
+        Assert.Equal((Converted, 15, Interop), (enter.Frame, enter.FrameLocal, enter.Interop));
         Assert.Equal(frame.ParameterLocals, enter.ParameterLocals);
     }
 

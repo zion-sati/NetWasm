@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import test from "node:test";
 import { createLocalRawLoader } from "./local-raw-loader.mjs";
 
@@ -104,7 +104,7 @@ test("validates the bound local location and exact loader request", () => {
   assert.throws(() => createLocalRawLoader(withAccessor), /options/);
   assert.throws(() => createLocalRawLoader({ manifestPath: "relative.json" }), /canonical and absolute/);
 
-  const load = createLocalRawLoader({ manifestPath: "/tmp/manifest.json" });
+  const load = createLocalRawLoader({ manifestPath: resolve("/tmp/manifest.json") });
   for (const request of [null, 1, [], {}, { artifacts: [], extra: true },
     Object.create({ artifacts: [] })]) {
     assert.throws(() => load(request), /request/);

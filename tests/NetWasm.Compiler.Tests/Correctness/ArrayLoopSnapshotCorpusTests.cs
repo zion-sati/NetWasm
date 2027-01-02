@@ -10,7 +10,8 @@ namespace NetWasm.Compiler.Tests.Correctness;
 // took. Each case changes what a slot holds between loops, against desktop .NET 11 at every level: another length,
 // the same length with other data, null and then an array, an empty array, an argument stored before its loop, a store
 // on one branch only, a rectangular array of another shape, a store inside the outer loop, and a shorter array read past
-// its end (IndexOutOfRangeException) or a null one read (NullReferenceException).
+// its end (IndexOutOfRangeException) or a null one read (NullReferenceException). Others hold their arrays across calls
+// that collect garbage before a loop reads them, so the loop takes its snapshot again.
 public sealed class ArrayLoopSnapshotCorpusTests(CorrectnessTestRunner runner)
 {
     [Theory]
@@ -23,7 +24,7 @@ public sealed class ArrayLoopSnapshotCorpusTests(CorrectnessTestRunner runner)
             "ArrayLoopSnapshotCorpus",
             "NetWasm.Correctness.ArrayLoopSnapshots",
             Source,
-            [.. Enumerable.Range(0, 13)])
+            [.. Enumerable.Range(0, 20)])
         {
             Optimization = optimization,
             ExecuteOptimizedWasm = optimization != FinalWasmOptimization.None,
@@ -58,7 +59,14 @@ public sealed class ArrayLoopSnapshotCorpusTests(CorrectnessTestRunner runner)
                         9 => ShorterReadPastItsEnd(5),
                         10 => ShorterReadPastItsEnd(2),
                         11 => NullRead(input),
-                        _ => StoredBeforeNestedLoops(3),
+                        12 => StoredBeforeNestedLoops(3),
+                        13 => HeldAcrossCalls(Fill(4, 3), 4),
+                        14 => HeldAcrossCalls(null, 0),
+                        15 => HeldAcrossCalls(null, 1),
+                        16 => HeldAcrossCalls(Fill(2, 3), 4),
+                        17 => RectangularHeldAcrossCalls(3, 3),
+                        18 => RectangularHeldAcrossCalls(3, 4),
+                        _ => HeldAcrossALoopThatCalls(5),
                     };
                 }
                 catch (IndexOutOfRangeException)
@@ -192,6 +200,58 @@ public sealed class ArrayLoopSnapshotCorpusTests(CorrectnessTestRunner runner)
                 for (var i = 0; i < array.Length; i++) sum += array[i];
                 array = MaybeNull(input)!;
                 for (var i = 0; i < array.Length; i++) sum += array[i];
+                return sum;
+            }
+
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            private static int Collect(int input)
+            {
+                var garbage = new int[64];
+                GC.Collect();
+                return garbage.Length + input;
+            }
+
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            private static int HeldAcrossCalls(int[]? argument, int count)
+            {
+                var array = Fill(4, 9);
+                var sum = Collect(1);
+                for (var i = 0; i < count; i++) sum += argument![i] * array[i];
+                array = Fill(6, 20);
+                sum += Collect(2);
+                for (var i = 0; i < array.Length; i++) sum = sum * 3 + array[i];
+                sum += Collect(3);
+                for (var i = 0; i < count; i++) sum += argument![i] - array[i];
+                return sum;
+            }
+
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            private static int RectangularHeldAcrossCalls(int size, int read)
+            {
+                var left = new int[size, size];
+                var right = new int[size, size + 1];
+                Number(left);
+                Number(right);
+                var sum = Collect(4);
+                for (var i = 0; i < size; i++)
+                    for (var j = 0; j < read; j++) sum = sum * 7 + left[i, j] * right[i, j];
+                return sum;
+            }
+
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            private static void Number(int[,] matrix)
+            {
+                for (var i = 0; i < matrix.GetLength(0); i++)
+                    for (var j = 0; j < matrix.GetLength(1); j++) matrix[i, j] = i * 5 + j + 1;
+            }
+
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            private static int HeldAcrossALoopThatCalls(int size)
+            {
+                var array = Fill(size, 2);
+                var sum = 0;
+                for (var i = 0; i < 3; i++) sum += Collect(array[i]);
+                for (var i = 0; i < array.Length; i++) sum = sum * 5 + array[i];
                 return sum;
             }
 

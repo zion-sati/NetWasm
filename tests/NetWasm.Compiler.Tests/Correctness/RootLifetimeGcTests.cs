@@ -1,6 +1,9 @@
 // Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
+using NetWasm.Compiler.ComponentModel;
+using System.Collections.Immutable;
+
 namespace NetWasm.Compiler.Tests.Correctness;
 
 // Each case holds objects in one way a program can hold them while a collection
@@ -29,19 +32,39 @@ public sealed class RootLifetimeGcTests(CorrectnessTestRunner runner)
 
     [Theory]
     [MemberData(nameof(Cases))]
-    public void WhatACaseHoldsSurvivesCollections(string name) =>
-        runner.Run(new("RootLifetime" + name, "RootLifetime", Source.Replace("CASE", name, StringComparison.Ordinal), [42])
+    public void WhatACaseHoldsSurvivesCollections(string name) => runner.Run(Fixture(name, TestOptimization.Default));
+
+    // At the levels that turn the query of each into a loop.
+    [Theory]
+    [InlineData("PinnedArrayBesideAQuery", FinalWasmOptimization.O1)]
+    [InlineData("PinnedArrayBesideAQuery", FinalWasmOptimization.O3)]
+    [InlineData("PinnedFieldBesideAQuery", FinalWasmOptimization.O1)]
+    [InlineData("PinnedFieldBesideAQuery", FinalWasmOptimization.O3)]
+    [InlineData("PinnedLocalsBesideQueries", FinalWasmOptimization.O1)]
+    [InlineData("PinnedLocalsBesideQueries", FinalWasmOptimization.O3)]
+    [InlineData("PinnedLocalsBesideQueries", FinalWasmOptimization.Oz)]
+    public void WhatAPinnedLocalHoldsSurvivesBesideAQuery(string name, FinalWasmOptimization optimization) =>
+        runner.Run(Fixture(name, optimization) with
+        {
+            // As the SDK sets it.
+            FeatureSwitches = ImmutableDictionary<string, bool>.Empty.Add("System.Linq.Enumerable.IsSizeOptimized", false),
+        });
+
+    private static CorpusFixture Fixture(string name, FinalWasmOptimization optimization) =>
+        new("RootLifetime" + name, "RootLifetime", Source.Replace("CASE", name, StringComparison.Ordinal), [42])
         {
             ExpectedReturnValue = 42,
+            Optimization = optimization,
             RequiredRuntimeCapabilities = OracleRuntimeCapabilities.GarbageCollection,
             CollectsAtEveryAllocation = true,
             AllowUnsafe = true,
             Matrix = new(CorpusMatrixProfile.Extended, Backend: CorpusExecutionBackend.Linked),
-        });
+        };
 
     private const string Source = """
         using System;
         using System.Collections.Generic;
+        using System.Linq;
         using System.Runtime.CompilerServices;
         using System.Runtime.ExceptionServices;
         using System.Runtime.InteropServices;
@@ -344,6 +367,244 @@ public sealed class RootLifetimeGcTests(CorrectnessTestRunner runner)
                     var sum = 0;
                     for (var index = 0; index < 16; index++) sum += values[index];
                     return sum == 16 * input + 120 ? 0 : 2;
+                }
+            }
+
+            // A query the compiler turns into a loop leaves its method's other locals to be simplified. A pinned one takes its
+            // object from a local, and alone holds it once the pointer is taken. The object is made after the query, since a
+            // call it lives across would leave it in the frame, and is used under a condition, which keeps C# from dropping the
+            // local.
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            private static void Refill()
+            {
+                Churn();
+                for (var index = 0; index < 8; index++) _ = Integers(-1000).Length + MakeHolder(-1).Number;
+            }
+
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            private static Holder MakeHolder(int number) => new() { Number = number };
+
+            public static int PinnedArrayBesideAQuery(int input) => PinnedArray(new List<int>(Integers(input)), input);
+
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            private static unsafe int PinnedArray(List<int> source, int input)
+            {
+                var queried = 0;
+                foreach (var value in source.Where(static value => value > 0).Select(static value => value + 1)) queried += value;
+                var held = Integers(input);
+                if (input > 100) held[0] = 0;
+                fixed (int* values = held)
+                {
+                    Refill();
+                    var sum = 0;
+                    for (var index = 0; index < 16; index++) sum += values[index];
+                    return sum == 16 * input + 120 && queried == sum + 16 ? 0 : 2;
+                }
+            }
+
+            public static int PinnedFieldBesideAQuery(int input) => PinnedField(new List<int>(Integers(input)), input);
+
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            private static unsafe int PinnedField(List<int> source, int input)
+            {
+                var queried = 0;
+                foreach (var value in source.Where(static value => value > 0).Select(static value => value + 1)) queried += value;
+                var held = MakeHolder(input);
+                if (input > 100) held.Number = 0;
+                fixed (int* number = &held.Number)
+                {
+                    Refill();
+                    return *number == input && queried == 16 * input + 136 ? 0 : 2;
+                }
+            }
+
+            // Pinned locals in the forms C# makes them, and values written through a pointer, beside queries of their own. Each form
+            // that goes wrong sets a bit of the result.
+            public static int PinnedLocalsBesideQueries(int input)
+            {
+                var source = new List<int>(Integers(input));
+                var failed = 0;
+                if (!PinnedCopy(source, input)) failed |= 1;
+                if (!PinnedText(source, input)) failed |= 2;
+                if (!PinnedSpan(source, input)) failed |= 4;
+                if (!PinnedEachTurn(source, input)) failed |= 8;
+                if (!WrittenThroughAField(source, input)) failed |= 16;
+                if (!WrittenThroughAnArray(source, input)) failed |= 32;
+                if (!WrittenThroughALocal(source, input)) failed |= 64;
+                if (!PinnedInAnIterator(source, input)) failed |= 128;
+                if (!PinnedTwice(source, input)) failed |= 256;
+                return failed;
+            }
+
+            private static unsafe int Sum(int* values)
+            {
+                var sum = 0;
+                for (var index = 0; index < 16; index++) sum += values[index];
+                return sum;
+            }
+
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            private static unsafe bool PinnedCopy(List<int> source, int input)
+            {
+                var queried = 0;
+                foreach (var value in source.Where(static value => value > 0).Select(static value => value + 1)) queried += value;
+                var made = Integers(input);
+                var held = made;
+                if (input > 100) held[0] = 0;
+                fixed (int* values = held)
+                {
+                    Refill();
+                    return Sum(values) == 16 * input + 120 && queried == 16 * input + 136;
+                }
+            }
+
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            private static unsafe bool PinnedText(List<int> source, int input)
+            {
+                var queried = 0;
+                foreach (var value in source.Where(static value => value > 0).Select(static value => value + 1)) queried += value;
+                var held = new string((char)input, 16);
+                if (input > 100) held += "a";
+                fixed (char* characters = held)
+                {
+                    Refill();
+                    for (var index = 0; index < 8; index++) _ = new string('z', 16);
+                    var sum = 0;
+                    for (var index = 0; index < 16; index++) sum += characters[index];
+                    return sum == 16 * input && queried == 16 * input + 136;
+                }
+            }
+
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            private static unsafe bool PinnedSpan(List<int> source, int input)
+            {
+                var queried = 0;
+                foreach (var value in source.Where(static value => value > 0).Select(static value => value + 1)) queried += value;
+                var held = new Span<int>(Integers(input));
+                if (input > 100) held[0] = 0;
+                fixed (int* values = held)
+                {
+                    Refill();
+                    return Sum(values) == 16 * input + 120 && queried == 16 * input + 136;
+                }
+            }
+
+            // Each turn pins another array, and the last one's store is all that lets the one before go.
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            private static unsafe bool PinnedEachTurn(List<int> source, int input)
+            {
+                var right = 0;
+                foreach (var value in source.Where(static value => value > 0).Select(static value => value + 1))
+                {
+                    var held = Integers(value);
+                    if (input > 100) held[0] = 0;
+                    fixed (int* values = held)
+                    {
+                        Refill();
+                        if (Sum(values) == 16 * value + 120) right++;
+                    }
+                }
+                return right == 16;
+            }
+
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            private static unsafe bool WrittenThroughAField(List<int> source, int input)
+            {
+                var queried = 0;
+                foreach (var value in source.Where(static value => value > 0).Select(static value => value + 1)) queried += value;
+                var held = new Holder { Number = input };
+                var same = held;
+                fixed (int* number = &held.Number)
+                {
+                    var before = same.Number;
+                    *number = before + 1;
+                    Refill();
+                    var after = same.Number;
+                    *number += 1;
+                    return before == input && after == input + 1 && held.Number == input + 2 && queried == 16 * input + 136;
+                }
+            }
+
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            private static unsafe bool WrittenThroughAnArray(List<int> source, int input)
+            {
+                var queried = 0;
+                foreach (var value in source.Where(static value => value > 0).Select(static value => value + 1)) queried += value;
+                var held = Integers(input);
+                fixed (int* values = held)
+                {
+                    var sum = 0;
+                    for (var index = 0; index < held.Length; index++)
+                    {
+                        sum += held[index];
+                        values[(index + 1) & 15] = 1;
+                    }
+                    return sum == input + 15 && held[0] == 1 && queried == 16 * input + 136;
+                }
+            }
+
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            private static unsafe bool WrittenThroughALocal(List<int> source, int input)
+            {
+                var number = input;
+                var pointer = &number;
+                var queried = 0;
+                foreach (var value in source.Where(static value => value > 0).Select(static value => value + 1))
+                {
+                    var copy = number;
+                    *pointer = copy + 1;
+                    queried += value + number - copy;
+                }
+                var last = number;
+                *pointer = 0;
+                return last == input + 16 && number == 0 && queried == 16 * input + 152;
+            }
+
+            private static IEnumerable<int> Elements(int[] array)
+            {
+                for (var index = 0; index < array.Length; index++)
+                {
+                    yield return ReadPinned(array, index);
+                }
+            }
+
+            private static unsafe int ReadPinned(int[] array, int index)
+            {
+                var held = (int[])array.Clone();
+                if (index > 100) held[0] = 0;
+                fixed (int* values = held)
+                {
+                    Refill();
+                    return values[index];
+                }
+            }
+
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            private static bool PinnedInAnIterator(List<int> source, int input)
+            {
+                var sum = 0;
+                foreach (var value in Elements(source.ToArray())) sum += value;
+                return sum == 16 * input + 120;
+            }
+
+            // The second array takes the first one's place in no local but its own.
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            private static unsafe bool PinnedTwice(List<int> source, int input)
+            {
+                var queried = 0;
+                foreach (var value in source.Where(static value => value > 0).Select(static value => value + 1)) queried += value;
+                var held = Integers(input);
+                if (input > 100) held[0] = 0;
+                fixed (int* first = held)
+                {
+                    held = Integers(input + 1);
+                    if (input > 100) held[0] = 0;
+                    fixed (int* second = held)
+                    {
+                        held = null;
+                        Refill();
+                        return Sum(first) == 16 * input + 120 && Sum(second) == 16 * input + 136 && queried == 16 * input + 136;
+                    }
                 }
             }
 

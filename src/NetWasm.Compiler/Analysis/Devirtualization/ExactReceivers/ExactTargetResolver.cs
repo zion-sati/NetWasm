@@ -12,17 +12,10 @@ internal sealed class ExactTargetResolver(IDispatchTargetResolver dispatchTarget
 {
     private readonly IDispatchTargetResolver _dispatchTargets = dispatchTargets ?? throw new ArgumentNullException(nameof(dispatchTargets));
     private readonly ICalleeMethodBodyReader _methodBodies = methodBodies ?? throw new ArgumentNullException(nameof(methodBodies));
-    // The dispatch resolver caches without locking; methods are optimized in parallel.
-    private readonly object _dispatchLock = new();
 
     public MethodInstanceModel? Resolve(MethodInstanceModel declaration, CliTypeIdentity receiver)
     {
-        DispatchTargetModel? target;
-        lock (_dispatchLock)
-        {
-            target = _dispatchTargets.Resolve(declaration, receiver);
-        }
-        if (target?.Method is not { Definition.HasManagedBody: true } implementation ||
+        if (_dispatchTargets.Resolve(declaration, receiver)?.Method is not { Definition.HasManagedBody: true } implementation ||
             receiver.Shape == CliTypeShape.SzArray &&
             (!implementation.Definition.IsStatic ||
                 !_methodBodies.TryReadMethodBody(implementation, out var implementationBody) ||

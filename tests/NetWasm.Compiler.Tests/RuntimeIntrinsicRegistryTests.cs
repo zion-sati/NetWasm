@@ -27,6 +27,27 @@ public sealed class RuntimeIntrinsicRegistryTests
         Assert.Equal(intrinsic, ((IRuntimeIntrinsicRegistry)new RuntimeIntrinsicRegistry(symbols, [method])).TryGetIntrinsic(method.Key, out _));
     }
 
+    // In a build without relaxed SIMD, RelaxedSimd's own bodies run, which throw PlatformNotSupportedException.
+    [Theory]
+    [InlineData("MinNative", true, true)]
+    [InlineData("MinNative", false, false)]
+    [InlineData("get_IsSupported", true, false)]
+    public void ARelaxedSimdMethodIsAnInstructionOnlyWithRelaxedSimd(string name, bool relaxedSimd, bool instruction)
+    {
+        var assembly = new AssemblyIdentity(CoreLibrary.Name);
+        var type = new EntityKey(assembly, 1);
+        var vector = CliTypeIdentity.GenericInstantiation(
+            CliTypeIdentity.Named(assembly, "System.Runtime.Intrinsics", "Vector128`1", isValueType: true),
+            [CliTypeIdentity.Primitive("f4", CliValueKind.F4)]);
+        var method = new MethodDefinitionModel(new(assembly, 2), type, name, true,
+            name == "MinNative" ? MethodSignatureModel.Create(vector, vector, vector) : MethodSignatureModel.Create(CliValueKind.I4), 0);
+        var symbols = new DictionarySymbolFormatter((type, RelaxedSimdInstructions.DeclaringType));
+
+        Assert.Equal(instruction, ((IRuntimeIntrinsicRegistry)new RuntimeIntrinsicRegistry(symbols, [method], relaxedSimd))
+            .TryGetIntrinsic(method.Key, out var intrinsic));
+        if (instruction) Assert.Equal(RuntimeIntrinsic.RelaxedSimdInstruction, intrinsic);
+    }
+
     [Fact]
     public void ArrayCreationRequiresTheExactInternalAllocationContract()
     {
@@ -407,6 +428,22 @@ public sealed class RuntimeIntrinsicRegistryTests
                 [method]),
             method.Key,
             RuntimeIntrinsic.StringLength);
+    }
+
+    [Theory]
+    [InlineData("LiteralsStart", RuntimeIntrinsic.StringLiteralsStart)]
+    [InlineData("LiteralsEnd", RuntimeIntrinsic.StringLiteralsEnd)]
+    public void RegistryRecognizesWhereTheLiteralsLie(string name, RuntimeIntrinsic expected)
+    {
+        var assembly = new AssemblyIdentity(CoreLibrary.Name);
+        var declaringType = new EntityKey(assembly, 1);
+        var method = new MethodDefinitionModel(
+            new EntityKey(assembly, 2), declaringType, name, true, MethodSignatureModel.Create(CliValueKind.NativeInt), 0);
+
+        AssertIntrinsic(
+            new RuntimeIntrinsicRegistry(new DictionarySymbolFormatter((declaringType, "System.String")), [method]),
+            method.Key,
+            expected);
     }
 
     [Fact]

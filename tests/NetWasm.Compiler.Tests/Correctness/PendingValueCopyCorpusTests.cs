@@ -13,8 +13,9 @@ namespace NetWasm.Compiler.Tests.Correctness;
 // callee writes, clears or views another local through its address (it keeps its value), or the value's own local (it
 // keeps the value read before the write), including a local cleared and filled through its address whose lanes may be
 // promoted, Matrix4x4.Lerp's own shape, and the same writes to a value's own local kept in the frame (by a call taking
-// its address, or a declared size, as a local or an argument, waiting for a store or a call): each case's result is
-// desktop's, in Debug CIL (which leaves the value on the stack across the call) as in Release.
+// its address, or a declared size, as a local or an argument, waiting for a store or a call). A local rebuilt by a
+// constructor that reads the local's old value through an address (its own, one held in a ref local, a span or a pointer,
+// or one of its fields') gives the constructor the whole old value: each case's result is desktop's, in Debug CIL (which leaves the value on the stack across the call) as in Release.
 public sealed class PendingValueCopyCorpusTests(CorrectnessTestRunner runner)
 {
     [Theory]
@@ -23,12 +24,13 @@ public sealed class PendingValueCopyCorpusTests(CorrectnessTestRunner runner)
     [InlineData(FinalWasmOptimization.O3)]
     [InlineData(FinalWasmOptimization.Oz)]
     public void AValueKeepsWhatItWasReadWith(FinalWasmOptimization optimization) =>
-        runner.Run(new("PendingValueCopyCorpus", "NetWasm.Correctness.PendingValueCopy", Source, [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33])
+        runner.Run(new("PendingValueCopyCorpus", "NetWasm.Correctness.PendingValueCopy", Source, [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43])
         {
             Optimization = optimization,
             ExecuteWasm64 = true,
             ExecuteOptimizedWasm = true,
             ReportAllMismatches = true,
+            AllowUnsafe = true,
         });
 
     private const string Source = """
@@ -59,6 +61,69 @@ public sealed class PendingValueCopyCorpusTests(CorrectnessTestRunner runner)
             {
                 public float X;
                 public float Y;
+            }
+
+            // Its constructors read the value they replace.
+            public struct Rebuilt
+            {
+                public long A;
+                public long B;
+                public string Text;
+
+                public Rebuilt(long a, long b)
+                {
+                    A = a;
+                    B = b;
+                    Text = "t" + a;
+                }
+
+                public Rebuilt(ref Rebuilt old)
+                {
+                    A = old.B;
+                    B = old.A + old.B;
+                    Text = old.Text + "r";
+                }
+
+                public Rebuilt(in Rebuilt old, long more)
+                {
+                    A = old.B + more;
+                    B = old.A;
+                    Text = old.Text;
+                }
+
+                public Rebuilt(ref long part, long more)
+                {
+                    A = more;
+                    B = part + 1;
+                    Text = "p";
+                }
+
+                public Rebuilt(ReadOnlySpan<Rebuilt> old)
+                {
+                    A = old[0].B;
+                    B = old[0].A;
+                    Text = old[0].Text;
+                }
+
+                public readonly int Sum() => (int)(A * 1000 + B * 10) + (Text is null ? 5 : Text.Length);
+            }
+
+            // Its constructor reads the value it replaces by a pointer kept elsewhere.
+            public unsafe struct Pointed
+            {
+                public static Pointed* Held;
+
+                public long A;
+                public long B;
+
+                public Pointed(in long more)
+                {
+                    A = more;
+                    B = Held->A + 1;
+                }
+
+                [MethodImpl(MethodImplOptions.NoInlining)]
+                public static void Hold(ref Pointed value) => Held = (Pointed*)Unsafe.AsPointer(ref value);
             }
 
             public ref struct Holder
@@ -222,6 +287,26 @@ public sealed class PendingValueCopyCorpusTests(CorrectnessTestRunner runner)
                             return ResetArgument(new Lanes { X = input + 1 });
                         case 33:
                             return SetArgument(new Lanes { X = input + 1 }, input + 50);
+                        case 34:
+                            return RebuildFromItself(input);
+                        case 35:
+                            return RebuildFromReadOnly(input);
+                        case 36:
+                            return RebuildFromHeldAddress(input);
+                        case 37:
+                            return RebuildFromField(input);
+                        case 38:
+                            return RebuildInLoop(input);
+                        case 39:
+                            return RebuildFromValues(input);
+                        case 40:
+                            return RebuildFromSpan(input);
+                        case 41:
+                            return RebuildFromPointer(input);
+                        case 42:
+                            return RebuildFromPointerTakenInCall(input);
+                        case 43:
+                            return RebuildAfterCall(input);
                         default:
                         {
                             var l = new Lanes { X = input, Y = 3 };
@@ -525,6 +610,101 @@ public sealed class PendingValueCopyCorpusTests(CorrectnessTestRunner runner)
                     long s;
                     (y, s) = (t, ViewWrite(ref t, input + 60));
                     return (int)(y.A * 10000 + s * 100 + t.A);
+                }
+
+                [MethodImpl(MethodImplOptions.NoInlining)]
+                private static int RebuildFromItself(int input)
+                {
+                    var t = new Rebuilt(input, input + 3);
+                    t = new Rebuilt(ref t);
+                    return t.Sum();
+                }
+
+                [MethodImpl(MethodImplOptions.NoInlining)]
+                private static int RebuildFromReadOnly(int input)
+                {
+                    var t = new Rebuilt(input, input + 3);
+                    t = new Rebuilt(in t, 2);
+                    return t.Sum();
+                }
+
+                [MethodImpl(MethodImplOptions.NoInlining)]
+                private static int RebuildFromHeldAddress(int input)
+                {
+                    var t = new Rebuilt(input, input + 3);
+                    ref var held = ref t;
+                    t = new Rebuilt(ref held);
+                    return t.Sum();
+                }
+
+                [MethodImpl(MethodImplOptions.NoInlining)]
+                private static int RebuildFromField(int input)
+                {
+                    var t = new Rebuilt(input, input + 3);
+                    t = new Rebuilt(ref t.B, 4);
+                    return t.Sum();
+                }
+
+                [MethodImpl(MethodImplOptions.NoInlining)]
+                private static int RebuildInLoop(int input)
+                {
+                    var t = new Rebuilt(1, 1);
+                    for (var step = 0; step < input % 7 + 2; step++) t = new Rebuilt(ref t);
+                    return t.Sum();
+                }
+
+                // Nothing here takes the local's address, so the value may be built in place.
+                [MethodImpl(MethodImplOptions.NoInlining)]
+                private static int RebuildFromValues(int input)
+                {
+                    var t = new Rebuilt(input, input + 3);
+                    t = new Rebuilt(t.B, t.A);
+                    return (int)(t.A * 1000 + t.B * 10);
+                }
+
+                [MethodImpl(MethodImplOptions.NoInlining)]
+                private static int RebuildFromSpan(int input)
+                {
+                    var t = new Rebuilt(input, input + 3);
+                    var held = MemoryMarshal.CreateReadOnlySpan(ref t, 1);
+                    t = new Rebuilt(held);
+                    return t.Sum();
+                }
+
+                [MethodImpl(MethodImplOptions.NoInlining)]
+                private static unsafe int RebuildFromPointer(int input)
+                {
+                    long more = input + 5;
+                    var t = new Pointed { A = input };
+                    Pointed.Held = &t;
+                    t = new Pointed(in more);
+                    return (int)(t.A * 1000 + t.B);
+                }
+
+                [MethodImpl(MethodImplOptions.NoInlining)]
+                private static int RebuildFromPointerTakenInCall(int input)
+                {
+                    long more = input + 5;
+                    var t = new Pointed { A = input };
+                    Pointed.Hold(ref t);
+                    t = new Pointed(in more);
+                    return (int)(t.A * 1000 + t.B);
+                }
+
+                [MethodImpl(MethodImplOptions.NoInlining)]
+                private static void Grow(ref Rebuilt value) => value.A += 2;
+
+                // Only a call takes the local's address, and is done with it, so the value may be built in place.
+                [MethodImpl(MethodImplOptions.NoInlining)]
+                private static int RebuildAfterCall(int input)
+                {
+                    long part = input + 9;
+                    var t = new Rebuilt(input, input + 3);
+                    Grow(ref t);
+                    var before = t.A;
+                    t = new Rebuilt(ref part, before);
+                    Grow(ref t);
+                    return t.Sum();
                 }
 
                 [MethodImpl(MethodImplOptions.NoInlining)]

@@ -33,6 +33,7 @@ internal sealed class JavaScriptImportReader(
             // A completion whose handle names no task throws it.
             into.Exceptions.Add(new(ManagedExceptionKind.InvalidOperation, "System.InvalidOperationException"));
         }
+        if (JavaScriptDirectImport.NeverFails(method)) return ImmutableDictionary<string, MethodInstanceModel>.Empty;
         _callbacks.Read(method, into);
         // A failure the host reports raises the JSException carrying the JavaScript error; one the boundary finds
         // in a result raises a plain JSException.

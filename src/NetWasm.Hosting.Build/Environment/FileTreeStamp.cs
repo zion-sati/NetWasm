@@ -38,9 +38,9 @@ public static class FileTreeStamp
 
     internal static void AppendPath(StringBuilder text, string? path)
     {
-        if (!string.IsNullOrWhiteSpace(path) && File.Exists(path))
+        if (!string.IsNullOrWhiteSpace(path) && BuildEnvironmentFileStamp.Of(path) is { } stamp)
         {
-            Append(text, path, BuildEnvironmentFileStamp.Of(new FileInfo(path)));
+            Append(text, path, stamp);
             return;
         }
         if (string.IsNullOrWhiteSpace(path) || !Directory.Exists(path))

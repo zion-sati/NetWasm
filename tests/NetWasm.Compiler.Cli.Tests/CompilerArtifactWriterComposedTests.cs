@@ -44,7 +44,7 @@ public sealed class CompilerArtifactWriterComposedTests
         Assert.Equal(
             ["delete:app.callbacks.o", "text:layout.json", "text:interop.json", "binary:app.wasm.type-symbols",
                 "text:metadata.json", "binary:app.wasm.method-symbols",
-                "delete:app.wasm.lazy-pieces.json", "binary:app.wasm"],
+                "delete:app.wasm.lazy-pieces.json", "delete:app.wasm.load.wasm", "binary:app.wasm"],
             files.Operations);
         Assert.Equal(compilation.CoreModule, files.BinaryWrites[^1].Content);
         Assert.Equal([1, 2, 3], files.BinaryWrites[0].Content);
@@ -96,8 +96,9 @@ public sealed class CompilerArtifactWriterComposedTests
 
         CreateWriter(files).Write(new(CliTestData.Compilation(), "app.wasm", "app.callbacks.o"));
 
-        // Without pieces a stale piece list is removed, so the raw link never links pieces a later compile did not cut.
-        Assert.Equal(["delete:app.callbacks.o", "delete:app.wasm.lazy-pieces.json", "binary:app.wasm"], files.Operations);
+        // Without pieces a stale piece list is removed, so the raw link never links pieces a later compile did not cut. Nor does a
+        // whole module need what an earlier one lacked.
+        Assert.Equal(["delete:app.callbacks.o", "delete:app.wasm.lazy-pieces.json", "delete:app.wasm.load.wasm", "binary:app.wasm"], files.Operations);
     }
 
     // Code splitting: each piece beside the core module, then their list, then the module.
@@ -115,7 +116,7 @@ public sealed class CompilerArtifactWriterComposedTests
         var editor = Path.Combine(Path.GetFullPath("out"), "app.editor.piece.wasm");
         var reports = Path.Combine(Path.GetFullPath("out"), "app.reports.piece.wasm");
         Assert.Equal(["delete:out/app.callbacks.o", "binary:" + editor, "binary:" + reports,
-            "text:out/app.wasm.lazy-pieces.json", "binary:out/app.wasm"], files.Operations);
+            "text:out/app.wasm.lazy-pieces.json", "delete:out/app.wasm.load.wasm", "binary:out/app.wasm"], files.Operations);
         var list = Json(files, "out/app.wasm.lazy-pieces.json").RootElement;
         Assert.Equal(1, list.GetProperty("schemaVersion").GetInt32());
         Assert.Equal(["editor:0:app.editor.piece.wasm:3:0", "reports:1:app.reports.piece.wasm:2:4"],
@@ -157,6 +158,7 @@ public sealed class CompilerArtifactWriterComposedTests
         {
             TemporaryRuntimeExports = ["callback_address", "netwasm_calli_ii"],
             Trampolines = ["netwasm_calli_ii"],
+            AskingTrampolines = ["netwasm_calli_ii"],
         };
 
         CreateWriter(files).Write(new(
@@ -168,7 +170,7 @@ public sealed class CompilerArtifactWriterComposedTests
         });
 
         Assert.Equal(["binary:out/app.callbacks.o", "text:layout.json", "delete:out/app.wasm.lazy-pieces.json",
-            "binary:out/app.wasm"], files.Operations);
+            "delete:out/app.wasm.load.wasm", "binary:out/app.wasm"], files.Operations);
         Assert.Equal(support.ObjectBytes, files.BinaryWrites[0].Content);
         using var layout = Json(files, "layout.json");
         Assert.Equal(4, layout.RootElement.GetProperty("schemaVersion").GetInt32());
@@ -185,6 +187,9 @@ public sealed class CompilerArtifactWriterComposedTests
         Assert.Equal(
             "netwasm_calli_ii",
             Assert.Single(callbacks.GetProperty("trampolines").EnumerateArray()).GetString());
+        Assert.Equal(
+            support.AskingTrampolines,
+            callbacks.GetProperty("askingTrampolines").EnumerateArray().Select(value => value.GetString()));
         var callback = Assert.Single(callbacks.GetProperty("callbacks").EnumerateArray());
         Assert.Equal("runtime_callback", callback.GetProperty("runtimeImportSymbol").GetString());
         Assert.Equal(addressName, callback.GetProperty("parameters")[1].GetString());
@@ -276,6 +281,7 @@ public sealed class CompilerArtifactWriterComposedTests
             new CompilerMetadataSidecarBuilder(features),
             new CompilerCallbackObjectWriter(files, files),
             new LazyPieceWriter(files, files, files),
+            new CoreModuleFileWriter(files, files),
             files,
             files);
     }

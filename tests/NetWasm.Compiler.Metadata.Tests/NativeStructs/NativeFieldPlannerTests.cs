@@ -13,7 +13,9 @@ public sealed class NativeFieldPlannerTests
     private readonly NativeStructSource _structs = new();
     private readonly FixedFieldPlanner _references = new(new PlannedNativeField(new(Field(Text), Text, 0, 4, null, null), 4));
 
-    private NativeFieldPlanner Planner() => new(_structs, _references);
+    private readonly FixedFieldPlanner _stubReferences = new(null);
+
+    private NativeFieldPlanner Planner() => new(_structs, _references, _stubReferences);
 
     private PlannedNativeField? Plan(CliTypeIdentity type, UnmanagedType? marshalAs = null, bool unicode = false, bool structure = true,
         NativeStructLayout? nested = null) =>
@@ -42,14 +44,14 @@ public sealed class NativeFieldPlannerTests
             Plan(CliTypeIdentity.FunctionPointer(new(0, 0, 0, new(I4, []))))!.Value.Alignment));
     }
 
-    // A stub converts no reference field.
     [Fact]
-    public void OnlyAStructuresReferenceGoesToItsPlanner()
+    public void AStructuresReferenceAndAStubsGoToTheirOwnPlanners()
     {
         Assert.NotNull(Plan(Text));
         Assert.Null(Plan(Text, structure: false));
         Assert.Null(Plan(Class("Thing"), structure: false));
-        Assert.Single(_references.Asked);
+        Assert.Equal(Text, Assert.Single(_references.Asked).Type);
+        Assert.Equal([Text, Class("Thing")], _stubReferences.Asked.Select(field => field.Type));
     }
 
     [Theory]
@@ -60,7 +62,12 @@ public sealed class NativeFieldPlannerTests
         var shade = _structs.Add("Shade", []);
         _structs.Change(shade, definition => definition with { IsEnum = true, EnumUnderlyingType = CliTypeIdentity.Primitive(underlying, CliValueKind.I4) });
 
-        Assert.Equal(size, Plan(shade)?.Field.Size ?? 0);
+        var planned = Plan(shade);
+        Assert.Equal(size, planned?.Field.Size ?? 0);
+        // The enum's own name doesn't say what it is stored as; the field a stub's body names does.
+        Assert.Null(shade.StackStorageType);
+        Assert.Equal(size == 0 ? null : $"{shade.CanonicalName} primitive:{underlying} I4",
+            planned is { Field.Type: var type } ? $"{type.CanonicalName} {type.StackStorageType?.CanonicalName} {type.StackKind}" : null);
     }
 
     [Fact]

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using System;
+using System.Collections.Generic;
 using NetWasm.Compiler.Core;
 
 namespace NetWasm.Compiler.Analysis.Loops;
@@ -29,10 +30,7 @@ internal sealed class LoopReadEffectSummarizer(ILoopExitFinder exits) : ILoopRea
         {
             if (exits[index - loop.Jump - 1]) continue;
             var effect = method.Effects.Of(index);
-            if (effect.Overwrites is { } overwritten && (effects.Overwritten is not { } earlier || overwritten < earlier))
-            {
-                effects.Overwritten = overwritten;
-            }
+            if (effect.Overwrites is { } overwrite) Add(effects.Overwrites, overwrite);
             effects.ChangesReferenceElements |= effect.ChangesReferenceElements;
             switch (effect)
             {
@@ -52,5 +50,14 @@ internal sealed class LoopReadEffectSummarizer(ILoopExitFinder exits) : ILoopRea
             }
         }
         return effects;
+    }
+
+    // Overwrites of one kind that spare different fields spare none together.
+    private static void Add(Dictionary<(FieldContainer From, FieldStorage Stored), FieldOverwrite> overwrites, FieldOverwrite overwrite)
+    {
+        var kind = (overwrite.From, overwrite.Stored);
+        overwrites[kind] = overwrites.TryGetValue(kind, out var earlier) && earlier.Spared != overwrite.Spared
+            ? overwrite with { Spared = null }
+            : overwrite;
     }
 }

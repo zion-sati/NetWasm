@@ -12,6 +12,22 @@ using static EmitterTestSupport;
 
 public sealed class AsyncTaskCompletionEmitterTests
 {
+    // What is encoded, not which of the program's numbers a constant is made of.
+    private static readonly System.Text.Json.JsonSerializerOptions WithoutNumbers = new()
+    {
+        TypeInfoResolver = new System.Text.Json.Serialization.Metadata.DefaultJsonTypeInfoResolver
+        {
+            Modifiers =
+            {
+                static type =>
+                {
+                    if (type.Type != typeof(WasmInstructionOperand)) return;
+                    type.Properties.Remove(type.Properties.Single(property => property.Name == nameof(WasmInstructionOperand.Number)));
+                },
+            },
+        },
+    };
+
     [Theory]
     [InlineData(WasmTarget.Wasm32)]
     [InlineData(WasmTarget.Wasm64)]
@@ -24,7 +40,7 @@ public sealed class AsyncTaskCompletionEmitterTests
         var emitter = Assert.IsAssignableFrom<IAsyncTaskCompletionEmitter>(new AsyncTaskCompletionEmitter(
             layouts, layouts, imports, state, writers));
         var binding = Binding();
-        var plan = new AsyncTaskCompletionPlan(900, 901);
+        var plan = new AsyncTaskCompletionPlan(900, 901, 0);
 
         emitter.Emit(binding, plan);
 
@@ -32,8 +48,17 @@ public sealed class AsyncTaskCompletionEmitterTests
         // Captured from the export completion when the process completion it shared
         // the emitter with was removed; the export path's instructions did not
         // change. All encoded instructions, including operands and exception
-        // handlers, must remain unchanged.
-        var snapshot = System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(instructions);
+        // handlers, must remain unchanged. Every program then still imported the
+        // unobserved-task report, right before IsAssignable, so each later import had
+        // the next index; nothing else differs. The plan's own two functions, 900 and
+        // 901, are no imports and stay.
+        var firstMoved = (uint)imports.Resolve(RuntimeImportSymbol.IsAssignable);
+        var captured = instructions.Select(i =>
+            i.Opcode == WasmOpcodes.Call && i.Operand.UnsignedValue >= firstMoved &&
+            i.Operand.UnsignedValue < plan.ObserveFunctionIndex
+                ? WasmInstruction.WithOperand(WasmOpcodes.Call, WasmInstructionOperand.Unsigned(i.Operand.UnsignedValue + 1))
+                : i).ToList();
+        var snapshot = System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(captured, WithoutNumbers);
         Assert.Equal(target == WasmTarget.Wasm32
                 ? "ffd1c932ad2bda2d759a4ea17237cd04498ab900c1196a19876a4e5a148a756a"
                 : "d8584a8c0ecf58e7372ba0b5fdcda4444018924ebbd17b8873bb286bd85049b2",
@@ -99,10 +124,10 @@ public sealed class AsyncTaskCompletionEmitterTests
         var emitter = Assert.IsAssignableFrom<IAsyncTaskCompletionEmitter>(new AsyncTaskCompletionEmitter(
             layouts, layouts, WasmRuntimeImports.CreateCatalog(), new RecordingExceptionState(), writers));
         var binding = Binding();
-        Assert.Throws<ArgumentNullException>(() => emitter.Emit(null!, new(0, 0)));
+        Assert.Throws<ArgumentNullException>(() => emitter.Emit(null!, new(0, 0, 0)));
         Assert.Throws<ArgumentNullException>(() => emitter.Emit(binding, null!));
-        Assert.Throws<ArgumentOutOfRangeException>(() => emitter.Emit(binding, new(-1, 0)));
-        Assert.Throws<ArgumentOutOfRangeException>(() => emitter.Emit(binding, new(0, -1)));
+        Assert.Throws<ArgumentOutOfRangeException>(() => emitter.Emit(binding, new(-1, 0, 0)));
+        Assert.Throws<ArgumentOutOfRangeException>(() => emitter.Emit(binding, new(0, -1, 0)));
         Assert.Equal(0, writers.Calls);
     }
 
@@ -122,8 +147,8 @@ public sealed class AsyncTaskCompletionEmitterTests
                 .Emit(Binding(), plan);
             return writers.Instructions.ToInstructions().ToList();
         }
-        var plain = Emit(new(900, 901));
-        var offered = Emit(new(900, 901, 902));
+        var plain = Emit(new(900, 901, 0));
+        var offered = Emit(new(900, 901, 0, 902));
         var endCatch = (uint)imports.Resolve(RuntimeImportSymbol.EndCatch);
         var handler = plain.FindIndex(i => i.Opcode == WasmOpcodes.Call && i.Operand.UnsignedValue == endCatch);
 
@@ -147,7 +172,7 @@ public sealed class AsyncTaskCompletionEmitterTests
         var imports = WasmRuntimeImports.CreateCatalog();
         var writers = new RecordingWriters();
         var emitter = new AsyncTaskCompletionEmitter(layouts, layouts, imports, new RecordingExceptionState(), writers);
-        emitter.Emit(Binding(), new(900, 901));
+        emitter.Emit(Binding(), new(900, 901, 0));
         var instructions = writers.Instructions.ToInstructions().ToList();
         var missingReturn = instructions.FindIndex(i => i.Opcode == WasmOpcodes.Return);
         Assert.Equal(WasmOpcodes.I32Constant, instructions[missingReturn - 1].Opcode);

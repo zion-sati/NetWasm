@@ -3,23 +3,41 @@
 
 using System;
 using System.Collections.Generic;
+using System.Collections.Immutable;
 using System.Linq;
-using Microsoft.Extensions.Logging;
 using NetWasm.Compiler.ControlFlow.Structured;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Core.IntermediateRepresentation.Identity;
 using NetWasm.Compiler.Wasm.Emission;
+using NetWasm.Compiler.Wasm.Emission.GeneratedFunctions;
+using NetWasm.Compiler.Wasm.Emission.Instructions.Calls;
 using NetWasm.Compiler.Wasm.Emission.Methods;
+using NetWasm.Compiler.Wasm.Emission.Methods.Batches;
 using NetWasm.Compiler.Wasm.Emission.Planning;
+using NetWasm.Extensions.Logging;
 
 namespace NetWasm.Compiler.Wasm.Units;
 
 /// <summary>Emits single methods against a replayed last compile.</summary>
 internal interface IReplayMethodEmitter : IDisposable
 {
-    // An ordinary method's function, emitted as the last compile's module would hold it.
-    WasmFunctionDefinition Emit(ManagedMethodIdentity identity, EntityKey method, StructuredMethod structured,
-        MethodRootMap rootMap);
+    // The method's function, emitted as the last compile's module would hold it.
+    WasmFunctionDefinition Emit(ManagedBodySource source);
+
+    // The function that serves the virtual calls of a declaration.
+    WasmFunctionDefinition Emit(SharedVirtualDispatchPlan dispatch);
+
+    // The function that runs a static constructor once.
+    WasmFunctionDefinition Emit(StaticInitializerFunction initializer);
+
+    // The function that registers the Type objects edits have added.
+    WasmFunctionDefinition Emit(AddedTypeRegistrations added);
+
+    // The functions that call the delegates of types that no code of the program called one of.
+    AddedDelegateCode Emit(AddedDelegates added);
+
+    // The functions of filters in methods that this has emitted, and the one that calls them.
+    AddedFilterCode Emit(AddedFilters added);
 }
 
 internal interface IReplayMethodEmitterFactory
@@ -29,7 +47,7 @@ internal interface IReplayMethodEmitterFactory
         IRuntimeIntrinsicRegistry intrinsics, WasmTarget target);
 }
 
-internal sealed class ReplayMethodEmitterFactory(ILogger<WasmModuleEmitterFactory> logger) : IReplayMethodEmitterFactory
+internal sealed class ReplayMethodEmitterFactory(ISingleBodyEmitter bodies, ILogger<WasmModuleEmitterFactory> logger) : IReplayMethodEmitterFactory
 {
     public IReplayMethodEmitter Create(UnitReplay replay, ITypeRepository types, ITypeDefinitionResolver typeDefinitions,
         IFieldRepository fields, IMethodRepository methods, ISymbolFormatter symbols, ITypeClassifier typeClassifier,
@@ -38,33 +56,48 @@ internal sealed class ReplayMethodEmitterFactory(ILogger<WasmModuleEmitterFactor
         ArgumentNullException.ThrowIfNull(replay);
         var capabilities = replay.Capabilities(types, typeDefinitions, fields, methods, symbols, typeClassifier, intrinsics,
             new UnitTargetLayout(WasmTargetLayout.For(target)), logger, structuring: null);
-        return new ReplayMethodEmitter(replay, ManagedBodyWorkerCompositionRoot.Create(capabilities, replay.Fork));
+        return new ReplayMethodEmitter(replay, ManagedBodyWorkerCompositionRoot.Create(capabilities, replay.Fork), bodies);
     }
 }
 
-internal sealed class ReplayMethodEmitter(UnitReplay replay, ManagedBodyWorker worker) : IReplayMethodEmitter
+internal sealed class ReplayMethodEmitter(UnitReplay replay, ManagedBodyWorker worker, ISingleBodyEmitter bodies) : IReplayMethodEmitter
 {
     // The worker's log keeps each method's events under a number of its own.
     private int _emitted;
 
-    public WasmFunctionDefinition Emit(ManagedMethodIdentity identity, EntityKey method, StructuredMethod structured,
-        MethodRootMap rootMap)
+    private readonly List<ManagedBodyEmission> _bodies = [];
+
+    public WasmFunctionDefinition Emit(ManagedBodySource source)
     {
-        var functions = new List<WasmFunctionDefinition>(1);
-        var environments = new Dictionary<string, FilterEnvironmentLayout>(1, StringComparer.Ordinal);
-        var emissions = new List<ManagedMethodEmissionRecord>(1);
         worker.Logger.BeginMethod(_emitted++);
         try
         {
-            worker.Ordinary.Append(functions, environments, emissions, identity, method, structured, rootMap,
-                replay.Target, replay.Indices);
+            var emission = bodies.Emit(worker, source, replay.Target, replay.Indices);
+            _bodies.Add(emission with { Environment = emission.Environment with { ParentRootMap = emission.Environment.ParentRootMap ?? source.Roots } });
+            return emission.Function;
         }
         finally
         {
             worker.Logger.EndMethod();
         }
-        return functions.Single();
     }
+
+    public WasmFunctionDefinition Emit(SharedVirtualDispatchPlan dispatch)
+    {
+        var functions = new List<WasmFunctionDefinition>(1);
+        worker.SharedDispatches.Append(functions, [dispatch], replay.Target.StaticInitializerGuards, replay.Indices);
+        return functions[0];
+    }
+
+    public WasmFunctionDefinition Emit(StaticInitializerFunction initializer) => new(initializer.Name, WasmFunctionType.Create(CliValueKind.Void),
+        worker.StaticInitializers.Emit(initializer, replay.Target.ModuleData.StaticInitializerFunctions!));
+
+    public WasmFunctionDefinition Emit(AddedTypeRegistrations added) => new(RuntimeInitializerFunctionAppender.AddedTypeObjects,
+        WasmFunctionType.Create(CliValueKind.Void), worker.AddedTypeObjects.Emit(added, replay.Target.RuntimeImportSelection));
+
+    public AddedDelegateCode Emit(AddedDelegates added) => worker.AddedDelegates.Emit(added, replay.Target.StaticInitializerGuards, replay.Indices);
+
+    public AddedFilterCode Emit(AddedFilters added) => worker.AddedFilters.Emit(added, _bodies, replay.Target, replay.Indices);
 
     public void Dispose() => worker.Dispose();
 }

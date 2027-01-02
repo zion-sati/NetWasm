@@ -5,12 +5,16 @@ using System;
 using System.Collections.Frozen;
 using System.Collections.Generic;
 using System.Linq;
-using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Logging;
 using NetWasm.Compiler.Cli.Artifacts;
+using NetWasm.Compiler.Cli.LoadedCompilers;
 using NetWasm.Compiler.ComponentModel.Optimization;
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Diagnostics;
+using NetWasm.Compiler.Metadata.CallReplacements;
+using NetWasm.Compiler.Metadata.ManagedExecutables;
 using NetWasm.Compiler.Wasm.Emission.NativeInterop;
+using NetWasm.Extensions.DependencyInjection;
+using NetWasm.Extensions.Logging;
 
 namespace NetWasm.Compiler.Cli;
 
@@ -50,8 +54,7 @@ internal sealed class CompilerCli(
         var named = arguments.Length != 0 && arguments[0].Length != 0 && _commands.ContainsKey(arguments[0]);
         var command = _commands[named ? arguments[0] : string.Empty];
         var read = _argumentReader.Read(named ? arguments[1..] : arguments, command.Options);
-        var common = new NwcOptionValues(read);
-        if (!common.Flag("nologo"))
+        if (!read.Flag("nologo"))
         {
             NwcBanner.Write(_console, NwcBanner.InformationalVersion());
         }
@@ -64,7 +67,7 @@ internal sealed class CompilerCli(
             _console.WriteLine(NwcHelp.Hint);
             return 1;
         }
-        if (common.Flag("help") | common.Flag("?") | common.Flag("h") | common.Flag("-help"))
+        if (read.Flag("help") | read.Flag("?") | read.Flag("h") | read.Flag("-help"))
         {
             NwcHelp.Write(_console);
             return 0;
@@ -83,19 +86,40 @@ internal static class CompilerCliServiceCollectionExtensions
         services.AddLogging(logging => logging
             .AddProvider(new NwcConsoleLoggerProvider(console))
             .AddFilter<NwcConsoleLoggerProvider>(NwcConsoleLoggerProvider.Shows));
-        services.AddSingleton<ICompilerCliCommand, CompileCliCommand>();
+        services.AddSingleton<ICompileFilePlacer>(static _ => new EditFilePlacer(new CompileFilePlacer()));
+        services.AddSingleton<ICompileRequestReader, CompileRequestReader>();
+        services.AddSingleton<CompileCliCommand>();
+        services.AddLoadedCompilers();
         services.AddSingleton<ICompilerCliCommand, ComponentizeCliCommand>();
         services.AddSingleton<INwcCompilerSessionFactory, NwcCompilerSessionFactory>();
+        services.AddSingleton<IManagedExecutableEntryPointSelector>(static _ => new ManagedExecutableEntryPointSelectorFactory().Create());
         services.AddSingleton<IManagedEntryPointReader, ManagedEntryPointReader>();
-        services.AddSingleton<ICompilerArtifactWriter, CompilerArtifactWriter>();
+        services.AddSingleton<ICompilerMetricsObserver, NwcTimingsObserver>();
+        services.AddSingleton<CompilerArtifactWriter>();
+        services.AddSingleton<IHotReloadBuildFileReader, HotReloadBuildFileReader>();
+        services.AddSingleton<ICompilerArtifactWriter>(static provider => new NameDigestArtifactWriter(new RepeatedBuildArtifactWriter(
+            provider.GetRequiredService<IHotReloadBuildFileReader>(),
+            provider.GetRequiredService<CompilerArtifactWriter>(),
+            new HotReloadBuildFileArtifactWriter(
+                new PatchFileArtifactWriter(
+                    provider.GetRequiredService<CompilerArtifactWriter>(),
+                    provider.GetRequiredService<IBinaryFileWriter>(),
+                    provider.GetRequiredService<IFileDeleter>()),
+                provider.GetRequiredService<ITextFileWriter>(),
+                provider.GetRequiredService<IFileDeleter>())),
+            provider.GetRequiredService<ICompilerSymbolSidecarSelector>(),
+            provider.GetRequiredService<ITextFileWriter>()));
         services.AddSingleton<ICompilerArtifactValidator, CompilerArtifactValidator>();
-        services.AddSingleton<ICompilerSymbolSidecarSelector, CompilerSymbolSidecarSelector>();
+        services.AddSingleton<ICompilerSymbolSidecarSelector>(static _ => new ChangedSymbolSidecarSelector(new CompilerSymbolSidecarSelector(), new PlacedSymbolChecker()));
         services.AddSingleton<ICompilerRuntimeFeatureLister, CompilerRuntimeFeatureLister>();
         services.AddSingleton<ICompilerRuntimeLayoutBuilder, CompilerRuntimeLayoutBuilder>();
         services.AddSingleton<ICompilerMetadataSidecarBuilder, CompilerMetadataSidecarBuilder>();
         services.AddSingleton<ICompilerCallbackObjectWriter, CompilerCallbackObjectWriter>();
         services.AddSingleton<ILazyPieceWriter, LazyPieceWriter>();
+        services.AddSingleton<ICoreModuleFileWriter, CoreModuleFileWriter>();
         services.AddSingleton<IManagedCompilerOptimizationOverridesParser, ManagedCompilerOptimizationOverridesParser>();
+        services.AddSingleton<ICallReplacementListReader, CallReplacementListReader>();
+        services.AddSingleton<IRestartReporter, RestartReporter>();
         services.AddSingleton<ITextFileReader, SystemTextFileReader>();
         services.AddSingleton<ITextFileWriter, SystemTextFileWriter>();
         services.AddSingleton<IBinaryFileWriter, SystemBinaryFileWriter>();

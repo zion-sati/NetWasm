@@ -13,6 +13,10 @@ public enum ObjectDispatchPolicy
     Shared,
     // At 1,024 targets or more (the speed presets): a large program shares, a small one keeps its calls inline.
     SharedAtLargeSites,
+    // At any number of targets: in a program a patch may add types to, a call must not change shape because an edit
+    // brings its target count to a threshold, and a type that overrides one of the three changes one body, not every
+    // caller. Shared dispatch functions do not take these calls, whose targets include intrinsics.
+    AlwaysShared,
 }
 
 public static class ObjectDispatchPolicyThresholds
@@ -22,6 +26,7 @@ public static class ObjectDispatchPolicyThresholds
     {
         ObjectDispatchPolicy.Shared => 32,
         ObjectDispatchPolicy.SharedAtLargeSites => 1024,
+        ObjectDispatchPolicy.AlwaysShared => 0,
         _ => throw new System.ArgumentOutOfRangeException(nameof(policy)),
     };
 }

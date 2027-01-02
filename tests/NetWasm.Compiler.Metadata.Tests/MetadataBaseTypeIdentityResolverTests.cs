@@ -59,15 +59,15 @@ public sealed class MetadataBaseTypeIdentityResolverTests
             {
                 [current.Key.MetadataToken] = baseType,
             });
-        var assemblies = new MetadataAssemblyResolver(
+        var sources = new MetadataDefinitionSourceResolver(new MetadataAssemblyResolver(
             ImmutableDictionary<string, MetadataAssemblySnapshot>.Empty.Add(
                 current.Key.Assembly.Name,
                 snapshot),
             ImmutableDictionary<string, string>.Empty,
-            MetadataActorTestData.CreateAvailabilityValidator());
+            MetadataActorTestData.CreateAvailabilityValidator()), ImmutableDictionary<EntityKey, MetadataAssemblySnapshot>.Empty);
         return new(
             new StubTypeDefinitionResolver(current),
-            assemblies,
+            sources,
             signatureTypes);
     }
 

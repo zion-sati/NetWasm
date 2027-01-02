@@ -35,5 +35,5 @@ internal sealed class ReflectionObjectBounds(ITypeFinder types, ITypeIdentityRes
         _ => null,
     };
 
-    private CliTypeIdentity Resolve(string fullName) => _identities.GetTypeIdentity(_types.FindType(fullName).Key);
+    private CliTypeIdentity Resolve(string fullName) => _identities.GetTypeIdentity(_types.FindType(fullName, "a reflected type or member").Key);
 }

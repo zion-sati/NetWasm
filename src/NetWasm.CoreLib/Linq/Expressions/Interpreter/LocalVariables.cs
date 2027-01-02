@@ -33,6 +33,17 @@ namespace System.Linq.Expressions.Interpreter
             return new LocalDefinition(variable, index);
         }
 
+        // Moves the next local above every local used so far, and returns where it was, for Restore. A filter runs before
+        // the finally blocks inside its try do, so its locals can't be ones those blocks' code still reads.
+        internal int Reserve()
+        {
+            var current = _currentLocalCount;
+            _currentLocalCount = LocalCount;
+            return current;
+        }
+
+        internal void Restore(int current) => _currentLocalCount = current;
+
         internal void Undefine(LocalDefinition definition)
         {
             if (!_bindings.TryGetValue(definition.Variable, out var scopes) ||

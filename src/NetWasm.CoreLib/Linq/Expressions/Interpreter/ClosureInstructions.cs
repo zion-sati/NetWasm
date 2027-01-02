@@ -13,22 +13,12 @@ using System.Runtime.CompilerServices;
 
 namespace System.Linq.Expressions.Interpreter
 {
-    // A captured parameter: the argument the frame seeded becomes the box its closures share.
+    // A captured parameter or catch variable: the value its local was given becomes the box its closures share.
     internal sealed class BoxLocalInstruction(int index) : LocalAccessInstruction(index)
     {
         internal override int Run(InterpretedFrame frame)
         {
             frame.Data[Index] = new StrongBox<object?>(frame.Data[Index]);
-            return 1;
-        }
-    }
-
-    // A captured catch variable: the exception the handler took (whose own local rethrow reads) in a new box.
-    internal sealed class CopyToBoxedLocalInstruction(int source, int index) : LocalAccessInstruction(index)
-    {
-        internal override int Run(InterpretedFrame frame)
-        {
-            frame.Data[Index] = new StrongBox<object?>(frame.Data[source]);
             return 1;
         }
     }
@@ -173,6 +163,13 @@ namespace System.Linq.Expressions.Interpreter
                 }
             }
 
+            // The operand keeps its type, so the node needs no factory, which would keep decimal's conversions.
+            protected internal override Expression VisitUnary(UnaryExpression node)
+            {
+                var operand = Visit(node.Operand);
+                return operand == node.Operand ? node : new UnaryExpression(node.NodeType, operand!, node.Type, node.Method);
+            }
+
             protected internal override Expression VisitBlock(BlockExpression node)
             {
                 _shadowed.Add(node.Variables);
@@ -215,10 +212,12 @@ namespace System.Linq.Expressions.Interpreter
                 {
                     return node;
                 }
-                var box = variable.InClosure
-                    ? frame.Closure![variable.Index]
-                    : (StrongBox<object?>)frame.Data[variable.Index]!;
-                return Expression.Convert(Expression.Field(Expression.Constant(box), s_boxValue), node.Type);
+                // One cast for both, which tells the compiler that the constant is no box of a struct (CompileConstant).
+                var box = (StrongBox<object?>)(variable.InClosure
+                    ? (object)frame.Closure![variable.Index]
+                    : frame.Data[variable.Index])!;
+                // C#'s box is a StrongBox<T>, so the field read has the variable's type there too.
+                return new MemberExpression(Expression.Constant(box), s_boxValue, node.Type);
             }
         }
     }

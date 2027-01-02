@@ -69,6 +69,7 @@ internal static class AsyncExportFixtures
         : item.Opcode == WasmOpcodes.LocalTee ? $"tee {item.Operand.UnsignedValue}"
         : item.Opcode == WasmOpcodes.Branch ? $"br {item.Operand.UnsignedValue}"
         : item.Opcode == WasmOpcodes.Throw ? $"throw {item.Operand.UnsignedValue}"
+        : item.Opcode == WasmOpcodes.TryTable ? item.Operand.ByteValue == 0 ? $"try {item.Operand.TagIndex}" : "try all"
         : item.Opcode == WasmOpcodes.I32Constant ? $"i32 {item.Operand.SignedValue}"
         : item.Opcode == WasmOpcodes.I64Constant ? $"i64 {item.Operand.Signed64Value}"
         : item.Opcode == WasmOpcodes.Call && item.Operand.UnsignedValue >= FirstRuntimeFunction
@@ -79,11 +80,9 @@ internal static class AsyncExportFixtures
 
     private static string Name(byte opcode) =>
         opcode == WasmOpcodes.Block ? "block"
-        : opcode == WasmOpcodes.TryTable ? "try"
         : opcode == WasmOpcodes.End ? "end"
         : opcode == WasmOpcodes.If ? "if"
         : opcode == WasmOpcodes.Else ? "else"
-        : opcode == WasmOpcodes.ThrowRef ? "rethrow"
         : opcode == WasmOpcodes.I32EqualZero ? "i32.eqz"
         : opcode == WasmOpcodes.I64EqualZero ? "i64.eqz"
         : opcode == WasmOpcodes.I32Add ? "i32.add"

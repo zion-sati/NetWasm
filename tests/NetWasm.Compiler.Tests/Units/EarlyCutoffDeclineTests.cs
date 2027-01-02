@@ -4,13 +4,14 @@
 using System.Collections.Frozen;
 using System.Collections.Immutable;
 using System.Text.Json.Nodes;
-using Microsoft.Extensions.DependencyInjection;
 using NetWasm.Compiler.ComponentModel;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Metadata.Inputs;
 using NetWasm.Compiler.Pipeline;
 using NetWasm.Compiler.Symbols;
+using NetWasm.Compiler.Tests.Symbols;
 using NetWasm.Compiler.Wasm.Units;
+using NetWasm.Extensions.DependencyInjection;
 using NetWasm.TestInfrastructure;
 
 namespace NetWasm.Compiler.Tests.Units;
@@ -183,6 +184,21 @@ public sealed class EarlyCutoffDeclineTests
             private static int Measure(IShape shape, object value) => (value is int ? 1 : 0) + shape.Area();
         }
         """;
+
+    private const string Unboxed = """
+        public struct Marker { public int Value; }
+
+        public static class EntryPoint
+        {
+            public static int Run(int input) => Measure(new Marker { Value = input }, input);
+
+            private static int Measure(object value, int input) => (value is Marker ? 1 : 0) + Unboxes(value, input);
+
+            private static int Unboxes(object value, int input) => ((Marker)value).Value + input;
+        }
+        """;
+
+    private static readonly string UnboxedAlone = Unboxed.Replace("value is Marker ? 1 : 0", "value is null ? 1 : 0", StringComparison.Ordinal);
 
     // Virtual calls, dispatched by receiver flow: each field holds one allocated shape, and each call's targets are the
     // shapes that reach it.
@@ -429,6 +445,9 @@ public sealed class EarlyCutoffDeclineTests
 
     public static TheoryData<string, string, string, string> Declines => new()
     {
+        // The method unboxed the struct already, so it adds nothing to the program, but no kept answer says what to compare with.
+        { "tests for a type nothing tested for", UnboxedAlone, UnboxedAlone.Replace("+ input;", "+ (value is Marker ? input : 1);", StringComparison.Ordinal),
+            "No unit of the last compile asked TypeTestRuns" },
         // The edit writes the field the last compile folded every load of; a generic type's field is named without its
         // operation, so only the fields it writes tell the edit apart.
         { "store", GenericCounter, GenericCounter.Replace("private static int Touch(int value) => value + Holder<int>.Count;",
@@ -623,7 +642,7 @@ public sealed class EarlyCutoffDeclineTests
         { "plans", Plain, "the kept compile is damaged" },
         { "plans format", Plain, "the last compile's plans cannot be replayed" },
         { "functions", Plain, "the last compile kept no function indices" },
-        { "units", Guarded, "has no unit to compare its exception groups with" },
+        { "units", Guarded, "changed its exception groups" },
         { "patching", Plain, "the last compile's module cannot be patched" },
         { "function", Plain, $"{Run} has no function in the last compile's module" },
         // The edited method's calls dispatched by receiver flow, as the kept inputs list them: none, to another method,
@@ -651,10 +670,10 @@ public sealed class EarlyCutoffDeclineTests
                     File.Delete(Path.Combine(units, "module.wasm"));
                     break;
                 case "facts":
-                    File.WriteAllText(Path.Combine(units, "facts.json"), "{");
+                    KeptFile.Write(Path.Combine(units, "facts.bin"), "{"u8.ToArray());
                     break;
                 case "plans":
-                    File.AppendAllText(Path.Combine(units, "plans.bin"), "x");
+                    KeptFile.Write(Path.Combine(units, "plans.bin"), [.. KeptFile.Read(Path.Combine(units, "plans.bin")), (byte)'x']);
                     break;
                 case "plans format":
                     // Another compiler's plans, by their format number.
@@ -663,10 +682,10 @@ public sealed class EarlyCutoffDeclineTests
                     File.WriteAllBytes(Path.Combine(units, "plans.bin"), plans);
                     break;
                 case "functions":
-                    File.WriteAllBytes(Path.Combine(units, "functions.bin"), []);
+                    KeptFile.Write(Path.Combine(units, "functions.bin"), []);
                     break;
                 case "patching":
-                    File.WriteAllBytes(Path.Combine(units, "module.wasm"), [0, 0x61, 0x73, 0x6D]);
+                    KeptFile.Write(Path.Combine(units, "module.wasm"), [0, 0x61, 0x73, 0x6D]);
                     break;
                 case "flow sites":
                     DamageFlowSites(units, static _ => []);
@@ -679,8 +698,8 @@ public sealed class EarlyCutoffDeclineTests
                     break;
                 case "function":
                     var path = Path.Combine(units, "functions.bin");
-                    var functions = UnitFunctionIndices.Read(File.ReadAllBytes(path));
-                    File.WriteAllBytes(path, UnitFunctionIndices.Write(
+                    var functions = UnitFunctionIndices.Read(KeptFile.Read(path));
+                    KeptFile.Write(path, UnitFunctionIndices.Write(
                         [.. functions.Functions.Where(pair => pair.Key != Run)],
                         functions.ImportedFunctions));
                     break;
@@ -699,9 +718,9 @@ public sealed class EarlyCutoffDeclineTests
         Func<ImmutableArray<FlowSiteRecord>, ImmutableArray<FlowSiteRecord>> damage)
     {
         var path = Path.Combine(units, "inputs.bin");
-        var inputs = CompilationInputsFormat.Read(File.ReadAllBytes(path));
+        var inputs = CompilationInputsFormat.Read(KeptFile.Read(path));
         Assert.Contains(inputs.Contributions.Values, static record => !record.FlowSites.IsEmpty);
-        File.WriteAllBytes(path, CompilationInputsFormat.Write(inputs with
+        KeptFile.Write(path, CompilationInputsFormat.Write(inputs with
         {
             Contributions = inputs.Contributions.ToFrozenDictionary(static pair => pair.Key,
                 pair => pair.Value with { FlowSites = damage(pair.Value.FlowSites) }, StringComparer.Ordinal),
@@ -750,8 +769,8 @@ public sealed class EarlyCutoffDeclineTests
         { "short method symbols", "the last compile kept no sidecars or digest to take its build ID again" },
         { "no type symbols", "the last compile kept no sidecars or digest to take its build ID again" },
         { "short type symbols", "the last compile kept no sidecars or digest to take its build ID again" },
-        { "two IDs", "the last compile's build ID is not in its module once" },
-        { "two IDs, edited", "the last compile's build ID is not in its module once" },
+        { "another ID", "the last compile's build ID is not in its module" },
+        { "another ID, edited", "the last compile's build ID is not in its module" },
     };
 
     [Theory]
@@ -760,40 +779,39 @@ public sealed class EarlyCutoffDeclineTests
     {
         using var assets = TestAssets.Create();
         var moved = ReadsItsName.Replace("    private static int Twice", "\n    private static int Twice", StringComparison.Ordinal);
-        if (damage == "two IDs, edited") moved = moved.Replace("value * 2", "value * 3", StringComparison.Ordinal);
+        if (damage == "another ID, edited") moved = moved.Replace("value * 2", "value * 3", StringComparison.Ordinal);
         Assert.NotEqual(ReadsItsName, moved);
 
         var report = Compile(assets, ReadsItsName, moved, units =>
         {
-            var path = Path.Combine(units, "facts.json");
-            var facts = KeptCompilationFacts.Read(File.ReadAllBytes(path))!;
-            string? missing = null;
+            var path = Path.Combine(units, "facts.bin");
+            var (types, methods) = (Path.Combine(units, "type-symbols.bin"), Path.Combine(units, "method-symbols.bin"));
             switch (damage)
             {
                 case "no digest":
-                    missing = nameof(KeptCompilationFacts.TypeSymbolsDigest);
+                    var facts = JsonNode.Parse(KeptFile.Read(path))!.AsObject();
+                    Assert.True(facts.Remove(nameof(KeptCompilationFacts.TypeSymbolsDigest)));
+                    KeptFile.Write(path, System.Text.Encoding.UTF8.GetBytes(facts.ToJsonString()));
                     break;
                 case "no method symbols":
-                    missing = nameof(KeptCompilationFacts.MethodSymbols);
+                    File.Delete(methods);
                     break;
                 case "short method symbols":
-                    facts = facts with { MethodSymbols = [] };
+                    KeptFile.Write(methods, []);
                     break;
                 case "no type symbols":
-                    missing = nameof(KeptCompilationFacts.TypeSymbols);
+                    File.Delete(types);
                     break;
                 case "short type symbols":
-                    facts = facts with { TypeSymbols = [] };
+                    KeptFile.Write(types, []);
                     break;
                 default:
-                    // A custom section after the module's others holds the ID a second time.
-                    byte[] id = facts.MethodSymbols.AsSpan(8, SymbolSidecarWriter.BuildIdLength * sizeof(char)).ToArray();
-                    File.AppendAllBytes(Path.Combine(units, "module.wasm"), [0x00, (byte)(2 + id.Length), 0x01, (byte)'x', .. id]);
+                    byte[] id = File.ReadAllBytes(methods).AsSpan(8, SymbolSidecarWriter.BuildIdLength * sizeof(char)).ToArray();
+                    var module = KeptFile.Read(Path.Combine(units, "module.wasm")).ToArray();
+                    module[module.AsSpan().IndexOf(id)] ^= 1;
+                    KeptFile.Write(Path.Combine(units, "module.wasm"), module);
                     break;
             }
-            var written = JsonNode.Parse(KeptCompilationFacts.Write(facts))!.AsObject();
-            if (missing is not null) Assert.True(written.Remove(missing), missing);
-            File.WriteAllText(path, written.ToJsonString());
         }, options => options with
         {
             // Reading a name loads the type-symbols sidecar over wasi:filesystem, which the platform world provides.
@@ -805,7 +823,7 @@ public sealed class EarlyCutoffDeclineTests
         }, pdb: true);
 
         Assert.True(report.Contains($"early cutoff: declined (the stack-trace lines moved", StringComparison.Ordinal) ||
-            damage.StartsWith("two IDs", StringComparison.Ordinal), $"{damage}: {report}");
+            damage.StartsWith("another ID", StringComparison.Ordinal), $"{damage}: {report}");
         Assert.True(report.Contains(reason, StringComparison.Ordinal), $"{damage}: {report}");
     }
 
@@ -887,6 +905,41 @@ public sealed class EarlyCutoffDeclineTests
         Assert.Contains("early cutoff: nothing changed", report, StringComparison.Ordinal);
     }
 
+    // The first program only tests for the type, so its names file leaves it out; the edit reads its name. Which type a
+    // name is read of depends on the input: a name the compiler knows is text in the program, not in the file.
+    [Fact]
+    public void AnEditThatReadsATypesNameGetsItInTheNamesFile()
+    {
+        using var assets = TestAssets.Create();
+        const string Tests = """
+            public interface ITested;
+            public sealed class Marker : ITested;
+
+            public static class EntryPoint
+            {
+                public static int Run(int input) => Count(input > 5 ? new Marker() : null) + Named(input).Name.Length;
+
+                private static System.Type Named(int input) => new[] { typeof(EntryPoint), typeof(Marker) }[input & 1];
+
+                private static int Count(object? value) => value is ITested ? 1 : 0;
+            }
+            """;
+        var names = new List<string?[]>();
+
+        Compile(assets, Tests, Tests.Replace("typeof(Marker) }", "typeof(ITested) }", StringComparison.Ordinal), _ => { },
+            options => options with { EmitTypeNames = true },
+            compiled: (plain, kept) =>
+            {
+                Assert.Equal(plain.TypeSymbols!.Bytes, kept.TypeSymbols!.Bytes);
+                names.Add([.. SymbolSidecarContents.Read(kept.TypeSymbols.Bytes).Texts]);
+            });
+
+        Assert.Equal(2, names.Count);
+        Assert.Contains("Marker", names[0]);
+        Assert.DoesNotContain("ITested", names[0]);
+        Assert.Contains("ITested", names[1]);
+    }
+
     // Units are kept by what the collector asks of compiled code. A program for a collector with generations
     // records its reference stores, so it is not served from units compiled for a collector without them, nor
     // the reverse; two collectors that ask the same share their units.
@@ -945,6 +998,8 @@ public sealed class EarlyCutoffDeclineTests
         // compared with a field, since a comparison with typeof declines the cutoff ("type switch").
         { "reduced sites moved", Reduced, Reduced.Replace("var offset = input;", "var offset = input * 7 + 2;",
             StringComparison.Ordinal) },
+        // The program tests for the struct in another method, whose runs the edited one takes.
+        { "a test for a type tested elsewhere", Unboxed, Unboxed.Replace("+ input;", "+ (value is Marker ? input : 1);", StringComparison.Ordinal) },
     };
 
     [Theory]

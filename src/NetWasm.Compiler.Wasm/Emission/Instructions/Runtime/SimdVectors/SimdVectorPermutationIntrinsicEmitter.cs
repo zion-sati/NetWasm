@@ -30,7 +30,10 @@ internal sealed class SimdVectorPermutationIntrinsicEmitter(
         {
             Load(request, code, 0);
             ShuffleByteIndices(request, code, lane);
-            Simd(code, I8x16Swizzle);
+            // ShuffleNative leaves an index past the last lane to the hardware; Shuffle reads zero for it.
+            Simd(code, request.Instruction.Target.RelaxedSimd && request.Method.Definition.Name == "ShuffleNative"
+                ? I8x16RelaxedSwizzle
+                : I8x16Swizzle);
         }
         else
         {

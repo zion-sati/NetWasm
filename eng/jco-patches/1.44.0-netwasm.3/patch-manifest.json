@@ -1,0 +1,128 @@
+{
+  "build": {
+    "cargo": "cargo 1.98.1 (797e8a9bc 2026-08-05)",
+    "command": "cargo xtask build release",
+    "node": "v26.7.0",
+    "pathRemapping": {
+      "cargoHome": "/_/cargo",
+      "checkout": "/_/jco"
+    },
+    "pnpm": "11.28.11",
+    "rustc": "rustc 1.98.1 (48a229cea 2026-09-01)"
+  },
+  "builder": {
+    "assetName": "jco-bindgen-1.44.0-netwasm.2.zip",
+    "recipePath": "eng/jco-bindgen.json",
+    "releaseTag": "jco-bindgen-v1.44.0-netwasm.2",
+    "repository": "https://github.com/zion-sati/NetWasm.NativeTools.git",
+    "revision": "cc59c095a2dc0921b433eef0729e893f7144646b"
+  },
+  "description": "In the runtime that generated bindings carry, resume a suspended guest as soon as it may be ready instead of polling, settle a host copy of a stream or future as soon as its event is pending, before a guest resumed on the next macrotask runs, release what finished streams and futures hold, and copy a host's bytes in bulk; lower an async import's results once; and drop what the host answers to a call that the guest has canceled. In the WASI 0.3 provider for Node.js, a UDP receive, a TCP connect and an HTTP request that the guest cancels end at once.",
+  "effectiveVersion": "1.44.0+netwasm.3",
+  "license": "Apache-2.0 WITH LLVM-exception",
+  "licensePath": "LICENSE.upstream",
+  "licenseSha256": "268872b9816f90fd8e85db5a28d33f8150ebb8dd016653fb39ef1f94f2686bc5",
+  "replacements": [
+    {
+      "originalSha256": "628548a00debb987cb88a98513876d3cb0a3698ec57edaa12cc7856e066b6da4",
+      "path": "js-component-bindgen-component.core.wasm",
+      "sha256": "da843a4305591237a65aab5e5fe66cc93a0c407f60d1b5e9b18e38129a6c08e2",
+      "targetPath": "node_modules/@bytecodealliance/jco-transpile/vendor/js-component-bindgen-component.core.wasm"
+    },
+    {
+      "originalSha256": "582798f3e640e161fbcb20587c76f33921bded5afaed1eb968abefd75a575ae6",
+      "path": "js-component-bindgen-component.core2.wasm",
+      "sha256": "582798f3e640e161fbcb20587c76f33921bded5afaed1eb968abefd75a575ae6",
+      "targetPath": "node_modules/@bytecodealliance/jco-transpile/vendor/js-component-bindgen-component.core2.wasm"
+    },
+    {
+      "originalSha256": "2758520eb2a397000e9056244a256ea478afdcc8818550da0fcc789f6583071a",
+      "path": "js-component-bindgen-component.core3.wasm",
+      "sha256": "2758520eb2a397000e9056244a256ea478afdcc8818550da0fcc789f6583071a",
+      "targetPath": "node_modules/@bytecodealliance/jco-transpile/vendor/js-component-bindgen-component.core3.wasm"
+    },
+    {
+      "originalSha256": "5a0f0f4cb017ec5073e942f8a08afa5f0a2fe0e9d53d8939a5b9f4b1bfca3808",
+      "path": "js-component-bindgen-component.core4.wasm",
+      "sha256": "a000193ef4fc1c8a71e5f9d3ea0e849511c9860fba6c927cfb7b2016bad9801e",
+      "targetPath": "node_modules/@bytecodealliance/jco-transpile/vendor/js-component-bindgen-component.core4.wasm"
+    },
+    {
+      "originalSha256": "dca39bff681d397ad84df43695943676cb0480dc97337341fd5f487518401a71",
+      "path": "js-component-bindgen-component-instantiation.js",
+      "sha256": "b477eacf166d478c9cec1d537b289681bbab84f5436beee9788628729bb33070",
+      "targetPath": "node_modules/@bytecodealliance/jco-transpile/vendor/js-component-bindgen-component-instantiation.js"
+    },
+    {
+      "originalSha256": "36ba26efec1c1bf8d0370de40da2784b7c62a2b7ad5e4db53852620c8c198a82",
+      "path": "preview3-shim-stream.js",
+      "sha256": "6466a83cac8fd825975213e0e6dad9f1576bb16756603974de9e5d599c9ac805",
+      "targetPath": "node_modules/@bytecodealliance/preview3-shim/dist/nodejs/stream.js"
+    },
+    {
+      "originalSha256": "1f39e24abf66ab4db511a9d1afd36362581d2c43021f85003c8f0de91d37bce4",
+      "path": "preview3-shim-http-client.js",
+      "sha256": "46ef80e3b901e73f0d56098e2bb3fa791b99bd500e6ad11429e20a057969af0f",
+      "targetPath": "node_modules/@bytecodealliance/preview3-shim/dist/nodejs/http/client.js"
+    },
+    {
+      "originalSha256": "c8104027ea01fe251da567b2d1dc018aeec6c886d7ae2012070e51ca436e7286",
+      "path": "preview3-shim-tcp.js",
+      "sha256": "b2422f1513f7a981eea35156599839b683ed5715c09d2c20ee7dc9ed31a81bd4",
+      "targetPath": "node_modules/@bytecodealliance/preview3-shim/dist/nodejs/sockets/tcp.js"
+    },
+    {
+      "originalSha256": "ebc8e0a3651f086d771f1e2d5adb55df918ba46aa2dec5b0aa89104048683de5",
+      "path": "preview3-shim-udp.js",
+      "sha256": "84d487521ff398083b23c26889f9a486ae60403490418678140efd3f532c3d8f",
+      "targetPath": "node_modules/@bytecodealliance/preview3-shim/dist/nodejs/sockets/udp.js"
+    },
+    {
+      "originalSha256": "466210bd599915e990997669e10a79c87fd72473d3a1fadd14840f2e000038cd",
+      "path": "preview3-shim-http-worker.bundle.js",
+      "sha256": "7dbe976b4d5dba65fed8572728ad6748a791b2f24d58b0d21019fd1e43a71006",
+      "targetPath": "node_modules/@bytecodealliance/preview3-shim/dist/nodejs/workers/http-worker.bundle.js"
+    },
+    {
+      "originalSha256": "9a2d7b1d8c0c043bf094faa1261eda722710c21b5d1e07408b5523a2e90121d4",
+      "path": "preview3-shim-tcp-worker.bundle.js",
+      "sha256": "be1a89587b782a3b267cd235c1c02f7f0b8581ade8afd0a08612af4a12f660cc",
+      "targetPath": "node_modules/@bytecodealliance/preview3-shim/dist/nodejs/workers/tcp-worker.bundle.js"
+    },
+    {
+      "originalSha256": "2b13dfe21d6c35298f9199879a37b65f956720dcd671bc1f4247de910c701e52",
+      "path": "preview3-shim-udp-worker.bundle.js",
+      "sha256": "72ac2fbb9a4f92f913de321814cdded87762d3ea9a21420e1acbecbe794b5fd8",
+      "targetPath": "node_modules/@bytecodealliance/preview3-shim/dist/nodejs/workers/udp-worker.bundle.js"
+    }
+  ],
+  "schemaVersion": 3,
+  "shimBuild": {
+    "command": "pnpm --filter @bytecodealliance/preview3-shim run build",
+    "node": "v24.22.1",
+    "pnpm": "12.31.0"
+  },
+  "sourcePatches": [
+    {
+      "path": "jco-netwasm.patch",
+      "sha256": "66e804aa4e37fbb247d8af742423dbaee767f43f83d8e438de109f3423a5f0b1"
+    },
+    {
+      "path": "preview3-shim-netwasm.patch",
+      "sha256": "ab945e9e7800d0965dd009eee1c24810523e40688a0d2902bc9e4c6693475518"
+    }
+  ],
+  "upstream": {
+    "jcoTranspileVersion": "0.26.0",
+    "jcoVersion": "1.44.0",
+    "repository": "https://github.com/bytecodealliance/jco",
+    "revision": "39bd7e2731e644a4906045a405f06f5320dcb84d",
+    "tag": "jco-v1.44.0"
+  },
+  "upstreamShim": {
+    "repository": "https://github.com/bytecodealliance/jco",
+    "revision": "1979c5519745fd352f6f1d9f61204f7a777df367",
+    "tag": "preview3-shim-v0.15.1",
+    "version": "0.15.1"
+  }
+}

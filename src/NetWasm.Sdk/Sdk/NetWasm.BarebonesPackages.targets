@@ -1,0 +1,58 @@
+<Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <!--
+    What a barebones project takes from a package, and what it puts into one. The assemblies in a package's lib are built against a
+    core library. Those for barebones projects are in the package's folder barebones, which NuGet itself does not look into.
+  -->
+  <PropertyGroup>
+    <TargetsForTfmSpecificContentInPackage>$(TargetsForTfmSpecificContentInPackage);_NetWasmPackBarebonesLibrary</TargetsForTfmSpecificContentInPackage>
+    <IncludeBuildOutput>false</IncludeBuildOutput>
+    <!-- NuGet expects every assembly in lib, and something in lib for each framework that the package has dependencies for. -->
+    <NoWarn>$(NoWarn);NU5100;NU5128</NoWarn>
+  </PropertyGroup>
+
+  <Target Name="_NetWasmResolveBarebonesPackages"
+          DependsOnTargets="ResolvePackageAssets"
+          Condition="Exists('$(ProjectAssetsFile)')">
+    <ResolvePackageDependencies ProjectPath="$(MSBuildProjectFullPath)"
+                                ProjectAssetsFile="$(ProjectAssetsFile)"
+                                ProjectLanguage="$(Language)"
+                                TargetFramework="$(TargetFramework)">
+      <Output TaskParameter="PackageDefinitions" ItemName="_NetWasmProjectPackage" />
+    </ResolvePackageDependencies>
+    <ItemGroup>
+      <_NetWasmProjectPackage Remove="@(_NetWasmProjectPackage)" Condition="'%(_NetWasmProjectPackage.ResolvedPath)' == ''" />
+      <_NetWasmBarebonesPackageAssembly Include="%(_NetWasmProjectPackage.ResolvedPath)/barebones/*.dll" NuGetPackageId="%(_NetWasmProjectPackage.Name)" />
+    </ItemGroup>
+  </Target>
+
+  <!-- Before the System library is added, so that every assembly with a package is one that the project asked for. -->
+  <Target Name="_NetWasmReferenceBarebonesPackages"
+          AfterTargets="ResolveReferences"
+          BeforeTargets="_NetWasmReferenceBarebonesLibrary"
+          DependsOnTargets="ResolveReferences;_NetWasmResolveBarebonesPackages">
+    <ItemGroup>
+      <_NetWasmPackageAssembly Include="@(ReferencePath)" Condition="'%(ReferencePath.NuGetPackageId)' != '' AND '%(ReferencePath.NuGetPackageId)' != 'NetWasm.Ref'" />
+      <_NetWasmUnusablePackage Include="@(_NetWasmPackageAssembly->'%(NuGetPackageId)')" />
+      <_NetWasmUnusablePackage Remove="@(_NetWasmBarebonesPackageAssembly->'%(NuGetPackageId)')" />
+      <_NetWasmUnusablePackageName Include="@(_NetWasmUnusablePackage->Distinct())" />
+    </ItemGroup>
+    <Error Code="NWSDK130"
+           Condition="'@(_NetWasmUnusablePackageName)' != ''"
+           Text="A barebones project can't use the package @(_NetWasmUnusablePackageName, ', '): it is built for programs with .NET's core library, and has no folder 'barebones' with a build for programs without one. Remove the reference, or take the package's source into a barebones library." />
+    <ItemGroup>
+      <ReferencePath Remove="@(_NetWasmPackageAssembly)" />
+      <ReferencePathWithRefAssemblies Remove="@(_NetWasmPackageAssembly)" />
+      <ReferencePath Include="@(_NetWasmBarebonesPackageAssembly)" />
+      <ReferencePathWithRefAssemblies Include="@(_NetWasmBarebonesPackageAssembly)" />
+    </ItemGroup>
+  </Target>
+
+  <!-- dotnet pack: the library and its documentation. -->
+  <Target Name="_NetWasmPackBarebonesLibrary"
+          Condition="'$(_NetWasmBarebonesModule)' != 'true'">
+    <ItemGroup>
+      <TfmSpecificPackageFile Include="$(TargetPath)" PackagePath="barebones" />
+      <TfmSpecificPackageFile Include="@(DocFileItem)" PackagePath="barebones" />
+    </ItemGroup>
+  </Target>
+</Project>

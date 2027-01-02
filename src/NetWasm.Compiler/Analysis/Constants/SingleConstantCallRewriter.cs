@@ -32,11 +32,11 @@ internal sealed class SingleConstantCallRewriter(
     {
         ArgumentNullException.ThrowIfNull(body);
 
-        // A floating constant comes from an ldc.r4 or ldc.r8 in the body, so a body without one, or without a call, has
-        // nothing to fold.
+        // A floating constant comes from an ldc.r4 or ldc.r8 in the body, so a body without one, or without a call that
+        // takes one, has nothing to fold.
         if (!body.Instructions.Any(static instruction => instruction.Operation is CilOperation.LoadFloat32 or
                 CilOperation.LoadFloat64) ||
-            !body.Instructions.Any(static instruction => instruction.Operation == CilOperation.Call))
+            !body.Instructions.Any(instruction => FloatFunction(instruction) is not null))
         {
             return body;
         }
@@ -49,11 +49,7 @@ internal sealed class SingleConstantCallRewriter(
             var code = block.Instructions;
             for (var at = 0; at < code.Length; at++)
             {
-                if (code[at].Operation != CilOperation.Call || _calls.Resolve(code[at]) is not { } method ||
-                    !method.Definition.IsStatic || method.Signature.ParameterTypes is not [CliValueKind.F4])
-                {
-                    continue;
-                }
+                if (FloatFunction(code[at]) is not { } method) continue;
                 var load = at - 1;
                 while (load >= 0 && code[load].Operation == CilOperation.Nop) load--;
                 if (load < 0 || _constants.Read(code[load], facts) is not { } value)
@@ -73,6 +69,13 @@ internal sealed class SingleConstantCallRewriter(
         }
         return changed ? body with { Instructions = [.. body.Instructions.Select(instruction => rewritten[instruction.Offset])] } : body;
     }
+
+    // The static method of one float parameter that the instruction calls.
+    private MethodInstanceModel? FloatFunction(CilInstruction instruction) =>
+        instruction.Operation == CilOperation.Call && _calls.Resolve(instruction) is { Definition.IsStatic: true } method &&
+        method.Signature.ParameterTypes is [CliValueKind.F4]
+            ? method
+            : null;
 
     private static CilOperation Pushing(CilOperand result) => result switch
     {

@@ -10,6 +10,13 @@ namespace NetWasm.Compiler.Wasm.Tests;
 
 public sealed class AsyncJSExportHelperAppenderTests
 {
+    [Fact]
+    public void TheWatchEmitterNeedsItsCollaborators()
+    {
+        Assert.Throws<ArgumentNullException>("runtimeImports", () => new AsyncJSExportWatchEmitter(null!, new GeneratedFunctionWriterFactory()));
+        Assert.Throws<ArgumentNullException>("writers", () => new AsyncJSExportWatchEmitter(WasmRuntimeImports.CreateCatalog(), null!));
+    }
+
     [Theory]
     [InlineData(null)]
     [InlineData(-1)]
@@ -18,14 +25,14 @@ public sealed class AsyncJSExportHelperAppenderTests
         var binding = CreateBinding(false);
         var functions = new List<WasmFunctionDefinition>();
         Assert.ThrowsAny<ArgumentException>(() => CreateAppender().Append(functions, 0,
-            new Dictionary<string, int>(), binding, ManagedAsyncBoundaryNames.ForExport(binding),
-            ManagedAsyncBoundaryKinds.Export, [], observer is null ? null! : new(observer.Value, 8)));
+            new Dictionary<string, int>(), binding, ManagedAsyncBoundaryNames.ForExport(binding, "run"),
+            ManagedAsyncBoundaryKinds.Export, [], observer is null ? null! : new(observer.Value, 8, 9)));
         Assert.Empty(functions);
     }
 
     [Theory]
-    [InlineData(false, 2)]
-    [InlineData(true, 3)]
+    [InlineData(false, 3)]
+    [InlineData(true, 4)]
     public void AppendsRequiredHelpersIndicesAndBoundaryPolicies(
         bool hasResult,
         int expectedCount)
@@ -40,6 +47,7 @@ public sealed class AsyncJSExportHelperAppenderTests
             new AsyncJSExportHelperAppender(
                 new FixedStatusEmitter(),
                 new FixedResultEmitter(),
+                new AsyncJSExportWatchEmitter(WasmRuntimeImports.CreateCatalog(), new GeneratedFunctionWriterFactory()),
                 new FixedCompletionEmitter(),
                 new FixedResultTypeResolver(),
                 boundaryBuilder),
@@ -50,10 +58,10 @@ public sealed class AsyncJSExportHelperAppenderTests
             5,
             indices,
             binding,
-            ManagedAsyncBoundaryNames.ForExport(binding),
+            ManagedAsyncBoundaryNames.ForExport(binding, "run"),
             ManagedAsyncBoundaryKinds.Export,
             boundaries,
-            new(7, 8));
+            new(7, 8, 9));
 
         Assert.Equal(expectedCount, functions.Count);
         Assert.Equal(CliValueKind.I4, functions[^1].Type.Result);
@@ -65,7 +73,7 @@ public sealed class AsyncJSExportHelperAppenderTests
             ManagedBoundaryKind.AsynchronousExportCompletion,
             boundaries[^1].Kind);
         Assert.Equal(hasResult, indices.ContainsKey(
-            JavaScriptAsyncAbiNames.ExportResult(binding.Method)));
+            JavaScriptAsyncAbiNames.ExportResult("run")));
     }
 
     [Fact]
@@ -75,10 +83,10 @@ public sealed class AsyncJSExportHelperAppenderTests
         var functions = new List<WasmFunctionDefinition>();
         var indices = ImmutableDictionary.CreateBuilder<string, int>();
         var binding = CreateBinding(false);
-        var names = ManagedAsyncBoundaryNames.ForExport(binding);
+        var names = ManagedAsyncBoundaryNames.ForExport(binding, "run");
         var kinds = ManagedAsyncBoundaryKinds.Export;
         var boundaries = new List<ManagedBoundaryPlanEntry>();
-        var completion = new AsyncTaskCompletionPlan(7, 8);
+        var completion = new AsyncTaskCompletionPlan(7, 8, 9);
 
         Assert.Throws<ArgumentNullException>(() =>
             appender.Append(null!, 0, indices, binding, names, kinds, boundaries, completion));
@@ -108,11 +116,12 @@ public sealed class AsyncJSExportHelperAppenderTests
             new Dictionary<string, int>(),
             binding,
             new(
-                JavaScriptAsyncAbiNames.ExportStatus(binding.Method),
+                JavaScriptAsyncAbiNames.ExportStatus("run"),
                 null,
-                JavaScriptAsyncAbiNames.ExportComplete(binding.Method)),
+                JavaScriptAsyncAbiNames.ExportWatch("run"),
+                JavaScriptAsyncAbiNames.ExportComplete("run")),
             ManagedAsyncBoundaryKinds.Export,
-            [], new(7, 8)));
+            [], new(7, 8, 9)));
     }
 
     private static IAsyncJSExportHelperAppender CreateAppender() => new[]
@@ -120,6 +129,7 @@ public sealed class AsyncJSExportHelperAppenderTests
         new AsyncJSExportHelperAppender(
             new FixedStatusEmitter(),
             new FixedResultEmitter(),
+            new AsyncJSExportWatchEmitter(WasmRuntimeImports.CreateCatalog(), new GeneratedFunctionWriterFactory()),
             new FixedCompletionEmitter(),
             new FixedResultTypeResolver(),
             new RecordingBoundaryBuilder()),

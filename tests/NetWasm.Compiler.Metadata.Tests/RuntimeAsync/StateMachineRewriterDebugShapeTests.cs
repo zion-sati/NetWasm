@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using System.Collections.Immutable;
-using System.Reflection;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Metadata.RuntimeProvidedMembers;
 using NetWasm.Compiler.Metadata.RuntimeProvidedMembers.RuntimeAsync;
@@ -74,7 +73,7 @@ public sealed class StateMachineRewriterDebugShapeTests : IDisposable
 
     private (MethodInstanceModel Kickoff, CilMethodBody KickoffBody, MethodInstanceModel MoveNext, CilMethodBody MoveNextBody) Machine()
     {
-        var owner = MetadataCapabilityTestData.TypeFinder(_lease.Snapshot).FindType("Machines");
+        var owner = MetadataCapabilityTestData.TypeFinder(_lease.Snapshot).FindType("Machines", "a test");
         var kickoff = owner.Methods.Select(_methods.GetMethod).Single(candidate => candidate.Name == "Known");
         var moveNext = _methods.GetMethod(kickoff.StateMachineMoveNext!.Value);
         var machine = MetadataCapabilityTestData.Types(_lease.Snapshot).GetTypeDefinition(moveNext.DeclaringType);
@@ -82,10 +81,8 @@ public sealed class StateMachineRewriterDebugShapeTests : IDisposable
         var moveNextInstance = new MethodInstanceModel(moveNext, CliTypeIdentity.FromDefinition(machine), [], moveNext.Signature);
         var reader = MetadataCapabilityTestData.MethodBodies(_lease.Snapshot);
         // The kickoff as Roslyn wrote it: the reader gives the rewritten body, so it is decoded with the reader's decoder.
-        object KeptBy(Type type) => reader.GetType().GetFields(BindingFlags.Instance | BindingFlags.NonPublic)
-            .Single(field => field.FieldType == type).GetValue(reader)!;
-        var decoders = (ICilDecoderFactory)KeptBy(typeof(ICilDecoderFactory));
-        var assemblies = (IManagedAssemblyResolver)KeptBy(typeof(IManagedAssemblyResolver));
+        var decoders = MetadataCapabilityTestData.PartOf<ICilDecoderFactory>(reader);
+        var assemblies = MetadataCapabilityTestData.PartOf<IManagedAssemblyResolver>(reader);
         var kickoffBody = decoders.Create().Decode(assemblies.Resolve(kickoff.Key.Assembly), kickoffInstance);
         return (kickoffInstance, kickoffBody, moveNextInstance, reader.ReadMethodBody(moveNextInstance));
     }

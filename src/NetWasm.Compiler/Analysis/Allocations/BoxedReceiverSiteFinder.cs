@@ -4,6 +4,7 @@
 using System;
 using System.Collections.Generic;
 using System.Collections.Immutable;
+using NetWasm.Compiler.Analysis.AddressLifetimes;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Core.Types;
 using NetWasm.Compiler.Metadata;
@@ -11,13 +12,15 @@ using NetWasm.Compiler.Metadata;
 namespace NetWasm.Compiler.Analysis.Allocations;
 
 internal sealed class BoxedReceiverSiteFinder(
-    IMethodRepository methods,
+    ICalledMethodResolver calledMethods,
+    IReceiverReferenceClassifier references,
     INullableTypeResolver nullableTypes,
     ITypeRelationshipClassifier relationships,
     IStackEffectResolver effects,
     INonFallthroughEntryFinder entries) : IBoxedReceiverSiteFinder
 {
-    private readonly IMethodRepository _methods = methods ?? throw new ArgumentNullException(nameof(methods));
+    private readonly ICalledMethodResolver _calledMethods = calledMethods ?? throw new ArgumentNullException(nameof(calledMethods));
+    private readonly IReceiverReferenceClassifier _references = references ?? throw new ArgumentNullException(nameof(references));
     private readonly INullableTypeResolver _nullableTypes = nullableTypes ?? throw new ArgumentNullException(nameof(nullableTypes));
     private readonly ITypeRelationshipClassifier _relationships = relationships ?? throw new ArgumentNullException(nameof(relationships));
     private readonly IStackEffectResolver _effects = effects ?? throw new ArgumentNullException(nameof(effects));
@@ -78,10 +81,8 @@ internal sealed class BoxedReceiverSiteFinder(
         }
     }
 
-    // A call names its method by definition or by instantiation, and only a
-    // virtual method, which is an instance method, dispatches on the box.
+    // Only a virtual method, which is an instance method, dispatches on the box. One that hands out a reference into its
+    // receiver needs the box: a local is gone when the method returns, and the next round of a loop stores into it again.
     private bool DispatchesOnTheBox(CilInstruction call) =>
-        (call.Operand is CilOperand.MethodInstance instance
-            ? instance.Value.Definition
-            : _methods.GetMethod(((CilOperand.Entity)call.Operand).Key)).IsVirtual;
+        _calledMethods.Resolve(call) is { Definition.IsVirtual: true } method && !_references.HandsOut(method);
 }

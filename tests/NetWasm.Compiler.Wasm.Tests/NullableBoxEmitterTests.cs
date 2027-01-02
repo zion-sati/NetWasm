@@ -88,6 +88,45 @@ public sealed class NullableBoxEmitterTests
         }
     }
 
+    // A type reference names an enum as a value type, and its definition as the integer it is.
+    [Theory]
+    [InlineData("i4", CliValueKind.I4)]
+    [InlineData("u1", CliValueKind.I4)]
+    [InlineData("i8", CliValueKind.I8)]
+    public void AnEnumBoxesAlikeHoweverItIsNamed(string storage, CliValueKind kind)
+    {
+        var integer = CliTypeIdentity.Primitive(storage, kind);
+        var referenced = CliTypeIdentity.Named(Assembly, "Test", "Choice", true);
+
+        var code = Box(referenced);
+
+        Assert.Equal(Box(referenced.WithStackStorageType(integer)), code);
+        Assert.DoesNotContain(code, static instruction => instruction.Opcode == WasmOpcodes.Prefixed);
+
+        WasmInstruction[] Box(CliTypeIdentity type)
+        {
+            var writer = new RecordingInstructionWriter();
+            CreateEmitter(new(), new EnumDefinition(integer)).Emit(writer, type, 2, 3, OptionalFunctionIndex.At(7), default, new(8, 9));
+            return [.. writer.ToInstructions()];
+        }
+    }
+
+    [Fact]
+    public void NeedsTheDefinitions()
+    {
+        var layouts = new RecordingLayoutProvider();
+        var addresses = new AddressInstructionEmitter(layouts);
+
+        Assert.Throws<ArgumentNullException>("definitions", () => new NullableBoxEmitter(layouts, addresses, layouts, layouts,
+            new ObjectAllocationCallEmitter(addresses, new RuntimeImportCallEmitter(WasmRuntimeImports.CreateCatalog())), new ImplicitExceptionEmitter(layouts), null!));
+    }
+
+    private sealed class EnumDefinition(CliTypeIdentity integer) : ITypeDefinitionResolver
+    {
+        public TypeDefinitionModel ResolveTypeIdentity(CliTypeIdentity type) =>
+            new FakeProgram().ResolveTypeIdentity(type) with { IsEnum = true, EnumUnderlyingType = integer };
+    }
+
     [Fact]
     public void AddressEmissionRejectsAliasedLocalsBeforeWritingOrResolvingTheBox()
     {
@@ -195,14 +234,15 @@ public sealed class NullableBoxEmitterTests
 
     private static INullableBoxEmitter ThroughContract(INullableBoxEmitter emitter) => emitter;
 
-    private static NullableBoxEmitter CreateEmitter(RecordingLayoutProvider layouts) =>
+    private static NullableBoxEmitter CreateEmitter(RecordingLayoutProvider layouts, ITypeDefinitionResolver? definitions = null) =>
         new NullableBoxEmitter(
             layouts,
             new AddressInstructionEmitter(layouts),
             layouts,
             layouts,
             new ObjectAllocationCallEmitter(new AddressInstructionEmitter(layouts), new RuntimeImportCallEmitter(WasmRuntimeImports.CreateCatalog())),
-            new ImplicitExceptionEmitter(layouts));
+            new ImplicitExceptionEmitter(layouts),
+            definitions ?? new FakeProgram());
 
     private static InstructionEmissionRequest Request() =>
         CreateInstructionRequest(

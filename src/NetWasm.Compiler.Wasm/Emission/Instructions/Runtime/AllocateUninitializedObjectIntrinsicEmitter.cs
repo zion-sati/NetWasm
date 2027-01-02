@@ -4,6 +4,7 @@
 using System;
 using System.Collections.Generic;
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Core.Numbering;
 using NetWasm.Compiler.Wasm.Emission.Instructions.Dispatch;
 using NetWasm.Compiler.Wasm.Emission.Support;
 using NetWasm.Compiler.Wasm.Encoding;
@@ -32,17 +33,17 @@ internal sealed class AllocateUninitializedObjectIntrinsicEmitter(
         addresses.Emit(code, 0);
         Set(code, result);
         // The type id picks the admitted type to allocate, searched among their ids.
-        var cases = new List<(long Key, Action Emit)>();
+        var cases = new List<(ProgramNumber Key, Action Emit)>();
         foreach (var type in types.UninitializedObjectTypes)
         {
             var layout = layouts.GetObjectLayout(type);
-            var allocation = request.Instruction.Target.FinalizableTypeIds.Contains(layout.TypeId)
+            var allocation = request.Instruction.Target.FinalizableTypes.Contains(new(type, layout.TypeId))
                 ? RuntimeImportSymbol.AllocateFinalizable
                 : RuntimeImportSymbol.Allocate;
             cases.Add((layout.TypeId, () =>
             {
                 addresses.Emit(code, layout.Size);
-                I32(code, layout.TypeId);
+                code.Write(WasmInstruction.Constant(layout.TypeId, wide: false));
                 code.Write(WasmInstruction.WithOperand(WasmOpcodes.Call,
                     WasmInstructionOperand.Unsigned((uint)imports.Resolve(allocation,
                         request.Instruction.Target.RuntimeImportSelection))));
@@ -56,13 +57,11 @@ internal sealed class AllocateUninitializedObjectIntrinsicEmitter(
             }
             ));
         }
-        keyedDispatch.Emit(code, KeyedDispatch.Of(typeId, false, cases, () => { }));
+        keyedDispatch.Emit(code, new NumberedDispatch(typeId, false, cases, () => { }));
     }
 
     private static void Get(IWasmInstructionWriter code, int local) => code.Write(
         WasmInstruction.WithOperand(WasmOpcodes.LocalGet, WasmInstructionOperand.Unsigned((uint)local)));
     private static void Set(IWasmInstructionWriter code, int local) => code.Write(
         WasmInstruction.WithOperand(WasmOpcodes.LocalSet, WasmInstructionOperand.Unsigned((uint)local)));
-    private static void I32(IWasmInstructionWriter code, int value) => code.Write(
-        WasmInstruction.WithOperand(WasmOpcodes.I32Constant, WasmInstructionOperand.Signed(value)));
 }

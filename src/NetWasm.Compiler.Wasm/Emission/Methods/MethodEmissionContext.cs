@@ -3,12 +3,15 @@
 
 using System.Collections.Generic;
 using System.Collections.Immutable;
+using System.Linq;
 using NetWasm.Compiler.ControlFlow.Structured;
 using NetWasm.Compiler.ComponentModel.Optimization;
 using NetWasm.Compiler.Core;
 
 using NetWasm.Compiler.Core.IntermediateRepresentation.Identity;
+using NetWasm.Compiler.Core.Numbering;
 using NetWasm.Compiler.Wasm.Emission.AddressTakenValues;
+using NetWasm.Compiler.Wasm.Emission.Methods.BlockFrameAddresses;
 using NetWasm.Compiler.Wasm.Emission.Values;
 using NetWasm.Compiler.Wasm.Emission.Arrays;
 using NetWasm.Compiler.Wasm.Emission.Planning;
@@ -39,10 +42,12 @@ internal sealed record MethodEmissionContext(
     int DispatcherProgramCounter,
     StructuredExceptionGroup? ActiveExceptionGroup = null,
     bool IsFilterFunclet = false,
-    int StackTraceMethodId = 0,
+    TracedMethod StackTraceMethod = default,
     RuntimeImportSelection RuntimeImportSelection = default,
     ManagedMethodIdentity CallerIdentity = default)
 {
+    public ProgramNumber StackTraceMethodId => StackTraceMethod.Number;
+
     // Shared exception definitions can have several emitted occurrences. Copies
     // execute normally but must not each claim ownership of definition blocks.
     public HashSet<StructuredExceptionGroupId> EmittedExceptionGroups { get; init; } = [];
@@ -112,7 +117,7 @@ internal sealed record MethodEmissionContext(
     // The returns, by offset, of an argument in place, which return its parameters.
     public ImmutableDictionary<int, int> ReturnedFieldArguments { get; init; } = ImmutableDictionary<int, int>.Empty;
 
-    // The stlocs, by offset, that store an argument in place into a value local, which write its parameters.
+    // The stores, by offset, that take an argument in place whole, which write its parameters.
     public ImmutableDictionary<int, int> StoredFieldArguments { get; init; } = ImmutableDictionary<int, int>.Empty;
 
     // Struct temporaries passed to calls from lanes of their own, and those lanes by temporary.
@@ -136,6 +141,12 @@ internal sealed record MethodEmissionContext(
     // Calls whose value-type results stay in lanes.
     public CallResultLanePlan CallResultLanes { get; init; } = CallResultLanePlan.Empty;
 
+    // The fields of the value the store at the offset takes whole, where a call's results or the parameters of an argument in place hold them; or null.
+    public StructResults.StoredLanes? LanesStoredAt(int offset) =>
+        CallResultLanes.WholeStores.TryGetValue(offset, out var shape) ? new(shape, StructResultLocals.For(shape))
+        : StoredFieldArguments.TryGetValue(offset, out var argument) ? InPlaceFieldArguments[argument].Lanes
+        : null;
+
     public TransientAggregatePromotionLayout TransientAggregatePromotions { get; init; } =
         TransientAggregatePromotionLayout.Empty;
 
@@ -145,6 +156,9 @@ internal sealed record MethodEmissionContext(
     public AddressTakenAggregatePromotionLayout AddressTakenAggregatePromotions
     { get; init; } = AddressTakenAggregatePromotionLayout.Empty;
 
+    // The struct locals whose frame address their one block sets.
+    public BlockFrameAddressPlan BlockFrameAddresses { get; init; } = BlockFrameAddressPlan.Empty;
+
     public ManagedByRefAggregatePromotionLayout ManagedByRefAggregatePromotions
     { get; init; } = ManagedByRefAggregatePromotionLayout.Empty;
 
@@ -153,6 +167,9 @@ internal sealed record MethodEmissionContext(
 
     // The module's shared function that begins and throws a managed exception.
     public OptionalFunctionIndex ManagedThrowFunction { get; init; }
+
+    // LibraryAllocationFunctions.ThrownExceptionRelease.
+    public OptionalFunctionIndex ThrownExceptionRelease { get; init; }
 
     // Address scratch for known-size copies emitted inline; -1 where the
     // function has none, and its copies stay memory.copy.
@@ -166,8 +183,18 @@ internal sealed record MethodEmissionContext(
     // calls the collector, so later root elisions cannot rely on it.
     public bool ConditionalAllocationRoots { get; init; }
 
+    // The calls that allocate a string inline, whose roots are published only where that falls back to the collector.
+    public ImmutableHashSet<int> StringAllocations { get; init; } = [];
+
+    // Whether an instruction may publish its roots on a rare branch alone: no handler and no filter of this method could
+    // see the frame's roots when what runs there throws.
+    public bool MayDeferRoots => ActiveExceptionGroup is null && !IsFilterFunclet && FilterEnvironment.RootSlotCount == 0;
+
     // Whether the program reaches a protected block with a filter (WasmEmissionRequest.ReachesFilters).
     public bool ReachesFilters { get; init; } = true;
+
+    // Whether an array may have lower bounds other than zero (WasmEmissionRequest.CreatesBoundedArrays).
+    public bool CreatesBoundedArrays { get; init; } = true;
 
     public ImmutableDictionary<int, int> AnchorLocals { get; init; } = [];
     public ImmutableDictionary<RootSource, int> AuthoritativeRootSlots { get; init; } = [];
@@ -176,6 +203,9 @@ internal sealed record MethodEmissionContext(
         ImmutableDictionary<(int Offset, bool ConstructorCall), RootSlotSet>.Empty;
     public IReadOnlyDictionary<int, RootSlotSet> RootValueElisions { get; init; } =
         ImmutableDictionary<int, RootSlotSet>.Empty;
+
+    // The loops that write root slots before they begin.
+    public LoopRoots.LoopRootPublications LoopRoots { get; init; } = Methods.LoopRoots.LoopRootPublications.Empty;
 
     // Whether the method zeroes its root frame on entry, so every slot holds null until written.
     public bool RootFrameStartsZeroed { get; init; }
@@ -199,9 +229,8 @@ internal sealed record MethodEmissionContext(
     // Whether the code being emitted is a finally handler's own, whose regions are not followed by a leave test: the leave
     // its protected block chose is dispatched only once the whole handler has run.
     public bool InFinallyHandler { get; init; }
-    // Whether other code of its handler may follow the code being emitted: a protected block's continuation, which the
-    // code after that block follows, or a dispatcher's exit. An endfinally in it, which elsewhere falls out of its
-    // handler's end, branches there.
+    // Whether other code of its handler may follow the sequence being emitted: a protected block's continuation, which the
+    // code after that block follows. An endfinally at its end branches to the handler's end instead of falling out of it.
     public bool BranchesToHandlerEnd { get; init; }
     public int RootSlotCount => RootMap.SlotCount;
 
@@ -217,4 +246,7 @@ internal sealed record MethodEmissionContext(
 }
 
 // A struct argument passed by its fields: its shape and the Wasm parameter of its first field.
-internal sealed record FieldArgument(StructResults.StructResultShape Shape, int FirstParameter);
+internal sealed record FieldArgument(StructResults.StructResultShape Shape, int FirstParameter)
+{
+    public StructResults.StoredLanes Lanes => new(Shape, [.. Enumerable.Range(FirstParameter, Shape.Fields.Length)]);
+}

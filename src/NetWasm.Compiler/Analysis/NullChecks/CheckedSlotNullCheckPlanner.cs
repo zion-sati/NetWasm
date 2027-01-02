@@ -18,17 +18,18 @@ namespace NetWasm.Compiler.Analysis.NullChecks;
 // on: a field access, callvirt, an array element access, ldlen, and a static runtime intrinsic that checks the array it
 // takes first (MemoryMarshal.GetArrayDataReference, as the vectorized loops and Span's array constructors call it, and
 // Array's InternalGetValue and InternalPrimitiveElementType). A store of a value known non-null proves it, as do newobj
-// of a class, newarr, ldstr and a load of a field that never holds null (CilMethodBody.NonNullFields). Within a block a
-// fact lasts until a store of the slot. It reaches the blocks the block dominates when the block stores the slot
-// nowhere after the fact and none of them stores it: a path from the block to one of them that does not pass through
-// the block again stays among the blocks it dominates, and a path through the block again is proven again there. A
-// handler or filter's first block roots the dominance, so no fact reaches a handler. A slot whose address the method
-// takes can change without a store, so it is not followed. A direct call of an instance method checks nothing; one
-// whose object is known non-null tells the receiver prover so. A known-argument copy's argument fixed to an object, a
-// delegate or what newobj makes (KnownArgumentSet), is that object at every call that reaches the copy; one the method
-// never stores holds it everywhere, handlers included. So does an argument no caller passes null
-// (CilMethodBody.NonNullArguments, which the program's reducer found); one the method stores is non-null from its
-// start, where no branch enters, to the first store.
+// of a class, newarr, ldstr and a load of a field that never holds null (CilMethodBody.NonNullFields). An access also
+// proves the slots the block stored the same loaded value to (SlotCopyRecorder). Within a block a fact lasts until a store of
+// the slot. It reaches the blocks the block dominates when the block stores the slot nowhere after the fact and none of
+// them stores it: a path from the block to one of them that does not pass through the block again stays among the
+// blocks it dominates, and a path through the block again is proven again there. A handler or filter's first block
+// roots the dominance, so no fact reaches a handler. A slot whose address the method takes can change without a store,
+// so it is not followed. A direct call of an instance method checks nothing; one whose object is known non-null tells
+// the receiver prover so. A known-argument copy's argument fixed to an object, a delegate or what newobj makes
+// (KnownArgumentSet), is that object at every call that reaches the copy; one the method never stores holds it
+// everywhere, handlers included. So does an argument no caller passes null (CilMethodBody.NonNullArguments, which the
+// program's reducer found); one the method stores is non-null from its start, where no branch enters, to the first
+// store.
 //
 // Cost: one walk of the instructions, one of the dominator tree, and a binary search over a slot's sorted store blocks
 // for each fact that could reach further.
@@ -37,7 +38,9 @@ internal sealed class CheckedSlotNullCheckPlanner(
     IStackEffectResolver stackEffects,
     ICalledMethodResolver calledMethods,
     IObjectReferenceAccesses accesses,
-    IAddressTakenVariableFinder addressTaken) : IObjectNullCheckPlanner
+    IAddressTakenVariableFinder addressTaken,
+    ISlotCopyRecorder slotCopies,
+    IFinallyStoredVariableFinder finallyStores) : IObjectNullCheckPlanner
 {
     private readonly IControlFlowDominanceAnalyzer _dominance = dominance ??
         throw new ArgumentNullException(nameof(dominance));
@@ -47,6 +50,8 @@ internal sealed class CheckedSlotNullCheckPlanner(
         throw new ArgumentNullException(nameof(calledMethods));
     private readonly IObjectReferenceAccesses _accesses = accesses ?? throw new ArgumentNullException(nameof(accesses));
     private readonly IAddressTakenVariableFinder _addressTaken = addressTaken ?? throw new ArgumentNullException(nameof(addressTaken));
+    private readonly ISlotCopyRecorder _slotCopies = slotCopies ?? throw new ArgumentNullException(nameof(slotCopies));
+    private readonly IFinallyStoredVariableFinder _finallyStores = finallyStores ?? throw new ArgumentNullException(nameof(finallyStores));
 
     public ImmutableHashSet<int> Plan(ValidatedControlFlowGraph controlFlow)
     {
@@ -55,7 +60,7 @@ internal sealed class CheckedSlotNullCheckPlanner(
         var exposed = _addressTaken.Find(graph.MethodBody.Instructions);
         var tree = DominatorTreeWalk.Of(graph, _dominance.Analyze(graph, graph.Entry.Index, graph.ReachableBlocks));
         var stores = StoreBlocks(graph, tree, exposed);
-        var finallyStored = FinallyStored(graph.MethodBody);
+        var finallyStored = _finallyStores.Find(graph.MethodBody);
         var tested = TestedSlots(controlFlow, exposed);
         var proven = ImmutableHashSet.CreateBuilder<int>();
         var stored = graph.MethodBody.Instructions.Select(Stored).OfType<Slot>().ToHashSet();
@@ -122,41 +127,6 @@ internal sealed class CheckedSlotNullCheckPlanner(
         return stores.ToDictionary(static entry => entry.Key, static entry => entry.Value.Order().ToArray());
     }
 
-    // The slots a finally handler stores. A leave's edge goes straight to its target, past the finally handlers it runs,
-    // so what they store reaches blocks the leave's block dominates unseen: such a slot keeps no fact past its block.
-    // Each handler marks its instructions' range once and one sum over the instructions finds those inside any.
-    private static HashSet<Slot> FinallyStored(CilMethodBody body)
-    {
-        var instructions = body.Instructions;
-        var depth = new int[instructions.Length + 1];
-        foreach (var region in body.ExceptionRegions.Where(static region => region.Kind == CilExceptionRegionKind.Finally))
-        {
-            depth[First(instructions, region.HandlerOffset)]++;
-            depth[First(instructions, region.HandlerOffset + region.HandlerLength)]--;
-        }
-        var stored = new HashSet<Slot>();
-        var inside = 0;
-        for (var index = 0; index < instructions.Length; index++)
-        {
-            inside += depth[index];
-            if (inside > 0 && Stored(instructions[index]) is { } slot) stored.Add(slot);
-        }
-        return stored;
-    }
-
-    // The index of the first instruction at or after the offset.
-    private static int First(ImmutableArray<CilInstruction> instructions, int offset)
-    {
-        var (low, high) = (0, instructions.Length);
-        while (low < high)
-        {
-            var middle = (low + high) / 2;
-            if (instructions[middle].Offset < offset) low = middle + 1;
-            else high = middle;
-        }
-        return low;
-    }
-
     // For each block only a null test's non-null outcome enters, the slot the test found non-null.
     private static Dictionary<int, Slot> TestedSlots(ValidatedControlFlowGraph controlFlow, HashSet<Slot> exposed)
     {
@@ -221,6 +191,7 @@ internal sealed class CheckedSlotNullCheckPlanner(
         var local = new HashSet<Slot>(entered);
         if (tested is { } testedSlot) local.Add(testedSlot);
         var origins = new List<Origin>();
+        var copies = new Dictionary<Slot, HashSet<Slot>>();
         foreach (var instruction in block.Instructions)
         {
             if (!controlFlow.InstructionEntryStacks.TryGetValue(instruction.Offset, out var stack))
@@ -241,16 +212,17 @@ internal sealed class CheckedSlotNullCheckPlanner(
                         proven.Add(instruction.Offset);
                         break;
                     case { Kind: OriginKind.Loaded, Slot: var slot } when checks:
-                        // An access through a null reference throws, so past it the slot holds a non-null one.
-                        local.Add(slot);
+                        // An access through a null reference throws, so past it the slot and its copies hold a non-null one.
+                        var held = copies.TryGetValue(slot, out var same) ? same : [slot];
+                        local.UnionWith(held);
                         for (var index = 0; index < origins.Count; index++)
                         {
-                            if (origins[index] is { Kind: OriginKind.Loaded } other && other.Slot == slot) origins[index] = Origin.NonNull;
+                            if (origins[index] is { Kind: OriginKind.Loaded } other && held.Contains(other.Slot)) origins[index] = Origin.NonNull;
                         }
                         break;
                 }
             }
-            Track(instruction, origins, local, inherited, exposed, controlFlow.Graph.MethodBody.NonNullFields);
+            Track(instruction, origins, local, copies, inherited, exposed, controlFlow.Graph.MethodBody.NonNullFields);
         }
         return local;
     }
@@ -259,6 +231,7 @@ internal sealed class CheckedSlotNullCheckPlanner(
         CilInstruction instruction,
         List<Origin> origins,
         HashSet<Slot> local,
+        Dictionary<Slot, HashSet<Slot>> copies,
         Dictionary<Slot, int> inherited,
         HashSet<Slot> exposed,
         ImmutableHashSet<EntityKey> nonNullFields)
@@ -289,6 +262,7 @@ internal sealed class CheckedSlotNullCheckPlanner(
                 origins.RemoveAt(origins.Count - 1);
                 if (value.Kind == OriginKind.NonNull && !exposed.Contains(slot)) local.Add(slot);
                 else local.Remove(slot);
+                _slotCopies.Record(copies, slot, value.Kind == OriginKind.Loaded && !exposed.Contains(slot) ? value.Slot : null);
                 // A value loaded from the slot before the store still holds the old one.
                 for (var index = 0; index < origins.Count; index++)
                 {

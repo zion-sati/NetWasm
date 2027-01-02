@@ -67,12 +67,14 @@ public sealed class UnitAssemblyShapesTests
 public sealed class CompiledUnitStateFactoryTests
 {
     [Fact]
-    public void ItNeedsItsStoreItsStructuringAndItsSealer()
+    public void ItNeedsItsActors()
     {
         var sealer = new FileUnitSegmentSealer(new UnitFileWriter());
-        Assert.Throws<ArgumentNullException>(() => new CompiledUnitStateFactory(null!, new NoStructuring(), null!, null!, null!, null!, sealer));
-        Assert.Throws<ArgumentNullException>(() => new CompiledUnitStateFactory(new NoStore(), null!, null!, null!, null!, null!, sealer));
-        Assert.Throws<ArgumentNullException>(() => new CompiledUnitStateFactory(new NoStore(), new NoStructuring(), null!, null!, null!, null!, null!));
+        var calls = new CallReplacementFingerprinter();
+        Assert.Throws<ArgumentNullException>(() => new CompiledUnitStateFactory(null!, new NoStructuring(), null!, null!, null!, null!, sealer, calls));
+        Assert.Throws<ArgumentNullException>(() => new CompiledUnitStateFactory(new NoStore(), null!, null!, null!, null!, null!, sealer, calls));
+        Assert.Throws<ArgumentNullException>(() => new CompiledUnitStateFactory(new NoStore(), new NoStructuring(), null!, null!, null!, null!, null!, calls));
+        Assert.Throws<ArgumentNullException>(() => new CompiledUnitStateFactory(new NoStore(), new NoStructuring(), null!, null!, null!, null!, sealer, null!));
     }
 
     [Fact]
@@ -86,6 +88,33 @@ public sealed class CompiledUnitStateFactoryTests
 
         Assert.Equal("switches:Alpha=True,Zeta=False;properties:Second=2,First=1",
             CompiledUnitStateFactory.FeatureSwitchPolicy(options));
+    }
+
+    [Fact]
+    public void TheHostFilesPolicyTellsWhetherTheyAnswerAtOnce()
+    {
+        var options = new CompilerOptions("app.dll", [], "Program", "Main", []);
+
+        Assert.Equal("files:later", CompiledUnitStateFactory.HostFilesPolicy(options));
+        Assert.Equal("files:at-once", CompiledUnitStateFactory.HostFilesPolicy(options with { HostFilesAnswerAtOnce = true }));
+    }
+
+    [Fact]
+    public void TheHostOutputPolicyTellsHowTheProgramWrites()
+    {
+        var options = new CompilerOptions("app.dll", [], "Program", "Main", []);
+
+        Assert.Equal("output:stream", CompiledUnitStateFactory.HostOutputPolicy(options));
+        Assert.Equal("output:call", CompiledUnitStateFactory.HostOutputPolicy(options with { HostTakesOutput = true }));
+    }
+
+    [Fact]
+    public void TheHostSymbolsPolicyTellsHowTheProgramReadsItsNames()
+    {
+        var options = new CompilerOptions("app.dll", [], "Program", "Main", []);
+
+        Assert.Equal("symbols:file", CompiledUnitStateFactory.HostSymbolsPolicy(options));
+        Assert.Equal("symbols:call", CompiledUnitStateFactory.HostSymbolsPolicy(options with { HostGivesSymbols = true }));
     }
 
     [Fact]

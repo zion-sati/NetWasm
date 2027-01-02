@@ -1,7 +1,19 @@
 // Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
 // SPDX-License-Identifier: MIT
 
-import { unwrapContractError } from "./contract-error.mjs";
+import {
+  describeFailureCause,
+  executionFailure as ownExecutionFailure,
+  executionResult as ownExecutionResult,
+  failedExecutionResult as ownFailedExecutionResult,
+  failureWithDetail,
+  maxDetailLength,
+  normalExecutionResult as ownNormalExecutionResult,
+  normalizeDetail,
+  withCleanupFailures,
+} from "./own-execution-result.mjs";
+
+export { describeFailureCause };
 
 const completionKinds = new Set([
   "normal",
@@ -22,33 +34,19 @@ const failurePhases = new Set([
 const cleanupPhases = new Set(["cleanup", "output"]);
 const failureCodePattern = /^[a-z][a-z0-9.-]*$/;
 const controlCharacterPattern = /\p{Cc}/u;
-const controlCharacterRuns = /\p{Cc}+/gu;
-const whitespaceRuns = /\s+/gu;
-const maxDetailLength = 1024;
 const minSignedInt32 = -0x80000000;
 const maxSignedInt32 = 0x7fffffff;
 
 export function normalExecutionResult(exitCode) {
-  return executionResult("normal", exitCode, null, []);
+  return checkedResult(ownNormalExecutionResult(exitCode));
 }
 
 export function failedExecutionResult(completionKind, phase, code, message, cause) {
-  return executionResult(
-    completionKind,
-    null,
-    executionFailure(phase, code, message, cause),
-    []);
+  return checkedResult(ownFailedExecutionResult(completionKind, phase, code, message, cause));
 }
 
-// A cause is the value a host caught. It contributes a single-line `detail`;
-// the stable code and message stay fixed for programmatic handling.
 export function executionFailure(phase, code, message, cause) {
-  return failure(phase, code, message,
-    cause === undefined ? undefined : describeFailureCause(cause));
-}
-
-export function describeFailureCause(cause) {
-  return normalizeDetail(causeText(unwrapContractError(cause)));
+  return checkedFailure(ownExecutionFailure(phase, code, message, cause));
 }
 
 export function isFailureDetail(value) {
@@ -67,44 +65,20 @@ export function mapFailureDetails(result, transform) {
   }
   if (result.completionKind === "normal") return result;
   const map = item => "detail" in item
-    ? failure(item.phase, item.code, item.message, normalizeDetail(transform(item.detail)))
+    ? checkedFailure(failureWithDetail(item.phase, item.code, item.message, normalizeDetail(textOf(transform(item.detail)))))
     : item;
-  return executionResult(
+  return checkedResult(ownExecutionResult(
     result.completionKind,
     null,
     map(result.primaryFailure),
-    result.cleanupFailures.map(map));
+    result.cleanupFailures.map(map)));
 }
 
-function failure(phase, code, message, detail) {
-  const result = detail === undefined
-    ? { phase, code, message }
-    : { phase, code, message, detail };
-  assertFailure(result);
-  return Object.freeze(result);
-}
-
-function causeText(cause) {
-  try {
-    if (cause !== null && typeof cause === "object" && typeof cause.message === "string") {
-      const name = typeof cause.name === "string" && cause.name.length !== 0 ? cause.name : "Error";
-      return cause.message.length === 0 ? name : `${name}: ${cause.message}`;
-    }
-    return String(cause);
-  } catch {
-    return "";
-  }
-}
-
-function normalizeDetail(text) {
-  if (typeof text !== "string") {
+function textOf(value) {
+  if (typeof value !== "string") {
     throw new TypeError("failure detail transform must return text");
   }
-  const line = text.replace(controlCharacterRuns, " ").replace(whitespaceRuns, " ").trim();
-  if (line.length === 0) return undefined;
-  return line.length <= maxDetailLength
-    ? line
-    : `${line.slice(0, maxDetailLength - 1).trimEnd()}\u2026`;
+  return value;
 }
 
 export function appendCleanupFailures(outcome, cleanupFailures) {
@@ -118,19 +92,7 @@ export function appendCleanupFailures(outcome, cleanupFailures) {
       throw new TypeError("cleanup failures require cleanup or output phase");
     }
   }
-  if (cleanupFailures.length === 0) return outcome;
-  if (outcome.completionKind === "normal") {
-    return executionResult(
-      "hostFailure",
-      null,
-      cleanupFailures[0],
-      cleanupFailures.slice(1));
-  }
-  return executionResult(
-    outcome.completionKind,
-    null,
-    outcome.primaryFailure,
-    [...outcome.cleanupFailures, ...cleanupFailures]);
+  return cleanupFailures.length === 0 ? outcome : checkedResult(withCleanupFailures(outcome, cleanupFailures));
 }
 
 export function assertExecutionResult(result) {
@@ -168,16 +130,14 @@ export function assertExecutionResult(result) {
   assertFailure(result.primaryFailure);
 }
 
-function executionResult(completionKind, exitCode, primaryFailure, cleanupFailures) {
-  const result = {
-    schemaVersion: 1,
-    completionKind,
-    exitCode,
-    primaryFailure,
-    cleanupFailures: Object.freeze([...cleanupFailures]),
-  };
+function checkedResult(result) {
   assertExecutionResult(result);
-  return Object.freeze(result);
+  return result;
+}
+
+function checkedFailure(failure) {
+  assertFailure(failure);
+  return failure;
 }
 
 function assertFailure(item) {

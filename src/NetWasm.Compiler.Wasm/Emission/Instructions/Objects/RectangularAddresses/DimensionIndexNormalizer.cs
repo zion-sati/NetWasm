@@ -17,6 +17,7 @@ internal sealed class DimensionIndexNormalizer(ITargetLayout layouts) : IDimensi
 
     public void Emit(RectangularAddressSite site, RectangularShapeAccess access, int indexLocal, int dimension, IWasmInstructionWriter code)
     {
+        if (!site.Instruction.Context.CreatesBoundedArrays) return;
         AddressCode.Get(code, indexLocal);
         if (access.Snapshot is { } snapshot)
         {

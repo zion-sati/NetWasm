@@ -34,7 +34,7 @@ public sealed class ReachabilityImportApplierTests
             CliTypeIdentity.FromStackKind(CliValueKind.I4));
         var script = ExpansionFixtures.Definition("Script", box, 0x06000102);
         var wit = ExpansionFixtures.Definition("Wit", box, 0x06000103);
-        var callback = new HostCallbackDeclaration(script.Key, 0, convert, "callback");
+        var callback = new HostCallbackDeclaration(script.Key, 0, convert);
         var binding = new JavaScriptAsyncMethodBinding(script.Key, default, boxType, convert, convert, convert);
         var names = new EnumMetadataRequirement(box, default);
 

@@ -215,20 +215,21 @@ export function rcArray(value, expectedLength, label) {
   });
 }
 
-export function rcObject(value, expectedNames, label) {
+export function rcObject(value, expectedNames, label, optionalNames = []) {
   if (value === null || typeof value !== "object" || Array.isArray(value)
       || Object.getOwnPropertySymbols(value).length !== 0) {
     throw rcInvalid(label);
   }
   const descriptors = Object.getOwnPropertyDescriptors(value);
   const actualNames = Object.keys(descriptors).sort();
-  const names = [...expectedNames].sort();
+  const names = expectedNames.filter(name => Object.hasOwn(descriptors, name) || !optionalNames.includes(name)).sort();
   if (actualNames.length !== names.length
       || actualNames.some((name, index) => name !== names[index])) {
     throw rcInvalid(label);
   }
   return expectedNames.map(name => {
     const descriptor = descriptors[name];
+    if (descriptor === undefined) return undefined;
     if (!descriptor.enumerable || !("value" in descriptor)) throw rcInvalid(label);
     return descriptor.value;
   });
@@ -275,11 +276,12 @@ export function rcEnumIndex(value, names) {
   return index;
 }
 
+// A flag left out is not set.
 export function rcFlagWords(value, names, words) {
-  const selected = rcObject(value, names, "flags");
+  const selected = rcObject(value, names, "flags", names);
   const result = Array(words).fill(0);
   selected.forEach((flag, index) => {
-    if (typeof flag !== "boolean") throw rcInvalid("flags");
+    if (flag !== undefined && typeof flag !== "boolean") throw rcInvalid("flags");
     if (flag) result[Math.floor(index / 32)] |= 1 << (index % 32);
   });
   return result.map(word => word >>> 0);
@@ -410,7 +412,8 @@ export function rcResultValue(value, hasOk) {
 }
 
 // A result-returning provider called for an async import: its value, or the promise of
-// one, becomes the result; what it throws or rejects with becomes the error case.
+// one, becomes the result; what it throws or rejects with becomes the error case. A promise
+// that can be disposed, which stops its work, gives one that can.
 export function rcSettleResult(call, hasOk, hasError) {
   const failed = error => rcTaggedResult("err", hasError, rcErrorPayload(error));
   let value;
@@ -423,7 +426,10 @@ export function rcSettleResult(call, hasOk, hasError) {
       || typeof value.then !== "function") {
     return rcResultValue(value, hasOk);
   }
-  return Promise.resolve(value).then(settled => rcResultValue(settled, hasOk), failed);
+  const result = Promise.resolve(value).then(settled => rcResultValue(settled, hasOk), failed);
+  const dispose = value[Symbol.dispose] ?? value[Symbol.for("dispose")];
+  if (dispose !== undefined) result[Symbol.for("dispose")] = () => dispose.call(value);
+  return result;
 }
 
 // A provider that throws reports a result's error case through its `payload`;

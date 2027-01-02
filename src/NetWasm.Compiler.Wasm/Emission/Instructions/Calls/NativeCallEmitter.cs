@@ -25,7 +25,7 @@ internal sealed class NativeCallEmitter(INativeAbiCallEmitter calls) : ICallEmit
             request.ArgumentBase != instruction.Stack.Count - request.Consumed)
             throw new CompilerException(new(DiagnosticCode.CompilerInvariant,
                 "A native call requires the exact static call argument tail.", request.Method.CanonicalName));
-        if (!instruction.Target.NativeImports.ByMethod.TryGetValue(request.Method.Definition.Key, out var native) ||
+        if (!instruction.Target.MethodPlans.NativeImports.ByMethod.TryGetValue(request.Method.Definition.Key, out var native) ||
             !native.Method.HasEquivalentDescriptorFacts(request.Method))
             throw new CompilerException(new(DiagnosticCode.CompilerInvariant,
                 "A native call has no matching published ABI plan.", request.Method.CanonicalName,

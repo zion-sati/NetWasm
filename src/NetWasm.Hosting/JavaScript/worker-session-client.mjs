@@ -14,12 +14,14 @@ const fileActions = new Set(["mount", "unmount", "sync"]);
 
 export class NetWasmWorkerError extends Error {
   constructor(message, {
-    category = "hostFailure", detail = null, operation = null, remoteStack = null, managed = null,
+    category = "hostFailure", detail = null, exitCode = null, operation = null, remoteStack = null, managed = null,
   } = {}) {
     super(message);
     this.name = "NetWasmWorkerError";
     this.category = category;
     this.detail = detail;
+    // What the program ended with, when its own exit ended the session.
+    this.exitCode = exitCode;
     this.operation = operation;
     this.remoteStack = remoteStack;
     this.managed = managed === null ? null : readManagedExceptionDetails(managed);
@@ -135,7 +137,9 @@ export function createWorkerSessionClient(options) {
       return Promise.reject(cause);
     }
     if (disposeRequested || state === "terminated" || state === "failed") {
-      return Promise.reject(new NetWasmWorkerError("worker session is closed"));
+      return Promise.reject(new NetWasmWorkerError("worker session is closed", {
+        exitCode: terminalFailure?.exitCode ?? null,
+      }));
     }
     if (signal?.aborted) return Promise.reject(signal.reason);
     const requestId = nextRequestId++;
@@ -429,9 +433,10 @@ function validateError(value) {
     throw new TypeError("worker failure envelope is invalid");
   }
   const descriptors = Object.getOwnPropertyDescriptors(value);
-  assertKeys(descriptors, Object.hasOwn(descriptors, "managed")
-    ? ["category", "detail", "managed", "message", "operation", "stack"]
-    : ["category", "detail", "message", "operation", "stack"], "worker failure envelope");
+  assertKeys(descriptors, [
+    "category", "detail", ...["exitCode", "managed"].filter(key => Object.hasOwn(descriptors, key)),
+    "message", "operation", "stack",
+  ], "worker failure envelope");
   if (Object.values(descriptors).some(descriptor => !descriptor.enumerable || !("value" in descriptor))) {
     throw new TypeError("worker failure envelope must contain data properties");
   }
@@ -439,6 +444,7 @@ function validateError(value) {
   if (typeof value.category !== "string" || typeof value.message !== "string"
       || value.message.length === 0 && managed?.message !== ""
       || managed !== null && value.category !== "guestFailure"
+      || Object.hasOwn(descriptors, "exitCode") && !Number.isInteger(value.exitCode)
       || value.detail !== null && !isFailureDetail(value.detail)
       || value.operation !== null && typeof value.operation !== "string"
       || value.stack !== null && typeof value.stack !== "string") {
@@ -450,6 +456,7 @@ function remoteError(value) {
   return new NetWasmWorkerError(value.message, {
     category: value.category,
     detail: value.detail,
+    exitCode: value.exitCode ?? null,
     operation: value.operation,
     remoteStack: value.stack,
     managed: value.managed ?? null,

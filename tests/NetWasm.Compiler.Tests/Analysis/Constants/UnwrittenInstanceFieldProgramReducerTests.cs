@@ -68,7 +68,7 @@ public sealed class UnwrittenInstanceFieldProgramReducerTests
     [Fact]
     public void ItRejectsMissingCollaboratorsAndArguments()
     {
-        var writes = new InstantiationFieldWriteCollector(new Facts(), new FieldWriteFinder(new ControlTargetFinder()));
+        var writes = new InstantiationFieldWriteCollector(new Facts(), new FieldWriteFinder(new ControlTargetFinder(), new StoredValueFinder()));
         var facts = new Facts();
         var defaults = new Defaults();
         var rewrites = new Rewrites();
@@ -90,7 +90,7 @@ public sealed class UnwrittenInstanceFieldProgramReducerTests
     private static UnwrittenInstanceFieldProgramReducer Reducer()
     {
         var facts = new Facts();
-        return new(new InstantiationFieldWriteCollector(facts, new FieldWriteFinder(new ControlTargetFinder())), facts, facts, facts, new Defaults(), new Rewrites(), new ControlTargetFinder());
+        return new(new InstantiationFieldWriteCollector(facts, new FieldWriteFinder(new ControlTargetFinder(), new StoredValueFinder())), facts, facts, facts, new Defaults(), new Rewrites(), new ControlTargetFinder());
     }
 
     private static CilOperand.Entity Field() => new(Level.Key);

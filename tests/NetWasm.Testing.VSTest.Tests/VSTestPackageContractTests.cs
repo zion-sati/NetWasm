@@ -24,6 +24,7 @@ public sealed class VSTestPackageContractTests
         "[Content_Types].xml",
         "_rels/.rels",
         "buildTransitive/NetWasm.Testing.VSTest.targets",
+        "icon.png",
         "package/services/metadata/core-properties/core-properties.psmdcp",
         "tools/net10.0/any/NetWasm.Hosting.dll",
         "tools/net10.0/any/NetWasm.Testing.VSTest.RuntimeProvider.dll",

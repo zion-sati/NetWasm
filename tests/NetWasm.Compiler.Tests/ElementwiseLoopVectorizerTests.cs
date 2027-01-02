@@ -6,6 +6,7 @@ using NetWasm.Compiler.Analysis;
 using NetWasm.Compiler.Analysis.Loops;
 using NetWasm.Compiler.Analysis.Loops.Elementwise;
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Tests.Analysis.Loops;
 
 namespace NetWasm.Compiler.Tests;
 
@@ -27,6 +28,7 @@ public sealed class ElementwiseLoopVectorizerTests
         "negated constant", "complemented constant", "and of constants", "or of constants", "xor of constants",
         "pure call of an argument", "double of an argument", "scaled counter copy", "constant times the counter",
         "argument plus an element", "constant plus an argument", "double argument halved",
+        "value held in a local",
     ];
 
     [Theory]
@@ -44,6 +46,19 @@ public sealed class ElementwiseLoopVectorizerTests
         });
     }
 
+    // A vector holds two doubles or four ints.
+    [Theory]
+    [InlineData("negated constant", 3, false)]
+    [InlineData("negated constant", 4, true)]
+    [InlineData("double argument halved", 1, false)]
+    [InlineData("double argument halved", 2, true)]
+    public void ALoopThatNeverFillsAVectorStays(string shape, long most, bool changes)
+    {
+        var body = Shape(shape);
+
+        Assert.Equal(changes, !ReferenceEquals(body, Vectorizer(most).Rewrite(body)));
+    }
+
     public static TheoryData<string> ScalarShapes() =>
     [
         "no bound", "bound reads the counter", "bound subtracts nothing", "bound length of nothing",
@@ -54,6 +69,7 @@ public sealed class ElementwiseLoopVectorizerTests
         "store read at another offset", "element of a double constant", "complemented double element",
         "xor of double elements", "shifted double element", "double fold", "int fold into a native int",
         "long plus int elements", "int fold of elements divided by three",
+        "held value read by the next iteration", "held value of elements divided by three",
     ];
 
     [Theory]
@@ -93,11 +109,25 @@ public sealed class ElementwiseLoopVectorizerTests
         Assert.Equal(vectorized, !ReferenceEquals(body, Vectorizer().Rewrite(body)));
     }
 
+    // y = *p * 3; sum = sum + y. The loop's head writes y first, so what the code behind the loop reads counts by itself.
+    [Theory]
+    [InlineData(false, CilOperation.Multiply, true)]
+    [InlineData(true, CilOperation.Multiply, false)]
+    [InlineData(false, CilOperation.Divide, false)]
+    public void AWalkHoldsAValueNothingReadsLater(bool readBehind, CilOperation operation, bool vectorized)
+    {
+        var body = Walk([Walked(), I(CilOperation.LoadObject, new CilOperand.TypeIdentity(Int32)), I(CilOperation.LoadInt32, 3), I(operation),
+            I(CilOperation.StoreLocal, new CilOperand.Index(3)), I(CilOperation.LoadLocal, new CilOperand.Index(3))], CliValueKind.I4,
+            readBehind ? [I(CilOperation.LoadLocal, new CilOperand.Index(3)), I(CilOperation.Pop)] : []);
+
+        Assert.Equal(vectorized, !ReferenceEquals(body, Vectorizer().Rewrite(body)));
+    }
+
     // sum = sum + (r[i + c] | 1) as a span's inlined indexer reads it: a check of
     // i + c, unsigned, against the length n, around a block that only throws,
     // then the element through Unsafe.Add of r at i + c. The vector loop takes it
-    // under one entry check of the indexer's, or with no check at all; any other
-    // check, index or element, and a store beside it, keep it scalar.
+    // under one entry check of the indexer's, or with no check at all, and an array
+    // store of the element beside it; any other check, index or element keeps it scalar.
     [Theory]
     [InlineData("its elements", true)]
     [InlineData("its elements through Unsafe.Add of an int", true)]
@@ -113,7 +143,7 @@ public sealed class ElementwiseLoopVectorizerTests
     [InlineData("its elements as a struct", false)]
     [InlineData("a load of nothing", false)]
     [InlineData("its elements' addresses added", false)]
-    [InlineData("its elements stored into an array", false)]
+    [InlineData("its elements stored into an array", true)]
     [InlineData("a check whose block falls through", false)]
     [InlineData("a check whose block throws after two nulls", false)]
     [InlineData("a check whose block is only a nop", false)]
@@ -123,7 +153,7 @@ public sealed class ElementwiseLoopVectorizerTests
     [InlineData("a check whose target is outside the body", false)]
     [InlineData("a check without a target", false)]
     [InlineData("a check of the counter doubled", false)]
-    [InlineData("a check against a constant", false)]
+    [InlineData("a check against a constant", true)]
     [InlineData("a check of nothing", false)]
     [InlineData("a native index of an argument", false)]
     [InlineData("a native index of nothing", false)]
@@ -144,6 +174,51 @@ public sealed class ElementwiseLoopVectorizerTests
         var body = SpanShape(shape);
 
         Assert.Equal(vectorized, !ReferenceEquals(body, Vectorizer().Rewrite(body)));
+    }
+
+    // r[i] = value through Unsafe.Add of r at i, with any lane-wise value; an element of another kind or a value of
+    // one, an address the body cannot place, and a store without its operands keep the loop scalar.
+    [Theory]
+    [InlineData("the counter", true)]
+    [InlineData("the counter as an unsigned int", true)]
+    [InlineData("its element and one, through one address", true)]
+    [InlineData("an array's element", true)]
+    [InlineData("a float", false)]
+    [InlineData("the counter as a float", false)]
+    [InlineData("the counter as a short", false)]
+    [InlineData("the counter through a struct's address", false)]
+    [InlineData("the counter through another reference", false)]
+    [InlineData("the counter without an address", false)]
+    [InlineData("a copy of nothing", false)]
+    public void SpanStoreRunsAsVectorsOnlyOfItsElementsKind(string value, bool vectorized)
+    {
+        CilInstruction[] address = [I(CilOperation.LoadLocal, new CilOperand.Index(2)), Counter(), I(CilOperation.ConvertNativeUInt), Call(UnsafeAddNative)];
+        CilInstruction Store(string type, CliValueKind kind) =>
+            I(CilOperation.StoreObject, new CilOperand.TypeIdentity(CliTypeIdentity.Primitive(type, kind)));
+        CilInstruction store = Store("i4", CliValueKind.I4), load = I(CilOperation.LoadObject, new CilOperand.TypeIdentity(Int32));
+        var body = SpanLoop(value switch
+        {
+            "the counter" => [.. address, Counter(), store],
+            "the counter as an unsigned int" => [.. address, Counter(), Store("u4", CliValueKind.I4)],
+            "its element and one, through one address" =>
+                [.. address, I(CilOperation.Duplicate), load, I(CilOperation.LoadInt32, 1), I(CilOperation.Add), store],
+            "an array's element" => [.. address, Arg(0), Counter(), I(CilOperation.LoadArrayElement, new CilOperand.TypeIdentity(Int32)), store],
+            "a float" => [.. address, I(CilOperation.LoadFloat32, new CilOperand.ConstantF4(1f)), store],
+            "the counter as a float" => [.. address, Counter(), Store("f4", CliValueKind.F4)],
+            "the counter as a short" => [.. address, Counter(), Store("i2", CliValueKind.I4)],
+            "the counter through a struct's address" => [.. address[..3], Call(UnsafeAddOfPair), Counter(), Store("i2", CliValueKind.I4)],
+            "the counter through another reference" => [I(CilOperation.LoadLocal, new CilOperand.Index(2)), Counter(), store],
+            "the counter without an address" => [Counter(), store],
+            _ => [I(CilOperation.Duplicate), .. address, Counter(), store],
+        });
+
+        var rewritten = Vectorizer().Rewrite(body);
+
+        Assert.Equal(vectorized, rewritten.Instructions.Any(static instruction => instruction.Operand is CilOperand.MethodInstance
+        {
+            Value.Definition.Name: "StoreUnsafe",
+        }));
+        Assert.Equal(vectorized, !ReferenceEquals(body, rewritten));
     }
 
     // The entry check of r[i + 1]'s: i + 1 is not negative and n - 1 + 1, the
@@ -244,7 +319,7 @@ public sealed class ElementwiseLoopVectorizerTests
             "another type's Add" => SpanLoop(SpanRead(counter, AddOf("Fixture", "Owner", "Add", [Int32], Int32))),
             // A program's own System.Runtime.CompilerServices.Unsafe, such as a polyfill, adds whatever it wrote.
             "a program's own Unsafe.Add" => SpanLoop(Checked(counter, thrower, SpanRead(native,
-                AddOf("System.Runtime.CompilerServices", "Unsafe", "Add", [Int32], CliTypeIdentity.Primitive("i", CliValueKind.NativeInt),
+                AddOf("System.Runtime.CompilerServices", "Unsafe", "Add", [Int32], CliTypeIdentity.Primitive("nativeint", CliValueKind.NativeInt),
                     owner: Assembly)))),
             "Unsafe.Subtract" => SpanLoop(SpanRead(counter, AddOf("System.Runtime.CompilerServices", "Unsafe", "Subtract", [Int32], Int32))),
             "a non-generic Unsafe.Add" => SpanLoop(SpanRead(counter, AddOf("System.Runtime.CompilerServices", "Unsafe", "Add", [], Int32))),
@@ -300,31 +375,37 @@ public sealed class ElementwiseLoopVectorizerTests
 
     // Unsafe.Add<int>(ref int, nint).
     private static readonly MethodInstanceModel UnsafeAddNative =
-        AddOf("System.Runtime.CompilerServices", "Unsafe", "Add", [Int32], CliTypeIdentity.Primitive("i", CliValueKind.NativeInt));
+        AddOf("System.Runtime.CompilerServices", "Unsafe", "Add", [Int32], CliTypeIdentity.Primitive("nativeint", CliValueKind.NativeInt));
+
+    // Unsafe.Add<Pair>(ref Pair, nint), of a struct no lane holds.
+    private static readonly MethodInstanceModel UnsafeAddOfPair = AddOf("System.Runtime.CompilerServices", "Unsafe", "Add",
+        [CliTypeIdentity.Named(Assembly, "Fixture", "Pair", isValueType: true)], CliTypeIdentity.Primitive("nativeint", CliValueKind.NativeInt));
 
     // System's types are CoreLib's, as in a program, unless the owner is given.
     private static MethodInstanceModel AddOf(string ns, string type, string name, CliTypeIdentity[] arguments, CliTypeIdentity index,
         bool pointer = false, AssemblyIdentity? owner = null)
     {
         var reference = CliTypeIdentity.ManagedByReference(Int32);
-        var source = pointer ? CliTypeIdentity.Primitive("i", CliValueKind.NativeInt) : reference;
+        var source = pointer ? CliTypeIdentity.Primitive("nativeint", CliValueKind.NativeInt) : reference;
         var signature = MethodSignatureModel.Create(reference, source, index);
         var definition = new MethodDefinitionModel(new(Assembly, 0x06000006), new(Assembly, 0x02000006), name, true, signature, 1);
         return new(definition, CliTypeIdentity.Named(owner ?? (ns.StartsWith("System", StringComparison.Ordinal) ? CoreLib : Assembly), ns,
             type, isValueType: false), [.. arguments], signature);
     }
 
-    private static ElementwiseLoopVectorizer Vectorizer()
+    private static ElementwiseLoopVectorizer Vectorizer(long? limit = null)
     {
         var methods = new FakeVectorMethods();
         var calledMethods = new OperandCalledMethodResolver();
         var parser = new ElementwiseBodyParser(calledMethods, new PureMathCallClassifier());
         return new(
-            new ElementwiseLoopMatcher(parser, new ElementwiseLaneSelector(new ElementwiseLaneSupportDecider(), new ElementwiseHazardFinder())),
+            new ElementwiseLoopMatcher(new ElementwiseLoopHeaderReader(new IntCounterStepReader()), parser, new ElementwiseLaneSelector(new ElementwiseLaneSupportDecider(), new ElementwiseHazardFinder())),
             new ElementwiseWalkMatcher(parser, new ElementwiseLaneSupportDecider()),
-            new ElementwiseLoopPrefixEmitter(methods, new ElementwiseHazardFinder()),
+            new ElementwiseLoopPrefixEmitter(methods, new ElementwiseHazardFinder(), new ElementwiseHazardTestEmitter(methods)),
             new ElementwiseWalkPrefixEmitter(methods),
             new CountedWalkFinder(calledMethods),
+            new IterationValuesFactory(new CilSlotLivenessAnalyzer(new SlotAccessReader())),
+            new FixedLimit(limit),
             true);
     }
 
@@ -348,6 +429,11 @@ public sealed class ElementwiseLoopVectorizerTests
         "argument plus an element" => Loop(
             [Arg(0), Counter(), Arg(3), Arg(1), Counter(), I(CilOperation.LoadArrayElement, new CilOperand.TypeIdentity(Int32)),
                 I(CilOperation.Add), I(CilOperation.StoreArrayElement, new CilOperand.TypeIdentity(Int32))], Bound()),
+        // y = b[i] * 3; a[i] = b[i] + (y ^ y).
+        "value held in a local" => Loop([.. Held(CilOperation.Multiply), .. IntBody(
+            [I(CilOperation.LoadLocal, new CilOperand.Index(1)), I(CilOperation.LoadLocal, new CilOperand.Index(1)), I(CilOperation.BitwiseXor)])], Bound()),
+        "held value read by the next iteration" => Loop([.. IntBody([I(CilOperation.LoadLocal, new CilOperand.Index(1))]), .. Held(CilOperation.Multiply)], Bound()),
+        "held value of elements divided by three" => Loop([.. Held(CilOperation.Divide), .. IntBody([I(CilOperation.LoadInt32, 1)])], Bound()),
         "constant plus an argument" => IntLoop([I(CilOperation.LoadInt32, 1), Arg(3), I(CilOperation.Add)]),
         "double argument halved" => DoubleLoop([Arg(3), I(CilOperation.ConvertFloat64), Arg(2), I(CilOperation.Divide)]),
         // An integer division can throw, so it stays in the iterations.
@@ -405,6 +491,11 @@ public sealed class ElementwiseLoopVectorizerTests
 
     private static readonly MethodInstanceModel Sqrt = Method("System", "Math", "Sqrt", Float64, Float64);
     private static readonly MethodInstanceModel Impure = Method("Fixture", "Owner", "Next", Float64, Float64);
+
+    // y = b[i] op 3, with y in local 1.
+    private static CilInstruction[] Held(CilOperation operation) =>
+        [Arg(1), Counter(), I(CilOperation.LoadArrayElement, new CilOperand.TypeIdentity(Int32)), I(CilOperation.LoadInt32, 3), I(operation),
+            I(CilOperation.StoreLocal, new CilOperand.Index(1))];
 
     private static CilMethodBody IntLoop(CilInstruction[] value) => Loop(IntBody(value), Bound());
 
@@ -471,7 +562,7 @@ public sealed class ElementwiseLoopVectorizerTests
 
     // sum = sum + value, walking p over n ints: p in local 0, sum in local 1 and
     // n in local 2, from arguments 0 and 1.
-    private static CilMethodBody Walk(CilInstruction[] value, CliValueKind sum)
+    private static CilMethodBody Walk(CilInstruction[] value, CliValueKind sum, params CilInstruction[] behind)
     {
         CilInstruction[] code =
         [
@@ -483,15 +574,15 @@ public sealed class ElementwiseLoopVectorizerTests
             I(CilOperation.LoadLocal, new CilOperand.Index(2)), I(CilOperation.LoadInt32, 1), I(CilOperation.Subtract),
             I(CilOperation.StoreLocal, new CilOperand.Index(2)),
             I(CilOperation.LoadLocal, new CilOperand.Index(2)), new(0, 0, CilOperation.BranchIfTrue, new CilOperand.BranchTarget(6)),
-            I(CilOperation.Return),
+            .. behind, I(CilOperation.Return),
         ];
         var reference = CliTypeIdentity.ManagedByReference(Int32);
         var method = new MethodDefinitionModel(new(Assembly, 0x06000001), new(Assembly, 0x02000001), "Walk", true,
             MethodSignatureModel.Create(CliTypeIdentity.FromStackKind(CliValueKind.Void), reference, Int32), 1);
-        return new(method, 4, [CliValueKind.ManagedAddress, sum, CliValueKind.I4],
+        return new(method, 4, [CliValueKind.ManagedAddress, sum, CliValueKind.I4, CliValueKind.I4],
             [.. code.Select(static (instruction, index) => instruction with { Offset = index, NextOffset = index + 1 })])
         {
-            LocalSignatureTypes = [reference, CliTypeIdentity.FromStackKind(sum), Int32],
+            LocalSignatureTypes = [reference, CliTypeIdentity.FromStackKind(sum), Int32, Int32],
         };
     }
 

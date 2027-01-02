@@ -115,6 +115,10 @@ public sealed class ByRefReadFinderTests
     }
 
     [Fact]
+    public void LeavesAReadATestAlreadyCovers() => Assert.Equal([new(10, 12, null, 0)],
+        Find([I(Ldarg, 0), I(Ldloc, 0), Call(Add), Call(NonZero), Load, I(Ldarg, 0), I(Ldloc, 0), Call(Add)]));
+
+    [Fact]
     public void RequiresItsIntrinsics() => Assert.Throws<ArgumentNullException>(() => new ByRefReadFinder(null!, new StoreBypassDecider()));
 
     // The reads of Loop() with `read` as its address, what the loop writes among its stores.

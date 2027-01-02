@@ -12,8 +12,12 @@ public sealed class StaticRootRegistrationCompilationTests
 {
     // The JavaScript shim host counts registrations but implements only wasm32 runtime
     // imports; the scenario test below covers both widths on the native runtime.
-    [Fact]
-    public void RepeatedExportCallsRegisterStaticRootsOnlyOnTheFirstEntry()
+    // A command's entry point registers nothing again after its component's instantiation has, nor does each call of an
+    // export after the first.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void RepeatedEntriesRegisterTypesAndStaticRootsOnce(bool command)
     {
         const WasmTarget target = WasmTarget.Wasm32;
         using var assets = TestAssets.Create();
@@ -46,7 +50,7 @@ public sealed class StaticRootRegistrationCompilationTests
             [assets.CoreLib],
             "StaticRootRegistrationFixture.EntryPoint",
             "Run",
-            [new RequestedExport("touch", "StaticRootRegistrationFixture.EntryPoint", "Touch")],
+            command ? [] : [new RequestedExport("touch", "StaticRootRegistrationFixture.EntryPoint", "Touch")],
             target));
 
         Assert.Equal(42, ExecuteWithNode(
@@ -54,9 +58,9 @@ public sealed class StaticRootRegistrationCompilationTests
             assets.Directory,
             37,
             invocationCount: 3,
-            exportName: "touch",
+            exportName: command ? "run" : "touch",
             target: target,
-            assertStaticRootsRegisterOnce: true));
+            assertStateRegistersOnce: true));
     }
 
     [Theory]

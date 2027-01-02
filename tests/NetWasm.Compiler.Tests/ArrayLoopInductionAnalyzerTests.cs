@@ -126,19 +126,19 @@ public sealed class ArrayLoopInductionAnalyzerTests
         Assert.Equal(proves ? 1 : 0, fixture.Analyzer.Analyze(flow).Length);
     }
 
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void GuardRequiresKnownEmptyEntryStack(bool missing)
+    // What a caller holds on the stack across the loop changes neither the index nor the bound.
+    [Fact]
+    public void SaysWhetherTheGuardStartsOnAnEmptyStack()
     {
         var fixture = Create(0, 1);
         var guard = fixture.Flow.Graph.GetBlockAtOffset(14).Index;
-        var flow = fixture.Flow with
+
+        Assert.True(Assert.Single(fixture.Analyzer.Analyze(fixture.Flow)).StartsOnEmptyStack);
+        Assert.False(Assert.Single(fixture.Analyzer.Analyze(fixture.Flow with
         {
-            EntryStacks = missing ? fixture.Flow.EntryStacks.Remove(guard)
-            : fixture.Flow.EntryStacks.SetItem(guard, [CliValueKind.I4])
-        };
-        Assert.Empty(fixture.Analyzer.Analyze(flow));
+            EntryStacks = fixture.Flow.EntryStacks.SetItem(guard, [CliValueKind.I4]),
+        })).StartsOnEmptyStack);
+        Assert.Empty(fixture.Analyzer.Analyze(fixture.Flow with { EntryStacks = fixture.Flow.EntryStacks.Remove(guard) }));
     }
 
     [Fact]
@@ -344,7 +344,8 @@ public sealed class ArrayLoopInductionAnalyzerTests
             OptimizationOverrides: new(
                 LoopUnrolling: ManagedLoopUnrolling.Disabled,
                 ArrayLoopIdioms: ManagedArrayLoopIdioms.Disabled,
-                LoopVectorization: ManagedLoopVectorization.Disabled)));
+                LoopVectorization: ManagedLoopVectorization.Disabled,
+                ConditionalLoopVectorization: ManagedConditionalLoopVectorization.Disabled)));
         var method = compilation.Program.Methods.Values.Single(m => m.Method.Definition.LoopTwinOf is null && m.Method.Definition.Name == "Run");
         var dominance = new ControlFlowDominanceAnalyzer(new DominatorTreeBuilder());
         return new ArrayLoopInductionAnalyzerFactory().Create(dominance)

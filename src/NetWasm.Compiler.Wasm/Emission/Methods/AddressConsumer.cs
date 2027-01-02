@@ -6,14 +6,13 @@ using NetWasm.Compiler.Core;
 
 namespace NetWasm.Compiler.Wasm.Emission.Methods;
 
-// The instruction that pops the address an instruction pushes, found by walking forward through instructions whose
+// The instruction that pops the address an instruction pushes, under as many other values as are above it, found by walking forward through instructions whose
 // stack effects are known; null when one between has no known effect. An ldflda or dup consumes the address it is
-// given, so a field reached through `ldflda` names no field of the local itself and is no lane access.
+// given.
 internal static class AddressConsumer
 {
-    public static int? Find(ImmutableArray<CilInstruction> instructions, int index)
+    public static int? Find(ImmutableArray<CilInstruction> instructions, int index, int above = 0)
     {
-        var above = 0;
         for (var next = index + 1; next < instructions.Length; next++)
         {
             if (CilStackEffects.Of(instructions[next]) is not { } effect) return null;

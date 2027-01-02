@@ -7,6 +7,7 @@ using System.Collections.Immutable;
 using System.Linq;
 using System.Reflection.Metadata;
 using System.Reflection.PortableExecutable;
+using System.Runtime.InteropServices;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Metadata.Assemblies;
 using NetWasm.Compiler.Metadata.Assemblies.StructStubs;
@@ -24,13 +25,15 @@ public sealed class ManagedAssembly : IDisposable
     private readonly IAssemblyStructSource _structs;
     private readonly ICrossAssemblyStructStubLayer _structStubs;
     private readonly IManifestResourceReader _resources;
+    private readonly bool _isLent;
     private ImmutableArray<ManifestResourceData> _manifestResources;
     private bool _disposed;
 
     internal ManagedAssembly(string path, byte[] image, PEReader peReader, AssemblyDefinitions definitions,
         MetadataAssemblySnapshot metadata, IAssemblyStructSource structs, ICrossAssemblyStructStubLayer structStubs,
-        IManifestResourceReader resources)
+        IManifestResourceReader resources, bool isLent = false)
     {
+        _isLent = isLent;
         Path = path ?? throw new ArgumentNullException(nameof(path));
         _image = image ?? throw new ArgumentNullException(nameof(image));
         _peReader = peReader ?? throw new ArgumentNullException(nameof(peReader));
@@ -58,8 +61,11 @@ public sealed class ManagedAssembly : IDisposable
     public IReadOnlyDictionary<int, MethodDefinitionModel> Methods => _definitions.Methods;
     public IReadOnlyDictionary<int, PropertyDefinitionModel> Properties => _definitions.Properties;
     internal MetadataAssemblySnapshot Metadata => _metadata;
+    internal DefinitionTokens Tokens => _definitions.Tokens;
+    internal DefinitionNames Names => _definitions.Names;
     // The assembly file's bytes, as loaded.
     internal ReadOnlySpan<byte> Image => _image;
+    internal ImmutableArray<byte> Bytes => ImmutableCollectionsMarshal.AsImmutableArray(_image);
     internal PEReader PortableExecutableReader
     {
         get
@@ -79,10 +85,17 @@ public sealed class ManagedAssembly : IDisposable
         }
     }
 
+    // Whether its native stubs are laid with structs of other assemblies, so that it is not the same beside another version of one.
+    internal bool HasStructsOfOthers =>
+        _definitions.CrossAssemblyStructMethods.Count != 0 || _definitions.CrossAssemblyCalliSignatures.Count != 0 || _definitions.CrossAssemblyDelegates.Count != 0;
+
+    // The same assembly for one compilation, which disposes what it was given and leaves this one as it is.
+    internal ManagedAssembly Lend() => new(Path, _image, _peReader, _definitions, _metadata, _structs, _structStubs, _resources, isLent: true);
+
     public void Dispose()
     {
         if (_disposed) return;
-        _peReader.Dispose();
+        if (!_isLent) _peReader.Dispose();
         _disposed = true;
     }
 

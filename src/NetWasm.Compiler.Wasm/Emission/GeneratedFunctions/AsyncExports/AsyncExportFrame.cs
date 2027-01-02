@@ -19,14 +19,13 @@ internal sealed record AsyncExportFrame(
     public int HandleLocal => TaskLocal + 1;
     public int RootFrameLocal => TaskLocal + 2;
     public int ValueFrameLocal => TaskLocal + 3;
-    public int FinalizerExceptionLocal => TaskLocal + 4;
-    public int ExceptionFrameLocal => TaskLocal + 5;
+    public int ExceptionFrameLocal => TaskLocal + 4;
 
     // Declared when a parameter is a reference.
-    public int ArgumentFrameLocal => TaskLocal + 6;
-    public int TemporaryI4 => TaskLocal + 7;
-    public int ObjectTemporary => TaskLocal + 8;
-    public int ArgumentLocal => TaskLocal + 9;
+    public int ArgumentFrameLocal => TaskLocal + 5;
+    public int TemporaryI4 => TaskLocal + 6;
+    public int ObjectTemporary => TaskLocal + 7;
+    public int ArgumentLocal => TaskLocal + 8;
 
     // Declared when a parameter is converted: after the locals above.
     public int ConvertedFrameLocal => References.IsEmpty ? ArgumentFrameLocal : ArgumentLocal + 1;

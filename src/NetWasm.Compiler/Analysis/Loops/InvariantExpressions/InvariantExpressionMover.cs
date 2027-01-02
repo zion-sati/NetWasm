@@ -27,7 +27,7 @@ internal sealed class InvariantExpressionMover : IInvariantExpressionMover
             var operand = instruction.Operand is CilOperand.BranchTarget
                 ? RenumberedInstructions.Local(copyStart + targets[index] - first)
                 : instruction.Operand;
-            prefix.Add(new CilInstruction(0, 1, instruction.Operation, operand) { CallSite = instruction.CallSite, InlinedFrom = instruction.InlinedFrom });
+            prefix.Add(RenumberedInstructions.Copy(instruction, operand));
             replacements[index] = [];
         }
         prefix.Add(new CilInstruction(0, 1, CilOperation.StoreLocal, new CilOperand.Index(local)));

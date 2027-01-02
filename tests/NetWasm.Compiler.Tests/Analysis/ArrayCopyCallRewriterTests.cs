@@ -104,6 +104,6 @@ public sealed class ArrayCopyCallRewriterTests
 
     private sealed class Types(ImmutableDictionary<int, ImmutableArray<CliTypeIdentity?>>? types) : IStaticReferenceTypeAnalyzer
     {
-        public ImmutableDictionary<int, ImmutableArray<CliTypeIdentity?>> Analyze(ValidatedControlFlowGraph controlFlow) => types!;
+        public IReadOnlyDictionary<int, ImmutableArray<CliTypeIdentity?>> Analyze(ValidatedControlFlowGraph controlFlow) => types!;
     }
 }

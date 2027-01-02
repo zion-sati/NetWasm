@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using System;
+using System.Collections.Generic;
 using System.Collections.Immutable;
 using NetWasm.Compiler.Analysis;
 using NetWasm.Compiler.Core;
@@ -17,7 +18,7 @@ internal interface IAssignableTypeMetadataBuilderFactory
         ITypeDefinitionResolver typeDefinitions,
         ITypeIdentityResolver identities,
         IMetadataIdentityBaseTypeResolver identityBaseTypes,
-        ManagedTypeLayouts types);
+        IEnumerable<(CliTypeIdentity Type, int TypeId)> registered);
 }
 
 internal sealed class AssignableTypeMetadataBuilderFactory(
@@ -39,7 +40,7 @@ internal sealed class AssignableTypeMetadataBuilderFactory(
         ITypeDefinitionResolver typeDefinitions,
         ITypeIdentityResolver identities,
         IMetadataIdentityBaseTypeResolver identityBaseTypes,
-        ManagedTypeLayouts types)
+        IEnumerable<(CliTypeIdentity Type, int TypeId)> registered)
     {
         var interfaces = _implementedInterfaces.Create(metadata);
         var baseTypes = new LayoutBaseTypeResolver(typeFinder, identities, identityBaseTypes);
@@ -50,11 +51,10 @@ internal sealed class AssignableTypeMetadataBuilderFactory(
             interfaces,
             baseTypes);
         return new AssignableTypeMetadataBuilder(
-            identities,
             typeDefinitions,
             relationshipClassifier,
             _relationshipKeys.Create(typeFinder, typeDefinitions, identities, interfaces, baseTypes),
-            types);
+            registered);
     }
 }
 

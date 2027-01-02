@@ -4,6 +4,7 @@
 using System;
 using NetWasm.Compiler;
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Core.Numbering;
 
 namespace NetWasm.Compiler.Layout;
 
@@ -13,9 +14,9 @@ internal sealed class ManagedExceptionObjectProvider(
     private readonly ManagedLayoutSnapshot _snapshot = snapshot ??
         throw new ArgumentNullException(nameof(snapshot));
 
-    public int GetExceptionObject(ManagedExceptionKind kind) =>
+    public ProgramNumber GetExceptionObject(ManagedExceptionKind kind) =>
         _snapshot.StaticData.ExceptionObjects.TryGetValue(kind, out var address)
-            ? address
+            ? new(ProgramNumberKind.ExceptionObject, address)
             : throw new CompilerException(new CompilerDiagnostic(
                 DiagnosticCode.RuntimeContract,
                 $"implicit exception object '{kind}' was not generated"));

@@ -434,9 +434,21 @@ namespace System
                 ThrowArgumentOutOfRange("count", SR.ArgumentOutOfRange_Count);
             }
             var physicalIndex = startIndex - lowerBound;
+            if (array is object?[] references)
+            {
+                for (var offset = 0; offset < count; offset++)
+                {
+                    var element = references[physicalIndex + offset];
+                    if (value == null ? element == null : element != null && element.Equals(value))
+                    {
+                        return startIndex + offset;
+                    }
+                }
+                return lowerBound - 1;
+            }
             for (var offset = 0; offset < count; offset++)
             {
-                if (object.Equals(
+                if (EqualsByFirst(
                         InternalGetValue(array, physicalIndex + offset),
                         value))
                 {
@@ -532,9 +544,21 @@ namespace System
             }
 
             var physicalIndex = startIndex - lowerBound;
+            if (array is object?[] references)
+            {
+                for (var offset = 0; offset < count; offset++)
+                {
+                    var element = references[physicalIndex - offset];
+                    if (value == null ? element == null : element != null && element.Equals(value))
+                    {
+                        return startIndex - offset;
+                    }
+                }
+                return lowerBound - 1;
+            }
             for (var offset = 0; offset < count; offset++)
             {
-                if (object.Equals(
+                if (EqualsByFirst(
                         InternalGetValue(array, physicalIndex - offset),
                         value))
                 {
@@ -1663,41 +1687,56 @@ namespace System
         internal static object InternalCloneRange(Array array, int offset, int length) =>
             throw new PlatformNotSupportedException();
 
-        public Collections.IEnumerator GetEnumerator()
-        {
-            if (this is object[] values) return new SZArrayEnumerator<object>(values);
-            return new ArrayEnumerator(this);
-        }
+        public Collections.IEnumerator GetEnumerator() =>
+            new ArrayEnumerator(this, NativeLength, this as object?[]);
 
         private static object? InternalGetValue(Array array, int offset) =>
             throw new PlatformNotSupportedException();
 
-        private sealed class ArrayEnumerator(Array array) : Collections.IEnumerator, ICloneable
+        private sealed class ArrayEnumerator(Array array, nuint length, object?[]? references) : Collections.IEnumerator, ICloneable
         {
             // Upstream's enumerator counts in nint against NativeLength, so it walks every element of an array whose
             // element count passes int.MaxValue; the runtime reads the index's 32 bits unsigned.
             private nint _index = -1;
+            // NetWasm: the length, which never changes, is read once, and an array of references is read as one, without
+            // asking for the kind of its elements at each. The creator reads both, so that the constructor only stores what
+            // it is given and an enumerator that stays in one method needs no object.
+            private readonly nuint _length = length;
+            private readonly object?[]? _references = references;
 
-            public object Clone()
+            public object Clone() => MemberwiseClone();
+
+            public object? Current
             {
-                var clone = new ArrayEnumerator(array);
-                clone._index = _index;
-                return clone;
+                get
+                {
+                    var index = _index;
+                    if ((nuint)index >= _length)
+                    {
+                        if (index < 0)
+                        {
+                            ThrowHelper.ThrowInvalidOperationException_InvalidOperation_EnumNotStarted();
+                        }
+                        else
+                        {
+                            ThrowHelper.ThrowInvalidOperationException_InvalidOperation_EnumEnded();
+                        }
+                    }
+                    return _references is { } references
+                        ? Unsafe.Add(ref MemoryMarshal.GetArrayDataReference(references), index)
+                        : InternalGetValue(array, unchecked((int)index));
+                }
             }
-
-            public object Current => (nuint)_index < array.NativeLength
-                ? InternalGetValue(array, unchecked((int)_index))!
-                : throw new InvalidOperationException();
 
             public bool MoveNext()
             {
                 var next = _index + 1;
-                if ((nuint)next < array.NativeLength)
+                if ((nuint)next < _length)
                 {
                     _index = next;
                     return true;
                 }
-                _index = (nint)array.NativeLength;
+                _index = (nint)_length;
                 return false;
             }
 
@@ -1718,7 +1757,7 @@ namespace System
         }
 
         int IList.Add(object? value) => throw new NotSupportedException();
-        bool IList.Contains(object? value) => IndexOf(this, value) >= 0;
+        bool IList.Contains(object? value) => IndexOf(this, value) >= GetLowerBound(0);
         void IList.Clear() => Clear(this);
         int IList.IndexOf(object? value) => IndexOf(this, value);
         void IList.Insert(int index, object? value) => throw new NotSupportedException();

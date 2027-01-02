@@ -3,6 +3,8 @@
 
 using Microsoft.Build.Framework;
 using Microsoft.Build.Utilities;
+using NetWasm.Compiler.Cli;
+using NetWasm.Compiler.Cli.LoadedCompilers;
 using NetWasm.Compiler.Tasks.MsBuild;
 using NetWasm.TestInfrastructure;
 
@@ -47,10 +49,17 @@ public sealed class NetWasmCompileTaskTests
         task.DiagnosticLogPath = "compiler.jsonl";
         task.DiagnosticLogLevel = "Information";
         task.UseJavaScriptExportBoundary = true;
+        task.HostFilesAnswerAtOnce = true;
+        task.HostTakesOutput = true;
+        task.HostGivesSymbols = true;
         task.StructuredDiagnostics = true;
         task.CompiledUnits = "false";
         task.VerifyCompiledUnits = true;
+        task.LoadPatch = true;
+        task.LoadedCompilerNotePath = "obj/loaded-compiler.json";
+        task.LoadedCompilerServerPath = "site.json.server.json";
         task.CodeSplitting = true;
+        task.RelaxedSimd = true;
         task.ProjectDirectory = "/project";
         task.PathMap = "/project=/_/";
         task.NativeWasmToolsPath = "native/wasm-tools";
@@ -71,6 +80,9 @@ public sealed class NetWasmCompileTaskTests
         task.ManagedRangeBranchFolding = "Enabled";
         task.ManagedUnwrittenStaticFieldFolding = "Disabled";
         task.ManagedConstantMathFolding = "Enabled";
+        task.ManagedConditionalLoopVectorization = "Enabled";
+        task.ManagedUntakenBranchElimination = "Disabled";
+        task.StartupSnapshot = "Disabled";
 
         Assert.Equal(
             [
@@ -84,9 +96,9 @@ public sealed class NetWasmCompileTaskTests
                 "-typesymbols:app.wasm.type-symbols", "-methodsymbols:app.wasm.method-symbols", "-typenames:Full",
                 "-gc:NetWasmGen", "-wit:app.wit",
                 "-world:example:app/app", "-importmodule:host_ui", "-diagnostictrace:trace.json",
-                "-diagnosticlog:compiler.jsonl", "-diagnosticloglevel:Information", "-jsexportboundary+",
+                "-diagnosticlog:compiler.jsonl", "-diagnosticloglevel:Information", "-jsexportboundary+", "-hostfilesatonce+", "-hosttakesoutput+", "-hostgivessymbols+",
                 "-structureddiagnostics+", "-compiledunits-", "-verifycompiledunits+",
-                "-codesplitting+", "-projectdirectory:/project", "-pathmap:/project=/_/", "-intermediatedirectory:obj/netwasm/",
+                "-loadpatch+", "-loadedcompiler:obj/loaded-compiler.json", "-loadedcompilerserver:site.json.server.json", "-codesplitting+", "-relaxedsimd+", "-projectdirectory:/project", "-pathmap:/project=/_/", "-intermediatedirectory:obj/netwasm/",
                 "-wasmtoolsnode:node", "-wasmtoolscommand:run.mjs", "-wasmtoolsmodule:wasm-tools.wasm",
                 "-wasmtools:native/wasm-tools",
                 "-managedmethodinlining:Disabled", "-managedlooprotation:Enabled", "-managedloopvectorization:Disabled",
@@ -103,8 +115,38 @@ public sealed class NetWasmCompileTaskTests
                 "-managedrangebranchfolding:Enabled",
                 "-managedunwrittenstaticfieldfolding:Disabled",
                 "-managedconstantmathfolding:Enabled",
+                "-managedconditionalloopvectorization:Enabled",
+                "-manageduntakenbranchelimination:Disabled",
+                "-startupsnapshot:Disabled",
             ],
             Lines(task.ResponseFileCommands));
+    }
+
+    // They are those of the build, but its load patch and its banner are not for the edits.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AnEditGetsTheBuildsArguments(bool noLogo)
+    {
+        var task = CreateTask();
+        task.LoadPatch = true;
+        task.CodeSplitting = true;
+        task.NoLogo = noLogo;
+        task.LoadedCompilerNotePath = "loaded-compiler.json";
+        task.LoadedCompilerServerPath = "site.json.server.json";
+        Assert.DoesNotContain(Lines(task.ResponseFileCommands), static line => line.StartsWith("-editfolder", StringComparison.Ordinal));
+        task.EditArgumentsPath = Path.GetFullPath("/obj/fast-edit/nwc.rsp");
+
+        var build = Lines(task.ResponseFileCommands);
+        var edit = Lines(task.EditArguments());
+
+        Assert.Contains("-editfolder:" + Path.GetFullPath("/obj/fast-edit"), build);
+        Assert.Equal(["-nologo", .. build.Where(static line => line is not ("-loadpatch+" or "-nologo"))], edit);
+        // A loaded nwc ends when it is asked for a compile that it was not started for, and the next one starts from nothing.
+        Assert.Equal(Compile(build), Compile([.. edit, "-loadpatch+", "-edit:" + new string('a', 32)]));
+
+        static IEnumerable<string> Compile(string[] lines) =>
+            new CommandLineDescriber().Describe(new NwcArgumentReader(new NwcResponseFileReader(new SystemTextFileReader())).Read(lines, CompileCliOptions.Names));
     }
 
     // nwc reads every option the task writes, through the response file the task gives it: a switch the task writes
@@ -132,11 +174,13 @@ public sealed class NetWasmCompileTaskTests
         task.CompiledUnits = "true";
         task.VerifyCompiledUnits = true;
         task.CodeSplitting = true;
+        task.RelaxedSimd = true;
         task.ProjectDirectory = "/project";
         task.PathMap = "/project=/_/";
         task.NativeWasmToolsPath = "native/wasm-tools";
         task.ManagedMethodInlining = "Disabled";
         task.LinkedNativeOnly = true;
+        task.CallReplacementsPath = "obj/call-replacements.txt";
         task.MissingApiAsError = true;
         task.JavaScriptInteropAsError = true;
         var archive = new TaskItem("native/libExample.a");
@@ -163,6 +207,7 @@ public sealed class NetWasmCompileTaskTests
         }
 
         Assert.Contains("-nativearchive:libExample=native/libExample.a", Lines(task.ResponseFileCommands));
+        Assert.Contains("-callreplacements:obj/call-replacements.txt", Lines(task.ResponseFileCommands));
         Assert.Contains("-missingapierror+", Lines(task.ResponseFileCommands));
         Assert.Contains("-javascriptinteroperror+", Lines(task.ResponseFileCommands));
         Assert.Empty(arguments.Errors);
@@ -184,6 +229,56 @@ public sealed class NetWasmCompileTaskTests
             Lines(task.ResponseFileCommands));
     }
 
+    // Neither diagnostic report is asked for unless a build turns it on, nor is a program without exceptions.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void PassesTheTimingsReceiverFlowReportAndBarebones(bool report)
+    {
+        var task = CreateTask();
+        task.Timings = report;
+        task.ReceiverFlowAudit = report;
+        task.ValueSetAudit = report;
+        task.Barebones = report;
+
+        var lines = Lines(task.ResponseFileCommands);
+
+        Assert.Equal(report, lines.Contains("-timings+"));
+        Assert.Equal(report, lines.Contains("-receiverflowaudit+"));
+        Assert.Equal(report, lines.Contains("-valuesetaudit+"));
+        Assert.Equal(report, lines.Contains("-barebones+"));
+    }
+
+    // A build that found none has the command line it always had. One with a development server looks for it itself.
+    [Theory]
+    [InlineData(false, null)]
+    [InlineData(true, null, "-loadedcompilerended:obj/loaded-compiler.json")]
+    [InlineData(false, "server.json", "-loadedcompiler:obj/loaded-compiler.json", "-loadedcompilerserver:server.json")]
+    [InlineData(true, "server.json", "-loadedcompiler:obj/loaded-compiler.json", "-loadedcompilerserver:server.json")]
+    public void TellsOfALoadedCompilerThatTheBuildEnded(bool ended, string? server, params string[] options)
+    {
+        var task = CreateTask();
+        var plain = Lines(task.ResponseFileCommands);
+
+        (task.LoadedCompilerNotePath, task.LoadedCompilerServerPath, task.LoadedCompilerEnded) = ("obj/loaded-compiler.json", server, ended);
+
+        var lines = Lines(task.ResponseFileCommands);
+        Assert.Equal(options, lines.Where(static line => line.StartsWith("-loadedcompiler", StringComparison.Ordinal)));
+        Assert.Equal(plain, lines.Where(static line => !line.StartsWith("-loadedcompiler", StringComparison.Ordinal)));
+    }
+
+    [Fact]
+    public void PassesEachAssemblyAPatchMayEdit()
+    {
+        var task = CreateTask();
+        Assert.DoesNotContain(Lines(task.ResponseFileCommands), static line => line.StartsWith("-hotreloadassembly:", StringComparison.Ordinal));
+
+        task.HotReloadAssemblies = [new TaskItem("App"), new TaskItem("Shared.Parts")];
+
+        Assert.Equal(["-hotreloadassembly:App", "-hotreloadassembly:Shared.Parts"], Lines(task.ResponseFileCommands).Where(
+            static line => line.StartsWith("-hotreloadassembly:", StringComparison.Ordinal)));
+    }
+
     [Fact]
     public void PassesFoldedFeatureSwitchesAndTheTargetsLinkedLibraries()
     {
@@ -196,6 +291,7 @@ public sealed class NetWasmCompileTaskTests
             Option("System.Globalization.Invariant", "true", trim: false),
             Option("System.Diagnostics.Metrics.Meter.IsSupported", "true", trim: true),
             Option("System.Diagnostics.Metrics.Meter.IsSupported", "False", trim: true),
+            Option("Example.Feature.IsSupported", "true", trim: true),
         ];
         task.LinkedNativeOnly = true;
         task.NativeLibraries =
@@ -207,6 +303,7 @@ public sealed class NetWasmCompileTaskTests
 
         Assert.Equal(
             [
+                "-featureswitch:Example.Feature.IsSupported=true",
                 "-featureswitch:System.Diagnostics.Metrics.Meter.IsSupported=false",
                 "-featureswitch:System.Diagnostics.Tracing.EventSource.IsSupported=false",
             ],
@@ -214,6 +311,7 @@ public sealed class NetWasmCompileTaskTests
         Assert.Equal(
             [
                 "-runtimeproperty:Example.Data=text",
+                "-runtimeproperty:Example.Feature.IsSupported=true",
                 "-runtimeproperty:System.Diagnostics.Metrics.Meter.IsSupported=False",
                 "-runtimeproperty:System.Diagnostics.Tracing.EventSource.IsSupported=false",
                 "-runtimeproperty:System.Globalization.Invariant=true",
@@ -278,6 +376,49 @@ public sealed class NetWasmCompileTaskTests
         Assert.Equal("/build/nwc.dll", managed.CommandLineCommands);
     }
 
+    // The .NET runtime reads the limit, so nwc needs no option of its own.
+    [Theory]
+    [InlineData("", 8, null)]
+    [InlineData("4", 8, "DOTNET_PROCESSOR_COUNT=4")]
+    [InlineData("12", 16, "DOTNET_PROCESSOR_COUNT=12")]
+    [InlineData("8", 8, null)]
+    public void LimitsTheCoresNwcCounts(string value, int processors, string? expected)
+    {
+        var task = CreateTask();
+        task.MaxCpuCount = value;
+
+        task.LimitCores(processors);
+
+        Assert.Equal(expected, task.EnvironmentVariables?.Single());
+        Assert.DoesNotContain("cpu", task.ResponseFileCommands, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void TheCoreLimitKeepsOtherVariables()
+    {
+        var task = CreateTask();
+        task.EnvironmentVariables = ["EXAMPLE=1"];
+        task.MaxCpuCount = "2";
+
+        task.LimitCores(8);
+
+        Assert.Equal(["EXAMPLE=1", "DOTNET_PROCESSOR_COUNT=2"], task.EnvironmentVariables);
+    }
+
+    [Fact]
+    public void AnInvalidCoreLimitFailsBeforeNwcStarts()
+    {
+        var build = new RecordingBuildEngine();
+        var task = CreateTask();
+        task.BuildEngine = build;
+        task.MaxCpuCount = "many";
+
+        Assert.False(task.Execute());
+
+        Assert.Contains("NetWasmMaxCpuCount must be", Assert.Single(build.Errors).Message, StringComparison.Ordinal);
+        Assert.Empty(build.Messages);
+    }
+
     [Fact]
     public void CompilesThroughNwcAndLogsItsOutput()
     {
@@ -304,11 +445,15 @@ public sealed class NetWasmCompileTaskTests
         task.CompileAsLibrary = true;
         task.UseJavaScriptExportBoundary = true;
         task.Optimization = "None";
+        task.EditArgumentsPath = Path.Combine(assets.Directory, "edits", "nwc.rsp");
+        Directory.CreateDirectory(Path.GetDirectoryName(task.EditArgumentsPath)!);
 
         Assert.True(task.Execute(), string.Join('\n', build.Errors.Select(error => error.Message)));
 
         Assert.Empty(build.Errors);
         Assert.True(File.Exists(task.CoreModulePath));
+        Assert.Equal(task.EditArguments(), File.ReadAllText(task.EditArgumentsPath));
+        Assert.Equal("", task.EditArgumentsFailure);
         Assert.Contains(build.Messages, message =>
             message.Importance == MessageImportance.High &&
             message.Message == "NetWasm: Compiling Worker.dll for wasm32...");
@@ -321,6 +466,13 @@ public sealed class NetWasmCompileTaskTests
         Assert.Equal(
             $"NetWasm: Wrote {Path.GetFullPath(task.CoreModulePath)}.",
             build.Messages[^1].Message);
+
+        // Without that file the build is as good as any other.
+        Directory.Delete(Path.GetDirectoryName(task.EditArgumentsPath)!, recursive: true);
+
+        Assert.True(task.Execute(), string.Join('\n', build.Errors.Select(error => error.Message)));
+
+        Assert.Contains(task.EditArgumentsPath, task.EditArgumentsFailure, StringComparison.Ordinal);
     }
 
     [Fact]

@@ -55,7 +55,25 @@ public sealed class NeverNullFieldCompilationTests
         Assert.Empty(Method(result, "Made", "Length").NonNullFields);
     }
 
-    private static CilMethodBody Method(CompilationResult result, string type, string name) =>
+    // A generic type's class constructor sets its own instantiation's static, which needs no null check then, or another's.
+    [Theory]
+    [MemberData(nameof(Levels))]
+    public void OnlyAnInstantiationThatSetsItsOwnStaticIsMarked(FinalWasmOptimization preset)
+    {
+        const string Statics = "NetWasm.Correctness.ForeignStatics.";
+        using var assets = TestAssets.Create();
+        var assembly = assets.CompileOptimizedSource($"ForeignStatics_{preset}", ForeignInstantiationStaticsCorpusTests.Source);
+        var result = NetWasmCompiler.Compile(new CompilerOptions(assembly, [assets.CoreLib], Statics + "EntryPoint", "Run", [],
+            Optimization: preset));
+
+        Assert.Single(Method(result, "EntryPoint", "OwnLength", Statics).NonNullFields);
+        foreach (var name in new[] { "Length", "Read", "Write", "Fill", "Text", "Rows" })
+        {
+            Assert.Empty(Method(result, "EntryPoint", name, Statics).NonNullFields);
+        }
+    }
+
+    private static CilMethodBody Method(CompilationResult result, string type, string name, string within = Namespace) =>
         Assert.Single(result.Program.Methods.Values, method => method.Method.Definition.LoopTwinOf is null &&
-            method.Method.DeclaringType.FullName == Namespace + type && method.Method.Definition.Name == name).Body;
+            method.Method.DeclaringType.FullName == within + type && method.Method.Definition.Name == name).Body;
 }

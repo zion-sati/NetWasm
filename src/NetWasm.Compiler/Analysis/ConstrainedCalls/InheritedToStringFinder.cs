@@ -31,7 +31,7 @@ internal sealed class InheritedToStringFinder(
         {
             return null;
         }
-        var helper = _types.FindType("System.Runtime.CompilerServices.RuntimeHelpers").Methods
+        var helper = _types.FindType("System.Runtime.CompilerServices.RuntimeHelpers", "ToString on a struct that does not override it").Methods
             .Select(_methods.GetMethod)
             .ContractMember(method => method.Name == "ValueTypeToString" && method.GenericArity == 1,
                 "System.Runtime.CompilerServices.RuntimeHelpers", "ValueTypeToString", "of 1 type parameter(s)");

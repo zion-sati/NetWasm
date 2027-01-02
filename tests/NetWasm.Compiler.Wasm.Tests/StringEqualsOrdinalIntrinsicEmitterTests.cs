@@ -12,7 +12,7 @@ public sealed class StringEqualsOrdinalIntrinsicEmitterTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void EmitsLeafOrdinalComparisonForEveryAddressWidth(bool memory64)
+    public void ComparesSeveralCharactersAtOnceForEveryAddressWidth(bool memory64)
     {
         var target = memory64 ? WasmTargetLayout.Wasm64 : WasmTargetLayout.Wasm32;
         var layouts = new RecordingLayoutProvider(target);
@@ -30,8 +30,12 @@ public sealed class StringEqualsOrdinalIntrinsicEmitterTests
 
         var instructions = writer.ToInstructions();
         Assert.Contains(instructions, instruction => instruction.Opcode == WasmOpcodes.Loop);
-        Assert.Equal(2, instructions.Count(instruction =>
-            instruction.Opcode == WasmOpcodes.I32Load16Unsigned));
+        // Eight characters a round, then four, two and one, each of both strings.
+        foreach (var load in new[] { WasmOpcodes.I64Load, WasmOpcodes.I32Load16Unsigned })
+            Assert.Equal(2, instructions.Count(instruction => instruction.Opcode == load));
+        // One more reads the length.
+        Assert.Equal(3, instructions.Count(instruction => instruction.Opcode == WasmOpcodes.I32Load));
+        Assert.Equal(4, instructions.Count(instruction => instruction.Opcode == WasmOpcodes.SimdPrefixed));
         Assert.DoesNotContain(instructions, instruction =>
             instruction.Opcode is WasmOpcodes.Call or WasmOpcodes.Throw);
         Assert.Contains(instructions, instruction => instruction.Opcode ==

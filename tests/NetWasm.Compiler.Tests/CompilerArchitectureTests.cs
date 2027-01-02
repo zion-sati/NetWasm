@@ -5,13 +5,15 @@ using System.Reflection;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
-using Microsoft.Extensions.Logging;
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Core.Numbering;
 using NetWasm.Compiler.ComponentModel;
 using NetWasm.Compiler.ControlFlow;
 using NetWasm.Compiler.GarbageCollection;
 using NetWasm.Compiler.Metadata;
 using NetWasm.Compiler.Wasm.Emission;
+using NetWasm.Compiler.Wasm.Units;
+using NetWasm.Extensions.Logging;
 using NetWasm.TestInfrastructure;
 
 using NetWasm.Compiler.Analysis;
@@ -22,6 +24,8 @@ namespace NetWasm.Compiler.Tests;
 
 public sealed partial class CompilerArchitectureTests
 {
+    private static readonly string[] BuildTaskProjects = ["Compiler.Tasks", "FastEdits", "Hosting.Build", "Runtime.Pack", "Sdk.Pack"];
+
     [Fact]
     public void CompilerNamespacesMatchTheirDirectories()
     {
@@ -80,6 +84,69 @@ public sealed partial class CompilerArchitectureTests
         Assert.Contains("AddCompilerEntryPoints()", source, StringComparison.Ordinal);
         Assert.Contains("AddCompilerComponentModel()", source, StringComparison.Ordinal);
         Assert.Contains("AddCompilerPipeline()", source, StringComparison.Ordinal);
+    }
+
+    // A test that resolves the compiler and calls it itself is not audited in the audit run. Two only resolve it.
+    [Fact]
+    public void EveryCompileOfATestGoesThroughTheOnePlaceTheAuditRunAudits()
+    {
+        var root = Path.Combine(TestAssets.FindRepositoryRoot(), "tests", "NetWasm.Compiler.Tests");
+        var separator = Path.DirectorySeparatorChar;
+        var resolving = Directory.EnumerateFiles(root, "*.cs", SearchOption.AllDirectories)
+            .Where(path => !path.Contains($"{separator}obj{separator}", StringComparison.Ordinal) &&
+                !path.Contains($"{separator}bin{separator}", StringComparison.Ordinal) &&
+                !path.Contains($"{separator}.tmp{separator}", StringComparison.Ordinal))
+            .Where(static path => File.ReadAllText(path).Contains("GetRequiredService<" + nameof(INetWasmCompiler) + ">", StringComparison.Ordinal))
+            .Select(static path => Path.GetFileName(path)).Order(StringComparer.Ordinal);
+        Assert.Equal(["CompilationPipelineCompositionTests.cs", "CompilerDependencyInjectionTests.cs"], resolving);
+    }
+
+    // An edit may skip a method that nothing calls only while every reader of a callee's code notes what it read (MethodCodeLedger).
+    // A class that takes code out of an image therefore notes it, or is one whose answer holds nothing of another method.
+    [Fact]
+    public void EveryReaderOfAMethodsCodeNotesIt()
+    {
+        string[] others =
+        [
+            // Say that a method changed, and what the definitions of its code are called.
+            "CompilationInputReader.cs", "MethodOrdinalReader.cs",
+            // Read the method they answer for: a method with a replaced call, and the start of the program.
+            "ReplacedCallReader.cs", "ManagedExecutableEntryPointSelector.cs",
+            // Reads the lookups by name again in each edit's image.
+            "RawMethodBodyReader.cs",
+            // Runs only in optimized builds, which take no edits.
+            "TypeEntityReader.cs",
+        ];
+        var readers = Directory.EnumerateDirectories(Path.Combine(TestAssets.FindRepositoryRoot(), "src"), "NetWasm.Compiler*")
+            .Where(static project => Path.GetFileName(project) != "NetWasm.Compiler.Tasks")
+            .SelectMany(static project => Directory.EnumerateFiles(project, "*.cs", SearchOption.AllDirectories))
+            .Where(static path => !path.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}", StringComparison.Ordinal))
+            .Select(static path => (Name: Path.GetFileName(path), Text: File.ReadAllText(path)))
+            .Where(static file => file.Text.Contains(".GetMethodBody(", StringComparison.Ordinal))
+            .ToArray();
+
+        Assert.Equal(others.Order(StringComparer.Ordinal),
+            readers.Where(static file => !file.Text.Contains("read.Add(method.Key);", StringComparison.Ordinal)).Select(static file => file.Name).Order(StringComparer.Ordinal));
+        // The first is every method's own code. What the second takes from a constructor is an item of the program (TypeFieldInitializerReader).
+        Assert.Equal(["MetadataMethodBodyBlockReader.cs", "MetadataReadonlyTypeFieldValueResolver.cs"],
+            readers.Select(static file => file.Name).Except(others).Order(StringComparer.Ordinal));
+    }
+
+    // MSBuild takes the text %41 in an item for the letter A, and so does Uri in a path: the file app%41.mjs is not found.
+    [Fact]
+    public void ABuildTaskWritesPathsAsTheyAre()
+    {
+        string[] forms = ["LiteralItem.cs", "FileAddress.cs"];
+        var violations = BuildTaskProjects
+            .SelectMany(project => Directory.EnumerateFiles(
+                Path.Combine(TestAssets.FindRepositoryRoot(), "src", "NetWasm." + project), "*.cs", SearchOption.AllDirectories))
+            .Where(file => !file.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}", StringComparison.Ordinal) &&
+                !forms.Contains(Path.GetFileName(file)))
+            .Where(file => System.Text.RegularExpressions.Regex.IsMatch(File.ReadAllText(file),
+                @"new TaskItem\((?!LiteralText\.Of\()|\.SetMetadata\(|\bAbsoluteUri\b"))
+            .Select(Path.GetFileName);
+
+        Assert.True(!violations.Any(), $"Use LiteralItem and FileAddress in: {string.Join(", ", violations)}");
     }
 
     [Fact]
@@ -388,7 +455,8 @@ public sealed partial class CompilerArchitectureTests
                         BindingFlags.DeclaredOnly)
                     .Where(method => !method.IsSpecialName)
                     .Where(method => method.Name != nameof(IDisposable.Dispose))
-                    .Where(method => method.GetBaseDefinition().DeclaringType != typeof(object))
+                    // The class a framework's caller knows is the contract of what overrides it.
+                    .Where(method => !FrameworkContracts.Contains(method.GetBaseDefinition().DeclaringType!))
                     .Select(method => method.Name)
                     .Distinct(StringComparer.Ordinal)
                     .ToArray(),
@@ -435,6 +503,9 @@ public sealed partial class CompilerArchitectureTests
             string.Join(Environment.NewLine, capabilityRecords));
     }
 
+    private static readonly Type[] FrameworkContracts = [typeof(object), typeof(System.Text.Json.Serialization.JsonConverter<ProgramNumber>),
+        typeof(System.Text.Json.Serialization.JsonConverter<UnitDeclaration>), typeof(System.Text.Json.Serialization.JsonConverter<CliTypeIdentity>)];
+
     private static IEnumerable<Type> GetProductionTypes() =>
         typeof(ManagedWasmEmitter).Assembly.GetTypes()
             .Concat(typeof(NetWasmCompilationPipeline).Assembly.GetTypes())
@@ -443,6 +514,8 @@ public sealed partial class CompilerArchitectureTests
             .Concat(typeof(ControlFlowGraph).Assembly.GetTypes())
             .Concat(typeof(WitTypeDeclarationWriter).Assembly.GetTypes())
             .Concat(typeof(CliTypeIdentity).Assembly.GetTypes())
+            .Concat(typeof(Cli.ICompilerCliCommand).Assembly.GetTypes())
+            .Concat(typeof(Tasks.Composition.CompilerTaskComposition).Assembly.GetTypes())
             .Where(type => type is { IsClass: true, IsAbstract: false });
 
     // The one-question read-only views of a map, a set or a whole collection are data, as the

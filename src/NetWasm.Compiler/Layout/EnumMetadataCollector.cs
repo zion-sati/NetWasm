@@ -34,7 +34,7 @@ internal sealed class EnumMetadataCollector(
             .Concat(_types.ConstructedObjects
                 .Where(pair => pair.Key.Shape == CliTypeShape.GenericInstantiation)
                 .Select(pair => (Type: pair.Key, Layout: pair.Value)))
-            .OrderBy(pair => pair.Layout.TypeId);
+            .OrderBy(pair => pair.Layout.TypeId.Value);
         foreach (var (type, layout) in candidates)
         {
             var definition = _typeDefinitions.ResolveTypeIdentity(type);
@@ -52,7 +52,7 @@ internal sealed class EnumMetadataCollector(
             _state.PendingEnumMetadata.Add(type, new PendingEnumMetadata(
                 definition.Key,
                 type,
-                layout.TypeId,
+                layout.TypeId.Value,
                 definition.EnumUnderlyingType,
                 definition.IsFlagsEnum,
                 type.ContainsGenericParameters ||

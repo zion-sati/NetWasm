@@ -5,6 +5,7 @@ using System;
 using System.Linq;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Wasm.Emission.Methods;
+using NetWasm.Compiler.Wasm.Emission.Arrays;
 using NetWasm.Compiler.Wasm.Emission.Support;
 using NetWasm.Compiler.Wasm.Encoding;
 using NetWasm.Compiler.Wasm.Emission.Planning;
@@ -15,7 +16,8 @@ internal sealed class ArrayIndexAdapter(
     ITargetLayout layouts,
     IAddressInstructionEmitter addresses,
     IRuntimeObjectLayout objects,
-    IImplicitExceptionEmitter exceptions) : IArrayIndexAdapter
+    IImplicitExceptionEmitter exceptions,
+    IArrayFirstAccessEmitter firstAccesses) : IArrayIndexAdapter
 {
     public int Adapt(
         InstructionEmissionRequest request,
@@ -38,6 +40,7 @@ internal sealed class ArrayIndexAdapter(
             : null;
         if (sourceType == CliValueKind.I4 && proof is not null && proof.AccessOffsets.Contains(request.Instruction.Offset))
         {
+            firstAccesses.Emit(request, code, arrayLocal);
             return sourceLocal;
         }
         // An access that takes its run's length takes the first access's null check too.
@@ -48,6 +51,7 @@ internal sealed class ArrayIndexAdapter(
         {
             EmitNullCheck(code, arrayLocal, request.Context.ManagedThrowFunction);
         }
+        firstAccesses.Emit(request, code, arrayLocal);
         Get(code, sourceLocal);
         if (request.Context.ArrayMetadata.Plan.Accesses.TryGetValue(request.Instruction.Offset, out var slot))
         {

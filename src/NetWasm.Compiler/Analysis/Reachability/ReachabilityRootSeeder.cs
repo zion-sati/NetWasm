@@ -61,9 +61,20 @@ internal sealed class ReachabilityRootSeeder(
         {
             session.VisitInvokedRoot(_methodRepository.GetMethod(method), "invoked method root");
         }
+        foreach (var type in roots.RuntimeTypes.Concat(roots.AllocatedTypes))
+        {
+            session.AddTypeObject(type);
+            session.AddConstructedType(type, retainElementModifierIdentity: true);
+        }
+        foreach (var type in roots.AllocatedTypes)
+        {
+            session.AddAllocatedType(type);
+            session.AddFinalizer(type);
+        }
         if (entryPoint is not null)
         {
             session.Enqueue(entryPoint);
+            session.EnsureInitializedForCall(session.DirectInstance(entryPoint));
         }
         foreach (var export in exports)
         {
@@ -99,11 +110,14 @@ internal sealed class ReachabilityRootSeeder(
                 {
                     session.AddConstructedType(valueArray);
                     session.AddAllocatedType(valueArray);
-                    session.State.Types.Add(_typeFinder.FindType("System.Array").Key);
-                    session.State.Types.Add(_typeFinder.FindType(JavaScriptValueArray.GetElementTypeName(valueArray)).Key);
+                    session.State.Types.Add(_typeFinder.FindType("System.Array", "an exported method's array parameter").Key);
+                    session.State.Types.Add(_typeFinder.FindType(JavaScriptValueArray.GetElementTypeName(valueArray),
+                        "an exported method's array parameter").Key);
                 }
             }
             session.Enqueue(exportedMethod);
+            // The host calls it, so no code of the program does what a call does first.
+            session.EnsureInitializedForCall(session.DirectInstance(exportedMethod));
         }
     }
 

@@ -20,17 +20,18 @@ namespace NetWasm.Compiler.Analysis.DeadValues;
 // - a store to a local or argument whose address the body takes, which a ref may read anywhere, and a store to a pinned
 //   local, which keeps what it holds alive and in place;
 // - every instruction no path reaches, which this pass does not judge;
-// - both ends of a value that crosses a block boundary or meets another at a join, and every instruction that starts
-//   with a value of no known producer: past a join a value's uses are not followed (StackValueOrigins), so neither end
-//   may go.
+// - both ends of a value that meets another at a join, and every instruction that starts with a value of no known
+//   producer: past such a join a value's uses are not followed (StackValueOrigins), so neither end may go. A value that
+//   only crosses block boundaries has all its uses known, and lies at one depth on every path, so it may.
 // A live instruction makes the instructions that pushed its operands live. A live load (or address) of a local or
-// argument makes live every store to it that some path reads before the next store (ICilSlotLivenessAnalyzer), whatever the
-// path: a store no path reads goes, and one a path reads stays while any load of the slot does. A live dup makes both
-// its consumers live, so no copy is left on the stack unread. A pop stays exactly when what it drops stays. A live
-// instruction whose value only instructions that go would read is followed by a pop. Each instruction is marked once,
-// each producer-consumer edge followed once and each slot's stores taken once, so the pass is linear in the body's
-// instructions times its stack depth, as the origins it reads are. Bodies with protected regions are not supported:
-// the liveness it reads does not follow them.
+// argument makes live every store to it that some path reads before the next store (ICilSlotLivenessAnalyzer), whatever
+// the path: a store no path reads goes, and one a path reads stays while any load of the slot does. A live dup makes both
+// its consumers live, so no copy is left on the stack unread. A live reader of a value makes its readers on other paths
+// live, and a value that meets another at a join does the same, so each path takes the value off the stack. A pop that
+// alone reads a value stays exactly when what it drops stays. A live instruction whose value only instructions that go
+// would read is followed by a pop. Each instruction is marked once, each producer-consumer edge followed twice at most
+// and each slot's stores taken once, so the pass is linear in the body's instructions times its stack depth, as the
+// origins it reads are. Bodies with protected regions are not supported: the liveness it reads does not follow them.
 internal sealed class LiveInstructionMarker(IInstructionEffectClassifierFactory effects, ISlotAccessReader slots, ICilSlotLivenessAnalyzer liveness) : ILiveInstructionMarker
 {
     private readonly IInstructionEffectClassifierFactory _effects = effects ?? throw new ArgumentNullException(nameof(effects));
@@ -59,7 +60,6 @@ internal sealed class LiveInstructionMarker(IInstructionEffectClassifierFactory 
             if (!stores.TryGetValue(access.Slot, out var list)) stores.Add(access.Slot, list = []);
             list.Add(index);
         }
-        var blocks = new int[instructions.Length];
         var live = new bool[instructions.Length];
         Array.Fill(live, true);
         foreach (var block in graph.Blocks)
@@ -69,7 +69,6 @@ internal sealed class LiveInstructionMarker(IInstructionEffectClassifierFactory 
             foreach (var instruction in block.Instructions)
             {
                 var index = indices[instruction.Offset];
-                blocks[index] = block.Index;
                 live[index] = Root(effects, body, validated.InstructionEntryStacks, index, start, accesses[index], addressed, origins);
             }
         }
@@ -79,10 +78,10 @@ internal sealed class LiveInstructionMarker(IInstructionEffectClassifierFactory 
             foreach (var consumer in consumers)
             {
                 (operands[consumer] ??= []).Add(producer);
-                if (blocks[consumer] != blocks[producer]) live[producer] = live[consumer] = true;
             }
         }
         var liveness = _liveness.Analyze(instructions, indices, stores.Keys);
+        var read = new bool[instructions.Length];
         var work = new Stack<int>();
         for (var index = 0; index < instructions.Length; index++)
         {
@@ -91,24 +90,27 @@ internal sealed class LiveInstructionMarker(IInstructionEffectClassifierFactory 
         while (work.Count > 0)
         {
             var index = work.Pop();
-            foreach (var producer in operands[index] ?? []) Push(producer);
-            if (accesses[index] is { Kind: SlotAccessKind.Load or SlotAccessKind.Address, Slot: var read } &&
-                stores.Remove(read, out var written))
+            foreach (var producer in operands[index] ?? [])
+            {
+                Push(producer);
+                if (read[producer]) continue;
+                read[producer] = true;
+                PushReaders(producer);
+            }
+            if (accesses[index] is { Kind: SlotAccessKind.Load or SlotAccessKind.Address, Slot: var loaded } &&
+                stores.Remove(loaded, out var written))
             {
                 foreach (var store in written)
                 {
-                    if (liveness.IsLive(read, store + 1)) Push(store);
+                    if (liveness.IsLive(loaded, store + 1)) Push(store);
                 }
             }
-            if (instructions[index].Operation == CilOperation.Duplicate && origins.Consumers.TryGetValue(index, out var copies))
-            {
-                foreach (var copy in copies) Push(copy);
-            }
+            if (instructions[index].Operation == CilOperation.Duplicate || origins.Escaped.Contains(index)) PushReaders(index);
         }
         for (var index = 0; index < instructions.Length; index++)
         {
             if (!live[index] && instructions[index].Operation == CilOperation.Pop && operands[index] is { Count: > 0 } dropped &&
-                dropped.All(producer => live[producer]))
+                dropped.All(producer => live[producer] && origins.Consumers[producer].Count == 1))
             {
                 live[index] = true;
             }
@@ -122,6 +124,11 @@ internal sealed class LiveInstructionMarker(IInstructionEffectClassifierFactory 
                 origins.ConsumersOf(index) is { Count: > 0 } readers && readers.All(reader => !live[reader]);
         }
         return removed ? new LiveInstructions([.. live], [.. popAfter]) : null;
+
+        void PushReaders(int producer)
+        {
+            foreach (var reader in origins.Consumers.GetValueOrDefault(producer, [])) Push(reader);
+        }
 
         void Push(int index)
         {

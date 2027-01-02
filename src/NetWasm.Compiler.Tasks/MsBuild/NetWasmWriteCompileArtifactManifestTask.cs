@@ -4,6 +4,7 @@
 using System.Collections.Immutable;
 using NetWasm.Compiler.Tasks.Artifacts;
 using NetWasm.Compiler.Tasks.Composition;
+using NetWasm.Hosting.Build.Digests;
 
 namespace NetWasm.Compiler.Tasks.MsBuild;
 
@@ -14,26 +15,33 @@ public sealed class NetWasmWriteCompileArtifactManifestTask : CompilerArtifactMa
     private readonly ICompilerArtifactManifestTaskRequestBuilder _requestBuilder;
     private readonly ICompilerArtifactManifestBuilder _manifestBuilder;
     private readonly ICompilerArtifactManifestWriter _manifestWriter;
+    private readonly IFileDigestKeeper _digests;
 
     public NetWasmWriteCompileArtifactManifestTask()
-        : this(
-            CompilerTaskComposition.CreateArtifactManifestTaskRequestBuilder(),
-            CompilerTaskComposition.CreateArtifactManifestBuilder(),
-            CompilerTaskComposition.CreateArtifactManifestWriter())
     {
+        _requestBuilder = CompilerTaskComposition.CreateArtifactManifestTaskRequestBuilder();
+        (var digests, _digests) = RememberedFileDigestsFactory.Create(() => FileDigestNotesPath);
+        _manifestBuilder = CompilerTaskComposition.CreateArtifactManifestBuilder(digests);
+        _manifestWriter = CompilerTaskComposition.CreateArtifactManifestWriter();
     }
 
     internal NetWasmWriteCompileArtifactManifestTask(
         ICompilerArtifactManifestTaskRequestBuilder requestBuilder,
         ICompilerArtifactManifestBuilder manifestBuilder,
-        ICompilerArtifactManifestWriter manifestWriter)
+        ICompilerArtifactManifestWriter manifestWriter,
+        IFileDigestKeeper digests)
     {
         _requestBuilder = requestBuilder ?? throw new ArgumentNullException(nameof(requestBuilder));
         _manifestBuilder = manifestBuilder ?? throw new ArgumentNullException(nameof(manifestBuilder));
         _manifestWriter = manifestWriter ?? throw new ArgumentNullException(nameof(manifestWriter));
+        _digests = digests ?? throw new ArgumentNullException(nameof(digests));
     }
 
     public string? NativeCallbackObjectPath { get; set; }
+
+    // Where this build notes the digests of the files it read, so that the next one reads only those that changed; nothing for
+    // a build that notes none.
+    public string? FileDigestNotesPath { get; set; }
 
     public override bool Execute()
     {
@@ -46,6 +54,7 @@ public sealed class NetWasmWriteCompileArtifactManifestTask : CompilerArtifactMa
             var result = _manifestBuilder.Build(_requestBuilder.Build(CreateManifestTaskInput(callbackArtifacts)));
             _manifestWriter.Write(new(ArtifactManifestPath, result.Manifest));
             SetResolvedArtifacts(result);
+            _digests.Keep();
             return true;
         }
         catch (Exception exception)

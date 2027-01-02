@@ -14,8 +14,13 @@ namespace NetWasm.Compiler.Analysis.KnownArguments;
 // holds the value it takes first (an instance method's this, or the reference a static method closes over), or null
 // when it takes Invoke's arguments alone. For an instance method of a value type, the target is that type boxed, and
 // the call takes `unbox` of it as its this: the reference into the box that delegate dispatch passes, so the method's
-// writes to its this stay in the box from one call to the next, as on desktop.
-internal readonly record struct KnownDelegateCall(MethodInstanceModel Method, EntityKey? Target, CliTypeIdentity? Unboxed = null);
+// writes to its this stay in the box from one call to the next, as on desktop. A method that never reads the reference it
+// takes first, as most lambdas never read their this, takes null there, so the delegate need not be read.
+internal readonly record struct KnownDelegateCall(
+    MethodInstanceModel Method,
+    EntityKey? Target,
+    CliTypeIdentity? Unboxed = null,
+    bool ReadsTarget = true);
 
 internal interface IKnownDelegateCallResolver
 {
@@ -36,6 +41,7 @@ internal sealed class KnownDelegateCallResolver : IKnownDelegateCallResolver
     private readonly IDelegateBindingPlanner _bindings;
     private readonly ICompilerHandledCallClassifier _handledCalls;
     private readonly INullableTypeResolver _nullables;
+    private readonly IFirstArgumentReadDetector _receivers;
     private readonly Lazy<EntityKey> _target;
 
     public KnownDelegateCallResolver(
@@ -43,6 +49,7 @@ internal sealed class KnownDelegateCallResolver : IKnownDelegateCallResolver
         IDelegateBindingPlanner bindings,
         ICompilerHandledCallClassifier handledCalls,
         INullableTypeResolver nullables,
+        IFirstArgumentReadDetector receivers,
         ITypeFinder types,
         IFieldRepository fields)
     {
@@ -50,9 +57,10 @@ internal sealed class KnownDelegateCallResolver : IKnownDelegateCallResolver
         _bindings = bindings ?? throw new ArgumentNullException(nameof(bindings));
         _handledCalls = handledCalls ?? throw new ArgumentNullException(nameof(handledCalls));
         _nullables = nullables ?? throw new ArgumentNullException(nameof(nullables));
+        _receivers = receivers ?? throw new ArgumentNullException(nameof(receivers));
         ArgumentNullException.ThrowIfNull(types);
         ArgumentNullException.ThrowIfNull(fields);
-        _target = new(() => types.FindType("System.Delegate").Fields.Select(fields.GetField)
+        _target = new(() => types.FindType("System.Delegate", "a delegate").Fields.Select(fields.GetField)
             .ContractMember(static field => field.Name == "_target", "System.Delegate", "_target").Key);
     }
 
@@ -72,7 +80,7 @@ internal sealed class KnownDelegateCallResolver : IKnownDelegateCallResolver
         }
         return _bindings.Plan([invoke], [method]) switch
         {
-            [{ PassesTarget: true }] => new(method, _target.Value, unboxed),
+            [{ PassesTarget: true }] => new(method, _target.Value, unboxed, unboxed is not null || _receivers.Reads(method)),
             [_] => new(method, null),
             _ => null,
         };

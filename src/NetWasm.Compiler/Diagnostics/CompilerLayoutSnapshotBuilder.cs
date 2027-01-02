@@ -18,9 +18,9 @@ internal sealed class CompilerLayoutSnapshotBuilder : ICompilerLayoutSnapshotBui
             layouts.Target.ObjectReferenceSize,
             layouts.StaticDataEnd,
             [.. layouts.StaticRootAddresses.Order()],
-            [.. layouts.TypeDescriptors.OrderBy(value => value.TypeId)],
-            [.. layouts.ConstructedTypeDescriptors.OrderBy(value => value.TypeId)],
-            [.. layouts.ValueTypeDescriptors.OrderBy(value => value.TypeId)],
+            [.. layouts.TypeDescriptors.OrderBy(value => value.TypeId.Value)],
+            [.. layouts.ConstructedTypeDescriptors.OrderBy(value => value.TypeId.Value)],
+            [.. layouts.ValueTypeDescriptors.OrderBy(value => value.TypeId.Value)],
             [.. layouts.DataSegments.OrderBy(value => value.Address)
                 .Select(value => new CompilerDataSegmentArtifact(value.Address, value.Data.Length))]);
     }

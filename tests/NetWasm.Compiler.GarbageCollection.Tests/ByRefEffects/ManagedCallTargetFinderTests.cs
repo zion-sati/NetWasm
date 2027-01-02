@@ -20,11 +20,12 @@ public sealed class ManagedCallTargetFinderTests
     }
 
     [Fact]
-    public void AVirtualCallWithNoSiteOrNoTargetsIsUnknown()
+    public void AVirtualCallWithNoSiteNoTargetsOrOpenReceiversIsUnknown()
     {
         var target = ByRefFixtures.Instance(Callee);
 
         Assert.Null(Virtual(new DispatchCallSiteModel("Self", 0x1a, target, [])));
+        Assert.Null(Virtual(new DispatchCallSiteModel("Self", 0x1a, target, [new(ByRefFixtures.Owner, target)]) { OpenReceivers = true }));
         Assert.Null(Virtual(new DispatchCallSiteModel("Other", 0x1a, target, [new(ByRefFixtures.Owner, target)])));
     }
 

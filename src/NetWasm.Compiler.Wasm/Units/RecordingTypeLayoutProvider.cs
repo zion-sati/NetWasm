@@ -4,6 +4,7 @@
 using System;
 using System.Collections.Generic;
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Core.Numbering;
 
 namespace NetWasm.Compiler.Wasm.Units;
 
@@ -22,13 +23,13 @@ internal sealed class RecordingTypeLayoutProvider(
     private readonly ITypeLayoutProvider _inner = inner ?? throw new ArgumentNullException(nameof(inner));
     private readonly IUnitDependencyRecorder _recorder = recorder ??
         throw new ArgumentNullException(nameof(recorder));
-    private readonly Dictionary<CliTypeIdentity, (ObjectLayout Layout, object Recorded, UnitFingerprint Answer)> _layouts = [];
-    private readonly Dictionary<CliTypeIdentity, (UnitLookup<ObjectLayout> Lookup, object Recorded, UnitFingerprint Answer)>
+    private readonly Dictionary<CliTypeIdentity, (ObjectLayout Layout, object Recorded, UnitAnswer Answer)> _layouts = [];
+    private readonly Dictionary<CliTypeIdentity, (UnitLookup<ObjectLayout> Lookup, object Recorded, UnitAnswer Answer)>
         _lookups = [];
 
-    public int StringTypeId => Recorded(UnitQueryKind.StringTypeId, _inner.StringTypeId);
+    public ProgramNumber StringTypeId => Recorded(UnitQueryKind.StringTypeId, _inner.StringTypeId);
 
-    public int TypeTypeId => Recorded(UnitQueryKind.TypeTypeId, _inner.TypeTypeId);
+    public ProgramNumber TypeTypeId => Recorded(UnitQueryKind.TypeTypeId, _inner.TypeTypeId);
 
     public ObjectLayout GetObjectLayout(CliTypeIdentity type)
     {
@@ -38,7 +39,7 @@ internal sealed class RecordingTypeLayoutProvider(
             var layout = _inner.GetObjectLayout(type);
             var answer = new UnitFingerprintBuilder();
             answer.Add(layout);
-            _layouts.Add(type, known = (layout, layout, answer.Finish()));
+            _layouts.Add(type, known = (layout, layout, answer.Answer()));
         }
         _recorder.Record(UnitQueryKind.ObjectLayout, type.CanonicalName, known.Answer, known.Recorded);
         return known.Layout;
@@ -54,7 +55,7 @@ internal sealed class RecordingTypeLayoutProvider(
             answer.Add(found);
             if (found) answer.Add(answered);
             var lookup = new UnitLookup<ObjectLayout>(found, answered);
-            _lookups.Add(type, known = (lookup, lookup, answer.Finish()));
+            _lookups.Add(type, known = (lookup, lookup, answer.Answer()));
         }
         _recorder.Record(UnitQueryKind.ObjectLayoutLookup, type.CanonicalName, known.Answer, known.Recorded);
         layout = known.Lookup.Value;
@@ -66,17 +67,11 @@ internal sealed class RecordingTypeLayoutProvider(
         var layout = _inner.GetObjectLayout(type);
         var answer = new UnitFingerprintBuilder();
         answer.Add(layout);
-        _recorder.Record(UnitQueryKind.ObjectLayoutOfDefinition, UnitQueryKeys.Of(type), answer.Finish(), layout);
+        _recorder.Record(UnitQueryKind.ObjectLayoutOfDefinition, UnitQueryKeys.Of(type), answer.Answer(), layout);
         return layout;
     }
 
-    private int Recorded(UnitQueryKind kind, int value)
-    {
-        var answer = new UnitFingerprintBuilder();
-        answer.Add(value);
-        _recorder.Record(kind, string.Empty, answer.Finish(), value);
-        return value;
-    }
+    private ProgramNumber Recorded(UnitQueryKind kind, ProgramNumber number) => UnitRecording.Number(_recorder, kind, string.Empty, number);
 }
 
 /// <summary>Stable text keys for recorded query arguments.</summary>

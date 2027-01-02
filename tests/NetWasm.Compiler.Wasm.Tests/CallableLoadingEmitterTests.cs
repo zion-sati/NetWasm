@@ -6,6 +6,7 @@ using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Wasm.Emission;
 using NetWasm.Compiler.Wasm.Emission.Instructions;
 using NetWasm.Compiler.Wasm.Emission.Instructions.Calls;
+using NetWasm.Compiler.Wasm.Emission.NumberOrders;
 using NetWasm.Compiler.Wasm.Emission.Planning;
 using NetWasm.Compiler.Wasm.Encoding;
 using NetWasm.Compiler.Wasm.Emission.Instructions.Dispatch;
@@ -302,8 +303,8 @@ public sealed class CallableLoadingEmitterTests
         var layouts = new RecordingLayoutProvider(WasmTargetLayout.For(target));
         var emitter = new VirtualFunctionLoadEmitter(
             layouts,
-            new VirtualDispatchCasePlanner(layouts, new FakeIntrinsics()),
-            new KeyedDispatchEmitter(),
+            new VirtualDispatchCasePlanner(layouts, new FakeIntrinsics(), new ProgramNumberOrderer()),
+            new KeyedDispatchEmitter(new ProgramNumberOrderer()),
             new ImplicitExceptionEmitter(layouts),
             new InstructionCommandFactory(),
             audits ?? new NoReceiverFlowAudits());

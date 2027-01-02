@@ -126,7 +126,7 @@ internal sealed class ManagedObjectLayoutBuilder : IManagedObjectLayoutBuilder
         }
         else foreach (var field in type.Fields
                      .Select(_fieldsRepository.GetField)
-                     .Where(field => !field.IsStatic)
+                     .Where(field => !field.IsStatic && !field.IsBesideObject)
                      .OrderBy(field => field.Key.MetadataToken))
         {
             var storage = ResolveFieldStorage(field, field.SignatureType, _identities.GetTypeIdentity(typeKey));
@@ -186,7 +186,7 @@ internal sealed class ManagedObjectLayoutBuilder : IManagedObjectLayoutBuilder
             // without one the runtime would take the array's elements for references.
             if (type.ElementType is { Shape: CliTypeShape.UnmanagedPointer or CliTypeShape.FunctionPointer } element)
                 _valueLayouts.Resolve(element);
-            var array = Build(_types.FindType("System.Array").Key);
+            var array = Build(_types.FindType("System.Array", "an array").Key);
             if (type.Shape == CliTypeShape.Array)
             {
                 var rectangular = RectangularArrayLayout.Create(
@@ -229,7 +229,7 @@ internal sealed class ManagedObjectLayoutBuilder : IManagedObjectLayoutBuilder
             ImmutableArray.CreateBuilder<int>();
         foreach (var field in definition.Fields
                      .Select(_fieldsRepository.GetField)
-                     .Where(field => !field.IsStatic)
+                     .Where(field => !field.IsStatic && !field.IsBesideObject)
                      .OrderBy(field => field.Key.MetadataToken))
         {
             var fieldType = field.SignatureType.Substitute(type.TypeArguments);
@@ -287,7 +287,7 @@ internal sealed class ManagedObjectLayoutBuilder : IManagedObjectLayoutBuilder
     private int NewTypeId(ObjectLayout? baseLayout)
     {
         var typeId = _state.NextTypeId++;
-        _state.BaseTypeIds.Add(typeId, baseLayout?.TypeId ?? 0);
+        _state.BaseTypeIds.Add(typeId, baseLayout?.TypeId.Value ?? 0);
         return typeId;
     }
 

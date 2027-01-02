@@ -71,6 +71,21 @@ public static class WasmModuleInspection
         return exports;
     }
 
+    // The numbers of the module's sections, in order.
+    public static IReadOnlyList<int> ReadSectionIds(ReadOnlySpan<byte> module)
+    {
+        var sections = new List<int>();
+        var reader = new Reader(module);
+        Assert.True(reader.ReadBytes(Header.Length).SequenceEqual(Header));
+        while (!reader.IsAtEnd)
+        {
+            sections.Add(reader.ReadByte());
+            reader.ReadBytes(reader.ReadUnsigned());
+        }
+
+        return sections;
+    }
+
     // The field names of the module's function imports.
     public static IReadOnlySet<string> ReadFunctionImportNames(ReadOnlySpan<byte> module) =>
         new HashSet<string>(ReadFunctionImports(module).Select(import => import.Name), StringComparer.Ordinal);

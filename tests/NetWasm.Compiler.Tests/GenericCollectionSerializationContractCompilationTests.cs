@@ -33,14 +33,16 @@ public sealed class GenericCollectionSerializationContractCompilationTests
                 var result = Portable(input);
                 if (result != 42) return result;
                 var caught = 0;
-                foreach (var value in new ISerializable[] { new Dictionary<int, int>(), new HashSet<int>(), new LinkedList<int>() })
+                foreach (var value in new ISerializable[] { new Dictionary<int, int>(), new HashSet<int>() })
                 {
                     try { value.GetObjectData(null!, default); return 1; } catch (PlatformNotSupportedException ex) { if (!ex.Message.Contains("formatter")) return 2; caught++; }
                 }
                 try { new DerivedDictionary(true); return 3; } catch (PlatformNotSupportedException) { caught++; }
                 try { new DerivedSet(true); return 4; } catch (PlatformNotSupportedException) { caught++; }
-                try { new DerivedList(true); return 5; } catch (PlatformNotSupportedException) { caught++; }
-                return caught == 6 ? input + 1 : 6;
+                // LinkedList is .NET's own: it checks its arguments, and its constructor reads nothing until the callback.
+                try { ((ISerializable)new LinkedList<int>()).GetObjectData(null!, default); return 5; } catch (ArgumentNullException) { caught++; }
+                if (new DerivedList(true).Count != 0) return 9;
+                return caught == 5 ? input + 1 : 6;
             }
             public static int Portable(int input)
             {

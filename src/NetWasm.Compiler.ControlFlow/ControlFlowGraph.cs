@@ -164,6 +164,10 @@ public sealed record ControlFlowGraph
                 : [region.HandlerOffset])
             .Select(offset => GetBlockAtOffset(offset).Index)]);
 
+    // The regions whose handlers can run. The code of any other may be broken: nothing validates it.
+    public IEnumerable<CilExceptionRegion> ReachableRegions => MethodBody.ExceptionRegions
+        .Where(region => ReachableBlocks.Contains(GetBlockAtOffset(region.HandlerOffset).Index));
+
     // The method's exception regions against its blocks, indexed once.
     internal ExceptionRegionBlocks RegionBlocks =>
         Volatile.Read(ref _regionBlocks) ?? Publish(ref _regionBlocks, new ExceptionRegionBlocks(MethodBody, Blocks));

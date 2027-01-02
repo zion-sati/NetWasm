@@ -22,6 +22,11 @@ public sealed class MemberExecutionPlannerTests
             intrinsics.TryGetValue(method.Definition.Key, out var intrinsic) ? intrinsic : null;
     }
 
+    private sealed class Callees(Func<MethodInstanceModel, MethodInstanceModel> callee) : IMemberCalleeResolver
+    {
+        public MethodInstanceModel Resolve(MethodInstanceModel member) => callee(member);
+    }
+
     private sealed class Methods(Func<MethodInstanceModel, bool> supported) : IMemberMethodSupportChecker
     {
         public bool Check(MethodInstanceModel method) => supported(method);
@@ -52,11 +57,13 @@ public sealed class MemberExecutionPlannerTests
         IEnumerable<FieldInstanceModel> fields,
         Func<MethodInstanceModel, bool>? methodSupport = null,
         Func<FieldInstanceModel, bool>? fieldSupport = null,
-        Func<MethodInstanceModel, bool>? invokeSupport = null)
+        Func<MethodInstanceModel, bool>? invokeSupport = null,
+        Func<MethodInstanceModel, MethodInstanceModel>? callee = null)
     {
         var demanding = demands.Select((intrinsic, index) => (Method: _f.Method(900 + index, "Demand", isStatic: true), Intrinsic: intrinsic)).ToArray();
         var planner = new MemberExecutionPlanner(
             new Demands(demanding.ToDictionary(item => item.Method.Definition.Key, item => item.Intrinsic)),
+            new Callees(callee ?? (member => member)),
             new Methods(methodSupport ?? (_ => true)), new Fields(fieldSupport ?? (_ => true)), new Invokes(invokeSupport ?? (_ => true)),
             new Targets(_f, _resolved));
         return planner.Plan([.. demanding.Select(item => item.Method), _f.Method(990, "Unrelated", isStatic: true)], descriptors, fields);
@@ -103,6 +110,22 @@ public sealed class MemberExecutionPlannerTests
         Assert.True(plan.Methods[virtualMethod.CanonicalName].RequiresDispatch);
         Assert.False(plan.Methods[structMethod.CanonicalName].RequiresDispatch);
         Assert.Empty(plan.Methods[direct.CanonicalName].Targets);
+    }
+
+    [Fact]
+    public void AMemberIsPlannedByTheMethodThatRunsForIt()
+    {
+        var constructor = _f.Method(1, ".ctor");
+        var creation = _f.Method(2, "Create", isVirtual: true);
+
+        var plan = Plan([RuntimeIntrinsic.MemberExecuteMethod], [constructor], [],
+            methodSupport: method => method == creation, callee: member => member == constructor ? creation : member);
+
+        var planned = Assert.Single(plan.Methods);
+        Assert.Equal(constructor.CanonicalName, planned.Key);
+        Assert.Same(constructor, planned.Value.Descriptor);
+        Assert.Same(creation, planned.Value.Callee);
+        Assert.True(planned.Value.RequiresDispatch);
     }
 
     [Theory]
@@ -164,17 +187,19 @@ public sealed class MemberExecutionPlannerTests
     public void RejectsMissingCollaboratorsAndArguments()
     {
         var demands = new Demands([]);
+        var callees = new Callees(member => member);
         var methods = new Methods(_ => true);
         var fields = new Fields(_ => true);
         var invokes = new Invokes(_ => true);
         var targets = new Targets(_f, _resolved);
-        var planner = new MemberExecutionPlanner(demands, methods, fields, invokes, targets);
+        var planner = new MemberExecutionPlanner(demands, callees, methods, fields, invokes, targets);
 
-        Assert.Throws<ArgumentNullException>(() => new MemberExecutionPlanner(null!, methods, fields, invokes, targets));
-        Assert.Throws<ArgumentNullException>(() => new MemberExecutionPlanner(demands, null!, fields, invokes, targets));
-        Assert.Throws<ArgumentNullException>(() => new MemberExecutionPlanner(demands, methods, null!, invokes, targets));
-        Assert.Throws<ArgumentNullException>(() => new MemberExecutionPlanner(demands, methods, fields, null!, targets));
-        Assert.Throws<ArgumentNullException>(() => new MemberExecutionPlanner(demands, methods, fields, invokes, null!));
+        Assert.Throws<ArgumentNullException>(() => new MemberExecutionPlanner(null!, callees, methods, fields, invokes, targets));
+        Assert.Throws<ArgumentNullException>(() => new MemberExecutionPlanner(demands, null!, methods, fields, invokes, targets));
+        Assert.Throws<ArgumentNullException>(() => new MemberExecutionPlanner(demands, callees, null!, fields, invokes, targets));
+        Assert.Throws<ArgumentNullException>(() => new MemberExecutionPlanner(demands, callees, methods, null!, invokes, targets));
+        Assert.Throws<ArgumentNullException>(() => new MemberExecutionPlanner(demands, callees, methods, fields, null!, targets));
+        Assert.Throws<ArgumentNullException>(() => new MemberExecutionPlanner(demands, callees, methods, fields, invokes, null!));
         Assert.Throws<ArgumentNullException>(() => planner.Plan(null!, [], []));
         Assert.Throws<ArgumentNullException>(() => planner.Plan([], null!, []));
         Assert.Throws<ArgumentNullException>(() => planner.Plan([], [], null!));
@@ -187,7 +212,7 @@ public sealed class MemberExecutionPlannerTests
         _f.RegisterType("System.Runtime.CompilerServices.RuntimeMemberExecution", _f.Method(2, "ThrowUnsupported", isStatic: true));
         var method = _f.Method(3, "Run");
 
-        var plan = MemberExecutionPlannerFactory.Create(new MemberExecutionDemandClassifier(_f), _f, _f, _f, _f, _f, _f, _f, _f)
+        var plan = MemberExecutionPlannerFactory.Create(new MemberExecutionDemandClassifier(_f), _f, _f, _f, _f, _f, _f, _f)
             .Plan([demand], [method], []);
 
         Assert.Same(method, Assert.Single(plan.Methods).Value.Descriptor);

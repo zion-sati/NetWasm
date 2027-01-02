@@ -8,7 +8,7 @@ namespace NetWasm.Compiler.ControlFlow.ExactArrayStores;
 
 public interface IExactElementTypeProver
 {
-    // Whether the type is a single-dimensional array of strings or of a sealed class, whose elements' static type is
-    // therefore their actual one. The sealed classes already resolved are kept in the given cache.
-    bool Prove(CliTypeIdentity type, Dictionary<CliTypeIdentity, bool> sealedClasses);
+    // Whether the type is a single-dimensional array of a type every object of which has exactly that type, as string and a
+    // sealed class are; so an array of it is one of no other. The answers for element types are kept in the given cache.
+    bool Prove(CliTypeIdentity type, Dictionary<CliTypeIdentity, bool> soleElements);
 }
