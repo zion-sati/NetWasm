@@ -1,6 +1,8 @@
 // Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
+using System.Text.RegularExpressions;
+using NetWasm.Extensions.DependencyInjection;
 using NetWasm.Compiler.ComponentModel;
 using NetWasm.Compiler.ComponentModel.Optimization;
 using NetWasm.Compiler.Core;
@@ -10,26 +12,60 @@ namespace NetWasm.Compiler.Tests;
 
 using static CompilerTestSupport;
 
-public sealed class ScalarCallPreservationCompilationTests
+public sealed partial class ScalarCallPreservationCompilationTests
 {
     [Theory]
-    [InlineData(WasmTarget.Wasm32, ManagedScalarCallPreservation.Enabled)]
-    [InlineData(WasmTarget.Wasm64, ManagedScalarCallPreservation.Enabled)]
-    [InlineData(WasmTarget.Wasm32, ManagedScalarCallPreservation.Disabled)]
-    [InlineData(WasmTarget.Wasm64, ManagedScalarCallPreservation.Disabled)]
+    [InlineData(WasmTarget.Wasm32, ManagedScalarCallPreservation.Enabled, FinalWasmOptimization.O3)]
+    [InlineData(WasmTarget.Wasm64, ManagedScalarCallPreservation.Enabled, FinalWasmOptimization.O3)]
+    [InlineData(WasmTarget.Wasm32, ManagedScalarCallPreservation.Disabled, FinalWasmOptimization.O3)]
+    [InlineData(WasmTarget.Wasm64, ManagedScalarCallPreservation.Disabled, FinalWasmOptimization.O3)]
+    [InlineData(WasmTarget.Wasm32, ManagedScalarCallPreservation.Auto, FinalWasmOptimization.Oz)]
+    [InlineData(WasmTarget.Wasm64, ManagedScalarCallPreservation.Auto, FinalWasmOptimization.Oz)]
     public void PreservesScalarBitsAndExceptionalReturn(
-        WasmTarget target, ManagedScalarCallPreservation preservation)
+        WasmTarget target, ManagedScalarCallPreservation preservation, FinalWasmOptimization optimization)
     {
         using var assets = TestAssets.Create();
         var assembly = assets.CompileOptimizedSource("ScalarCallPreservationFixture", Source);
         var result = NetWasmCompiler.Compile(new CompilerOptions(
             assembly, [assets.CoreLib], "EntryPoint", "Run", [], Target: target,
-            Optimization: FinalWasmOptimization.O3,
+            Optimization: optimization,
             OptimizationOverrides: new(ScalarCallPreservation: preservation)));
 
         Assert.Equal(0, ExecuteWithStandardWasiNode(result.ApplicationModule,
             assets.Directory, 0, target, result.StaticDataEnd));
     }
+
+    // A value that a loop changes is stored once after the loop and read back behind the call, so the engine keeps no copy of it on
+    // the stack inside the loop. At Oz only floating-point values are: no register of theirs keeps its value across a call.
+    [Theory]
+    [InlineData(FinalWasmOptimization.Oz, false)]
+    [InlineData(FinalWasmOptimization.O3, true)]
+    public void AValueALoopChangesIsStoredBeforeTheCallBehindIt(FinalWasmOptimization optimization, bool integers)
+    {
+        using var assets = TestAssets.Create();
+        var assembly = assets.CompileOptimizedSource("ScalarCallPreservationShapes", Source);
+        var result = NetWasmCompiler.Compile(new CompilerOptions(
+            assembly, [assets.CoreLib], "EntryPoint", "Run", [], Optimization: optimization));
+        var module = Path.Combine(assets.Directory, "application.wasm");
+        File.WriteAllBytes(module, result.ApplicationModule);
+        using var services = new ServiceCollection().AddNetWasmCompiler().BuildServiceProvider();
+        var printed = services.GetRequiredService<IWasmTools>().Run("print", module);
+        Assert.True(printed.ExitCode == 0, printed.StandardError);
+        string Code(string method) => Assert.Single(Functions().Matches(printed.StandardOutput).Select(static function => function.Value),
+            function => function.Split('\n')[0].Contains($"EntryPoint::{method} ", StringComparison.Ordinal));
+
+        Assert.Contains("f32", StoredLocals("AllocatingSingle"));
+        Assert.Contains("f64", StoredLocals("AllocatingDouble"));
+        Assert.Equal(integers, StoredLocals("AllocatingInteger").Contains("i64"));
+
+        string[] StoredLocals(string method) => [.. StoredLocal().Matches(Code(method)).Select(static store => store.Groups["type"].Value)];
+    }
+
+    [GeneratedRegex(@"local\.(get|tee) \d+\n\s*(?<type>[if](32|64))\.store")]
+    private static partial Regex StoredLocal();
+
+    [GeneratedRegex(@"\(func \$\S+.*?(?=\n  \(func |\n  \(type |\z)", RegexOptions.Singleline)]
+    private static partial Regex Functions();
 
     private const string Source = """
         using System;

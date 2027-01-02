@@ -2437,9 +2437,9 @@
       "cases": 1,
       "durationSeconds": 0.0024932
     },
-    "NetWasm.Compiler.Tests.Analysis.Arrays.ArrayAddressInductionRewriterTests.KeepsTheRewriteOnlyWhenEveryDataReferenceIsProven": {
-      "cases": 5,
-      "durationSeconds": 0.0017535
+    "NetWasm.Compiler.Tests.Analysis.Arrays.ArrayAddressInductionRewriterTests.KeepsARewriteWhoseEveryDataReferenceIsProven": {
+      "cases": 8,
+      "durationSeconds": 0.031988
     },
     "NetWasm.Compiler.Tests.Analysis.Arrays.ArrayAddressInductionWriterTests.ALoopEnteredAtItsConditionSetsItsReferencesBeforeTheJumpThereAndRedirectsOtherJumps": {
       "cases": 1,
@@ -2452,6 +2452,10 @@
     "NetWasm.Compiler.Tests.Analysis.Arrays.ArrayAddressInductionWriterTests.ALoopWhoseRewriteWouldTouchAnEarlierOnesInstructionsIsLeftAlone": {
       "cases": 1,
       "durationSeconds": 0.0206861
+    },
+    "NetWasm.Compiler.Tests.Analysis.Arrays.ArrayAddressInductionWriterTests.ASkippedReferencesAccessesStay": {
+      "cases": 1,
+      "durationSeconds": 0.0018853
     },
     "NetWasm.Compiler.Tests.Analysis.Arrays.ArrayAddressInductionWriterTests.BodyIsLeftAlone": {
       "cases": 8,
@@ -39165,6 +39169,10 @@
       "cases": 1,
       "durationSeconds": 0.0101202
     },
+    "NetWasm.Compiler.Tests.LoopArgumentLocalizerTests.AnIntArgumentTheLoopOnlyWritesMoves": {
+      "cases": 1,
+      "durationSeconds": 0.0005998
+    },
     "NetWasm.Compiler.Tests.LoopArgumentLocalizerTests.AnIntArgumentTheLoopWritesMovesWithItsStores": {
       "cases": 1,
       "durationSeconds": 0.0073441
@@ -49914,14 +49922,18 @@
     "NetWasm.Compiler.Tests.Analysis.Arrays.ArrayAccessRecorderRegistryTests.AnOperationResolvesToTheRecorderThatTakesIt": 0.0079306,
     "NetWasm.Compiler.Tests.Analysis.Arrays.ArrayAccessRecorderRegistryTests.MissingRecordersFail": 0.0018141,
     "NetWasm.Compiler.Tests.Analysis.Arrays.ArrayAddressInductionRewriterTests.CollaboratorsAndBodyAreRequired": 0.0024932,
-    "NetWasm.Compiler.Tests.Analysis.Arrays.ArrayAddressInductionRewriterTests.KeepsTheRewriteOnlyWhenEveryDataReferenceIsProven(shape: \"disabled\", kept: False)": 3.1e-06,
-    "NetWasm.Compiler.Tests.Analysis.Arrays.ArrayAddressInductionRewriterTests.KeepsTheRewriteOnlyWhenEveryDataReferenceIsProven(shape: \"every unproven reference proven\", kept: True)": 0.0005197,
-    "NetWasm.Compiler.Tests.Analysis.Arrays.ArrayAddressInductionRewriterTests.KeepsTheRewriteOnlyWhenEveryDataReferenceIsProven(shape: \"nothing unproven\", kept: True)": 0.0007587,
-    "NetWasm.Compiler.Tests.Analysis.Arrays.ArrayAddressInductionRewriterTests.KeepsTheRewriteOnlyWhenEveryDataReferenceIsProven(shape: \"nothing written\", kept: False)": 7.4e-06,
-    "NetWasm.Compiler.Tests.Analysis.Arrays.ArrayAddressInductionRewriterTests.KeepsTheRewriteOnlyWhenEveryDataReferenceIsProven(shape: \"one unproven reference not proven\", kept: False)": 0.0004646,
+    "NetWasm.Compiler.Tests.Analysis.Arrays.ArrayAddressInductionRewriterTests.KeepsARewriteWhoseEveryDataReferenceIsProven(shape: \"another not proven without the first\", unproven: [3, 9, 4], without: [3, 7], kept: False)": 0.0001549,
+    "NetWasm.Compiler.Tests.Analysis.Arrays.ArrayAddressInductionRewriterTests.KeepsARewriteWhoseEveryDataReferenceIsProven(shape: \"disabled\", unproven: [3, 5], without: null, kept: False)": 1.4e-05,
+    "NetWasm.Compiler.Tests.Analysis.Arrays.ArrayAddressInductionRewriterTests.KeepsARewriteWhoseEveryDataReferenceIsProven(shape: \"every unproven reference proven\", unproven: [3, 5], without: null, kept: True)": 2e-05,
+    "NetWasm.Compiler.Tests.Analysis.Arrays.ArrayAddressInductionRewriterTests.KeepsARewriteWhoseEveryDataReferenceIsProven(shape: \"nothing unproven without the one that is not\", unproven: [3, 9, 4], without: [], kept: True)": 4.93e-05,
+    "NetWasm.Compiler.Tests.Analysis.Arrays.ArrayAddressInductionRewriterTests.KeepsARewriteWhoseEveryDataReferenceIsProven(shape: \"nothing unproven\", unproven: [], without: null, kept: True)": 0.000125,
+    "NetWasm.Compiler.Tests.Analysis.Arrays.ArrayAddressInductionRewriterTests.KeepsARewriteWhoseEveryDataReferenceIsProven(shape: \"nothing written without the one that is not\", unproven: [3, 9, 4], without: null, kept: False)": 0.0312137,
+    "NetWasm.Compiler.Tests.Analysis.Arrays.ArrayAddressInductionRewriterTests.KeepsARewriteWhoseEveryDataReferenceIsProven(shape: \"nothing written\", unproven: null, without: null, kept: False)": 0.0003593,
+    "NetWasm.Compiler.Tests.Analysis.Arrays.ArrayAddressInductionRewriterTests.KeepsARewriteWhoseEveryDataReferenceIsProven(shape: \"the others proven without the one that is not\", unproven: [3, 9, 4], without: [5, 8], kept: True)": 5.18e-05,
     "NetWasm.Compiler.Tests.Analysis.Arrays.ArrayAddressInductionWriterTests.ALoopEnteredAtItsConditionSetsItsReferencesBeforeTheJumpThereAndRedirectsOtherJumps": 0.0110029,
     "NetWasm.Compiler.Tests.Analysis.Arrays.ArrayAddressInductionWriterTests.ALoopEnteredAtItsHeadSetsItsReferenceAfterTheInstructionBefore": 0.0056754,
     "NetWasm.Compiler.Tests.Analysis.Arrays.ArrayAddressInductionWriterTests.ALoopWhoseRewriteWouldTouchAnEarlierOnesInstructionsIsLeftAlone": 0.0206861,
+    "NetWasm.Compiler.Tests.Analysis.Arrays.ArrayAddressInductionWriterTests.ASkippedReferencesAccessesStay": 0.0018853,
     "NetWasm.Compiler.Tests.Analysis.Arrays.ArrayAddressInductionWriterTests.BodyIsLeftAlone(shape: \"a long counter\")": 0.0001155,
     "NetWasm.Compiler.Tests.Analysis.Arrays.ArrayAddressInductionWriterTests.BodyIsLeftAlone(shape: \"a loop without counters\")": 0.0005915,
     "NetWasm.Compiler.Tests.Analysis.Arrays.ArrayAddressInductionWriterTests.BodyIsLeftAlone(shape: \"a protected region\")": 0.0001224,
@@ -72212,6 +72224,7 @@
     "NetWasm.Compiler.Tests.LoopArgumentLocalizerTests.AnArgumentTheRuleDoesNotCoverStaysAnArgument(shape: \"no loop\")": 5.2e-06,
     "NetWasm.Compiler.Tests.LoopArgumentLocalizerTests.AnArgumentTheRuleDoesNotCoverStaysAnArgument(shape: \"read only outside the loop\")": 9.82e-05,
     "NetWasm.Compiler.Tests.LoopArgumentLocalizerTests.AnInstanceMethodsParametersFollowItsReceiver": 0.0101202,
+    "NetWasm.Compiler.Tests.LoopArgumentLocalizerTests.AnIntArgumentTheLoopOnlyWritesMoves": 0.0005998,
     "NetWasm.Compiler.Tests.LoopArgumentLocalizerTests.AnIntArgumentTheLoopWritesMovesWithItsStores": 0.0073441,
     "NetWasm.Compiler.Tests.LoopArgumentLocalizerTests.DisabledItChangesNothingAndItRejectsNoBody": 0.0007935,
     "NetWasm.Compiler.Tests.LoopArgumentLocalizerTests.OnlyTheArgumentsTheRuleCoversMove": 0.0018512,

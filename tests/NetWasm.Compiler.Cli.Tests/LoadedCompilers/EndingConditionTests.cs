@@ -151,6 +151,18 @@ public sealed class EndingConditionTests : IDisposable
         Assert.Equal(holds, new MemoryShortCondition(_world).Holds());
     }
 
+    [Theory]
+    // No limit, or one that the machine's load is below.
+    [InlineData(64, 40, 2, 58, 24)]
+    [InlineData(64, 64, 2, 58, 0)]
+    // A limit below the load: what the heap leaves of it, while the machine has that much.
+    [InlineData(24, 46, 2, 82, 22)]
+    [InlineData(24, 70, 2, 82, 12)]
+    [InlineData(24, 90, 2, 82, -8)]
+    public void ALimitOfTheHeapIsNotTheMachines(int available, int load, int heap, int highLoad, int free) =>
+        Assert.Equal(new MachineMemory(available * Gigabyte, free * Gigabyte),
+            MachineMemory.Of(available * Gigabyte, load * Gigabyte, heap * Gigabyte, highLoad * Gigabyte));
+
     [Fact]
     public void ReadsTheMachinesMemory()
     {

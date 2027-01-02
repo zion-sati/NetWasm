@@ -75,6 +75,21 @@ namespace System
             return -1;
         }
 
+        // Only the white space of ASCII.
+        internal static ReadOnlySpan<char> Trim(this ReadOnlySpan<char> span) => Number.SpanTrim(span);
+
+        internal static bool ContainsAny<T>(this ReadOnlySpan<T> span, T value0, T value1, T value2) =>
+            IndexOfAny(span, value0, value1) >= 0 || Contains(span, value2);
+
+        internal static int IndexOfAnyExceptInRange(this ReadOnlySpan<char> span, char lowInclusive, char highInclusive)
+        {
+            for (int index = 0; index < span.Length; index++)
+            {
+                if ((uint)(span[index] - lowInclusive) > (uint)(highInclusive - lowInclusive)) return index;
+            }
+            return -1;
+        }
+
         public static int IndexOfAnyExcept<T>(this Span<T> span, T value) => IndexOfAnyExcept((ReadOnlySpan<T>)span, value);
 
         public static int IndexOfAnyExcept<T>(this ReadOnlySpan<T> span, T value)

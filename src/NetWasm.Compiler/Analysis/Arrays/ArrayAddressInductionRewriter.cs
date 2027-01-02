@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using System;
+using System.Collections.Immutable;
 using System.Linq;
 using NetWasm.Compiler.Analysis.NullChecks;
 using NetWasm.Compiler.Core;
@@ -16,8 +17,8 @@ internal interface IArrayAddressInductionRewriter
 // Counted loops read their arrays' elements through references (IArrayAddressInductionWriter) when every data
 // reference taken before a loop is proven: the loop's condition throws on the same null array first, or the object
 // null-check planner proves the array not null there. A data reference counts as a null check to the planner, so one
-// loop's could vouch for a later loop's; the method is left alone when any is unproven, so each one the planner
-// relies on is proven itself. The bounds proof is rebuilt for the new body.
+// loop's could vouch for a later loop's: the body is written again without those it does not prove, and kept only when
+// that leaves none unproven. The bounds proof is rebuilt for the new body.
 internal sealed class ArrayAddressInductionRewriter(
     IArrayAddressInductionWriter writer,
     INonNullReferenceFinder nonNullReferences,
@@ -32,12 +33,21 @@ internal sealed class ArrayAddressInductionRewriter(
     public CilMethodBody Rewrite(CilMethodBody body)
     {
         ArgumentNullException.ThrowIfNull(body);
-        if (!enabled || _writer.Write(body) is not { } induction) return body;
-        if (!induction.UnprovenDataReferences.IsEmpty &&
-            !induction.UnprovenDataReferences.All(_nonNullReferences.Find(induction.Body).Contains))
+        if (!enabled || _writer.Write(body, []) is not { } induction) return body;
+        var nullable = NullableAccesses(induction);
+        if (!nullable.IsEmpty)
         {
-            return body;
+            if (_writer.Write(body, nullable) is not { } rest || !NullableAccesses(rest).IsEmpty) return body;
+            induction = rest;
         }
         return _bounds.Rewrite(induction.Body);
+    }
+
+    // The first accesses of the data references that nothing proves are not of a null array.
+    private ImmutableHashSet<int> NullableAccesses(ArrayAddressInduction induction)
+    {
+        if (induction.UnprovenDataReferences.IsEmpty) return [];
+        var nonNull = _nonNullReferences.Find(induction.Body);
+        return [.. induction.UnprovenDataReferences.Where(reference => !nonNull.Contains(reference.Offset)).Select(static reference => reference.Access)];
     }
 }

@@ -8,6 +8,7 @@ namespace System
 {
     internal sealed class CLSCompliantAttribute(bool isCompliant) : Attribute { }
     internal sealed class SpanDebugView<T> { }
+    internal sealed class SerializableAttribute : Attribute { }
 
     [AttributeUsage(AttributeTargets.All, Inherited = false)]
     public sealed class ObsoleteAttribute : Attribute
@@ -16,12 +17,6 @@ namespace System
         public ObsoleteAttribute(string message) { }
         public ObsoleteAttribute(string message, bool error) { }
     }
-}
-
-namespace System.ComponentModel
-{
-    internal enum EditorBrowsableState { Always, Never, Advanced }
-    internal sealed class EditorBrowsableAttribute(EditorBrowsableState state) : Attribute { }
 }
 
 namespace System.Diagnostics
@@ -45,14 +40,14 @@ namespace System.Diagnostics
 
 namespace System.Diagnostics.CodeAnalysis
 {
+    internal sealed class StringSyntaxAttribute(string syntax) : Attribute { internal const string GuidFormat = nameof(GuidFormat); }
     internal sealed class ConstantExpectedAttribute : Attribute { public object Min { get; set; } public object Max { get; set; } }
-    internal sealed class DoesNotReturnAttribute : Attribute { }
-    internal sealed class NotNullWhenAttribute(bool returnValue) : Attribute { }
 }
 
 namespace System.Runtime.CompilerServices
 {
     internal sealed class IntrinsicAttribute : Attribute { }
+    internal sealed class TypeForwardedFromAttribute(string assemblyFullName) : Attribute { }
 }
 
 namespace System.Runtime.InteropServices.Marshalling

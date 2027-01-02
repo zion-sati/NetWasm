@@ -21,26 +21,26 @@ internal sealed class WithheldCodeCutter(IMethodRewriteRule unreachableCode) : I
     {
         ArgumentNullException.ThrowIfNull(body);
         var replaced = arms.ToHashSet();
-        var followed = rests.ToDictionary(static rest => rest.Offset, static rest => rest.LeavesValue);
+        var followed = rests.ToDictionary(static rest => rest.Offset);
         List<CilInstruction>[] replacements =
         [
             .. body.Instructions.Select(instruction => new List<CilInstruction>(
             [
-                .. replaced.Contains(instruction.Offset) ? Stop(instruction) : [],
+                .. replaced.Contains(instruction.Offset) ? Stop(instruction, null) : [],
                 instruction,
-                .. followed.TryGetValue(instruction.Offset, out var leavesValue) ? StopAfter(instruction, leavesValue) : [],
+                .. followed.TryGetValue(instruction.Offset, out var rest) ? StopAfter(instruction, rest) : [],
             ])),
         ];
         return _unreachableCode.Rewrite(RenumberedInstructions.Splice(body, replacements) with { MaxStack = body.MaxStack + 1 });
     }
 
-    private static CilInstruction[] StopAfter(CilInstruction instruction, bool leavesValue) => leavesValue
-        ? [instruction with { Operation = CilOperation.Pop, Operand = new CilOperand.None() }, .. Stop(instruction)]
-        : Stop(instruction);
+    private static CilInstruction[] StopAfter(CilInstruction instruction, ValueEnding rest) => rest.LeavesValue
+        ? [instruction with { Operation = CilOperation.Pop, Operand = new CilOperand.None() }, .. Stop(instruction, rest.Unmade)]
+        : Stop(instruction, rest.Unmade);
 
-    private static CilInstruction[] Stop(CilInstruction instruction) =>
+    private static CilInstruction[] Stop(CilInstruction instruction, EntityKey? unmade) =>
     [
         instruction with { Operation = CilOperation.LoadNull, Operand = new CilOperand.None() },
-        instruction with { Operation = CilOperation.Throw, Operand = new CilOperand.NeverRuns { RuledOut = true } },
+        instruction with { Operation = CilOperation.Throw, Operand = new CilOperand.NeverRuns { RuledOut = true, Unmade = unmade } },
     ];
 }

@@ -912,6 +912,8 @@ namespace System.Runtime.CompilerServices
 
         // What a lowered method returns when it completes: a completed task for a Normal call, nothing for the others,
         // whose caller takes the result from its slot.
+        // Inlined at every level: a body that only direct calls reach knows its mode, so nothing but the store is left.
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         internal static Task<T>? Complete<T>(T value, RuntimeAsyncCallMode mode)
         {
             if (mode == RuntimeAsyncCallMode.Normal) return CompletedTask(value);

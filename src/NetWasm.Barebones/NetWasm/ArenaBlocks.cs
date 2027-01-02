@@ -21,10 +21,20 @@ namespace NetWasm
             internal byte* End;
         }
 
+        private struct OwnedObject
+        {
+            internal OwnedObject* Next;
+            internal void* Object;
+        }
+
+        // Only Own sets it. In a program that never calls Own, nwc reads it as false and leaves out the code that deletes objects.
+        private static bool s_ownsObjects;
+
         private Block _first;
         private Block* _block;
         private byte* _place;
         private bool _isCallers;
+        private OwnedObject* _owned;
 
         internal static ArenaBlocks* Create() => Start(ElementMemory.Allocate<byte>(FirstSize), FirstSize, false);
 
@@ -37,12 +47,14 @@ namespace NetWasm
             blocks->_first.Next = null;
             blocks->_first.End = End(memory, (nuint)length);
             blocks->_isCallers = isCallers;
+            blocks->_owned = null;
             blocks->Reset();
             return blocks;
         }
 
         internal void Reset()
         {
+            DeleteOwned();
             fixed (ArenaBlocks* blocks = &this)
             {
                 _block = &blocks->_first;
@@ -52,6 +64,7 @@ namespace NetWasm
 
         internal void Free()
         {
+            DeleteOwned();
             for (Block* block = _first.Next; block != null;)
             {
                 Block* next = block->Next;
@@ -60,6 +73,27 @@ namespace NetWasm
             }
             if (_isCallers) return;
             fixed (ArenaBlocks* blocks = &this) NativeMemory.Free(blocks);
+        }
+
+        internal void Own(object value)
+        {
+            var owned = (OwnedObject*)Allocate((nuint)sizeof(OwnedObject));
+            owned->Next = _owned;
+            owned->Object = *(void**)&value;
+            _owned = owned;
+            s_ownsObjects = true;
+        }
+
+        // The last one first. A destructor may use the arena, and give it another object.
+        private void DeleteOwned()
+        {
+            if (!s_ownsObjects) return;
+            while (_owned != null)
+            {
+                OwnedObject* owned = _owned;
+                _owned = owned->Next;
+                Memory.Delete(*(object*)&owned->Object);
+            }
         }
 
         // What the memory holds is not set.

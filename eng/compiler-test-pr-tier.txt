@@ -1201,6 +1201,7 @@ NetWasm.Compiler.Tests.Analysis.RepeatedConditionOperandReuserTests
 NetWasm.Compiler.Tests.Analysis.RepeatedTests.BlockTestReaderTests
 NetWasm.Compiler.Tests.Analysis.RepeatedTests.BranchOrderReaderTests
 NetWasm.Compiler.Tests.Analysis.RepeatedTests.RepeatedTestRewriterTests
+NetWasm.Compiler.Tests.Analysis.RepeatedTests.SharedRegionDeciderTests
 NetWasm.Compiler.Tests.Analysis.RepeatedTests.TestImplicationTests
 NetWasm.Compiler.Tests.Analysis.ReplaceableMethodClassifierFactoryTests
 NetWasm.Compiler.Tests.Analysis.ResourceManagerTypeSourceRewriterTests
@@ -1340,6 +1341,7 @@ NetWasm.Compiler.Tests.Analysis.TypeSwitches.TypeComparisonGuardFinderTests
 NetWasm.Compiler.Tests.Analysis.TypeSwitches.TypeComparisonRewriterTests
 NetWasm.Compiler.Tests.Analysis.TypeSwitches.TypeComparisonSiteFinderTests
 NetWasm.Compiler.Tests.Analysis.TypeSwitches.TypeObjectProducerSiteTests
+NetWasm.Compiler.Tests.Analysis.TypeSwitches.TypeObjectProducibilityAnalyzerFactoryTests
 NetWasm.Compiler.Tests.Analysis.TypeSwitches.TypeObjectProducibilityAnalyzerTests
 NetWasm.Compiler.Tests.Analysis.TypeSwitches.TypeSwitchBodyFolderTests
 NetWasm.Compiler.Tests.Analysis.TypeSwitches.TypeSwitchClosedGroupFinderTests
@@ -1366,8 +1368,10 @@ NetWasm.Compiler.Tests.Analysis.ValueSets.BodyWalks.BoxHoldingTypeClassifierTest
 NetWasm.Compiler.Tests.Analysis.ValueSets.BodyWalks.BoxStepTests
 NetWasm.Compiler.Tests.Analysis.ValueSets.BodyWalks.CallClassifierTests
 NetWasm.Compiler.Tests.Analysis.ValueSets.BodyWalks.ChangeableStructClassifierTests
+NetWasm.Compiler.Tests.Analysis.ValueSets.BodyWalks.FieldLoadStepTests
 NetWasm.Compiler.Tests.Analysis.ValueSets.BodyWalks.NullAnswerReaderTests
 NetWasm.Compiler.Tests.Analysis.ValueSets.BodyWalks.NullAnsweringCallStepTests
+NetWasm.Compiler.Tests.Analysis.ValueSets.BodyWalks.StopStepTests
 NetWasm.Compiler.Tests.Analysis.ValueSets.BodyWalks.TrackedVariablesFactoryTests
 NetWasm.Compiler.Tests.Analysis.ValueSets.BodyWalks.TypeTestStepTests
 NetWasm.Compiler.Tests.Analysis.ValueSets.BodyWalks.ValueFlowSummarizerDependencyTests
@@ -2286,6 +2290,7 @@ NetWasm.Compiler.Tests.RootFramePreservationCompilationTests
 NetWasm.Compiler.Tests.RttiArrayOperationCompilationTests
 NetWasm.Compiler.Tests.RttiCastCorrectnessCompilationTests
 NetWasm.Compiler.Tests.RuntimeAssemblyAttributeQueryTests
+NetWasm.Compiler.Tests.RuntimeAsyncDirectCompletionCompilationTests
 NetWasm.Compiler.Tests.RuntimeExceptionGetterContractTests
 NetWasm.Compiler.Tests.RuntimeGenericArgumentMetadataBuilderTests
 NetWasm.Compiler.Tests.RuntimeIdentityIntrinsicRegistryTests

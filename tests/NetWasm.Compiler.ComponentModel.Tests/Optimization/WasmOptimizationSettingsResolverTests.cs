@@ -855,7 +855,9 @@ public sealed class WasmOptimizationSettingsResolverTests
             branchPrefixDuplication,
             preset is FinalWasmOptimization.O1 or FinalWasmOptimization.O2 or FinalWasmOptimization.O3
                 ? ScalarCallPreservationPolicy.Conservative
-                : ScalarCallPreservationPolicy.Disabled,
+                : preset is FinalWasmOptimization.Os or FinalWasmOptimization.Oz
+                    ? ScalarCallPreservationPolicy.FloatingPoint
+                    : ScalarCallPreservationPolicy.Disabled,
             preset is FinalWasmOptimization.None or FinalWasmOptimization.O0
                 ? ArrayBoundsCheckEliminationPolicy.Disabled
                 : ArrayBoundsCheckEliminationPolicy.Conservative,
@@ -1153,7 +1155,9 @@ public sealed class WasmOptimizationSettingsResolverTests
                     branchPrefixDuplication,
                     preset is FinalWasmOptimization.O1 or FinalWasmOptimization.O2 or FinalWasmOptimization.O3
                         ? ScalarCallPreservationPolicy.Conservative
-                        : ScalarCallPreservationPolicy.Disabled,
+                        : preset is FinalWasmOptimization.Os or FinalWasmOptimization.Oz
+                            ? ScalarCallPreservationPolicy.FloatingPoint
+                            : ScalarCallPreservationPolicy.Disabled,
                     preset is FinalWasmOptimization.None or FinalWasmOptimization.O0
                         ? ArrayBoundsCheckEliminationPolicy.Disabled
                         : ArrayBoundsCheckEliminationPolicy.Conservative,

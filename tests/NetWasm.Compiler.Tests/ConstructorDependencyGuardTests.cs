@@ -1211,6 +1211,7 @@ public sealed class ConstructorDependencyGuardTests
         "NetWasm.Compiler.Analysis.ValueSets.BodyWalks.NullAnswerReader",
         "NetWasm.Compiler.Analysis.ValueSets.BodyWalks.NullAnsweringCallStep",
         "NetWasm.Compiler.Analysis.ValueSets.BodyWalks.ReturnStep",
+        "NetWasm.Compiler.Analysis.ValueSets.BodyWalks.StopStep",
         "NetWasm.Compiler.Analysis.ValueSets.BodyWalks.TrackedVariablesFactory",
         "NetWasm.Compiler.Analysis.ValueSets.BodyWalks.TruthBranchStep",
         "NetWasm.Compiler.Analysis.ValueSets.BodyWalks.TypeTestStep",

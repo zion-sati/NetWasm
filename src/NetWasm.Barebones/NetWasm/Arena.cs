@@ -36,6 +36,21 @@ namespace NetWasm
 
         public string String([InterpolatedStringHandlerArgument("")] ref ArenaStringHandler handler) => handler.End();
 
+        // A string for the caller to write: what its characters are before that is not set.
+        public string String(int length, out Span<char> characters)
+        {
+            var text = new ArenaText(Blocks, length) { Length = length };
+            characters = text.Characters;
+            return text.End();
+        }
+
+        // The arena deletes the object when it is emptied or freed, the last one first.
+        public T Own<T>(T value) where T : class
+        {
+            Blocks->Own(value);
+            return value;
+        }
+
         // Empties the arena and keeps its memory.
         public void Reset() => Blocks->Reset();
 

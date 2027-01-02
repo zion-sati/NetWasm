@@ -165,10 +165,11 @@ public sealed class LambdaCompilationTests
             "AsyncLambdaFixture.EntryPoint",
             "Run"));
 
-        // The lambda is a runtime-async method, lowered onto CoreLib's RuntimeAsync: it takes its call mode and
-        // completes through it, with no state machine (whose builder's Start and AwaitUnsafeOnCompleted it once used).
+        // The lambda is a runtime-async method, lowered onto CoreLib's RuntimeAsync: it takes its call mode, and what
+        // completes it is inlined at every level. There is no state machine.
         Assert.NotEmpty(result.ApplicationModule);
         Assert.Contains(result.Program.MethodInstances.Values, method => method.Definition.Name == "TakeCallMode");
-        Assert.Contains(result.Program.MethodInstances.Values, method => method.Definition.Name == "Complete");
+        Assert.DoesNotContain(result.Program.MethodInstances.Values, method => method.Definition.Name == "MoveNext" &&
+            method.DeclaringType.FullName?.StartsWith("AsyncLambdaFixture.", StringComparison.Ordinal) == true);
     }
 }

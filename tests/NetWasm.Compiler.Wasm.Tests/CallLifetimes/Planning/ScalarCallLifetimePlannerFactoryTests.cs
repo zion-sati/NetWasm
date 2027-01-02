@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using System.Collections.Immutable;
+using NetWasm.Compiler.ComponentModel.Optimization;
 using NetWasm.Compiler.ControlFlow;
 using NetWasm.Compiler.ControlFlow.Structured;
 using NetWasm.Compiler.Core;
@@ -25,7 +26,7 @@ public sealed class ScalarCallLifetimePlannerFactoryTests
         var planner = ScalarCallLifetimePlannerFactory.Create(
             new ControlFlowGraphBuilderFactory().Create(), Loops, CallingInstructionClassifier.Instance);
 
-        var plan = planner.Plan(Method(LoopHeader(kind)), true);
+        var plan = planner.Plan(Method(LoopHeader(kind)), ScalarCallPreservationPolicy.Conservative);
 
         Assert.Equal([10], plan.CallLocals.Keys.ToArray());
         Assert.Equal([0], plan.CallLocals[10].ToArray());

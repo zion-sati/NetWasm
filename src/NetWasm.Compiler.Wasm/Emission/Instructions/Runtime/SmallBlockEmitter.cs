@@ -19,7 +19,7 @@ internal static class SmallBlockEmitter
 {
     private const int InlineLimit = 128;
 
-    // Every preset zeroes a known size inline, so it stops sooner.
+    // Every preset zeroes a known size inline, so it stops sooner where the target inlines no other blocks.
     private const int KnownSizeZeroLimit = 64;
     private const int AlignedCopyChunkLimit = 4;
 
@@ -101,11 +101,12 @@ internal static class SmallBlockEmitter
     }
 
     // Zeroes a block whose size the compiler knows, as initobj and default(T)
-    // do: up to 64 bytes, a store of 16, 8, 4, 2 or 1 bytes for each part,
-    // which a small struct needs only a few of.
-    public static bool TryEmitKnownSizeZero(IWasmInstructionWriter code, int destination, int size)
+    // do: a store of 16, 8, 4, 2 or 1 bytes for each part, which a small struct
+    // needs only a few of. Up to 64 bytes, or up to what a value frame zeroes
+    // with stores where the target inlines small blocks.
+    public static bool TryEmitKnownSizeZero(IWasmInstructionWriter code, int destination, int size, bool inlinesSmallBlocks)
     {
-        if (size > KnownSizeZeroLimit)
+        if (size > (inlinesSmallBlocks ? FrameRangeZeroing.MaximumStoredBytes : KnownSizeZeroLimit))
         {
             return false;
         }

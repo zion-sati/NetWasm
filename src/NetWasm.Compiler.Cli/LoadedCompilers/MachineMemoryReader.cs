@@ -12,6 +12,6 @@ internal sealed class MachineMemoryReader : IMachineMemoryReader
         // .NET notes the machine's load as it collects.
         GC.Collect(0);
         var memory = GC.GetGCMemoryInfo(GCKind.Any);
-        return new(memory.TotalAvailableMemoryBytes, memory.TotalAvailableMemoryBytes - memory.MemoryLoadBytes);
+        return MachineMemory.Of(memory.TotalAvailableMemoryBytes, memory.MemoryLoadBytes, memory.HeapSizeBytes, memory.HighMemoryLoadThresholdBytes);
     }
 }

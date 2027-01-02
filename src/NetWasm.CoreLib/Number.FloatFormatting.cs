@@ -390,34 +390,6 @@ namespace System
             return success;
         }
 
-        internal static unsafe void DecimalToNumber(scoped ref decimal d, ref NumberBuffer number)
-        {
-            byte* buffer = number.DigitsPtr;
-            number.DigitsCount = DecimalPrecision;
-            number.IsNegative = decimal.IsNegative(d);
-
-            byte* p = buffer + DecimalPrecision;
-            while ((d.Mid | d.High) != 0)
-            {
-                p = UInt32ToDecChars(p, decimal.DecDivMod1E9(ref d), 9);
-            }
-            p = UInt32ToDecChars(p, d.Low, 0);
-
-            int i = (int)((buffer + DecimalPrecision) - p);
-
-            number.DigitsCount = i;
-            number.Scale = i - d.Scale;
-
-            byte* dst = number.DigitsPtr;
-            while (--i >= 0)
-            {
-                *dst++ = *p++;
-            }
-            *dst = (byte)'\0';
-
-            number.CheckConsistency();
-        }
-
         private static unsafe void FormatFloatingPointAsHex<TNumber, TChar>(ref ValueListBuilder<TChar> vlb, TNumber value, char fmt, int precision, NumberFormatInfo info)
             where TNumber : unmanaged, IBinaryFloatParseAndFormatInfo<TNumber>
             where TChar : unmanaged, IUtfChar<TChar>

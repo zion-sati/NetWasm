@@ -52,6 +52,30 @@ public sealed class WasmSimilarFunctionMergerTests
         Assert.Equal(Content(Body([], Get(0), [Drop])), bodies[7]);
     }
 
+    // Function 2 stays as it is; 3 and 4 share the body that becomes function 5. The callees' lengths come by function index.
+    [Fact]
+    public void ACopyThatIsLeftOutKeepsItsBody()
+    {
+        var left = Body([], Get(0), Const(3), [Add], Call(1));
+        var copies = new Copies(copy => copy.Function != 2);
+
+        var result = Merger(new Choice(_ => true), copies).Merge(FunctionModule([.. Program, (0, left)]));
+
+        Assert.Equal(2, result.Functions);
+        var bodies = Bodies(result.Module);
+        Assert.Equal(Content(Program[2].Body), bodies[2]);
+        Assert.Equal(Content(Body([], Get(0), Const(2), Call(5))), bodies[3]);
+        Assert.Equal([FirstCallee.Length - 1, SecondCallee.Length - 1, 9, 9, 9], copies.Lengths);
+    }
+
+    [Fact]
+    public void OneCopyAloneSharesNothing()
+    {
+        var module = FunctionModule(Program);
+
+        Assert.Same(module, Merger(new Choice(_ => true), new Copies(copy => copy.Function != 2)).Merge(module).Module);
+    }
+
     [Fact]
     public void ASetThatDoesNotPayKeepsItsFunctions()
     {
@@ -133,7 +157,8 @@ public sealed class WasmSimilarFunctionMergerTests
     {
         object[] collaborators =
         [
-            new WasmSimilarFunctionFinder(new WasmFunctionShapeReader()), new WasmFunctionTypeReader(), new WasmSharedFunctionPlanner(),
+            new WasmSimilarFunctionFinder(new WasmFunctionShapeReader()), new WasmFunctionTypeReader(), new WasmFunctionLengthReader(),
+            new WasmSharedCopySelector(new WasmLoopCallReader()), new WasmSharedFunctionPlanner(),
             new WasmSharedFunctionTablePlacer(new WasmReferenceTypesReader()), new WasmSharedFunctionProfitability(), new WasmSharedFunctionSlotPlanner(),
             new WasmSharedFunctionTypePlanner(), new WasmSharedBodyWriter(), new WasmForwardingBodyWriter(),
             new WasmFunctionAdditionWriter(new WasmOffsetSectionGuard()),
@@ -148,8 +173,9 @@ public sealed class WasmSimilarFunctionMergerTests
         }
     }
 
-    private static WasmSimilarFunctionMerger Merger(IWasmSharedFunctionProfitability profitability) => new(
-        new WasmSimilarFunctionFinder(new WasmFunctionShapeReader()), new WasmFunctionTypeReader(), new WasmSharedFunctionPlanner(),
+    private static WasmSimilarFunctionMerger Merger(IWasmSharedFunctionProfitability profitability, IWasmSharedCopySelector? copies = null) => new(
+        new WasmSimilarFunctionFinder(new WasmFunctionShapeReader()), new WasmFunctionTypeReader(), new WasmFunctionLengthReader(),
+        copies ?? new WasmSharedCopySelector(new WasmLoopCallReader()), new WasmSharedFunctionPlanner(),
         new WasmSharedFunctionTablePlacer(new WasmReferenceTypesReader()), profitability, new WasmSharedFunctionSlotPlanner(), new WasmSharedFunctionTypePlanner(),
         new WasmSharedBodyWriter(), new WasmForwardingBodyWriter(), new WasmFunctionAdditionWriter(new WasmOffsetSectionGuard()));
 
@@ -161,6 +187,17 @@ public sealed class WasmSimilarFunctionMergerTests
         {
             FunctionCounts.Add(functionCount);
             return pays(merged);
+        }
+    }
+
+    private sealed class Copies(Func<WasmFunctionCopy, bool> keeps) : IWasmSharedCopySelector
+    {
+        public IReadOnlyList<int?> Lengths { get; private set; } = [];
+
+        public WasmSimilarFunctions Choose(byte[] coreModule, WasmSimilarFunctions functions, IReadOnlyList<int?> lengths)
+        {
+            Lengths = lengths;
+            return functions with { Copies = [.. functions.Copies.Where(keeps)] };
         }
     }
 

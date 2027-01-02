@@ -147,6 +147,18 @@ internal static class BarebonesModule
         return Start("wasmtime", "run", path);
     }
 
+    // What the module prints as a component of the command world.
+    public static string RunComponentInWasmtime(CompilationResult compiled, TestAssets assets)
+    {
+        var path = Path.Combine(assets.Directory, "barebones.wasm");
+        var embedded = Path.Combine(assets.Directory, "barebones.embedded.wasm");
+        var component = Path.Combine(assets.Directory, "barebones.component.wasm");
+        File.WriteAllBytes(path, compiled.ApplicationModule);
+        Start("wasm-tools", "component", "embed", "--world", "command", Path.Combine(assets.Root, "src", "NetWasm.Toolchain", "wit"), path, "-o", embedded);
+        Start("wasm-tools", "component", "new", embedded, "-o", component);
+        return Start("wasmtime", "run", "-Sp3", component);
+    }
+
     // The module as text.
     public static string Text(CompilationResult compiled, string directory)
     {

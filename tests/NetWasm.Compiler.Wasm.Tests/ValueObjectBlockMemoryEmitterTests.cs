@@ -110,8 +110,14 @@ public sealed class ValueObjectBlockMemoryEmitterTests
         Assert.Contains(instructions, instruction => instruction.Opcode == WasmOpcodes.I32Store);
     }
 
-    [Fact]
-    public void InitializeObjectAndDefaultFillValuesOverSixtyFourBytes()
+    // Stores zero up to 64 bytes, and 256 where small blocks are inlined.
+    [Theory]
+    [InlineData(64, false, 0)]
+    [InlineData(80, false, 1)]
+    [InlineData(80, true, 0)]
+    [InlineData(256, true, 0)]
+    [InlineData(272, true, 1)]
+    public void InitializeObjectAndDefaultFillLargeValues(int size, bool inlines, int fills)
     {
         var initialize = CreateRequest(
             CilOperation.InitializeObject,
@@ -124,19 +130,24 @@ public sealed class ValueObjectBlockMemoryEmitterTests
             CreateMethodEmissionContext() with
             {
                 ValueLayout = new ValueFrameLayout(
-                    96,
+                    280,
                     [],
                     [],
                     ImmutableDictionary<int, int>.Empty.Add(0, 8),
                     []),
             });
-        var emitter = (IInstructionCommandProvider)CreateEmitter(valueSize: 80);
+        var emitter = (IInstructionCommandProvider)CreateEmitter(valueSize: size);
 
-        Emit(emitter, initialize);
-        Emit(emitter, defaultValue);
-
-        Assert.Contains(((RecordingInstructionWriter)GetCodeWriter(initialize)).ToInstructions(), IsMemoryFill);
-        Assert.Contains(((RecordingInstructionWriter)GetCodeWriter(defaultValue)).ToInstructions(), IsMemoryFill);
+        foreach (var created in new[] { initialize, defaultValue })
+        {
+            var request = created with { Target = created.Target with { InlineSmallBlockOperations = inlines } };
+            RegisterInstructionWriter(request, (RecordingInstructionWriter)GetCodeWriter(created));
+            Emit(emitter, request);
+            var instructions = ((RecordingInstructionWriter)GetCodeWriter(request)).ToInstructions();
+            Assert.Equal(fills, instructions.Count(IsMemoryFill));
+            Assert.Equal(fills == 0 ? size / 16 : 0, instructions.Count(static instruction =>
+                instruction is { Opcode: WasmOpcodes.SimdPrefixed, Operand.Alignment: WasmSimdOpcodes.V128Store }));
+        }
     }
 
     private static bool IsMemoryFill(WasmInstruction instruction) =>
@@ -277,6 +288,7 @@ public sealed class ValueObjectBlockMemoryEmitterTests
     [InlineData(WasmTarget.Wasm32, true, true, 12, 0, 2)]
     [InlineData(WasmTarget.Wasm64, true, true, 12, 0, 2)]
     [InlineData(WasmTarget.Wasm64, true, true, 500, 1, 0)]
+    [InlineData(WasmTarget.Wasm32, true, true, 128, 0, 0)]
     public void AFixedStackBlockIsAnAddressInTheFrame(WasmTarget target, bool zeroed, bool inlines, int size, int fills, int stores)
     {
         var context = CreateMethodEmissionContext();

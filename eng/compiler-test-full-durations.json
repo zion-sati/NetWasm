@@ -2505,9 +2505,9 @@
       "cases": 1,
       "durationSeconds": 0.0006547
     },
-    "NetWasm.Compiler.Tests.Analysis.Arrays.ArrayAddressInductionRewriterTests.KeepsTheRewriteOnlyWhenEveryDataReferenceIsProven": {
-      "cases": 5,
-      "durationSeconds": 0.0071938
+    "NetWasm.Compiler.Tests.Analysis.Arrays.ArrayAddressInductionRewriterTests.KeepsARewriteWhoseEveryDataReferenceIsProven": {
+      "cases": 8,
+      "durationSeconds": 0.031988
     },
     "NetWasm.Compiler.Tests.Analysis.Arrays.ArrayAddressInductionWriterTests.ALoopEnteredAtItsConditionSetsItsReferencesBeforeTheJumpThereAndRedirectsOtherJumps": {
       "cases": 1,
@@ -2520,6 +2520,10 @@
     "NetWasm.Compiler.Tests.Analysis.Arrays.ArrayAddressInductionWriterTests.ALoopWhoseRewriteWouldTouchAnEarlierOnesInstructionsIsLeftAlone": {
       "cases": 1,
       "durationSeconds": 0.0038617
+    },
+    "NetWasm.Compiler.Tests.Analysis.Arrays.ArrayAddressInductionWriterTests.ASkippedReferencesAccessesStay": {
+      "cases": 1,
+      "durationSeconds": 0.0018853
     },
     "NetWasm.Compiler.Tests.Analysis.Arrays.ArrayAddressInductionWriterTests.BodyIsLeftAlone": {
       "cases": 8,
@@ -29601,6 +29605,10 @@
       "cases": 3,
       "durationSeconds": 13.6407845
     },
+    "NetWasm.Compiler.Tests.ArrayLoopUnrollingCompilationTests.ALoopThatLeavesItsIndexInAnOutParameterIsUnrolled": {
+      "cases": 1,
+      "durationSeconds": 2.065147
+    },
     "NetWasm.Compiler.Tests.ArrayLoopUnrollingCompilationTests.PreservesTailOverflowAndFloatingOrder": {
       "cases": 4,
       "durationSeconds": 14.133233
@@ -38313,6 +38321,10 @@
       "cases": 4,
       "durationSeconds": 408.8913941
     },
+    "NetWasm.Compiler.Tests.Correctness.StoredGridCorpusTests.ALoopReadsTheShapeOfTheArrayItRunsOver": {
+      "cases": 1,
+      "durationSeconds": 18.4915914
+    },
     "NetWasm.Compiler.Tests.Correctness.StringBuilderAppendCompatibilityTests.StringBuilderAppendsMatchDesktopAtEveryChunkPosition": {
       "cases": 1,
       "durationSeconds": 160.6601709
@@ -45508,6 +45520,10 @@
     "NetWasm.Compiler.Tests.LoopArgumentLocalizerTests.AnInstanceMethodsParametersFollowItsReceiver": {
       "cases": 1,
       "durationSeconds": 0.0047932
+    },
+    "NetWasm.Compiler.Tests.LoopArgumentLocalizerTests.AnIntArgumentTheLoopOnlyWritesMoves": {
+      "cases": 1,
+      "durationSeconds": 0.0005998
     },
     "NetWasm.Compiler.Tests.LoopArgumentLocalizerTests.AnIntArgumentTheLoopWritesMovesWithItsStores": {
       "cases": 1,
@@ -54737,6 +54753,10 @@
       "cases": 1,
       "durationSeconds": 3.7820242
     },
+    "NetWasm.Compiler.Tests.ScalarCallPreservationCompilationTests.AValueALoopChangesIsStoredBeforeTheCallBehindIt": {
+      "cases": 2,
+      "durationSeconds": 2.271757
+    },
     "NetWasm.Compiler.Tests.ScalarCallPreservationCompilationTests.PreservesScalarBitsAndExceptionalReturn": {
       "cases": 4,
       "durationSeconds": 11.403066
@@ -60309,14 +60329,18 @@
     "NetWasm.Compiler.Tests.Analysis.Arrays.ArrayAccessRecorderRegistryTests.AnOperationResolvesToTheRecorderThatTakesIt": 0.0081851,
     "NetWasm.Compiler.Tests.Analysis.Arrays.ArrayAccessRecorderRegistryTests.MissingRecordersFail": 0.001567,
     "NetWasm.Compiler.Tests.Analysis.Arrays.ArrayAddressInductionRewriterTests.CollaboratorsAndBodyAreRequired": 0.0006547,
-    "NetWasm.Compiler.Tests.Analysis.Arrays.ArrayAddressInductionRewriterTests.KeepsTheRewriteOnlyWhenEveryDataReferenceIsProven(shape: \"disabled\", kept: False)": 4.1e-06,
-    "NetWasm.Compiler.Tests.Analysis.Arrays.ArrayAddressInductionRewriterTests.KeepsTheRewriteOnlyWhenEveryDataReferenceIsProven(shape: \"every unproven reference proven\", kept: True)": 0.0007647,
-    "NetWasm.Compiler.Tests.Analysis.Arrays.ArrayAddressInductionRewriterTests.KeepsTheRewriteOnlyWhenEveryDataReferenceIsProven(shape: \"nothing unproven\", kept: True)": 0.0062831,
-    "NetWasm.Compiler.Tests.Analysis.Arrays.ArrayAddressInductionRewriterTests.KeepsTheRewriteOnlyWhenEveryDataReferenceIsProven(shape: \"nothing written\", kept: False)": 1.69e-05,
-    "NetWasm.Compiler.Tests.Analysis.Arrays.ArrayAddressInductionRewriterTests.KeepsTheRewriteOnlyWhenEveryDataReferenceIsProven(shape: \"one unproven reference not proven\", kept: False)": 0.000125,
+    "NetWasm.Compiler.Tests.Analysis.Arrays.ArrayAddressInductionRewriterTests.KeepsARewriteWhoseEveryDataReferenceIsProven(shape: \"another not proven without the first\", unproven: [3, 9, 4], without: [3, 7], kept: False)": 0.0001549,
+    "NetWasm.Compiler.Tests.Analysis.Arrays.ArrayAddressInductionRewriterTests.KeepsARewriteWhoseEveryDataReferenceIsProven(shape: \"disabled\", unproven: [3, 5], without: null, kept: False)": 1.4e-05,
+    "NetWasm.Compiler.Tests.Analysis.Arrays.ArrayAddressInductionRewriterTests.KeepsARewriteWhoseEveryDataReferenceIsProven(shape: \"every unproven reference proven\", unproven: [3, 5], without: null, kept: True)": 2e-05,
+    "NetWasm.Compiler.Tests.Analysis.Arrays.ArrayAddressInductionRewriterTests.KeepsARewriteWhoseEveryDataReferenceIsProven(shape: \"nothing unproven without the one that is not\", unproven: [3, 9, 4], without: [], kept: True)": 4.93e-05,
+    "NetWasm.Compiler.Tests.Analysis.Arrays.ArrayAddressInductionRewriterTests.KeepsARewriteWhoseEveryDataReferenceIsProven(shape: \"nothing unproven\", unproven: [], without: null, kept: True)": 0.000125,
+    "NetWasm.Compiler.Tests.Analysis.Arrays.ArrayAddressInductionRewriterTests.KeepsARewriteWhoseEveryDataReferenceIsProven(shape: \"nothing written without the one that is not\", unproven: [3, 9, 4], without: null, kept: False)": 0.0312137,
+    "NetWasm.Compiler.Tests.Analysis.Arrays.ArrayAddressInductionRewriterTests.KeepsARewriteWhoseEveryDataReferenceIsProven(shape: \"nothing written\", unproven: null, without: null, kept: False)": 0.0003593,
+    "NetWasm.Compiler.Tests.Analysis.Arrays.ArrayAddressInductionRewriterTests.KeepsARewriteWhoseEveryDataReferenceIsProven(shape: \"the others proven without the one that is not\", unproven: [3, 9, 4], without: [5, 8], kept: True)": 5.18e-05,
     "NetWasm.Compiler.Tests.Analysis.Arrays.ArrayAddressInductionWriterTests.ALoopEnteredAtItsConditionSetsItsReferencesBeforeTheJumpThereAndRedirectsOtherJumps": 0.0148689,
     "NetWasm.Compiler.Tests.Analysis.Arrays.ArrayAddressInductionWriterTests.ALoopEnteredAtItsHeadSetsItsReferenceAfterTheInstructionBefore": 0.0155838,
     "NetWasm.Compiler.Tests.Analysis.Arrays.ArrayAddressInductionWriterTests.ALoopWhoseRewriteWouldTouchAnEarlierOnesInstructionsIsLeftAlone": 0.0038617,
+    "NetWasm.Compiler.Tests.Analysis.Arrays.ArrayAddressInductionWriterTests.ASkippedReferencesAccessesStay": 0.0018853,
     "NetWasm.Compiler.Tests.Analysis.Arrays.ArrayAddressInductionWriterTests.BodyIsLeftAlone(shape: \"a long counter\")": 0.000151,
     "NetWasm.Compiler.Tests.Analysis.Arrays.ArrayAddressInductionWriterTests.BodyIsLeftAlone(shape: \"a loop without counters\")": 0.000632,
     "NetWasm.Compiler.Tests.Analysis.Arrays.ArrayAddressInductionWriterTests.BodyIsLeftAlone(shape: \"a protected region\")": 0.0001447,
@@ -74359,6 +74383,7 @@
     "NetWasm.Compiler.Tests.ArrayLoopUnrollingCompilationTests.ABoundIsTestedOnceBeforeTheLoop(optimization: O1)": 4.557287,
     "NetWasm.Compiler.Tests.ArrayLoopUnrollingCompilationTests.ABoundIsTestedOnceBeforeTheLoop(optimization: O2)": 5.4652146,
     "NetWasm.Compiler.Tests.ArrayLoopUnrollingCompilationTests.ABoundIsTestedOnceBeforeTheLoop(optimization: O3)": 3.6182829,
+    "NetWasm.Compiler.Tests.ArrayLoopUnrollingCompilationTests.ALoopThatLeavesItsIndexInAnOutParameterIsUnrolled": 2.065147,
     "NetWasm.Compiler.Tests.ArrayLoopUnrollingCompilationTests.PreservesTailOverflowAndFloatingOrder(target: Wasm32, enabled: False)": 4.0653865,
     "NetWasm.Compiler.Tests.ArrayLoopUnrollingCompilationTests.PreservesTailOverflowAndFloatingOrder(target: Wasm32, enabled: True)": 3.3326018,
     "NetWasm.Compiler.Tests.ArrayLoopUnrollingCompilationTests.PreservesTailOverflowAndFloatingOrder(target: Wasm64, enabled: False)": 3.190846,
@@ -84434,6 +84459,7 @@
     "NetWasm.Compiler.Tests.Correctness.StjSourceGenerationAsyncAcceptanceTests.GeneratedStreamRoundTripExecutesForEveryProfileAndTarget(profileName: \"Debug\", target: Wasm64)": 126.2428483,
     "NetWasm.Compiler.Tests.Correctness.StjSourceGenerationAsyncAcceptanceTests.GeneratedStreamRoundTripExecutesForEveryProfileAndTarget(profileName: \"Release\", target: Wasm32)": 99.5227466,
     "NetWasm.Compiler.Tests.Correctness.StjSourceGenerationAsyncAcceptanceTests.GeneratedStreamRoundTripExecutesForEveryProfileAndTarget(profileName: \"Release\", target: Wasm64)": 120.1021161,
+    "NetWasm.Compiler.Tests.Correctness.StoredGridCorpusTests.ALoopReadsTheShapeOfTheArrayItRunsOver": 18.4915914,
     "NetWasm.Compiler.Tests.Correctness.StringBuilderAppendCompatibilityTests.StringBuilderAppendsMatchDesktopAtEveryChunkPosition": 160.6601709,
     "NetWasm.Compiler.Tests.Correctness.StringCompareSplitCorpusTests.CompareAndSplitMatchDesktop(optimization: O3)": 109.6715467,
     "NetWasm.Compiler.Tests.Correctness.StringCompareSplitCorpusTests.CompareAndSplitMatchDesktop(optimization: Oz)": 107.0193499,
@@ -90440,6 +90466,7 @@
     "NetWasm.Compiler.Tests.LoopArgumentLocalizerTests.AnArgumentTheRuleDoesNotCoverStaysAnArgument(shape: \"no loop\")": 2.1e-05,
     "NetWasm.Compiler.Tests.LoopArgumentLocalizerTests.AnArgumentTheRuleDoesNotCoverStaysAnArgument(shape: \"read only outside the loop\")": 0.0012989,
     "NetWasm.Compiler.Tests.LoopArgumentLocalizerTests.AnInstanceMethodsParametersFollowItsReceiver": 0.0047932,
+    "NetWasm.Compiler.Tests.LoopArgumentLocalizerTests.AnIntArgumentTheLoopOnlyWritesMoves": 0.0005998,
     "NetWasm.Compiler.Tests.LoopArgumentLocalizerTests.AnIntArgumentTheLoopWritesMovesWithItsStores": 0.004854,
     "NetWasm.Compiler.Tests.LoopArgumentLocalizerTests.DisabledItChangesNothingAndItRejectsNoBody": 0.0008741,
     "NetWasm.Compiler.Tests.LoopArgumentLocalizerTests.OnlyTheArgumentsTheRuleCoversMove": 0.0037153,
@@ -96277,10 +96304,14 @@
     "NetWasm.Compiler.Tests.RvaSpanLocalEliminatorComposedTests.ReadsTheLengthOfASpanAssignedOnceAheadOfItsReads(shape: \"length read in unreachable code\", rewritten: False)": 0.0011364,
     "NetWasm.Compiler.Tests.RvaSpanLocalEliminatorComposedTests.ReadsTheLengthOfASpanAssignedOnceAheadOfItsReads(shape: \"length read\", rewritten: True)": 0.0006243,
     "NetWasm.Compiler.Tests.SatelliteAssemblyCompilationTests.SatellitesOfDifferentCulturesAreLeftOut": 3.7820242,
-    "NetWasm.Compiler.Tests.ScalarCallPreservationCompilationTests.PreservesScalarBitsAndExceptionalReturn(target: Wasm32, preservation: Disabled)": 2.8872722,
-    "NetWasm.Compiler.Tests.ScalarCallPreservationCompilationTests.PreservesScalarBitsAndExceptionalReturn(target: Wasm32, preservation: Enabled)": 2.461172,
-    "NetWasm.Compiler.Tests.ScalarCallPreservationCompilationTests.PreservesScalarBitsAndExceptionalReturn(target: Wasm64, preservation: Disabled)": 3.1704469,
-    "NetWasm.Compiler.Tests.ScalarCallPreservationCompilationTests.PreservesScalarBitsAndExceptionalReturn(target: Wasm64, preservation: Enabled)": 2.8841749,
+    "NetWasm.Compiler.Tests.ScalarCallPreservationCompilationTests.AValueALoopChangesIsStoredBeforeTheCallBehindIt(optimization: O3, integers: True)": 1.1878051,
+    "NetWasm.Compiler.Tests.ScalarCallPreservationCompilationTests.AValueALoopChangesIsStoredBeforeTheCallBehindIt(optimization: Oz, integers: False)": 1.0839519,
+    "NetWasm.Compiler.Tests.ScalarCallPreservationCompilationTests.PreservesScalarBitsAndExceptionalReturn(target: Wasm32, preservation: Auto, optimization: Oz)": 1.1404102,
+    "NetWasm.Compiler.Tests.ScalarCallPreservationCompilationTests.PreservesScalarBitsAndExceptionalReturn(target: Wasm32, preservation: Disabled, optimization: O3)": 1.2801267,
+    "NetWasm.Compiler.Tests.ScalarCallPreservationCompilationTests.PreservesScalarBitsAndExceptionalReturn(target: Wasm32, preservation: Enabled, optimization: O3)": 1.3341186,
+    "NetWasm.Compiler.Tests.ScalarCallPreservationCompilationTests.PreservesScalarBitsAndExceptionalReturn(target: Wasm64, preservation: Auto, optimization: Oz)": 1.3955069,
+    "NetWasm.Compiler.Tests.ScalarCallPreservationCompilationTests.PreservesScalarBitsAndExceptionalReturn(target: Wasm64, preservation: Disabled, optimization: O3)": 1.0825754,
+    "NetWasm.Compiler.Tests.ScalarCallPreservationCompilationTests.PreservesScalarBitsAndExceptionalReturn(target: Wasm64, preservation: Enabled, optimization: O3)": 3.1913383,
     "NetWasm.Compiler.Tests.SearchValuesCompatibilityCompilationTests.CompilerPreservesScalarSearchValuesContracts(optimize: False, target: Wasm32)": 14.4487729,
     "NetWasm.Compiler.Tests.SearchValuesCompatibilityCompilationTests.CompilerPreservesScalarSearchValuesContracts(optimize: False, target: Wasm64)": 12.7297881,
     "NetWasm.Compiler.Tests.SearchValuesCompatibilityCompilationTests.CompilerPreservesScalarSearchValuesContracts(optimize: True, target: Wasm32)": 14.2692213,

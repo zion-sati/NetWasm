@@ -1,13 +1,16 @@
 // Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
 // SPDX-License-Identifier: MIT
 
+using System.Buffers;
 using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 using System.Text;
+using System.Text.Unicode;
 
 namespace System
 {
     // The text of a value whose type the caller's generic argument names, as UTF-16 or UTF-8. A program pays for the types it writes.
-    internal static unsafe class ValueText
+    internal static unsafe partial class ValueText
     {
         internal static bool TryWrite<T, TChar>(T value, Span<TChar> destination, out int written)
         {
@@ -17,6 +20,11 @@ namespace System
             if (typeof(T) == typeof(StringBuilder)) return TryWriteText(TextOf(Unsafe.As<T, StringBuilder>(ref value)), destination, out written);
             if (typeof(T) == typeof(double)) return Number.TryWriteFloating(Unsafe.BitCast<T, double>(value), destination, out written);
             if (typeof(T) == typeof(float)) return Number.TryWriteFloating(Unsafe.BitCast<T, float>(value), destination, out written);
+            return TryWriteOwn(value, destination, out written);
+        }
+
+        private static bool TryWriteInteger<T, TChar>(T value, Span<TChar> destination, out int written)
+        {
             RequireInteger<T>();
             var bits = ReadBits(value, out var negative);
             return Number.TryWriteDecimal(negative ? 0 - bits : bits, negative, 1, destination, out written);
@@ -30,6 +38,11 @@ namespace System
             if (typeof(T) == typeof(StringBuilder)) return TryWriteText(TextOf(Unsafe.As<T, StringBuilder>(ref value)), destination, out written);
             if (typeof(T) == typeof(double)) return Number.TryFormatFloating(Unsafe.BitCast<T, double>(value), format, destination, out written);
             if (typeof(T) == typeof(float)) return Number.TryFormatFloating(Unsafe.BitCast<T, float>(value), format, destination, out written);
+            return TryWriteOwn(value, destination, out written, format);
+        }
+
+        private static bool TryWriteInteger<T, TChar>(T value, Span<TChar> destination, out int written, ReadOnlySpan<char> format)
+        {
             RequireInteger<T>();
             var bits = ReadBits(value, out var negative);
             return Number.TryFormat(negative ? 0 - bits : bits, negative, bits & ulong.MaxValue >> 64 - 8 * sizeof(T), format, destination,
@@ -71,31 +84,8 @@ namespace System
                 for (; written < text.Length; written++) destination[written] = Number.Character<TChar>(text[written]);
                 return true;
             }
-            int length = 0;
-            for (int index = 0; index < text.Length; index++)
-            {
-                int character = text[index];
-                int bytes = character < 0x80 ? 1 : character < 0x800 ? 2 : 3;
-                if (bytes == 3 && (character & 0xF800) == 0xD800)
-                {
-                    int next = character < 0xDC00 && index + 1 < text.Length ? text[index + 1] - 0xDC00 : -1;
-                    bool pair = (uint)next < 0x400;
-                    character = pair ? 0x10000 + (character - 0xD800 << 10) + next : 0xFFFD;
-                    if (pair)
-                    {
-                        bytes = 4;
-                        index++;
-                    }
-                }
-                if (bytes > destination.Length - length) return false;
-                for (int place = bytes - 1; place > 0; place--)
-                {
-                    destination[length + place] = Number.Character<TChar>(0x80 | character & 0x3F);
-                    character >>= 6;
-                }
-                destination[length] = Number.Character<TChar>(bytes == 1 ? character : 0xF00 >> bytes & 0xFF | character);
-                length += bytes;
-            }
+            if (Utf8.FromUtf16(text, MemoryMarshal.CreateSpan(ref Unsafe.As<TChar, byte>(ref MemoryMarshal.GetReference(destination)), destination.Length),
+                out _, out int length) != OperationStatus.Done) return false;
             written = length;
             return true;
         }

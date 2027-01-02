@@ -10,8 +10,8 @@ using NetWasm.Compiler.ControlFlow;
 namespace NetWasm.Compiler.Analysis.BlockLayout;
 
 // The planned order with each exception region in one piece, where the first of its blocks was planned. Inside a protected
-// block or a handler the planned order holds too, but for its first block, which it is entered through. Code nothing
-// reaches goes, inside a region too.
+// block or a handler the planned order holds too, but for its first block, which it is entered through, and a filter's last,
+// which it ends with. Code nothing reaches goes, inside a region too.
 internal sealed class RegionBlockOrderPlanner(IBlockOrderPlanner orders, IRegionTreeReader regions) : IBlockOrderPlanner
 {
     private readonly IBlockOrderPlanner _orders = orders ?? throw new ArgumentNullException(nameof(orders));
@@ -22,11 +22,20 @@ internal sealed class RegionBlockOrderPlanner(IBlockOrderPlanner orders, IRegion
         ArgumentNullException.ThrowIfNull(graph);
         if (_orders.Plan(graph) is not { } planned) return null;
         if (graph.MethodBody.ExceptionRegions.IsEmpty) return planned;
+        var filterEnds = FilterEnds(graph);
         var places = new int[graph.Blocks.Length];
         Array.Fill(places, int.MaxValue);
-        for (var place = 0; place < planned.Length; place++) places[planned[place]] = place;
-        return [.. Ordered(_regions.Read(graph), places).Blocks.Where(graph.ReachableBlocks.Contains)];
+        for (var place = 0; place < planned.Length; place++)
+        {
+            if (!filterEnds.Contains(planned[place])) places[planned[place]] = place;
+        }
+        return [.. Ordered(_regions.Read(graph), places).Blocks.Where(block => graph.ReachableBlocks.Contains(block) || filterEnds.Contains(block))];
     }
+
+    // A filter has to end with its endfilter, whatever goes on to it: where the filter always throws, nothing does.
+    private static HashSet<int> FilterEnds(ControlFlowGraph graph) => graph.MethodBody.ExceptionRegions
+        .Where(region => region.FilterOffset is { } filter && graph.ReachableBlocks.Contains(graph.GetBlockAtOffset(filter).Index))
+        .Select(region => graph.GetBlockAtOffset(region.HandlerOffset).Index - 1).ToHashSet();
 
     // Each range is listed after the one it is inside, and going back every range finds those inside it in order: a call per level
     // would need as deep a stack as the regions nest.

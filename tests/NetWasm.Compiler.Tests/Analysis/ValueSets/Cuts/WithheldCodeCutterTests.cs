@@ -53,6 +53,17 @@ public sealed class WithheldCodeCutterTests
         Assert.DoesNotContain(cut.Instructions, static instruction => instruction.Operation == CilOperation.StoreStaticField);
     }
 
+    // The load may go later, so the stop says by itself what it waits for.
+    [Fact]
+    public void AStopAfterAnUnmadeClassesFieldNamesTheClass()
+    {
+        var body = Body(Main, [], Number(3), With(CilOperation.Call, Take), Op(CilOperation.Pop), Op(CilOperation.Return)).Body;
+
+        var cut = Cutter.Cut(body, [], [new(1, ValueGate.Made(Take.Definition.DeclaringType), LeavesValue: true) { Unmade = Take.Definition.DeclaringType }]);
+
+        Assert.Equal(new CilOperand.NeverRuns { RuledOut = true, Unmade = Take.Definition.DeclaringType }, cut.Instructions[4].Operand);
+    }
+
     [Fact]
     public void TheBodyIsRequired() => Assert.Throws<ArgumentNullException>(() => Cutter.Cut(null!, [], []));
 }

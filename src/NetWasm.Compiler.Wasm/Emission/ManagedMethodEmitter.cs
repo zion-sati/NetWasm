@@ -93,7 +93,7 @@ internal sealed class ManagedMethodEmitter(
         ManagedAggregateSsaPlan? managedAggregateValues = null,
         BranchPrefixDuplicationPolicy branchPrefixDuplication = BranchPrefixDuplicationPolicy.Disabled,
         bool enableArrayMetadataCaching = false,
-        bool enableScalarCallPreservation = false,
+        ScalarCallPreservationPolicy scalarCallPreservation = ScalarCallPreservationPolicy.Disabled,
         bool hoistArrayNullChecks = false,
         LoopRotationPolicy loopRotation = LoopRotationPolicy.Disabled,
         bool eliminateArrayStoreChecks = false,
@@ -153,7 +153,7 @@ internal sealed class ManagedMethodEmitter(
             byRefEffects,
             addressTakenScalarPromotions,
             addressTakenAggregatePromotions,
-            scalarCallLifetimes.Plan(emissionStructure, enableScalarCallPreservation),
+            scalarCallLifetimes.Plan(emissionStructure, scalarCallPreservation),
             // A value returned in results has no buffer to live in; its lanes keep it out of the frame too.
             returnShape is null
                 ? returnBufferLocals.Find(emissionStructure, rootMap)
@@ -196,7 +196,7 @@ internal sealed class ManagedMethodEmitter(
                 index => index, index => emissionStructure.Header.LocalSignatureTypes[index]), []),
         };
         var arrayPlan = arrayMetadata.Plan(emissionStructure, enableArrayMetadataCaching, hoistArrayNullChecks);
-        if (enableScalarCallPreservation)
+        if (scalarCallPreservation == ScalarCallPreservationPolicy.Conservative)
         {
             arrayPlan = arrayPlan with { LoopEntries = arrayLoopEntries.Plan(emissionStructure, arrayPlan) };
         }

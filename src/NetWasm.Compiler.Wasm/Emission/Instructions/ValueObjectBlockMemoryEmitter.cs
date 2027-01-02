@@ -79,7 +79,7 @@ internal sealed class ValueObjectBlockMemoryEmitter(
         var layout = values.GetValueLayout(types.Resolve(request.Instruction, request.Header.MethodInstance));
         var address = GetStackLocal(request.Context, slot, request.Stack[slot]);
         nullChecks.Emit(request, code, address, request.Stack[slot]);
-        if (!SmallBlockEmitter.TryEmitKnownSizeZero(code, address, layout.Size))
+        if (!SmallBlockEmitter.TryEmitKnownSizeZero(code, address, layout.Size, request.Target.InlineSmallBlockOperations))
         {
             EmitZeroFill(code, address, layout.Size);
         }
@@ -122,7 +122,7 @@ internal sealed class ValueObjectBlockMemoryEmitter(
         EmitValueFrameAddress(code, request.Context, block.FrameOffset);
         code.Write(WasmInstruction.WithOperand(WasmOpcodes.LocalSet, WasmInstructionOperand.Unsigned((uint)address)));
         if (request.Header.InitializesLocals && !(request.Target.InlineSmallBlockOperations &&
-                SmallBlockEmitter.TryEmitKnownSizeZero(code, address, block.Size)))
+                SmallBlockEmitter.TryEmitKnownSizeZero(code, address, block.Size, true)))
         {
             EmitZeroFill(code, address, block.Size);
         }
@@ -225,7 +225,8 @@ internal sealed class ValueObjectBlockMemoryEmitter(
             request.Instruction.Offset];
         EmitValueFrameAddress(code, request.Context, offset);
         code.Write(WasmInstruction.WithOperand(WasmOpcodes.LocalSet, WasmInstructionOperand.Unsigned((uint)(request.Context.ObjectTemporary))));
-        if (!SmallBlockEmitter.TryEmitKnownSizeZero(code, request.Context.ObjectTemporary, layout.Size))
+        if (!SmallBlockEmitter.TryEmitKnownSizeZero(code, request.Context.ObjectTemporary, layout.Size,
+                request.Target.InlineSmallBlockOperations))
         {
             EmitZeroFill(code, request.Context.ObjectTemporary, layout.Size);
         }

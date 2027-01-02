@@ -1573,6 +1573,48 @@ EOF
   assert_log_contains "$work_root/barebones-using.log" CS1061
   mv "$consumer_root/Barebones/Barebones.csproj.kept" "$consumer_root/Barebones/Barebones.csproj"
 
+  # A barebones library as a package, in a barebones program. A package that only has a build for .NET is an error.
+  mkdir -p "$consumer_root/BarebonesLibrary" "$consumer_root/barebones-packages"
+  cp "$app_root/global.json" "$consumer_root/BarebonesLibrary/global.json"
+  cat > "$consumer_root/BarebonesLibrary/BarebonesLibrary.csproj" <<EOF
+<Project Sdk="NetWasm.Sdk/$version">
+  <PropertyGroup>
+    <TargetFramework>$app_target_framework</TargetFramework>
+    <OutputType>Library</OutputType>
+    <NetWasmBarebones>true</NetWasmBarebones>
+  </PropertyGroup>
+</Project>
+EOF
+  echo 'namespace BarebonesLibrary; public static class Library { public static int Twice(int value) => value * 2; }' \
+    > "$consumer_root/BarebonesLibrary/Library.cs"
+  (cd "$consumer_root/BarebonesLibrary" && run_log "$work_root/barebones-pack.log" \
+    dotnet pack BarebonesLibrary.csproj -c Release -p:Version=$version -o "$consumer_root/barebones-packages" --disable-build-servers --nologo)
+  cat > "$consumer_root/Barebones/Packaged.cs" <<'EOF'
+public static class Packaged
+{
+    [System.Runtime.InteropServices.UnmanagedCallersOnly(EntryPoint = "twice")]
+    public static int Twice(int value) => BarebonesLibrary.Library.Twice(value);
+}
+EOF
+  cp "$consumer_root/Barebones/Barebones.csproj" "$consumer_root/Barebones/Barebones.csproj.kept"
+  sed -i.before "s#</Project>#  <PropertyGroup><RestoreAdditionalProjectSources>$consumer_root/barebones-packages</RestoreAdditionalProjectSources></PropertyGroup>\n  <ItemGroup><PackageReference Include=\"BarebonesLibrary\" Version=\"$version\" /></ItemGroup>\n</Project>#" "$consumer_root/Barebones/Barebones.csproj"
+  (cd "$consumer_root/Barebones" && run_log "$work_root/barebones-package.log" \
+    dotnet publish Barebones.csproj -c Release -o packaged --disable-build-servers --nologo)
+  run_log "$work_root/barebones-packaged.log" "$node_override" --input-type=module -e \
+    'import { readFile } from "node:fs/promises";
+     const { instance } = await WebAssembly.instantiate(await readFile(process.argv[1]));
+     console.log(`twice: ${instance.exports.twice(21)}`);' "$consumer_root/Barebones/packaged/Barebones.wasm"
+  assert_log_contains "$work_root/barebones-packaged.log" 'twice: 42'
+  sed -i.before 's#</Project>#  <ItemGroup><PackageReference Include="Microsoft.Extensions.Primitives" Version="10.0.0" /></ItemGroup>\n</Project>#' "$consumer_root/Barebones/Barebones.csproj"
+  if (cd "$consumer_root/Barebones" &&
+      dotnet build Barebones.csproj -c Release --disable-build-servers --nologo) > "$work_root/barebones-unusable.log" 2>&1; then
+    echo "A barebones project took a package that is built for .NET." >&2
+    exit 1
+  fi
+  assert_log_contains "$work_root/barebones-unusable.log" "can't use the package Microsoft.Extensions.Primitives"
+  mv "$consumer_root/Barebones/Barebones.csproj.kept" "$consumer_root/Barebones/Barebones.csproj"
+  rm "$consumer_root/Barebones/Packaged.cs"
+
   # As a component, and the sample that answers HTTP requests.
   (cd "$work_root" && run_log "$work_root/barebones-component-create.log" \
     dotnet new netwasm-barebones --component -n BarebonesComponent -o "$consumer_root/BarebonesComponent")

@@ -130,7 +130,7 @@ internal sealed class ManagedMethodBodyEmitter(
             managedValuePlan.Aggregates,
             target.BranchPrefixDuplication,
             target.EnableArrayMetadataCaching,
-            target.EnableScalarCallPreservation,
+            target.ScalarCallPreservation,
             target.HoistArrayNullChecks,
             target.LoopRotation,
             target.EliminateArrayStoreChecks,

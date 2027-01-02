@@ -179,6 +179,10 @@ public abstract record CilOperand
         // The stop in place of code that only values the program never has would run (WithheldCodeCutter). The finished
         // program is checked again for a value that leads to it.
         public bool RuledOut { get; init; }
+
+        // The class no object of which was found, where that is what rules the code out. The stop stands after a load of a
+        // field of it, which goes once nothing uses the value.
+        public EntityKey? Unmade { get; init; }
     }
 
     // A calli's signature. An unmanaged one (delegate* unmanaged) calls native code through the

@@ -47,10 +47,10 @@ public sealed class MergeSimilarFunctionsCompilationTests
             private static long Widen<T>(long value) => Totals<T>.Wide = Totals<T>.Wide * 31 + value;
 
             [MethodImpl(MethodImplOptions.NoInlining)]
-            private static int Mix<T>(int input)
+            private static int Mix<T>(int i)
             {
-                var total = 0;
-                for (var i = 0; i < input; i++)
+                var total = i * 7;
+                /* turns */
                 {
                     total += Step<T>(i);
                     switch (total & 15)
@@ -71,19 +71,27 @@ public sealed class MergeSimilarFunctionsCompilationTests
                     }
                     if (total > 100000) total = (total % 1009) + Step<T>(total & 15);
                     else if (total < -100000) total = -(total % 2003) - (int)Widen<T>(total & 31);
-                    for (var j = i; j > 0; j -= 3) total += Step<T>(j ^ total) & 255;
+                    for (var j = i; j > 0; j -= 3) total += (j ^ total) & 255;
                 }
                 return total ^ Totals<T>.Count ^ (int)Totals<T>.Wide;
             }
 
-            public static int Run(int input) =>
-                Mix<A>(input) + Mix<B>(input + 1) * 3 + Mix<C>(input + 2) * 5 + Mix<D>(input + 3) * 7;
+            public static int Run(int input)
+            {
+                var sum = 0;
+                for (var i = 0; i < input; i++) sum += Mix<A>(i) + Mix<B>(i + 1) * 3 + Mix<C>(i + 2) * 5 + Mix<D>(i + 3) * 7;
+                return sum;
+            }
         }
         """;
 
     // The same with Mix for three classes: too few copies for a shared body.
     private static readonly string ThreeCopies =
-        Source.Replace(" + Mix<D>(input + 3) * 7", "", StringComparison.Ordinal);
+        Source.Replace(" + Mix<D>(i + 3) * 7", "", StringComparison.Ordinal);
+
+    // The same with a loop around Mix's calls of the short Step and Widen.
+    private static readonly string CallsInALoop =
+        Source.Replace("/* turns */", "for (var turn = 0; turn < 3; turn++)", StringComparison.Ordinal);
 
     [Theory]
     [InlineData(FinalWasmOptimization.Oz, WasmTarget.Wasm32)]
@@ -103,6 +111,20 @@ public sealed class MergeSimilarFunctionsCompilationTests
         var expected = Desktop(Source, 10);
         Assert.Equal(expected, module.Execute(separate, 10));
         Assert.Equal(expected, module.Execute(merged, 10));
+    }
+
+    // A shared body would call them through a table on every turn.
+    [Theory]
+    [InlineData(FinalWasmOptimization.Oz)]
+    [InlineData(FinalWasmOptimization.O3)]
+    public void CopiesThatCallShortFunctionsInALoopStayApart(FinalWasmOptimization level)
+    {
+        using var module = Linked.Create(CallsInALoop, level, WasmTarget.Wasm32);
+
+        var merged = module.Optimize(merge: true);
+
+        Assert.Equal(module.Optimize(merge: false), merged);
+        Assert.Equal(Desktop(CallsInALoop, 10), module.Execute(merged, 10));
     }
 
     // A program in which nothing is worth merging pays nothing.

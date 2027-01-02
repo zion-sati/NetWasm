@@ -23,6 +23,9 @@ namespace System.Runtime.InteropServices
         public static ReadOnlySpan<TTo> Cast<TFrom, TTo>(ReadOnlySpan<TFrom> span) where TFrom : struct where TTo : struct =>
             new ReadOnlySpan<TTo>(ref Unsafe.As<TFrom, TTo>(ref span._reference), CastLength<TFrom, TTo>(span.Length));
 
+        public static Span<byte> AsBytes<T>(Span<T> span) where T : struct => Cast<T, byte>(span);
+        public static ReadOnlySpan<byte> AsBytes<T>(ReadOnlySpan<T> span) where T : struct => Cast<T, byte>(span);
+
         // The elements that fit in the same bytes.
         private static int CastLength<TFrom, TTo>(int length)
         {

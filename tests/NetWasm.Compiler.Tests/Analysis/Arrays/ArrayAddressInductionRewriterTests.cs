@@ -10,47 +10,44 @@ using static NetWasm.Compiler.Tests.Analysis.Loops.LoopLayouts;
 
 namespace NetWasm.Compiler.Tests.Analysis.Arrays;
 
-// The writer's body is kept, its bounds proved again, when each data reference before a loop is proven.
+// The writer's body is kept, its bounds proved again, when each data reference before a loop is proven, or those left
+// after one more round without the others are.
 public sealed class ArrayAddressInductionRewriterTests
 {
     private static readonly CilMethodBody Original = Body([], Op(CilOperation.Nop), Op(CilOperation.Return));
     private static readonly CilMethodBody Written = Body([], Op(CilOperation.Nop), Op(CilOperation.Nop), Op(CilOperation.Return));
     private static readonly CilMethodBody Proved = Body([], Op(CilOperation.Return));
 
-    public static TheoryData<string, bool> Cases() => new()
+    // A reference at 3, 5 or 8 is proven; the first access of a reference at n is at n * 10.
+    public static TheoryData<string, int[]?, int[]?, bool> Cases() => new()
     {
-        { "nothing written", false },
-        { "nothing unproven", true },
-        { "every unproven reference proven", true },
-        { "one unproven reference not proven", false },
-        { "disabled", false },
+        { "nothing written", null, null, false },
+        { "nothing unproven", [], null, true },
+        { "every unproven reference proven", [3, 5], null, true },
+        { "the others proven without the one that is not", [3, 9, 4], [5, 8], true },
+        { "nothing unproven without the one that is not", [3, 9, 4], [], true },
+        { "another not proven without the first", [3, 9, 4], [3, 7], false },
+        { "nothing written without the one that is not", [3, 9, 4], null, false },
+        { "disabled", [3, 5], null, false },
     };
 
     [Theory]
     [MemberData(nameof(Cases))]
-    public void KeepsTheRewriteOnlyWhenEveryDataReferenceIsProven(string shape, bool kept)
+    public void KeepsARewriteWhoseEveryDataReferenceIsProven(string shape, int[]? unproven, int[]? without, bool kept)
     {
-        ArrayAddressInduction? induction = shape switch
-        {
-            "nothing written" => null,
-            "nothing unproven" => new(Written, []),
-            "one unproven reference not proven" => new(Written, [3, 9]),
-            _ => new(Written, [3, 5]),
-        };
-        var nonNull = new NonNull([3, 5, 8]);
-        var bounds = new Bounds();
+        var writer = new Writer(unproven, without);
 
-        var result = new ArrayAddressInductionRewriter(new Writer(induction), nonNull, bounds, shape != "disabled").Rewrite(Original);
+        var result = new ArrayAddressInductionRewriter(writer, new NonNull(), new Bounds(), shape != "disabled").Rewrite(Original);
 
         Assert.Same(kept ? Proved : Original, result);
-        Assert.Equal(shape is "every unproven reference proven" or "one unproven reference not proven", nonNull.Asked);
+        Assert.Equal(shape == "disabled" ? 0 : unproven?.Contains(9) == true ? 2 : 1, writer.Calls);
     }
 
     [Fact]
     public void CollaboratorsAndBodyAreRequired()
     {
-        var writer = new Writer(null);
-        var nonNull = new NonNull([]);
+        var writer = new Writer(null, null);
+        var nonNull = new NonNull();
         var bounds = new Bounds();
 
         Assert.Throws<ArgumentNullException>(() => new ArrayAddressInductionRewriter(null!, nonNull, bounds, true));
@@ -59,21 +56,25 @@ public sealed class ArrayAddressInductionRewriterTests
         Assert.Throws<ArgumentNullException>(() => new ArrayAddressInductionRewriter(writer, nonNull, bounds, true).Rewrite(null!));
     }
 
-    private sealed class Writer(ArrayAddressInduction? induction) : IArrayAddressInductionWriter
+    private sealed class Writer(int[]? unproven, int[]? without) : IArrayAddressInductionWriter
     {
-        public ArrayAddressInduction? Write(CilMethodBody body) =>
-            ReferenceEquals(body, Original) ? induction : throw new InvalidOperationException();
+        public int Calls { get; private set; }
+
+        public ArrayAddressInduction? Write(CilMethodBody body, ImmutableHashSet<int> skipped)
+        {
+            Assert.Same(Original, body);
+            Calls++;
+            if (!skipped.IsEmpty) Assert.Equal([40, 90], skipped.Order());
+            return (skipped.IsEmpty ? unproven : without) is { } references
+                ? new(Written, [.. references.Select(static offset => new UnprovenDataReference(offset, offset * 10))])
+                : null;
+        }
     }
 
-    private sealed class NonNull(ImmutableHashSet<int> offsets) : INonNullReferenceFinder
+    private sealed class NonNull : INonNullReferenceFinder
     {
-        public bool Asked { get; private set; }
-
-        public ImmutableHashSet<int> Find(CilMethodBody body)
-        {
-            Asked = ReferenceEquals(body, Written) ? true : throw new InvalidOperationException();
-            return offsets;
-        }
+        public ImmutableHashSet<int> Find(CilMethodBody body) =>
+            ReferenceEquals(body, Written) ? [3, 5, 8] : throw new InvalidOperationException();
     }
 
     private sealed class Bounds : IArrayBoundsCheckEliminator

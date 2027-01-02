@@ -11,7 +11,7 @@ namespace NetWasm.Compiler.Analysis.Loops;
 
 internal interface ILoopArgumentLocalizer
 {
-    // The body with each int argument a loop reads, and each array argument a loop reads and the method only reads, in a
+    // The body with each int argument a loop reads or writes, and each array argument a loop reads and the method only reads, in a
     // local of its own.
     CilMethodBody Rewrite(CilMethodBody body);
 }
@@ -22,8 +22,8 @@ internal interface ILoopArgumentLocalizer
 // neither writes nor takes the address of, is copied into a new local on entry and read from it: a loop bounded by
 // `count`, walking `values` or reading at `start + index` is then the same loop whether its method was inlined or
 // called. An int argument the method writes moves too, its stores with its reads, as upstream's searches count down
-// `length` itself (`while (length >= 8) { length -= 8; ... }`): the loop passes then see the counter as the local an
-// inlined copy of the method has. One whose address is taken stays an argument.
+// `length` itself (`while (length >= 8) { length -= 8; ... }`), or a loop leaves its last index in an out parameter:
+// the loop passes then see the local an inlined copy of the method has. One whose address is taken stays an argument.
 internal sealed class LoopArgumentLocalizer(bool enabled) : ILoopArgumentLocalizer
 {
     private static readonly CliTypeIdentity Int32 = CliTypeIdentity.FromStackKind(CliValueKind.I4);
@@ -65,7 +65,7 @@ internal sealed class LoopArgumentLocalizer(bool enabled) : ILoopArgumentLocaliz
         };
     }
 
-    // The int arguments read between a backward branch and its target, which nothing takes the address of, and the array
+    // The int arguments read or written between a backward branch and its target, which nothing takes the address of, and the array
     // arguments read there, which nothing stores to either, in order. Each instruction's place in a loop is marked once,
     // from the loops' ranges, so the work is the body's size plus the loops'.
     private static ImmutableArray<(int Argument, CliTypeIdentity Type)> LoopArguments(CilMethodBody body)
@@ -96,19 +96,20 @@ internal sealed class LoopArgumentLocalizer(bool enabled) : ILoopArgumentLocaliz
             .Where(static instruction => instruction.Operation == CilOperation.StoreArgument)
             .Select(static instruction => ((CilOperand.Index)instruction.Operand).Value)
             .ToHashSet();
-        var read = new SortedSet<int>();
+        var used = new SortedSet<int>();
         var depth = 0;
         for (var index = 0; index < instructions.Length; index++)
         {
             depth += marks[index];
-            if (depth > 0 && instructions[index] is { Operation: CilOperation.LoadArgument, Operand: CilOperand.Index { Value: var argument } })
+            if (depth > 0 && instructions[index] is
+                { Operation: CilOperation.LoadArgument or CilOperation.StoreArgument, Operand: CilOperand.Index { Value: var argument } })
             {
-                read.Add(argument);
+                used.Add(argument);
             }
         }
         return
         [
-            .. read
+            .. used
                 .Where(argument => argument >= first && argument - first < parameters.Length && !addressed.Contains(argument))
                 .Select(argument => (argument, parameters[argument - first]))
                 .Where(argument => argument.Item2.Equals(Int32) ||

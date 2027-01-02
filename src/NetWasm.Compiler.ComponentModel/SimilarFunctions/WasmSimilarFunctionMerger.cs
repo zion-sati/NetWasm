@@ -19,6 +19,8 @@ namespace NetWasm.Compiler.ComponentModel.SimilarFunctions;
 public sealed class WasmSimilarFunctionMerger(
     IWasmSimilarFunctionFinder finder,
     IWasmFunctionTypeReader functionTypes,
+    IWasmFunctionLengthReader lengths,
+    IWasmSharedCopySelector copies,
     IWasmSharedFunctionPlanner planner,
     IWasmSharedFunctionTablePlacer tables,
     IWasmSharedFunctionProfitability profitability,
@@ -30,6 +32,8 @@ public sealed class WasmSimilarFunctionMerger(
 {
     private readonly IWasmSimilarFunctionFinder _finder = finder ?? throw new ArgumentNullException(nameof(finder));
     private readonly IWasmFunctionTypeReader _functionTypes = functionTypes ?? throw new ArgumentNullException(nameof(functionTypes));
+    private readonly IWasmFunctionLengthReader _lengths = lengths ?? throw new ArgumentNullException(nameof(lengths));
+    private readonly IWasmSharedCopySelector _copies = copies ?? throw new ArgumentNullException(nameof(copies));
     private readonly IWasmSharedFunctionPlanner _planner = planner ?? throw new ArgumentNullException(nameof(planner));
     private readonly IWasmSharedFunctionTablePlacer _tables = tables ?? throw new ArgumentNullException(nameof(tables));
     private readonly IWasmSharedFunctionProfitability _profitability = profitability ?? throw new ArgumentNullException(nameof(profitability));
@@ -43,10 +47,13 @@ public sealed class WasmSimilarFunctionMerger(
     {
         ArgumentNullException.ThrowIfNull(coreModule);
         var module = _functionTypes.Read(coreModule);
+        var lengths = _lengths.Read(coreModule);
         var table = _tables.Place(coreModule);
         WasmSharedFunction[] shared =
         [
             .. _finder.Find(coreModule, module.OfFunctions)
+                .Select(functions => _copies.Choose(coreModule, functions, lengths))
+                .Where(static functions => functions.Copies.Count > 1)
                 .Select(functions => _planner.Plan(functions, module.ParameterCounts[(int)functions.Type]))
                 .Where(function => (table is not null || function.Callees.Count == 0) &&
                     _profitability.Pays(function, (uint)module.OfFunctions.Count)),

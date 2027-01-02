@@ -16,6 +16,8 @@ public sealed class UnusedEventLoopRemoverTests
     private static readonly EntityKey Services = new(CoreLib, 0x02000010);
     private static readonly EntityKey Scheduler = new(CoreLib, 0x04000001);
     private static readonly EntityKey Other = new(CoreLib, 0x04000002);
+    private static readonly EntityKey OfAnotherType = new(CoreLib, 0x04000003);
+    private static readonly EntityKey OfAnotherNamespace = new(EmissionFixtures.App, 0x04000001);
     private static readonly ProgramExport Run = new("netwasm.events.run", new(CoreLib, 0x06000001));
     private static readonly ProgramExport Callback = new("netwasm.events.callback", new(CoreLib, 0x06000002));
     private static readonly ProgramExport Add = new("add", new(EmissionFixtures.App, 0x06000003));
@@ -27,6 +29,14 @@ public sealed class UnusedEventLoopRemoverTests
     [Fact]
     public void AProgramThatSchedulesWorkKeepsTheLoop() =>
         Assert.Equal([Run, Add, Callback], Remove(Program(Scheduler), Run, Add, Callback).Exports);
+
+    // Only the field of CoreLib's own type starts a loop, whatever else has a field of its name.
+    [Fact]
+    public void AProgramThatSetsOnlyOtherTypesFieldsOfThatNameLosesTheLoop()
+    {
+        Assert.Equal([Add], Remove(Program(OfAnotherType), Run, Add, Callback).Exports);
+        Assert.Equal([Add], Remove(Program(OfAnotherNamespace), Run, Add, Callback).Exports);
+    }
 
     // Such a program can be given code that schedules work after it is built.
     [Fact]
@@ -73,7 +83,7 @@ public sealed class UnusedEventLoopRemoverTests
     private static UnusedEventLoopRemover Remover()
     {
         var fields = EmissionFixtures.Fake<IFieldRepository>((_, arguments) => new FieldDefinitionModel((EntityKey)arguments[0]!, Services,
-            Scheduler.Equals(arguments[0]) ? "_commandScheduler" : "_scheduler", CliValueKind.ManagedReference, true));
+            Other.Equals(arguments[0]) ? "_scheduler" : "_commandScheduler", CliValueKind.ManagedReference, true));
         return new(EmissionFixtures.Fake<IFieldRepositoryFactory>((_, _) => fields));
     }
 
@@ -81,5 +91,9 @@ public sealed class UnusedEventLoopRemoverTests
         ValidationTestData.Program() with { FieldWrites = new([written], new([], [], [])) };
 
     private static MetadataCompilationSnapshot Snapshot() => new([], EmissionFixtures.App,
-        [new TypeDefinitionModel(Services, "System.Runtime.InteropServices", "PlatformServices", false, [Other, Scheduler], [])], [], []);
+        [
+            new TypeDefinitionModel(Services, "System.Runtime.InteropServices", "PlatformServices", false, [Other, Scheduler], []),
+            new TypeDefinitionModel(new(CoreLib, 0x02000011), "System.Runtime.InteropServices", "Marshal", false, [OfAnotherType], []),
+            new TypeDefinitionModel(new(EmissionFixtures.App, 0x02000001), "App", "PlatformServices", false, [OfAnotherNamespace], []),
+        ], [], []);
 }

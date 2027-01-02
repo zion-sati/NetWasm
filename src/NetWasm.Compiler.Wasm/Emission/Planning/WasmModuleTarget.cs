@@ -65,7 +65,7 @@ internal sealed record WasmModuleTarget(
         HoistArrayNullChecks = Request.HoistArrayNullChecks,
         LoopRotation = Request.LoopRotation,
         EliminateArrayStoreChecks = Request.EliminateArrayStoreChecks,
-        EnableScalarCallPreservation = Request.EnableScalarCallPreservation,
+        ScalarCallPreservation = Request.ScalarCallPreservation,
         InlineSmallBlockOperations = Request.InlineSmallBlockOperations,
         RelaxedSimd = Request.RelaxedSimd,
         InlineArrayData = Request.InlineArrayData,
@@ -102,7 +102,7 @@ internal sealed record InstructionModuleTarget(
     public bool HoistArrayNullChecks { get; init; }
     public LoopRotationPolicy LoopRotation { get; init; }
     public bool EliminateArrayStoreChecks { get; init; }
-    public bool EnableScalarCallPreservation { get; init; }
+    public ScalarCallPreservationPolicy ScalarCallPreservation { get; init; }
     public bool InlineSmallBlockOperations { get; init; }
     public bool RelaxedSimd { get; init; }
     public bool InlineArrayData { get; init; }

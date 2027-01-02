@@ -155,7 +155,7 @@ namespace System
 
         private static bool IsWhite(int character) => character == ' ' || (uint)(character - '\t') <= '\r' - '\t';
 
-        private static uint Digit(int character)
+        internal static uint Digit(int character)
         {
             uint digit = unchecked((uint)(character - '0'));
             uint letter = unchecked((uint)((character | 0x20) - 'a'));

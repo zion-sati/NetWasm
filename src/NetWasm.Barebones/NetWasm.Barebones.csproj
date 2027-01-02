@@ -10,6 +10,8 @@
     <Nullable>disable</Nullable>
     <!-- As the shared files are compiled in NetWasm.CoreLib. -->
     <DefineConstants>$(DefineConstants);SYSTEM_PRIVATE_CORELIB;NETWASM</DefineConstants>
+    <!-- As in NetWasm.CoreLib, whose decimal marks fields as safe. -->
+    <LangVersion>preview</LangVersion>
     <!-- The shared files annotate nullable references, write a static through its address, and take the address of values of any type. -->
     <NoWarn>$(NoWarn);CS0649;CS3021;CS8500;CS8632</NoWarn>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
@@ -34,9 +36,26 @@
     <Compile Include="../NetWasm.CoreLib/Buffers/Binary/BinaryPrimitives.ReverseEndianness.cs" Link="System/Buffers/Binary/BinaryPrimitives.ReverseEndianness.cs" />
     <Compile Include="../NetWasm.CoreLib/Buffers/Binary/BinaryPrimitives.WriteBigEndian.cs" Link="System/Buffers/Binary/BinaryPrimitives.WriteBigEndian.cs" />
     <Compile Include="../NetWasm.CoreLib/Buffers/Binary/BinaryPrimitives.WriteLittleEndian.cs" Link="System/Buffers/Binary/BinaryPrimitives.WriteLittleEndian.cs" />
+    <Compile Include="../NetWasm.CoreLib/Buffers/OperationStatus.cs" Link="System/Buffers/OperationStatus.cs" />
     <Compile Include="../NetWasm.CoreLib/Collections/Generic/ArraySortHelperForTComparer.cs" Link="System/Collections/Generic/ArraySortHelperForTComparer.cs" />
+    <Compile Include="../NetWasm.CoreLib/Contracts/ComponentModel/EditorBrowsableAttribute.cs" Link="System/ComponentModel/EditorBrowsableAttribute.cs" />
+    <Compile Include="../NetWasm.CoreLib/Contracts/ComponentModel/EditorBrowsableState.cs" Link="System/ComponentModel/EditorBrowsableState.cs" />
+    <Compile Include="../NetWasm.CoreLib/DateOnly.cs" Link="System/DateOnly.cs" />
+    <Compile Include="../NetWasm.CoreLib/DateTime.cs" Link="System/DateTime.cs" />
+    <Compile Include="../NetWasm.CoreLib/DateTimeKind.cs" Link="System/DateTimeKind.cs" />
+    <Compile Include="../NetWasm.CoreLib/DateTimeOffset.cs" Link="System/DateTimeOffset.cs" />
+    <Compile Include="../NetWasm.CoreLib/DayOfWeek.cs" Link="System/DayOfWeek.cs" />
+    <Compile Include="../NetWasm.CoreLib/Decimal.cs" Link="System/Decimal.cs" />
+    <Compile Include="../NetWasm.CoreLib/Decimal.DecCalc.cs" Link="System/Decimal.DecCalc.cs" />
+    <Compile Include="../NetWasm.CoreLib/Diagnostics/CodeAnalysis/SetsRequiredMembersAttribute.cs" Link="System/Diagnostics/CodeAnalysis/SetsRequiredMembersAttribute.cs" />
+    <Compile Include="../NetWasm.CoreLib/Globalization/DateTimeFormat.Invariant.cs" Link="System/Globalization/DateTimeFormat.Invariant.cs" />
+    <Compile Include="../NetWasm.CoreLib/Globalization/DateTimeStyles.cs" Link="System/Globalization/DateTimeStyles.cs" />
+    <Compile Include="../NetWasm.CoreLib/Globalization/TimeSpanFormat.Standard.cs" Link="System/Globalization/TimeSpanFormat.Standard.cs" />
+    <Compile Include="../NetWasm.CoreLib/Globalization/TimeSpanParse.Constant.cs" Link="System/Globalization/TimeSpanParse.Constant.cs" />
     <Compile Include="../NetWasm.CoreLib/Globalization/NumberStyles.cs" Link="System/Globalization/NumberStyles.cs" />
+    <Compile Include="../NetWasm.CoreLib/Guid.cs" Link="System/Guid.cs" />
     <Compile Include="../NetWasm.CoreLib/Index.cs" Link="System/Index.cs" />
+    <Compile Include="../NetWasm.CoreLib/Math.Decimal.cs" Link="System/Math.Decimal.cs" />
     <Compile Include="../NetWasm.CoreLib/Math.NativeAot.cs" Link="System/Math.NativeAot.cs" />
     <Compile Include="../NetWasm.CoreLib/Math.cs" Link="System/Math.cs" />
     <Compile Include="../NetWasm.CoreLib/MathF.NativeAot.cs" Link="System/MathF.NativeAot.cs" />
@@ -51,13 +70,17 @@
     <Compile Include="../NetWasm.CoreLib/MathPorts.FdBits.cs" Link="System/MathPorts.FdBits.cs" />
     <Compile Include="../NetWasm.CoreLib/MathPorts.Pow.cs" Link="System/MathPorts.Pow.cs" />
     <Compile Include="../NetWasm.CoreLib/MidpointRounding.cs" Link="System/MidpointRounding.cs" />
+    <Compile Include="../NetWasm.CoreLib/Number.DecimalDigits.cs" Link="System/Number.DecimalDigits.cs" />
     <Compile Include="../NetWasm.CoreLib/Numerics/BitOperations.cs" Link="System/Numerics/BitOperations.cs" />
     <Compile Include="../NetWasm.CoreLib/Range.cs" Link="System/Range.cs" />
     <Compile Include="../NetWasm.CoreLib/ReadOnlySpan.cs" Link="System/ReadOnlySpan.cs" />
     <Compile Include="../NetWasm.CoreLib/Span.cs" Link="System/Span.cs" />
     <Compile Include="../NetWasm.CoreLib/SpanHelpers.BinarySearch.cs" Link="System/SpanHelpers.BinarySearch.cs" />
+    <Compile Include="../NetWasm.CoreLib/TimeOnly.cs" Link="System/TimeOnly.cs" />
+    <Compile Include="../NetWasm.CoreLib/TimeSpan.cs" Link="System/TimeSpan.cs" />
     <Compile Include="../NetWasm.CoreLib/TrapRuntime.cs" Link="System/TrapRuntime.cs" />
     <Compile Include="../NetWasm.CoreLib/Runtime/CompilerServices/ArrayLoops.cs" Link="System/Runtime/CompilerServices/ArrayLoops.cs" />
+    <Compile Include="../NetWasm.CoreLib/Runtime/CompilerServices/DecimalConstantAttribute.cs" Link="System/Runtime/CompilerServices/DecimalConstantAttribute.cs" />
     <Compile Include="../NetWasm.CoreLib/Runtime/CompilerServices/InBoundsIndex.cs" Link="System/Runtime/CompilerServices/InBoundsIndex.cs" />
     <Compile Include="../NetWasm.CoreLib/Runtime/CompilerServices/NonZeroAddress.cs" Link="System/Runtime/CompilerServices/NonZeroAddress.cs" />
     <Compile Include="../NetWasm.CoreLib/Runtime/CompilerServices/ReturnedValues.cs" Link="System/Runtime/CompilerServices/ReturnedValues.cs" />

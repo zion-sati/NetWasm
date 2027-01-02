@@ -10,13 +10,14 @@ namespace NetWasm
     // calls it where C# asks for typeof(T).
     internal static unsafe class RecordType<T>
     {
-        private static byte s_place;
+        // Code that asks the answer for its type, or calls a method on it, reads an object's type here. 0 is none.
+        private static nint s_place;
 
         internal static Type Get()
         {
-            fixed (byte* place = &s_place)
+            fixed (nint* place = &s_place)
             {
-                byte* address = place;
+                nint* address = place;
                 return *(Type*)&address;
             }
         }

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using NetWasm.Compiler.Analysis;
+using NetWasm.Compiler.Analysis.RepeatedTests;
 using NetWasm.Compiler.Core;
 
 namespace NetWasm.Compiler.Tests.Analysis;
@@ -10,7 +11,7 @@ using static Constants.NonNullTestSupport;
 
 public sealed class StoredNullThreaderTests
 {
-    private static StoredNullThreader Threader() => new(new BranchEntryCounter());
+    private static StoredNullThreader Threader() => new(new BranchEntryCounter(), new SharedRegionDecider());
 
     private static CilMethodBody Code(params (CilOperation, CilOperand?)[] code) =>
         Body(Method(1, returns: Void, parameters: [Object]), code, locals: [Object, Object]).Body;
@@ -40,6 +41,12 @@ public sealed class StoredNullThreaderTests
         Assert.Equal("LoadArgument:0 BranchIfTrue->5 LoadNull StoreLocal:0 Branch->9 LoadArgument:0 StoreLocal:0 LoadLocal:0 BranchIfTrue->10 Return Return",
             Show(Threader().Rewrite(Code(Joining([Null()], CilOperation.BranchIfTrue)))));
 
+    // All of it in one protected block: the path stays inside.
+    [Fact]
+    public void NullGoesOnInsideAProtectedBlock() =>
+        Assert.Equal("LoadArgument:0 BranchIfTrue->5 LoadNull StoreLocal:0 Branch->9 LoadArgument:0 StoreLocal:0 LoadLocal:0 BranchIfTrue->10 Return Return",
+            Show(Threader().Rewrite(Code(Joining([Null()], CilOperation.BranchIfTrue)) with { ExceptionRegions = [new(CilExceptionRegionKind.Finally, 0, 9, 9, 1, null, null)] })));
+
     [Fact]
     public void NullMayPassThroughALocal() =>
         Assert.Equal("LoadArgument:0 BranchIfTrue->7 LoadNull StoreLocal:1 LoadLocal:1 StoreLocal:0 Branch->12 LoadArgument:0 StoreLocal:0 LoadLocal:0 BranchIfFalse->12 Return Return",
@@ -59,6 +66,7 @@ public sealed class StoredNullThreaderTests
     [InlineData("tested with another")]
     [InlineData("the test goes back")]
     [InlineData("a protected block after the test")]
+    [InlineData("the test begins a protected block")]
     [InlineData("the end")]
     [InlineData("no null")]
     public void AnyOtherWayStays(string why)
@@ -84,6 +92,10 @@ public sealed class StoredNullThreaderTests
             {
                 ExceptionRegions = [new(CilExceptionRegionKind.Finally, 8, 1, 9, 1, null, null)],
             },
+            "the test begins a protected block" => Code(Joining([Null()], CilOperation.BranchIfTrue)) with
+            {
+                ExceptionRegions = [new(CilExceptionRegionKind.Finally, 6, 3, 9, 1, null, null)],
+            },
             "the end" => Code(Null(), Branch(CilOperation.Branch, 2), StoreLocal(0), Ret()),
             _ => Code(Joining([Arg(0)])),
         };
@@ -98,7 +110,8 @@ public sealed class StoredNullThreaderTests
     [Fact]
     public void EveryArgumentIsRequired()
     {
-        Assert.Throws<ArgumentNullException>(() => new StoredNullThreader(null!));
+        Assert.Throws<ArgumentNullException>(() => new StoredNullThreader(null!, new SharedRegionDecider()));
+        Assert.Throws<ArgumentNullException>(() => new StoredNullThreader(new BranchEntryCounter(), null!));
         Assert.Throws<ArgumentNullException>(() => Threader().Rewrite(null!));
     }
 }

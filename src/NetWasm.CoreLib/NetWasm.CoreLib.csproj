@@ -375,11 +375,14 @@
     <Compile Include="Globalization/DateTimeFormatInfo.cs" />
     <Compile Include="Globalization/DateTimeFormatInfoScanner.cs" />
     <Compile Include="Globalization/DateTimeFormat.cs" />
+    <Compile Include="Globalization/DateTimeFormat.Invariant.cs" />
     <Compile Include="Globalization/DateTimeParse.cs" />
     <Compile Include="Globalization/HebrewNumber.cs" />
     <Compile Include="Globalization/InvariantDateTimeDefaults.NetWasm.cs" />
     <Compile Include="Globalization/TimeSpanFormat.cs" />
+    <Compile Include="Globalization/TimeSpanFormat.Standard.cs" />
     <Compile Include="Globalization/TimeSpanParse.cs" />
+    <Compile Include="Globalization/TimeSpanParse.Constant.cs" />
     <Compile Include="Globalization/IdnMapping.cs" />
     <Compile Include="Globalization/StrongBidiCategory.cs" />
     <Compile Include="Runtime/ConstrainedExecution/CriticalFinalizerObject.cs" />
@@ -911,6 +914,7 @@
     <Compile Include="Int128.cs" />
     <Compile Include="UInt128.cs" />
     <Compile Include="Guid.cs" />
+    <Compile Include="Guid.TextAndObjects.cs" />
     <Compile Include="Guid.Unix.cs" />
     <Compile Include="Version.cs" />
     <Compile Include="AppContext.cs" />
@@ -933,6 +937,7 @@
     <Compile Include="Buffers/Text/FormattingHelpers.CountDigits.cs" />
     <Compile Include="Buffers/Text/FormattingHelpers.CountDigits.Int128.cs" />
     <Compile Include="Number.Utf8Support.cs" />
+    <Compile Include="Number.DecimalDigits.cs" />
     <Compile Include="Number.BinaryParseAndFormatContracts.cs" />
     <Compile Include="Number.WideScalars.cs" />
     <Compile Include="Number.Parsing.Common.cs" />
@@ -968,6 +973,7 @@
     <Compile Include="HashCode.cs" />
     <Compile Include="Math.cs" />
     <Compile Include="Math.Decimal.cs" />
+    <Compile Include="Math.Int128.cs" />
     <Compile Include="Math.ThrowMinMaxException.cs" />
     <Compile Include="Math.NativeAot.cs" />
     <Compile Include="MathF.cs" />
@@ -985,6 +991,7 @@
     <Compile Include="Interop/Unix/Interop.Libraries.cs" />
     <Compile Include="GregorianDateMath.cs" />
     <Compile Include="TimeSpan.cs" />
+    <Compile Include="TimeSpan.TextAndObjects.cs" />
     <Compile Include="TimeZoneInfo.cs" />
     <Compile Include="TimeZoneInfo.LocalOffsets.NetWasm.cs" />
     <Compile Include="TimeZoneInfoOptions.cs" />
@@ -996,14 +1003,18 @@
     <Compile Include="TimeZoneInfo.StringSerializer.cs" />
     <Compile Include="TimeProvider.cs" />
     <Compile Include="DateOnly.cs" />
+    <Compile Include="DateOnly.TextAndObjects.cs" />
     <Compile Include="TimeOnly.cs" />
+    <Compile Include="TimeOnly.TextAndObjects.cs" />
     <Compile Include="DateTime.cs" />
+    <Compile Include="DateTime.TextAndObjects.cs" />
     <Compile Include="DateTime.Unix.cs" />
     <Compile Include="Globalization/TimeSpanStyles.cs" />
     <Compile Include="Globalization/DateTimeStyles.cs" />
     <Compile Include="DayOfWeek.cs" />
     <Compile Include="DateTimeKind.cs" />
     <Compile Include="DateTimeOffset.cs" />
+    <Compile Include="DateTimeOffset.TextAndObjects.cs" />
     <Compile Include="DateTimeOffset.NonAndroid.cs" />
     <Compile Include="Globalization/NumberStyles.cs" />
     <Compile Include="Globalization/Calendar.cs" />
@@ -1040,7 +1051,9 @@
     <Compile Include="Text/Unicode/GraphemeClusterBreakType.cs" />
     <Compile Include="Text/Unicode/TextSegmentationUtility.cs" />
     <Compile Include="Decimal.cs" />
+    <Compile Include="Decimal.TextAndObjects.cs" />
     <Compile Include="Decimal.DecCalc.cs" />
+    <Compile Include="Decimal.DecCalc.Floating.cs" />
     <Compile Include="MidpointRounding.cs" />
     <Compile Include="Decimal.GenericMath.cs" />
     <Compile Include="Nullable.cs" />

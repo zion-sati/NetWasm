@@ -131,8 +131,12 @@ public sealed class WasmOptimizationSettingsResolver(IManagedOptimizationModeRes
         var scalarOverride = options?.ScalarCallPreservation ?? ManagedScalarCallPreservation.Auto;
         var scalarCalls = scalarOverride switch
         {
-            ManagedScalarCallPreservation.Auto => mode == ManagedOptimizationMode.Speed
-                ? ScalarCallPreservationPolicy.Conservative : ScalarCallPreservationPolicy.Disabled,
+            ManagedScalarCallPreservation.Auto => mode switch
+            {
+                ManagedOptimizationMode.Speed => ScalarCallPreservationPolicy.Conservative,
+                ManagedOptimizationMode.Size => ScalarCallPreservationPolicy.FloatingPoint,
+                _ => ScalarCallPreservationPolicy.Disabled,
+            },
             ManagedScalarCallPreservation.Disabled => ScalarCallPreservationPolicy.Disabled,
             ManagedScalarCallPreservation.Enabled => ScalarCallPreservationPolicy.Conservative,
             _ => throw new ArgumentOutOfRangeException(nameof(options)),

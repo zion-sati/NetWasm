@@ -6,6 +6,9 @@
 #pragma warning disable CS9113
 namespace System.Runtime.Intrinsics
 {
+    [AttributeUsage(AttributeTargets.Method, AllowMultiple = true)]
+    internal sealed class CompExactlyDependsOnAttribute(Type intrinsicsTypeUsedInHelperFunction) : Attribute { }
+
     internal readonly struct Vector64<T>
     {
         internal Vector64<byte> AsByte() => default;
@@ -48,6 +51,7 @@ namespace System.Runtime.Intrinsics.Arm
         {
             internal static bool IsSupported => false;
             internal static Vector64<byte> AddAcross(Vector64<byte> value) => default;
+            internal static Vector128<byte> VectorTableLookup((Vector128<byte>, Vector128<byte>) table, Vector128<byte> byteIndexes) => default;
         }
     }
 }
@@ -72,16 +76,20 @@ namespace System.Runtime.Intrinsics.X86
         internal static bool IsSupported => false;
         internal static uint BitScanForward(uint value) => 0;
         internal static uint BitScanReverse(uint value) => 0;
+        internal static (uint Quotient, uint Remainder) DivRem(uint lower, uint upper, uint divisor) => default;
 
         internal static class X64
         {
             internal static bool IsSupported => false;
             internal static ulong BitScanForward(ulong value) => 0;
             internal static ulong BitScanReverse(ulong value) => 0;
+            internal static (ulong Quotient, ulong Remainder) DivRem(ulong lower, ulong upper, ulong divisor) => default;
             internal static (ulong Lower, ulong Upper) BigMul(ulong left, ulong right) => default;
             internal static (long Lower, long Upper) BigMul(long left, long right) => default;
         }
     }
+
+    internal static class Ssse3 { internal static bool IsSupported => false; }
 
     internal static class Lzcnt
     {

@@ -219,8 +219,10 @@ NetWasm.Compiler.Tests.Correctness.KnownConstantCopyCompatibilityCorpusTests
 NetWasm.Compiler.Tests.Correctness.KnownConstantPathTests
 NetWasm.Compiler.Tests.Correctness.KnownDelegateCopyCompatibilityCorpusTests
 NetWasm.Compiler.Tests.Correctness.ComputedArgumentCorpusTests
+NetWasm.Compiler.Tests.Correctness.NullBeforeATryCorpusTests
 NetWasm.Compiler.Tests.Correctness.PlacedFrameReferenceCorpusTests
 NetWasm.Compiler.Tests.Correctness.DispatchedStructCorpusTests
+NetWasm.Compiler.Tests.Correctness.StoredGridCorpusTests
 NetWasm.Compiler.Tests.Correctness.StoredStructArgumentCorpusTests
 NetWasm.Compiler.Tests.Correctness.ChosenStructCorpusTests
 NetWasm.Compiler.Tests.Correctness.RarePublicationCorpusTests
@@ -416,6 +418,7 @@ NetWasm.Compiler.Tests.Correctness.TextInfoCorpusTests
 NetWasm.Compiler.Tests.Correctness.TextReaderCompatibilityCorpusTests
 NetWasm.Compiler.Tests.Correctness.ThreadLocalTests
 NetWasm.Compiler.Tests.Correctness.ThrowCheckHoistingCompilationTests
+NetWasm.Compiler.Tests.Correctness.ThrowInAFilterBeforeAnObjectCorpusTests
 NetWasm.Compiler.Tests.Correctness.ThrowingMathCallCorpusTests
 NetWasm.Compiler.Tests.Correctness.ThrowOnlyCalleeRootsGcTests
 NetWasm.Compiler.Tests.Correctness.TimeZoneUpstreamCompilationTests

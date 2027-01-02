@@ -30,6 +30,18 @@ public sealed class ArrayLoopEntrySnapshotPlannerTests
         Assert.Equal([First, Second, Argument], finder.Slots.OrderBy(slot => slot.IsArgument).ThenBy(slot => slot.Index));
     }
 
+    // The slot may hold another array on the loop's later turns. A store to the argument says nothing of the local of its number.
+    [Fact]
+    public void ALoopDoesNotReadWhatItStores()
+    {
+        var finder = new Finder([First, Second]);
+
+        Plan(finder, [Loop(1, 2)], [], [Access(First)], [Store(0), Access(Second), StoreArgument(1)]);
+        Assert.Equal([Second], Assert.Single(finder.Loops).Slots);
+        Plan(finder, [Loop(1, 2)], [], [Access(Argument), Access(First)], [StoreArgument(0)]);
+        Assert.Equal([First], Assert.Single(finder.Loops).Slots);
+    }
+
     [Fact]
     public void ALoopThatHoldsNothingReadsNothing() =>
         Assert.Empty(Plan(new Finder([]), [Loop(1, 2)], [], [], [Access(First)]));

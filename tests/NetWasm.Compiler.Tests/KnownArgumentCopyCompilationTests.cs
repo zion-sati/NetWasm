@@ -107,7 +107,8 @@ public sealed class KnownArgumentCopyCompilationTests
     // Each Repeat copy fixes its delegate, the two C# caches included: its Invoke calls Tripled or Doubled directly, and
     // each lambda directly. The closure's lambda takes the delegate's target, the closure, as its this. The cache's lambda
     // never reads its this, so the delegate's target is not read for it, at any setting. With inlining, the Repeat that is
-    // given the closure's lambda comes into Run instead, and neither the closure nor its delegate is made.
+    // given the closure's lambda comes into Run instead, and neither the closure nor its delegate is made. Tuned for speed,
+    // every Repeat does.
     [Theory]
     [InlineData(FinalWasmOptimization.O1, ManagedMethodInlining.Auto, ManagedDeadValueElimination.Auto)]
     [InlineData(FinalWasmOptimization.O1, ManagedMethodInlining.Disabled, ManagedDeadValueElimination.Auto)]
@@ -126,12 +127,18 @@ public sealed class KnownArgumentCopyCompilationTests
             .ToDictionary(static body => (KnownDelegateObject)body.Method.KnownArguments!.Arguments[0].Value, static body => body.Body);
 
         var isCopied = inlining == ManagedMethodInlining.Disabled;
-        Assert.Equal(isCopied ? 4 : 3, copies.Count);
-        Assert.Single(copies.Keys, static bound => bound.Method.Definition.Name == "Tripled");
-        Assert.Single(copies.Keys, static bound => bound.Method.Definition.Name == "Doubled");
-        Assert.Single(copies.Keys, static bound => bound.Method.DeclaringType.FullName?.EndsWith("<>c", StringComparison.Ordinal) == true);
-        Assert.Equal(isCopied, copies.Keys.Any(static bound => bound.Method.DeclaringType.FullName?.Contains("DisplayClass", StringComparison.Ordinal) == true));
+        string[] expected = isCopied ? ["DisplayClass", "Doubled", "Lambda", "Tripled"]
+            : optimization == FinalWasmOptimization.Oz ? ["Doubled", "Lambda", "Tripled"]
+            : [];
+        Assert.Equal(expected, copies.Keys.Select(static bound => bound.Method switch
+        {
+            { DeclaringType.FullName: { } type } when type.EndsWith("<>c", StringComparison.Ordinal) => "Lambda",
+            { DeclaringType.FullName: { } type } when type.Contains("DisplayClass", StringComparison.Ordinal) => "DisplayClass",
+            var method => method.Definition.Name,
+        }).Order(StringComparer.Ordinal));
         var run = Assert.Single(result.Program.Methods.Values, static body => body.Method.Definition.Name == "Run").Body;
+        Assert.DoesNotContain(run.Instructions, static instruction =>
+            instruction.Operand is CilOperand.MethodInstance { Value.Definition.Name: "Invoke" });
         Assert.Equal(isCopied, run.Instructions.Any(static instruction => instruction.Operation == CilOperation.NewObject &&
             instruction.Operand is CilOperand.MethodInstance { Value.DeclaringType.FullName: { } made } && made.Contains("DisplayClass", StringComparison.Ordinal)));
         foreach (var (bound, body) in copies)
@@ -213,6 +220,7 @@ public sealed class KnownArgumentCopyCompilationTests
 
     // EqualityComparer<string>.Default passed to a helper that calls through the interface: the helper's copy knows the
     // comparer's class, so its Equals call goes straight to StringEqualityComparer's, which the inliner goes on to inline.
+    // Tuned for speed, the copy comes into Run as well.
     [Theory]
     [InlineData(FinalWasmOptimization.O1, ManagedMethodInlining.Auto)]
     [InlineData(FinalWasmOptimization.O1, ManagedMethodInlining.Disabled)]
@@ -249,10 +257,18 @@ public sealed class KnownArgumentCopyCompilationTests
             OptimizationOverrides: new(ManagedMethodInlining: inlining)));
 
         // CoreLib's methods may get copies of their own.
-        var (name, body) = Assert.Single(Copies(result), static copy =>
-            copy.Key.StartsWith("EntryPoint::", StringComparison.Ordinal));
-        Assert.StartsWith("EntryPoint::Count[0=exact:", name, StringComparison.Ordinal);
-        Assert.EndsWith("System.Collections.Generic.StringEqualityComparer]", name, StringComparison.Ordinal);
+        var copies = Copies(result).Where(static copy => copy.Key.StartsWith("EntryPoint::", StringComparison.Ordinal)).ToArray();
+        var body = Assert.Single(result.Program.Methods.Values, static body => body.Method.Definition.Name == "Run").Body;
+        if (inlining == ManagedMethodInlining.Auto && optimization != FinalWasmOptimization.Oz)
+        {
+            Assert.Empty(copies);
+        }
+        else
+        {
+            (var name, body) = Assert.Single(copies);
+            Assert.StartsWith("EntryPoint::Count[0=exact:", name, StringComparison.Ordinal);
+            Assert.EndsWith("System.Collections.Generic.StringEqualityComparer]", name, StringComparison.Ordinal);
+        }
         Assert.DoesNotContain(body.Instructions, static instruction => instruction.Operation == CilOperation.CallVirtual);
         Assert.Equal(inlining == ManagedMethodInlining.Disabled, body.Instructions.Any(static instruction => instruction is
         {
@@ -308,15 +324,17 @@ public sealed class KnownArgumentCopyCompilationTests
         var copies = Copies(result);
 
         var counts = copies.Where(static copy => copy.Key.StartsWith("EntryPoint::Count[", StringComparison.Ordinal)).ToArray();
-        Assert.Equal(2, counts.Length);
+        // Tuned for speed, the copy for the default comes into Run.
+        Assert.Equal(optimization == FinalWasmOptimization.Oz ? 2 : 1, counts.Length);
         Assert.Contains(counts, static copy => copy.Key == "EntryPoint::Count[2=null]");
-        Assert.Contains(counts, static copy => copy.Key.EndsWith("StringEqualityComparer]", StringComparison.Ordinal));
+        Assert.Equal(optimization == FinalWasmOptimization.Oz, counts.Any(static copy => copy.Key.EndsWith("StringEqualityComparer]", StringComparison.Ordinal)));
         // LINQ's also tests its sources for ICollection, which their declared types answer, so its copies fix that too.
         var sequences = copies.Where(static copy => copy.Key.Contains("::SequenceEqual[", StringComparison.Ordinal) &&
             copy.Key.EndsWith("2=null]", StringComparison.Ordinal)).ToArray();
         Assert.Contains(sequences, static copy => copy.Key.StartsWith("System.MemoryExtensions::", StringComparison.Ordinal));
         Assert.Contains(sequences, static copy => copy.Key.StartsWith("System.Linq.Enumerable::", StringComparison.Ordinal));
-        Assert.All([.. counts, .. sequences], static copy => Assert.DoesNotContain(copy.Value.Instructions, static instruction =>
+        var run = Assert.Single(result.Program.Methods.Values, static body => body.Method.Definition.Name == "Run").Body;
+        Assert.All([run, .. counts.Concat(sequences).Select(static copy => copy.Value)], static body => Assert.DoesNotContain(body.Instructions, static instruction =>
             instruction.Operation == CilOperation.CallVirtual &&
             instruction.Operand is CilOperand.MethodInstance { Value.Definition.Name: "Equals" }));
         Assert.Equal(11211, CompilerTestSupport.ExecuteWithNode(result.ApplicationModule, assets.Directory, 5));

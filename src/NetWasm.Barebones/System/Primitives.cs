@@ -16,13 +16,20 @@ namespace System
         public readonly int CompareTo(bool other) => this == other ? 0 : this ? 1 : -1;
     }
 
-    public struct Char : IEquatable<char>, IComparable<char>
+    public partial struct Char : IEquatable<char>, IComparable<char>
     {
         public const char MinValue = '\0';
         public const char MaxValue = '\uFFFF';
         public readonly bool Equals(char other) => this == other;
         public override readonly int GetHashCode() => this | this << 16;
         public readonly int CompareTo(char other) => this - other;
+
+        public static bool IsAsciiDigit(char c) => (uint)(c - '0') <= 9;
+
+        public static bool IsSurrogate(char c) => (c & 0xF800) == 0xD800;
+        public static bool IsHighSurrogate(char c) => (c & 0xFC00) == 0xD800;
+        public static bool IsLowSurrogate(char c) => (c & 0xFC00) == 0xDC00;
+        public static bool IsSurrogatePair(char highSurrogate, char lowSurrogate) => IsHighSurrogate(highSurrogate) && IsLowSurrogate(lowSurrogate);
     }
 
     public partial struct SByte : IEquatable<sbyte>, IComparable<sbyte>

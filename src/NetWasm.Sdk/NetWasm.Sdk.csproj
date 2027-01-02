@@ -59,6 +59,7 @@
     <None Include="Sdk/NetWasm.Sdk.Analyzers.globalconfig" Pack="true" PackagePath="Sdk/NetWasm.Sdk.Analyzers.globalconfig" LogicalSourcePath="src/NetWasm.Sdk/Sdk/NetWasm.Sdk.Analyzers.globalconfig" />
     <None Include="Sdk/NetWasm.Toolchain.targets" Pack="true" PackagePath="Sdk/NetWasm.Toolchain.targets" LogicalSourcePath="src/NetWasm.Sdk/Sdk/NetWasm.Toolchain.targets" />
     <None Include="Sdk/NetWasm.Barebones.targets" Pack="true" PackagePath="Sdk/NetWasm.Barebones.targets" LogicalSourcePath="src/NetWasm.Sdk/Sdk/NetWasm.Barebones.targets" />
+    <None Include="Sdk/NetWasm.BarebonesPackages.targets" Pack="true" PackagePath="Sdk/NetWasm.BarebonesPackages.targets" LogicalSourcePath="src/NetWasm.Sdk/Sdk/NetWasm.BarebonesPackages.targets" />
     <None Include="Sdk/NetWasm.HttpService.targets" Pack="true" PackagePath="Sdk/NetWasm.HttpService.targets" LogicalSourcePath="src/NetWasm.Sdk/Sdk/NetWasm.HttpService.targets" />
     <None Include="Sdk/HttpServiceExports.cs.template" Pack="true" PackagePath="Sdk/HttpServiceExports.cs.template" LogicalSourcePath="src/NetWasm.Sdk/Sdk/HttpServiceExports.cs.template" />
     <None Include="Sdk/NetWasm.FrameworkReferences.targets" Pack="true" PackagePath="Sdk/NetWasm.FrameworkReferences.targets" LogicalSourcePath="src/NetWasm.Sdk/Sdk/NetWasm.FrameworkReferences.targets" />

@@ -38,9 +38,7 @@ internal sealed class EmissionPolicySelector(IStartupSnapshotSelector snapshots)
                 ArrayStoreCheckEliminationPolicy.ExactElementTypes,
             VerifyProofs = settings.CheckedMode != ManagedCheckedMode.Disabled,
             CheckAccesses = settings.CheckedMode == ManagedCheckedMode.Memory,
-            EnableScalarCallPreservation =
-                settings.ScalarCallPreservation ==
-                ScalarCallPreservationPolicy.Conservative,
+            ScalarCallPreservation = settings.ScalarCallPreservation,
             InlineSmallBlockOperations =
                 settings.SmallBlockOperations ==
                 SmallBlockOperationPolicy.Inline,

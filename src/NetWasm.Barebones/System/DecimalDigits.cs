@@ -127,6 +127,20 @@ namespace System
             while (Length > 0 && _digits[Length - 1] == '0') Length--;
         }
 
+        // Keeps that many digits. Half of the last one rounds away from zero, as in the text of a decimal.
+        internal void Round(int count)
+        {
+            if ((uint)count < (uint)Length && _digits[count] >= '5')
+            {
+                Length = Math.Max(count - 1, 0);
+                Append(count == 0 ? 10 : _digits[count - 1] - '0' + 1);
+                return;
+            }
+            Length = Math.Min(Length, Math.Max(count, 0));
+            while (Length > 0 && _digits[Length - 1] == '0') Length--;
+            if (Length == 0) Point = 0;
+        }
+
         // The next digit of a text.
         internal void Add(int digit, bool afterPoint)
         {

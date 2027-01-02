@@ -37,7 +37,7 @@ internal interface IManagedMethodEmitter
         ManagedAggregateSsaPlan? managedAggregateValues = null,
         BranchPrefixDuplicationPolicy branchPrefixDuplication = BranchPrefixDuplicationPolicy.Disabled,
         bool enableArrayMetadataCaching = false,
-        bool enableScalarCallPreservation = false,
+        ScalarCallPreservationPolicy scalarCallPreservation = ScalarCallPreservationPolicy.Disabled,
         bool hoistArrayNullChecks = false,
         LoopRotationPolicy loopRotation = LoopRotationPolicy.Disabled,
         bool eliminateArrayStoreChecks = false,

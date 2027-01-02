@@ -7,6 +7,7 @@ using NetWasm.Compiler.Analysis.Constants;
 using NetWasm.Compiler.Analysis.LocalValues;
 using NetWasm.Compiler.Analysis.Loops;
 using NetWasm.Compiler.Analysis.Ranges;
+using NetWasm.Compiler.Analysis.RepeatedTests;
 using NetWasm.Compiler.Analysis.StateThreading;
 using NetWasm.Compiler.Analysis.StateThreading.Counters;
 using NetWasm.Compiler.Analysis.StateThreading.Entries;
@@ -52,7 +53,7 @@ internal static class FusedBodyRulesFactory
             new BranchValueThreader(graphs, stacks, dominance, new PureInstructionEffectReader(new ArgumentKindReader()), new BranchEntryCounter()),
             // What the ranges settle first is a test less in each state's copy.
             new CountedStateRules(states, [settled]),
-            new StoredNullThreader(new BranchEntryCounter()),
+            new StoredNullThreader(new BranchEntryCounter(), new SharedRegionDecider()),
             followed,
             .. threading,
             // The switch reads a copy of the state, and the count is another local.

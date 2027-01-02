@@ -145,7 +145,7 @@ internal sealed class MemberFieldWriteCaseEmitter(
         _fieldLocations.Emit(code, receiverLocal, field, address: true);
         code.Write(WasmInstruction.WithOperand(WasmOpcodes.LocalSet,
             WasmInstructionOperand.Unsigned((uint)context.ObjectTemporary)));
-        if (!SmallBlockEmitter.TryEmitKnownSizeZero(code, context.ObjectTemporary, size))
+        if (!SmallBlockEmitter.TryEmitKnownSizeZero(code, context.ObjectTemporary, size, inlinesSmallBlocks: false))
         {
             Target(code);
             code.Write(WasmInstruction.WithOperand(WasmOpcodes.I32Constant, WasmInstructionOperand.Signed(0)));

@@ -93,6 +93,56 @@ public sealed class ArrayLoopUnrollingCompilationTests
             assets.Directory, 0, WasmTarget.Wasm32, compilation.StaticDataEnd));
     }
 
+    // The copy of Mix that returns `last` by value keeps it in a local for the loop, whose elements are then read in groups.
+    [Fact]
+    public void ALoopThatLeavesItsIndexInAnOutParameterIsUnrolled()
+    {
+        using var assets = TestAssets.Create();
+        var assembly = assets.CompileOptimizedSource("LastIndex", """
+            using System.Runtime.CompilerServices;
+            public static class EntryPoint
+            {
+                public static int Run(int unused)
+                {
+                    for (var count = 0; count < 11; count++)
+                    {
+                        var data = new byte[count];
+                        var expected = 1;
+                        for (var i = count - 1; i >= 0; i--) data[i] = (byte)(i * 5 + 1);
+                        for (var i = 0; i < count; i++) expected = (expected * 3) ^ (byte)(i * 5 + 1);
+                        if (Mix(data, out var last) != expected || last != count - 1) return 1;
+                    }
+                    return 42;
+                }
+
+                [MethodImpl(MethodImplOptions.NoInlining)]
+                private static int Mix(byte[] data, out int last)
+                {
+                    var mixed = 1;
+                    last = -1;
+                    for (var i = 0; i < data.Length; i++) { mixed = (mixed * 3) ^ data[i]; last = i; }
+                    return mixed;
+                }
+            }
+            """);
+
+        var unrolled = Compile(ManagedLoopUnrolling.Enabled);
+        var plain = Compile(ManagedLoopUnrolling.Disabled);
+
+        Assert.True(Reads(unrolled) > Reads(plain), $"{Reads(unrolled)} reads, {Reads(plain)} without unrolling");
+        Assert.Equal(42, ExecuteWithStandardWasiNode(unrolled.ApplicationModule, assets.Directory, 0, WasmTarget.Wasm32, unrolled.StaticDataEnd));
+
+        CompilationResult Compile(ManagedLoopUnrolling unrolling) => NetWasmCompiler.Compile(new CompilerOptions(
+            assembly, [assets.CoreLib], "EntryPoint", "Run", [], Target: WasmTarget.Wasm32, Optimization: FinalWasmOptimization.O3,
+            // Strength reduction off: a loop left as it is would read its elements through a reference the loop moves.
+            OptimizationOverrides: new(LoopUnrolling: unrolling, LoopStrengthReduction: ManagedLoopStrengthReduction.Disabled)));
+
+        static int Reads(CompilationResult compilation) => compilation.Program.Methods.Values
+            .Concat(compilation.Program.ConstructedMethods.Values)
+            .Where(static method => method.Method.Definition.Name == "Mix")
+            .Sum(static method => method.Body.Instructions.Count(static instruction => instruction.Operation == CilOperation.LoadArrayElement));
+    }
+
     private const string Source = """
         using System;
         using System.Runtime.CompilerServices;

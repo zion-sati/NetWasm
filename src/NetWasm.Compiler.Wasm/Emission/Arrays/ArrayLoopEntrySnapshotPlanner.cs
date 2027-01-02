@@ -6,13 +6,14 @@ using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Linq;
 using NetWasm.Compiler.ControlFlow.Structured;
+using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Wasm.Emission.Methods;
 
 namespace NetWasm.Compiler.Wasm.Emission.Arrays;
 
 // A snapshot held across a call goes to the engine's stack for the call and may stay there for a loop after it, which
-// then loads the array's length and data address on every iteration, so the loop's entry reads them again. No loop
-// stores a cached slot, so the read gives what the snapshot already holds, whatever path led to the loop.
+// then loads the array's length and data address on every iteration, so the loop's entry reads them again. The loop
+// doesn't store the slot, so the read gives what the snapshot already holds, whatever path led to the loop.
 internal sealed class ArrayLoopEntrySnapshotPlanner(
     IHeldArraySnapshotFinder snapshots) : IArrayLoopEntrySnapshotPlanner
 {
@@ -49,7 +50,7 @@ internal sealed class ArrayLoopEntrySnapshotPlanner(
             {
                 continue;
             }
-            var slots = Accessed(loop.Blocks.SelectMany(block => method.Blocks[block].Instructions.Select(at => at.Offset)), arrays);
+            var slots = Accessed(loop.Blocks.SelectMany(block => method.Blocks[block].Instructions).ToArray(), arrays);
             if (!slots.IsEmpty)
             {
                 loops.Add(new(condition, loop.Blocks, slots));
@@ -58,12 +59,20 @@ internal sealed class ArrayLoopEntrySnapshotPlanner(
         return loops.ToImmutable();
     }
 
-    private static ImmutableHashSet<ArrayReferenceSlot> Accessed(IEnumerable<int> offsets, ArrayMetadataCachingPlan arrays)
+    // The arrays a loop accesses and doesn't store.
+    private static ImmutableHashSet<ArrayReferenceSlot> Accessed(IReadOnlyList<CilInstruction> instructions, ArrayMetadataCachingPlan arrays)
     {
         var slots = ImmutableHashSet.CreateBuilder<ArrayReferenceSlot>();
-        foreach (var offset in offsets)
+        foreach (var instruction in instructions)
         {
-            if (arrays.Accesses.TryGetValue(offset, out var slot)) slots.Add(slot);
+            if (arrays.Accesses.TryGetValue(instruction.Offset, out var slot)) slots.Add(slot);
+        }
+        foreach (var instruction in instructions)
+        {
+            if (instruction.Operation is CilOperation.StoreLocal or CilOperation.StoreArgument)
+            {
+                slots.Remove(new(instruction.Operation == CilOperation.StoreArgument, CilOperandReader.GetIndex(instruction)));
+            }
         }
         return slots.ToImmutable();
     }

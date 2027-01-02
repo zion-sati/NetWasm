@@ -442,7 +442,8 @@ public sealed class TestAssets : IDisposable
             .Where(file => Path.GetRelativePath(project, file).Split(Path.DirectorySeparatorChar)[0] is not ("bin" or "obj"))
             .Concat(shared)
             .Order(StringComparer.Ordinal);
-        Compile(Root, null, output, [.. sources], allowUnsafe: true, optimize: true, references: [], defines: defines);
+        var languageVersion = settings.Descendants("LangVersion").Single().Value;
+        Compile(Root, null, output, [.. sources], allowUnsafe: true, optimize: true, references: [], languageVersion: languageVersion, defines: defines);
         return output;
     }
 

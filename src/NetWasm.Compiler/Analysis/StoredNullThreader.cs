@@ -6,6 +6,7 @@ using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Linq;
 using NetWasm.Compiler.Analysis.Constants;
+using NetWasm.Compiler.Analysis.RepeatedTests;
 using NetWasm.Compiler.Core;
 
 namespace NetWasm.Compiler.Analysis;
@@ -13,10 +14,12 @@ namespace NetWasm.Compiler.Analysis;
 // Where paths join with a reference that is stored and tested for null, a path that brings null stores it itself and goes
 // where the test would have sent it:
 //   ldnull; br J        J: stloc x; ldloc x; brfalse T        the path stores null in x and branches to T.
-// Every branch goes forward, so none enters a loop at a second place.
-internal sealed class StoredNullThreader(IBranchEntryCounter entries) : IMethodRewriteRule
+// Every branch goes forward, so none enters a loop at a second place. Where the test is the first code of a protected block, the
+// path falls into the block as before.
+internal sealed class StoredNullThreader(IBranchEntryCounter entries, ISharedRegionDecider regions) : IMethodRewriteRule
 {
     private readonly IBranchEntryCounter _entries = entries ?? throw new ArgumentNullException(nameof(entries));
+    private readonly ISharedRegionDecider _regions = regions ?? throw new ArgumentNullException(nameof(regions));
 
     public CilMethodBody Rewrite(CilMethodBody body)
     {
@@ -62,8 +65,8 @@ internal sealed class StoredNullThreader(IBranchEntryCounter entries) : IMethodR
                 CilOperation.BranchIfTrue => code[join + 2].NextOffset,
                 _ => -1,
             };
-            // A protected block is entered only by falling into it.
-            return destination > code[join].Offset && !body.ExceptionRegions.Any(region => region.TryOffset == destination) ? (code[join], destination) : null;
+            // A protected block is entered only by falling into it, and the store may stand before one that the test is in.
+            return destination > code[join].Offset && _regions.Share(body, code[join].Offset, destination) ? (code[join], destination) : null;
         }
     }
 

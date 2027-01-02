@@ -21,7 +21,7 @@ public sealed class WasmSharedFunctionTablePlacerTests
     public void TheModulesOwnTableTakesThemBehindItsEntries(bool needed)
     {
         Assert.Equal(new(0, 200, IsModules: true), Place(needed, Module(Section(4, Vec([0x70, 0, .. U(200)])))));
-        Assert.Equal(new(0, 3, IsModules: true), Place(needed, Module(Section(4, Vec([0x70, 1, 3, 9], FuncrefTable(1))), Section(7, Vec(Export(1))))));
+        Assert.Equal(new(0, 3, IsModules: true), Place(needed, Module(Section(4, Vec([0x70, 1, 3, 9], FuncrefTable(1))), Section(7, Vec(Export(1), [.. Name("run"), 0, 0])))));
     }
 
     // One that others see, one of another kind, and one with 64-bit slots stay as they are.

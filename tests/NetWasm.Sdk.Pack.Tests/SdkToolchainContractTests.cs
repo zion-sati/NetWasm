@@ -459,6 +459,7 @@ public sealed partial class SdkToolchainContractTests
             FindSdkFile("Sdk.targets"),
             FindSdkFile("NetWasm.Toolchain.targets"),
             FindSdkFile("NetWasm.Barebones.targets"),
+            FindSdkFile("NetWasm.BarebonesPackages.targets"),
             Path.Combine(
                 repositoryRoot,
                 "src/NetWasm.Compiler.Tasks/buildTransitive/NetWasm.Compiler.Tasks.targets"),
@@ -538,6 +539,29 @@ public sealed partial class SdkToolchainContractTests
         Assert.Equal((string?)compile.Attribute("CoreModulePath"), (string?)wrap.Attribute("CoreModulePath"));
         Assert.Contains("@(_NetWasmBarebonesWitFile)", (string?)wrap.Parent!.Attribute("Inputs"), StringComparison.Ordinal);
         Assert.Equal("$(NetWasmNodePath)", Assert.Single(targets.Descendants(ns + "RunCommand")).Value);
+    }
+
+    // A package's barebones folder takes the place of its lib, one without it is an error, and a barebones library packs into that folder.
+    [Fact]
+    public void BarebonesProjectsTakeAndMakePackagesWithABarebonesFolder()
+    {
+        var package = XDocument.Load(Path.Combine(FindRepositoryRoot(), "src/NetWasm.Sdk/NetWasm.Sdk.csproj"));
+        var targets = XDocument.Load(FindSdkFile("NetWasm.BarebonesPackages.targets"));
+        var ns = targets.Root!.Name.Namespace;
+        var import = Assert.Single(XDocument.Load(FindSdkFile("Sdk.targets")).Descendants(ns + "Import"),
+            static item => ((string?)item.Attribute("Project"))!.EndsWith("NetWasm.BarebonesPackages.targets", StringComparison.Ordinal));
+
+        Assert.Contains(package.Descendants("None"), item => (string?)item.Attribute("PackagePath") == "Sdk/NetWasm.BarebonesPackages.targets");
+        Assert.Equal("'$(_NetWasmBarebones)' == 'true'", (string?)import.Attribute("Condition"));
+        Assert.Equal("NWSDK130", (string?)Assert.Single(targets.Descendants(ns + "Error")).Attribute("Code"));
+        foreach (string item in (string[])["ReferencePath", "ReferencePathWithRefAssemblies"])
+        {
+            Assert.Equal(["@(_NetWasmPackageAssembly)", "@(_NetWasmBarebonesPackageAssembly)"],
+                targets.Descendants(ns + item).Select(static change => (string?)change.Attribute("Remove") ?? (string?)change.Attribute("Include")));
+        }
+
+        Assert.All(targets.Descendants(ns + "TfmSpecificPackageFile"), static file => Assert.Equal("barebones", (string?)file.Attribute("PackagePath")));
+        Assert.Equal("false", Assert.Single(targets.Descendants(ns + "IncludeBuildOutput")).Value);
     }
 
     [Fact]

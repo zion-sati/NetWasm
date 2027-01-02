@@ -466,10 +466,11 @@ public sealed class ArrayMetadataCachingPlannerTests
     [Fact]
     public void RejectsMissingResolverAndMethod()
     {
-        Assert.Throws<ArgumentNullException>(() => new ArrayMetadataCachingPlanner(null!, UnmarkedOrigins.Instance, new ArrayFirstAccessFinder(), new ArrayLoopEntryReadFinder()));
-        Assert.Throws<ArgumentNullException>(() => new ArrayMetadataCachingPlanner(new Arguments(), null!, new ArrayFirstAccessFinder(), new ArrayLoopEntryReadFinder()));
-        Assert.Throws<ArgumentNullException>(() => new ArrayMetadataCachingPlanner(new Arguments(), UnmarkedOrigins.Instance, null!, new ArrayLoopEntryReadFinder()));
-        Assert.Throws<ArgumentNullException>(() => new ArrayMetadataCachingPlanner(new Arguments(), UnmarkedOrigins.Instance, new ArrayFirstAccessFinder(), null!));
+        Assert.Throws<ArgumentNullException>(() => new ArrayMetadataCachingPlanner(null!, UnmarkedOrigins.Instance, Stores(), new ArrayFirstAccessFinder(), new ArrayLoopEntryReadFinder()));
+        Assert.Throws<ArgumentNullException>(() => new ArrayMetadataCachingPlanner(new Arguments(), null!, Stores(), new ArrayFirstAccessFinder(), new ArrayLoopEntryReadFinder()));
+        Assert.Throws<ArgumentNullException>(() => new ArrayMetadataCachingPlanner(new Arguments(), UnmarkedOrigins.Instance, null!, new ArrayFirstAccessFinder(), new ArrayLoopEntryReadFinder()));
+        Assert.Throws<ArgumentNullException>(() => new ArrayMetadataCachingPlanner(new Arguments(), UnmarkedOrigins.Instance, Stores(), null!, new ArrayLoopEntryReadFinder()));
+        Assert.Throws<ArgumentNullException>(() => new ArrayMetadataCachingPlanner(new Arguments(), UnmarkedOrigins.Instance, Stores(), new ArrayFirstAccessFinder(), null!));
         Assert.Throws<ArgumentNullException>(() => Planner().Plan(null!, true));
     }
 
@@ -755,9 +756,79 @@ public sealed class ArrayMetadataCachingPlannerTests
             Step(CilOperation.LoadArrayElement, new CilOperand.None(), CliValueKind.ManagedReference, CliValueKind.I4));
 
         var plan = new ArrayMetadataCachingPlanner(new Arguments(),
-            marksRead ? new ArrayAccessOriginCollector(new IndexMarks()) : UnmarkedOrigins.Instance, new ArrayFirstAccessFinder(), new ArrayLoopEntryReadFinder()).Plan(method, true);
+            marksRead ? new ArrayAccessOriginCollector(new IndexMarks()) : UnmarkedOrigins.Instance, Stores(),
+            new ArrayFirstAccessFinder(), new ArrayLoopEntryReadFinder()).Plan(method, true);
 
         Assert.Equal(marksRead, plan.Accesses.TryGetValue(4, out var slot) && slot == new ArrayReferenceSlot(false, 0));
+    }
+
+    // `for (...) { grid = ...; while (grid[0, 0] ...) }`: the shape is read once for each grid. The loop around it can't
+    // check the grid it starts with for all its turns; the loop inside can. Where the grid is read by the loop that stores
+    // it alone, or has one dimension and is read at an index the loop changes, nothing is kept.
+    [Theory]
+    [InlineData(2, true, true, false, true, 1)]
+    [InlineData(2, false, true, false, true, 1)]
+    [InlineData(2, false, false, false, false, -1)]
+    [InlineData(1, false, true, false, true, 1)]
+    [InlineData(1, true, true, false, true, 1)]
+    [InlineData(1, false, false, false, false, -1)]
+    [InlineData(1, false, true, true, false, -1)]
+    public void AnArrayStoredAroundALoopKeepsItsShape(int rank, bool argument, bool loopInside, bool indexChanges, bool kept, int checkedAt)
+    {
+        var assembly = new AssemblyIdentity("array-metadata-tests");
+        var scalar = CliTypeIdentity.FromStackKind(CliValueKind.I4);
+        var grid = rank == 1 ? CliTypeIdentity.SzArray(scalar) : CliTypeIdentity.Array(scalar, rank);
+        var definition = new MethodDefinitionModel(new(assembly, 0x06000001), new(assembly, 0x02000001),
+            "Body", true, MethodSignatureModel.Create(CliValueKind.I4, CliValueKind.ManagedReference) with { ParameterSignatureTypes = [grid] }, 1);
+        var reference = CliValueKind.ManagedReference;
+        // Block 0 is the outer loop's condition and block 1 the inner one's. Block 2 stores the grid after the inner loop.
+        InstructionStep[] read =
+        [
+            .. indexChanges
+                ? new[]
+                {
+                    Step(CilOperation.LoadInt32, new CilOperand.ConstantI4(1)),
+                    Step(CilOperation.StoreLocal, new CilOperand.Index(1), CliValueKind.I4),
+                }
+                : [],
+            Step(argument ? CilOperation.LoadArgument : CilOperation.LoadLocal, new CilOperand.Index(0)),
+            indexChanges
+                ? Step(CilOperation.LoadLocal, new CilOperand.Index(1), reference)
+                : Step(CilOperation.LoadInt32, new CilOperand.ConstantI4(0), reference),
+            .. rank == 1
+                ? [Step(CilOperation.LoadArrayElement, new CilOperand.TypeIdentity(scalar), reference, CliValueKind.I4)]
+                : new[]
+                {
+                    Step(CilOperation.LoadInt32, new CilOperand.ConstantI4(0), reference, CliValueKind.I4),
+                    Step(CilOperation.LoadRectangularArrayElement, new CilOperand.TypeIdentity(grid), reference, CliValueKind.I4, CliValueKind.I4),
+                },
+        ];
+        InstructionStep[] steps = [.. read, .. read, Step(CilOperation.LoadNull, new CilOperand.None()), Step(argument ? CilOperation.StoreArgument : CilOperation.StoreLocal, new CilOperand.Index(0), reference)];
+        var instructions = steps.Select(static (step, index) => new CilInstruction(index, index + 1, step.Operation, step.Operand)).ToImmutableArray();
+        var ends = new[] { read.Length, read.Length * 2, steps.Length };
+        StructuredBlockOccurrence Owner(int block) => new(new(block), StructuredBlockRole.Owner);
+        StructuredRegion inner = loopInside
+            ? new StructuredLoop(Owner(1), true, StructuredSequence.Empty, StructuredSequence.Empty, StructuredSequence.Empty)
+            : new StructuredCode(Owner(1));
+        var method = new StructuredMethod(
+            new(definition, null, 6, [reference, CliValueKind.I4], [grid, scalar], instructions),
+            new(0),
+            Enumerable.Range(0, 3).ToImmutableDictionary(static block => new StructuredBlockId(block), block =>
+            {
+                var start = block == 0 ? 0 : ends[block - 1];
+                return new StructuredBlockDefinition(new(block), start, [.. instructions[start..ends[block]]], [], new StructuredFallthroughExit(null)) { EndOffset = ends[block] };
+            }),
+            new([new StructuredLoop(Owner(0), true, new([inner, new StructuredCode(Owner(2))]), StructuredSequence.Empty, StructuredSequence.Empty)]),
+            [], [],
+            steps.Select(static (step, index) => KeyValuePair.Create(index, step.Stack)).ToImmutableDictionary());
+
+        var plan = Planner().Plan(method, true, hoistNullChecks: true);
+
+        var slot = new ArrayReferenceSlot(argument, 0);
+        Assert.Equal(kept ? [slot] : [], plan.Slots.ToArray());
+        Assert.Equal(kept ? 2 : 0, plan.Accesses.Count);
+        Assert.Equal(checkedAt < 0 ? [] : [checkedAt], plan.EntryNullChecks.Keys.Select(static block => block.Value));
+        Assert.Equal(checkedAt < 0 ? [] : [read.Length * 2 - 1], plan.CheckedAccesses);
     }
 
     // Every call is InBoundsIndex.Of(index, array).
@@ -767,7 +838,9 @@ public sealed class ArrayMetadataCachingPlannerTests
     }
 
     private static ArrayMetadataCachingPlanner Planner() =>
-        new(new Arguments(), UnmarkedOrigins.Instance, new ArrayFirstAccessFinder(), new ArrayLoopEntryReadFinder());
+        new(new Arguments(), UnmarkedOrigins.Instance, Stores(), new ArrayFirstAccessFinder(), new ArrayLoopEntryReadFinder());
+
+    private static RepeatedArrayStoreFinder Stores() => new(new RepeatedCodeReader(), new LoopArrayReadFinder());
 
     private static InstructionStep Step(CilOperation operation, CilOperand operand,
         params CliValueKind[] stack) => new(operation, operand, [.. stack]);

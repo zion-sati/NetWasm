@@ -3,6 +3,8 @@
 
 #pragma warning disable CA1822 // The arena's methods are called on one.
 
+using System.Runtime.InteropServices;
+
 namespace NetWasm.Compiler.Tests.BarebonesPrograms;
 
 // Stands for NetWasm.Memory where a shared program runs on desktop, whose garbage collector frees what the program deletes.
@@ -23,6 +25,15 @@ internal sealed class Arena : IDisposable
     public string String(string value) => value;
 
     public string String(ReadOnlySpan<char> value) => new(value);
+
+    public string String(int length, out Span<char> characters)
+    {
+        var text = new string('\0', length);
+        characters = MemoryMarshal.CreateSpan(ref MemoryMarshal.GetReference(text.AsSpan()), length);
+        return text;
+    }
+
+    public T Own<T>(T value) where T : class => value;
 
     public void Reset() { }
 

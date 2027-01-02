@@ -83,6 +83,7 @@ internal sealed class KeptInstructionWriter : IKeptInstructionWriter
             case CilOperand.NeverRuns never:
                 writer.Int((int)KeptOperandKind.NeverRuns);
                 writer.Bool(never.RuledOut);
+                writer.OptionalEntity(never.Unmade);
                 break;
             case CilOperand.NumericConversion conversion:
                 writer.Int((int)KeptOperandKind.Conversion);

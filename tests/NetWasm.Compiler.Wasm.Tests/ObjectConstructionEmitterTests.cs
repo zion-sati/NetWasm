@@ -461,9 +461,10 @@ public sealed class ObjectConstructionEmitterTests
     // A value type's construction allocates nothing, so it publishes its roots
     // first whether or not the runtime inlines allocation.
     [Theory]
-    [InlineData(4, false, false)]
-    [InlineData(80, true, true)]
-    public void ValueTypeConstructionUsesAnEmptyValueFrameAtZeroOffset(int size, bool fills, bool inlineObjectAllocation)
+    [InlineData(4, false, false, false)]
+    [InlineData(80, true, true, false)]
+    [InlineData(80, false, false, true)]
+    public void ValueTypeConstructionUsesAnEmptyValueFrameAtZeroOffset(int size, bool fills, bool inlineObjectAllocation, bool inlineSmallBlocks)
     {
         var layouts = new RecordingLayoutProvider(valueSize: size);
         var valueType = CliTypeIdentity.Named(
@@ -477,6 +478,12 @@ public sealed class ObjectConstructionEmitterTests
             context: CreateValueContext(0));
         if (inlineObjectAllocation)
             request = WithInlineObjectAllocation(request);
+        if (inlineSmallBlocks)
+        {
+            var writer = (RecordingInstructionWriter)GetCodeWriter(request);
+            request = request with { Target = request.Target with { InlineSmallBlockOperations = true } };
+            RegisterInstructionWriter(request, writer);
+        }
         var publishedAt = new List<int>();
 
         Emit(

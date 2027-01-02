@@ -6,7 +6,7 @@ using System.Runtime.CompilerServices;
 namespace System.Text.Unicode
 {
     // C# turns the interpolated string into calls of the handler, which writes its parts into the span.
-    public static class Utf8
+    public static partial class Utf8
     {
         public static bool TryWrite(Span<byte> destination,
             [InterpolatedStringHandlerArgument(nameof(destination))] ref TryWriteInterpolatedStringHandler handler, out int bytesWritten) =>

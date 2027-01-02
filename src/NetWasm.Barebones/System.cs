@@ -162,7 +162,17 @@ namespace System.Runtime.CompilerServices
         public const string ByRefLikeGenerics = "ByRefLikeGenerics";
         public const string UnmanagedSignatureCallingConvention = "UnmanagedSignatureCallingConvention";
         public const string InlineArrayTypes = "InlineArrayTypes";
+
+        // `static abstract` members.
+        public const string VirtualStaticsInInterfaces = "VirtualStaticsInInterfaces";
     }
+
+    // C# marks a `required` member and its type with the first, and with the second what a compiler that knows nothing of it may not call.
+    [AttributeUsage(AttributeTargets.Class | AttributeTargets.Struct | AttributeTargets.Field | AttributeTargets.Property, Inherited = false)]
+    public sealed class RequiredMemberAttribute : Attribute { }
+
+    [AttributeUsage(AttributeTargets.All, AllowMultiple = true, Inherited = false)]
+    public sealed class CompilerFeatureRequiredAttribute : Attribute { public CompilerFeatureRequiredAttribute(string featureName) { } }
 
     // A struct of so many values. C# makes one for `Span<int> span = [a, b]` and for `params ReadOnlySpan<int>`, which would
     // otherwise be a new array.

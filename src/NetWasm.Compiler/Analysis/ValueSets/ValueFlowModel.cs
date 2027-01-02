@@ -109,7 +109,11 @@ internal sealed record ValueField(ValueNodeKey Node, FieldDefinitionModel Defini
 
 // An instruction that may never end, by its offset: the code after it runs once the gate opens. A call ends once a target of it
 // can return, a cast once a value arrives that it lets through, a load of a field once an object can have it. What it leaves on the stack when it ends is nothing or a value.
-internal sealed record ValueEnding(int Offset, ValueGate Gate, bool LeavesValue);
+internal sealed record ValueEnding(int Offset, ValueGate Gate, bool LeavesValue)
+{
+    // The class whose first object opens the gate, if that is what it waits for.
+    public EntityKey? Unmade { get; init; }
+}
 
 // What a part of a block adds once it can run. The part ends with an instruction that may never end, or with the block (null).
 internal sealed record ValueBlockPart(

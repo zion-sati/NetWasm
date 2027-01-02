@@ -403,7 +403,7 @@ public sealed class ManagedMethodEmitterTests
             frameEntry,
             new GeneratedFunctionWriterFactory(),
             new InstructionCountingWriterFactory(new NoIntegerConstantLog()), branchFrames ?? TerminalBranchValueFramePlannerFactory.Create(CreateArgumentSignatureTypes(program)),
-            new ArrayMetadataCachingPlanner(types, UnmarkedOrigins.Instance, new ArrayFirstAccessFinder(), new ArrayLoopEntryReadFinder()),
+            new ArrayMetadataCachingPlanner(types, UnmarkedOrigins.Instance, new RepeatedArrayStoreFinder(new RepeatedCodeReader(), new LoopArrayReadFinder()), new ArrayFirstAccessFinder(), new ArrayLoopEntryReadFinder()),
             new ArrayLoopEntrySnapshotPlanner(new HeldArraySnapshotFinder(NetWasm.Compiler.Wasm.Emission.CallLifetimes.CallingInstructionClassifier.Instance)),
             new ArrayLengthRunPlanner(types, UnmarkedOrigins.Instance),
             new ArrayMetadataSnapshotEmitter(layouts, layouts, new RectangularArrayLayoutProvider(layouts, layouts), new ArrayMetadataReadEmitter(layouts, layouts), CreateAddressInstructions(layouts)),
@@ -427,7 +427,7 @@ public sealed class ManagedMethodEmitterTests
 
     private sealed class EmptyFloatingCallPlanner : IScalarCallLifetimePlanner
     {
-        public ScalarCallLifetimePlan Plan(StructuredMethod method, bool enabled) => ScalarCallLifetimePlan.Empty;
+        public ScalarCallLifetimePlan Plan(StructuredMethod method, ScalarCallPreservationPolicy policy) => ScalarCallLifetimePlan.Empty;
     }
 
     private sealed class RecordingBranchPlacement(TerminalBranchValueFramePlan plan) : ITerminalBranchValueFramePlanner

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using System.Collections.Immutable;
+using NetWasm.Compiler.ComponentModel.Optimization;
 using NetWasm.Compiler.ControlFlow;
 using NetWasm.Compiler.ControlFlow.Structured;
 using NetWasm.Compiler.Core;
@@ -24,12 +25,13 @@ public sealed class ScalarCallLifetimePlannerTests
     [Fact]
     public void PlansTheCallsTheFinderNamesOverTheFlowItReceives()
     {
-        var plan = Planner().Plan(_method, true);
+        var plan = Planner().Plan(_method, ScalarCallPreservationPolicy.Conservative);
 
         Assert.Equal([10], plan.CallLocals.Keys.ToArray());
         Assert.Equal([0, 2], plan.CallLocals[10].ToArray());
         Assert.Same(_method.Header, _candidates.Header);
         Assert.Same(_method.Header, _loops.Header);
+        Assert.Equal(ScalarCallPreservationPolicy.Conservative, _candidates.Policy);
         Assert.Same(_loops.Result, _flow.Body);
         Assert.Same(_candidates.Result, _flow.Candidates);
         Assert.Same(_loops.Result, _callLocals.Body);
@@ -40,7 +42,7 @@ public sealed class ScalarCallLifetimePlannerTests
     [Fact]
     public void ADisabledPolicyAnalyzesNothing()
     {
-        Assert.Same(ScalarCallLifetimePlan.Empty, Planner().Plan(_method, false));
+        Assert.Same(ScalarCallLifetimePlan.Empty, Planner().Plan(_method, ScalarCallPreservationPolicy.Disabled));
         Assert.Equal(0, _candidates.Calls);
     }
 
@@ -54,7 +56,7 @@ public sealed class ScalarCallLifetimePlannerTests
                 .Add(group, new(group, null, 0, 10, [], [], [], null, null)),
         };
 
-        Assert.Same(ScalarCallLifetimePlan.Empty, Planner().Plan(method, true));
+        Assert.Same(ScalarCallLifetimePlan.Empty, Planner().Plan(method, ScalarCallPreservationPolicy.Conservative));
         Assert.Equal(0, _candidates.Calls);
     }
 
@@ -63,7 +65,7 @@ public sealed class ScalarCallLifetimePlannerTests
     {
         _candidates.Result = [];
 
-        Assert.Same(ScalarCallLifetimePlan.Empty, Planner().Plan(_method, true));
+        Assert.Same(ScalarCallLifetimePlan.Empty, Planner().Plan(_method, ScalarCallPreservationPolicy.Conservative));
         Assert.Equal(0, _loops.Calls);
     }
 
@@ -72,7 +74,7 @@ public sealed class ScalarCallLifetimePlannerTests
     {
         _loops.Result = null;
 
-        Assert.Same(ScalarCallLifetimePlan.Empty, Planner().Plan(_method, true));
+        Assert.Same(ScalarCallLifetimePlan.Empty, Planner().Plan(_method, ScalarCallPreservationPolicy.Conservative));
         Assert.Equal(0, _flow.Calls);
     }
 
@@ -81,7 +83,7 @@ public sealed class ScalarCallLifetimePlannerTests
     {
         _callLocals.Result = ImmutableDictionary<int, ImmutableArray<int>>.Empty;
 
-        Assert.Same(ScalarCallLifetimePlan.Empty, Planner().Plan(_method, true));
+        Assert.Same(ScalarCallLifetimePlan.Empty, Planner().Plan(_method, ScalarCallPreservationPolicy.Conservative));
     }
 
     [Fact]
@@ -91,7 +93,7 @@ public sealed class ScalarCallLifetimePlannerTests
         Assert.Throws<ArgumentNullException>(() => new ScalarCallLifetimePlanner(_candidates, null!, _flow, _callLocals));
         Assert.Throws<ArgumentNullException>(() => new ScalarCallLifetimePlanner(_candidates, _loops, null!, _callLocals));
         Assert.Throws<ArgumentNullException>(() => new ScalarCallLifetimePlanner(_candidates, _loops, _flow, null!));
-        Assert.Throws<ArgumentNullException>(() => Planner().Plan(null!, true));
+        Assert.Throws<ArgumentNullException>(() => Planner().Plan(null!, ScalarCallPreservationPolicy.Conservative));
     }
 
     private ScalarCallLifetimePlanner Planner() => new(_candidates, _loops, _flow, _callLocals);
@@ -102,12 +104,15 @@ public sealed class ScalarCallLifetimePlannerTests
 
         public StructuredMethodHeader? Header { get; private set; }
 
+        public ScalarCallPreservationPolicy Policy { get; private set; }
+
         public int Calls { get; private set; }
 
-        public ImmutableHashSet<int> Find(StructuredMethodHeader header)
+        public ImmutableHashSet<int> Find(StructuredMethodHeader header, ScalarCallPreservationPolicy policy)
         {
             Calls++;
             Header = header;
+            Policy = policy;
             return Result;
         }
     }

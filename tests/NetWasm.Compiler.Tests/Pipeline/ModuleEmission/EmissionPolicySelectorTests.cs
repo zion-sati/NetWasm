@@ -33,7 +33,8 @@ public sealed class EmissionPolicySelectorTests
             EntryRuntimeCalls = EntryRuntimeCallPolicy.Always,
         });
 
-        Assert.Equal([false, false, false, false, false, false, false, false, false, false, false, false, false, false, false], Choices(selected));
+        Assert.Equal([false, false, false, false, false, false, false, false, false, false, false, false, false, false], Choices(selected));
+        Assert.Equal(ScalarCallPreservationPolicy.Disabled, selected.ScalarCallPreservation);
     }
 
     [Fact]
@@ -58,7 +59,8 @@ public sealed class EmissionPolicySelectorTests
             BranchPrefixDuplication = BranchPrefixDuplicationPolicy.Speed,
         });
 
-        Assert.Equal([true, true, true, true, true, true, true, true, true, true, true, true, true, true, true], Choices(selected));
+        Assert.Equal([true, true, true, true, true, true, true, true, true, true, true, true, true, true], Choices(selected));
+        Assert.Equal(ScalarCallPreservationPolicy.Conservative, selected.ScalarCallPreservation);
         Assert.Equal(LoopRotationPolicy.Guarded, selected.LoopRotation);
         Assert.Equal(BranchPrefixDuplicationPolicy.Speed, selected.BranchPrefixDuplication);
     }
@@ -134,7 +136,7 @@ public sealed class EmissionPolicySelectorTests
     private static bool[] Choices(WasmEmissionRequest request) =>
     [
         request.EnableAddressTakenAggregatePromotion, request.EnableAggregateReferenceLanes, request.EnableArrayMetadataCaching,
-        request.HoistArrayNullChecks, request.EliminateArrayStoreChecks, request.EnableScalarCallPreservation,
+        request.HoistArrayNullChecks, request.EliminateArrayStoreChecks,
         request.InlineSmallBlockOperations, request.InlineArrayData, request.InlineObjectAllocation, request.InlineMulticastDispatch,
         request.FoldImplicitThrows, request.OutlineSuspendPaths, request.RelaxedSimd, request.SnapshotStartup, request.TestEntries,
     ];

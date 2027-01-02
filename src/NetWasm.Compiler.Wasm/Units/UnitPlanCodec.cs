@@ -145,8 +145,8 @@ internal sealed record UnitRuntimeObjectLayout(
 internal static class UnitPlanCodec
 {
     private const uint Magic = 0x4C504E4E; // "NNPL"
-    // 63: whether the program reports an unobserved task exception.
-    private const int Version = 63;
+    // 64: which numeric locals are kept off the stack across a later call.
+    private const int Version = 64;
 
     // The plans in pieces, of which none is longer than UnitPlanRoom.PieceLength unless one value of the plans is.
     public static ImmutableArray<ReadOnlyMemory<byte>> Encode(InstructionModuleTarget target, IRuntimeObjectLayout runtimeObjects,
@@ -201,7 +201,7 @@ internal static class UnitPlanCodec
         writer.Bool(target.HoistArrayNullChecks);
         writer.Int((int)target.LoopRotation);
         writer.Bool(target.EliminateArrayStoreChecks);
-        writer.Bool(target.EnableScalarCallPreservation);
+        writer.Int((int)target.ScalarCallPreservation);
         writer.Bool(target.InlineSmallBlockOperations);
         writer.Bool(target.RelaxedSimd);
         writer.Bool(target.InlineArrayData);
@@ -316,7 +316,7 @@ internal static class UnitPlanCodec
             HoistArrayNullChecks = reader.Bool(),
             LoopRotation = (LoopRotationPolicy)reader.Int(),
             EliminateArrayStoreChecks = reader.Bool(),
-            EnableScalarCallPreservation = reader.Bool(),
+            ScalarCallPreservation = (ScalarCallPreservationPolicy)reader.Int(),
             InlineSmallBlockOperations = reader.Bool(),
             RelaxedSimd = reader.Bool(),
             InlineArrayData = reader.Bool(),

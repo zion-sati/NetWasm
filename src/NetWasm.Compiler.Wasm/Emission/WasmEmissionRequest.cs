@@ -140,7 +140,7 @@ public sealed record WasmEmissionRequest(
     public bool VerifyProofs { get; init; }
     // Whether the runtime checks each access to memory before the program makes it (MemoryAccessInstrumenter).
     public bool CheckAccesses { get; init; }
-    public bool EnableScalarCallPreservation { get; init; }
+    public ScalarCallPreservationPolicy ScalarCallPreservation { get; init; }
     public bool InlineSmallBlockOperations { get; init; }
     // Vector operations whose contract lets the result depend on the hardware use the relaxed SIMD instructions.
     public bool RelaxedSimd { get; init; }

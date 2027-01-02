@@ -6,9 +6,16 @@ namespace NetWasm.Compiler.ComponentModel.SimilarFunctions;
 // The instruction and type bytes shared functions and their copies are read and written with.
 internal static class WasmSharedFunctionCode
 {
+    public const byte Block = 0x02;
+    public const byte Loop = 0x03;
+    public const byte If = 0x04;
     public const byte End = 0x0b;
+    public const byte Branch = 0x0c;
+    public const byte BranchIf = 0x0d;
+    public const byte BranchTable = 0x0e;
     public const byte Call = 0x10;
     public const byte CallIndirect = 0x11;
+    public const byte TryTable = 0x1f;
     public const byte LocalGet = 0x20;
     public const byte LocalTee = 0x22;
     public const byte I32Const = 0x41;

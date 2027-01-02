@@ -245,6 +245,8 @@
           Condition="Exists('$(MSBuildThisFileDirectory)NetWasm.Toolchain.targets')" />
   <Import Project="$(MSBuildThisFileDirectory)NetWasm.Barebones.targets"
           Condition="'$(_NetWasmBarebones)' == 'true'" />
+  <Import Project="$(MSBuildThisFileDirectory)NetWasm.BarebonesPackages.targets"
+          Condition="'$(_NetWasmBarebones)' == 'true'" />
   <Import Project="$(MSBuildThisFileDirectory)NetWasm.HttpService.targets"
           Condition="'$(NetWasmGuestFramework)' == 'true' AND '$(DisableImplicitNetWasmAppReference)' != 'true'" />
 

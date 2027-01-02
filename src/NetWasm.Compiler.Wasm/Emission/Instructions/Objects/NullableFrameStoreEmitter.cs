@@ -37,7 +37,7 @@ internal sealed class NullableFrameStoreEmitter(
         code.Write(WasmInstruction.WithOperand(
             WasmOpcodes.LocalSet,
             WasmInstructionOperand.Unsigned((uint)context.ObjectTemporary)));
-        if (!SmallBlockEmitter.TryEmitKnownSizeZero(code, context.ObjectTemporary, size))
+        if (!SmallBlockEmitter.TryEmitKnownSizeZero(code, context.ObjectTemporary, size, inlinesSmallBlocks: false))
         {
             code.Write(WasmInstruction.WithOperand(
                 WasmOpcodes.LocalGet,

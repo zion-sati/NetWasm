@@ -43,6 +43,24 @@ namespace System
 
             byte* memory = stackalloc byte[MostDigits];
             var digits = new DecimalDigits(memory, MostDigits);
+            if (TryReadDigits(text, style, ref index, ref digits))
+            {
+                if ((style & NumberStyles.AllowExponent) != 0) digits.Point += ReadExponent(text, ref index);
+                bits = digits.ToFloating(fractionBits, highestExponent);
+            }
+            else
+            {
+                return TryReadSymbol(text, (ulong)highestExponent << fractionBits, 1UL << fractionBits - 1, out bits);
+            }
+            if (negative) bits |= 1UL << 63;
+            if (TryReadEnd(text, style, index)) return true;
+            bits = 0;
+            return false;
+        }
+
+        // False without a digit.
+        private static bool TryReadDigits<TChar>(ReadOnlySpan<TChar> text, NumberStyles style, ref int index, ref DecimalDigits digits)
+        {
             bool any = false;
             bool afterPoint = false;
             for (; ; index++)
@@ -62,19 +80,7 @@ namespace System
                     break;
                 }
             }
-            if (any)
-            {
-                if ((style & NumberStyles.AllowExponent) != 0) digits.Point += ReadExponent(text, ref index);
-                bits = digits.ToFloating(fractionBits, highestExponent);
-            }
-            else
-            {
-                return TryReadSymbol(text, (ulong)highestExponent << fractionBits, 1UL << fractionBits - 1, out bits);
-            }
-            if (negative) bits |= 1UL << 63;
-            if (TryReadEnd(text, style, index)) return true;
-            bits = 0;
-            return false;
+            return any;
         }
 
         // Without digits, the letter isn't part of the number.

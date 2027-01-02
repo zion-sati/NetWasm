@@ -3,6 +3,7 @@
 
 using System.Collections.Immutable;
 using NetWasm.Compiler.ComponentModel;
+using NetWasm.Compiler.ComponentModel.Optimization;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Core.Numbering;
 using NetWasm.Compiler.Metadata;
@@ -369,6 +370,25 @@ public sealed class UnitPlanCodecTests
         Assert.True(relaxed!.Target.RelaxedSimd);
         Assert.NotEqual(UnitTargetFingerprint.Of(plainTarget), UnitTargetFingerprint.Of(relaxedTarget));
         Assert.Equal(UnitTargetFingerprint.Of(relaxedTarget), UnitTargetFingerprint.Of(relaxed.Target));
+    }
+
+    // Each level keeps other locals off the stack across a later call, which the code of the methods follows.
+    [Theory]
+    [InlineData(ScalarCallPreservationPolicy.Disabled)]
+    [InlineData(ScalarCallPreservationPolicy.FloatingPoint)]
+    [InlineData(ScalarCallPreservationPolicy.Conservative)]
+    public void PlansKeepWhichLocalsStayOffTheStackAcrossACall(ScalarCallPreservationPolicy policy)
+    {
+        using var assets = TestAssets.Create();
+        var (assembly, entry) = Program(assets, "base");
+        var options = PlanOptions(assets, assembly, entry, WasmTarget.Wasm32, platformWorld: false);
+        var (_, kept, used) = Plans(options);
+        var target = used with { ScalarCallPreservation = policy, FunctionIndices = used.FunctionIndices with { } };
+
+        var read = ReadBack(options, Encoded(target, kept!.RuntimeObjects, kept.Program, kept.Layouts, kept.Numbers));
+
+        Assert.Equal(policy, read.ScalarCallPreservation);
+        Assert.Equal(UnitTargetFingerprint.Of(target), UnitTargetFingerprint.Of(read));
     }
 
     // What the runtime is asked for is in the code of the methods, so units are only reused with the same choices.

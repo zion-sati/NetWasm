@@ -28,7 +28,24 @@ namespace System.Runtime.CompilerServices
             return *(TTo*)&source;
         }
 
+        public static T ReadUnaligned<T>(ref readonly byte source)
+        {
+            fixed (byte* address = &source) return ReadUnaligned<T>(address);
+        }
+
+        public static T ReadUnaligned<T>(void* source) => *(T*)source;
+
+        public static void WriteUnaligned<T>(ref byte destination, T value)
+        {
+            fixed (byte* address = &destination) WriteUnaligned(address, value);
+        }
+
+        public static void WriteUnaligned<T>(void* destination, T value) => *(T*)destination = value;
+
         public static int SizeOf<T>() => sizeof(T);
+
+        // nwc gives it a body that does nothing.
+        public static void SkipInit<T>(out T value) => value = default;
 
         public static extern ref T NullRef<T>();
 

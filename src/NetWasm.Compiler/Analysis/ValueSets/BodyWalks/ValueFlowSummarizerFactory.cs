@@ -66,7 +66,7 @@ internal sealed class ValueFlowSummarizerFactory(
                 new CallStep(_calls, passer, _siteKeys, dispatchSites, new ReceiverReadingCallClassifier(), invokes,
                     new CallEndReader(invokes, _laterAnswers, _intrinsics), new CallResultReader(types, invokes, _laterAnswers)),
                 _calls, new NullAnswerReader(bodies, _runningBodies)),
-            new ReturnStep(values),
+            new ReturnStep(values), new StopStep(constructed),
         ];
         return new ValueFlowSummarizer(steps, unknown, new TrackedVariablesFactory(types, _arguments, variableAllowance), carried, new BlockValueConnector(carried));
     }

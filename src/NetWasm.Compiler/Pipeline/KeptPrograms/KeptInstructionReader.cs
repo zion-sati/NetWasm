@@ -29,7 +29,7 @@ internal sealed class KeptInstructionReader : IKeptInstructionReader
             KeptOperandKind.Index => new CilOperand.Index(reader.Int()),
             KeptOperandKind.Branch => new CilOperand.BranchTarget(reader.Int()),
             KeptOperandKind.Field => new CilOperand.FieldInstance(reader.Field()),
-            KeptOperandKind.NeverRuns => new CilOperand.NeverRuns { RuledOut = reader.Bool() },
+            KeptOperandKind.NeverRuns => new CilOperand.NeverRuns { RuledOut = reader.Bool(), Unmade = reader.OptionalEntity() },
             KeptOperandKind.Conversion => new CilOperand.NumericConversion(reader.Int(), reader.Bool(), reader.Bool(), reader.Bool(), reader.Bool()),
             KeptOperandKind.ArrayData => new CilOperand.ArrayInitializerData(reader.Field()),
             KeptOperandKind.Vector => new CilOperand.VectorBytes(reader.Long(), reader.Long()),

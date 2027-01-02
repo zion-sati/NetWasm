@@ -26,7 +26,12 @@ internal sealed class FieldLoadStep(IValueFieldReader fields, IFieldUseRecorder 
         if (!field.Definition.IsStatic) walk.Take();
         walk.Push(_uses.Record(walk, field) ? ValueSource.Of(field.Node) : ValueSource.Unfollowed);
         if (!field.Definition.IsStatic && _constructed.Contains(field.Definition.DeclaringType))
-            walk.Parts.EndPart(new(instruction.Offset, ValueGate.Made(field.Definition.DeclaringType), LeavesValue: true));
+        {
+            walk.Parts.EndPart(new(instruction.Offset, ValueGate.Made(field.Definition.DeclaringType), LeavesValue: true)
+            {
+                Unmade = field.Definition.DeclaringType,
+            });
+        }
         return true;
     }
 }

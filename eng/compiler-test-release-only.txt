@@ -60,9 +60,13 @@ NetWasm.Compiler.Tests.BarebonesInteropCompilationTests
 NetWasm.Compiler.Tests.BarebonesLibraryCompilationTests
 NetWasm.Compiler.Tests.BarebonesLoopCompilationTests
 NetWasm.Compiler.Tests.BarebonesLoopFinalValueCompilationTests
+NetWasm.Compiler.Tests.BarebonesDatesCompilationTests
+NetWasm.Compiler.Tests.BarebonesDecimalsCompilationTests
+NetWasm.Compiler.Tests.BarebonesGuidsCompilationTests
 NetWasm.Compiler.Tests.BarebonesMathCompilationTests
 NetWasm.Compiler.Tests.BarebonesNativeLibraryCompilationTests
 NetWasm.Compiler.Tests.BarebonesDeleteNameCompilationTests
+NetWasm.Compiler.Tests.BarebonesDocumentCompilationTests
 NetWasm.Compiler.Tests.BarebonesExceptionCompilationTests
 NetWasm.Compiler.Tests.BarebonesNewDeleteCompilationTests
 NetWasm.Compiler.Tests.BarebonesRepeatedCompilationTests
@@ -447,6 +451,7 @@ NetWasm.Compiler.Tests.Correctness.NeverReturningCallCorpusTests
 NetWasm.Compiler.Tests.Correctness.NonGenericArrayCompatibilityTests
 NetWasm.Compiler.Tests.Correctness.NonGenericCollectionCompatibilityCorpusTests
 NetWasm.Compiler.Tests.Correctness.NonGenericCollectionFoundationCompatibilityCorpusTests
+NetWasm.Compiler.Tests.Correctness.NullBeforeATryCorpusTests
 NetWasm.Compiler.Tests.Correctness.NullOnlyInstantiationReceiverTests
 NetWasm.Compiler.Tests.Correctness.NullableMemberGcTests
 NetWasm.Compiler.Tests.Correctness.NullableUnboxCorpusTests
@@ -541,6 +546,7 @@ NetWasm.Compiler.Tests.Correctness.StackCompatibilityCorpusTests
 NetWasm.Compiler.Tests.Correctness.ComputedArgumentCorpusTests
 NetWasm.Compiler.Tests.Correctness.PlacedFrameReferenceCorpusTests
 NetWasm.Compiler.Tests.Correctness.DispatchedStructCorpusTests
+NetWasm.Compiler.Tests.Correctness.StoredGridCorpusTests
 NetWasm.Compiler.Tests.Correctness.StoredStructArgumentCorpusTests
 NetWasm.Compiler.Tests.Correctness.ChosenStructCorpusTests
 NetWasm.Compiler.Tests.Correctness.RarePublicationCorpusTests
@@ -591,6 +597,7 @@ NetWasm.Compiler.Tests.Correctness.TextInfoCorpusTests
 NetWasm.Compiler.Tests.Correctness.TextReaderCompatibilityCorpusTests
 NetWasm.Compiler.Tests.Correctness.ThreadLocalTests
 NetWasm.Compiler.Tests.Correctness.ThrowCheckHoistingCompilationTests
+NetWasm.Compiler.Tests.Correctness.ThrowInAFilterBeforeAnObjectCorpusTests
 NetWasm.Compiler.Tests.Correctness.ThrowOnlyCalleeRootsGcTests
 NetWasm.Compiler.Tests.Correctness.ThrowingMathCallCorpusTests
 NetWasm.Compiler.Tests.Correctness.TimeZoneInfoFacadeQualification.TimeZoneInfoDesktopParityTests

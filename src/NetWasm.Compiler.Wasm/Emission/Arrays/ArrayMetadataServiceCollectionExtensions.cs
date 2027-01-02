@@ -15,6 +15,9 @@ internal static class ArrayMetadataServiceCollectionExtensions
     {
         services.AddSingleton<IVersionMarkReader, VersionMarkReader>();
         services.AddSingleton<IArrayAccessOriginCollector, ArrayAccessOriginCollector>();
+        services.AddSingleton<IRepeatedCodeReader, RepeatedCodeReader>();
+        services.AddSingleton<ILoopArrayReadFinder, LoopArrayReadFinder>();
+        services.AddSingleton<IRepeatedArrayStoreFinder, RepeatedArrayStoreFinder>();
         services.AddSingleton<IArrayMetadataCachingPlanner, ArrayMetadataCachingPlanner>();
         services.AddSingleton<IArrayLengthRunPlanner, ArrayLengthRunPlanner>();
         services.AddSingleton<ISoleRuntimeTypeClassifier, SoleRuntimeTypeClassifier>();

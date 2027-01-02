@@ -38,7 +38,7 @@ internal static class UnitTargetFingerprint
         answer.Add(target.HoistArrayNullChecks);
         answer.Add(target.LoopRotation.ToString());
         answer.Add(target.EliminateArrayStoreChecks);
-        answer.Add(target.EnableScalarCallPreservation);
+        answer.Add(target.ScalarCallPreservation.ToString());
         answer.Add(target.InlineSmallBlockOperations);
         answer.Add(target.RelaxedSimd);
         answer.Add(target.InlineArrayData);

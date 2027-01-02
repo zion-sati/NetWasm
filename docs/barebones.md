@@ -330,7 +330,7 @@ The SDK brings a small System library in place of .NET's core library. Its names
 holds only what the program calls, so the library costs nothing by being there. There is no `Console`.
 
 It has what C# itself needs (`int`, `string`, `Attribute`, `Nullable<T>`, and what `init`, `volatile`, `fixed`, extension methods, `using`,
-`foreach` and the `unmanaged` constraint ask for), the attributes that import, export and lay out what crosses the module's edge
+`foreach`, the `unmanaged` constraint, `required` and `static abstract` members and `extension` blocks ask for), the attributes that import, export and lay out what crosses the module's edge
 (`UnmanagedCallersOnly`, `DllImport`, `WasmImportLinkage`, `StructLayout`, `FieldOffset`), `NativeMemory`'s `Alloc`, `Free`, `Clear`, `Fill` and
 `Copy`, and the parts below.
 
@@ -390,8 +390,8 @@ static int Words(string line) => CountWords(line.AsSpan()[1..]);
 
 ### Mathematics and bits
 
-`Math`, `MathF`, `BitOperations` and `BinaryPrimitives` are .NET's own code too, without the methods that take `decimal`, `Half`, `Int128` or a
-span to reverse, and without `BitOperations.Crc32C`. `double` and `float` have their constants and tests, such as `double.IsNaN`, and
+`Math`, `MathF`, `BitOperations` and `BinaryPrimitives` are .NET's own code too, without the methods that take `Half`, `Int128` or a span to
+reverse, and without `BitOperations.Crc32C`. `double` and `float` have their constants and tests, such as `double.IsNaN`, and
 `BitConverter` gives a number's bits. `Min`, `Max`, `Abs`, `Sqrt`, `Floor`, `Ceiling`, `Truncate` and `PopCount` are single WebAssembly
 instructions. The others that .NET takes from the C library come from the musl archive that the SDK links, and a module holds only those it
 calls: `Math.Atan2` is about 0.9 KB, `Math.Exp` 2.8 KB, and `Math.Sin` and `Math.Pow` about 7 KB, most of it tables of numbers. Your own
@@ -400,9 +400,157 @@ calls: `Math.Atan2` is about 0.9 KB, `Math.Exp` 2.8 KB, and `Math.Sin` and `Math
 | C# | C# on .NET | Barebones C# | C++ |
 | --- | --- | --- | --- |
 | `Math.Sin(angle)`, `MathF.Sqrt(length)` | Calls the C library, or is an instruction | The same, and the same bits as other NetWasm programs | `std::sin(angle)`, `std::sqrt(length)` |
-| `Math.Round(value, 2)` | Rounds to a number of digits | Does not compile: write `Math.Round(value * 100) / 100` | `std::round(value * 100) / 100` |
+| `Math.Round(value, 2)` of a `double` | Rounds to a number of digits | Does not compile: write `Math.Round(value * 100) / 100`. Of a [`decimal`](#decimal) it does | `std::round(value * 100) / 100` |
 | `BitOperations.PopCount(bits)`, `BitOperations.Log2(bits)` | An instruction, or a few | The same | `std::popcount(bits)`, `std::bit_width(bits) - 1` |
 | `BinaryPrimitives.ReadInt32BigEndian(bytes)` | Reads four bytes in that order | The same | `std::byteswap` of a `memcpy` |
+
+### decimal
+
+`decimal` calculates with .NET's own code: literals and constants, default parameters, the operators, the conversions, and `Math`'s
+`Round`, `Floor`, `Ceiling`, `Truncate`, `Abs`, `Min`, `Max`, `Clamp` and `Sign`. It is a struct of 16 bytes and needs no memory of its own:
+
+```csharp
+static int Total(ReadOnlySpan<byte> price, int count, Span<byte> destination)
+{
+    if (!decimal.TryParse(price, out decimal each)) return 0;
+    decimal total = Math.Round(each * count * 1.175m, 2, MidpointRounding.AwayFromZero);
+    return total.TryFormat(destination, out int length) ? length : 0;
+}
+```
+
+A price of `19.90` and a count of 3 write `70.15`. All 28 or 29 digits are exact, and a number keeps its zeros: `1.10m` is written as `1.10`.
+
+| C# | C# on .NET | Barebones C# | C++ |
+| --- | --- | --- | --- |
+| `a + b`, `a * b`, `a / b`, `a % b` | Throws `OverflowException` when the result is too large, and `DivideByZeroException` | The same results. The errors trap | No such type |
+| `(int)price`, `(decimal)ratio` | Throws `OverflowException` for what does not fit | The same results, and traps | |
+| `price.TryFormat(buffer, out int length, "F2")`, `$"{price:F2}"` | Writes the number | The same, with the formats `G`, `F` and `E` | |
+| `price.ToString()` | Allocates a string | Does not compile: use `TryFormat`, `$"{price}"` in a `TryWrite`, or an [arena](#an-arena) | |
+| `decimal.GetBits(price)`, `new decimal(array)` | Allocates, or takes an array | `decimal.GetBits(price, span)` and `new decimal(span)` | |
+
+At `Oz`, adding two `decimal`s is 3.3 KB and writing the sum 1 KB more. Multiplying is 2.8 KB, dividing 3.9 KB, comparing 0.6 KB, and
+reading one 1.9 KB. Reading a price, multiplying, rounding and writing it, as above, is 6.7 KB (2.9 KB with gzip).
+
+### Dates and times
+
+`DateTime`, `DateTimeOffset`, `DateOnly`, `TimeOnly` and `TimeSpan` are .NET's own code: the constructors, properties, arithmetic and
+comparisons, and the conversions to and from Unix, file and OLE Automation time. They are structs, so nothing is allocated, and a module
+holds only what it calls. They write and read ISO 8601:
+
+```csharp
+static int AddDay(ReadOnlySpan<char> text, Span<char> destination)
+{
+    if (!DateTimeOffset.TryParse(text, out DateTimeOffset time)) return 0;
+    return time.AddDays(1).TryFormat(destination, out int length, "O") ? length : 0;
+}
+```
+
+`2028-02-28T09:30:00+01:00` becomes `2028-02-29T09:30:00.0000000+01:00`.
+
+There is no clock: a module that imports nothing has nowhere to read the time from, so `DateTime.UtcNow`, `Now` and `Today` are not
+there. Import the clock that your host has, and make a `DateTime` of its number:
+
+```csharp
+// WASI Preview 1, in a module
+[DllImport("wasi_snapshot_preview1", EntryPoint = "clock_time_get"), WasmImportLinkage]
+private static extern int ReadClock(int clock, long precision, long* nanoseconds);
+
+long nanoseconds;
+ReadClock(0, 0, &nanoseconds);
+DateTime now = DateTime.UnixEpoch.AddTicks(nanoseconds / 100);
+```
+
+```csharp
+// WASI 0.3, in a component
+private struct Instant { public long Seconds; public uint Nanoseconds; }
+
+[DllImport("wasi:clocks/system-clock@0.3.2", EntryPoint = "now"), WasmImportLinkage]
+private static extern void ReadClock(Instant* time);
+
+Instant time;
+ReadClock(&time);
+DateTime now = DateTime.UnixEpoch.AddTicks(time.Seconds * TimeSpan.TicksPerSecond + time.Nanoseconds / 100);
+```
+
+```csharp
+// A function of your host, such as JavaScript's { env: { now: Date.now } }
+[DllImport("env", EntryPoint = "now"), WasmImportLinkage]
+private static extern double Milliseconds();
+
+DateTime now = DateTime.UnixEpoch.AddMilliseconds(Milliseconds());
+```
+
+A `DateTime` made this way has the kind `Utc`, as `UtcNow` has.
+
+| C# | C# on .NET | Barebones C# | C++ |
+| --- | --- | --- | --- |
+| `start.AddMonths(1) - start` | A `TimeSpan` | The same | `std::chrono::year_month_day` arithmetic |
+| `DateTime.UtcNow`, `DateTimeOffset.Now`, `DateTime.Today` | Reads the system's clock | Does not compile: import a clock, as above | `std::chrono::system_clock::now()` |
+| `time.TryFormat(buffer, out int length, "O")`, `$"{time:O}"` | Writes ISO 8601 | The same | `std::format("{:%FT%T}", time)` |
+| `DateTime.Parse(text)` | Reads what the culture allows | Reads ISO 8601, to .NET's value. Anything else traps, and makes `TryParse` return `false` | `std::chrono::parse` |
+
+The formats are the ones that no culture changes, in .NET's invariant culture. Another format traps:
+
+| Type | Formats | What it reads |
+| --- | --- | --- |
+| `DateTime`, `DateTimeOffset` | `O`, `s`, `u`, `R`, `G` and none | `2028-02-29`, then optionally `T` or a space and a time, and `Z` or an offset such as `+01:00` |
+| `DateOnly` | `O`, `R`, `d` and none | `2028-02-29` |
+| `TimeOnly` | `O`, `R`, `t` and none | `09:30`, `09:30:15` or `09:30:15.25` |
+| `TimeSpan` | `c`, `g`, `G` and none | `1.02:03:04.5`, which is the format `c` |
+
+| | .NET | Barebones |
+| --- | --- | --- |
+| The local time zone | The computer's | UTC. `ToLocalTime`, `LocalDateTime` and `TimeZoneInfo` are not there, and `ToUniversalTime` changes only the kind of a `DateTime` |
+| `DateTime.Parse` of a text with `Z` or an offset | The local time, with the kind `Local` | The same on a computer set to UTC: that time in UTC, with the kind `Local`. `DateTimeStyles.RoundtripKind` makes the kind of a text with `Z` `Utc` |
+| Patterns such as `yyyy-MM`, `ParseExact`, names of months, `Calendar` | Work | Are not there |
+| Spaces around the text, a date or a time in another order, `TimeSpan.Parse` of other forms than `c` | Are read | Are not read |
+| `TimeSpan.FromDays(1, 2, 3)` and the other `From` methods that take several parts | Work | Are not there: use the constructor, or add the parts |
+
+At `Oz`, adding months to a `DateTime` is 0.8 KB, writing one as `O` 3.1 KB, and reading one 2.4 KB. Reading and writing a `TimeOnly` is
+1.7 KB, and a `TimeSpan` 2.1 KB. Without a format, a `DateTime` is written in 0.4 KB.
+
+### Guid
+
+`Guid` is .NET's own code too: it reads and writes the formats `D`, `N`, `B`, `P` and `X` as UTF-16 and UTF-8, and its comparisons and
+bytes are .NET's.
+
+```csharp
+static int ToPlain(ReadOnlySpan<byte> text, Span<byte> destination) =>
+    Guid.TryParse(text, out Guid id) && id.TryFormat(destination, out int length, "N") ? length : 0;
+```
+
+A module that imports nothing has no random numbers either, so `NewGuid` and `CreateVersion7` are not there. Import the ones that your
+host has:
+
+```csharp
+// WASI 0.3, in a component
+[DllImport("wasi:random/random@0.3.2", EntryPoint = "get-random-u64"), WasmImportLinkage]
+private static extern ulong GetRandom();
+
+private static Guid NewGuid()
+{
+    Span<ulong> random = [GetRandom(), GetRandom()];
+    Span<byte> bytes = MemoryMarshal.AsBytes(random);
+    bytes[7] = (byte)(bytes[7] & 0x0F | 0x40); // version 4
+    bytes[8] = (byte)(bytes[8] & 0x3F | 0x80); // the usual variant
+    return new Guid(bytes);
+}
+```
+
+In a plain module, `random_get` of `wasi_snapshot_preview1` fills the bytes:
+`private static extern int ReadRandom(byte* bytes, nuint length);`
+
+| C# | C# on .NET | Barebones C# | C++ |
+| --- | --- | --- | --- |
+| `Guid.NewGuid()` | Makes one from the system's random numbers | Does not compile: import random numbers, as above | `UuidCreate`, or a library |
+| `Guid.Parse(text)` | Throws when the text is not a `Guid` | Traps, as the other types do | |
+| `id.ToString()` | Allocates a string | Does not compile: use `TryFormat`, `$"{id}"` in a `TryWrite`, or an [arena](#an-arena) | |
+| `id.ToByteArray()`, `new Guid(array)` | Allocates, or takes an array | `TryWriteBytes` and `new Guid(span)` | |
+
+Two texts that .NET reads are not read here: one with spaces inside the format `X`, and one with white space around it that is not ASCII.
+
+At `Oz`, writing a `Guid` is 0.8 KB, writing it in a format that the program names 3.6 KB, and reading one 7.1 KB (2.2 KB with gzip),
+because the text may be in any of the five formats.
 
 ### Sorting and searching
 
@@ -455,6 +603,8 @@ collection if nothing else owns them.
 
 What throws in .NET traps: a missing key, a key added twice, a null key, `Pop` or `Dequeue` of nothing, an index outside a list, and
 changing a collection inside a `foreach` over it. In a `Dictionary`, `Remove` and setting a key that exists may be called there, as in .NET.
+A comparer or an `Equals` of yours must not change the collection that is calling it: the collection would go on with memory that it has
+already freed.
 
 | | .NET | Barebones |
 | --- | --- | --- |
@@ -484,16 +634,18 @@ static int Report(Span<byte> buffer, int id, double seconds) =>
     Utf8.TryWrite(buffer, $"request {id:D6} took {seconds:F3} s", out int length) ? length : 0;
 ```
 
-The braces take the integer types, `double`, `float`, `bool`, `char`, strings and spans of characters, with an alignment and a format.
+The braces take the integer types, `double`, `float`, `decimal`, `bool`, `char`, `Guid`, the dates and times, strings and spans of characters,
+with an alignment and a format.
 Cast an enum to its number. The numbers have `TryFormat`, `Parse` and `TryParse` over spans of `char` and of UTF-8 bytes.
 
 | | Formats | What `Parse` and `TryParse` take |
 | --- | --- | --- |
 | Integers | `G`, `D`, `X`, `B` and their number of digits | `NumberStyles.Integer`, `HexNumber`, `BinaryNumber` and their parts |
 | `double`, `float` | `G`, `R`, `F`, `E` and their number of digits | `NumberStyles.Float`, `AllowThousands` and their parts |
+| `decimal` | `G`, `F`, `E` and their number of digits | `NumberStyles.Number`, `AllowExponent` and their parts |
 
 They give the characters and the bits that .NET gives with the invariant culture: the shortest text that reads back as the same number, and
-the nearest number to any text. There are no cultures, so an `IFormatProvider` changes nothing. Any other format, such as `N`, `C` or
+the nearest number to any text. A `decimal` is written with all its digits. There are no cultures, so an `IFormatProvider` changes nothing. Any other format, such as `N`, `C` or
 `#.00`, traps.
 
 | C# | C# on .NET | Barebones C# | C++ |
@@ -527,6 +679,26 @@ static int Join(ReadOnlySpan<int> values, Span<char> destination)
 | `builder.Append($"{x}, {y}")` | Writes into the builder's memory | The same | `std::format_to` a `std::back_inserter` |
 | `builder.ToString()` | Makes a string | Does not compile: write [`arena.String($"{builder}")`](#an-arena) | `stream.str()` |
 
+### UTF-8 and buffers
+
+`Utf8.ToUtf16` and `Utf8.FromUtf16` turn a span of UTF-8 into characters and back. `ArrayBufferWriter<T>` collects values of a count that the
+program does not know: the writer asks it for room, fills that, and says how much it used.
+
+```csharp
+static void Write(IBufferWriter<byte> output, ReadOnlySpan<char> text)
+{
+    Utf8.FromUtf16(text, output.GetSpan(text.Length * 3), out int read, out int written);
+    output.Advance(written);
+}
+```
+
+| C# | C# on .NET | Barebones C# | C++ |
+| --- | --- | --- | --- |
+| `Utf8.ToUtf16(bytes, characters, out int read, out int written)` | Writes U+FFFD for what is not UTF-8, or stops there when `replaceInvalidSequences` is `false` | The same | `MultiByteToWideChar`, or ICU |
+| `using ArrayBufferWriter<byte> output = new ArrayBufferWriter<byte>();` | An object with an array inside. It has no `Dispose` | An object with memory of its own. `using`, `Dispose` or `Delete` frees both, and the spans it gave | `std::vector` with `resize` |
+| `output.GetSpan(size)` | The part of the array that is not used yet, zero at first | The same, but what it holds is not set | |
+| `output.GetMemory(size)`, `output.WrittenMemory` | A `Memory<T>` | Are not there, and a class of yours that implements `IBufferWriter<T>` needs no `GetMemory` | |
+
 ### An arena
 
 `Arena`, in the namespace `NetWasm`, hands out memory that is all freed at once. It suits strings and buffers that live as long as one request,
@@ -547,10 +719,15 @@ a request that needs it. Nothing it handed out ever moves.
 - `arena.Reset()` empties it and keeps its memory, for a loop that handles one message after another.
 - An `Arena` value is one pointer. A copy of it, in a parameter or a field, is the same arena, so `Dispose` only one of them.
 - What it handed out is gone after `Dispose` or `Reset`. Do not call `Delete` on a string from an arena.
+- `arena.Own(new List<int>())` returns the list and makes the arena its owner: `Dispose` and `Reset` delete it, the last object first. It
+  takes any object that you would otherwise delete yourself. Do not delete an object that an arena owns.
+- `arena.String(length, out Span<char> characters)` makes a string for you to write, where .NET has `string.Create`. Write all of its
+  characters: what they are before is not set.
 
 | C# | C# on .NET | Barebones C# | C++ |
 | --- | --- | --- | --- |
 | `arena.String($"{x}, {y}")` | Not in .NET | Makes a string that is freed with the arena | `std::pmr::monotonic_buffer_resource` |
+| `arena.Own(new Tree())` | Not in .NET | The arena deletes the object, which runs its destructor and frees it | A vector of `std::unique_ptr` beside the memory |
 
 ### Random numbers
 
@@ -615,13 +792,25 @@ finds the greatest, or looks for one. `Os` and `Oz` keep the small loop, because
 ### Adding to the library, or replacing it
 
 When C# asks for an attribute that is missing, declare it in your project. C# looks for its own types, such as `int` or
-`decimal`, only in the library that declares `object`, so to add one of those, replace the library: start from
+`Delegate`, only in the library that declares `object`, so to add one of those, replace the library: start from
 [its source](../src/NetWasm.Barebones), and set `NetWasmBarebonesSystemLibrary` to the path of your own assembly, or to
 `None` when your project, or one it references, declares the System types. `nwc` implements a string's `Length` and indexer when the
 assembly that declares `String` is named `NetWasm.CoreLib`, as the SDK's is.
 
-A project with `NetWasmBarebones` and `OutputType` `Library` is a library for other barebones projects. A package built for .NET
-does not work in one: it needs .NET's core library.
+### Libraries and packages
+
+A project with `NetWasmBarebones` and `OutputType` `Library` is a library for other barebones projects. They reference the project, or
+the package that `dotnet pack` makes of it.
+
+An assembly that was built for .NET needs .NET's core library, so a barebones project can't use the ones in a package's `lib` folder. It
+takes those in the package's folder `barebones` instead, where `dotnet pack` puts a barebones library, and its source generators as they
+are. A package without that folder is an error, `NWSDK130`, that names the package. NuGet itself doesn't look into the folder, so one
+package can serve both: give the .NET project an item that packs the other build. `dotnet pack` warns about an assembly outside `lib`,
+which is meant here: add `NU5100` to the project's `NoWarn`.
+
+```xml
+<None Include="path/to/barebones/MyLibrary.dll" Pack="true" PackagePath="barebones" />
+```
 
 ## A module or a component
 
@@ -904,6 +1093,7 @@ Barebones builds keep no compiled units between builds, so `nwc` checks and comp
 | `NWSDK120` | The file `NetWasmBarebonesSystemLibrary` names does not exist. |
 | `NWSDK121` | `dotnet run` found no `run.mjs` in the folder of a project that builds a module. |
 | `NWSDK122` | A `NativeLibrary` item has no `NetWasmLibraryName`, or its archive does not exist. |
+| `NWSDK130` | A package has no build for barebones projects. See [Libraries and packages](#libraries-and-packages). |
 
 `nwc` takes the same switch as `-barebones+`, with `-target:library` and the System library as a reference, and each archive as
 `-nativearchive:<name>=<path>`. `nwc componentize` makes the component, with `-coremodule:`, `-wit:` and `-world:`.

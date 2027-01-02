@@ -105,6 +105,10 @@ least 1,024 bytes smaller. Below that, merging makes the module a little smaller
 but its compressed download larger. A program in which nothing qualifies, as in
 most small ones, is the same module with and without the setting.
 
+A copy keeps its own body when it has a loop that does little but call a short
+function of its own, such as a benchmark of `Math.Sin`: the call through the
+table would be more than a tenth of each turn.
+
 The uncompressed module is always smaller. Its compressed download is smaller or
 nearly the same: with Brotli, 0.4% to 10% smaller for programs with many copies,
 and 0.2% to 0.3% larger for DoomSharp and an app that uses `HttpClient`.
@@ -272,7 +276,7 @@ listed after the table.
 | `NetWasmManagedPureCallReuse` | Reuses the result of a pure `Math` call repeated with the same arguments. | `O1`, `O2`, `O3`, `Os`, `Oz` |
 | `NetWasmManagedQuotientReuse` | Computes a remainder from the quotient of the same division. | `O1`, `O2`, `O3`, `Os`, `Oz` |
 | `NetWasmManagedRangeBranchFolding` | Removes a branch whose outcome the operands' ranges decide, and tests the values a `CompareTo` compared instead of its result. | `O1`, `O2`, `O3`, `Os`, `Oz` |
-| `NetWasmManagedScalarCallPreservation` | Plans how long numeric values in a method stay live across calls, so the engine spills fewer registers around them. | `O1`, `O2`, `O3` |
+| `NetWasmManagedScalarCallPreservation` | Plans how long numeric values in a method stay live across calls, so the engine spills fewer registers around them: `float`, `double` and `long` values at `O1`, `O2` and `O3`, and only `float` and `double` at `Os` and `Oz`. | `O1`, `O2`, `O3`, `Os`, `Oz` |
 | `NetWasmManagedStaticArrayPopulationElimination` | Builds a static array of constant elements as data instead of running the code that fills it. | `O1`, `O2`, `O3`, `Os`, `Oz` |
 | `NetWasmManagedStaticDataViewElimination` | Reads a `ReadOnlySpan<T>` over constant data directly, without building the span. | `O1`, `O2`, `O3`, `Os`, `Oz` |
 | `NetWasmManagedStaticPreinitialization` | Starts a type whose static constructor only stores constants in its own static fields (numbers, `bool`, `char`, enums, `null` and string literals) with those values in the static data, as Native AOT preinitializes it: the constructor never runs and nothing checks that it ran. A generic type, a field with data of its own, a native-sized integer and a constructor that does anything else keep the constructor and its checks. | `O1`, `O2`, `O3`, `Os`, `Oz` |

@@ -113,7 +113,7 @@ public sealed class KeptBodyCodecTests(KeptProgramCodecTests.CompiledProgram com
             new CilOperand.None(), new CilOperand.ConstantI4(-5), new CilOperand.ConstantI8(long.MinValue + 1), new CilOperand.ConstantF4(-0f),
             new CilOperand.ConstantF8(double.Epsilon), new CilOperand.Index(3), new CilOperand.BranchTarget(7), new CilOperand.Entity(_method.Definition.Key),
             new CilOperand.MethodInstance(_method), new CilOperand.FieldInstance(_field), new CilOperand.TypeIdentity(type), new CilOperand.ExactType(type),
-            new CilOperand.NeverRuns { RuledOut = true }, new CilOperand.CallSite(_method.Signature, true), new CilOperand.NumericConversion(16, true, false, true, false),
+            new CilOperand.NeverRuns { RuledOut = true, Unmade = _method.Definition.DeclaringType }, new CilOperand.CallSite(_method.Signature, true), new CilOperand.NumericConversion(16, true, false, true, false),
             new CilOperand.UserString("text"), new CilOperand.ArrayInitializerData(_field), new CilOperand.VectorBytes(4, -9),
             new CilOperand.ReadOnlySpanData(_field, type, _field.FieldType, 6),
         ];

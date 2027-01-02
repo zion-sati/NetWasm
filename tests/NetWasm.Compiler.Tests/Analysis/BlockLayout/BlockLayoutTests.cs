@@ -492,6 +492,68 @@ public sealed class BlockLayoutTests
         Assert.Equal([new(CilExceptionRegionKind.Filter, 1, 1, 5, 2, null, 2)], laid.ExceptionRegions);
     }
 
+    // The throw of a check in the filter is planned behind the code that goes on, and that code ends the filter.
+    [Fact]
+    public void AFilterEndsWithItsEndfilter()
+    {
+        var body = new IntegerCode().Op(CilOperation.Nop).Label("try").Go(CilOperation.Leave, "after")
+            .Label("filter").Op(CilOperation.Pop).Arg(0).Go(CilOperation.BranchIfTrue, "go on").Op(CilOperation.LoadNull).Op(CilOperation.Throw)
+            .Label("go on").Arg(1).Go(CilOperation.BranchIfTrue, "yes").Ld(0).Go(CilOperation.Branch, "end filter")
+            .Label("yes").Ld(1).Label("end filter").Op(CilOperation.EndFilter)
+            .Label("handler").Op(CilOperation.Pop).Go(CilOperation.Leave, "after").Label("after").Ld(1).Op(CilOperation.Return)
+            .Body(regions: static code => [Region(CilExceptionRegionKind.Filter, code, "try", "handler", "after") with { TryLength = 1, FilterOffset = code["filter"] }]);
+        var graph = Graphs.Build(body);
+        var backward = new FixedOrder([0, 1, .. Enumerable.Range(2, graph.Blocks.Length - 2).Reverse()]);
+
+        foreach (var planner in new[] { Planner, new RegionBlockOrderPlanner(backward, new RegionTreeReader()) })
+        {
+            var laid = new BlockLayoutRewriter(Graphs, planner, Writer).Rewrite(body);
+
+            IntegerCode.Validate(laid);
+            var region = Assert.Single(laid.ExceptionRegions);
+            Assert.Equal(CilOperation.EndFilter, laid.Instructions.Last(instruction => instruction.Offset < region.HandlerOffset).Operation);
+            Assert.Single(laid.Instructions, static instruction => instruction.Operation == CilOperation.Throw);
+        }
+    }
+
+    // Nothing reaches the end of a filter that always throws. It stays, and the other code nothing reaches goes.
+    [Fact]
+    public void AFilterThatAlwaysThrowsKeepsItsEndfilter()
+    {
+        var body = new IntegerCode().Op(CilOperation.Nop).Label("try").Go(CilOperation.Leave, "after")
+            .Label("filter").Op(CilOperation.Pop).Op(CilOperation.LoadNull).Op(CilOperation.Throw)
+            .Label("dead").Ld(5).Op(CilOperation.Pop).Go(CilOperation.Branch, "end filter")
+            .Label("end filter").Ld(0).Op(CilOperation.EndFilter)
+            .Label("handler").Op(CilOperation.Pop).Go(CilOperation.Leave, "after").Label("after").Ld(1).Op(CilOperation.Return)
+            .Body(regions: static code => [Region(CilExceptionRegionKind.Filter, code, "try", "handler", "after") with { TryLength = 1, FilterOffset = code["filter"] }]);
+
+        var laid = new BlockLayoutRewriter(Graphs, Planner, Writer).Rewrite(body);
+
+        IntegerCode.Validate(laid);
+        Assert.Equal("Nop Leave->9 Pop LoadNull Throw LoadInt32 EndFilter Pop Leave->9 LoadInt32 Return", Show(laid));
+    }
+
+    // A protected block nothing reaches goes with its filter.
+    [Fact]
+    public void AFilterNothingReachesGoes()
+    {
+        var body = new IntegerCode().Ld(1).Op(CilOperation.Return).Label("before").Op(CilOperation.Nop).Label("try").Go(CilOperation.Leave, "after")
+            .Label("filter").Op(CilOperation.Pop).Ld(1).Op(CilOperation.EndFilter)
+            .Label("handler").Op(CilOperation.Pop).Go(CilOperation.Leave, "after").Label("after").Ld(2).Op(CilOperation.Return)
+            .Body(regions: static code => [Region(CilExceptionRegionKind.Filter, code, "try", "handler", "after") with { TryLength = 1, FilterOffset = code["filter"] }]);
+
+        var laid = new BlockLayoutRewriter(Graphs, Planner, Writer).Rewrite(body);
+
+        IntegerCode.Validate(laid);
+        Assert.Equal("LoadInt32 Return", Show(laid));
+        Assert.Empty(laid.ExceptionRegions);
+    }
+
+    private sealed class FixedOrder(ImmutableArray<int> order) : IBlockOrderPlanner
+    {
+        public ImmutableArray<int>? Plan(ControlFlowGraph graph) => order;
+    }
+
     // Two ways into one cycle.
     private static IntegerCode Irreducible() => new IntegerCode().Arg(0).Go(CilOperation.BranchIfTrue, "second")
         .Label("first").Load(0).Ld(1).Op(CilOperation.Add).Store(0).Label("second").Load(0).Arg(1)

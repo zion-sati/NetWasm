@@ -70,6 +70,34 @@ public sealed class BarebonesLibraryCompilationTests
         Assert.Equal("10", BarebonesModule.Run(compiled, assets.Directory, 't'));
     }
 
+    // The program's own static data may follow a record's type, as Next<Row>.Value does. The type is still no object of another class.
+    [Theory]
+    [InlineData(WasmTarget.Wasm32)]
+    [InlineData(WasmTarget.Wasm64)]
+    public void ARecordsTypeIsOfNoClassWhateverFollowsIt(WasmTarget target)
+    {
+        const string Source = """
+            public record Row(int Id) { public System.Type Type => EqualityContract; }
+            public static class Next<T> { public static byte Value; }
+            public static unsafe class Exports
+            {
+                [System.Runtime.InteropServices.UnmanagedCallersOnly(EntryPoint = "run")]
+                public static int Run(int input)
+                {
+                    Next<Row>.Value = (byte)input;
+                    var type = new Row(input).Type;
+                    return **(int**)&type + (type == new Row(2).Type ? 1 : 0);
+                }
+            }
+            """;
+        using var assets = TestAssets.Create();
+
+        // Static data is in the order of the assemblies' names.
+        var compiled = Compile(assets, "ZBarebonesRecordType", Source, FinalWasmOptimization.O0, target);
+
+        Assert.Equal(["1"], BarebonesModule.Call(compiled, assets.Directory, ["run", 1]).Results);
+    }
+
     // What C# writes for a record and the program does not call is no error, and what it calls is one.
     [Theory]
     [InlineData("new Row(input).ToString() == null ? 1 : 0", "text made at run time")]
