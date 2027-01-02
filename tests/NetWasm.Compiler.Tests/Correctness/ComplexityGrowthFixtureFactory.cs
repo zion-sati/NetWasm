@@ -148,7 +148,9 @@ internal sealed class ComplexityGrowthFixtureFactory :
     {
         if (depth == size)
         {
-            return "if ((input & 1) == 0) goto Exit;\nvalue = unchecked(value + 1);";
+            // What cannot throw needs no protected blocks, so they would all be gone.
+            return "if (input == int.MinValue) throw new System.InvalidOperationException();\n" +
+                "if ((input & 1) == 0) goto Exit;\nvalue = unchecked(value + 1);";
         }
         return $$"""
             try
