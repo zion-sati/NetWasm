@@ -14,7 +14,7 @@ repository.
   install to publish.
 - [What a project can build](project-kinds.md): programs, JavaScript modules,
   Web Workers, HTTP services, components and core modules, with their templates.
-- [Barebones C#](barebones.md): C# with C++'s rules, without a core library or
+- [Barebones C#](barebones.md) (experimental): C# syntax, C++'s rules, without a core library or
   garbage collector, for small modules that any engine runs.
 - [Files, network and other host capabilities](host-capabilities.md): what each
   host grants and how to grant more.

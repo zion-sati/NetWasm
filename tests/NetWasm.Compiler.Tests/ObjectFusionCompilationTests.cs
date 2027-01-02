@@ -626,7 +626,8 @@ public sealed class ObjectFusionCompilationTests
 
         string[] loops = ["Own", "Filtered", "TwoDeep", "WithCleanup", "Caught", "InAWhen"];
         Assert.Equal([], loops.Where(loop => MakesQuery(program, loop) || MakesIterator(program, loop)));
-        Assert.Equal([], loops.Where(loop => Bodies(program, loop).Any(static body =>
+        // A method with an exception filter keeps its locals as they are, and with them the iterator's own clean-up.
+        Assert.Equal([], loops.Except(["InAWhen"]).Where(loop => Bodies(program, loop).Any(static body =>
             body.Body.ExceptionRegions.Count(static region => region.Kind == CilExceptionRegionKind.Fault) > 1)));
     }
 

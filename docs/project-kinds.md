@@ -86,7 +86,7 @@ any host that supports WASI 0.3, such as Wasmtime, Spin and wasmCloud.
 that runs core WebAssembly but not the Component Model. It has no WASI
 imports.
 
-With `NetWasmBarebones`, both kinds build C# without a core library or
+With `NetWasmBarebones`, which is experimental in 0.19, both kinds build C# without a core library or
 garbage collector, whose module holds only what the program declares; see
 [barebones C#](barebones.md).
 

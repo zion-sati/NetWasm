@@ -26,7 +26,7 @@ says so; anything not listed behaves as in any other .NET project.
 | `NetWasmWorld` | `command` for an `Exe` | The WIT world a `Component` or `CoreModule` exports, such as `service` for an HTTP service. |
 | `NetWasmWitPath` | the toolchain's own package | The WIT package that holds `NetWasmWorld`, as an absolute path. |
 | `NetWasmHttpServiceNamespace` | `$(RootNamespace)` | The namespace of the generated HTTP service entry point. See [HTTP services](http-services.md). |
-| `NetWasmBarebones` | `false` | `true` compiles C# without a core library or garbage collector, as a `CoreModule`, a `Component` or a `Library`. See [barebones C#](barebones.md). |
+| `NetWasmBarebones` | `false` | Experimental. `true` compiles C# without a core library or garbage collector, as a `CoreModule`, a `Component` or a `Library`. See [barebones C#](barebones.md). |
 | `NetWasmBarebonesSystemLibrary` | the SDK's own | The System library a barebones project compiles against: a path, or `None` when the project or one it references declares the System types. |
 | `NetWasmOverwriteFreedMemory` | `true` in Debug, `false` otherwise | In a barebones project, `free` fills the memory it frees with the byte `0xDD`, so that using a deleted object shows. See [the allocator](barebones.md#the-allocator). |
 | `NetWasmPublishTarget` | `portable` | `portable` publishes for Node and other WASI hosts; `browser` publishes a page deployment with a generated `run()` module. |

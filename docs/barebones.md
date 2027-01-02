@@ -1,8 +1,12 @@
 # Barebones C#
 
-A barebones program is C# syntax with C++'s rules: there is no core library and no garbage collector, and the program frees the
-objects it makes. It is C#'s answer to Rust's `no_std`.
+**C# syntax, C++'s rules.** A barebones program has no core library and no garbage collector, and it frees the objects it makes, with
+`new`, `Delete` and destructors as in C++. Its modules are about as small as those of Rust's `no_std`.
 A module that adds two numbers is 55 bytes, and any WebAssembly engine runs it, with or without WASI.
+
+> **Barebones C# is experimental in 0.19.** Its details, its System library and its settings can still change from one release to the
+> next. Tell us what you miss or what surprises you in an [issue](https://github.com/zion-sati/NetWasm/issues). Ordinary NetWasm
+> programs are not affected.
 
 Use it for a small module of your own: a plug-in, a codec, a filter or a kernel that a host calls. A program that needs NuGet packages, LINQ,
 `async`, reflection or `Console` is an ordinary [NetWasm project](project-kinds.md).

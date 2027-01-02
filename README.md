@@ -169,10 +169,10 @@ as it is. [Sources, settings and reproduction](docs/size-and-methodology.md)
 
 ### And without a runtime, the size of Rust's `no_std`
 
-[Barebones C#](docs/barebones.md) leaves out the core library and the garbage
-collector, as `no_std` does in Rust. The module is then the program alone, and
-adding two numbers takes 55 bytes, as it does in Rust, and in C++ after
-`wasm-opt`:
+[Barebones C#](docs/barebones.md), experimental in 0.19, is C# syntax with C++'s
+rules: you free what you make with `new`, and there is no core library and no
+garbage collector. The module is then the program alone, and adding two numbers
+takes 55 bytes, as it does in Rust, and in C++ after `wasm-opt`:
 
 | Program | C# | Rust `no_std` | Rust, then `wasm-opt` | C++ | C++, then `wasm-opt` |
 | --- | ---: | ---: | ---: | ---: | ---: |
@@ -395,7 +395,7 @@ specializes its generics and links only the runtime support it needs.
 
 - [Getting started](docs/getting-started.md) and the [SDK quickstart](docs/sdk-quickstart.md)
 - [What a project can build](docs/project-kinds.md): programs, page and worker modules, HTTP services, components
-- [Barebones C#](docs/barebones.md): C# without a core library or garbage collector, as Rust's `no_std`
+- [Barebones C#](docs/barebones.md) (experimental): C# syntax, C++'s rules, without a core library or garbage collector
 - [JavaScript interop](docs/javascript-interop.md), [DOM and Canvas](docs/dom-and-canvas.md) and [Web Workers](docs/web-workers.md)
 - [HTTP services](docs/http-services.md) and [files, network and other host capabilities](docs/host-capabilities.md)
 - [Packages and libraries](docs/netstandard-libraries.md) and the [most popular packages](docs/package-compatibility.md)
@@ -427,7 +427,7 @@ contract, and production diagnostics with broader host qualification.
 
 | Version | What's new |
 | --- | --- |
-| [0.19.0](docs/releases/0.19.0.md) | Faster LINQ, compiled together with the loop around it; vectorized array and span loops; regular expressions compiled at build time; barebones C#, as small as Rust's `no_std`; relaxed SIMD; native callbacks and `SetLastError`; JavaScript hosts generated for each program. |
+| [0.19.0](docs/releases/0.19.0.md) | Faster LINQ, compiled together with the loop around it; vectorized array and span loops; regular expressions compiled at build time; barebones C# (experimental), as small as Rust's `no_std`; relaxed SIMD; native callbacks and `SetLastError`; JavaScript hosts generated for each program. |
 | [0.18.1](docs/releases/0.18.1.md) | A fix for `wasi:http` services, whose responses 0.18.0 cut after 4 to 25 KB |
 | [0.18.0](docs/releases/0.18.0.md) | .NET's `System.Formats.Tar`, `System.Net.ServerSentEvents` and `System.Threading.Tasks.Dataflow`; ADO.NET's current provider model; every `System.Text.Encodings.Web` encoder; faster `double.ToString`, iterators and encoders; less compiler memory on large programs. |
 | [0.17.1](docs/releases/0.17.1.md) | Security release: .NET 11.0.1's servicing fixes (CVE-2026-136570, CVE-2026-128145) and the .NET SDK 11.0.101. |
