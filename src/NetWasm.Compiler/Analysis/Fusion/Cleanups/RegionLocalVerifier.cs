@@ -9,6 +9,7 @@ using NetWasm.Compiler.Core;
 
 namespace NetWasm.Compiler.Analysis.Fusion.Cleanups;
 
+// In a method with an exception filter no local is taken to end with a region.
 internal sealed class RegionLocalVerifier(IControlFlowGraphBuilder graphs) : IRegionLocalVerifier
 {
     private readonly IControlFlowGraphBuilder _graphs = graphs ?? throw new ArgumentNullException(nameof(graphs));
@@ -17,6 +18,7 @@ internal sealed class RegionLocalVerifier(IControlFlowGraphBuilder graphs) : IRe
     {
         ArgumentNullException.ThrowIfNull(body);
         ArgumentNullException.ThrowIfNull(region);
+        if (body.ExceptionRegions.Any(static clause => clause.Kind == CilExceptionRegionKind.Filter)) return false;
         var graph = _graphs.Build(body);
         var inside = graph.Blocks.Where(block => region.Protects(block.StartOffset) || region.Handles(block.StartOffset))
             .Select(static block => block.Index).ToArray();

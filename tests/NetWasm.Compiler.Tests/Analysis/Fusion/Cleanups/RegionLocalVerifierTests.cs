@@ -57,6 +57,12 @@ public sealed class RegionLocalVerifierTests
             .Branch(CilOperation.Leave, "last").Label("last").Return(), Region(CilExceptionRegionKind.Catch, 2, 7, 9, 4)));
 
     [Fact]
+    public void NoLocalEndsWithARegionBesideAnExceptionFilter() =>
+        Assert.False(Ends(static code => code.Branch(CilOperation.Leave, "last").Op(CilOperation.Pop).Op(CilOperation.LoadInt32, 1)
+            .Op(CilOperation.EndFilter).Op(CilOperation.Pop).Branch(CilOperation.Leave, "last").Label("last").Return(),
+            Region(CilExceptionRegionKind.Filter, 2, 7, 12, 2) with { FilterOffset = 9 }));
+
+    [Fact]
     public void EveryArgumentIsRequired()
     {
         Assert.Throws<ArgumentNullException>(() => new RegionLocalVerifier(null!));

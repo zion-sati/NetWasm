@@ -78,6 +78,7 @@ internal static class PipelineServiceCollectionExtensions
         services.AddSingleton<IEditDependentMethodFinder, InlineDispatchCallerFinder>();
         services.AddSingleton<IEditDependentMethodFinder, TypeListingMethodFinder>();
         services.AddSingleton<ISlottedFunctionSelector, SlottedFunctionSelector>();
+        services.AddSingleton<IRepeatedAnalysisPlanner, RepeatedAnalysisPlanner>();
         services.AddSingleton<IProgramReachabilityBuilder, ProgramReachabilityBuilder>();
         services.AddSingleton<ICompilationAnalysisBuilder,
             CompilationAnalysisBuilder>();

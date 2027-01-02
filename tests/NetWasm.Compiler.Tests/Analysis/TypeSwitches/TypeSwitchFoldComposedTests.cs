@@ -311,7 +311,7 @@ public sealed class TypeSwitchFoldComposedTests
     }
 
     private static TypeSwitchFolder Folder(Rounds rounds, RecordingContradictions? contradictions = null) => new(
-        new KeptFoldVerifier(contradictions ?? new()),
+        new KeptFoldVerifier(contradictions ?? new(), new()),
         new TypeSwitchClosedGroupFinder(),
         new TypeSwitchBodyFolder(
             new ControlFlowGraphBuilderFactory().Create(),

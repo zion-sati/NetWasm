@@ -194,6 +194,7 @@ internal sealed class WholeProgramAnalyzerFactory(
         // The checks of what earlier rounds changed the program by share one recorder, which the rounds' reducer answers.
         var pendingContradiction = new Contradictions.PendingContradiction();
         var contradictions = new Contradictions.ProgramContradictionRecorder(pendingContradiction);
+        var contradictedFolds = new Contradictions.ContradictedFolds();
         var reliances = new ConstantReliances();
         IReachableProgramReducer withdrawal = Attributes.EmptyProgramReducer.Instance;
         ReceiverFlow.ReceiverFlowRestartingReducer Restarting(IReachableProgramReducer reducer) =>
@@ -642,7 +643,7 @@ internal sealed class WholeProgramAnalyzerFactory(
             // A comparison with typeof(X) answers false where nothing the program reaches can make X's Type object, so a
             // type switch loses its arms for such types at every level, in each closure build.
             new TypeSwitches.TypeSwitchFolder(
-                new TypeSwitches.KeptFoldVerifier(contradictions),
+                new TypeSwitches.KeptFoldVerifier(contradictions, contradictedFolds),
                 new TypeSwitches.TypeSwitchClosedGroupFinder(),
                 TypeSwitches.TypeSwitchBodyFolderComposition.Create(graphBuilders.Create(), stackValidators.Create(typeRepository, fieldRepository, methodRepository)),
                 foldedTypes),
@@ -713,7 +714,7 @@ internal sealed class WholeProgramAnalyzerFactory(
             steps,
             memory,
             reachabilityRoundObserver,
-            new Contradictions.SettledContradictionChecker(pendingContradiction, receiverFlowRestart,
+            new Contradictions.SettledContradictionChecker(pendingContradiction, receiverFlowRestart, contradictedFolds,
                 valueFlows is not null && closerValueFlows is not null
                     ? new ValueSets.Cuts.WithheldCodeChecker(
                         new ValueSets.Cuts.ReachedStopFinder(valueFlows, closerValueFlows), receiverFlowRestart, steps)

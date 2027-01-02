@@ -10,6 +10,7 @@ namespace NetWasm.Compiler.Analysis.Fusion;
 
 // One walk over the body. A copy counts until either local is stored again or control can come from elsewhere, and only
 // between locals of one type, since a store to a smaller integer cuts the value.
+// A pinned local doesn't only pass on its object: it keeps the object while a pointer into it is used, which no load shows.
 internal sealed class CopiedLocalFinder(INonFallthroughEntryFinder entries, ILocalUseReader uses) : ICopiedLocalFinder
 {
     private readonly INonFallthroughEntryFinder _entries = entries ?? throw new ArgumentNullException(nameof(entries));
@@ -45,7 +46,8 @@ internal sealed class CopiedLocalFinder(INonFallthroughEntryFinder entries, ILoc
                     continue;
                 }
                 var source = loads.GetValueOrDefault(index - 1, origin);
-                if (source == stored || !used[source].Addresses.IsEmpty || !used[stored].Addresses.IsEmpty ||
+                if (source == stored || body.PinnedLocals.Contains(stored) ||
+                    !used[source].Addresses.IsEmpty || !used[stored].Addresses.IsEmpty ||
                     body.LocalSignatureTypes[source] != body.LocalSignatureTypes[stored])
                 {
                     continue;

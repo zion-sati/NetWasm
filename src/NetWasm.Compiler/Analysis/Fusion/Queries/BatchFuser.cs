@@ -19,26 +19,26 @@ internal sealed class BatchFuser(
     private readonly IFusionAttemptsFactory _attempts = attempts ?? throw new ArgumentNullException(nameof(attempts));
     private readonly IQueryGainReader _gains = gains ?? throw new ArgumentNullException(nameof(gains));
 
-    public BatchFusion Fuse(MethodInstanceModel method, CilMethodBody body, ImmutableArray<QueryCalls> batch)
+    public BatchFusion Fuse(MethodInstanceModel method, CilMethodBody body, ImmutableArray<QueryCalls> batch, long maximumWalk)
     {
         ArgumentNullException.ThrowIfNull(method);
         ArgumentNullException.ThrowIfNull(body);
         var before = body.NonNopInstructionCount;
-        if (_opener.Open(method, body, [.. batch.SelectMany(static query => query.Calls)]) is not { } opened) return new(null, [], false, before, 0);
+        if (_opener.Open(method, body, [.. batch.SelectMany(static query => query.Calls)]) is not { } opened) return new(null, [], false, before, 0, 0);
         ImmutableArray<ImmutableHashSet<int>> owners = batch.Length == 1
             ? [[.. body.Instructions.Select(static instruction => instruction.LineOffset)]]
             : _owners.Find(body, batch);
         var promises = _promises.Read(body, opened, owners);
-        if (promises.Contains(false)) return new(null, [.. batch.Where((_, query) => promises[query])], HadRoom: true, before, 0);
+        if (promises.Contains(false)) return new(null, [.. batch.Where((_, query) => promises[query])], HadRoom: true, before, 0, 0);
         var size = opened.NonNopInstructionCount;
         ImmutableArray<QueryCalls> gained = [];
-        var attempts = _attempts.Create(owners);
+        var attempts = _attempts.Create(owners, maximumWalk);
         foreach (var fused in attempts.Attempt(method, opened))
         {
             var gains = _gains.Read(body, opened, fused, owners);
             gained = [.. batch.Where((_, query) => gains[query])];
-            if (gained.Length == batch.Length) return new(fused, gained, attempts.HadRoom, size, size - before);
+            if (gained.Length == batch.Length) return new(fused, gained, attempts.HadRoom, size, size - before, attempts.Walked);
         }
-        return new(null, gained, attempts.HadRoom, size, size - before);
+        return new(null, gained, attempts.HadRoom, size, size - before, attempts.Walked);
     }
 }

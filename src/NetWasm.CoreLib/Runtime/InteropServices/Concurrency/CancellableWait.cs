@@ -63,7 +63,7 @@ internal sealed class CancellableWait
         }
     }
 
-    private void Complete(int outcome)
+    internal void Complete(int outcome)
     {
         _registration.Dispose();
         _completion.TrySetResult(outcome);

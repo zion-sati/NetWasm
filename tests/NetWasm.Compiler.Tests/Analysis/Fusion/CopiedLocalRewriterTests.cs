@@ -47,6 +47,21 @@ public sealed class CopiedLocalRewriterTests
         Assert.Equal("LoadInt32 StoreLocal:1 LoadLocal:0 Return",
             Rewritten(new IntegerCode().Ld(9).Store(1).Load(0).Store(1).Load(1).Op(CilOperation.Return)));
 
+    // `fixed` copies the array's local into the pinned one, which alone may keep the array where the pointer points.
+    [Fact]
+    public void ACopyThatPinsStays()
+    {
+        var body = Body(new IntegerCode().Arg(0).Store(0).Load(0).Store(1).Load(1).Op(CilOperation.Return)) with { PinnedLocals = [1] };
+
+        Assert.Same(body, Rewrite(body));
+    }
+
+    // The pinned local still holds what the copy did.
+    [Fact]
+    public void ACopyOfAPinnedLocalGoes() =>
+        Assert.Equal("LoadArgument:0 StoreLocal:0 LoadLocal:0 Return", Show(Rewrite(
+            Body(new IntegerCode().Arg(0).Store(0).Load(0).Store(1).Load(1).Op(CilOperation.Return)) with { PinnedLocals = [0] })));
+
     public static TheoryData<string> Kept() =>
         ["source stored", "copy stored", "read elsewhere", "copy entered", "source address", "copy address", "itself", "not a load", "first", "smaller"];
 

@@ -15,6 +15,7 @@ namespace NetWasm.Compiler.Analysis.Fusion;
 // it came from at each load of the local, where object replacement can follow it. The local's one store runs before each
 // load, and the object comes from an argument the body never changes, or a local whose one store runs before it is loaded
 // here, so the value is the same. It is still taken where it was, and dropped, for the exception a null object gives there.
+// A pinned local keeps its store, and so its loads: it alone may keep the object while a pointer into it is used.
 internal sealed class HeldReferenceRewriter(
     IControlFlowGraphBuilder graphs,
     IControlFlowDominanceAnalyzer dominance,
@@ -35,7 +36,8 @@ internal sealed class HeldReferenceRewriter(
         var uses = _uses.Read(body);
         var entered = _entries.Find(body);
         var kept = uses
-            .Where(pair => body.Locals[pair.Key] is CliValueKind.ManagedReference or CliValueKind.ManagedAddress &&
+            .Where(pair => !body.PinnedLocals.Contains(pair.Key) &&
+                body.Locals[pair.Key] is CliValueKind.ManagedReference or CliValueKind.ManagedAddress &&
                 pair.Value is { Stores.Length: 1, Addresses.IsEmpty: true, Loads.IsEmpty: false })
             .Select(pair => (Uses: pair.Value, Store: pair.Value.Stores[0], First: FirstOf(instructions, entered, pair.Value.Stores[0])))
             .Where(static held => held.First is not null)

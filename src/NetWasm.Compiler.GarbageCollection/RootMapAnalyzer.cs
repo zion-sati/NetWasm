@@ -23,6 +23,7 @@ public sealed class RootMapAnalyzer(
     IVariableCopyStackValueFinder variableCopies,
     IExceptionalTransferClassifier transfers,
     IFrameAddressFinder frameAddresses,
+    IConstructedObjectClassifier constructedObjects,
     IAllocationTemporaryCallClassifier? allocationCalls = null) :
     IRootMapAnalyzer
 {
@@ -51,6 +52,8 @@ public sealed class RootMapAnalyzer(
         throw new ArgumentNullException(nameof(transfers));
     private readonly IFrameAddressFinder _frameAddresses = frameAddresses ??
         throw new ArgumentNullException(nameof(frameAddresses));
+    private readonly IConstructedObjectClassifier _constructedObjects = constructedObjects ??
+        throw new ArgumentNullException(nameof(constructedObjects));
 
     public MethodRootMap Analyze(RootMapAnalysisRequest request)
     {
@@ -182,6 +185,7 @@ public sealed class RootMapAnalyzer(
             var orderedRoots = Order(roots);
             var constructorRoots = ImmutableArray<RootSource>.Empty;
             if (instruction.Operation == CilOperation.NewObject &&
+                _constructedObjects.Classify(instruction) &&
                 IsAllocatingConstructor(
                     instruction,
                     allocatingMethods,

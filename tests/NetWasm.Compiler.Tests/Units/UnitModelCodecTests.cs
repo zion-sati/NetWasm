@@ -59,6 +59,35 @@ public sealed class UnitModelCodecTests
         Assert.True(reader.AtEnd);
     }
 
+    // An enum a program only references is a value type of unknown storage in its metadata, and an integer where its definition
+    // was read. Their names are the same, and so are those of what is made of them.
+    [Fact]
+    public void TypesThatDifferOnlyInAPartStayApart()
+    {
+        var referenced = CliTypeIdentity.Named(new("Library"), "", "Color", isValueType: true);
+        var read = referenced.WithStackStorageType(CliTypeIdentity.Primitive("i4", CliValueKind.I4, isValueType: true));
+        var list = CliTypeIdentity.Named(new("Library"), "", "List`1", isValueType: false);
+        Func<CliTypeIdentity, CliTypeIdentity>[] made =
+        [
+            static part => part,
+            CliTypeIdentity.SzArray,
+            part => CliTypeIdentity.GenericInstantiation(list, [part]),
+            part => CliTypeIdentity.GenericInstantiation(list, [CliTypeIdentity.GenericInstantiation(list, [part])]),
+            part => CliTypeIdentity.Modified(list, part, isRequired: true),
+            static part => CliTypeIdentity.FunctionPointer(new(0, 0, 1, new(part, [part]))),
+            part => CliTypeIdentity.FunctionPointer(new(0, 0, 1, new(list, [part]))),
+        ];
+        var types = made.SelectMany(make => new[] { make(referenced), make(read), make(referenced) }).ToArray();
+        var writer = new UnitModelWriter();
+        foreach (var type in types) writer.Type(type);
+
+        var reader = new UnitModelReader(writer.ToArray(), null!, null!);
+
+        foreach (var type in types) Assert.Equal(type, reader.Type(), UnitTypeComparer.Instance);
+        Assert.All(made, make => Assert.NotEqual(make(referenced), make(read), UnitTypeComparer.Instance));
+        Assert.True(reader.AtEnd);
+    }
+
     // A known-argument copy's fixed values are part of its identity: a unit that dropped them would restore the method,
     // which computes the same, so only the round trip shows it.
     [Fact]

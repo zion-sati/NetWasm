@@ -12,9 +12,11 @@ public sealed class UnsettledProgramExceptionTests
     public void ItSaysWhatTheDiagnosticSays()
     {
         var diagnostic = new CompilerDiagnostic(DiagnosticCode.CompilerInvariant, "a constant");
-        var unsettled = new UnsettledProgramException(diagnostic);
+        var made = CliTypeIdentity.Named(new("Library"), "", "Color", isValueType: true);
+        var unsettled = new UnsettledProgramException(diagnostic, [made]);
         Assert.Same(diagnostic, unsettled.Diagnostic);
         Assert.Equal("a constant", unsettled.Message);
-        Assert.Throws<ArgumentNullException>("diagnostic", () => new UnsettledProgramException(null!));
+        Assert.Equal([made], unsettled.MadeTypes);
+        Assert.Throws<ArgumentNullException>("diagnostic", () => new UnsettledProgramException(null!, []));
     }
 }

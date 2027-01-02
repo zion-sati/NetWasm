@@ -10,4 +10,7 @@ internal interface IQueryAttempts : IFusionAttempts
     // Whether each query had at least the room it has alone in every attempt made so far: what one could not fuse then, it
     // cannot fuse alone either.
     bool HadRoom { get; }
+
+    // How many instructions the attempts made so far went through.
+    long Walked { get; }
 }

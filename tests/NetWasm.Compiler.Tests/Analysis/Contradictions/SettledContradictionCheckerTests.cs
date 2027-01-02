@@ -15,6 +15,7 @@ public sealed class SettledContradictionCheckerTests
 
     private readonly PendingContradiction _pending = new();
     private readonly ReceiverFlowRestart _restart = new();
+    private readonly ContradictedFolds _folds = new();
     private readonly Next _next = new();
 
     [Theory]
@@ -52,7 +53,31 @@ public sealed class SettledContradictionCheckerTests
         var failure = Assert.Throws<UnsettledProgramException>(() => Checker().Check(ValidationTestData.Program(), Roots));
 
         Assert.Equal(new CompilerDiagnostic(DiagnosticCode.CompilerInvariant, "a constant"), failure.Diagnostic);
+        Assert.Empty(failure.MadeTypes);
         Assert.False(_restart.Requested);
+    }
+
+    // In the order of their names, whatever order the builds found them in.
+    [Fact]
+    public void ItNamesTheTypesTheProgramCouldMakeAfterAll()
+    {
+        CliTypeIdentity first = CliTypeIdentity.Named(new("Library"), "", "A", isValueType: true),
+            second = CliTypeIdentity.Named(new("Library"), "", "B", isValueType: true);
+        _pending.Text = "a kept fold";
+        _folds.Types.UnionWith([second, first]);
+
+        var failure = Assert.Throws<UnsettledProgramException>(() => Checker().Check(ValidationTestData.Program(), Roots));
+
+        Assert.Equal([first, second], failure.MadeTypes);
+    }
+
+    [Fact]
+    public void RejectsMissingCollaborators()
+    {
+        Assert.Throws<ArgumentNullException>("pending", () => new SettledContradictionChecker(null!, _restart, _folds, _next));
+        Assert.Throws<ArgumentNullException>("restart", () => new SettledContradictionChecker(_pending, null!, _folds, _next));
+        Assert.Throws<ArgumentNullException>("folds", () => new SettledContradictionChecker(_pending, _restart, null!, _next));
+        Assert.Throws<ArgumentNullException>("next", () => new SettledContradictionChecker(_pending, _restart, _folds, null!));
     }
 
     [Fact]
@@ -62,7 +87,7 @@ public sealed class SettledContradictionCheckerTests
         Assert.Throws<ArgumentNullException>("roots", () => Checker().Check(ValidationTestData.Program(), null!));
     }
 
-    private SettledContradictionChecker Checker() => new(_pending, _restart, _next);
+    private SettledContradictionChecker Checker() => new(_pending, _restart, _folds, _next);
 
     private sealed class Next : ISettledProgramChecker
     {

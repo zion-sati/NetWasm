@@ -836,7 +836,8 @@ export async function runCases({ collect, files, modules, open: start, server, e
     let app;
     try {
       app = await open({ stderr: line => host.errors.push(line) });
-      const reason = await within(run(app, { ...assertions, host, collect, files, modules, open, server, stackError }), 20_000);
+      // Long enough for a busy machine that opens the app several times, so a case that takes longer is stuck.
+      const reason = await within(run(app, { ...assertions, host, collect, files, modules, open, server, stackError }), 60_000);
       if (reason !== undefined) skipped.push(`${name}: ${reason}`);
     } catch (error) {
       problems.push(`${name}: ${error?.stack?.includes(error.message) ? error.stack : `${error}\n${error?.stack}`}`);

@@ -93,8 +93,8 @@ public sealed class UnitSharedTailTests
         }
     }
 
-    // Two targets UnitTypeComparer takes as one, an instantiation over an enum with and without its storage type (an enum
-    // a TypeRef names lacks it), write different bytes: each site's tail is still what the matching types encode to after
+    // Two targets of one name, an instantiation over an enum with and without its storage type (an enum a TypeRef names
+    // lacks it), write different bytes: each site's tail is still what the matching types encode to after
     // its own target, whichever was encoded first, so a segment's bytes do not depend on the order sites are encoded in.
     [Fact]
     public void TargetsWrittenDifferentlyKeepTheirOwnTailInEitherOrder()
@@ -105,7 +105,8 @@ public sealed class UnitSharedTailTests
         var holder = CliTypeIdentity.Named(program, "Shapes", "Holder`1", isValueType: false);
         var bare = CliTypeIdentity.GenericInstantiation(holder, [color]);
         var full = CliTypeIdentity.GenericInstantiation(holder, [stored]);
-        Assert.True(UnitTypeComparer.Instance.Equals(bare, full));
+        Assert.Equal(bare, full);
+        Assert.NotEqual(bare, full, UnitTypeComparer.Instance);
         var pair = CliTypeIdentity.Named(program, "Shapes", "Pair`2", isValueType: false);
         foreach (var order in new[] { new[] { bare, full }, [full, bare] })
         {

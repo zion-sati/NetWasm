@@ -8,5 +8,5 @@ namespace NetWasm.Compiler.Analysis.Fusion.Queries;
 
 internal interface IBatchFuser
 {
-    BatchFusion Fuse(MethodInstanceModel method, CilMethodBody body, ImmutableArray<QueryCalls> batch);
+    BatchFusion Fuse(MethodInstanceModel method, CilMethodBody body, ImmutableArray<QueryCalls> batch, long maximumWalk);
 }

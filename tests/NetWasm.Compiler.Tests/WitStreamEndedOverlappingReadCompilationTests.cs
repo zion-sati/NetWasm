@@ -8,7 +8,7 @@ namespace NetWasm.Compiler.Tests;
 
 // A synchronous read that waits for the read before it ends that one as awaiting it does: when its token is cancelled, or
 // the response disposed. Once a program has made a synchronous call, a token's timer runs its callbacks meanwhile, which
-// can also read the response themselves.
+// can also read the response themselves, or throw.
 public sealed class WitStreamEndedOverlappingReadCompilationTests
 {
     private const string Source = """
@@ -65,6 +65,9 @@ public sealed class WitStreamEndedOverlappingReadCompilationTests
                             _ = peer.WriteAsync("efghijklmnop"u8.ToArray());
                         });
                         break;
+                    case "throws":
+                        source.Token.Register(() => throw new TimeZoneNotFoundException());
+                        break;
                 }
 
                 var first = Read(body, token);
@@ -95,6 +98,7 @@ public sealed class WitStreamEndedOverlappingReadCompilationTests
                 ObjectDisposedException => "disposed",
                 OperationCanceledException => "cancelled",
                 NotSupportedException => "refused",
+                AggregateException { InnerException: TimeZoneNotFoundException } => "the callback's",
                 _ => exception.ToString(),
             };
         }
@@ -104,6 +108,7 @@ public sealed class WitStreamEndedOverlappingReadCompilationTests
     [InlineData("cancelled", "second: disposed", "first: cancelled", "next: -")]
     [InlineData("disposed", "second: disposed", "first: disposed", "next: disposed")]
     [InlineData("read", "callback: refused", "second: ijkl", "first: efgh", "next: mnop")]
+    [InlineData("throws", "second: the callback's", "first: disposed", "next: disposed")]
     public async Task ASynchronousReadEndsWithTheReadBeforeIt(string name, params string[] expected)
     {
         using var assets = TestAssets.Create();

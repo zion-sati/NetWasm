@@ -34,6 +34,17 @@ public sealed class ReusedLocalRewriterTests
         Assert.Equal("=3 3 3 =4 4", Rewrite(Used(Used(Used(new CilBuilder().New(0), 0), 0).New(0), 0)));
 
     [Fact]
+    public void AMethodWithAnExceptionFilterStaysAsItIs()
+    {
+        var code = Used(Used(new CilBuilder().New(0), 0).New(0), 0).Branch(CilOperation.Leave, "end")
+            .Op(CilOperation.Pop).Op(CilOperation.LoadInt32, 1).Op(CilOperation.EndFilter)
+            .Op(CilOperation.Pop).Branch(CilOperation.Leave, "end").Label("end").Return();
+        var body = Body(code, [new CilExceptionRegion(CilExceptionRegionKind.Filter, 0, 9, 12, 2, null, 9)]);
+
+        Assert.Same(body, _rewriter.Rewrite(body));
+    }
+
+    [Fact]
     public void AnAddedLocalIsWhatTheOldOneWas()
     {
         var body = _rewriter.Rewrite(Body(Used(Used(new CilBuilder().New(1), 1).New(1), 1).Return()) with { LocalSignatureTypes = [Pair, Other, Pair] });

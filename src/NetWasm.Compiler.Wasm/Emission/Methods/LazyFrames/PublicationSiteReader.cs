@@ -5,6 +5,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using NetWasm.Compiler.ControlFlow.Structured;
+using NetWasm.Compiler.Core;
 
 namespace NetWasm.Compiler.Wasm.Emission.Methods.LazyFrames;
 
@@ -21,6 +22,9 @@ internal sealed class PublicationSiteReader(IRootClearElisionPlanner clears, IFa
         // The blocks of each instruction offset, the exit's (a throw, a branch, a leave, a condition) among them: a block
         // copied where a tail is duplicated shares its offsets with the original.
         var blocksOf = new Dictionary<int, List<StructuredBlockId>>();
+        var constructions = method.Blocks.Values.SelectMany(static block => block.Instructions)
+            .Where(static instruction => instruction.Operation == CilOperation.NewObject)
+            .Select(static instruction => instruction.Offset).ToHashSet();
         foreach (var (id, block) in method.Blocks)
         {
             foreach (var offset in StructuredBlockEdges.Offsets(block))
@@ -43,10 +47,13 @@ internal sealed class PublicationSiteReader(IRootClearElisionPlanner clears, IFa
         {
             zeroed.TryGetValue((offset, false), out var knownZero);
             var deferred = _deferredRoots.Select(context.RootMap, point, knownZero);
-            if (point.Roots.All(deferred.Contains) && point.ConstructorCallRoots.IsEmpty) continue;
+            var publishesFirst = !point.Roots.All(deferred.Contains);
+            if (!publishesFirst && point.ConstructorCallRoots.IsEmpty) continue;
             if (!blocksOf.TryGetValue(offset, out var ids)) return null;
             mayPublish.UnionWith(ids);
-            if (fallbacks.Contains(offset)) continue;
+            // A construction always publishes its constructor call's roots. A call that runs a member through its
+            // descriptor does so only for the members that need an object made first.
+            if (fallbacks.Contains(offset) || !publishesFirst && !constructions.Contains(offset)) continue;
             publishing.UnionWith(ids);
             publishingOffsets.Add(offset);
         }

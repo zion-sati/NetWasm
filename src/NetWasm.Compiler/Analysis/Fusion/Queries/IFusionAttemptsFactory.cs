@@ -8,6 +8,6 @@ namespace NetWasm.Compiler.Analysis.Fusion.Queries;
 internal interface IFusionAttemptsFactory
 {
     // The attempts at a body with several queries, which share as many times the instructions one alone may take, given the
-    // lines whose objects are each query's.
-    IQueryAttempts Create(ImmutableArray<ImmutableHashSet<int>> owners);
+    // lines whose objects are each query's. Together they go through no more than about so many instructions.
+    IQueryAttempts Create(ImmutableArray<ImmutableHashSet<int>> owners, long maximumWalk);
 }

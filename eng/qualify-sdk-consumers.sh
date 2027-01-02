@@ -1597,7 +1597,8 @@ public static class Packaged
 }
 EOF
   cp "$consumer_root/Barebones/Barebones.csproj" "$consumer_root/Barebones/Barebones.csproj.kept"
-  sed -i.before "s#</Project>#  <PropertyGroup><RestoreAdditionalProjectSources>$consumer_root/barebones-packages</RestoreAdditionalProjectSources></PropertyGroup>\n  <ItemGroup><PackageReference Include=\"BarebonesLibrary\" Version=\"$version\" /></ItemGroup>\n</Project>#" "$consumer_root/Barebones/Barebones.csproj"
+  # With slashes, as sed takes a Windows path's backslashes for escapes.
+  sed -i.before "s#</Project>#  <PropertyGroup><RestoreAdditionalProjectSources>${consumer_root//\\//}/barebones-packages</RestoreAdditionalProjectSources></PropertyGroup>\n  <ItemGroup><PackageReference Include=\"BarebonesLibrary\" Version=\"$version\" /></ItemGroup>\n</Project>#" "$consumer_root/Barebones/Barebones.csproj"
   (cd "$consumer_root/Barebones" && run_log "$work_root/barebones-package.log" \
     dotnet publish Barebones.csproj -c Release -o packaged --disable-build-servers --nologo)
   run_log "$work_root/barebones-packaged.log" "$node_override" --input-type=module -e \

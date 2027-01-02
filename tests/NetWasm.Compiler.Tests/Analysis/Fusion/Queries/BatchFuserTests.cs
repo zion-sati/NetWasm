@@ -17,7 +17,7 @@ public sealed class BatchFuserTests
     private static readonly CilMethodBody Body = Lined(new CilBuilder().Load(0).Op(CilOperation.Pop).Return(), 40, 50, 60);
     private readonly Parts _parts = new();
 
-    private BatchFusion Fuse(params QueryCalls[] batch) => new BatchFuser(_parts, _parts, _parts, _parts, _parts).Fuse(Root, Body, [.. batch]);
+    private BatchFusion Fuse(params QueryCalls[] batch) => new BatchFuser(_parts, _parts, _parts, _parts, _parts).Fuse(Root, Body, [.. batch], 90);
 
     [Fact]
     public void TheFirstAttemptEveryQueryHasGainedWithIsTaken()
@@ -28,7 +28,7 @@ public sealed class BatchFuserTests
 
         Assert.Same(_parts.Attempts[1], fusion.Fused);
         Assert.Equal([First, Second], fusion.Gained);
-        Assert.Equal((5, 2), (fusion.Opened, fusion.Brought));
+        Assert.Equal((5, 2, 70), (fusion.Opened, fusion.Brought, fusion.Walked));
         Assert.Equal([0, 1], _parts.Calls);
         Assert.Equal(2, _parts.Asked);
         Assert.Equal([[7], [8]], _parts.Owners);
@@ -44,7 +44,7 @@ public sealed class BatchFuserTests
 
         Assert.Null(fusion.Fused);
         Assert.Equal([Second], fusion.Gained);
-        Assert.Equal((5, 2), (fusion.Opened, fusion.Brought));
+        Assert.Equal((5, 2, 70), (fusion.Opened, fusion.Brought, fusion.Walked));
     }
 
     [Fact]
@@ -71,7 +71,7 @@ public sealed class BatchFuserTests
         _parts.Opens = false;
         _parts.Gained = [[true]];
 
-        Assert.Equivalent(new BatchFusion(null, [], HadRoom: false, 3, 0), Fuse(First));
+        Assert.Equivalent(new BatchFusion(null, [], HadRoom: false, 3, 0, 0), Fuse(First));
         Assert.Equal(0, _parts.Asked);
     }
 
@@ -82,7 +82,7 @@ public sealed class BatchFuserTests
         _parts.Promises = [false, true];
         _parts.Gained = [[true, true]];
 
-        Assert.Equivalent(new BatchFusion(null, [Second], HadRoom: true, 3, 0), Fuse(First, Second));
+        Assert.Equivalent(new BatchFusion(null, [Second], HadRoom: true, 3, 0, 0), Fuse(First, Second));
         Assert.Equal(0, _parts.Asked);
     }
 
@@ -103,8 +103,8 @@ public sealed class BatchFuserTests
         Assert.Throws<ArgumentNullException>("promises", () => new BatchFuser(_parts, _parts, null!, _parts, _parts));
         Assert.Throws<ArgumentNullException>("attempts", () => new BatchFuser(_parts, _parts, _parts, null!, _parts));
         Assert.Throws<ArgumentNullException>("gains", () => new BatchFuser(_parts, _parts, _parts, _parts, null!));
-        Assert.Throws<ArgumentNullException>("method", () => new BatchFuser(_parts, _parts, _parts, _parts, _parts).Fuse(null!, Body, []));
-        Assert.Throws<ArgumentNullException>("body", () => new BatchFuser(_parts, _parts, _parts, _parts, _parts).Fuse(Root, null!, []));
+        Assert.Throws<ArgumentNullException>("method", () => new BatchFuser(_parts, _parts, _parts, _parts, _parts).Fuse(null!, Body, [], 1));
+        Assert.Throws<ArgumentNullException>("body", () => new BatchFuser(_parts, _parts, _parts, _parts, _parts).Fuse(Root, null!, [], 1));
     }
 
     private sealed class Parts : ICallOpener, IQueryOwnerFinder, IQueryPromiseReader, IFusionAttemptsFactory, IQueryAttempts, IQueryGainReader
@@ -122,6 +122,8 @@ public sealed class BatchFuserTests
         public bool[][] Gained { get; set; } = [];
 
         public bool HadRoom { get; set; } = true;
+
+        public long Walked => 70;
 
         public int Asked { get; private set; }
 
@@ -146,8 +148,9 @@ public sealed class BatchFuserTests
             return Promises is null ? [.. owners.Select(static _ => true)] : [.. Promises];
         }
 
-        public IQueryAttempts Create(ImmutableArray<ImmutableHashSet<int>> owners)
+        public IQueryAttempts Create(ImmutableArray<ImmutableHashSet<int>> owners, long maximumWalk)
         {
+            Assert.Equal(90, maximumWalk);
             Owners = owners;
             return this;
         }

@@ -19,10 +19,13 @@ public sealed class ProgramReachabilityBuilderTests
     private static readonly ReachableProgram Program = ValidationTestData.Program();
 
     private static readonly UnsettledProgramException Unsettled =
-        new(new(DiagnosticCode.CompilerInvariant, "The compiler left out code of Take."));
+        new(new(DiagnosticCode.CompilerInvariant, "The compiler left out code of Take."), []);
+
+    private static readonly CliTypeIdentity Color = CliTypeIdentity.Named(new("Library"), "", "Color", isValueType: true);
 
     private readonly StageCapabilities _capabilities = new();
     private readonly RecordingAnalysisSteps _steps = new();
+    private readonly List<ReachabilityRoots> _roots = [];
 
     // The bodies the analysis reads fail on missing members first, and it starts from the bodies it is given.
     [Theory]
@@ -76,11 +79,31 @@ public sealed class ProgramReachabilityBuilderTests
     {
         var preparation = Preparation(UntakenBranchEliminationPolicy.WholeProgram);
 
-        Assert.Same(Program, Builder(new Analyzer(Unsettled, null)).Reach(EmissionFixtures.Snapshot, preparation, null).Program);
+        Assert.Same(Program, Builder(new Analyzer(_roots, Unsettled, null)).Reach(EmissionFixtures.Snapshot, preparation, null).Program);
 
         Assert.Equal([preparation.OptimizationSettings,
             preparation.OptimizationSettings with { UntakenBranchElimination = UntakenBranchEliminationPolicy.Disabled }], AnalyzedWith());
         Assert.Equal(["analysis with no code left out (The compiler left out code of Take.)"], _steps.Steps);
+    }
+
+    // A type the analysis learned of too late is a root of the next one, beside the roots there are, also where the compile
+    // verifies itself.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AProgramThatMakesATypeAfterAllIsAnalyzedAgainKnowingIt(bool verifies)
+    {
+        var late = new UnsettledProgramException(new(DiagnosticCode.CompilerInvariant, "A comparison with Color was folded."), [Color]);
+        var preparation = Preparation(UntakenBranchEliminationPolicy.WholeProgram, verifies);
+
+        Assert.Same(Program, Builder(new Analyzer(_roots, late, null)).Reach(EmissionFixtures.Snapshot, preparation, null).Program);
+
+        Assert.Equal([preparation.OptimizationSettings, preparation.OptimizationSettings], AnalyzedWith());
+        Assert.Equal(2, _roots.Count);
+        Assert.Same(preparation.ReachabilityRoots, _roots[0]);
+        Assert.Equal([.. preparation.ReachabilityRoots.RuntimeTypes, Color], _roots[1].RuntimeTypes);
+        Assert.Equal(preparation.ReachabilityRoots.Methods, _roots[1].Methods);
+        Assert.Equal(["analysis that knows [Library]Color (A comparison with Color was folded.)"], _steps.Steps);
     }
 
     // A compile that verifies itself shows what the analysis could not follow, one that leaves out no code has nothing to put
@@ -91,7 +114,7 @@ public sealed class ProgramReachabilityBuilderTests
     [InlineData(false, UntakenBranchEliminationPolicy.WholeProgram, 2)]
     public void AProgramThatStaysUnsettledFailsTheCompile(bool verifies, UntakenBranchEliminationPolicy policy, int analyses)
     {
-        var builder = Builder(new Analyzer(Unsettled, Unsettled));
+        var builder = Builder(new Analyzer(_roots, Unsettled, Unsettled));
 
         var failure = Assert.Throws<CompilerException>(() => builder.Reach(EmissionFixtures.Snapshot, Preparation(policy, verifies), null));
 
@@ -149,6 +172,7 @@ public sealed class ProgramReachabilityBuilderTests
         Creates<IJavaScriptAsyncBindingResolverFactory, IJavaScriptAsyncBindingResolver>(),
         _capabilities.Of<IMissingMemberBodyReaderFactory>(checkedBodies ?? _capabilities.Of<IMethodBodyReader>()),
         _capabilities.Of<IReturnedArgumentBodyReaderFactory>(complete ?? _capabilities.Of<IMethodBodyReader>()),
+        new RepeatedAnalysisPlanner(),
         _steps);
 
     private TFactory Creates<TFactory, TCreated>()
@@ -156,12 +180,15 @@ public sealed class ProgramReachabilityBuilderTests
         where TCreated : class => _capabilities.Of<TFactory>(_capabilities.Of<TCreated>());
 
     // Fails each analysis with its failure, or gives the program for none.
-    private sealed class Analyzer(params UnsettledProgramException?[] failures) : IWholeProgramAnalyzer
+    private sealed class Analyzer(List<ReachabilityRoots> given, params UnsettledProgramException?[] failures) : IWholeProgramAnalyzer
     {
         private int _analyses;
 
         public ReachableProgram Analyze(MethodDefinitionModel? entryPoint, IEnumerable<ProgramExport> requestedExports,
-            ReachabilityRoots? roots = null, ImmutableDictionary<string, CilMethodBody>? startingBodies = null) =>
-            failures[_analyses++] is { } failure ? throw failure : Program;
+            ReachabilityRoots? roots = null, ImmutableDictionary<string, CilMethodBody>? startingBodies = null)
+        {
+            given.Add(roots!);
+            return failures[_analyses++] is { } failure ? throw failure : Program;
+        }
     }
 }

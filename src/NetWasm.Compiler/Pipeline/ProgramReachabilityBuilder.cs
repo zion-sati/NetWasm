@@ -59,9 +59,7 @@ internal sealed class ProgramReachability(
 /// <summary>
 /// Runs the whole-program analysis. The compile reads its result through <see cref="CompilationAnalysisBuilder"/>, which
 /// reports on and validates it; code splitting reads only what runs before each piece loads.
-/// A later rewrite can hide why code was left out, a null test inside a call for one, and the analysis then takes the code to
-/// be back. Such a program is analyzed again with no code left out that way, except where the compile verifies itself: there
-/// it fails, so that what the analysis could not follow is found.
+/// A program it cannot settle is analyzed again as <see cref="IRepeatedAnalysisPlanner"/> says.
 /// </summary>
 internal sealed class ProgramReachabilityBuilder(
     IWholeProgramAnalyzerFactory analyzers,
@@ -82,6 +80,7 @@ internal sealed class ProgramReachabilityBuilder(
     IJavaScriptAsyncBindingResolverFactory asyncBindings,
     IMissingMemberBodyReaderFactory missingMemberBodies,
     IReturnedArgumentBodyReaderFactory returnedArgumentBodies,
+    IRepeatedAnalysisPlanner repeats,
     IAnalysisStepRecorder steps) : IProgramReachabilityBuilder
 {
     private readonly IWholeProgramAnalyzerFactory _analyzers = analyzers ??
@@ -120,6 +119,7 @@ internal sealed class ProgramReachabilityBuilder(
         throw new ArgumentNullException(nameof(missingMemberBodies));
     private readonly IReturnedArgumentBodyReaderFactory _returnedArgumentBodies = returnedArgumentBodies ??
         throw new ArgumentNullException(nameof(returnedArgumentBodies));
+    private readonly IRepeatedAnalysisPlanner _repeats = repeats ?? throw new ArgumentNullException(nameof(repeats));
     private readonly IAnalysisStepRecorder _steps = steps ?? throw new ArgumentNullException(nameof(steps));
 
     public ProgramReachability Reach(
@@ -156,7 +156,7 @@ internal sealed class ProgramReachabilityBuilder(
             symbols);
 
         var runtimeIntrinsics = _intrinsics.Create(symbols, metadata.Methods, preparation.OptimizationSettings.RelaxedSimd);
-        ReachableProgram Analyze(WasmOptimizationSettings settings) => _analyzers.Create(
+        ReachableProgram Analyze(AnalysisAttempt attempt) => _analyzers.Create(
             metadata,
             types,
             fields,
@@ -172,7 +172,7 @@ internal sealed class ProgramReachabilityBuilder(
             symbols,
             asyncBindingResolver.Resolve,
             runtimeIntrinsics,
-            settings,
+            attempt.Settings,
             world,
             preparation.InliningExcludedMethods,
             preparation.ReportsReceiverFlow,
@@ -182,32 +182,33 @@ internal sealed class ProgramReachabilityBuilder(
             preparation.AuditsValueSets).Analyze(
             preparation.Entry.EntryPoint,
             preparation.Exports,
-            preparation.ReachabilityRoots,
+            attempt.MadeTypes.IsEmpty ? preparation.ReachabilityRoots : preparation.ReachabilityRoots with
+            {
+                RuntimeTypes = [.. preparation.ReachabilityRoots.RuntimeTypes, .. attempt.MadeTypes],
+            },
             startingBodies);
         var program = Settled(Analyze, preparation);
         return new ProgramReachability(program, types, fields, methods, typeClassifier, typeDefinitions, identities,
             methodInstances, symbols, runtimeIntrinsics);
     }
 
-    private ReachableProgram Settled(Func<WasmOptimizationSettings, ReachableProgram> analyze, CompilationPreparation preparation)
+    private ReachableProgram Settled(Func<AnalysisAttempt, ReachableProgram> analyze, CompilationPreparation preparation)
     {
-        var settings = preparation.OptimizationSettings;
-        try
+        var attempt = new AnalysisAttempt(preparation.OptimizationSettings, []);
+        Func<ReachableProgram> run = () => analyze(attempt);
+        while (true)
         {
             try
             {
-                return analyze(settings);
+                return run();
             }
-            catch (UnsettledProgramException unsettled) when (!preparation.VerifiesRoundReuse &&
-                settings.UntakenBranchElimination == UntakenBranchEliminationPolicy.WholeProgram)
+            catch (UnsettledProgramException unsettled)
             {
-                return _steps.Record($"analysis with no code left out ({unsettled.Diagnostic.Message})",
-                    () => analyze(settings with { UntakenBranchElimination = UntakenBranchEliminationPolicy.Disabled }));
+                if (_repeats.Plan(attempt, unsettled, preparation.VerifiesRoundReuse) is not { } repeated)
+                    throw new CompilerException(unsettled.Diagnostic, unsettled);
+                attempt = repeated.Attempt;
+                run = () => _steps.Record(repeated.Step, () => analyze(repeated.Attempt));
             }
-        }
-        catch (UnsettledProgramException unsettled)
-        {
-            throw new CompilerException(unsettled.Diagnostic, unsettled);
         }
     }
 }

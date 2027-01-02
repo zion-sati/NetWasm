@@ -25,12 +25,40 @@ public sealed class FusionAttemptsFactoryTests
         var inliner = new Inliner { BroughtIn = [3, most, 7] };
 
         var attempts = new FusionAttemptsFactory(
-            (given, passed) => given == owners ? new Three(passed) : throw new InvalidOperationException(), inliner, 10).Create(owners);
+            (given, passed) => given == owners ? new Three(passed) : throw new InvalidOperationException(), inliner, 10).Create(owners, 1000);
 
         Assert.True(attempts.HadRoom);
         Assert.Equal([Body, Body, Body], attempts.Attempt(Root, Body));
         Assert.Equal(room, attempts.HadRoom);
         Assert.Equal([(30, 8), (30, 8), (30, 8)], inliner.Limits);
+    }
+
+    // A plan that found calls is followed by one more look at the whole body.
+    [Fact]
+    public void EveryPlanGoesThroughTheBody()
+    {
+        var body = Lined(new CilBuilder().Op(CilOperation.LoadNull).Op(CilOperation.Pop).Return(), 0);
+        var attempts = new FusionAttemptsFactory(static (_, passed) => new Three(passed), new Inliner { BroughtIn = [0, 0, 0] }, 10).Create([[1]], 1000);
+
+        Assert.Equal(0, attempts.Walked);
+        Assert.Equal(3, attempts.Attempt(Root, body).Count());
+        Assert.Equal(3 * 2 * 3, attempts.Walked);
+    }
+
+    // The one that goes past the limit is finished. What is cut short says nothing of its queries.
+    [Theory]
+    [InlineData(18, 3, true)]
+    [InlineData(17, 3, false)]
+    [InlineData(12, 3, false)]
+    [InlineData(11, 2, false)]
+    public void PastTheLimitNothingIsPlanned(long maximumWalk, int plans, bool room)
+    {
+        var body = Lined(new CilBuilder().Op(CilOperation.LoadNull).Op(CilOperation.Pop).Return(), 0);
+        var inliner = new Inliner { BroughtIn = [0, 0, 0] };
+        var attempts = new FusionAttemptsFactory(static (_, passed) => new Three(passed), inliner, 10).Create([[1]], maximumWalk);
+
+        Assert.Equal(plans, attempts.Attempt(Root, body).Count(made => made is not null));
+        Assert.Equal((plans, room), (inliner.Limits.Count, attempts.HadRoom));
     }
 
     // What one batch used says nothing of the next.
@@ -39,7 +67,7 @@ public sealed class FusionAttemptsFactoryTests
     {
         var factory = new FusionAttemptsFactory(static (_, passed) => new Three(passed), new Inliner { BroughtIn = [50, 0, 0, 0, 0, 0] }, 10);
 
-        var (first, second) = (factory.Create([[1], [2]]), factory.Create([[1], [2]]));
+        var (first, second) = (factory.Create([[1], [2]], 1000), factory.Create([[1], [2]], 1000));
 
         Assert.Equal((3, 3), (first.Attempt(Root, Body).Count(), second.Attempt(Root, Body).Count()));
         Assert.Equal((false, true), (first.HadRoom, second.HadRoom));
@@ -52,8 +80,8 @@ public sealed class FusionAttemptsFactoryTests
 
         Assert.Throws<ArgumentNullException>("compose", () => new FusionAttemptsFactory(null!, inliner, 1));
         Assert.Throws<ArgumentNullException>("passed", () => new FusionAttemptsFactory(static (_, passed) => new Three(passed), null!, 1));
-        Assert.Throws<ArgumentNullException>("objects", () => new RecordedObjectInliner(null!));
-        Assert.Throws<ArgumentNullException>("attempts", () => new QueryAttempts(null!, new RecordedObjectInliner(inliner), 1));
+        Assert.Throws<ArgumentNullException>("objects", () => new RecordedObjectInliner(null!, 1));
+        Assert.Throws<ArgumentNullException>("attempts", () => new QueryAttempts(null!, new RecordedObjectInliner(inliner, 1), 1));
         Assert.Throws<ArgumentNullException>("used", () => new QueryAttempts(new Three(inliner), null!, 1));
     }
 

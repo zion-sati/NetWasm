@@ -377,10 +377,10 @@ internal static class UnitAnswerCodec
     // A type test site's matching types, encoded once for each array and target encoding. The planner gives every site
     // that tests one target the same array, and the target is the only type a site's answer writes before them, so equal
     // target bytes leave the writer's type table alike and the matching types encode alike after them. The key is the
-    // bytes, not the target: two targets UnitTypeComparer takes as one (an instantiation over an enum with and without
-    // its storage type) write different bytes, and keyed by the target, the site encoded first decided the tail of every
-    // other, so a store's bytes changed with the order emission's workers encoded the sites in. Encoding them again for
-    // each site took 12 s of the issue-253 SampleApp's emission CPU on four cores.
+    // bytes, not the target: two targets of one name (an instantiation over an enum with and without its storage type)
+    // write different bytes, and keyed by the target, the site encoded first decided the tail of every other, so a
+    // store's bytes changed with the order emission's workers encoded the sites in. Encoding them again for each site
+    // took 12 s of the issue-253 SampleApp's emission CPU on four cores.
     private static readonly ConditionalWeakTable<CliTypeIdentity[], ConcurrentDictionary<byte[], byte[]>>
         s_matchingTypes = new();
 

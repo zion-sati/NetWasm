@@ -315,8 +315,9 @@ internal sealed class UnitModelWriter
 
 /// <summary>
 /// Type identities that rebuild alike: equal canonical names (which spell out the shape and
-/// parts) with the same stack kind, value kind and stack storage type. Identity equality
-/// alone compares canonical names, which a stack kind does not change.
+/// parts) with the same stack kind, value kind and stack storage type, in every part too. Identity
+/// equality alone compares canonical names, which a stack kind does not change: an enum named in the
+/// metadata of a program that references it has another one than where its definition was read.
 /// </summary>
 internal sealed class UnitTypeComparer : IEqualityComparer<CliTypeIdentity>
 {
@@ -325,7 +326,17 @@ internal sealed class UnitTypeComparer : IEqualityComparer<CliTypeIdentity>
     public bool Equals(CliTypeIdentity? x, CliTypeIdentity? y) =>
         ReferenceEquals(x, y) ||
         (x is not null && y is not null && x.Equals(y) && x.StackKind == y.StackKind &&
-         x.IsValueType == y.IsValueType && Equals(x.StackStorageType, y.StackStorageType));
+         x.IsValueType == y.IsValueType && Equals(x.StackStorageType, y.StackStorageType) &&
+         Equals(x.ElementType, y.ElementType) && Equals(x.CustomModifier, y.CustomModifier) && Equals(x.TypeArguments, y.TypeArguments) &&
+         Equals(x.FunctionPointerSignature?.Signature, y.FunctionPointerSignature?.Signature));
+
+    private bool Equals(MethodSignatureModel? x, MethodSignatureModel? y) =>
+        ReferenceEquals(x, y) ||
+        (x is not null && y is not null && Equals(x.ReturnSignatureType, y.ReturnSignatureType) &&
+         Equals(x.ParameterSignatureTypes, y.ParameterSignatureTypes));
+
+    private bool Equals(ImmutableArray<CliTypeIdentity> x, ImmutableArray<CliTypeIdentity> y) =>
+        x == y || (!x.IsDefault && !y.IsDefault && x.AsSpan().SequenceEqual(y.AsSpan(), this));
 
     public int GetHashCode(CliTypeIdentity obj) => obj.GetHashCode();
 }

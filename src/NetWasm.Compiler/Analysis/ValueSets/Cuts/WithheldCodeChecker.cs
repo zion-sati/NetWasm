@@ -33,7 +33,7 @@ internal sealed class WithheldCodeChecker(
         {
             throw new UnsettledProgramException(new CompilerDiagnostic(DiagnosticCode.CompilerInvariant,
                 $"The compiler left out code of {reached.Method.CanonicalName} at {reached.Stop.Offset:x4} that it cannot tell " +
-                "the program never reaches."));
+                "the program never reaches."), []);
         }
         _restart.Requested = true;
         return false;

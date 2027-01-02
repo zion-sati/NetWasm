@@ -2227,6 +2227,7 @@ NetWasm.Compiler.Tests.Pipeline.Stages.PatchedCompilationKeeperTests
 NetWasm.Compiler.Tests.Pipeline.Stages.ProgramMetadataOpenerTests
 NetWasm.Compiler.Tests.Pipeline.Stages.ProgramMetadataStageTests
 NetWasm.Compiler.Tests.Pipeline.Stages.ProgramReachabilityBuilderTests
+NetWasm.Compiler.Tests.Pipeline.Stages.RepeatedAnalysisPlannerTests
 NetWasm.Compiler.Tests.Pipeline.Warnings.GenericRecursionFinderTests
 NetWasm.Compiler.Tests.Pipeline.Warnings.JavaScriptHostRequirementTests
 NetWasm.Compiler.Tests.Pipeline.Warnings.MissingMemberFinderTests
@@ -2368,6 +2369,7 @@ NetWasm.Compiler.Tests.TaskSchedulerSurfaceTests
 NetWasm.Compiler.Tests.TestBashTests
 NetWasm.Compiler.Tests.TestOptimizationTests
 NetWasm.Compiler.Tests.TextEncodingCompilationTests
+NetWasm.Compiler.Tests.ThrowingTokenCallbackCompilationTests
 NetWasm.Compiler.Tests.TrappingCheckDiscoveryTests
 NetWasm.Compiler.Tests.TreeTraversalCompilationTests
 NetWasm.Compiler.Tests.TypeInitializerResolverTests

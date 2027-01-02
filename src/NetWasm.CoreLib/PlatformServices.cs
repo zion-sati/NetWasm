@@ -653,11 +653,36 @@ namespace System.Runtime.InteropServices
                 : null;
 
         // Waits in place for a copy, and cancels it at `ended`: its result. Before the first synchronous call no token's
-        // timer runs during the wait, so nothing can end it.
-        internal static int AwaitCopyInPlace(int waitable, Func<bool> ended, Func<int> cancelCopy) =>
-            s_interruptible is not { } awaiter
-                ? unchecked((int)WasiPlatformServicesComposition.CreateWaitableEventAwaiter().Await(waitable))
-                : awaiter.TryAwait(waitable, ended, out var result) ? unchecked((int)result) : cancelCopy();
+        // timer runs during the wait, so nothing can end it. A wait that a token's callback ends with an exception cancels the
+        // copy too; one that is refused does not.
+        internal static int AwaitCopyInPlace(int waitable, Func<bool> ended, Func<int> cancelCopy)
+        {
+            if (s_interruptible is not { } awaiter)
+            {
+                return unchecked((int)WasiPlatformServicesComposition.CreateWaitableEventAwaiter().Await(waitable));
+            }
+
+            bool copied;
+            uint result;
+            try
+            {
+                copied = awaiter.TryAwait(waitable, ended, out result);
+            }
+            catch (Exception exception) when (!IsRefusedWait(exception))
+            {
+                cancelCopy();
+                throw;
+            }
+
+            return copied ? unchecked((int)result) : cancelCopy();
+        }
+
+        // Whether a wait in place was refused: by a synchronous export, where cancelling would trap, or by a host that cannot
+        // suspend the program, which has ended the operation itself. The program's own code runs during the wait only in a
+        // token's timer, whose exceptions are none of these whatever their type.
+        internal static bool IsRefusedWait(Exception exception) =>
+            exception is InvalidOperationException or PlatformNotSupportedException &&
+            !ReferenceEquals(exception, Concurrency.TokenTimers.Failure);
 
         internal const int SubtaskReturned = 2;
         internal const int SubtaskCancelledBeforeStarted = 3;

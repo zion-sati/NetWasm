@@ -267,18 +267,36 @@ namespace System.Runtime.InteropServices.WebAssembly
             throw new ObjectDisposedException(nameof(WitStreamReader));
         }
 
+        // A token's callback that throws during the wait leaves the read without a result, and what it copied is lost, so the
+        // stream ends. A read that may not wait here leaves the stream to the next one.
         private Task<int> AwaitHost(CancellationToken cancellationToken)
         {
             _turns.Take();
             _reading = true;
-            return _blockedRead.Await(cancellationToken);
+            try
+            {
+                return _blockedRead.Await(cancellationToken);
+            }
+            catch (Exception exception) when (!PlatformServices.IsRefusedWait(exception))
+            {
+                _disposed = true;
+                throw;
+            }
         }
 
         private int AwaitHostInPlace()
         {
             _turns.Take();
             _reading = true;
-            return _blockedRead.AwaitInPlace(() => _disposed);
+            try
+            {
+                return _blockedRead.AwaitInPlace(() => _disposed);
+            }
+            catch (Exception exception) when (!PlatformServices.IsRefusedWait(exception))
+            {
+                _disposed = true;
+                throw;
+            }
         }
 
         // The event loop does not run while a synchronous read waits, so it finishes the reads before it itself.
@@ -288,7 +306,7 @@ namespace System.Runtime.InteropServices.WebAssembly
             {
                 while (!turn.Task.IsCompleted)
                 {
-                    if (!_turns.StartNext() && !_blockedRead.FinishInPlace(() => _disposed))
+                    if (!_turns.StartNext() && !FinishInPlace())
                     {
                         throw new NotSupportedException(
                             "A synchronous read cannot wait here for another read of this stream; use ReadAsync.");
@@ -299,6 +317,22 @@ namespace System.Runtime.InteropServices.WebAssembly
             {
                 // A read that could not wait gives its turn away; one that has its turn is unaffected.
                 turn.TrySetResult(IWitBlockedRead.Cancelled);
+            }
+        }
+
+        // The read in progress ends without a result when a token's callback throws during the wait for it, and the stream with
+        // it.
+        private bool FinishInPlace()
+        {
+            try
+            {
+                return _blockedRead.FinishInPlace(() => _disposed);
+            }
+            catch (Exception exception) when (!PlatformServices.IsRefusedWait(exception))
+            {
+                _disposed = true;
+                _blockedRead.End();
+                throw;
             }
         }
 

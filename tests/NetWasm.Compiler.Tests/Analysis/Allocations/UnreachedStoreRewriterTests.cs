@@ -55,6 +55,27 @@ public sealed class UnreachedStoreRewriterTests
         Assert.Empty(Popped(body));
     }
 
+    // The store that AStoreNoLoadReadsIsPopped drops.
+    [Fact]
+    public void AMethodWithAnExceptionFilterStaysAsItIs()
+    {
+        var body = Body(
+            [Null(), Store(0), Null(), Store(0), Load(0), Pop(), Leave(12), Pop(), (CilOperation.LoadInt32, new CilOperand.ConstantI4(1)),
+                (CilOperation.EndFilter, new CilOperand.None()), Pop(), Leave(12), Return()],
+            [new CilExceptionRegion(CilExceptionRegionKind.Filter, 0, 7, 10, 2, null, 7)]);
+
+        Assert.Empty(Popped(body));
+    }
+
+    // What a pinned local holds stays alive until the local is overwritten, read or not.
+    [Fact]
+    public void APinnedLocalsStoresStay()
+    {
+        var body = Body([Null(), Store(0), Null(), Store(1), Return()]) with { PinnedLocals = [0] };
+
+        Assert.Equal([3], Popped(body));
+    }
+
     // Whatever holds the address may read the local; an argument is no local.
     [Fact]
     public void AnAddressedLocalsStoresAndAnArgumentsStay()

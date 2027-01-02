@@ -33,9 +33,22 @@ internal sealed class InterruptibleSubtaskAwaiter : IInterruptibleSubtaskAwaiter
         var subtask = status >> 4;
         while (state is Starting or Started)
         {
-            state = _awaiter.TryAwait(subtask, ended, out var payload)
-                ? unchecked((int)payload)
-                : _cancel.Cancel(subtask);
+            bool answered;
+            uint payload;
+            try
+            {
+                answered = _awaiter.TryAwait(subtask, ended, out payload);
+            }
+            // A token's callback that throws ends the call as its token does. A synchronous export's refusal stays an
+            // exception the program can catch: cancelling would trap there.
+            catch when (!WebAssembly.SynchronousExportScope.KeepsFreedBlocks)
+            {
+                _cancel.Cancel(subtask);
+                _drop.Drop(subtask);
+                throw;
+            }
+
+            state = answered ? unchecked((int)payload) : _cancel.Cancel(subtask);
         }
 
         _drop.Drop(subtask);

@@ -14,9 +14,9 @@ internal sealed class FusionAttemptsFactory(
         compose ?? throw new ArgumentNullException(nameof(compose));
     private readonly IPassedObjectInliner _passed = passed ?? throw new ArgumentNullException(nameof(passed));
 
-    public IQueryAttempts Create(ImmutableArray<ImmutableHashSet<int>> owners)
+    public IQueryAttempts Create(ImmutableArray<ImmutableHashSet<int>> owners, long maximumWalk)
     {
-        var recorded = new RecordedObjectInliner(_passed);
+        var recorded = new RecordedObjectInliner(_passed, maximumWalk);
         return new QueryAttempts(_compose(owners, recorded), recorded, (owners.Length - 1) * budget);
     }
 }

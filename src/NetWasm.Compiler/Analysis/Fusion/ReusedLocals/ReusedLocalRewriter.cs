@@ -11,7 +11,7 @@ using NetWasm.Compiler.Core;
 namespace NetWasm.Compiler.Analysis.Fusion.ReusedLocals;
 
 // Gives a new object a local of its own where the method uses one local for several things in turn, as the C# compiler does
-// for the enumerators of loops that follow each other.
+// for the enumerators of loops that follow each other. A method with an exception filter stays as it is.
 internal sealed class ReusedLocalRewriter(
     IControlFlowGraphBuilder graphs,
     ILocalUseReader uses,
@@ -28,6 +28,7 @@ internal sealed class ReusedLocalRewriter(
     public CilMethodBody Rewrite(CilMethodBody body)
     {
         ArgumentNullException.ThrowIfNull(body);
+        if (body.ExceptionRegions.Any(static region => region.Kind == CilExceptionRegionKind.Filter)) return body;
         var uses = _uses.Read(body);
         var objects = _objects.Find(body, uses);
         var reused = uses

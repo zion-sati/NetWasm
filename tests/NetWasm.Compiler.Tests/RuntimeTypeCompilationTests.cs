@@ -1382,18 +1382,19 @@ public sealed class RuntimeTypeCompilationTests
             "TypeFacadeFixture.EntryPoint",
             "Run",
             [],
-            Target: target
-            ));
+            Target: target,
+            Optimization: optimized ? FinalWasmOptimization.Oz : FinalWasmOptimization.O0));
 
         foreach (var input in Enumerable.Range(1, 10).Append(41))
         {
             Assert.Equal(32767, CompilerTestSupport.ExecuteWithStandardWasiNode(result.ApplicationModule, assets.Directory, input, target, result.StaticDataEnd));
         }
-        Assert.Contains(
+        // The optimizer answers every one of these comparisons while it compiles, so only O0 keeps their tokens.
+        Assert.Equal(!optimized,
             result.Program.Methods.Values
                 .Concat(result.Program.ConstructedMethods.Values)
-                .SelectMany(method => method.Body.Instructions),
-            instruction => instruction.Operation == CilOperation.LoadTypeToken);
+                .SelectMany(method => method.Body.Instructions)
+                .Any(instruction => instruction.Operation == CilOperation.LoadTypeToken));
         foreach (var method in result.Program.Methods.Values)
         {
             var roots = result.Program.RootMaps[method.Method.Definition.Key];

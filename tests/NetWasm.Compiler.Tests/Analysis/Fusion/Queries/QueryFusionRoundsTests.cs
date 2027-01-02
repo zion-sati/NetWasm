@@ -26,7 +26,7 @@ public sealed class QueryFusionRoundsTests
         var fused = new QueryFusionRounds(new Rounds(inlined), [first, second]).Inline(Method);
 
         Assert.Same(second.Left!.Body, fused);
-        Assert.Equal((inlined, 3L * QueryFusionPass.WorkFactor), (first.Given!.Body, first.Given.Work));
+        Assert.Equal((inlined, 3L * QueryFusionPass.WorkFactor, QueryFusionPass.MaximumWaste), (first.Given!.Body, first.Given.Work, first.Given.Waste));
         Assert.Same(first.Left, second.Given);
     }
 

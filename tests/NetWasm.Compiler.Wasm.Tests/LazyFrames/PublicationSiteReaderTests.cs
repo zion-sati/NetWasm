@@ -55,6 +55,33 @@ public sealed class PublicationSiteReaderTests
         Assert.Empty(sites.MayPublish);
     }
 
+    // A newobj publishes what its constructor's call keeps every time; a call that runs a member through its descriptor only
+    // where that member needs an object made first.
+    [Theory]
+    [InlineData(CilOperation.NewObject, true)]
+    [InlineData(CilOperation.Call, false)]
+    public void OnlyAConstructionAlwaysPublishesItsConstructorCallsRoots(CilOperation operation, bool publishes)
+    {
+        var made = new RootSource(RootSourceKind.AllocationTemporary, 0);
+        var context = Context(false, 1) with
+        {
+            RootMap = new(EntryKey, ImmutableDictionary<RootSource, int>.Empty.Add(made, 0),
+                ImmutableDictionary<int, SafepointRootMap>.Empty.Add(1, new(1, [], [made]))),
+        };
+        var method = Branching();
+        method = method with
+        {
+            Blocks = method.Blocks.SetItem(new(1), method.Blocks[new(1)] with { Instructions = [I(1, operation)] }),
+        };
+
+        var sites = new PublicationSiteReader(new Clears([]), new Fallbacks([]), new DeferredRootSelector()).Read(method, context);
+
+        Assert.NotNull(sites);
+        Assert.Equal([new StructuredBlockId(1)], sites.MayPublish);
+        Assert.Equal(publishes ? [new StructuredBlockId(1)] : [], sites.Publishing);
+        Assert.Equal(publishes ? [1] : [], sites.PublishingOffsets);
+    }
+
     [Fact]
     public void AnswersNothingForASafepointInNoBlock() => Assert.Null(Read(Context(false, 99), []));
 

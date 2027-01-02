@@ -36,7 +36,7 @@ namespace System.Runtime.InteropServices.WebAssembly
         void End();
 
         // Blocks the program until the read that Await waits for has completed, which its token and `ended` end early if they
-        // can. False if there is none, or it cannot.
+        // can. False if there is none, or it cannot. When the wait fails, End completes the read.
         bool FinishInPlace(Func<bool> ended);
     }
 
@@ -62,8 +62,9 @@ namespace System.Runtime.InteropServices.WebAssembly
         private CancellableWait? _wait;
         private CancellationToken _token;
 
-        // What ends the wait of FinishInPlace early, during it.
+        // What ends the wait of FinishInPlace early, during it, and whether that wait failed.
         private Func<bool>? _finishing;
+        private bool _failed;
 
         public Task<int> Await(CancellationToken cancellationToken)
         {
@@ -76,7 +77,18 @@ namespace System.Runtime.InteropServices.WebAssembly
         public int AwaitInPlace(Func<bool> ended) =>
             PlatformServices.AwaitCopyInPlace(readable, ended, () => intrinsics.CancelRead(readable));
 
-        public void End() => _wait?.CancelFromLoop();
+        public void End()
+        {
+            if (_failed)
+            {
+                // The host no longer has the read, and the event loop does not wait for it.
+                _wait!.Complete(IWitBlockedRead.Cancelled);
+            }
+            else
+            {
+                _wait?.CancelFromLoop();
+            }
+        }
 
         // Cancelling takes the read from the event loop; here its result is then waited for instead. What cannot wait
         // is refused first, as the event loop no longer has the read after that. So is a token's callback, which runs during
@@ -93,6 +105,11 @@ namespace System.Runtime.InteropServices.WebAssembly
             try
             {
                 _wait.Cancel();
+            }
+            catch
+            {
+                _failed = true;
+                throw;
             }
             finally
             {

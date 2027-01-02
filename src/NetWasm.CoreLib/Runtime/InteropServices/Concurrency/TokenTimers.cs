@@ -10,6 +10,10 @@ internal sealed class TokenTimers : ITokenTimers
     private readonly ITokenTimerClassifier _classifier;
     private readonly IWasiMonotonicNowInvoker _now;
 
+    // What a timer last threw. Cancel wraps what a callback throws, but not every exception: one of a token whose WaitHandle
+    // the program disposed comes as it is.
+    internal static Exception? Failure;
+
     internal TokenTimers(CommandWorldScheduler loop, ITokenTimerClassifier classifier, IWasiMonotonicNowInvoker now)
     {
         _loop = loop ?? throw new ArgumentNullException();
@@ -32,7 +36,15 @@ internal sealed class TokenTimers : ITokenTimers
     {
         while (Next() is { } next && next.Deadline <= _now.Now())
         {
-            next.RunNow();
+            try
+            {
+                next.RunNow();
+            }
+            catch (Exception exception)
+            {
+                Failure = exception;
+                throw;
+            }
         }
     }
 

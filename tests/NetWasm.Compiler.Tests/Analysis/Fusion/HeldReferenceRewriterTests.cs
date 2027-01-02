@@ -77,7 +77,7 @@ public sealed class HeldReferenceRewriterTests
     [
         "stored twice", "address taken", "never loaded", "number", "not an object's", "entered at the store", "entered at the address",
         "source stored twice", "source's address taken", "source never stored", "argument stored", "argument's address taken",
-        "loaded where the store may not have run", "source stored in one arm", "unreachable",
+        "loaded where the store may not have run", "source stored in one arm", "unreachable", "pinned", "pinned address",
     ];
 
     [Theory]
@@ -109,11 +109,15 @@ public sealed class HeldReferenceRewriterTests
                 .Branch(CilOperation.BranchIfTrue, "past").Copy(0, 1).Label("past"), 1).Return(),
             "source stored in one arm" => Take(new CilBuilder().Op(CilOperation.LoadInt32, 1).Branch(CilOperation.BranchIfTrue, "past")
                 .New(0).Label("past").Copy(0, 1), 1).Return(),
+            // Once the pointer is taken, only the pinned local keeps the object.
+            "pinned" => Take(new CilBuilder().New(0).Copy(0, 1), 1).Return(),
+            "pinned address" => Take(Hold(new CilBuilder().New(0), 0, 1), 1).Return(),
             _ => Take(new CilBuilder().New(0).Return().Copy(0, 1), 1).Return(),
         }) with
         {
             Locals = [CliValueKind.ManagedReference, CliValueKind.ManagedReference, CliValueKind.ManagedReference, CliValueKind.I4],
             LocalSignatureTypes = [Pair, Pair, Pair, Int32],
+            PinnedLocals = why.StartsWith("pinned", StringComparison.Ordinal) ? [1] : [],
         };
 
         Assert.Same(body, Rewrite(body));

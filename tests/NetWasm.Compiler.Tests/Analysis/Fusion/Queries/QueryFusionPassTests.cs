@@ -28,8 +28,8 @@ public sealed class QueryFusionPassTests
     private static int[] Lines(CilMethodBody body) =>
         [.. body.Instructions.Where(static instruction => instruction.Operation == CilOperation.Nop).Select(static instruction => instruction.LineOffset)];
 
-    private QueryFusionProgress Fuse(CilMethodBody body, long work = Plenty) =>
-        new QueryFusionPass(_parts, _parts).Fuse(Root, new(body, work));
+    private QueryFusionProgress Fuse(CilMethodBody body, long work = Plenty, long waste = Plenty) =>
+        new QueryFusionPass(_parts, _parts).Fuse(Root, new(body, work, waste));
 
     [Fact]
     public void QueriesAreFusedTogether()
@@ -141,6 +141,51 @@ public sealed class QueryFusionPassTests
         Assert.Equal((50, 5), (Fuse(Code([1, 2, 3, 4]), 150).Work, _parts.Batches.Count));
     }
 
+    // Only what the attempts that gained nothing went through counts, and the queries left then stay as they are.
+    [Fact]
+    public void TheWasteIsBounded()
+    {
+        _parts.Large = 1;
+        _parts.Walked = 100;
+
+        var fused = Fuse(Code([1, 2, 3, 4]), waste: 250);
+
+        Assert.Equal((-50, 3), (fused.Waste, _parts.Batches.Count));
+        Assert.Equal([1, 2, 3, 4], Lines(fused.Body));
+    }
+
+    [Fact]
+    public void WhatAFusionTookIsNoWaste()
+    {
+        _parts.Walked = 100;
+
+        var fused = Fuse(Code([1, 2]), waste: 50);
+
+        Assert.Equal(50, fused.Waste);
+        Assert.Empty(Lines(fused.Body));
+    }
+
+    [Fact]
+    public void WithoutAnyWasteLeftNoneIsTried()
+    {
+        var body = Code([1]);
+
+        Assert.Equal((body, 0L), (Fuse(body, waste: 0).Body, Fuse(body, waste: 0).Waste));
+        Assert.Empty(_parts.Batches);
+    }
+
+    // So that the halves of a batch that took longer have their turn.
+    [Fact]
+    public void ABatchMayWasteHalfOfWhatIsLeft()
+    {
+        _parts.Large = 1;
+        _parts.Walked = 100;
+
+        Fuse(Code([1, 2]), waste: 250);
+
+        Assert.Equal([125, 75, 25], _parts.MaximumWalks);
+    }
+
     // The next pass may open more calls with them. The work goes on from the pass before.
     [Fact]
     public void WhatOnePassLeavesTheNextTries()
@@ -164,7 +209,7 @@ public sealed class QueryFusionPassTests
 
         Assert.Throws<ArgumentNullException>("queries", () => new QueryFusionPass(null!, _parts));
         Assert.Throws<ArgumentNullException>("fuser", () => new QueryFusionPass(_parts, null!));
-        Assert.Throws<ArgumentNullException>("method", () => pass.Fuse(null!, new(Code([]), 1)));
+        Assert.Throws<ArgumentNullException>("method", () => pass.Fuse(null!, new(Code([]), 1, 1)));
         Assert.Throws<ArgumentNullException>("progress", () => pass.Fuse(Root, null!));
     }
 
@@ -184,19 +229,24 @@ public sealed class QueryFusionPassTests
 
         public int Brought { get; set; }
 
+        public List<long> MaximumWalks { get; } = [];
+
+        public long Walked { get; set; }
+
         public ImmutableArray<QueryCalls> Read(CilMethodBody body) =>
         [
             .. body.Instructions.Where(static instruction => instruction.Operation == CilOperation.Nop)
                 .Select(static instruction => new QueryCalls([instruction.Offset], [instruction.LineOffset])),
         ];
 
-        public BatchFusion Fuse(MethodInstanceModel method, CilMethodBody body, ImmutableArray<QueryCalls> batch)
+        public BatchFusion Fuse(MethodInstanceModel method, CilMethodBody body, ImmutableArray<QueryCalls> batch, long maximumWalk)
         {
+            MaximumWalks.Add(maximumWalk);
             int[] lines = [.. batch.Select(static query => query.Lines.Single())];
             Batches.Add(string.Join(',', lines));
-            if (Large is { } large && lines.Contains(large)) return new(null, [], HadRoom: false, Opened, Brought);
-            if (lines.Any(Stay.Contains)) return new(null, [.. batch.Where(query => !query.Lines.Overlaps(Stay))], HadRoom: true, Opened, Brought);
-            return new(Code(Lines(body).Except(Brings-- > 0 ? [] : lines)), batch, HadRoom: true, Opened, Brought);
+            if (Large is { } large && lines.Contains(large)) return new(null, [], HadRoom: false, Opened, Brought, Walked);
+            if (lines.Any(Stay.Contains)) return new(null, [.. batch.Where(query => !query.Lines.Overlaps(Stay))], HadRoom: true, Opened, Brought, Walked);
+            return new(Code(Lines(body).Except(Brings-- > 0 ? [] : lines)), batch, HadRoom: true, Opened, Brought, Walked);
         }
     }
 }
